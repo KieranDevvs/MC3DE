@@ -2595,7 +2595,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       hit, the timed effect and its end, the five sounds, the reset; Ice (with the wheels' grip scale), Reverse
       Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's ghost, Bouncy, the Disruptor's AI slow-down;
       GU-102 closed; the AI's use, opponent-ai.md "Powerup use", live on atl_ordered_hard_cemetarygates_race01
-      with `--powerups on`; its team test is not ported, the port having no race teams); open: Swap Position, Pulse,
+      with `--powerups on`; its team test is not ported, the port having no race teams; Swap Position, with the
+      record's `NonCompetitorAI` (+9) parsed for the vehicle list, unreachable from pickups); open: Pulse,
       the Disruptor's screen overlay, the Shield's deflection, the draws, `ActivateOnBump`, the held powerup's restart
       on the finishing grid (from GU-98))
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the

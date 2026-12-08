@@ -160,6 +160,10 @@ pub struct Opponent {
     /// `RamsPlayer` in the `Personality` block (record +0x58 as a signed byte, −1 from the record constructor
     /// FUN_003D1148; FUN_003FC768 copies +0x58.. to the path's +0x1A0..): −2 rams the players (path vt+0x50).
     pub rams_player: i8,
+    /// Record +9 (0x3D72A0): no `NonCompetitorAI` key (FUN_00434160 finds it); a cop's (vehicle class 9 / 10,
+    /// 0x3D7358) is cleared at the car's load. The vehicle list DAT_0070E584 takes the racers with it set
+    /// (FUN_0051B290) and the minimap draws them (vehicle +0x139).
+    pub competitor: bool,
 }
 
 /// A `.rac` opponent's cop keys (FUN_003D6E88 → FUN_00411000 at 0x4029D4).
@@ -808,7 +812,8 @@ pub fn parse(text: &str) -> Result<Race> {
                 let early_start = personality("UseEarlyStart").unwrap_or(0.0);
                 let rams_player = personality("RamsPlayer").map_or(-1, |v| v as i32 as i8);
                 let enabled_at_start = n.child("DisabledAtStart").and_then(num).is_none_or(|v| (v as i32) < 1);
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start, early_start, rams_player });
+                let competitor = n.child("NonCompetitorAI").is_none();
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start, early_start, rams_player, competitor });
             }
             "shortcut" => {
                 let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);
@@ -1110,6 +1115,7 @@ Opponent
 ").unwrap();
         assert_eq!(r.opponents[0].cop, CopKeys { respawn: false, players_only: true, tactics: [false, true, false, true] });
         assert!(r.opponents[0].enabled_at_start);
+        assert!(r.opponents[0].competitor);
         assert_eq!(r.opponents[0].early_start, 0.0);
         let d = parse("numOpponents 1
 Opponent
@@ -1117,6 +1123,7 @@ Opponent
 	CarType vp_cop
 	PosDir 0 0 0 0 0 1
 	DisabledAtStart 1
+	NonCompetitorAI 1
 	Route
 	{
 		numWaypoints 0
@@ -1124,6 +1131,7 @@ Opponent
 }
 ").unwrap();
         assert!(!d.opponents[0].enabled_at_start);
+        assert!(!d.opponents[0].competitor);
     }
 
     const SAMPLE: &str = "RaceType cp_ordered\nNumOfLaps 2 \nPlayerPosDir 1.0\t0.0\t2.0  -1.0\t0.0\t0.0 \nnumCheckpoints 1 \n\nCheckpoint 5 0 6  7.4  32.9  500.0  0.0  Arrow 4.0  0  Type Normal \nnumOpponents 1 \n\nOpponent\n{\n\tCarType vp_saleens7_04\n\tPosDir 3 0 4  0 0 1 \n\tRoute\n\t{\n\t\tnumWaypoints 0\n\t}\n}\nCutSceneList\n{\n\tnumCutSceneNodes 2\n\tCutScene 5\n\t{\n\t\tfilename 2 a_2c\n\t\tfilename 3 a_3c\n\t\tPos 10 0 0\n\t\tEndPos 5 0 0\n\t}\n\tFinishingCutScene 7\n\t{\n\t\tfilename 2 b\n\t\tPos 0 0 0\n\t\tEndPos 0 0 0\n\t}\n}\n";

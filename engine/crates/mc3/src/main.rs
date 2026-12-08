@@ -2523,7 +2523,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -2572,7 +2572,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -3093,7 +3093,33 @@ impl Game {
                     }
                 }
             }
-            12 => {}
+            // Swap Position (FUN_002F34C0, at the end): the rigid body's orientation and position (+0x60..+0x8C),
+            // velocity (+0x40, FUN_0057C108) and spin (+0x4C, FUN_0057C1D8) trade with the vehicle list's entry 1
+            // (DAT_0070E584 +4 → +0x14: player slot 1 with two or more local players, else the first competitor AI
+            // racer); its FUN_001C6A08 calls are empty.
+            3 if !on => {
+                let chassis = car.chassis;
+                let other = if self.opponents.iter().any(|o| o.local.is_some()) {
+                    self.opponents.iter().position(|o| o.local == Some(1))
+                } else {
+                    self.opponents.iter().position(|o| o.local.is_none() && o.competitor)
+                };
+                let Some(other) = other.and_then(|k| self.opponents.get(k)).map(|o| o.car.chassis) else { return };
+                if chassis == other {
+                    return;
+                }
+                let state = |b: &rapier3d::prelude::RigidBody| (*b.position(), b.linvel(), b.angvel());
+                let (Some(a), Some(b)) = (world.physics.bodies.get(chassis).map(state), world.physics.bodies.get(other).map(state)) else { return };
+                for (h, (pos, lin, ang)) in [(chassis, b), (other, a)] {
+                    if let Some(body) = world.physics.bodies.get_mut(h) {
+                        body.set_position(pos, true);
+                        body.set_linvel(lin, true);
+                        body.set_angvel(ang, true);
+                    }
+                }
+                log::info!("powerup: racer {i} swaps places with the vehicle list's entry 1");
+            }
+            3 | 12 => {}
             _ => log::info!("powerup: type {kind}'s effect is not ported (G-10)"),
         }
     }
@@ -11704,6 +11730,9 @@ struct OpponentCar {
     disrupted: bool,
     /// Path +0x164: the powerup timer (FUN_003FD130; cleared when an action 7 / 8 reaches the driver, FUN_003FB948).
     powerup_timer: f32,
+    /// In the vehicle list DAT_0070E584 (FUN_0051B290): a local player, or an AI racer whose record has +9 set (no
+    /// `NonCompetitorAI`, not a cop).
+    competitor: bool,
     /// This physics step ran the racer step FUN_003FC940 past its action test (`drive`, not a cop): its powerup use
     /// (`Game::ai_powerups`) follows.
     racer_stepped: bool,

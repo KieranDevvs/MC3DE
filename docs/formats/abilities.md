@@ -209,7 +209,12 @@ flag, detonate, paint and tag races.
     Quad mode 0x10 (× 16); Stealth FUN_002F3860 / 38C0 the ghost (race.md, Last Man Out) with +0x281 flickering
     while less than 1 s is left (FUN_002F37B0, rand < time left); Disruptor FUN_002F3950 / 3988 the player's
     FUN_00514528 object +0x80 = 1 / 0; Bouncy FUN_002F5BD0 / 5C18 vehicle +0x50 → +0x54 / +0x58 → +0x5C = 0.01 (the
-    old values kept); Swap Position FUN_002F34C0 (at the end) swaps the rigid body states with DAT_0070E584's racer;
+    old values kept); Swap Position FUN_002F34C0 (at the end) trades the rigid body's orientation and position (+0x60..+0x8C),
+    velocity (+0x40, FUN_0057C108 with the momentum) and spin (+0x4C, FUN_0057C1D8 with the angular momentum) with
+    the vehicle list DAT_0070E584's entry 1 (+4 → +0x14; the list, FUN_0051B290, holds the player slots of
+    DAT_0061B1E0 (+0x28 of them, 1 offline) and then the AI racers whose record +9 is set: no `NonCompetitorAI`, not a
+    cop), so offline the first competitor racer; the two FUN_001C6A08 calls are empty. No pickup draws it (the key
+    clears bit 3);
     Pulse FUN_002F5DF8 a force sphere (FUN_002BF9F0) and an explosion (FUN_001C2430(0.4, 4)), moved each frame;
     Decoy nothing. Bouncy's fields: owner +0x50 is the car tune (FUN_002DFE50), +0x54 / +0x58 its WheelFront /
     WheelRear data, +0x5C SuspensionDampCoef, read only when the springs are rebuilt (FUN_00267D60's damper
@@ -218,7 +223,7 @@ flag, detonate, paint and tag races.
     AI racer's (+0x5E set) is left alone and its route speed is scaled by 0.75 (FUN_003FA988 reads the holder).
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
-    ghost, Bouncy, the Disruptor on the AI, the AI's use. Not ported: Swap Position, Pulse, the Disruptor's overlay,
+    ghost, Bouncy, the Disruptor on the AI, Swap Position, the AI's use. Not ported: Pulse, the Disruptor's overlay,
     the Shield's deflection and draws, Stealth's +0x281, the shot and effect draws, `ActivateOnBump` (FUN_002DBAC0
     from the contact handler 0x2D3D7C).
 
