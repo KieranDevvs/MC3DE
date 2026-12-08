@@ -30,4 +30,4 @@ the newest by file time selected; choosing one loads it for the session), MenuCa
 select (the garage slots before the showroom; a slot's car model is loaded for the race). Open: the slots' own
 configuration records (upgrades, paint, vinyls: the 0x104 `.carcfg` layout), the options (controls, audio, camera:
 settings.json holds the engine's), writing the file from the game (the dealership, rewards, the career's save
-points), the race editor's `file01`, and the save name keyboard (screen 0x11) of a new save.
+points), and the race editor's `file01`. A new save is made by the save game select's name keyboard (frontend.md "Keyboard").

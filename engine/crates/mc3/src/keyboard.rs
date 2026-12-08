@@ -1,0 +1,491 @@
+//! The front end's on-screen keyboard (frontend.md "Keyboard"): the `ChatKeyboard` object (FUN_00582468, vtable
+//! 0x635660, front end +0x128) shown as screen 0x11 (FUN_00339090), with its heading (`Keyboard_Heading`,
+//! FUN_00581348, front end +0x124). Built by FUN_005829C0 from a column count and flag bits, moved by FUN_00583620,
+//! pressed by FUN_00584668, drawn by FUN_00585290 / FUN_00584970 from `ui_keyboardparts` and the `chat` font.
+
+/// Key kinds (key +2).
+pub const SPACE: u8 = 0;
+pub const BACKSPACE: u8 = 1;
+pub const ACCEPT: u8 = 2;
+pub const CHAR: u8 = 3;
+pub const SHIFT: u8 = 4;
+pub const PUNCT: u8 = 5;
+
+/// A key (FUN_00582920, 0x10 bytes): its two labels (+8 unshifted, +0xC shifted; string ids for the named keys),
+/// its width in cells (+0) and kind (+2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub lower: String,
+    pub upper: String,
+    pub width: u8,
+    pub kind: u8,
+}
+
+/// FUN_005829C0's flag bits.
+pub const DIGITS_PLAIN: u32 = 1;
+pub const DIGITS: u32 = 2;
+pub const LETTERS: u32 = 4;
+pub const PUNCT_A: u32 = 8;
+pub const PUNCT_B: u32 = 0x10;
+pub const PUNCT_C: u32 = 0x20;
+pub const SIDE: u32 = 0x40;
+pub const PUNCT_D: u32 = 0x80;
+
+/// The digit keys' shifted characters (0x6755B6..: `0!`, `1?`, `2@`, `3.`, `4_`, `5:`, `6-`, `7(`, `8)`, `9,`).
+const DIGIT_PAIRS: [(char, char); 10] = [('0', '!'), ('1', '?'), ('2', '@'), ('3', '.'), ('4', '_'), ('5', ':'), ('6', '-'), ('7', '('), ('8', ')'), ('9', ',')];
+
+#[derive(Clone, Debug)]
+pub struct Keyboard {
+    pub keys: Vec<Key>,
+    /// The cells (+0xAC, rows × columns): the key in each, a wide key in each of its cells.
+    pub grid: Vec<Option<usize>>,
+    pub cols: usize,
+    pub rows: usize,
+    /// The cursor row / column (+0x57 / +0x59) and cell (+0x5B).
+    pub row: usize,
+    pub col: usize,
+    pub cell: usize,
+    pub text: String,
+    /// The length limit (+0x74, at most the buffer's +0x70).
+    pub max_len: usize,
+    buffer: usize,
+    /// +0x4A shift on, +0x52 shift allowed, +0x54 punctuation keys off, +0x50 accept with a blank text, +0x51 the
+    /// space key types.
+    pub shift: bool,
+    pub shift_enabled: bool,
+    pub no_punct: bool,
+    pub accept_blank: bool,
+    pub space_types: bool,
+    /// The cells of the bottom row's keys (+0x67 backspace, +0x69 accept, +0x66 space).
+    pub backspace: usize,
+    pub accept: usize,
+    pub space: usize,
+    /// +0x4B (accepted, event 0x40022790) and +0x4C (cancelled, event 0x40022791).
+    pub accepted: bool,
+    pub cancelled: bool,
+    /// The cursor's blink counter (DAT_00623144: one step a draw, 0..=60, the `|` shown below 30).
+    pub blink: u32,
+}
+
+impl Keyboard {
+    /// FUN_005829C0(columns, buffer, text, flags): the rows of keys in order (digits; letters with `KB_Shift` (4
+    /// cells); the punctuation groups), padded to whole rows (by the letters' and groups' cell count), then
+    /// `KB_Backspace` (3), `KB_Accept` (4) and `KB_Space` (3). The side column (flag 0x40: `KB_Empty` rows, `Back`,
+    /// `KB_Set`) lies outside the grid and is reached only through R2 (FUN_00583A60), which the menus that use this
+    /// keyboard turn off (+0x53 = 0); it is not built here.
+    pub fn new(cols: usize, buffer: usize, flags: u32) -> Keyboard {
+        let mut cells: Vec<Option<usize>> = Vec::new();
+        let mut keys: Vec<Key> = Vec::new();
+        let mut add = |cells: &mut Vec<Option<usize>>, lower: &str, upper: &str, width: u8, kind: u8| {
+            keys.push(Key { lower: lower.into(), upper: upper.into(), width, kind });
+            for _ in 0..width.max(1) {
+                cells.push(Some(keys.len() - 1));
+            }
+            cells.len() - width.max(1) as usize
+        };
+        if flags & DIGITS_PLAIN != 0 {
+            for d in 0..10 {
+                add(&mut cells, &d.to_string(), &d.to_string(), 1, CHAR);
+            }
+        } else if flags & DIGITS != 0 {
+            for (a, b) in DIGIT_PAIRS {
+                add(&mut cells, &a.to_string(), &b.to_string(), 1, CHAR);
+            }
+        }
+        // The digits fill the first row (index 10 − 10 + columns).
+        if flags & (DIGITS_PLAIN | DIGITS) != 0 && cells.len() < cols {
+            cells.resize(cols, None);
+        }
+        let mut counted = 0;
+        if flags & LETTERS != 0 {
+            for c in b'a'..=b'z' {
+                add(&mut cells, &(c as char).to_string(), &(c.to_ascii_uppercase() as char).to_string(), 1, CHAR);
+            }
+            add(&mut cells, "KB_Shift", "KB_Shift", 4, SHIFT);
+            counted = 30;
+        }
+        let group = |cells: &mut Vec<Option<usize>>, add: &mut dyn FnMut(&mut Vec<Option<usize>>, &str, &str, u8, u8) -> usize, pairs: &[(&str, &str)]| {
+            for (a, b) in pairs {
+                add(cells, a, b, 1, PUNCT);
+            }
+        };
+        if flags & PUNCT_A != 0 {
+            group(&mut cells, &mut add, &[("?", "?"), ("!", "!"), (".", "."), (",", ",")]);
+            counted += 4;
+        }
+        if flags & PUNCT_B != 0 {
+            group(&mut cells, &mut add, &[(";", ";"), (":", ":"), ("\\", "\\"), (")", ")"), ("(", "("), ("=", "=")]);
+            counted += 6;
+        }
+        if flags & PUNCT_D != 0 {
+            group(&mut cells, &mut add, &[("-", "-"), ("*", "*"), ("+", "+"), ("/", "/")]);
+            counted += 4;
+        }
+        if flags & PUNCT_C != 0 {
+            group(
+                &mut cells,
+                &mut add,
+                &[("<", ">"), ("~", "^"), ("/", "/"), ("\"", "*"), ("+", "#"), ("'", "%"), ("=", "="), ("$", "$"), ("&", "["), (";", "]")],
+            );
+            counted += 10;
+        }
+        let rem = counted % cols;
+        if rem != 0 {
+            cells.extend(std::iter::repeat_n(None, cols - rem));
+        }
+        let backspace = add(&mut cells, "KB_Backspace", "KB_Backspace", 3, BACKSPACE);
+        let accept = add(&mut cells, "KB_Accept", "KB_Accept", 4, ACCEPT);
+        let space = add(&mut cells, "KB_Space", "KB_Space", 3, SPACE);
+        let rows = cells.len().div_ceil(cols);
+        cells.resize(rows * cols, None);
+        Keyboard {
+            keys,
+            grid: cells,
+            cols,
+            rows,
+            row: 0,
+            col: 0,
+            cell: 0,
+            text: String::new(),
+            max_len: buffer.saturating_sub(1),
+            buffer,
+            shift: false,
+            shift_enabled: true,
+            no_punct: false,
+            accept_blank: false,
+            space_types: true,
+            backspace,
+            accept,
+            space,
+            accepted: false,
+            cancelled: false,
+            blink: 0,
+        }
+    }
+
+    /// FUN_005861F8: the length limit, at most the buffer's.
+    pub fn set_max_len(&mut self, n: usize) {
+        self.max_len = n.min(self.buffer.saturating_sub(1));
+    }
+
+    /// FUN_00584438: the text, cut to the limit.
+    pub fn set_text(&mut self, t: &str) {
+        self.text = t.chars().take(self.max_len).collect();
+    }
+
+    /// FUN_005835E8: the cursor to row 0 column 1 and one step left (so onto the first allowed key), the space key on.
+    pub fn reset(&mut self) {
+        self.col = 1;
+        self.space_types = true;
+        self.cell = 1;
+        self.row = 0;
+        self.step(false, false);
+    }
+
+    pub fn key_at(&self, row: usize, col: usize) -> Option<usize> {
+        self.grid.get(row * self.cols + col).copied().flatten()
+    }
+
+    pub fn current(&self) -> Option<usize> {
+        self.grid.get(self.cell).copied().flatten()
+    }
+
+    /// FUN_005848F8: the text is empty or spaces only.
+    pub fn blank(&self) -> bool {
+        self.text.chars().all(|c| c == ' ')
+    }
+
+    /// Whether the cursor may stop on a key (FUN_00583620's tests, outside the side column).
+    fn allowed(&self, k: usize) -> bool {
+        let kind = self.keys[k].kind;
+        !(self.blank() && !self.accept_blank && kind == ACCEPT) && !(!self.shift_enabled && kind == SHIFT) && !(self.no_punct && kind == PUNCT)
+    }
+
+    /// FUN_00583620(vertical, forward): step the row (FUN_00583560) or column (FUN_005835A0) by ±1, wrapping, until
+    /// the cell holds an allowed key other than the current one.
+    pub fn step(&mut self, vertical: bool, forward: bool) {
+        let d: isize = if forward { 1 } else { -1 };
+        let cur = self.current();
+        for _ in 0..self.grid.len() * 2 {
+            if vertical {
+                self.row = (self.row as isize + d).rem_euclid(self.rows as isize) as usize;
+            } else {
+                self.col = (self.col as isize + d).rem_euclid(self.cols as isize) as usize;
+            }
+            if let Some(k) = self.key_at(self.row, self.col) {
+                if Some(k) != cur && self.allowed(k) {
+                    break;
+                }
+            }
+        }
+        self.cell = self.row * self.cols + self.col;
+    }
+
+    /// FUN_00584668 on key `k`.
+    pub fn press(&mut self, k: usize) {
+        let key = self.keys[k].clone();
+        self.press_kind(key.kind, if self.shift { &key.upper } else { &key.lower });
+    }
+
+    fn press_kind(&mut self, kind: u8, label: &str) {
+        if self.text.chars().count() >= self.max_len && matches!(kind, PUNCT | CHAR | SPACE) {
+            return;
+        }
+        match kind {
+            SPACE if self.space_types => self.text.push(' '),
+            BACKSPACE => {
+                self.text.pop();
+            }
+            ACCEPT if !self.blank() || self.accept_blank => self.accepted = true,
+            CHAR | PUNCT => self.text.push_str(label),
+            SHIFT if self.shift_enabled => self.shift = !self.shift,
+            _ => {}
+        }
+    }
+
+    /// The pad (FUN_00583B10 through hudKeyboardInput's slots, frontend.md "Keyboard"): cross presses the key under
+    /// the cursor, triangle cancels, start moves to `KB_Accept` (with a text or +0x50), up / down / left / right
+    /// move, R1 types a space, L1 deletes, L2 toggles shift (when allowed). Bits as `Input::pad_buttons`.
+    pub fn pad(&mut self, pressed: u32) {
+        if pressed & 0x40 != 0 {
+            if let Some(k) = self.current() {
+                self.press(k);
+            }
+        }
+        if pressed & 0x10 != 0 {
+            self.cancelled = true;
+        }
+        if pressed & 0x1000 != 0 {
+            self.step(true, false);
+        }
+        if pressed & 0x4000 != 0 {
+            self.step(true, true);
+        }
+        if pressed & 0x8000 != 0 {
+            self.step(false, false);
+        }
+        if pressed & 0x2000 != 0 {
+            self.step(false, true);
+        }
+        if pressed & 0x800 != 0 && (!self.blank() || self.accept_blank) {
+            self.col = 4;
+            self.row = self.rows - 1;
+            self.cell = self.accept;
+        }
+        if pressed & 0x8 != 0 {
+            self.press(self.grid[self.space].unwrap_or(0));
+        }
+        if pressed & 0x4 != 0 {
+            self.press(self.grid[self.backspace].unwrap_or(0));
+        }
+        if pressed & 0x1 != 0 && self.shift_enabled {
+            self.shift = !self.shift;
+        }
+        // A blank text leaves no accept key to stand on (FUN_00583B10's tail).
+        if self.current().is_some_and(|k| self.keys[k].kind == ACCEPT) && self.blank() && !self.accept_blank {
+            self.cell = 0;
+            self.row = 0;
+            self.col = 0;
+        }
+    }
+
+    /// A typed character (FUN_00583F10 over FUN_00234348's buffer): 8 / 14 delete, 10 accepts, 27 cancels, 32 types
+    /// a space; another character presses the first key whose unshifted label it is (shift off for it), else, with
+    /// shift allowed, the first whose shifted label it is; punctuation keys only while allowed.
+    pub fn typed(&mut self, c: char) {
+        match c as u32 {
+            8 | 14 => self.press_kind(BACKSPACE, ""),
+            10 => self.press_kind(ACCEPT, ""),
+            27 => self.cancelled = true,
+            32 => self.press_kind(SPACE, ""),
+            0..=31 => {}
+            _ => {
+                let s = c.to_string();
+                let ok = |k: &Key| !(self.no_punct && k.kind == PUNCT) && k.kind >= CHAR && k.kind != SHIFT;
+                if let Some(k) = self.keys.iter().position(|k| k.lower == s && ok(k)) {
+                    let keep = self.shift;
+                    self.shift = false;
+                    self.press(k);
+                    self.shift = keep;
+                } else if self.shift_enabled {
+                    if let Some(k) = self.keys.iter().position(|k| k.upper == s && ok(k)) {
+                        let keep = self.shift;
+                        self.shift = true;
+                        self.press(k);
+                        self.shift = keep;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The keyboard's look (`chatkeyboard.ui` through FUN_00586218 `ChatKeyboard.*`, then the menu's own values:
+/// MenuSaveGameSelect's activation FUN_0037E808 sets textLeft −11, textTop −22, keySpace 30, textScale 1.1, the
+/// key colour's alpha 0.8 and the key colour 0.6 grey; the position is the menu's `KeyboardPosX` / `Y`, FUN_00380D18).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub left: f32,
+    pub top: f32,
+    pub text_left: f32,
+    pub text_top: f32,
+    pub key_space: f32,
+    pub text_scale: f32,
+    pub key_color: [f32; 4],
+    pub char_color: [f32; 4],
+    pub select_color: [f32; 4],
+}
+
+impl Look {
+    pub fn from_tune(t: &mc3_assets::tune::Tune) -> Look {
+        let c4 = |k: &str, d: [f32; 4]| {
+            let v: Vec<f32> = t.get(k).map(|x| x.iter().filter_map(|y| y.parse().ok()).collect()).unwrap_or_default();
+            if v.len() >= 4 {
+                [v[0], v[1], v[2], v[3]]
+            } else {
+                d
+            }
+        };
+        Look {
+            left: t.f32("ChatKeyboard.left", 0.0),
+            top: t.f32("ChatKeyboard.top", 0.0),
+            text_left: t.f32("ChatKeyboard.textLeft", 0.0),
+            text_top: t.f32("ChatKeyboard.textTop", 0.0),
+            key_space: t.f32("ChatKeyboard.keySpace", 23.0),
+            text_scale: t.f32("ChatKeyboard.textScale", 1.0),
+            key_color: c4("ChatKeyboard.keyColor", [0.0; 4]),
+            char_color: c4("ChatKeyboard.charColor", [0.0; 4]),
+            select_color: c4("ChatKeyboard.selectColor", [0.0; 4]),
+        }
+    }
+
+    /// FUN_0037E808's values for the save game select (front-end pause state 7) and FUN_00380D18's position.
+    pub fn save_select(mut self, pos: (f32, f32)) -> Look {
+        self.text_left = -11.0;
+        self.text_top = -22.0;
+        self.key_space = 30.0;
+        self.text_scale = 1.1;
+        self.char_color[3] = 0.8;
+        self.key_color[0] = 0.6;
+        self.key_color[1] = 0.6;
+        self.key_color[2] = 0.6;
+        (self.left, self.top) = pos;
+        self
+    }
+}
+
+/// A key's atlas cell in `ui_keyboardparts` (FUN_005850C8 by width: 1 → (1, 127, 15 wide), 2 / 3 → (1, 87, 47),
+/// 4 → (58, 127, 63), others (1, 48, 159)); the selected key's is 20 texels up (25 for the widest), each 17 high (21
+/// for the widest), v given bottom first as FUN_0052AFB0 takes it.
+pub fn key_uv(width: u8, selected: bool) -> [f32; 4] {
+    let (u, v, w) = match width {
+        1 => (1.0, 127.0, 15.0),
+        2 | 3 => (1.0, 87.0, 47.0),
+        4 => (58.0, 127.0, 63.0),
+        _ => (1.0, 48.0, 159.0),
+    };
+    let v = if selected { v - if w < 101.0 { 20.0 } else { 25.0 } } else { v };
+    let h = if w > 100.0 { 21.0 } else { 17.0 };
+    [u, v, u + w, v - h]
+}
+
+/// One key's colour (FUN_00584970): the selected key 0xC8C8C8 (0xFF1616 for `KB_Shift` with shift on), the others
+/// the char colour, a key the cursor skips (`KB_Accept` with a blank text, `KB_Shift` not allowed, punctuation off)
+/// 0x808080; alpha the char colour's (the fade +0x94 at its end, 255).
+pub fn key_color(kb: &Keyboard, k: usize, look: &Look) -> [f32; 4] {
+    let key = &kb.keys[k];
+    let lit = key.kind == SHIFT && kb.shift;
+    if kb.current() == Some(k) {
+        return if lit { [1.0, 22.0 / 255.0, 22.0 / 255.0, 1.0] } else { [200.0 / 255.0, 200.0 / 255.0, 200.0 / 255.0, 1.0] };
+    }
+    let grey = !lit && ((kb.blank() && !kb.accept_blank && key.kind == ACCEPT) || (!kb.shift_enabled && key.kind == SHIFT) || (kb.no_punct && key.kind == PUNCT));
+    if grey {
+        [0.5, 0.5, 0.5, 1.0]
+    } else {
+        [look.char_color[0], look.char_color[1], look.char_color[2], look.char_color[3]]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The front end's keyboard (FUN_00341DA8: 10 columns, buffer 0x78, flags 0x66) as the save game select uses it.
+    fn save_kb() -> Keyboard {
+        let mut k = Keyboard::new(10, 0x78, DIGITS | LETTERS | PUNCT_C | SIDE);
+        k.no_punct = true;
+        k.shift_enabled = false;
+        k.set_max_len(8);
+        k.reset();
+        k
+    }
+
+    #[test]
+    fn layout() {
+        let k = save_kb();
+        assert_eq!((k.rows, k.cols), (6, 10));
+        assert_eq!(k.keys[k.key_at(0, 9).unwrap()].lower, "9");
+        assert_eq!(k.keys[k.key_at(1, 0).unwrap()].lower, "a");
+        assert_eq!(k.keys[k.key_at(3, 5).unwrap()].lower, "z");
+        assert_eq!(k.keys[k.key_at(3, 6).unwrap()].lower, "KB_Shift");
+        assert_eq!(k.key_at(3, 9), k.key_at(3, 6));
+        assert_eq!(k.keys[k.key_at(4, 0).unwrap()].lower, "<");
+        assert_eq!(k.keys[k.key_at(5, 0).unwrap()].lower, "KB_Backspace");
+        assert_eq!(k.keys[k.key_at(5, 3).unwrap()].lower, "KB_Accept");
+        assert_eq!(k.keys[k.key_at(5, 9).unwrap()].lower, "KB_Space");
+        assert_eq!((k.backspace, k.accept, k.space), (50, 53, 57));
+        assert_eq!((k.row, k.col), (0, 0));
+    }
+
+    #[test]
+    fn moves_and_typing() {
+        let mut k = save_kb();
+        // Down from "0" skips the punctuation row (off) to the bottom row's backspace, then wraps.
+        for _ in 0..3 {
+            k.pad(0x4000);
+        }
+        assert_eq!(k.row, 3);
+        k.pad(0x4000);
+        assert_eq!(k.row, 5);
+        k.pad(0x4000);
+        assert_eq!(k.row, 0);
+        // Shift is not allowed: right along row 3 from "z" wraps to "u".
+        k.row = 3;
+        k.col = 5;
+        k.cell = 35;
+        k.pad(0x2000);
+        assert_eq!((k.row, k.col), (3, 0));
+        // Accept is skipped while the text is blank.
+        k.row = 5;
+        k.col = 2;
+        k.cell = 52;
+        k.pad(0x2000);
+        assert_eq!(k.col, 7);
+        k.pad(0x40);
+        k.pad(0x40);
+        assert_eq!(k.text, "  ");
+        k.typed('K');
+        k.typed('k');
+        k.typed('!');
+        k.typed('<');
+        k.typed('7');
+        assert_eq!(k.text, "  k7");
+        for c in "abcdefg".chars() {
+            k.typed(c);
+        }
+        assert_eq!(k.text, "  k7abcd");
+        k.typed('\u{8}');
+        assert_eq!(k.text, "  k7abc");
+        k.pad(0x800);
+        assert_eq!(k.cell, k.accept);
+        k.pad(0x40);
+        assert!(k.accepted);
+    }
+
+    #[test]
+    fn atlas() {
+        assert_eq!(key_uv(1, false), [1.0, 127.0, 16.0, 110.0]);
+        assert_eq!(key_uv(4, true), [58.0, 107.0, 121.0, 90.0]);
+        assert_eq!(key_uv(10, true), [1.0, 23.0, 160.0, 2.0]);
+    }
+}

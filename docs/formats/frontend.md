@@ -121,10 +121,74 @@ then 1; worker command 0x14), errors `SS_NotEnoughSpaceOnCard` / `SS_NoMemoryCar
 Ported (`frontend::save_select_items`, `Paused::save_select`, 2026-12-08) over the engine's profiles
 (pc-save.md): the first five `saves/*.json` in file-name order, the newest (file time) selected; cross loads a
 profile or continues without one into the main menu, triangle goes back to the title. The PC folder has no size
-limit, so the free rows are always `SS_CreateNewSavegame`; its keyboard (screen 0x11) is not ported yet. The slot
+limit, so the free rows are always `SS_CreateNewSavegame`, which opens the name keyboard (below). The slot
 text's city and percentage come from the save's `city` / `percent` (GU-86). The screen loads its own
 `bg_savegame.swf` rather than keeping the title's (the PS2 has one movie for both). `mc3 <scene> --save-select
 --shot x.png` renders it.
+
+## Keyboard
+
+Screen 0x11 is no menu object: FUN_00339D58 shows the front end's keyboard (FUN_00339090) — `ChatKeyboard`
+(FUN_00582468, 0x920 bytes, vtable 0x635660, front end +0x128), its heading `Keyboard_Heading` (FUN_00581348, font
+`smallspace`, front end +0x124, text id at +0xC4) and the pad reader `hudKeyboardInput` (FUN_004208C8, +0x130).
+
+- **Input** (hudKeyboardInput): 12 slots, each a pad bit (DAT_00714280, read live in PCSX2: 0x40, 0x10, 0x800, 0x100,
+  0x1000, 0x4000, 0x8000, 0x2000, 0x20, 0x80, 1, 2), a PC key (DAT_007142B0: DIK Enter, Esc, Space, Tab, up, down,
+  left, right, F1..F4) and an event (the getters 0x421354.. through the table 0x664300): cross −0x3FFFF448,
+  triangle −0x3FFFF447, start −0x3FFFF434, select −0x3FFFF433, up / down / left / right −0x3FFFF446 / 445 / 444 /
+  443, slot 8 −0x3FFFF416, slot 9 −0x3FFFF415, L2 −0x3FFFF414, R2 −0x3FFFF413. FUN_00341DA8 moves slots 8 / 9 to R1
+  (8) / L1 (4) (FUN_00421318); by default they are circle / square.
+- **Keys** (FUN_005829C0(rows, columns, buffer, text, flags); the front end's: 10 columns, buffer 0x78, flags 0x66;
+  a key, FUN_00582920: +0 width in cells, +1 height, +2 kind, +8 / +0xC the unshifted / shifted label): flag 1 the
+  digits `%d`, else 2 the digits with their shifted characters (`0!` `1?` `2@` `3.` `4_` `5:` `6-` `7(` `8)` `9,`),
+  filling the first row; 4 the letters a..z / A..Z and `KB_Shift` (4 cells, kind 4); then the punctuation groups
+  (kind 5) 8 `? ! . ,`, 0x10 `; : \ ) ( =`, 0x80 `- * + /`, 0x20 `<> ~^ // "* +# '% == $$ &[ ;]`, padded to whole rows
+  by the letters' and groups' count; then `KB_Backspace` (3 cells, kind 1, cell +0x67), `KB_Accept` (4, kind 2,
+  +0x69), `KB_Space` (3, kind 0, +0x66); flag 0x40 adds a side column outside the grid (`KB_Empty` rows (kind 0x0C),
+  `Back` (0x0B), `KB_Set` (0x0A); reached by R2, FUN_00583A60, when +0x53 allows). Kinds 3 / 5 type their label.
+- **Cursor** (+0x57 row, +0x59 column, +0x5B cell): FUN_00583620(vertical, forward) steps the row (FUN_00583560) or
+  column (FUN_005835A0), wrapping, until the cell holds a key other than the current one that is allowed: not
+  `KB_Accept` while the text is blank (FUN_005848F8: empty or spaces) unless +0x50, not `KB_Shift` unless +0x52,
+  not punctuation while +0x54, not the side column's keys. FUN_005835E8 resets to row 0 column 1 and steps left.
+- **Events** (FUN_00583B10): cross presses the cursor's key (FUN_00584668); triangle cancels (+0x4C, event
+  0x40022791); start puts the cursor on `KB_Accept` (with a text or +0x50); the directions move; R1 presses the space
+  key, L1 the backspace key (FUN_00584478); L2 toggles shift (+0x4A) when +0x52; R2 the side column when +0x53. After
+  each event a cursor left on `KB_Accept` with a blank text goes to cell 0.
+- **Press** (FUN_00584668): at the length limit (+0x74; FUN_005861F8 caps it at the buffer +0x70) space and
+  characters do nothing; space types ` ` (when +0x51), backspace deletes, accept sets +0x4B (event 0x40022790) when
+  the text is not blank (or +0x50), characters type the label (shifted with +0x4A), shift toggles (when +0x52).
+- **Typed characters** (FUN_00583F10 over FUN_00234348's buffer, table 0x675760 for 8..32): 8 / 14 backspace, 10
+  accept, 27 cancel, 32 space; others press the first key whose unshifted label it is (shift off for it) or, with
+  +0x52, whose shifted label it is; punctuation keys not while +0x54.
+- **Look** (FUN_00586218 reads `<name>.left`, `.top`, `.textLeft`, `.textTop`, `.keySpace`, `.textScale`,
+  `.keyColor`, `.charColor`, `.selectColor`, `.fadeInDelay`, `.fadeOutDelay` from `chatkeyboard.ui`; the menu's
+  activation overrides them, below). FUN_00585290 measures `W` in the `chat` font (+0x80, H) and draws each key
+  (FUN_005850C8 → FUN_00584970) from `ui_keyboardparts` (FUN_00521ED0): the box keySpace · width wide and H + 6 high,
+  centred on (left + keySpace · column, top + keySpace · row), the atlas cell by width (1: u 1..16, v 127..110; 2 / 3:
+  1..48, 87..70; 4: 58..121, 127..110; others 1..160, 48..31; the selected key's 20 texels up, 25 for the widest,
+  which is 21 high); the label in `chat` at textScale, at (textLeft + box centre x − (label width / 2 + 6), textTop +
+  box centre y − label height / 2) (integer halves). Key and label share the colour: the cursor's key 0xC8C8C8
+  (0xFF1616 for `KB_Shift` with shift on), a key the cursor skips 0x808080, the others charColor (alpha: the fade
+  +0x94). Below the rows the text field: (left − keySpace / 2, top + rows · keySpace), keySpace · columns wide, 2H + 5
+  high, atlas (1, 48)..(160, 23), keyColor (red (225, 20, 20) when the text is at its limit; `KB_Duplicate_Name`
+  while +0xA4 counts down), the text at (+10, +3) in selectColor and a `|` at the same place for 30 of every 61 draws
+  (DAT_00623144). The heading (FUN_00581550 at rest, state 0) draws its text at the menu's title position in
+  (0.55, 0.41, 0.22, 1) over a shadow 4 left and 5 up in (0, 0, 0, 0.22), `smallspace` scale 1; its show (FUN_00581EA8,
+  state 5) holds 0.1 s in place.
+- **Save name** (MenuSaveGameSelect): the activation (FUN_0037E808, front-end pause state 7) sets textLeft −11, textTop
+  −22, keySpace 30, textScale 1.1, charColor alpha 0.8, keyColor RGB 0.6, punctuation off (+0x54), shift off and
+  not allowed (+0x4A / +0x52 = 0), the side column off (+0x53 = 0); FUN_0037E4D8 resets the cursor, clears the text,
+  caps it at 8 (FUN_005861F8), sets the heading `KB_EnterSaveName` and shows screen 0x11 (`MenuOptionScreen` 5); the
+  position is `KeyboardPosX` / `Y` and the heading's `KeyboardTitlePosX` / `Y` (FUN_00380D18). Accept: the name
+  trimmed of spaces (FUN_00586110) becomes the profile (options +0x2E8, FUN_004BB7C0) and the card write runs (state
+  4 → 0x0B → screen 0x14).
+
+Ported (`keyboard`, `NameKeyboard`, 2026-12-08) for the save name: the layout, cursor, events, typing (PC: text
+input, Backspace 8, Enter 10, Escape 27, arrows), the draw and heading; accept writes `saves/<name>.json` and opens
+the main menu, cancel returns to the list. A name whose file exists is refused (the PS2's duplicate check behind
+`KB_Duplicate_Name` is not traced; nothing is overwritten). The key press animation (key +4) and the fades are not
+ported. `mc3 <scene> --name-keyboard TEXT --shot x.png` renders it; the look has not been compared with PCSX2 yet
+(the traced label offset puts labels on the keys' top edges).
 
 ## Main menu
 

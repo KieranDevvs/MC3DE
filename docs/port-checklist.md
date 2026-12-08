@@ -917,6 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-87 Arcade help button (`update_arcade`, U-03): MenuArcade opens its help on event −0x3FFFF416
+      (frontend.md "Arcade"), which the engine reads as select (0x100); the keyboard's input object maps that event
+      to its slot 8, by default circle (0x20; frontend.md "Keyboard"). Which pad reader and table the menus use is not
+      traced, so select stays until it is
 - [ ] GU-86 Save slot city and percentage (`save::Save` `city` / `percent`, S-01): the save game select's slot text
       (FUN_00575F88, `%s ( %d%%-%s )`) reads the memory card entry's +0x38 percentage and +0x34 city (0 San Diego ..
       3 Tokyo), copied by FUN_001B19E8 from the card manager's list (+0x29430, filled by the worker thread's command
@@ -2537,8 +2541,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (started 2026-12-08: `saves/<profile>.json` in the per-user folder, version 1, docs/formats/pc-save.md,
       `save.rs`: profile name, garage slots (car, profile name), current slot, money and the career stream's typed
       fields; `--profile NAME` loads it (or writes a new one) and MenuCareer / the arcade car select read its
-      garage; the save game select (screen 0x28) lists the profiles after the title and loads the chosen one;
-      open: the slots' configuration records, options, writing from the game's save points, the new-save keyboard)
+      garage; the save game select (screen 0x28) lists the profiles after the title and loads the chosen one, and its
+      name keyboard (screen 0x11) makes a new one; open: the slots' configuration records, options, writing from the
+      game's save points, the duplicate-name check, a PCSX2 look check of the keyboard)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots

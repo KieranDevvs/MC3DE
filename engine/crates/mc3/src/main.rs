@@ -26,6 +26,7 @@
 mod ability;
 mod career;
 mod cheats;
+mod keyboard;
 mod ai_driver;
 mod avoid;
 mod ai_route;
@@ -182,6 +183,9 @@ struct Args {
     main_menu: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
+    /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
+    /// space), as --save-select.
+    name_keyboard: Option<String>,
     menu_select: u32,
     /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
     /// when missing).
@@ -253,6 +257,7 @@ fn parse_args() -> Result<Args> {
         pause: false,
         main_menu: false,
         save_select: false,
+        name_keyboard: None,
         menu_select: 0,
         career: None,
         profile: None,
@@ -307,6 +312,7 @@ fn parse_args() -> Result<Args> {
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
             "--save-select" => out.save_select = true,
+            "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
             "--profile" => out.profile = Some(value()?),
             "--tokyo" => out.career = Some(true),
@@ -4764,6 +4770,33 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut c.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
     }
+    if let Some(typed) = &args.name_keyboard {
+        let tune = std::path::PathBuf::from(game.tune_dir.clone().context("--name-keyboard needs the tune folder")?);
+        let mut menu = Paused::save_select(&tune, args.settings.lang(), &[]);
+        menu.option_screen = 5;
+        for _ in 0..args.flash_frames {
+            menu.step(1.0 / 60.0, 0);
+        }
+        let mut nk = NameKeyboard::for_save(&tune, args.settings.lang());
+        for c in typed.chars() {
+            nk.kb.typed(if c == '_' { ' ' } else { c });
+        }
+        for _ in 0..args.menu_select {
+            nk.kb.pad(0x4000);
+        }
+        let fonts = game.scene_dir.join("strings").join("fonts");
+        let chat = font::Font::load(&mut ui, &device, &queue, &fonts, "chat")?;
+        let png = tune.parent().and_then(|a| a.parent()).context("no out folder")?.join("png").join("texture").join("ui_keyboardparts.png");
+        let img = image::open(mc3_assets::overlay::resolve(&png))?.to_rgba8();
+        let (tw, th) = img.dimensions();
+        let tex = ui.add_texture(&device, &queue, tw, th, &img);
+        let heading = font::Font::load(&mut ui, &device, &queue, &fonts, "smallspace")?;
+        sprites.clear();
+        sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
+        let rect = ui_rect(&args.settings, w as f32, h as f32);
+        (triangles, _) = pause_layers(&mut ui, &device, &queue, &mut menu, None, &game.strings, rect, false);
+        over = keyboard_sprites(&nk, &(chat, tex, (tw as f32, th as f32)), Some(&heading), &game.strings, rect);
+    }
     if args.main_menu || args.save_select {
         let tune = game.tune_dir.clone().context("--main-menu needs the tune folder")?;
         let mut menu = if args.save_select {
@@ -5160,6 +5193,10 @@ struct Title {
     /// The save game select (MenuSaveGameSelect, screen 0x28) once start was pressed, over the profiles it lists.
     saves: Option<Paused>,
     listed: Vec<save::Listed>,
+    /// The name keyboard (screen 0x11) over the save game select after `SS_CreateNewSavegame`.
+    kb: Option<NameKeyboard>,
+    /// The keyboard's `chat` font and `ui_keyboardparts` texture, loaded with its first use.
+    kb_assets: Option<(font::Font, mc3_render::ui::UiTexture, (f32, f32))>,
     /// The main menu once a save (or none) was chosen.
     menu: Option<Paused>,
     /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
@@ -5187,7 +5224,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, listed: Vec::new(), menu: None, arcade: None, career: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, menu: None, arcade: None, career: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5213,6 +5250,109 @@ struct Arcade {
     vehicles: Vec<String>,
     order: Vec<usize>,
     car_unlocked: Vec<bool>,
+}
+
+/// The on-screen keyboard as the save game select opens it (FUN_0037E4D8: heading `KB_EnterSaveName`, the name at
+/// most 8 characters (FUN_005861F8), shift off and not allowed, punctuation keys off (FUN_0037E808: +0x54 = 1)).
+struct NameKeyboard {
+    kb: keyboard::Keyboard,
+    look: keyboard::Look,
+    heading: String,
+    /// The heading's position (the menu's `KeyboardTitlePosX` / `Y`, FUN_00380D18 → vt+0x94).
+    heading_pos: (f32, f32),
+}
+
+impl NameKeyboard {
+    fn for_save(tune: &std::path::Path, lang: &'static str) -> NameKeyboard {
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("keyboard: {e:#}")).unwrap_or_default();
+        let menu = load("menusavegameselect.ui");
+        // FUN_00341DA8's keyboard: 10 columns, buffer 0x78, flags 0x66.
+        let mut kb = keyboard::Keyboard::new(10, 0x78, keyboard::DIGITS | keyboard::LETTERS | keyboard::PUNCT_C | keyboard::SIDE);
+        kb.no_punct = true;
+        kb.shift = false;
+        kb.shift_enabled = false;
+        kb.set_max_len(8);
+        kb.reset();
+        kb.set_text("");
+        let look = keyboard::Look::from_tune(&load("chatkeyboard.ui")).save_select((menu.f32("KeyboardPosX", 125.0), menu.f32("KeyboardPosY", 200.0)));
+        NameKeyboard { kb, look, heading: "KB_EnterSaveName".into(), heading_pos: (menu.f32("KeyboardTitlePosX", 65.0), menu.f32("KeyboardTitlePosY", 140.0)) }
+    }
+}
+
+/// The keyboard's sprites in the frame (FUN_00585290 with FUN_00584970 per key, then the heading FUN_00581550), in
+/// the 640 × 448 frame mapped onto `rect`.
+fn keyboard_sprites(
+    nk: &NameKeyboard,
+    (font, tex, (tw, th)): &(font::Font, mc3_render::ui::UiTexture, (f32, f32)),
+    heading_font: Option<&font::Font>,
+    strings: &strings::Strings,
+    (x0, y0, w, h): (f32, f32, f32, f32),
+) -> Vec<mc3_render::ui::Sprite> {
+    use mc3_render::ui::Sprite;
+    let (kb, look) = (&nk.kb, &nk.look);
+    let scale = look.text_scale;
+    let ks = look.key_space;
+    let mut out = Vec::new();
+    // +0x80: the height of `W` (FUN_002BD9F0) when unset (−1).
+    let hw = font.layout_box("W", 0.0, 0.0, scale, [1.0; 4], font::Align::Left, None).1 as i32 as f32;
+    let label = |k: &keyboard::Key| {
+        let t = if kb.shift { &k.upper } else { &k.lower };
+        if matches!(k.kind, keyboard::CHAR | keyboard::PUNCT) {
+            t.clone()
+        } else {
+            strings.get(t).to_string()
+        }
+    };
+    for r in 0..kb.rows {
+        let mut c = 0;
+        while c < kb.cols {
+            let Some(k) = kb.key_at(r, c) else {
+                c += 1;
+                continue;
+            };
+            let key = &kb.keys[k];
+            let kw = key.width.max(1) as f32;
+            let (bw, bh) = (ks * kw, hw + 6.0);
+            let bx = look.left + ks * c as f32 - (bw / (kw * 2.0)).trunc();
+            let by = look.top + ks * r as f32 - (bh / 2.0).trunc();
+            let color = keyboard::key_color(kb, k, look);
+            let [u0, v0, u1, v1] = keyboard::key_uv(key.width, kb.current() == Some(k));
+            out.push(Sprite::new(*tex, [bx, by, bw, bh], [u0 / tw, v0 / th, u1 / tw, v1 / th], color));
+            let text = label(key);
+            let (mw, mh) = font.layout_box(&text, 0.0, 0.0, scale, color, font::Align::Left, None);
+            let cx = look.text_left + bx + (bw / 2.0).trunc() - ((mw as i32 / 2) + 6) as f32;
+            let cy = look.text_top + by + (bh / 2.0).trunc() - (mh as i32 / 2) as f32;
+            font.layout_box(&text, cx, cy, scale, color, font::Align::Left, Some(&mut out));
+            c += key.width.max(1) as usize;
+        }
+    }
+    // The text field: the wide part across the columns below the rows, two `W` heights + 5 tall; red (225, 20, 20)
+    // once the text is at its limit, else the key colour.
+    let fx = look.left - (ks / 2.0).trunc();
+    let fy = look.top + kb.rows as f32 * ks;
+    let full = kb.text.chars().count() == kb.max_len;
+    let fc = if full { [225.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, look.key_color[3]] } else { look.key_color };
+    out.push(Sprite::new(*tex, [fx, fy, ks * kb.cols as f32, 2.0 * hw + 5.0], [1.0 / tw, 48.0 / th, 160.0 / tw, 23.0 / th], fc));
+    font.layout_box(&kb.text, fx + 10.0, fy + 3.0, scale, look.select_color, font::Align::Left, Some(&mut out));
+    if kb.blink < 30 {
+        font.layout_box("|", fx + 10.0, fy + 3.0, scale, look.select_color, font::Align::Left, Some(&mut out));
+    }
+    // The heading (FUN_00581550 at rest): a shadow 4 left and 5 up in (0, 0, 0, 0.22), then the text in (0.55, 0.41,
+    // 0.22, 1), `smallspace` at scale 1.
+    if let Some(hf) = heading_font {
+        let t = strings.get(&nk.heading);
+        let (hx, hy) = nk.heading_pos;
+        hf.layout_box(t, hx - 4.0, hy - 5.0, 1.0, [0.0, 0.0, 0.0, 0.22], font::Align::Left, Some(&mut out));
+        hf.layout_box(t, hx, hy, 1.0, [0.55, 0.41, 0.22, 1.0], font::Align::Left, Some(&mut out));
+    }
+    let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
+    for s in &mut out {
+        s.dst[0] = x0 + s.dst[0] * fx;
+        s.dst[2] *= fx;
+        s.dst[1] = y0 + s.dst[1] * fy;
+        s.dst[3] *= fy;
+    }
+    out
 }
 
 /// `--profile NAME`'s save: loaded from the saves folder, or a new one written there (as the settings file is).
@@ -5919,6 +6059,8 @@ struct App {
     /// After unpausing, the pause screen's movie and the time left before the screen deactivates.
     pause_closing: Option<(Paused, f32)>,
     pause_font: Option<font::Font>,
+    /// Characters typed while the name keyboard is up (its typed-character path, keyboard::Keyboard::typed).
+    typed: Vec<char>,
     menu_prev_pad: u32,
 }
 
@@ -6346,7 +6488,14 @@ impl App {
             }
             (None, _) if t.saves.is_some() => {
                 let s = t.saves.as_mut().unwrap();
-                pause_layers(&mut g.ui, &g.device, &g.queue, s, self.pause_font.as_ref(), &self.game.strings, rect, true)
+                let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, s, self.pause_font.as_ref(), &self.game.strings, rect, t.kb.is_none());
+                match (&mut t.kb, &t.kb_assets) {
+                    (Some(nk), Some(assets)) => {
+                        nk.kb.blink = (nk.kb.blink + 1) % 61;
+                        (tri, keyboard_sprites(nk, assets, self.pause_font.as_ref(), &self.game.strings, rect))
+                    }
+                    _ => (tri, rows),
+                }
             }
             (Some(m), _) => pause_layers(&mut g.ui, &g.device, &g.queue, m, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some(p)) => (flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, rect), Vec::new()),
@@ -6530,6 +6679,10 @@ impl App {
     /// then screen 0x14), `IO_ContinueNoSave` goes on without one (FUN_0037E230, state 0x0E, screen 0x14), and
     /// `SS_CreateNewSavegame` opens the name keyboard (screen 0x11, not ported yet).
     fn update_save_select(&mut self, pressed: u32, dt: f32) {
+        if self.title.as_ref().is_some_and(|t| t.kb.is_some()) {
+            self.update_name_keyboard(pressed, dt);
+            return;
+        }
         let Some(t) = &mut self.title else { return };
         let Some(s) = &mut t.saves else { return };
         if pressed & 0x1000 != 0 {
@@ -6560,9 +6713,84 @@ impl App {
                 self.game.save = None;
                 self.open_main_menu();
             }
-            Some(pause::Action::NewSave) => log::info!("save game select: the name keyboard (screen 0x11, KB_EnterSaveName) is not ported yet"),
+            Some(pause::Action::NewSave) => self.open_name_keyboard(),
             _ => {}
         }
+    }
+
+    /// FUN_0037E4D8: the name keyboard (screen 0x11) over the save game select, the movie at `MenuOptionScreen` 5
+    /// (FUN_0037EBC8 while screen 0x11 is up).
+    fn open_name_keyboard(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let tune = std::path::PathBuf::from(tune);
+        let lang = self.args.settings.lang();
+        let Some(t) = &mut self.title else { return };
+        if t.kb_assets.is_none() {
+            if let Some(g) = &mut self.gfx {
+                let fonts = self.game.scene_dir.join("strings").join("fonts");
+                let png = tune.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture").join("ui_keyboardparts.png")).unwrap_or_default();
+                let assets = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "chat").and_then(|f| {
+                    let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+                    let (w, h) = img.dimensions();
+                    Ok((f, g.ui.add_texture(&g.device, &g.queue, w, h, &img), (w as f32, h as f32)))
+                });
+                t.kb_assets = assets.map_err(|e| log::warn!("keyboard: {e:#}")).ok();
+            }
+        }
+        log::info!("save game select: name keyboard");
+        t.kb = Some(NameKeyboard::for_save(&tune, lang));
+        if let Some(s) = &mut t.saves {
+            s.option_screen = 5;
+        }
+    }
+
+    /// One frame of the name keyboard: the pad (keyboard::Keyboard::pad) and typed characters; accept trims the name
+    /// (FUN_00586110) and makes it the profile (FUN_004BB7C0 on the options' +0x2E8, the card write FUN_00575AB8,
+    /// then screen 0x14); cancel goes back to the list. A name whose file exists already is refused (the PS2's
+    /// duplicate check, `KB_Duplicate_Name`, is not traced: nothing is overwritten).
+    fn update_name_keyboard(&mut self, pressed: u32, dt: f32) {
+        let typed: Vec<char> = std::mem::take(&mut self.typed);
+        let Some(t) = &mut self.title else { return };
+        if let Some(s) = &mut t.saves {
+            s.step(dt, 0);
+        }
+        let Some(nk) = &mut t.kb else { return };
+        nk.kb.pad(pressed);
+        for c in typed {
+            nk.kb.typed(c);
+        }
+        if nk.kb.cancelled {
+            log::info!("name keyboard: cancelled");
+            t.kb = None;
+            if let Some(s) = &mut t.saves {
+                s.option_screen = frontend::SAVE_SELECT_OPTION_SCREEN;
+            }
+            t.prev_pad = u32::MAX;
+            return;
+        }
+        if !nk.kb.accepted {
+            return;
+        }
+        nk.kb.accepted = false;
+        let name = nk.kb.text.trim_matches(' ').to_string();
+        let Some(dir) = save::Save::dir() else {
+            log::warn!("name keyboard: no per-user folder");
+            return;
+        };
+        let path = save::Save::file(&dir, &name);
+        if path.exists() {
+            log::warn!("name keyboard: a save named {name} exists already ({})", path.display());
+            return;
+        }
+        let s = save::Save::new(&name);
+        if let Err(e) = s.store(&path) {
+            log::warn!("name keyboard: {e:#}");
+            return;
+        }
+        log::info!("name keyboard: new save {name} ({})", path.display());
+        t.kb = None;
+        self.game.save = Some(s);
+        self.open_main_menu();
     }
 
     fn update_title(&mut self) {
@@ -6871,6 +7099,31 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                // The name keyboard takes the keys while it is up: characters through its typed path (FUN_00583F10:
+                // Backspace 8, Enter 10, Escape 27), the arrows as up / down / left / right (hudKeyboardInput's
+                // PC keys DIK 0xC8 / 0xD0 / 0xCB / 0xCD, slots 4..7).
+                if event.state == ElementState::Pressed && self.title.as_ref().is_some_and(|t| t.kb.is_some()) {
+                    let arrow = match event.physical_key {
+                        PhysicalKey::Code(KeyCode::ArrowUp) => 0x1000,
+                        PhysicalKey::Code(KeyCode::ArrowDown) => 0x4000,
+                        PhysicalKey::Code(KeyCode::ArrowLeft) => 0x8000,
+                        PhysicalKey::Code(KeyCode::ArrowRight) => 0x2000,
+                        _ => 0,
+                    };
+                    if let Some(nk) = self.title.as_mut().and_then(|t| t.kb.as_mut()) {
+                        if arrow != 0 {
+                            nk.kb.pad(arrow);
+                        }
+                    }
+                    match event.physical_key {
+                        PhysicalKey::Code(KeyCode::Backspace) => self.typed.push('\u{8}'),
+                        PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => self.typed.push('\n'),
+                        PhysicalKey::Code(KeyCode::Escape) => self.typed.push('\u{1b}'),
+                        _ if arrow == 0 => self.typed.extend(event.text.as_deref().unwrap_or("").chars().filter(|c| !c.is_control())),
+                        _ => {}
+                    }
+                    return;
+                }
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let opening = code == KeyCode::Backquote && !event.repeat;
                     if self.movie.is_none() && event.state == ElementState::Pressed && (self.console.open || opening) {
@@ -7978,7 +8231,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
