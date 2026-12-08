@@ -9079,8 +9079,9 @@ impl App {
         }
     }
 
-    /// The front end's music (audio.md "Front-end music"): entering the front end (FUN_001BE628, music event 2)
-    /// starts the `frontend` list, leaving it (FUN_001BE9A0, event 3) stops it; here the front end is the title and
+    /// The front end's sounds (audio.md "Front-end, garage and race-editor music", "Event slots"): entering the front
+    /// end (FUN_001BE628) starts the `Frontend` mix event and the `frontend` music list, leaving it (FUN_001BE9A0)
+    /// stops both; here the front end is the title and
     /// its menus while no movie plays (a movie is its own app state, K-04).
     fn sync_front_end_music(&mut self) {
         let on = self.title.is_some() && self.movie.is_none() && self.loading.is_none();
@@ -9089,10 +9090,13 @@ impl App {
         }
         self.fe_music = on;
         if let Some(s) = &mut self.sound {
+            // FUN_001BE628 runs FUN_002078D8 before posting music event 2; FUN_001BE9A0 posts event 3 before FUN_00207980.
             if on {
+                s.front_end_sounds();
                 s.music_front_end();
             } else {
                 s.music_leave_list();
+                s.front_end_sounds_off();
             }
         }
     }

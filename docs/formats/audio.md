@@ -593,7 +593,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   The engine mixer keeps a mix group per voice (music 0, effects 2 by default; impacts 11, ability sounds 6;
   the opponents' engine / exhaust / turbo voices 3 at `OpponentCar.Volume` 0.78 × the SFX option 0.8) and
   scales its volume and pitch by the group's factors; the `InTheZone` / `Agro` / `Roar` events are started and ended
-  by the ability meter. The other six events and the remaining groups' sounds are not wired yet.
+  by the ability meter; PreRace, PostRace and Frontend are wired too (below). Speech and Explosion and the
+  remaining groups' sounds are not wired yet.
 - **Event slots and triggers** (FUN_00206880 start / FUN_002068D8 stop by index): 0 `InTheZone`, 1 `Agro`, 2 `Roar`
   (the ability meter); 3 `PreRace` (FUN_002D0170(x, on), which also sets DAT_0061624C: on from FUN_004031D0, off
   from FUN_00403450, both called per opponent racer by the opponent AI FUN_00402248); 4 `PostRace` (started by the
@@ -601,7 +602,17 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   switches to the race-over playlist, won +0x28 / lost +0x30, and nothing stops the event); 5 `Frontend` (0x1A6024,
   0x207928 / 0x2079D4); 6 `Garage` (0x207768 / 0x2078B8, 0x3256C0 / 0x325900); 7 `Speech` (the speech code 0x1B8974..
   0x1BAB98, stopped at 0x1B9BA0); 8 `Explosion` (0x5166C8 / 0x5166F0, player code). PreRace is ported with the
-  opponents, PostRace with the race-over music (GU-05); the rest wait on the front end, speech and the wreck.
+  opponents, PostRace with the race-over music (GU-05); Speech and Explosion wait on the speech and the wreck.
+  `Frontend` (traced 2026-12-08): FUN_002078D8, called by the front end's entry FUN_001BE628, does nothing while the
+  manager's +0x70 is set; else it builds the front end's sound object (+0x6C), sets +0x70, starts event 5 and loads the
+  bank `Hud_MC3_FE` (0x63F179, FUN_002081A8). FUN_00207980 (the leave FUN_001BE9A0, after music event 3) releases
+  +0x6C and the bank, clears +0x70 and stops event 5. The event has one group, 8 `Traffic`: volume 1 → 0.3 at 0.1 s →
+  0.009 at 0.2 s. The third start, 0x1A6024, is in FUN_001A5B08, the app state that sets the session mode
+  DAT_00619B00 = 3 (the race editor's test drive, G-07). `Garage`: FUN_00207700 (the garage entry FUN_001BE2B0)
+  does nothing while +0x70 is set; else DAT_00615710 = 1, event 6 starts and the garage banks (0x63F148, 0x63F157) and
+  the `culture` speech set load; FUN_00207838 (the leave) undoes them while DAT_00615710 is set. Its groups are 2, 5,
+  9 and 0. Ported: `GameAudio::front_end_sounds` / `_off` with the port's front end (`App::sync_front_end_music`,
+  the mixer updated there too), `garage_sounds` for C-01.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 

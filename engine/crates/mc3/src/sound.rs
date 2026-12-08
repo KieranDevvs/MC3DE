@@ -1424,6 +1424,10 @@ pub struct GameAudio {
     mix_events: Vec<crate::audio_mix::MixEvent>,
     /// The mix groups' last applied (volume, pitch).
     mix_state: [(f32, f32); 14],
+    /// Sound manager +0x70: the front end's sounds are loaded (FUN_002078D8 sets it, FUN_00207980 clears it).
+    fe_bank: bool,
+    /// DAT_00615710: the garage's sounds are loaded (FUN_00207700 / FUN_00207838).
+    garage_bank: bool,
     /// DAT_0061624C, the opponents' pre-race hold (`set_pre_race`).
     pre_race: bool,
     /// The opponents' car sounds (Opponent Car group), by opponent.
@@ -2006,7 +2010,8 @@ impl GameAudio {
         }
         let speech = Speech::new(root, city);
         // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
-        let mix_events = ["InTheZone", "Agro", "Roar", "PreRace", "PostRace"]
+        // The nine slots of FUN_00205EE0 in order (audio.md "Event slots and triggers").
+        let mix_events = ["InTheZone", "Agro", "Roar", "PreRace", "PostRace", "Frontend", "Garage", "Speech", "Explosion"]
             .iter()
             .map(|n| {
                 let path = root.join("tune").join("mix").join(format!("{}.audeventdata", n.to_lowercase()));
@@ -2018,7 +2023,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
@@ -2162,6 +2167,46 @@ impl GameAudio {
         self.music.enter_list(&self.audio, "frontend");
     }
 
+    /// FUN_002078D8, the front-end entry's sound set-up (FUN_001BE628): unless +0x70 is already set, the `Frontend`
+    /// mix event (5: group 8 `Traffic` down to 0.009 over 0.2 s) starts and the `Hud_MC3_FE` bank loads (the port
+    /// picks the bank by the front end, `App::update`).
+    pub fn front_end_sounds(&mut self) {
+        if !self.fe_bank {
+            self.fe_bank = true;
+            if let Some(e) = self.mix_events.get_mut(5) {
+                e.start();
+            }
+        }
+    }
+
+    /// FUN_00207980, the front-end leave's (FUN_001BE9A0): with +0x70 set, the bank goes, +0x70 = 0 and `Frontend`
+    /// ramps out.
+    pub fn front_end_sounds_off(&mut self) {
+        if self.fe_bank {
+            self.fe_bank = false;
+            if let Some(e) = self.mix_events.get_mut(5) {
+                e.stop();
+            }
+        }
+    }
+
+    /// FUN_00207700 (garage entry FUN_001BE2B0): unless +0x70 is set, DAT_00615710 = 1, the `Garage` mix event (6)
+    /// starts and the garage banks load; FUN_00207838 (leave) undoes it while DAT_00615710 is set.
+    #[allow(dead_code, reason = "the garage state comes with C-01")]
+    pub fn garage_sounds(&mut self, on: bool) {
+        if on && !self.fe_bank && !self.garage_bank {
+            self.garage_bank = true;
+            if let Some(e) = self.mix_events.get_mut(6) {
+                e.start();
+            }
+        } else if !on && self.garage_bank {
+            self.garage_bank = false;
+            if let Some(e) = self.mix_events.get_mut(6) {
+                e.stop();
+            }
+        }
+    }
+
     /// Music event 0 (the garage state's entry FUN_001BE2B0 → FUN_001ADC58): the `garage` list starts.
     #[allow(dead_code, reason = "the garage state comes with C-01")]
     pub fn music_garage(&mut self) {
@@ -2182,6 +2227,13 @@ impl GameAudio {
     /// The music manager's update alone (FUN_001ADEC8), for states without a race (the front end).
     pub fn update_music(&mut self, dt: f32) {
         self.music.update(&self.audio, dt);
+        self.update_mix(dt);
+    }
+
+    /// A mix group's current (volume, pitch) factors (tests).
+    #[cfg(test)]
+    pub fn mix_factors(&self, group: usize) -> (f32, f32) {
+        self.mix_state[group]
     }
 
     /// The current list's song count (tests).
@@ -2408,6 +2460,14 @@ impl GameAudio {
     }
 
     fn update_inner(&mut self, car: Option<CarSoundState>, dt: f32) {
+        self.update_mix(dt);
+        // The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
+        self.scream_accum += dt.clamp(0.0, 1.0) * scream::TICK_RATE as f32;
+        let whole = self.scream_accum.floor();
+        self.update_rest(car, dt, whole);
+    }
+
+    fn update_mix(&mut self, dt: f32) {
         // FUN_00206980: every event in state 0 / 1 advances (FUN_0020A0F8), then each group whose events report a
         // change takes the product of their factors times its base (1.0): volume clamped to 0..1 (FUN_002086E8), pitch
         // to 0..2 (FUN_00208720); a group nobody reports keeps its last values.
@@ -2431,9 +2491,9 @@ impl GameAudio {
             }
         }
         self.audio.set_mix(self.mix_state);
-        // The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
-        self.scream_accum += dt.clamp(0.0, 1.0) * scream::TICK_RATE as f32;
-        let whole = self.scream_accum.floor();
+    }
+
+    fn update_rest(&mut self, car: Option<CarSoundState>, dt: f32, whole: f32) {
         self.scream_accum -= whole;
         SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
         self.music.update(&self.audio, dt);
@@ -2591,6 +2651,29 @@ mod tests {
         a.music_leave_list();
         a.music_race_start();
         assert!(10 < a.music_list_len());
+    }
+
+    /// The front end's `Frontend` mix event (slot 5) takes group 8 (traffic) down to 0.009 by 0.2 s and back up
+    /// after the leave; the garage's event (slot 6) waits while the front end's sounds are loaded.
+    #[test]
+    fn front_end_mix_event() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
+        if !root.join("tune/mix/frontend.audeventdata").exists() {
+            return;
+        }
+        let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
+        a.front_end_sounds();
+        for _ in 0..30 {
+            a.update_mix(1.0 / 60.0);
+        }
+        assert!((a.mix_factors(8).0 - 0.009).abs() < 1e-3, "{:?}", a.mix_factors(8));
+        a.garage_sounds(true);
+        assert!(!a.garage_bank);
+        a.front_end_sounds_off();
+        for _ in 0..120 {
+            a.update_mix(1.0 / 60.0);
+        }
+        assert!(0.9 < a.mix_factors(8).0, "{:?}", a.mix_factors(8));
     }
 
     /// Every packed pool's traffic voice names resolve in its city's `Ambient_<letter>` bank and in `Ambient_L` (the

@@ -2175,9 +2175,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group
       factors are traced and ported, `mc3::audio_mix`, audio.md "Mix events"; the mixer now has the 14 groups and
       the ability events run (player car 2, impacts 11, HUD 6, music 0) and `PreRace` runs with the opponents
-      (held before the start → on, racing → off); open: the other five events, whose
-      triggers are traced but live in unported systems (PostRace is now ported with the race-over music, GU-05; Frontend /
-      Garage: the front end; Speech; Explosion: the wreck; audio.md "Event slots"), and the remaining groups' sounds)
+      (held before the start → on, racing → off); PostRace is ported with the race-over music (GU-05); Frontend
+      (2026-12-08) with the port's front end, ducking the traffic group, and Garage's start / stop wait for C-01
+      (`GameAudio::garage_sounds`), the race editor's Frontend start for G-07; open: Speech and Explosion (the wreck),
+      whose triggers live in unported systems (audio.md "Event slots"), and the remaining groups' sounds)
 
 ## 7. Engine — input and controls (`I`)
 
