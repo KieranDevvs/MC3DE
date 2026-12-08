@@ -254,6 +254,8 @@ struct Args {
     tuner: bool,
     /// `--pc-options` (with --main-menu --options and --shot): the PC options screen (a port addition).
     pc_options: bool,
+    /// `--key-config` (with --main-menu --options and --shot): the keyboard screen (a port addition).
+    key_config: bool,
     /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
     laps: Option<i32>,
     /// `--last-man-out`: the set-up's Last Man Out (+0x46, MenuCustomRaceType's `RO_LastManOut`), copied to the
@@ -353,6 +355,7 @@ fn parse_args() -> Result<Args> {
         grip: None,
         tuner: false,
         pc_options: false,
+        key_config: false,
         last_man_out: false,
         point_limit: None,
         traffic: None,
@@ -423,6 +426,7 @@ fn parse_args() -> Result<Args> {
             "--options" => out.options = true,
             "--tuner" => out.tuner = true,
             "--pc-options" => out.pc_options = true,
+            "--key-config" => out.key_config = true,
             "--audio-options" => out.audio_options = true,
             "--credits" => out.credits = true,
             "--ctrl-config" => out.ctrl_config = true,
@@ -5470,6 +5474,15 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.audio_options {
                 menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.key_config {
+                let tune = std::path::Path::new(&tune);
+                menu = Paused::front_end_screen(tune, args.settings.lang(), "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some("KEYBOARD"));
+                menu.menu = Paused::ctrl_config_menu(tune, false, args.settings.lang());
+                let mut map = keyboard_map_file(args).unwrap_or_default();
+                map.rebind(&args.settings.key_bindings);
+                menu.menu.set_items(frontend::key_config_items(&map));
+                menu.menu.select_first();
+            }
             if args.pc_options {
                 menu = Paused::pc_options(std::path::Path::new(&tune), args.settings.lang(), &args.settings);
             }
@@ -5936,6 +5949,9 @@ struct Title {
     cheat_timer: f32,
     /// MenuCtrlConfig's state while it is the options link.
     ctrl: Option<CtrlConfig>,
+    /// The keyboard screen's state while it is the options link (a port addition): the action waiting for a key,
+    /// and the time before the list takes input again.
+    keys_cfg: Option<(Option<usize>, f32)>,
     /// The main menu once a save (or none) was chosen.
     menu: Option<Paused>,
     /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
@@ -5970,7 +5986,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, cursor: None }
+        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, cursor: None }
     }
 }
 
@@ -8375,6 +8391,10 @@ impl App {
     /// One MenuGeneral update (MenuSimple's events FUN_003802C0): up / down move, triangle goes back to the main menu
     /// (FUN_0033A270(0)), cross on an entry switches to its screen (FUN_00339D58), none of which is ported yet.
     fn update_options(&mut self, pressed: u32, dt: f32) {
+        if self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some() && t.options_link.is_some()) {
+            self.update_key_config(pressed, dt);
+            return;
+        }
         if self.title.as_ref().is_some_and(|t| t.ctrl.is_some() && t.options_link.is_some()) {
             self.update_ctrl_config(pressed, dt);
             return;
@@ -8530,6 +8550,7 @@ impl App {
                         t.options_link = Some(Paused::pc_options(std::path::Path::new(&tune), lang, &self.args.settings));
                     }
                 }
+                Some(pause::Action::Screen(frontend::KEY_CONFIG_SCREEN)) => self.open_key_config(),
                 Some(pause::Action::Screen(0x32)) => self.open_cheat_codes(),
                 Some(pause::Action::Screen(0x0C)) => self.open_ctrl_config(),
                 Some(pause::Action::Screen(0x42)) => {
@@ -8553,6 +8574,102 @@ impl App {
 
     /// MenuGeneral's `CM_Controller_Config` (FUN_00339D58(0x0C)): MenuCtrlConfig over the profile's map (the
     /// `pad_bindings` setting, else the `pad_scheme` preset; FUN_0050AEC0 copies it to the working map).
+    fn open_key_config(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone().map(std::path::PathBuf::from) else { return };
+        log::info!("options: keyboard config");
+        let lang = self.args.settings.lang();
+        let mut screen = Paused::front_end_screen(&tune, lang, "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some("KEYBOARD"));
+        screen.menu = Paused::ctrl_config_menu(&tune, false, lang);
+        screen.menu.set_items(frontend::key_config_items(self.input.keyboard_map()));
+        screen.menu.select_first();
+        if let Some(player) = &mut screen.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        if let Some(t) = &mut self.title {
+            t.options_link = Some(screen);
+            t.keys_cfg = Some((None, 0.3));
+        }
+    }
+
+    /// One keyboard screen update (a port addition, frontend.md "PC keyboard and mouse"): up / down move, cross on
+    /// `Load: PC Default` drops the settings' `key_bindings` and takes the game's map again, cross on an action waits
+    /// for a key (`key_config_capture`), triangle saves the settings and goes back.
+    fn update_key_config(&mut self, pressed: u32, dt: f32) {
+        let Some(t) = &mut self.title else { return };
+        let (Some((capture, wait)), Some(a)) = (&mut t.keys_cfg, &mut t.options_link) else { return };
+        a.step(dt, 0);
+        if capture.is_some() {
+            return;
+        }
+        if *wait > 0.0 {
+            *wait -= dt;
+            return;
+        }
+        if pressed & 0x1000 != 0 {
+            a.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            a.menu.down();
+        }
+        if pressed & 0x10 != 0 {
+            t.keys_cfg = None;
+            t.options_link = None;
+            self.args.settings.save();
+            return;
+        }
+        // Square (the screen's `..Clear Control` prompt; Delete on the keyboard) leaves the action without keys.
+        if pressed & 0x80 != 0
+            && let Some(pause::Action::KeyAction(i)) = a.menu.action()
+        {
+            let action = controlmap::ACTIONS[i as usize];
+            log::info!("keyboard config: {action} cleared");
+            self.args.settings.key_bindings.insert(action.to_string(), Vec::new());
+            let mut map = self.input.keyboard_map().clone();
+            map.actions.insert(action.to_string(), Vec::new());
+            a.menu.set_items(frontend::key_config_items(&map));
+            self.input.set_keyboard_map(map);
+            return;
+        }
+        if pressed & 0x40 == 0 {
+            return;
+        }
+        match a.menu.action() {
+            Some(pause::Action::KeyAction(i)) => {
+                log::info!("keyboard config: waiting for a key for {}", controlmap::ACTIONS[i as usize]);
+                *capture = Some(i as usize);
+            }
+            Some(pause::Action::KeyReset) => {
+                log::info!("keyboard config: the PC map's keys");
+                self.args.settings.key_bindings.clear();
+                let map = keyboard_map_file(&self.args).unwrap_or_default();
+                a.menu.set_items(frontend::key_config_items(&map));
+                self.input.set_keyboard_map(map);
+            }
+            _ => {}
+        }
+    }
+
+    /// The key pressed while the keyboard screen waits: Escape cancels, a key the PC maps can name
+    /// (`controlmap::key_by_name`) becomes the action's only key, in the map and the settings' `key_bindings`.
+    fn key_config_capture(&mut self, code: KeyCode) {
+        let Some(t) = &mut self.title else { return };
+        let (Some((capture, wait)), Some(a)) = (&mut t.keys_cfg, &mut t.options_link) else { return };
+        let Some(i) = capture.take() else { return };
+        *wait = 0.3;
+        let name = format!("{code:?}");
+        if code == KeyCode::Escape || controlmap::key_by_name(&name).is_none() {
+            log::info!("keyboard config: {name} not taken");
+            return;
+        }
+        let action = controlmap::ACTIONS[i];
+        log::info!("keyboard config: {action} = {name}");
+        self.args.settings.key_bindings.insert(action.to_string(), vec![name]);
+        let mut map = self.input.keyboard_map().clone();
+        map.actions.insert(action.to_string(), vec![code]);
+        a.menu.set_items(frontend::key_config_items(&map));
+        self.input.set_keyboard_map(map);
+    }
+
     fn open_ctrl_config(&mut self) {
         let Some(tune) = self.game.tune_dir.clone() else { return };
         let tune = std::path::PathBuf::from(tune);
@@ -9529,6 +9646,24 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                // On the keyboard screen Delete is square (clear the action's keys).
+                if event.state == ElementState::Pressed
+                    && event.physical_key == PhysicalKey::Code(KeyCode::Delete)
+                    && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_none()))
+                {
+                    self.update_key_config(0x80, 0.0);
+                    return;
+                }
+                // The keyboard screen waiting for a key takes the next press.
+                if event.state == ElementState::Pressed
+                    && !event.repeat
+                    && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_some()))
+                {
+                    if let PhysicalKey::Code(code) = event.physical_key {
+                        self.key_config_capture(code);
+                    }
+                    return;
+                }
                 // The name keyboard takes the keys while it is up: characters through its typed path (FUN_00583F10:
                 // Backspace 8, Enter 10, Escape 27), the arrows as up / down / left / right (hudKeyboardInput's
                 // PC keys DIK 0xC8 / 0xD0 / 0xCB / 0xCD, slots 4..7).
@@ -10507,6 +10642,15 @@ fn player_carcfg_result(args: &Args) -> Option<Result<Tune>> {
     Some(Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg"))))
 }
 
+/// The game's PC keyboard map (`<audio>/tune/controller/pc_controls_keyboard_only.map`), without the settings'
+/// `key_bindings`.
+fn keyboard_map_file(args: &Args) -> Option<controlmap::KeyboardMap> {
+    let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+    let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
+    controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
+}
+
 fn player_carcfg(args: &Args) -> Option<Tune> {
     player_carcfg_result(args)?.ok()
 }
@@ -10621,10 +10765,7 @@ fn main() -> Result<()> {
     let loading = Loading::start(&args, legal, false);
     let game = Game::base(&args, Scene::default());
     let keymap = {
-        let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
-        let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
-        let mut map = controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok();
+        let mut map = keyboard_map_file(&args);
         if !args.settings.key_bindings.is_empty() {
             let m = map.get_or_insert_with(Default::default);
             for problem in m.rebind(&args.settings.key_bindings) {

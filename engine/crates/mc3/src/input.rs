@@ -41,6 +41,15 @@ pub struct Input {
 impl Input {
     /// Sets the Steering Sensitivity g (the options screen).
     /// The pad map after the controller screen saves it (FUN_0050B428 rebinds the player's controller).
+    /// The PC keyboard map in use (the game's file with the settings' `key_bindings`).
+    pub fn keyboard_map(&self) -> &KeyboardMap {
+        &self.map
+    }
+
+    pub fn set_keyboard_map(&mut self, m: KeyboardMap) {
+        self.map = m;
+    }
+
     pub fn set_pad_map(&mut self, m: PadMap) {
         self.pad_map = Some(m);
     }

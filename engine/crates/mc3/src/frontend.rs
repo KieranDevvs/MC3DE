@@ -192,6 +192,36 @@ pub fn options_items(pal: bool) -> Vec<Item> {
     push("CM_Credits", 0x42);
     // A port addition after the game's lines (U-09 / PC-03): the PC options screen (`PC_OPTIONS_SCREEN`).
     push("PC Options", PC_OPTIONS_SCREEN);
+    push("Keyboard Config", KEY_CONFIG_SCREEN);
+    v
+}
+
+/// The keyboard screen's number (a port addition; unused by the game).
+pub const KEY_CONFIG_SCREEN: u8 = 0xF1;
+
+/// A key's name on the keyboard screen: winit's `KeyCode` name without the `Key` / `Digit` / `Arrow` prefixes.
+pub fn key_label(k: winit::keyboard::KeyCode) -> String {
+    let n = format!("{k:?}");
+    for p in ["Key", "Digit", "Arrow"] {
+        if let Some(r) = n.strip_prefix(p) {
+            return r.to_string();
+        }
+    }
+    n
+}
+
+/// The keyboard screen (a port addition, U-09): `Load: PC Default` (the game's `pc_controls_keyboard_only.map`
+/// without the settings' `key_bindings`), then each action of the PC map with its keys, laid out as the
+/// controller screen's two columns. Cross on an action takes the next key.
+pub fn key_config_items(map: &crate::controlmap::KeyboardMap) -> Vec<Item> {
+    let mut v = vec![
+        Item { label: "Load: PC Default".into(), value: false, action: Action::KeyReset },
+        Item { label: "Controls".into(), value: false, action: Action::Header },
+    ];
+    for (i, a) in crate::controlmap::ACTIONS.iter().enumerate() {
+        let keys: Vec<String> = map.keys(a).iter().map(|&k| key_label(k)).collect();
+        v.push(Item { label: format!("{a}{}{}", crate::pause::TAB, keys.join(" / ")).into(), value: false, action: Action::KeyAction(i as u8) });
+    }
     v
 }
 
@@ -1408,8 +1438,8 @@ mod tests {
     #[test]
     fn options_links() {
         let v = options_items(true);
-        assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42, PC_OPTIONS_SCREEN].map(Action::Screen));
-        assert_eq!(options_items(false).len(), 8);
+        assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42, PC_OPTIONS_SCREEN, KEY_CONFIG_SCREEN].map(Action::Screen));
+        assert_eq!(options_items(false).len(), 9);
     }
 
     #[test]
@@ -1635,7 +1665,14 @@ mod tests {
             pc_option_step(&mut s, 0, 1);
         }
         assert_eq!(s.width, 3840);
-        assert_eq!(options_items(false).last().map(|i| i.action), Some(Action::Screen(PC_OPTIONS_SCREEN)));
+        assert_eq!(key_label(winit::keyboard::KeyCode::KeyW), "W");
+        assert_eq!(key_label(winit::keyboard::KeyCode::ArrowUp), "Up");
+        assert_eq!(key_label(winit::keyboard::KeyCode::Space), "Space");
+        let mut m = crate::controlmap::KeyboardMap::default();
+        m.actions.insert("GAS".into(), vec![winit::keyboard::KeyCode::KeyW, winit::keyboard::KeyCode::ArrowUp]);
+        let items = key_config_items(&m);
+        assert_eq!(items.len(), 2 + crate::controlmap::ACTIONS.len());
+        assert_eq!(items[4].label, format!("GAS{}W / Up", crate::pause::TAB));
     }
 
     #[test]

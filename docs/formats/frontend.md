@@ -1134,6 +1134,13 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
   steering and manual gearbox (`frontend::pc_options_items` / `pc_option_step`, scales in 0.25 steps), then a note
   line. It shows eight rows at a time and scrolls. The values are saved on back and apply at the next start. The
   labels are English: the game's string tables have none for them, and its font has no `%`.
+- **Keyboard config.** A second port line, `Keyboard Config` (screen 0xF1), opens the keyboard's bindings on the
+  controller screen's layout (`menuctrlconfig.ui`, `ControllerConfigList`, heading `KEYBOARD`):
+  - `Load: PC Default` drops the settings' `key_bindings` and takes `pc_controls_keyboard_only.map` again.
+  - Each action of the PC map (`controlmap::ACTIONS`) shows its keys (`frontend::key_label`).
+  - Cross on an action waits for the next key press. A key the DirectInput maps can name becomes the action's only
+    key; Escape or an unnamed key cancels. Square or Delete clears the action.
+  - Triangle saves `key_bindings` to `settings.json`. The changes apply at once.
 
 ## Menu sounds
 

@@ -63,6 +63,10 @@ pub enum Action {
     SoundMode,
     /// MenuAudio's in-race music channel line (FUN_00384338 → FUN_001AD8E8).
     MusicChannel,
+    /// The keyboard screen's lines (a port addition, frontend::key_config_items): the PC map's reset, and an action
+    /// (its index in `controlmap::ACTIONS`).
+    KeyReset,
+    KeyAction(u8),
     /// The PC options screen's lines (a port addition, frontend::pc_options_items).
     PcOption(u8),
     /// MenuIGTune's lines (frontend::ig_tune_items): 0..2 the sliders, 3 reset, 4 test, 5 exit.

@@ -2596,7 +2596,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - PC options screen (2026-12-08): MenuGeneral's port line `PC Options` (screen 0xF0) with the graphics,
         HUD aspect, mouse steering and gearbox settings (frontend.md "PC keyboard and mouse"; applied at the next
         start).
-      - Open: keyboard rebinding in the game (the keys are `settings.json`'s `key_bindings` only).
+      - Keyboard rebinding (2026-12-08): MenuGeneral's port line `Keyboard Config` (screen 0xF1) on the controller
+        screen's layout: `Load: PC Default`, then each PC map action with its keys; cross waits for a key (Escape
+        cancels), square / Delete clears, triangle saves `key_bindings` (`App::update_key_config`).
+      - Open: a live run of the mouse and the keyboard screen in the windowed game (checked headless and by unit
+        tests only).
 
 ## 14. Cameras, cutscenes and video (`K`)
 
