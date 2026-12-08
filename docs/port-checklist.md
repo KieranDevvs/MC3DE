@@ -2470,7 +2470,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19) (from X-13: drive `career_root::Career` from the game: the cruise and race entries, the race session reading
       `Career::session` (DAT_00619B14) for its opponents, cops, starter and autocross slots, the results into
-      `Career::event`, `teardown` after movies and races, and the play time for `ghTP`)
+      `Career::event`, `teardown` after movies and races, and the play time for `ghTP`) (2026-12-08: MenuCareer's
+      Continue drives the root, frontend.md "Career menu": the movies it asks for play and report `movie_done`, its
+      race loads from `Career::session`'s race, time, weather and racer slots, its cruise loads the city; tested by
+      `continue_plays_the_start_movies_then_the_first_race` and a live run to CareerStart's race. Open: the race
+      results into `Career::event` and `teardown` after races, the session's cops / starter / nitro / autocross
+      fields (the race still takes the arcade difficulty preset), the career loading screen, races picked while
+      cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01), the save written back (S-01))
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
@@ -2479,16 +2485,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
 - [ ] G-07 Race editor
-- [ ] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
-      (traced 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
+- [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
+      (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`
       (progress.md), the knowledge-base bytes `AutoXTutorialPlayed` +0xC8F / `TournamentTutorialPlayed` +0xC90 (the
       `Tutorial/Tautocro` / `Tutorial/Ttourna` sequence entries skipped once seen, FUN_004A8E60) and the texture
       `hud_tutorial_small` (a navsys map image the HUD set-up FUN_0026E3A0 binds outside Tokyo, not a prompt). The
       tutorial movies are `video/TUTORIAL/*.pss` (K-04 plays them) with `tune/subtitle/tutorial/*.csv`, started by
       the career's `Movie` tasks (`taskdata/movie.*tutorial`: burnout, customization, movers, usercam, sst,
-      moviefirstordered) through FUN_004C0540, `taskmgr::Root::movie` → `Effect::Movie`. Open: the game loop does
-      not run the career's task manager yet, so nothing consumes `Effect::Movie` (G-04); the subtitles are L-03.)
+      moviefirstordered) through FUN_004C0540, `taskmgr::Root::movie` → `Effect::Movie`, which the career's Continue
+      now plays (G-04). Moved on: the movie tasks' triggers that read the player's car while cruising (`World::car`)
+      go with G-04's cruise, the subtitles to L-03.)
 - [x] G-09 Pause menu, restart, quit, retries: closed 2026-12-07. Traced (frontend.md "Pause", "The list class"):
       RacePauseMenu FUN_00338E58 with its `pause.swf` handshake, MenuPause's pad events FUN_00357960, the item list
       FUN_00358BF0 with every entry's label and condition, the race-flags object, the list class and the action

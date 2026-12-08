@@ -631,6 +631,49 @@ mod tests {
         assert!(c.out.contains(&Effect::Cruise(0)));
     }
 
+    /// MenuCareer's Continue (FUN_003496C8 → FUN_004C0898, FUN_004C0270, FUN_004BFB88, FUN_004C00D0) as the game's
+    /// `career_continue` drives it, each movie played to its end (`teardown`, `movie_done`, the update, `leave`);
+    /// gives the states left and the movies asked for.
+    fn continue_in(c: &mut Career, city: i32) -> (Vec<i32>, Vec<String>) {
+        c.root.reset();
+        let (kb, root) = (&mut c.kb, &mut c.root);
+        root.cruise(kb, city);
+        c.update();
+        c.leave();
+        let (mut states, mut movies) = (Vec::new(), Vec::new());
+        for _ in 0..8 {
+            states.push(c.root.left_state);
+            movies.extend(std::mem::take(&mut c.out).into_iter().filter_map(|e| if let Effect::Movie(m) = e { Some(m) } else { None }));
+            if c.root.left_state != 5 {
+                break;
+            }
+            c.teardown();
+            c.movie_done();
+            c.update();
+            c.leave();
+        }
+        (states, movies)
+    }
+
+    /// A new career with a car: the first Continue plays the story intro and the customisation tutorial, then asks
+    /// for the garage; the next plays the order-check tutorial and starts CareerStart's race (San Diego's race 1,
+    /// three hookman cars, at midnight).
+    #[test]
+    fn continue_plays_the_start_movies_then_the_first_race() {
+        let Some(mut c) = career() else { return };
+        c.world.owned_cars = 1;
+        let (states, movies) = continue_in(&mut c, 0);
+        assert_eq!(states, [5, 5, 7]);
+        assert_eq!(movies, ["Story/Sgameint", "Tutorial/Tcustom"]);
+        let (states, movies) = continue_in(&mut c, 0);
+        assert_eq!(states, [5, 4]);
+        assert_eq!(movies, ["Tutorial/Tordchek"]);
+        let s = c.session.as_ref().unwrap();
+        assert_eq!((s.city, s.race, s.time, s.weather), (0, 1, 1, 0));
+        let configs: Vec<_> = s.slots.iter().flatten().map(|x| x.config.as_str()).collect();
+        assert_eq!(configs, ["hookman_sd_Culture_1_part_1", "hookman_sd_Luxury_1_part_1", "hookman_sd_Muscle_1_part_1"]);
+    }
+
     /// FUN_004CD108 for an arcade race: the mediator picks at most the asked count, all of a chosen car when one is.
     #[test]
     fn arcade_setup_fills_the_slots() {

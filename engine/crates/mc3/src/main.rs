@@ -8103,6 +8103,10 @@ struct App {
     menu_cursor_at: Option<(f32, f32)>,
     /// MenuCtrlConfig over the pause (the in-race Options' `CM_Controller_Config`).
     race_ctrl: Option<CtrlConfig>,
+    /// The career root DAT_00619E00 (G-04), kept across the reloads its races and cruises make.
+    career: Option<career_root::Career>,
+    /// A movie the career root asked for is queued or playing (its end goes to `Career::movie_done`).
+    career_movie: bool,
 }
 
 /// The pause menu on screen: the item list and the `pause.swf` background.
@@ -8227,6 +8231,10 @@ impl App {
 
     fn update(&mut self) {
         self.run_input_script();
+        if !self.movie_active() && self.career_movie && self.movie_queue.is_empty() {
+            self.career_movie = false;
+            self.career_movie_done();
+        }
         if self.movie_active() {
             // FUN_00364A90: the pad word against last update's, plus the keyboard (Enter = start, Space = cross).
             let pad = self.input.pad_buttons();
@@ -9163,9 +9171,9 @@ impl App {
         if pressed & 0x40 != 0 {
             match c.screen.menu.action() {
                 Some(pause::Action::CareerContinue) => {
-                    log::info!("career menu: continue in city {} (the session starts)", c.ctx.city);
-                    self.title = None;
-                    self.last = Instant::now();
+                    let city = if c.ctx.tokyo { 3 } else { c.ctx.city as i32 };
+                    log::info!("career menu: continue in city {city}");
+                    self.career_continue(city);
                 }
                 Some(pause::Action::EnterNickname) => self.open_nickname(),
                 Some(pause::Action::StatsDisplay) => match StatsMenu::open(&self.args, &mut self.game) {
@@ -9175,6 +9183,154 @@ impl App {
                 a => log::info!("career menu: {a:?} is not ported yet"),
             }
         }
+    }
+
+    /// MenuCareer's Continue (FUN_003496C8) past the menu: the career city set and the career started in it
+    /// (FUN_004C0270(career +0x50)) through FUN_004C0898 (the root reset), FUN_004BFB88 (the update) and FUN_004C00D0
+    /// (the root left for the game state it asked for, `career_next`). The career is made the first time (a fresh
+    /// one: the port keeps no career save yet, S-01; its seed the clock, as FUN_004BF768's). The garage start (no cars
+    /// with `GoToGarage` / `GarageAtCareerStart` retired, FUN_003498C8) and the cop-car help box wait on C-01; the
+    /// career is loaded from the profile's stream (`Save::career`) when it has one, and not yet written back.
+    fn career_continue(&mut self, city: i32) {
+        if self.career.is_none() {
+            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
+            match self.game.tune_dir.as_deref().map(|t| career_root::Career::load(std::path::Path::new(t), seed)) {
+                Some(Ok(mut c)) => {
+                    // FUN_004BF990: the profile's career stream, when it has one.
+                    if let Some(mut f) = self.game.save.as_ref().and_then(|s| s.career()) {
+                        c.load_save(&mut f, false);
+                    }
+                    self.career = Some(c);
+                }
+                Some(Err(e)) => log::warn!("career: {e:#}"),
+                None => log::warn!("career: no tune folder"),
+            }
+        }
+        let cars = self.game.save.as_ref().map_or(0, |s| s.garage().slots.len());
+        let Some(c) = &mut self.career else { return };
+        c.world.owned_cars = cars.min(30) as u8;
+        c.root.reset();
+        let (kb, root) = (&mut c.kb, &mut c.root);
+        root.cruise(kb, city);
+        c.update();
+        c.leave();
+        self.title = None;
+        self.last = Instant::now();
+        self.career_next();
+    }
+
+    /// The game state the career root left for (`Career::leave`, root +0x24; FUN_001A9780's switch): 5 its movie
+    /// (queued; its end is `career_movie_done`), 4 its race (`career_race`), 3 the cruise of its city
+    /// (`career_cruise`). The city menu (1) and the garage (7) are front-end screens not ported here (U-03 / C-01):
+    /// the front end comes back.
+    fn career_next(&mut self) {
+        let Some(c) = &mut self.career else { return };
+        let out = std::mem::take(&mut c.out);
+        let state = c.root.left_state;
+        log::info!("career: state {state}, {out:?}");
+        match state {
+            5 => {
+                let Some(name) = out.iter().rev().find_map(|e| if let taskmgr::Effect::Movie(n) = e { Some(n.clone()) } else { None }) else { return };
+                self.movie_queue.push_back(name);
+                self.career_movie = true;
+            }
+            4 => self.career_race(),
+            3 => {
+                let city = out.iter().rev().find_map(|e| if let taskmgr::Effect::Cruise(c) = e { Some(*c) } else { None }).unwrap_or(c.kb.city);
+                self.career_cruise(city);
+            }
+            s => {
+                log::info!("career: state {s} is a front-end screen not ported yet (U-03 / C-01)");
+                self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
+                self.open_main_menu();
+            }
+        }
+    }
+
+    /// FUN_001A9780's career part after a movie the root ran: the root torn down (`teardown`), the movie reported
+    /// (FUN_004C0078), the career updated and left for its next state.
+    fn career_movie_done(&mut self) {
+        let Some(c) = &mut self.career else { return };
+        c.teardown();
+        c.movie_done();
+        c.update();
+        c.leave();
+        self.career_next();
+    }
+
+    /// The scene of a city in the cruise conditions' time and weather (`career::TIMES` / `WEATHERS`).
+    fn career_scene(&self, city: i32, time: u32, weather: u32) -> String {
+        let name = career::CITIES.get(city.max(0) as usize).copied().unwrap_or("sd");
+        let t = career::TIMES.get(time as usize).copied().unwrap_or("midnight");
+        let w = career::WEATHERS.get(weather as usize).copied().unwrap_or("clear");
+        variant_scene(&self.args.scene, name, t, w)
+    }
+
+    /// The player's car for a career load: the garage's current slot (DAT_006E08FD), else the one given.
+    fn career_car(&mut self, scene: &str) {
+        let vp = self.game.save.as_ref().and_then(|s| {
+            let g = s.garage();
+            g.slots.get(g.current as usize).map(|s| s.car.clone())
+        });
+        if let Some(vp) = vp {
+            let dir = std::path::Path::new(scene).parent().unwrap_or(std::path::Path::new(""));
+            let path = data::resolve_glb(Some(dir), &vp);
+            if std::path::Path::new(&path).is_file() {
+                self.args.car = Some(path);
+            }
+        }
+        self.args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).is_file());
+        self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());
+    }
+
+    /// The career's race (state 4): the race set-up block the entry filled (`Career::session`, DAT_00619B14: the
+    /// city's `.loc` race, the conditions' time and weather, the mediator's racer slots) loaded as a race from the
+    /// front end (FUN_001A6798). The results going back to `Career::event` are open (G-04).
+    fn career_race(&mut self) {
+        let Some(c) = &self.career else { return };
+        let Some(s) = c.session.clone() else {
+            log::warn!("career: race without a set-up block");
+            return;
+        };
+        let Some(name) = c.t.races.get(s.city.max(0) as usize).and_then(|l| l.get(s.race.max(0) as usize)).cloned() else {
+            log::warn!("career: race {} of city {} not in the tables", s.race, s.city);
+            return;
+        };
+        let file = name.rsplit(['\\', '/']).next().unwrap_or(&name).to_string();
+        let slots = s.slots.iter().map(|x| x.as_ref().and_then(|x| Some((c.t.vehicles.get(x.car as usize)?.clone(), x.config.clone(), (x.upgrade.max(0) as f32) / 100.0)))).collect();
+        let scene = self.career_scene(s.city, s.time, s.weather);
+        log::info!("career race {file} ({scene}), slots {slots:?}");
+        self.args.race_setup = Some(ArcadeRaceSetup { mask: s.mask, slots });
+        self.args.race = Some(file);
+        self.args.laps = None;
+        self.args.last_man_out = false;
+        self.args.point_limit = None;
+        self.args.traffic = None;
+        self.args.opponents = None;
+        self.career_car(&scene);
+        self.args.scene = scene;
+        let mut l = Loading::start(&self.args, false, false);
+        l.restart = true;
+        self.loading = Some(l);
+    }
+
+    /// The career's cruise (state 3): the city's free roam (no race) in the conditions' time and weather.
+    fn career_cruise(&mut self, city: i32) {
+        let Some(c) = &self.career else { return };
+        let scene = self.career_scene(city, c.conditions.time, c.conditions.weather);
+        log::info!("career cruise in {scene}");
+        self.args.race = None;
+        self.args.race_setup = None;
+        self.args.laps = None;
+        self.args.last_man_out = false;
+        self.args.point_limit = None;
+        self.args.traffic = None;
+        self.args.opponents = None;
+        self.career_car(&scene);
+        self.args.scene = scene;
+        let mut l = Loading::start(&self.args, false, false);
+        l.restart = true;
+        self.loading = Some(l);
     }
 
     /// One arcade update: up / down move, left / right change the selected value (MenuSimple's events
@@ -11201,7 +11357,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

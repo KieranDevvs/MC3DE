@@ -375,10 +375,18 @@ deactivation FUN_00349060 (hides the help box), items FUN_003499C8, update FUN_0
 - Events (FUN_003491C0): with the help box shown any event closes it (FUN_00349138), else MenuSimple's.
 
 Ported (`frontend::career_items`, `CareerMenu`, 2026-12-08; `--career` / `--tokyo` with --shot): the items from the
-profile's rules and tasks, the city step, triangle back to the main menu, Continue starting the engine's session.
-The garage comes from the profile's save (`--profile`, pc-save.md); without one it is empty and the list is
-`BuyACar`, `KB_EnterNickname`. Open: the
-dealership / garage screens, the career start paths, the cop-car help box.
+profile's rules and tasks, the city step, triangle back to the main menu. Continue (2026-12-08, `App::career_continue`)
+starts the career root in the city (reset, `Root::cruise`, the update, `leave`; the root made on first use and loaded
+from the profile's career stream when it has one) and takes the state it left: 5 plays its movie and reports its end
+(`teardown`, `movie_done`, update, `leave`, again), 4 loads its race from the set-up block (`Career::session`: the
+city's `.loc` race, the conditions' time and weather, the mediator's racer slots with their configs and upgrades), 3
+loads the city's cruise in the conditions' time and weather with the garage's current car; the city menu (1) and the
+garage (7) bring the main menu back until their screens are ported. A new career with a car plays `Story/Sgameint`
+and `Tutorial/Tcustom`, then asks for the garage; the next Continue plays `Tutorial/Tordchek` and starts CareerStart's
+race, `sd_drag_easy_firstrace_race01` against three hookman cars. The garage comes from the profile's save
+(`--profile`, pc-save.md); without one it is empty and the list is `BuyACar`, `KB_EnterNickname`. Open: the
+dealership / garage screens, the garage start path, the cop-car help box, the race results into `Career::event`,
+writing the career back to the save.
 
 ## Stats screen (MenuStatsDisplay)
 

@@ -224,7 +224,6 @@ impl Save {
     }
 
     /// The career stream for `CareerRoot::load_save`; None when the save has none.
-    #[allow(dead_code)]
     pub fn career(&self) -> Option<Fields> {
         if self.career.is_empty() {
             return None;
