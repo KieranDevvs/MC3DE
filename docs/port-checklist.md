@@ -2511,7 +2511,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       capture_the_flag / trial / bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0, untraced; destroy's
       eliminations, race +0x1300, which FUN_003E0808 skips) (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
       FUN_00282610, GU-57); team sessions (DAT_00619B10 +0x24: the local map's TeamRed / TeamBlue racer icons,
-      the three-team ranking +0x5C4; GU-56, GU-60)
+      the three-team ranking +0x5C4; GU-56, GU-60) (from G-10, 2026-12-08: the bump transfer of tag's "it" and capture
+      the flag's carrier through the holder's +0x31 / +0x34, abilities.md "Bump transfer": FUN_002DBAC0 from the
+      contact handler → race vt+0xAC, tag FUN_003CF538, capture the flag FUN_003E3970)
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
       object vt+0xF8, race.md "Autocross", GU-67)
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
@@ -2598,8 +2600,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with `--powerups on`; its team test is not ported, the port having no race teams; Swap Position, with the
       record's `NonCompetitorAI` (+9) parsed for the vehicle list, unreachable from pickups; Pulse's blast traced,
       abilities.md: the growing sphere bound and its force law); open: Pulse (the solver's use of a force contact,
-      FUN_004A1E78 +0x48, and the car bound's test),
-      the Disruptor's screen overlay, the Shield's deflection, the draws, `ActivateOnBump`, the held powerup's restart
+      FUN_004A1E78 +0x48, and the car bound's test; the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
+      transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
+      the Disruptor's screen overlay, the Shield's deflection, the draws, the held powerup's restart
       on the finishing grid (from GU-98))
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)

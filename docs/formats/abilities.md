@@ -239,8 +239,18 @@ flag, detonate, paint and tag races.
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
     ghost, Bouncy, the Disruptor on the AI, Swap Position, the AI's use. Not ported: Pulse, the Disruptor's overlay,
-    the Shield's deflection and draws, Stealth's +0x281, the shot and effect draws, `ActivateOnBump` (FUN_002DBAC0
-    from the contact handler 0x2D3D7C).
+    the Shield's deflection and draws, Stealth's +0x281, the shot and effect draws. `ActivateOnBump` (+4) has no
+    reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
+  - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture
+    the flag), +0x34 a cooldown counted down by the update FUN_002DAEC8. FUN_002DBD58 / FUN_002DBD70 set +0x31 = 1
+    and +0x34 = 3 s, FUN_002DBD88 clears +0x31. Tag: FUN_003CEC20 makes the vehicle list's racer it (race +0x12C4)
+    and sets every racer's holder +0x38; capture the flag: FUN_003E3120 (taken), FUN_003E3258 (dropped / returned,
+    FUN_002DBD88 and the damage mode 1 cleared, FUN_002D2888). On a car contact (0x2D3D7C) FUN_002DBAC0(holder, the
+    other car's index, 0x80 set for an AI racer, mapped past the player slots) runs when the other car has a holder,
+    this holder has +0x31 and its cooldown is out and its effect is neither Shield nor Stealth: race vt+0xAC(this
+    index, other index): tag FUN_003CF538 and capture the flag FUN_003E3970 move +0x31 to the other car (its 3 s
+    cooldown), set race +0x12C4 or the carrier, and update the HUD (FUN_003CED40 / FUN_003E3EE8). FUN_002DBC10 (from
+    0x1B5ED8 and itself) ends a shot and forces a held type (FUN_002DB538 argument 3).
 
 Behaviour (gauge fill, strikes, time warp) is X-10.
 
