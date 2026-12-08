@@ -1135,8 +1135,11 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
 - **Prompts.** The prompts stay the PS2 pad glyphs for every device: the game has no PC prompt set (its PC maps
   are on the disc, but no keyboard glyphs, strings or front-end images for them), so the keyboard's keys for each
   action are listed on the Keyboard Config screen instead.
+- **Exit.** Triangle on the title screen (Escape there too) exits the application, a port addition: the PS2
+  title ignores triangle and its Quit Game (yes) only returns to the title, so a controller-only PC had no exit.
 - **Scripted input.** `--input-script "secs:action[:arg];…"` replays key (`key:KeyJ`), text, click
-  (`click:left|right`), cursor (`move:x,y`, or `row:i[:l|r]` over a row of the top list), wheel and `log` / `quit`
+  (`click:left|right`), cursor (`move:x,y`, or `row:i[:l|r]` over a row of the top list), wheel, pad 0's buttons
+  (`pad:cross[:secs]`, OR-ed into the pad word, a pad present even with none connected) and `log` / `quit`
   events through the window's own handlers (`App::key_input`) from the app's start; with a windowed `--main-menu` the
   game ends at the title. This drove the checks of the windowed menus (2026-12-08).
 - **PC options.** MenuGeneral's list ends with a port line, `PC Options` (screen 0xF0, unused by the game), opening

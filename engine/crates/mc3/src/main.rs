@@ -7672,6 +7672,10 @@ enum ScriptEvent {
     Move(f32, f32),
     /// `row:i[:l|r]`: the cursor over row i of the top list (its left / right half for a value row).
     Row(usize, i32),
+    /// `pad:<button>[:secs]`: pad 0's button (`cross`, `circle`, `square`, `triangle`, `start`, `select`, `up`,
+    /// `down`, `left`, `right`, `l1`, `r1`, `l2`, `r2`, `l3`, `r3`; the pad word bits) held, released after `secs`
+    /// (default 0.1).
+    Pad(u32, bool),
     /// `wheel:lines`: the mouse wheel turned (positive away from the user).
     Wheel(f32),
     /// `log`: the top list's selection and rows to the log.
@@ -7724,6 +7728,30 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
                 out.push((t, ScriptEvent::Row(i.parse()?, side)));
             }
             "wheel" => out.push((t, ScriptEvent::Wheel(arg.parse()?))),
+            "pad" => {
+                let (name, hold) = arg.split_once(':').unwrap_or((arg, "0.1"));
+                let bit = match name {
+                    "l2" => 1,
+                    "r2" => 2,
+                    "l1" => 4,
+                    "r1" => 8,
+                    "triangle" => 0x10,
+                    "circle" => 0x20,
+                    "cross" => 0x40,
+                    "square" => 0x80,
+                    "select" => 0x100,
+                    "l3" => 0x200,
+                    "r3" => 0x400,
+                    "start" => 0x800,
+                    "up" => 0x1000,
+                    "right" => 0x2000,
+                    "down" => 0x4000,
+                    "left" => 0x8000,
+                    _ => anyhow::bail!("input script: unknown pad button {name:?}"),
+                };
+                out.push((t, ScriptEvent::Pad(bit, true)));
+                out.push((t + hold.parse::<f32>()?, ScriptEvent::Pad(bit, false)));
+            }
             "log" => out.push((t, ScriptEvent::Log)),
             "quit" => out.push((t, ScriptEvent::Quit)),
             _ => anyhow::bail!("input script: unknown action {action:?}"),
@@ -7908,6 +7936,8 @@ struct App {
     movie: Option<Playing>,
     /// Pad word last update and the keyboard's share of the skip input (FUN_00364A90).
     movie_prev_pad: u32,
+    /// The title's exit (triangle there): the event loop ends at its next wait.
+    quit: bool,
     /// Mouse-wheel lines not yet turned into menu steps (`App::take_wheel`).
     wheel: f32,
     /// When the app started (`--input-script` times).
@@ -9263,9 +9293,17 @@ impl App {
                     }
                 }
                 ScriptEvent::Wheel(lines) => self.wheel += lines,
+                ScriptEvent::Pad(bits, pressed) => {
+                    let w = self.input.script_pad.unwrap_or(0);
+                    self.input.script_pad = Some(if pressed { w | bits } else { w & !bits });
+                }
                 ScriptEvent::Log => {
                     let state = self.script_menu().map(|m| (m.selected, m.items.iter().map(|it| it.label.to_string()).collect::<Vec<_>>()));
-                    log::info!("input script: title {} pause {} menu {state:?}", self.title.is_some(), self.pause.is_some());
+                    let speed = match (&self.game.car, &self.game.world) {
+                        (Some(c), Some(w)) => c.speed(w),
+                        _ => 0.0,
+                    };
+                    log::info!("input script: title {} pause {} car {speed:.1} m/s menu {state:?}", self.title.is_some(), self.pause.is_some());
                 }
                 ScriptEvent::Quit => std::process::exit(0),
             }
@@ -9699,6 +9737,13 @@ impl App {
             }
             return;
         }
+        // Triangle on the title (also Escape, the front end's back key) exits the application: a port addition for a
+        // controller-only PC (PC-05), as the PS2 title ignores it and its Quit Game only returns here.
+        if pressed & 0x10 != 0 {
+            log::info!("title screen: triangle, exit");
+            self.quit = true;
+            return;
+        }
         // Start / cross (FUN_00363060): the save game select (screen 0x28); with `--profile` the save is chosen
         // already and the main menu opens.
         if pressed & (0x800 | 0x40) != 0 {
@@ -10013,7 +10058,11 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if self.quit {
+            el.exit();
+            return;
+        }
         if let Some(g) = &self.gfx {
             g.window.request_redraw();
         }
@@ -10996,7 +11045,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
@@ -11004,6 +11053,18 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod frustum_tests {
     use super::*;
+
+    /// `--input-script` entries: key and pad presses gain their releases, sorted by time.
+    #[test]
+    fn input_script_parses() {
+        let e = parse_input_script("2:pad:cross:0.5;1:key:Enter;3:row:4:r;0.5:wheel:-1;4:quit").unwrap();
+        let times: Vec<f32> = e.iter().map(|(t, _)| *t).collect();
+        assert_eq!(times, [0.5, 1.0, 1.1, 2.0, 2.5, 3.0, 4.0]);
+        assert!(matches!(e[3].1, ScriptEvent::Pad(0x40, true)) && matches!(e[4].1, ScriptEvent::Pad(0x40, false)));
+        assert!(matches!(e[1].1, ScriptEvent::Key(KeyCode::Enter, true)));
+        assert!(matches!(e[5].1, ScriptEvent::Row(4, 1)));
+        assert!(parse_input_script("1:pad:x").is_err() && parse_input_script("x:log").is_err());
+    }
 
     #[test]
     fn voices_take_the_nearest_listener() {

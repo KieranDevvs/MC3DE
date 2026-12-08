@@ -36,6 +36,9 @@ pub struct Input {
     /// and scaled by gain; the motor bytes last applied.
     ff: Option<(gilrs::GamepadId, gilrs::ff::Effect, gilrs::ff::Effect)>,
     motors: [u8; 2],
+    /// `--input-script`'s pad buttons for pad 0 (OR-ed in; Some once a script pressed one, so a pad is present
+    /// even with none connected).
+    pub script_pad: Option<u32>,
 }
 
 impl Input {
@@ -71,7 +74,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0] }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], script_pad: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -124,6 +127,19 @@ impl Input {
 
     /// Gamepad `n` (gilrs order) as a PS2 pad: player n + 1's controller port in split-screen.
     pub fn pad_state_of(&mut self, n: usize) -> Option<PadState> {
+        let scripted = self.script_pad.filter(|_| n == 0);
+        let real = self.real_pad_state(n);
+        match (real, scripted) {
+            (Some(mut p), Some(b)) => {
+                p.buttons |= b;
+                Some(p)
+            }
+            (None, Some(b)) => Some(PadState { buttons: b, sticks: [128; 4], mouse: MouseState::default() }),
+            (real, None) => real,
+        }
+    }
+
+    fn real_pad_state(&mut self, n: usize) -> Option<PadState> {
         let g = self.gilrs.as_mut()?;
         while g.next_event().is_some() {}
         let (_, pad) = g.gamepads().nth(n)?;
