@@ -836,8 +836,8 @@ the update hides the list when the screen is not 8).
 
 Ported (`frontend::hud_items`, `step_three`, `Paused::hud_options`, 2026-12-08): the four front-end lines over the
 settings `hud_arrow`, `rear_mirror`, `minimap_rotation` and `icon_transparency`, saved on triangle; the mini map's
-north-up view and turning player icon are drawn (`HudInput::north_up`); the arrow model changes at the next game
-load; the world icons are not ported. `mc3 <scene> --main-menu --options --hud-options --shot x.png`.
+north-up view and turning player icon are drawn (`HudInput::north_up`); the arrow model and the world icons' depth
+test (race.md "World icons") change at the next game load. `mc3 <scene> --main-menu --options --hud-options --shot x.png`.
 
 ## Race type (MenuCustomRaceType)
 

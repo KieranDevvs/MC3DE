@@ -113,7 +113,7 @@ pub struct Settings {
     pub movie_subtitles: Option<bool>,
     /// The icon mode's transparency (options +0x2B8 per profile, FUN_004BDA28; reset to 1,
     /// `CM_Icon_Mode_Transparency_Off`): true draws the racers' world icons with the depth test off (FUN_003E9620 /
-    /// FUN_002FF480: ZTST 1, always) instead of 2. Those icons are not ported yet.
+    /// FUN_002FF480: ZTST 1, always) instead of 2 (`icons`, applied at the game load).
     pub icon_transparency: bool,
     /// The game's audio options (options 0x6E0398 +0x2D4..+0x2E0, DAT_006E066C..678; reset by FUN_004BC790; the
     /// options screen MenuAudio, S-04): SFX, Voice, Music and Player Vehicle, 0..1 in tenths (FUN_004BD288). Each

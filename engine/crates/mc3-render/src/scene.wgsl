@@ -377,6 +377,10 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = base.rgb * rig_lit(in) * material.tint.rgb;
         }
         alpha = base.a * material.tint.w;
+        if ((material.flags & 64u) != 0u) {
+            rgb = rig_lit(in) * in.color.rgb;
+            alpha = in.color.a;
+        }
     }
     if (material.kind == 4u) {
         // city_specular: pass 1 base x vertex colour at basecolor 127 (tint.rgb = 127 / 255); pass 2 the reflection

@@ -200,6 +200,8 @@ struct Pipelines {
     opaque: wgpu::RenderPipeline,
     additive: wgpu::RenderPipeline,
     additive_culled: wgpu::RenderPipeline,
+    icon: wgpu::RenderPipeline,
+    icon_always: wgpu::RenderPipeline,
     blend_pass: wgpu::RenderPipeline,
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
     prop_pass: wgpu::RenderPipeline,
@@ -399,7 +401,7 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
-        let make_full = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_depth = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites, compare: wgpu::CompareFunction| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -425,7 +427,7 @@ impl Renderer {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(depth_write),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                depth_compare: Some(compare),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -439,6 +441,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let make_full = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites| make_depth(label, vs, entry, blend, depth_write, cull, write_mask, wgpu::CompareFunction::LessEqual);
         let make_with = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_full(label, vs, entry, blend, depth_write, None, wgpu::ColorWrites::ALL);
         let make = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_with(label, "vs_main", entry, blend, depth_write);
         let filter_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -475,6 +478,9 @@ impl Renderer {
             additive: make("additive", "fs_additive", Some(additive), false),
             // `checkpoint_arrow.shadert` pass 2: Cs·As + Cd, `cull back`, `colorwrite rgb`, the default depth write.
             additive_culled: make_full("additive-culled", "vs_main", "fs_additive", Some(additive), true, Some(wgpu::Face::Back), wgpu::ColorWrites::COLOR),
+            // The racers' world icons (FUN_002FF480): Cs·As + Cd, no z write, unfogged; ZTST 2 or 1 (always).
+            icon: make_depth("icon", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::LessEqual),
+            icon_always: make_depth("icon-always", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::Always),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             prop_pass: make("prop-pass", "fs_prop_pass", Some(normal), true),
             prop_default: make("prop-default", "fs_prop_default", Some(normal), true),
@@ -708,7 +714,8 @@ impl Renderer {
                 let (base, paint_flags) = match m.layer {
                     Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
                     // Bit 3: lit by the car rig; bit 5: the base texture through `texgen reflect`.
-                    Layer::Rig { texgen, .. } => (m.base, 8 | (texgen.is_some() as u32) << 5),
+                    // Bit 6: the instance colour multiplies the rig's sum and gives the alpha (`tinted`).
+                    Layer::Rig { texgen, tinted, .. } => (m.base, 8 | (texgen.is_some() as u32) << 5 | (tinted as u32) << 6),
                     _ => (m.base, 0),
                 };
                 // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
@@ -1095,7 +1102,7 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 23] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 25] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 // Class-2 template materials of the opaque slot (and city_window_cutout of the opaque / blend slots).
@@ -1123,6 +1130,9 @@ impl Renderer {
                 (Pass::TemplateBlend, &p.template_blend_z),
                 (Pass::TemplateBlend, &p.template_fail),
                 (Pass::Translucent, &p.translucent),
+                // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).
+                (Pass::Icon, &p.icon),
+                (Pass::IconAlways, &p.icon_always),
             ];
             // Frustum culling (R-06): a batch whose instances' world box is outside the view is skipped. The sky hat
             // is drawn with its own matrix and never culled.

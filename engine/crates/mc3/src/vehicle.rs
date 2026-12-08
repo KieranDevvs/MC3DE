@@ -312,6 +312,9 @@ pub struct Car {
     /// Car +0x17C while the car is in the finish mode (car +0x15C bit 2, FUN_002DD890(car, 4) from the racer finish
     /// FUN_003F4D10): the steering sign at the finish (−1 / 1).
     pub finish_steer: Option<f32>,
+    /// Car +0x139 cleared: the car is a ghost (FUN_002F3860, Last Man Out's eliminated racers), which also drops its
+    /// world icon (FUN_003DB3E8).
+    pub ghost: bool,
     /// The wreck (car mode bit 2, FUN_002DD890(car, 2) from FUN_002D49D8): set by a wrecking impact, holds the car
     /// braking until its delay runs out, then [`Car::update_wreck`] repairs and rights it.
     pub wreck: Option<Wreck>,
@@ -630,6 +633,7 @@ impl Car {
                 start_line: None,
                 input_off: false,
                 finish_steer: None,
+                ghost: false,
                 wreck: None,
                 in_fluid: false,
                 burn_state: 0,
@@ -707,6 +711,7 @@ impl Car {
             start_line: None,
             input_off: false,
             finish_steer: None,
+            ghost: false,
             wreck: None,
             in_fluid: false,
             burn_state: 0,
@@ -1170,6 +1175,11 @@ impl Car {
     /// Forward speed in m/s (negative when reversing).
     /// The car's bound as a traffic obstacle (the player object's vt+0x14, 0x51B8A8): (AABB max x, AABB max z,
     /// bounding radius +0x38); None without an exported bound.
+    /// The car bound's AABB max y (FUN_0025D950 +0x18; the 350Z's 1.304), 0 without an exported bound.
+    pub fn bound_top(&self) -> f32 {
+        self.sim.as_ref().and_then(|s| s.tune.bound.as_ref()).map_or(0.0, |b| b.max[1])
+    }
+
     pub fn bound_extents(&self) -> Option<(f32, f32, f32)> {
         let b = self.sim.as_ref()?.tune.bound.as_ref()?;
         (b.radius > 0.0).then_some((b.max[0], b.max[2], b.radius))

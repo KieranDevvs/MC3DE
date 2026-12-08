@@ -83,7 +83,9 @@ pub enum Layer {
     /// `texgen`: `aa_trim` / `carpaint_novinyl` (GU-12), which bind the paint map (`__metalflake__`) through VU program 6's
     /// `texgen reflect` (extras.mc3.texgen = (mem 53.x, scale, slide, ambient lift)): (s, t) = scale · (mem 53.x · clip.xy
     /// + the normal's clip xy) + slide, lit by the rig with its ambient raised to amb + (1 − amb) · lift.
-    Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]> },
+    /// `tinted`: the instance colour is mem 42 (the draw's basecolor DAT_70000080 × the neutral instance colour), the
+    /// rig's sum times it with its alpha (the racers' world icons, untextured `default.shadert` with `lighting dir`).
+    Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]>, tinted: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -165,6 +167,11 @@ pub enum Pass {
     TemplateBlend,
     /// city_window_cutout (opaque / blend slots): (Cd − Cs)·As + Cs, z write where As < 125 / 128, colour only elsewhere.
     TemplateCutout,
+    /// The racers' world icons (FUN_002FF480, race.md "World icons"): Cs·As + Cd (ALPHA 0x48), no z write
+    /// (FUN_0052EE80(0)), no fog (FUN_0052EE00(0)), depth tested (ZTST 2: the icon transparency option off).
+    Icon,
+    /// As `Icon` with ZTST 1 (always): the icon transparency option on, the icons seen through the city.
+    IconAlways,
 }
 
 #[derive(Clone, Debug)]
@@ -484,7 +491,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             // `morph`: program 10 (`specular2_dc`) runs the carpaint morph stage (vu1.md).
             let t: Vec<f32> = mc3["texgen"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             let texgen = (t.len() == 4).then(|| [t[0], t[1], t[2], t[3]]);
-            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen };
+            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen, tinted: false };
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "slot") {
             // Only a runtime slot (`slot`), drawn with its preview colour unless the engine binds the car's image.
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {

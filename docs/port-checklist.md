@@ -917,6 +917,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-94 The racers' world icons' colour (`icons`, S-04; opened 2026-12-08): `fx_opponent_icon` has no texture
+      (its `.type` binds none to `default.shadert`'s %0, `texcombine decal`, `lighting dir`), so the port draws it
+      untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in
+      effect at the race draw (FUN_003DB608 sets none of its own). Replace with PCSX2's look of the icons (their
+      colour over a racer ahead at night and by day).
 - [x] GU-93 The in-race message box's layout (`Paused::open_confirm` over the pause list, U-03; opened and closed
       2026-12-08). In a race the front end is built again on `tune/ui/ingame` (FUN_00344B98, called from 0x1AA058).
       The background switches that apply FeView records (FUN_00322350 / FUN_00322308) are all in front-end code, so
@@ -2700,8 +2705,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `Target` are the front-end city camera (U-03, frontend.md "Front-end city camera"). `CM_Hud_Options` opens
       MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the
       rear-view mirror (`rear_mirror`), the mini map rotation (`minimap_rotation`; off keeps north up, FUN_002868C8 /
-      `HudInput::north_up`) and the icon transparency (`icon_transparency`, kept for the racers' world icons
-      FUN_002FF480, which are not ported). `CM_GameOptions` opens
+      `HudInput::north_up`) and the icon transparency (`icon_transparency`: the racers' world icons
+      FUN_002FF480, ported as `icons`, race.md "World icons"; their depth test is chosen at the game load). `CM_GameOptions` opens
       MenuGameOptions (screen 0x41, `Paused::game_options`): the steering sensitivity (`steering_sensitivity`, live),
       the movie subtitles (`movie_subtitles`, for the cutscenes, K-03), the vibration (`vibration`); its
       `CM_ManualSave` opens the save list (S-01) and the autosave line switches autosave on (S-03).
@@ -2733,7 +2738,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)
-- [ ] M-01 Local split-screen (2 players), all supported modes (partial 2026-12-07: `--players N` (session +0x50)
+- [ ] M-01 Local split-screen (2 players), all supported modes (partial 2026-12-07: open 2026-12-08: the racers' world icons are one set for every view, player 0's (race.md "World icons"); `--players N` (session +0x50)
       starts players 2..N on FUN_003DC558's start grid (race.md "Reset points": two columns 2.5 m apart, rows 6 m
       back, player 1 moved too). Each extra player is a racer in the race (`OpponentCar::local`): the player's car
       model, paint and tune, its pad's controls through the player's car path (start line, checkpoints, hydraulics,

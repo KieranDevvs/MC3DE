@@ -560,6 +560,47 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
   (`m_outerDiscColor1` +0x70, alpha a·k·f) out to radius e (`m_outerDiscColor2` +0x80, alpha a·k·f), e = marker
   +0x34 or a linked object's +0x124. Colours are written as (rgb / 2, (a·255 + 1) / 2) PS2 halves.
 
+## World icons
+
+The race draw FUN_003DB608 runs the race's slot +0x11C, then the checkpoint markers (FUN_003CB6E0) and the +0x24
+entries. Slot +0x11C is FUN_003DB3E8 for roam (0x6303A0), the checkpoint classes (0x630770, Last Man Out 0x630B20,
+cops 0x630C68, frenzy 0x6309D8, autocross 0x630628), destroy (0x62FEA0) and 0x62FCE8; find_hook FUN_003E9620 (the
+hooked racer, +0x12C8 / +0x12CC), paint FUN_003EB2E0 (colour 3 for team 1, else 1), tag FUN_003CE540 (the `ctf_flag`
+over the racer +0x12C4, always drawn) and capture the flag's FUN_003E4580 (not ported, G-02) have their own.
+
+- FUN_003DB3E8 (view player p): only when the player exists and its HUD manager's +0x98 is set (the HUD on,
+  FUN_00272BF8). With session +0x10D (set from DAT_00619D73 = 1 on the offline paths; FUN_00401D70 builds no AI
+  racers without it), each AI racer (DAT_00618B68, 0x470 each) whose car +0x139 is set (cleared for a ghost,
+  FUN_002F3860): colour 2 when its path +0x18 ≠ −1 (a type-1 record's race vt+0x68, or in career (DAT_00619B00 = 2)
+  racer 0's offered race +5, its hookman), else 1 when racer +0x40 = 1, else 0. Racer +0x40 is the team
+  (FUN_00401D70 from the session's team mode +0x24: 0 → 1 for every racer; 1 → 2 for the first half; else
+  alternating 2 / 1); the race's cop records keep the constructor's 0. Then offline (DAT_00619D5C +0x10 < 0) every
+  other local player: colour 0, or with a team session (DAT_00619B10 +0x24) 1, or 3 for team 1. Every icon is type 1.
+- FUN_002FF480(car, colour, type, name, pulse, immune, always): drawn when `always` or DAT_00616330 (0 while
+  paused: the pause state's session start FUN_001A3AA8(…, 1); 1 otherwise) and car +0x139. The model is
+  DAT_00711C00[type] (FUN_003C9758: 0 `checkpoint_arrow`, 1 `fx_opponent_icon`, 3 `ctf_flag`). With d the distance
+  from the eye (DAT_70000640) to the car (+0xC4):
+  - type 1 fades its alpha in over 25..100 m and out over 200..300 m;
+  - the matrix: the identity turned about y by −t (FUN_0023F088, t = DAT_0070E524), scaled by
+    FUN_001C7F08(d, tan(camera +0x19C · 0.01745 / 2), 300, a, b) + c (= d · k · (a + (b − a) · clamp(d / 600)) + c;
+    type 1 a = 0.03, b = 0.02, c = 0.25, else 0.015, 0.01, 0.9) × car +0x28C, at the car's position lifted by car
+    +0x288 + the bound's AABB max y (FUN_0025D950 +0x18) + 0.125. Car +0x288 / +0x28C (/ +0x290) are 1 from the car
+    constructor's FUN_002F0BE8 and never written again;
+  - the colour `m_iconColor<colour>` (`mcIconGlobal`, small-tunes.md); `pulse` mixes in `m_flagFlashColor` by
+    sin(2t · `m_flagFlashRate`) / 2 + 1/2, `immune` scales it by sin(t · `m_flagImmuneFlashRate`) / 2 + 1/2; the
+    alpha × the fade;
+  - state: DAT_70000080 = the colour (alpha (a·255 + 1) >> 1), blend 0x10048 (Cs·As + Cd), ZTST 1, or 2 when player
+    0's icon option (options +0x2B8, DAT_006E0650) is 1 (`CM_Icon_Mode_Transparency_Off`, the default); the caller
+    turns the per-vertex fog (FUN_0052EE00(0)) and the z write (FUN_0052EE80(0)) off. The model is drawn through
+    the renderer DAT_00711C00[type] vt+0x20.
+
+Ported (`icons`, 2026-12-08): FUN_003DB3E8's icons over the AI racers (cops colour 0, the rest 1: no team modes)
+and the other local players (colour 0), hidden while paused or with the HUD off and for Last Man Out's ghosts
+(`Car::ghost`); `fx_opponent_icon` untextured and lit (GU-94); the depth test is chosen at the load. Not ported:
+colour 2 (career hookmen, type-1 records), the team colours, the other classes' slots (find_hook, paint, tag,
+capture the flag) and per-view sets in split screen (every view shows player 0's: the other local players' icons
+over their own cars too).
+
 ## Cruise race offers: `tune/race/careercruise.race` (`race`, fields FUN_003E9A18)
 
 `RaceActivationRadius` +0x1394 (35 m), `BeaconGlowRadius` +0x1398 (8 m), `MinDelayForFirstRaceActivation` /
