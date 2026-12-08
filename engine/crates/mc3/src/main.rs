@@ -3901,14 +3901,10 @@ impl Game {
         if let (Some(old), Some(world)) = (self.props.take(), &mut self.world) {
             old.remove(world);
         }
-        // The street library is not loaded in the garage (FUN_00391DC0); the garage library's bodies are not
-        // exported (C-01), so the garage has no prop bodies.
-        if self.garage {
-            log::info!("garage: no street prop bodies");
-            return;
-        }
-        let (Some(world), Some((c, t, w))) = (&mut self.world, &self.variant) else { return };
-        let path = self.scene_dir.join(format!("{c}_{t}_{w}_props_physics.json"));
+        // In the garage the library is the garage one (FUN_00391DC0): its bodies, bound to the garage props' instances.
+        let Some((c, t, w)) = &self.variant else { return };
+        let path = self.scene_dir.join(self.prop_library(&format!("{c}_{t}_{w}")).replace(".pck", "_physics.json"));
+        let Some(world) = &mut self.world else { return };
         if !path.exists() {
             log::warn!("{} not exported (run mc3de world): props have no collision", path.display());
             return;

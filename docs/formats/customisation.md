@@ -116,8 +116,9 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   10202 / 9627 street ones): the banners, rims, tool chests and the DUB shop's project car; the floor shows the
   library's mirrored copy through it, as the props' render states are not traced (GU-29). The light grid (the car's lights and
   the paint's reflections), the props' glows and the debris light nodes read the garage library there
-  (`Game::prop_library`), and the street props' bodies are not made (the street library is not loaded; the garage
-  library's bodies are not exported, so the garage has none). Not ported: the garage's front-end screens that
+  (`Game::prop_library`), and the bodies are the garage library's (`<variant>_garage_props_physics.json`, written by
+  the `world` export as the street library's are; in all 36 variants it has no archetypes and no bodies, the
+  garage props being class 1 / 2 parts, which make none, city.md). Not ported: the garage's front-end screens that
   drive the moves (C-01).
 
 ## Performance upgrades (`mc3::garage`)
