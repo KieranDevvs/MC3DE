@@ -415,10 +415,23 @@ Ported (`frontend::HelpBox`, `Font::wrap`, 2026-12-08); `--arcade-steps …,s` o
 
 Ported (`frontend::CustomOptions`, 2026-12-08): the options, their items and steps; cross from MenuArcade opens it,
 triangle goes back, cross loads the race with the chosen time and weather (the scene variant) and the traffic
-option (`--traffic`, the session +0x0C; a 4 keeps the last choice, as FUN_0034BAC0 stores only others; the session
-reset FUN_004BDDE0 starts it and +0x10 at 4), applied as traffic.md "Race density" says. Open: pedestrians (the
-race's ped density +0x670 goes to the peds, FUN_0045E180, which the port does not have, F-21), power-ups and the
-opponent count / car are kept but not applied, the opponent-car step.
+option (`--traffic`, set-up +0x0C, copied into the session by FUN_004B6BD8; the session reset FUN_004BDDE0 starts
+it and +0x10 at 4), applied as traffic.md "Race density" says. The start FUN_0034C870 → FUN_0033E630 (a listed
+race, set-up +0x48 clear) fills the set-up: time / weather from the record (+0x0D / +0x0C) when the menu's are −1,
+and with the menu's traffic (DAT_00619D88) 4 the traffic +0x0C = FUN_004B98A0(record +0x04, `AmbientDensity` / 100;
+below 0 → 4, then 0 / 1 / 2 / 3 from 0.009999 / 0.019999 / 0.039999), with the menu's pedestrians 4 the
+pedestrians +0x10 = FUN_004B9998(record +0x08; below 0 → 4, 0 → 0, then 1 / 2 / 3 from 0.010415 / 0.01389).
+`Arcade::traffic_option`. The session keeps the value for later (career, free roam) loads, and so does the engine's
+`--traffic`.
+- Opponents (traced 2026-12-08, not ported): FUN_0033E850 (a type other than roam 0 / tag 13) passes set-up +0x40
+  to FUN_004CD108, which builds a race descriptor (FUN_004C9BE8; +0x02 race, +0x04 city), sets the count
+  (FUN_004D6910) and runs the opponent set-up FUN_004CCC58 (`Setup basis`: FUN_004D5898 picks the cars and fills
+  the descriptor's count +0x26); FUN_004CD2B0 then sets the session's opponent mask +0x3D4 to all ones and clears
+  the bits from the count (at most 5 in session mode 2) up to the record's `OpponentCount`, and sets or clears the
+  record's cop / non-competitor bits (FUN_004B9C10) by descriptor bit 0x10; the `.rac` parser FUN_003D6E88 keeps an
+  `Opponent` block only when its bit is set (race +0x18 = the set bits among the first n, FUN_004BE7B8). Open:
+  FUN_004D5898's picks (the cars replace the `.rac` `CarType`s), the power-ups, the opponent-car step and the
+  pedestrians (the race's ped density +0x670 goes to the peds, FUN_0045E180, which the port does not have, F-21).
 
 ## Race type (MenuCustomRaceType)
 

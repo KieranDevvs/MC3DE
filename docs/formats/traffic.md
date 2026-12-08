@@ -294,7 +294,8 @@ FUN_004B9918(session +0x10) when that is not 4 and the type is not autocross. FU
 end at min(level, 0.04): 25 % races at 0.04, 2 % races at 0.02. `AmbientRoads` (FUN_003D87D0, parsed later) then
 sets its roads to (value / 100) · [0, 0.5, 1, 1.5, 1][session +0x0C] (0x6601E0), capped at FUN_004B9820(option)
 unless the option is 4 (5.0), none for option 0; `ClosedRoads` (FUN_003D89A0) sets 0. Entering the front end
-(FUN_001BE628) sets every road to FUN_004B9820(3). Ported: `traffic::race_road_density` (`Game::road_density`); open:
+(FUN_001BE628) sets every road to FUN_004B9820(3). An arcade race's set-up has the option from MenuCustom or, for
+its default, the level of the race record's `AmbientDensity` (frontend.md "MenuCustom"). Ported: `traffic::race_road_density` (`Game::road_density`); open:
 the `AmbientRoads` / `ClosedRoads` per-road values (the road numbering, race.md), the peds, the network cap 5.
 
 ## Occupancy (traced 2026-12-02)

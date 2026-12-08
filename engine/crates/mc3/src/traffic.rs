@@ -65,6 +65,18 @@ pub fn traffic_level(level: i32) -> f32 {
     })
 }
 
+/// FUN_004B98A0: the level of a density (record +0x04): 4 below 0, then 0 / 1 / 2 / 3 from 0.009999 / 0.019999 /
+/// 0.039999.
+pub fn level_of(density: f32) -> i32 {
+    match density {
+        d if d < 0.0 => 4,
+        d if d < 0.009999 => 0,
+        d if d < 0.019999 => 1,
+        d if d < 0.039999 => 2,
+        _ => 3,
+    }
+}
+
 /// FUN_004B9918: a pedestrian density level's value (0 none, 1 low 0.006945, 2 medium 0.010415, 3 / 4 high 0.01389).
 pub fn ped_level(level: i32) -> f32 {
     f32::from_bits(match level {
@@ -2498,6 +2510,7 @@ mod tests {
         assert_eq!(race_road_density(Some([2.0, 2.0]), 0, 4), 0.0);
         assert_eq!(race_road_density(Some([2.0, 2.0]), 3, 18), 0.02);
         assert_eq!(race_road_density(None, 2, 21), RACE_CAP);
+        assert_eq!((level_of(-1.0), level_of(0.0), level_of(0.01), level_of(0.02), level_of(0.25)), (4, 0, 1, 2, 3));
     }
 
     fn scripted(nodes: &[(Vec3, Vec3, f32)], wait: bool, motion: mc3_assets::race::MotionPath) -> Scripted {

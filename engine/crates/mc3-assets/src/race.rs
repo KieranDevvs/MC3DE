@@ -1110,6 +1110,9 @@ pub struct LocRace {
     pub weather: Option<String>,
     pub laps: i32,
     pub opponents: i32,
+    /// `AmbientDensity` → record +0x04 through FUN_004B97E0 (a / 100 for 0 <= a < 100, else 1); every shipped
+    /// record has it.
+    pub ambient: Option<f32>,
     pub start: [f32; 3],
     pub difficulty_modifier: f32,
     /// (acceleration, top speed, handling) from a preset name or a block; None when the race has no key (the record's
@@ -1198,6 +1201,7 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
             weather: word("Weather"),
             laps: word("NumLaps").and_then(|s| s.parse().ok()).unwrap_or(1),
             opponents: word("OpponentCount").and_then(|s| s.parse().ok()).unwrap_or(0),
+            ambient: word("AmbientDensity").and_then(|s| s.parse::<f32>().ok()).map(|a| if (0.0..100.0).contains(&a) { a / 100.0 } else { 1.0 }),
             start: start.map_or([50.0, 0.0, 0.0], |v| [v[0], v[1], v[2]]),
             difficulty_modifier: modifier.and_then(|n| n.args.first()).and_then(|a| a.parse().ok()).unwrap_or(1.0),
             vehicle_demand: demand,

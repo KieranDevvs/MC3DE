@@ -5668,6 +5668,15 @@ impl Arcade {
         self.race_type.map_or(0, |t| t.laps())
     }
 
+    /// The set-up's traffic option +0x0C at the start (FUN_0034C870 → FUN_0033E630): MenuCustom's choice
+    /// (FUN_0034BAC0), or with the menu's 4 the level FUN_004B98A0 of the race record's `AmbientDensity` (+0x04).
+    fn traffic_option(&self) -> Option<i32> {
+        match self.custom.map_or(4, |o| o.traffic) {
+            4 => self.world.lists[self.setup.city].get(self.setup.race).and_then(|r| r.ambient).map(traffic::level_of),
+            t => Some(t),
+        }
+    }
+
     /// The race file and the scene of its `Time` / `Weather` for the set-up's race, MenuCustom's time and weather
     /// replacing the race's when set (FUN_0034BAC0: set-up +4 / +8 unless −1).
     fn race(&self, scene: &str) -> Option<(Option<String>, String)> {
@@ -6745,10 +6754,7 @@ impl App {
             log::info!("arcade: {race:?} ({scene}), laps {laps}");
             self.args.race = race;
             self.args.laps = Some(laps);
-            // FUN_0034BAC0: a traffic choice other than 4 goes into the set-up +0x0C (a 4 keeps the last one).
-            if let Some(o) = a.custom.filter(|o| o.traffic != 4) {
-                self.args.traffic = Some(o.traffic);
-            }
+            self.args.traffic = a.traffic_option();
             if let Some(car) = a.car_path(&scene) {
                 log::info!("arcade car {car}");
                 if self.args.collision.is_none() {
