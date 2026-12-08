@@ -46,6 +46,8 @@ pub fn main_menu_items(c: &MainMenuContext) -> Vec<Item> {
 pub fn confirm_prompt(action: Action) -> Option<&'static str> {
     match action {
         Action::QuitGame => Some("PM_AreYouSureQuitGame"),
+        // FUN_0037E3C8 → FUN_0033B480(box, 2): a classic save asks `PM_OverwriteClassic` (1) instead.
+        Action::OverwriteSave(_) => Some("PM_Overwrite"),
         Action::RaceEditor => Some("PM_AreYouSureExitToEditor"),
         Action::Garage => Some("PM_AreYouSureExitToGarage"),
         _ => None,
@@ -1082,6 +1084,24 @@ pub fn save_select_items(saves: &[SaveSlotInfo]) -> Vec<Item> {
     v
 }
 
+/// The save list (FUN_00575F88 with DAT_006144F5 = 1, opened by the game options' `CM_ManualSave`, FUN_0034FDF0):
+/// rows 0..=4 are the saves as `%s ( %s)` of `SS_Overwrite` and the name (0x6750D0, FUN_0037E3C8: MenuConfirm with
+/// `PM_Overwrite`), then `SS_SaveNewSavegame` (FUN_0037E4D8, the name keyboard) while there is room, two blank rows
+/// and `IO_ContinueNoSave` (FUN_0037E230). `overwrite` is `SS_Overwrite` in the current language.
+pub fn save_mode_items(saves: &[SaveSlotInfo], overwrite: &str) -> Vec<Item> {
+    let item = |label: String, action| Item { label: label.into(), action, value: false };
+    let mut v: Vec<Item> = (0..SAVE_SLOTS)
+        .map(|i| match saves.get(i) {
+            Some(s) => item(format!("={overwrite} ( {})", s.name), Action::OverwriteSave(i)),
+            None => item("SS_SaveNewSavegame".into(), Action::SaveAsNew),
+        })
+        .collect();
+    v.push(item("=".into(), Action::Blank));
+    v.push(item("=".into(), Action::Blank));
+    v.push(item("IO_ContinueNoSave".into(), Action::ContinueNoSave));
+    v
+}
+
 /// FUN_001B1468: the first selection is the newest save (the greatest card timestamp, entry +0x2A), else row 0.
 pub fn newest_save(times: &[Option<std::time::SystemTime>]) -> usize {
     let mut best: Option<(usize, std::time::SystemTime)> = None;
@@ -1267,6 +1287,11 @@ mod tests {
         assert_eq!(l, ["=Kid ( 12%-Atlanta )", "SS_CreateNewSavegame", "SS_CreateNewSavegame", "SS_CreateNewSavegame", "SS_CreateNewSavegame", "=", "=", "IO_ContinueNoSave"]);
         assert_eq!(v[0].action, Action::LoadSave(0));
         assert_eq!(v[7].action, Action::ContinueNoSave);
+        let v = save_mode_items(&s, "Overwrite Profile");
+        let l: Vec<&str> = v.iter().map(|i| &*i.label).collect();
+        assert_eq!(l, ["=Overwrite Profile ( Kid)", "SS_SaveNewSavegame", "SS_SaveNewSavegame", "SS_SaveNewSavegame", "SS_SaveNewSavegame", "=", "=", "IO_ContinueNoSave"]);
+        assert_eq!(v[0].action, Action::OverwriteSave(0));
+        assert_eq!(v[1].action, Action::SaveAsNew);
         let t0 = std::time::SystemTime::UNIX_EPOCH;
         let t1 = t0 + std::time::Duration::from_secs(5);
         assert_eq!(newest_save(&[Some(t0), Some(t1), None]), 1);

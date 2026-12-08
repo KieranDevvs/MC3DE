@@ -54,5 +54,5 @@ saves (FUN_001B0068, the request `SaveCareerData` 0x65) come from:
 Ported (2026-12-08, `Game::race_save_point` / `store_save`): race state 10's save with one local player, a save
 loaded and changes; the nickname marks changes and writes at once (a PC choice: no save point is reachable in the
 engine without the career). The statistics go into the save with every write. Open: the career's changed flag and
-the other options' setters (the engine keeps them in settings.json), the garage and manual saves, the save
-message.
+the other options' setters (the engine keeps them in settings.json), the garage save, the save prompt, the save
+message. The manual save is ported (frontend.md "Save game select": the save list).

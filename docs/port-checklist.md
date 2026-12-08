@@ -2581,7 +2581,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       card slots need no save-name check — frontend.md "Keyboard"; the menus' `UI_*` sounds are not played, U-03;
       2026-12-08: the statistics table is in the save (`stats`, loaded with it, cleared for a new one) and the race's
       save point is ported (race state 10's enter FUN_003EE418: one local player, a save loaded, changes marked;
-      pc-save.md "Save points"); open: the garage / manual saves and the career's changed flag)
+      pc-save.md "Save points"); 2026-12-08: the manual save (the game options' `CM_ManualSave`: the save select in
+      save mode, overwrite with `PM_Overwrite` or a new name from the keyboard; an overwrite keeps the slot's
+      profile name since the engine's files are named by profile, frontend.md "Save game select"); open: the garage
+      save and the career's changed flag)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots
@@ -2598,7 +2601,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_002FF480, which are not ported); the in-race `CM_Hud_On` / `_Off` line is not. `CM_GameOptions` opens
       MenuGameOptions (screen 0x41, `Paused::game_options`): the steering sensitivity (`steering_sensitivity`, live),
       the movie subtitles (`movie_subtitles`, for the cutscenes, K-03), the vibration (`vibration`); its
-      `CM_ManualSave` (the save select in save mode) and autosave (S-03) lines are shown but do nothing yet.
+      `CM_ManualSave` opens the save list (S-01) and the autosave (S-03) line is shown but does nothing yet.
       `CM_Camera_Options` opens MenuCamera (screen 0x3C, `Paused::camera_options`): the default camera
       (`default_camera`, reset 2: the player now starts on chase2, as the game's camera slot DAT_006F2CD8 gives it;
       the golden references were refreshed), the cinematic camera (`cinematic_camera`: the look-back's random yaw

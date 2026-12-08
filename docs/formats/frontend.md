@@ -111,8 +111,13 @@ then 1; worker command 0x14), errors `SS_NotEnoughSpaceOnCard` / `SS_NoMemoryCar
   action FUN_0037E2D8; then while there is room (min(saves + free / 0x9B, 5)) `SS_CreateNewSavegame` (FUN_0037E4D8:
   the keyboard, screen 0x11, heading `KB_EnterSaveName`), else `SS_NotEnoughSpaceForSavegame` without an action;
   then two blank rows (flag 1, no action) and `IO_ContinueNoSave` (FUN_0037E230: no save, state 0x0E). The saving
-  variant (DAT_006144F5 set) uses `SS_Overwrite` / `SS_SaveAs` / `SS_SaveNewSavegame` and the overwrite confirm
-  (FUN_0037E3C8, MenuConfirm 2). The first selection is the newest save (FUN_001B1468, the greatest +0x2A), else 0
+  variant (DAT_006144F5 set, the game options' `CM_ManualSave`, FUN_0034FDF0) labels a save `%s ( %s)` (0x6750D0:
+  `SS_Overwrite`, then the name; a classic save `SS_SaveAs`) with FUN_0037E3C8: MenuConfirm 2 (`PM_Overwrite`, Yes /
+  No with No selected; a classic save asks 1, `PM_OverwriteClassic`), whose yes (FUN_0033BAF0 case 2) runs
+  FUN_0037E458 and FUN_0037E2D8 (state 3 with the row: FUN_005771D0 without a name → FUN_00575AB8 →
+  FUN_001B0068, then FUN_005770D8 clears DAT_006144F5); free rows are `SS_SaveNewSavegame` (FUN_0037E4D8, the
+  keyboard, 8 characters, whose name becomes the profile and the nickname, FUN_004BB7C0 / FUN_004BB890, before the
+  write). The first selection is the newest save (FUN_001B1468, the greatest +0x2A), else 0
   (FUN_00587FF8).
 - Events (FUN_0037F380) in states 1 / 2 / 8: back (triangle) → state 0x0F; others go to MenuSimple's FUN_003802C0
   (cross runs the row's action). The list's movement (FUN_00589050) does not test the row flag, so the blank rows can
@@ -126,6 +131,16 @@ text's city and percentage come from the save's `city` / `percent` (the PS2 read
 0x12928 / 0x12929, FUN_001AFC88). The screen loads its own
 `bg_savegame.swf` rather than keeping the title's (the PS2 has one movie for both). `mc3 <scene> --save-select
 --shot x.png` renders it.
+
+The save list (2026-12-08, `frontend::save_mode_items`, `Paused::save_mode_select`, `App::manual_save`): the game
+options' `CM_ManualSave` opens it over the options; a save asks `PM_Overwrite` in the message box (background 6's
+FeView record) and yes writes the session's data (the loaded save, or a new one) into that file; `SS_SaveNewSavegame`
+opens the name keyboard, whose name (refused when its file exists) becomes the profile and the nickname; either
+write makes it the loaded save and opens the main menu (screen 0x14). `IO_ContinueNoSave` drops the loaded save for
+the main menu; triangle goes back to the game options. An overwrite keeps the slot's profile name (the PS2 passes no
+name, so its card slot takes the session's name; the engine's files are named by profile). Classic saves are not
+read, so `SS_SaveAs` / `PM_OverwriteClassic` do not occur. `mc3 <scene> --main-menu --options --game-options
+--manual-save [--menu-select N] [--confirm] --shot x.png`.
 
 ## Keyboard
 
@@ -738,8 +753,8 @@ vt+0xE4 FUN_0034FF80.
 - Defaults (FUN_004BC790): sensitivity 0, vibration 1, subtitles 1 only on the PAL disc with a non-English language.
 
 Ported (`frontend::game_option_items`, `step_sensitivity`, `Paused::game_options`, 2026-12-08): the sensitivity (the
-input's g changes at once), subtitles and vibration lines over the settings, saved on triangle; the manual save and
-autosave lines are shown and log that they are not ported (S-01 / S-03). `mc3 <scene> --main-menu --options
+input's g changes at once), subtitles and vibration lines over the settings, saved on triangle; the manual save opens
+the save list ("Save game select"); the autosave line is shown and logs that it is not ported (S-03). `mc3 <scene> --main-menu --options
 --game-options --shot x.png`.
 
 ## HUD options (MenuHud)

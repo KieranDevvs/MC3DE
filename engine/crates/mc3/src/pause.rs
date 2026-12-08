@@ -120,6 +120,10 @@ pub enum Action {
     NewSave,
     Blank,
     ContinueNoSave,
+    /// The save list (DAT_006144F5 = 1, the game options' `CM_ManualSave`): a save to overwrite (FUN_0037E3C8,
+    /// MenuConfirm `PM_Overwrite`) and an empty slot (`SS_SaveNewSavegame`, FUN_0037E4D8, the name keyboard).
+    OverwriteSave(usize),
+    SaveAsNew,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

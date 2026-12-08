@@ -204,6 +204,9 @@ struct Args {
     language_select: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
+    /// `--manual-save` (with --main-menu --options --game-options and --shot): the save list (the save game select
+    /// in save mode, `CM_ManualSave`); --menu-select N moves its selection, --confirm opens its overwrite box.
+    manual_save: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
     /// space), as --save-select.
     name_keyboard: Option<String>,
@@ -322,6 +325,7 @@ fn parse_args() -> Result<Args> {
         camera_options: false,
         language_select: false,
         save_select: false,
+        manual_save: false,
         name_keyboard: None,
         cheat_codes: None,
         nickname: None,
@@ -415,6 +419,7 @@ fn parse_args() -> Result<Args> {
             "--camera-options" => out.camera_options = true,
             "--language-select" => out.language_select = true,
             "--save-select" => out.save_select = true,
+            "--manual-save" => out.manual_save = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--cheat-codes" => out.cheat_codes = Some(value()?),
             "--nickname" => out.nickname = Some(value()?),
@@ -5274,6 +5279,13 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.game_options {
                 menu = Paused::game_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.manual_save {
+                let listed = save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default();
+                menu = Paused::save_mode_select(std::path::Path::new(&tune), args.settings.lang(), &listed, game.strings.get("SS_Overwrite"));
+                for _ in 0..args.menu_select {
+                    menu.menu.down();
+                }
+            }
             if args.hud_options {
                 menu = Paused::hud_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
@@ -5302,7 +5314,12 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         }
         if args.confirm {
             match menu.menu.action().and_then(frontend::confirm_prompt) {
-                Some(q) => menu.open_confirm(std::path::Path::new(&tune), args.settings.lang(), menu.menu.action().unwrap(), q),
+                Some(q) => {
+                    let a = menu.menu.action().unwrap();
+                    // The save list's box takes `bg_savegame`'s FeView record (background 6).
+                    let bg = if matches!(a, pause::Action::OverwriteSave(_)) { 6 } else { 0 };
+                    menu.open_confirm_with(std::path::Path::new(&tune), args.settings.lang(), a, q, bg, frontend::confirm_items());
+                }
                 None => log::warn!("--confirm: the selected item asks no question"),
             }
         }
@@ -5701,6 +5718,8 @@ struct Loading {
 struct Title {
     /// The save game select (MenuSaveGameSelect, screen 0x28) once start was pressed, over the profiles it lists.
     saves: Option<Paused>,
+    /// The save game select is the save list over the game options (DAT_006144F5 = 1, the manual save).
+    save_mode: bool,
     listed: Vec<save::Listed>,
     /// The name keyboard (screen 0x11) over the save game select after `SS_CreateNewSavegame`.
     kb: Option<NameKeyboard>,
@@ -5741,7 +5760,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -6815,6 +6834,16 @@ impl Paused {
         p
     }
 
+    /// The save game select in save mode (FUN_0034FDF0: DAT_006144F5 = 1, screen 0x28 from the game options'
+    /// `CM_ManualSave`): the save list (frontend::save_mode_items) on the same screen.
+    fn save_mode_select(tune: &std::path::Path, lang: &'static str, listed: &[save::Listed], overwrite: &str) -> Paused {
+        let shown = &listed[..listed.len().min(frontend::SAVE_SLOTS)];
+        let infos: Vec<_> = shown.iter().map(|l| frontend::SaveSlotInfo { name: l.save.profile.clone(), percent: l.save.percent, city: l.save.city }).collect();
+        let mut p = Paused::front_end_screen(tune, lang, "menusavegameselect.ui", "bg_savegame", frontend::save_mode_items(&infos, overwrite), frontend::SAVE_SELECT_OPTION_SCREEN, None);
+        p.menu.selected = frontend::newest_save(&shown.iter().map(|l| l.modified).collect::<Vec<_>>());
+        p
+    }
+
     fn main_menu(tune: &std::path::Path, lang: &'static str, context: &frontend::MainMenuContext) -> Paused {
         Paused::front_end_screen(tune, lang, "menumodeselect.ui", "bg_main", frontend::main_menu_items(context), frontend::MAIN_MENU_OPTION_SCREEN, None)
     }
@@ -7623,6 +7652,17 @@ impl App {
         let (w, h) = (g.config.width as f32, g.config.height as f32);
         let rect = ui_rect(&self.args.settings, w, h);
         let (triangles, rows) = match (&mut t.menu, &t.player) {
+            (m, _) if t.saves.is_some() && (m.is_none() || t.save_mode) => {
+                let s = t.saves.as_mut().unwrap();
+                let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, s, self.pause_font.as_ref(), &self.game.strings, rect, t.kb.is_none());
+                match (&mut t.kb, &t.kb_assets) {
+                    (Some(nk), Some(assets)) => {
+                        nk.kb.step_blink();
+                        (tri, keyboard_sprites(nk, assets, self.pause_font.as_ref(), &self.game.strings, rect))
+                    }
+                    _ => (tri, rows),
+                }
+            }
             (_, _) if t.arcade.is_some() => {
                 let a = t.arcade.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut a.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
@@ -7657,17 +7697,6 @@ impl App {
             (_, _) if t.options.is_some() => {
                 let o = t.options.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, o, self.pause_font.as_ref(), &self.game.strings, rect, true)
-            }
-            (None, _) if t.saves.is_some() => {
-                let s = t.saves.as_mut().unwrap();
-                let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, s, self.pause_font.as_ref(), &self.game.strings, rect, t.kb.is_none());
-                match (&mut t.kb, &t.kb_assets) {
-                    (Some(nk), Some(assets)) => {
-                        nk.kb.step_blink();
-                        (tri, keyboard_sprites(nk, assets, self.pause_font.as_ref(), &self.game.strings, rect))
-                    }
-                    _ => (tri, rows),
-                }
             }
             (Some(m), _) => pause_layers(&mut g.ui, &g.device, &g.queue, m, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some(p)) => (flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, rect), Vec::new()),
@@ -7789,7 +7818,8 @@ impl App {
                 return;
             }
             if pressed & 0x40 != 0 && a.menu.action() == Some(pause::Action::GameOption(0)) {
-                log::info!("game options: the manual save (save game select 0x28 in save mode) is not ported yet");
+                self.open_manual_save();
+                return;
             }
             if pressed & 0x10 != 0 {
                 self.args.settings.save();
@@ -8345,6 +8375,64 @@ impl App {
         self.load_pause_font();
     }
 
+    /// The game options' `CM_ManualSave` (FUN_0034FDF0): the save game select in save mode (DAT_006144F5 = 1) over the
+    /// game options, its rows the save list (frontend::save_mode_items) of the saves folder's profiles.
+    fn open_manual_save(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let listed = save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default();
+        let lang = self.args.settings.lang();
+        let overwrite = self.game.strings.get("SS_Overwrite").to_string();
+        let Some(t) = &mut self.title else { return };
+        log::info!("game options: the manual save ({} saves)", listed.len());
+        t.saves = Some(Paused::save_mode_select(std::path::Path::new(&tune), lang, &listed, &overwrite));
+        t.listed = listed;
+        t.save_mode = true;
+        t.prev_pad = u32::MAX;
+        self.load_pause_font();
+    }
+
+    /// The save list's write (FUN_005771D0 in save mode → FUN_00575AB8 → FUN_001B0068): the session's data (the loaded
+    /// save, or a new one when the session has none) goes into `path` and becomes the loaded save (FUN_001AFF48, the
+    /// autosave name), then the main menu opens (screen 0x14). A typed name (`SS_SaveNewSavegame`) becomes the profile
+    /// and the nickname (FUN_004BB7C0, FUN_004BB890). An overwrite passes no name: the PS2's card slot then holds the
+    /// session's profile name, but the engine's files are named by their profile, so the slot keeps its name.
+    fn manual_save(&mut self, name: &str, path: &std::path::Path, typed: bool) {
+        let mut s = self.game.save.clone().unwrap_or_else(|| {
+            let mut s = save::Save::new(name);
+            if !self.game.nickname.is_empty() {
+                s.nickname = Some(self.game.nickname.clone());
+            }
+            s
+        });
+        s.profile = name.to_string();
+        if typed {
+            s.nickname = Some(name.to_string());
+        }
+        s.set_stats(&self.game.stats);
+        if let Err(e) = s.store(path) {
+            log::warn!("save list: {e:#}");
+            return;
+        }
+        log::info!("save list: {name} written ({})", path.display());
+        self.game.save = Some(s);
+        self.game.save_changed = false;
+        self.close_save_list();
+        self.open_main_menu();
+    }
+
+    /// Leaves the save list and the options screens under it for the main menu.
+    fn close_save_list(&mut self) {
+        self.args.settings.save();
+        let Some(t) = &mut self.title else { return };
+        t.saves = None;
+        t.save_mode = false;
+        t.kb = None;
+        t.options = None;
+        t.options_link = None;
+        t.listed.clear();
+        t.prev_pad = u32::MAX;
+    }
+
     /// One MenuSaveGameSelect update (frontend.md "Save game select"): up / down move, triangle goes back to the
     /// title (FUN_0037F380: state 0x0F, FUN_0033A270), cross runs the row's action: a save is loaded (FUN_0037E2D8,
     /// then screen 0x14), `IO_ContinueNoSave` goes on without one (FUN_0037E230, state 0x0E, screen 0x14), and
@@ -8356,6 +8444,36 @@ impl App {
         }
         let Some(t) = &mut self.title else { return };
         let Some(s) = &mut t.saves else { return };
+        if let Some(c) = &mut s.confirm {
+            if pressed & 0x1000 != 0 {
+                c.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                c.menu.down();
+            }
+            let answer = if pressed & (0x40 | 0x800) != 0 {
+                match c.menu.action() {
+                    Some(pause::Action::Answer(v)) => Some(v),
+                    _ => None,
+                }
+            } else if pressed & 0x10 != 0 {
+                frontend::confirm_cancel(&c.menu.items)
+            } else {
+                None
+            };
+            s.step(dt, 0);
+            let Some(v) = answer else { return };
+            let action = s.confirm.take().map(|c| c.action);
+            log::info!("message box: {} to {action:?}", if matches!(v, 1 | 4) { "yes" } else { "no" });
+            // FUN_0033BAF0 case 2: yes runs FUN_0037E458 and FUN_0037E2D8 (state 3, the save into the slot).
+            if let (true, Some(pause::Action::OverwriteSave(i))) = (matches!(v, 1 | 4), action) {
+                if let Some(l) = t.listed.get(i) {
+                    let (name, path) = (l.save.profile.clone(), l.path.clone());
+                    self.manual_save(&name, &path, false);
+                }
+            }
+            return;
+        }
         if pressed & 0x1000 != 0 {
             s.menu.up();
         }
@@ -8363,6 +8481,14 @@ impl App {
             s.menu.down();
         }
         s.step(dt, 0);
+        if pressed & 0x10 != 0 && t.save_mode {
+            // FUN_0037F380: state 0x0F, the screen goes back (FUN_0033A270) to the game options.
+            log::info!("save list: back to the game options");
+            t.saves = None;
+            t.save_mode = false;
+            t.prev_pad = u32::MAX;
+            return;
+        }
         if pressed & 0x10 != 0 {
             log::info!("save game select: back to the title");
             t.saves = None;
@@ -8373,6 +8499,12 @@ impl App {
             return;
         }
         match s.menu.action() {
+            Some(pause::Action::OverwriteSave(i)) => {
+                if let Some(tune) = self.game.tune_dir.clone() {
+                    s.open_confirm_with(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::OverwriteSave(i), "PM_Overwrite", 6, frontend::confirm_items());
+                }
+            }
+            Some(pause::Action::SaveAsNew) => self.open_name_keyboard(),
             Some(pause::Action::LoadSave(i)) => {
                 let Some(l) = t.listed.get(i) else { return };
                 log::info!("save game select: {} ({})", l.save.profile, l.path.display());
@@ -8384,6 +8516,9 @@ impl App {
             Some(pause::Action::ContinueNoSave) => {
                 log::info!("save game select: continue without saving");
                 self.game.save = None;
+                if t.save_mode {
+                    self.close_save_list();
+                }
                 self.open_main_menu();
             }
             Some(pause::Action::NewSave) => self.open_name_keyboard(),
@@ -8451,6 +8586,11 @@ impl App {
             nk.kb.warn_duplicate();
             return;
         }
+        if t.save_mode {
+            t.kb = None;
+            self.manual_save(&name, &path, true);
+            return;
+        }
         let s = save::Save::new(&name);
         if let Err(e) = s.store(&path) {
             log::warn!("name keyboard: {e:#}");
@@ -8485,6 +8625,10 @@ impl App {
         }
         if t.career.is_some() {
             self.update_career(pressed, dt);
+            return;
+        }
+        if t.save_mode && t.saves.is_some() {
+            self.update_save_select(pressed, dt);
             return;
         }
         if t.options.is_some() {
