@@ -61,6 +61,8 @@ pub enum Action {
     Volume(u8),
     /// MenuAudio's sound mode line (FUN_003841E8).
     SoundMode,
+    /// MenuAudio's in-race music channel line (FUN_00384338 → FUN_001AD8E8).
+    MusicChannel,
     /// MenuHud's lines (frontend::hud_items): 0 the 3D arrow (FUN_003522E8), 1 the rear-view mirror
     /// (FUN_00352228), 2 the mini map rotation (FUN_003523A8), 3 the icon transparency (FUN_00352440).
     HudOption(u8),

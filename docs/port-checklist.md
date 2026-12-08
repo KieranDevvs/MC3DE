@@ -2648,15 +2648,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (partial 2026-12-08: the options screen MenuGeneral (screen 7) is ported from the main menu (U-03); its
       `CM_AudioOptions` link opens MenuAudio (screen 9, `Paused::audio_options`): the SFX / Music / Voice / Player
       Vehicle volumes (tenths, wrapping 0..10, FUN_00384278 etc.) and the sound mode (GU-89), kept in the settings
-      file (`game_volumes`, `sound_mode`, saved on triangle). In a race the pause's Options opens MenuGeneral with its
-      in-race items (`frontend::race_options_items`: the tuning line while racing, the controller line unless the
-      hydraulics are on; back to the pause list; frontend.md "Pause"); its sub-screens in a race are not ported. and used as the sounds' category multipliers the next
-      time sounds are set up (the race's `GameAudio`); speech now takes the Voice option. In a race the screen's
-      leading music channel line (FUN_00384338) is not ported (the in-race options are not). `CM_Hud_Options` opens
+      file (`game_volumes`, `sound_mode`, saved on triangle) and used as the sounds' category multipliers the next
+      time sounds are set up (the race's `GameAudio`); speech now takes the Voice option. In a race the pause's
+      Options opens MenuGeneral with its in-race items (`frontend::race_options_items`: the tuning line while
+      racing, the controller line unless the hydraulics are on; back to the pause list; frontend.md "Pause"), and
+      its Audio / HUD / Camera / Game links open those screens over the pause with their in-race lines
+      (`option_items`, `App::open_race_option_screen`, `--pause --options --audio-options` etc.): the leading music
+      channel (FUN_00384338 → FUN_001AD8E8, `music_channel`, live), `CM_Hud_On` / `_Off` (`Game::hud_on`, reset each
+      load), no default camera, no manual save; left / right step the values and back saves them. The in-race
+      controller screen and the tuner (0x3A) are not ported. `CM_Hud_Options` opens
       MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the
       rear-view mirror (`rear_mirror`), the mini map rotation (`minimap_rotation`; off keeps north up, FUN_002868C8 /
       `HudInput::north_up`) and the icon transparency (`icon_transparency`, kept for the racers' world icons
-      FUN_002FF480, which are not ported); the in-race `CM_Hud_On` / `_Off` line is not. `CM_GameOptions` opens
+      FUN_002FF480, which are not ported). `CM_GameOptions` opens
       MenuGameOptions (screen 0x41, `Paused::game_options`): the steering sensitivity (`steering_sensitivity`, live),
       the movie subtitles (`movie_subtitles`, for the cutscenes, K-03), the vibration (`vibration`); its
       `CM_ManualSave` opens the save list (S-01) and the autosave line switches autosave on (S-03).

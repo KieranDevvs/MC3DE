@@ -603,6 +603,39 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
 /// A `.rac` by path, or by file name (with or without `.rac`) anywhere under `<tune>/race`.
 /// A race file's city list: the `.loc` / `.locinf` beside its `race/<city>` folder (`race/<city>/<type>/<difficulty>/
 /// <name>.rac`), its `City` name, and the race's place in the list (FUN_004B95E0 by name; `None` when it is not
+/// The lines of the options screen `action` is on (FUN_00384390 / FUN_003524D8 / FUN_00348890 / FUN_0034FF80):
+/// in a race (app state ≠ 7) MenuAudio leads with the music channel (the music manager has its race list and
+/// the front-end sound unload FUN_00207980 cleared the sound manager's +0x70), MenuHud with `CM_Hud_On` /
+/// `_Off` (front end +0xEA + player), MenuCamera drops the default camera and MenuGameOptions the manual save.
+fn option_items(game: &Game, s: &settings::Settings, action: pause::Action, race: bool) -> Vec<pause::Item> {
+    let mut v = match action {
+        pause::Action::HudOption(_) => frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency),
+        pause::Action::CameraOption(_) => frontend::camera_items(s.default_camera, s.cinematic_camera, s.hill_camera, s.camera_shake),
+        pause::Action::GameOption(_) => frontend::game_option_items(&game.strings, s.steering_sensitivity, s.subtitles(), s.vibration, game.autosave_on()),
+        _ => frontend::audio_items(s.game_volumes, s.sound_mode_index()),
+    };
+    if race {
+        match action {
+            pause::Action::HudOption(_) => v.insert(0, pause::Item { label: if game.hud_on { "CM_Hud_On" } else { "CM_Hud_Off" }.into(), action: pause::Action::HudOption(4), value: true }),
+            pause::Action::CameraOption(_) => v.retain(|i| i.action != pause::Action::CameraOption(0)),
+            pause::Action::GameOption(_) => v.retain(|i| i.action != pause::Action::GameOption(0)),
+            _ => v.insert(0, pause::Item { label: format!("CM_Music_Channel_{}", sound::MUSIC_CHANNELS[s.music_channel_index()].0).into(), action: pause::Action::MusicChannel, value: true }),
+        }
+    }
+    v
+}
+
+/// MenuGeneral's in-race links (FUN_00339D58): the screen's `.ui`, a line kind for option_items and its heading
+/// (the activations' FUN_00346FD8 titles; MenuGameOptions' in a race is `OptionsScreen`).
+fn race_option_screen(screen: u8) -> (&'static str, pause::Action, &'static str) {
+    match screen {
+        9 => ("menuaudio.ui", pause::Action::Volume(0), "AudioOptions"),
+        8 => ("menuhud.ui", pause::Action::HudOption(0), "HudOptions"),
+        0x3C => ("menucamera.ui", pause::Action::CameraOption(1), "CameraScreen"),
+        _ => ("menugameoptions.ui", pause::Action::GameOption(1), "OptionsScreen"),
+    }
+}
+
 /// listed).
 fn race_loc(path: &std::path::Path) -> Result<(String, Vec<mc3_assets::race::LocRace>, Option<usize>)> {
     let parts: Vec<_> = path.components().collect();
@@ -1101,6 +1134,9 @@ struct Game {
     /// The traffic's sound slots (DAT_006157C0, traffic.md "Traffic sounds") and the pool slots hit hard enough this
     /// frame to take one (the contact callback's FUN_00216AD8).
     traffic_sound: traffic_sound::TrafficSound,
+    /// MenuHud's in-race `CM_Hud_On` / `_Off` (front end +0xEA + player, 1 at boot per PCSX2; FUN_00352180 flips it and
+    /// FUN_00272BF8 → FUN_00272A28 hides the HUD's elements). The front end is rebuilt per race, so each load sets it.
+    hud_on: bool,
     traffic_hits: Vec<(usize, f32)>,
     /// The body chunks (DAT_0061458C, chunks.rs) and their three models.
     chunks: chunks::Chunks,
@@ -1404,6 +1440,7 @@ impl Game {
             traffic: None,
             traffic_bodies: None,
             traffic_sound: traffic_sound::TrafficSound::new(String::new()),
+            hud_on: true,
             traffic_hits: Vec::new(),
             chunks: chunks::Chunks::default(),
             chunk_models: Vec::new(),
@@ -4830,7 +4867,7 @@ impl Game {
             let cps: Vec<(f32, f32, f32)> = p.checkpoints.iter().map(|c| (c.position.x, c.position.y, c.position.z)).collect();
             // FUN_002721E8 draws it only unpaused and outside race states 1, 2 (intro) and 7..11 (finish / results).
             let state = self.race.as_ref().map_or(0, |(_, c)| c.state);
-            let shown = !self.hud_paused && !matches!(state, 1 | 2 | 7..=11);
+            let shown = self.hud_on && !self.hud_paused && !matches!(state, 1 | 2 | 7..=11);
             let target = hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some()).filter(|_| shown);
             if let Some((tx, ty, tz)) = target {
                 let (_, view, _) = self.camera_matrices(aspect);
@@ -5148,6 +5185,13 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         // --options: the pause's Options screen (MenuGeneral in a race).
         if args.options {
             paused.open_race_options(&game, args.settings.lang());
+            // With --audio-options / --hud-options / --camera-options / --game-options: that screen over it.
+            let screen = [(args.audio_options, 9), (args.hud_options, 8), (args.camera_options, 0x3C), (args.game_options, 0x41)].iter().find(|(on, _)| *on).map(|&(_, n)| n);
+            if let (Some(n), Some(tune)) = (screen, game.tune_dir.as_deref()) {
+                let (ui, kind, heading) = race_option_screen(n);
+                let items = option_items(&game, &args.settings, kind, true);
+                paused.push_race_screen(std::path::Path::new(tune), args.settings.lang(), ui, items, game.strings.get(heading).to_string());
+            }
         }
         // --confirm: Go to Menus' message box (FUN_0033B580, choice 0x16) over the list.
         if args.confirm {
@@ -5592,7 +5636,8 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     // so they hide the splashes too. Pause state 3 / 6's extra paths (the music channel, the global map) are not
     // ported.
     let state = game.race.as_ref().map_or(0, |(_, c)| c.state);
-    input.elements_hidden = game.hud_paused || matches!(state, 1 | 2 | 7..=11);
+    // MenuHud's `CM_Hud_Off` (FUN_00272A28) hides every element too; the splashes, maps and chat stay.
+    input.elements_hidden = !game.hud_on || game.hud_paused || matches!(state, 1 | 2 | 7..=11);
     input.splashes_hidden = game.hud_paused || matches!(state, 7..=11);
     // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by
     // FUN_004BC790) is 1, and with 2 only when +0x51 is set: one player, opponents, and the session's race type not
@@ -6775,15 +6820,43 @@ impl App {
         if pressed & 0x4000 != 0 {
             p.menu.down();
         }
+        // An options screen over the list: left / right step a value line (MenuSimple's callbacks with −1 / 1).
+        let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
+        let stepped = p.menu.side(dir).then(|| p.menu.action()).flatten();
         if pressed & 0x10 != 0
             && let Some((menu, heading)) = p.back.pop()
         {
-            p.menu = menu;
+            // Back from a screen with values keeps them (the settings file).
+            if std::mem::replace(&mut p.menu, menu).items.iter().any(|i| i.value) {
+                self.args.settings.save();
+            }
             p.heading = heading;
+            return;
+        }
+        if let Some(act) = stepped {
+            self.option_step(act, dir);
+            let items = self.option_items(act, true);
+            if let Some(p) = &mut self.pause {
+                p.menu.items = items;
+            }
             return;
         }
         if pressed & 0x40 != 0 {
             self.pause_select();
+        }
+    }
+
+    /// MenuGeneral's links over the pause (FUN_00339D58): MenuAudio (9), MenuHud (8), MenuCamera (0x3C) and
+    /// MenuGameOptions (0x41) laid out by the ingame `pausemenulist.ui` and the screen's `.ui`, with their in-race
+    /// lines (option_items) and headings (the activations' FUN_00346FD8 titles).
+    fn open_race_option_screen(&mut self, screen: u8) {
+        let (ui, kind, heading) = race_option_screen(screen);
+        let items = self.option_items(kind, true);
+        let lang = self.args.settings.lang();
+        let heading = self.game.strings.get(heading).to_string();
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        if let Some(p) = &mut self.pause {
+            p.push_race_screen(std::path::Path::new(&tune), lang, ui, items, heading);
         }
     }
 
@@ -6856,6 +6929,7 @@ impl App {
                 Err(e) => log::warn!("pause: next race: {e:#}"),
             },
             Some(pause::Action::Options) => self.open_race_options(),
+            Some(pause::Action::Screen(n @ (8 | 9 | 0x3C | 0x41))) => self.open_race_option_screen(n),
             // FUN_0033B480(0x24): the tuning line's MenuConfirm (race flag +0x0D is set while racing).
             Some(pause::Action::TuneVehicle) => {
                 if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
@@ -7149,10 +7223,23 @@ impl Paused {
         let hydraulics = game.car.as_ref().and_then(|c| c.hydraulics.as_ref()).is_some_and(|h| h.on);
         let mut menu = pause::PauseMenu::new(style, frontend::race_options_items(racing && !over, !hydraulics));
         menu.select_first();
+        self.push_menu(menu, game.strings.get("OptionsScreen").to_string());
+    }
+
+    /// A screen over the pause list (kept for back), laid out by the ingame `pausemenulist.ui` and its `.ui`.
+    fn push_race_screen(&mut self, tune: &std::path::Path, lang: &'static str, ui: &str, items: Vec<pause::Item>, heading: String) {
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, true, lang, name)).map_err(|e| log::warn!("options: {e:#}")).unwrap_or_default();
+        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load(ui));
+        let mut menu = pause::PauseMenu::new(style, items);
+        menu.select_first();
+        self.push_menu(menu, heading);
+    }
+
+    fn push_menu(&mut self, menu: pause::PauseMenu, heading: String) {
         let under = std::mem::replace(&mut self.menu, menu);
-        let under_heading = std::mem::replace(&mut self.heading, game.strings.get("OptionsScreen").to_string());
+        let under_heading = std::mem::replace(&mut self.heading, heading);
         self.back.push((under, under_heading));
-        log::info!("pause: options {:?}", self.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
+        log::info!("pause: {} {:?}", self.heading, self.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
     }
 
     /// MenuConfirm's activation (FUN_0034AAF0 → FUN_0033B580): the message box opens with `question`.
@@ -8029,46 +8116,15 @@ impl App {
                 a.menu.down();
             }
             let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
-            if a.menu.side(dir) {
-                let s = &mut self.args.settings;
-                match a.menu.action() {
-                    Some(pause::Action::Volume(c)) => {
-                        let v = &mut s.game_volumes[c as usize];
-                        *v = frontend::step_volume(*v, dir);
-                        settings::set_game_volumes(s.game_volumes);
-                    }
-                    Some(pause::Action::SoundMode) => {
-                        s.sound_mode = settings::SOUND_MODES[frontend::step_sound_mode(s.sound_mode_index(), dir)].into();
-                        settings::sync_sound_mode(s.sound_mode_index());
-                    }
-                    Some(pause::Action::HudOption(0)) => s.hud_arrow = settings::HUD_ARROWS[frontend::step_three(s.hud_arrow_index(), dir)].into(),
-                    Some(pause::Action::HudOption(1)) => s.rear_mirror = frontend::step_three(s.rear_mirror.min(2) as usize, dir) as u8,
-                    Some(pause::Action::HudOption(2)) => s.minimap_rotation = !s.minimap_rotation,
-                    Some(pause::Action::HudOption(3)) => s.icon_transparency = !s.icon_transparency,
-                    Some(pause::Action::CameraOption(0)) => s.default_camera = frontend::step_camera_option(s.default_camera.min(4), dir),
-                    Some(pause::Action::CameraOption(1)) => s.cinematic_camera = !s.cinematic_camera,
-                    Some(pause::Action::CameraOption(2)) => s.hill_camera = !s.hill_camera,
-                    Some(pause::Action::CameraOption(3)) => s.camera_shake = !s.camera_shake,
-                    Some(pause::Action::GameOption(1)) => {
-                        s.steering_sensitivity = frontend::step_sensitivity(s.steering_sensitivity.clamp(-10, 10), dir);
-                        self.input.set_sensitivity(s.steering_sensitivity as f32 * 0.1);
-                    }
-                    Some(pause::Action::GameOption(2)) => s.movie_subtitles = Some(!s.subtitles()),
-                    Some(pause::Action::GameOption(3)) => s.vibration = !s.vibration,
-                    // FUN_0034FF00: without a save name the save manager's becomes `startsaving` (FUN_001AFF48).
-                    Some(pause::Action::GameOption(4)) if !self.game.autosave_on() => {
-                        log::info!("game options: autosave on (startsaving)");
-                        self.game.start_saving = true;
-                    }
-                    _ => {}
+            let stepped = a.menu.side(dir).then(|| a.menu.action()).flatten();
+            if let Some(act) = stepped {
+                self.option_step(act, dir);
+                let items = self.option_items(act, false);
+                if let Some(a) = self.title.as_mut().and_then(|t| t.options_link.as_mut()) {
+                    a.menu.items = items;
                 }
-                a.menu.items = match a.menu.action() {
-                    Some(pause::Action::HudOption(_)) => frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency),
-                    Some(pause::Action::CameraOption(_)) => frontend::camera_items(s.default_camera, s.cinematic_camera, s.hill_camera, s.camera_shake),
-                    Some(pause::Action::GameOption(_)) => frontend::game_option_items(&self.game.strings, s.steering_sensitivity, s.subtitles(), s.vibration, self.game.autosave_on()),
-                    _ => frontend::audio_items(s.game_volumes, s.sound_mode_index()),
-                };
             }
+            let Some(a) = self.title.as_mut().and_then(|t| t.options_link.as_mut()) else { return };
             a.step(dt, 0);
             if pressed & 0x40 != 0
                 && let Some(pause::Action::Language(k)) = a.menu.action()
@@ -8088,6 +8144,62 @@ impl App {
             }
             return;
         }
+        self.update_general_options(pressed, dt);
+    }
+
+    /// A value line's step on an options screen (MenuSimple's left / right: the line's callback with −1 / 1); the
+    /// settings file keeps the values (saved on back).
+    fn option_step(&mut self, action: pause::Action, dir: i32) {
+        let s = &mut self.args.settings;
+        match action {
+            pause::Action::Volume(c) => {
+                        let v = &mut s.game_volumes[c as usize];
+                        *v = frontend::step_volume(*v, dir);
+                        settings::set_game_volumes(s.game_volumes);
+                    }
+            pause::Action::SoundMode => {
+                        s.sound_mode = settings::SOUND_MODES[frontend::step_sound_mode(s.sound_mode_index(), dir)].into();
+                        settings::sync_sound_mode(s.sound_mode_index());
+                    }
+            pause::Action::HudOption(0) => s.hud_arrow = settings::HUD_ARROWS[frontend::step_three(s.hud_arrow_index(), dir)].into(),
+            pause::Action::HudOption(1) => s.rear_mirror = frontend::step_three(s.rear_mirror.min(2) as usize, dir) as u8,
+            pause::Action::HudOption(2) => s.minimap_rotation = !s.minimap_rotation,
+            pause::Action::HudOption(3) => s.icon_transparency = !s.icon_transparency,
+            pause::Action::CameraOption(0) => s.default_camera = frontend::step_camera_option(s.default_camera.min(4), dir),
+            pause::Action::CameraOption(1) => s.cinematic_camera = !s.cinematic_camera,
+            pause::Action::CameraOption(2) => s.hill_camera = !s.hill_camera,
+            pause::Action::CameraOption(3) => s.camera_shake = !s.camera_shake,
+            pause::Action::GameOption(1) => {
+                        s.steering_sensitivity = frontend::step_sensitivity(s.steering_sensitivity.clamp(-10, 10), dir);
+                        self.input.set_sensitivity(s.steering_sensitivity as f32 * 0.1);
+                    }
+            pause::Action::GameOption(2) => s.movie_subtitles = Some(!s.subtitles()),
+            pause::Action::GameOption(3) => s.vibration = !s.vibration,
+                    // FUN_0034FF00: without a save name the save manager's becomes `startsaving` (FUN_001AFF48).
+            pause::Action::GameOption(4) if !self.game.autosave_on() => {
+                        log::info!("game options: autosave on (startsaving)");
+                        self.game.start_saving = true;
+                    }
+            // FUN_00384338 → FUN_001AD8E8: ±1 over the six channels, wrapping; the song stops and the list follows.
+            pause::Action::MusicChannel => {
+                let ch = (s.music_channel_index() as i32 + dir).rem_euclid(sound::MUSIC_CHANNELS.len() as i32) as usize;
+                s.music_channel = sound::MUSIC_CHANNELS[ch].0.into();
+                if let Some(audio) = &mut self.sound {
+                    audio.set_music_channel(ch);
+                }
+            }
+            // FUN_00352180: front end +0xEA + player flips and goes to the player's HUD (FUN_00272BF8).
+            pause::Action::HudOption(4) => self.game.hud_on = !self.game.hud_on,
+            _ => {}
+        }
+    }
+
+    fn option_items(&self, action: pause::Action, race: bool) -> Vec<pause::Item> {
+        option_items(&self.game, &self.args.settings, action, race)
+    }
+
+    /// MenuGeneral in the front end: up / down, triangle back, cross on a link opens its screen.
+    fn update_general_options(&mut self, pressed: u32, dt: f32) {
         let Some(o) = self.title.as_mut().and_then(|t| t.options.as_mut()) else { return };
         if pressed & 0x1000 != 0 {
             o.menu.up();
@@ -9264,7 +9376,7 @@ impl ApplicationHandler for App {
                                 if self.input.bound("PAUSE", code) {
                                     self.toggle_pause();
                                 } else if self.pause.is_some() {
-                                    let bits = [("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10)];
+                                    let bits = [("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000)];
                                     let bit = bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
                                     self.pause_press(bit);
                                 }

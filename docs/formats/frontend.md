@@ -995,7 +995,21 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   - No cheats, language or credits.
   Back (MenuSimple's triangle) returns to the pause list. Ported (`frontend::race_options_items`,
   `Paused::open_race_options`, `--pause --options`): the list, back and the tuning confirm. Not ported: the
-  sub-screens in a race and screen 0x3A.
+  in-race controller screen and screen 0x3A.
+- The option screens in a race (MenuAudio 9, MenuHud 8, MenuCamera 0x3C, MenuGameOptions 0x41) go over the pause on
+  the ingame `pausemenulist.ui` and their `.ui`, headed `AudioOptions`, `HudOptions`, `CameraScreen` and
+  `OptionsScreen`. Their lines differ from the front end's:
+  - MenuAudio (FUN_00384390) leads with `CM_Music_Channel_<name>` when the music manager has a list and the sound
+    manager's +0x70 is clear; the front-end sound unload FUN_00207980 clears it, so in a race it shows. Left / right
+    (FUN_00384338 → FUN_001AD8E8) step the channel over Rap, Pop, Techno, Drum, Dance, All_Cities, wrapping; the
+    playing song stops and the list follows.
+  - MenuHud (FUN_003524D8) leads with `CM_Hud_On` / `CM_Hud_Off` from front end +0xEA + player (1 at the title in
+    PCSX2). FUN_00352180 flips it and calls FUN_00272BF8 → FUN_00272A28, which hides or shows every HUD element but
+    the location list, the global and career maps, the splashes and chat / notifications. The front end is rebuilt
+    per race, so each race starts with the HUD on.
+  - MenuCamera (FUN_00348890) has no default-camera line, MenuGameOptions (FUN_0034FF80) no manual save.
+  Ported (`option_items`, `App::open_race_option_screen`, `Game::hud_on`; headless `--pause --options` with
+  `--audio-options`, `--hud-options`, `--camera-options` or `--game-options`); back saves the settings.
 - The box in a race: the front end is built again on `tune/ui/ingame` (FUN_00344B98 from 0x1AA058), and no
   background switch runs there, so no FeView record applies. The ingame `reset_confirmation.ui` puts the description
   at 80, 152 (388 × 120, scale 0.69 × 0.71) and the list at 60, 227 (rows 30, zoom 0.81, column 418, OffsetY −11).
