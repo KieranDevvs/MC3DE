@@ -1183,7 +1183,7 @@ impl Music {
                 match result {
                     Ok(sound) => {
                         log::info!("music: {} ({:.0} s)", self.title, sound.duration());
-                        self.current = Some(audio.play(&sound, Group::Music, 1.0, 1.0, mc3_audio::CENTRE));
+                        self.current = Some(audio.play(&sound, Group::Music, 1.0, 1.0, mc3_audio::stream_gains()));
                     }
                     Err(e) => log::warn!("music: {e:#}"),
                 }
@@ -1326,7 +1326,7 @@ impl Speech {
             self.loading = None;
             match result {
                 // The "Speech" group's category 1, the Voice option.
-                Ok(sound) => self.current = Some(audio.play_mixed(&sound, Group::Effects, 1, option_voice(), 1.0, mc3_audio::CENTRE, None)),
+                Ok(sound) => self.current = Some(audio.play_mixed(&sound, Group::Effects, 1, option_voice(), 1.0, mc3_audio::stream_gains(), None)),
                 Err(e) => log::warn!("speech: {e:#}"),
             }
         }

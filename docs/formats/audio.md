@@ -176,7 +176,10 @@ For the stream handle (vtable 0x632900, 0x44D940) that is FUN_003C9238:
 - FUN_003C9280 reads a 360-entry table at 0x65E6C8 of (L, R) = (cos(45° + deg/2), sin(45° + deg/2)): 0.707 each
   ahead, (0, 1) at 90°, (−0.707, 0.707) behind, (−1, 0) at 270°, negative meaning phase-inverted;
 - it negates both when that lands closer to the previous pair (+0x0C / +0x10);
-- it sends them ×16383 (IOP command 0x200C).
+- it sends them ×16383 (IOP command 0x200C). AUDVAG (0x59A4) refuses it unless its last output mode command is 32
+  (surround); its stream volume write (0x3F94) multiplies each side by the pair / 16383 only then (a negative one
+  sets the phase-invert bit), and every stream starts with 11585 / 11585 (0x2FB0), so in surround all streams play
+  at 0.707 per side and in stereo / mono they are unpanned (`mc3_audio::stream_gains`).
 
 The bank-sound handle (vtable 0x632978) has vt+0x30 = 0x44D130 → FUN_003C8BE0, which sends two values ×1000
 (command 0x400C); its second argument is not traced. The engine plays effects centred (A-01).

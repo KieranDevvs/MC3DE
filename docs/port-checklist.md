@@ -917,7 +917,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-92 The IOP sound server's command map (audio.md "SCREAM voice volume and pan"; opened 2026-12-08): the game
+- [x] GU-92 The IOP sound server's command map (audio.md "SCREAM voice volume and pan"; opened and closed 2026-12-08): the game
       loads `audvag` (FUN_0056A440 with the sound manager's 4, FUN_002064F8 → FUN_004478D8 → FUN_003C7D80; RPC
       0xBCFF, AUDVAG's id), not `sndscrm` (0xBCF1), but the commands in audio.md (0x100A group volumes, 0x4002 play,
       0x4005 stop, 0x400C pan, the 0x4006 rescale) were read from SNDSCRM's dispatch. AUDVAG's ranges differ (0x1000:
@@ -929,9 +929,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x100A), and the EE does send it (FUN_003C8348, (v − 1)·5000), but only v = 0 and 1: 0 with the global mute
       FUN_00207C70 (around loads, FUN_001BF0A0, and the exit to the configurator) and the shutdown FUN_003C7EC8, 1
       with the unmute FUN_00207CE0 (race start FUN_003DEAB8, FUN_001AA2F8, front-end screens) and the sound
-      start-up, so the group volumes are unity in play as the engine has them. Open: the 0x2000 stream range, whose
-      cases differ (AUDVAG's 0x200C reads three words and runs other code than SNDSCRM's), for the stream pan
-      FUN_003C9280.
+      start-up, so the group volumes are unity in play as the engine has them. The 0x2000 stream range: the EE's
+      senders (FUN_003C9028 .. FUN_003C95F0) match AUDVAG's cases by their word counts; 0x200A (stream volume,
+      0x58F8) is (x + 5000)·127 / 5000 as audio.md has it; 0x200C (the stream pan FUN_003C9280: handle, L·16383,
+      R·16383; 0x59A4) is refused unless AUDVAG's last mode command is 32, and the stream volume write (0x3F94)
+      multiplies by that pair / 16383 only in surround, the pair starting at 11585 / 11585 for every stream (0x2FB0).
+      So in stereo and mono streams play unpanned at full level (the engine's `CENTRE`), and in surround at 0.707
+      per side (`mc3_audio::stream_gains`, for music and speech; the load-screen clips' and movies' audio paths are
+      not traced, so they stay at `CENTRE`); a positioned stream's surround pan is not ported (the engine plays no
+      positioned streams). Closed.
 - [ ] GU-91 Last Man Out ghost contacts (`vehicle::ghost_groups`, U-03; opened 2026-12-08): an eliminated car's
       collision group and mask both become 0x800 (FUN_002F3860, car +0x18 → +4 +0x14 and car +4 +0xBC). Which game
       objects carry 0x800 in their own mask (the city's collision, props, traffic) is not traced, so the port lets a

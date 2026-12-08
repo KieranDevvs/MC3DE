@@ -373,6 +373,8 @@ static LINEAR_PAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// (`Invalid output mode!`).
 pub fn set_output_mode(command: u32) {
     use std::sync::atomic::Ordering::Relaxed;
+    // 0x1354: the command is kept (+0x7CAC, 30 at load) whatever its value; the stream volumes read it.
+    LAST_MODE_COMMAND.store(command, Relaxed);
     match command {
         29 => OUTPUT_MODE.store(1, Relaxed),
         30 => {
@@ -384,6 +386,21 @@ pub fn set_output_mode(command: u32) {
             LINEAR_PAN.store(true, Relaxed);
         }
         _ => {}
+    }
+}
+
+/// AUDVAG's last output mode command (+0x7CAC, 30 in its data).
+static LAST_MODE_COMMAND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(30);
+
+/// A stream's (music, speech) left / right factors. AUDVAG's stream volume write (0x3F94) multiplies each side by
+/// the stream's pan pair / 16383 (+0x44 / +0x46, a negative one setting the register's phase-invert bit) only while
+/// its last mode command is 32 (surround); the pair starts at 11585 / 11585 when a stream starts (0x2FB0) and only
+/// the pan command 0x200C (refused unless surround) changes it. Otherwise the stream volume passes as it is.
+pub fn stream_gains() -> [f32; 2] {
+    if LAST_MODE_COMMAND.load(std::sync::atomic::Ordering::Relaxed) == 32 {
+        [11585.0 / 16383.0; 2]
+    } else {
+        CENTRE
     }
 }
 
