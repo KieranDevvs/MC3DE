@@ -2710,8 +2710,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-08: the garage is app state 5 over the front end's game state 4, customisation.md "Where the garage
       runs"; `garage.garageshared` is ported, `garage::Shared` with the per-city turn FUN_00325B38; the car's place
       and the overview camera are ported, `--garage`, shot-checked in sd and atlanta, customisation.md "Car and
-      camera". Open: the `.mcgarage` part views and the camera moves FUN_00326228 / FUN_00332B58, the garage
-      screens over it, the `_garage_props` drawing, and the garage exit FUN_00332220)
+      camera". The `.mcgarage` views and the camera moves FUN_00326228 / FUN_00332B58 are ported, `garage::Views` /
+      `GarageCamera`, `--garage-view`. Open: the garage screens over it (they pick the views), the
+      `_garage_props` drawing, and the garage exit FUN_00332220)
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`)

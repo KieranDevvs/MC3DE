@@ -70,10 +70,12 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
 
 ## Garage
 
-- `tune/garage/<vp>.mcgarage` (`mcGarage`): per-car camera positions for each customisation view, pairs
-  `Look<Part>` / `<Part>Camera` (vec3, car space): FrontBumper, SidePanel, RearBumper, Spoiler, Hood, Tires,
-  FrontWindow, RearWindow, DoorDecals, Vinyl, LicensePlate, RearPanel, FrontWheels, AllWheels, … (the names are
-  built at run time; registration not traced).
+- `tune/garage/<vp>.mcgarage` (`mcGarage`, the front end's +0x4D8; FUN_00338B48): per view v of the 22 in the
+  table at 0x6179D0 (Front Bumper, Side Panel, Rear Bumper, Spoiler, Hood, Tires, Front Window, Rear Window, Door
+  Decals, Vinyl, Car Overview, License Plate, Rear Panel, Front Wheels, All Wheels, Exhaust, Wheelie Bar, Middle
+  Panel, Tail Lights, Side Exhaust, Side Badges, Rear Badges) the keys `%s Camera` (+0x0C + 12 · v) and `Look %s`
+  (+0x114 + 12 · v), the registry dropping the spaces; view 10 (Car Overview) is skipped, so it keeps the shared
+  overview. Ported (`garage::Views`).
 - `tune/garage/garage.garageshared` (`garageShared`, FUN_00338C48): `OverviewSpot` vec3 +0x4C, `OverviewLookatSpot`
   vec3 +0x58, `CarSpot<city>` vec3 and `CarAngle<city>` f32 per city (where the car stands in each city's garage),
   `Ambient Color` +0x8C, `Light Intensity` +0x90, `Light Color` +0x94, `Camera Transition Time` +0x64,
@@ -102,9 +104,12 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   `.mcgarage` (FUN_00325A20) the part views, and view 10 is the overview (`OverviewSpot` / `OverviewLookatSpot`
   copied to +0x55C / +0x664). FUN_00326228(time, v) starts a move to view v over `time` (+0x700 / +0x704 the start
   and end clock); FUN_00332B58 eases it with (1 − cos πt) / 2, the distance through 5.5 m when the yaw turns more
-  than 90°. Ported: the overview still (`garage::Shared::overview_view`, `mc3 <city> --car <vp> --garage`, the
-  car settled on the garage floor; shot-checked in sd and atlanta). Not ported: the part views and their moves, the
-  garage's front-end screens (the HUD still draws), `_garage_props` (C-01).
+  than 90°. The move's time is the caller's (the menus pass 0.6, 0.3, 3 or
+  0.03 s); the FOV goes from the camera's to `CameraFOV`. Ported: the overview (`mc3 <city> --car <vp> --garage`,
+  the car settled on the garage floor; shot-checked in sd and atlanta), the views and the moves
+  (`garage::GarageCamera`: the orbit kept as the target-to-eye heading and elevation, which interpolate as the
+  game's eulers do; `--garage-view N` ends a move to view N, shot-checked Rear Bumper and Front Wheels). Not
+  ported: the garage's front-end screens that drive the moves (the HUD still draws), `_garage_props` (C-01).
 
 ## Performance upgrades (`mc3::garage`)
 

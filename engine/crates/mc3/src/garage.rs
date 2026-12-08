@@ -547,9 +547,161 @@ impl Shared {
     }
 }
 
+/// The garage camera's 22 views (the table at 0x6179D0); view 10, `Car Overview`, is the `garageShared` overview.
+pub const VIEW_NAMES: [&str; 22] = [
+    "Front Bumper", "Side Panel", "Rear Bumper", "Spoiler", "Hood", "Tires", "Front Window", "Rear Window", "Door Decals", "Vinyl",
+    "Car Overview", "License Plate", "Rear Panel", "Front Wheels", "All Wheels", "Exhaust", "Wheelie Bar", "Middle Panel", "Tail Lights",
+    "Side Exhaust", "Side Badges", "Rear Badges",
+];
+
+/// The overview's index in `VIEW_NAMES`.
+pub const OVERVIEW: usize = 10;
+
+/// A car's `tune/garage/<vp>.mcgarage` (`mcGarage`, the front end's +0x4D8; FUN_00338B48): per view the camera point
+/// (`<View> Camera`, +0x0C + 12 · v) and the look-at point (`Look <View>`, +0x114 + 12 · v), the registry dropping the
+/// spaces; view 10 is not read. The points are in the first city's frame (`Shared::place`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Views {
+    pub camera: [glam::Vec3; 22],
+    pub look: [glam::Vec3; 22],
+}
+
+impl Views {
+    /// FUN_00324DC8: every view the 350Z's `Vinyl` pair, then view 10 the shared overview (+0x55C / +0x664).
+    pub fn new(shared: &Shared) -> Views {
+        let mut v = Views { camera: [glam::Vec3::new(-0.025_634, 3.032_985, -5.257_568); 22], look: [glam::Vec3::new(-0.199_462, 1.208_96, -0.375_61); 22] };
+        v.camera[OVERVIEW] = shared.overview;
+        v.look[OVERVIEW] = shared.overview_lookat;
+        v
+    }
+
+    pub fn from_tune(t: &Tune, shared: &Shared) -> Views {
+        let mut v = Views::new(shared);
+        for (i, name) in VIEW_NAMES.iter().enumerate().filter(|&(i, _)| i != OVERVIEW) {
+            let key = name.replace(' ', "");
+            v.camera[i] = t.vec3(&format!("{key}Camera"), v.camera[i]);
+            v.look[i] = t.vec3(&format!("Look{key}"), v.look[i]);
+        }
+        v
+    }
+}
+
+/// The garage camera (the car's camera object, front end +0xC): an orbit about a target (+0x79C) at a distance
+/// (+0xA4) with a heading (+0xA8) and an elevation (−+0xAC), and the FOV (+0x88). The game keeps the angles as the
+/// eulers of the look-at matrix (FUN_0023FB18); here they are the direction from the target to the eye (heading
+/// atan2(x, z), elevation asin(y)), which the moves interpolate the same way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GarageCamera {
+    pub target: glam::Vec3,
+    pub distance: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub fov: f32,
+    /// The view moved to last (+0x4D4).
+    pub view: usize,
+    moving: Option<Move>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Move {
+    start: f32,
+    end: f32,
+    from: (glam::Vec3, f32, f32, f32, f32),
+    to: (glam::Vec3, f32, f32, f32, f32),
+}
+
+fn orbit(eye: glam::Vec3, target: glam::Vec3) -> (f32, f32, f32) {
+    let d = eye - target;
+    let len = d.length();
+    let n = if len > 0.0 { d / len } else { glam::Vec3::Z };
+    (len, n.x.atan2(n.z), n.y.clamp(-1.0, 1.0).asin())
+}
+
+impl GarageCamera {
+    /// FUN_00326588: the camera at the overview's point looking at its target (FUN_00332A50 takes the orbit from
+    /// them), with the garage's FOV; no move.
+    pub fn new(shared: &Shared, views: &Views, city: usize) -> GarageCamera {
+        let eye = shared.place(city, views.camera[OVERVIEW]);
+        let target = shared.place(city, views.look[OVERVIEW]);
+        let (distance, yaw, pitch) = orbit(eye, target);
+        GarageCamera { target, distance, yaw, pitch, fov: shared.fov, view: OVERVIEW, moving: None }
+    }
+
+    /// FUN_00326228(time, view, …): a move from the current orbit and FOV to the view's (its target, its points'
+    /// distance, its angles with the heading taken within π of the current one by FUN_00325FF0, the garage's FOV
+    /// +0x930) over `time` seconds from `clock` (DAT_0070E524).
+    pub fn move_to(&mut self, shared: &Shared, views: &Views, city: usize, view: usize, time: f32, clock: f32) {
+        let eye = shared.place(city, views.camera[view]);
+        let target = shared.place(city, views.look[view]);
+        let (distance, mut yaw, pitch) = orbit(eye, target);
+        if std::f32::consts::PI < (self.yaw - yaw).abs() {
+            yaw += if yaw > 0.0 { -std::f32::consts::TAU } else { std::f32::consts::TAU };
+        }
+        self.view = view;
+        self.moving = Some(Move { start: clock, end: clock + time, from: (self.target, self.distance, self.yaw, self.pitch, self.fov), to: (target, distance, yaw, pitch, shared.fov) });
+    }
+
+    pub fn moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
+    /// FUN_00332B58 at `clock`: t over the move, eased (1 − cos πt) / 2; the target, FOV and angles are lerped by
+    /// it, and the distance too unless the heading turns by more than π/2, when it first goes to 5.5 m (eased over
+    /// the first half) and then to the view's (over the second). Past the end the move is over.
+    pub fn update(&mut self, clock: f32) {
+        let Some(m) = &self.moving else { return };
+        let span = m.end - m.start;
+        let t = if span > 0.0 { (clock - m.start) / span } else { f32::INFINITY };
+        let ease = |t: f32| (1.0 - if t <= 0.0 { 1.0 } else if t < 1.0 { (t * std::f32::consts::PI).cos() } else { -1.0 }) * 0.5;
+        let (from, to) = (m.from, m.to);
+        if 1.0 < t {
+            (self.target, self.distance, self.yaw, self.pitch, self.fov) = to;
+            self.moving = None;
+            return;
+        }
+        let e = ease(t);
+        self.fov = from.4 + (to.4 - from.4) * e;
+        self.target = from.0 + (to.0 - from.0) * e;
+        self.distance = if (from.2 - to.2).abs() <= std::f32::consts::FRAC_PI_2 {
+            from.1 + (to.1 - from.1) * e
+        } else if t < 0.5 {
+            from.1 + (5.5 - from.1) * ease(t + t)
+        } else {
+            5.5 + (to.1 - 5.5) * ease((t - 0.5) * 2.0)
+        };
+        self.yaw = from.2 + (to.2 - from.2) * e;
+        self.pitch = from.3 + (to.3 - from.3) * e;
+    }
+
+    pub fn eye(&self) -> glam::Vec3 {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        self.target + glam::Vec3::new(sy * cp, sp, cy * cp) * self.distance
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn garage_views_and_the_camera_move() {
+        let shared = Shared::from_tune(&Tune::parse("garageShared {\n  OverviewSpot -4.4 1.5 4.0\n  OverviewLookatSpot 0 1.1 0.1\n  CarSpotsd 10 0 20\n  CarAnglesd 3.1\n}\n"));
+        let views = Views::from_tune(&Tune::parse("mcGarage {\n  LookRearBumper 0.1 0.66 -1.9\n  RearBumperCamera 0.24 0.99 -5.37\n  LookCarOverview 9 9 9\n}\n"), &shared);
+        assert_eq!(views.camera[2], glam::Vec3::new(0.24, 0.99, -5.37));
+        assert_eq!(views.look[OVERVIEW], glam::Vec3::new(0.0, 1.1, 0.1));
+        assert_eq!(views.camera[0], glam::Vec3::new(-0.025_634, 3.032_985, -5.257_568));
+        let mut cam = GarageCamera::new(&shared, &views, 0);
+        assert!((cam.eye() - (shared.car_spot[0] + shared.overview)).length() < 1e-4);
+        cam.move_to(&shared, &views, 0, 2, 0.6, 1.0);
+        cam.update(1.3);
+        // From the front-left round to the rear: the heading turns past π/2, so half way it is at 5.5 m.
+        assert!((cam.distance - 5.5).abs() < 1e-4, "{}", cam.distance);
+        cam.update(1.7);
+        assert!(!cam.moving());
+        assert!((cam.eye() - (shared.car_spot[0] + views.camera[2])).length() < 1e-4);
+        assert!((cam.target - (shared.car_spot[0] + views.look[2])).length() < 1e-5);
+    }
 
     #[test]
     fn garage_shared_from_the_tune() {

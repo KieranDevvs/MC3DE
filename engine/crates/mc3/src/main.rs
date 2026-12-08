@@ -155,6 +155,8 @@ struct Args {
     spawn: Option<(f32, f32, f32)>,
     /// `--garage`: the car at the city's garage spot with the garage's overview camera (`garage_view`).
     garage: bool,
+    /// `--garage-view N`: with `--garage`, the camera at the end of a move to view N (`garage::VIEW_NAMES`).
+    garage_view: Option<usize>,
     /// `--reset-point N`: start at reset point N of the city's `.reset` file instead of 0 ("Garage").
     reset_point: usize,
     backends: wgpu::Backends,
@@ -338,6 +340,7 @@ fn parse_args() -> Result<Args> {
         bench: 0,
         reset_point: 0,
         garage: false,
+        garage_view: None,
         scene: String::new(),
         collision: None,
         car: None,
@@ -473,6 +476,7 @@ fn parse_args() -> Result<Args> {
             "--chase" => out.chase = Some(value()?),
             "--reset-point" => out.reset_point = value()?.parse()?,
             "--garage" => out.garage = true,
+            "--garage-view" => out.garage_view = Some(value()?.parse()?),
             "--spawn" => {
                 let v = floats(&value()?)?;
                 out.spawn = Some((v[0], v[1], v.get(2).copied().unwrap_or(0.0)));
@@ -666,16 +670,22 @@ impl Environment {
 /// The garage (customisation.md "Garage"): FUN_00325BB8 puts the car at `CarSpot<city>` with the euler (0,
 /// `CarAngle<city>`, 0) (the port settles it on the ground there, as the car's 60 settling steps do), and
 /// FUN_00326588 places the camera at view 10, the overview (`OverviewSpot` looking at `OverviewLookatSpot`, both
-/// turned by FUN_00325B38 and added to the car spot), with `CameraFOV` (the camera's +0x88). Spawn (x, z, heading)
+/// turned by FUN_00325B38 and added to the car spot), with `CameraFOV` (the camera's +0x88); `--garage-view` ends a
+/// move to another view of the car's `.mcgarage` (`garage::GarageCamera`). Spawn (x, z, heading)
 /// and camera; None outside the four cities or without the tune. The spot ((x, y, z), heading) and the camera.
-fn garage_view(tune_dir: Option<&str>, city: &str) -> Option<(((f32, f32, f32), f32), FlyCamera)> {
+fn garage_view(tune_dir: Option<&str>, city: &str, vp: &str, view: Option<usize>) -> Option<(((f32, f32, f32), f32), FlyCamera)> {
     let i = garage::SHARED_CITIES.iter().position(|c| *c == city)?;
-    let t = Tune::load(std::path::Path::new(tune_dir?).join("garage").join("garage.garageshared")).ok()?;
-    let s = garage::Shared::from_tune(&t);
-    let (eye, target) = s.overview_view(i);
-    let spot = s.car_spot[i];
-    log::info!("garage: {city} car at ({:.1}, {:.1}, {:.1}) angle {:.3}, camera ({:.1}, {:.1}, {:.1})", spot.x, spot.y, spot.z, s.car_angle[i], eye.x, eye.y, eye.z);
-    Some((((spot.x, spot.y, spot.z), s.car_angle[i]), FlyCamera::looking(eye, target, s.fov)))
+    let dir = std::path::Path::new(tune_dir?).join("garage");
+    let s = garage::Shared::from_tune(&Tune::load(dir.join("garage.garageshared")).ok()?);
+    let views = Tune::load(dir.join(format!("{vp}.mcgarage"))).map(|t| garage::Views::from_tune(&t, &s)).unwrap_or_else(|_| garage::Views::new(&s));
+    let mut cam = garage::GarageCamera::new(&s, &views, i);
+    if let Some(v) = view.filter(|&v| v < garage::VIEW_NAMES.len()) {
+        cam.move_to(&s, &views, i, v, 0.0, 0.0);
+        cam.update(0.0);
+    }
+    let (eye, spot) = (cam.eye(), s.car_spot[i]);
+    log::info!("garage: {city} car at ({:.1}, {:.1}, {:.1}) angle {:.3}, view {} `{}`, camera ({:.1}, {:.1}, {:.1})", spot.x, spot.y, spot.z, s.car_angle[i], cam.view, garage::VIEW_NAMES[cam.view], eye.x, eye.y, eye.z);
+    Some((((spot.x, spot.y, spot.z), s.car_angle[i]), FlyCamera::looking(eye, cam.target, cam.fov)))
 }
 
 /// The city's garage position from the PS2 career HUD map tune (`hud/dynamic/ps2map_1_player_game-player_0
@@ -2290,7 +2300,7 @@ impl Game {
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let car_scene = Scene::load(car_path)?;
             let shift = car_scene.spawn_shift;
-            let garage = args.garage.then(|| garage_view(game.tune_dir.as_deref(), &game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default())).flatten();
+            let garage = args.garage.then(|| garage_view(game.tune_dir.as_deref(), &game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default(), &sound::vp_name(car_path), args.garage_view)).flatten();
             let (x, ground, z, heading, up) = match args.spawn.filter(|_| garage.is_none()) {
                 // The garage floor is under the building's roof: probed from 2 m above the spot.
                 _ if let Some(((x, y, z), heading)) = garage.map(|g| g.0) => (x, world.ground_height(x, z, y + 2.0).unwrap_or(y), z, heading, None),
