@@ -647,6 +647,22 @@ no title. Event 10 comes from the race object's update FUN_004A7B60 (vtable entr
 each racer's time is its finish time, or 999999 when unfinished or out (+1); its place is the count of racers, itself
 included, whose time is not above its own; the local players' best place counts. Ported (GU-05).
 
+Front-end, garage and race-editor music (traced 2026-12-08). The app states post the events through FUN_001A4660:
+the front end's entry FUN_001BE628 event 2 (call 0x1BE8B4) and its leave FUN_001BE9A0 event 3 (0x1BEA34, which the
+dispatcher passes on only while the sound manager's byte +0x70 is set); the garage state's entry FUN_001BE2B0 event 0
+(0x1BE46C) and leave FUN_001BE4C8 event 1 (0x1BE560). FUN_001ADD88 / FUN_001ADC58 set +7 = 0 and +4 (front end, race
+editor) or +5 (garage), build `city/%s/music/%s` (format 0x63975E) from the current city's name (FUN_004B7168: the
+city table DAT_00619D4C, 0x4C bytes per city, at DAT_00619B10) and the list name, load it into +0x1C (released and
+0 when the load fails) at the manager's volume (DAT_00619318 +0x7C), run FUN_001AD2A0 (channel 0 stops; +0x18 =
++0x1C) and FUN_001AD728: a random pick (FUN_00209430) into +0x14, queued on channel 0 (FUN_00205740, +6 = 1, no
+title), which the update FUN_001ADEC8 starts (FUN_00205848, +6 = 0) once the channel is idle; later songs come from
+FUN_001AD628 as in a race. The leave handlers FUN_001ADD38 / FUN_001ADE80 clear +7, +0x18 and +4 / +5 and release
++0x1C; the leaving state's sound calls end the song. Every city's `frontend` is the one song `music\HipHop\MFresh_FrontEnd`,
+`garage` 7 `music\Instrumental\…` songs and `raceeditor` the 113 of the race list. Ported for the
+front end (`GameAudio::music_front_end` / `music_leave_list`; the port's front end is the title and its menus while no
+movie plays and nothing loads, `App::sync_front_end_music`; the music update runs there too). The garage and race
+editor lists are ported (`music_garage`, `music_race_editor`) and start with those states (C-01, G-07).
+
 Song pick (playlist object, vtable 0x6247B0; FUN_00209430 → FUN_00209270): with n songs and the last index at +0x08:
 n = 0 or 1 → 0; n = 2 → the other one; n < 32 → a random song whose bit is set in the unplayed mask (+0x0C, refilled
 with all n bits when empty; the picked bit is cleared); n ≥ 32 → `rand() % n` repeated until it differs from the last.

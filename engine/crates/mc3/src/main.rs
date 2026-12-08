@@ -7828,6 +7828,8 @@ struct App {
     movie: Option<Playing>,
     /// Pad word last update and the keyboard's share of the skip input (FUN_00364A90).
     movie_prev_pad: u32,
+    /// The front end's music list is up (music events 2 / 3, FUN_001BE628 / FUN_001BE9A0).
+    fe_music: bool,
     movie_keys: movie::SkipInput,
     /// The in-race pause menu while paused (G-09), its font (`smallspace`) and last update's pad word.
     pause: Option<Paused>,
@@ -8003,8 +8005,13 @@ impl App {
         if self.loading.as_ref().is_some_and(|l| l.restart) {
             return;
         }
+        self.sync_front_end_music();
         if self.title.is_some() {
+            if let Some(s) = &mut self.sound {
+                s.update_music(dt);
+            }
             self.update_title();
+            self.sync_front_end_music();
             return;
         }
         if let Some((p, left)) = &mut self.pause_closing {
@@ -8984,6 +8991,24 @@ impl App {
             let mut l = Loading::start(&self.args, false, false);
             l.restart = true;
             self.loading = Some(l);
+        }
+    }
+
+    /// The front end's music (audio.md "Front-end music"): entering the front end (FUN_001BE628, music event 2)
+    /// starts the `frontend` list, leaving it (FUN_001BE9A0, event 3) stops it; here the front end is the title and
+    /// its menus while no movie plays (a movie is its own app state, K-04).
+    fn sync_front_end_music(&mut self) {
+        let on = self.title.is_some() && self.movie.is_none() && self.loading.is_none();
+        if on == self.fe_music {
+            return;
+        }
+        self.fe_music = on;
+        if let Some(s) = &mut self.sound {
+            if on {
+                s.music_front_end();
+            } else {
+                s.music_leave_list();
+            }
         }
     }
 
@@ -10790,7 +10815,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

@@ -2160,9 +2160,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       cops are silent as in the game; the traffic's six sound slots (drive, music, whoosh, squeal, horn, skid;
       traffic.md "Traffic sounds", `traffic_sound.rs`, 2026-12-07) and their pools' impact voices; powerups are
       open)
-- [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks; MUSIC_UP /
+- [x] A-06 Music: radio stations/playlists, track skipping, front-end music (random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
-      open: channel selection, the race-over, garage and front-end lists)
+      the channel selection (options and in-race spinners), the race-over stinger and won / lost lists; closed
+      2026-12-08: the front end plays `frontend` (music events 2 / 3, audio.md "Front-end, garage and race-editor
+      music"); the garage (event 0 / 1) and race-editor (event 6) lists are ported and start with C-01 / G-07)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles (from GU-45: the race's `AudioDelayCountdown` holds the
       countdown for the start speech's length, ignored until the race speech is ported; partial, 2026-12-06: the cop radio —
       the speech manager's cop pools, FUN_001BABF8's gaps and FUN_001B9B34's busy / timers / pending lines, raised by

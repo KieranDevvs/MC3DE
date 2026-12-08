@@ -1047,6 +1047,8 @@ struct Music {
     guard: f32,
     /// The song-title string ids FUN_001ADA78 queued (as HUD splash 24) since the game last took them.
     titles: Vec<String>,
+    /// The city folder of the front-end / garage / race-editor lists (FUN_004B7168, the current city's name).
+    city: String,
 }
 
 /// FUN_001AD9A0 + FUN_001ADA78: the string id of a song's title. The playlist path (`music\<genre>\<name>`, the list's
@@ -1081,7 +1083,49 @@ impl Music {
         let over = [won, lost];
         let transitions = read(root.join("tune").join("playlist").join("transitions.play"));
         // The song pick draws from the game's one rand() seed DAT_006D5558 (GU-35).
-        Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new() }
+        Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new(), city: "sd".into() }
+    }
+
+    /// Music events 2 / 6 (FUN_001ADD88 with 0 `frontend` / 1 `raceeditor`) and 0 (FUN_001ADC58, `garage`): +7 = 0,
+    /// the list `city/<city>/music/<name>.play` (format 0x63975E) is loaded into +0x1C (none when it fails to load),
+    /// then FUN_001AD2A0 stops channel 0, makes +0x1C the current list (+4 or +5 set) and clears +0xC / +8 / +0x10,
+    /// and FUN_001AD728 queues a random pick (FUN_00209430 → +0x14, no title) that the update FUN_001ADEC8 starts
+    /// (FUN_00205848) once the channel is idle. Later songs come from the update's FUN_001AD628, as in a race.
+    fn enter_list(&mut self, audio: &Audio, name: &str) {
+        let path = self.root.join("tune").join("playlist").join("city").join(&self.city).join("music").join(format!("{name}.play"));
+        let list = mc3_assets::overlay::read_to_string(&path).map(|t| Playlist::parse(&t)).unwrap_or_else(|_| Playlist::parse(""));
+        log::info!("music: {} songs in {}", list.songs.len(), path.display());
+        if let Some(v) = self.current.take() {
+            audio.stop(v);
+        }
+        self.loading = None;
+        self.quiet = false;
+        self.guard = 0.0;
+        self.playlist = list;
+        self.index = 0;
+        if !self.enabled {
+            return;
+        }
+        let Some(i) = self.playlist.pick(&mut self.rand) else { return };
+        self.index = i as i32;
+        let p = self.song_path(&self.playlist.songs[i]);
+        if p.exists() {
+            self.load(p);
+        }
+    }
+
+    /// Music events 1 (FUN_001ADD38, garage leave) and 3 (FUN_001ADE80, front-end leave): +7 = 0, the current list
+    /// +0x18 = 0 and +0x1C is released, so the update picks no further song; the leaving state's sound calls
+    /// (FUN_00207980 / FUN_00207838, FUN_002071B0) end the front end's sounds, here the playing song stops. The next
+    /// race's FUN_001AD2A0 brings the race list back.
+    fn leave_list(&mut self, audio: &Audio) {
+        if let Some(v) = self.current.take() {
+            audio.stop(v);
+        }
+        self.loading = None;
+        self.quiet = false;
+        self.playlist = Playlist::parse("");
+        self.titles.clear();
     }
 
     fn song_path(&self, song: &str) -> PathBuf {
@@ -1956,7 +2000,10 @@ impl GameAudio {
         let default_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Default.Volume", 1.0)) * option_sfx();
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
-        let music = Music::new(root, 5);
+        let mut music = Music::new(root, 5);
+        if let Some(c) = city.filter(|c| root.join("tune").join("playlist").join("city").join(c).is_dir()) {
+            music.city = c.to_ascii_lowercase();
+        }
         let speech = Speech::new(root, city);
         // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
         let mix_events = ["InTheZone", "Agro", "Roar", "PreRace", "PostRace"]
@@ -2089,8 +2136,10 @@ impl GameAudio {
             self.audio.stop(v);
         }
         let enabled = self.music.enabled;
+        let city = std::mem::take(&mut self.music.city);
         self.music = Music::new(&root, channel);
         self.music.enabled = enabled;
+        self.music.city = city;
     }
 
     /// FUN_001A43E8 → FUN_001AD2A0, the music manager's session reset at a race (re)load: the song on channel 0
@@ -2106,6 +2155,39 @@ impl GameAudio {
         }
         self.music.playlist = self.music.race.clone();
         self.music.quiet = false;
+    }
+
+    /// Music event 2 (FUN_001BE628 → FUN_001ADD88(0)): the front end's list `frontend` starts.
+    pub fn music_front_end(&mut self) {
+        self.music.enter_list(&self.audio, "frontend");
+    }
+
+    /// Music event 0 (the garage state's entry FUN_001BE2B0 → FUN_001ADC58): the `garage` list starts.
+    #[allow(dead_code, reason = "the garage state comes with C-01")]
+    pub fn music_garage(&mut self) {
+        self.music.enter_list(&self.audio, "garage");
+    }
+
+    /// Music event 6 (FUN_001ADD88(1)): the race editor's list `raceeditor` starts.
+    #[allow(dead_code, reason = "the race editor comes with G-07")]
+    pub fn music_race_editor(&mut self) {
+        self.music.enter_list(&self.audio, "raceeditor");
+    }
+
+    /// Music events 3 (front-end leave, FUN_001BE9A0) and 1 (garage leave, FUN_001BE4C8).
+    pub fn music_leave_list(&mut self) {
+        self.music.leave_list(&self.audio);
+    }
+
+    /// The music manager's update alone (FUN_001ADEC8), for states without a race (the front end).
+    pub fn update_music(&mut self, dt: f32) {
+        self.music.update(&self.audio, dt);
+    }
+
+    /// The current list's song count (tests).
+    #[cfg(test)]
+    pub fn music_list_len(&self) -> usize {
+        self.music.playlist.songs.len()
     }
 
     /// Audio event 10 (FUN_004A7B60 → FUN_001AD350): the race-over stinger and list, and `PostRace` (event 4,
@@ -2488,6 +2570,28 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+
+    /// The front-end, garage and race-editor lists (music events 2, 0, 6) load from the city's folder, and leaving
+    /// (events 3 / 1) empties the current list until the race's reset brings the channel's race list back.
+    #[test]
+    fn front_end_and_garage_lists() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
+        if !root.join("tune/playlist/city/atlanta/music/frontend.play").exists() {
+            return;
+        }
+        let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
+        a.music_front_end();
+        assert_eq!(a.music_list_len(), 1);
+        a.music_leave_list();
+        assert_eq!(a.music_list_len(), 0);
+        a.music_garage();
+        assert_eq!(a.music_list_len(), 7);
+        a.music_race_editor();
+        assert_eq!(a.music_list_len(), 113);
+        a.music_leave_list();
+        a.music_race_start();
+        assert!(10 < a.music_list_len());
+    }
 
     /// Every packed pool's traffic voice names resolve in its city's `Ambient_<letter>` bank and in `Ambient_L` (the
     /// split-screen bank), the skid in its own bank (traffic.md "Traffic sounds").
