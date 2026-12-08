@@ -2501,6 +2501,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 12. Garage and customisation (`C`)
 
 - [ ] C-01 Garage scene (`<city>_garage.gma`) and showroom cameras (`.mcgarage` look/camera points)
+      (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
+      marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
+      ported, `GameAudio::music_garage` / `garage_sounds`)
 - [x] C-02 Dealerships: buy/sell cars, car classes (2026-12-08: `garage::Garage` slots with profile names; buying is
       the movie's charge plus `readytoduplicate` (FUN_00333D28) with the rating FUN_0032F578 (`garage::rating`),
       rename / `DeleteProfile` (FUN_004BB6A0), selling at 80 %; reward cars FUN_003DD9B8 → FUN_0032EE98 (`add`);
@@ -2666,11 +2669,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       save and the career's changed flag)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
-- [ ] S-03 Autosave and multiple slots
-      (partial 2026-12-08: multiple slots are the save game select's profiles (S-01); the race's save point writes
+- [x] S-03 Autosave and multiple slots
+      (2026-12-08: multiple slots are the save game select's profiles (S-01); the race's save point writes
       the loaded save; the game options' `autosave_off` line sets the save manager's name to `startsaving`
       (FUN_0034FF00), shown as `autosave_on`, and a save point without a save logs `IO_JustActivatedSaving_Error`
-      (pc-save.md "Save points"); open: the garage exit's save point and the save messages)
+      (pc-save.md "Save points"). The save message MenuSaveMessage (screen 0x15) is traced: it shows while the card
+      write is pending, and the engine's write finishes within the save point's frame, so it is not drawn (decision,
+      pc-save.md "The save message"). The garage exit's save point (FUN_00332578) moves to C-01 with the garage.)
 - [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
       (partial 2026-12-08: the options screen MenuGeneral (screen 7) is ported from the main menu (U-03); its
       `CM_AudioOptions` link opens MenuAudio (screen 9, `Paused::audio_options`): the SFX / Music / Voice / Player

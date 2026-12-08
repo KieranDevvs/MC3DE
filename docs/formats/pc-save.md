@@ -61,3 +61,19 @@ loaded and changes; the nickname marks changes and writes at once (a PC choice: 
 engine without the career). The statistics go into the save with every write. Open: the career's changed flag and
 the other options' setters (the engine keeps them in settings.json), the garage save, the save prompt, the save
 message. The manual save is ported (frontend.md "Save game select": the save list).
+
+**The save message (MenuSaveMessage, screen 0x15; traced 2026-12-08).** Constructor FUN_0035F780 (vtable 0x62A848, on
+MenuSimple, list `MemCardList` front end +0xF8); activation FUN_0035F870 (heading `SavingScreen`, the movie's
+`highlightOff` 1), update FUN_0035F9C0 (while screen 0x15 is current the heading is set again and the list steps),
+items FUN_0035FA58 by the front end's +0x21A: 0 `IO_MemcardWriteWarning` (a header row, rows 1..5 empty: no choice),
+1 `IO_NoCardError`, 2 `IO_DirectoryDoesNotExistError`, 3..7 the other card errors, each with `IO_Retry` /
+`IO_ContinueNoSave` / `IO_ExitToFrontendSave`, 8 (FUN_003466E0 forces it when the name is `startsaving`) the
+just-activated-saving error. FUN_003466E0(front end) opens it (FUN_00339D58(0x15), or FUN_0033A188 from screen 1).
+Race state 10's enter FUN_003EE418 shows 0 when the request FUN_001B0068 is accepted (pending flag race +0x14 = 1) and
+1 when it is refused; state 10's update FUN_003ECB40 then polls the save manager each frame (FUN_001AE720): on result
+0 it clears +0x14 and goes on to state 11 (with +0x26 clear); results −20..−9 set +0x21A to 1, 0 (−19), 3, 5, 2, 4, 6
+or 7 and show the screen again. The pause request FUN_003458B0 is refused while screen 0x15 shows state 0. The
+garage (FUN_003181E8, from FUN_00318360) and the garage's slot save FUN_0031A978 use the same screen. So the message
+lasts as long as the card write. **Port (decision 2026-12-08):** the engine writes the JSON save within the save
+point's frame and the next poll would report success, so state 0 would last one frame and is not drawn; the card
+error states have no PC cause (a failed file write is logged).
