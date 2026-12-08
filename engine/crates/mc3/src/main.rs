@@ -8275,7 +8275,7 @@ impl App {
         }
         // The garage's own screens are not ported (C-01): start leaves it (FUN_00332220).
         if self.game.garage && self.pause.is_none() {
-            self.garage_exit();
+            self.garage_save_point();
             return;
         }
         if self.pause.is_some() {
@@ -8285,7 +8285,29 @@ impl App {
         }
     }
 
-    /// Leaving the garage, FUN_00332220 (from MenuGarage's exits, after the save point FUN_00332578, not ported):
+    /// The garage's save point FUN_00332578 (MenuGarage's exits): with garage cars (DAT_006E08FC) the slot +0x731
+    /// takes the front end's current config (FUN_004ADD90; the port keeps the config in the slot, so it is unchanged)
+    /// and the options are marked changed (DAT_006F2CBC); then, with saving on (the save manager's name +0x293E0),
+    /// the save request FUN_001B0068 (`SaveCareerData`, written with the career's stream in a career session; the
+    /// exit waits on the save message, +0x734, which the port does not show), else the exit at once
+    /// (FUN_00332220). No changes test here, unlike the race's.
+    fn garage_save_point(&mut self) {
+        if self.game.save.as_ref().is_some_and(|s| !s.garage().slots.is_empty()) {
+            self.game.save_changed = true;
+        }
+        if self.game.autosave_on() {
+            if self.game.save.is_none() {
+                log::info!("garage: {}", self.game.strings.get("IO_JustActivatedSaving_Error"));
+            } else if self.career_session && self.career.is_some() {
+                self.career_save("garage");
+            } else {
+                self.game.store_save("garage");
+            }
+        }
+        self.garage_exit();
+    }
+
+    /// Leaving the garage, FUN_00332220 (from MenuGarage's exits, after the save point FUN_00332578):
     /// the slot +0x731 becomes the garage's current one (DAT_006E08FD). In career: with no car or a cop car in the
     /// slot (FUN_002C31A0 → FUN_004B2178), DAT_00617984 = 2, career event 5 (the city menu), the career city
     /// (knowledge base +0x50) made current (FUN_004C0940), the update and the leave, so the front end comes back
@@ -10284,7 +10306,7 @@ impl App {
             self.race_results();
             self.race_state_9();
             if std::mem::take(&mut self.game.career_save_due) {
-                self.career_save();
+                self.career_save("race end");
             }
             self.race_over_states();
             self.game.rumble.enabled = self.args.settings.vibration;
@@ -11476,7 +11498,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// the career's stream (FUN_004BFB10, the play time since the last save added to `ghTP` and cleared) and the
     /// save game select's slot bytes (the overall percentage, `CurrentCareerCity`) go into the profile's save, which
     /// is written; the career's changed byte is cleared (FUN_001B0140).
-    fn career_save(&mut self) {
+    fn career_save(&mut self, why: &str) {
         let hours = self.game.play_time / 3600.0;
         let Some((f, percent, city)) = self.career_call(|c| {
             let f = c.save(hours);
@@ -11491,7 +11513,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             s.set_career(&f);
             s.set_slot(percent, city.max(0) as u32);
         }
-        self.game.store_save("race end");
+        self.game.store_save(why);
     }
 
     /// FUN_003DDBB8 (outside the replay): a race's result `e` (0 won, 1 finished otherwise, 3 restarted) goes to

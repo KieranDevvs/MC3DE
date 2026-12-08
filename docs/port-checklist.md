@@ -2715,8 +2715,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_00391DC0; exported per variant, `--garage`) and the race HUD is off there. Its lights, glows and prop bodies come from the garage
       library there. Career state 7 loads the garage (`career_garage`) and the exit FUN_00332220 is ported
       (`garage_exit`: the cop / no-car return to MenuCareer, else the career's next state), Start leaving it until
-      the screens are ported. Open: the garage screens over it (they pick the views and call the exit) and the
-      exit's save point FUN_00332578)
+      the screens are ported; the exit's save point FUN_00332578 is ported (`garage_save_point`, pc-save.md). Open:
+      the garage screens over it (they pick the views and call the save point))
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`)

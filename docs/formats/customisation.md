@@ -100,7 +100,7 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   request 0x16 when the front end was entered from state 3, else 6 (back to the race). Ported: career state 7
   loads the career city's variant with `--garage` (`career_garage`) and the exit is `garage_exit`; as the garage
   screens are not ported, Start leaves it (interim binding), and outside career the port returns to its front
-  end. The save point is not ported (S-03).
+  end. The save point before it is ported (`garage_save_point`, pc-save.md).
 - **Car and camera** (FUN_00325BB8, FUN_00326588): the car's body goes to `CarSpot<city>` (FUN_005611D8) with the
   euler (0, `CarAngle<city>`, 0) (+0x8C..+0x94). The camera (the car's camera object, front end +0xC) is an orbit
   camera: target +0x79C, distance +0xA4, yaw +0xA8, −pitch +0xAC, FOV +0x88 = `CameraFOV`. Its 22 views are

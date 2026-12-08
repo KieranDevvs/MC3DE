@@ -54,7 +54,11 @@ saves (FUN_001B0068, the request `SaveCareerData` 0x65) come from:
   nickname FUN_004BB890, the garage slots, the audio / control / camera values) or the career's +0x20 — and a name
   is set. The front end's +0x21A notes whether it saved (the save message). Online the race editor's data goes
   instead (FUN_001B0C20).
-- Leaving the garage (FUN_00332578: the current slot's config copied, the options marked changed).
+- Leaving the garage (FUN_00332578: with garage cars, DAT_006E08FC, the slot +0x731 takes the front end's current
+  config, FUN_004ADD90, and the options are marked changed; with saving on, +0x293E0, the save request
+  FUN_001B0068(…, 1, 0, …) with no changes test, the exit FUN_00332220 waiting on the save message (+0x734);
+  with saving off the exit at once). Ported (`App::garage_save_point`: the profile's save, with the career's
+  stream in a career session; the config stays in the slot, so the copy is a no-op).
 - A front-end save prompt (FUN_003375C0's yes) and the save select's manual save (`CM_ManualSave`, FUN_005771D0).
 
 Ported (2026-12-08, `Game::race_save_point` / `store_save`): race state 10's save with one local player, a save
@@ -64,7 +68,7 @@ engine without the career). The statistics go into the save with every write. Th
 at the race-end save point of a career session the career's stream (FUN_004BFB10, `ghTP` taking the play time) and the
 slot bytes (overall percentage, `CurrentCareerCity`) go into the save (`App::career_save`), and the first Continue
 loads the stream back (FUN_004BF990). The statistics are one table: the career's calls run on the game's. Open:
-the other options' setters (the engine keeps them in settings.json), the garage save, the save prompt, the save
+the other options' setters (the engine keeps them in settings.json), the save prompt, the save
 message. The manual save is ported (frontend.md "Save game select": the save list).
 
 **The save message (MenuSaveMessage, screen 0x15; traced 2026-12-08).** Constructor FUN_0035F780 (vtable 0x62A848, on
