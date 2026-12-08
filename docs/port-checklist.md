@@ -2757,7 +2757,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `speedometer_anchor_resolves_like_fun_00272d20`. `--split MODE` draws a HUD per viewport from its slot's tunes.
       The disc has anchor files for one and two players only, so a 3- or 4-player HUD loads no anchored elements;
       the local split screen is two players (M-01). Each HUD's car data is the second player's once M-01 adds one)
-- [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
+- [x] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base (closed 2026-12-08: the reward and unlock
+      screens are MenuRewards' pages, `reward01_<lang>` then one `reward_<name>` per individual reward, including the
+      ability, rider, vinyl, rims and `zoneunlocked` / `roarunlocked` / `agrounlocked` ones (frontend.md "Rewards
+      screen", GU-104); the credits are MenuCredits rolling `bg_options`' `allcredits_PAL` (frontend.md "Credits"):
+      the PS2 executable never names `credits.csv` (no string; the file ships beside the tunes unused); the knowledge
+      base is the career's profile store (`kb.rs`, progress.md). `CityUnlocked` is a global the garage's help code
+      sets on its movie (0x33029C), C-01 / U-04.)
 - [ ] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine
       while the game loads, E-05; 2026-12-07: a `--race` load plays one of the city's arcade movies
       `loadscreen_arcade_<letter><rand() % 5 + 1>` with FUN_001AB138's `_global` values (City, Mode, ModeID, Game,
