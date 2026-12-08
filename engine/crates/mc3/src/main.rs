@@ -184,6 +184,8 @@ struct Args {
     /// `--confirm` (with --main-menu): the selected item's MenuConfirm question over the menu (Quit Game with
     /// `--menu-select 5`).
     confirm: bool,
+    /// `--options` (with --main-menu and --shot): the options screen MenuGeneral (screen 7) over the main menu.
+    options: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
@@ -263,6 +265,7 @@ fn parse_args() -> Result<Args> {
         pause: false,
         main_menu: false,
         confirm: false,
+        options: false,
         save_select: false,
         name_keyboard: None,
         menu_select: 0,
@@ -321,6 +324,7 @@ fn parse_args() -> Result<Args> {
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
             "--confirm" => out.confirm = true,
+            "--options" => out.options = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
@@ -4827,6 +4831,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         for _ in 0..args.menu_select {
             menu.menu.down();
         }
+        if args.options {
+            menu = Paused::options(std::path::Path::new(&tune), args.settings.lang(), &game.strings);
+        }
         if args.confirm {
             match menu.menu.action().and_then(frontend::confirm_prompt) {
                 Some(q) => menu.open_confirm(std::path::Path::new(&tune), args.settings.lang(), menu.menu.action().unwrap(), q),
@@ -5230,6 +5237,8 @@ struct Title {
     arcade: Option<Arcade>,
     /// The career menu over the main menu (MenuCareer, screen 0x1C).
     career: Option<CareerMenu>,
+    /// The options screen over the main menu (MenuGeneral, screen 7).
+    options: Option<Paused>,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     idle: f32,
@@ -5251,7 +5260,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, menu: None, arcade: None, career: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, menu: None, arcade: None, career: None, options: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5946,6 +5955,16 @@ impl Paused {
         Paused::front_end_screen(tune, lang, "menumodeselect.ui", "bg_main", frontend::main_menu_items(context), frontend::MAIN_MENU_OPTION_SCREEN, None)
     }
 
+    /// MenuGeneral (screen 7) in the front end: its links on `bg_options` with the heading `CM_Options` (the PAL
+    /// disc's language entry included).
+    fn options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings) -> Paused {
+        let mut p = Paused::front_end_screen(tune, lang, "menugeneral.ui", "bg_options", frontend::options_items(true), frontend::OPTIONS_OPTION_SCREEN, Some(strings.get("CM_Options")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
     /// A front-end screen on the MenuSimple list: the items laid out by the front end's `pausemenulist.ui` and the
     /// screen's `.ui`, over a background movie with its `MenuOptionScreen` and heading (FUN_00346FD8's `title`).
     fn front_end_screen(tune: &std::path::Path, lang: &'static str, ui: &str, movie: &str, items: Vec<pause::Item>, option_screen: i32, title: Option<&str>) -> Paused {
@@ -6594,6 +6613,10 @@ impl App {
                 let c = t.career.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut c.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
             }
+            (_, _) if t.options.is_some() => {
+                let o = t.options.as_mut().unwrap();
+                pause_layers(&mut g.ui, &g.device, &g.queue, o, self.pause_font.as_ref(), &self.game.strings, rect, true)
+            }
             (None, _) if t.saves.is_some() => {
                 let s = t.saves.as_mut().unwrap();
                 let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, s, self.pause_font.as_ref(), &self.game.strings, rect, t.kb.is_none());
@@ -6641,6 +6664,13 @@ impl App {
                 }
                 Err(e) => log::warn!("career menu: {e:#}"),
             },
+            pause::Action::Options => {
+                log::info!("main menu: options");
+                let lang = self.args.settings.lang();
+                if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                    t.options = Some(Paused::options(std::path::Path::new(&tune), lang, &self.game.strings));
+                }
+            }
             a => match frontend::confirm_prompt(a) {
                 Some(q) => {
                     log::info!("main menu: {a:?} asks {q}");
@@ -6652,6 +6682,28 @@ impl App {
                 }
                 None => log::info!("main menu: {a:?} is not ported yet"),
             },
+        }
+    }
+
+    /// One MenuGeneral update (MenuSimple's events FUN_003802C0): up / down move, triangle goes back to the main menu
+    /// (FUN_0033A270(0)), cross on an entry switches to its screen (FUN_00339D58), none of which is ported yet.
+    fn update_options(&mut self, pressed: u32, dt: f32) {
+        let Some(o) = self.title.as_mut().and_then(|t| t.options.as_mut()) else { return };
+        if pressed & 0x1000 != 0 {
+            o.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            o.menu.down();
+        }
+        o.step(dt, 0);
+        if pressed & 0x10 != 0 {
+            if let Some(t) = &mut self.title {
+                t.options = None;
+            }
+            return;
+        }
+        if pressed & 0x40 != 0 {
+            log::info!("options: {:?} is not ported yet", o.menu.action());
         }
     }
 
@@ -6954,6 +7006,10 @@ impl App {
         }
         if t.career.is_some() {
             self.update_career(pressed, dt);
+            return;
+        }
+        if t.options.is_some() {
+            self.update_options(pressed, dt);
             return;
         }
         if t.menu.is_none() && t.saves.is_some() {

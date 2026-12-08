@@ -433,6 +433,28 @@ pedestrians +0x10 = FUN_004B9998(record +0x08; below 0 → 4, 0 → 0, then 1 / 
   FUN_004D5898's picks (the cars replace the `.rac` `CarType`s), the power-ups, the opponent-car step and the
   pedestrians (the race's ped density +0x670 goes to the peds, FUN_0045E180, which the port does not have, F-21).
 
+## Options (MenuGeneral)
+
+The main menu's `CM_Options` switches to screen 7 (FUN_00339D58(7); front end +0x20), MenuGeneral (FUN_003503F0 on
+MenuSimple, `MenuGeneral`, 10 rows, vtable 0x629528; +0x120..+0x128 = 100, 150, 200). Overrides: destructor vt+0x08
+FUN_00350448, update vt+0x24 FUN_00350640, tune vt+0x88 FUN_00350C58, init vt+0x98 FUN_00350490 (MenuSimple's),
+activation vt+0xDC FUN_003504B0, deactivation vt+0xE0 FUN_00350620 (MenuSimple's), items vt+0xE4 FUN_003506F8.
+
+- Activation: the list mode 0, MenuSimple's activation, the items, then on the front-end movie `Showcredits` 0 and
+  `MenuOptionScreen` 1 and the heading `CM_Options` (`OptionsScreen` without the movie); in the front end
+  FUN_00502D78(125, 175, 210) for cities 0 / 1, else (91, 135, 140). The update repeats `MenuOptionScreen` 1 and the
+  heading while the screen is 7.
+- Items (FUN_003506F8, list title `General Options`), each a screen link (FUN_0042A618 with FUN_00339D58): in a
+  race, with one local player and the pause manager not in state 3, `CM_TuningOptions` (0x3A, or 0x24 when front end
+  +0x98 +0xD is set); `CM_Controller_Config` 0x0C (in a race only when player 1's pad is present); `CM_GameOptions`
+  0x41, `CM_Hud_Options` 8, `CM_AudioOptions` 9, `CM_Camera_Options` 0x3C; in the front end `CM_Cheat_Codes` 0x32,
+  `CM_LanguageSelect` 0x3B with the PAL byte DAT_0061C4A4, and `CM_Credits` 0x42.
+- Triangle goes back (MenuSimple FUN_003802C0 → FUN_0033A270(0)).
+
+Ported (`frontend::options_items`, `Paused::options`, 2026-12-08): the front end's screen with the PAL disc's eight
+entries; triangle returns to the main menu; the linked screens are not ported (cross logs it). `mc3 <scene>
+--main-menu --options --shot x.png`.
+
 ## Race type (MenuCustomRaceType)
 
 Screen 0x1B (front end +0x64, constructor FUN_0034C1F8, vtable 0x628FD8) follows MenuCustom's cross. Overrides:

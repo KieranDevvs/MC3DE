@@ -42,6 +42,9 @@ pub enum Action {
     Arcade,
     /// FUN_00353F08: FUN_0033D4B8, screen 0x1E.
     Network,
+    /// A screen link (FUN_0042A618 with the callback FUN_00339D58: the front end switches to screen n), MenuGeneral's
+    /// entries.
+    Screen(u8),
     /// A message box answer (MenuConfirm's list, FUN_00365EC8): 4 yes, 8 no, 1 accept, 2 cancel.
     Answer(u8),
     /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.

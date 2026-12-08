@@ -129,6 +129,32 @@ impl ConfirmLook {
     }
 }
 
+/// MenuGeneral (FUN_003503F0 on MenuSimple, vtable 0x629528, front end +0x20) is screen 7, the main menu's
+/// `CM_Options`: `menugeneral.ui`, `bg_options.swf`, `MenuOptionScreen` 1, `Showcredits` 0, heading `CM_Options`
+/// (activation FUN_003504B0, update FUN_00350640).
+pub const OPTIONS_OPTION_SCREEN: i32 = 1;
+
+/// FUN_003506F8's items in the front end (pause state 7; each a link to a screen through FUN_00339D58):
+/// `CM_Controller_Config` 0x0C, `CM_GameOptions` 0x41, `CM_Hud_Options` 8, `CM_AudioOptions` 9,
+/// `CM_Camera_Options` 0x3C, `CM_Cheat_Codes` 0x32, `CM_LanguageSelect` 0x3B with the PAL byte DAT_0061C4A4, and
+/// `CM_Credits` 0x42. (In a race the controller entry needs the player's pad and a `CM_TuningOptions` 0x3A entry can
+/// lead, and the last three are front-end only.)
+pub fn options_items(pal: bool) -> Vec<Item> {
+    let mut v = Vec::new();
+    let mut push = |label: &'static str, screen| v.push(Item { label: label.into(), action: Action::Screen(screen), value: false });
+    push("CM_Controller_Config", 0x0C);
+    push("CM_GameOptions", 0x41);
+    push("CM_Hud_Options", 8);
+    push("CM_AudioOptions", 9);
+    push("CM_Camera_Options", 0x3C);
+    push("CM_Cheat_Codes", 0x32);
+    if pal {
+        push("CM_LanguageSelect", 0x3B);
+    }
+    push("CM_Credits", 0x42);
+    v
+}
+
 /// The message box's items (FUN_00365EC8 with 0x0C): `Yes` (4) then `No` (8); the selection starts on 8.
 pub fn confirm_items() -> (Vec<Item>, usize) {
     (vec![Item { label: "Yes".into(), value: false, action: Action::Answer(4) }, Item { label: "No".into(), value: false, action: Action::Answer(8) }], 1)
@@ -922,6 +948,13 @@ pub fn traffic_label(v: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn options_links() {
+        let v = options_items(true);
+        assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
+        assert_eq!(options_items(false).len(), 7);
+    }
 
     #[test]
     fn msg_box_record_applies() {

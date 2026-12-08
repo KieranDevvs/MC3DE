@@ -2473,7 +2473,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       from G-12: the options screen's `CM_Cheat_Codes` entry (the console's `cheat <code>` stands in)
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
       layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); Career / Tokyo
-      open MenuCareer and Arcade MenuArcade; MenuConfirm
+      open MenuCareer and Arcade MenuArcade, Options MenuGeneral (screen 7, `frontend::options_items`; its linked
+      screens — controller, game, HUD, audio, camera, cheats, language, credits — not ported); MenuConfirm
       (screen 6) and its message box ported (Quit Game's yes returns to the title; GU-88); MenuArcade (0x19) traced and ported,
       `frontend::ArcadeSetup`: city / race type / race over the `.loc` lists; MenuCustom (0x1A) ported,
       `frontend::CustomOptions`, its time / weather and traffic applied (traffic.md "Race density": a race's roads
