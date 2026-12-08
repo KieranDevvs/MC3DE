@@ -5549,7 +5549,8 @@ impl CtrlConfig {
     /// FUN_00383140 on the screen's list, keeping the selection.
     fn rebuild(&mut self, screen: &mut Paused) {
         let names: Vec<String> = self.presets.iter().map(|(n, _)| n.clone()).collect();
-        // The unmapped rows' marker (column 0's image, the default texture in `ImgColor`) is not drawn (GU-90).
+        // An unmapped row's column 0 gets the default texture (DAT_006F4864, as every image cell starts), which the
+        // list's image draw FUN_0058A4E0 skips: nothing shows, the rows only set the screen's +0x8C (`marked`).
         let (items, unmapped) = frontend::ctrl_config_items(&self.bindings, &names);
         self.marked = unmapped.iter().any(|&a| a);
         screen.menu.set_items(items);

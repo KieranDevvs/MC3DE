@@ -587,7 +587,9 @@ FUN_00381D00, deactivation FUN_00383EA0.
 
 - Unmapped rows: FUN_00383140 sets column 0 (the image column) of each to the front-end core's +0x14
   (DAT_00617ADC; FUN_00341DA8 stores DAT_006F4864 there, the renderer's default texture, beside `ui_arrowleft` /
-  `ui_arrowright` at +0x18 / +0x1C), drawn in the list's `ImgColor` (slot 2, +0x400). The list colours FUN_0033FCD8
+  `ui_arrowright` at +0x18 / +0x1C). Every image cell starts as that texture (FUN_005882C8) and the image draw
+  FUN_0058A4E0 (from the row draw FUN_00589858; a cell's texture scaled by the column's `ImageScale`, placed by its
+  alignment and `OffsetY`) skips it, so nothing is drawn: the rows only set +0x8C. The list colours FUN_0033FCD8
   reads are `Reg Color` (+0x3E0), `Cursor Color` (+0x3F0), `Img Color` (+0x400) and `Alt Color` (+0x410); the tune
   spells them without the space.
 - List window (FUN_0058A1B0, the centred list +0x375): (`BoundingBoxHeight` + 6) / `RowHeight` rows from
@@ -598,7 +600,7 @@ Ported (2026-12-08): `controlmap` (`MAP_ACTIONS`, `bindings_from_tune`, `PAD_CON
 `config_binding`, `config_unmapped`, `config_clear`, `unbind_axis` (FUN_004BA550's jump table 0x66B820),
 `capture` (FUN_00382828), `assign` (FUN_003834B0)), the screen (`CtrlConfig`, `Paused::ctrl_config`,
 `frontend::ctrl_config_items`; `--ctrl-config` shows it) and the `pad_bindings` setting (the engine's pad map when
-set). Not ported: the unmapped marker's draw (GU-90), the list dimmed while capturing (+0x420, +0x424 alpha 0.3),
+set). Not ported: the list dimmed while capturing (+0x420, +0x424 alpha 0.3),
 the scroll slide (+0x38C) and a refused input's flash (vt+0xC8; FUN_0033F6C0 only logs).
 
 ## Camera options (MenuCamera)
