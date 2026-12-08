@@ -1475,9 +1475,7 @@ impl Game {
     }
 
     /// FUN_003DDC70 for result `e` (`racestats::record`): the career's counts, then per local player (the player, then
-    /// the other local players, M-01) the wins, the race's time records and the trip meter's flush (FUN_00514358). The
-    /// other local players' won flag (+0x5D) is not tracked by the port (their finish splash also takes it as clear,
-    /// GU-96), so they record no wins.
+    /// the other local players, M-01) the wins, the race's time records and the trip meter's flush (FUN_00514358).
     fn race_stats(&mut self, e: i32) {
         let Some((p, _)) = &self.race else { return };
         let kind = p.race_type;
@@ -1499,7 +1497,7 @@ impl Game {
             let Some(trip) = self.opponents[i].trip else { continue };
             let vehicle = self.vehicle_index(&self.opponents[i].vp);
             let place = self.places.get(i + 1).copied().unwrap_or(1);
-            let s = slot(&self.opponents[i].progress.racer, false, place, vehicle);
+            let s = slot(&self.opponents[i].progress.racer, self.opponents[i].won, place, vehicle);
             racestats::record(&mut self.stats, e, false, kind, self.race_id, &s, &trip);
             let mut t = trip;
             t.flush(&mut self.stats, self.city_id, vehicle, &mut self.play_time);
@@ -2420,7 +2418,7 @@ impl Game {
                                         h.rearm(&mut r);
                                     }
                                     h
-                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None });
+                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2461,7 +2459,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()) });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -3913,6 +3911,7 @@ impl Game {
                         let others = before.iter().chain(after.iter()).filter(|r| r.progress.racer.finished.is_some() && !r.progress.racer.eliminated).count()
                             + usize::from(self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some() && !p.racer.eliminated));
                         let won = o.progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && o.progress.base_won(others));
+                        o.won = won;
                         let place = self.places.get(k + 1).copied().unwrap_or(1);
                         let (index, text) = finish_splash(&self.strings, &o.progress, won, matches!(e, race::Event::TimeOut), place);
                         if let (true, Some(q)) = (index != 0, self.local_splashes.get_mut(slot - 1)) {
@@ -10830,6 +10829,8 @@ struct OpponentCar {
     local: Option<usize>,
     /// A local player's trip meter (car +0x2C; the AI's cars have none).
     trip: Option<racestats::Trip>,
+    /// A local player's racer +0x5D (won) as its finish left it (as `Game::player_won`).
+    won: bool,
 }
 
 /// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).

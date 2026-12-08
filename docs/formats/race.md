@@ -1002,5 +1002,5 @@ FUN_00513758 (vtable slot, no static caller) and the player's teardown FUN_00511
 
 Ported (`racestats`, `Game::race_stats` / `flush_trips`): the counts, the wins, the time records and the trip
 meter (the player's and the other local players'), flushed at the race end and when the next world replaces the
-game; the race id from the race's `.loc` entry (live: Atlanta's `atl_circuit_easy_bucktown_race01` is 0x100B). The
-other local players' won flag is not tracked (GU-96); the player reset's flush has no port caller.
+game; the race id from the race's `.loc` entry (live: Atlanta's `atl_circuit_easy_bucktown_race01` is 0x100B); each
+local player's won flag as its finish set it. The player reset's flush has no port caller.

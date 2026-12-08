@@ -933,10 +933,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
-- [ ] GU-96 The other local players' won flag at the race end (M-01; opened 2026-12-08): racer +0x5D is set by the
+- [x] GU-96 The other local players' won flag at the race end (M-01; opened 2026-12-08): racer +0x5D is set by the
       lap handler's vt+0x140 test per racer, but the port computes it for the player only (`Game::player_won`), so
       the other local players' finish splash takes it as clear and FUN_003DDC70 records no `vWIN` / `gWIN` for them
       (`Game::race_stats`). Replace by running the won test (race.md "Racer won flag") for each local racer.
+      (Closed 2026-12-08: the local racers' finish already runs the won test, the base FUN_003F3440 with the
+      race's own result; only their time-out passes it clear, as the game's time-out loses. `OpponentCar::won` keeps
+      it for the statistics.)
 - [x] GU-93 The in-race message box's layout (`Paused::open_confirm` over the pause list, U-03; opened and closed
       2026-12-08). In a race the front end is built again on `tune/ui/ingame` (FUN_00344B98, called from 0x1AA058).
       The background switches that apply FeView records (FUN_00322350 / FUN_00322308) are all in front-end code, so
