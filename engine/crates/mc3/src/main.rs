@@ -5145,6 +5145,14 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     if args.pause {
         let mut paused = Paused::new(&game, args.settings.lang()).context("--pause needs the tune folder")?;
         let race_state = game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+        // --confirm: Go to Menus' message box (FUN_0033B580, choice 0x16) over the list.
+        if args.confirm {
+            if let (Some(i), Some(tune)) = (paused.menu.items.iter().position(|it| it.action == pause::Action::Menus), game.tune_dir.as_deref()) {
+                paused.menu.selected = i;
+                let race_type = game.race.as_ref().map_or(0, |(_, c)| c.race_type);
+                paused.open_confirm(std::path::Path::new(tune), args.settings.lang(), pause::Action::Menus, frontend::menus_prompt(race_type, race_state));
+            }
+        }
         for _ in 0..args.flash_frames {
             paused.step(1.0 / 60.0, race_state);
         }
@@ -6726,6 +6734,78 @@ impl App {
         }
     }
 
+    /// Pad bits on the pause screen (the pad's edges, or a mapped key's): start toggles the pause; up / down / cross
+    /// work the list, or MenuConfirm's message box over it (FUN_00365AC0: cross sends the selected answer, triangle
+    /// the first no / cancel, FUN_003663C0).
+    fn pause_press(&mut self, pressed: u32) {
+        if pressed & 0x800 != 0 {
+            self.toggle_pause();
+            return;
+        }
+        let Some(p) = &mut self.pause else { return };
+        if let Some(c) = &mut p.confirm {
+            if pressed & 0x1000 != 0 {
+                c.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                c.menu.down();
+            }
+            let answer = if pressed & 0x40 != 0 {
+                match c.menu.action() {
+                    Some(pause::Action::Answer(v)) => Some(v),
+                    _ => None,
+                }
+            } else if pressed & 0x10 != 0 {
+                frontend::confirm_cancel(&c.menu.items)
+            } else {
+                None
+            };
+            if let Some(v) = answer {
+                self.pause_confirm_answer(v);
+            }
+            return;
+        }
+        if pressed & 0x1000 != 0 {
+            p.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            p.menu.down();
+        }
+        if pressed & 0x40 != 0 {
+            self.pause_select();
+        }
+    }
+
+    /// MenuConfirm's answer over the pause (FUN_0034AC50): 1 / 4 act on the stored choice (FUN_0033BAF0), 2 / 8 go
+    /// back to the list (FUN_0033BA88).
+    fn pause_confirm_answer(&mut self, answer: u8) {
+        let Some(c) = self.pause.as_mut().and_then(|p| p.confirm.take()) else { return };
+        let yes = matches!(answer, 1 | 4);
+        log::info!("pause message box: {} to {:?}", if yes { "yes" } else { "no" }, c.action);
+        if yes && c.action == pause::Action::Menus {
+            self.go_to_menus();
+        } else if yes {
+            log::info!("pause message box: {:?} is not ported yet", c.action);
+        }
+    }
+
+    /// Go to Menus' yes offline (FUN_0033BAF0 case 0x16 → FUN_0033BF48(0)): the pause hooks, then with no network
+    /// session and not in career DAT_00617984 = (DAT_00619B00 ≠ 4) and app state 0x16, the front end. Every race the
+    /// front end starts loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end
+    /// enters at 0 (FUN_00344CD8): the main menu, screen 0x14. Here the race is left frozen behind the front end
+    /// (the engine keeps one loaded scene; the next race reloads it) and the audio starts afresh.
+    fn go_to_menus(&mut self) {
+        log::info!("pause: go to menus");
+        self.pause = None;
+        self.pause_closing = None;
+        self.input.set_motors([0, 0]);
+        if self.sound.is_some() {
+            self.sound = Some(game_audio(&self.args, false));
+        }
+        self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
+        self.open_main_menu();
+    }
+
     /// POPUP_SELECT on an item: Continue closes the menu; the other actions are not ported yet.
     fn pause_select(&mut self) {
         let Some(p) = &self.pause else { return };
@@ -6755,6 +6835,14 @@ impl App {
                 }
                 Err(e) => log::warn!("pause: next race: {e:#}"),
             },
+            // FUN_0033B480(0x16): MenuConfirm with FUN_0033B580's question for 0x16.
+            Some(pause::Action::Menus) => {
+                let (race_type, race_state) = self.game.race.as_ref().map_or((0, 0), |(_, c)| (c.race_type, c.state as i32));
+                let question = frontend::menus_prompt(race_type, race_state);
+                if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
+                    p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::Menus, question);
+                }
+            }
             Some(a) => log::info!("pause: {a:?} is not ported yet"),
             None => {}
         }
@@ -6800,23 +6888,14 @@ impl App {
         self.menu_prev_mouse = buttons;
         let moved = cursor != self.menu_cursor_at;
         self.menu_cursor_at = cursor;
-        // Triangle has no meaning on the pause list; only the left click (cross) and hover are used.
-        pressed |= mouse_menu(self.pause.as_mut().map(|p| &mut p.menu), cursor, moved, clicked) & 0x40;
-        if pressed & 0x800 != 0 {
-            self.toggle_pause();
-            return;
-        }
-        if let Some(p) = &mut self.pause {
-            if pressed & 0x1000 != 0 {
-                p.menu.up();
-            }
-            if pressed & 0x4000 != 0 {
-                p.menu.down();
-            }
-        }
-        if pressed & 0x40 != 0 {
-            self.pause_select();
-        }
+        // On the pause list only the left click (cross) and hover are used; a message box also takes triangle.
+        let boxed = self.pause.as_ref().is_some_and(|p| p.confirm.is_some());
+        let list = self.pause.as_mut().map(|p| match &mut p.confirm {
+            Some(c) => &mut c.menu,
+            None => &mut p.menu,
+        });
+        pressed |= mouse_menu(list, cursor, moved, clicked) & if boxed { 0x50 } else { 0x40 };
+        self.pause_press(pressed);
         let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
         if let Some(p) = &mut self.pause {
             p.step(dt, race_state);
@@ -7137,6 +7216,25 @@ fn mouse_menu(menu: Option<&mut pause::PauseMenu>, cursor: Option<(f32, f32)>, m
         }
     }
     bits
+}
+
+/// The game's audio for the scene and car `args` name, with the settings' volumes and music channel; `loadscreen`
+/// plays a load-screen clip (loader at 0x1AC3D0), whose pick is seeded from the clock (the game's rand() seed has
+/// been advanced by many calls by then).
+fn game_audio(args: &Args, loadscreen: bool) -> sound::GameAudio {
+    let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
+    let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
+    let levels = player_carcfg(args).map(|c| crate::garage::Upgrades::from_carcfg(&c).state).unwrap_or_default();
+    let mut audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref(), engine_sound::AudioLevels::from_levels(&levels));
+    let st = &args.settings;
+    audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
+    audio.set_music_channel(st.music_channel_index());
+    if loadscreen {
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
+        audio.play_loadscreen(&root, &mut sound::GameRand::new(seed));
+    }
+    audio
 }
 
 fn ui_rect(settings: &settings::Settings, w: f32, h: f32) -> (f32, f32, f32, f32) {
@@ -9094,18 +9192,15 @@ impl ApplicationHandler for App {
                             }
                         }
                         ElementState::Pressed => {
-                            // PAUSE toggles the pause menu; POPUP_UP / POPUP_DOWN / POPUP_SELECT drive it.
-                            if !event.repeat && self.loading.is_none() {
+                            // PAUSE toggles the pause menu; POPUP_UP / POPUP_DOWN / POPUP_SELECT / POPUP_BACK drive it
+                            // as the pad's bits (pause_press).
+                            if !event.repeat && self.loading.is_none() && self.title.is_none() {
                                 if self.input.bound("PAUSE", code) {
                                     self.toggle_pause();
-                                } else if let Some(p) = &mut self.pause {
-                                    if self.input.bound("POPUP_UP", code) {
-                                        p.menu.up();
-                                    } else if self.input.bound("POPUP_DOWN", code) {
-                                        p.menu.down();
-                                    } else if self.input.bound("POPUP_SELECT", code) {
-                                        self.pause_select();
-                                    }
+                                } else if self.pause.is_some() {
+                                    let bits = [("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10)];
+                                    let bit = bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
+                                    self.pause_press(bit);
                                 }
                             }
                             match code {
@@ -10135,22 +10230,7 @@ fn main() -> Result<()> {
     }
     // Audio first, so a load-screen clip plays while the city loads (loader at 0x1AC3D0). The game's rand() seed
     // has been advanced by many calls by then, so the pick is seeded from the clock here.
-    let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
-    let sound = (!args.mute).then(|| {
-        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
-        let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
-        let levels = player_carcfg(&args).map(|c| crate::garage::Upgrades::from_carcfg(&c).state).unwrap_or_default();
-        let audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref(), engine_sound::AudioLevels::from_levels(&levels));
-        let st = &args.settings;
-        audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
-        let mut audio = audio;
-        audio.set_music_channel(st.music_channel_index());
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
-        if args.movies.is_empty() {
-            audio.play_loadscreen(&root, &mut sound::GameRand::new(seed));
-        }
-        audio
-    });
+    let sound = (!args.mute).then(|| game_audio(&args, args.movies.is_empty()));
     // The game loads on a worker thread behind the front end's loading screen (`Loading`).
     // The legal screen (U-02): entering the front end (app state 7, FUN_001A5B08) with the boot flag 0x619B07 set
     // (1 in the executable's data until the first front-end screen, FUN_00362F10, clears it) or 0x619B06 (set when

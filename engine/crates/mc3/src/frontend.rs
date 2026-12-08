@@ -56,6 +56,17 @@ pub fn confirm_prompt(action: Action) -> Option<&'static str> {
     }
 }
 
+/// MenuConfirm's question for Go to Menus (FUN_0033B580, choice 0x16) offline: `PM_AreYouSureExitToMenus_Warn`
+/// while the race is not over (race state DAT_00619DB8 +4 < 6) and the session's race type (DAT_00619B10 +0x18) is
+/// neither 1 `find_hook` nor 3 `follow`, else `PM_AreYouSureExitToMenus`.
+pub fn menus_prompt(race_type: usize, race_state: i32) -> &'static str {
+    if race_state < 6 && race_type != 1 && race_type != 3 {
+        "PM_AreYouSureExitToMenus_Warn"
+    } else {
+        "PM_AreYouSureExitToMenus"
+    }
+}
+
 /// The front end's message box (`Reset_Confirmation`, FUN_00364F50, front end +0x10C) as MenuConfirm (screen 6)
 /// opens it: the question in its description (`Reset_Confirmation-Description`, a text widget in `smallspace`,
 /// FUN_00365070) and a list (`Reset_Confirmation-ListMenu`) of `Yes` (4) and `No` (8), `No` selected
@@ -1408,6 +1419,14 @@ mod tests {
         let mut o = RaceTypeOptions { lap: 5, last_man_out: false };
         o.change(Action::RaceLaps, 1, 21);
         assert_eq!(o.lap, 0);
+    }
+
+    #[test]
+    fn go_to_menus_warns_while_racing() {
+        assert_eq!(menus_prompt(7, 5), "PM_AreYouSureExitToMenus_Warn");
+        assert_eq!(menus_prompt(7, 6), "PM_AreYouSureExitToMenus");
+        assert_eq!(menus_prompt(1, 2), "PM_AreYouSureExitToMenus");
+        assert_eq!(menus_prompt(3, 2), "PM_AreYouSureExitToMenus");
     }
 
     #[test]

@@ -972,6 +972,17 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   screen 6 (FUN_00339D58(6): the front end's +0xB8 menu), which acts on the stored choice; Options and Change Vehicle
   switch straight to screens 7 (+0x20) and 0x0B (+0x30). QuitThisRun FUN_003582A0: the pause hooks, app request 2
   (DAT_00619958 vt+0x0C), close, DAT_00618AE0 +4 vt+0x80(0). These all lead into front-end screens.
+- Go to Menus (offline): FUN_0033B480(0x16) opens MenuConfirm over the pause. Its question (FUN_0033B580, choice
+  0x16) is `PM_AreYouSureExitToMenus_Warn` ("…your current progress will be lost") while the race state
+  (DAT_00619DB8 +4) is below 6 and the session's race type (DAT_00619B10 +0x18) is neither 1 nor 3; otherwise it is
+  `PM_AreYouSureExitToMenus`. The set-up records share one layout: FUN_001A6050 compares DAT_00619B10's first
+  words with DAT_00619B14's, and in the arcade set-up DAT_00619B18 +0x18 is the race type (FUN_0033E850: 0 roam).
+  Yes (FUN_0033BAF0 case 0x16 → FUN_0033BF48(0)) runs the pause hooks. Then, with no network session and outside
+  career, it sets DAT_00619B00 ≠ 4 into DAT_00617984 and requests app state 0x16. Every race the front end starts
+  loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end enters at 0, the main
+  menu (FUN_00344CD8). Ported (`frontend::menus_prompt`, `App::go_to_menus`; `mc3 <scene> --race <r> --pause
+  --confirm --shot x.png`). Yes leaves the race frozen behind the title's main menu and starts the audio afresh;
+  the box's in-race layout is GU-93.
 - The heading: MenuPause's draw (vt+0x24, FUN_00357C90) calls FUN_00346FD8 with `RaceOverScreen` ("RACE OVER")
   when the race is over (front end +0xE9), `Replay` in pause state 3, else `PauseScreen` ("PAUSE"); FUN_00346FD8
   narrows the string (FUN_00435F88) into the front end's +0x60 buffer and sets the movie's `_global.sectionName`
