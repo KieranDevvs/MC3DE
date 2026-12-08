@@ -2932,6 +2932,16 @@ impl Game {
         let world = self.world.as_ref().unwrap();
         let poses: Vec<glam::Mat4> = self.car.iter().map(|c| c.pose(world)).chain(self.opponents.iter().map(|o| o.car.pose(world))).collect();
         powerups::update(dt, &mut self.holders, &poses, &self.powerup_tunes, &mut fx);
+        // Stealth's per-frame slot FUN_002F37B0: with less than 1 s left the cloak (+0x281) is set when a draw of the
+        // game's rand (× 2⁻¹⁵) is below the time left, else cleared.
+        let mut sim_rand = engine_sound::Lcg::default();
+        for (i, h) in self.holders.iter().enumerate() {
+            let Some(a) = h.active.filter(|a| a.kind == powerups::STEALTH && a.timer > 0.0 && a.timer < 1.0) else { continue };
+            let car = if i == 0 { self.car.as_mut() } else { self.opponents.get_mut(i - 1).map(|o| &mut o.car) };
+            if let Some(car) = car {
+                car.cloaked = sim_rand.next01() < a.timer;
+            }
+        }
         self.powerup_fx(fx);
     }
 
@@ -3063,11 +3073,13 @@ impl Game {
                     }
                     props::set_groups(world, chassis, vehicle::ghost_groups());
                     car.ghost = true;
+                    car.cloaked = true;
                 } else {
                     if let Some(g) = self.stealth_groups.get_mut(i).and_then(Option::take) {
                         props::set_groups(world, chassis, g);
                     }
                     car.ghost = false;
+                    car.cloaked = false;
                 }
             }
             // Disruptor (FUN_002F3950 / 3988): for a player (+0x5E clear) the player object's +0x80, the screen
@@ -4798,10 +4810,13 @@ impl Game {
                         }
                     }
                     props::set_groups(world, chassis, vehicle::ghost_groups());
-                    match id {
-                        None => car.ghost = true,
-                        Some(k) => self.opponents[k].car.ghost = true,
-                    }
+                    // FUN_002F3860 also sets the cloaked draw (+0x281).
+                    let c = match id {
+                        None => &mut *car,
+                        Some(k) => &mut self.opponents[k].car,
+                    };
+                    c.ghost = true;
+                    c.cloaked = true;
                     m.racers_in -= 1;
                 }
             }
@@ -5761,6 +5776,12 @@ impl Game {
         if let Some(model) = self.car_model {
             let pov = self.use_chase && self.chase.as_ref().is_some_and(|c| c.pov.is_some());
             renderer.set_visible(model, !pov);
+            renderer.set_cloak(model, self.car.as_ref().is_some_and(|c| c.cloaked));
+        }
+        for o in &self.opponents {
+            if let Some(model) = o.model {
+                renderer.set_cloak(model, o.car.cloaked);
+            }
         }
         if let Some(world) = &self.world {
             for OpponentCar { car: o, model, .. } in &self.opponents {

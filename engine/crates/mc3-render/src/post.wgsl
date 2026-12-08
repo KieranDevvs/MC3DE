@@ -86,3 +86,12 @@ fn fs_post(in: VOut) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(four, centre.a);
 }
+
+// The cloak's screen copy (FUN_0052AFB0 from the car draw, abilities.md): one view's rectangle (x, y, w, h as
+// fractions of the target) stretched over the 256 × 256 render texture.
+@group(0) @binding(3) var<uniform> grab_rect: vec4<f32>;
+
+@fragment
+fn fs_grab(in: VOut) -> @location(0) vec4<f32> {
+    return textureSampleLevel(src, samp, grab_rect.xy + in.uv * grab_rect.zw, 0.0);
+}

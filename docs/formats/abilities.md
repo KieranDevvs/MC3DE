@@ -217,7 +217,7 @@ flag, detonate, paint and tag races.
     sprays FUN_001D5410 sparks at the damage object's contact point), a hit above 0.1 records a ring at most every
     0.25 s, the glow decays by +0x19C · dt and is clamped to [0.1, 1], and each ring's age +0xD8 counts up);
     Quad mode 0x10 (× 16); Stealth FUN_002F3860 / 38C0 the ghost (race.md, Last Man Out) with +0x281 flickering
-    while less than 1 s is left (FUN_002F37B0, rand < time left); the flag is the cloaked draw (traced 2026-12-08, not ported): the car's
+    while less than 1 s is left (FUN_002F37B0, rand < time left); the flag is the cloaked draw (traced 2026-12-08; ported as `Car::cloaked` / `Renderer::set_cloak`, GU-103): the car's
     light setup FUN_002FB1B8 is skipped and FUN_002FB3B0 zeroes the three light colours with ambient 0.5, the
     headlight / shadow draws FUN_002FD4A8 and FUN_002FC880's lit material are skipped (FUN_002F79E8(.., 0), colour
     0.25), and the body draw FUN_002FD818 copies the viewport (DAT_0070E50C +0x16C..+0x178) into a 256 × 256 area

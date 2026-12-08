@@ -433,3 +433,27 @@ fn vs_fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> 
 fn fs_color_filter() -> @location(0) vec4<f32> {
     return camera.color_filter;
 }
+
+// Stealth's cloaked car body (abilities.md "Powerup holder", vu1.md `distort_dc`): the car draw copies the view into
+// the 256 × 256 render texture `__metalflake__` and draws the body through `distort.shadert` (VU1 program 16). Its
+// STQ: (u, v) = clip.xy / w + mem 51.x · n_c.xy (mem 51.x = DAT_00616320 = −0.045, n_c the normal through the clip
+// matrix), then (4u, −4v, 1) through the template's texture matrix (scales / slides 0.5: s = 0.5 x + 0.5) and × Q,
+// so s = 2u + 0.5, t = −2v + 0.5 interpolated perspective-correct; the render texture repeats (CLAMP 0) and filters
+// bilinearly (TEX1 0x121). The colour: the rig with the cloak's lights (colours zeroed, ambient 0.5) × mem 42
+// (basecolor 0x80FFFFFF → 1), modulate2x: the texel itself.
+const CLOAK_NORMAL_SCALE: f32 = -0.045;
+
+@vertex
+fn vs_cloak(v: VertexIn) -> VertexOut {
+    var out = scene_vertex(v);
+    let uv = out.clip.xy / out.clip.w + CLOAK_NORMAL_SCALE * out.clip_n.xy;
+    out.reflect_uv = vec2<f32>(2.0 * uv.x + 0.5, -2.0 * uv.y + 0.5);
+    out.fog = 0.0;
+    return out;
+}
+
+@fragment
+fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
+    // The copy's alpha (the frame buffer's) is not known: taken as opaque (GU-103).
+    return vec4<f32>(textureSample(base_tex, tex_sampler, in.reflect_uv).rgb, 1.0);
+}

@@ -315,6 +315,9 @@ pub struct Car {
     /// Car +0x139 cleared: the car is a ghost (FUN_002F3860, Last Man Out's eliminated racers), which also drops its
     /// world icon (FUN_003DB3E8).
     pub ghost: bool,
+    /// Car +0x281: the cloaked draw (set with the ghost by FUN_002F3860, cleared by Stealth's end FUN_002F38C0;
+    /// Stealth's per-frame FUN_002F37B0 flickers it while less than 1 s is left), `Renderer::set_cloak`.
+    pub cloaked: bool,
     /// The wreck (car mode bit 2, FUN_002DD890(car, 2) from FUN_002D49D8): set by a wrecking impact, holds the car
     /// braking until its delay runs out, then [`Car::update_wreck`] repairs and rights it.
     pub wreck: Option<Wreck>,
@@ -634,6 +637,7 @@ impl Car {
                 input_off: false,
                 finish_steer: None,
                 ghost: false,
+                cloaked: false,
                 wreck: None,
                 in_fluid: false,
                 burn_state: 0,
@@ -712,6 +716,7 @@ impl Car {
             input_off: false,
             finish_steer: None,
             ghost: false,
+            cloaked: false,
             wreck: None,
             in_fluid: false,
             burn_state: 0,

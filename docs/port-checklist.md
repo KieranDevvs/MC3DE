@@ -918,6 +918,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-103 Stealth's cloaked draw (G-10; opened 2026-12-08): ported from the trace (abilities.md, vu1.md
+      `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
+      256 × 256 texture and draws the cloaked model's batches with s = 2u + 0.5, t = −2v + 0.5 (u, v = clip.xy / w −
+      0.045 · n_c.xy), repeating and bilinear (`vs_cloak` / `fs_cloak`). Interim: the copy's alpha (the frame
+      buffer's) is taken as opaque; no fog on the draw; the third visible pass (`__envmap__` at the third coordinate
+      set with alpha ≤ 0.2, mem 44.z / .w) is not drawn; the whole car model is cloaked (the PS2 skips the lights and
+      shadow and draws the wheels through their own path, not traced); bikes' riders (`rider_stealth.shadert`) are
+      not cloaked. Replace from PCSX2's GS state at a Stealth car's draw (FRAME alpha, FBA, the pass-3 STQ) and a
+      capture to compare the ×4 tiling.
 - [ ] GU-94 The racers' world icons' colour (`icons`, S-04; opened 2026-12-08): `fx_opponent_icon` has no texture
       (its `.type` binds none to `default.shadert`'s %0, `texcombine decal`, `lighting dir`), so the port draws it
       untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in
@@ -2608,7 +2617,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_004A1E78 +0x48, and the car bound's test; the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
       transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
       the Disruptor's screen overlay and the draws (the Shield's bubble FUN_002F4788 with its deflection rings
-      FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the vehicle model object's `distort.shadert` (+0x386C, VU1 `distort_dc`, its texgen traced in vu1.md) and the rider's `rider_stealth.shadert` (+0x3870); its passes and mem 51 (−0.045, DAT_00616320) traced; the pass registers change only the texture (class 0x3D FUN_003C3A60): the screen copy `__metalflake__` (DAT_00616220, 256 × 256), the pack's inline texture, `__envmap__`; the copy is a render into that texture (vt+0x70 / +0x74) and the cloak's mem 53 is (0.4, 0, 0.2, 1); texture 1 is the pack's `noalpha` (alpha 0: its pass changes nothing); left: the port (a mid-frame screen copy and the body draw); the shot and effect draws); the
+      FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the vehicle model object's `distort.shadert` (+0x386C, VU1 `distort_dc`, its texgen traced in vu1.md) and the rider's `rider_stealth.shadert` (+0x3870); its passes and mem 51 (−0.045, DAT_00616320) traced; the pass registers change only the texture (class 0x3D FUN_003C3A60): the screen copy `__metalflake__` (DAT_00616220, 256 × 256), the pack's inline texture, `__envmap__`; the copy is a render into that texture (vt+0x70 / +0x74) and the cloak's mem 53 is (0.4, 0, 0.2, 1); texture 1 is the pack's `noalpha` (alpha 0: its pass changes nothing); ported (`Renderer::set_cloak`, the flicker in `powerup_step`, Last Man Out's ghost cloaked too; GU-103 for its interim parts); the shot and effect draws); the
       held powerup's restart on the finishing grid (from GU-98) is a no-op, closed 2026-12-08: that reset
       (FUN_0051B790) never reaches the holder reset FUN_002DADE8 (its only callers are the owner update's wreck
       recovery 0x2C3814, the set-up wrapper FUN_002DADB8 and Last Man Out's 0x3F8EB4), so FUN_002DB538(holder, +0x3C,
