@@ -44,12 +44,20 @@ pub enum Action {
     Network,
     /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.
     QuitGame,
+    /// MenuArcade's value items (frontend::ArcadeSetup): city FUN_0033D9E8, race type FUN_0033DDA0, race
+    /// FUN_0033DDE0, players FUN_0033DF48.
+    ArcadeCity,
+    ArcadeType,
+    ArcadeRace,
+    ArcadePlayers,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     /// The string id (FUN_002BE4C0 on the table 0x6BE860).
-    pub label: &'static str,
+    pub label: std::borrow::Cow<'static, str>,
+    /// A value item (list kind 2: left / right call the action with −1 / 1, the movie shows its arrows).
+    pub value: bool,
     pub action: Action,
 }
 
@@ -96,7 +104,7 @@ pub struct Context {
 pub fn items(c: &Context) -> Vec<Item> {
     let cruise = matches!(c.race_type, 0 | 1 | 3);
     let mut v = Vec::new();
-    let mut push = |label, action| v.push(Item { label, action });
+    let mut push = |label: &'static str, action| v.push(Item { label: label.into(), action, value: false });
     if !c.race_over {
         push(if cruise { "ContinueCruise" } else { "ContinueRace" }, Action::Continue);
     }
@@ -327,7 +335,7 @@ impl PauseMenu {
             .iter()
             .enumerate()
             .map(|(i, item)| {
-                let text = label(item.label);
+                let text = label(&item.label);
                 let zoom = self.zoom[i];
                 let w = measure(&text, zoom);
                 let zoom_x = if w > s.width && s.width > 0.0 { zoom * (s.width / w) } else { zoom };
@@ -357,7 +365,7 @@ impl PauseMenu {
         }
         // Every row is visible, so the first shown is 0 and curSelection is the selection itself.
         g.push(("actualselection", Value::Int(self.selected as i32)));
-        g.push(("showArrows", Value::Int(0)));
+        g.push(("showArrows", Value::Int(self.items.get(self.selected).is_some_and(|i| i.value) as i32)));
         g.push(("curSelection", Value::Int(self.selected as i32)));
         g
     }
@@ -375,7 +383,7 @@ impl PauseMenu {
             ("offSetX", Value::Int(s.x as i32)),
             ("offSetY", Value::Int(s.y as i32 + s.highlight_y as i32 - 20)),
             ("lineheight", Value::Float(s.row * SCREEN_RATIO)),
-            ("scrollable", Value::Int(0)),
+            ("scrollable", Value::Int(self.items.get(self.selected).is_some_and(|i| i.value) as i32)),
             ("currentselection", Value::Int(self.selected as i32)),
             ("actualselection", Value::Int(self.selected as i32)),
         ]
@@ -386,8 +394,8 @@ impl PauseMenu {
 mod tests {
     use super::*;
 
-    fn labels(c: &Context) -> Vec<&'static str> {
-        items(c).iter().map(|i| i.label).collect()
+    fn labels(c: &Context) -> Vec<String> {
+        items(c).iter().map(|i| i.label.to_string()).collect()
     }
 
     #[test]

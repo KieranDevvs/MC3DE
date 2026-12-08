@@ -24,7 +24,7 @@ pub struct MainMenuContext {
 /// (FUN_00587FF8(list, 0, −1)). The heading call FUN_00339020(`Frontend`) is the empty stub.
 pub fn main_menu_items(c: &MainMenuContext) -> Vec<Item> {
     let mut v = Vec::new();
-    let mut push = |label, action| v.push(Item { label, action });
+    let mut push = |label: &'static str, action| v.push(Item { label: label.into(), action, value: false });
     push("CM_Career", Action::Career);
     push("CM_Tokyo", Action::Tokyo);
     push("CM_Arcade", Action::Arcade);
@@ -52,12 +52,199 @@ pub fn confirm_prompt(action: Action) -> Option<&'static str> {
     }
 }
 
+/// FUN_0033DBB0's step to the next race type in direction `dir`: the types run −1 (the race editor's user races)
+/// ..= 22 with `bomb_tag` (15) skipped, and `cp_ordered` (7) comes twice, one lap then circuit going forward (the
+/// screen's byte +0x131, `one_lap`).
+pub fn step_race_type(t: i32, dir: i32, one_lap: &mut bool) -> i32 {
+    if t == 7 && ((dir > 0 && *one_lap) || (dir < 0 && !*one_lap)) {
+        *one_lap = dir < 0;
+        return 7;
+    }
+    let mut n = (t + dir + 1).rem_euclid(24) - 1;
+    if n == 15 {
+        n = (dir + 16).rem_euclid(24) - 1;
+    }
+    if n == 7 {
+        *one_lap = dir > 0;
+    }
+    n
+}
+
+/// FUN_0033D9A0: the race types the arcade and Next Race offer (DAT_00617AE0, the front-end mode, is 0 in arcade:
+/// FUN_00353E60 clears it, so `frenzy` (18) and `autocross` (21) are in).
+pub fn arcade_type_allowed(t: i32, front_end_mode: i32) -> bool {
+    match t {
+        1..=3 | 15 => false,
+        18 | 21 => front_end_mode == 0,
+        _ => true,
+    }
+}
+
+/// FUN_0033D6F8(setup, dir, one lap) over a city's career races (`(type, laps)` in `.loc` order) from `start`: the
+/// first race at or after it in steps of `dir` whose type is `want` and allowed, a `cp_ordered` (7) with one lap or
+/// several as `one_lap`, and available (FUN_004D43B0). Coming back to `start` it stops there, succeeding only for a
+/// cruise (`want` 0).
+pub fn walk_races(races: &[(i32, i32)], start: usize, want: i32, dir: i32, one_lap: bool, available: impl Fn(usize) -> bool) -> (usize, bool) {
+    let n = races.len() as i32;
+    if n == 0 {
+        return (0, false);
+    }
+    let mut u = start.min(races.len() - 1);
+    loop {
+        let (t, laps) = races[u];
+        if t == want && arcade_type_allowed(t, 0) && !(t == 7 && (laps == 1) != one_lap) && available(u) {
+            return (u, true);
+        }
+        u = if n == 1 { 0 } else { (u as i32 + dir).rem_euclid(n) as usize };
+        if u == start {
+            return (u, want == 0);
+        }
+    }
+}
+
+/// FUN_0033EBD0: the race type's label in the arcade list (`one_lap`: the race's laps == 1); `None` for the types it
+/// has no text for.
+pub fn race_type_label(t: i32, one_lap: bool) -> Option<&'static str> {
+    Some(match t {
+        0 | 1 => "HS_short_Cruise",
+        4 => "HM_Unordered",
+        7 if one_lap => "HM_Ordered",
+        7 => "HM_Circuit",
+        8 => "HM_Blitz_Local",
+        9 => "HM_Blitz",
+        10 | 15 => "CM_Battle_Mode_Capture_The_Flag",
+        13 => "CM_Battle_Mode_Tag",
+        16 => "HM_Lose_the_Cops",
+        17 => "HM_Destroy",
+        18 => "CM_Battle_Mode_Frenzy",
+        19 => "HM_Last_Man_Out",
+        20 => "CM_Battle_Mode_Paint",
+        21 => "HM_Autocross",
+        22 => "HM_Ordered_Track",
+        _ => return None,
+    })
+}
+
+/// The arcade race set-up (DAT_00619B18 +0 city, +0x18 race type, +0x68 the race's name, +0x4C racers) as
+/// MenuArcade (screen 0x19, FUN_0033C750) edits it. The user races of the race editor (type −1, set-up +0x48) are
+/// not offered: with no saved user race (S-01) FUN_0033DBB0 steps past them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArcadeSetup {
+    pub city: usize,
+    pub race_type: i32,
+    /// The race's place in its city's `.loc` list.
+    pub race: usize,
+    /// The screen's +0x131: the `cp_ordered` entry is the one-lap one.
+    pub one_lap: bool,
+    pub players: i32,
+}
+
+/// What the arcade set-up reads: per city (game order, `career::CITIES`) its races `(type, laps)`, whether the city
+/// is unlocked (FUN_004D42A8) and whether a race is available (FUN_004D43B0).
+pub trait ArcadeWorld {
+    fn races(&self, city: usize) -> &[(i32, i32)];
+    fn city_unlocked(&self, city: usize) -> bool;
+    fn available(&self, city: usize, race: usize) -> bool;
+}
+
+impl ArcadeSetup {
+    /// FUN_0033DBB0(setup, dir): steps the race type until the city has a race of it (naming its first race and
+    /// walking forward from there).
+    pub fn step_type(&mut self, w: &impl ArcadeWorld, dir: i32) {
+        let races = w.races(self.city);
+        if races.is_empty() {
+            return;
+        }
+        let mut t = self.race_type;
+        for _ in 0..64 {
+            t = step_race_type(t, dir, &mut self.one_lap);
+            if t == -1 {
+                continue;
+            }
+            let (u, ok) = walk_races(races, 0, t, 1, self.one_lap, |r| w.available(self.city, r));
+            if ok {
+                self.race_type = t;
+                self.race = u;
+                return;
+            }
+        }
+    }
+
+    /// FUN_0033D9E8(dir): the next city in `dir` (of four) with races that is unlocked; on a change the type is
+    /// stepped forward and back (re-checking it there), the city's first race named and walked forward, the type
+    /// stepping in `dir` until a race is found.
+    pub fn step_city(&mut self, w: &impl ArcadeWorld, dir: i32) {
+        let mut c = self.city as i32;
+        for _ in 0..4 {
+            c = (c + dir).rem_euclid(4);
+            if !w.races(c as usize).is_empty() && w.city_unlocked(c as usize) {
+                break;
+            }
+        }
+        let c = c as usize;
+        if c == self.city {
+            return;
+        }
+        self.city = c;
+        self.step_type(w, 1);
+        self.step_type(w, -1);
+        for _ in 0..64 {
+            let (u, ok) = walk_races(w.races(c), 0, self.race_type, 1, self.one_lap, |r| w.available(c, r));
+            self.race = u;
+            if ok {
+                return;
+            }
+            self.step_type(w, dir);
+        }
+    }
+
+    /// FUN_0033DDE0(dir): the next race in the city's list, then the walk from it in `dir` (its result unchecked).
+    pub fn step_race(&mut self, w: &impl ArcadeWorld, dir: i32) {
+        let races = w.races(self.city);
+        let n = races.len() as i32;
+        if n == 0 {
+            return;
+        }
+        let next = if n == 1 { 0 } else { (self.race as i32 + dir).rem_euclid(n) as usize };
+        self.race = walk_races(races, next, self.race_type, dir, self.one_lap, |r| w.available(self.city, r)).0;
+    }
+
+    /// MenuArcade's activation checks (FUN_0033CB00): a type FUN_0033D9A0 refuses steps forward, a locked city
+    /// steps forward, an unavailable race steps forward.
+    pub fn validate(&mut self, w: &impl ArcadeWorld) {
+        if !arcade_type_allowed(self.race_type, 0) {
+            self.step_type(w, 1);
+        }
+        if !w.city_unlocked(self.city) {
+            self.step_city(w, 1);
+        }
+        if !w.available(self.city, self.race) {
+            self.step_race(w, 1);
+        }
+    }
+
+    /// FUN_0033ECC0, the arcade items (single player, offline): the city `CM_<city>` (FUN_0033D9E8), the race type
+    /// (FUN_0033DDA0), the race `CM_<loc name>` (FUN_0033DDE0; not for a cruise), the racers `CM_<n>_Players`
+    /// (FUN_0033DF48); then one vehicle entry per player (FUN_0033E520, the label built from `Player0_Vehicle` and the
+    /// garage car, not ported). All are value items.
+    pub fn items(&self, city_name: &str, race_name: &str, laps: i32) -> Vec<Item> {
+        let mut v = vec![Item { label: format!("CM_{city_name}").into(), action: Action::ArcadeCity, value: true }];
+        v.push(Item { label: race_type_label(self.race_type, laps == 1).unwrap_or_default().into(), action: Action::ArcadeType, value: true });
+        if self.race_type != 0 {
+            v.push(Item { label: format!("CM_{race_name}").into(), action: Action::ArcadeRace, value: true });
+        }
+        v.push(Item { label: format!("CM_{}_Players", self.players).into(), action: Action::ArcadePlayers, value: true });
+        v
+    }
+
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn labels(c: &MainMenuContext) -> Vec<&'static str> {
-        main_menu_items(c).iter().map(|i| i.label).collect()
+    fn labels(c: &MainMenuContext) -> Vec<String> {
+        main_menu_items(c).iter().map(|i| i.label.to_string()).collect()
     }
 
     #[test]
@@ -67,5 +254,61 @@ mod tests {
         assert_eq!(labels(&all), ["CM_Career", "CM_Tokyo", "CM_Arcade", "CM_Networking", "GE_EXIT_TO_RE", "SD_Garage", "CM_Options", "CM_QuitGame"]);
         assert_eq!(confirm_prompt(Action::QuitGame), Some("PM_AreYouSureQuitGame"));
         assert_eq!(confirm_prompt(Action::Arcade), None);
+    }
+
+    struct World(Vec<Vec<(i32, i32)>>, Vec<bool>);
+    impl ArcadeWorld for World {
+        fn races(&self, c: usize) -> &[(i32, i32)] {
+            &self.0[c]
+        }
+        fn city_unlocked(&self, c: usize) -> bool {
+            self.1[c]
+        }
+        fn available(&self, _: usize, _: usize) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn race_types_step_with_two_ordered_entries() {
+        let mut one = false;
+        let mut forward = vec![];
+        let mut t = 5;
+        for _ in 0..5 {
+            t = step_race_type(t, 1, &mut one);
+            forward.push((t, one));
+        }
+        assert_eq!(forward, [(6, false), (7, true), (7, false), (8, false), (9, false)]);
+        assert_eq!(step_race_type(14, 1, &mut one), 16);
+        assert_eq!(step_race_type(16, -1, &mut one), 14);
+        assert_eq!(step_race_type(22, 1, &mut one), -1);
+        assert_eq!(step_race_type(-1, -1, &mut one), 22);
+        let mut one = false;
+        assert_eq!((step_race_type(8, -1, &mut one), one), (7, false));
+        assert_eq!((step_race_type(7, -1, &mut one), one), (7, true));
+        assert_eq!(race_type_label(7, true), Some("HM_Ordered"));
+    }
+
+    #[test]
+    fn the_arcade_setup_walks_cities_types_and_races() {
+        // City 0: ordered 1 lap, circuit 3 laps, tag; city 1 locked; city 2: autocross; city 3 empty.
+        let w = World(vec![vec![(7, 1), (7, 3), (13, 1)], vec![(7, 1)], vec![(21, 1), (21, 1)], vec![]], vec![true, false, true, true]);
+        assert_eq!(walk_races(w.races(0), 0, 13, 1, false, |_| true), (2, true));
+        assert_eq!(walk_races(w.races(0), 2, 9, 1, false, |_| true), (2, false));
+        let mut s = ArcadeSetup { city: 0, race_type: 7, race: 0, one_lap: true, players: 1 };
+        s.step_type(&w, 1);
+        assert_eq!((s.race_type, s.race, s.one_lap), (7, 1, false));
+        s.step_type(&w, 1);
+        assert_eq!((s.race_type, s.race), (13, 2));
+        // The type steps forward to autocross, then back down to cruise, which every city has (the walk accepts
+        // type 0 on coming back to its start).
+        s.step_city(&w, 1);
+        assert_eq!((s.city, s.race_type, s.race), (2, 0, 0));
+        s.step_race(&w, 1);
+        assert_eq!(s.race, 1);
+        s.step_city(&w, 1);
+        assert_eq!(s.city, 0);
+        let labels: Vec<String> = s.items("sd", "x", 1).iter().map(|i| i.label.to_string()).collect();
+        assert_eq!(labels[0], "CM_sd");
     }
 }

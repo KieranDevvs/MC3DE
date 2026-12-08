@@ -180,6 +180,10 @@ struct Args {
     /// times, `--menu-select N` moves the selection down N times first.
     main_menu: bool,
     menu_select: u32,
+    /// `--arcade` (with --shot): the arcade set-up screen (MenuArcade on `bg_arcade.swf`); `--arcade-steps a,b,…`
+    /// presses right on item a, then b, … first.
+    arcade: bool,
+    arcade_steps: Vec<usize>,
     /// `--flash-global NAME=VALUE` (repeatable, with --flash): a `_global` string set before the movie runs.
     flash_globals: Vec<(String, String)>,
     /// `--split MODE` (with --shot): the frame drawn in split-screen layout MODE (1..3, `split_viewport`), every
@@ -239,6 +243,8 @@ fn parse_args() -> Result<Args> {
         pause: false,
         main_menu: false,
         menu_select: 0,
+        arcade: false,
+        arcade_steps: Vec::new(),
         flash_globals: Vec::new(),
         split: 0,
         players: 1,
@@ -285,6 +291,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => out.shot = Some(value()?),
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
+            "--arcade" => out.arcade = true,
+            "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| v.parse()).collect::<Result<_, _>>()?,
             "--menu-select" => out.menu_select = value()?.parse()?,
             "--split" => out.split = value()?.parse()?,
             "--players" => out.players = value()?.parse::<usize>()?.clamp(1, 4),
@@ -4673,7 +4681,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         for _ in 0..args.flash_frames {
             paused.step(1.0 / 60.0, race_state);
         }
-        println!("pause items: {:?}", paused.menu.items.iter().map(|i| game.strings.get(i.label)).collect::<Vec<_>>());
+        println!("pause items: {:?}", paused.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>());
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         // In the PS2 look the pause screen goes into the frame with the HUD.
         let rect = if args.settings.ps2_look { (0.0, 0.0, hw as f32, hh as f32) } else { ui_rect(&args.settings, w as f32, h as f32) };
@@ -4684,6 +4692,21 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             (triangles, over) = (t, rows);
         }
     }
+    if args.arcade {
+        let mut a = Arcade::open(args, &game)?;
+        for &i in &args.arcade_steps {
+            a.screen.menu.selected = i.min(a.screen.menu.items.len().saturating_sub(1));
+            a.change(1, &game.strings);
+        }
+        for _ in 0..args.flash_frames {
+            a.screen.step(1.0 / 60.0, 0);
+        }
+        println!("arcade items: {:?} -> {:?}", a.screen.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>(), a.race(&args.scene));
+        let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
+        sprites.clear();
+        sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
+        (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut a.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
+    }
     if args.main_menu {
         let tune = game.tune_dir.clone().context("--main-menu needs the tune folder")?;
         let mut menu = Paused::main_menu(std::path::Path::new(&tune), args.settings.lang(), &frontend::MainMenuContext::default());
@@ -4693,7 +4716,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         for _ in 0..args.flash_frames {
             menu.step(1.0 / 60.0, 0);
         }
-        println!("main menu items: {:?}", menu.menu.items.iter().map(|i| game.strings.get(i.label)).collect::<Vec<_>>());
+        println!("main menu items: {:?}", menu.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>());
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
@@ -5074,6 +5097,8 @@ struct Loading {
 struct Title {
     /// The main menu once start was pressed (the save game select, screen 0x28, is S-01's).
     menu: Option<Paused>,
+    /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
+    arcade: Option<Arcade>,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     idle: f32,
@@ -5095,7 +5120,118 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { menu: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { menu: None, arcade: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+    }
+}
+
+/// MenuArcade (front-end screen 0x19, FUN_0033C750, frontend.md "Arcade") on `bg_arcade.swf` (background 1,
+/// `MenuOptionScreen` 1, the heading `CM_Arcade`), with its race set-up and the four cities' race lists.
+struct Arcade {
+    screen: Paused,
+    setup: frontend::ArcadeSetup,
+    world: ArcadeLists,
+}
+
+/// The cities' `.loc` lists (game order: sd, atlanta, detroit, tokyo) with each race's (type, laps), and the
+/// unlock state FUN_004D42A8 / FUN_004D43B0 give for the loaded profile.
+struct ArcadeLists {
+    lists: Vec<Vec<mc3_assets::race::LocRace>>,
+    pairs: Vec<Vec<(i32, i32)>>,
+    unlocked: Vec<bool>,
+    available: Vec<Vec<bool>>,
+}
+
+impl frontend::ArcadeWorld for ArcadeLists {
+    fn races(&self, city: usize) -> &[(i32, i32)] {
+        &self.pairs[city]
+    }
+    fn city_unlocked(&self, city: usize) -> bool {
+        self.unlocked[city]
+    }
+    fn available(&self, city: usize, race: usize) -> bool {
+        self.available[city].get(race).copied().unwrap_or(false)
+    }
+}
+
+impl Arcade {
+    /// The set-up starts from the session's (FUN_0033D4B8 copies DAT_00619B14: here the command line's race, or
+    /// the scene's city cruising), then MenuArcade's activation checks it (FUN_0033CB00).
+    fn open(args: &Args, game: &Game) -> Result<Arcade> {
+        let tune = std::path::PathBuf::from(game.tune_dir.as_deref().context("no tune folder")?);
+        let race_dir = tune.join("race");
+        let mut lists = Vec::new();
+        for city in &career::CITIES[..4] {
+            let read = |ext: &str| mc3_assets::overlay::read(race_dir.join(format!("{city}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
+            lists.push(match (read("loc"), read("locinf")) {
+                (Ok(loc), Ok(inf)) => mc3_assets::race::parse_loc(&loc, &inf).map(|(_, l)| l).unwrap_or_default(),
+                _ => Vec::new(),
+            });
+        }
+        let pairs: Vec<Vec<(i32, i32)>> = lists
+            .iter()
+            .map(|l| l.iter().map(|r| (race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).map_or(-1, |t| t as i32), r.laps)).collect())
+            .collect();
+        let roadtrip = game.cheats.unlock;
+        let unlocked = (0..4).map(|c| game.career.as_ref().is_none_or(|(_, u, p)| career::city_unlocked(u, p, c, roadtrip))).collect();
+        let available = (0..4)
+            .map(|c| (0..lists[c].len()).map(|r| game.career.as_ref().is_none_or(|(t, u, p)| career::race_available(u, p, t, c, r, roadtrip))).collect())
+            .collect();
+        let world = ArcadeLists { lists, pairs, unlocked, available };
+        let stem = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let scene_city = career::CITIES[..4].iter().position(|c| stem.starts_with(&format!("{c}_"))).unwrap_or(0);
+        let from_race = args.race.as_deref().and_then(|name| {
+            let (_, path) = load_race(&tune, name).ok()?;
+            let (city, _, current) = race_loc(&path).ok()?;
+            let c = career::CITIES[..4].iter().position(|x| x.eq_ignore_ascii_case(&city))?;
+            let r = current?;
+            Some((c, r))
+        });
+        let (city, race) = from_race.unwrap_or((scene_city, 0));
+        let (race_type, laps) = world.pairs[city].get(race).copied().unwrap_or((0, 1));
+        let mut setup = frontend::ArcadeSetup { city, race_type, race, one_lap: laps == 1, players: 1 };
+        setup.validate(&world);
+        let title = game.strings.get("CM_Arcade").to_string();
+        let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
+        let mut a = Arcade { screen, setup, world };
+        a.rebuild();
+        Ok(a)
+    }
+
+    /// FUN_0033ECC0 (vt+0xE4) after every change: the items again, the selection kept.
+    fn rebuild(&mut self) {
+        let s = &self.setup;
+        let (name, laps) = self.world.lists[s.city].get(s.race).map_or((String::new(), 1), |r| (r.name.clone(), r.laps));
+        let items = s.items(career::CITIES[s.city], &name, laps);
+        let selected = self.screen.menu.selected.min(items.len().saturating_sub(1));
+        let style = self.screen.menu.style;
+        self.screen.menu = pause::PauseMenu::new(style, items);
+        self.screen.menu.selected = selected;
+    }
+
+    fn change(&mut self, dir: i32, _strings: &strings::Strings) {
+        let Some(action) = self.screen.menu.action() else { return };
+        match action {
+            pause::Action::ArcadeCity => self.setup.step_city(&self.world, dir),
+            pause::Action::ArcadeType => self.setup.step_type(&self.world, dir),
+            pause::Action::ArcadeRace => self.setup.step_race(&self.world, dir),
+            // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
+            pause::Action::ArcadePlayers => self.setup.players = 1,
+            _ => {}
+        }
+        self.rebuild();
+    }
+
+    /// The race file and the scene of its `Time` / `Weather` for the set-up's race.
+    fn race(&self, scene: &str) -> Option<(Option<String>, String)> {
+        let r = self.world.lists[self.setup.city].get(self.setup.race)?;
+        let city = career::CITIES[self.setup.city];
+        let file = r.name.rsplit(['\\', '/']).next().unwrap_or(&r.name).to_string();
+        let scene = match (&r.time, &r.weather) {
+            (Some(t), Some(w)) => variant_scene(scene, city, t, w),
+            // Without them the race's own world (`.rinf`, W-03) is taken when it loads.
+            _ => scene.to_string(),
+        };
+        Some((Some(file), scene))
     }
 }
 
@@ -5182,7 +5318,7 @@ impl App {
                 self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("pause font: {e:#}")).ok();
             }
         }
-        log::info!("paused: {:?}", paused.menu.items.iter().map(|i| i.label).collect::<Vec<_>>());
+        log::info!("paused: {:?}", paused.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
         self.pause = Some(paused);
         self.last = Instant::now();
     }
@@ -5329,17 +5465,23 @@ impl Paused {
                 p
             });
         let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0 })
     }
 
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
     /// the list laid out by the front end's `pausemenulist.ui` and `menumodeselect.ui` (`tune/ui/<lang>`, FUN_0041E240
     /// falling back to English), over `bg_main.swf` (background 0 of FUN_00322350's table) with `MenuOptionScreen` 3.
     fn main_menu(tune: &std::path::Path, lang: &'static str, context: &frontend::MainMenuContext) -> Paused {
-        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("main menu: {e:#}")).unwrap_or_default();
-        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menumodeselect.ui"));
-        let menu = pause::PauseMenu::new(style, frontend::main_menu_items(context));
-        let path = tune.parent().unwrap_or(tune).join("flash").join("bg_main.pck");
+        Paused::front_end_screen(tune, lang, "menumodeselect.ui", "bg_main", frontend::main_menu_items(context), frontend::MAIN_MENU_OPTION_SCREEN, None)
+    }
+
+    /// A front-end screen on the MenuSimple list: the items laid out by the front end's `pausemenulist.ui` and the
+    /// screen's `.ui`, over a background movie with its `MenuOptionScreen` and heading (FUN_00346FD8's `title`).
+    fn front_end_screen(tune: &std::path::Path, lang: &'static str, ui: &str, movie: &str, items: Vec<pause::Item>, option_screen: i32, title: Option<&str>) -> Paused {
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("front end: {e:#}")).unwrap_or_default();
+        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load(ui));
+        let menu = pause::PauseMenu::new(style, items);
+        let path = tune.parent().unwrap_or(tune).join("flash").join(format!("{movie}.pck"));
         let player = mc3_assets::overlay::read(&path)
             .map_err(|e| log::warn!("main menu {}: {e}", path.display()))
             .ok()
@@ -5347,10 +5489,13 @@ impl Paused {
             .map(|mut p| {
                 p.set_global("system", flash::Value::Str("ps2".into()));
                 p.set_global("lang", flash::Value::Str(lang.into()));
-                p.set_global("MenuOptionScreen", flash::Value::Int(frontend::MAIN_MENU_OPTION_SCREEN));
+                p.set_global("MenuOptionScreen", flash::Value::Int(option_screen));
+                if let Some(t) = title {
+                    p.set_global("title", flash::Value::Str(t.into()));
+                }
                 p
             });
-        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true }
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
@@ -5361,8 +5506,8 @@ impl Paused {
                 for (k, v) in self.menu.frontend_globals() {
                     player.set_global(k, v);
                 }
-                if player.get_global("MenuOptionScreen").int() != frontend::MAIN_MENU_OPTION_SCREEN {
-                    player.set_global("MenuOptionScreen", flash::Value::Int(frontend::MAIN_MENU_OPTION_SCREEN));
+                if player.get_global("MenuOptionScreen").int() != self.option_screen {
+                    player.set_global("MenuOptionScreen", flash::Value::Int(self.option_screen));
                 }
                 if let Err(e) = player.update(dt) {
                     log::warn!("front-end movie: {e:#}");
@@ -5459,6 +5604,8 @@ struct Paused {
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     /// A front-end screen (pause state 7): the list feeds the front-end movie (`PauseMenu::frontend_globals`).
     front_end: bool,
+    /// The front-end movie's `MenuOptionScreen` the screen keeps (3 for the main menu, 1 for arcade).
+    option_screen: i32,
 }
 
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
@@ -5857,6 +6004,10 @@ impl App {
         let (w, h) = (g.config.width as f32, g.config.height as f32);
         let rect = ui_rect(&self.args.settings, w, h);
         let (triangles, rows) = match (&mut t.menu, &t.player) {
+            (_, _) if t.arcade.is_some() => {
+                let a = t.arcade.as_mut().unwrap();
+                pause_layers(&mut g.ui, &g.device, &g.queue, &mut a.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
+            }
             (Some(m), _) => pause_layers(&mut g.ui, &g.device, &g.queue, m, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some(p)) => (flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, rect), Vec::new()),
             (None, None) => (Vec::new(), Vec::new()),
@@ -5875,7 +6026,16 @@ impl App {
     fn main_menu_select(&mut self) {
         let Some(action) = self.title.as_ref().and_then(|t| t.menu.as_ref()).and_then(|m| m.menu.action()) else { return };
         match action {
-            pause::Action::Career | pause::Action::Tokyo | pause::Action::Arcade => {
+            pause::Action::Arcade => match Arcade::open(&self.args, &self.game) {
+                Ok(a) => {
+                    log::info!("main menu: arcade");
+                    if let Some(t) = &mut self.title {
+                        t.arcade = Some(a);
+                    }
+                }
+                Err(e) => log::warn!("arcade: {e:#}"),
+            },
+            pause::Action::Career | pause::Action::Tokyo => {
                 log::info!("main menu: {action:?} (its screen is not ported: the session starts)");
                 self.title = None;
                 self.last = Instant::now();
@@ -5884,6 +6044,42 @@ impl App {
                 Some(q) => log::info!("main menu: {a:?} asks {q} (MenuConfirm is not ported yet)"),
                 None => log::info!("main menu: {a:?} is not ported yet"),
             },
+        }
+    }
+
+    /// One arcade update: up / down move, left / right change the selected value (MenuSimple's events
+    /// −0x3FFFF444 / −0x3FFFF443 call the item's action with −1 / 1), triangle goes back to the main menu
+    /// (FUN_003802C0: screen 0x19 sets the set-up's racers to 1 and FUN_0033A270(0)), cross takes the race
+    /// (FUN_0033E298: the set-up loads the named race, FUN_004BE370, and the screen 0x1A MenuCustom follows; until
+    /// MenuCustom is ported the race loads straight away).
+    fn update_arcade(&mut self, pressed: u32, dt: f32) {
+        let Some(a) = self.title.as_mut().and_then(|t| t.arcade.as_mut()) else { return };
+        if pressed & 0x1000 != 0 {
+            a.screen.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            a.screen.menu.down();
+        }
+        let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
+        if dir != 0 {
+            a.change(dir, &self.game.strings);
+        }
+        a.screen.step(dt, 0);
+        if pressed & 0x10 != 0 {
+            if let Some(t) = &mut self.title {
+                t.arcade = None;
+            }
+            return;
+        }
+        if pressed & 0x40 != 0 {
+            let Some((race, scene)) = a.race(&self.args.scene) else { return };
+            log::info!("arcade: {race:?} ({scene})");
+            self.args.race = race;
+            self.args.scene = scene;
+            self.title = None;
+            let mut l = Loading::start(&self.args, false, false);
+            l.restart = true;
+            self.loading = Some(l);
         }
     }
 
@@ -5903,6 +6099,10 @@ impl App {
                 log::warn!("title screen: {e:#}");
                 t.player = None;
             }
+        }
+        if t.arcade.is_some() {
+            self.update_arcade(pressed, dt);
+            return;
         }
         if let Some(m) = &mut t.menu {
             if pressed & 0x1000 != 0 {

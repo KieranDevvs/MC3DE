@@ -123,6 +123,53 @@ Ported (`frontend`, 2026-12-08): the items (network hidden, the garage entry wit
 Career, Tokyo and Arcade start the session from the command line until their screens are ported; the others log
 their confirm question. `mc3 <scene> --main-menu --shot x.png` renders it.
 
+## Arcade
+
+- MenuArcade (FUN_0033C750(this, `MenuArcade`, 10, 0x1A) on MenuSimple, vtable 0x628768; front end +0x5C) is screen
+  0x19 (background 1 `bg_arcade.swf` when entered from FUN_00344CD8). Its constructor makes a help box (`%s_Help`,
+  FUN_00424CF8, +0x120, at 125, 300, size 360 × 600) and stores the screen that follows, 0x1A (MenuCustom), at
+  +0x13C. Overrides: activation FUN_0033CB00, deactivation FUN_0033CEE0 (hides the help box), items FUN_0033ECC0,
+  update FUN_0033D150, events FUN_0033D2D0.
+- The race set-up DAT_00619B18: +0 city (game order sd, atlanta, detroit, tokyo), +0x18 race type, +0x68 the race's
+  name (its `.loc` name, FUN_004BE760; FUN_004BE668 finds its index by name, FUN_004B95E0), +0x48 a user race of the
+  race editor (with +0x47 its slot), +0x4C / +0x50 racers, +0x120 + i · 0x2C the players' car configs. The main
+  menu's Arcade (FUN_00353E60) clears the front-end mode DAT_00617AE0, copies the session's set-up DAT_00619B14
+  into it (FUN_0033D4B8 → FUN_004B6BD8: a city ≥ 4 becomes 0, a cruise-like type 0 / 1 / 3 becomes 0 with the
+  city's cruise race FUN_004B7A98) and resets the players' slots (FUN_0033EA98).
+- Activation (FUN_0033CB00): a type FUN_0033D9A0 refuses steps the type forward (FUN_0033DDA0(1)), a locked city
+  (FUN_004D42A8) steps the city forward (FUN_0033D9E8(1)), an unavailable race (FUN_004D43B0) steps the race
+  forward (FUN_0033DDE0(1)); the heading is `CM_Arcade` (FUN_00346FD8).
+- Items (FUN_0033ECC0, all list kind 2, so left / right call the action with −1 / 1 and the movie shows arrows):
+  the city `CM_<city>` (FUN_0033D9E8), the race type (FUN_0033DDA0; label FUN_0033EBD0: 0 / 1 `HS_short_Cruise`, 4
+  `HM_Unordered`, 7 `HM_Ordered` for a one-lap race else `HM_Circuit`, 8 `HM_Blitz_Local`, 9 `HM_Blitz`, 10 / 15
+  `CM_Battle_Mode_Capture_The_Flag`, 13 `CM_Battle_Mode_Tag`, 16 `HM_Lose_the_Cops`, 17 `HM_Destroy`, 18
+  `CM_Battle_Mode_Frenzy`, 19 `HM_Last_Man_Out`, 20 `CM_Battle_Mode_Paint`, 21 `HM_Autocross`, 22
+  `HM_Ordered_Track`; a user race shows `GE_EXIT_TO_RE`), the race `CM_<race name>` (FUN_0033DDE0; not for a
+  cruise), the racers `CM_<n>_Players` (FUN_0033DF48: offline 1 .. min(2, connected pads)), and per player a car
+  entry (FUN_0033E520 → the car select FUN_00348018; label `Player0_Vehicle` / `Showroom0_Vehicle` with the car).
+- City (FUN_0033D9E8): (city + dir) mod 4 until a city with races that is unlocked (and, in a front-end mode other
+  than 0, Tokyo only with set-up +0x3C == 1); on a change the type is stepped +1 then −1, the city's first race
+  named and walked forward, stepping the type in dir until a race is found.
+- Race type (FUN_0033DBB0): types −1 ..= 22 in steps of dir, skipping 15 (`bomb_tag`); `cp_ordered` (7) comes twice,
+  one lap then circuit forward (the screen's +0x131); type −1 is the race editor's user races (FUN_0031AB48,
+  FUN_0031A370), skipped when there are none. Each step names the city's first race and walks forward
+  (FUN_0033D6F8); it repeats until the walk succeeds.
+- The walk (FUN_0033D6F8(set-up, dir, one lap)): from the named race, in steps of dir, the first race whose type is
+  the set-up's, allowed (FUN_0033D9A0), a `cp_ordered` with laps == 1 as the flag, and available (FUN_004D43B0),
+  naming it; coming back to the start it fails, except for a cruise (type 0), which succeeds there.
+- Race (FUN_0033DDE0): the race after the named one in dir (wrapping), then the walk in dir (result unchecked).
+- Cross (FUN_0033E298): the help box closed, the set-up loads the named race (FUN_004BE370: type, time, weather),
+  the players' cars come from the garage slots (DAT_006E0900 / DAT_006E2778 by DAT_006F2CF0 / F2), a few race
+  defaults are reset (DAT_00619D78 = 1, D7C / D80 = −1, D84 = 0, D88 / D8C = 4, D81 = 0) and screen 0x1A (MenuCustom)
+  follows (FUN_0034B510). Select (−0x3FFFF416) opens the help box with the race type's text (FUN_0033CF40:
+  0x652686.. by type); triangle goes back (FUN_003802C0: racers = 1, FUN_0033A270(0)).
+- Update (FUN_0033D150): `MenuOptionScreen` 1 (3 with front end +0x21E), `ShowTxtPromptHelp` 1, `ShowPrompt` 1.
+
+Ported (`frontend::ArcadeSetup`, 2026-12-08): the set-up from the command line's race (or the scene's city), the
+activation checks, the city / type / race steps and the walk over the cities' `.loc` lists with the profile's
+unlocks, the items over `bg_arcade.swf`; cross loads the race behind the loading screen (MenuCustom, the car
+select and the help box are not ported). `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
+
 ## Loading screens
 
 FUN_001AB138 (object constructor FUN_001AB090) picks the loading movie by the type FUN_001AA9E8 passes it:

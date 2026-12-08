@@ -803,6 +803,12 @@ pub fn tokyo_progress(p: &Profile) -> i32 {
     p.filler_wins[3].min(n) * 100 / n
 }
 
+/// FUN_004D42A8(city): whether a city is unlocked (the `roadtrip` cheat DAT_00619B1D passes all; else `C` for
+/// the city).
+pub fn city_unlocked(u: &Unlocker, p: &Profile, city: usize, roadtrip: bool) -> bool {
+    roadtrip || u.is_unlocked(p, Kind::Builtin(reward::C), city as i32, true)
+}
+
 /// FUN_004D43B0(city, race): whether a race of the city lists is available. The `roadtrip` cheat (DAT_00619B1C)
 /// passes all; else the city must be unlocked (FUN_004D42A8: DAT_00619B1D, or `C`). With the race record's career
 /// order o (+0x11): in Tokyo o < 2 passes, otherwise `RACE_C` must be unlocked (FUN_004D4378) and then o = 0xFF or
