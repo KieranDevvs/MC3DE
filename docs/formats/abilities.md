@@ -216,10 +216,11 @@ flag, detonate, paint and tag races.
     c = 2·D·√(k·p)). The Disruptor's player flag +0x80 is read by the player draw FUN_00511DC0.. (0x511E84): set, it
     draws the overlay object DAT_00614610 (FUN_001C70A8 → FUN_001C70E0, a textured screen quad built at 0x1C7058); an
     AI racer's (+0x5E set) is left alone and its route speed is scaled by 0.75 (FUN_003FA988 reads the holder).
+  - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
-    ghost, Bouncy, the Disruptor on the AI. Not ported: Swap Position, Pulse, the Disruptor's overlay, the Shield's
-    deflection and draws, Stealth's +0x281, the shot and effect draws, `ActivateOnBump` (FUN_002DBAC0 from the contact
-    handler 0x2D3D7C), the AI's use.
+    ghost, Bouncy, the Disruptor on the AI, the AI's use. Not ported: Swap Position, Pulse, the Disruptor's overlay,
+    the Shield's deflection and draws, Stealth's +0x281, the shot and effect draws, `ActivateOnBump` (FUN_002DBAC0
+    from the contact handler 0x2D3D7C).
 
 Behaviour (gauge fill, strikes, time warp) is X-10.
 

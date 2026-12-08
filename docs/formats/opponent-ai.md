@@ -739,23 +739,32 @@ current reach and is what makes a racer brake for it:
     spline, no target arcs. With it, the Bucktown racers' second spline starts at each list, and the cap counts
     down to each corner (`Corridor::orient`).
 
-**Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
-- The stuck timer +0x164 grows while the vehicle record's powerup holder (+0x44) holds one and none is active:
-  +0x3C ≠ 16, +0x78 / +0x80 = 0.
-- From 0.75 s, with a 30 s cap, FUN_003FD3F0 rolls a chance by the current move kind (the table DAT_00618ADC +0xC,
-  indexed by +0x3C). The base chance is 5 %:
-  - 2.5 % when FUN_003FD2F8 against another car is negative and the timer is below 1.5 s;
-  - 0 when the move cannot be used;
-  - kinds 1 / 2 need the heading 0.98 aligned;
-  - kinds 4 / 6 / 11 always roll;
-  - kind 9 only for a positive FUN_003FD2F8.
-- A hit runs action 7 or 8: path +0x133 = 1 or −1. FUN_004032A8 hands it to the driver (+0x11B, through
-  FUN_003FB948, which also clears the timer). The driver (FUN_00417300 flags 0x10 / 0x20) calls FUN_002DB6A0(move
-  object, the sign): when FUN_002DB4C0 allows it, FUN_002DB190 starts the move (+0x78 = the move, +0x30 = the
-  direction).
-- The "move object" is the car's powerup holder and the kinds are the powerups (abilities.md: +0x3C the held
-  powerup, 16 = none; corrected 2026-12-06), so a stuck AI fires its powerup. Without powerups (+0x3C = 16) the
-  timer never runs, and a stuck racer relies on the stall respawn, as ported.
+**Powerup use** (corrected and ported 2026-12-08, `powerups::ai_roll` / `ai_stuck`, `Game::ai_powerups`). The racer
+step FUN_003FC940 (its param the path object; +0xC the racer) works on the vehicle record's powerup holder (+0x44;
+abilities.md "Powerup holder": +0x3C the held type, 16 = none, the per-type objects DAT_00618ADC +0xC [type] with +0
+the type and +0xC `Shootable`):
+- Past 5 s of race clock (race state +0xC), for each local player (FUN_004B7138 count, FUN_00514528(i)) and then each
+  AI racer other than itself (DAT_00618B68, stride 0x470) within 50 m in x / z whose holder's effect is not Stealth
+  (FUN_002DB4A0 ≠ 4): after the reactions (vt+0x50..+0x60), unless the race is a team one (racer +0x84 == 3 or
+  DAT_00619B10 +0x24) and the car is on the racer's team (other +0x30 / +0x40 == racer +0x40), FUN_003FD6C0 runs while
+  no action is pending (path +0x133 == 0): FUN_003FD3F0 → < 0 action 7, > 0 action 8 (FUN_003FD030(0, path, a, car)).
+- FUN_003FD3F0 needs the holder able to fire (a held type, no shot +0x78, no effect +0x80) and the timer +0x164 at
+  least 0.75 s. FUN_003FD2F8(car position (matrix +0x34), racer velocity +0xDC, the other's position): with the
+  velocity's x / z unit vector, 0 unless the other is less than 10 m along and 4 m across; −1 ahead (along ≥ 0), 1
+  behind. The chance:
+  - 0 for 0 or a type that is not `Shootable`; ahead 2.5 % (0 below 1.5 s); behind 5 %;
+  - Ice / Reverse Steering (1 / 2): 0 while −(car z row (matrix +0x28) · path +0xD4, the goal's road direction) >
+    0.98, except Ice at 5 % with the driver's brake (+0x10) at least 0.98;
+  - Stealth / Shield / Pulse (4 / 6 / 11): 5 %;
+  - Go (9): 0 unless behind.
+  A draw of DAT_006D5550 below a positive chance returns the side, else 0.
+- Then the stuck test FUN_003FD2A0 (with +0x133 still 0) → FUN_003FD130: while the holder can fire, +0x164 += dt;
+  from 0.75 s, past 30 s → action 7, else a 5 % draw for a type neither `Shootable` nor Stealth / Shield.
+- Actions 7 / 8 set +0x133 = 1 / −1. In the same racer update FUN_004032A8 hands it to the driver (+0x11B through
+  FUN_003FB948, which clears +0x133 and the timer); the driver FUN_00417300 sets flag 0x10 (and 0x20 when negative)
+  and calls FUN_002DB6A0(holder, (flags >> 5) & 1): action 7 fires forward, 8 backwards.
+- Not ported: the team test (the port has no race teams; every car counts). The port runs the use after all the
+  racers' steps of a physics step, so the draws interleave with the other racers' differently.
 
 **Recovery** (the mode object, racer +0x74; ported 2026-12-07, `recovery.rs`):
 - FUN_0040F3E8 runs each frame. Fields: +4 candidate, +8 mode, +0xC mode time, +0x10 candidate time, +0x14 count,

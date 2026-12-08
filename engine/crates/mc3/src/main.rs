@@ -2523,7 +2523,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -2572,7 +2572,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -2933,6 +2933,71 @@ impl Game {
         let poses: Vec<glam::Mat4> = self.car.iter().map(|c| c.pose(world)).chain(self.opponents.iter().map(|o| o.car.pose(world))).collect();
         powerups::update(dt, &mut self.holders, &poses, &self.powerup_tunes, &mut fx);
         self.powerup_fx(fx);
+    }
+
+    /// The racers' powerup use in their step FUN_003FC940 (after the reactions, so per physics step): past 5 s of race
+    /// clock, for each local player (FUN_00514528 order) and then each other AI racer (DAT_00618B68) within 50 m in x /
+    /// z whose holder's effect is not Stealth (FUN_002DB4A0 ≠ 4), FUN_003FD6C0 → FUN_003FD3F0 (`powerups::ai_roll`)
+    /// while no action is pending (+0x133); the team test before it (race +0x84 == 3 or the session's +0x24: the same
+    /// team, other +0x30 / racer +0x40, is skipped) has no team data in the port, so every car counts. Then the stuck
+    /// test FUN_003FD2A0 (`powerups::ai_stuck`). An action reaches the driver in the same racer update (FUN_004032A8 →
+    /// FUN_003FB948 clears the timer; FUN_00417300 flags 0x10 / 0x20 → FUN_002DB6A0), which fires the holder.
+    #[allow(clippy::too_many_arguments)]
+    fn ai_powerups(world: &vehicle::World, player: Option<&vehicle::Car>, opponents: &mut [OpponentCar], held_types: &mut [u32], holders: &mut [powerups::Holder], tunes: &[powerups::PowerupTune], pending: &mut Vec<powerups::Fx>, clock: f32, dt: f32) {
+        if holders.is_empty() {
+            return;
+        }
+        let mut sim_rand = engine_sound::Lcg::default();
+        let mut rand = || sim_rand.next01();
+        // The cars: the local players first (player 0, then the split-screen slots), then the AI racers.
+        let pos_of = |c: &vehicle::Car| c.pose(world).w_axis.truncate();
+        let mut players: Vec<(usize, usize, Vec3)> = player.into_iter().map(|c| (0, 0, pos_of(c))).collect();
+        players.extend(opponents.iter().enumerate().filter_map(|(j, o)| o.local.map(|s| (s, j + 1, pos_of(&o.car)))));
+        players.sort_by_key(|p| p.0);
+        let racers: Vec<(usize, Vec3)> = opponents.iter().enumerate().filter(|(_, o)| o.local.is_none()).map(|(j, o)| (j + 1, pos_of(&o.car))).collect();
+        let mut fx = Vec::new();
+        for i in 0..opponents.len() {
+            if !std::mem::take(&mut opponents[i].racer_stepped) {
+                continue;
+            }
+            let slot = i + 1;
+            let (Some(&held), Some(h)) = (held_types.get(slot), holders.get(slot)) else { continue };
+            let o = &opponents[i];
+            let pose = o.car.pose(world);
+            let me = powerups::AiView {
+                pos: pose.w_axis.truncate(),
+                z_row: pose.z_axis.truncate(),
+                vel: world.physics.bodies[o.car.chassis].linvel(),
+                road: o.road.0,
+                brake: o.driver.brake,
+            };
+            let mut action = 0;
+            if 5.0 < clock {
+                let near = players.iter().map(|p| (p.1, p.2)).chain(racers.iter().copied().filter(|r| r.0 != slot));
+                for (other, at) in near {
+                    let close = (me.pos.x - at.x).powi(2) + (me.pos.z - at.z).powi(2) < 2500.0;
+                    if !close || holders.get(other).is_some_and(|t| t.active_kind() == powerups::STEALTH) || action != 0 {
+                        continue;
+                    }
+                    action = powerups::ai_roll(held, h, opponents[i].powerup_timer, &me, at, &tunes, &mut rand);
+                }
+            }
+            let mut timer = opponents[i].powerup_timer;
+            if action == 0 && powerups::ai_stuck(held, h, &mut timer, dt, &tunes, &mut rand) {
+                action = -1;
+            }
+            if action != 0 {
+                timer = 0.0;
+                let car = &opponents[i].car;
+                let free = car.start_line.is_none() && car.finish_steer.is_none() && car.wreck.is_none();
+                let backward = 0 < action;
+                if powerups::fire(slot, &mut held_types[slot], &mut holders[slot], backward, free, &tunes, &mut fx) {
+                    log::info!("powerup: opponent {i} fires type {held}{} (t {clock:.1})", if backward { " backwards" } else { "" });
+                }
+            }
+            opponents[i].powerup_timer = timer;
+        }
+        pending.extend(fx);
     }
 
     /// The holders' requests: the sounds on the racers' powerup voices and the types' effects (vt+0x14 / vt+0x18).
@@ -4275,9 +4340,11 @@ impl Game {
             let cop_world = cop::CopWorld { players: &cop_players, destination: cop_destination, immune: &self.cop_immune };
             // The racers' reactions see the local player (DAT_0061B1E0: its matrix and velocity) and share the last ram's
             // clock (DAT_00618BFC).
+            // The reactions skip a player in Stealth (FUN_002DB4A0 == 4).
             let mut ram = {
                 let m = car.pose(world);
-                (Some(cop::Target { pos: m.w_axis.truncate(), vel: world.physics.bodies[car.chassis].linvel(), z_row: m.z_axis.truncate() }), self.last_ram)
+                let hidden = self.holders.first().is_some_and(|h| h.active_kind() == powerups::STEALTH);
+                ((!hidden).then(|| cop::Target { pos: m.w_axis.truncate(), vel: world.physics.bodies[car.chassis].linvel(), z_row: m.z_axis.truncate() }), self.last_ram)
             };
             // The triggers the opponents' laps and give-up resets prepare again (FUN_005A6348 / FUN_005A63F8).
             let mut rearmed = Vec::new();
@@ -4586,6 +4653,7 @@ impl Game {
                 }
             }
             self.last_ram = ram.1;
+            Self::ai_powerups(world, Some(&*car), &mut self.opponents, &mut self.held, &mut self.holders, &self.powerup_tunes, &mut self.pending_powerup_fx, time, PHYSICS_DT);
             // A local player finishing last ends the race (state 6) when the player has finished too.
             if local_done
                 && let Some((p, clock)) = &mut self.race
@@ -11634,6 +11702,11 @@ struct OpponentCar {
     traffic_penalty: f32,
     /// Its holder's effect is the Disruptor (FUN_002DB4A0 = 5): FUN_003FA988 scales the race route's speed by 0.75.
     disrupted: bool,
+    /// Path +0x164: the powerup timer (FUN_003FD130; cleared when an action 7 / 8 reaches the driver, FUN_003FB948).
+    powerup_timer: f32,
+    /// This physics step ran the racer step FUN_003FC940 past its action test (`drive`, not a cop): its powerup use
+    /// (`Game::ai_powerups`) follows.
+    racer_stepped: bool,
     /// The race route (`ai_route.rs`); None falls back to the checkpoints.
     route: Option<ai_route::AiRoute>,
     /// The navigator (FUN_00408FE0): the corridor built from the path's waypoint list, its current cell and frame
@@ -11953,9 +12026,9 @@ impl OpponentCar {
         // byte +0x10, 0x5C7E20; the route's is 0, 0x5C8250), or when its timer +0x1B0 runs below 0, which also skips
         // the rest of this frame's step (FUN_003FCEF0 re-enters the saved behaviour +0x174, the route, whose enter only
         // clears its +4). Then, past 5 s of race clock, the reactions to each local player within 50 m (x / z) not in
-        // Stealth (powerup 4; no powerups are ported, G-10): `RamsPlayer` −2 → vt+0x50 FUN_00415360 (the others,
+        // Stealth (powerup 4): `RamsPlayer` −2 → vt+0x50 FUN_00415360 (the others,
         // −3 / −5 / an index for the racers and `FishtailPlayer` / `BlockPlayer` / `AvoidSST` / `AttackCops`, are
-        // in no shipped `.rac`); the turbo request (vt+0x64, below), the stuck test (FUN_003FD2A0: powerups, G-10) and
+        // in no shipped `.rac`); the turbo request (vt+0x64, below), the powerup use (FUN_003FD6C0 per car, then FUN_003FD2A0: `Game::ai_powerups`) and
         // last FUN_003FD8F8 (vt+0x6C): below 10 m/s (+0xE8), not in behaviour 3 / 4, with the burnout state +0x14E
         // below 2 and amount +0x150 below 0.8, the spline's flag and the wall distance +0x30 above 0 (both as the last
         // path frame left them), action 9 (FUN_003FD030(0, path, 9)) starts a 4 s launch (FUN_003FCF28(4.0)) steering
@@ -11976,6 +12049,7 @@ impl OpponentCar {
                     self.action = Some(t - dt);
                 }
             }
+            self.racer_stepped = !acted;
             if !acted {
                 // FUN_00415360 → FUN_00414FC8(…, 0): at most one ram per 1.5 s of race clock among all racers, then a
                 // draw of the simulation LCG (its `1 < r` test never holds) and the side-swipe test (`cop::alongside`,

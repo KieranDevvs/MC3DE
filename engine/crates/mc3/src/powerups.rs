@@ -279,6 +279,81 @@ pub fn update(dt: f32, holders: &mut [Holder], poses: &[Mat4], tunes: &[PowerupT
     }
 }
 
+/// What an AI racer's powerup use reads of itself: the car's position (matrix +0x34) and z row (+0x28), the racer's
+/// velocity (+0xDC), the goal record's road direction (path +0xD4 = goal +0x2C) and the driver's brake (+0x10).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AiView {
+    pub pos: Vec3,
+    pub z_row: Vec3,
+    pub vel: Vec3,
+    pub road: Vec3,
+    pub brake: f32,
+}
+
+/// FUN_003FD2F8: `other` against the racer at `pos` moving along `dir` (x / z only): 0 unless it is within 10 m along
+/// and 4 m across; then −1 ahead (along ≥ 0), 1 behind.
+pub fn side(pos: Vec3, dir: Vec3, other: Vec3) -> i32 {
+    let l = dir.x * dir.x + dir.z * dir.z;
+    let k = if 0.0 < l { 1.0 / l.sqrt() } else { 0.0 };
+    let (dx, dz) = (other.x - pos.x, other.z - pos.z);
+    let along = dx * dir.x * k + dz * dir.z * k;
+    if 10.0 <= along.abs() || 4.0 <= (dx * dir.z * k - dz * dir.x * k).abs() {
+        return 0;
+    }
+    if 0.0 <= along { -1 } else { 1 }
+}
+
+/// FUN_003FD3F0 (from FUN_003FD6C0, for one car near an AI racer): with the holder able to fire (FUN_002DB4C0's
+/// test without the car's state) and the stuck timer (path +0x164) at least 0.75 s, the chance by `side`: 0 for a car
+/// not alongside or a type that is not `Shootable`; 2.5 % for one ahead (0 below 1.5 s); 5 % behind. Then by type: Ice
+/// / Reverse Steering (1 / 2) none while the car runs along the road (−(z row · road) > 0.98), except Ice at 5 % with
+/// the brake at least 0.98; Stealth / Shield / Pulse (4 / 6 / 11) 5 %; Go (9) only behind. A draw of the shared LCG
+/// below the chance returns the side (−1: action 7, fire; 1: action 8, fire backwards), else 0.
+pub fn ai_roll(held: u32, h: &Holder, timer: f32, me: &AiView, other: Vec3, tunes: &[PowerupTune], rand: &mut dyn FnMut() -> f32) -> i32 {
+    if !can_fire(held, h, true) || timer < 0.75 {
+        return 0;
+    }
+    let shootable = tunes.get(held as usize).is_some_and(|t| t.shootable);
+    let r = side(me.pos, me.vel, other);
+    let mut chance = if r == 0 || !shootable || (r < 0 && timer < 1.5) {
+        0.0
+    } else if r < 0 {
+        0.025
+    } else {
+        0.05
+    };
+    match held {
+        1 | 2 => {
+            if 0.98 < -me.z_row.dot(me.road) {
+                chance = if held == 1 && 0.98 <= me.brake { 0.05 } else { 0.0 };
+            }
+        }
+        4 | 6 | 11 => chance = 0.05,
+        9 if r < 1 => chance = 0.0,
+        _ => {}
+    }
+    if 0.0 < chance && rand() < chance { r } else { 0 }
+}
+
+/// FUN_003FD2A0 → FUN_003FD130 (each racer step, after the cars): while the holder can fire, the stuck timer runs;
+/// from 0.75 s it fires (action 7) past 30 s, or on a 5 % draw for a type that is neither `Shootable` nor Stealth /
+/// Shield.
+pub fn ai_stuck(held: u32, h: &Holder, timer: &mut f32, dt: f32, tunes: &[PowerupTune], rand: &mut dyn FnMut() -> f32) -> bool {
+    if !can_fire(held, h, true) {
+        return false;
+    }
+    *timer += dt;
+    if *timer < 0.75 {
+        return false;
+    }
+    if 30.0 < *timer {
+        return true;
+    }
+    let shootable = tunes.get(held as usize).is_some_and(|t| t.shootable);
+    let chance = if shootable || held == STEALTH || held == SHIELD { 0.0 } else { 0.05 };
+    0.0 < chance && rand() < chance
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +416,47 @@ mod tests {
         assert_eq!(search(0, &s, &t[1], &poses, &[false, false, false]), Some(2));
         let back = Shot { backward: true, ..s };
         assert_eq!(search(0, &back, &t[1], &poses, &[false; 3]), None);
+    }
+
+    #[test]
+    fn ai_rolls_by_side_and_type() {
+        let t = tunes();
+        let h = Holder::default();
+        // Moving along +z: a car 5 m ahead is −1, 5 m behind 1, 5 m across 0.
+        let me = AiView { vel: Vec3::Z, z_row: Vec3::X, road: Vec3::Z, ..Default::default() };
+        assert_eq!(side(me.pos, me.vel, Vec3::new(0.0, 0.0, 5.0)), -1);
+        assert_eq!(side(me.pos, me.vel, Vec3::new(0.0, 0.0, -5.0)), 1);
+        assert_eq!(side(me.pos, me.vel, Vec3::new(5.0, 0.0, 0.0)), 0);
+        let mut draws = 0;
+        let mut low = || {
+            draws += 1;
+            0.01
+        };
+        // Ice (shootable) ahead: nothing before 1.5 s (no draw), then fires forward.
+        assert_eq!(ai_roll(1, &h, 1.0, &me, Vec3::new(0.0, 0.0, 5.0), &t, &mut low), 0);
+        assert_eq!(ai_roll(1, &h, 1.5, &me, Vec3::new(0.0, 0.0, 5.0), &t, &mut low), -1);
+        // Below 0.75 s nothing; Shield (not shootable) 5 % whatever the side, but only a side fires.
+        assert_eq!(ai_roll(1, &h, 0.5, &me, Vec3::new(0.0, 0.0, -5.0), &t, &mut low), 0);
+        assert_eq!(ai_roll(SHIELD, &h, 1.0, &me, Vec3::new(0.0, 0.0, -5.0), &t, &mut low), 1);
+        assert_eq!(ai_roll(SHIELD, &h, 1.0, &me, Vec3::new(20.0, 0.0, 0.0), &t, &mut low), 0);
+        assert_eq!(draws, 3);
+        // Ice along the road: only while braking.
+        let along = AiView { z_row: -Vec3::Z, ..me };
+        assert_eq!(ai_roll(1, &h, 2.0, &along, Vec3::new(0.0, 0.0, -5.0), &t, &mut || 0.01), 0);
+        assert_eq!(ai_roll(1, &h, 2.0, &AiView { brake: 1.0, ..along }, Vec3::new(0.0, 0.0, -5.0), &t, &mut || 0.01), 1);
+    }
+
+    #[test]
+    fn ai_stuck_timer() {
+        let t = tunes();
+        let h = Holder::default();
+        let mut timer = 0.0;
+        assert!(!ai_stuck(SHIELD, &h, &mut timer, 0.5, &t, &mut || 0.0));
+        assert!(!ai_stuck(SHIELD, &h, &mut timer, 0.5, &t, &mut || 0.0));
+        assert_eq!(timer, 1.0);
+        timer = 30.5;
+        assert!(ai_stuck(1, &h, &mut timer, 0.0, &t, &mut || 0.0));
+        assert!(!ai_stuck(NONE, &h, &mut timer, 1.0, &t, &mut || 0.0));
+        assert_eq!(timer, 30.5);
     }
 }
