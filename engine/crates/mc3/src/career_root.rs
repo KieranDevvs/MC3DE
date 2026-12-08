@@ -7,10 +7,15 @@
 //! `out`.
 
 use crate::career::{self, Conditions, Rewards, Tables, Unlocker};
+use crate::dyndiff::{self, DynTune, RaceStat};
 use crate::flow::Flow;
-use crate::kb::Kb;
+use crate::kb::{Found, Kb};
+use crate::mediator::{Env, Mediator, RaceSetup};
 use crate::stats::{Mode, Value};
-use crate::taskmgr::{Ctx, Effect, Root, TaskMgr, World};
+use crate::taskmgr::{Ctx, Effect, Fields, Root, TaskMgr, World};
+
+/// DAT_00619B10 +0x4C: the local players of a career session.
+const PLAYERS: i32 = 1;
 
 /// The career.
 pub struct Career {
@@ -25,6 +30,11 @@ pub struct Career {
     pub world: World,
     /// +0x58 / +0x5C / +0x60: the career, Tokyo and overall percentages (FUN_004C0C80).
     pub percent: [f32; 3],
+    /// The race mediator (flow +0x18) and the dynamic difficulty's tune (flow +0x1C, `dynamicdifficulty.progress`).
+    pub mediator: Mediator,
+    pub dd: DynTune,
+    /// The race set-up block DAT_00619B14 as the last career race entry left it.
+    pub session: Option<RaceSetup>,
     /// What the root asks of the race session and the menus (the effects past the career's own part).
     pub out: Vec<Effect>,
 }
@@ -45,7 +55,24 @@ impl Career {
         let flow = Flow::load(tune_dir, &mut kb);
         let conditions = Conditions::new(tune("tune.conditions").as_ref());
         let tasks = TaskMgr::new(&t, &u, &progress.join("taskdata"));
-        let mut c = Career { t, u, rewards, kb, flow, conditions, tasks, root: Root::default(), world: World::default(), percent: [0.0; 3], out: Vec::new() };
+        let mediator = Mediator::new(tune("tune.racesetup").as_ref(), tune("vehilcesetup.progress").as_ref());
+        let dd = tune("dynamicdifficulty.progress").as_ref().map_or_else(DynTune::default, DynTune::load);
+        let mut c = Career {
+            t,
+            u,
+            rewards,
+            kb,
+            flow,
+            conditions,
+            tasks,
+            root: Root::default(),
+            world: World::default(),
+            percent: [0.0; 3],
+            mediator,
+            dd,
+            session: None,
+            out: Vec::new(),
+        };
         c.reset(seed);
         Ok(c)
     }
@@ -69,6 +96,7 @@ impl Career {
         self.conditions = Conditions { defs, time: 1, weather: 0, spent: 0, allocated: 3, advance: false };
         self.percent = [0.0; 3];
         self.cars_stat();
+        self.skill_stat();
         let s = &mut self.kb.stats;
         for k in ["kWIN", "k2ND", "k3RD", "kTRS"] {
             s.record_id(k, 0, Mode::SetOnce, Value::Int(0));
@@ -79,6 +107,35 @@ impl Career {
             s.record(k, Mode::SetOnce, Value::Float(0.0));
         }
         self.out.clear();
+    }
+
+    /// FUN_004BFB10: the knowledge base (FUN_004C7318, the task manager's FUN_004D2870 last), then the flow
+    /// (FUN_004C3CF8) and the conditions. `play_hours` is the play time since the last save.
+    pub fn save(&mut self, play_hours: f32) -> Fields {
+        let mut f = Fields::default();
+        self.kb.save(&mut f, &self.t, &self.tasks, play_hours);
+        f.items.extend(self.tasks.save().items);
+        self.flow.save(&mut f, &self.kb);
+        self.conditions.save(&mut f);
+        f
+    }
+
+    /// FUN_004BF990: the reset (FUN_004BF768), FUN_004BFAC0's loads (`old`: the import of an older save,
+    /// DAT_006144F4, which also gives the task manager its fixups), then the percentages (FUN_004C0C80), `kCAR`
+    /// (FUN_004C1090) and `kSKL` (FUN_004C1148).
+    pub fn load_save(&mut self, f: &mut Fields, old: bool) {
+        let seed = self.kb.seed;
+        self.reset(seed);
+        self.kb.load(f, &self.t, &self.tasks, old);
+        {
+            let (mut c, tasks) = self.ctx();
+            tasks.load(f, &mut c, old);
+        }
+        self.flow.load_save(f, &mut self.kb);
+        self.conditions.load(f);
+        self.percentages();
+        self.cars_stat();
+        self.skill_stat();
     }
 
     /// FUN_004BFB88 and the effects of what it ran.
@@ -106,8 +163,11 @@ impl Career {
                     crate::taskmgr::rewards_walk(&self.rewards, &self.u, &mut self.kb);
                     self.conditions.apply(&self.u, &self.kb.p, &mut self.kb.seed);
                 }
-                // FUN_004C03B0's career part: the conditions advance (FUN_004C14F8).
-                Effect::Race(_) => self.conditions.apply(&self.u, &self.kb.p, &mut self.kb.seed),
+                Effect::Race(uid) => self.race_setup(*uid),
+                Effect::SetupRaces { uids, opponents, racers, tour } => {
+                    self.setup_races(uids, *opponents, *racers, *tour);
+                    continue;
+                }
                 Effect::ConditionsTrigger => {
                     self.conditions.trigger();
                     continue;
@@ -126,6 +186,13 @@ impl Career {
         self.root.clear();
     }
 
+    /// FUN_001A9780's career part: a game state (the cruise world, a movie, a race) torn down resets the root
+    /// (FUN_004C0898: its state cleared, the holds released); the session then reports what ended
+    /// (`movie_done`, `event`).
+    pub fn teardown(&mut self) {
+        self.root.reset();
+    }
+
     /// FUN_004C0010: the player picked a race (state 4 with its uid, the career changed, the tasks told).
     pub fn race_picked(&mut self, uid: u16) {
         self.root.state = 4;
@@ -133,6 +200,7 @@ impl Career {
         self.root.changed = true;
         // FUN_004D3730 → vt+0x34: no class acts on it (every vtable has the base's FUN_005DE3D0).
         self.cars_stat();
+        self.skill_stat();
     }
 
     /// FUN_004C0078: a movie the root ran is over: the current city cruised (state 3), the tasks told.
@@ -194,6 +262,7 @@ impl Career {
         s.record("k%AF", Mode::Max, Value::Float(self.percent[1]));
         s.record("k%AE", Mode::Max, Value::Float(self.percent[2]));
         self.cars_stat();
+        self.skill_stat();
     }
 
     /// FUN_004C06B8: the current race won: its hookman's progress (the hookman beaten at its race count), a side
@@ -280,6 +349,225 @@ impl Career {
         self.kb.p.tokyo_percent = self.percent[1];
     }
 
+    /// FUN_004C1148: `kSKL` (mode 3): the career difficulty (flow 2) placed between the difficulties of orders 0
+    /// and 200, × 100 / 1.8, truncated (FUN_00550BE0; 0 below 0).
+    fn skill_stat(&mut self) {
+        let d = self.career_difficulty(2);
+        let (a, b) = (self.order_difficulty(0), self.order_difficulty(200));
+        let v = (d - a) * (100.0 / ((b - a) * 1.8));
+        let v = if 0.0 <= v { v as u32 as i32 } else { 0 };
+        self.kb.stats.record("kSKL", Mode::Set, Value::Int(v));
+    }
+
+    /// FUN_004C2258: the difficulty of a career order (between the first and the last order of the table).
+    pub fn order_difficulty(&self, co: i32) -> f32 {
+        let first = self.kb.orders.first().map_or(0, |o| o.0 as i32);
+        let last = self.kb.orders.get(self.kb.last_order.max(0) as usize).map_or(200, |o| o.0 as i32);
+        self.dd.for_order(co, first, last)
+    }
+
+    /// The race records the skill estimate reads: the won history entries (FUN_004C1CB0) and the open races
+    /// (FUN_004C1DE8); the pace is the record's default difficulty over its city race's modifier.
+    fn race_stats(&self) -> (Vec<RaceStat>, Vec<RaceStat>) {
+        let modifier = |city: i8, race: i16| {
+            (0 <= race).then(|| self.t.recs.get(city as usize).and_then(|l| l.get(race as usize))).flatten().map_or(1.0, |r| r.difficulty_modifier)
+        };
+        let hist = self
+            .kb
+            .history
+            .iter()
+            .filter(|h| h.won)
+            .map(|h| RaceStat {
+                eval: h.r.difficulty,
+                retries: h.r.retry_score,
+                target: h.r.target_retry_score,
+                paced: h.r.side_quest < 0 && h.r.hookman == -1,
+                pace: h.r.default_difficulty / modifier(h.r.city, h.r.race),
+                aside: false,
+            })
+            .collect();
+        let open = self
+            .kb
+            .open
+            .iter()
+            .map(|o| RaceStat {
+                eval: o.difficulty(),
+                retries: o.r.retry_score,
+                target: o.r.target_retry_score,
+                paced: o.is_filler(),
+                pace: o.r.default_difficulty / modifier(o.r.city, o.r.race),
+                aside: o.task_type != 0,
+            })
+            .collect();
+        (hist, open)
+    }
+
+    /// FUN_004C1BF8: the skill estimate (−1 without a won race).
+    pub fn skill_estimate(&self) -> f32 {
+        let (hist, open) = self.race_stats();
+        dyndiff::skill_estimate(&self.dd, &hist, &open, self.order_difficulty(self.kb.p.career_order as i32))
+    }
+
+    /// FUN_004C2198's blend: min(the history fade (FUN_004C2078, the won races), the flow's applicability
+    /// (FUN_004C20F0: the previous races outside Tokyo for flow 0, in Tokyo for 1)).
+    fn blend(&self, flow: i32) -> f32 {
+        let played = self.kb.history.iter().filter(|h| h.won).count() as i32;
+        let count = if flow == 0 { self.kb.previous.count } else { self.kb.previous_tokyo.count } as i32;
+        self.dd.history_fade(played).min(self.dd.applicability(flow, count))
+    }
+
+    /// FUN_004C2368(flow): the career difficulty at the profile's order.
+    pub fn career_difficulty(&self, flow: i32) -> f32 {
+        let base = self.order_difficulty(self.kb.p.career_order as i32);
+        let est = self.skill_estimate();
+        if est == -1.0 {
+            return self.dd.at_career_start * base;
+        }
+        let a = self.blend(flow);
+        est * a + self.dd.at_career_start * base * (1.0 - a)
+    }
+
+    /// FUN_004C1A38: a race's difficulty set up: its career order (a side quest's from the side quests' progress,
+    /// FUN_004D11B0; a main-flow race without one takes the profile's), its default difficulty (the order's × the
+    /// city race's modifier), its target retries (FUN_004C22E0) and its difficulty (vt+0x0C) from the skill
+    /// estimate blended in; a filler's scaled by its relative difficulty.
+    pub fn difficulty_setup(&mut self, f: Found) {
+        let mut o = *self.kb.rec(f);
+        let co = if 0 <= o.r.side_quest {
+            let v = self.flow.side_quests.career_order(&self.kb, o.r.side_quest as usize);
+            o.career_order = v;
+            v
+        } else if o.is_filler() || o.career_order != 0xFF {
+            o.career_order
+        } else {
+            o.career_order = self.kb.p.career_order;
+            o.career_order
+        } as i32;
+        let modifier = (0 <= o.r.race)
+            .then(|| self.t.recs.get(o.r.city as usize).and_then(|l| l.get(o.r.race as usize)))
+            .flatten()
+            .map_or(1.0, |r| r.difficulty_modifier);
+        let at = self.order_difficulty(co);
+        let base = at * modifier;
+        let first = self.kb.orders.first().map_or(0, |o| o.0 as i32);
+        let last = self.kb.orders.get(self.kb.last_order.max(0) as usize).map_or(200, |o| o.0 as i32);
+        o.r.target_retry_score = (self.dd.target_retries_end - self.dd.target_retries_start) * ((co - first) as f32 / (last - first) as f32)
+            + self.dd.target_retries_start;
+        let est = self.skill_estimate();
+        let mut d = if est == -1.0 {
+            self.dd.at_career_start * base
+        } else {
+            // FUN_004C21E8: the estimate carried to the race's order.
+            let r = est * (at / self.order_difficulty(self.kb.p.career_order as i32)) * modifier;
+            let a = self.blend((o.r.city == 3) as i32);
+            r * a + self.dd.at_career_start * base * (1.0 - a)
+        };
+        if o.is_filler() {
+            d *= o.relative_difficulty;
+        }
+        o.r.default_difficulty = base;
+        o.r.adjusted = false;
+        o.set_difficulty(d);
+        *self.kb.rec_mut(f) = o;
+    }
+
+    /// FUN_004CCC58 on a record with the career's environment (FUN_004D7F50's skill ratio for the record's city).
+    fn setup_basis(&mut self, f: Found) {
+        let mut o = *self.kb.rec(f);
+        let skill = self.order_difficulty(self.kb.p.career_order as i32) / self.career_difficulty((o.r.city == 3) as i32);
+        let mut e = Env { t: &self.t, u: &self.u, kb: &mut self.kb, sel_seed: &mut self.flow.sel_seed, players: PLAYERS, skill };
+        self.mediator.setup_basis(&mut e, &mut o);
+        *self.kb.rec_mut(f) = o;
+    }
+
+    /// FUN_004C03B0's career part for the race `uid` (the root's state part is `Root::race`): the difficulty set up
+    /// when the record has none (FUN_004C1A38), the mediator's setup (FUN_004C05E8), the conditions advanced
+    /// (FUN_004C14F8) and the race set-up block filled (FUN_004BE370, the conditions' time and weather,
+    /// FUN_004CD2B0).
+    fn race_setup(&mut self, uid: u16) {
+        let Some(i) = self.kb.find_open(uid) else {
+            self.conditions.apply(&self.u, &self.kb.p, &mut self.kb.seed);
+            return;
+        };
+        let f = Found::Open(i);
+        if self.kb.open[i].r.difficulty < 0.0 {
+            self.difficulty_setup(f);
+        }
+        // FUN_004C05E8: once per record; the mediator plays the record's career order (left to the profile's for a
+        // task race) and a side quest skips the selector's skill ratio.
+        let o = self.kb.open[i];
+        if !o.opponent_configs_set {
+            self.mediator.reset();
+            if 0 <= o.r.side_quest || o.is_filler() || 0 <= o.r.hookman {
+                self.mediator.order = o.career_order as i32;
+            }
+            if 0 <= o.r.side_quest {
+                self.mediator.setup.side_quest = true;
+            }
+            self.setup_basis(f);
+        }
+        self.conditions.apply(&self.u, &self.kb.p, &mut self.kb.seed);
+        let o = self.kb.open[i];
+        let race_type = self.t.recs.get(o.r.city as usize).and_then(|l| l.get(o.r.race as usize)).map_or(-1, |r| r.race_type);
+        let mut s = self.mediator.slots(&self.t, &self.kb, &o, self.conditions.weather);
+        s.city = o.r.city as i32;
+        s.race = o.r.race as i32;
+        s.time = self.conditions.time;
+        s.weather = self.conditions.weather;
+        s.race_type = race_type;
+        s.f0c = if race_type == 21 { 0 } else { 4 };
+        self.session = Some(s);
+    }
+
+    /// FUN_004AB118's (CareerStart, `tour` None) and FUN_004A90C8's (a tournament, its vehicle class) mediator part:
+    /// always a race starter, never cops, the opponent count forced; the first race set up (CareerStart: only when
+    /// its defined racers leave opponents to pick, else their upgrade levels; a tournament plays its class as the
+    /// side quest and takes autocross opponents within the budget), its opponents copied to the other races, then
+    /// every race set up with those opponents kept (FUN_004ACF18).
+    fn setup_races(&mut self, uids: &[u16], opponents: i32, racers: i32, tour: Option<i32>) {
+        let Some(first) = uids.first().and_then(|&u| self.kb.find(u)) else { return };
+        let m = &mut self.mediator;
+        m.reset();
+        m.starter = 2;
+        m.arcade = true;
+        m.cops = 1;
+        m.setup.forced = opponents;
+        match tour {
+            None => {
+                if racers < opponents {
+                    m.setup.preset = racers;
+                    m.setup.fixed = racers;
+                    self.setup_basis(first);
+                } else {
+                    let co = self.kb.p.career_order;
+                    Mediator::upgrades(&self.t, self.kb.rec_mut(first), co);
+                }
+                self.kb.rec_mut(first).opponent_configs_set = true;
+            }
+            Some(class) => {
+                m.setup.autocross_budget = true;
+                let any = class == crate::tasks::ANY_CLASS;
+                if !any {
+                    self.kb.rec_mut(first).r.side_quest = class as i8;
+                }
+                self.setup_basis(first);
+                if !any {
+                    self.kb.rec_mut(first).r.side_quest = -1;
+                }
+            }
+        }
+        crate::taskmgr::copy_opponents(&mut self.kb, &self.t, uids, first);
+        let s = &mut self.mediator.setup;
+        s.preset = opponents;
+        s.fixed = opponents;
+        s.config_from = opponents;
+        for &uid in uids {
+            if let Some(f) = self.kb.find(uid) {
+                self.setup_basis(f);
+            }
+        }
+    }
+
     /// FUN_004C1090: `kCAR` (mode 2): the vehicles the `VP` condition passes (FUN_004D4548).
     fn cars_stat(&mut self) {
         let p = &self.kb.p;
@@ -341,5 +629,92 @@ mod tests {
         assert!(c.kb.offered().any(|o| o.r.city == 0 && o.r.hookman != -1), "{:?}", c.kb.offered().map(|o| (o.r.city, o.r.race, o.r.hookman)).collect::<Vec<_>>());
         c.update();
         assert!(c.out.contains(&Effect::Cruise(0)));
+    }
+
+    /// The set-up block's opponents are real cars with their presets and upgrade levels.
+    fn check_session(c: &Career) {
+        let s = c.session.as_ref().expect("a race entry fills the set-up block");
+        assert!(!s.slots.is_empty() && s.slots.len() <= 8, "{s:?}");
+        for slot in s.slots.iter().flatten() {
+            assert!((0..c.t.vehicles.len() as i32).contains(&slot.car), "{s:?}");
+            assert!(!slot.config.is_empty() && (0..=100).contains(&slot.upgrade), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn career_races_get_opponents_from_the_mediator() {
+        let Some(mut c) = career() else { return };
+        let uid = to_first_race(&mut c);
+        let o = *c.kb.rec(c.kb.find(uid).unwrap());
+        assert!(o.opponent_configs_set && 0 < o.num_opponents);
+        check_session(&c);
+        c.leave();
+        c.event(0, Some(0.5));
+        c.update();
+        // A San Diego hookman race picked from the offered ones.
+        let hook = c.kb.offered().find(|o| o.r.city == 0 && o.r.hookman != -1).map(|o| o.r.uid).expect("a hookman race");
+        // Movies the tasks play first (the navigation tutorial) are watched, then the race is picked again.
+        for _ in 0..8 {
+            c.race_picked(hook);
+            c.update();
+            if c.root.state != 5 {
+                break;
+            }
+            c.teardown();
+            c.movie_done();
+            c.update();
+            if c.root.state == 4 {
+                break;
+            }
+        }
+        assert_eq!((c.root.state, c.root.uid), (4, hook));
+        let o = *c.kb.rec(c.kb.find(hook).unwrap());
+        assert!(o.opponent_configs_set && 0 < o.num_opponents && 0.0 <= o.r.difficulty);
+        let h = &c.t.hook_recs[0][o.r.hookman as usize];
+        assert_eq!(o.opponents.iter().take(o.num_opponents as usize).filter(|p| p[0] as i32 == h.vehicle as i8 as i32).count() >= 1, true, "the hookman's car races");
+        check_session(&c);
+        assert!(c.kb.stats.get("kSKL").is_some());
+    }
+
+    #[test]
+    fn a_saved_career_loads_back_the_same() {
+        let Some(mut c) = career() else { return };
+        let uid = to_first_race(&mut c);
+        c.leave();
+        c.event(0, Some(0.5));
+        c.update();
+        // A movie in control is watched first (a loaded movie gives control up, FUN_004ABDE8).
+        for _ in 0..8 {
+            if c.root.state != 5 {
+                break;
+            }
+            c.teardown();
+            c.movie_done();
+            c.update();
+        }
+        c.kb.collect(1, 3);
+        c.kb.car_configs[2] = "Hummer_7".into();
+        let saved = c.save(1.5);
+        assert_eq!(c.kb.stats.get("ghTP"), Some(Value::Float(1.5)));
+        let Some(mut d) = career() else { return };
+        let mut f = saved.clone();
+        d.load_save(&mut f, false);
+        assert_eq!(f.items.len(), saved.items.len());
+        assert_eq!((d.kb.won, d.kb.money, d.kb.seed, d.kb.uid_counter), (c.kb.won, c.kb.money, c.kb.seed, c.kb.uid_counter));
+        assert_eq!(d.kb.open, c.kb.open);
+        assert_eq!(d.kb.put_aside, c.kb.put_aside);
+        assert_eq!(d.kb.history, c.kb.history);
+        assert!(d.kb.history.iter().any(|h| h.r.uid == uid && h.won));
+        assert_eq!(d.kb.p.hookman_progress, c.kb.p.hookman_progress);
+        assert_eq!(d.kb.p.logos, c.kb.p.logos);
+        assert_eq!(d.tasks.retired, c.tasks.retired);
+        assert_eq!(d.conditions, c.conditions);
+        assert_eq!(d.percent, c.percent);
+        // Saving the loaded career writes the same stream (no play time since).
+        let again = d.save(0.0);
+        for (i, (a, b)) in again.items.iter().zip(&saved.items).enumerate() {
+            assert_eq!(a, b, "field {i}");
+        }
+        assert_eq!(again, saved);
     }
 }

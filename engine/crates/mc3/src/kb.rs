@@ -9,6 +9,7 @@
 
 use crate::career::{self, Kind, Profile, Tables, Unlocker};
 use crate::stats::{Mode, Stats, Value};
+use crate::taskmgr::{Field, Fields};
 
 /// The city "none" the record constructors and resets use (city records 0..4, 5 = none).
 pub const NO_CITY: i8 = 5;
@@ -792,6 +793,354 @@ impl Kb {
     /// FUN_004C9648.
     pub fn tokyo_percent(&self) -> i32 {
         career::tokyo_progress(&self.p)
+    }
+}
+
+/// The task registry names a record's task saves as (`TaskTypeName`, `TaskName`).
+pub trait TaskNames {
+    fn names(&self, ty: u16, inst: u32) -> (String, String);
+    fn ids(&self, ty: &str, name: &str) -> (u16, u32);
+}
+
+impl TaskNames for crate::taskmgr::TaskMgr {
+    fn names(&self, ty: u16, inst: u32) -> (String, String) {
+        if ty == 0 {
+            return (String::new(), String::new());
+        }
+        let t = self.types.get(ty as usize - 1).cloned().unwrap_or_default();
+        (t, self.instances.get(inst as usize).map(|i| i.1.clone()).unwrap_or_default())
+    }
+
+    /// FUN_004D3A10 / FUN_004D3D98 (an unknown task hangs the game; here it is no task).
+    fn ids(&self, ty: &str, name: &str) -> (u16, u32) {
+        if ty.is_empty() {
+            return (0, 0);
+        }
+        let Some(t) = self.type_id(ty) else { return (0, 0) };
+        if name.is_empty() {
+            return (t, 0);
+        }
+        self.instance(t, name).map_or((0, 0), |i| (t, i as u32))
+    }
+}
+
+fn mode_bits(m: Mode) -> i32 {
+    match m {
+        Mode::Add => 0,
+        Mode::Min => 1,
+        Mode::Max => 2,
+        Mode::Set => 3,
+        Mode::SetOnce => 4,
+    }
+}
+
+fn mode_of(a: i32) -> Mode {
+    match a & 7 {
+        1 => Mode::Min,
+        2 => Mode::Max,
+        3 => Mode::Set,
+        4 => Mode::SetOnce,
+        _ => Mode::Add,
+    }
+}
+
+impl Record {
+    /// FUN_004C9A98.
+    fn save(&self, f: &mut Fields) {
+        f.put("UniqueId", Field::Int(self.uid as i32));
+        f.put("City", Field::Int(self.city as i32));
+        f.put("RaceIdx", Field::Int(self.race as i32));
+        f.put("HookmanIdx", Field::Int(self.hookman as i32));
+        f.put("SideQuestIdx", Field::Int(self.side_quest as i32));
+        f.put("TargetRetryScore", Field::Float(self.target_retry_score));
+        f.put("RetryScore", Field::Float(self.retry_score));
+        f.put("Difficulty", Field::Float(self.difficulty));
+        f.put("DefaultDifficulty", Field::Float(self.default_difficulty));
+        f.put("IsDifficultySetupAdjusted", Field::Bool(self.adjusted));
+    }
+
+    /// FUN_004C99A0.
+    fn load(&mut self, f: &mut Fields) {
+        self.uid = f.int("UniqueId") as u16;
+        self.city = f.int("City") as i8;
+        self.race = f.int("RaceIdx") as i16;
+        self.hookman = f.int("HookmanIdx") as i8;
+        self.side_quest = f.int("SideQuestIdx") as i8;
+        self.target_retry_score = f.float("TargetRetryScore");
+        self.retry_score = f.float("RetryScore");
+        self.difficulty = f.float("Difficulty");
+        self.default_difficulty = f.float("DefaultDifficulty");
+        self.adjusted = f.bool("IsDifficultySetupAdjusted");
+    }
+}
+
+impl OpenRace {
+    /// FUN_004CA2E0: the cruise race by its name in the city's race list, the task by its registry names, 8 configs.
+    fn save(&self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames) {
+        self.r.save(f);
+        // A linkage race ≥ 128 is kept sign-extended (FUN_004C9E40); the game's writer then reads before the name
+        // array (undefined). The port writes the race's name and the loader sign-extends it again.
+        let cruise = if self.cruise_name == -1 {
+            String::new()
+        } else {
+            t.races.get(self.r.city as usize).and_then(|l| l.get(self.cruise_name as u8 as usize)).cloned().unwrap_or_default()
+        };
+        f.put("CruiseRaceName", Field::Str(cruise));
+        let (ty, name) = tasks.names(self.task_type, self.task);
+        f.put("TaskTypeName", Field::Str(ty));
+        f.put("TaskName", Field::Str(name));
+        f.put("Flags", Field::Int(self.flags as i32));
+        f.put("CareerOrder", Field::Int(self.career_order as i32));
+        f.put("NumOpponents", Field::Int(self.num_opponents as i32));
+        f.put("OpponentConfigsSet", Field::Bool(self.opponent_configs_set));
+        f.put("PrizeMoney", Field::Float(self.prize));
+        f.put("RelativeDifficulty", Field::Float(self.relative_difficulty));
+        f.put("LastValidDifficulty", Field::Float(self.last_valid_difficulty));
+        f.put("NumOpponentConfigs", Field::Int(8));
+        for o in &self.opponents {
+            f.put("OpponentConfig", Field::Bytes(o.iter().map(|&b| b as u8).collect()));
+        }
+    }
+
+    /// FUN_004CA0D8 (the cruise name looked up in the city's list, FUN_004B7AD0).
+    fn load(&mut self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames) {
+        self.r.load(f);
+        let cruise = f.str("CruiseRaceName");
+        self.cruise_name = if cruise.is_empty() {
+            -1
+        } else {
+            t.races.get(self.r.city as usize).and_then(|l| l.iter().position(|r| r.eq_ignore_ascii_case(&cruise))).map_or(-1, |i| i as u8 as i8 as i16)
+        };
+        let ty = f.str("TaskTypeName");
+        let name = f.str("TaskName");
+        (self.task_type, self.task) = tasks.ids(&ty, &name);
+        self.flags = f.int("Flags") as u8;
+        self.career_order = f.int("CareerOrder") as u8;
+        self.num_opponents = f.int("NumOpponents") as u8;
+        self.opponent_configs_set = f.bool("OpponentConfigsSet");
+        self.prize = f.float("PrizeMoney");
+        self.relative_difficulty = f.float("RelativeDifficulty");
+        self.last_valid_difficulty = f.float("LastValidDifficulty");
+        let n = f.int("NumOpponentConfigs");
+        for i in 0..n.max(0) as usize {
+            let b = f.bytes("OpponentConfig");
+            if let Some(o) = self.opponents.get_mut(i) {
+                for (k, v) in o.iter_mut().enumerate() {
+                    *v = b.get(k).copied().unwrap_or(0xFF) as i8;
+                }
+            }
+        }
+    }
+}
+
+impl PutAside {
+    /// FUN_004CA6E0 / FUN_004CA670.
+    fn save(&self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames) {
+        self.o.save(f, t, tasks);
+        f.put("PurposeType", Field::Int(self.purpose as i32));
+        f.put("ReactivationPriority", Field::Int(self.priority as i32));
+        f.put("MinWonRaces", Field::Int(self.min_won as i32));
+    }
+
+    fn load(&mut self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames) {
+        self.o.load(f, t, tasks);
+        self.purpose = f.int("PurposeType") as u8;
+        self.priority = f.int("ReactivationPriority") as u8;
+        self.min_won = f.int("MinWonRaces") as u8;
+    }
+}
+
+impl Previous {
+    /// FUN_004C9788 / FUN_004C9730.
+    fn save(&self, f: &mut Fields) {
+        f.put("City", Field::Int(self.city as i32));
+        f.put("RaceIdx", Field::Int(self.race as i32));
+    }
+
+    fn load(f: &mut Fields) -> Previous {
+        let city = f.int("City") as i8;
+        Previous { race: f.int("RaceIdx") as i16, city }
+    }
+}
+
+impl Kb {
+    /// FUN_004C7318 (without the task manager's FUN_004D2870, which the career appends). `play_hours` is the play time
+    /// since the last save (DAT_00614438 / 3600), first added to `ghTP`.
+    pub fn save(&mut self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames, play_hours: f32) {
+        f.put("CurrentCareerCity", Field::Int(self.city));
+        f.put("CurrentStrictlyCareerCity", Field::Int(self.strict_city));
+        f.put("NumOpenRaces", Field::Int(self.open.len() as i32));
+        for o in &self.open {
+            o.save(f, t, tasks);
+        }
+        f.put("NumPutAsideRaces", Field::Int(self.put_aside.len() as i32));
+        for o in &self.put_aside {
+            o.save(f, t, tasks);
+        }
+        f.put("NumHistoricRaces", Field::Int(self.history.count as i32));
+        for h in self.history.iter() {
+            h.r.save(f);
+            f.put("WasItWon", Field::Bool(h.won));
+        }
+        f.put("NumPreviousRacesCareer", Field::Int(self.previous.count as i32));
+        for p in self.previous.iter() {
+            p.save(f);
+        }
+        f.put("NumPreviousRacesTokyo", Field::Int(self.previous_tokyo.count as i32));
+        for p in self.previous_tokyo.iter() {
+            p.save(f);
+        }
+        f.put("NumLongTermRaceInfos", Field::Int(0x280));
+        for &v in &self.p.long_term[..0x280] {
+            f.put("", Field::Int(v as i32));
+        }
+        f.put("NumOpenHookmen", Field::Int(self.p.hookman_progress.len() as i32));
+        for &(c, h, n) in &self.p.hookman_progress {
+            f.put("City", Field::Int(c));
+            f.put("HookmanIdx", Field::Int(h as i32));
+            f.put("NumRacesCompleted", Field::Int(n as i32));
+        }
+        f.put("NumLongTermHookmanInfos", Field::Int(0x28));
+        for i in 0..0x28 {
+            f.put("Beaten", Field::Bool(self.p.hookmen_beaten[i / 10][i % 10]));
+        }
+        f.put("CurrentCareerOrder", Field::Int(self.p.career_order as i32));
+        f.put("NumberOfWonRaces", Field::Int(self.won as i32));
+        f.put("NumberOfSkippedRaces", Field::Int(self.skipped as i32));
+        for &n in &self.p.filler_wins {
+            f.put("NumFillerRacesWon", Field::Int(n));
+        }
+        f.put("Seed", Field::Int(self.seed));
+        f.put("UniqueRaceIdCounter", Field::Int(self.uid_counter as i32));
+        f.put("Money", Field::Int(self.money));
+        f.put("AnnounceRace", Field::Bool(self.announce_race));
+        f.put("NumberOfTournamentsBeaten", Field::Int(0));
+        f.put("AutoXTutorialPlayed", Field::Bool(self.autox_tutorial));
+        f.put("TournamentTutorialPlayed", Field::Bool(self.tournament_tutorial));
+        self.stats.record("ghTP", Mode::Add, Value::Float(play_hours));
+        let n = self.stats.records.len().min(0x1FA);
+        f.put("NumStats", Field::Int(n as i32));
+        for &(k, v, m) in &self.stats.records[..n] {
+            // FUN_004BF350: `eId`, `sId`, the type (0 float, 1 int), the mode, the value's bits.
+            f.put("eId", Field::Int((k >> 16) as u32 as i32));
+            f.put("sId", Field::Int((k & 0xFFFF) as i32));
+            let (ty, bits) = match v {
+                Value::Float(x) => (0, x.to_bits() as i32),
+                Value::Int(x) => (1, x),
+            };
+            f.put("t", Field::Int(ty));
+            f.put("a", Field::Int(mode_bits(m)));
+            f.put("v", Field::Int(bits));
+        }
+        for &w in &self.p.logos {
+            f.put("Collects", Field::Int(w as i32));
+        }
+        f.put("NumCarConfigNames", Field::Int(12));
+        for c in &self.car_configs {
+            f.put("CarConfig", Field::Str(c.clone()));
+        }
+        f.put("CruiseStartData", Field::Bytes(self.cruise_start.iter().flat_map(|v| v.to_le_bytes()).collect()));
+    }
+
+    /// FUN_004C6A08 after the reset (without the task manager's FUN_004D2528). `old` is the import of an older save
+    /// (DAT_006144F4): no strict city (the career city instead), the run races also make the previous races, no
+    /// previous-race lists or filler wins, and a 0x2C-byte cruise start block of which the first 0x14 bytes count.
+    pub fn load(&mut self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames, old: bool) {
+        self.city = f.int("CurrentCareerCity");
+        self.strict_city = if old { self.city } else { f.int("CurrentStrictlyCareerCity") };
+        for _ in 0..f.int("NumOpenRaces") {
+            let mut o = OpenRace::new(NO_CITY, -1);
+            o.load(f, t, tasks);
+            self.open.push(o);
+        }
+        for _ in 0..f.int("NumPutAsideRaces") {
+            let mut o = PutAside::new(OpenRace::new(NO_CITY, -1));
+            o.load(f, t, tasks);
+            self.put_aside.push(o);
+        }
+        for _ in 0..f.int("NumHistoricRaces") {
+            let mut h = Historic::default();
+            h.r.load(f);
+            h.won = f.bool("WasItWon");
+            self.history.push(h);
+            if old {
+                self.previous.push(Previous { race: h.r.race, city: h.r.city });
+            }
+        }
+        if !old {
+            for _ in 0..f.int("NumPreviousRacesCareer") {
+                self.previous.push(Previous::load(f));
+            }
+            for _ in 0..f.int("NumPreviousRacesTokyo") {
+                self.previous_tokyo.push(Previous::load(f));
+            }
+        }
+        // The game reads as many as the count says; past the array it would overrun.
+        let n = f.int("NumLongTermRaceInfos").max(0) as usize;
+        for i in 0..n {
+            let v = f.int("") as u16;
+            if let Some(e) = self.p.long_term.get_mut(i) {
+                *e = v;
+            }
+        }
+        for _ in 0..f.int("NumOpenHookmen") {
+            let c = f.int("City");
+            let h = f.int("HookmanIdx") as i16;
+            let n = f.int("NumRacesCompleted") as i8;
+            self.p.hookman_progress.push((c, h, n));
+        }
+        let n = f.int("NumLongTermHookmanInfos").max(0) as usize;
+        for i in 0..n {
+            let b = f.bool("Beaten");
+            if i < 60 {
+                self.p.hookmen_beaten[i / 10][i % 10] = b;
+            }
+        }
+        self.p.career_order = f.int("CurrentCareerOrder") as u8;
+        self.won = f.int("NumberOfWonRaces") as u16;
+        self.skipped = f.int("NumberOfSkippedRaces") as u16;
+        if !old {
+            for c in 0..4 {
+                self.p.filler_wins[c] = f.int("NumFillerRacesWon");
+            }
+        }
+        self.seed = f.int("Seed");
+        self.uid_counter = f.int("UniqueRaceIdCounter") as u16;
+        self.money = f.int("Money");
+        self.announce_race = f.bool("AnnounceRace");
+        f.int("NumberOfTournamentsBeaten");
+        self.autox_tutorial = f.bool("AutoXTutorialPlayed");
+        self.tournament_tutorial = f.bool("TournamentTutorialPlayed");
+        // The table is cleared and the saved records appended in order (the first 0x200 kept).
+        self.stats.records.clear();
+        for i in 0..f.int("NumStats").max(0) {
+            let eid = f.int("eId") as u32 as u64;
+            let sid = f.int("sId") as u16 as u64;
+            let ty = f.int("t") & 7;
+            let m = mode_of(f.int("a"));
+            let bits = f.int("v");
+            let v = if ty == 0 { Value::Float(f32::from_bits(bits as u32)) } else { Value::Int(bits) };
+            if i < 0x200 {
+                self.stats.records.push((eid << 16 | sid, v, m));
+            }
+        }
+        for w in 0..4 {
+            self.p.logos[w] = f.int("Collects") as u32;
+        }
+        for i in 0..f.int("NumCarConfigNames").max(0) as usize {
+            let name = f.str("CarConfig");
+            // FUN_004C95C8.
+            if let Some(c) = self.car_configs.get_mut(i) {
+                *c = name.chars().take(0x22).collect();
+            }
+        }
+        let b = f.bytes("CruiseStartData");
+        for (k, v) in self.cruise_start.iter_mut().enumerate() {
+            if let Some(w) = b.get(k * 4..k * 4 + 4) {
+                *v = i32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+            }
+        }
+        self.sync();
     }
 }
 

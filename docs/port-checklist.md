@@ -1700,7 +1700,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6; closed 2026-12-06: the class lap
       overrides of the shipped race types are ported with their classes (frenzy GU-66, autocross GU-67), and
       last_man_out (FUN_003F8728) has no shipped race; the remaining race classes are tracked by G-02)
-- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (from AI-03: in career the race
+- [x] X-13 Career/progression state machine, unlock conditions, money/rewards (from AI-03: in career the race
       mediators key their difficulty preset by the career race's +0x25 and flow FUN_004CFDF8, and the mediator's vt+0x34
       (FUN_003F6D60 / FUN_003F6C10 → FUN_003F65B8 / FUN_003F68F8, `checkpoint.mediator` / `hookmen.mediator`) sets its
       +0x3C dynamic scale and the AI cars' upgrades; FUN_003F6418's fail-safe fade; opponent-ai.md "Difficulty
@@ -1724,6 +1724,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       "Task manager"; the mediator's race setups the tasks ask for are `taskmgr::Effect::SetupRaces`, still to
       run); the root's reset, update, events, race booking and percentages, `career_root` (progress.md "Career
       root"; `kSKL` not yet recorded))
+      Closed 2026-12-08: the race mediator, `mediator` (progress.md "Race mediator": the flows' bases, cops and
+      starter, the memory budget, the vehicle selector's opponent pick, presets, upgrade levels, the nitro level and
+      the set-up block FUN_004CD2B0, autocross slots included), run by the root's race entry and by the tasks' race
+      set-ups; `kSKL` recorded; the career's save / load (FUN_004BFB10 / FUN_004BF990 with the older-save import),
+      `Career::save` / `load_save` as a field stream with a round-trip test; savegame.md's record fields completed.
+      The career logic is engine code with tests; re-homed: driving it from the game (the race session reading the
+      set-up block, results into `event`, the cruise / race entries; G-04 / G-05), the stream's bytes on a memory
+      card (X-21) and the career menus (X-15). The demand bytes of a race without `VehicleDemand` stay GU-84.
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
@@ -1751,7 +1759,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (car kick-up, ambient carry, node colours from the light rig) ported (`mc3::debris`) and drawn in the engine
       (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); a particle renderer and the effect triggers open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
-- [ ] X-21 Save data layout (memory card) and options (started: the memory-card job queue, CreateSavegame / SaveCareerData
+- [ ] X-21 Save data layout (memory card) and options (from X-13: `Career::save` / `load_save` give the career stream as typed
+      fields in order; X-21 encodes them with the writers' sizes) (started: the memory-card job queue, CreateSavegame / SaveCareerData
       submissions, the libmc calls, the save directory names (`BESLES-53717<name>`), the files (`<dir>` = the
       101,076-byte career buffer: header, the options structure, the `XJ97` career stream with its field order and
       record classes; `file01` = the race editor's 75 user races; `icon.sys`; loading, the header check and the import
@@ -2353,7 +2362,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       object vt+0xF8, race.md "Autocross", GU-67)
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
-      GU-19)
+      GU-19) (from X-13: drive `career_root::Career` from the game: the cruise and race entries, the race session reading
+      `Career::session` (DAT_00619B14) for its opponents, cops, starter and autocross slots, the results into
+      `Career::event`, `teardown` after movies and races, and the play time for `ghTP`)
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty

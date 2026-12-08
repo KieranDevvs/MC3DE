@@ -28,10 +28,11 @@ pub enum Effect {
     Movie(String),
     /// DAT_00619B14 +0x40: the racer count of the next race (CareerStart's `NumOpponents`, a tournament's opponents).
     Racers(i32),
-    /// The race mediator DAT_00619E00 +0x10 → +0x18's setup of a task's races (FUN_004CCC00 / FUN_004CCC48 /
-    /// FUN_004CCC40, FUN_004D6910..FUN_004D6928 and FUN_004CCC58 per race): the uids, the opponents and the
-    /// defined racers.
-    SetupRaces { uids: Vec<u16>, opponents: i32, racers: i32 },
+    /// The race mediator DAT_00619E00 +0x10 → +0x18's setup of a task's races (FUN_004AB118's / FUN_004A90C8's tail:
+    /// the first race set up, its opponents copied to the others (FUN_004ACDA8), then FUN_004ACF18 sets up each
+    /// race): the uids, the opponents, CareerStart's defined racers, and a tournament's vehicle class (11 any; None
+    /// for CareerStart).
+    SetupRaces { uids: Vec<u16>, opponents: i32, racers: i32, tour: Option<i32> },
     /// FUN_004C14E8: the cruise conditions' advance trigger.
     ConditionsTrigger,
 }
@@ -199,6 +200,10 @@ pub enum Field {
     Int(i32),
     Bool(bool),
     Str(String),
+    /// FUN_005D8A00 / FUN_005D8918.
+    Float(f32),
+    /// A fixed block (FUN_005D8E20's 3-byte opponent config, FUN_005D7720's 0x14-byte cruise start data).
+    Bytes(Vec<u8>),
 }
 
 /// A task's or the manager's saved fields, in write order.
@@ -237,6 +242,20 @@ impl Fields {
         match self.next(key) {
             Some(Field::Str(v)) => v,
             _ => String::new(),
+        }
+    }
+
+    pub fn float(&mut self, key: &str) -> f32 {
+        match self.next(key) {
+            Some(Field::Float(v)) => v,
+            _ => 0.0,
+        }
+    }
+
+    pub fn bytes(&mut self, key: &str) -> Vec<u8> {
+        match self.next(key) {
+            Some(Field::Bytes(v)) => v,
+            _ => Vec::new(),
         }
     }
 
@@ -302,11 +321,13 @@ impl Sequence {
             }
         }
     }
+}
 
-    /// FUN_004ACDA8: the first race's opponents copied to the other races (named configs taken again).
-    fn copy_opponents(&self, kb: &mut Kb, t: &Tables, from: Found) {
+/// FUN_004ACDA8: a sequence's first race's opponents copied to its other races (named configs taken again).
+pub fn copy_opponents(kb: &mut Kb, t: &Tables, uids: &[u16], from: Found) {
+    {
         let src: OpenRace = *kb.rec(from);
-        for uid in self.race_uids() {
+        for &uid in uids {
             let Some(f) = kb.find(uid) else { continue };
             if f == from {
                 continue;
@@ -322,6 +343,9 @@ impl Sequence {
             kb.rec_mut(f).opponent_configs_set = src.opponent_configs_set;
         }
     }
+}
+
+impl Sequence {
 
     /// FUN_004AD140: the race uids, in race order.
     fn load(&mut self, f: &mut Fields) {
@@ -434,19 +458,9 @@ impl CareerStart {
             c.kb.rec_mut(f).opponents[i][0] = r.vehicle as i8;
             c.kb.set_config_name(f, i, &r.config);
         }
+        // The mediator's part (the first race set up or its upgrades, the copy, each race set up) is the root's.
         let racers = self.racers.len() as i32;
-        if self.opponents <= racers {
-            // FUN_004D67C0: each opponent's third byte its car's place in its AI career-order range, in percent.
-            let order = c.kb.p.career_order;
-            for i in 0..self.opponents.min(8) as usize {
-                let v = c.kb.rec(f).opponents[i][0];
-                let x = c.t.vehicle_recs.get(v as usize).map_or(0.0, |r| r.co_fraction(order, true));
-                c.kb.rec_mut(f).opponents[i][2] = (x * 100.0) as i32 as i8;
-            }
-        }
-        c.kb.rec_mut(f).opponent_configs_set = true;
-        self.seq.copy_opponents(c.kb, c.t, f);
-        c.root.effects.push(Effect::SetupRaces { uids: self.seq.race_uids(), opponents: self.opponents, racers });
+        c.root.effects.push(Effect::SetupRaces { uids: self.seq.race_uids(), opponents: self.opponents, racers, tour: None });
     }
 
     /// FUN_004AB480 (+0x2C).
@@ -862,8 +876,15 @@ impl TournamentTask {
         let e = s.race_entry(0);
         if 0 <= e && let Some(f) = c.kb.find(self.uids[e as usize]) {
             if c.kb.rec(f).career_order == 0xFF {
-                s.set_orders(c.kb, c.kb.p.career_order);
-                c.root.effects.push(Effect::SetupRaces { uids: s.race_uids(), opponents: self.t.def.opponents.len() as i32, racers: 0 });
+                // Tokyo's races play at the player's car's filler key (FUN_004C3330).
+                let order = if c.kb.rec(f).r.city == 3 {
+                    crate::flow::filler_key(c.t, c.kb, c.world.vehicle, c.world.perf)
+                } else {
+                    c.kb.p.career_order
+                };
+                s.set_orders(c.kb, order);
+                let (opponents, class) = (self.t.def.opponents.len() as i32, self.t.def.class);
+                c.root.effects.push(Effect::SetupRaces { uids: s.race_uids(), opponents, racers: 0, tour: Some(class) });
             }
         }
         self.t.skip_tutorials(Self::seen(c.kb));
@@ -1424,7 +1445,9 @@ mod tests {
         assert_eq!(root.state, 4, "the first race is run");
         assert_eq!(root.uid, uid);
         let o = kb.open[kb.find_open(uid).unwrap()];
-        assert_eq!((o.task_type, o.task, o.num_opponents, o.opponent_configs_set), (cs, csi as u32, 3, true));
+        // The opponents are the career's to set up (the mediator, `Effect::SetupRaces`).
+        assert_eq!((o.task_type, o.task, o.opponent_configs_set), (cs, csi as u32, false));
+        assert!(root.effects.iter().any(|e| matches!(e, Effect::SetupRaces { uids, opponents: 3, tour: None, .. } if uids == &vec![uid])));
         assert!(0.0 <= o.prize);
         assert!(root.effects.contains(&Effect::Race(uid)) && root.effects.contains(&Effect::Racers(3)));
         // The race done (event 0): CareerStart retires and the city is cruised.

@@ -89,6 +89,8 @@ pub struct Tables {
 pub struct RaceRec {
     /// +0x00: the race type (`race::RACE_TYPES` index; −1 unknown).
     pub race_type: i32,
+    /// +0x0E the total cars: `OpponentCount` + the written non-competitor and cop counts.
+    pub total: i8,
     /// +0x0F `OpponentCount`.
     pub opponents: i8,
     /// +0x14 `StartBeaconPosition`.
@@ -98,12 +100,49 @@ pub struct RaceRec {
     /// +0x24..+0x26 `VehicleDemand` (value × 255, truncated; FUN_004B9CE8..). Races without the key keep the record
     /// array's allocation bytes (GU-84; 0 here).
     pub demand: [u8; 3],
+    /// +0x27 `CutSceneBitMask`.
+    pub cutscene_mask: u8,
+    /// +0x28: the non-competitors' then the cops' cars (FUN_004B9B00: car index, bit 7 a cop; 0xFF none).
+    pub cars: [u8; 4],
     /// +0x2C `Purpose`: Hookman 3 bits at 0, SideQuest 3 bits at 3, Filler 2 bits at 6 (FUN_005D2ED8); 0xFF from the
     /// constructor (all 1).
     pub purpose: u8,
 }
 
 impl RaceRec {
+    /// FUN_004B9B58 / FUN_004B9B68: the i-th extra car and whether it is a cop.
+    pub fn car(&self, i: usize) -> (i32, bool) {
+        let b = self.cars.get(i).copied().unwrap_or(0xFF);
+        ((b & 0x7F) as i32, b & 0x80 != 0)
+    }
+
+    /// FUN_004B9B88: the cops among the four bytes.
+    pub fn cop_count(&self) -> i32 {
+        self.cars.iter().filter(|&&b| b != 0xFF && b & 0x80 != 0).count() as i32
+    }
+
+    /// FUN_004B9C10: the racer index of the k-th cop (the opponents first, then the extra cars).
+    pub fn cop_slot(&self, k: i32) -> i32 {
+        let (mut i, mut n) = (0, 0);
+        if 0 < k + 1 {
+            loop {
+                if self.cars[i] != 0xFF && self.cars[i] & 0x80 != 0 {
+                    n += 1;
+                }
+                i += 1;
+                if 4 <= i || k + 1 <= n {
+                    break;
+                }
+            }
+        }
+        self.opponents as i32 + i as i32 - 1
+    }
+
+    /// FUN_004B9AE8: bit n − 1 of the cut-scene mask.
+    pub fn has_cutscene(&self, n: i32) -> bool {
+        (self.cutscene_mask as u32 >> ((n - 1) as u32 & 31)) & 1 != 0
+    }
+
     /// FUN_004B9D08 / D48 / D88.
     pub fn demand(&self, i: usize) -> f32 {
         self.demand[i] as f32 / 255.0
@@ -148,6 +187,8 @@ impl HookRec {
 /// (u8, 0xFF), `PerformanceBase` +0x15 and `PerformanceFull` +0x18 (acceleration, top speed, handling; value × 255).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VehicleRec {
+    /// `Class` +0x08 (the 0x619A40 index, FUN_004B1430; −1 unknown).
+    pub class: i32,
     pub co_start: i16,
     pub co_end: u8,
     pub base: [u8; 3],
@@ -169,6 +210,16 @@ impl VehicleRec {
         (co as i32 - s) as f32 / (e - s) as f32 + 0.0
     }
 
+    /// FUN_004B2188: a motorcycle (chopper, sportbike, dirtbike, copbike).
+    pub fn bike(&self) -> bool {
+        matches!(self.class, 5 | 6 | 7 | 10)
+    }
+
+    /// FUN_004B2178: a cop car or cop bike.
+    pub fn cop(&self) -> bool {
+        matches!(self.class, 9 | 10)
+    }
+
     /// FUN_004B2228 / 2260 / 2298: a performance value of the base (false) or full (true) set.
     pub fn performance(&self, full: bool, i: usize) -> f32 {
         (if full { self.full } else { self.base })[i] as f32 / 255.0
@@ -185,7 +236,7 @@ pub fn vehicle_recs(text: &str) -> Vec<VehicleRec> {
         match (parts.next(), parts.next()) {
             (Some("Vehicle"), None) => {
                 in_vehicle = true;
-                out.push(VehicleRec { co_end: 0xFF, ..Default::default() });
+                out.push(VehicleRec { class: -1, co_end: 0xFF, ..Default::default() });
             }
             (Some("Manufacturer"), None) => in_vehicle = false,
             (Some("PerformanceBase"), None) if in_vehicle => block = Some(false),
@@ -194,6 +245,7 @@ pub fn vehicle_recs(text: &str) -> Vec<VehicleRec> {
             (Some(k), Some(v)) if in_vehicle => {
                 let Some(r) = out.last_mut() else { continue };
                 match (k, block) {
+                    ("Class", None) => r.class = Tables::class(v),
                     ("AiCORangeStart", _) => r.co_start = atoi(v) as i16,
                     ("AiCORangeEnd", _) => r.co_end = atoi(v) as u8,
                     ("Acceleration" | "TopSpeed" | "Handling", Some(full)) => {
@@ -532,6 +584,25 @@ impl Conditions {
         Conditions { defs: TIMES.map(def), time: 1, weather: 0, spent: 0, allocated: 3, advance: false }
     }
 
+    /// FUN_004C1458.
+    pub fn save(&self, f: &mut crate::taskmgr::Fields) {
+        use crate::taskmgr::Field;
+        f.put("TimeOfDay", Field::Int(self.time as i32));
+        f.put("Weather", Field::Int(self.weather as i32));
+        f.put("TODTimeSpend", Field::Int(self.spent as i32));
+        f.put("TODTimeAllocated", Field::Int(self.allocated as i32));
+        f.put("AdvanceTriggered", Field::Bool(self.advance));
+    }
+
+    /// FUN_004C13C8.
+    pub fn load(&mut self, f: &mut crate::taskmgr::Fields) {
+        self.time = f.int("TimeOfDay") as u32;
+        self.weather = f.int("Weather") as u32;
+        self.spent = f.int("TODTimeSpend") as u8;
+        self.allocated = f.int("TODTimeAllocated") as u8;
+        self.advance = f.bool("AdvanceTriggered");
+    }
+
     /// FUN_004C14E8: the career event handler's event 1 asks for an advance.
     pub fn trigger(&mut self) {
         self.advance = true;
@@ -758,17 +829,31 @@ pub fn race_available(u: &Unlocker, p: &Profile, t: &Tables, city: usize, race: 
 }
 
 /// A `.loc` race's record fields.
-fn race_rec(r: &mc3_assets::race::LocRace) -> RaceRec {
+fn race_rec(r: &mc3_assets::race::LocRace, vehicles: &[String]) -> RaceRec {
+    let mut cars = [0xFFu8; 4];
+    let mut n = 0;
+    for (names, cop) in [(&r.non_competitors.1, 0u8), (&r.cops.1, 0x80)] {
+        for name in names {
+            // Unknown names are skipped; a fifth car hangs the game (FUN_004B9B00 loops), dropped here.
+            if let Some(i) = vehicles.iter().position(|v| v.eq_ignore_ascii_case(name)) && n < 4 {
+                cars[n] = i as u8 | cop;
+                n += 1;
+            }
+        }
+    }
     let mut purpose = 0xFF;
     for (i, (bits, shift)) in [(3, 0), (3, 3), (2, 6)].into_iter().enumerate() {
         purpose = pack_bits(purpose, r.purpose[i], bits, shift);
     }
     RaceRec {
         race_type: crate::race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).map_or(-1, |i| i as i32),
+        total: (r.opponents + r.non_competitors.0 + r.cops.0) as i8,
         opponents: r.opponents as i8,
         start: r.start,
         difficulty_modifier: r.difficulty_modifier,
         demand: r.vehicle_demand.map_or([0; 3], |d| d.map(|v| (v * 255.0) as i32 as u8)),
+        cutscene_mask: r.cutscene_mask,
+        cars,
         purpose,
     }
 }
@@ -922,7 +1007,7 @@ pub fn load(tune_dir: &std::path::Path) -> anyhow::Result<(Tables, Unlocker)> {
     for (c, races, career) in loaded {
         t.race_order[c] = vec![0xFF; races.len()];
         t.races[c] = races.iter().map(|r| r.name.clone()).collect();
-        t.recs[c] = races.iter().map(race_rec).collect();
+        t.recs[c] = races.iter().map(|r| race_rec(r, &t.vehicles)).collect();
         let find = |name: &str| t.races[c].iter().position(|r| r.eq_ignore_ascii_case(name));
         t.hook_recs[c] = career
             .hookmen

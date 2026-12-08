@@ -328,6 +328,59 @@ mediator +0x18.
   done; total = all those hookman races + side-quest races + 2 × `Tournament` instances + 1. Tokyo (FUN_004C0F90):
   min(Tokyo filler wins, `NumTokyoRaces`) + 2 × retired `TokyoTournament`s over `NumTokyoRaces` + 2 × instances.
   +0x60 is the two combined. +0x58 / +0x5C are what the unlocker's percentage conditions read.
+- **Race set-ups the tasks ask for** (`Effect::SetupRaces`): CareerStart (FUN_004AB0C8's part) and the
+  tournaments set the mediator to always a starter (2), arcade, no cops (1) and the forced opponent count; CareerStart
+  takes the racers as presets when fewer than the opponents, else the upgrades (FUN_004D67C0), then marks the configs
+  set; a tournament counts its opponents like any race (+0x44) and sets the side-quest class. Then the opponents are
+  copied to every race of the sequence and each race's basis is set up (FUN_004CCC58).
+- **Teardown** (FUN_001A9780, the game state torn down after a movie or race): the state cleared (FUN_004C0898),
+  which also releases the holds a movie task's own release keeps.
+- **Save** (FUN_004BFB10): the knowledge base (FUN_004C7318, the task manager's FUN_004D2870 at its end), then the
+  flow (FUN_004C3CF8: side quests, fillers, conditions); savegame.md has the field order. **Load** (FUN_004BF990):
+  the reset, the loads (FUN_004BFAC0 → FUN_004C6A08 / FUN_004C3C98, the stats table cleared and refilled in the saved
+  order), the percentages, `kCAR` and `kSKL`. An import of an older save (DAT_006144F4) skips
+  `CurrentStrictlyCareerCity` (the career city instead), the previous-race lists (each run race also becomes a
+  previous race) and `NumFillerRacesWon`, reads a 0x2C-byte `CruiseStartData` of which the first 0x14 bytes count,
+  and gives the task manager its fixups. The open races' `CruiseRaceName` is the race's name in its city's list; a
+  linkage race ≥ 128 is kept sign-extended (FUN_004C9E40), so the game's writer reads before the name array
+  (undefined): the port writes the race's own name and sign-extends it again on load. An unknown `TaskName` hangs the
+  game's loader (FUN_004D3D98 returns 0); the port loads no task. Saved after a movie task took control, a load gives
+  control up (FUN_004ABDE8).
+
+## Race mediator (flow +0x18, FUN_004CCAC0; ported, `mediator`)
+
+`tune.racesetup` (FUN_004CDBD0) holds per flow (0 main, 1 side quest, 2 filler, 3 Tokyo; FUN_004CD810: Tokyo by
+city, a filler by FUN_004C9D40, a side quest by +6) a basis at the start and at the end (`<flow>_Start_…` /
+`<flow>_End_…`, defaults FUN_004CDD48: cops 0.1, starter 0.1, variety 0.5, types 1..8, high 0.5, opponents 1..8),
+`CopsAndRaceStarter`, and `COLimitFor_<n>_AINitros` (the AI nitro level FUN_004CDB58: 0..3 below the first three
+limits, else 100). The AI setup +0x70 (FUN_004D57A8, `vehilcesetup.progress`: `MinRatioToBestEval` 0.85) holds the
+vehicle selector (FUN_004D7C30): ten attributes (table 0x66D448), all weighted (1, 1, 1), its pick FUN_005E3718 (keep
+7, min evaluation 0, the ratio) drawing from DAT_006D5558, the same weighted selection as the flow's selectors.
+
+- **Basis** (FUN_004CCC58): the flow's basis lerped by the career order / 200 (the mediator's +0x74, else the
+  record's, else the profile's; Tokyo: by the Tokyo percentage / 100; the byte ranges by the career's integer
+  interpolation, `flow::interp`). Cops (record +0x24 bit 0x10) never when +0x78 is 1, the city race lists no cops, or
+  the race type is autocross (21) or frenzy (18); else forced on by 2, or drawn against `ProbabilityOfCops` from the
+  knowledge base's `Seed` (with a forced starter only under `CopsAndRaceStarter`). A starter (bit 0x08) needs the
+  city race's `CutSceneBitMask` to hold the racer count (FUN_004B9AE8); forced by +0x7C = 2, else drawn after the
+  opponents against `ProbabilityOfRaceStarter` when the cars left 0x32000 of the budget and either
+  `CopsAndRaceStarter` is set or there are no cops. The opponent count and cars follow (FUN_004D5898); when none fit
+  with cops, again without them.
+- **Memory** (FUN_004D6938): a new car 0x7D000, a repeated one 0x32000; a new bike 0x89800, a repeated one 0x3E800;
+  cops as their type when new, 0x32000 repeated. The budget (FUN_004CD870) is 0x2D5000 less 0x32000 with a starter or
+  in arcade, 0x96000 per local player, the opponents' cost (FUN_004D6BD0) and the race's non-competitors and (with
+  cops) its cops (FUN_004CD958, the city race record's four extra cars +0x28, cops with bit 7).
+- **Opponents** (FUN_004D5898): the count shaped towards the maximum by `EmphasizeHighOpponentNumber` (FUN_004D6F28),
+  bounded by what fits the budget (FUN_004D6A88; autocross without a budget: 99) and by a forced count; the number of
+  different cars shaped by the variety emphasis and bounded by FUN_004D69F0. A hookman's race starts with the
+  hookman's car (FUN_004D6100). Cars are picked (FUN_004D61C8) through the selector, set to the race's vehicle demand
+  and the order, skipping cars already chosen; the rest of the slots repeat chosen cars that suit the order (within 10
+  of their AI range) and the unfixed slots are shuffled (FUN_004D5E38 / FUN_004D6DD8 / FUN_004D5FF0). Each opponent
+  without a preset gets a random one of 10 its car's earlier slots do not use (FUN_004D6600), and an upgrade level,
+  its car's place in its AI order range in percent (FUN_004D67C0).
+- **Set-up block** (FUN_004CD2B0): the city, race and type, the conditions' time and weather (rain: at most five
+  opponents), +0x0C / +0x10 0 for autocross else 4, the racer slots (car, config name, upgrade) and their mask, the
+  cops mode (0 / 1 / several), the racers (100 unless autocross or no record), the starter and the nitro level.
 
 ## Dynamic difficulty (ported, `dyndiff`)
 

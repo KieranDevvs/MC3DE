@@ -121,11 +121,12 @@ source game is presumably the original Midnight Club 3, not checked.)
     `NumPreviousRacesCareer` u32 + {`City` u8, `RaceIdx` u16} per race (FUN_004C9788, ring of 30 at +0x928),
     `NumPreviousRacesTokyo` u32 + the same (ring of 40 at +0x9AC), `NumLongTermRaceInfos` u32 (always 0x280) + entries,
     `NumOpenHookmen` u32 + entries, `NumLongTermHookmanInfos` u32 (0x28) + 40 × `Beaten` u8, `CurrentCareerOrder` u8
-    (+0xABD), `NumberOfWonRaces` u16 (+0xA70), `NumberOfSkippedRaces` u16 (+0xA72), `NumFillerRacesWon` u32 + entries,
+    (+0xABD), `NumberOfWonRaces` u16 (+0xA70), `NumberOfSkippedRaces` u16 (+0xA72), 4 × `NumFillerRacesWon` u32 (no count),
     `Seed` u32 (+0xAE4), `UniqueRaceIdCounter` u16 (+0xAE8), **`Money` u32 (+0xAC0)**, `AnnounceRace` u8 (+0xC8E),
     `NumberOfTournamentsBeaten` u32 (0), `AutoXTutorialPlayed` u8 (+0xC8F), `TournamentTutorialPlayed` u8 (+0xC90),
-    the play time (FUN_004BEFD0 on DAT_00614438 / 3600), `NumStats` u32 + per stat FUN_004BF350 {`eId` u32, `sId`
-    u16, `t` u8 (bits 0..2 of +8), `a` u8 (bits 3..5), `v` u32 (+0xC)}, `Collects` u32, `NumCarConfigNames` u32 (12) +
+    then the play time since the last save is added to the statistics as `ghTP` (FUN_004BEFD0 on DAT_00614438 /
+    3600: a float, mode 0; DAT_00614438 zeroed), `NumStats` u32 (at most 0x1FA) + per stat FUN_004BF350 {`eId` u32, `sId`
+    u16, `t` u8 (bits 0..2 of +8), `a` u8 (bits 3..5), `v` u32 (+0xC)}, 4 × `Collects` u32, `NumCarConfigNames` u32 (12) +
     12 × `CarConfig` string, `CruiseStartData` string, then FUN_004D2870 (the task flow: `FlowCtrlType` / `FlowCtrlName`
     strings ×2, `NumRetiredTasks` u32 + {`Type`, `Name`}, `NumRunningTasks` u32 + {`Type`, `Name`}).
   - **FUN_004D0D00(career +0x10 → +0x20)**: `NumCities` u32 (3), `NumCarClasses` u32 (7), then per city and class
@@ -136,10 +137,13 @@ source game is presumably the original Midnight Club 3, not checked.)
   hookmen (0x10-byte entries at +0xA88) through vt+0x10; the long-term race infos are 0x280 unnamed u16 values
   (+0x5A); `NumFillerRacesWon` is four u32 (+0xA74); `Collects` four u32 (FUN_005D3250, +0xAD4). The record writers
   found in the executable (every caller of the typed writers, field labels in order):
-  - FUN_004C9A98 (a race's identity): `UniqueId`, `City`, `RaceIdx`, `HookmanIdx`, `SideQuestIdx`,
+  - FUN_004C9A98 (a race's identity): `UniqueId`, `City`, `RaceIdx`, `HookmanIdx`, `SideQuestIdx`, then the floats
+    (FUN_005D8A00) `TargetRetryScore`, `RetryScore`, `Difficulty`, `DefaultDifficulty`, then
     `IsDifficultySetupAdjusted`;
-  - FUN_004CA2E0 (a cruise / task race): `CruiseRaceName`, `TaskTypeName`, `TaskName`, `CareerOrder`,
-    `NumOpponents`, `OpponentConfigsSet`, `NumOpponentConfigs` (+ the configs);
+  - FUN_004CA2E0 (a cruise / task race): `CruiseRaceName`, `TaskTypeName`, `TaskName` (strings; the race's name in
+    its city's list, the task type's and instance's registry names, "" for none), `Flags` (FUN_005D8D20),
+    `CareerOrder`, `NumOpponents`, `OpponentConfigsSet`, the floats `PrizeMoney`, `RelativeDifficulty`,
+    `LastValidDifficulty`, `NumOpponentConfigs` (always 8) + 8 × `OpponentConfig` (3 bytes, FUN_005D8E20);
   - FUN_004CA6E0: `PurposeType`, `ReactivationPriority`, `MinWonRaces`; FUN_004CA838: `WasItWon`;
   - FUN_004A8C50: `HasBeenAnnounced`, `AlreadyWon`; FUN_004AB738: `PosInMovieRaceSequence`; FUN_004ABBC0:
     `GarageRequested`; FUN_004AD1F0: `NumRaces` + entries; FUN_004D7A80 (a hookman): `City`, `HookmanIdx`;

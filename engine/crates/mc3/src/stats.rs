@@ -53,11 +53,13 @@ impl Stats {
         Stats { records: Vec::new(), networked: false, game_mode: 1 }
     }
 
+    #[allow(dead_code)]
     pub fn get(&self, name: &str) -> Option<Value> {
         self.get_id(name, 0)
     }
 
     /// The record of (`eId`, `sId`).
+    #[allow(dead_code)]
     pub fn get_id(&self, name: &str, sid: u16) -> Option<Value> {
         let k = (key(name) as u64) << 16 | sid as u64;
         self.records.binary_search_by_key(&k, |r| r.0).ok().map(|i| self.records[i].1)

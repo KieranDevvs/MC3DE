@@ -11,19 +11,20 @@
 use crate::career::{self, reward, Kind, Tables, Unlocker};
 use crate::kb::Kb;
 use crate::stats::{Mode, Value};
+use crate::taskmgr::{Field, Fields};
 use mc3_assets::tune::Tune;
 
 /// An attribute's weights (a, b, c) and an attribute's result (r0, r1, r2).
 pub type Triple = [f32; 3];
 
 /// The MSVC `rand` step's 15 bits.
-fn lcg(seed: &mut i32) -> i32 {
+pub(crate) fn lcg(seed: &mut i32) -> i32 {
     *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
     (*seed >> 16) & 0x7FFF
 }
 
 /// The draw r = bits × 3.0517578e-05 (f32).
-fn draw(seed: &mut i32) -> f32 {
+pub(crate) fn draw(seed: &mut i32) -> f32 {
     lcg(seed) as f32 * 3.051_757_8e-5
 }
 
@@ -964,6 +965,38 @@ impl Flow {
     pub fn reset(&mut self, kb: &mut Kb) {
         self.side_quests.reset(kb);
         self.filler.reset();
+    }
+
+    /// FUN_004C3CF8: the side quests (FUN_004D0D00: 3 cities, 7 classes, per class and city the races beaten and
+    /// open, per class the last CO), the fillers' player car (FUN_004C29B0); the conditions (FUN_004C1458) are the
+    /// career's.
+    pub fn save(&self, f: &mut Fields, kb: &Kb) {
+        f.put("NumCities", Field::Int(3));
+        f.put("NumCarClasses", Field::Int(7));
+        for k in 0..7 {
+            for c in 0..3 {
+                f.put("NumRacesBeaten", Field::Int(kb.p.side_quest_wins[k][c] as i32));
+                f.put("NumRacesOpen", Field::Int(self.side_quests.open[k][c] as i32));
+            }
+            f.put("COLastRace", Field::Int(self.side_quests.last_co[k] as i32));
+        }
+        f.put("LastPlayerVehicle", Field::Int(self.filler.last_vehicle));
+        f.put("LastPlayerPerformanceModValue", Field::Int(self.filler.last_perf as i32));
+    }
+
+    /// FUN_004C3C98's FUN_004D0BF0 (the counts read and ignored) and FUN_004C2958.
+    pub fn load_save(&mut self, f: &mut Fields, kb: &mut Kb) {
+        f.int("NumCities");
+        f.int("NumCarClasses");
+        for k in 0..7 {
+            for c in 0..3 {
+                kb.p.side_quest_wins[k][c] = f.int("NumRacesBeaten") as u8;
+                self.side_quests.open[k][c] = f.int("NumRacesOpen") as u8;
+            }
+            self.side_quests.last_co[k] = f.int("COLastRace") as u8;
+        }
+        self.filler.last_vehicle = f.int("LastPlayerVehicle");
+        self.filler.last_perf = f.int("LastPlayerPerformanceModValue") as i8;
     }
 
     /// FUN_004C3D48: drop stale put-asides, move the CO, then stock the cities. The root runs the rewards walk

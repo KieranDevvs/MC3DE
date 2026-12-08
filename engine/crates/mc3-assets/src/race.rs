@@ -1110,6 +1110,13 @@ pub struct LocRace {
     pub vehicle_demand: Option<[f32; 3]>,
     /// (Hookman, SideQuest, Filler) weights; (1, 1, 1) from the record constructor FUN_004B9A08.
     pub purpose: [f32; 3],
+    /// `CutSceneBitMask` +0x27 (default 0): bit n − 1 set when the race has an intro for n racers.
+    pub cutscene_mask: u8,
+    /// `NonCopetitorCarTypes n { names }` and `CopCarTypes n { names }`: the count as written (it adds to the total
+    /// cars +0x0E) and the first n names (FUN_004B9B00 puts each known car in the record's four bytes +0x28, a cop
+    /// with bit 7).
+    pub non_competitors: (i32, Vec<String>),
+    pub cops: (i32, Vec<String>),
 }
 
 /// The `VehicleDemand` presets (FUN_004B8E98): (acceleration, top speed, handling).
@@ -1181,9 +1188,19 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
             difficulty_modifier: r.child("DifficultyModifier").and_then(|n| n.args.first()).and_then(|a| a.parse().ok()).unwrap_or(1.0),
             vehicle_demand: demand,
             purpose,
+            cutscene_mask: word("CutSceneBitMask").and_then(|s| s.parse::<i32>().ok()).unwrap_or(0) as u8,
+            non_competitors: car_list(b, "NonCopetitorCarTypes"),
+            cops: car_list(b, "CopCarTypes"),
         });
     }
     Ok((city, races))
+}
+
+/// A `.locinf` car-type list: `<key> n { name … }` (FUN_004B8148 reads n names).
+fn car_list(b: Option<&Node>, key: &str) -> (i32, Vec<String>) {
+    let Some(n) = b.and_then(|b| b.child(key)) else { return (0, Vec::new()) };
+    let count = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
+    (count, n.children.iter().take(count.max(0) as usize).map(|c| c.key.clone()).collect())
 }
 
 /// A `.loc` `Hookman` block (FUN_004B89C8 → FUN_004BB420): `name` → the city's name list +0x2C (count +0x30), and a
