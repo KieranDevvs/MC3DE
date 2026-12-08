@@ -828,9 +828,24 @@ the store) zeroes it; no slot of the base or racer path vtables (0x630DB0 / 0x63
 loads +0x2C from the path, and the store at 0x4031A4 is the only access through a racer's +0x78 in the executable. Ported
 (`Triggers::lap` / `give_up`, for the opponents' laps and give-ups). Before the race, unless DAT_00619B10
 +0x45 is set, FUN_005A6480 (0x3D3600) sets `Randomness` 0 on a trigger with two or more kind-10 events whose record's
-vehicle name contains `va_cop` (vt+0x1C FUN_005A6B68). The session constructor FUN_004BDDE0 sets +0x45 to 100 (next
-to +0x44 = 100); the only other writer of the session's byte is the network session setup FUN_004CD2B0 (0, or 1 / 2
-from its racer bits; FUN_004BDB00 copies it), so offline the rule never runs (traced 2026-12-07).
+vehicle name contains `va_cop` (vt+0x1C FUN_005A6B68; FUN_005A4628 also needs two or more events). The session
+constructor FUN_004BDDE0 sets +0x45 to 100 (next to +0x44 = 100); the only other writer of the session's byte is the
+career's set-up copy FUN_004CD2B0 (0, or 1 / 2 from the race record's cop bits; FUN_004BDB00 copies it), so the rule
+runs in career races without cops (corrected 2026-12-08; the shipped `va_cop` ambients never take the density
+registration, so their names stand). Ported (the trigger list's `Randomness` before `Triggers::new`).
+
+**Career set-up fields** (FUN_004CD2B0, traced 2026-12-08). The career's race entry writes into the set-up block,
+which FUN_004BDB00 copies to the session DAT_00619B10: the slots (car, config, upgrade) and the racer mask +0x3D4
+(the record's opponents past the slot count cleared, its cop opponents FUN_004B9C10 set or cleared by the record's
++0x24 bit 0x10), +0x45 the cops (0 / 1 / several), +0x40 the slot count for autocross or a race without a record
+(else 100; at most 5 in the rain, +8 = 2), +0x20 the starter (record +0x24 bit 0x08) and +0x44 the AI nitro level
+(FUN_004CDB58). The session constructor FUN_004BDDE0's defaults: +0x0C / +0x10 = 4, +0x20 = 1, +0x40 = 100, +0x44 /
++0x45 = 100. Readers: +0x20 picks the race's intro (FUN_003D49D0 at 0x3D56B8: with a starter and an intro
+cutscene +0x6CC the cutscene, else the pre-race camera +0x6AC; FUN_003D2CF0 also streams one more character slot
+with it); +0x45 clamps `maxRoadblockOpponentCops` (FUN_003D9788; no shipped race sets it) and gates the `va_cop`
+rule above; +0x40 is the autocross slot count (FUN_003F2B88); +0x0C / +0x10 the traffic and ped levels (traffic.md).
+No reader of +0x44 through DAT_00619B10 or a session method was found. Ported (`Args::starter`, `session_cops`,
+`autocross_cars`, `traffic`).
 
 **Signal events (kind 22, traced 2026-12-07).** The fire FUN_005A6FE8: with the event's mode (+0x00) 0 and a
 controller whose +0x26 is not −1 (a group controller of 2..4 signals, as it stands before the reset) FUN_00507328,

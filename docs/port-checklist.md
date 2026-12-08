@@ -806,8 +806,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       parse always claims with none outstanding and the engine's fresh trains before its race reset are the same; traced 2026-12-07). The lap and give-up re-prepares
       are ported (`Triggers::lap` / `give_up`: FUN_003F3878 is the AI racers' lap handler, indexed by AI racer, and the
       only caller of FUN_005A6348, so the players' laps (FUN_003F3608) re-prepare nothing; traced 2026-12-07; the
-      give-up's path +0x2C count has no reader and is not kept, race.md "Triggers"). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
-      session (DAT_00619B10 +0x45 is 100 offline, FUN_004BDDE0; race.md "Triggers") and is not ported.
+      give-up's path +0x2C count has no reader and is not kept, race.md "Triggers"). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs when the session's
+      cops byte +0x45 is clear: a career race without cops (FUN_004CD2B0 writes it from the race record; the session
+      constructor FUN_004BDDE0's 100 elsewhere); ported 2026-12-08 (race.md "Triggers").
 - [x] GU-74 Display dither matrix (`post.wgsl` `ps2_texel`, R-23): the present copies the 32-bit frame into the 16-bit
       display buffer with DTHE 1, so the GS adds DIMX before truncating to 5 bits. The game never writes DIMX (GS
       register 0x44: no call of the register writer FUN_0052F238 with it, no static GIF packet), so its value is the
@@ -2499,8 +2500,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       through on its way to 10 (state 8 always goes on to 9: race state +0x30 has no non-zero writer); the
       confirm's FUN_00357F08 event 3 (the pause's Look For Other Races, event 4, and Go to Garage, event 6,
       are ported; the root's teardown FUN_001A9780 runs at every load that replaces the game), the
-      session's cops / starter / nitro / autocross
-      fields (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
+      session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the
+      cops byte, the starter, the traffic level and the autocross slots are ported, race.md "Career set-up fields")
+      (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), races picked while
       cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the

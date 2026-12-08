@@ -272,6 +272,12 @@ struct Args {
     /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
     /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
     traffic: Option<i32>,
+    /// The career set-up's session fields (FUN_004CD2B0): +0x20 the race starter (FUN_004BDDE0's default 1) and, for
+    /// autocross, +0x40 the slot count with the slots' cars (−1 = random).
+    starter: bool,
+    autocross_cars: Option<Vec<i32>>,
+    /// +0x45: the cops (0 none, 1 one, 2 several; 100 from the session constructor outside career).
+    session_cops: u8,
     /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
     /// FUN_004CD2B0 clears the session mask's bits N..M, so the `.rac` `Opponent` blocks N..M do not spawn.
     opponents: Option<(i32, i32)>,
@@ -370,6 +376,9 @@ fn parse_args() -> Result<Args> {
         last_man_out: false,
         point_limit: None,
         traffic: None,
+        starter: true,
+        autocross_cars: None,
+        session_cops: 100,
         opponents: None,
         race_setup: None,
         career_difficulty: None,
@@ -1803,7 +1812,9 @@ impl Game {
             log::info!("race id {:#x} (city {})", game.race_id, game.city_id);
         }
         let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
-        if let (Some(race), None) = (&race, &args.cutscene) {
+        // The starter's intro plays only when the session has a starter (+0x20; FUN_003D49D0 at 0x3D56B8), else the race
+        // uses its pre-race camera.
+        if let (Some(race), None, true) = (&race, &args.cutscene, args.starter) {
             // FUN_003DF450 → FUN_0026CC48: the intro picked for the racer count (FUN_003D8A88), loaded from its
             // `cast.ian` (the only path the game takes), placed by FUN_0026CD48.
             let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
@@ -1982,7 +1993,8 @@ impl Game {
             let text = race_path.as_ref().and_then(|rp| mc3_assets::overlay::read_to_string(rp.with_extension("autox")).map_err(|e| log::warn!("autocross {}: {e}", rp.display())).ok()).unwrap_or_default();
             let rows = autocross::parse_autox(&text, &names, n);
             let mut rand = engine_sound::Lcg::default();
-            let mut a = autocross::Autocross::new(n, names.len(), &mut rand);
+            let cars = args.autocross_cars.clone().unwrap_or_else(|| vec![-1; autocross::SLOTS]);
+            let mut a = autocross::Autocross::new(n, &cars, names.len(), &mut rand);
             let car = args.car.as_deref().map(sound::vp_name).and_then(|vp| names.iter().position(|c| c.eq_ignore_ascii_case(&vp)));
             let rainy = game.variant.as_ref().is_some_and(|v| v.2 == "rainy");
             a.set_target(&rows, car, rainy, &mut rand);
@@ -2050,7 +2062,22 @@ impl Game {
         if let Some(r) = &race {
             let claims = game.trains.as_ref().map(|t| t.claim(&r.controlled_trains)).unwrap_or_default();
             game.race_trains = r.controlled_trains.iter().enumerate().map(|(k, c)| (c.position, c.speed, claims.get(k).copied().flatten())).collect();
-            let mut t = triggers::Triggers::new(&r.triggers, &r.timer_triggers);
+            // Before the race (0x3D35F4), with the session's cops byte +0x45 clear (a career race without cops; the
+            // session constructor's 100 elsewhere), FUN_005A6480 → FUN_005A4628 sets `Randomness` 0 on every trigger
+            // with two or more kind-10 events whose ambient is a `va_cop` (vt+0x1C FUN_005A6B68).
+            let no_cops = |list: &[mc3_assets::race::Trigger]| -> Vec<mc3_assets::race::Trigger> {
+                list.iter()
+                    .cloned()
+                    .map(|mut t| {
+                        let cops = t.events.iter().filter(|e| e.kind == 10 && usize::try_from(e.index).ok().and_then(|i| r.controlled_ambients.get(i)).is_some_and(|a| a.vehicle.to_ascii_lowercase().contains("va_cop"))).count();
+                        if args.session_cops == 0 && 1 < t.events.len() && 1 < cops {
+                            t.randomness = 0.0;
+                        }
+                        t
+                    })
+                    .collect()
+            };
+            let mut t = triggers::Triggers::new(&no_cops(&r.triggers), &no_cops(&r.timer_triggers));
             if !t.is_empty() {
                 let mut out = Vec::new();
                 t.reset(&mut engine_sound::Lcg::default(), &mut out);
@@ -9674,7 +9701,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
-        self.args.traffic = None;
+        // Session +0x0C / +0x10: the traffic and ped levels (4 = the race's own; 0 for autocross).
+        self.args.traffic = Some(s.f0c);
+        self.args.starter = s.starter;
+        self.args.session_cops = s.cops;
+        self.args.autocross_cars = (s.race_type == 21).then(|| (0..s.racers.clamp(0, 8) as usize).map(|j| s.slots.get(j).and_then(|x| x.as_ref()).map_or(-1, |x| x.car)).collect());
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
@@ -9697,6 +9728,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.last_man_out = false;
         self.args.point_limit = None;
         self.args.traffic = None;
+        self.args.starter = true;
+        self.args.autocross_cars = None;
+        self.args.session_cops = 100;
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
@@ -9834,6 +9868,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // (its racer name is the nickname).
             self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());
             self.args.traffic = a.traffic_option();
+            self.args.starter = true;
+            self.args.autocross_cars = None;
+            self.args.session_cops = 100;
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
             self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));

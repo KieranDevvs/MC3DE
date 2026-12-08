@@ -97,11 +97,12 @@ pub struct Autocross {
 }
 
 impl Autocross {
-    /// FUN_003F2B88 (from the loader FUN_003F1CC0): the slots; a slot whose session car is −1 (every slot of an arcade
-    /// session, FUN_0034B510) gets rand() % the car count on the simulation stream.
-    pub fn new(n: usize, car_count: usize, rand: &mut Lcg) -> Autocross {
+    /// FUN_003F2B88 (from the loader FUN_003F1CC0): the slots, min(session +0x40, 8) of them (`cars`: the session
+    /// slots' cars, FUN_004BE838); a slot whose session car is −1 (every slot of an arcade session, FUN_0034B510) gets
+    /// rand() % the car count on the simulation stream.
+    pub fn new(n: usize, cars: &[i32], car_count: usize, rand: &mut Lcg) -> Autocross {
         let n = n.min(MAX_SPLITS);
-        let slots = (0..SLOTS).map(|_| Slot { car: rand.next() as usize % car_count.max(1), splits: vec![0.0; n] }).collect();
+        let slots = cars.iter().take(8).map(|&c| Slot { car: if c < 0 { rand.next() as usize % car_count.max(1) } else { c as usize }, splits: vec![0.0; n] }).collect();
         Autocross { n, slots, target: NO_TARGET, target_slot: None, best_splits: vec![NO_TIME; n], personal_best: 0.0, splits: vec![NO_TIME; n], delta: 0.0 }
     }
 
@@ -218,7 +219,7 @@ mod tests {
         rows[13][0][..2].copy_from_slice(&[11.0, 23.0]);
         rows[13][1][..2].copy_from_slice(&[10.0, 22.0]);
         let mut rand = Lcg::new(1);
-        let mut a = Autocross::new(2, cars.len(), &mut rand);
+        let mut a = Autocross::new(2, &[-1; SLOTS], cars.len(), &mut rand);
         assert_eq!(a.slots.len(), SLOTS);
         a.set_target(&rows, Some(13), false, &mut rand);
         let t = a.target_slot.unwrap();
