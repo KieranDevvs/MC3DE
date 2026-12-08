@@ -231,7 +231,10 @@ ported. `mc3 <scene> --name-keyboard TEXT --shot x.png` renders it; the look has
 - Items (FUN_00353FC0): `CM_Career` (FUN_00353E98: DAT_00617AE0 = 0, screen 0x1C via FUN_00346A98, DAT_00617AEC = 0),
   `CM_Tokyo` (FUN_00353ED0: the same with DAT_00617AEC = 1), `CM_Arcade` (FUN_00353E60: DAT_00617AE0 = 0, FUN_0033D4B8,
   FUN_0033EA98, screen 0x19), `CM_Networking` when (DAT_006144F0 +0x293E0 or the PAL byte DAT_0061C4A4) and
-  DAT_00614430 +4 (FUN_00353F08: screen 0x1E), `GE_EXIT_TO_RE` (FUN_0033B480(9)), `SD_Garage` when the garage has
+  DAT_00614430 +4 (FUN_00353F08: screen 0x1E). DAT_00614430 is the App object (FUN_001A11C0, vtable 0x6237B8);
+  App_Init (0x1A12D0) stores in +4 the result of FUN_001F7350, the IOP module load (FUN_00246830) of `dev9`
+  (`cdrom0:\SYSTEM\DEV9.IRX;1`, the network adapter's driver), so the entry needs the adapter. The PAL byte
+  DAT_0061C4A4 is 0 in the data, `GE_EXIT_TO_RE` (FUN_0033B480(9)), `SD_Garage` when the garage has
   cars (DAT_006E08FC; FUN_0033B480(0x0C)), `CM_Options` (FUN_00339D58(7)) and `CM_QuitGame` (FUN_0033B480(0x26));
   then FUN_00587FF8(list, 0, −1) selects the first.
 - Back (triangle, −0x3FFFF447) does nothing on screen 0x14 (FUN_003802C0).

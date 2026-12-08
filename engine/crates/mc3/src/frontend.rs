@@ -12,7 +12,9 @@ pub const MAIN_MENU_OPTION_SCREEN: i32 = 3;
 /// What FUN_00353FC0 tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MainMenuContext {
-    /// (DAT_006144F0 +0x293E0 or the PAL byte DAT_0061C4A4) and DAT_00614430 +4: the network entry.
+    /// (DAT_006144F0 +0x293E0 or the PAL byte DAT_0061C4A4, 0 in the data) and DAT_00614430 +4: the network entry.
+    /// App +4 is whether `dev9.irx` (the network adapter's driver) loaded (App_Init, FUN_001F7350), so a PC, with
+    /// no PS2 network adapter, never shows it (M-03).
     pub network: bool,
     /// The garage's car count DAT_006E08FC.
     pub garage_cars: usize,

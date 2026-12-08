@@ -2702,7 +2702,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_0044B6E8); network-game placement)
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
       Until then the network menu entries are hidden or show "not available".
-- [ ] M-03 Network menus hidden/disabled cleanly (no DNAS/GameSpy calls, no dead-ends in the front end)
+- [x] M-03 Network menus hidden/disabled cleanly (no DNAS/GameSpy calls, no dead-ends in the front end)
+      (2026-12-08: the main menu's `CM_Networking` is the only way into the network screens (screen 0x1E). It needs
+      App +4, which App_Init sets when `dev9.irx`, the network adapter's driver, loads (FUN_001F7350). The port has
+      no PS2 network adapter, so `MainMenuContext::network` stays false and the entry is hidden as on a console
+      without one. The network variants (pause `Community` / `ReturnToLobby`, the online set-up items, the lobby)
+      need a network session and are not built; the engine makes no DNAS or GameSpy calls; frontend.md "Main
+      menu")
 - [ ] M-04 (After the port) Networking revisited: LAN/online lobby, sync model, race and powerup modes
 
 ## 17. Localisation (`L`)
