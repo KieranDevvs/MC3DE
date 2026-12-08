@@ -78,6 +78,8 @@ mod taskmgr;
 mod career_root;
 mod careerstream;
 mod userraces;
+mod ps2save;
+mod carconfig;
 #[allow(dead_code)]
 mod garage;
 mod save;

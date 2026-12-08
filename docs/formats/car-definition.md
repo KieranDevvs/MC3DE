@@ -228,6 +228,18 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
 | `TypeName` (string, the `vp_` car) | +0xDF |
 | `ProfileName1..13` (characters) | +0xF5..+0x101 |
 
+**The stored configuration** (0x104 bytes, `carconfig`): the constructor FUN_004ADBC0 sets, besides zeroes: the cambers
+−2.5 / −1, `RimSize0/1` 16, `TireProfile0/1` 0xFF (the best fit), `UseSideExhaust` 1, a random plate (FUN_004AD720:
+one extra draw of the shared `rand`, then four letters `rand % 26` and three digits `rand % 10 | 0x20` from
+`ABCDEFGHIJKLMNOPQRSTUVWXYZ *@&+ 0123456789`, 0x6689E5), `LicenseBG` 5, `NumGradients` 3, `UseDefaultVinylColor` 1,
+`VinylColorB` 2, `ChromeDecalColorIdx` / `DecalColorIdx` 1, `Nitrous Color` 1, `Hud Color` 0xFF, the vinyl colour
+alphas 0x50 with B at (0x80, 0x80), the custom colours (0x80, 0x80, 0x50) except WindowTint (10, 255, 50), Neon (0x80,
+0x80, 100) and Hud (0x5B, 0x2E, 0x53), +0xD3..+0xD5 = 100, +0xDC / +0xDD = 0xFF and both names `blank`. A `.carcfg`
+read (FUN_004AFEC0) sets +4 = 0x3FFF. The profile keeps the image FUN_004ADD90 copies: every field above, +4 = 0x3FFF,
+and not +0..+3 (the object's vtable) nor the gaps +0x95..+0x97, +0xD6 / +0xD7, +0x102 / +0x103 (0 in the zeroed
+options). Integers are parsed whole and keep their low byte (`TireProfile0 -1` is 0xFF); `UseCustomLogosFront` /
+`Rear` are bools (type 1), `Vinyl` and the 14 `Logos` s16, the cambers floats, `TypeName` a 0x16-byte string.
+
 How the colour bytes (X, Y, A) become paint colours (R-11) and how the `…State` bytes select upgrades
 (vehicle-setup.md) is not traced here; the descriptions in brackets come from the field names.
 

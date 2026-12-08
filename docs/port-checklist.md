@@ -1954,7 +1954,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       owned-part bit set per FUN_004AF280 part slot, the 0x124 → 0x1BC conversion; `CarRecord::to_bytes` /
       `from_bytes`); the two 0x140-byte blocks are the players' saved control maps (controls.md §4.5); the user-race records
       of `file01` are decoded (race.md "User races": the 0xC0 body is 32 six-byte checkpoints; +0xDA the laps;
-      `userraces::UserRaces` encodes / decodes the file); open: writing saves from the engine)
+      `userraces::UserRaces` encodes / decodes the file); the options reset and the stored 0x104 configuration are
+      decoded and encoded (`ps2save::default_options`, `carconfig`, `ps2save::career_file`); open: an engine command
+      that exports a profile to a card file through them)
 - [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)

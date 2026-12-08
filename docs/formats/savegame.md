@@ -89,6 +89,30 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
 | 0x12920, 0x12921 | bytes |
 So the "options" are the whole player profile: controls, camera, audio, names and the garage's car configurations.
 
+**The options reset** (FUN_004BB5F8(options, 1), run on the zeroed structure at boot, 0x1A0F6C; `ps2save::default_options`):
+- FUN_004BC790: per player p the nine words at +0x280 + 4p (stride 8) = 1, 1, 1, 2, 1, 2, 0, 1 and the last
+  (DAT_00619AF4 ≠ 0, ≠ 1 and DAT_00619AF8 ≠ 0); +0x2C8 = 0, +0x2CC = 1.049; +0x2D2 (u16) = DAT_0061C4A4 and
+  DAT_00619AF8 ≠ 0; +0x560 = DAT_00619AF8 when DAT_0061C4A4, else 0; the volumes +0x2D4..+0x2E0 = 0.8, 1, 1, 0.6
+  (FUN_004BD288: clamped to 0..1 and rounded to a tenth); +0x2E4, the strings +0x2E8 / +0x2F1 / +0x310 / +0x344 /
+  +0x4F4 / +0x51E and +0x2D0 cleared; the ten taunts at +0x363 (0x28 bytes each) = the string-table texts
+  `HK_Race_Again`, `HK_I_Host_Next`, `HK_Nice_Race`, `HK_I_Win`, `HK_Try_To_Keep_Up`, `HK_Lets_Do_SD`,
+  `HK_Lets_Do_Detroit`, `HK_Lets_Do_Atlanta`, `HK_Lets_Use_Powerups`, `HK_Know_Any_Cheats` (each wide character's
+  low byte), or `"%d"` of the index when no table is loaded; +0x55E, +0x564, +0x565, +0x12920..+0x12923 = 0; and
+  +0x845C..+0x12920 (the car records) zeroed.
+- FUN_004BD148: for each vehicle of DAT_006E0170 (count DAT_006E0174, 0x1C-byte entries) a fresh configuration
+  (FUN_004ADBC0, car-definition.md "The stored configuration"); the first 30 are stored as the garage slots +0x568
+  named `blank`; then its TypeName is the vehicle, `tune/vehicle/customdata/<vehicle>.carcfg` is read onto it
+  (FUN_004AFE60) and its profile name is the vehicle; it is stored at +0x23E0 + i · 0x104 and the car record's +4 = 0.
+  The slot count +0x564 and current slot +0x565 are 0.
+- FUN_004BD0A8: both players' control maps (+0 / +0x140) = the map of the `.maps` list's first entry (DAT_00619D58,
+  FUN_004BAAE8(list, 0) = list +4 + 0 · 0x14C).
+
+The profile name +0x2E8 holds 8 characters and a terminator (the next string starts at +0x2F1); the nickname +0x4F4
+is a wide string (cleared as a u16; FUN_00435C60 copies it) of up to 20 characters, ending before +0x51E.
+`ps2save::career_file` assembles the 101,076-byte file around an options structure and an encoded career stream;
+the bytes the game does not write there (+0x1292A / +0x1292B and the career block past the stream keep the buffer's
+earlier contents) are zero.
+
 **Loading (FUN_001B07C0, states up to 0x70).** The career file is read back into the same buffer (FUN_00235A18(0,
 manager +0x10, 0x18AD4)) and accepted only when its header equals the current FUN_001B1980() stamp (else error −10,
 "…" at 0x63A555): so a save only loads with the same city data (the stamp hashes the first four city records +0x14).
