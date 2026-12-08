@@ -1008,6 +1008,8 @@ pub struct CareerMenuContext {
     pub tokyo_started: bool,
     pub city_rule: [bool; 4],
     pub city: usize,
+    /// FUN_00360DE0 > 0: some statistics category has records (`statsscreen::categories`).
+    pub stats: bool,
 }
 
 /// MenuCareer (front-end screen 0x1C, FUN_00348CB8, vtable 0x628A88) on `bg_career.swf`: `MenuOptionScreen` 1.
@@ -1018,7 +1020,8 @@ pub const CAREER_OPTION_SCREEN: i32 = 1;
 /// cars, outside Tokyo and Atlanta's `C` rule holding, the city `CM_<city>` (FUN_00349370, a value item when more
 /// than one city's rule holds, FUN_00380AC0(this, 1)); with more than one car the current slot's profile name
 /// (FUN_00349320); with cars and the career or Tokyo started `SD_Garage` (FUN_003498C8); then `KB_EnterNickname`
-/// (screen 0x3E, FUN_00346A00) and, with cars and FUN_00360DE0 (not traced), `StatsDisplay` (screen 0x39).
+/// (screen 0x3E, FUN_00346A00) and, with cars and a statistics category with records (FUN_00360DE0),
+/// `StatsDisplay` (screen 0x39).
 pub fn career_items(c: &CareerMenuContext) -> Vec<Item> {
     let item = |label: String, action, value| Item { label: label.into(), action, value };
     let mut v = Vec::new();
@@ -1041,6 +1044,9 @@ pub fn career_items(c: &CareerMenuContext) -> Vec<Item> {
         v.push(item("SD_Garage".into(), Action::CareerGarage, false));
     }
     v.push(item("KB_EnterNickname".into(), Action::EnterNickname, false));
+    if c.garage_cars != 0 && c.stats {
+        v.push(item("StatsDisplay".into(), Action::StatsDisplay, false));
+    }
     v
 }
 
@@ -1284,6 +1290,8 @@ mod tests {
         c.tokyo = true;
         c.career_started = false;
         assert_eq!(labels(&c), ["ContinueTokyoStart", "=Mine", "KB_EnterNickname"]);
+        c.stats = true;
+        assert_eq!(labels(&c).last().map(String::as_str), Some("StatsDisplay"));
         assert_eq!(step_career_city(0, 1, &[true, false, true, true]), 2);
         assert_eq!(step_career_city(2, 1, &[true, false, true, true]), 0);
     }

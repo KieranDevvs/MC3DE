@@ -65,6 +65,7 @@ mod kb;
 mod flow;
 mod frontend;
 mod stats;
+mod statsscreen;
 #[allow(dead_code)] // The career flow that runs the tasks waits for the front end (X-13 / X-15).
 mod tasks;
 #[allow(dead_code)] // Run by the career root (X-13), which waits for the front end and the profile (X-15 / X-21).
@@ -212,6 +213,11 @@ struct Args {
     /// `--nickname TEXT` (with --career and --shot): MenuNickname (screen 0x3E) over the career menu, the keyboard
     /// holding the profile's nickname with TEXT typed after it (`_` types a space).
     nickname: Option<String>,
+    /// `--stats-display PRESSES` (with --career and --shot): MenuStatsDisplay with the pad presses (`d` down, `u` up,
+    /// `l` / `r` left / right, `x` cross, `t` triangle, comma-separated) applied.
+    stats_display: Option<String>,
+    /// `--stats-record KEY[@SID]=VALUE,...`: statistics records set by hand (an integer or a float value).
+    stats_record: Option<String>,
     menu_select: u32,
     /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
     /// when missing).
@@ -319,6 +325,8 @@ fn parse_args() -> Result<Args> {
         name_keyboard: None,
         cheat_codes: None,
         nickname: None,
+        stats_display: None,
+        stats_record: None,
         menu_select: 0,
         career: None,
         profile: None,
@@ -410,6 +418,8 @@ fn parse_args() -> Result<Args> {
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--cheat-codes" => out.cheat_codes = Some(value()?),
             "--nickname" => out.nickname = Some(value()?),
+            "--stats-display" => out.stats_display = Some(value()?),
+            "--stats-record" => out.stats_record = Some(value()?),
             "--career" => out.career = Some(false),
             "--profile" => out.profile = Some(value()?),
             "--tokyo" => out.career = Some(true),
@@ -1007,6 +1017,9 @@ struct Game {
     save: Option<save::Save>,
     /// The statistics recorder DAT_00619DF8 (offline single-player).
     stats: stats::Stats,
+    /// The play time since `ghTP` last took it (DAT_00614438: the main loop adds each frame's time, FUN_001A2830;
+    /// the stats screen's activation FUN_00360C18 and the save FUN_004C7318 / 0x5144C8 add it in hours and clear it).
+    play_time: f32,
     frenzy: Option<frenzy::Frenzy>,
     /// Last Man Out's elimination state (`lastman`): the lap flag race +0x12E0 and the racers in +0x12E4.
     last_man: Option<lastman::LastMan>,
@@ -1282,7 +1295,8 @@ impl Game {
             trigger_prev: Vec::new(),
             career: None,
             save: args.profile.as_deref().and_then(load_profile),
-            stats: stats::Stats::new(),
+            stats: args.stats_record.as_deref().map_or_else(stats::Stats::new, stats_by_hand),
+            play_time: 0.0,
             frenzy: None,
             last_man: None,
             road_density: None,
@@ -5114,6 +5128,32 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut c.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
+        if let Some(presses) = &args.stats_display {
+            let mut s = StatsMenu::open(args, &mut game)?;
+            for p in presses.split(',').filter(|p| !p.is_empty()) {
+                let pad = match p {
+                    "d" => 0x4000,
+                    "u" => 0x1000,
+                    "l" => 0x8000,
+                    "r" => 0x2000,
+                    "x" => 0x40,
+                    "t" => 0x10,
+                    _ => 0,
+                };
+                s.event(pad, &game.stats);
+            }
+            for _ in 0..args.flash_frames {
+                s.screen.step(1.0 / 60.0, 0);
+            }
+            println!("stats display: state {}, menu {:?}, rows {:?}", s.state, s.screen.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>(), s.list.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
+            let rect = ui_rect(&args.settings, w as f32, h as f32);
+            sprites.truncate(1);
+            (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut s.screen, Some(&font), &game.strings, rect, s.state != 1);
+            if s.state == 1 {
+                over.extend(pause_text(&font, &s.headings, &game.strings, rect));
+                over.extend(pause_text(&font, &s.list, &game.strings, rect));
+            }
+        }
         if let Some(typed) = &args.nickname {
             let tune = std::path::PathBuf::from(game.tune_dir.clone().context("--nickname needs the tune folder")?);
             let mut menu = Paused::nickname(&tune, args.settings.lang(), &game.strings);
@@ -5913,6 +5953,20 @@ fn keyboard_sprites(
     out
 }
 
+/// `--stats-record`'s records (`KEY[@SID]=VALUE`, set).
+fn stats_by_hand(text: &str) -> stats::Stats {
+    let mut s = stats::Stats::new();
+    for part in text.split(',').filter(|p| !p.is_empty()) {
+        let Some((key, v)) = part.split_once('=') else { continue };
+        let (name, sid) = key.split_once('@').map_or((key, 0), |(n, i)| (n, i.parse().unwrap_or(0)));
+        let value = v.parse::<i32>().map(stats::Value::Int).or_else(|_| v.parse::<f32>().map(stats::Value::Float));
+        if let Ok(value) = value {
+            s.record_id(name, sid, stats::Mode::Set, value);
+        }
+    }
+    s
+}
+
 /// `--profile NAME`'s save: loaded from the saves folder, or a new one written there (as the settings file is).
 fn load_profile(name: &str) -> Option<save::Save> {
     let Some(dir) = save::Save::dir() else {
@@ -5937,6 +5991,212 @@ fn load_profile(name: &str) -> Option<save::Save> {
 struct CareerMenu {
     screen: Paused,
     ctx: frontend::CareerMenuContext,
+    /// Its `StatsDisplay` screen (MenuStatsDisplay, screen 0x39).
+    stats: Option<StatsMenu>,
+}
+
+/// MenuStatsDisplay (screen 0x39, `statsscreen`, frontend.md "Stats screen") on the career's `bg_career`: its menu
+/// list (+0xFC: the categories in state 0, the race filter in state 2), `StatsList` (+0x138) and `StatsHeadings`
+/// (+0x13C) shown in state 1, the state +0x128, the category +0x124 and the race filter.
+struct StatsMenu {
+    screen: Paused,
+    list: pause::PauseMenu,
+    headings: pause::PauseMenu,
+    state: u8,
+    category: usize,
+    filter: statsscreen::RaceFilter,
+    /// Per city record: each `.loc` race's (name, type, laps); the vehicle table's names.
+    races: Vec<Vec<(String, i32, u8)>>,
+    vehicles: Vec<String>,
+    /// FUN_00380AC0(this, 0): more than one city with races is unlocked (FUN_004D42A8).
+    cities_value: bool,
+    units: statsscreen::Units,
+}
+
+impl StatsMenu {
+    /// The activation FUN_00360C18: the play time is first added to `ghTP` (FUN_004BEFD0, hours) and cleared; the
+    /// categories (FUN_00360DE0) and the race filter (FUN_00362618) are read, the state is 0, and the lists are
+    /// built (vt+0xE4 FUN_00360D68).
+    fn open(args: &Args, game: &mut Game) -> Result<StatsMenu> {
+        let tune = std::path::PathBuf::from(game.tune_dir.as_deref().context("no tune folder")?);
+        let lang = args.settings.lang();
+        game.stats.record("ghTP", stats::Mode::Add, stats::Value::Float(game.play_time / 3600.0));
+        game.play_time = 0.0;
+        let (races, vehicles, cities_value) = match &game.career {
+            Some((t, u, p)) => {
+                let races: Vec<Vec<(String, i32, u8)>> = (0..statsscreen::CITIES).map(|c| t.races.get(c).map(|names| names.iter().zip(&t.recs[c]).map(|(n, r)| (n.clone(), r.race_type, r.laps)).collect()).unwrap_or_default()).collect();
+                let open = (0..statsscreen::CITIES).filter(|&c| !races[c].is_empty() && career::city_unlocked(u, p, c, game.cheats.unlock)).count();
+                (races, t.vehicles.clone(), open > 1)
+            }
+            None => (vec![Vec::new(); statsscreen::CITIES], Vec::new(), false),
+        };
+        let race = |c: usize, r: usize| races.get(c)?.get(r).map(|x| (x.1, x.2));
+        let filter = statsscreen::RaceFilter::new(&statsscreen::query(&game.stats, b'r', None), race);
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, false, lang, name)).map_err(|e| log::warn!("stats screen: {e:#}")).unwrap_or_default();
+        let table = |name: &str| {
+            let t = load(&format!("{}.ui", name.to_ascii_lowercase()));
+            let col = |n: u8, k: &str, d: f32| t.f32(&format!("Column_{n}.{k}"), d);
+            let mut style = pause::Style::from_tunes(&t, &t);
+            style.x = t.f32(&format!("{name}.PosX"), 0.0);
+            style.y = t.f32(&format!("{name}.PosY"), 0.0);
+            style.vert_offset = col(0, "OffsetY", 0.0);
+            style.width = col(0, "Width", 0.0);
+            style.align = col(0, "AlignmentH", 1.0) as i32;
+            let mut m = pause::PauseMenu::new(style, Vec::new());
+            // Columns 2 and 4 after the widths before them.
+            let x2 = col(0, "Width", 0.0) + col(1, "Width", 0.0);
+            let x4 = x2 + col(2, "Width", 0.0) + col(3, "Width", 0.0);
+            m.columns = vec![(x2, col(2, "Width", 0.0), col(2, "AlignmentH", 1.0) as i32), (x4, col(4, "Width", 0.0), col(4, "AlignmentH", 1.0) as i32)];
+            m
+        };
+        let screen = Paused::front_end_screen(&tune, lang, "menustatsdisplay.ui", "bg_career", Vec::new(), frontend::CAREER_OPTION_SCREEN, Some(game.strings.get("CM_Internet_Leaderboard")));
+        let units = statsscreen::Units { metric: lang != "en", pal: true };
+        let mut s = StatsMenu { screen, list: table("StatsList"), headings: table("StatsHeadings"), state: 0, category: 0, filter, races, vehicles, cities_value, units };
+        s.rebuild(&game.stats);
+        Ok(s)
+    }
+
+    /// vt+0xE4 FUN_00360D68 by the state: 0 the categories (FUN_003611D0: the categories with records, the
+    /// selection kept on the last category when it still has them, else the first that has), 1 the stats list
+    /// (FUN_00361400: FUN_00361650 for the general / career / city lists, FUN_00361820 the races matching the
+    /// filter with their best time and average speed, FUN_00361BA8 the vehicles' wins and distance), 2 the race
+    /// filter (FUN_00361490: `ST_ShowRaceStats`, the city `CM_<city>` (a value line when several cities are
+    /// open), the race type name). The update (FUN_003620F8) sets `showbar` 0 and `MenuOptionScreen` 6 in state 1,
+    /// else 1 and 1.
+    fn rebuild(&mut self, stats: &stats::Stats) {
+        let item = |label: String, action, value| pause::Item { label: label.into(), action, value };
+        let items = match self.state {
+            0 => {
+                let present = statsscreen::categories(stats);
+                if !present.get(self.category).copied().unwrap_or(false) {
+                    self.category = present.iter().position(|&p| p).unwrap_or(0);
+                }
+                let items: Vec<pause::Item> = statsscreen::CATEGORIES.iter().enumerate().filter(|(i, _)| present[*i]).map(|(i, (_, l))| item(l.to_string(), pause::Action::StatsCategory(i as u8), false)).collect();
+                let selected = items.iter().position(|i| i.action == pause::Action::StatsCategory(self.category as u8)).unwrap_or(0);
+                self.set_menu(items, selected);
+                return self.show(stats);
+            }
+            2 => {
+                let city = career::CITIES[self.filter.city.min(3)];
+                let ty = statsscreen::race_type_name(self.filter.race_type, self.filter.circuit).unwrap_or("");
+                vec![
+                    item("ST_ShowRaceStats".into(), pause::Action::StatsShowRaces, false),
+                    item(format!("CM_{city}"), pause::Action::StatsCity, self.cities_value),
+                    item(ty.to_string(), pause::Action::StatsRaceType, true),
+                ]
+            }
+            _ => {
+                return self.show(stats);
+            }
+        };
+        self.set_menu(items, 0);
+        self.show(stats);
+    }
+
+    fn set_menu(&mut self, items: Vec<pause::Item>, selected: usize) {
+        let style = self.screen.menu.style;
+        self.screen.menu = pause::PauseMenu::new(style, items);
+        for _ in 0..selected {
+            self.screen.menu.down();
+        }
+        let _ = pause::take_sounds();
+    }
+
+    /// State 1's lists (FUN_00361400), and the movie's `showbar` / `MenuOptionScreen` (FUN_003620F8).
+    fn show(&mut self, stats: &stats::Stats) {
+        let on = self.state == 1;
+        if let Some(player) = &mut self.screen.player {
+            player.set_global("showbar", flash::Value::Int(if on { 0 } else { 1 }));
+            player.set_global("MenuOptionScreen", flash::Value::Int(if on { 6 } else { 1 }));
+        }
+        if !on {
+            return;
+        }
+        let u = self.units;
+        let (rows, keys) = match self.category {
+            statsscreen::RACES => {
+                let race = |c: usize, r: usize| self.races.get(c)?.get(r).map(|x| (x.1, x.2));
+                let recs: Vec<_> = statsscreen::query(stats, b'r', None).into_iter().filter(|r| self.filter.matches(r.0, race)).collect();
+                let name = |sid: u16| {
+                    let (r, c) = statsscreen::race_of(sid);
+                    format!("CM_{}", self.races.get(c).and_then(|l| l.get(r)).map_or("", |x| x.0.as_str()))
+                };
+                (statsscreen::keyed_rows(&recs, statsscreen::RACE_KEYS, name, u), Some(statsscreen::RACE_KEYS))
+            }
+            statsscreen::VEHICLES => {
+                let recs = statsscreen::query(stats, b'v', None);
+                let name = |sid: u16| self.vehicles.get(sid as usize).cloned().unwrap_or_default();
+                (statsscreen::keyed_rows(&recs, statsscreen::VEHICLE_KEYS, name, u), Some(statsscreen::VEHICLE_KEYS))
+            }
+            c => (statsscreen::general_rows(&statsscreen::query(stats, statsscreen::CATEGORIES[c].0, None), u), None),
+        };
+        let lit = |t: &str| if t.is_empty() { String::new() } else { format!("={t}") };
+        let items = rows.iter().map(|r| pause::Item { label: format!("{}{}{}{}{}", r.label, pause::TAB, lit(&r.cols[0]), pause::TAB, lit(&r.cols[1])).into(), action: pause::Action::StatsRow, value: false }).collect();
+        let style = self.list.style;
+        let columns = std::mem::take(&mut self.list.columns);
+        self.list = pause::PauseMenu::new(style, items);
+        self.list.columns = columns;
+        // The headings (FUN_00361820 / FUN_00361BA8): `ST_<key>` of the two keys in columns 2 and 4.
+        let items = match keys {
+            Some([(a, _), (b, _)]) => vec![pause::Item { label: format!("{}ST_{a}{}ST_{b}", pause::TAB, pause::TAB).into(), action: pause::Action::Header, value: false }],
+            None => Vec::new(),
+        };
+        let style = self.headings.style;
+        let columns = std::mem::take(&mut self.headings.columns);
+        self.headings = pause::PauseMenu::new(style, items);
+        self.headings.columns = columns;
+    }
+
+    /// The events (FUN_00361F70): triangle in state 1 goes back to the race filter (races) or the categories, in
+    /// state 2 to the categories, in state 0 back to the career menu (true); the rest are MenuSimple's: up / down,
+    /// left / right on the filter's value lines, cross on a line's action.
+    fn event(&mut self, pressed: u32, stats: &stats::Stats) -> bool {
+        if pressed & 0x10 != 0 {
+            match self.state {
+                0 => return true,
+                1 if self.category == statsscreen::RACES => self.state = 2,
+                _ => self.state = 0,
+            }
+            self.rebuild(stats);
+            return false;
+        }
+        let menu = if self.state == 1 { &mut self.list } else { &mut self.screen.menu };
+        if pressed & 0x1000 != 0 {
+            menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            menu.down();
+        }
+        if self.state == 2 {
+            let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
+            if dir != 0 && self.screen.menu.side(dir) {
+                match self.screen.menu.action() {
+                    Some(pause::Action::StatsCity) => self.filter.step_city(dir),
+                    Some(pause::Action::StatsRaceType) => self.filter.step_race_type(dir),
+                    _ => {}
+                }
+                let selected = self.screen.menu.selected;
+                self.rebuild(stats);
+                self.screen.menu.selected = selected;
+            }
+        }
+        if pressed & 0x40 != 0 {
+            match self.screen.menu.action() {
+                // FUN_00361038: races open the filter, the others the list.
+                Some(pause::Action::StatsCategory(c)) if self.state == 0 => {
+                    self.category = c as usize;
+                    self.state = if self.category == statsscreen::RACES { 2 } else { 1 };
+                    self.rebuild(stats);
+                }
+                Some(pause::Action::StatsShowRaces) if self.state == 2 => {
+                    self.state = 1;
+                    self.rebuild(stats);
+                }
+                _ => {}
+            }
+        }
+        false
+    }
 }
 
 impl CareerMenu {
@@ -5956,10 +6216,11 @@ impl CareerMenu {
                 ctx.city_rule[c] = career::city_rule(u, p, c);
             }
         }
+        ctx.stats = statsscreen::categories(&game.stats).iter().any(|&c| c);
         ctx.city = if tokyo { 3 } else { 0 };
         let title = game.strings.get(if tokyo { "CM_Tokyo" } else { "CM_Career" }).to_string();
         let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menucareer.ui", "bg_career", frontend::career_items(&ctx), frontend::CAREER_OPTION_SCREEN, Some(&title));
-        Ok(CareerMenu { screen, ctx })
+        Ok(CareerMenu { screen, ctx, stats: None })
     }
 
     fn rebuild(&mut self) {
@@ -6801,7 +7062,23 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
             Some((a, b)) => (a.to_string(), Some(b.to_string())),
             None => (r.text.clone(), None),
         };
-        if let Some(c) = column.filter(|c| !c.is_empty()) {
+        if !menu.columns.is_empty() {
+            for (part, &(cx, cw, ca)) in r.text.split(pause::TAB).skip(1).zip(&menu.columns) {
+                let align = match ca {
+                    0 => font::Align::Centre(cw),
+                    2 => font::Align::Right(cw),
+                    _ => font::Align::Left,
+                };
+                let start = sprites.len();
+                font.layout_box(part, 0.0, r.y, r.zoom_y, r.color, align, Some(&mut sprites));
+                for s in &mut sprites[start..] {
+                    s.dst[0] = x0 + (r.x + cx + s.dst[0]) * fx;
+                    s.dst[2] *= fx;
+                    s.dst[1] = y0 + s.dst[1] * fy;
+                    s.dst[3] *= fy;
+                }
+            }
+        } else if let Some(c) = column.filter(|c| !c.is_empty()) {
             let start = sprites.len();
             font.layout_box(&c, 0.0, r.y, r.zoom_y, r.color, font::Align::Left, Some(&mut sprites));
             for s in &mut sprites[start..] {
@@ -7000,6 +7277,7 @@ impl App {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
+        self.game.play_time += dt;
         // The menus' cursor sounds (taken every frame so they do not pile up without audio): the front end's bank
         // `Hud_MC3_FE` (FUN_002078D8) while it runs, else the race's `Hud_MC3` (FUN_00207248).
         let menu_sounds = pause::take_sounds();
@@ -7304,6 +7582,15 @@ impl App {
             (_, _) if t.arcade.is_some() => {
                 let a = t.arcade.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut a.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
+            }
+            (_, _) if t.career.as_ref().is_some_and(|c| c.stats.is_some()) => {
+                let s = t.career.as_mut().and_then(|c| c.stats.as_mut()).unwrap();
+                let (tri, mut rows) = pause_layers(&mut g.ui, &g.device, &g.queue, &mut s.screen, self.pause_font.as_ref(), &self.game.strings, rect, s.state != 1);
+                if let (Some(font), 1) = (self.pause_font.as_ref(), s.state) {
+                    rows.extend(pause_text(font, &s.headings, &self.game.strings, rect));
+                    rows.extend(pause_text(font, &s.list, &self.game.strings, rect));
+                }
+                (tri, rows)
             }
             (_, _) if t.career.is_some() && t.options_link.is_none() => {
                 let c = t.career.as_mut().unwrap();
@@ -7807,6 +8094,14 @@ impl App {
             return;
         }
         let Some(c) = self.title.as_mut().and_then(|t| t.career.as_mut()) else { return };
+        if let Some(s) = &mut c.stats {
+            s.screen.step(dt, 0);
+            s.list.step(dt);
+            if s.event(pressed, &self.game.stats) {
+                c.stats = None;
+            }
+            return;
+        }
         if pressed & 0x1000 != 0 {
             c.screen.menu.up();
         }
@@ -7833,6 +8128,10 @@ impl App {
                     self.last = Instant::now();
                 }
                 Some(pause::Action::EnterNickname) => self.open_nickname(),
+                Some(pause::Action::StatsDisplay) => match StatsMenu::open(&self.args, &mut self.game) {
+                    Ok(s) => c.stats = Some(s),
+                    Err(e) => log::warn!("stats screen: {e:#}"),
+                },
                 a => log::info!("career menu: {a:?} is not ported yet"),
             }
         }
@@ -8231,6 +8530,10 @@ impl App {
                 let Some(g) = &mut self.gfx else { return };
                 if let Some((game, legal)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal))) {
                     log::info!("loading screen done: game starts");
+                    // The statistics and the play time are the career's (+0xAC8, DAT_00614438), not the race's.
+                    let mut game = game;
+                    game.stats = std::mem::take(&mut self.game.stats);
+                    game.play_time = self.game.play_time;
                     self.game = game;
                     if legal {
                         self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));

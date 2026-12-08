@@ -99,6 +99,8 @@ pub struct RaceRec {
     pub total: i8,
     /// +0x0F `OpponentCount`.
     pub opponents: i8,
+    /// +0x10 the laps.
+    pub laps: u8,
     /// +0x14 `StartBeaconPosition`.
     pub start: [f32; 3],
     /// +0x20 `DifficultyModifier`.
@@ -909,6 +911,7 @@ fn race_rec(r: &mc3_assets::race::LocRace, vehicles: &[String]) -> RaceRec {
         race_type: crate::race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).map_or(-1, |i| i as i32),
         total: (r.opponents + r.non_competitors.0 + r.cops.0) as i8,
         opponents: r.opponents as i8,
+        laps: r.laps as u8,
         start: r.start,
         difficulty_modifier: r.difficulty_modifier,
         demand: r.vehicle_demand.map_or([FILL; 3], |d| d.map(|v| (v * 255.0) as i32 as u8)),

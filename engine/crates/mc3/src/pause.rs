@@ -85,6 +85,15 @@ pub enum Action {
     CareerCar,
     CareerGarage,
     EnterNickname,
+    /// MenuCareer's `StatsDisplay` (screen 0x39).
+    StatsDisplay,
+    /// MenuStatsDisplay: a category line (FUN_00361038, `statsscreen::CATEGORIES` index), the race filter's
+    /// `ST_ShowRaceStats` (FUN_00361158), city (FUN_00362340) and race type (FUN_00362428) lines, and a stats row.
+    StatsCategory(u8),
+    StatsShowRaces,
+    StatsCity,
+    StatsRaceType,
+    StatsRow,
     /// A player's car (FUN_0033E520).
     ArcadeCar(usize),
     /// MenuCustom's value items (frontend::CustomOptions).
@@ -347,6 +356,9 @@ pub struct PauseMenu {
     /// A second text column (MenuCtrlConfig's list, `ControllerConfigList` column 3): its x from the list's x; a label
     /// label with a tab (`TAB`) draws its second part there. 0 for the one-column lists.
     pub value_x: f32,
+    /// More text columns (the stats lists' columns 2 and 4): each (x from the list's x, width, `AlignmentH`); a
+    /// label's tab-separated parts after the first go to them in order. Empty for the other lists.
+    pub columns: Vec<(f32, f32, i32)>,
     /// The list's +0x431: a message box's list (FUN_003657D0), whose movie `offSetY` is (y + `HilightYOffset`) ·
     /// 480 / 448 rather than y + `HilightYOffset` − 20.
     pub message_box: bool,
@@ -355,7 +367,7 @@ pub struct PauseMenu {
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, message_box: false }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false }
     }
 
     /// The rows replaced in place (the list rebuilt, as FUN_00383140), the selection kept within them.

@@ -341,7 +341,8 @@ deactivation FUN_00349060 (hides the help box), items FUN_003499C8, update FUN_0
   rule holds, else plain). With more than one car: the current slot's profile name (+0xF5; FUN_00349320 =
   FUN_00348018(front end, 1, dir, …): the garage only), the slot's config copied to the session's car first. With
   cars and the career or Tokyo started: `SD_Garage` (FUN_003498C8). Then `KB_EnterNickname` (a link to screen 0x3E,
-  FUN_00346A00) and, with cars and FUN_00360DE0 (a stats query, not traced), `StatsDisplay` (screen 0x39). With none
+  FUN_00346A00) and, with cars and FUN_00360DE0 > 0 (the statistics categories with records, "Stats screen"),
+  `StatsDisplay` (screen 0x39). With none
   of the optional items the movie's `showbar` is 0.
 - City (FUN_00349370): (city + dir) mod 3 until a city with races (+0x14 > 0) whose `C` rule holds; the career city
   is set (FUN_004C7958) and the garage camera (career +0x20..+0x2C): sd (358, 0, −42, 334), atlanta (308.5, 0.2,
@@ -357,7 +358,55 @@ Ported (`frontend::career_items`, `CareerMenu`, 2026-12-08; `--career` / `--toky
 profile's rules and tasks, the city step, triangle back to the main menu, Continue starting the engine's session.
 The garage comes from the profile's save (`--profile`, pc-save.md); without one it is empty and the list is
 `BuyACar`, `KB_EnterNickname`. Open: the
-dealership / garage / stats screens, the career start paths, the cop-car help box.
+dealership / garage screens, the career start paths, the cop-car help box.
+
+## Stats screen (MenuStatsDisplay)
+
+Screen 0x39 (`MenuStatsDisplay`, FUN_00360860 on MenuSimple, vtable 0x62A958), linked from MenuCareer's
+`StatsDisplay` (FUN_00346A00 keeps `bg_career`), tuned by `menustatsdisplay.ui`. Besides its menu list (+0xFC) it
+holds the front end's `StatsList` (+0x138) and `StatsHeadings` (+0x13C) (FUN_00360A10), a 0x200 × 0x30 query buffer
+(+0x120), per city a 23-bit set of race types (+0x140..) and a circuit flag (+0x150..), and a 5-bit category set
+(+0x154). The heading is `CM_Internet_Leaderboard` ("Stats", every update, FUN_00346FD8).
+
+- Queries (FUN_001E6B78): the statistics table (career +0xAC8, `stats::Stats`) records accepted by a filter object
+  copied to the buffer. Filter 0x623870 (FUN_001A8808): the key text (FUN_004BEDA8 `%c%c%c%c_%d`) starts with its
+  letter, and its id is −1 or the `sId`. Filter 0x623860 (FUN_001A8880): the letter, then the race the `sId` names
+  (race bits 0..11, city bits 12..15, FUN_001A8598): the city when +5 is set and the type when +0x0C is; type 7
+  (`ordered`) also matches the circuit flag (+0x14) against laps (record +0x10) > 1.
+- Categories (FUN_00360DE0): the letters `g`, `k`, `c`, `r`, `v` (bits 0..4) with records: `ST_Game`,
+  `ST_Career`, `ST_Cities`, `ST_Races`, `ST_Vehicles`. MenuCareer shows `StatsDisplay` when any has.
+- Activation FUN_00360C18: the play time DAT_00614438 (the main loop adds every frame's time, 0x1A2858) goes into
+  `ghTP` in hours (FUN_004BEFD0, add) and is cleared; the categories, then FUN_00362618: each `r` record marks its
+  city's race type, or (type 7 with laps > 1, FUN_00362918) its circuit flag; the filter's selection (+0x12C city,
+  +0x130 type, +0x134 circuit) is the first city with a mark and its first type, else its circuits. State 0.
+- The lists by state (+0x128, vt+0xE4 FUN_00360D68):
+  - 0 (FUN_003611D0): the categories with records; the selection stays on the last category (+0x124) when it still
+    has records, else the first that has. Cross (FUN_00361038): `ST_Races` goes to state 2, the others query their
+    letter and go to state 1.
+  - 1 (FUN_00361400): the menu hidden, `StatsList` / `StatsHeadings` shown (FUN_003622A8). Categories 0..2
+    (FUN_00361650): a row per record from the last, `ST_<key text>` in column 0 and the value in column 2;
+    none gives `ST_NoStatsHereYet`. Races (FUN_00361820): a row per race (`CM_<.loc name>`), made at the race's
+    first record from the last, `-` in columns 2 and 4 until `r:TI` (column 2) or `rASP` (column 4, format `}`)
+    fills them; the headings `ST_r:TI` / `ST_rASP` in columns 2 and 4. Vehicles (FUN_00361BA8): the same with the
+    vehicle table's name and `vWIN` / `vDST` (format `}`).
+  - 2 (FUN_00361490): `ST_ShowRaceStats` (cross: FUN_00361158 queries the races of the selection, state 1), the city
+    `CM_<city>` (a value line when FUN_00380AC0(this, 0) finds more than one unlocked city with races;
+    left / right FUN_00362340: the next city mod 4 that has the type, or else another of its types), the race type
+    (FUN_0033EBD0, `ordered` as `HM_Ordered` / `HM_Circuit`; left / right FUN_00362428 → FUN_00362468: the next
+    type the city has, mod 23, `ordered` visited as sprint then circuit, FUN_00362548 / FUN_003625A8).
+- Events FUN_00361F70: triangle in state 1 goes to state 2 for the races, else 0; in state 2 to 0; in state 0 back
+  (FUN_0033A270). The rest are MenuSimple's (FUN_003802C0). The update FUN_003620F8 sets `showbar` 0 and
+  `MenuOptionScreen` 6 in state 1, else 1 and 1.
+- Values (FUN_00362B70) by the key's second character, or the list's override: `:` `%d:%02d:%02d` (minutes,
+  seconds clamped 0..59, hundredths, FUN_00362A78); `%` `%d%%`; `m` `%.1fft` (× 3.281), or `%.1fm` in another
+  language or on the PAL disc (DAT_0061C4A4); `k` `%.1fmls`, or `%.1fkm` (× 1.609344) in another language; `v`
+  `%.1fmph` / `%.1fk/h`; `}` `%.1f` (× 1.609344 in another language); `s` `%.2fs`; `h` `%d:%02d` hours and minutes;
+  `$` the money (FUN_003240B0); else by the value's type `%d` or `%.1f` (nothing when negative). The values are read
+  never below 0 (FUN_003629E0 / FUN_00362970).
+
+Ported (`statsscreen`, `StatsMenu`, 2026-12-08; `--career --stats-display PRESSES [--stats-record K[@SID]=V,...]`
+with --shot): the categories, the three states, the race filter, the formats, the play time into `ghTP`. The table
+is the engine's `Game::stats`, kept across race loads; the save does not hold it yet (S-01).
 
 ## Nickname (MenuNickname)
 
