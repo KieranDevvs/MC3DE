@@ -494,18 +494,19 @@ pub struct Shared {
 pub const SHARED_CITIES: [&str; 4] = ["sd", "atlanta", "detroit", "tokyo"];
 
 impl Default for Shared {
-    /// FUN_00324010: the FOV +0x68 (and +0x70) 40, the rest as the allocation left it (taken as 0 here; the
-    /// shipped file sets every key).
+    /// FUN_00324010: the FOV +0x68 (and +0x70) 40; the front-end constructor FUN_00324DC8 then sets every car spot
+    /// to (0.883911, 0.099964, 9.152587), every angle to −0.969253 and the transition time to 0.6. The overview and
+    /// the lights are not set (taken as 0 here; the shipped file sets every key).
     fn default() -> Shared {
         Shared {
-            car_spot: [glam::Vec3::ZERO; 4],
-            car_angle: [0.0; 4],
+            car_spot: [glam::Vec3::new(0.883_911, 0.099_964, 9.152_587); 4],
+            car_angle: [-0.969_253; 4],
             overview: glam::Vec3::ZERO,
             overview_lookat: glam::Vec3::ZERO,
             ambient: 0.0,
             light_intensity: 0.0,
             light_color: 0.0,
-            transition_time: 0.0,
+            transition_time: 0.6,
             fov: 40.0,
         }
     }
@@ -532,6 +533,18 @@ impl Shared {
     pub fn turn(&self, city: usize) -> f32 {
         self.car_angle.get(city).copied().unwrap_or(self.car_angle[0]) - self.car_angle[0]
     }
+
+    /// A view's point (camera or look-at, given in the first city's frame) in the city: turned by `turn`
+    /// (FUN_00244F20: x' = z sin a + x cos a, z' = z cos a − x sin a) and added to the car spot.
+    pub fn place(&self, city: usize, p: glam::Vec3) -> glam::Vec3 {
+        let (s, c) = self.turn(city).sin_cos();
+        self.car_spot[city] + glam::Vec3::new(p.z * s + p.x * c, p.y, p.z * c - p.x * s)
+    }
+
+    /// View 10, the overview (FUN_00326588): the camera and the point it looks at.
+    pub fn overview_view(&self, city: usize) -> (glam::Vec3, glam::Vec3) {
+        (self.place(city, self.overview), self.place(city, self.overview_lookat))
+    }
 }
 
 #[cfg(test)]
@@ -551,8 +564,13 @@ mod tests {
         let s = Shared::from_tune(&t);
         assert_eq!(s.overview, glam::Vec3::new(-4.405394, 1.487188, 4.008463));
         assert_eq!(s.car_spot[1], glam::Vec3::new(318.587402, 0.049989, 145.357864));
-        assert_eq!(s.car_spot[0], glam::Vec3::ZERO);
+        assert_eq!(s.car_spot[0], glam::Vec3::new(0.883_911, 0.099_964, 9.152_587));
         assert_eq!((s.transition_time, s.fov), (0.3, 40.0));
+        let (eye, _) = s.overview_view(0);
+        assert_eq!(eye, s.car_spot[0] + s.overview);
+        let p = s.place(1, glam::Vec3::Z);
+        let a = s.turn(1);
+        assert!((p - s.car_spot[1] - glam::Vec3::new(a.sin(), 0.0, a.cos())).length() < 1e-5);
         assert!((s.turn(1) - (1.234237 - 3.099997)).abs() < 1e-6);
         assert_eq!(s.turn(0), 0.0);
     }

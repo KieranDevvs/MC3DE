@@ -153,6 +153,8 @@ struct Args {
     car: Option<String>,
     chase: Option<String>,
     spawn: Option<(f32, f32, f32)>,
+    /// `--garage`: the car at the city's garage spot with the garage's overview camera (`garage_view`).
+    garage: bool,
     /// `--reset-point N`: start at reset point N of the city's `.reset` file instead of 0 ("Garage").
     reset_point: usize,
     backends: wgpu::Backends,
@@ -335,6 +337,7 @@ fn parse_args() -> Result<Args> {
     let mut out = Args {
         bench: 0,
         reset_point: 0,
+        garage: false,
         scene: String::new(),
         collision: None,
         car: None,
@@ -429,7 +432,7 @@ fn parse_args() -> Result<Args> {
             }
             "--cam" => {
                 let v = floats(&value()?)?;
-                out.camera = Some(FlyCamera { position: Vec3::new(v[0], v[1], v[2]), yaw: v[3], pitch: v[4] });
+                out.camera = Some(FlyCamera { position: Vec3::new(v[0], v[1], v[2]), yaw: v[3], pitch: v[4], fov: 60.0 });
             }
             "--collision" => out.collision = Some(value()?),
             "--car" => out.car = Some(value()?),
@@ -469,6 +472,7 @@ fn parse_args() -> Result<Args> {
             "--carcfg" => out.carcfg = Some(value()?),
             "--chase" => out.chase = Some(value()?),
             "--reset-point" => out.reset_point = value()?.parse()?,
+            "--garage" => out.garage = true,
             "--spawn" => {
                 let v = floats(&value()?)?;
                 out.spawn = Some((v[0], v[1], v.get(2).copied().unwrap_or(0.0)));
@@ -657,6 +661,21 @@ impl Environment {
             lamps: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().map(|t| glow::LampTune::from_tune(&t)),
         })
     }
+}
+
+/// The garage (customisation.md "Garage"): FUN_00325BB8 puts the car at `CarSpot<city>` with the euler (0,
+/// `CarAngle<city>`, 0) (the port settles it on the ground there, as the car's 60 settling steps do), and
+/// FUN_00326588 places the camera at view 10, the overview (`OverviewSpot` looking at `OverviewLookatSpot`, both
+/// turned by FUN_00325B38 and added to the car spot), with `CameraFOV` (the camera's +0x88). Spawn (x, z, heading)
+/// and camera; None outside the four cities or without the tune. The spot ((x, y, z), heading) and the camera.
+fn garage_view(tune_dir: Option<&str>, city: &str) -> Option<(((f32, f32, f32), f32), FlyCamera)> {
+    let i = garage::SHARED_CITIES.iter().position(|c| *c == city)?;
+    let t = Tune::load(std::path::Path::new(tune_dir?).join("garage").join("garage.garageshared")).ok()?;
+    let s = garage::Shared::from_tune(&t);
+    let (eye, target) = s.overview_view(i);
+    let spot = s.car_spot[i];
+    log::info!("garage: {city} car at ({:.1}, {:.1}, {:.1}) angle {:.3}, camera ({:.1}, {:.1}, {:.1})", spot.x, spot.y, spot.z, s.car_angle[i], eye.x, eye.y, eye.z);
+    Some((((spot.x, spot.y, spot.z), s.car_angle[i]), FlyCamera::looking(eye, target, s.fov)))
 }
 
 /// The city's garage position from the PS2 career HUD map tune (`hud/dynamic/ps2map_1_player_game-player_0
@@ -1050,7 +1069,7 @@ fn overview(scene: &Scene) -> FlyCamera {
     let (lo, hi) = scene.bounds();
     let centre = (lo + hi) * 0.5;
     let extent = (hi - lo).length().max(1.0);
-    FlyCamera { position: centre + Vec3::new(0.0, extent * 0.25, extent * 0.45), yaw: 0.0, pitch: -0.45 }
+    FlyCamera { position: centre + Vec3::new(0.0, extent * 0.25, extent * 0.45), yaw: 0.0, pitch: -0.45, fov: 60.0 }
 }
 
 /// Binds the car's paint to its carpaint materials: the paint map (`__metalflake__`) of the `.carcfg`'s paint job
@@ -2271,7 +2290,10 @@ impl Game {
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let car_scene = Scene::load(car_path)?;
             let shift = car_scene.spawn_shift;
-            let (x, ground, z, heading, up) = match args.spawn {
+            let garage = args.garage.then(|| garage_view(game.tune_dir.as_deref(), &game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default())).flatten();
+            let (x, ground, z, heading, up) = match args.spawn.filter(|_| garage.is_none()) {
+                // The garage floor is under the building's roof: probed from 2 m above the spot.
+                _ if let Some(((x, y, z), heading)) = garage.map(|g| g.0) => (x, world.ground_height(x, z, y + 2.0).unwrap_or(y), z, heading, None),
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
@@ -2798,6 +2820,10 @@ impl Game {
             }
             game.car = Some(car);
             game.use_chase = true;
+            if let Some((_, cam)) = garage {
+                game.fly = cam;
+                game.use_chase = false;
+            }
             game.load_props();
             game.load_race_props();
             log::info!("driving: spawn ({x:.0}, {ground:.1}, {z:.0})");
@@ -11629,7 +11655,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                                 if !self.game.use_chase {
                                     if let Some(chase) = &self.game.chase {
                                         let d = chase.forward();
-                                        self.game.fly = FlyCamera { position: chase.render_position, yaw: (-d.x).atan2(-d.z), pitch: d.y.asin() };
+                                        self.game.fly = FlyCamera { position: chase.render_position, yaw: (-d.x).atan2(-d.z), pitch: d.y.asin(), fov: 60.0 };
                                     }
                                 }
                             }

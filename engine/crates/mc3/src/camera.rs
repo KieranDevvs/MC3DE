@@ -37,16 +37,24 @@ pub struct FlyCamera {
     pub position: Vec3,
     pub yaw: f32,   // radians, 0 = looking down -Z
     pub pitch: f32, // radians, positive = up
+    /// The vertical FOV in degrees (60 for the free camera; the garage's `CameraFOV`, used as the chase camera's +0x88).
+    pub fov: f32,
 }
 
 impl FlyCamera {
+    /// A camera at `eye` looking at `target`.
+    pub fn looking(eye: Vec3, target: Vec3, fov: f32) -> FlyCamera {
+        let d = (target - eye).normalize_or_zero();
+        FlyCamera { position: eye, yaw: (-d.x).atan2(-d.z), pitch: d.y.clamp(-1.0, 1.0).asin(), fov }
+    }
+
     pub fn forward(&self) -> Vec3 {
         Vec3::new(-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos())
     }
 
     /// (projection, view, eye position)
     pub fn matrices(&self, aspect: f32) -> (Mat4, Mat4, Vec3) {
-        (perspective_rh(60f32.to_radians(), aspect, 0.5, 20000.0), look_to_rh(self.position, self.forward(), Vec3::Y), self.position)
+        (perspective_rh(self.fov.to_radians(), aspect, 0.5, 20000.0), look_to_rh(self.position, self.forward(), Vec3::Y), self.position)
     }
 }
 

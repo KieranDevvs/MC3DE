@@ -92,7 +92,19 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   from `OverviewSpot` / `OverviewLookatSpot` and steps the car's physics 60 times to settle it (FUN_002C3338).
   Leaving the garage (FUN_00332220): in career, with a car, DAT_00617984 = 2 and career event 5 → MenuCareer,
   else the career's garage start (session race reset, the garage camera career +0x20..+0x2C per city); outside
-  career request 6 (back to the race) or 0x16. Not ported yet (C-01).
+  career request 6 (back to the race) or 0x16.
+- **Car and camera** (FUN_00325BB8, FUN_00326588): the car's body goes to `CarSpot<city>` (FUN_005611D8) with the
+  euler (0, `CarAngle<city>`, 0) (+0x8C..+0x94). The camera (the car's camera object, front end +0xC) is an orbit
+  camera: target +0x79C, distance +0xA4, yaw +0xA8, −pitch +0xAC, FOV +0x88 = `CameraFOV`. Its 22 views are
+  camera points +0x4E4 + 12 · v and look-at points +0x5EC + 12 · v, given in the first city's frame (each point is
+  turned by FUN_00325B38 / FUN_00325B78, x' = z sin a + x cos a, z' = z cos a − x sin a with a = CarAngle[city] −
+  CarAngle[sd], and added to the car spot); the constructor fills all 22 with the 350Z's `Vinyl` pair, the car's
+  `.mcgarage` (FUN_00325A20) the part views, and view 10 is the overview (`OverviewSpot` / `OverviewLookatSpot`
+  copied to +0x55C / +0x664). FUN_00326228(time, v) starts a move to view v over `time` (+0x700 / +0x704 the start
+  and end clock); FUN_00332B58 eases it with (1 − cos πt) / 2, the distance through 5.5 m when the yaw turns more
+  than 90°. Ported: the overview still (`garage::Shared::overview_view`, `mc3 <city> --car <vp> --garage`, the
+  car settled on the garage floor; shot-checked in sd and atlanta). Not ported: the part views and their moves, the
+  garage's front-end screens (the HUD still draws), `_garage_props` (C-01).
 
 ## Performance upgrades (`mc3::garage`)
 
