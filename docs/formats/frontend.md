@@ -183,7 +183,35 @@ activation checks, the city / type / race steps and the walk over the cities' `.
 unlocks, the items over `bg_arcade.swf`; cross goes on to MenuCustom; the car select (`frontend::CarLists`,
 2026-12-08) over the showroom with the profile's unlocks (the engine has no garage slots without a save game, S-01:
 the command line's car stands for player 1's as a showroom car, else the first unlocked one), the chosen car's
-model loaded for the race. The help box is not ported. `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
+model loaded for the race; the help box (`frontend::HelpBox`, below). `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
+
+## Help box
+
+MenuArcade's help box (+0x120, FUN_00424CF8: the text widget class, vtable 0x631E90 over FUN_00424520 / 0x631DB0) is
+tuned from the screen's `.ui` as `MenuArcade_Help.*` (FUN_00428510 → FUN_00422848; the constructor's 125, 300 and
+width 360 stand where keys are missing; `menuarcade.ui` gives PosX 125, PosY 130, BBoxWidth 302, BBoxHeight 600,
+Alignment 1, Scale 1, EnableShadow 0). FUN_00424A18 copies the tuning into its text box (+0x80, FUN_002BB7C8:
+flags 0xF02, colour 0x80FFFFFF; FUN_004245F0 adds flag 8, wrap): bottom +0x10 = BBoxHeight − 1, right +0x18 =
+BBoxWidth − 1, scale +0x30 / +0x34 = ScaleX / Y, and Alignment 0 / 1 / 2 → flag 1 (centred) / 2 (left) / 4 (right).
+The widget fields: +0x4C / +0x50 position, +0xC0 / +0xC4 width / height, +0xC8 alignment, +0xCC shadow on, +0xD0..DC
+shadow colour (default 0, 0, 0, 0.5), +0xE0 / E4 shadow offset (3, 3), +0xE8 / EC scale.
+
+- Text: vt+0xDC (FUN_004250E0 → FUN_00425160) looks the id up in the string table (the entry's font, `smallspace`
+  for the `FE_*_HELP` texts, and its scale 1.0 / 1.0, offsets 0) into the text object +0x124.
+- Draw (FUN_00424F88, when shown): with the shadow on, first in the shadow colour at the offset, then
+  FUN_002BE880(x, y, text, box) → FUN_002BC8A0. The wrap there: a glyph whose right end (scaled pen + scale · w)
+  reaches the box's right edge starts a new line at the box's left edge (+0x14) + 0.499, from just after the line's
+  last space when there is one (the space is not drawn), else at that glyph. With flags & 0x805 == 0x800 (left)
+  glyphs outside the box are dropped.
+- MenuArcade's select (FUN_0033D2D0 → FUN_0033CF40, offline only, and not while front end +0x90 has its +0x2C4 set)
+  hides the list (vt+0x6C 0, vt+0x9C 0), sets the text by race type (0 `FE_CRUISE_HELP`, 4..6 `FE_UNORDERED_HELP`,
+  7..9 `FE_ORDERED_HELP`, or `FE_LASTMANOUT_HELP` with set-up +0x46 on, 10 / 15 `FE_CTF_HELP`, 13 `FE_TAG_HELP`, 18
+  `FE_FRENZY_HELP`, 19 `FE_LASTMANOUT_HELP`, 20 `FE_PAINT_HELP`, 21 `FE_AUTOCROSS_HELP`, 22 `FE_TRACKRACE_HELP`;
+  other types keep the last text), sets the movie's `showbar` to 0 and shows the box. While it is shown, cross,
+  triangle and select close it (FUN_0033D0C8: `showbar` 1, box hidden, list shown) and other events pass to the
+  base. The deactivation FUN_0033CEE0 hides it.
+
+Ported (`frontend::HelpBox`, `Font::wrap`, 2026-12-08); `--arcade-steps …,s` opens it in a shot.
 
 ## Race options (MenuCustom)
 

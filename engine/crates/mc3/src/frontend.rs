@@ -616,6 +616,56 @@ pub fn car_label(i: usize, car: CarChoice, garage_names: &[String], vehicles: &[
     }
 }
 
+/// A screen's help box (FUN_00424CF8, the text widget class of vtable 0x631E90 on FUN_00424520): tuned from the
+/// screen's `.ui` as `<name>_Help.*` (FUN_00428510 → FUN_00422848; the constructor's values stand where a key is
+/// missing). Drawn by FUN_00424F88 → FUN_002BE880 through its text box (+0x80, FUN_002BB7C8: colour 0x80FFFFFF,
+/// flags 0xF02 | 8 wrap) at (`PosX`, `PosY`) +0x4C / +0x50 in the string's font (`smallspace` for the help texts) at
+/// the string's scale (1.0); FUN_00424A18 sets the box's right edge +0x18 = `BBoxWidth` − 1, its bottom +0x10 =
+/// `BBoxHeight` − 1, its scale from `ScaleX` / `ScaleY` and its alignment from `Alignment` (0 flag 1 centred, 1 flag 2
+/// left, 2 flag 4 right). `EnableShadow` (+0xCC, 0 for MenuArcade) would draw it first in `ShadowColor` at
+/// `ShadowOffsetX` / `Y`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HelpBox {
+    pub x: f32,
+    pub y: f32,
+    pub right: f32,
+    pub align: i32,
+    pub scale: [f32; 2],
+}
+
+impl HelpBox {
+    /// `defaults`: the constructor's (x, y, width) (MenuArcade: 125, 300, 360).
+    pub fn from_ui(ui: &mc3_assets::tune::Tune, name: &str, defaults: (f32, f32, f32)) -> HelpBox {
+        let k = |key: &str| format!("{name}_Help.{key}");
+        HelpBox {
+            x: ui.f32(&k("PosX"), defaults.0),
+            y: ui.f32(&k("PosY"), defaults.1),
+            right: ui.f32(&k("BBoxWidth"), defaults.2) - 1.0,
+            align: ui.f32(&k("Alignment"), 1.0) as i32,
+            scale: [ui.f32(&k("ScaleX"), 1.0), ui.f32(&k("ScaleY"), 1.0)],
+        }
+    }
+}
+
+/// MenuArcade's select (FUN_0033CF40): the help text for the set-up's race type (with Last Man Out on, ordered
+/// races show the Last Man Out text); other types keep the box's text.
+pub fn arcade_help(race_type: i32, last_man_out: bool) -> Option<&'static str> {
+    Some(match race_type {
+        0 => "FE_CRUISE_HELP",
+        4..=6 => "FE_UNORDERED_HELP",
+        7..=9 if last_man_out => "FE_LASTMANOUT_HELP",
+        7..=9 => "FE_ORDERED_HELP",
+        10 | 15 => "FE_CTF_HELP",
+        13 => "FE_TAG_HELP",
+        18 => "FE_FRENZY_HELP",
+        19 => "FE_LASTMANOUT_HELP",
+        20 => "FE_PAINT_HELP",
+        21 => "FE_AUTOCROSS_HELP",
+        22 => "FE_TRACKRACE_HELP",
+        _ => return None,
+    })
+}
+
 /// FUN_0034B980.
 pub fn time_label(t: i32) -> &'static str {
     match t {
@@ -665,6 +715,20 @@ mod tests {
 
     fn labels(c: &MainMenuContext) -> Vec<String> {
         main_menu_items(c).iter().map(|i| i.label.to_string()).collect()
+    }
+
+    #[test]
+    fn help_texts() {
+        assert_eq!(arcade_help(8, false), Some("FE_ORDERED_HELP"));
+        assert_eq!(arcade_help(8, true), Some("FE_LASTMANOUT_HELP"));
+        assert_eq!(arcade_help(12, false), None);
+        let ui = mc3_assets::tune::Tune::parse("ui {
+ MenuArcade_Help.PosX 125
+ MenuArcade_Help.BBoxWidth 302
+}
+");
+        let b = HelpBox::from_ui(&ui, "MenuArcade", (125.0, 300.0, 360.0));
+        assert_eq!((b.x, b.y, b.right, b.align), (125.0, 300.0, 301.0, 1));
     }
 
     #[test]

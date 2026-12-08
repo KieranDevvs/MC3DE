@@ -41,8 +41,7 @@ const BACKSPACE: char = '\u{8}';
 /// A text box's horizontal alignment within its width (box +0x18): flag 4 right, flag 1 centre, else left.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Align {
-    /// Neither flag (no ported text box uses it yet).
-    #[allow(dead_code)]
+    /// Neither flag (the help box, `Alignment` 1).
     Left,
     Centre(f32),
     Right(f32),
@@ -123,6 +122,60 @@ impl Font {
             }
         }
         (width as i32) as f32
+    }
+
+    /// FUN_002BC8A0's wrap (text box flag 8) as line breaks: the pen runs from the box's left edge (+0x14, 0) + 0.499
+    /// at `scale`; a glyph whose right end (pen + scale · w) reaches the box's right edge (+0x18, `right`) starts a new
+    /// line, from just after the line's last space when it has one (that space is dropped), else at the glyph.
+    pub fn wrap(&self, text: &str, scale: f32, right: f32) -> String {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out: Vec<char> = Vec::with_capacity(chars.len());
+        let mut px = 0.499f32;
+        let mut space: Option<usize> = None;
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            let glyph = if c == '\n' || c == ' ' || c == BACKSPACE { None } else { self.glyph(c as u32) };
+            match (c, glyph) {
+                ('\n', _) => {
+                    px = 0.499;
+                    space = None;
+                    out.push(c);
+                }
+                (' ', _) => {
+                    space = Some(out.len());
+                    px += self.space * scale;
+                    out.push(c);
+                }
+                (BACKSPACE, _) => {
+                    px -= (((self.space as i32) / 4) as f32) * scale;
+                    out.push(c);
+                }
+                (_, None) => {
+                    px += self.space * scale;
+                    out.push(c);
+                }
+                (_, Some(g)) => {
+                    if right <= px + scale * g.w {
+                        if let Some(sp) = space.take() {
+                            // Back to the last space: it becomes the break and the line restarts after it.
+                            let back = out.len() - sp - 1;
+                            out.truncate(sp);
+                            out.push('\n');
+                            px = 0.499;
+                            i -= back;
+                            continue;
+                        }
+                        out.push('\n');
+                        px = 0.499;
+                    }
+                    px += (g.w + g.b + self.spacing) * scale;
+                    out.push(c);
+                }
+            }
+            i += 1;
+        }
+        out.into_iter().collect()
     }
 
     /// FUN_002BC8A0 through a text box (+0x50 of a HUD element): each line is placed from the box origin (+4 / +8,

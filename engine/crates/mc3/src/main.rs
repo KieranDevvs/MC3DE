@@ -296,7 +296,11 @@ fn parse_args() -> Result<Args> {
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
             "--arcade" => out.arcade = true,
-            "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| if v == "x" { Ok(usize::MAX) } else { v.parse() }).collect::<Result<_, _>>()?,
+            "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| match v {
+                "x" => Ok(usize::MAX),
+                "s" => Ok(usize::MAX - 1),
+                _ => v.parse(),
+            }).collect::<Result<_, _>>()?,
             "--menu-select" => out.menu_select = value()?.parse()?,
             "--split" => out.split = value()?.parse()?,
             "--players" => out.players = value()?.parse::<usize>()?.clamp(1, 4),
@@ -4705,6 +4709,11 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     if args.arcade {
         let mut a = Arcade::open(args, &game)?;
         for &i in &args.arcade_steps {
+            if i == usize::MAX - 1 {
+                // Select: the help box.
+                a.toggle_help();
+                continue;
+            }
             if i == usize::MAX {
                 // Cross: MenuArcade → MenuCustom → MenuCustomRaceType.
                 if a.custom.is_none() {
@@ -5045,8 +5054,9 @@ fn pause_layers(
     rows: bool,
 ) -> (Vec<mc3_render::ui::UiTriangles>, Vec<mc3_render::ui::Sprite>) {
     let triangles = p.player.as_ref().map(|player| flash_triangles(ui, device, queue, player, &mut p.textures, rect)).unwrap_or_default();
-    let text = match font {
-        Some(font) if rows => pause_text(font, &p.menu, strings, rect),
+    let text = match (font, &p.help) {
+        (Some(font), Some((b, Some(id)))) => help_text(font, b, strings.get(id), rect),
+        (Some(font), _) if rows => pause_text(font, &p.menu, strings, rect),
         _ => Vec::new(),
     };
     (triangles, text)
@@ -5226,7 +5236,10 @@ impl Arcade {
         let mut setup = frontend::ArcadeSetup { city, race_type, race, one_lap: laps == 1, players: 1 };
         setup.validate(&world);
         let title = game.strings.get("CM_Arcade").to_string();
-        let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
+        let mut screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
+        // MenuArcade's constructor: the help box `MenuArcade_Help` at 125, 300, 360 wide.
+        let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, false, args.settings.lang(), "menuarcade.ui")).unwrap_or_default();
+        screen.help = Some((frontend::HelpBox::from_ui(&ui, "MenuArcade", (125.0, 300.0, 360.0)), None));
         let (vehicles, order, car_unlocked) = match &game.career {
             Some((t, u, p)) => (
                 t.vehicles.clone(),
@@ -5309,6 +5322,27 @@ impl Arcade {
             }
         }
         self.rebuild();
+    }
+
+    /// Select on MenuArcade (FUN_0033CF40, offline): the help box with the race type's text, or (shown) closed again
+    /// (FUN_0033D0C8). The movie's `showbar` follows.
+    fn toggle_help(&mut self) {
+        let lmo = self.race_type.is_some_and(|t| t.last_man_out);
+        let id = frontend::arcade_help(self.setup.race_type, lmo);
+        if let Some((_, shown)) = &mut self.screen.help {
+            *shown = match shown {
+                Some(_) => None,
+                None => id.map(str::to_string),
+            };
+            let bar = shown.is_none() as i32;
+            if let Some(p) = &mut self.screen.player {
+                p.set_global("showbar", flash::Value::Int(bar));
+            }
+        }
+    }
+
+    fn help_shown(&self) -> bool {
+        self.screen.help.as_ref().is_some_and(|(_, s)| s.is_some())
     }
 
     /// MenuArcade's cross (FUN_0033E298): the race options reset (time / weather −1, traffic / pedestrians 4) with
@@ -5599,7 +5633,7 @@ impl Paused {
                 p
             });
         let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0 })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None })
     }
 
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
@@ -5629,7 +5663,7 @@ impl Paused {
                 }
                 p
             });
-        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen }
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
@@ -5666,6 +5700,27 @@ impl Paused {
 /// Where a full-frame 2D layer (the HUD frame, the Flash movies) goes in a `w` x `h` window (`hud_aspect`, PC-01).
 fn ui_rect(settings: &settings::Settings, w: f32, h: f32) -> (f32, f32, f32, f32) {
     hud::frame_rect(w, h, settings.hud_aspect.eq_ignore_ascii_case("stretch"))
+}
+
+/// A help box's text (FUN_00424F88 → FUN_002BE880): wrapped at the box's right edge and laid out from (x, y) − 0.5
+/// (FUN_002BC8A0's pen start) in the box's alignment, white (the text box colour 0x80FFFFFF).
+fn help_text(font: &font::Font, b: &frontend::HelpBox, text: &str, (x0, y0, w, h): (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
+    let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
+    let scale = b.scale[0];
+    let align = match b.align {
+        0 => font::Align::Centre(b.right),
+        2 => font::Align::Right(b.right),
+        _ => font::Align::Left,
+    };
+    let mut sprites = Vec::new();
+    font.layout_box(&font.wrap(text, scale, b.right), b.x - 0.5, b.y - 0.5, scale, [1.0; 4], align, Some(&mut sprites));
+    for s in &mut sprites {
+        s.dst[0] = x0 + s.dst[0] * fx;
+        s.dst[2] *= fx;
+        s.dst[1] = y0 + s.dst[1] * fy;
+        s.dst[3] *= fy;
+    }
+    sprites
 }
 
 fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Strings, (x0, y0, w, h): (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
@@ -5754,6 +5809,9 @@ struct Paused {
     front_end: bool,
     /// The front-end movie's `MenuOptionScreen` the screen keeps (3 for the main menu, 1 for arcade).
     option_screen: i32,
+    /// The screen's help box and, while it is shown, its string id: the list is hidden and the movie's `showbar` is
+    /// 0 (FUN_0033CF40; FUN_0033D0C8 puts both back).
+    help: Option<(frontend::HelpBox, Option<String>)>,
 }
 
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
@@ -6202,6 +6260,20 @@ impl App {
     /// MenuCustom is ported the race loads straight away).
     fn update_arcade(&mut self, pressed: u32, dt: f32) {
         let Some(a) = self.title.as_mut().and_then(|t| t.arcade.as_mut()) else { return };
+        // MenuArcade's events (FUN_0033D2D0): with the help box shown cross, triangle and select close it and
+        // nothing else reaches the list; select opens it on MenuArcade only.
+        if a.help_shown() {
+            if pressed & (0x40 | 0x10 | 0x100) != 0 {
+                a.toggle_help();
+            }
+            a.screen.step(dt, 0);
+            return;
+        }
+        if pressed & 0x100 != 0 && a.custom.is_none() {
+            a.toggle_help();
+            a.screen.step(dt, 0);
+            return;
+        }
         if pressed & 0x1000 != 0 {
             a.screen.menu.up();
         }
