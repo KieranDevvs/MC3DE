@@ -201,6 +201,9 @@ struct Args {
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
     /// space), as --save-select.
     name_keyboard: Option<String>,
+    /// `--cheat-codes TEXT` (with --main-menu --options and --shot): MenuCheats (screen 0x32) with TEXT typed and,
+    /// when not empty, accepted (`_` types a space).
+    cheat_codes: Option<String>,
     menu_select: u32,
     /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
     /// when missing).
@@ -283,6 +286,7 @@ fn parse_args() -> Result<Args> {
         language_select: false,
         save_select: false,
         name_keyboard: None,
+        cheat_codes: None,
         menu_select: 0,
         career: None,
         profile: None,
@@ -347,6 +351,7 @@ fn parse_args() -> Result<Args> {
             "--language-select" => out.language_select = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
+            "--cheat-codes" => out.cheat_codes = Some(value()?),
             "--career" => out.career = Some(false),
             "--profile" => out.profile = Some(value()?),
             "--tokyo" => out.career = Some(true),
@@ -1112,6 +1117,41 @@ const TIMES: [&str; 3] = ["dawn", "dusk", "midnight"];
 const WEATHERS: [&str; 3] = ["clear", "cloudy", "rainy"];
 
 impl Game {
+    /// A matched cheat code's effects (FUN_0034A4B0's branches, cheats.md), with a note for the ones the engine does
+    /// not show yet.
+    fn apply_cheat(&mut self, c: cheats::Cheat) -> Option<&'static str> {
+        self.cheats.apply(c);
+        match c {
+            // FUN_002D2CC8 reads the flag on every contact.
+            cheats::Cheat::OnTheRoad => {
+                if let Some(car) = &mut self.car {
+                    car.no_damage = true;
+                }
+                None
+            }
+            // The vehicle setup (0x51038C → FUN_0050FC20) picks and loads the ability; a loaded car takes it at once
+            // by loading it again.
+            cheats::Cheat::ForceAbility(_) | cheats::Cheat::HyperAgro => {
+                if let Some(path) = self.car_path.clone() {
+                    self.ability = load_ability(self.tune_dir.as_deref(), &path, &self.cheats, self.local_controls.is_empty());
+                }
+                None
+            }
+            // The profile's money (+0xAC0): − 1 while above 0, + 1 while at most 99999.
+            cheats::Cheat::Money(d) => match &mut self.save {
+                Some(s) => {
+                    if (d < 0 && s.money > 0) || (d > 0 && s.money <= 99_999) {
+                        s.money += d;
+                    }
+                    None
+                }
+                None => Some("no profile loaded: the money cheat has nothing to change"),
+            },
+            cheats::Cheat::Unlock => None,
+            _ => Some("no engine effect yet (cheats.md)"),
+        }
+    }
+
     fn load(args: &Args) -> Result<Game> {
         let t = Instant::now();
         let city = Scene::load(&args.scene)?;
@@ -4872,6 +4912,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         over = keyboard_sprites(&nk, &(chat, tex, (tw as f32, th as f32)), Some(&heading), &game.strings, rect);
     }
     if args.main_menu || args.save_select {
+        let mut cheat_kb: Option<NameKeyboard> = None;
         let tune = game.tune_dir.clone().context("--main-menu needs the tune folder")?;
         let mut menu = if args.save_select {
             Paused::save_select(std::path::Path::new(&tune), args.settings.lang(), &save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default())
@@ -4898,6 +4939,25 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.hud_options {
                 menu = Paused::hud_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if let Some(typed) = &args.cheat_codes {
+                let tune = std::path::Path::new(&tune);
+                menu = Paused::cheat_codes(tune, args.settings.lang(), &game.strings);
+                let mut nk = NameKeyboard::for_cheats(tune, args.settings.lang());
+                for c in typed.chars() {
+                    nk.kb.typed(if c == '_' { ' ' } else { c });
+                }
+                if !typed.is_empty() {
+                    let found = cheats::lookup(nk.kb.text.trim_matches(' '));
+                    println!("cheat codes: {:?} -> {found:?}", nk.kb.text);
+                    if found.is_some() {
+                        nk.kb.set_text("");
+                    }
+                    if let Some((_, shown)) = &mut menu.help {
+                        *shown = Some(frontend::cheat_message(found.is_some()).0.to_string());
+                    }
+                }
+                cheat_kb = Some(nk);
+            }
         }
         if args.confirm {
             match menu.menu.action().and_then(frontend::confirm_prompt) {
@@ -4912,7 +4972,14 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
-        (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut menu, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
+        let rect = ui_rect(&args.settings, w as f32, h as f32);
+        (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut menu, Some(&font), &game.strings, rect, cheat_kb.is_none());
+        if let Some(nk) = &cheat_kb {
+            let assets = keyboard_assets(&mut ui, &device, &queue, &game.scene_dir, std::path::Path::new(&tune))?;
+            let mut s = keyboard_sprites(nk, &assets, Some(&font), &game.strings, rect);
+            s.append(&mut over);
+            over = s;
+        }
     }
     let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &split_views(&mut game, args.split, w as f32 / h as f32), Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
     let path = args.shot.as_deref().unwrap();
@@ -5297,6 +5364,8 @@ struct Title {
     kb: Option<NameKeyboard>,
     /// The keyboard's `chat` font and `ui_keyboardparts` texture, loaded with its first use.
     kb_assets: Option<(font::Font, mc3_render::ui::UiTexture, (f32, f32))>,
+    /// MenuCheats' message countdown (+0x124): 3 s after a match, 1 s after none.
+    cheat_timer: f32,
     /// The main menu once a save (or none) was chosen.
     menu: Option<Paused>,
     /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
@@ -5328,7 +5397,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5381,6 +5450,42 @@ impl NameKeyboard {
         let look = keyboard::Look::from_tune(&load("chatkeyboard.ui")).save_select((menu.f32("KeyboardPosX", 125.0), menu.f32("KeyboardPosY", 200.0)));
         NameKeyboard { kb, look, heading: "KB_EnterSaveName".into(), heading_pos: (menu.f32("KeyboardTitlePosX", 65.0), menu.f32("KeyboardTitlePosY", 140.0)) }
     }
+
+    /// The keyboard as MenuCheats' activation (FUN_0034A130) sets it: the same keyboard object (front end +0x128,
+    /// FUN_00341DA8's flags 0x66) with the punctuation keys on (+0x54 = 0), the text cleared (FUN_00584438), at most
+    /// 24 characters (FUN_005861F8(0x18)), shift allowed (+0x52 = 1), the heading `KB_EnterCheat`, textLeft −12,
+    /// textTop −15, keySpace 30, textScale 1.1, the character alpha 0.8 and the key colour 0.6 grey, at
+    /// `menucheats.ui`'s `KeyboardPosX` / `Y` and `KeyboardTitlePosX` / `Y` (vt+0xEC, FUN_00380D18). +0x53 = 1 lets R2
+    /// open the side column (`KB_Set` etc.), which the engine's keyboard does not build.
+    fn for_cheats(tune: &std::path::Path, lang: &'static str) -> NameKeyboard {
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("keyboard: {e:#}")).unwrap_or_default();
+        let menu = load("menucheats.ui");
+        let mut kb = keyboard::Keyboard::new(10, 0x78, keyboard::DIGITS | keyboard::LETTERS | keyboard::PUNCT_C | keyboard::SIDE);
+        kb.no_punct = false;
+        kb.shift_enabled = true;
+        kb.set_max_len(24);
+        kb.reset();
+        kb.set_text("");
+        let mut look = keyboard::Look::from_tune(&load("chatkeyboard.ui")).save_select((menu.f32("KeyboardPosX", 125.0), menu.f32("KeyboardPosY", 150.0)));
+        look.text_left = -12.0;
+        look.text_top = -15.0;
+        NameKeyboard { kb, look, heading: "KB_EnterCheat".into(), heading_pos: (menu.f32("KeyboardTitlePosX", 60.0), menu.f32("KeyboardTitlePosY", 95.0)) }
+    }
+}
+
+/// The keyboard's font (`chat`) and key texture (`ui_keyboardparts`), loaded when a keyboard first opens.
+fn keyboard_assets(
+    ui: &mut mc3_render::ui::UiLayer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    scene_dir: &std::path::Path,
+    tune: &std::path::Path,
+) -> anyhow::Result<(font::Font, mc3_render::ui::UiTexture, (f32, f32))> {
+    let chat = font::Font::load(ui, device, queue, &scene_dir.join("strings").join("fonts"), "chat")?;
+    let png = tune.parent().and_then(|a| a.parent()).context("no out folder")?.join("png").join("texture").join("ui_keyboardparts.png");
+    let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+    let (w, h) = img.dimensions();
+    Ok((chat, ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)))
 }
 
 /// The keyboard's sprites in the frame (FUN_00585290 with FUN_00584970 per key, then the heading FUN_00581550), in
@@ -6030,6 +6135,22 @@ impl Paused {
         if let Some(player) = &mut p.player {
             player.set_global("Showcredits", flash::Value::Int(0));
         }
+        p
+    }
+
+    /// MenuCheats (screen 0x32, FUN_00349F40, vtable 0x628B98) in the front end: no lines (FUN_0034AA10, list title
+    /// `Cheat Codes`) on `bg_options` with `MenuOptionScreen` 5, `KeyboardShown` 1 (the update repeats it), the
+    /// heading `CM_Cheat_Codes` and `txtR2Prompt` = `Cheat_R2Prompt` (the activation FUN_0034A130). Its message box
+    /// (+0x120, the text widget `Help`, FUN_00424CF8) is placed by the constructor at (80, 165), 360 × 600, scale 1.2,
+    /// alignment 0 (centred; vt+0xC4 sets +0xC8), hidden; the screen's tune (MenuSimple's FUN_003810A0) does not tune it.
+    fn cheat_codes(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings) -> Paused {
+        let mut p = Paused::front_end_screen(tune, lang, "menucheats.ui", "bg_options", Vec::new(), frontend::CHEATS_OPTION_SCREEN, Some(strings.get("CM_Cheat_Codes")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+            player.set_global("KeyboardShown", flash::Value::Int(1));
+            player.set_global("txtR2Prompt", flash::Value::Str(strings.get("Cheat_R2Prompt").to_string()));
+        }
+        p.help = Some((frontend::CHEATS_MESSAGE, None));
         p
     }
 
@@ -6740,7 +6861,17 @@ impl App {
             }
             (_, _) if t.options_link.is_some() => {
                 let o = t.options_link.as_mut().unwrap();
-                pause_layers(&mut g.ui, &g.device, &g.queue, o, self.pause_font.as_ref(), &self.game.strings, rect, true)
+                let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, o, self.pause_font.as_ref(), &self.game.strings, rect, t.kb.is_none());
+                match (&mut t.kb, &t.kb_assets) {
+                    // MenuCheats: the keyboard, then its message box over it.
+                    (Some(nk), Some(assets)) => {
+                        nk.kb.step_blink();
+                        let mut s = keyboard_sprites(nk, assets, self.pause_font.as_ref(), &self.game.strings, rect);
+                        s.extend(rows);
+                        (tri, s)
+                    }
+                    _ => (tri, rows),
+                }
             }
             (_, _) if t.options.is_some() => {
                 let o = t.options.as_mut().unwrap();
@@ -6817,6 +6948,10 @@ impl App {
     /// One MenuGeneral update (MenuSimple's events FUN_003802C0): up / down move, triangle goes back to the main menu
     /// (FUN_0033A270(0)), cross on an entry switches to its screen (FUN_00339D58), none of which is ported yet.
     fn update_options(&mut self, pressed: u32, dt: f32) {
+        if self.title.as_ref().is_some_and(|t| t.kb.is_some() && t.options_link.is_some()) {
+            self.update_cheat_codes(pressed, dt);
+            return;
+        }
         if let Some(a) = self.title.as_mut().and_then(|t| t.options_link.as_mut()) {
             // MenuAudio / MenuHud (MenuSimple's events): up / down move, left / right step the line's option (the
             // callbacks FUN_00384278 etc. / FUN_003522E8 etc.), triangle goes back to the options screen (the settings
@@ -6923,6 +7058,7 @@ impl App {
                         t.options_link = Some(Paused::game_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
                     }
                 }
+                Some(pause::Action::Screen(0x32)) => self.open_cheat_codes(),
                 Some(pause::Action::Screen(8)) => {
                     log::info!("options: HUD");
                     let lang = self.args.settings.lang();
@@ -6931,6 +7067,80 @@ impl App {
                     }
                 }
                 a => log::info!("options: {a:?} is not ported yet"),
+            }
+        }
+    }
+
+    /// MenuGeneral's `CM_Cheat_Codes` (FUN_00339D58(0x32)): MenuCheats with the on-screen keyboard.
+    fn open_cheat_codes(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let tune = std::path::PathBuf::from(tune);
+        let lang = self.args.settings.lang();
+        log::info!("options: cheat codes");
+        let Some(t) = &mut self.title else { return };
+        if t.kb_assets.is_none() {
+            if let Some(g) = &mut self.gfx {
+                t.kb_assets = keyboard_assets(&mut g.ui, &g.device, &g.queue, &self.game.scene_dir, &tune).map_err(|e| log::warn!("keyboard: {e:#}")).ok();
+            }
+        }
+        t.options_link = Some(Paused::cheat_codes(&tune, lang, &self.game.strings));
+        t.kb = Some(NameKeyboard::for_cheats(&tune, lang));
+        t.cheat_timer = 0.0;
+    }
+
+    /// One MenuCheats update (FUN_0034A7A0, events FUN_0034A738): the keyboard takes the pad and typed characters;
+    /// an accepted text (trimmed, FUN_00586110) goes to FUN_0034A4B0 (cheats::lookup), a match applies its effect,
+    /// clears the text and shows `CC_OK` for 3 s, none shows `Sorry` for 1 s; the keyboard's cancel clears the text
+    /// and stays; the message hides once its time has run out; triangle (−0x3FFFF447) goes back to the options
+    /// screen (FUN_0033A270; the deactivation FUN_0034A3A0 hides the keyboard and the message).
+    fn update_cheat_codes(&mut self, pressed: u32, dt: f32) {
+        let typed: Vec<char> = std::mem::take(&mut self.typed);
+        let Some(t) = &mut self.title else { return };
+        let (Some(nk), Some(a)) = (&mut t.kb, &mut t.options_link) else { return };
+        a.step(dt, 0);
+        if pressed & 0x10 != 0 {
+            t.kb = None;
+            t.options_link = None;
+            t.prev_pad = u32::MAX;
+            return;
+        }
+        nk.kb.step_warning(dt);
+        nk.kb.pad(pressed);
+        for c in typed {
+            nk.kb.typed(c);
+        }
+        let mut entered = None;
+        if nk.kb.accepted {
+            nk.kb.accepted = false;
+            entered = Some(nk.kb.text.trim_matches(' ').to_string());
+        } else if nk.kb.cancelled {
+            nk.kb.set_text("");
+            nk.kb.cancelled = false;
+        }
+        if let Some(text) = entered {
+            let found = cheats::lookup(&text);
+            if found.is_some() {
+                nk.kb.set_text("");
+            }
+            let (id, secs) = frontend::cheat_message(found.is_some());
+            log::info!("cheat codes: {text:?} -> {found:?}");
+            if let Some((_, shown)) = &mut a.help {
+                *shown = Some(id.to_string());
+            }
+            t.cheat_timer = secs;
+            if let Some(c) = found {
+                if let Some(note) = self.game.apply_cheat(c) {
+                    log::info!("cheat codes: {note}");
+                }
+            }
+        }
+        let Some(t) = &mut self.title else { return };
+        let Some(a) = &mut t.options_link else { return };
+        if let Some((_, shown)) = &mut a.help {
+            if t.cheat_timer <= 0.0 {
+                *shown = None;
+            } else if shown.is_some() {
+                t.cheat_timer -= dt;
             }
         }
     }
@@ -7181,14 +7391,7 @@ impl App {
         let Some(t) = &mut self.title else { return };
         if t.kb_assets.is_none() {
             if let Some(g) = &mut self.gfx {
-                let fonts = self.game.scene_dir.join("strings").join("fonts");
-                let png = tune.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture").join("ui_keyboardparts.png")).unwrap_or_default();
-                let assets = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "chat").and_then(|f| {
-                    let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
-                    let (w, h) = img.dimensions();
-                    Ok((f, g.ui.add_texture(&g.device, &g.queue, w, h, &img), (w as f32, h as f32)))
-                });
-                t.kb_assets = assets.map_err(|e| log::warn!("keyboard: {e:#}")).ok();
+                t.kb_assets = keyboard_assets(&mut g.ui, &g.device, &g.queue, &self.game.scene_dir, &tune).map_err(|e| log::warn!("keyboard: {e:#}")).ok();
             }
         }
         log::info!("save game select: name keyboard");
@@ -7541,24 +7744,9 @@ impl App {
                     self.console.print("no such code");
                     return;
                 };
-                self.game.cheats.apply(c);
                 self.console.print(format!("cheat: {c:?}"));
-                match c {
-                    // FUN_002D2CC8 reads the flag on every contact.
-                    cheats::Cheat::OnTheRoad => {
-                        if let Some(car) = &mut self.game.car {
-                            car.no_damage = true;
-                        }
-                    }
-                    // The vehicle setup (0x51038C → FUN_0050FC20) picks and loads the ability; the console applies
-                    // it at once by loading it again.
-                    cheats::Cheat::ForceAbility(_) | cheats::Cheat::HyperAgro => {
-                        if let Some(path) = self.game.car_path.clone() {
-                            self.game.ability = load_ability(self.game.tune_dir.as_deref(), &path, &self.game.cheats, self.game.local_controls.is_empty());
-                        }
-                    }
-                    cheats::Cheat::Money(_) => self.console.print("no profile money yet (S-01)"),
-                    _ => self.console.print("no engine effect yet (cheats.md)"),
+                if let Some(note) = self.game.apply_cheat(c) {
+                    self.console.print(note);
                 }
             }
         }

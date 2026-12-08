@@ -2474,7 +2474,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
       Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that the screens set to 1 / 2 and
       that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68);
-      from G-12: the options screen's `CM_Cheat_Codes` entry (the console's `cheat <code>` stands in)
+      from G-12: the options screen's `CM_Cheat_Codes` entry (ported 2026-12-08 as MenuCheats, S-04; the console's
+      `cheat <code>` stays)
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
       layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); Career / Tokyo
       open MenuCareer and Arcade MenuArcade, Options MenuGeneral (screen 7, `frontend::options_items`; its linked
@@ -2582,9 +2583,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       in the air), the hill camera (`hill_camera`, kept; its +0x1B0 / +0x1B4 term is not ported) and the camera
       shake (`camera_shake`: the camFX). `CM_LanguageSelect` opens MenuLanguage (screen 0x3B,
       `Paused::language_select`): cross on a language saves `language`, reloads the strings and rebuilds the main
-      menu and options screens in it (the boot-time language select, DAT_00617BA8, is not ported). The controller,
-      cheats and credits screens are open; frontend.md "Audio options (MenuAudio)" /
-      "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)" / "Language select (MenuLanguage)")
+      menu and options screens in it (the boot-time language select, DAT_00617BA8, is not ported). `CM_Cheat_Codes`
+      opens MenuCheats (screen 0x32, `Paused::cheat_codes` with `NameKeyboard::for_cheats`): the on-screen keyboard
+      (24 characters, punctuation and shift on), an accepted text checked by FUN_0034A4B0 (`cheats::lookup`), a
+      match applied (`Game::apply_cheat`; the money codes change the loaded profile's money) with `CC_OK` for 3 s,
+      no match `Sorry` for 1 s (the message box at 80, 165, scale 1.2, centred); the R2 hot-key column is not built.
+      The controller and credits screens are open; frontend.md "Audio options (MenuAudio)" /
+      "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)" / "Language select
+      (MenuLanguage)" / "Cheat codes (MenuCheats)")
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)

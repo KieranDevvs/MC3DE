@@ -502,6 +502,37 @@ Ported (`frontend::language_items`, `Paused::language_select`, `choose_language`
 `language` setting, reloads the strings and rebuilds the main menu and options screens; the boot-time select is not
 ported. `mc3 <scene> --main-menu --options --language-select --shot x.png`.
 
+## Cheat codes (MenuCheats)
+
+Screen 0x32 (`MenuCheats`, FUN_00349F40 on MenuSimple, vtable 0x628B98; background 7, `bg_options`). Overrides:
+events vt+0x1C FUN_0034A738, update vt+0x24 FUN_0034A7A0, tune FUN_0034A9F0 (MenuSimple's FUN_003810A0), init
+FUN_0034A110, activation vt+0xDC FUN_0034A130, deactivation FUN_0034A3A0, items vt+0xE4 FUN_0034AA10 (no lines;
+list title `Cheat Codes`).
+
+- Constructor: the message box +0x120 is a text widget named `Help` (FUN_00424CF8, the help box class) at (80, 165)
+  (vt+0x94), 360 × 600 (vt+0xB4), scale 1.2 × 1.2 (FUN_004249E8), alignment 0, centred (vt+0xC4 → +0xC8), shown (vt+0x6C(1)) with no text; +0x124 is its countdown, 1.0 at construction
+  (so the empty box hides after the first second up). The keyboard positions +0x84..+0x8A are 125,
+  150, 60, 95, which `menucheats.ui` repeats (`KeyboardPosX` / `Y`, `KeyboardTitlePosX` / `Y`).
+- Activation: on the shared keyboard (front end +0x128) the punctuation keys on (+0x54 = 0) and the text cleared
+  (FUN_00584438), the keyboard shown (FUN_00339090), MenuSimple's activation and the items; with the front-end movie:
+  textTop −15, textLeft −12, keySpace 30, textScale 1.1, the character alpha 0.8, the key colour 0.6 grey, at most 24
+  characters (FUN_005861F8(0x18)), shift allowed (+0x52 = 1), R2's side column allowed (+0x53 = 1), the keyboard's
+  position (vt+0xEC), the heading `KB_EnterCheat` (front end +0x124 +0xC4), `MenuOptionScreen` 5 and
+  `KeyboardShown` 1; then the screen heading `CM_Cheat_Codes`, `txtR2Prompt` = `Cheat_R2Prompt` ("Hotkeys") and
+  the MenuSimple widget +0xFC hidden (the deactivation shows it again).
+- Update: `KeyboardShown` 1 and `txtR2Prompt` each frame. An accepted text (+0x4B; trimmed by FUN_00586110) goes to
+  FUN_0034A4B0 (cheats.md): no match (0) shows `Sorry` ("Invalid Code") for 1 s; a match (−1) clears the text and
+  shows `CC_OK` ("Cheat Code Accepted") for 3 s (any other result would go to FUN_00343EB0, which FUN_0034A4B0 never
+  returns). The keyboard's cancel (+0x4C) clears the text. While the box is shown its countdown runs down by the
+  frame time; at 0 it hides. Both strings use `smallspace` at 1.0 (mcstrings01).
+- Events: triangle (−0x3FFFF447) goes back (FUN_0033A270) unless the front end's screen is 0x13. The deactivation
+  sets `KeyboardShown` 0, hides the box and the keyboard.
+
+Ported (`Paused::cheat_codes`, `NameKeyboard::for_cheats`, `update_cheat_codes`, `Game::apply_cheat`, 2026-12-08):
+the keyboard's R2 side column is not built (frontend.md "Keyboard"); the box is drawn over the keyboard (their draw
+order is not traced). `mc3 <scene> --main-menu --options --cheat-codes roadtrip --shot x.png` types and accepts the
+text.
+
 ## Camera options (MenuCamera)
 
 Screen 0x3C (`MenuCamera` on MenuSimple): activation FUN_00348398, update FUN_003487B8 (`MenuOptionScreen` 4, the

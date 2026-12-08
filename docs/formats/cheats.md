@@ -3,7 +3,8 @@
 The options screen `CM_Cheat_Codes` (FUN_0034A7A0) shows the on-screen keyboard (`KeyboardShown`, `txtR2Prompt`) and
 passes the entered text to **FUN_0034A4B0**. That function encodes the text with FUN_0034A438 and compares the
 result (FUN_00432EC8, `strcmp`) with sixteen encoded strings at 0x653ADC..0x653B63. A match returns −1 (accepted),
-no match 0.
+no match 0. The screen is ported (frontend.md "Cheat codes (MenuCheats)"); the debug console's `cheat <code>` also
+applies a code.
 
 ## Encoding (FUN_0034A438)
 

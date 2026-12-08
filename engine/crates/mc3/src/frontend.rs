@@ -196,6 +196,19 @@ pub fn step_sound_mode(mode: usize, dir: i32) -> usize {
 /// MenuLanguage's `MenuOptionScreen` (its update FUN_003537E0 also sets `ShowPrompt` 1).
 pub const LANGUAGE_OPTION_SCREEN: i32 = 6;
 
+/// MenuCheats (screen 0x32) on `bg_options`: `MenuOptionScreen` 5 (the activation FUN_0034A130).
+pub const CHEATS_OPTION_SCREEN: i32 = 5;
+
+/// MenuCheats' message box (+0x120, the constructor FUN_00349F40): the text widget at (80, 165), 360 wide (the box's
+/// right edge 359), scale 1.2, alignment 0 (centred).
+pub const CHEATS_MESSAGE: HelpBox = HelpBox { x: 80.0, y: 165.0, right: 359.0, align: 0, scale: [1.2, 1.2] };
+
+/// MenuCheats' update (FUN_0034A7A0) on an accepted text: FUN_0034A4B0's verdict as the message box's text and how
+/// long it shows (a match clears the text and shows `CC_OK` for 3 s; no match shows `Sorry` for 1 s).
+pub fn cheat_message(matched: bool) -> (&'static str, f32) {
+    if matched { ("CC_OK", 3.0) } else { ("Sorry", 1.0) }
+}
+
 /// The language codes by slot (the table 0x616070, FUN_002BDCB8), the order of MenuLanguage's lines.
 pub const LANGUAGES: [&str; 5] = ["en", "es", "fr", "de", "it"];
 
@@ -1098,6 +1111,13 @@ mod tests {
         let v = options_items(true);
         assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
         assert_eq!(options_items(false).len(), 7);
+    }
+
+    #[test]
+    fn cheat_messages() {
+        assert_eq!(cheat_message(true), ("CC_OK", 3.0));
+        assert_eq!(cheat_message(false), ("Sorry", 1.0));
+        assert_eq!((CHEATS_MESSAGE.x, CHEATS_MESSAGE.y, CHEATS_MESSAGE.right, CHEATS_MESSAGE.align), (80.0, 165.0, 359.0, 0));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Cheat codes (G-12, cheats.md): the options screen `CM_Cheat_Codes` passes the entered text to FUN_0034A4B0, which
 //! encodes it with FUN_0034A438 and compares it with sixteen stored strings (0x653ADC..0x653B63). The engine takes
-//! the text from the debug console (`cheat <code>`) until the front end is ported.
+//! the text from MenuCheats (screen 0x32, `update_cheat_codes`) or the debug console (`cheat <code>`).
 
 use crate::ability::Kind;
 
