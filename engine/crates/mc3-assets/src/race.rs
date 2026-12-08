@@ -1161,17 +1161,24 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
     let mut info = info.iter();
     let mut races = Vec::new();
     for r in loc.iter().filter(|n| n.key.eq_ignore_ascii_case("Race")) {
-        let name = r.child("name").and_then(|n| n.args.first().cloned()).unwrap_or_default();
+        let name = r.children.first().and_then(|n| n.args.first().cloned()).unwrap_or_default();
         let b = info.next();
         let word = |k: &str| b.and_then(|b| b.child(k)).and_then(|n| n.args.first().cloned());
         let start = b.and_then(|b| b.child("StartBeaconPosition")).map(|n| n.floats()).filter(|v| v.len() >= 3);
+        // FUN_004B7BE8 reads `Name` first, then `DifficultyModifier`, `VehicleDemand` and `Purpose` each only when it
+        // is the next key, in that order, and skips the rest of the block (FUN_00434440): a key after a later one is
+        // ignored (two Detroit races put `Purpose` before their `VehicleDemand`).
+        let mut rest = r.children.iter().skip(1).peekable();
+        let mut next = |k: &str| rest.next_if(|n| n.key.eq_ignore_ascii_case(k));
+        let modifier = next("DifficultyModifier");
+        let demand_key = next("VehicleDemand");
+        let purpose_key = next("Purpose");
         // A preset name keeps the record's values when unknown; a block reads its three keys.
-        let demand = r.child("VehicleDemand").and_then(|n| match n.args.first() {
+        let demand = demand_key.and_then(|n| match n.args.first() {
             Some(a) => vehicle_demand_preset(a),
             None => triple(n, ["Acceleration", "TopSpeed", "Handling"]),
         });
-        let purpose = r
-            .child("Purpose")
+        let purpose = purpose_key
             .and_then(|n| match n.args.first() {
                 Some(a) => purpose_preset(a),
                 None => triple(n, ["Hookman", "SideQuest", "Filler"]),
@@ -1185,7 +1192,7 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
             laps: word("NumLaps").and_then(|s| s.parse().ok()).unwrap_or(1),
             opponents: word("OpponentCount").and_then(|s| s.parse().ok()).unwrap_or(0),
             start: start.map_or([50.0, 0.0, 0.0], |v| [v[0], v[1], v[2]]),
-            difficulty_modifier: r.child("DifficultyModifier").and_then(|n| n.args.first()).and_then(|a| a.parse().ok()).unwrap_or(1.0),
+            difficulty_modifier: modifier.and_then(|n| n.args.first()).and_then(|a| a.parse().ok()).unwrap_or(1.0),
             vehicle_demand: demand,
             purpose,
             cutscene_mask: word("CutSceneBitMask").and_then(|s| s.parse::<i32>().ok()).unwrap_or(0) as u8,
@@ -1310,6 +1317,32 @@ CareerOrder
     }
 
     #[test]
+    fn loc_keys_are_read_in_the_game_order() {
+        let loc = "Race
+{
+	name	a
+	DifficultyModifier 2
+	VehicleDemand	accel
+	Purpose	Filler_Only
+}
+Race
+{
+	name	b
+	VehicleDemand
+	{
+		Acceleration 0.6
+		TopSpeed 0.5
+		Handling 0.6
+	}
+	DifficultyModifier 2
+}
+";
+        let (_, r) = super::parse_loc(loc, "").unwrap();
+        assert_eq!((r[0].difficulty_modifier, r[0].vehicle_demand, r[0].purpose), (2.0, Some([1.0, 0.7, 0.6]), [0.0, 0.0, 1.0]));
+        assert_eq!((r[1].difficulty_modifier, r[1].vehicle_demand), (1.0, Some([0.6, 0.5, 0.6])));
+    }
+
+    #[test]
     fn loc_pairs_names_with_locinf_blocks() {
         let loc = "City sd\nRace\n{\n\tname\tordered/easy/a\n\tPurpose\tHookman_Only\n\tVehicleDemand\taccel\n}\nRace\n{\n\tname\tcircuit/easy/b\n\tDifficultyModifier 1.5\n\tPurpose\n\t{\n\t\tHookman 0.5\n\t\tSideQuest 0\n\t\tFiller 1\n\t}\n}\n";
         let info = "ordered/easy/a\n{\n\tTime\tdawn\n\tWeather\tclear\n\tRaceType\tcp_ordered\n\tNonCopetitorCarTypes 0\n\t{\n\t}\n}\nx\n{\n\tRaceType\ttag\n\tNumLaps\t3\n}\n";
@@ -1318,7 +1351,8 @@ CareerOrder
         assert_eq!(r.len(), 2);
         assert_eq!((r[0].name.as_str(), r[0].race_type.as_str(), r[0].laps, r[0].time.as_deref()), ("ordered/easy/a", "cp_ordered", 1, Some("dawn")));
         assert_eq!((r[1].name.as_str(), r[1].race_type.as_str(), r[1].laps, r[1].time.as_deref()), ("circuit/easy/b", "tag", 3, None));
-        assert_eq!((r[0].purpose, r[0].vehicle_demand, r[0].start, r[0].difficulty_modifier), ([1.0, 0.0, 0.0], Some([1.0, 0.7, 0.6]), [50.0, 0.0, 0.0], 1.0));
+        // `VehicleDemand` after `Purpose` is past its turn: ignored, as the game's reader does.
+        assert_eq!((r[0].purpose, r[0].vehicle_demand, r[0].start, r[0].difficulty_modifier), ([1.0, 0.0, 0.0], None, [50.0, 0.0, 0.0], 1.0));
         assert_eq!((r[1].purpose, r[1].vehicle_demand, r[1].difficulty_modifier, r[1].opponents), ([0.5, 0.0, 1.0], None, 1.5, 0));
     }
 }

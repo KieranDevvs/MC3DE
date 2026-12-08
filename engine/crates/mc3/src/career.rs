@@ -84,6 +84,11 @@ pub struct Tables {
     pub vehicle_recs: Vec<VehicleRec>,
 }
 
+/// The heap's fill for new allocations (FUN_003AFDF0 → FUN_0042E6A0 with the word DAT_00618D38 = 0xCDCDCDCD): the
+/// bytes a race record keeps where nothing writes them (read live in PCSX2: every race without `VehicleDemand` has
+/// CD CD CD).
+pub const FILL: u8 = 0xCD;
+
 /// A city race record's fields the career reads (FUN_004B9A08 / FUN_004B7BE8 / FUN_004B8148; locations.md).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RaceRec {
@@ -97,8 +102,8 @@ pub struct RaceRec {
     pub start: [f32; 3],
     /// +0x20 `DifficultyModifier`.
     pub difficulty_modifier: f32,
-    /// +0x24..+0x26 `VehicleDemand` (value × 255, truncated; FUN_004B9CE8..). Races without the key keep the record
-    /// array's allocation bytes (GU-84; 0 here).
+    /// +0x24..+0x26 `VehicleDemand` (value × 255, truncated; FUN_004B9CE8..). The constructor leaves them, so races
+    /// without the key keep the allocator's debug fill [`FILL`] (GU-84).
     pub demand: [u8; 3],
     /// +0x27 `CutSceneBitMask`.
     pub cutscene_mask: u8,
@@ -851,7 +856,7 @@ fn race_rec(r: &mc3_assets::race::LocRace, vehicles: &[String]) -> RaceRec {
         opponents: r.opponents as i8,
         start: r.start,
         difficulty_modifier: r.difficulty_modifier,
-        demand: r.vehicle_demand.map_or([0; 3], |d| d.map(|v| (v * 255.0) as i32 as u8)),
+        demand: r.vehicle_demand.map_or([FILL; 3], |d| d.map(|v| (v * 255.0) as i32 as u8)),
         cutscene_mask: r.cutscene_mask,
         cars,
         purpose,

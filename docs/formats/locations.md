@@ -20,7 +20,13 @@ name pointer at +0x00); then, in order:
    +0x24, constructor FUN_004B9A08). Optional keys: `DifficultyModifier f` → +0x20; `VehicleDemand` either a
    preset name or `{ Acceleration f TopSpe(ed) f Handling f }` → bytes +0x24 / +0x25 / +0x26 (value × 255,
    FUN_004B9CE8 / D28 / D68); `Purpose` either a preset name or `{ Hookman f SideQuest f Filler f }` → three
-   weights at +0x2C.. (FUN_004B9DD0 / E20 / E70). Then **the next `.locinf` block is read into the same record**
+   weights at +0x2C.. (FUN_004B9DD0 / E20 / E70). The optional keys are taken **only in that order**, each when it
+   is the next token (FUN_00434160), and the rest of the block is skipped (FUN_00434440): a key written after a
+   later one is ignored. Six shipped races put `DifficultyModifier` after `Purpose` (4 Atlanta, 1 San Diego, 1
+   Detroit; they keep 1.0) and two Detroit races put their braced `VehicleDemand` after `Purpose`, so only four
+   races in all four cities set a demand. The constructor never writes +0x24..+0x26: a race without a demand keeps
+   the heap's fill, 0xCD each (FUN_003AFDF0 fills new blocks through FUN_0042E6A0 with DAT_00618D38 = 0xCDCDCDCD;
+   read live in PCSX2: all 528 others are CD CD CD). Then **the next `.locinf` block is read into the same record**
    (FUN_004B8148): the block's own name token is read but not compared, so the two files must list the races in the
    same order. City +0x14 counts the races.
 

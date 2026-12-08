@@ -917,9 +917,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-84 Race vehicle demand without the key (`career::race_rec`, X-13): a `.loc` race that leaves out
-      `VehicleDemand` keeps the three demand bytes (+0x24..+0x26) of its record's allocation, which the constructor
-      does not set; the port uses 0. Read them from a PCSX2 memory dump of the loaded city records.
+- [x] GU-84 Race vehicle demand without the key (`career::race_rec`, X-13; closed 2026-12-08): the record
+      constructor FUN_004B9A08 never writes +0x24..+0x26 and the heap fills new blocks with DAT_00618D38 =
+      0xCDCDCDCD (FUN_003AFDF0 → FUN_0042E6A0); a PCSX2 read of all four cities' records (DAT_00619D4C) gave CD CD CD
+      on every race without a demand (`career::FILL`). The same read showed the `.loc` keys are taken only in the
+      order `DifficultyModifier`, `VehicleDemand`, `Purpose` (two Detroit braced demands after `Purpose` are ignored,
+      six modifiers likewise); `parse_loc` now follows it (locations.md).
 - [x] GU-83 Task conditions of the unlocker (`career::Unlocker`, X-13; closed 2026-12-08): a task condition
       (FUN_004D3C38) holds when the registry's retired list +0x68 has the (type, instance) — filled by FUN_004D3050
       when a task retires and by the profile load — or the running task's vt+0x3C reports it done (CareerStart past
