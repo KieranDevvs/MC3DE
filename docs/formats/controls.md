@@ -174,7 +174,8 @@ else:
     if tune+0x30 > 0:  C+0x1C = approach(C+0x1C, t, tune+0x30*0.5*dt)  else C+0x1C = t
 ```
 
-Its meaning on the car side is not traced (open question).
+The car's +0x7C copy is not read by the ported car code; the player update reads C+0x1C for the hill camera
+(camera.md: the chase camera's lift and pitch with the stick pushed up or down). Ported as `Car::hill_look`.
 
 ## 2. Drive state machine and gear-select flags (FUN_0050EC10)
 

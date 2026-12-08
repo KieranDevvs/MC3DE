@@ -204,6 +204,10 @@ pub struct CameraInput {
     /// The slipstream turbo's camera values (car +0x184 → +0x14 FOV add, +0x18 chase distance scale; FUN_0051C7D0).
     pub slip_fov: f32,
     pub slip_dist: f32,
+    /// The player's hill camera term (`vehicle::hill_term`): the chase camera's +0x1B0 (replacing the tune's
+    /// VertOffset) and +0x1B4 (added to the goal pitch), written by the player update each frame; None keeps the
+    /// tune's VertOffset and no added pitch (a camera on a car no local player drives).
+    pub hill: Option<(f32, f32)>,
 }
 
 /// FUN_005A2370: move `cur` toward `target` by |error|·rate (quadratic inside `min`), with AppApp smoothing of
@@ -517,7 +521,7 @@ impl ChaseCamera {
         let m = car.pose;
         let up = Vec3::Y;
         let look = m.transform_point3(Vec3::new(t.track_to.x, car.model_offset_y, t.track_to.z))
-            + up * (t.track_to.y - car.model_offset_y + t.vert_offset);
+            + up * (t.track_to.y - car.model_offset_y + car.hill.map_or(t.vert_offset, |h| h.0));
         // After more than 0.5 s airborne at over 10 m/s the camera lines up with the velocity instead.
         let f = if 0.5 < car.airtime && 10.0 < car.speed {
             (-car.velocity).normalize_or_zero()
@@ -526,13 +530,14 @@ impl ChaseCamera {
         };
         let r = up.cross(f).normalize_or_zero();
         let mut goal = look + r * t.offset.x + up * t.offset.y - up.cross(r) * t.offset.z;
-        // The goal is turned about the look-at by −(hill pitch) about up × the goal matrix's z axis (FUN_0023F510,
-        // right-handed). The other pitch terms (+0x1DC → +0x18 and +0x1B4) are 0 (+0x1B4 is only ever zeroed, by
-        // FUN_005917F8 and the reset at 0x591C18).
-        if self.hill != 0.0 {
+        // The goal is turned about the look-at by −(hill pitch + +0x1B4) about up × the goal matrix's z axis
+        // (FUN_0023F510, right-handed); +0x1B4 is the hill camera's pitch (the player update), the other term
+        // (+0x1DC → +0x18) is 0.
+        let pitch = self.hill + car.hill.map_or(0.0, |h| h.1);
+        if pitch != 0.0 {
             let axis = up.cross((goal - look).normalize_or_zero()).normalize_or_zero();
             if axis != Vec3::ZERO {
-                goal = look + glam::Quat::from_axis_angle(axis, -self.hill) * (goal - look);
+                goal = look + glam::Quat::from_axis_angle(axis, -pitch) * (goal - look);
             }
         }
         // Then by the yaw +0x1DC → +0x14 about up (FUN_0023F510 with DAT_006BBC40 = (0, 1, 0)).

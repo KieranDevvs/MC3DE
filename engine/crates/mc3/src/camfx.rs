@@ -143,7 +143,13 @@ pub(crate) fn euler_rows(e: Vec3) -> [Vec3; 3] {
 pub struct CamFx {
     /// Shake, Rumble, DrivingRumble.
     pub blocks: [FxBlock; 3],
+    /// `CamRiseUp` +0x10, `CamRiseDn` +0x14, `CamPitchUp` +0x18, `CamPitchDn` +0x1C (FUN_00518938's defaults 0.75, 0,
+    /// 10°, 5°; `default.camfx` sets none): the hill camera's factors (`vehicle::hill_term`).
+    pub rise_pitch: [f32; 4],
 }
+
+/// FUN_00518938's `CamRiseUp`, `CamRiseDn`, `CamPitchUp`, `CamPitchDn`.
+pub const RISE_PITCH: [f32; 4] = [0.75, 0.0, 0.17453292, 0.08726646];
 
 pub const SHAKE: usize = 0;
 /// `Rumble`: Agro's strike mode (FUN_005145B8 / FUN_005145D8).
@@ -152,7 +158,9 @@ pub const DRIVING_RUMBLE: usize = 2;
 
 impl CamFx {
     pub fn from_tune(t: &Tune) -> CamFx {
-        CamFx { blocks: [FxBlock::from_tune(t, "Shake"), FxBlock::from_tune(t, "Rumble"), FxBlock::from_tune(t, "DrivingRumble")] }
+        let d = RISE_PITCH;
+        let rise_pitch = [t.f32("CamRiseUp", d[0]), t.f32("CamRiseDn", d[1]), t.f32("CamPitchUp", d[2]), t.f32("CamPitchDn", d[3])];
+        CamFx { blocks: [FxBlock::from_tune(t, "Shake"), FxBlock::from_tune(t, "Rumble"), FxBlock::from_tune(t, "DrivingRumble")], rise_pitch }
     }
 
     /// FUN_00518DD8(camfx, camera matrix, car position), once per frame. For each active block with

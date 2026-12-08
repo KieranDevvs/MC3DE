@@ -145,7 +145,14 @@ base reset at 0x591048. The player's camera update writes them each frame (0x516
 index 0 (the POV) current, slot 0's +0x154 / +0x158 = the special ability's (player +0xEC) +0x20 / +0x24 (the POV
 update FUN_0051AFD8 adds +0x154 to its FOV and never reads +0x158; ported for the POV); otherwise, when player +0x52
 is 1 and the vehicle record's (player +0 → +0x14 → +0) +0x1C is set, the current camera's +0x1B0 / +0x1B4 get
-−(+0x10 → +0x14 or +0x10) · that value and −(+0x10 → +0x1C or +0x18) · it (by its sign), else both 0 (not ported).
+−(+0x10 → +0x14 or +0x10) · that value and −(+0x10 → +0x1C or +0x18) · it (by its sign), else both 0. Traced
+2026-12-08: player +0x52 is the hill camera option, (player +0 → +0x14) the vehicle owner, whose +0 is the player
+controller C, so the value v is C+0x1C (controls.md §1.6, the left stick's Y past 0.8); player +0x10 is the camFX,
+whose +0x10..+0x1C are `CamRiseUp` / `CamRiseDn` / `CamPitchUp` / `CamPitchDn` (0.75, 0, 10°, 5° from FUN_00518938;
+`default.camfx` sets none). For v > 0 (stick down) +0x1B0 = −RiseDn · v, +0x1B4 = −PitchDn · v, else −RiseUp · v and
+−PitchUp · v; with the option off both are 0. +0x1B0 is the chase camera's VertOffset (the look-at's lift, line 38 of
+FUN_00592320; every chase tune has 0) and +0x1B4 is added to the goal's pitch with the hill pitch +0x208. Ported
+(`vehicle::hill_term`, `Car::hill_cam` / `hill_look`, `CameraInput::hill`, `CamFx::rise_pitch`).
 
 ## Projection (FOV is vertical)
 

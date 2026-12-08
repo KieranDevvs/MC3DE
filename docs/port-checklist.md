@@ -2705,7 +2705,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `CM_Camera_Options` opens MenuCamera (screen 0x3C, `Paused::camera_options`): the default camera
       (`default_camera`, reset 2: the player now starts on chase2, as the game's camera slot DAT_006F2CD8 gives it;
       the golden references were refreshed), the cinematic camera (`cinematic_camera`: the look-back's random yaw
-      in the air), the hill camera (`hill_camera`, kept; its +0x1B0 / +0x1B4 term is not ported) and the camera
+      in the air), the hill camera (`hill_camera`: the left stick's Y lifts and pitches the chase camera, +0x1B0 / +0x1B4) and the camera
       shake (`camera_shake`: the camFX). `CM_LanguageSelect` opens MenuLanguage (screen 0x3B,
       `Paused::language_select`): cross on a language saves `language`, reloads the strings and rebuilds the main
       menu and options screens in it (the boot-time language select, DAT_00617BA8, only follows an OSD language the

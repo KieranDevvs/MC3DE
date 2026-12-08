@@ -1141,6 +1141,9 @@ struct Game {
     /// and the apply), +0x50 the look-back camera's random yaw in the air (and so its slow motion).
     cam_shake: bool,
     cinematic_cam: bool,
+    /// The local players' hill camera (player +0x52 from the `hill_camera` option) with the camFX's rise / pitch
+    /// factors, all 0 with the option off (`Car::hill_cam`).
+    hill_cam: [f32; 4],
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
     cam_blend: Option<(ChaseCamera, f32, f32)>,
     /// The transition camera's view after this step's camera effects (position, forward, up).
@@ -1500,6 +1503,7 @@ impl Game {
             cam_index: 1,
             cam_shake: args.settings.camera_shake,
             cinematic_cam: args.settings.cinematic_camera,
+            hill_cam: [0.0; 4],
             cam_blend: None,
             blend_view: None,
             use_chase: false,
@@ -1972,6 +1976,8 @@ impl Game {
                 let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
                 Tune::load(root.join("tune").join("camera").join("default.camfx")).ok().map(|t| camfx::CamFx::from_tune(&t))
             };
+            game.hill_cam = if args.settings.hill_camera { game.camfx.as_ref().map_or(camfx::RISE_PITCH, |f| f.rise_pitch) } else { [0.0; 4] };
+            car.hill_cam = Some(game.hill_cam);
             let mut chase = ChaseCamera::new(tune, heading);
             // The player starts on the profile's camera slot, the default camera option (FUN_00514A88: player +0x48
             // from DAT_006F2CD8; 2, chase2, by default): slot 9 + index. --chase keeps its camera as chase1.
@@ -2303,6 +2309,8 @@ impl Game {
                 log::info!("player {} at grid slot {slot}", slot + 1);
                 let id = game.opponents.len();
                 // The player's car and carcfg: the player's effect.
+                let mut c = c;
+                c.hill_cam = Some(game.hill_cam);
                 game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
@@ -2782,6 +2790,7 @@ impl Game {
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1))?;
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
+            car.hill_cam = Some(self.hill_cam);
             car.zones = self.car_path.as_deref().and_then(|p| car_zones(self.tune_dir.as_deref(), p));
             if let Some(chase) = &mut self.chase {
                 *chase = match chase.pov.clone() {

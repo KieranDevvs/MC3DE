@@ -297,6 +297,12 @@ pub struct Car {
     /// Controller steer output (controller +0x18 / +0x58) and handbrake (+0x14), for the traced smoothing.
     steer_out: f32,
     handbrake_out: f32,
+    /// Controller +0x1C (controls.md §1.6): the left stick's Y past a 0.8 dead zone, as sign · √, 0 while the lean
+    /// button is held; the hill camera's input.
+    hill_look: f32,
+    /// The player's hill camera (player +0x52, the `hill_camera` option) with the camFX's `CamRiseUp`, `CamRiseDn`,
+    /// `CamPitchUp`, `CamPitchDn` (all 0 with the option off); None for a car no local player drives.
+    pub hill_cam: Option<[f32; 4]>,
     /// The race clock while the car is in the start-line mode (car +0x15C bit 0, set by the race's pre-race and
     /// countdown, cleared at "go"); None otherwise.
     pub start_line: Option<f32>,
@@ -619,6 +625,8 @@ impl Car {
                 shift_flags: 0,
                 steer_out: 0.0,
                 handbrake_out: 0.0,
+                hill_look: 0.0,
+                hill_cam: None,
                 start_line: None,
                 input_off: false,
                 finish_steer: None,
@@ -694,6 +702,8 @@ impl Car {
             shift_flags: 0,
             steer_out: 0.0,
             handbrake_out: 0.0,
+            hill_look: 0.0,
+            hill_cam: None,
             start_line: None,
             input_off: false,
             finish_steer: None,
@@ -884,6 +894,16 @@ impl Car {
                 };
                 a.inputs = crate::carsim::arcade::ArcadeInputs { flags: aflags, stick_x, stick_y };
             }
+            // Controller +0x1C (controls.md §1.6): 0 while leaning (flag 0x1), else y = dz(A(1), 0.8),
+            // t = sign(y) · √|y|, approached at tune +0x30 · 0.5.
+            self.hill_look = if aflags & 0x1 != 0 {
+                0.0
+            } else {
+                let raw = controls.stick_y;
+                let y = if raw.abs() <= 0.8 { 0.0 } else { (raw - raw.signum() * 0.8) / 0.2 };
+                let t = if y == 0.0 { 0.0 } else { y.signum() * y.abs().sqrt() };
+                if 0.0 < drv.steer_rate { approach(self.hill_look, t, drv.steer_rate * 0.5 * crate::carsim::wheel::DT) } else { t }
+            };
             let mut out = if 0.0 < drv.drift_rate && 0.95 < shaped && k * 0.9 < prev {
                 approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
             } else if 0.0 < drv.drift_rate && shaped < -0.95 && prev < -k * 0.9 {
@@ -1195,6 +1215,7 @@ impl Car {
                 nitro_fov: self.nitro.as_ref().map_or(0.0, |n| n.fov),
                 slip_fov: self.slipstream.as_ref().map_or(0.0, |s| s.fov),
                 slip_dist: self.slipstream.as_ref().map_or(1.0, |s| s.dist),
+                hill: self.hill_cam.map(|r| hill_term(self.hill_look, r)),
             },
             None => crate::camera::CameraInput { pose: self.pose(world), speed: body.linvel().length(), aero_scale: 1.0, ..Default::default() },
         }
@@ -1999,5 +2020,31 @@ mod burnout_tests {
             world.physics.step();
         }
         assert_eq!(car.burn_state, 0);
+    }
+}
+
+/// The player update's hill camera term (0x516610..): with controller +0x1C = v, the current chase camera's +0x1B0
+/// (VertOffset, the look-at's lift) = −`CamRiseDn` · v and +0x1B4 (an added goal pitch) = −`CamPitchDn` · v for
+/// v > 0, else −`CamRiseUp` · v and −`CamPitchUp` · v; both 0 with the option off (`r` all 0).
+pub fn hill_term(v: f32, r: [f32; 4]) -> (f32, f32) {
+    if 0.0 < v {
+        (-r[1] * v, -r[3] * v)
+    } else {
+        (-r[0] * v, -r[2] * v)
+    }
+}
+
+#[cfg(test)]
+mod hill_tests {
+    /// The stick pushed up (v < 0) lifts and pitches the camera by the Up factors, down by the Dn ones; the option
+    /// off gives 0.
+    #[test]
+    fn hill_term_signs() {
+        let r = crate::camfx::RISE_PITCH;
+        let (lift, pitch) = super::hill_term(-1.0, r);
+        assert!((lift - 0.75).abs() < 1e-6 && (pitch - 10f32.to_radians()).abs() < 1e-6);
+        let (lift, pitch) = super::hill_term(0.5, r);
+        assert!(lift == 0.0 && (pitch + 0.5 * 5f32.to_radians()).abs() < 1e-6);
+        assert_eq!(super::hill_term(-1.0, [0.0; 4]), (0.0, 0.0));
     }
 }

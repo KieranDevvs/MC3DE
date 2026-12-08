@@ -784,8 +784,8 @@ FUN_003495E0) copy +0x2A8 into the camera slot DAT_006F2CD8, and the player's ca
 
 Ported (`frontend::camera_items`, `step_camera_option`, `Paused::camera_options`, 2026-12-08): the four lines over
 the settings, saved on triangle. A game load starts on `default_camera` (chase2 by default; `--chase` keeps chase1),
-`camera_shake` gates the camFX and `cinematic_camera` the look-back yaw; the hill camera's term is not ported
-(camera.md). `mc3 <scene> --main-menu --options --camera-options --shot x.png`.
+`camera_shake` gates the camFX, `cinematic_camera` the look-back yaw and `hill_camera` the stick's lift and pitch
+of the chase camera (camera.md; read at the game load, as the race start reset sets player +0x52). `mc3 <scene> --main-menu --options --camera-options --shot x.png`.
 
 ## Game options (MenuGameOptions)
 
