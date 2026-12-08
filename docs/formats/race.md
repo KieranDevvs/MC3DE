@@ -740,6 +740,13 @@ cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
 for every open race and then every put-aside race of purpose 2 (FUN_004CA648, +0x4C), then race +0x2C = n records of
 0x90 bytes (FUN_003D1060) and +0x5B8 = n of 0x60 (FUN_003D1690), n = +0x18. Then vt+0xF4 (FUN_003DFA68, the
 city's player start), the cops / traffic hooks and FUN_003E5620 (the 16 markers, then the cars' records).
+The set-up's race name +0x68 (cleared by FUN_004C0270) is never read for type 1: FUN_003E9FF0 takes the `.rac` by
+name (vt+0x54) only for the other types. FUN_003DFA68 (the base slot +0xF4 of every race class, traced 2026-12-08)
+opens `tune/race/<the city's first roam race>.rac` (FUN_004B7A98: the first city record +0x20 entry of type 0;
+`*_cruise_easy_cruise_race01`) and reads only `PlayerPosDir` (race +0x784: the position and the heading
+atan2(−d.x, −d.z)), `NumPreRaceCameras` (FUN_003D8EE0) and `numBangers` (FUN_003D6240: the race props, the city's
+R* logos among them), stopping when none is next. Ported (`Tables::cruise_race`, `Args::cruise_base`: the career
+cruise's start and bangers; the pre-race cameras are not used by the port's cruise).
 FUN_003E83C8(race): only a race of the session's city, while fewer than 3 cars are loaded (vt+0x64 FUN_003E99F8 =
 +0x18), with a hookman-cruise linkage (FUN_004C9E38(race, 0) ≠ −1; FUN_004B8928 gives the race's linkage bytes):
 a new 0x12C0-byte race (FUN_003EC978, the roam / hookman_cruise / follow class 0x6303A0) at +0x1318 + 4·k loads the

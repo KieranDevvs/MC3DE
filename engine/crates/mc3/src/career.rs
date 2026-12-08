@@ -91,7 +91,7 @@ pub struct Tables {
 pub const FILL: u8 = 0xCD;
 
 /// A city race record's fields the career reads (FUN_004B9A08 / FUN_004B7BE8 / FUN_004B8148; locations.md).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RaceRec {
     /// +0x00: the race type (`race::RACE_TYPES` index; −1 unknown).
     pub race_type: i32,
@@ -283,6 +283,12 @@ pub const TASK_TYPES: [&str; 12] = [
 ];
 
 impl Tables {
+    /// FUN_004B7A98: the city's first `.loc` race of type 0 (roam), its name (city record +0x18); None without one
+    /// (the game would index −1).
+    pub fn cruise_race(&self, city: usize) -> Option<&str> {
+        let i = self.recs.get(city)?.iter().position(|r| r.race_type == 0)?;
+        self.races.get(city)?.get(i).map(String::as_str)
+    }
     /// FUN_004B9320 (stricmp over the five named records; an unknown name hangs the game, so None here).
     pub fn city(&self, name: &str) -> Option<usize> {
         CITIES.iter().position(|c| c.eq_ignore_ascii_case(name))
@@ -1192,6 +1198,16 @@ mod tests {
 
     fn row(r: (&str, &str), c: &[(&str, &str)]) -> Row {
         Row { reward_type: r.0.into(), reward_id: r.1.into(), conditions: c.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() }
+    }
+
+    #[test]
+    fn the_cruise_race_is_the_first_roam_race() {
+        let mut t = tables();
+        let rec = |race_type| RaceRec { race_type, ..Default::default() };
+        t.recs = vec![vec![rec(4), rec(0)], vec![rec(4)], vec![], vec![], vec![], vec![]];
+        assert_eq!(t.cruise_race(0), Some("b"));
+        assert_eq!(t.cruise_race(1), None);
+        assert_eq!(t.cruise_race(9), None);
     }
 
     #[test]

@@ -304,6 +304,9 @@ struct Args {
     /// The career's cruise (session race type 1, FUN_004C0270 sets DAT_00619B14 +0x18 = 1): the race class
     /// `find_hook` with its race offers (`cruise`).
     career_cruise: bool,
+    /// The career cruise's base race (FUN_004B7A98: the city's first roam race), whose player start, pre-race cameras
+    /// and bangers FUN_003DFA68 reads (vt+0xF4 of the cruise's load FUN_003E9FF0).
+    cruise_base: Option<String>,
     /// The career cruise's hookman cars (`cruise::hookman_cars`) and the career order the hookmen mediator keys on.
     hookman_cars: Option<(u8, Vec<cruise::HookmanCar>)>,
     /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
@@ -417,6 +420,7 @@ fn parse_args() -> Result<Args> {
         session_cops: 100,
         session_nitros: 100,
         career_cruise: false,
+        cruise_base: None,
         hookman_cars: None,
         opponents: None,
         race_setup: None,
@@ -2039,7 +2043,23 @@ impl Game {
         if race.is_some() {
             log::info!("race id {:#x} (city {})", game.race_id, game.city_id);
         }
-        let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
+        // The career cruise (session type 1): its load FUN_003E9FF0 names no race; vt+0xF4 (FUN_003DFA68) reads the
+        // city's first roam race (FUN_004B7A98) for `PlayerPosDir` (the start, heading atan2(−x, −z)),
+        // `NumPreRaceCameras` (FUN_003D8EE0) and `numBangers` (FUN_003D6240, the R* logos among them).
+        let cruise_base = match (args.career_cruise, &race, args.cruise_base.as_deref()) {
+            (true, None, Some(name)) => match load_race(&tune_root, name) {
+                Ok((r, _)) => {
+                    log::info!("career cruise: base race {name} ({} bangers)", r.bangers.len());
+                    Some(r)
+                }
+                Err(e) => {
+                    log::warn!("career cruise: base race {name}: {e:#}");
+                    None
+                }
+            },
+            _ => None,
+        };
+        let race_start = race.as_ref().or(cruise_base.as_ref()).and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
         // The starter's intro plays only when the session has a starter (+0x20; FUN_003D49D0 at 0x3D56B8), else the race
         // uses its pre-race camera.
         if let (Some(race), None, true) = (&race, &args.cutscene, args.starter) {
@@ -2283,7 +2303,7 @@ impl Game {
             }
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
-            game.race_bangers = race.as_ref().map(|r| r.bangers.clone()).unwrap_or_default();
+            game.race_bangers = race.as_ref().or(cruise_base.as_ref()).map(|r| r.bangers.clone()).unwrap_or_default();
             game.career_logos = args.career_logos;
             game.finishing_grid = race.as_ref().map(|r| (0..r.finishing_grid.len()).filter_map(|i| r.finish_spot(i)).collect()).unwrap_or_default();
             game.load_debris(&city, &time, &weather);
@@ -11485,6 +11505,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.session_cops = 100;
         self.args.session_nitros = 100;
         self.args.career_cruise = true;
+        self.args.cruise_base = c.t.cruise_race(city as usize).map(str::to_string);
         self.args.garage = false;
         self.args.hookman_cars = Some((c.kb.p.career_order, cruise::hookman_cars(&c.t, &c.kb, city as i8)));
         self.args.opponents = None;
