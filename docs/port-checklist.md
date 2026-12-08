@@ -945,17 +945,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       3 rad/s (its vt+0xC FUN_003FDCE8, run by the racer set-up at 0x402BC8), not the cops' 2; and behaviour 1's
       done is the flag FUN_004198F0 sets when a drive step leaves the window empty (`AiRoute::done`), not an empty
       window at creation, which had ended a two-waypoint follow route on its first frame.
-- [ ] GU-105 The R* logos' interims (G-05; opened 2026-12-08): ported from the trace (race.md "R* logos"): placed
-      in career when the city word's bit is clear, spinning, collected on activation with the splash and sound. Not
-      as the game: a logo collects once per load (the game's vt+0x74 would run again if a logo put back to sleep
-      were activated again); the base activation's distance check (FUN_0038EFD0: no local player within the
-      DAT_00617F68 +0x90 radius disables the prop instead) is not modelled; the turn is applied about the logo's own
-      y (FUN_0023E810's product order not traced; the same for an upright logo); the effect FUN_001D5410 waits for
-      R-18 (resolved 2026-12-08: the career cruise takes its bangers, the logos among them, and its start from the
-      city's first roam race through FUN_003DFA68, race.md "Career cruise: the hookman cars"; the set-up's empty
-      name is not read for session type 1). Checked live 2026-12-08 (`--input-script "2:cruise:1"`, a fresh career):
-      the Atlanta cruise loads `atl_cruise_easy_cruise_race01`'s 12 bangers as 12 logo bodies and starts at its
-      `PlayerPosDir`; their collection is not yet driven live.
+- [x] GU-105 The R* logos' interims (G-05; opened 2026-12-08, closed 2026-12-08): ported from the trace (race.md "R*
+      logos"): placed in career when the city word's bit is clear, spinning, collected on activation with the splash
+      and sound. Resolved: a logo collects on every activation, as the game's vt+0x74 runs again for a logo its sleep
+      object put back (FUN_004C9468 leaves a set bit and its statistics alone; the effect, sound and splash replay);
+      the base activation's player-distance check is ported for every prop (FUN_0038EFD0: no local player car within
+      150 m in x / z, DAT_00617F68 +0x90 = 22500 from FUN_003920C8, disables the prop instead, unless its type's
+      +0x60 is set, on the disc only `a_prop_breakwin_02x`; city.md "Prop activation", `Props::activate`); the turn is
+      M · R on the row-vector rows (FUN_0023E810), i.e. about the world y (`Props::spin_logos`). The effect
+      FUN_001D5410 is re-homed to R-18. Checked live 2026-12-08 (`--input-script "2:cruise:1"` and `tp:` onto two
+      Atlanta logos, muted): "1 of 12", then "2 of 12". This found a port bug, fixed: the collection ran inside the
+      audio block, so with `--mute` no logo was collected.
 - [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08; the front-end flags resolved 2026-12-08: the
       manager's +0x44 is the MenuRewards object, which FUN_00341DA8 builds only in career, and +0x21E is the pause
       request FUN_003458B0, which the port's no-screen test covers as its pause opens at once): the race stays frozen under the screen as under the
@@ -2222,7 +2222,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
       exported from the bone tags, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) are
       ported and drawn on the city's shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at the
-      `engine_smk_0` bone is ported, particles.md "Damaged-engine smoke")
+      `engine_smk_0` bone is ported, particles.md "Damaged-engine smoke") (from GU-105: the R* logo's collection
+      effect FUN_001D5410 from FUN_00397D58)
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")

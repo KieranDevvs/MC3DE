@@ -61,6 +61,10 @@ struct Archetype {
     /// The bound is wider than 0.8 on every axis (FUN_00389F38): frozen, it still queries the active objects.
     #[serde(default)]
     queries_frozen: bool,
+    /// The prop type's +0x60 is set (`PropArchetype.TypeFrame`; only `a_prop_breakwin_02x`): the base activation
+    /// FUN_00388FB0 skips its player-distance check.
+    #[serde(default)]
+    type_frame: bool,
     /// Kind 2 / 3 archetypes' damping (`PropPhysics.ReadDamping`), when a term is present.
     #[serde(default)]
     damping: Option<Damping>,
@@ -177,6 +181,9 @@ struct BodyDef {
     /// count of the prop factory, FUN_00392D48).
     #[serde(default)]
     logo: Option<u32>,
+    /// A race prop's kind (the class its factory makes; the race props' `class` is a placeholder).
+    #[serde(default)]
+    kind: Option<u32>,
 }
 
 /// A break part: its archetype and its offset in the parent's frame (the type's *(+0x58)[j] +0x04).
@@ -221,8 +228,9 @@ struct Body {
     part: bool,
     /// An R* logo's bit.
     logo: Option<u32>,
-    /// The logo was collected (its first activation).
-    collected: bool,
+    /// Its activation is the base FUN_00388FB0 (the sub-object vt+0x74 thunk 0x5C2C60 of classes 9..12 / 23..26, and
+    /// the logo's FUN_00397EC8 after its collection) with the player-distance check (the type's +0x60 clear).
+    near_check: bool,
 }
 
 /// The active record's sleep object (vtable 0x6348F0, FUN_004F27F0; constants DAT_00619EFC..DAT_00619F20).
@@ -572,6 +580,9 @@ impl Saved {
     }
 }
 
+/// DAT_00617F68 +0x90 (FUN_003920C8): the squared x / z range in which a local player lets a prop activate.
+pub const ACTIVATION_RANGE2: f32 = 22500.0;
+
 pub struct Props {
     bodies: Vec<Body>,
     /// Sounds since the caller last took them (`take_sounds`).
@@ -759,7 +770,7 @@ impl Props {
                 part: false,
                 // The logo spins from the start (FUN_003980C0), so it is drawn at its body.
                 logo: b.logo,
-                collected: false,
+                near_check: matches!(b.kind.unwrap_or(b.class), 9..=13 | 23..=26) && !arch.type_frame,
             });
             if b.logo.is_some() {
                 bodies.last_mut().unwrap().moved = true;
@@ -895,7 +906,12 @@ impl Props {
     /// After a step: activates every inactive prop whose summed contact impulse with one other body exceeds its
     /// threshold (FUN_004DF520 per contact list, i.e. per object pair). Returns true when one did, so the caller
     /// runs the step again from the saved states with it dynamic (the game's re-solve FUN_004EB360).
-    pub fn activate(&mut self, world: &mut World) -> bool {
+    ///
+    /// `players` are the local players' car positions: the base activation FUN_00388FB0 first asks FUN_0038EFD0
+    /// whether one is within √(DAT_00617F68 +0x90) = 150 m in x / z (22500, FUN_003920C8); with none the prop is
+    /// disabled instead (+8 bit 7 cleared, state +0x2F = 2, out of the prop manager's cells and the level,
+    /// FUN_004DFC80; no active record, no sound), unless its type's +0x60 is set.
+    pub fn activate(&mut self, world: &mut World, players: &[Vec3]) -> bool {
         let mut any = false;
         for b in self.bodies.iter_mut().filter(|b| !b.active && !b.stays && !b.broken) {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
@@ -905,11 +921,20 @@ impl Props {
             b.moved = true;
             b.active = true;
             any = true;
-            // An R* logo's vt+0x74 FUN_00397EC8 collects it before the base activation FUN_00388FB0.
-            // Once here: a logo put back to sleep does not count again.
-            if let Some(bit) = b.logo.filter(|_| !b.collected) {
-                b.collected = true;
+            // An R* logo's vt+0x74 FUN_00397EC8 collects it before the base activation FUN_00388FB0, on every
+            // activation: a logo its sleep object put back (state 2) and hit again plays the effect, the sound and the
+            // splash again, while FUN_004C9468 leaves a set bit (and its statistics) alone (`KnowledgeBase::collect`).
+            if let Some(bit) = b.logo {
                 self.logos.push(bit);
+            }
+            let p = body.translation();
+            if b.near_check && !players.iter().any(|q| (q.x - p.x).powi(2) + (q.z - p.z).powi(2) < ACTIVATION_RANGE2) {
+                log::debug!("prop {:?} disabled: no player within 150 m", b.handle);
+                world.physics.remove_body(b.handle);
+                b.broken = true;
+                b.active = false;
+                self.dirty = true;
+                continue;
             }
             // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
             // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
@@ -950,7 +975,8 @@ impl Props {
         let turn = Quat::from_rotation_y(dt);
         for b in self.bodies.iter().filter(|b| b.logo.is_some()) {
             let Some(body) = world.physics.bodies.get_mut(b.handle) else { continue };
-            let r = *body.rotation() * turn;
+            // FUN_0023E810: M = M · R on the row-vector rows, so each axis turns about the world y (R · q).
+            let r = turn * *body.rotation();
             body.set_rotation(r, true);
         }
     }
@@ -1077,7 +1103,7 @@ impl Props {
                     broken: false,
                     part: true,
                     logo: None,
-                    collected: false,
+                    near_check: false,
                 });
             }
             world.physics.remove_body(b.handle);
@@ -1185,7 +1211,7 @@ mod tests {
         let step = |world: &mut World, props: &mut Props| {
             let before = saved(world);
             world.physics.step();
-            if props.activate(world) {
+            if props.activate(world, &[Vec3::ZERO]) {
                 before.restore(world);
                 world.physics.step();
             }
@@ -1224,14 +1250,14 @@ mod tests {
         world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
         for _ in 0..30 {
             world.physics.step();
-            assert!(!props.activate(&mut world), "a kind 5 / 6 race prop is a static level object");
+            assert!(!props.activate(&mut world, &[Vec3::ZERO]), "a kind 5 / 6 race prop is a static level object");
         }
         assert!(props.moved(&world).is_empty());
         assert!(world.physics.bodies[ball].linvel().x < 5.0, "the ball is stopped by it");
     }
 
     #[test]
-    fn an_r_star_logo_spins_and_is_collected_once() {
+    fn an_r_star_logo_spins_and_is_collected_on_each_activation() {
         let mut world = World::flat();
         // The disc's `a_prop_race_rstar` archetype: kind 3, mass 0.001, +0x92 = 1 (`fixed`), a 4 m box.
         let json = serde_json::json!({"archetypes":[{"name":"a_prop_race_rstar","kind":3,"mass":0.001,"fixed":true,"gravity":2,
@@ -1247,16 +1273,55 @@ mod tests {
         let mut activated = false;
         for _ in 0..30 {
             world.physics.step();
-            activated |= props.activate(&mut world);
+            activated |= props.activate(&mut world, &[Vec3::ZERO]);
         }
         assert!(activated, "the post-solve hand-back skips class 13, so +0x92 does not hold it");
         assert_eq!(props.take_logos(), vec![7]);
+        // Put back by its sleep object (fixed where it stopped) and hit again.
+        let h = props.bodies[0].handle;
+        let at = world.physics.bodies[h].translation();
+        world.physics.bodies[h].set_body_type(RigidBodyType::Fixed, true);
+        world.physics.bodies[h].set_linvel(Vec3::ZERO, true);
         props.bodies[0].active = false;
-        for _ in 0..5 {
+        world.physics.remove_body(ball);
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(at + Vec3::new(-2.0, 0.0, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+        for _ in 0..30 {
             world.physics.step();
-            props.activate(&mut world);
+            props.activate(&mut world, &[Vec3::ZERO]);
         }
-        assert!(props.take_logos().is_empty(), "collected once");
+        assert_eq!(props.take_logos(), vec![7], "a logo put back and hit again runs its collection again");
+    }
+
+    #[test]
+    fn a_prop_hit_with_no_player_within_150_m_is_disabled() {
+        let run = |type_frame: bool, logo: Option<u32>, player: Vec3| {
+            let mut world = World::flat();
+            let sound = serde_json::json!({"slot":0,"name":"Impacts_1:PLANTER_CRASH","volume":1.0,"threshold":2.0,"near":10.0,"far":40.0,"exponent":2.0});
+            let json = serde_json::json!({"archetypes":[{"name":"p","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],"type_frame":type_frame,
+                "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.35,"length":0.3}],"sounds":[sound]}],
+                "bodies":[{"archetype":0,"class":if logo.is_some() { u32::MAX } else { 9 },"kind":logo.map(|_| 13),"index":3,
+                    "matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1],"logo":logo}]});
+            let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+            let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+            world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+            let mut activated = false;
+            for _ in 0..30 {
+                world.physics.step();
+                activated |= props.activate(&mut world, &[player]);
+            }
+            assert!(activated);
+            let b = &props.bodies[0];
+            (b.broken, world.physics.bodies.get(b.handle).is_some(), props.take_sounds().len(), props.take_logos())
+        };
+        // A player 140 m away (x / z): the prop activates, with its sound.
+        assert_eq!(run(false, None, Vec3::new(150.0, 0.0, 0.0)), (false, true, 1, vec![]));
+        // 160 m: disabled, out of the world, silent.
+        assert_eq!(run(false, None, Vec3::new(170.0, 0.0, 0.0)), (true, false, 0, vec![]));
+        // The type's +0x60 skips the check.
+        assert_eq!(run(true, None, Vec3::new(170.0, 0.0, 0.0)), (false, true, 1, vec![]));
+        // An R* logo is collected first, then disabled.
+        assert_eq!(run(false, Some(4), Vec3::new(170.0, 0.0, 0.0)), (true, false, 0, vec![4]));
     }
 
     #[test]
@@ -1273,7 +1338,7 @@ mod tests {
         let mut activated = false;
         for _ in 0..30 {
             world.physics.step();
-            activated |= props.activate(&mut world);
+            activated |= props.activate(&mut world, &[Vec3::ZERO]);
         }
         assert!(activated);
         let sounds = props.take_sounds();
@@ -1306,7 +1371,7 @@ mod tests {
         let mut broke = false;
         for _ in 0..30 {
             world.physics.step();
-            props.activate(&mut world);
+            props.activate(&mut world, &[Vec3::ZERO]);
             broke |= props.break_parts(&mut world);
             if broke {
                 break;
@@ -1342,7 +1407,7 @@ mod tests {
             let mut slots = Vec::new();
             for _ in 0..30 {
                 world.physics.step();
-                props.activate(&mut world);
+                props.activate(&mut world, &[Vec3::ZERO]);
                 props.contact_sounds(&world, &cars);
                 slots.extend(props.take_sounds().into_iter().map(|e| (e.def.slot, e.restart)));
             }
@@ -1375,7 +1440,7 @@ mod tests {
         for step in 0..1200 {
             props.pre_step(&mut world);
             world.physics.step();
-            props.activate(&mut world);
+            props.activate(&mut world, &[Vec3::ZERO]);
             props.hold(&mut world);
             plays += props.take_sounds().iter().filter(|e| e.def.slot == 0).count();
             let b = &props.bodies[0];
@@ -1401,7 +1466,7 @@ mod tests {
         for _ in 0..60 {
             props.pre_step(&mut world);
             world.physics.step();
-            props.activate(&mut world);
+            props.activate(&mut world, &[Vec3::ZERO]);
             props.hold(&mut world);
             plays += props.take_sounds().iter().filter(|e| e.def.slot == 0).count();
         }

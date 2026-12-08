@@ -620,7 +620,13 @@ post callback FUN_003911F0 driven by the type's +0x5C part object, and no third;
   DAT_006160A4 (30, never written), and the mass from the archetype class vt+0x24 (`lwc1 $f0,0x1C(a0)`). It sums the
   pair's contact impulses (FUN_004A3B30 over FUN_004A2D60) and, past T, returns true with T / |J|. FUN_004EACC0 then
   drops the activated side from the pair (list +0x20C0 / +0x20B8 or +0x20C4 / +0x20BC), activates it and solves the
-  pair again (FUN_004EAFA0 → FUN_004DE3A0, which applies the pair's stored contact impulses × T / |J| to both
+  pair again (FUN_004EAFA0 → FUN_004DE3A0 (which calls the object's sub-object vt+0x74: for classes 9..12 / 23..26
+  the thunk 0x5C2C60 → FUN_00388FB0, the base activation; when the type's +0x60 is clear it first asks FUN_0038EFD0
+  for a local player (DAT_00619B10's slots with a vehicle) whose car is within √(DAT_00617F68 +0x90) in x / z,
+  22500 = 150² from FUN_003920C8, and with none it disables the object instead: +8 bit 7 cleared, DAT_006C31A0 += 1,
+  state +0x2F = 2, out of the prop manager's cells (DAT_00619EEC +0x18 vt+0x1C) and the level (FUN_004DFC80), no
+  active record, no sound or effects; on the disc only `a_prop_breakwin_02x` has a +0x60, a local frame; ported,
+  `Props::activate`), which applies the pair's stored contact impulses × T / |J| to both
   sides, → FUN_004EB360). Level states (DAT_00619EEC +0x20, a byte per instance id): 1 / 5 active (FUN_004E0098
   returns the 0x2C0-byte record at level +0x40, body at +0x14), 2 inactive (+0x50 records; FUN_004EB558 activates
   only these, through the object's vt+0x60: FUN_004DF4A8 for classes 9 / 10, which returns the object only when

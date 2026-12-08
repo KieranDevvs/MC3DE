@@ -2994,7 +2994,7 @@ impl Game {
                 archetypes.len() - 1
             });
             let m = glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), rows[3].extend(1.0));
-            bodies.push(serde_json::json!({ "archetype": index, "class": u32::MAX, "index": k, "matrix": m.to_cols_array(), "stays": matches!(kind, 5 | 6), "logo": logo }));
+            bodies.push(serde_json::json!({ "archetype": index, "class": u32::MAX, "index": k, "matrix": m.to_cols_array(), "stays": matches!(kind, 5 | 6), "logo": logo, "kind": kind }));
         };
         let read_json = |path: std::path::PathBuf| -> Option<serde_json::Value> { serde_json::from_slice(&mc3_assets::overlay::read(path).ok()?).ok() };
         let library_physics = read_json(self.scene_dir.join(format!("{stem}_props_physics.json")));
@@ -5227,8 +5227,13 @@ impl Game {
             };
             world.physics.step_with_events(&hooks, &());
             // A prop past its activation impulse turns dynamic and the step is solved again (FUN_004EACC0).
-            let city_props = self.props.as_mut().is_some_and(|p| p.activate(world));
-            let race_props = self.race_props.as_mut().is_some_and(|p| p.activate(world));
+            // FUN_0038EFD0's local players (the session's slots with a vehicle): their cars' positions.
+            let local_cars: Vec<Vec3> = std::iter::once(car.chassis)
+                .chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis))
+                .filter_map(|h| world.physics.bodies.get(h).map(|b| b.translation()))
+                .collect();
+            let city_props = self.props.as_mut().is_some_and(|p| p.activate(world, &local_cars));
+            let race_props = self.race_props.as_mut().is_some_and(|p| p.activate(world, &local_cars));
             if let (Some(p), Some((city, _))) = (&mut self.race_props, self.career_logos) {
                 self.logos_collected.extend(p.take_logos().into_iter().map(|bit| (city, bit)));
             }
@@ -10420,6 +10425,29 @@ impl App {
         }
         // Taken every frame, so they do not pile up without audio.
         let prop_sounds = std::mem::take(&mut self.game.prop_sounds);
+        // The R* logos collected (vt+0x74 FUN_00397EC8): the profile bit and statistics (FUN_004C9468), the
+        // sound (FUN_00397D58: `<bank>:<DAT_006B50C0 +0x98>`, common.txt entry 38 `kAudSfx_RockstarLogo`
+        // ROCKSTAR_ICON, on the sound manager's front-end voice FUN_00207610) and player 0's HUD splash 29
+        // (`splash_collectable`): `Flag_Vinyls_Unlocked` / `Rockstar_Plates_Unlocked` / `More_Riders_Unlocked`
+        // when cities 0..2 hold 12 / 24 / 36 in all, else `splash_collected %d of %d` (the city's count, 12).
+        // The effect (FUN_001D5410) waits for the particles (R-18).
+        for (city, bit) in std::mem::take(&mut self.game.logos_collected) {
+            let Some(c) = &mut self.career else { continue };
+            c.kb.collect(city, bit);
+            log::info!("R* logo {bit} collected in city {city}: {} of 12", c.kb.p.logos[city].count_ones());
+            if let Some(sound) = &mut self.sound {
+                sound.front_end(Some("Hud_MC3:ROCKSTAR_ICON"));
+            }
+            let count = |k: usize| c.kb.p.logos[k].count_ones() as i32;
+            let s = &self.game.strings;
+            let text = match count(0) + count(1) + count(2) {
+                12 => s.get("Flag_Vinyls_Unlocked").to_owned(),
+                24 => s.get("Rockstar_Plates_Unlocked").to_owned(),
+                36 => s.get("More_Riders_Unlocked").to_owned(),
+                _ => strings::printf(s.get("splash_collected %d of %d"), &[strings::Arg::D(count(city)), strings::Arg::D(12)]),
+            };
+            self.game.splashes.push(hud::SplashEvent { index: 29, at: self.game.clock, text });
+        }
         if let Some(sound) = &mut self.sound {
             let listeners = self.game.listeners();
             for (source, e) in prop_sounds {
@@ -10449,26 +10477,6 @@ impl App {
                         sound.race_over(race::finish_place(p.racer.finished, &others) == 1);
                     }
                 }
-            }
-            // The R* logos collected (vt+0x74 FUN_00397EC8): the profile bit and statistics (FUN_004C9468), the
-            // sound (FUN_00397D58: `<bank>:<DAT_006B50C0 +0x98>`, common.txt entry 38 `kAudSfx_RockstarLogo`
-            // ROCKSTAR_ICON, on the sound manager's front-end voice FUN_00207610) and player 0's HUD splash 29
-            // (`splash_collectable`): `Flag_Vinyls_Unlocked` / `Rockstar_Plates_Unlocked` / `More_Riders_Unlocked`
-            // when cities 0..2 hold 12 / 24 / 36 in all, else `splash_collected %d of %d` (the city's count, 12).
-            // The effect (FUN_001D5410) waits for the particles (R-18).
-            for (city, bit) in std::mem::take(&mut self.game.logos_collected) {
-                let Some(c) = &mut self.career else { continue };
-                c.kb.collect(city, bit);
-                sound.front_end(Some("Hud_MC3:ROCKSTAR_ICON"));
-                let count = |k: usize| c.kb.p.logos[k].count_ones() as i32;
-                let s = &self.game.strings;
-                let text = match count(0) + count(1) + count(2) {
-                    12 => s.get("Flag_Vinyls_Unlocked").to_owned(),
-                    24 => s.get("Rockstar_Plates_Unlocked").to_owned(),
-                    36 => s.get("More_Riders_Unlocked").to_owned(),
-                    _ => strings::printf(s.get("splash_collected %d of %d"), &[strings::Arg::D(count(city)), strings::Arg::D(12)]),
-                };
-                self.game.splashes.push(hud::SplashEvent { index: 29, at: self.game.clock, text });
             }
             // The splash sounds: the HUD sound table DAT_006B50C0 entries 59 / 60 (`tune/audio/common.txt`
             // `kAudSfx_TimeCountdown` HUD_COUNTDOWN for 3 / 2 / 1, `kAudSfx_TimeGo` HUD_COUNTDOWN_GO for GO) in the HUD

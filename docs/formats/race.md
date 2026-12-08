@@ -1166,13 +1166,15 @@ effects (FUN_003911F0) do nothing on the disc: no kind 5 / 6 type has an effects
 vt+0x50 FUN_00397CB8 runs FUN_00388318 and then disables the logo (+8 bit 7 cleared, vt+0x60(1)) outside career
 (DAT_00619B00 ≠ 2) or when its bit is set in the profile's city word (DAT_00619E00 +0x0C → +0xAD4 + 4 · city,
 DAT_00619B10 +0). vt+0x44 FUN_003980C0 turns its matrix about y by the frame step (FUN_0023F0F8(DAT_00618E20): one
-radian a second) before the moved-prop follow. The archetype is kind 3 with mass 0.001 (activation 30 · √0.001 ≈
+radian a second; FUN_0023E810 multiplies M · R on the row-vector rows, so the axes turn about the world y) before the
+moved-prop follow. The archetype is kind 3 with mass 0.001 (activation 30 · √0.001 ≈
 0.95 N·s). When the level activates it (FUN_004EAFA0 after FUN_004DE3A0 calls the sub-object's vt+0x74), its
-vt+0x74 FUN_00397EC8 collects it: FUN_004C9468 sets the bit and records `cCOL` (city, count) and `gCOL` (total;
+vt+0x74 FUN_00397EC8 collects it, on every activation (a logo its sleep object put back and hit again too): FUN_004C9468 sets the bit and records `cCOL` (city, count) and `gCOL` (total;
 FUN_004C9550 counts the bits), FUN_00397D58 plays the effect (FUN_001D5410) and a sound (`%s:%s` on the sound
 bank, DAT_006B50C0 +0x98), and the player's HUD shows message 0x1D: `Flag_Vinyls_Unlocked` at 12 logos,
 `Rockstar_Plates_Unlocked` at 24, `More_Riders_Unlocked` at 36 (cities 0–2 summed), else `splash_collected %d of
-%d` (the city's count of 12); then the base FUN_00388FB0. Splash 29 is `splash_collectable` (FUN_00295830:
+%d` (the city's count of 12); then the base FUN_00388FB0 (with no local player within 150 m it disables the logo,
+city.md "Prop activation"). FUN_004C9468 sets the bit and records the statistics only when the bit was clear. Splash 29 is `splash_collectable` (FUN_00295830:
 channel 0, 30 characters, the standard animation, no sound); the sound is common.txt entry 38 `kAudSfx_RockstarLogo`
 (ROCKSTAR_ICON) on the sound manager's front-end voice (FUN_00207610). The archetype's +0x92 = 1 does not hold the
 logo: the post-solve FUN_003889D0 hands back only classes 9..12 / 23..26 (type +0x4D). The port places them in career

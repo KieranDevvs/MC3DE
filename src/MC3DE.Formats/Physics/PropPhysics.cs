@@ -39,6 +39,10 @@ public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 In
     public Vector3 BoundMin { get; init; }
     public Vector3 BoundMax { get; init; }
 
+    /// <summary>The prop type's +0x60 is set (a local frame; on the disc only `a_prop_breakwin_02x`). The base
+    /// activation FUN_00388FB0 then skips its player-distance check (FUN_0038EFD0).</summary>
+    public bool TypeFrame { get; init; }
+
     /// <summary>FUN_00389F38: wider than 0.8 on every axis. The prop's vt+0x50 (run when its active record is made)
     /// then sets the sleep object's +0x10, so while frozen it still queries the active objects (mask 8).</summary>
     public bool QueriesWhileFrozen => BoundMax.X - BoundMin.X > 0.8f && BoundMax.Y - BoundMin.Y > 0.8f && BoundMax.Z - BoundMin.Z > 0.8f;
@@ -120,6 +124,7 @@ public static class PropPhysics
         {
             BoundMin = V3(data, bound + 0x08),
             BoundMax = V3(data, bound + 0x14),
+            TypeFrame = type + 0x64 <= data.Length && U32(data, type + 0x60) != 0,
         };
     }
 
