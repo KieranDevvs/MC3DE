@@ -423,7 +423,9 @@ FUN_003F6D60 (the other mediators have none). Both pass a ratio to FUN_003F65B8.
   ⌊100 u0⌋) · r / 100; f = 1 + the mean. The rest x = ratio − f + 1 goes to FUN_003F68F8: with AI cars, the
   rubber-band scale +0x3C = clamp(((x − 1) k + 1) / 2, `LowestAllowedRubberBanding`, `Highest…`) with k the
   `…IncreaseMapping` for x ≥ 1 else the `…DecreaseMapping`, realising (2·scale − 1)/k + 1. The car values are the car-sim tunes' transmission `High` (car +0x4C → +0x34 / +0x38, the stock / fully
-upgraded tunes, → +0x60 → +0x0C, raw mph). Ported (`dyndiff::Mediator::apply` at a career race's load).
+upgraded tunes, → +0x60 → +0x0C, raw mph). Ported (`dyndiff::Mediator::apply` at a career race's load, and for
+the hookmen at the career cruise's load with `hookmen.mediator`, `Args::hookman_difficulty`; only the checkpoint
+class hands the realised ratio back to the race record).
 
 ## Career tunes (F-73)
 

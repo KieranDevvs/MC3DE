@@ -922,9 +922,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       cruise: the hookman cars"): loaded from the open and purpose-2 put-aside races with a cruise race name (at
       most 3, the follow race required with flag bit 0, exactly one opponent), with the hookman record's car,
       config and upgrade; the driver's update, flash test, states 1..6 and behaviours 4 / 5 / 1, and the class's
-      outcomes, texts and picks. Not as the game: their preset is the hookmen mediator FUN_003F6B88's vt+0x30
-      (flow 3 at the career order) scaled by the constructor's 0.5 (`MEDIATOR_SCALE`); its career scale vt+0x34
-      FUN_003F6C10 and fail-safe are not ported; the point drive's planner flag +0x161 (FUN_0040B928: 1 racing to
+      outcomes, texts and picks; their preset is the hookmen mediator FUN_003F6B88's vt+0x30 (flow 3 at the career
+      order) scaled by its vt+0x34 FUN_003F6C10 (ratio = the career difficulty, flow 1 in Tokyo, over the career
+      order's; `hookmen.mediator` re-levels the hookman cars' upgrades and sets the rubber-band scale, FUN_003F65B8;
+      ported 2026-12-08, checked live: ratio 0.924, levels 0 / 0 / 29, scale 0.459) and, with a current career race,
+      the fail-safe fade (FUN_003F6418). Not as the game: the point drive's planner flag +0x161 (FUN_0040B928: 1 racing to
       the start, 0 to the follow route) is not modelled (the cop chase's replan is used); +0x1C0 (state 1's other
       exit, and FUN_003FDD78's stop outside states 1 / 2) is never set in the traced code and is left out; the
       player's car +0x15C bit 1 is taken as any car mode; FUN_002DF9A0 on the flashing / lost player's car, the

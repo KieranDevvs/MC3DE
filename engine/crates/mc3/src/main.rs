@@ -320,6 +320,10 @@ struct Args {
     /// A career race's difficulty inputs (DAT_00619B00 = 2): the current race record's `CareerOrder` (+0x25), its
     /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
     career_difficulty: Option<(i32, usize, f32, f32, f32)>,
+    /// The career cruise's hookmen mediator (vt+0x34 FUN_003F6C10): the career difficulty (FUN_004C2368, flow 1 in
+    /// Tokyo) over the career order's (FUN_004C2258 at +0xABD), and the current career race's retry score and
+    /// target (FUN_004C7D28) for the fail-safe fade (FUN_003F6418).
+    hookman_difficulty: Option<(f32, Option<(f32, f32)>)>,
     /// A career session's city (DAT_00619B10 +0) and its profile logo word (DAT_00619E00 +0x0C → +0xAD4 + 4 · city):
     /// the R* logos placed (FUN_00397CB8). None outside career.
     career_logos: Option<(usize, u32)>,
@@ -425,6 +429,7 @@ fn parse_args() -> Result<Args> {
         opponents: None,
         race_setup: None,
         career_difficulty: None,
+        hookman_difficulty: None,
         career_logos: None,
         career_load: None,
     };
@@ -2598,8 +2603,15 @@ impl Game {
                 // tunes' transmission `High`, stock and full, and its `vehicle.lst` AiCORange at the career key) and
                 // sets the rubber-band scale +0x3C from the rest (FUN_003F68F8); the realised ratio goes back to the
                 // record once (+0x07).
-                let career_levels = args.career_difficulty.filter(|_| difficulty::checkpoint_flow(race_kind).is_some()).map(|(key, _, _, _, ratio)| {
-                    let m = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("checkpoint.mediator")).map(|t| dyndiff::Mediator::load(&Tune::parse(&t))).unwrap_or_default();
+                // The career cruise's hookman cars take the hookmen mediator's (vt+0x34 FUN_003F6C10) the same way, keyed by
+                // the career order (vt+0x3C FUN_003F6C90, +0xABD).
+                let hook_levels = match (&args.hookman_cars, args.hookman_difficulty, race.is_none()) {
+                    (Some((order, _)), Some((ratio, _)), true) => Some(("hookmen.mediator", *order as i32, ratio)),
+                    _ => None,
+                };
+                let checkpoint_levels = args.career_difficulty.filter(|_| difficulty::checkpoint_flow(race_kind).is_some()).map(|(key, _, _, _, ratio)| ("checkpoint.mediator", key, ratio));
+                let career_levels = hook_levels.or(checkpoint_levels).map(|(file, key, ratio)| {
+                    let m = mc3_assets::overlay::read_to_string(tune_root.join("progress").join(file)).map(|t| dyndiff::Mediator::load(&Tune::parse(&t))).unwrap_or_default();
                     let ranges = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
                     // The vehicle list's AI cars (FUN_0051B290): the competitor records (+9), not the cops.
                     let ai: Vec<usize> = (0..r.opponents.len()).filter(|&i| r.opponents[i].competitor && !matches!(classes.get(&r.opponents[i].car.to_ascii_lowercase()), Some(9 | 10))).collect();
@@ -2644,20 +2656,29 @@ impl Game {
                     p
                 });
                 // The cruise's hookmen mediator (FUN_003E5F78 → FUN_003F6B88, vtable 0x630948): vt+0x30 FUN_003F6BD0 →
-                // FUN_003F6018 with flow 3 keyed by the career order +0xABD (vt+0x3C FUN_003F6C90). Its career scale
-                // (vt+0x34 FUN_003F6C10) and fail-safe fade are not ported (GU-106): the constructor's 0.5.
+                // FUN_003F6018 with flow 3 keyed by the career order +0xABD (vt+0x3C FUN_003F6C90): the throttles scaled
+                // by +0x3C (FUN_003F6308; vt+0x34's, else the constructor's 0.5) and, with a current career race, the
+                // fail-safe fade (FUN_003F6418) by `hookmen.mediator` (no fail-safe keys: the constructor's defaults).
                 let preset = match (&args.hookman_cars, race.is_none()) {
                     (Some((order, _)), true) => mc3_assets::overlay::read_to_string(tune_root.join("progress").join("definitions.rubberbanding"))
                         .ok()
                         .and_then(|t| mc3_assets::rubberbanding::RubberBanding::parse(&t).lookup(3, *order as i32))
-                        .map(|p| difficulty::scale_throttles(p, difficulty::MEDIATOR_SCALE)),
+                        .map(|p| difficulty::scale_throttles(p, career_scale.unwrap_or(difficulty::MEDIATOR_SCALE)))
+                        .map(|p| match args.hookman_difficulty.and_then(|d| d.1) {
+                            Some((retry, target)) => {
+                                let m = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("hookmen.mediator")).map(|t| difficulty::MediatorTune::parse(&t)).unwrap_or_default();
+                                difficulty::fail_safe_fade(p, &m, retry, target)
+                            }
+                            None => p,
+                        }),
                     _ => preset,
                 };
                 if let Some(p) = &preset {
                     game.lead_offsets = (p.ahead, p.behind);
                 }
                 let levels = career_levels.as_ref().map(|d| d.0.clone()).unwrap_or_default();
-                game.career_realised = career_levels.map(|d| d.2);
+                // Only the checkpoint mediator's vt+0x34 (FUN_003F6D60) hands the realised ratio back to the race record.
+                game.career_realised = career_levels.filter(|_| hook_levels.is_none()).map(|d| d.2);
                 // FUN_003DD2D0's names: the vehicle table's order and the city (Tokyo has its own list).
                 let vehicle_names = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_names(&t)).unwrap_or_default();
                 let tokyo = game.variant.as_ref().is_some_and(|v| v.0 == "tokyo");
@@ -11509,6 +11530,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.career_cruise = false;
         self.args.garage = false;
         self.args.hookman_cars = None;
+        self.args.hookman_difficulty = None;
         self.args.autocross_cars = (s.race_type == 21).then(|| (0..s.racers.clamp(0, 8) as usize).map(|j| s.slots.get(j).and_then(|x| x.as_ref()).map_or(-1, |x| x.car)).collect());
         self.args.opponents = None;
         self.career_car(&scene);
@@ -11557,6 +11579,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             c.kb.open.iter().chain(c.kb.put_aside.iter().map(|p| &p.o)).filter(|o| o.cruise_name != -1).count()
         );
         self.args.hookman_cars = Some((c.kb.p.career_order, cars));
+        let ratio = c.career_difficulty((city == 3) as i32) / c.order_difficulty(c.kb.p.career_order as i32);
+        let fade = c.kb.current_index().map(|i| (c.kb.open[i].r.retry_score, c.kb.open[i].r.target_retry_score));
+        self.args.hookman_difficulty = Some((ratio, fade));
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
@@ -11587,6 +11612,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.autocross_cars = None;
         self.args.career_cruise = false;
         self.args.hookman_cars = None;
+        self.args.hookman_difficulty = None;
         self.args.opponents = None;
         self.args.garage = true;
         self.args.garage_view = None;
@@ -11754,6 +11780,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.career_cruise = false;
             self.args.garage = false;
             self.args.hookman_cars = None;
+        self.args.hookman_difficulty = None;
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
             self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));
