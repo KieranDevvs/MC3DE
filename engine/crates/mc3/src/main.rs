@@ -1240,6 +1240,8 @@ struct Game {
     mediator_tune: difficulty::MediatorTune,
     /// Race +0x0D: the race's result was reported (FUN_003DDBB8: the career's event and the statistics).
     race_reported: bool,
+    /// Race +0x0F: the career's post-race rewards were handled (FUN_003DD9B8, once per race).
+    rewards_done: bool,
     /// The career cruise's race offers (`cruise::Cruise`) and, once one is picked, its race clock from state 6
     /// (race type 1: 6 → 10 → 11, FUN_003ECB40).
     cruise: Option<cruise::Cruise>,
@@ -1652,6 +1654,7 @@ impl Game {
             race_over_music: false,
             career_session: false,
             race_reported: false,
+            rewards_done: false,
             cruise: None,
             cruise_clock: None,
             mediator_tune: difficulty::MediatorTune::default(),
@@ -7563,6 +7566,70 @@ impl App {
         self.game.race_reported = true;
     }
 
+    /// Race state 9's enter FUN_003EE668: timer 0; FUN_003DD9B8 (the career's rewards, `race_rewards`); offline with
+    /// one local player FUN_003DD5F0, race vt+0xE0 (FUN_003DF2B8 in every class) and the outro FUN_003DF7B0 (the
+    /// race's `FinishingCutScene`: only checkpoint races have one, and they wait in state 7 for the results screen,
+    /// not ported); then the front end's screen 4 when FUN_0035E4C0 holds, which FUN_0035E488 rules out for the
+    /// race types 0..3 and 16 (the ones that reach this state here), else state 10 (11 online).
+    fn race_state_9(&mut self) {
+        let clock = match (&mut self.game.race, &mut self.game.cruise_clock) {
+            (Some((_, c)), _) | (None, Some(c)) => c,
+            _ => return,
+        };
+        if clock.state != 9 {
+            return;
+        }
+        clock.timer = 0.0;
+        clock.state = 10;
+        self.game.save_point = true;
+        self.race_rewards();
+    }
+
+    /// FUN_003DD9B8 (career, outside the replay, once per race, +0x0F): the individual rewards unlocked since the
+    /// race's set-up (`Career::new_rewards`). A vehicle (subtype 1) goes to the garage (FUN_0032EDE8: its
+    /// `<ConfigFile>.carcfg`, `Garage::add`; owned already or a full garage pays `CashValue` as money; the result
+    /// kept in the paid flags +0x9C) and `k$CE` records the value (mode 0); then one speech event: 0x2F with a
+    /// performance reward, else 0x30 with parts, else 0x31 with paint, else 0x32 (A-07, not played).
+    fn race_rewards(&mut self) {
+        if !self.game.career_session || std::mem::replace(&mut self.game.rewards_done, true) {
+            return;
+        }
+        let Some(c) = &mut self.career else { return };
+        let found = c.new_rewards();
+        let mut kinds = [false; 5];
+        for &i in &found {
+            let it = c.rewards.items[i].clone();
+            kinds[it.subtype.min(4) as usize] = true;
+            log::info!("career reward: {} ({})", it.name, self.game.strings.get(&it.string_id));
+            if it.subtype != 1 {
+                continue;
+            }
+            let path = self.game.tune_dir.as_deref().map(|t| std::path::Path::new(t).join("vehicle").join("customdata").join(format!("{}.carcfg", it.config)));
+            let Some(cfg) = path.and_then(|p| mc3_assets::tune::Tune::load(p).ok()) else {
+                // FUN_004AFE60 failing hangs the game.
+                log::warn!("career reward {}: no {}.carcfg", it.name, it.config);
+                continue;
+            };
+            let car = cfg.get("TypeName").and_then(|v| v.first()).cloned().unwrap_or_else(|| it.config.clone());
+            // The config's own profile name (`ProfileName1..12` bytes, 0-terminated).
+            let name: String = (1..=12).map(|k| cfg.i32(&format!("ProfileName{k}"), 0)).take_while(|&b| b != 0).map(|b| b as u8 as char).collect();
+            let added = match &mut self.game.save {
+                Some(s) => {
+                    let mut g = s.garage();
+                    let added = g.add(&car, Some(&name), it.cash, &mut garage::CarRecord::default(), &mut c.kb.money);
+                    s.set_garage(&g);
+                    added
+                }
+                None => false,
+            };
+            self.game.save_changed = true;
+            log::info!("career reward {}: {}", it.name, if added { "added to the garage" } else { "paid as money" });
+            self.game.stats.record("k$CE", stats::Mode::Add, stats::Value::Int(it.cash));
+        }
+        let event = if kinds[4] { 0x2F } else if kinds[2] { 0x30 } else if kinds[3] { 0x31 } else { 0x32 };
+        log::info!("career rewards: {} found, speech event {event:#x} (A-07)", found.len());
+    }
+
     /// Race states 10 / 11's updates (FUN_003ECB40), offline: state 10, once the save its enter started is done (race
     /// state +0x14; the port saves at once) and with +0x26 clear, calls the front end's vt+0xD8(1) (not ported) and
     /// goes to 11; state 11 for the session's race types 1 / 3 (`find_hook`, `follow`) runs the career's update and
@@ -8745,6 +8812,7 @@ impl App {
                 self.race_result(if self.game.player_won { 0 } else { 1 });
             }
             self.cruise_offers();
+            self.race_state_9();
             if std::mem::take(&mut self.game.career_save_due) {
                 self.career_save();
             }
@@ -10681,6 +10749,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     // state cleared, the holds released).
                     if let Some(c) = &mut self.career {
                         c.teardown();
+                        // The new race's set-up (FUN_003DEAB8, outside the replay) snapshots the rewards.
+                        c.snapshot_rewards();
                     }
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;

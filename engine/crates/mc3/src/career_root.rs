@@ -37,6 +37,9 @@ pub struct Career {
     pub session: Option<RaceSetup>,
     /// What the root asks of the race session and the menus (the effects past the career's own part).
     pub out: Vec<Effect>,
+    /// The prize object's reward states (+0x6C / +0x70, FUN_004CECD0): the generic rewards with an unlocking rule
+    /// (ascending id) and their state at the last race set-up.
+    pub reward_states: Vec<(i32, bool)>,
 }
 
 impl Career {
@@ -72,6 +75,7 @@ impl Career {
             dd,
             session: None,
             out: Vec::new(),
+            reward_states: Vec::new(),
         };
         c.reset(seed);
         Ok(c)
@@ -191,6 +195,35 @@ impl Career {
     /// (`movie_done`, `event`).
     pub fn teardown(&mut self) {
         self.root.reset();
+    }
+
+    /// FUN_004CECD0 (the race set-up FUN_003DEAB8, outside the replay): the generic rewards' states now (FUN_004D7860
+    /// on +0x6C, `IsUnlocked(0, id, 1)`) copied to +0x70; the found list (+0xA8) and its paid flags emptied.
+    pub fn snapshot_rewards(&mut self) {
+        let keys = self.u.keys_of(career::Kind::Builtin(0));
+        self.reward_states = keys.into_iter().map(|id| (id, self.u.is_unlocked(&self.kb.p, career::Kind::Builtin(0), id, true))).collect();
+    }
+
+    /// FUN_004CF118 → FUN_004CF148(+0x74, 10): the `IndividualRewards` items (indices) whose unlocking id's generic
+    /// reward differs from the snapshot and is now unlocked, in key order: each changed key's name (FUN_004D56A8)
+    /// looked up in the items sorted by unlocking id (+0x30, lower_bound then FUN_00432EC8's equality). An eleventh
+    /// hangs the game (FUN_004CF148 loops); the port stops at ten.
+    pub fn new_rewards(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        for &(id, was) in &self.reward_states {
+            let now = self.u.is_unlocked(&self.kb.p, career::Kind::Builtin(0), id, true);
+            if now == was || !now {
+                continue;
+            }
+            let Some(name) = self.t.generic.get(id as usize) else { continue };
+            if let Some(i) = self.rewards.items.iter().position(|it| &it.unlock == name) {
+                out.push(i);
+                if out.len() == 10 {
+                    break;
+                }
+            }
+        }
+        out
     }
 
     /// FUN_004C0010: the player picked a race (state 4 with its uid, the career changed, the tasks told).

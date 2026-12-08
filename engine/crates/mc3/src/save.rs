@@ -189,8 +189,7 @@ impl Save {
         Garage { slots, current }
     }
 
-    /// For the garage screens that change the slots (C-02 dealership / rename / delete, not wired yet).
-    #[allow(dead_code)]
+    /// The garage written back (the career's reward cars, `App::race_rewards`; the C-02 screens are not wired yet).
     pub fn set_garage(&mut self, g: &Garage) {
         self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone() }).collect();
         self.current = g.current;

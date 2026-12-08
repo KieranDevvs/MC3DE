@@ -478,6 +478,14 @@ impl Unlocker {
         any.unwrap_or(default)
     }
 
+    /// FUN_004D76A8's keys of one kind: the ids with an unlocking rule, ascending.
+    pub fn keys_of(&self, kind: Kind) -> Vec<i32> {
+        let mut k: Vec<i32> = self.rules.iter().filter(|r| r.kind == kind).map(|r| r.id).collect();
+        k.sort_unstable();
+        k.dedup();
+        k
+    }
+
     /// The task manager's reward-state keys (FUN_004D76A8 over the rules: the unique (type, id) pairs, sorted; only
     /// the task rewards can start a task, FUN_004D38F8).
     pub fn task_keys(&self) -> Vec<(u16, i32)> {
@@ -688,7 +696,25 @@ pub struct Rewards {
     pub reduction_cap: f32,
     /// `MoneyMultiplierForRank_2` .. `_8` (+0x50..).
     pub rank_multiplier: [f32; 7],
+    /// `IndividualRewards` (FUN_004CF848), in file order.
+    pub items: Vec<RewardItem>,
 }
+
+/// An `IndividualRewards` item (FUN_004CF848): `StringTableId` +0x0C, `UnlockingId` +0x10 (a generic reward,
+/// FUN_004D4158), `SubType` +0x14 (0 none, 1 `vehicle`, 2 `vehicleparts`, 3 `vehiclepaint`, 4
+/// `vehicleperformance`) and for a vehicle `CashValue` +0x18 and `ConfigFile` +0x1C.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RewardItem {
+    pub name: String,
+    pub string_id: String,
+    pub unlock: String,
+    pub subtype: u8,
+    pub cash: i32,
+    pub config: String,
+}
+
+/// The `SubType` names in their order (1..4).
+pub const REWARD_SUBTYPES: [&str; 4] = ["vehicle", "vehicleparts", "vehiclepaint", "vehicleperformance"];
 
 impl Rewards {
     /// The two files' values (a missing tune key reads 0: the shipped file sets every one).
@@ -705,6 +731,22 @@ impl Rewards {
                         .collect();
                     rows.sort_by_key(|e| e.0);
                     r.sets.push((set.args.first().cloned().unwrap_or_default(), rows));
+                }
+            } else if b.key.eq_ignore_ascii_case("IndividualRewards") {
+                for item in b.children.iter().filter(|n| n.key.eq_ignore_ascii_case("Item")) {
+                    let arg = |n: Option<&mc3_assets::race::Node>| n.and_then(|n| n.args.first()).cloned().unwrap_or_default();
+                    let sub = item.child("SubType");
+                    let subtype = sub.and_then(|n| n.args.first()).and_then(|k| REWARD_SUBTYPES.iter().position(|t| t.eq_ignore_ascii_case(k))).map_or(0, |i| i as u8 + 1);
+                    // The vehicle's keys sit in the `SubType vehicle { … }` block.
+                    let key = |k: &str| sub.and_then(|n| n.child(k)).or_else(|| item.child(k));
+                    r.items.push(RewardItem {
+                        name: item.args.first().cloned().unwrap_or_default(),
+                        string_id: arg(item.child("StringTableId")),
+                        unlock: arg(item.child("UnlockingId")),
+                        subtype,
+                        cash: if subtype == 1 { arg(key("CashValue")).parse().unwrap_or(0) } else { 0 },
+                        config: if subtype == 1 { arg(key("ConfigFile")) } else { String::new() },
+                    });
                 }
             } else if b.key.eq_ignore_ascii_case("Rounding") {
                 r.rounding = b.children.iter().filter_map(|n| Some((n.key.parse().ok()?, n.args.first()?.parse().ok()?))).collect();
@@ -1253,6 +1295,13 @@ mod tests {
         let tune = mc3_assets::tune::Tune::load(root.join("progress/tune.rewards")).unwrap();
         let r = Rewards::load(&tune, &mc3_assets::overlay::read_to_string(root.join("progress/definitions.rewards")).unwrap()).unwrap();
         assert_eq!((r.sets.len(), r.rounding.len(), r.rank_multiplier[0], r.one_shot_range), (5, 10, 0.299996, [0.500973, 0.0]));
+        // 138 items: 89 without a subtype, 29 vehicles, 14 parts, 2 paint, 4 performance; every unlocking id is a
+        // registered generic reward.
+        let count = |s: u8| r.items.iter().filter(|i| i.subtype == s).count();
+        assert_eq!((r.items.len(), count(0), count(1), count(2), count(3), count(4)), (138, 89, 29, 14, 2, 4));
+        let is300 = &r.items[0];
+        assert_eq!((is300.name.as_str(), is300.string_id.as_str(), is300.unlock.as_str(), is300.cash, is300.config.as_str()), ("vp_is300_04", "vp_is300_04_reward", "vp_is300_04", 29980, "vp_is300_04"));
+        assert!(r.items.iter().all(|i| t.generic.contains(&i.unlock)));
         // A fresh profile earns from the first set (`CareerStart` has no rows: unlocked) at order 1: 500..750.
         let mut seed = 7;
         let prize = r.base(&u, &p, false, &mut seed);

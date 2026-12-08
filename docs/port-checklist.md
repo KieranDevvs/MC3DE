@@ -2495,9 +2495,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race +0x0D; the career marked changed), the career pause list is the career's (`Context::career`), and its
       Restart (FUN_00358088) reports 3, updates, leaves and reloads the race (live). Race states 10 / 11 after the
       save are ported (11 updates and leaves the career for `find_hook` / `follow`), and the career's Go to Menus
-      (event 5, state 10 with +0x26, then FUN_003DDBB8(5) and MenuCareer; live). Open: state 9's enter (the outro
-      FUN_003DF7B0 and the front end's screen 4 when FUN_0035E4C0 holds, race state +0x32), which `follow` passes
-      through on its way to 10 (state 8 always goes on to 9: race state +0x30 has no non-zero writer); the
+      (event 5, state 10 with +0x26, then FUN_003DDBB8(5) and MenuCareer; live). State 9's enter is ported with the
+      career's post-race rewards (FUN_003DD9B8: reward cars to the garage, `k$CE`; race.md "Race-over states"); its
+      outro FUN_003DF7B0 and screen 4 wait for the results screen that moves checkpoint races on from state 7. Open: the
       confirm's FUN_00357F08 event 3 (the pause's Look For Other Races, event 4, and Go to Garage, event 6,
       are ported; the root's teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the

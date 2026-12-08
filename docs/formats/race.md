@@ -1058,9 +1058,29 @@ career event 5 and leaves (FUN_004C00D0(…, 1)), clears session +0x18 and reset
 at MenuCareer (screen 0x1C; the career or Tokyo heading by DAT_00617AEC). Online, or with DAT_00617AD0, the other
 branches set 10 / +0x26 with DAT_00617984 = 4.
 
-Ported (`App::race_over_states`, `go_to_menus`, `career_menus`): 10 → 11, state 11's career update and leave, and
-the career's Go to Menus (live: CareerStart's race → save, result 5, MenuCareer). State 9's enter (the outro and
-screen 4) is open (G-04); the front end's vt+0xD8 and the save message are not ported.
+Race state +0x32 is set at the race state's construction and FUN_003ED278 when DAT_00619B00 = 2 (career), so
+FUN_0035E4C0 can only hold in career, and FUN_0035E488 (session race type 0..3 or 16) rules it out for the types
+that reach state 9 on their own (state 7 → 8 for 1, 3, 16).
+
+**The career's post-race rewards (FUN_003DD9B8).** The race set-up FUN_003DEAB8 (outside the replay) clears race
++0x0D..+0x0F and calls FUN_004CECD0 on the prize object (root +0x14): FUN_004D7860 refreshes its reward states
++0x6C (every unique (type, id) of the unlocking rules, `IsUnlocked(type, id, 1)`), FUN_004D77F0 copies them to
++0x70, and the found count +0xA8, +0xAC, +0x15C (−1) and the ten paid flags +0x9C.. are cleared. State 9's
+FUN_003DD9B8 (once, +0x0F; career, not the replay) runs FUN_004CF118: FUN_004CF148 refreshes +0x6C and walks the
+entries that differ from +0x70 (FUN_004D7900) and are now on (FUN_004D7980); those of type 0 (generic) name an
+`IndividualRewards` item through the generic name (FUN_004D56A8, a lower_bound over the items sorted by unlocking id
++0x30 and FUN_00432EC8's equality), at most ten (an eleventh loops forever) into +0x74. Per item by its subtype
+(+0x14): 1 (vehicle) FUN_0032EDE8(`ConfigFile`, `CashValue`, 0) adds the car (customisation.md; the paid flag +0x9C
++ i = not added) and `k$CE` is recorded (mode 0, the cash value); 2 parts, 3 paint, 4 performance mark the speech
+event: 0x2F with a performance reward, else 0x30 with parts, else 0x31 with paint, else 0x32 (also with none).
+
+Ported (`App::race_over_states`, `go_to_menus`, `career_menus`, `race_state_9`, `race_rewards`,
+`Career::snapshot_rewards` / `new_rewards`, `career::RewardItem`): states 8 → 9 → 10 → 11, state 9's rewards, state
+11's career update and leave, and the career's Go to Menus (live: CareerStart's race → save, result 5,
+MenuCareer). Not ported: FUN_003DD5F0 / vt+0xE0 (FUN_003DF2B8) and the outro FUN_003DF7B0 (only checkpoint races
+have a `FinishingCutScene`, and they wait in state 7 for the results screen), front-end screen 4 (unreachable for
+the types that get here), the speech events (A-07), the front end's vt+0xD8 and the save message. The rewards are
+not seen live (no follow race reachable from the test profile).
 
 ### Race-end statistics (FUN_003DDC70, traced 2026-12-08)
 

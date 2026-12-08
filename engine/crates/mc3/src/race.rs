@@ -120,6 +120,18 @@ impl RaceClock {
                 }
                 false
             }
+            // State 8: on to 9 (race state +0x30, which would hold it, is never set). State 9's enter (FUN_003EE668)
+            // is the caller's (`App::race_state_9`); its update counts timer and clock (FUN_003ED608).
+            8 => {
+                self.state = 9;
+                self.timer = 0.0;
+                false
+            }
+            9 => {
+                self.time += dt;
+                self.timer += dt;
+                false
+            }
             // State 4: clock += dt (FUN_003ECB40 case 4).
             _ => {
                 self.time += dt;
@@ -826,6 +838,21 @@ mod tests {
         // A longer intro cutscene stretches the pre-race.
         assert_eq!(RaceClock::new(&r, 0.0, 15.5).pre_race, 15.5);
         assert_eq!(RaceClock::new(&r, 1.0, 0.0).pre_race, 1.0);
+    }
+
+    #[test]
+    fn follow_races_run_on_from_the_finish_to_state_9() {
+        let mut c = RaceClock::new(&Race { race_type: "follow".into(), ..Default::default() }, 0.0, 0.0);
+        c.finish();
+        let mut seen = Vec::new();
+        for _ in 0..500 {
+            c.update(1.0 / 60.0);
+            if seen.last() != Some(&c.state) {
+                seen.push(c.state);
+            }
+        }
+        // 6 for 3.1 s, 7 for 3.1 s, then 8 → 9 at once (the caller's enter moves 9 on to 10).
+        assert_eq!(seen, vec![6, 7, 8, 9]);
     }
 
     #[test]
