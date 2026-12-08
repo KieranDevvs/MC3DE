@@ -349,9 +349,11 @@ mediator +0x18.
   order), the percentages, `kCAR` and `kSKL`. An import of an older save (DAT_006144F4) skips
   `CurrentStrictlyCareerCity` (the career city instead), the previous-race lists (each run race also becomes a
   previous race) and `NumFillerRacesWon`, reads a 0x2C-byte `CruiseStartData` of which the first 0x14 bytes count,
-  and gives the task manager its fixups. The open races' `CruiseRaceName` is the race's name in its city's list; a
-  linkage race ≥ 128 is kept sign-extended (FUN_004C9E40), so the game's writer reads before the name array
-  (undefined): the port writes the race's own name and sign-extends it again on load. An unknown `TaskName` hangs the
+  and gives the task manager its fixups. The open races' `CruiseRaceName` is the race's name in its city's list (the
+  index +0x1C as stored: the linkage byte goes in zero-extended, `lbu` before FUN_004C9E40 at 0x4C46B4 / 0x4C46D0,
+  the loader stores FUN_004B7AD0's index with `lhu` / `sh` at 0x4CA13C, and FUN_004CC768 compares it with the
+  unsigned slot; corrected 2026-12-08, it was taken as sign-extended, which dropped every hookman car whose cruise
+  race is at 128 or later). An unknown `TaskName` hangs the
   game's loader (FUN_004D3D98 returns 0); the port loads no task. Saved after a movie task took control, a load gives
   control up (FUN_004ABDE8).
 

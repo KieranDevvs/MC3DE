@@ -930,8 +930,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       player's car +0x15C bit 1 is taken as any car mode; FUN_002DF9A0 on the flashing / lost player's car, the
       lost player's car resets (FUN_002DA428, FUN_002ED800, FUN_002DC110, FUN_00272690, FUN_00281578), the lost
       hookman car's own reset FUN_003FE500 and the audio events 0x17..0x1E / 0x34 are not ported; behaviour 1
-      takes the follow race's own shortcuts. Not checked live (the ctest profile's career sends Look For Other
-      Races back to its first race, so the cruise is not reached without a later save).
+      takes the follow race's own shortcuts. Checked live 2026-12-08 (the ctest profile through `--input-script`:
+      Continue, the garage left, CareerStart's race won with `win`, the results and rewards, then Look For Other
+      Races: `Tnavsys` and the San Diego cruise): three hookman cars load (two put-aside, one open race) with their
+      configs and upgrades; the one whose patrol race has a route (`…freeway_race01_patrol`, 6 waypoints) drives it
+      at 18 m/s and the two with empty routes stand (behaviour 0) as state 0 has them. This found two port bugs,
+      fixed: the cruise race index was sign-extended (the game zero-extends the linkage byte, progress.md) and
+      `.loc` names with folders were not found. The player's approach, the flash, follow and race-to-start are not
+      yet driven live.
 - [ ] GU-105 The R* logos' interims (G-05; opened 2026-12-08): ported from the trace (race.md "R* logos"): placed
       in career when the city word's bit is clear, spinning, collected on activation with the splash and sound. Not
       as the game: a logo collects once per load (the game's vt+0x74 would run again if a logo put back to sleep

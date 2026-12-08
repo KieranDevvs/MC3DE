@@ -878,12 +878,11 @@ impl OpenRace {
     /// FUN_004CA2E0: the cruise race by its name in the city's race list, the task by its registry names, 8 configs.
     fn save(&self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames) {
         self.r.save(f);
-        // A linkage race ≥ 128 is kept sign-extended (FUN_004C9E40); the game's writer then reads before the name
-        // array (undefined). The port writes the race's name and the loader sign-extends it again.
+        // The index as stored (`lh` +0x1C, 0x4CA30C; the linkage byte went in zero-extended, 0x4C46B4).
         let cruise = if self.cruise_name == -1 {
             String::new()
         } else {
-            t.races.get(self.r.city as usize).and_then(|l| l.get(self.cruise_name as u8 as usize)).cloned().unwrap_or_default()
+            t.races.get(self.r.city as usize).and_then(|l| l.get(self.cruise_name as u16 as usize)).cloned().unwrap_or_default()
         };
         f.put("CruiseRaceName", Field::Str(cruise));
         let (ty, name) = tasks.names(self.task_type, self.task);
@@ -902,14 +901,15 @@ impl OpenRace {
         }
     }
 
-    /// FUN_004CA0D8 (the cruise name looked up in the city's list, FUN_004B7AD0).
+    /// FUN_004CA0D8 (the cruise name looked up in the city's list, FUN_004B7AD0; the index stored as found,
+    /// `lhu` / `sh` at 0x4CA13C).
     fn load(&mut self, f: &mut Fields, t: &Tables, tasks: &dyn TaskNames) {
         self.r.load(f);
         let cruise = f.str("CruiseRaceName");
         self.cruise_name = if cruise.is_empty() {
             -1
         } else {
-            t.races.get(self.r.city as usize).and_then(|l| l.iter().position(|r| r.eq_ignore_ascii_case(&cruise))).map_or(-1, |i| i as u8 as i8 as i16)
+            t.races.get(self.r.city as usize).and_then(|l| l.iter().position(|r| r.eq_ignore_ascii_case(&cruise))).map_or(-1, |i| i as i16)
         };
         let ty = f.str("TaskTypeName");
         let name = f.str("TaskName");

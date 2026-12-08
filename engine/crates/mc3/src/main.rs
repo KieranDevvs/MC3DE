@@ -889,7 +889,9 @@ fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Ra
     let path = if direct.is_file() {
         direct.to_path_buf()
     } else {
-        let file = if name.ends_with(".rac") { name.to_ascii_lowercase() } else { format!("{}.rac", name.to_ascii_lowercase()) };
+        // A `.loc` name (`follow\easy\…`) is found by its file name.
+        let base = name.rsplit(['\\', '/']).next().unwrap_or(name);
+        let file = if base.ends_with(".rac") { base.to_ascii_lowercase() } else { format!("{}.rac", base.to_ascii_lowercase()) };
         let mut stack = vec![tune.join("race")];
         let mut found = None;
         while let (None, Some(d)) = (&found, stack.pop()) {
@@ -9824,6 +9826,11 @@ enum ScriptEvent {
     /// `cruise:<city>`: (a port test hook) the career loaded and its cruise (root state 3) started in the city
     /// directly, without the career's own state.
     Cruise(i32),
+    /// `win`: (a port test hook) the race ends with the player won: race state 6 (FUN_003F4D10's every local player
+    /// finished) with the won flag, as a first-place finish leaves them.
+    Win,
+    /// `continue:<city>`: (a port test hook) MenuCareer's Continue in the city (`career_continue`).
+    Continue(i32),
     /// `quit`.
     Quit,
 }
@@ -9901,6 +9908,8 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
             }
             "log" => out.push((t, ScriptEvent::Log)),
             "cruise" => out.push((t, ScriptEvent::Cruise(arg.parse()?))),
+            "win" => out.push((t, ScriptEvent::Win)),
+            "continue" => out.push((t, ScriptEvent::Continue(arg.parse()?))),
             "quit" => out.push((t, ScriptEvent::Quit)),
             _ => anyhow::bail!("input script: unknown action {action:?}"),
         }
@@ -11522,7 +11531,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         // The `.loc` name (`cruise\easy\…`) by its file, as `career_race` loads.
         self.args.cruise_base = c.t.cruise_race(city as usize).map(|n| n.rsplit(['\\', '/']).next().unwrap_or(n).to_string());
         self.args.garage = false;
-        self.args.hookman_cars = Some((c.kb.p.career_order, cruise::hookman_cars(&c.t, &c.kb, city as i8)));
+        let cars = cruise::hookman_cars(&c.t, &c.kb, city as i8);
+        log::info!(
+            "career cruise: {} hookman cars from {} open and {} put-aside races ({} with a cruise race name)",
+            cars.len(),
+            c.kb.open.len(),
+            c.kb.put_aside.len(),
+            c.kb.open.iter().chain(c.kb.put_aside.iter().map(|p| &p.o)).filter(|o| o.cruise_name != -1).count()
+        );
+        self.args.hookman_cars = Some((c.kb.p.career_order, cars));
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
@@ -11938,11 +11955,34 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         _ => 0.0,
                     };
                     log::info!("input script: title {} pause {} car {speed:.1} m/s menu {state:?}", self.title.is_some(), self.pause.is_some());
+                    if let Some(w) = &self.game.world {
+                        for o in &self.game.opponents {
+                            let p = w.physics.bodies[o.car.chassis].translation();
+                            log::info!("input script: opponent {} {} at ({:.0}, {:.1}, {:.0}) {:.1} m/s", o.id, o.vp, p.x, p.y, p.z, o.car.speed(w));
+                        }
+                    }
                 }
                 ScriptEvent::Cruise(city) => {
                     self.career_load();
                     self.title = None;
                     self.career_cruise(city);
+                }
+                ScriptEvent::Continue(city) => {
+                    self.career_tokyo = city == 3;
+                    self.career_continue(city);
+                }
+                ScriptEvent::Win => {
+                    if let Some((p, c)) = &mut self.game.race {
+                        p.won = Some(true);
+                        c.finish();
+                        self.game.player_won = true;
+                        // First place (the pay and the score read the places).
+                        if let Some(first) = self.game.places.first_mut() {
+                            *first = 1;
+                        }
+                    } else {
+                        log::warn!("input script: win outside a race");
+                    }
                 }
                 ScriptEvent::Quit => std::process::exit(0),
             }

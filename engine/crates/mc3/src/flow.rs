@@ -411,13 +411,13 @@ impl RaceSelector {
             // FUN_004CBD90: the follow-up slot is already some offered race's cruise race in this city.
             17 => match t.linkage_of(city, race) {
                 Some(l) if l[0] != 0xFF => {
-                    let slot = l[0] as i8 as i32;
+                    // `lbu` (0x4CBE38): unsigned.
+                    let slot = l[0] as i32;
                     [yes(!self.is_cruise_of_offered(kb, slot, ci)), 0.0, 1.0]
                 }
                 _ => [1.0, 0.0, 0.0],
             },
-            // FUN_004CBEF8 (the race index unsigned against the record's sign-extended name: races ≥ 128 never
-            // match one set from a linkage byte).
+            // FUN_004CBEF8 (the race index against the record's cruise name +0x1C, FUN_004CC768).
             18 => [yes(!self.is_cruise_of_offered(kb, race as i32, ci)), 0.0, 1.0],
             // FUN_004CC080 / FUN_004CC1B0 / FUN_004CC2D8.
             19..=21 => {
@@ -1203,7 +1203,8 @@ impl Flow {
                 if l[0] != 0xFF {
                     let o = kb.offered_mut(k);
                     o.flags |= if mode & 1 != 0 && l[1] != 0xFF { 1 } else { 2 };
-                    o.cruise_name = l[0] as i8 as i16;
+                    // FUN_004C9E40 takes the linkage byte zero-extended (`lbu` at 0x4C46B4 / 0x4C46D0).
+                    o.cruise_name = l[0] as i16;
                 }
             }
         }
