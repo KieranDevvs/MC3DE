@@ -129,7 +129,9 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     `fx_envmapbk_%s_%s` names the per-city / time background. So the paint's third pass reflects a live-rendered
     surroundings map. Per frame, FUN_00561A50 renders it:
     - z test / z write / alpha test states, then a clear (FUN_0052A3F8) with the colour at manager +0x28E0..+0x28EC
-      (× 255, alpha halved);
+      (× 255, alpha halved): the constructor FUN_00561378 zeroes it (0x561498..0x5614BC) and no other store with
+      those offsets exists in 0x561000..0x566000 or elsewhere (scan 2026-12-08; the other `+10464` bases are
+      unrelated objects), so the clear is transparent black;
     - fog off, the identity world matrix 0x6BBB70, z write off, colour mask 0xF;
     - the city's sky hat (city manager +400 → FUN_0025C1E8, the sky draw) at the camera 0x70000030 with colour
       (1, 1, 1, 1).
