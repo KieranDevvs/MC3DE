@@ -277,8 +277,6 @@ pub const MAP_ACTIONS: [&str; 40] = [
 pub type Bindings = [(i32, i32); 40];
 
 /// A map file's `map0` as the loader FUN_004BA020 reads it (`<name>_DVC` / `<name>_KEY` for each of the 40 names).
-// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
-#[allow(dead_code)]
 pub fn bindings_from_tune(tune: &Tune) -> Bindings {
     std::array::from_fn(|i| {
         let get = |s: &str| tune.get(&format!("map0.{}_{s}", MAP_ACTIONS[i])).and_then(|v| v.first()?.parse::<i32>().ok()).unwrap_or(0);
@@ -290,8 +288,6 @@ pub fn bindings_from_tune(tune: &Tune) -> Bindings {
 /// FUN_004BA838 searches for a binding: the name is a string id (a button glyph or a description), or, when one
 /// character long, the text itself (FUN_004BA1F8). The table's keyboard, mouse and wheel entries are left out: the
 /// PS2 pad binds only these.
-// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
-#[allow(dead_code)]
 pub const PAD_CONTROL_NAMES: &[(i32, i32, &str)] = &[
     (6, 0x1, "L2"),
     (6, 0x2, "R2"),
@@ -328,8 +324,6 @@ pub const PAD_CONTROL_NAMES: &[(i32, i32, &str)] = &[
 ];
 
 /// FUN_004BA838: a binding's name in the control-name table, None when it has none (unbound or unknown).
-// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
-#[allow(dead_code)]
 pub fn control_name(dvc: i32, key: i32) -> Option<&'static str> {
     PAD_CONTROL_NAMES.iter().find(|&&(d, k, _)| (d, k) == (dvc, key)).map(|&(_, _, n)| n)
 }
@@ -337,16 +331,12 @@ pub fn control_name(dvc: i32, key: i32) -> Option<&'static str> {
 /// FUN_00383018: the actions the controller screen does not list (besides STEER_AXIS_UP_DN, which its loop skips):
 /// the redundant gas 4, CAM_DOWN 12, the camera zoom 14 / 15, HORN 17, PAUSE 18, TALK 19, the camera pans 22..25,
 /// the pop-up actions 27..34 and the wheel buttons 36..39.
-// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
-#[allow(dead_code)]
 pub fn config_hidden(action: usize) -> bool {
     matches!(action, 1 | 4 | 12 | 14 | 15 | 17 | 18 | 19 | 22..=25 | 27..=34 | 36..=39)
 }
 
 /// FUN_00383140's binding text for an action row (FUN_004BA1F8 on the map): GAS shows BRAKE's binding when BRAKE is
 /// on a stick (DVC 9: one axis for both pedals); None leaves the value column empty.
-// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
-#[allow(dead_code)]
 pub fn config_binding(b: &Bindings, action: usize) -> Option<&'static str> {
     let source = if action == 2 && b[3].0 == 9 { 3 } else { action };
     control_name(b[source].0, b[source].1)
@@ -355,8 +345,6 @@ pub fn config_binding(b: &Bindings, action: usize) -> Option<&'static str> {
 /// FUN_00382F30 for a row with no binding text: whether it is marked unmapped (the row in the alt colour, and
 /// leaving asks `MB_ConfirmUnmappedControls`). With exactly one of SHIFT_UP / SHIFT_DOWN bound, every such row is;
 /// otherwise all but the redundant gas, the shifts and the music tracks (4, 5, 6, 20, 21; the jump table 0x65B350).
-// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
-#[allow(dead_code)]
 pub fn config_unmapped(b: &Bindings, action: usize) -> bool {
     let bound = |i: usize| b[i] != (0, 0);
     if bound(5) != bound(6) {
@@ -367,13 +355,147 @@ pub fn config_unmapped(b: &Bindings, action: usize) -> bool {
 
 /// Square on an action row (the controller screen's event −0x3FFFF415): the action's binding cleared, and BRAKE's
 /// with GAS (FUN_00381FC8).
-// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
-#[allow(dead_code)]
 pub fn config_clear(b: &mut Bindings, action: usize) {
     b[action] = (0, 0);
     if action == 2 {
         b[3] = (0, 0);
     }
+}
+
+/// FUN_004BA550(map, axis): the actions bound to an axis's inputs are cleared (DVC 9 KEY 0..3 with their two
+/// ±0.8 halves: 0 with 6 / 7, 1 with 4 / 5, 2 with 10 / 11, 3 with 8 / 9; the d-pad pairs 12 / 13 with the
+/// buttons 0x8000 / 0x2000 and 0x1000 / 0x4000 (DVC 6); the jump table 0x66B820).
+pub fn unbind_axis(b: &mut Bindings, axis: i32) {
+    for e in b.iter_mut() {
+        let hit = match axis {
+            0 => *e == (9, 0) || *e == (9, 6) || *e == (9, 7),
+            1 => *e == (9, 1) || *e == (9, 4) || *e == (9, 5),
+            2 => *e == (9, 2) || *e == (9, 10) || *e == (9, 11),
+            3 => *e == (9, 3) || *e == (9, 8) || *e == (9, 9),
+            12 => *e == (6, 0x8000) || *e == (6, 0x2000) || *e == (9, 12),
+            13 => *e == (6, 0x1000) || *e == (6, 0x4000) || *e == (9, 13),
+            _ => false,
+        };
+        if hit {
+            *e = (0, 0);
+        }
+    }
+}
+
+const DPAD: [i32; 4] = [0x1000, 0x2000, 0x4000, 0x8000];
+
+/// FUN_00382828 for the pad (the profile's device 2): the input the controller screen takes while it waits. For the
+/// analog actions (FUN_0050ADD8: STEER_AXIS, GAS, BRAKE) a stick moved more than 0.3 from its rest (the screen's
+/// +0x64.., zeroed by FUN_00381CB0) gives its axis (DVC 9 KEY 0..3, LX, LY, RX, RY in that order), else a new
+/// button press: the d-pad's left / right or up / down as their axes (KEY 12 / 13), others as DVC 6 with the new
+/// bits; for the others a new press first, then a stick past ±0.5 (LX 6 / 7, LY 4 / 5, RX 10 / 11, RY 8 / 9).
+/// `pressed` is the new-press word ((previous ^ current) & current).
+pub fn capture(action: usize, pressed: u32, sticks: [u8; 4]) -> Option<(i32, i32)> {
+    let v = |i: usize| ((sticks[i] as f32 - 127.5) * 0.007843138).clamp(-1.0, 1.0);
+    // The stick bytes in the order the capture reads them: 0x6BB546 (LX), 547 (LY), 544 (RX), 545 (RY).
+    let (lx, ly, rx, ry) = (v(0), v(1), v(2), v(3));
+    if matches!(action, 0 | 2 | 3) {
+        for (k, a) in [lx, ly, rx, ry].into_iter().enumerate() {
+            if a.abs() > 0.3 {
+                return Some((9, k as i32));
+            }
+        }
+        if pressed == 0 {
+            return None;
+        }
+        if pressed & 0xA000 != 0 {
+            return Some((9, 12));
+        }
+        if pressed & 0x5000 != 0 {
+            return Some((9, 13));
+        }
+        return Some((6, pressed as i32));
+    }
+    if pressed != 0 {
+        return Some((6, pressed as i32));
+    }
+    let halves = [(lx, 6, 7), (ly, 4, 5), (rx, 10, 11), (ry, 8, 9)];
+    halves.into_iter().find_map(|(a, lo, hi)| if a < -0.5 { Some((9, lo)) } else if a > 0.5 { Some((9, hi)) } else { None })
+}
+
+/// FUN_003834B0: an input taken for an action row. `Some(true)` assigned (the other actions on the same input are
+/// cleared: FUN_003830B0 answers yes for every pair, as FUN_0050AE08 is 0), `Some(false)` refused (the list's error
+/// flash, vt+0xC8 and FUN_0033F6C0), None ignored (not in the control-name table; the list just comes back). Start
+/// (0x800) and select (0x100) are refused. STEER_AXIS takes only a whole stick or d-pad axis (both halves, with
+/// STEER_AXIS_UP_DN on the other axis) not used by GAS / BRAKE; GAS / BRAKE take a button (clearing the redundant
+/// gas, and any d-pad button bindings when a stick axis is taken) or a stick axis other than steering's (one axis
+/// drives both pedals, stored on BRAKE; the right stick's Y clears both first); the others refuse stick halves and
+/// axes 2 / 3 and, with steering on the d-pad, its buttons, and further cases on the pedals' sticks (below).
+pub fn assign(b: &mut Bindings, row: usize, dvc: i32, key: i32) -> Option<bool> {
+    if key == 0x800 || key == 0x100 {
+        return Some(false);
+    }
+    control_name(dvc, key)?;
+    if row == 0 {
+        if dvc != 9 || b[2] == (9, key) || b[3] == (9, key) {
+            return Some(false);
+        }
+        let (x, y) = match key {
+            0 | 1 => (0, 1),
+            12 | 13 => (12, 13),
+            _ => return Some(false),
+        };
+        unbind_axis(b, x);
+        unbind_axis(b, y);
+        b[0] = (9, x);
+        b[1] = (9, y);
+        return Some(true);
+    }
+    if row == 2 || row == 3 {
+        if dvc == 9 && (key == 12 || key == 13 || b[0].1 == key || b[1].1 == key) {
+            return Some(false);
+        }
+        b[4] = (0, 0);
+        if (dvc, key) == (9, 3) {
+            unbind_axis(b, 3);
+            unbind_axis(b, 2);
+            b[3] = (9, 3);
+            b[2] = (0, 0);
+            return Some(true);
+        }
+        for i in 0..40 {
+            if i != row && b[i] == (dvc, key) {
+                b[i] = (0, 0);
+            } else if dvc == 9 && b[i].0 == 6 && DPAD.contains(&b[i].1) {
+                b[i] = (0, 0);
+            }
+        }
+        if dvc == 9 {
+            b[3] = (9, key);
+            b[2] = (0, 0);
+        } else {
+            b[row] = (dvc, key);
+        }
+        if row == 2 && b[3].0 == 9 && dvc == 6 {
+            b[3] = (0, 0);
+        }
+        return Some(true);
+    }
+    let stick_half = dvc == 9 && matches!(key, 2..=11);
+    let steer_dpad = b[0].1 == 12 && dvc == 6 && DPAD.contains(&key);
+    if stick_half || steer_dpad {
+        return Some(false);
+    }
+    if matches!(b[3].1, 8 | 9) || matches!(b[2].1, 8 | 9) {
+        if (dvc == 8 && matches!(key, 8 | 9)) || (dvc == 6 && matches!(key, 4 | 8)) {
+            return Some(false);
+        }
+    } else if (b[3].1 < 2 && dvc == 9 && matches!(key, 0 | 1 | 4..=7)) || (dvc == 6 && DPAD.contains(&key) && row == 10) {
+        return Some(false);
+    }
+    for i in 0..40 {
+        // FUN_00383018 (which does not name STEER_AXIS_UP_DN).
+        if (!config_hidden(i) || i == 1) && i != row && b[i] == (dvc, key) {
+            b[i] = (0, 0);
+        }
+    }
+    b[row] = (dvc, key);
+    Some(true)
 }
 
 /// The pad actions the engine reads (names as in the map files).
@@ -410,6 +532,57 @@ mod tests {
         assert_eq!(m.keys("GAS"), &[KeyCode::ArrowUp]);
         assert_eq!(m.keys("HANDBRAKE"), &[KeyCode::Space]);
         assert!(m.keys("NITRO").is_empty(), "only keyboard (DVC 0) bindings");
+    }
+
+    #[test]
+    fn controller_screen_capture_and_assign() {
+        let rest = [128u8; 4];
+        // Analog rows: a stick past 0.3 gives its axis before any press; the d-pad gives its axes.
+        assert_eq!(capture(0, 0x40, [128, 200, 128, 128]), Some((9, 1)));
+        assert_eq!(capture(2, 0x8000, rest), Some((9, 12)));
+        assert_eq!(capture(3, 0x1000, rest), Some((9, 13)));
+        assert_eq!(capture(3, 0x40, rest), Some((6, 0x40)));
+        assert_eq!(capture(0, 0, rest), None);
+        // Other rows: a press first, then a stick half past 0.5.
+        assert_eq!(capture(10, 0x8, [0, 128, 128, 128]), Some((6, 0x8)));
+        assert_eq!(capture(10, 0, [0, 128, 128, 128]), Some((9, 6)));
+        assert_eq!(capture(10, 0, [128, 128, 128, 255]), Some((9, 9)));
+        assert_eq!(capture(10, 0, [160, 128, 128, 128]), None);
+
+        let mut b: Bindings = [(0, 0); 40];
+        b[0] = (9, 0);
+        b[1] = (9, 1);
+        b[2] = (6, 0x40);
+        b[3] = (6, 0x80);
+        b[10] = (6, 0x8);
+        b[13] = (6, 0x1);
+        // Start / select refused; a code outside the name table ignored.
+        assert_eq!(assign(&mut b, 10, 6, 0x800), Some(false));
+        assert_eq!(assign(&mut b, 10, 6, 0x3), None);
+        // A button taken from another listed action clears it there.
+        assert_eq!(assign(&mut b, 10, 6, 0x1), Some(true));
+        assert_eq!((b[10], b[13]), ((6, 0x1), (0, 0)));
+        // Stick halves are refused on button rows.
+        assert_eq!(assign(&mut b, 10, 9, 6), Some(false));
+        // Steering takes the d-pad as both axes, clearing their buttons elsewhere.
+        b[16] = (6, 0x2000);
+        assert_eq!(assign(&mut b, 0, 9, 12), Some(true));
+        assert_eq!((b[0], b[1], b[16]), ((9, 12), (9, 13), (0, 0)));
+        assert_eq!(assign(&mut b, 0, 6, 0x40), Some(false));
+        // With steering on the d-pad its buttons are refused elsewhere.
+        assert_eq!(assign(&mut b, 16, 6, 0x2000), Some(false));
+        // The right stick's Y drives both pedals, stored on BRAKE.
+        assert_eq!(assign(&mut b, 2, 9, 3), Some(true));
+        assert_eq!((b[2], b[3]), ((0, 0), (9, 3)));
+        assert_eq!(config_binding(&b, 2), Some("Right Analog Y"));
+        // A pedal button afterwards drops BRAKE's axis.
+        assert_eq!(assign(&mut b, 2, 6, 0x40), Some(true));
+        assert_eq!((b[2], b[3]), ((6, 0x40), (0, 0)));
+        // Clearing an axis frees its halves too.
+        b[20] = (9, 6);
+        b[21] = (9, 7);
+        unbind_axis(&mut b, 0);
+        assert_eq!((b[20], b[21]), ((0, 0), (0, 0)));
     }
 
     #[test]

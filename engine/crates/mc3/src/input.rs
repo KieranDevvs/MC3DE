@@ -40,6 +40,11 @@ pub struct Input {
 
 impl Input {
     /// Sets the Steering Sensitivity g (the options screen).
+    /// The pad map after the controller screen saves it (FUN_0050B428 rebinds the player's controller).
+    pub fn set_pad_map(&mut self, m: PadMap) {
+        self.pad_map = Some(m);
+    }
+
     pub fn set_sensitivity(&mut self, g: f32) {
         self.sensitivity = g;
     }

@@ -917,6 +917,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-90 Controller screen's unmapped-row marker (`CtrlConfig::rebuild`, S-04; opened 2026-12-08): FUN_00383140
+      puts the front-end core's +0x14 (DAT_00617ADC, set by FUN_00341DA8 to DAT_006F4864, the renderer's default
+      texture) in column 0 (the image column: width 1, `ImageScale` 1.01, `OffsetY` 5, `ImgColor` 0.5 0 0.01) of
+      each unmapped row (FUN_005885D0). How the list draws an image cell (its size from the texture and the scale)
+      is not traced (the draw callers of FUN_0058A1B0 at 0x58A3C8 / 0x58A430 / 0x58A4B0); the engine draws no marker.
+      The list's `AltColor` (slot 3, +0x410, read as `Alt Color` by FUN_0033FCD8) is not what marks these rows.
 - [ ] GU-89 Sound mode output (the `sound_mode` setting, S-04; opened 2026-12-08): MenuAudio's `CM_Stereo` /
       `CM_Surround` / `CM_Mono` line stores options +0x2E4 (FUN_004BBEC8), and the sound manager update FUN_00206DB8
       hands the IOP sound library 0x1E / 0x20 / 0x1D (FUN_00447DC8) when it changes. What the IOP library does with
@@ -2591,8 +2597,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `CM_Credits` opens MenuCredits (screen 0x42, `Paused::credits`: `MenuOptionScreen` 4, `video` `pal`,
       `Showcredits` 1; the credits roll once the Flash player's member names became case-insensitive, as
       FUN_0020BEC0's). The controller screen MenuCtrlConfig (screen 0x0C) is traced (frontend.md "Controller config
-      (MenuCtrlConfig)"); its model is in `controlmap` (the rows, binding names, unmapped rule, clear) and the
-      `pad_bindings` setting feeds the pad map; its list, capture and rebinding rules are open; frontend.md "Audio options (MenuAudio)" /
+      (MenuCtrlConfig)") and ported from the options screen (`CtrlConfig`, `Paused::ctrl_config`): the two-column
+      `ControllerConfigList` (the centred list's visible window, FUN_0058A1B0, and moves that skip the headers),
+      the presets (`MB_ConfirmResetMapping`, Accept / Cancel), the capture (`controlmap::capture`) and its rules
+      (`controlmap::assign`, FUN_003834B0), square clearing an action, triangle saving `pad_bindings` (the pad map
+      rebound; `MB_ConfirmUnmappedControls` first when a row is unmapped); not ported: the unmapped rows' marker
+      (GU-90), the capture's dimmed list, the scroll slide and a refused input's flash; frontend.md "Audio options (MenuAudio)" /
       "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)" / "Language select
       (MenuLanguage)" / "Cheat codes (MenuCheats)" / "Credits (MenuCredits)")
 

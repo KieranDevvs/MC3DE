@@ -317,7 +317,41 @@ pub fn step_three(v: usize, dir: i32) -> usize {
 
 /// The message box's items (FUN_00365EC8 with 0x0C): `Yes` (4) then `No` (8); the selection starts on 8.
 pub fn confirm_items() -> (Vec<Item>, usize) {
-    (vec![Item { label: "Yes".into(), value: false, action: Action::Answer(4) }, Item { label: "No".into(), value: false, action: Action::Answer(8) }], 1)
+    confirm_items_mask(0x0C, 8)
+}
+
+/// FUN_00365E68(box, text, mask, default) → FUN_00365EC8: the buttons the mask asks for, in the order 4 `Yes`, 8
+/// `No`, 1 `Accept`, 2 `Cancel`, the selection on `default`'s.
+pub fn confirm_items_mask(mask: u8, default: u8) -> (Vec<Item>, usize) {
+    let items: Vec<Item> = [(4, "Yes"), (8, "No"), (1, "Accept"), (2, "Cancel")]
+        .into_iter()
+        .filter(|&(v, _)| mask & v != 0)
+        .map(|(v, l)| Item { label: l.into(), value: false, action: Action::Answer(v) })
+        .collect();
+    let selected = items.iter().position(|i| i.action == Action::Answer(default)).unwrap_or(0);
+    (items, selected)
+}
+
+/// MenuCtrlConfig (screen 0x0C) on `bg_options`: `MenuOptionScreen` 2, 1 while its message box is up (FUN_003824D8).
+pub const CTRL_CONFIG_OPTION_SCREEN: i32 = 2;
+
+/// FUN_00383140: the controller screen's rows: `Presets`, the presets (the `.maps` list's `Name`s), `Controls`,
+/// then each listed action (`controlmap::config_hidden`) as its name and, after a tab, its binding's name
+/// (`config_binding`, empty when unbound); the second vector marks the unbound rows `config_unmapped` flags.
+pub fn ctrl_config_items(b: &crate::controlmap::Bindings, presets: &[String]) -> (Vec<Item>, Vec<bool>) {
+    use crate::controlmap::{config_binding, config_hidden, config_unmapped, MAP_ACTIONS};
+    let mut items = vec![Item { label: "Presets".into(), value: false, action: Action::Header }];
+    for (k, p) in presets.iter().enumerate() {
+        items.push(Item { label: p.clone().into(), value: false, action: Action::CtrlPreset(k as u8) });
+    }
+    items.push(Item { label: "Controls".into(), value: false, action: Action::Header });
+    let mut alt = vec![false; items.len()];
+    for (i, name) in MAP_ACTIONS.iter().enumerate().filter(|&(i, _)| !config_hidden(i)) {
+        let binding = config_binding(b, i);
+        items.push(Item { label: format!("{name}{}{}", crate::pause::TAB, binding.unwrap_or("")).into(), value: false, action: Action::CtrlAction(i as u8) });
+        alt.push(binding.is_none() && config_unmapped(b, i));
+    }
+    (items, alt)
 }
 
 /// FUN_0033B580's front-end setup: the answer triangle gives (FUN_003663C0: the first item whose value is 2 or 8).
@@ -1108,6 +1142,26 @@ pub fn traffic_label(v: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn message_box_masks_and_controller_rows() {
+        let (items, sel) = confirm_items_mask(3, 2);
+        assert_eq!(items.iter().map(|i| i.action).collect::<Vec<_>>(), [Action::Answer(1), Action::Answer(2)]);
+        assert_eq!(sel, 1);
+        assert_eq!(confirm_items().1, 1);
+        let mut b: crate::controlmap::Bindings = [(0, 0); 40];
+        b[0] = (9, 0);
+        b[2] = (6, 0x40);
+        let (items, alt) = ctrl_config_items(&b, &["Load: Default".into()]);
+        assert_eq!(items[0].action, Action::Header);
+        assert_eq!(items[1].action, Action::CtrlPreset(0));
+        assert_eq!(items[2].action, Action::Header);
+        assert_eq!(&*items[3].label, "STEER_AXIS\tLeft Analog X");
+        assert_eq!(&*items[4].label, "GAS\tXButton");
+        // BRAKE unbound: listed with an empty binding and marked.
+        assert_eq!(&*items[5].label, "BRAKE\t");
+        assert_eq!(alt[..6], [false, false, false, false, false, true]);
+    }
 
     #[test]
     fn options_links() {

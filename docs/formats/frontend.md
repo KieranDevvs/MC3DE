@@ -585,10 +585,21 @@ FUN_00381D00, deactivation FUN_00383EA0.
   `MB_ConfirmUnmappedControls` (state 5) when a row is marked.
 - Update: `MenuOptionScreen` 1 while a message box is up (states 4 / 5), else 2; the heading each frame.
 
-Started (2026-12-08): `controlmap::MAP_ACTIONS`, `bindings_from_tune`, `PAD_CONTROL_NAMES` / `control_name`,
-`config_hidden`, `config_binding`, `config_unmapped`, `config_clear`, the `pad_bindings` setting (the engine's pad
-map when set). Open: the screen's list (the base list's scrolling, FUN_005889C8, is not traced), the capture
-(FUN_00382828) and its rules (FUN_003834B0, with FUN_004BA550's jump table 0x66B820).
+- Unmapped rows: FUN_00383140 sets column 0 (the image column) of each to the front-end core's +0x14
+  (DAT_00617ADC; FUN_00341DA8 stores DAT_006F4864 there, the renderer's default texture, beside `ui_arrowleft` /
+  `ui_arrowright` at +0x18 / +0x1C), drawn in the list's `ImgColor` (slot 2, +0x400). The list colours FUN_0033FCD8
+  reads are `Reg Color` (+0x3E0), `Cursor Color` (+0x3F0), `Img Color` (+0x400) and `Alt Color` (+0x410); the tune
+  spells them without the space.
+- List window (FUN_0058A1B0, the centred list +0x375): (`BoundingBoxHeight` + 6) / `RowHeight` rows from
+  clamp(selection − n / 2, 0, count − n); moves (FUN_005889C8) skip rows that are not selectable (the headers) and
+  wrap (+0x376).
+
+Ported (2026-12-08): `controlmap` (`MAP_ACTIONS`, `bindings_from_tune`, `PAD_CONTROL_NAMES`, `config_hidden`,
+`config_binding`, `config_unmapped`, `config_clear`, `unbind_axis` (FUN_004BA550's jump table 0x66B820),
+`capture` (FUN_00382828), `assign` (FUN_003834B0)), the screen (`CtrlConfig`, `Paused::ctrl_config`,
+`frontend::ctrl_config_items`; `--ctrl-config` shows it) and the `pad_bindings` setting (the engine's pad map when
+set). Not ported: the unmapped marker's draw (GU-90), the list dimmed while capturing (+0x420, +0x424 alpha 0.3),
+the scroll slide (+0x38C) and a refused input's flash (vt+0xC8; FUN_0033F6C0 only logs).
 
 ## Camera options (MenuCamera)
 

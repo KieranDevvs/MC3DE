@@ -7,9 +7,17 @@
 use crate::flash::Value;
 use mc3_assets::tune::Tune;
 
+/// The column separator in a two-column label.
+pub const TAB: char = '\t';
+
 /// What an item does (the action record FUN_0042A5E0 / FUN_0042A618 binds: a member function and an argument).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// A heading row (list item flag bit 0: not selectable; the moves step over it, FUN_005889C8).
+    Header,
+    /// MenuCtrlConfig: a preset row (its index in the `.maps` list) and an action row (its index in the map).
+    CtrlPreset(u8),
+    CtrlAction(u8),
     /// FUN_0033B2A8, the pause toggle.
     Continue,
     /// MenuPause FUN_00358088.
@@ -336,6 +344,9 @@ pub struct PauseMenu {
     time: f32,
     move_start: Option<f32>,
     frames: f32,
+    /// A second text column (MenuCtrlConfig's list, `ControllerConfigList` column 3): its x from the list's x; a label
+    /// label with a tab (`TAB`) draws its second part there. 0 for the one-column lists.
+    pub value_x: f32,
     /// The list's +0x431: a message box's list (FUN_003657D0), whose movie `offSetY` is (y + `HilightYOffset`) ·
     /// 480 / 448 rather than y + `HilightYOffset` − 20.
     pub message_box: bool,
@@ -344,7 +355,43 @@ pub struct PauseMenu {
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, message_box: false }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, message_box: false }
+    }
+
+    /// The rows replaced in place (the list rebuilt, as FUN_00383140), the selection kept within them.
+    pub fn set_items(&mut self, items: Vec<Item>) {
+        self.zoom.resize(items.len(), self.style.zoom);
+        self.selected = self.selected.min(items.len().saturating_sub(1));
+        self.items = items;
+    }
+
+    /// The first selectable row (FUN_005880E0 at activation).
+    pub fn select_first(&mut self) {
+        if let Some(i) = self.items.iter().position(|i| i.action != Action::Header) {
+            self.selected = i;
+            self.previous = i;
+        }
+    }
+
+    /// The selectable rows' count (FUN_005889C8 moves only with two or more).
+    fn selectable(&self) -> usize {
+        self.items.iter().filter(|i| i.action != Action::Header).count()
+    }
+
+    /// The rows shown (FUN_0058A1B0, centred list +0x375): (BoundingBoxHeight + 6) / RowHeight rows from
+    /// clamp(selection − n / 2, 0, count − n); all of them without a bounding box.
+    pub fn visible(&self) -> std::ops::Range<usize> {
+        let s = &self.style;
+        let count = self.items.len();
+        if s.bbox <= 0.0 || s.row <= 0.0 {
+            return 0..count;
+        }
+        let n = ((s.bbox as i32 + 6) / s.row as i32).max(0) as usize;
+        if count <= n {
+            return 0..count;
+        }
+        let first = (self.selected as i32 - n as i32 / 2).clamp(0, (count - n) as i32) as usize;
+        first..(first + n).min(count)
     }
 
     /// POPUP_UP / POPUP_DOWN: the centred list wraps (+0x376), so any non-empty list plays the move sound (a single
@@ -353,9 +400,14 @@ impl PauseMenu {
         if !self.items.is_empty() {
             queue_sound(SOUND_UP);
         }
-        if self.items.len() > 1 {
+        if self.items.len() > 1 && self.selectable() > 1 {
             self.previous = self.selected;
-            self.selected = (self.selected + self.items.len() - 1) % self.items.len();
+            loop {
+                self.selected = (self.selected + self.items.len() - 1) % self.items.len();
+                if self.items[self.selected].action != Action::Header {
+                    break;
+                }
+            }
             self.move_start = Some(self.time);
         }
     }
@@ -364,9 +416,14 @@ impl PauseMenu {
         if !self.items.is_empty() {
             queue_sound(SOUND_DOWN);
         }
-        if self.items.len() > 1 {
+        if self.items.len() > 1 && self.selectable() > 1 {
             self.previous = self.selected;
-            self.selected = (self.selected + 1) % self.items.len();
+            loop {
+                self.selected = (self.selected + 1) % self.items.len();
+                if self.items[self.selected].action != Action::Header {
+                    break;
+                }
+            }
             self.move_start = Some(self.time);
         }
     }
@@ -428,15 +485,18 @@ impl PauseMenu {
     /// (column byte +0x10, FUN_002BD9F0's measure). `measure` gives a label's width at a zoom.
     pub fn rows(&self, label: impl Fn(&str) -> String, measure: impl Fn(&str, f32) -> f32) -> Vec<Row> {
         let s = &self.style;
-        self.items
+        let shown = self.visible();
+        let first = shown.start;
+        self.items[shown.clone()]
             .iter()
-            .enumerate()
-            .map(|(i, item)| {
+            .zip(shown)
+            .map(|(item, i)| {
                 let text = label(&item.label);
                 let zoom = self.zoom[i];
-                let w = measure(&text, zoom);
+                // A two-column label is measured by its first column.
+                let w = measure(text.split(TAB).next().unwrap_or(""), zoom);
                 let zoom_x = if w > s.width && s.width > 0.0 { zoom * (s.width / w) } else { zoom };
-                Row { text, x: s.x, y: s.y + i as f32 * s.row + s.vert_offset, zoom_x, zoom_y: zoom, color: self.color(i) }
+                Row { text, x: s.x, y: s.y + (i - first) as f32 * s.row + s.vert_offset, zoom_x, zoom_y: zoom, color: self.color(i) }
             })
             .collect()
     }
@@ -521,6 +581,33 @@ mod tests {
         // Career: the garage instead of the vehicle change, other racers for race types other than 1 / 3.
         let c = Context { race_type: 2, career: true, race_over: true, race_state: 5, flags: RaceFlags { quit_run: true, ..Default::default() }, ..Default::default() };
         assert_eq!(labels(&c), ["QuitThisRun", "InstantReplay", "LookForOtherRaces", "CM_Options", "SD_Garage", "GE_EXIT_TO_MC3FE"]);
+    }
+
+    #[test]
+    fn centred_list_window_and_headers() {
+        let item = |a| Item { label: "x".into(), value: false, action: a };
+        let mut items = vec![item(Action::Header)];
+        items.extend((0..20).map(|i| item(Action::CtrlAction(i))));
+        let mut s = style();
+        s.row = 20.0;
+        s.bbox = 194.0;
+        let mut m = PauseMenu::new(s, items);
+        m.select_first();
+        assert_eq!(m.selected, 1);
+        // (194 + 6) / 20 = 10 rows, centred on the selection and clamped to the list.
+        assert_eq!(m.visible(), 0..10);
+        m.selected = 12;
+        assert_eq!(m.visible(), 7..17);
+        m.selected = 20;
+        assert_eq!(m.visible(), 11..21);
+        // Moving skips the header, wrapping past it.
+        m.selected = 1;
+        m.up();
+        assert_eq!(m.selected, 20);
+        m.down();
+        assert_eq!(m.selected, 1);
+        s.bbox = 0.0;
+        assert_eq!(PauseMenu::new(s, vec![item(Action::Header); 3]).visible(), 0..3);
     }
 
     fn style() -> Style {

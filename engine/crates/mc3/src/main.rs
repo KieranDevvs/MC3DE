@@ -190,6 +190,8 @@ struct Args {
     audio_options: bool,
     /// `--credits` (with --main-menu --options and --shot): MenuCredits (screen 0x42).
     credits: bool,
+    /// `--ctrl-config` (with --main-menu --options and --shot): MenuCtrlConfig (screen 0x0C) over the saved map.
+    ctrl_config: bool,
     /// `--hud-options` (with --main-menu --options and --shot): the HUD options screen MenuHud (screen 8).
     hud_options: bool,
     /// `--game-options` (with --main-menu --options and --shot): MenuGameOptions (screen 0x41).
@@ -283,6 +285,7 @@ fn parse_args() -> Result<Args> {
         options: false,
         audio_options: false,
         credits: false,
+        ctrl_config: false,
         hud_options: false,
         game_options: false,
         camera_options: false,
@@ -349,6 +352,7 @@ fn parse_args() -> Result<Args> {
             "--options" => out.options = true,
             "--audio-options" => out.audio_options = true,
             "--credits" => out.credits = true,
+            "--ctrl-config" => out.ctrl_config = true,
             "--hud-options" => out.hud_options = true,
             "--game-options" => out.game_options = true,
             "--camera-options" => out.camera_options = true,
@@ -4946,6 +4950,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.hud_options {
                 menu = Paused::hud_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.ctrl_config {
+                menu = CtrlConfig::open(std::path::Path::new(&tune), &args.settings, &game.strings).0;
+            }
             if let Some(typed) = &args.cheat_codes {
                 let tune = std::path::Path::new(&tune);
                 menu = Paused::cheat_codes(tune, args.settings.lang(), &game.strings);
@@ -5373,6 +5380,8 @@ struct Title {
     kb_assets: Option<(font::Font, mc3_render::ui::UiTexture, (f32, f32))>,
     /// MenuCheats' message countdown (+0x124): 3 s after a match, 1 s after none.
     cheat_timer: f32,
+    /// MenuCtrlConfig's state while it is the options link.
+    ctrl: Option<CtrlConfig>,
     /// The main menu once a save (or none) was chosen.
     menu: Option<Paused>,
     /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
@@ -5404,7 +5413,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5477,6 +5486,73 @@ impl NameKeyboard {
         look.text_left = -12.0;
         look.text_top = -15.0;
         NameKeyboard { kb, look, heading: "KB_EnterCheat".into(), heading_pos: (menu.f32("KeyboardTitlePosX", 60.0), menu.f32("KeyboardTitlePosY", 95.0)) }
+    }
+}
+
+/// MenuCtrlConfig (screen 0x0C, frontend.md "Controller config (MenuCtrlConfig)"): the working map (0x6F40D8 + slot ·
+/// 0x140), the presets of `psx2_controls.maps`, the action row waiting for an input (states 3 / 2), the time left
+/// before the list takes input again (+0x84: 0.7 s, +0x88, after each return to state 1) and whether a row is
+/// marked unmapped (+0x8C).
+struct CtrlConfig {
+    bindings: controlmap::Bindings,
+    presets: Vec<(String, controlmap::Bindings)>,
+    capture: Option<usize>,
+    wait: f32,
+    marked: bool,
+}
+
+impl CtrlConfig {
+    /// The screen as FUN_00381978 opens it: the working map from the profile's (the saved `pad_bindings`, else the
+    /// scheme's preset), the rows built and the first selectable row selected.
+    fn open(tune: &std::path::Path, settings: &settings::Settings, strings: &strings::Strings) -> (Paused, CtrlConfig) {
+        let presets = CtrlConfig::presets(tune);
+        let bindings = match settings.pad_bindings.as_deref() {
+            Some(b) if b.len() == 40 => std::array::from_fn(|i| (b[i][0], b[i][1])),
+            _ => {
+                let k = match settings.pad_scheme.to_ascii_lowercase().as_str() {
+                    "b" => 1,
+                    "c" => 2,
+                    _ => 0,
+                };
+                presets.get(k).map(|p| p.1).unwrap_or([(0, 0); 40])
+            }
+        };
+        let mut screen = Paused::ctrl_config(tune, settings.lang(), strings);
+        let mut c = CtrlConfig { bindings, presets, capture: None, wait: 0.7, marked: false };
+        c.rebuild(&mut screen);
+        screen.menu.select_first();
+        (screen, c)
+    }
+
+    /// The presets (FUN_004BA958's `.maps` list: `Filename` and `Name` per `Map`, each loaded by FUN_004BA020).
+    fn presets(tune: &std::path::Path) -> Vec<(String, controlmap::Bindings)> {
+        let dir = tune.join("controller");
+        let list = std::fs::read_to_string(mc3_assets::overlay::resolve(&dir.join("psx2_controls.maps"))).map_err(|e| log::warn!("controller presets: {e}")).unwrap_or_default();
+        let mut out = Vec::new();
+        let mut file = None;
+        for line in list.lines() {
+            let mut w = line.split_whitespace();
+            match (w.next(), w.next()) {
+                (Some("Filename"), Some(f)) => file = Some(f.to_string()),
+                (Some("Name"), Some(n)) => {
+                    if let Some(f) = file.take() {
+                        let t = mc3_assets::tune::Tune::load(dir.join(format!("{f}.map"))).map_err(|e| log::warn!("controller preset {f}: {e:#}")).unwrap_or_default();
+                        out.push((n.to_string(), controlmap::bindings_from_tune(&t)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// FUN_00383140 on the screen's list, keeping the selection.
+    fn rebuild(&mut self, screen: &mut Paused) {
+        let names: Vec<String> = self.presets.iter().map(|(n, _)| n.clone()).collect();
+        // The unmapped rows' marker (column 0's image, the default texture in `ImgColor`) is not drawn (GU-90).
+        let (items, unmapped) = frontend::ctrl_config_items(&self.bindings, &names);
+        self.marked = unmapped.iter().any(|&a| a);
+        screen.menu.set_items(items);
     }
 }
 
@@ -6161,6 +6237,27 @@ impl Paused {
         p
     }
 
+    /// MenuCtrlConfig (screen 0x0C) on `bg_options`: its list is `ControllerConfigList` (`controllerconfiglist.ui`:
+    /// column 1 the label from the list's x + `Column_0.Width`, column 3 the binding after `Column_1.Width` +
+    /// `Column_2.Width`) placed by `menuctrlconfig.ui` (the tune FUN_00383C38), the
+    /// heading `Configure`.
+    fn ctrl_config(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings) -> Paused {
+        let mut p = Paused::front_end_screen(tune, lang, "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some(strings.get("Configure")));
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("controller config: {e:#}")).unwrap_or_default();
+        let list = load("controllerconfiglist.ui");
+        let mut style = pause::Style::from_tunes(&list, &load("menuctrlconfig.ui"));
+        let col = |n: u8| list.f32(&format!("Column_{n}.Width"), 0.0);
+        style.x += col(0);
+        style.width = col(1);
+        style.align = list.f32("Column_1.AlignmentH", 1.0) as i32;
+        p.menu = pause::PauseMenu::new(style, Vec::new());
+        p.menu.value_x = col(1) + col(2);
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
     /// MenuCredits (screen 0x42, `mcMenuCredits`, vtable 0x628DB8 on MenuSimple) in the front end: no lines (the items
     /// FUN_0034B0E0 only set the list's mode 1), `MenuOptionScreen` 4 (the activation FUN_0034AE98, no heading), and
     /// each update while the screen is 0x42 (FUN_0034AF58) `system` `ps2`, `lang` (the language's code,
@@ -6259,13 +6356,17 @@ impl Paused {
     /// One menu step: the clock, then the movie with the game's `_global` values.
     /// MenuConfirm's activation (FUN_0034AAF0 → FUN_0033B580): the message box opens with `question`.
     fn open_confirm(&mut self, tune: &std::path::Path, lang: &'static str, action: pause::Action, question: &'static str) {
+        self.open_confirm_with(tune, lang, action, question, 0, frontend::confirm_items());
+    }
+
+    /// FUN_00365E68 with the background whose FeView record styles the box and the buttons the mask gives.
+    fn open_confirm_with(&mut self, tune: &std::path::Path, lang: &'static str, action: pause::Action, question: &'static str, background: usize, (items, selected): (Vec<pause::Item>, usize)) {
         let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, "reset_confirmation.ui")).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
         let mut look = frontend::ConfirmLook::from_ui(&ui);
         // The main menu's background is 0 (`bg_main.swf`), whose switch applied FeView's `MsgBoxMainMenu`.
         let feview = tune.join("ui").join("en").join("feview.mc3feview");
         let feview = mc3_assets::tune::Tune::load(feview).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
-        look.apply_record(&feview, 0);
-        let (items, selected) = frontend::confirm_items();
+        look.apply_record(&feview, background);
         let mut menu = pause::PauseMenu::new(look.list, items);
         menu.selected = selected;
         menu.message_box = true;
@@ -6383,7 +6484,25 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
         Some((k, v)) => fill(strings.get(k), &value(v)),
         None => strings.get(k).to_string(),
     };
-    for r in menu.rows(|id| id.split('|').map(part).collect::<Vec<_>>().join(" "), |t, z| font.line_width(t, z)) {
+    // A two-column label (`label TAB binding`, the controller screen's) keeps its columns apart: each is looked up,
+    // the second drawn left-aligned (`Column_3.AlignmentH` 1) at `value_x` past the first.
+    let label = |id: &str| id.split(pause::TAB).map(|c| if c.is_empty() { String::new() } else { c.split('|').map(part).collect::<Vec<_>>().join(" ") }).collect::<Vec<_>>().join(&pause::TAB.to_string());
+    for r in menu.rows(label, |t, z| font.line_width(t, z)) {
+        let (text, column) = match r.text.split_once(pause::TAB) {
+            Some((a, b)) => (a.to_string(), Some(b.to_string())),
+            None => (r.text.clone(), None),
+        };
+        if let Some(c) = column.filter(|c| !c.is_empty()) {
+            let start = sprites.len();
+            font.layout_box(&c, 0.0, r.y, r.zoom_y, r.color, font::Align::Left, Some(&mut sprites));
+            for s in &mut sprites[start..] {
+                s.dst[0] = x0 + (r.x + menu.value_x + s.dst[0]) * fx;
+                s.dst[2] *= fx;
+                s.dst[1] = y0 + s.dst[1] * fy;
+                s.dst[3] *= fy;
+            }
+        }
+        let r = pause::Row { text, ..r };
         let start = sprites.len();
         let squeeze = r.zoom_x / r.zoom_y;
         let align = if squeeze < 1.0 {
@@ -6970,6 +7089,10 @@ impl App {
     /// One MenuGeneral update (MenuSimple's events FUN_003802C0): up / down move, triangle goes back to the main menu
     /// (FUN_0033A270(0)), cross on an entry switches to its screen (FUN_00339D58), none of which is ported yet.
     fn update_options(&mut self, pressed: u32, dt: f32) {
+        if self.title.as_ref().is_some_and(|t| t.ctrl.is_some() && t.options_link.is_some()) {
+            self.update_ctrl_config(pressed, dt);
+            return;
+        }
         if self.title.as_ref().is_some_and(|t| t.kb.is_some() && t.options_link.is_some()) {
             self.update_cheat_codes(pressed, dt);
             return;
@@ -7081,6 +7204,7 @@ impl App {
                     }
                 }
                 Some(pause::Action::Screen(0x32)) => self.open_cheat_codes(),
+                Some(pause::Action::Screen(0x0C)) => self.open_ctrl_config(),
                 Some(pause::Action::Screen(0x42)) => {
                     log::info!("options: credits");
                     let lang = self.args.settings.lang();
@@ -7097,6 +7221,131 @@ impl App {
                 }
                 a => log::info!("options: {a:?} is not ported yet"),
             }
+        }
+    }
+
+    /// MenuGeneral's `CM_Controller_Config` (FUN_00339D58(0x0C)): MenuCtrlConfig over the profile's map (the
+    /// `pad_bindings` setting, else the `pad_scheme` preset; FUN_0050AEC0 copies it to the working map).
+    fn open_ctrl_config(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let tune = std::path::PathBuf::from(tune);
+        log::info!("options: controller config");
+        let (screen, c) = CtrlConfig::open(&tune, &self.args.settings, &self.game.strings);
+        if let Some(t) = &mut self.title {
+            t.options_link = Some(screen);
+            t.ctrl = Some(c);
+        }
+    }
+
+    /// One MenuCtrlConfig update (events FUN_00381FC8, update FUN_003824D8; frontend.md "Controller config"): the
+    /// list's up / down, cross on a preset asks `MB_ConfirmResetMapping` (Accept / Cancel; accept loads the preset),
+    /// cross on an action waits for an input (controlmap::capture, applied by controlmap::assign), square clears the
+    /// action, triangle saves the map (`pad_bindings`, the pad map rebound) and goes back, first asking
+    /// `MB_ConfirmUnmappedControls` when a row is marked. The list takes input 0.7 s after each return to it.
+    fn update_ctrl_config(&mut self, pressed: u32, dt: f32) {
+        let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
+        let tune = self.game.tune_dir.clone().map(std::path::PathBuf::from);
+        let lang = self.args.settings.lang();
+        let Some(t) = &mut self.title else { return };
+        let (Some(c), Some(a)) = (&mut t.ctrl, &mut t.options_link) else { return };
+        a.step(dt, 0);
+        if let Some(conf) = &mut a.confirm {
+            if pressed & 0x1000 != 0 {
+                conf.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                conf.menu.down();
+            }
+            let answer = if pressed & (0x40 | 0x800) != 0 {
+                match conf.menu.action() {
+                    Some(pause::Action::Answer(v)) => Some(v),
+                    _ => None,
+                }
+            } else if pressed & 0x10 != 0 {
+                frontend::confirm_cancel(&conf.menu.items)
+            } else {
+                None
+            };
+            let Some(v) = answer else { return };
+            let asked = conf.action;
+            a.confirm = None;
+            a.option_screen = frontend::CTRL_CONFIG_OPTION_SCREEN;
+            c.wait = 0.7;
+            match (asked, v) {
+                (pause::Action::CtrlPreset(k), 1) => {
+                    if let Some(p) = c.presets.get(k as usize) {
+                        log::info!("controller config: preset {}", p.0);
+                        c.bindings = p.1;
+                        c.rebuild(a);
+                    }
+                }
+                (pause::Action::Header, 1) => {
+                    let b = c.bindings;
+                    self.save_ctrl_config(b);
+                }
+                _ => {}
+            }
+            return;
+        }
+        if let Some(row) = c.capture {
+            let Some((dvc, key)) = controlmap::capture(row, pressed, sticks) else { return };
+            c.capture = None;
+            c.wait = 0.7;
+            match controlmap::assign(&mut c.bindings, row, dvc, key) {
+                Some(true) => {
+                    log::info!("controller config: {} = ({dvc}, {key:#x})", controlmap::MAP_ACTIONS[row]);
+                    c.rebuild(a);
+                }
+                Some(false) => log::info!("controller config: ({dvc}, {key:#x}) refused for {}", controlmap::MAP_ACTIONS[row]),
+                None => {}
+            }
+            return;
+        }
+        if c.wait > 0.0 {
+            c.wait -= dt;
+            return;
+        }
+        if pressed & 0x1000 != 0 {
+            a.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            a.menu.down();
+        }
+        match a.menu.action() {
+            Some(pause::Action::CtrlPreset(k)) if pressed & 0x40 != 0 => {
+                if let Some(tune) = &tune {
+                    a.open_confirm_with(tune, lang, pause::Action::CtrlPreset(k), "MB_ConfirmResetMapping", 7, frontend::confirm_items_mask(3, 2));
+                    a.option_screen = 1;
+                }
+            }
+            Some(pause::Action::CtrlAction(i)) if pressed & 0x40 != 0 => c.capture = Some(i as usize),
+            Some(pause::Action::CtrlAction(i)) if pressed & 0x80 != 0 => {
+                controlmap::config_clear(&mut c.bindings, i as usize);
+                c.rebuild(a);
+            }
+            _ => {}
+        }
+        if pressed & 0x10 != 0 {
+            if c.marked {
+                if let Some(tune) = &tune {
+                    a.open_confirm_with(tune, lang, pause::Action::Header, "MB_ConfirmUnmappedControls", 7, frontend::confirm_items_mask(3, 2));
+                    a.option_screen = 1;
+                }
+            } else {
+                let b = c.bindings;
+                self.save_ctrl_config(b);
+            }
+        }
+    }
+
+    /// Triangle's leave (FUN_0050AE88 into the options, FUN_0050B428 on the player's controller, FUN_0033A270).
+    fn save_ctrl_config(&mut self, b: controlmap::Bindings) {
+        self.args.settings.pad_bindings = Some(b.iter().map(|&(d, k)| [d, k]).collect());
+        self.args.settings.save();
+        self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
+        if let Some(t) = &mut self.title {
+            t.ctrl = None;
+            t.options_link = None;
         }
     }
 
