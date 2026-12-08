@@ -923,6 +923,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x4005 stop, 0x400C pan, the 0x4006 rescale) were read from SNDSCRM's dispatch. AUDVAG's ranges differ (0x1000:
       25 cases against 23, so the output mode is 0x1012 there and 0x1013 in SNDSCRM; 0x2000: 24 against 18; 0x4002: 14
       in both), so each of those commands is to be re-read in AUDVAG; the engine keeps what SNDSCRM gave.
+      2026-12-08: the 0x4002 range is the same in both (the same 14 cases in the same order; 0x4007..0x4009, 0x400B
+      and 0x400C go to the do-nothing default in both, so the pan command 0x400C is still a no-op). In the 0x1000
+      range the group volume handler (groups 0 / 12 / 13, (x + 5000)·1024 / 5000) is AUDVAG's 0x100D (SNDSCRM's
+      0x100A), and the EE does send it (FUN_003C8348, (v − 1)·5000), but only v = 0 and 1: 0 with the global mute
+      FUN_00207C70 (around loads, FUN_001BF0A0, and the exit to the configurator) and the shutdown FUN_003C7EC8, 1
+      with the unmute FUN_00207CE0 (race start FUN_003DEAB8, FUN_001AA2F8, front-end screens) and the sound
+      start-up, so the group volumes are unity in play as the engine has them. Open: the 0x2000 stream range, whose
+      cases differ (AUDVAG's 0x200C reads three words and runs other code than SNDSCRM's), for the stream pan
+      FUN_003C9280.
 - [ ] GU-91 Last Man Out ghost contacts (`vehicle::ghost_groups`, U-03; opened 2026-12-08): an eliminated car's
       collision group and mask both become 0x800 (FUN_002F3860, car +0x18 → +4 +0x14 and car +4 +0xBC). Which game
       objects carry 0x800 in their own mask (the city's collision, props, traffic) is not traced, so the port lets a

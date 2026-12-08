@@ -208,8 +208,10 @@ The game loads `libsd`, `scream` (SCREAM.IRX, the 989snd library, 62 exports) an
   value through. The caller halves it, so a full voice is 0x3FFF, the register's full scale. Every shipped bank
   sound is in group 0 (2,175), 12 (248) or 13 (303), so the output amplitude per side is
   (s_sound · s_tone · √v · table)²: v · (s_sound · s_tone)² with pan gains cos² / sin² (0.5 each at centre).
-  SNDSCRM's group volumes (groups 0 / 12 / 13) are set only by its command 0x100A ((x + 5000)·1024 / 5000), which
-  the EE never sends, so they stay at unity.
+  The group volumes (groups 0 / 12 / 13, (x + 5000)·1024 / 5000) are set by AUDVAG's command 0x100D (SNDSCRM's
+  0x100A); the EE sends it (FUN_003C8348, (v − 1)·5000) only with v = 0 (the global mute FUN_00207C70 around loads,
+  the shutdown) and v = 1 (the unmute FUN_00207CE0 at the race start and in the front end, the sound start-up), so
+  they are unity whenever sounds play (GU-92).
 - Output mode: the game runs AUDVAG (FUN_0056A440 is passed 4 by the sound manager, so `audvag`, RPC 0xBCFF; the
   other commands here were read from SNDSCRM and are re-checked under GU-92). AUDVAG command 0x1012 (case 18,
   0x12AC) maps 29 → mode 1 (mono), 30 → mode 2 with the cos / sin table (export 95(0)), 32 → mode 0 with the linear
