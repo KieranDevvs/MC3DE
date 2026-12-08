@@ -283,7 +283,7 @@ struct Args {
     /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
     career_difficulty: Option<(i32, usize, f32, f32)>,
     /// A career race's current record for its loading screen (FUN_001AB138 in career).
-    career_load: Option<loadscreen::CareerRace>,
+    career_load: Option<(loadscreen::CareerRace, loadscreen::CareerTexts)>,
 }
 
 /// The arcade race's set-up block as the race load reads it.
@@ -7007,7 +7007,7 @@ impl Loading {
                 }
                 // In career the pack follows the current race record, the mode is career (challenge in Tokyo) and
                 // a missing pack falls back to the generic one with the mode kept.
-                if let Some(c) = &args.career_load {
+                if let Some((c, _)) = &args.career_load {
                     let (name, g) = loadscreen::career_pack(c, l, &mut sound::GameRand::shared());
                     mode = if l == "t" { loadscreen::CHALLENGE } else { loadscreen::CAREER };
                     game = g;
@@ -7031,7 +7031,7 @@ impl Loading {
             log::info!("loading screen {name}");
             p.set_global("showMenus", flash::Value::Int(1));
             if let Some(strings) = &strings {
-                for (k, v) in loadscreen::globals(strings, mode, game, &city, if matches!(mode, loadscreen::ARCADE | loadscreen::CAREER | loadscreen::CHALLENGE) { info.as_ref() } else { None }, loadscreen::career_start_money(&tune)) {
+                for (k, v) in loadscreen::globals(strings, mode, game, &city, if matches!(mode, loadscreen::ARCADE | loadscreen::CAREER | loadscreen::CHALLENGE) { info.as_ref() } else { None }, args.career_load.as_ref().filter(|_| matches!(mode, loadscreen::CAREER | loadscreen::CHALLENGE)).map(|(_, t)| t), loadscreen::career_start_money(&tune)) {
                     p.set_global(k, match v {
                         loadscreen::Global::Str(s) => flash::Value::Str(s.into()),
                         loadscreen::Global::Int(i) => flash::Value::Int(i),
@@ -9380,7 +9380,53 @@ impl App {
         }
     }
 
-    /// The scene of a city in the cruise conditions' time and weather (`career::TIMES` / `WEATHERS`).
+    /// FUN_001AB138's career part for the current race record (FUN_004C7D28): the pack's kind and the texts.
+fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loadscreen::CareerTexts) {
+    use loadscreen::{CareerRace, CareerTexts};
+    let mut texts = CareerTexts { event: 1, events: 1, ..Default::default() };
+    let Some(o) = c.kb.find_open(c.kb.current).map(|i| &c.kb.open[i]) else { return (CareerRace::Filler, texts) };
+    texts.prize = Some(o.prize);
+    let race = if o.is_filler() {
+        texts.reward = 1;
+        CareerRace::Filler
+    } else if 0 <= o.r.side_quest {
+        let k = o.r.side_quest as usize;
+        // +0x85 the class name (0x639200), +0x95 `ls_<class>` (0x619A40), +99 / +100 FUN_004D1160 + 1 / FUN_004D1120.
+        texts.class = ["culture", "suv", "performance", "luxury", "muscle", "chopper", "sportbike"].get(k).copied().unwrap_or_default().into();
+        texts.class_club = hud::VEHICLE_CLASSES.get(k).map(|n| format!("ls_{n}")).unwrap_or_default();
+        texts.event = c.flow.side_quests.class_beaten(&c.kb, k) + 1;
+        texts.events = c.flow.side_quests.class_total(k);
+        texts.reward = 3;
+        CareerRace::Class(k)
+    } else if o.r.hookman == -1 {
+        let (ty, inst) = kb::TaskNames::names(&c.tasks, o.task_type, o.task);
+        if ty.eq_ignore_ascii_case("Tournament") || ty.eq_ignore_ascii_case("TokyoTournament") {
+            // +0x75 the instance's text, +99 / +100 the races up to the task's sequence index and all its races
+            // (FUN_004D39C0 → FUN_004AA9B8 / FUN_004AA998).
+            texts.tournament = inst.clone();
+            if let Some(t) = c.tasks.running.iter().find_map(|r| match &r.task {
+                taskmgr::Task::Tournament(t) if r.ty == o.task_type && r.inst == o.task as usize => Some(&t.t),
+                _ => None,
+            }) {
+                texts.event = t.def.sequence.iter().take(t.index + 1).filter(|e| !e.movie).count() as i32;
+                texts.events = t.def.race_count() as i32;
+            }
+            texts.reward = 3;
+        }
+        CareerRace::Task(ty, inst)
+    } else {
+        // +0x65 the hookman's text, +99 its races beaten + 1 (FUN_004C8A78 / FUN_004C8AA0 +0x0C), +100 its `NumRaces`.
+        let name = c.t.hookmen.get(o.r.city as usize).and_then(|h| h.get(o.r.hookman as usize)).cloned().unwrap_or_default();
+        texts.hookman = name.clone();
+        texts.event = c.kb.find_hookman(o.r.city as i32, o.r.hookman as i16).map_or(0, |k| c.kb.p.hookman_progress[k].2 as i32) + 1;
+        texts.events = c.t.hook_recs.get(o.r.city as usize).and_then(|l| l.get(o.r.hookman as usize)).map_or(0, |h| h.num_races as i32);
+        texts.reward = 1;
+        CareerRace::Hookman(name)
+    };
+    (race, texts)
+}
+
+/// The scene of a city in the cruise conditions' time and weather (`career::TIMES` / `WEATHERS`).
     fn career_scene(&self, city: i32, time: u32, weather: u32) -> String {
         let name = career::CITIES.get(city.max(0) as usize).copied().unwrap_or("sd");
         let t = career::TIMES.get(time as usize).copied().unwrap_or("midnight");
@@ -9427,16 +9473,7 @@ impl App {
             let o = &c.kb.open[i];
             (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score)
         });
-        self.args.career_load = Some(match c.kb.find_open(c.kb.current).map(|i| &c.kb.open[i]) {
-            None => loadscreen::CareerRace::Filler,
-            Some(o) if o.is_filler() => loadscreen::CareerRace::Filler,
-            Some(o) if 0 <= o.r.side_quest => loadscreen::CareerRace::Class(o.r.side_quest as usize),
-            Some(o) if o.r.hookman == -1 => {
-                let (ty, inst) = kb::TaskNames::names(&c.tasks, o.task_type, o.task);
-                loadscreen::CareerRace::Task(ty, inst)
-            }
-            Some(o) => loadscreen::CareerRace::Hookman(c.t.hookmen.get(o.r.city as usize).and_then(|h| h.get(o.r.hookman as usize)).cloned().unwrap_or_default()),
-        });
+        self.args.career_load = Some(Self::career_load_screen(c));
         self.args.race = Some(file);
         self.args.laps = None;
         self.args.last_man_out = false;

@@ -30,6 +30,26 @@ pub enum CareerRace {
     Hookman(String),
 }
 
+/// The career loading screen's texts (FUN_001AB138 +0x5A..+0x95), set by the record's kind: `reward` the
+/// `RewardType` index (0x6391B8: none, cash, ability, vehicle; a filler or hookman race 1, a side quest or tournament
+/// 3), `prize` the record's `PrizeMoney` (+0x28, shown when above 1), `event` (+99) / `events` (+100), and the
+/// string-table keys of the hookman (+0x65), the tournament (+0x75) and the class club (`ls_<class>`, +0x95), with the
+/// class name itself (+0x85).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CareerTexts {
+    pub reward: usize,
+    pub prize: Option<f32>,
+    pub event: i32,
+    pub events: i32,
+    pub hookman: String,
+    pub tournament: String,
+    pub class: String,
+    pub class_club: String,
+}
+
+/// 0x6391B8.
+pub const REWARD_TYPES: [&str; 4] = ["none", "cash", "ability", "vehicle"];
+
 /// The class names of the side-quest loading screens (0x639200).
 const CLASSES: [&str; 7] = ["culture", "suv", "performance", "luxury", "muscle", "chopper", "sportbike"];
 
@@ -133,7 +153,7 @@ pub struct RaceInfo<'a> {
 /// `RewardType` …, `ClassClubName`) are the constructor's: empty, `RewardType` `none`, `CurrentEvent` /
 /// `NumberOfEvent` 1. `MyMoney` is the profile's money +0xAC0 (FUN_003240B0's `$1,234,567`): the engine has no saved
 /// profile yet (S-01), so it is a new profile's, `start_money` (`career_start_money`).
-pub fn globals(strings: &Strings, mode: usize, game: usize, city: &str, race: Option<&RaceInfo>, start_money: i32) -> Vec<(&'static str, Global)> {
+pub fn globals(strings: &Strings, mode: usize, game: usize, city: &str, race: Option<&RaceInfo>, career: Option<&CareerTexts>, start_money: i32) -> Vec<(&'static str, Global)> {
     let text = |id: &str, size| Global::Str(field(strings.lookup(id).unwrap_or(""), size));
     let mut out = vec![
         ("City", text(city, 0x14)),
@@ -159,13 +179,18 @@ pub fn globals(strings: &Strings, mode: usize, game: usize, city: &str, race: Op
     }
     out.push(("NameOfRace", name));
     out.push(("NameOfGarage", Global::Str(String::new())));
-    out.push(("RewardType", Global::Str("none".into())));
-    out.push(("RewardValue", Global::Str(String::new())));
-    out.push(("CurrentEvent", Global::Int(1)));
-    out.push(("NumberOfEvent", Global::Int(1)));
-    for k in ["HookmanName", "TournamentName", "Class", "ClassClubName"] {
-        out.push((k, Global::Str(String::new())));
-    }
+    let d = CareerTexts { event: 1, events: 1, ..Default::default() };
+    let c = career.unwrap_or(&d);
+    // A missing string-table key leaves the field empty.
+    let look = |k: &str| Global::Str(if k.is_empty() { String::new() } else { field(strings.lookup(k).unwrap_or(""), 0x40) });
+    out.push(("RewardType", Global::Str(REWARD_TYPES[c.reward.min(3)].into())));
+    out.push(("RewardValue", Global::Str(c.prize.filter(|&p| 1.0 < p).map(|p| money(p as i32)).unwrap_or_default())));
+    out.push(("CurrentEvent", Global::Int(c.event)));
+    out.push(("NumberOfEvent", Global::Int(c.events)));
+    out.push(("HookmanName", look(&c.hookman)));
+    out.push(("TournamentName", look(&c.tournament)));
+    out.push(("Class", Global::Str(c.class.clone())));
+    out.push(("ClassClubName", if c.class_club.is_empty() { Global::Str(String::new()) } else { look(&c.class_club) }));
     out.push(("MyMoney", Global::Str(money(start_money))));
     out
 }
@@ -266,5 +291,21 @@ mod tests {
         assert_eq!(career_pack(&CareerRace::Task("TokyoTournament".into(), "tktunerclub".into()), "t", &mut r), ("loadscreen_career_tokyo_tktunerclub".into(), 2));
         assert_eq!(career_pack(&CareerRace::Hookman("Culture_1_part_1".into()), "s", &mut r), ("loadscreen_career_culture_1_part_1".into(), 1));
         assert_eq!(career_pack(&CareerRace::Task("CareerStart".into(), "CareerStart".into()), "s", &mut r).1, 0);
+    }
+
+    #[test]
+    fn career_texts_go_to_their_globals() {
+        let strings = Strings::default();
+        let t = CareerTexts { reward: 1, prize: Some(1500.0), event: 2, events: 3, class: "muscle".into(), ..Default::default() };
+        let g = globals(&strings, CAREER, 1, "sd", None, Some(&t), 0);
+        let get = |k: &str| g.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
+        assert_eq!(get("ModeID"), Some(Global::Str("career".into())));
+        assert_eq!(get("GameID"), Some(Global::Str("hookman".into())));
+        assert_eq!(get("RewardType"), Some(Global::Str("cash".into())));
+        assert_eq!(get("RewardValue"), Some(Global::Str("$1,500".into())));
+        assert_eq!((get("CurrentEvent"), get("NumberOfEvent")), (Some(Global::Int(2)), Some(Global::Int(3))));
+        assert_eq!(get("Class"), Some(Global::Str("muscle".into())));
+        let d = globals(&strings, ARCADE, 0, "sd", None, None, 0);
+        assert_eq!(d.iter().find(|(n, _)| *n == "RewardValue").map(|(_, v)| v.clone()), Some(Global::Str(String::new())));
     }
 }

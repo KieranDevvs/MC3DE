@@ -2491,7 +2491,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       races (the pause's Look For Other Races, event 4, and Go to Garage, event 6, are ported), the
       session's cops / starter / nitro / autocross
       fields (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
-      GU-95), the career loading screen's texts (its pack, mode and `Game` are ported, frontend.md "Loading screens"), races picked while
+      GU-95; the career loading screen is ported, frontend.md "Loading screens"), races picked while
       cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`))
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'

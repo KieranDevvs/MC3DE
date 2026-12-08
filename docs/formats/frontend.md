@@ -936,8 +936,12 @@ the mode +0x17 to 1 `career` (5 `challenge` in Tokyo) and +0x18 (`Game`):
   `Tournament` → `loadscreen_career_tournament_<instance>` (+0x75 the instance name looked up, +99 / +100 from
   FUN_004AA9B8 / FUN_004AA998 of the tournament; +0x18 2, +0x5A 3); another type the filler pack;
 - the record's prize +0x28 above 1 is formatted as money into +0x5B (`RewardValue`), and FUN_0026D580 runs on it.
-Ported (`loadscreen::career_pack`, the mode and `Game`); the career texts (+0x5A..+0x95: the reward, event counts,
-hookman / tournament / class names) keep the constructor's defaults (G-04).
+The fields go to `RewardType` (+0x5A through 0x6391B8), `RewardValue` (+0x5B), `CurrentEvent` (+99),
+`NumberOfEvent` (+100), `HookmanName` (+0x65), `TournamentName` (+0x75), `Class` (+0x85) and `ClassClubName`
+(+0x95), in that order. The hookman's progress entry is FUN_004C8A78(kb, city, the record's hookman) → FUN_004C8AA0;
+the tournament's counts are FUN_004ACB88(sequence, 0, +0xE0) (the race entries up to its index) and FUN_004ACB48 (all
+its race entries). Ported (`loadscreen::career_pack`, `CareerTexts`, `App::career_load_screen`); FUN_0026D580 on
+the record is not traced.
 
 It then sets these `_global` values, in order (all strings unless noted):
 
