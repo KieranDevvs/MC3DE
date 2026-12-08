@@ -1208,6 +1208,12 @@ struct Game {
     last_ram: f32,
     /// The race object's +0xF0: audio event 10 (the race-over music) has been sent.
     race_over_music: bool,
+    /// A career session (DAT_00619B00 = 2): the race or cruise the career root asked for.
+    career_session: bool,
+    /// Race +0x0D: the race's result went to the career (FUN_003DDBB8).
+    career_reported: bool,
+    /// The player's racer +0x5D (won) as the finish left it (the lap handler's vt+0x140 test).
+    player_won: bool,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
     places: Vec<i32>,
     /// The race's lead offset tables (+0x744 ahead, +0x764 behind; FUN_003DC378 / FUN_003DC390): zero from the race
@@ -1546,6 +1552,9 @@ impl Game {
             prerace_shared: prerace::Shared::default(),
             last_ram: 0.0,
             race_over_music: false,
+            career_session: false,
+            career_reported: false,
+            player_won: false,
             places: Vec::new(),
             lead_offsets: ([0.0; 8], [0.0; 8]),
             splashes: Vec::new(),
@@ -3474,6 +3483,7 @@ impl Game {
                     // players); else 10 `hud_you_lose`.
                     // Autocross: its loader FUN_003F1CC0 sets race +0x12D1 (FUN_003F5808), which skips both the won and
                     // the place splashes (the time-up, elimination and arrested ones cannot occur there).
+                    self.player_won = won;
                     let (index, text) = finish_splash(&self.strings, progress, won, matches!(e, race::Event::TimeOut), self.places.first().copied().unwrap_or(1));
                     if index != 0 {
                         self.splashes.push(hud::SplashEvent { index, at: self.clock, text });
@@ -7260,6 +7270,18 @@ impl App {
             // MenuPause FUN_00358088 (offline) → the app state 6 (FUN_001A6050): the session's states
             // are torn down and reloaded behind the loading screen (FUN_001AA9E8(0, 0, 1)), and the race state
             // starts again at 1. Here: the loading screen and a fresh Game::load from the same arguments.
+            // In career FUN_00358088 reports the race restarted (FUN_003DDBB8(race, 3)), updates the career and leaves
+            // for the state it asked for (the race again, `career_next`).
+            Some(pause::Action::Restart) if self.game.career_session && self.career.is_some() => {
+                self.pause = None;
+                log::info!("pause: career restart");
+                self.career_report(3);
+                if let Some(c) = &mut self.career {
+                    c.update();
+                    c.leave();
+                }
+                self.career_next();
+            }
             Some(pause::Action::Restart) => {
                 self.pause = None;
                 log::info!("pause: restart");
@@ -7399,7 +7421,7 @@ impl Paused {
             Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some()),
             None => (0, 0, false),
         };
-        let context = pause::Context { race_type, race_state, race_over, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..Default::default() }, ..Default::default() };
+        let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..Default::default() }, ..Default::default() };
         let menu = pause::PauseMenu::new(style, pause::items(&context));
         let path = tune.parent().unwrap_or(&tune).join("flash").join("pause.pck");
         let player = mc3_assets::overlay::read(&path)
@@ -8107,6 +8129,8 @@ struct App {
     career: Option<career_root::Career>,
     /// A movie the career root asked for is queued or playing (its end goes to `Career::movie_done`).
     career_movie: bool,
+    /// The next load is the career's (`Game::career_session`).
+    career_session: bool,
 }
 
 /// The pause menu on screen: the item list and the `pause.swf` background.
@@ -8319,6 +8343,12 @@ impl App {
         }
         if self.game.use_chase {
             self.game.tick(controls, dt);
+            // Race state 6's enter FUN_003EE308 (every local player done): with the pause manager outside the replay
+            // (state 3), FUN_003DD8A8, then the result to the career (FUN_003DDBB8: 0 when the player's racer +0x5D
+            // won is set, else 1).
+            if self.game.career_session && !self.game.career_reported && self.game.race.as_ref().is_some_and(|(_, c)| 6 <= c.state as i32) {
+                self.career_report(if self.game.player_won { 0 } else { 1 });
+            }
             self.game.rumble.enabled = self.args.settings.vibration;
             self.input.set_motors(self.game.rumble.motors());
         } else {
@@ -9309,6 +9339,7 @@ impl App {
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
+        self.career_session = true;
         let mut l = Loading::start(&self.args, false, false);
         l.restart = true;
         self.loading = Some(l);
@@ -9328,9 +9359,29 @@ impl App {
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
+        self.career_session = true;
         let mut l = Loading::start(&self.args, false, false);
         l.restart = true;
         self.loading = Some(l);
+    }
+
+    /// FUN_003DDBB8's career part: a race's result `e` (0 won, 1 finished otherwise, 3 restarted) goes to the career
+    /// (FUN_004BFD60) the first time (race +0x0D clear) or when it is above 1; the first report marks the career
+    /// changed (+0x20). The race's score object (root +0x1C) and the statistics FUN_003DDC70 records are not passed.
+    fn career_report(&mut self, e: i32) {
+        if !self.game.career_session {
+            return;
+        }
+        let Some(c) = &mut self.career else { return };
+        let first = !self.game.career_reported;
+        log::info!("career: race result {e}");
+        if first || 1 < e {
+            c.event(e, None);
+        }
+        if first {
+            c.root.changed = true;
+        }
+        self.game.career_reported = true;
     }
 
     /// One arcade update: up / down move, left / right change the selected value (MenuSimple's events
@@ -9415,6 +9466,7 @@ impl App {
             }
             self.args.scene = scene;
             self.title = None;
+            self.career_session = false;
             let mut l = Loading::start(&self.args, false, false);
             l.restart = true;
             self.loading = Some(l);
@@ -10102,6 +10154,7 @@ impl App {
                     let mut game = game;
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;
+                    game.career_session = self.career_session;
                     self.game = game;
                     if legal {
                         self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
@@ -11357,7 +11410,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

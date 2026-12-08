@@ -943,3 +943,25 @@ bank, DAT_006B50C0 +0x98), and the player's HUD shows message 0x1D: `Flag_Vinyls
 %d` (the city's count of 12); then the base FUN_00388FB0. The engine runs outside career, so it does not place them
 (`Game::load_bangers`); collecting belongs with the career (G-04 / G-05).
 
+
+## Career results (FUN_003DDBB8, traced 2026-12-08)
+
+The race state setter FUN_003ED980's enters: 1 FUN_003EDB00, 2 FUN_003EDB50, 3 FUN_003EDD08, 4 FUN_003EDF18,
+5 FUN_003EE300, 6 FUN_003EE308. State 6 (every local player done) clears +8, posts audio event 10 (FUN_001A4660)
+and, with the pause manager DAT_00619958 +4 ≠ 3 (not the replay), runs FUN_003DD8A8 and then
+FUN_003DDBB8(race, the player's slot +0xF5 = racer +0x5D (won) is clear): the result 0 (won) or 1. For the race types
+15, 10, 11, 13 and 20 the network player's slot is then marked (+0x98 = 1) and race vt+0x8C runs.
+
+FUN_003DDBB8(race, e), outside the replay: in career (DAT_00619B00 = 2) the career's event FUN_004BFD60(e) when
+race +0x0D is clear or e > 1; then the statistics FUN_003DDC70 (career, one machine: e 0 `kWIN`, 1 `kTRS` plus
+`k2ND` / `k3RD` by the place, 3 `kTRS`; then per local player `nFIN`, the race record vt+0x130 and the places'
+`n2ND` / `n3RD` / `nWIN`); the first report sets the career's changed byte (+0x20) and race +0x0D. Its other
+callers: the career Restart FUN_00358088 (e 3, then FUN_004BFB88 and FUN_004C00D0) and race state 10's save poll
+with no network player (e 5). The confirm screen FUN_0033BAF0's pending actions call FUN_00357F08 (event 3 directly,
+then the restart FUN_00357E70) and FUN_00357D68 (event 4, FUN_004BFB88, FUN_004C00D0: back to cruising); the garage
+item's FUN_00353F38 sends 6 and the Change Vehicle return FUN_00363878 2 (both with the update and the leave), and
+FUN_00358318 sends 5. Race state 11 runs the update and the leave once for the cruise types 1 / 3.
+
+Ported (`App::career_report`): the state-6 report with the player's won flag (`Game::player_won`, set at the finish
+from the won test) and the career Restart. The statistics, the score object, the race-over states 10 / 11 and the
+confirm / garage / Change Vehicle events are open (G-04).

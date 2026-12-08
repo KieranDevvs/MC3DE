@@ -2473,8 +2473,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `Career::event`, `teardown` after movies and races, and the play time for `ghTP`) (2026-12-08: MenuCareer's
       Continue drives the root, frontend.md "Career menu": the movies it asks for play and report `movie_done`, its
       race loads from `Career::session`'s race, time, weather and racer slots, its cruise loads the city; tested by
-      `continue_plays_the_start_movies_then_the_first_race` and a live run to CareerStart's race. Open: the race
-      results into `Career::event` and `teardown` after races, the session's cops / starter / nitro / autocross
+      `continue_plays_the_start_movies_then_the_first_race` and a live run to CareerStart's race. The results: race
+      state 6's enter FUN_003EE308 reports the player's won flag (+0x5D: 0 won, else 1) through FUN_003DDBB8 (once,
+      race +0x0D; the career marked changed), the career pause list is the career's (`Context::career`), and its
+      Restart (FUN_00358088) reports 3, updates, leaves and reloads the race (live). Open: the race-over flow after
+      the result (race states 10 / 11: the save, then FUN_004BFB88 + FUN_004C00D0 for the cruise types 1 / 3; the
+      confirm's FUN_00357D68 event 4 back to cruising and FUN_00357F08 event 3), FUN_003DDC70's statistics, the
+      score object (root +0x1C), `teardown` after races, the pause's Look For Other Races / Garage in career, the
+      session's cops / starter / nitro / autocross
       fields (the race still takes the arcade difficulty preset), the career loading screen, races picked while
       cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01), the save written back (S-01))
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'

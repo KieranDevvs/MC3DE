@@ -385,8 +385,9 @@ garage (7) bring the main menu back until their screens are ported. A new career
 and `Tutorial/Tcustom`, then asks for the garage; the next Continue plays `Tutorial/Tordchek` and starts CareerStart's
 race, `sd_drag_easy_firstrace_race01` against three hookman cars. The garage comes from the profile's save
 (`--profile`, pc-save.md); without one it is empty and the list is `BuyACar`, `KB_EnterNickname`. Open: the
-dealership / garage screens, the garage start path, the cop-car help box, the race results into `Career::event`,
-writing the career back to the save.
+dealership / garage screens, the garage start path, the cop-car help box, the race-over flow after the result (the
+finish's FUN_003DDBB8 report and the pause's career Restart are ported, race.md "Career results"), writing the career
+back to the save.
 
 ## Stats screen (MenuStatsDisplay)
 
