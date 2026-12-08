@@ -77,6 +77,9 @@ pub struct CarSim {
     pub idle_time: f32,
     /// aero (car +8) +0x04: the aero scale (1.0 at reset, FUN_0026B418).
     pub aero_scale: f32,
+    /// The tune's values before the carcfg multipliers +0xD3 / +0xD4 / +0xD5 (built at 100): front and rear
+    /// (StaticFric, SlidingFric), then Aero (AngCDamp[1], AngVel2Damp[1]) ([`CarSim::set_grip`]).
+    pub grip_base: [[f32; 2]; 3],
 }
 
 /// The rigid body's implicit-damping accumulators (FUN_0057AA18). Matrices are in world space.
@@ -231,7 +234,12 @@ impl CarSim {
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
         let surfaces = tune.surfaces.clone();
         let drive_type = tune.drivetrain_type;
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, idle_time: 0.0, aero_scale: 1.0, cg_offset }
+        let grip_base = [
+            [tune.wheel_front.static_fric, tune.wheel_front.sliding_fric],
+            [tune.wheel_back.static_fric, tune.wheel_back.sliding_fric],
+            [tune.aero.ang_c_damp[1], tune.aero.ang_vel2_damp[1]],
+        ];
+        CarSim { grip_base, tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, idle_time: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -661,6 +669,29 @@ impl CarSim {
         self.tune.wheel_back = r;
         self.tune.center_of_mass = com;
         self.set_com_and_loads(Vec3::from(com) + Vec3::X * self.com_lean_shift);
+    }
+
+    /// The carcfg multipliers' re-apply (MenuIGTune sets the config bit 0x80; FUN_002C35F8 then runs FUN_002E2300
+    /// again): both wheels' StaticFric / SlidingFric × +0xD4 (front) / +0xD3 (rear) / 100 and Aero AngCDamp[1] /
+    /// AngVel2Damp[1] × +0xD5 / 100, from the unscaled tune. `grip` is (+0xD3, +0xD4, +0xD5).
+    pub fn set_grip(&mut self, grip: [i8; 3]) {
+        let k = |g: i8| g as f32 / 100.0;
+        let [f, r, a] = self.grip_base;
+        for (t, base, g) in [(&mut self.base_wheels.0, f, grip[1]), (&mut self.base_wheels.1, r, grip[0])] {
+            t.static_fric = base[0] * k(g);
+            t.sliding_fric = base[1] * k(g);
+        }
+        self.tune.wheel_front.static_fric = self.base_wheels.0.static_fric;
+        self.tune.wheel_front.sliding_fric = self.base_wheels.0.sliding_fric;
+        self.tune.wheel_back.static_fric = self.base_wheels.1.static_fric;
+        self.tune.wheel_back.sliding_fric = self.base_wheels.1.sliding_fric;
+        for w in &mut self.wheels {
+            let t = if w.front { &self.base_wheels.0 } else { &self.base_wheels.1 };
+            w.tune.static_fric = t.static_fric;
+            w.tune.sliding_fric = t.sliding_fric;
+        }
+        self.tune.aero.ang_c_damp[1] = a[0] * k(grip[2]);
+        self.tune.aero.ang_vel2_damp[1] = a[1] * k(grip[2]);
     }
 
     /// The parts of the car reset FUN_002DC140 the port models: the airtime (+0x154) 0, the centre of mass back to the

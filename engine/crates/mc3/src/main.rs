@@ -247,6 +247,11 @@ struct Args {
     /// `--race PATH`: a `.rac` race (path, or a name searched under `tune/race`): the player starts at its
     /// `PlayerPosDir` and its intro cutscene plays (X-12, partial).
     race: Option<String>,
+    /// The player's car config bytes +0xD3 / +0xD4 / +0xD5 kept by MenuIGTune's `Exit_IGTune` (FUN_00353218 copies
+    /// the config to the garage slot), so the next load keeps them; none is the reset's 100, 100, 100.
+    grip: Option<[i8; 3]>,
+    /// `--tuner` (with --pause and --shot): the in-race tuner MenuIGTune (screen 0x3A) over the pause.
+    tuner: bool,
     /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
     laps: Option<i32>,
     /// `--last-man-out`: the set-up's Last Man Out (+0x46, MenuCustomRaceType's `RO_LastManOut`), copied to the
@@ -343,6 +348,8 @@ fn parse_args() -> Result<Args> {
         cutscene_at: None,
         race: None,
         laps: None,
+        grip: None,
+        tuner: false,
         last_man_out: false,
         point_limit: None,
         traffic: None,
@@ -411,6 +418,7 @@ fn parse_args() -> Result<Args> {
             "--main-menu" => out.main_menu = true,
             "--confirm" => out.confirm = true,
             "--options" => out.options = true,
+            "--tuner" => out.tuner = true,
             "--audio-options" => out.audio_options = true,
             "--credits" => out.credits = true,
             "--ctrl-config" => out.ctrl_config = true,
@@ -1227,6 +1235,10 @@ struct Game {
     /// MenuHud's in-race `CM_Hud_On` / `_Off` (front end +0xEA + player, 1 at boot per PCSX2; FUN_00352180 flips it and
     /// FUN_00272BF8 → FUN_00272A28 hides the HUD's elements). The front end is rebuilt per race, so each load sets it.
     hud_on: bool,
+    /// The player's car config bytes (+0xD3 rear grip, +0xD4 front grip, +0xD5 aero damping; carsim::CarSim::set_grip).
+    grip: [i8; 3],
+    /// Race flag +0x0D (FUN_0037E008): cleared by the in-race tuner, so the pause offers no replay until a restart.
+    replay_ready: bool,
     traffic_hits: Vec<(usize, f32)>,
     /// The body chunks (DAT_0061458C, chunks.rs) and their three models.
     chunks: chunks::Chunks,
@@ -1531,6 +1543,8 @@ impl Game {
             traffic_bodies: None,
             traffic_sound: traffic_sound::TrafficSound::new(String::new()),
             hud_on: true,
+            grip: args.grip.unwrap_or([100; 3]),
+            replay_ready: true,
             traffic_hits: Vec::new(),
             chunks: chunks::Chunks::default(),
             chunk_models: Vec::new(),
@@ -1897,6 +1911,9 @@ impl Game {
                 }
             };
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
+            if let (Some(g), Some(sim)) = (args.grip, car.sim.as_mut()) {
+                sim.set_grip(g);
+            }
             car.zones = car_zones(game.tune_dir.as_deref(), car_path);
             // The car's first chase camera (<audio>/tune/camera/<vp>_chase1.camtrackcs), unless --chase is given.
             let chase_path = args.chase.clone().map(std::path::PathBuf::from).or_else(|| {
@@ -5288,6 +5305,11 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
                 paused.push_race_screen(std::path::Path::new(tune), args.settings.lang(), ui, items, game.strings.get(heading).to_string());
             }
         }
+        // --tuner: MenuIGTune (screen 0x3A) over the list, its first line selected.
+        if args.tuner && let Some(tune) = game.tune_dir.as_deref() {
+            paused.push_race_screen(std::path::Path::new(tune), args.settings.lang(), "menuigtune.ui", frontend::ig_tune_items(), game.strings.get("TuningOptions").to_string());
+            paused.tuner = Some(frontend::IgTune::from_cfg(game.grip));
+        }
         // --confirm: Go to Menus' message box (FUN_0033B580, choice 0x16) over the list.
         if args.confirm {
             if let (Some(i), Some(tune)) = (paused.menu.items.iter().position(|it| it.action == pause::Action::Menus), game.tune_dir.as_deref()) {
@@ -6933,11 +6955,27 @@ impl App {
         if pressed & 0x10 != 0
             && let Some((menu, heading)) = p.back.pop()
         {
-            // Back from a screen with values keeps them (the settings file).
-            if std::mem::replace(&mut p.menu, menu).items.iter().any(|i| i.value) {
+            // Back from a screen with values keeps them (the settings file); the tuner's deactivation (FUN_00352CA8)
+            // hides its sliders (`sliderOns` 0).
+            let left = std::mem::replace(&mut p.menu, menu);
+            if p.tuner.take().is_some() {
+                if let Some(player) = &mut p.player {
+                    for i in 0..3 {
+                        player.set_global_elem("sliderOns", i, flash::Value::Int(0));
+                    }
+                    player.set_global("sliderOn", flash::Value::Int(0));
+                }
+            } else if left.items.iter().any(|i| i.value) {
                 self.args.settings.save();
             }
             p.heading = heading;
+            return;
+        }
+        if let Some(pause::Action::IgTune(line)) = stepped {
+            let cfg = self.pause.as_mut().and_then(|p| p.tuner.as_mut()).map(|t| t.step(line as usize, dir));
+            if let Some(cfg) = cfg {
+                self.ig_tune_apply(cfg);
+            }
             return;
         }
         if let Some(act) = stepped {
@@ -6951,6 +6989,33 @@ impl App {
         if pressed & 0x40 != 0 {
             self.pause_select();
         }
+    }
+
+    /// The tuning line's screen 0x3A (FUN_00339228): MenuIGTune over the pause on the ingame `pausemenulist.ui` and
+    /// `menuigtune.ui`, heading `TuningOptions`, its state from the car's config (FUN_00352B90), the race flag
+    /// +0x0D cleared (no replay until a restart).
+    fn open_ig_tune(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let lang = self.args.settings.lang();
+        let heading = self.game.strings.get("TuningOptions").to_string();
+        self.game.replay_ready = false;
+        let t = frontend::IgTune::from_cfg(self.game.grip);
+        log::info!("tuner: {t:?}");
+        if let Some(p) = &mut self.pause {
+            p.push_race_screen(std::path::Path::new(&tune), lang, "menuigtune.ui", frontend::ig_tune_items(), heading);
+            p.tuner = Some(t);
+        }
+    }
+
+    /// A tuner change: the config to the car's copy (FUN_004AE0A8) and its re-tune (the config bit 0x80 →
+    /// FUN_002C35F8 → FUN_002E2300; carsim::CarSim::set_grip), the race flag +0x0D cleared.
+    fn ig_tune_apply(&mut self, cfg: [i8; 3]) {
+        self.game.grip = cfg;
+        self.game.replay_ready = false;
+        if let Some(sim) = self.game.car.as_mut().and_then(|c| c.sim.as_mut()) {
+            sim.set_grip(cfg);
+        }
+        log::info!("tuner: config {cfg:?}");
     }
 
     /// MenuGeneral's `CM_Controller_Config` over the pause (FUN_00339D58(0x0C)): MenuCtrlConfig on the ingame
@@ -7015,6 +7080,8 @@ impl App {
         log::info!("pause message box: {} to {:?}", if yes { "yes" } else { "no" }, c.action);
         if yes && c.action == pause::Action::Menus {
             self.go_to_menus();
+        } else if yes && c.action == pause::Action::TuneVehicle {
+            self.open_ig_tune();
         } else if yes {
             log::info!("pause message box: {:?} is not ported yet", c.action);
         }
@@ -7069,7 +7136,28 @@ impl App {
             Some(pause::Action::Options) => self.open_race_options(),
             Some(pause::Action::Screen(n @ (8 | 9 | 0x3C | 0x41))) => self.open_race_option_screen(n),
             Some(pause::Action::Screen(0x0C)) => self.open_race_ctrl_config(),
+            Some(pause::Action::IgTune(3)) => {
+                log::info!("tuner: reset");
+                if let Some(p) = &mut self.pause {
+                    p.tuner = Some(frontend::IgTune::reset());
+                }
+                self.ig_tune_apply(frontend::IgTune::reset().cfg());
+            }
+            // FUN_00352D58: back to the race (FUN_0033B2A8) with the car as tuned; the garage keeps its config.
+            Some(pause::Action::IgTune(4)) => {
+                log::info!("tuner: test");
+                self.close_pause();
+            }
+            // FUN_00353218: the config to the garage slot (FUN_004ADD90), the profile marked changed (DAT_006F2CBC),
+            // the car's copy and back to the race.
+            Some(pause::Action::IgTune(5)) => {
+                log::info!("tuner: exit with {:?}", self.game.grip);
+                self.args.grip = Some(self.game.grip);
+                self.close_pause();
+            }
             // FUN_0033B480(0x24): the tuning line's MenuConfirm (race flag +0x0D is set while racing).
+            // With the flag clear (a tuner visit already cleared it) the line switches to 0x3A directly (DAT_00654F58).
+            Some(pause::Action::TuneVehicle) if !self.game.replay_ready => self.open_ig_tune(),
             Some(pause::Action::TuneVehicle) => {
                 if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
                     p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::TuneVehicle, "PM_NoReplayUntilRestart");
@@ -7161,7 +7249,7 @@ impl Paused {
             Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some()),
             None => (0, 0, false),
         };
-        let context = pause::Context { race_type, race_state, race_over, ..Default::default() };
+        let context = pause::Context { race_type, race_state, race_over, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..Default::default() }, ..Default::default() };
         let menu = pause::PauseMenu::new(style, pause::items(&context));
         let path = tune.parent().unwrap_or(&tune).join("flash").join("pause.pck");
         let player = mc3_assets::overlay::read(&path)
@@ -7176,7 +7264,7 @@ impl Paused {
                 p
             });
         let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new() })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new(), tuner: None })
     }
 
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
@@ -7358,7 +7446,7 @@ impl Paused {
                 }
                 p
             });
-        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None, back: Vec::new() }
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None, back: Vec::new(), tuner: None }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
@@ -7451,6 +7539,17 @@ impl Paused {
                 player.set_global(k, v);
             }
             player.set_global("sectionName", flash::Value::Str(self.heading.clone()));
+            if let Some(t) = &self.tuner {
+                let (on, ons, vals, val) = t.globals(self.menu.selected);
+                player.set_global("sliderOn", flash::Value::Int(on));
+                for i in 0..3 {
+                    player.set_global_elem("sliderOns", i, flash::Value::Int(ons[i]));
+                    player.set_global_elem("sliderVals", i, flash::Value::Int(vals[i]));
+                }
+                if let Some(v) = val {
+                    player.set_global("sliderVal", flash::Value::Int(v));
+                }
+            }
             if let Err(e) = player.update(dt) {
                 log::warn!("pause movie: {e:#}");
                 self.player = None;
@@ -7724,6 +7823,8 @@ struct Paused {
     /// The screens under this one in a race (the pause list under MenuGeneral): each list and heading, restored by
     /// back (MenuSimple's triangle, FUN_003802C0 → FUN_0033A270(0)).
     back: Vec<(pause::PauseMenu, String)>,
+    /// MenuIGTune's state while the tuner is the screen (its slider globals each update).
+    tuner: Option<frontend::IgTune>,
 }
 
 /// MenuConfirm (screen 6): the front end's message box with its question and Yes / No list (`frontend::ConfirmLook`).

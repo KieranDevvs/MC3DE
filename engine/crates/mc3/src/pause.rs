@@ -63,6 +63,8 @@ pub enum Action {
     SoundMode,
     /// MenuAudio's in-race music channel line (FUN_00384338 → FUN_001AD8E8).
     MusicChannel,
+    /// MenuIGTune's lines (frontend::ig_tune_items): 0..2 the sliders, 3 reset, 4 test, 5 exit.
+    IgTune(u8),
     /// MenuHud's lines (frontend::hud_items): 0 the 3D arrow (FUN_003522E8), 1 the rear-view mirror
     /// (FUN_00352228), 2 the mini map rotation (FUN_003523A8), 3 the icon transparency (FUN_00352440).
     HudOption(u8),

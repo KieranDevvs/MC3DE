@@ -100,8 +100,10 @@ geometry at pack root +0xA4 (tag 0x7A22F0, given to the model constructor FUN_00
 no registration found, exported by offset as `Geometry` `G0C`..`G30`; the 350Z: +0x0C 0.41, +0x10 0.48, +0x1C 0.13,
 +0x20 0.11, +0x24 0.26, +0x30 0.01). The port does this in `CarSim::new`, which knows the diameters
 (`upgrade::air_depths`). Last, both wheels' `StaticFric` / `SlidingFric` are scaled by carcfg
-+0xD4 (front) / +0xD3 (rear) / 100 and Aero `AngCDamp[1]` / `AngVel2Damp[1]` by +0xD5 / 100; only the reset (100)
-and the carcfg copy write those bytes, so the scale is 1.
++0xD4 (front) / +0xD3 (rear) / 100 and Aero `AngCDamp[1]` / `AngVel2Damp[1]` by +0xD5 / 100. The reset writes 100
+and the `.carcfg` text has no such keys; only the in-race tuner MenuIGTune changes them (frontend.md "In-race
+tuner"), setting the config bit 0x80 so the vehicle update FUN_002C35F8 runs the tune build again
+(`CarSim::set_grip`).
 
 ## Engine
 

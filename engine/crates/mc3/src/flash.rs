@@ -467,6 +467,12 @@ impl Player {
     pub fn set_global(&mut self, name: &str, v: Value) {
         self.set(self.global, name, v);
     }
+    /// An element of a `_global` array (FUN_0020B070 through FUN_003208B0): member `index` of the object `name`.
+    pub fn set_global_elem(&mut self, name: &str, index: usize, v: Value) {
+        if let Value::Object(o) = self.get(self.global, name) {
+            self.set(o, &index.to_string(), v);
+        }
+    }
     #[allow(dead_code)]
     pub fn get_global(&self, name: &str) -> Value {
         self.get(self.global, name)

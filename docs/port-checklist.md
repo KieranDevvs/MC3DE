@@ -2658,7 +2658,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       load), no default camera, no manual save; left / right step the values and back saves them. The controller
       line opens MenuCtrlConfig over the pause on the ingame `controllerconfiglist.ui` / `menuctrlconfig.ui`
       (`App::open_race_ctrl_config`, the front end's `ctrl_config_step`; leaving keeps the map and rebinds the pad,
-      `--pause --options --ctrl-config`). The tuner (0x3A) is not ported. `CM_Hud_Options` opens
+      `--pause --options --ctrl-config`). The tuning line opens MenuIGTune (screen 0x3A, frontend.md "In-race tuner"):
+      the Drift Factor / Traction / Friction Bias sliders over carcfg +0xD5 / +0xD3 / +0xD4 (`frontend::IgTune`,
+      `CarSim::set_grip` re-tunes the car live), reset, test (back to the race) and exit (kept for the next loads,
+      `Args::grip`; the port's save has no config bytes, so it lasts the session), `--pause --tuner`. Its car view
+      (front end +0x2C +0x120, list +0x58 +0x34 and the ui's per-city `Lookat` / `Target`) is not ported. `CM_Hud_Options` opens
       MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the
       rear-view mirror (`rear_mirror`), the mini map rotation (`minimap_rotation`; off keeps north up, FUN_002868C8 /
       `HudInput::north_up`) and the icon transparency (`icon_transparency`, kept for the racers' world icons

@@ -44,8 +44,8 @@ pub fn stats(rows: &[Vec<i32>], levels: &[u8], count: usize) -> Vec<i32> {
     sum
 }
 
-/// The carcfg multipliers +0xD3 (rear wheel friction), +0xD4 (front) and +0xD5 (aero +0x08 / +0x20): only the reset
-/// (100) and the config copy write them, so they are always 100.
+/// The carcfg multipliers +0xD3 (rear wheel friction), +0xD4 (front) and +0xD5 (aero +0x08 / +0x20) at the reset's
+/// 100 (the `.carcfg` text has none); the in-race tuner changes them on the built car (`CarSim::set_grip`).
 pub const GRIP: [i8; 3] = [100, 100, 100];
 
 /// FUN_002E2300 on the exported tune sets: `stock` with the upgraded fields lerped toward `max`. `levels` are the

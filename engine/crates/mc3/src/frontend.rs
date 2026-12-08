@@ -193,6 +193,91 @@ pub fn options_items(pal: bool) -> Vec<Item> {
     v
 }
 
+/// MenuIGTune (screen 0x3A, constructor FUN_00352AE0, vtable 0x629968 on MenuSimple), the in-race tuner: three
+/// slider lines over the player's car config (DAT_00619B10 +0x120) bytes +0xD3 (rear grip), +0xD4 (front grip) and
+/// +0xD5 (the aero damping multiplier). The screen keeps dampening (+0x120, 0..100), grip (+0x124, 90..100) and
+/// the front / rear ratio (+0x128, 10..90).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IgTune {
+    pub damp: i32,
+    pub grip: i32,
+    pub ratio: i32,
+    /// The config bytes (+0xD3, +0xD4, +0xD5) as last written.
+    cfg: [i8; 3],
+}
+
+/// MenuIGTune's lines (FUN_003532D8): `CM_Dampening` (FUN_00352FE0), `CM_Grip` (FUN_00353078) and `CM_GripRatio`
+/// (FUN_003530B8) as value lines, then `Reset_IGTune` (FUN_00353188), `Test_IGTune` (FUN_00352D58) and
+/// `Exit_IGTune` (FUN_00353218).
+pub fn ig_tune_items() -> Vec<Item> {
+    ["CM_Dampening", "CM_Grip", "CM_GripRatio", "Reset_IGTune", "Test_IGTune", "Exit_IGTune"]
+        .iter()
+        .enumerate()
+        .map(|(i, l)| Item { label: (*l).into(), action: Action::IgTune(i as u8), value: i < 3 })
+        .collect()
+}
+
+impl IgTune {
+    /// The activation FUN_00352B90: dampening 100 − +0xD5; with d = +0xD4 − +0xD3 (a byte), grip is the larger
+    /// side and the ratio 50 − d.
+    pub fn from_cfg(cfg: [i8; 3]) -> IgTune {
+        let d = cfg[1].wrapping_sub(cfg[0]) as i32;
+        let grip = if d < 0 { cfg[0] } else { cfg[1] } as i32;
+        IgTune { damp: 100 - cfg[2] as i32, grip, ratio: 50 - d, cfg }
+    }
+
+    /// `Reset_IGTune` (FUN_00353188): grip 100, ratio 50, dampening 0; the config 100, 100, 100.
+    pub fn reset() -> IgTune {
+        IgTune { damp: 0, grip: 100, ratio: 50, cfg: [100; 3] }
+    }
+
+    pub fn cfg(&self) -> [i8; 3] {
+        self.cfg
+    }
+
+    /// A value line's left / right (`dir` −1 / 1): dampening ±10 in 0..100 writes +0xD5 = 100 − it
+    /// (FUN_00352FE0); grip ±1 in 90..100 (FUN_00353078) then the ratio step with 0; the ratio ±5 in 10..90
+    /// (FUN_003530B8) splits the grip: e = 50 − ratio, 0 both sides the grip, e < 0 the rear the grip and the front
+    /// grip + e, e > 0 the front the grip and the rear grip − e. Gives the new config.
+    pub fn step(&mut self, line: usize, dir: i32) -> [i8; 3] {
+        match line {
+            0 => {
+                self.damp = (self.damp + dir * 10).clamp(0, 100);
+                self.cfg[2] = (100 - self.damp) as i8;
+            }
+            1 => {
+                self.grip = (self.grip + dir).clamp(90, 100);
+                return self.step(2, 0);
+            }
+            _ => {
+                self.ratio = (self.ratio + dir * 5).clamp(10, 90);
+                let (g, e) = (self.grip as i8, (50 - self.ratio) as i8);
+                (self.cfg[0], self.cfg[1]) = match e {
+                    0 => (g, g),
+                    e if e < 0 => (g, g.wrapping_add(e)),
+                    e => (g.wrapping_sub(e), g),
+                };
+            }
+        }
+        self.cfg
+    }
+
+    /// The sliders' positions (FUN_00352D90, −100..100): dampening · 2 − 100, (grip − 90) · 20 − 100 and
+    /// (int)((ratio − 10) · 2.5) − 100.
+    pub fn slider_vals(&self) -> [i32; 3] {
+        [self.damp * 2 - 100, (self.grip - 90) * 20 - 100, ((self.ratio - 10) as f32 * 2.5) as i32 - 100]
+    }
+
+    /// The movie's slider globals each update (FUN_00352D90) with the selected line: `sliderOns[i]` 1 except the
+    /// selected slider's 0 (it shows `sliderVal` instead), `sliderVals[i]` the positions, `sliderOn` 1 while the
+    /// selection is below line 4.
+    pub fn globals(&self, selected: usize) -> (i32, [i32; 3], [i32; 3], Option<i32>) {
+        let vals = self.slider_vals();
+        let ons = std::array::from_fn(|i| (i != selected) as i32);
+        ((selected < 4) as i32, ons, vals, vals.get(selected).copied())
+    }
+}
+
 /// FUN_003506F8's items in a race (app state ≠ 7), under the heading `OptionsScreen` (FUN_003504B0 → FUN_00346FD8):
 /// - `CM_TuningOptions` while racing: the app state is not 3, the race state is 4, the session's +0x4C is 1 (app
 ///   state 6 sets it on every reload), DAT_006F2CF0 is 0 and the race is not over (front end +0xE9);
@@ -1463,6 +1548,32 @@ mod tests {
         let mut o = RaceTypeOptions { lap: 5, last_man_out: false };
         o.change(Action::RaceLaps, 1, 21);
         assert_eq!(o.lap, 0);
+    }
+
+    #[test]
+    fn ig_tune_sliders() {
+        // The reset config (100, 100, 100): no dampening, grip 100, the ratio centred.
+        let mut t = IgTune::from_cfg([100, 100, 100]);
+        assert_eq!((t.damp, t.grip, t.ratio), (0, 100, 50));
+        assert_eq!(t.slider_vals(), [-100, 100, 0]);
+        // Dampening 10 steps of 10, clamped at 100: +0xD5 = 100 − it.
+        assert_eq!(t.step(0, 1), [100, 100, 90]);
+        for _ in 0..12 {
+            t.step(0, 1);
+        }
+        assert_eq!(t.cfg()[2], 0);
+        // The ratio toward the front (−5 per step): 50 − 45 = 5 > 0, so the front keeps the grip and the rear loses 5.
+        assert_eq!(t.step(2, -1), [95, 100, 0]);
+        // Grip −1 re-splits the same ratio.
+        assert_eq!(t.step(1, -1), [94, 99, 0]);
+        assert_eq!(t.slider_vals(), [100, 80, -13]);
+        // The ratio past the centre: the rear keeps the grip.
+        t.ratio = 50;
+        assert_eq!(t.step(2, 1), [99, 94, 0]);
+        // A config read back gives the same split.
+        let u = IgTune::from_cfg([99, 94, 0]);
+        assert_eq!((u.damp, u.grip, u.ratio), (100, 99, 55));
+        assert_eq!(IgTune::reset().cfg(), [100, 100, 100]);
     }
 
     #[test]

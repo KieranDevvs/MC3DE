@@ -998,6 +998,28 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   screen 0x3A. The controller line opens MenuCtrlConfig over the pause, its list on the ingame
   `controllerconfiglist.ui` / `menuctrlconfig.ui` with the heading `Configure`; it works as in the front end and
   triangle's leave returns to the Options list (`App::open_race_ctrl_config`).
+- In-race tuner (MenuIGTune, screen 0x3A, constructor FUN_00352AE0, vtable 0x629968 on MenuSimple; activation
+  FUN_00352B90, update FUN_00352D90, deactivation FUN_00352CA8, items FUN_003532D8): heading `TuningOptions`, on the
+  ingame `menuigtune.ui`. It works on the player's car config (DAT_00619B10 +0x120) bytes +0xD3 (rear grip), +0xD4
+  (front grip) and +0xD5 (aero damping), keeping dampening (+0x120), grip (+0x124) and ratio (+0x128):
+  - Activation: dampening = 100 − +0xD5; d = +0xD4 − +0xD3 (byte); grip = +0xD3 if d < 0 else +0xD4; ratio = 50 − d.
+    It sets `sliderOn` 1, front end +0x2C +0x120 = 1, the list's +0x58 +0x34 = 1 (the car view, not ported) and
+    clears race flag +0x0D (FUN_0037E008: no replay until a restart; with the flag clear the Options' tuning line
+    opens the screen without the question).
+  - `CM_Dampening` (FUN_00352FE0): ±10 in 0..100, +0xD5 = 100 − it. `CM_Grip` (FUN_00353078): ±1 in 90..100, then
+    the ratio step with 0. `CM_GripRatio` (FUN_003530B8): ±5 in 10..90; e = 50 − ratio splits the grip (e = 0 both
+    sides it; e < 0 rear it, front it + e; e > 0 front it, rear it − e). Each copies the config to the car's
+    (FUN_004AE0A8 → FUN_004ADD90) and clears +0x0D; the config bit 0x80 (set by the items) makes the vehicle update
+    FUN_002C35F8 run FUN_002E2290 / FUN_002E2300 / FUN_002E01F8 again.
+  - `Reset_IGTune` (FUN_00353188): grip 100, ratio 50, dampening 0, the bytes 100. `Test_IGTune` (FUN_00352D58):
+    the list's +0x34 = 0 and back to the race (FUN_0033B2A8). `Exit_IGTune` (FUN_00353218): front end +0x2C +0x120
+    = 0, the config into the garage slot (DAT_006E0900 + DAT_006E08FD · 0x104), the profile marked changed
+    (DAT_006F2CBC = 1), the car's copy, back to the race.
+  - Each update (FUN_00352D90) feeds `pause.swf`: `sliderOns[i]` 1 except the selected slider's 0, `sliderVal` the
+    selected one's position, `sliderVals[i]` = dampening · 2 − 100, (grip − 90) · 20 − 100, (int)((ratio − 10) ·
+    2.5) − 100, `sliderOn` 1 while the selection is below line 4. The deactivation sets `sliderOns` 0.
+  Ported: `frontend::IgTune`, `App::open_ig_tune`, `CarSim::set_grip`, `--pause --tuner`; the exit's bytes are kept
+  for the session's next loads (`Args::grip`), as the port's save keeps no config bytes.
 - The option screens in a race (MenuAudio 9, MenuHud 8, MenuCamera 0x3C, MenuGameOptions 0x41) go over the pause on
   the ingame `pausemenulist.ui` and their `.ui`, headed `AudioOptions`, `HudOptions`, `CameraScreen` and
   `OptionsScreen`. Their lines differ from the front end's:
