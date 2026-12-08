@@ -924,6 +924,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       colour over a racer ahead at night and by day). Blocked until PCSX2 can be driven into a race (the computer-use grant cannot name the
       portable PCSX2; PINE has no pad input); the static question is which shader class `default.shadert` maps to
       and the rig its begin uploads (the class begins 0x3B73B8.. re-upload the rig colours, FUN_002AE1D0).
+- [ ] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
+      2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
+      (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
+      (((x − 1)·k + 1)/2 clamped to `LowestAllowedRubberBanding`..`HighestAllowedRubberBanding`, k the
+      `RubberBandingDifficultyIncreaseMapping` / `DecreaseMapping`), where x comes from FUN_003F6628, which also
+      re-levels every AI opponent's config upgrade (FUN_004ADD20) from the ratio, `SpeedToDifficultyFudgeFactor` ×
+      (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
+      position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
+      opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
 - [x] GU-93 The in-race message box's layout (`Paused::open_confirm` over the pause list, U-03; opened and closed
       2026-12-08). In a race the front end is built again on `tune/ui/ingame` (FUN_00344B98, called from 0x1AA058).
       The background switches that apply FeView records (FUN_00322350 / FUN_00322308) are all in front-end code, so
@@ -2481,7 +2490,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       confirm's FUN_00357F08 event 3), FUN_003DDC70's statistics, the score object (root +0x1C), `teardown` after
       races (the pause's Look For Other Races, event 4, and Go to Garage, event 6, are ported), the
       session's cops / starter / nitro / autocross
-      fields (the race still takes the arcade difficulty preset), the career loading screen, races picked while
+      fields (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
+      GU-95), the career loading screen, races picked while
       cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`))
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'

@@ -84,6 +84,82 @@ pub fn vehicle_co_ranges(text: &str) -> std::collections::HashMap<String, (i32, 
     out
 }
 
+/// The mediator tune (`tune/progress/<class>.mediator`, `mediator { … }`; loader FUN_003F69F8, defaults from the
+/// constructor FUN_003F5F50): the fields the career's fail-safe fade (FUN_003F6418) reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MediatorTune {
+    /// +0x24 / +0x28 / +0x2C `LowestAheadMultiplier` (0.9) / `LowestBehindMultiplier` (0.85) /
+    /// `LowestMaxThrottleMultiplier` (0.95).
+    pub lowest_ahead: f32,
+    pub lowest_behind: f32,
+    pub lowest_max_throttle: f32,
+    /// +0x30 / +0x34 / +0x38 `FailSafeFadeInStart` (2) / `FailSafeFadeInDuration` (2) / `FailSafeFadeInStartLowerCap` (3).
+    pub fade_start: f32,
+    pub fade_duration: f32,
+    pub fade_lower_cap: f32,
+}
+
+impl Default for MediatorTune {
+    fn default() -> MediatorTune {
+        MediatorTune { lowest_ahead: 0.9, lowest_behind: 0.85, lowest_max_throttle: 0.95, fade_start: 2.0, fade_duration: 2.0, fade_lower_cap: 3.0 }
+    }
+}
+
+impl MediatorTune {
+    pub fn parse(text: &str) -> MediatorTune {
+        let mut m = MediatorTune::default();
+        for line in text.lines() {
+            let mut w = line.split_whitespace();
+            let (Some(k), Some(v)) = (w.next(), w.next().and_then(|v| v.parse::<f32>().ok())) else { continue };
+            match k {
+                "LowestAheadMultiplier" => m.lowest_ahead = v,
+                "LowestBehindMultiplier" => m.lowest_behind = v,
+                "LowestMaxThrottleMultiplier" => m.lowest_max_throttle = v,
+                "FailSafeFadeInStart" => m.fade_start = v,
+                "FailSafeFadeInDuration" => m.fade_duration = v,
+                "FailSafeFadeInStartLowerCap" => m.fade_lower_cap = v,
+                _ => {}
+            }
+        }
+        m
+    }
+}
+
+/// FUN_004CFDF8: the flow a career race's preset is looked up in: a side quest's (`SideQuestIdx` +0x06 set) 1;
+/// else a task's race (`TaskType` +0x1E) or a hookman's (`HookmanIdx` +0x05) 0 (`MainFlow`), the rest 2
+/// (`FillerRaces`).
+pub fn career_flow(side_quest: i8, task_type: u16, hookman: i8) -> usize {
+    if 0 <= side_quest {
+        1
+    } else if task_type != 0 || hookman != -1 {
+        0
+    } else {
+        2
+    }
+}
+
+/// FUN_003F6418 (career, after FUN_003F6308): with a current career race, its `RetryScore` (+0x0C) against the
+/// fade window from max(`TargetRetryScore` (+0x08) × `FailSafeFadeInStart`, `FailSafeFadeInStartLowerCap`) over
+/// `TargetRetryScore` × `FailSafeFadeInDuration` gives t in 0..1; `MinThrottle`, `BehindMaxThrottle` and
+/// `ThrottleLimit` go toward × `LowestAheadMultiplier`, `LowestBehindMultiplier` and `LowestMaxThrottleMultiplier` by t.
+pub fn fail_safe_fade(mut p: Preset, m: &MediatorTune, retry: f32, target: f32) -> Preset {
+    let lo = (target * m.fade_start).max(m.fade_lower_cap);
+    let t = ((retry - lo) / ((lo + target * m.fade_duration) - lo)).min(1.0);
+    let t = if 0.0 < t { t } else { 0.0 };
+    let f = |x: f32, k: f32| x + (x * k - x) * t;
+    p.min_throttle = f(p.min_throttle, m.lowest_ahead);
+    p.behind_max_throttle = f(p.behind_max_throttle, m.lowest_behind);
+    p.throttle_limit = f(p.throttle_limit, m.lowest_max_throttle);
+    p
+}
+
+/// A career race's checkpoint preset (FUN_003F6D40 → FUN_003F6018 in career): the race record's `CareerOrder` (+0x25)
+/// as the key in its flow (`career_flow`), the throttle scale (mediator +0x3C, GU-95) and the fail-safe fade.
+pub fn career_preset(table: &RubberBanding, race_type: usize, key: i32, flow: usize, m: &MediatorTune, retry: f32, target: f32) -> Option<Preset> {
+    checkpoint_flow(race_type)?;
+    table.lookup(flow, key).map(|p| fail_safe_fade(scale_throttles(p, MEDIATOR_SCALE), m, retry, target))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +198,25 @@ mod tests {
         let r = vehicle_co_ranges("Vehicle\n{\n\tName vp_a\n\tAiCORangeStart -10\t\n\tAiCORangeEnd 77\n}\nVehicle\n{\n\tName VP_B\n}\n");
         assert_eq!(r["vp_a"], (-10, 77));
         assert_eq!(r["vp_b"], (0, 255));
+    }
+
+    #[test]
+    fn career_flows_and_the_fail_safe_fade() {
+        assert_eq!((career_flow(2, 0, -1), career_flow(-1, 5, -1), career_flow(-1, 0, 3), career_flow(-1, 0, -1)), (1, 0, 0, 2));
+        let m = MediatorTune::parse("mediator {
+  LowestAheadMultiplier 0.81
+  LowestBehindMultiplier 0.75
+  LowestMaxThrottleMultiplier 0.87
+  FailSafeFadeInStart 2.0
+  FailSafeFadeInDuration 4.0
+  FailSafeFadeInStartLowerCap 2.5
+}");
+        let p = Preset { throttle_limit: 1.0, min_throttle: 0.6, behind_max_throttle: 0.8, ..Default::default() };
+        // Target 2: the fade runs from 4 over 8 retries; none yet, then half way, then past the end.
+        assert_eq!(fail_safe_fade(p, &m, 0.0, 2.0), p);
+        let h = fail_safe_fade(p, &m, 8.0, 2.0);
+        assert!((h.min_throttle - 0.6 * (1.0 - 0.19 * 0.5)).abs() < 1e-6 && (h.throttle_limit - (1.0 - 0.13 * 0.5)).abs() < 1e-6);
+        let e = fail_safe_fade(p, &m, 40.0, 2.0);
+        assert!((e.behind_max_throttle - 0.6).abs() < 1e-6);
     }
 }

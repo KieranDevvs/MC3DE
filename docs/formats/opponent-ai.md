@@ -480,6 +480,20 @@ Traced 2026-12-07; ported (`mc3::difficulty`, `mc3_assets::rubberbanding`).
   default 0) and `AiCORangeEnd` e (+0x0F, u8, default 0xFF), and the config's upgrade u = max(+0xDC, 0) / 100 (s8,
   set with +0xDD by FUN_004ADD20; the config reset stores −1, 0x4ADCB8): s < e → min(floor(s + (e − s + 1)·u), e),
   else max(ceil(s + (e − s − 1)·u), e); then at least 0. A stock car (upgrade unset) keys at max(s, 0).
+- **In career** (traced 2026-12-08): the key is the current race record's `CareerOrder` (+0x25, FUN_004C7D28 the
+  current open race) and the flow FUN_004CFDF8's: `SideQuestIdx` (+0x06) set → 1; else a task's race (`TaskType`
+  +0x1E, FUN_004C9E28) or a hookman's (+0x05 ≠ −1) → 0 (`MainFlow`); else 2 (`FillerRaces`). After FUN_003F6308,
+  FUN_003F6018 runs FUN_003F6418 (below). The set-up's vt+0x34 (checkpoint FUN_003F6D60) sets the record's difficulty
+  once and the throttle scale +0x3C through FUN_003F65B8 / FUN_003F6628 / FUN_003F68F8, which also re-level the AI
+  opponents' upgrades: open as GU-95. The mediator tune's loader FUN_003F69F8 reads `SpeedToDifficultyFudgeFactor`
+  +0x10, `RubberBandingDifficultyIncreaseMapping` +0x14, `…DecreaseMapping` +0x18, `LowestAllowedRubberBanding`
+  +0x1C, `HighestAllowedRubberBanding` +0x20, `LowestAheadMultiplier` +0x24, `LowestBehindMultiplier` +0x28,
+  `LowestMaxThrottleMultiplier` +0x2C, `FailSafeFadeInStart` +0x30, `FailSafeFadeInDuration` +0x34,
+  `FailSafeFadeInStartLowerCap` +0x38 (defaults FUN_003F5F50: 1, 1.5, 1, 0.3, 0.8, 0.9, 0.85, 0.95, 2, 2, 3; +0x3C
+  0.5); the checkpoint class adds `MinDistanceAheadForNoPenalty` +0x48 (FUN_003F7058). FUN_003F6418: lo =
+  max(`TargetRetryScore` × +0x30, +0x38), t = clamp((`RetryScore` − lo) / (`TargetRetryScore` × +0x34), 0, 1);
+  `MinThrottle` ← × (1 + (+0x24 − 1)·t), `BehindMaxThrottle` with +0x28, `ThrottleLimit` with +0x2C. Ported
+  (`difficulty::career_preset`).
 - **The lookup** FUN_004CFE50(table session +0x18, key, flow): the flow's records (+0x0C + flow × 0x0C, 0x6C bytes,
   sorted by their u8 career order); none → nothing applied. The lower bound b (first record whose key is not below
   the key, comparator FUN_004D09B0) past the end gives the last record, at the start the first; otherwise each of the

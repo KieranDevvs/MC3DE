@@ -279,6 +279,9 @@ struct Args {
     /// `opponents`', and each slot (vehicle, config name, upgrade blend) replaces the kept competitor's car
     /// (FUN_003D7760).
     race_setup: Option<ArcadeRaceSetup>,
+    /// A career race's difficulty inputs (DAT_00619B00 = 2): the current race record's `CareerOrder` (+0x25), its
+    /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
+    career_difficulty: Option<(i32, usize, f32, f32)>,
 }
 
 /// The arcade race's set-up block as the race load reads it.
@@ -366,6 +369,7 @@ fn parse_args() -> Result<Args> {
         traffic: None,
         opponents: None,
         race_setup: None,
+        career_difficulty: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -2213,6 +2217,16 @@ impl Game {
                     let table = mc3_assets::rubberbanding::RubberBanding::parse(&t);
                     let ranges = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
                     let (start, end) = ranges.get(&sound::vp_name(car_path).to_ascii_lowercase()).copied().unwrap_or((0, 0xFF));
+                    // In career (FUN_003F6D40 with the checkpoint mediator's career key and flow) the current race
+                    // record's order and flow, then the fail-safe fade (FUN_003F6418, `checkpoint.mediator`).
+                    if let Some((key, flow, retry, target)) = args.career_difficulty {
+                        let m = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("checkpoint.mediator")).map(|t| difficulty::MediatorTune::parse(&t)).unwrap_or_default();
+                        let p = difficulty::career_preset(&table, race_kind, key, flow, &m, retry, target);
+                        if p.is_some() {
+                            log::info!("difficulty preset: flow {flow} at career order {key}, retries {retry} / {target}");
+                        }
+                        return p;
+                    }
                     let key = difficulty::arcade_key(start, end, -1);
                     let p = difficulty::race_preset(&table, race_kind, key);
                     if p.is_some() {
@@ -9397,6 +9411,10 @@ impl App {
         let scene = self.career_scene(s.city, s.time, s.weather);
         log::info!("career race {file} ({scene}), slots {slots:?}");
         self.args.race_setup = Some(ArcadeRaceSetup { mask: s.mask, slots });
+        self.args.career_difficulty = c.kb.find_open(c.kb.current).map(|i| {
+            let o = &c.kb.open[i];
+            (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score)
+        });
         self.args.race = Some(file);
         self.args.laps = None;
         self.args.last_man_out = false;
@@ -9416,6 +9434,7 @@ impl App {
         let Some(c) = &self.career else { return };
         let scene = self.career_scene(city, c.conditions.time, c.conditions.weather);
         log::info!("career cruise in {scene}");
+        self.args.career_difficulty = None;
         self.args.race = None;
         self.args.race_setup = None;
         self.args.laps = None;
@@ -9567,6 +9586,7 @@ impl App {
             self.args.scene = scene;
             self.title = None;
             self.career_session = false;
+            self.args.career_difficulty = None;
             let mut l = Loading::start(&self.args, false, false);
             l.restart = true;
             self.loading = Some(l);
