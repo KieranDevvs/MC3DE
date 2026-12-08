@@ -84,7 +84,7 @@ pub struct Save {
     /// runs in the engine).
     #[serde(default)]
     pub stats: Vec<SavedStat>,
-    /// The car records with anything in them (the PS2 keeps all 69; an absent car's is zero).
+    /// The car records with anything in them (the PS2 keeps one per vehicle-list entry; an absent car's is zero).
     #[serde(default)]
     pub cars: Vec<SavedCar>,
 }

@@ -313,7 +313,7 @@ mod tests {
     fn defaults_and_a_carcfg() {
         let mut seed = 1;
         let b = default_config(&mut seed);
-        assert_eq!(&b[0xDF..0xE5], b"blank ");
+        assert_eq!(&b[0xDF..0xE5], b"blank\0");
         assert!(b[0x32..0x36].iter().all(u8::is_ascii_uppercase));
         assert!(b[0x36..0x39].iter().all(u8::is_ascii_digit));
         assert_eq!(&b[0xCA..0xD3], &[10, 0xFF, 0x32, 0x80, 0x80, 100, 0x5B, 0x2E, 0x53]);
@@ -331,7 +331,7 @@ CarCfg {
 }
 ");
         apply_carcfg(&mut c, &t);
-        assert_eq!(&c[0xDF..0xEC], b"vp_skully_01 ");
+        assert_eq!(&c[0xDF..0xEC], b"vp_skully_01\0");
         assert_eq!(f32::from_le_bytes(c[8..12].try_into().unwrap()), -3.0);
         assert_eq!(c[0x18], 0xFF);
         assert_eq!(c[0x61], 1);

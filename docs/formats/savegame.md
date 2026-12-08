@@ -84,8 +84,8 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
 | 0x55E | byte; 0x560 u32 (applied to DAT_00619AF8 / DAT_006BE888 on load); then FUN_004BD148 |
 | 0x564, 0x565 | bytes |
 | 0x568 | 30 records of 0x104 bytes (FUN_004ADD90: car configurations, the `.carcfg` layout of car-definition.md is 0x104 bytes) |
-| 0x23E0 | 69 records of 0x104 (FUN_004ADD90) |
-| 0x845C | 69 records of 0x1BC (FUN_004AEC58, converted from the old 0x124-byte records at 0x6AF8) |
+| 0x23E0 | one 0x104 configuration per vehicle-list entry (DAT_006E0170 from `vehicle.lst`: 94; 0x607C bytes to +0x845C hold 94) (FUN_004ADD90) |
+| 0x845C | one 0x1BC car record per vehicle-list entry (94 fit before +0x12920; the import of an older save converts its 69 old 0x124-byte records from +0x6AF8, FUN_004AEC58, and copies its 69 configurations) |
 | 0x12920, 0x12921 | bytes |
 So the "options" are the whole player profile: controls, camera, audio, names and the garage's car configurations.
 

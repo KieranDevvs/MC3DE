@@ -238,6 +238,8 @@ struct Args {
     /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
     /// when missing).
     profile: Option<String>,
+    /// `--export-ps2-save DIR` (with `--profile`): the profile written as a PS2 card save folder (X-21).
+    export_ps2: Option<String>,
     /// `--career` / `--tokyo` (with --shot): MenuCareer (screen 0x1C on `bg_career.swf`) for the career or Tokyo.
     career: Option<bool>,
     /// `--arcade` (with --shot): the arcade set-up screen (MenuArcade on `bg_arcade.swf`); `--arcade-steps a,b,…`
@@ -378,6 +380,7 @@ fn parse_args() -> Result<Args> {
         menu_select: 0,
         career: None,
         profile: None,
+        export_ps2: None,
         arcade: false,
         arcade_steps: Vec::new(),
         flash_globals: Vec::new(),
@@ -487,6 +490,7 @@ fn parse_args() -> Result<Args> {
             "--stats-record" => out.stats_record = Some(value()?),
             "--career" => out.career = Some(false),
             "--profile" => out.profile = Some(value()?),
+            "--export-ps2-save" => out.export_ps2 = Some(value()?),
             "--tokyo" => out.career = Some(true),
             "--arcade" => out.arcade = true,
             "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| match v {
@@ -7212,6 +7216,59 @@ fn stats_by_hand(text: &str) -> stats::Stats {
     s
 }
 
+/// `--export-ps2-save DIR --profile NAME`: the saved profile as the PS2 writes it (savegame.md): the folder
+/// `BESLES-53717<name>` with the career file (a new profile's options, FUN_004BB5F8, with the profile's names, garage
+/// and car records; the career stream; the slot bytes), `file01` (the default user races: the engine keeps none),
+/// `icon.sys` and the icon `iconview.ico`.
+/// The export's own choices: English (language 0), DAT_0061C4A4 clear, the PAL region (DAT_00619AF4 = 2) and `rand`
+/// seed 1 for the plates; a profile whose career never ran gets a new career's stream.
+fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
+    let name = args.profile.as_deref().context("--export-ps2-save needs --profile NAME")?;
+    let dir = save::Save::dir().context("no per-user folder")?;
+    let s = save::Save::load(&save::Save::file(&dir, name)).with_context(|| format!("profile {name}"))?;
+    let tune_dir = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+    let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let vehicles = hud::vehicle_names(&mc3_assets::overlay::read_to_string(tune_dir.join("vehicle").join("vehicle.lst"))?);
+    let customdata = tune_dir.join("vehicle").join("customdata");
+    let carcfg = |v: &str| Tune::load(customdata.join(format!("{v}.carcfg"))).ok();
+    let map = CtrlConfig::presets(&tune_dir).first().map(|p| p.1).unwrap_or([(0, 0); 40]);
+    let strings = strings::Strings::load(&scene_dir.join("strings"), "en");
+    let text = |id: &str| strings.lookup(id).map(str::to_string);
+    let env = ps2save::OptionsEnv { vehicles: &vehicles, carcfg: &carcfg, map, text: &text, af4: 2, language: 0, c4a4: false, seed: 1 };
+    let mut o = ps2save::default_options(&env);
+    let mut seed = 1;
+    ps2save::put_profile(&mut o, &s.profile, s.nickname.as_deref().unwrap_or(&s.profile));
+    let slots: Vec<(Option<usize>, Option<Tune>, String)> = s
+        .garage
+        .iter()
+        .map(|g| (vehicles.iter().position(|v| v.eq_ignore_ascii_case(&g.car)), g.config.as_deref().and_then(carcfg), g.name.clone()))
+        .collect();
+    ps2save::put_garage(&mut o, &slots, s.current, &mut seed);
+    for c in &s.cars {
+        if let Some(i) = vehicles.iter().position(|v| v.eq_ignore_ascii_case(&c.car)) {
+            ps2save::put_car_record(&mut o, i, &garage::CarRecord { spent: c.spent, perf_owned: c.perf_owned });
+        }
+    }
+    let fields = match s.career() {
+        Some(f) => f,
+        None => career_root::Career::load(&tune_dir, 1)?.save(0.0),
+    };
+    let stream = careerstream::encode(&fields)?;
+    let (t, _) = career::load(&tune_dir)?;
+    let stamp = ps2save::stamp(std::array::from_fn(|c| t.races[c].len()));
+    let file = ps2save::career_file(stamp, &o, s.percent as f32, s.city as i32, &stream)?;
+    let folder = format!("BESLES-53717{}", s.profile);
+    let root = out.join(&folder);
+    std::fs::create_dir_all(&root)?;
+    std::fs::write(root.join(&folder), &file)?;
+    std::fs::write(root.join("file01"), userraces::UserRaces::default().to_file())?;
+    std::fs::write(root.join("icon.sys"), ps2save::icon_sys(s.percent as f32, &s.profile))?;
+    // FUN_00236120 copies the icon from the disc.
+    std::fs::write(root.join("iconview.ico"), mc3_assets::overlay::read(&tune_dir.parent().unwrap_or(&tune_dir).join("psx2icon").join("iconview.psi"))?)?;
+    println!("{}: career file {} bytes (stream {} bytes), file01, icon.sys, iconview.ico", root.display(), file.len(), stream.len());
+    Ok(())
+}
+
 /// `--profile NAME`'s save: loaded from the saves folder, or a new one written there (as the settings file is).
 fn load_profile(name: &str) -> Option<save::Save> {
     let Some(dir) = save::Save::dir() else {
@@ -12928,6 +12985,9 @@ fn main() -> Result<()> {
     if let Some(scene) = race_world_scene(&args).filter(|s| *s != args.scene) {
         log::info!("race world: {scene} (the race's .rinf)");
         args.scene = scene;
+    }
+    if let Some(out) = &args.export_ps2 {
+        return export_ps2_save(&args, std::path::Path::new(out));
     }
     if let Some(out) = &args.sound_check {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();

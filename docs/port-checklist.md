@@ -1942,7 +1942,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (car kick-up, ambient carry, node colours from the light rig) ported (`mc3::debris`) and drawn in the engine
       (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); a particle renderer and the effect triggers open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
-- [ ] X-21 Save data layout (memory card) and options (from X-13: `Career::save` / `load_save` give the career stream as typed
+- [x] X-21 Save data layout (memory card) and options (from X-13: `Career::save` / `load_save` give the career stream as typed
       fields in order; X-21 encodes them with the writers' sizes) (started: the memory-card job queue, CreateSavegame / SaveCareerData
       submissions, the libmc calls, the save directory names (`BESLES-53717<name>`), the files (`<dir>` = the
       101,076-byte career buffer: header, the options structure, the `XJ97` career stream with its field order and
@@ -1955,8 +1955,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `from_bytes`); the two 0x140-byte blocks are the players' saved control maps (controls.md §4.5); the user-race records
       of `file01` are decoded (race.md "User races": the 0xC0 body is 32 six-byte checkpoints; +0xDA the laps;
       `userraces::UserRaces` encodes / decodes the file); the options reset and the stored 0x104 configuration are
-      decoded and encoded (`ps2save::default_options`, `carconfig`, `ps2save::career_file`); open: an engine command
-      that exports a profile to a card file through them)
+      decoded and encoded (`ps2save::default_options`, `carconfig`, `ps2save::career_file`); `mc3 --profile NAME
+      --export-ps2-save DIR` writes a profile as the card folder `BESLES-53717<name>` (the career file, `file01`,
+      `icon.sys` built as FUN_001AE1C8 / FUN_00235E80 do with the Shift-JIS widening FUN_00237C28, `iconview.ico`),
+      pc-save.md "PS2 export"; the region holds 94 configurations and car records (one per `vehicle.lst` entry), not
+      69 (the old-save import's count). Loading an export in PCSX2 is not checked: the menus cannot be driven there
+      (as S-02).)
 - [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)

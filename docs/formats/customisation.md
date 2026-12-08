@@ -99,7 +99,7 @@ parses it with `sscanf("$%d.00")`. The price of taking an item to a level (FUN_0
 list exists, the car is below the level and the money (knowledge base +0xAC0) covers it; else 0. The pack also
 holds `AirbagPrice` / `HydraulicsPrice` and the names / brands / status arrays its menus show.
 
-**The profile's car records** (options +0x845C, 69 × 0x1BC; the record of a car is vehicle · 0x1BC + 0x6E87F4
+**The profile's car records** (options +0x845C, one 0x1BC record per vehicle-list entry (94: the region ends at +0x12920); the record of a car is vehicle · 0x1BC + 0x6E87F4
 with the vehicle from FUN_004AF820): +4 the money spent on the car, then one bit set per part slot. The bits record
 the parts owned: FUN_004AEE60(record, slot, bit, …) sets one and adds the price to +4 when it was clear. A slot's
 set starts at FUN_004AF158's offset and holds FUN_004AF0D8's bit count (jump table 0x668CD0); slots ≥ 0x24 (count) or

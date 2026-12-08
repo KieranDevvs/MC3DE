@@ -14,7 +14,7 @@ named after their PS2 sources:
 | `version` | — | format version, 1; a newer file is refused |
 | `profile` | options +0x2E8 | the profile name |
 | `garage` | options +0x568 (30 × 0x104 configuration records), count DAT_006E08FC | the car slots in order: `car` (the vehicle name, record +0xDF), `name` (the slot's profile name, +0xF5, at most 12 characters) and, optional, `config`: the `.carcfg` the record was loaded from (a reward car's config, FUN_004AFE60); absent for the car's stock one. The career and arcade starts load the slot's car with it |
-| `cars` | options +0x845C (69 × 0x1BC car records, FUN_004AEC58) | `[{"car": "vp_350z_04", "spent": 12000, "perf_owned": 0}, …]`: per vehicle name, the money spent on it (+4; a reward car's is its value) and the performance parts bought (bit set 0x23 at +0x16F, customisation.md); only cars with a non-zero record; optional |
+| `cars` | options +0x845C (one 0x1BC car record per vehicle-list entry, FUN_004AEC58) | `[{"car": "vp_350z_04", "spent": 12000, "perf_owned": 0}, …]`: per vehicle name, the money spent on it (+4; a reward car's is its value) and the performance parts bought (bit set 0x23 at +0x16F, customisation.md); only cars with a non-zero record; optional |
 | `current` | DAT_006E08FD | the current slot |
 | `money` | career +0xAC0 (`Money`) | the money |
 | `percent`, `city` | save file bytes 0x12928 / 0x12929 (FUN_001AFC88 → card entry +0x38 / +0x34) | the save game select's slot text (`%s ( %d%%-%s )`): the career's overall percentage +0x60 truncated, and `CurrentCareerCity` (0 San Diego .. 3 Tokyo); 0 / 0 for a new career; optional |
@@ -82,3 +82,16 @@ garage (FUN_003181E8, from FUN_00318360) and the garage's slot save FUN_0031A978
 lasts as long as the card write. **Port (decision 2026-12-08):** the engine writes the JSON save within the save
 point's frame and the next poll would report success, so state 0 would last one frame and is not drawn; the card
 error states have no PC cause (a failed file write is logged).
+
+## PS2 export
+
+`mc3 --profile NAME --export-ps2-save DIR` (main.rs `export_ps2_save`) writes the profile as the PS2 card folder
+`DIR/BESLES-53717<profile>` (savegame.md): the career file (`ps2save::career_file`: the stamp from the first four
+cities' `.loc` race counts, a new profile's options (`ps2save::default_options`, FUN_004BB5F8) with the profile name
++0x2E8, the nickname +0x4F4, the garage slots (+0x564 count, +0x565 current; a stock car's slot copies its vehicle's
+configuration, a reward's is a new configuration with its `.carcfg` and +0xDE = 1) and the car records, then the
+career stream (`careerstream::encode`; a profile whose career never ran gets a new career's) and the percentage /
+city bytes), `file01` (the default user races), `icon.sys` (`ps2save::icon_sys`) and `iconview.ico` (the disc's
+`psx2icon/iconview.psi`). The export picks English (language 0), DAT_0061C4A4 clear, the PAL region (DAT_00619AF4 =
+2) and `rand` seed 1 for the default plates; the game would use its boot values. The folder is the card's file
+layout; putting it on a `.ps2` card image is left to a card tool (or a PCSX2 folder memory card).

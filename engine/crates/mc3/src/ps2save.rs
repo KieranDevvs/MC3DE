@@ -11,6 +11,8 @@ pub const OPTIONS_SIZE: usize = 0x12924;
 const PERCENT: usize = 0x12928;
 const CITY: usize = 0x12929;
 const CAREER: usize = 0x1292C;
+/// The vehicle-list entries the configurations (+0x23E0) and car records (+0x845C) have room for.
+pub const VEHICLES: usize = 94;
 
 /// FUN_001B1980: 0x12C4D | ((Σ of the first four city records' +0x14, the `.loc` race counts) mod 256) << 18. The mod
 /// is the signed `n − (n / 256) · 256` of the code; the counts are never negative.
@@ -114,7 +116,7 @@ pub fn default_options(env: &OptionsEnv) -> Vec<u8> {
     // FUN_004BD148: per vehicle a default configuration; the first 30 are the garage slots (`blank`), then the
     // vehicle's own (TypeName and profile name the vehicle, its `.carcfg` read on top); its record +4 = 0.
     let mut seed = env.seed;
-    for (i, v) in env.vehicles.iter().enumerate().take(69) {
+    for (i, v) in env.vehicles.iter().enumerate().take(VEHICLES) {
         let mut c = crate::carconfig::default_config(&mut seed);
         if i < 30 {
             crate::carconfig::set_names(&mut c, "blank", "blank");
@@ -131,8 +133,130 @@ pub fn default_options(env: &OptionsEnv) -> Vec<u8> {
     o
 }
 
+/// The profile name (options +0x2E8, 8 characters and a terminator) and the nickname (+0x4F4, a wide string of up to
+/// 20 characters).
+pub fn put_profile(o: &mut [u8], profile: &str, nickname: &str) {
+    o[0x2E8..0x2F1].fill(0);
+    for (i, c) in profile.bytes().take(8).enumerate() {
+        o[0x2E8 + i] = c;
+    }
+    o[0x4F4..0x51E].fill(0);
+    for (i, c) in nickname.encode_utf16().take(20).enumerate() {
+        o[0x4F4 + 2 * i..0x4F6 + 2 * i].copy_from_slice(&c.to_le_bytes());
+    }
+}
+
+/// The garage slots (+0x568, count +0x564, current +0x565): a stock car's slot is its vehicle's configuration (+0x23E0,
+/// as the dealership copies the shown one), a reward's a new configuration with its `.carcfg` read on top and +0xDE = 1 (FUN_0032EE98);
+/// each takes the slot's name (FUN_004AF750). `slots`: (vehicle index, the reward's carcfg, name).
+pub fn put_garage(o: &mut [u8], slots: &[(Option<usize>, Option<mc3_assets::tune::Tune>, String)], current: u8, seed: &mut i32) {
+    let n = slots.len().min(30);
+    for (k, (vehicle, cfg, name)) in slots.iter().take(30).enumerate() {
+        let mut c = match (cfg, vehicle) {
+            (Some(t), _) => {
+                let mut c = crate::carconfig::default_config(seed);
+                crate::carconfig::apply_carcfg(&mut c, t);
+                c[0xDE] = 1;
+                c
+            }
+            (None, Some(i)) => o[0x23E0 + i * 0x104..0x23E0 + (i + 1) * 0x104].try_into().unwrap(),
+            (None, None) => crate::carconfig::default_config(seed),
+        };
+        let ty = read_str(&c[0xDF..0xF5]);
+        crate::carconfig::set_names(&mut c, &ty, name);
+        o[0x568 + k * 0x104..0x568 + (k + 1) * 0x104].copy_from_slice(&c);
+    }
+    o[0x564] = n as u8;
+    o[0x565] = current;
+}
+
+/// A vehicle's car record (+0x845C + vehicle · 0x1BC).
+pub fn put_car_record(o: &mut [u8], vehicle: usize, r: &crate::garage::CarRecord) {
+    if vehicle < VEHICLES {
+        o[0x845C + vehicle * 0x1BC..0x845C + (vehicle + 1) * 0x1BC].copy_from_slice(&r.to_bytes());
+    }
+}
+
 fn read_str(b: &[u8]) -> String {
     String::from_utf8_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]).into_owned()
+}
+
+/// FUN_00237C28: printable ASCII widened to full-width Shift-JIS (big-endian pairs): digits 0x824F + c − '0', capitals
+/// 0x8260 + c − 'A', small letters 0x8281 + c − 'a', the rest from the table 0x615A60. Other bytes are an error in the
+/// game (FUN_0042F9E8); they are dropped here.
+fn widen(s: &[u8]) -> Vec<u8> {
+    const PUNCT: [u16; 33] = [
+        0x8140, 0x8149, 0x8168, 0x8194, 0x8190, 0x8193, 0x8195, 0x8166, 0x8169, 0x816A, 0x8196, 0x817B, 0x8143, 0x817C, 0x8144,
+        0x815E, 0x8146, 0x8147, 0x8171, 0x8181, 0x8172, 0x8148, 0x8197, 0x816D, 0x818F, 0x816E, 0x814F, 0x8151, 0x8165, 0x816F,
+        0x8162, 0x8170, 0x8150,
+    ];
+    let mut out = Vec::new();
+    for &c in s {
+        let w = match c {
+            0x20..=0x2F => PUNCT[(c - 0x20) as usize],
+            b'0'..=b'9' => 0x824F + (c - b'0') as u16,
+            0x3A..=0x40 => PUNCT[(c - 0x2A) as usize],
+            b'A'..=b'Z' => 0x8260 + (c - b'A') as u16,
+            0x5B..=0x60 => PUNCT[(c - 0x44) as usize],
+            b'a'..=b'z' => 0x8281 + (c - b'a') as u16,
+            0x7B..=0x7E => PUNCT[(c - 0x5E) as usize],
+            _ => continue,
+        };
+        out.extend_from_slice(&w.to_be_bytes());
+    }
+    out
+}
+
+/// `icon.sys` (964 bytes) as the save writes it (psx2icon.md): the template of FUN_002356C0 / FUN_001AE1C8 with the
+/// title `MC3 Remix %d%%\n%s`
+/// (FUN_001B1400: the overall percentage as an int and the profile name, in 0x22 bytes)
+/// split at the line break and widened (FUN_00235E80), and the three icons `iconview.ico`.
+pub fn icon_sys(percent: f32, profile: &str) -> Vec<u8> {
+    let mut b = vec![0u8; 0x3C4];
+    b[..4].copy_from_slice(b"PS2D");
+    let f = |bits: u32| f32::from_bits(bits);
+    let put = |b: &mut Vec<u8>, at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    put(&mut b, 0x0C, (f(0x3F666666) * 128.0) as i32 as u32);
+    let corners = [(0x3E20A0B2, 0x3E38B8AE), (0x3E949492, 0x3EAAAA9F), (0x3DB0B0F2, 0x3DC8C8AC), (0x3E20A0B2, 0x3E38B8AE)];
+    for (k, (g, bl)) in corners.into_iter().enumerate() {
+        put(&mut b, 0x10 + 16 * k + 4, (f(g) * 255.0) as i32 as u32);
+        put(&mut b, 0x10 + 16 * k + 8, (f(bl) * 255.0) as i32 as u32);
+    }
+    let dirs = [[0xBF266666, 0x3EB33333, 0x3F2B851F], [0x3EB33333, 0x3F1C28F6, 0x3F35C28F], [0x3DCCCCCD, 0x3DCCCCCD, 0x3F7AE148]];
+    for (k, d) in dirs.iter().enumerate() {
+        for (j, &v) in d.iter().enumerate() {
+            put(&mut b, 0x50 + 16 * k + 4 * j, v);
+        }
+    }
+    for j in 0..3 {
+        put(&mut b, 0x80 + 32 + 4 * j, 0x3ECCCCCD);
+        put(&mut b, 0xB0 + 4 * j, 0x3DCCCCCD);
+    }
+    let mut title = format!("MC3 Remix {}%\n{}", percent as i32, profile).into_bytes();
+    title.truncate(0x21);
+    let (first, second) = match title.iter().position(|&c| c == b'\n') {
+        Some(i) => (title[..i].to_vec(), Some(title[i + 1..].to_vec())),
+        None => (title.clone(), None),
+    };
+    let w = widen(&first);
+    let w = &w[..w.len().min(0x44)];
+    b[0xC0..0xC0 + w.len()].copy_from_slice(w);
+    let brk = match second {
+        Some(s) => {
+            let brk = 2 * first.len();
+            let w2 = widen(&s);
+            let n = w2.len().min(0x44 - brk.min(0x44));
+            b[0xC0 + brk..0xC0 + brk + n].copy_from_slice(&w2[..n]);
+            brk
+        }
+        None => 0x20,
+    };
+    b[6..8].copy_from_slice(&(brk as u16).to_le_bytes());
+    for k in 0..3 {
+        let n = b"iconview.ico";
+        b[0x104 + 0x40 * k..0x104 + 0x40 * k + n.len()].copy_from_slice(n);
+    }
+    b
 }
 
 /// The loader's check (FUN_001B07C0): the stamp must equal the current one; then the parts back.
@@ -170,8 +294,20 @@ mod tests {
     }
 
     #[test]
+    fn icon_sys_title() {
+        let b = icon_sys(42.7, "TESTER");
+        assert_eq!(b.len(), 964);
+        assert_eq!(&b[..4], b"PS2D");
+        assert_eq!(u16::from_le_bytes([b[6], b[7]]), 2 * "MC3 Remix 42%".len() as u16);
+        assert_eq!(&b[0xC0..0xC4], &[0x82, 0x6C, 0x82, 0x62]);
+        assert_eq!(&b[0xC0 + 26..0xC0 + 28], &[0x82, 0x73]);
+        assert_eq!(&b[0x104..0x110], b"iconview.ico");
+        assert_eq!(u32::from_le_bytes(b[0x0C..0x10].try_into().unwrap()), 115);
+    }
+
+    #[test]
     fn a_new_profile() {
-        let vehicles: Vec<String> = (0..69).map(|i| format!("vp_car_{i}")).collect();
+        let vehicles: Vec<String> = (0..94).map(|i| format!("vp_car_{i}")).collect();
         let cfg = |v: &str| (v == "vp_car_40").then(|| mc3_assets::tune::Tune::parse("type: a
 CarCfg {
  RimMdlIdx 7
@@ -187,12 +323,12 @@ CarCfg {
         assert_eq!(&o[0x288..0x28C], &1u32.to_le_bytes());
         assert_eq!(&o[0x298..0x29C], &2u32.to_le_bytes());
         assert_eq!(f32::from_le_bytes(o[0x2D4..0x2D8].try_into().unwrap()), 0.8);
-        assert_eq!(&o[0x363..0x365], b"0 ");
-        assert_eq!(&o[0x363 + 3 * 0x28..0x363 + 3 * 0x28 + 7], b"I win! ");
-        assert_eq!(&o[0x568 + 0xDF..0x568 + 0xE5], b"blank ");
+        assert_eq!(&o[0x363..0x365], b"0\0");
+        assert_eq!(&o[0x363 + 3 * 0x28..0x363 + 3 * 0x28 + 7], b"I win!\0");
+        assert_eq!(&o[0x568 + 0xDF..0x568 + 0xE5], b"blank\0");
         let r = 0x23E0 + 40 * 0x104;
-        assert_eq!(&o[r + 0xDF..r + 0xEA], b"vp_car_40  ");
-        assert_eq!(&o[r + 0xF5..r + 0xFF], b"vp_car_40 ");
+        assert_eq!(&o[r + 0xDF..r + 0xEA], b"vp_car_40\0\0");
+        assert_eq!(&o[r + 0xF5..r + 0xFF], b"vp_car_40\0");
         assert_eq!(o[r + 0x1C], 7);
         assert!(o[0x845C..].iter().all(|&b| b == 0));
     }
