@@ -1020,6 +1020,11 @@ struct Game {
     /// The play time since `ghTP` last took it (DAT_00614438: the main loop adds each frame's time, FUN_001A2830;
     /// the stats screen's activation FUN_00360C18 and the save FUN_004C7318 / 0x5144C8 add it in hours and clear it).
     play_time: f32,
+    /// Whether the save has changes to write (FUN_001B1670: the options' changed byte +0x12924 = DAT_006F2CBC, set
+    /// by every options setter through FUN_004BBFE8, or the career's +0x20).
+    save_changed: bool,
+    /// Race state 10 was entered this frame (its enter FUN_003EE418 is the race's save point).
+    save_point: bool,
     frenzy: Option<frenzy::Frenzy>,
     /// Last Man Out's elimination state (`lastman`): the lap flag race +0x12E0 and the racers in +0x12E4.
     last_man: Option<lastman::LastMan>,
@@ -1229,6 +1234,32 @@ impl Game {
         }
     }
 
+    /// A save of the profile (FUN_001B0068's `SaveCareerData`): the engine writes the loaded save with the
+    /// statistics table and clears the changed flag.
+    fn store_save(&mut self, why: &str) {
+        let Some(s) = &mut self.save else { return };
+        s.set_stats(&self.stats);
+        let Some(dir) = save::Save::dir() else { return };
+        match s.store(&save::Save::file(&dir, &s.profile)) {
+            Ok(()) => {
+                log::info!("save {} written ({why})", s.profile);
+                self.save_changed = false;
+            }
+            Err(e) => log::warn!("save {}: {e:#}", s.profile),
+        }
+    }
+
+    /// FUN_003EE418, race state 10's enter: with one local player (session +0x50) outside a replay, offline
+    /// (DAT_00619D5C +0x10 < 0), a save with changes (FUN_001B1670) and a save loaded (the save manager's name
+    /// +0x293E0, set when a save is loaded or made) the profile is saved (FUN_001B0068(…, 1, 0, 0, 0, 0)); the
+    /// front end's +0x21A records whether it was (the save message, not ported).
+    fn race_save_point(&mut self) {
+        if !self.local_controls.is_empty() || !self.save_changed || self.save.is_none() {
+            return;
+        }
+        self.store_save("race end");
+    }
+
     fn load(args: &Args) -> Result<Game> {
         let t = Instant::now();
         let city = Scene::load(&args.scene)?;
@@ -1247,6 +1278,7 @@ impl Game {
 
     /// The game's state for a city scene before the rest of the load (also the placeholder while loading).
     fn base(args: &Args, city: Scene) -> Game {
+        let save = args.profile.as_deref().and_then(load_profile);
         Game {
             fly: args.camera.unwrap_or_else(|| overview(&city)),
             city,
@@ -1294,9 +1326,15 @@ impl Game {
             race_trains: Vec::new(),
             trigger_prev: Vec::new(),
             career: None,
-            save: args.profile.as_deref().and_then(load_profile),
-            stats: args.stats_record.as_deref().map_or_else(stats::Stats::new, stats_by_hand),
+            save: save.clone(),
+            stats: match (&args.stats_record, &save) {
+                (Some(text), _) => stats_by_hand(text),
+                (None, Some(s)) => s.stats(),
+                (None, None) => stats::Stats::new(),
+            },
             play_time: 0.0,
+            save_changed: false,
+            save_point: false,
             frenzy: None,
             last_man: None,
             road_density: None,
@@ -2815,6 +2853,9 @@ impl Game {
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
+        if std::mem::take(&mut self.save_point) {
+            self.race_save_point();
+        }
         // App_UpdateWorld: the step is the real frame time (DAT_00618E54) × DAT_00618E50 = clamp(DAT_00614434, 0, 1)
         // in 1/65535 steps, the time warp the player update left last frame (FUN_00511FC0); the game clock, the
         // per-frame logic and the simulation run on the scaled step (DAT_00618E20, `game_step`), so a frame longer
@@ -2950,6 +2991,9 @@ impl Game {
         if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &mut self.car) {
             let (before, state) = (clock.time, clock.state);
             let go = clock.update(dt);
+            if state != 10 && clock.state == 10 {
+                self.save_point = true;
+            }
             // FUN_003ED650 (state 3): the clock crossing −3 / −2 / −1 queues splash 2 / 1 / 0 (`msg_3` / `msg_2` /
             // `msg_1`) when race state +0x24 is set (no `DontShowCountdown`).
             if state == 3 && !self.hide_countdown {
@@ -8072,11 +8116,9 @@ impl App {
             Some(s) if s.nickname() != text => {
                 s.nickname = Some(text.clone());
                 log::info!("nickname: {text:?}");
-                if let Some(dir) = save::Save::dir() {
-                    if let Err(e) = s.store(&save::Save::file(&dir, &s.profile)) {
-                        log::warn!("nickname: {e:#}");
-                    }
-                }
+                // FUN_004BBFE8 marks the options changed; the engine writes the save at once.
+                self.game.save_changed = true;
+                self.game.store_save("nickname");
             }
             Some(_) => {}
             // Without a profile the options keep it for the session.
@@ -8335,6 +8377,8 @@ impl App {
                 let Some(l) = t.listed.get(i) else { return };
                 log::info!("save game select: {} ({})", l.save.profile, l.path.display());
                 self.game.save = Some(l.save.clone());
+                self.game.stats = l.save.stats();
+                self.game.save_changed = false;
                 self.open_main_menu();
             }
             Some(pause::Action::ContinueNoSave) => {
@@ -8415,6 +8459,9 @@ impl App {
         log::info!("name keyboard: new save {name} ({})", path.display());
         t.kb = None;
         self.game.save = Some(s);
+        // A new save starts a new career (FUN_004BF768): its statistics table is cleared.
+        self.game.stats = stats::Stats::new();
+        self.game.save_changed = false;
         self.open_main_menu();
     }
 

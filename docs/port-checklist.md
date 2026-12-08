@@ -2505,7 +2505,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race.md "Last Man Out": the racer count − 1 laps, the eliminations each lap, the ghosted cars, splash 27 and
       the opponents' names, `race::opponent_name`; the eliminated player's banner checked in a headless run, the
       ghosts' city contact GU-91); the limit +0x2C sets frenzy's target (`--point-limit`, checked on the HUD); open: the
-      other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are not in the save yet, S-01), the dealership and garage not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
+      other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
       play no appear / disappear sounds: their lists show and hide instantly, and only network / stats screens call
@@ -2578,7 +2578,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       name keyboard (screen 0x11) makes a new one; open: the slots' configuration records, options, writing from the
       game's save points, a PCSX2 look check of the keyboard; 2026-12-08: a new save whose name has a file is refused
       with the keyboard's duplicate-name warning FUN_00586098, which the PS2 uses only for race editor names — its
-      card slots need no save-name check — frontend.md "Keyboard"; the menus' `UI_*` sounds are not played, U-03)
+      card slots need no save-name check — frontend.md "Keyboard"; the menus' `UI_*` sounds are not played, U-03;
+      2026-12-08: the statistics table is in the save (`stats`, loaded with it, cleared for a new one) and the race's
+      save point is ported (race state 10's enter FUN_003EE418: one local player, a save loaded, changes marked;
+      pc-save.md "Save points"); open: the garage / manual saves and the career's changed flag)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots

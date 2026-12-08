@@ -27,6 +27,35 @@ pub enum Mode {
     SetOnce,
 }
 
+impl Mode {
+    /// The mode's number (bits 3..5).
+    pub fn index(self) -> u8 {
+        match self {
+            Mode::Add => 0,
+            Mode::Min => 1,
+            Mode::Max => 2,
+            Mode::Set => 3,
+            Mode::SetOnce => 4,
+        }
+    }
+
+    pub fn from_index(i: u8) -> Mode {
+        match i {
+            1 => Mode::Min,
+            2 => Mode::Max,
+            3 => Mode::Set,
+            4 => Mode::SetOnce,
+            _ => Mode::Add,
+        }
+    }
+}
+
+/// A table key's four characters (as text) and `sId`.
+pub fn name_of(k: u64) -> (String, u16) {
+    let b = ((k >> 16) as u32).to_be_bytes();
+    (b.iter().map(|&c| c as char).collect(), k as u16)
+}
+
 /// FUN_004BECC0's key: the four characters, the first in the high byte.
 pub fn key(name: &str) -> u32 {
     let b = name.as_bytes();

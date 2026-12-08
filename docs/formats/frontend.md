@@ -406,7 +406,7 @@ holds the front end's `StatsList` (+0x138) and `StatsHeadings` (+0x13C) (FUN_003
 
 Ported (`statsscreen`, `StatsMenu`, 2026-12-08; `--career --stats-display PRESSES [--stats-record K[@SID]=V,...]`
 with --shot): the categories, the three states, the race filter, the formats, the play time into `ghTP`. The table
-is the engine's `Game::stats`, kept across race loads; the save does not hold it yet (S-01).
+is the engine's `Game::stats`, kept across race loads and in the save (`stats`, pc-save.md).
 
 ## Nickname (MenuNickname)
 

@@ -23,6 +23,16 @@ pub struct SavedSlot {
     pub name: String,
 }
 
+/// A statistics record (`stats::Stats`, the career's table +0xAC8): the key's four characters, its `sId`, the value
+/// and the combine mode (0..4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedStat {
+    pub key: String,
+    pub sid: u16,
+    pub value: SavedField,
+    pub mode: u8,
+}
+
 /// A career field as stored (the stream's typed values).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", content = "v")]
@@ -57,6 +67,10 @@ pub struct Save {
     /// profile name.
     #[serde(default)]
     pub nickname: Option<String>,
+    /// The statistics table (the PS2 writes it in the career stream, FUN_004C7318; kept on its own until the career
+    /// runs in the engine).
+    #[serde(default)]
+    pub stats: Vec<SavedStat>,
 }
 
 /// A profile found in the saves folder (the save game select's card entries, FUN_001AFC68).
@@ -69,7 +83,39 @@ pub struct Listed {
 
 impl Save {
     pub fn new(profile: &str) -> Save {
-        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()) }
+        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new() }
+    }
+
+    /// The statistics table as the engine holds it.
+    pub fn stats(&self) -> crate::stats::Stats {
+        let mut s = crate::stats::Stats::new();
+        for r in &self.stats {
+            let value = match r.value {
+                SavedField::Int(i) => crate::stats::Value::Int(i),
+                SavedField::Float(f) => crate::stats::Value::Float(f),
+                _ => continue,
+            };
+            let k = (crate::stats::key(&r.key) as u64) << 16 | r.sid as u64;
+            if let Err(i) = s.records.binary_search_by_key(&k, |x| x.0) {
+                s.records.insert(i, (k, value, crate::stats::Mode::from_index(r.mode)));
+            }
+        }
+        s
+    }
+
+    pub fn set_stats(&mut self, s: &crate::stats::Stats) {
+        self.stats = s
+            .records
+            .iter()
+            .map(|&(k, v, m)| {
+                let (key, sid) = crate::stats::name_of(k);
+                let value = match v {
+                    crate::stats::Value::Int(i) => SavedField::Int(i),
+                    crate::stats::Value::Float(f) => SavedField::Float(f),
+                };
+                SavedStat { key, sid, value, mode: m.index() }
+            })
+            .collect();
     }
 
     pub fn nickname(&self) -> &str {
@@ -221,6 +267,20 @@ mod tests {
         let newer = text.replace("\"version\":1", "\"version\":2");
         assert!(Save::parse(&newer).is_err());
         assert_eq!(Save::file(Path::new("d"), "a/b:c"), Path::new("d").join("a_b_c.json"));
+    }
+
+    #[test]
+    fn stats_round_trip() {
+        use crate::stats::{Mode, Stats, Value};
+        let mut st = Stats::new();
+        st.count("gHTR");
+        st.record_id("r:TI", 4096, Mode::Min, Value::Float(61.5));
+        st.record("k$CE", Mode::Set, Value::Int(900));
+        let mut s = Save::new("P");
+        s.set_stats(&st);
+        let back = Save::parse(&serde_json::to_string(&s).unwrap()).unwrap().stats();
+        assert_eq!(back.records, st.records);
+        assert_eq!(s.nickname(), "P");
     }
 
     #[test]
