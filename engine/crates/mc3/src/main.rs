@@ -7118,16 +7118,20 @@ impl Paused {
 
     /// FUN_00365E68 with the background whose FeView record styles the box and the buttons the mask gives.
     fn open_confirm_with(&mut self, tune: &std::path::Path, lang: &'static str, action: pause::Action, question: &'static str, background: usize, (items, selected): (Vec<pause::Item>, usize)) {
-        let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, "reset_confirmation.ui")).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
+        // In a race the front end is built on `tune/ui/ingame` and no background switch applies a FeView record.
+        let in_race = !self.front_end;
+        let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, in_race, lang, "reset_confirmation.ui")).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
         let mut look = frontend::ConfirmLook::from_ui(&ui);
-        // The main menu's background is 0 (`bg_main.swf`), whose switch applied FeView's `MsgBoxMainMenu`.
-        let feview = tune.join("ui").join("en").join("feview.mc3feview");
-        let feview = mc3_assets::tune::Tune::load(feview).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
-        look.apply_record(&feview, background);
+        if !in_race {
+            // The main menu's background is 0 (`bg_main.swf`), whose switch applied FeView's `MsgBoxMainMenu`.
+            let feview = tune.join("ui").join("en").join("feview.mc3feview");
+            let feview = mc3_assets::tune::Tune::load(feview).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
+            look.apply_record(&feview, background);
+        }
         let mut menu = pause::PauseMenu::new(look.list, items);
         menu.selected = selected;
-        menu.message_box = true;
-        self.confirm = Some(Confirm { action, question, look, menu });
+        menu.message_box = !in_race;
+        self.confirm = Some(Confirm { action, question, look, menu, in_race });
     }
 
     fn step(&mut self, dt: f32, race_state: i32) {
@@ -7153,7 +7157,17 @@ impl Paused {
                 }
                 return;
             }
-            for (k, v) in self.menu.globals(race_state) {
+            let globals = match &self.confirm {
+                // MenuConfirm over the pause: the box list's colours, line height and selection (its own feed stops
+                // after `menuLineHeight` on screen 6, FUN_0033F6D8), then the box's geometry (FUN_003657D0).
+                Some(c) => {
+                    let mut g: Vec<_> = c.menu.globals(race_state).into_iter().filter(|(k, _)| !matches!(*k, "highlightOffsetY" | "offSetX" | "targetMenuWidth" | "offSetY" | "targetMenuHeight")).collect();
+                    g.extend(c.look.race_globals());
+                    g
+                }
+                None => self.menu.globals(race_state),
+            };
+            for (k, v) in globals {
                 player.set_global(k, v);
             }
             player.set_global("sectionName", flash::Value::Str(self.heading.clone()));
@@ -7287,7 +7301,10 @@ fn confirm_sprites(font: &font::Font, c: &mut Confirm, strings: &strings::String
         s.dst[1] = y0 + s.dst[1] * fy;
         s.dst[3] *= fy;
     }
-    c.menu.style.y = b.y + text_h;
+    // FUN_003657D0 puts the list under the text only in the front end (app state 7).
+    if !c.in_race {
+        c.menu.style.y = b.y + text_h;
+    }
     sprites.extend(pause_text(font, &c.menu, strings, rect));
     sprites
 }
@@ -7430,6 +7447,8 @@ struct Confirm {
     question: &'static str,
     look: frontend::ConfirmLook,
     menu: pause::PauseMenu,
+    /// Over the race's pause (not the front end): the ingame tune, the list left where it is, the box's own feed.
+    in_race: bool,
 }
 
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.

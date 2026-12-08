@@ -981,8 +981,14 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   career, it sets DAT_00619B00 ≠ 4 into DAT_00617984 and requests app state 0x16. Every race the front end starts
   loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end enters at 0, the main
   menu (FUN_00344CD8). Ported (`frontend::menus_prompt`, `App::go_to_menus`; `mc3 <scene> --race <r> --pause
-  --confirm --shot x.png`). Yes leaves the race frozen behind the title's main menu and starts the audio afresh;
-  the box's in-race layout is GU-93.
+  --confirm --shot x.png`). Yes leaves the race frozen behind the title's main menu and starts the audio afresh.
+- The box in a race: the front end is built again on `tune/ui/ingame` (FUN_00344B98 from 0x1AA058), and no
+  background switch runs there, so no FeView record applies. The ingame `reset_confirmation.ui` puts the description
+  at 80, 152 (388 × 120, scale 0.69 × 0.71) and the list at 60, 227 (rows 30, zoom 0.81, column 418, OffsetY −11).
+  FUN_003657D0 leaves the list there (it moves it under the text only in app state 7) and feeds `pause.swf`:
+  `offSetX` = description x − 20, `offSetY` = y, `highlightOffsetY` 87.0, `targetMenuHeight` = the description's
+  height (+0xC4) and `targetMenuWidth` 640. While screen 6 is up, the list's feed FUN_0033F6D8 sends only
+  `menuLineHeight` (row · 480 / 448) and returns (`ConfirmLook::race_globals`).
 - The heading: MenuPause's draw (vt+0x24, FUN_00357C90) calls FUN_00346FD8 with `RaceOverScreen` ("RACE OVER")
   when the race is over (front end +0xE9), `Replay` in pause state 3, else `PauseScreen` ("PAUSE"); FUN_00346FD8
   narrows the string (FUN_00435F88) into the front end's +0x60 buffer and sets the movie's `_global.sectionName`

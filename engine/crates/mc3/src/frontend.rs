@@ -74,14 +74,35 @@ pub fn menus_prompt(race_type: usize, race_state: i32) -> &'static str {
 /// description (FUN_003657D0: x its own, y the description's y + text height) and feeds the movie as a message-box
 /// list. Cross or start answers with the selected item (FUN_00365AC0); triangle answers with the first no / cancel
 /// item (FUN_003663C0). The description's text colour is its `BlendColor` (FUN_00424650); its scale is GU-88.
+///
+/// In a race the front end is built again on the `tune/ui/ingame` folder (FUN_00344B98 from 0x1AA058), and no
+/// background switch runs there, so the box keeps the ingame tune with no FeView record: the list stays at its
+/// own position (FUN_003657D0 moves it only in app state 7) and the box feeds `pause.swf` itself
+/// ([`ConfirmLook::race_globals`]).
 pub struct ConfirmLook {
     pub desc: HelpBox,
+    /// The description's `BBoxHeight` (widget +0xC4).
+    pub desc_height: f32,
     pub color: [f32; 4],
     pub shadow: Option<([f32; 2], [f32; 4])>,
     pub list: crate::pause::Style,
 }
 
 impl ConfirmLook {
+    /// MenuConfirm's in-race feed to `pause.swf` (FUN_003657D0 outside app state 7): `offSetX` = the description's
+    /// x − 20, `offSetY` = its y, `highlightOffsetY` 87, `targetMenuHeight` = its height (+0xC4) and
+    /// `targetMenuWidth` 640. The list's own feed (FUN_0033F6D8) sends only `menuLineHeight` while screen 6 is up.
+    pub fn race_globals(&self) -> [(&'static str, crate::flash::Value); 5] {
+        use crate::flash::Value;
+        [
+            ("offSetX", Value::Int(self.desc.x as i32 - 20)),
+            ("offSetY", Value::Int(self.desc.y as i32)),
+            ("highlightOffsetY", Value::Float(87.0)),
+            ("targetMenuHeight", Value::Int(self.desc_height as i32)),
+            ("targetMenuWidth", Value::Int(640)),
+        ]
+    }
+
     pub fn from_ui(ui: &mc3_assets::tune::Tune) -> ConfirmLook {
         let d = "Reset_Confirmation-Description";
         let l = |k: &str| format!("Reset_Confirmation-ListMenu.{k}");
@@ -91,6 +112,7 @@ impl ConfirmLook {
         });
         ConfirmLook {
             desc: HelpBox::from_keys(ui, d, (0.0, 0.0, 0.0)),
+            desc_height: ui.f32(&format!("{d}.BBoxHeight"), 0.0),
             color: v4(&format!("{d}.BlendColor"), [1.0; 4]),
             shadow,
             list: crate::pause::Style {
@@ -98,7 +120,8 @@ impl ConfirmLook {
                 y: ui.f32(&l("PosY"), 0.0),
                 zoom: ui.f32(&l("TextZoom"), 1.0),
                 row: ui.f32(&l("RowHeight"), 22.0),
-                vert_offset: 0.0,
+                // The text column's OffsetY (FUN_0033FCD8), which a FeView record's VerticalOffset replaces.
+                vert_offset: ui.f32(&l("Column_0.OffsetY"), 0.0),
                 highlight_y: 0.0,
                 bbox: ui.f32(&l("BoundingBoxHeight"), 0.0),
                 width: ui.f32(&l("Column_0.Width"), 0.0),

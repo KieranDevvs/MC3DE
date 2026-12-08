@@ -917,13 +917,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-93 The in-race message box's layout (`Paused::open_confirm` over the pause list, U-03; opened 2026-12-08). Go to
-      Menus' box draws as in the front end, with the main menu's FeView record (`MsgBoxMainMenu`). Two things are
-      not traced. First, which record the box keeps in a race: the last front-end background switch applied one
-      (FUN_00323908). Second, MenuConfirm's in-race update (FUN_003657D0): it feeds `offSetX` / `offSetY` /
-      `highlightOffsetY` 87 / `targetMenuHeight` / `targetMenuWidth` 640 to `pause.swf`, so the panel moves under
-      the box; the engine leaves the panel where the list put it. To replace: trace both, and check against a
-      PCSX2 capture of the box in a race.
+- [x] GU-93 The in-race message box's layout (`Paused::open_confirm` over the pause list, U-03; opened and closed
+      2026-12-08). In a race the front end is built again on `tune/ui/ingame` (FUN_00344B98, called from 0x1AA058).
+      The background switches that apply FeView records (FUN_00322350 / FUN_00322308) are all in front-end code, so
+      the box keeps the ingame `reset_confirmation.ui`:
+      - description at 80, 152, 388 × 120, scale 0.69 × 0.71;
+      - list at 60, 227, rows 30, zoom 0.81, column 418 wide with OffsetY −11.
+      MenuConfirm's update (FUN_003657D0) moves the list under the text only in app state 7. In a race it feeds
+      `pause.swf`: `offSetX` = description x − 20, `offSetY` = y, `highlightOffsetY` 87, `targetMenuHeight` =
+      the description's height (+0xC4), `targetMenuWidth` 640. While screen 6 is up, the list's own feed
+      (FUN_0033F6D8) stops after `menuLineHeight`. `ConfirmLook::race_globals`; the headless shot (`--race <r> --pause
+      --confirm`) shows the panel under the box. Not compared with a PCSX2 capture.
 - [x] GU-92 The IOP sound server's command map (audio.md "SCREAM voice volume and pan"; opened and closed 2026-12-08): the game
       loads `audvag` (FUN_0056A440 with the sound manager's 4, FUN_002064F8 → FUN_004478D8 → FUN_003C7D80; RPC
       0xBCFF, AUDVAG's id), not `sndscrm` (0xBCF1), but the commands in audio.md (0x100A group volumes, 0x4002 play,
@@ -2534,7 +2538,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `cheat <code>` stays)
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
       layout and `bg_main.swf` feed after the title screen; the pause's Go to Menus lands on it (its MenuConfirm
-      question and yes ported, frontend.md "Pause"; the box's in-race layout GU-93); the network entry is hidden (M-03); `SD_Garage` shows
+      question and yes ported, and the box's in-race layout, GU-93, frontend.md "Pause"); the network entry is hidden (M-03); `SD_Garage` shows
       with the loaded save's garage cars (DAT_006E08FC, `Game::main_menu_context`; its confirm's yes is not ported); Career / Tokyo
       open MenuCareer and Arcade MenuArcade, Options MenuGeneral (screen 7, `frontend::options_items`; its linked
       screens are S-04's, all ported 2026-12-08); MenuConfirm
