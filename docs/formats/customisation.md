@@ -99,9 +99,49 @@ parses it with `sscanf("$%d.00")`. The price of taking an item to a level (FUN_0
 list exists, the car is below the level and the money (knowledge base +0xAC0) covers it; else 0. The pack also
 holds `AirbagPrice` / `HydraulicsPrice` and the names / brands / status arrays its menus show.
 
-**The profile's car records** (options +0x845C, 69 × 0x1BC, FUN_004AEC58): +4 the money spent on the car; the
-performance parts bought are bit set 0x23 (FUN_004AF158 → +0x16F), bit = base + 3 · item + level with bases 0,
-0x15, 0x1B, 0x21, 0x24, 0x28 by category (FUN_00327950).
+**The profile's car records** (options +0x845C, 69 × 0x1BC; the record of a car is vehicle · 0x1BC + 0x6E87F4
+with the vehicle from FUN_004AF820): +4 the money spent on the car, then one bit set per part slot. The bits record
+the parts owned: FUN_004AEE60(record, slot, bit, …) sets one and adds the price to +4 when it was clear. A slot's
+set starts at FUN_004AF158's offset and holds FUN_004AF0D8's bit count (jump table 0x668CD0); slots ≥ 0x24 (count) or
+≥ 0x34 (offset) and the slots below have none. The slot ids are the part slots of the config getter FUN_004AF280
+(config, slot, index, flag), and a part's bit is its index in the slot's name list (FUN_004B5AB8 over DAT_00619AD0,
+built by FUN_004B2BC8):
+
+| Slot | Offset | Bits | Part (config field read by FUN_004AF280) |
+|---|---|---|---|
+| 1 | +0x08 | 136 | `Logos` (+0x74, s16 × 14, list +0x08) |
+| 2 | +0x19 | 96 | `Logos` from the third (+0x78, list +0x10) |
+| 6 | +0x25 | 2640 | `Vinyl` (+0x90, s16) |
+| 0x23 | +0x16F | 45 | performance parts (below) |
+| 8 | +0x175 | 200 | `RimMdlIdx` (+0x1C) |
+| 0xB | +0x18E | 24 | `FrontBumperIdx` (+0x20) |
+| 0xC | +0x191 | 24 | `RearBumperIdx` (+0x21) |
+| 0xD | +0x194 | 24 | `SideSkirtIdx` (+0x22) |
+| 0xE | +0x197 | 24 | `HoodIdx` (+0x25) |
+| 0x10 | +0x19A | 24 | `BlowerIdx` (+0x27) |
+| 0x11 | +0x19D | 24 | `SpoilerIdx` (+0x24) |
+| 0x13 | +0x1A0 | 24 | `TaillightGeomIdx` (+0x2C) |
+| 0x15 | +0x1A3 | 8 | `BodyIdx` (+0x23) |
+| 0x1B | +0x1A4 | 8 | `WheelieBarIdx` (+0x28) |
+| 0x1C | +0x1A5 | 8 | `OneShotKitIdx` (+0x29) |
+| 0x1D | +0x1A6 | 8 | `BrushGuardIdx` (+0x2A) |
+| 0xA | +0x1A7 | 80 | exhaust (`ExhaustRear` +0x2F, or `ExhaustSide` +0x31 when `UseSideExhaust`) |
+| 0x1E | +0x1B1 | 24 | `FrontGrillIdx` (+0x2B) |
+| 7 | +0x1B4 | 16 | tyres (`TireMdlIdx` +0x1D, `BikeTireMdlIdx` +0x1E) |
+| 0 | +0x1B6 | 32 | single parts with no list (below) |
+
++0x1BA..+0x1BB is padding; +0 is not written by the conversion or the setters traced. The visual-part menus
+(FUN_00327D08, menu id garage +0x46C = slot) set the shown part's bit in its slot; parts the getter has no list for
+set a set-0 bit instead: menu 0xF (`CarbonFiberHood`) bit 0xE, 0x17 (the plate letters) 0x11, 0x22 (neon, index ≥ 2)
+0x12, 0x24 0x13, 0x25 0x14, 3 (`CustomWindowFont`) 0x17, 0x31 / 0x32 and the rest 0x15; menu 5 (`PaintPreset`) sets
+none. A hood (menu 0xE) with a blower (index b > 0) takes bit hood-count + (b − 2) mod (blower-count / 3), the
+counts being the lists' u16 at DAT_00619AD0 +0x84 / +0x94. The garage update (FUN_003375C0) also sets set-0 bits
+0x15 and 0x16 in its screen-state 0x6E branch (its +0x480 ≥ 1, +0x4B0 = 0). Records saved before the 0x1BC layout (0x124 bytes at options +0x6AF8) are
+converted by FUN_004AEC58: +4 and +8..+0x18 copy; slot 2 starts empty; the vinyl set takes the old 1420 bits; the
+old +0xD7..+0x11D copy field by field to +0x16F..+0x1B9.
+
+The performance parts bought are bit set 0x23, bit = base + 3 · item + level with bases 0, 0x15, 0x1B, 0x21, 0x24,
+0x28 by category (FUN_00327950).
 
 **Purchase** (FUN_0032D920(category, item, level, price, preview)): the level is written; a part whose bit is clear
 costs its price; unless previewing, a new part marks the config's part-change word +0xD8 (FUN_00327B28: in the

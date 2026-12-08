@@ -1950,8 +1950,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       of older 67,836-byte saves; the options structure's block map) are in savegame.md; 2026-12-08: the career
       stream's binary form is ported (`careerstream`: every writer's size and alignment, strings as C strings, the
       hookmen's wider `City` / `HookmanIdx`; `encode` and `Fields::from_stream` round-trip a real career,
-      `a_career_survives_the_binary_stream`); open: the 0x140-byte control
-      blocks and the 0x1BC car records in detail, the 0xC0-byte race-editor body, and writing saves from the engine)
+      `a_career_survives_the_binary_stream`); the 0x1BC car records are decoded (customisation.md: +4 spent, one
+      owned-part bit set per FUN_004AF280 part slot, the 0x124 → 0x1BC conversion; `CarRecord::to_bytes` /
+      `from_bytes`); open: the 0x140-byte control blocks, the 0xC0-byte race-editor body, and writing saves from the
+      engine)
 - [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)

@@ -153,7 +153,36 @@ impl CarRecord {
     fn own(&mut self, cat: usize, item: usize, level: u8) {
         self.perf_owned |= 1 << Self::bit(cat, item, level);
     }
+
+    /// The record's bytes as the PS2 options hold them (customisation.md "The profile's car records"): +4 the money
+    /// spent (little-endian), the performance set at +0x16F, bit b in byte b >> 3 at 1 << (b & 7) (FUN_004AEF08).
+    /// The visual-part sets are not tracked by the port and stay clear.
+    #[allow(dead_code, reason = "the PS2 options writer (X-21) is not ported yet")]
+    pub fn to_bytes(&self) -> [u8; RECORD_SIZE] {
+        let mut b = [0u8; RECORD_SIZE];
+        b[4..8].copy_from_slice(&self.spent.to_le_bytes());
+        for i in 0..PERF_BITS {
+            if self.perf_owned >> i & 1 != 0 {
+                b[PERF_SET + i / 8] |= 1 << (i % 8);
+            }
+        }
+        b
+    }
+
+    /// The inverse of `to_bytes`: the spent money and the performance set of a PS2 record.
+    #[allow(dead_code, reason = "the PS2 card import (S-02) is not ported yet")]
+    pub fn from_bytes(b: &[u8; RECORD_SIZE]) -> Self {
+        let spent = i32::from_le_bytes(b[4..8].try_into().unwrap());
+        let perf_owned = (0..PERF_BITS).filter(|&i| b[PERF_SET + i / 8] >> (i % 8) & 1 != 0).fold(0u64, |m, i| m | 1 << i);
+        CarRecord { spent, perf_owned }
+    }
 }
+
+/// A car record's size (options +0x845C, 69 of them).
+pub const RECORD_SIZE: usize = 0x1BC;
+/// FUN_004AF158(0x23) / FUN_004AF0D8(0x23): the performance set's offset and bit count.
+const PERF_SET: usize = 0x16F;
+const PERF_BITS: usize = 45;
 
 /// FUN_00327B28 in the performance menu (garage mode +0x780 = 3): the config's part-change bit. The other modes'
 /// bits follow the menu in +0x46C (U-xx, X-15).
@@ -444,6 +473,19 @@ pub fn brake_model(level: u8) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn car_record_bytes_follow_the_ps2_layout() {
+        let mut r = CarRecord { spent: 12_345, perf_owned: 0 };
+        r.own(0, 0, 1);
+        r.own(5, 0, 2);
+        let b = r.to_bytes();
+        assert_eq!(&b[4..8], &12_345i32.to_le_bytes());
+        assert_eq!(b[0x16F], 0b10);
+        let bit = 0x28 + 2;
+        assert_eq!(b[0x16F + bit / 8], 1 << (bit % 8));
+        assert_eq!(CarRecord::from_bytes(&b), r);
+    }
 
     fn prices(list: &[(usize, usize, &[i32])]) -> Prices {
         let mut p = Prices::default();
