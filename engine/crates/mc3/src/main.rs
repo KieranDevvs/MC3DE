@@ -3150,7 +3150,13 @@ impl Game {
         };
         self.pickup_textures = ["hud_pu_bkgrnd_glow", "hud_pu_bubble"].into_iter().map(|n| load(n)).chain(pickups::ICONS.iter().map(|i| load(&format!("hud_pu_{i}")))).collect();
         match Scene::load(self.scene_dir.join("hud_powerup.glb")) {
-            Ok(scene) => self.pickup_model = Some((scene, None)),
+            // FUN_00553D70's state for the model (GU-101): `Pass::Unfogged`.
+            Ok(mut scene) => {
+                for i in &mut scene.instances {
+                    i.pass = mc3_assets::Pass::Unfogged;
+                }
+                self.pickup_model = Some((scene, None));
+            }
             Err(e) => log::warn!("hud_powerup: {e:#}"),
         }
         self.layers_dirty = true;

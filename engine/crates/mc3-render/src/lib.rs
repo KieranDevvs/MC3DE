@@ -1102,7 +1102,7 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 25] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 26] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 // Class-2 template materials of the opaque slot (and city_window_cutout of the opaque / blend slots).
@@ -1130,6 +1130,8 @@ impl Renderer {
                 (Pass::TemplateBlend, &p.template_blend_z),
                 (Pass::TemplateBlend, &p.template_fail),
                 (Pass::Translucent, &p.translucent),
+                // The race's draw (vt+0xA8 from the player draw): the pickups' model.
+                (Pass::Unfogged, &p.dynamic),
                 // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).
                 (Pass::Icon, &p.icon),
                 (Pass::IconAlways, &p.icon_always),

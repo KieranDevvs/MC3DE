@@ -938,9 +938,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       voice +0x48 before playing on +0x4C unless that voice's +0x6C byte is 1. The voice class FUN_0044B0C8 (vtable
       0x632858) sets +0x6C when the sound has finished or been stopped (vt+0x20 FUN_0044BBE8, FUN_0044B8D8), so the
       test only skips stopping a voice that is already silent; the port's unconditional stop is the same.
-- [ ] GU-101 The pickup model's render state (G-10; opened 2026-12-08): FUN_00553D70 wraps the `hud_powerup` draw
-      in FUN_0052EE80(1) / FUN_0052EE80(0), not traced; the port draws the model with its glb material tinted by
-      mem 42 of `m_iconColor` (alpha = the fade). Replace by tracing FUN_0052EE80.
+- [ ] GU-101 The pickup model's render state (G-10; opened 2026-12-08): FUN_0052EE80 is ZBUF.ZMSK (depth write on
+      for the model), and the draw is unlit, unfogged, normal blend, z test 2, alpha test on (traced 2026-12-08,
+      abilities.md "Draw"; `Pass::Unfogged`). Left: the alpha test's ATST / AREF, inherited from what the player
+      draw ran before race vt+0xA8 (0x511D64: FUN_001C2D10, FUN_001D5B08, FUN_001D0420 (ATST 1 and others on its
+      conditional paths), FUN_0024FFB0); the port keeps GREATER 0x37 (the default pass). Replace by following those
+      draws' last FUN_0052EEC0 / FUN_0052EEE0, or from PCSX2's GS state at the pickup draw.
 - [x] GU-100 The checkpoint pickups' ground probe filter (G-10; opened and closed 2026-12-08): FUN_005527A0 keeps a
       record only where the world's ray query (level vtable 0x6274B8 +0x60 FUN_004E76D0, arguments 0, −1, −1, 0xF)
       from 2 m above to 2 m below hits. The low byte of the last argument picks the object lists (FUN_004E03B8 bits; 0xF:

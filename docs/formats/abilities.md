@@ -174,8 +174,13 @@ flag, detonate, paint and tag races.
      `m_groundGlowScale` at y 0.1 in `m_groundGlowColor2`, alpha × a.
   Colours go to the GS halved (rgb / 2, (alpha · 255 + 1) / 2). Blend: FUN_0052ECB8(2) before the glow writes ALPHA
   0x48 (additive); FUN_00553D70 sets FUN_0052ECB8(0) = 0x44 (normal blend), which stays for the icon, the bubble and
-  the fan. The model's draw is wrapped in FUN_0052EE80(1) / (0), not traced (GU-101; the port draws it with the
-  glb's material). The port's view range is ±4 with one local player and ±2 otherwise (FUN_00258088's byte is 0 in
+  the fan. The model's draw is wrapped in FUN_0052EE80(1) / (0): ZBUF (0x4E + context) ZMSK = !argument (vu1.md
+  "Program 20"), so the model writes depth and the billboards do not. The rest of its state (traced 2026-12-08):
+  FUN_00551970 sets lighting off, alpha test on (FUN_0052EBF0(1)), z test 2 and no z write; FUN_00553A20 lighting
+  off (FUN_0052E8A0(0)) and fog off (FUN_0052EE00(0)); FUN_001EB948 draws under that immediate-mode state. Ported as
+  `Pass::Unfogged` (unfogged, normal blend, depth write). The alpha test's function and reference are not set on
+  this path: they are what the player draw (race vt+0xA8 from 0x511D64) left, after FUN_001C2D10 / FUN_001D5B08 /
+  FUN_001D0420 / FUN_0024FFB0 (GU-101). The port's view range is ±4 with one local player and ±2 otherwise (FUN_00258088's byte is 0 in
   every shipped city pack).
 
 - **Powerup holder** (traced 2026-12-08, G-10; `mc3::powerups`). The per-type objects DAT_00618ADC +0x0C (FUN_003CDEA0;
