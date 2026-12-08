@@ -1616,8 +1616,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       so the matrix alone places them (FUN_00256E30 / FUN_002ADAF8); the exporter took the neighbour's definition for
       1,953 of Atlanta's 3,608 placements (7 unresolved) and added the local centre twice (median 14.5 m). Fixed (city.md
       "Placed instances"): Atlanta's collision footprint with nothing drawn over it fell from 34 % to 21 %, the
-      Bucktown start straight from 23 % to 11 %, and the Bucktown roads and junctions are continuous. Open: the
-      rest (slivers along kerbs, some block-sized patches), checked as below. Earlier notes: all five mesh slots of `0x79FF88`
+      Bucktown start straight from 23 % to 11 %, and the Bucktown roads and junctions are continuous. Then the mesh
+      reader: packet records are 8 bytes, not 16, so 27 % of the city's VU batches were never decoded (city.md
+      "Mesh format differences from cars"); fixed, every batch of the four cities decodes and the footprint gap fell to 3.6 % (road 3 %,
+      freeway 10 %). Open: what is left is mostly water with no surface mesh (the Piedmont lake at x 473..749,
+      z −895..−769 with only the collision floor at y 0, the river strip east of the freeway, park ponds), likely
+      the mirrored reflection pass (0x561EDC) the engine does not draw; plus slivers along kerbs. Earlier notes: all five mesh slots of `0x79FF88`
       instances and `0x7A0090` placement definitions are drawn (1,350 of 1,353 meshes; they are geometry layers per
       pass, not LODs); Atlanta shows ground, parks, markings, foliage and lights. Some block interiors still black. Example found by
       the golden drive: the road surface around (300..310, ·, 100..125) near the Atlanta garage is missing (collision

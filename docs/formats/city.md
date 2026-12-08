@@ -4,7 +4,7 @@ Resident city files in ASSETS.DAT (~8 MB each; also `_fog.pck` and `_bnd.pck` va
 family as car definitions (word 0 = address of file offset 0x80). Code: `ModelLoader.LoadCity`;
 viewer path `resources/city/<file>.pck:city`.
 
-Atlanta (midnight, clear): **1,353 meshes, 7,920 VU batches, 247,538 vertices, 207,424 triangles**;
+Atlanta (midnight, clear): **1,353 meshes, 10,893 VU batches** (all decoded since 2026-12-08; 7,920 before the packet-record fix below);
 651 placed instances render a coherent city.
 
 ## Instances
@@ -26,8 +26,13 @@ City instance objects, vtable `0x0079FF88`:
 - No per-vertex colours (pre-lit via the +2 W index: colour = the colour table entry, "Colour table" below;
   exported by `CityColourTable` since R-14).
 - Mesh header material count is a **u16** (the upper u16 is a flag set on most city meshes).
-- Material list entries may point at packet records **or directly at the VIF stream**; packet-record lists
-  can be shorter than their count (the first stream follows them). Read records while they point at a batch.
+- Material list entries may point at packet records **or directly at the VIF stream**. Packet records are
+  **8 bytes** `{ ptr VIF stream, u16 qwc, u16 vertex count }`, exactly as many as the entry's count (car meshes
+  have one record per material, padded to 16 bytes with 0xCD fill, which is why a 16-byte stride looked right).
+  Until 2026-12-08 the reader stepped 16 bytes, so city materials kept only every other packet and stopped at
+  the first non-pointer: 2,948 of Atlanta's 10,893 VU batches (27 %) were never decoded, the bulk of F-32's
+  missing ground (the collision footprint with nothing drawn fell from 21 % to 3.6 %). Every batch of all four
+  cities is now reached.
 - Renderer: VU1 programs **0 and 14** (both take ADC from bit 0 of the +2 vector's X, like cars).
 - Batches without a +2 upload (UV-only layouts) carry the ADC flag in **bit 0 of U**, for both V2-16 and
   V4-16 UVs (accepted when the batch starts with an ADC pair, as every strip does). This removed the long

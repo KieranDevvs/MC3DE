@@ -89,9 +89,9 @@ public sealed class PckMesh
             }
             else for (int p = 0; p < packetCount; p++)
             {
-                int pk = packets + p * 0x10;
-                // The u16 count can exceed the records actually present (city meshes: the first stream follows
-                // the records directly). Stop at the first slot that is not a pointer to a batch.
+                // Packet records are 8 bytes { ptr VIF stream, u16 qwc, u16 vertex count } (cars pad a lone record
+                // to 16 with 0xCD fill). Stop at a slot that is not a pointer to a batch.
+                int pk = packets + p * 8;
                 uint target = U32(data, pk);
                 long targetOff = (long)target - addressOfOffsetZero;
                 if (targetOff < 0 || targetOff + 4 > data.Length || !IsBatchHeader(U32(data, (int)targetOff))) break;
