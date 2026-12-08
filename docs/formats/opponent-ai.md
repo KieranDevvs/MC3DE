@@ -328,7 +328,9 @@ go into the path's list with speed scale 1, as the race-route behaviour does.
 Chase replan FUN_0040B960: FUN_0040EBD8(planner, the cop's position, its reversed forward, the target's position)
 stores them (+0x164 / +0x17C / +0x170), takes the start road FUN_00505750(8 m, the cop's position) with
 DAT_0061B17C = 3 → +0x188 (checked by FUN_0040EAC0) and the end road FUN_00505750(DAT_00663670, the target's
-position) → +0x18A, and returns whether the end road changed; +0x161 = 0 when the heading is not zero. On a change
+position) → +0x18A, and returns whether the end road changed; +0x161 = 0 when the heading is not zero (FUN_0040B960
+passes the car's reversed forward, so always: the hookman's FUN_0040B928(1) at the race-to-start never reaches a
+plan; the other byte read at 0x40B920 is padding between functions). On a change
 the remembered goal is cleared and FUN_0040ED98 plans (FUN_00506800 with the heading, or FUN_00506458 without; 20
 intersections into +0x18C, `RoadGraph::plan_route`); with a plan FUN_00408410 builds the planner's route object
 (+0x15C, FUN_00407AC0 with 20 nodes): node i = intersection i, its speed scale and speed 1, each linked to the next

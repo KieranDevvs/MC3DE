@@ -768,7 +768,7 @@ FUN_004B1FB0(vehicle, the career order +0xABD, 1) · 100 (FUN_004ADD20), as the 
 **The hookman driver** (record type 1 → FUN_003FDB60, vtable 0x630E28; opponent-ai.md "Racer creation"): the base
 FUN_003F99E8, then +0x1D4 = record +0x50 (the cruise route), +0x1D8 = +0x54 (the follow route), path type +8 = 2,
 +0x1DC = 40000, +0x1E0 = 5, the state +0x1CC = 0, the target +0x1C8 = 0, +0x1C4 = 0, +0x1C0 / +0x1D0 / +0x274 = 0.
-Its reset FUN_003FE530 (and FUN_003FE4D0): target 0, the global flash latch DAT_00618B1C = 1, +0x1D0 = 0,
+Its reset FUN_003FE530 (and FUN_003FE4D0, which first runs FUN_003FE500: the vehicle record's (racer +0x24, FUN_002C2DC8) embedded object +0x1C (vtable 0x6276A0) vt+0xC, the owner re-apply FUN_002C2FF0, vehicle-physics.md "Performance upgrades"): target 0, the global flash latch DAT_00618B1C = 1, +0x1D0 = 0,
 +0x1C4 = 0, +0x274 = 0, FUN_003FA048, headlights off (FUN_002F7608(car, 0)), the contact time +0x270 = 0, the
 current route +0x10 = the cruise route (else the follow route), state 0, behaviour 4 when the route's +6 is set
 else 0, path +0x118 = 0, both behaviours reset. The update FUN_003FDDD8 (every frame):

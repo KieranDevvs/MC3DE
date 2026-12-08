@@ -8842,7 +8842,8 @@ impl App {
     /// `hud_keep_up`, splash 14), FUN_003E7B08 (`hud_you_lost` with the name, the car's driver reset FUN_003FE4D0 with
     /// the flash latch, the next activation at least `MinDelayForRaceActivationAfterFollow` away unless none is left)
     /// and the picks. Not ported: the events (0x17..0x1E, 0x34), the lost player's car resets (FUN_002DA428,
-    /// FUN_002ED800, FUN_002DC110, FUN_00272690, FUN_00281578) and the lost hookman car's own reset (FUN_003FE500).
+    /// FUN_002ED800, FUN_002DC110, FUN_00272690, FUN_00281578) and the lost hookman car's own reset (FUN_003FE500: the
+    /// owner re-apply FUN_002C2FF0 through the vehicle record's embedded +0x1C vt+0xC).
     fn cruise_hookmen(&mut self) {
         if !self.game.career_session || self.game.opponents.iter().all(|o| o.hook.is_none()) {
             return;

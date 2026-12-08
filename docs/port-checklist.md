@@ -926,12 +926,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       order) scaled by its vt+0x34 FUN_003F6C10 (ratio = the career difficulty, flow 1 in Tokyo, over the career
       order's; `hookmen.mediator` re-levels the hookman cars' upgrades and sets the rubber-band scale, FUN_003F65B8;
       ported 2026-12-08, checked live: ratio 0.924, levels 0 / 0 / 29, scale 0.459) and, with a current career race,
-      the fail-safe fade (FUN_003F6418). Not as the game: the point drive's planner flag +0x161 (FUN_0040B928: 1 racing to
-      the start, 0 to the follow route) is not modelled (the cop chase's replan is used); +0x1C0 (state 1's other
+      the fail-safe fade (FUN_003F6418). The point drive's planner flag +0x161 (FUN_0040B928: 1 racing to the start, 0 to the
+      follow route) has no effect (resolved 2026-12-08): its one reader FUN_0040ED98 runs only from the replan
+      FUN_0040B960 right after FUN_0040EBD8, which clears it for the car's reversed forward (|h|² > 0.01, always), so
+      every plan takes the heading (FUN_00506800), as the port's `ChasePlanner::replan` does (0x40B920 is padding).
+      Not as the game: +0x1C0 (state 1's other
       exit, and FUN_003FDD78's stop outside states 1 / 2) is never set in the traced code and is left out; the
       player's car +0x15C bit 1 is taken as any car mode; FUN_002DF9A0 on the flashing / lost player's car, the
       lost player's car resets (FUN_002DA428, FUN_002ED800, FUN_002DC110, FUN_00272690, FUN_00281578), the lost
-      hookman car's own reset FUN_003FE500 and the audio events 0x17..0x1E / 0x34 are not ported; behaviour 1
+      hookman car's own reset FUN_003FE500 (its vehicle record's (FUN_003FC520: racer +0x24, FUN_002C2DC8) embedded +0x1C vt+0xC, the owner re-apply FUN_002C2FF0: the tunes re-blended by carcfg +0xDD, the car's parts reset; resolved 2026-12-08, not ported) and the audio events 0x17..0x1E / 0x34 are not ported; behaviour 1
       takes the follow race's own shortcuts. Checked live 2026-12-08 (the ctest profile through `--input-script`:
       Continue, the garage left, CareerStart's race won with `win`, the results and rewards, then Look For Other
       Races: `Tnavsys` and the San Diego cruise): three hookman cars load (two put-aside, one open race) with their
