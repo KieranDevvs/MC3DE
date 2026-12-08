@@ -613,6 +613,15 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   the `culture` speech set load; FUN_00207838 (the leave) undoes them while DAT_00615710 is set. Its groups are 2, 5,
   9 and 0. Ported: `GameAudio::front_end_sounds` / `_off` with the port's front end (`App::sync_front_end_music`,
   the mixer updated there too), `garage_sounds` for C-01.
+  `Speech` (7) is started (FUN_00206880(manager, 7)) by the handlers of events 0x35 (narrator, FUN_001B8938), 0x1F,
+  0x2F..0x31, 0x33 (garage), 0x34 (pre-race lines) and 0x32 (race result, on a win) before their line, when the speech
+  volume (manager +0x14 → +0x0C) is not 0; the cop lines and the pre-race chatter (0x07) do not start it. The speech
+  update FUN_001B9B34 stops it whenever no group-1 sound plays or waits. Ported: the stop (`GameAudio` after
+  `Speech::update`), the start for the handlers when they come (`speech_mix_start`, A-07). `Explosion` (8): after the
+  look-back update FUN_00515C80 (0x5166A4), with sound on, the player's second slow-motion warper (+0x2C8, started by
+  the special cameras' path FUN_0051C190, not the look-back's +0x284) in state 0 (rising) starts it unless it runs
+  (FUN_00206940: state 0 or 1) and in state 1 (falling) stops a running one (`explosion_warp`, for that warper). Its
+  groups are 0 and 9.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 

@@ -2177,8 +2177,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the ability events run (player car 2, impacts 11, HUD 6, music 0) and `PreRace` runs with the opponents
       (held before the start → on, racing → off); PostRace is ported with the race-over music (GU-05); Frontend
       (2026-12-08) with the port's front end, ducking the traffic group, and Garage's start / stop wait for C-01
-      (`GameAudio::garage_sounds`), the race editor's Frontend start for G-07; open: Speech and Explosion (the wreck),
-      whose triggers live in unported systems (audio.md "Event slots"), and the remaining groups' sounds)
+      (`GameAudio::garage_sounds`), the race editor's Frontend start for G-07; Speech's stop runs with the speech
+      update, its start waits on the career speech handlers (A-07, `speech_mix_start`); Explosion follows the player's
+      +0x2C8 slow-motion warper (`explosion_warp`), which waits on the special cameras / blasts (F-17); audio.md
+      "Event slots"; open: those triggers and the remaining groups' sounds)
 
 ## 7. Engine — input and controls (`I`)
 

@@ -2190,6 +2190,29 @@ impl GameAudio {
         }
     }
 
+    /// The `Speech` mix event's start (FUN_00206880(manager, 7)), which the narrator (0x35, FUN_001B8938), garage
+    /// (0x1F, 0x2F..0x31, 0x33), pre-race (0x34) and race-result (0x32, a win) speech handlers run before their line
+    /// when the speech volume (manager +0x14 → +0x0C) is not 0; the cop lines and the pre-race chatter do not.
+    #[allow(dead_code, reason = "the career speech handlers come with A-07")]
+    pub fn speech_mix_start(&mut self) {
+        if let Some(e) = self.mix_events.get_mut(7) {
+            e.start();
+        }
+    }
+
+    /// The `Explosion` mix event (8) after the look-back update FUN_00515C80 (0x5166A4): with sound on, the
+    /// player's second slow-motion warper (+0x2C8, started by the special cameras' path, FUN_0051C190) in state 0
+    /// (rising) starts it unless it runs (FUN_00206940: state 0 / 1), in state 1 (falling) a running one ramps out.
+    #[allow(dead_code, reason = "the player's +0x2C8 warper comes with the blasts (F-17)")]
+    pub fn explosion_warp(&mut self, warper_state: u8) {
+        let Some(e) = self.mix_events.get_mut(8) else { return };
+        match warper_state {
+            0 => e.start(),
+            1 => e.stop(),
+            _ => {}
+        }
+    }
+
     /// FUN_00207700 (garage entry FUN_001BE2B0): unless +0x70 is set, DAT_00615710 = 1, the `Garage` mix event (6)
     /// starts and the garage banks load; FUN_00207838 (leave) undoes it while DAT_00615710 is set.
     #[allow(dead_code, reason = "the garage state comes with C-01")]
@@ -2498,6 +2521,12 @@ impl GameAudio {
         SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
         self.music.update(&self.audio, dt);
         self.speech.update(&self.audio, dt);
+        // FUN_001B9B34: with no group-1 sound playing or waiting, a running `Speech` mix event (7) ramps out.
+        if !self.speech.busy {
+            if let Some(e) = self.mix_events.get_mut(7) {
+                e.stop();
+            }
+        }
         let Some(car) = car else { return };
         let frames = self.car.update(&self.audio, &mut self.banks, &car, dt);
         for _ in 0..frames {
