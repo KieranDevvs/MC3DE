@@ -85,14 +85,22 @@ pub fn offence(graph: &RoadGraph, pos: Vec3, velocity: Vec3, z_row: Vec3, racer:
     if offends { level(true) } else { 0 }
 }
 
-/// The watch record +0x224 (FUN_0040FC70): sweep and sight radii, angle, frame count and the sight point.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The watch record +0x224 (FUN_0040FC70): sweep and sight radii, angle rate, angle, frame count and the sight point.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Watch {
     pub sweep: f32,
     pub sight: f32,
+    /// +8: the angle's rate (rad/s): 2 from FUN_0040FBC8 (`SWEEP_RATE`); a hookman's vt+0xC FUN_003FDCE8 sets 3.
+    pub rate: f32,
     pub angle: f32,
     pub frames: u32,
     pub point: Vec3,
+}
+
+impl Default for Watch {
+    fn default() -> Self {
+        Watch { sweep: 0.0, sight: 0.0, rate: SWEEP_RATE, angle: 0.0, frames: 0, point: Vec3::ZERO }
+    }
 }
 
 impl Watch {
@@ -129,10 +137,10 @@ impl Watch {
         true
     }
 
-    /// FUN_0040FC70 alone: the angle advances by 2·dt (wrapped at 2π) and the sight point is (r sin a, 0, −r |cos a|)
+    /// FUN_0040FC70 alone: the angle advances by rate·dt (wrapped at 2π) and the sight point is (r sin a, 0, −r |cos a|)
     /// in the frame `rot` (every 128th frame (0, 0, r)) about `centre`.
     pub fn sweep_about(&mut self, rot: Mat3, centre: Vec3, dt: f32) {
-        self.angle += SWEEP_RATE * dt;
+        self.angle += self.rate * dt;
         if std::f32::consts::TAU < self.angle {
             self.angle -= std::f32::consts::TAU;
         }

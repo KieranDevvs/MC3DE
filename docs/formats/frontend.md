@@ -1229,8 +1229,8 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
   events through the window's own handlers (`App::key_input`) from the app's start; with a windowed `--main-menu` the
   game ends at the title. This drove the checks of the windowed menus (2026-12-08). Port test hooks (no game
   counterpart): `continue:<city>` (MenuCareer's Continue), `cruise:<city>` (the career cruise started directly),
-  `win` (the race ends at state 6 with the player won and placed first) and `log` also lists the opponents'
-  positions and speeds; with `MC3_SAVES` pointing at a copy of the saves they drive a career through its states.
+  `win` (the race ends at state 6 with the player won and placed first), `tp:x,y,z,heading` (the player's car
+  moved, as the debug teleport) and `log` also lists the player's and the opponents' positions and speeds; with `MC3_SAVES` pointing at a copy of the saves they drive a career through its states.
 - **PC options.** MenuGeneral's list ends with a port line, `PC Options` (screen 0xF0, unused by the game), opening
   a screen on MenuGameOptions' layout and movie with the `settings.json` options the game has no screen for:
   resolution (1280 x 720 .. 3840 x 2160, `frontend::RESOLUTIONS`), window mode, v-sync, MSAA, FXAA, render scale, PS2 look, draw distance, car detail distance, HUD aspect, mouse

@@ -4652,6 +4652,8 @@ impl Game {
                 done: self.player_won,
                 headlights: controls.headlights && car.finish_steer.is_none() && car.wreck.is_none(),
             };
+            // FUN_003FDDD8's contact test walks the cop list (0x7141E8, count DAT_00618B50): the cop cars' positions.
+            let hook_cops: Vec<Vec3> = self.opponents.iter().filter(|o| o.cop_ai.is_some()).map(|o| o.car.pose(world).w_axis.truncate()).collect();
             let hook_views: Vec<hookman::CarView> = self.opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| hookman::CarView::of(h, false))).collect();
             let mut hook_busy = self.hookmen.busy(&hook_views);
             // Each opponent's slot in the cop list (None for racers).
@@ -4907,7 +4909,7 @@ impl Game {
                         .map(|(_, ob)| cop::Neighbour { pos: ob.pos, z_row: ob.z_row, extents: (ob.radius, ob.half_width), vel: ob.vel })
                         .collect();
                     let (state, behaviour) = (h.state, h.behaviour);
-                    if h.update(self.ai_graph.as_ref(), at, me.rot, &[hook_player], hook_busy, &mut self.hookmen.latch, PHYSICS_DT) {
+                    if h.update(self.ai_graph.as_ref(), at, me.rot, &[hook_player], &hook_cops, hook_busy, &mut self.hookmen.latch, PHYSICS_DT) {
                         hook_busy = true;
                     }
                     if (state, behaviour) != (h.state, h.behaviour) {
@@ -9831,6 +9833,8 @@ enum ScriptEvent {
     Win,
     /// `continue:<city>`: (a port test hook) MenuCareer's Continue in the city (`career_continue`).
     Continue(i32),
+    /// `tp:x,y,z,heading`: (a port test hook) the console's teleport (heading in degrees).
+    Teleport(Vec3, f32),
     /// `quit`.
     Quit,
 }
@@ -9910,6 +9914,11 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
             "cruise" => out.push((t, ScriptEvent::Cruise(arg.parse()?))),
             "win" => out.push((t, ScriptEvent::Win)),
             "continue" => out.push((t, ScriptEvent::Continue(arg.parse()?))),
+            "tp" => {
+                let v: Vec<f32> = arg.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
+                anyhow::ensure!(v.len() == 4, "input script: tp needs x,y,z,heading");
+                out.push((t, ScriptEvent::Teleport(Vec3::new(v[0], v[1], v[2]), v[3])));
+            }
             "quit" => out.push((t, ScriptEvent::Quit)),
             _ => anyhow::bail!("input script: unknown action {action:?}"),
         }
@@ -11956,6 +11965,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     };
                     log::info!("input script: title {} pause {} car {speed:.1} m/s menu {state:?}", self.title.is_some(), self.pause.is_some());
                     if let Some(w) = &self.game.world {
+                        if let Some(c) = &self.game.car {
+                            let p = w.physics.bodies[c.chassis].translation();
+                            log::info!("input script: player at ({:.0}, {:.1}, {:.0})", p.x, p.y, p.z);
+                        }
                         for o in &self.game.opponents {
                             let p = w.physics.bodies[o.car.chassis].translation();
                             log::info!("input script: opponent {} {} at ({:.0}, {:.1}, {:.0}) {:.1} m/s", o.id, o.vp, p.x, p.y, p.z, o.car.speed(w));
@@ -11966,6 +11979,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     self.career_load();
                     self.title = None;
                     self.career_cruise(city);
+                }
+                ScriptEvent::Teleport(at, heading) => {
+                    let ok = self.game.teleport_to(at, heading.to_radians(), "input script");
+                    log::info!("input script: teleport to {at} {}", if ok { "done" } else { "failed (no ground)" });
                 }
                 ScriptEvent::Continue(city) => {
                     self.career_tokyo = city == 3;

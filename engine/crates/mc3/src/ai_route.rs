@@ -497,6 +497,8 @@ pub struct AiRoute {
     pub last_advance: f32,
     pub timeout: f32,
     pub respawns: u32,
+    /// +4: done, set by an update (FUN_004198F0) that leaves the window empty; the behaviour's vt+0x30 reads it.
+    pub done: bool,
 }
 
 /// Where a racer respawns (FUN_004193F0): a position (x, z) and the direction to face (x, z; zero = keep the
@@ -526,7 +528,7 @@ impl AiRoute {
             shortcuts.push(Shortcut { source: src as i32, destination: dst as i32, nodes });
             walk.lap_flag = (shortcuts.len() - 1) as i16;
         }
-        let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts, last_advance: -1.0, timeout: -1.0, respawns: 0 };
+        let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts, last_advance: -1.0, timeout: -1.0, respawns: 0, done: false };
         r.plan(graph, true, &mut || 0.5);
         Some(r)
     }
@@ -582,6 +584,9 @@ impl AiRoute {
             self.last_advance = clock;
         }
         self.fill(graph, rand);
+        if self.window.waypoints.is_empty() {
+            self.done = true;
+        }
         // FUN_0040E1B8: on an advance (or while unset) the timeout = clamp(0.09 · the distance to the first waypoint,
         // 8, 35) s (DAT_00618BB4), or 100000 with no waypoint.
         if advanced || self.timeout < 0.0 {
@@ -695,6 +700,7 @@ mod tests {
             last_advance: 10.0,
             timeout: 8.0,
             respawns: 0,
+            done: false,
         };
         for i in 0..3 {
             r.window.waypoints.push_back(Waypoint::at(i as f32 * 50.0, 0.0, 6.0, 1.0, 1.0, false, 1));

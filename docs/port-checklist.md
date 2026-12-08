@@ -936,8 +936,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       configs and upgrades; the one whose patrol race has a route (`…freeway_race01_patrol`, 6 waypoints) drives it
       at 18 m/s and the two with empty routes stand (behaviour 0) as state 0 has them. This found two port bugs,
       fixed: the cruise race index was sign-extended (the game zero-extends the linkage byte, progress.md) and
-      `.loc` names with folders were not found. The player's approach, the flash, follow and race-to-start are not
-      yet driven live.
+      `.loc` names with folders were not found. The flash, follow and race-to-start were then driven live
+      (2026-12-08, the script's `tp:` beside the standing hookman car and Circle held): race to start → state 4,
+      the drive to the start beacon, state 5 / `HookmanThere`, and the player there loads its race; follow → states
+      1 → 2 along the follow race's shortcut, the warnings, state 3 at the route's end and `Lost` with the player
+      left behind. This found three more port bugs, fixed: the contact time is set by a cop car in the sweep's sight
+      (the cop list DAT_007141E8), not by the player, which had blocked every flash; the hookman's sweep turns at
+      3 rad/s (its vt+0xC FUN_003FDCE8, run by the racer set-up at 0x402BC8), not the cops' 2; and behaviour 1's
+      done is the flag FUN_004198F0 sets when a drive step leaves the window empty (`AiRoute::done`), not an empty
+      window at creation, which had ended a two-waypoint follow route on its first frame.
 - [ ] GU-105 The R* logos' interims (G-05; opened 2026-12-08): ported from the trace (race.md "R* logos"): placed
       in career when the city word's bit is clear, spinning, collected on activation with the splash and sound. Not
       as the game: a logo collects once per load (the game's vt+0x74 would run again if a logo put back to sleep

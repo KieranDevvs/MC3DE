@@ -21,6 +21,9 @@ pub const FLASH_HEIGHT: f32 = 5.0;
 pub const CONTACT_TIME: f32 = 5.0;
 /// FUN_0040FBC8: the watch's sweep and sight radii (40 m).
 pub const WATCH_RADIUS: f32 = 40.0;
+/// FUN_003FDCE8 (the hookman path's vt+0xC, run once by the racer set-up FUN_00402700 at 0x402BC8): the watch's
+/// radii 40 m and its angle rate 3 rad/s (the cops keep FUN_0040FBC8's 2).
+pub const WATCH_RATE: f32 = 3.0;
 /// FUN_003FDB60: +0x1DC (the follow range², 40000) and +0x1E0 (the countdown, 5 s) before the cruise's set-up.
 pub const FOLLOW_RANGE2: f32 = 40000.0;
 pub const FOLLOW_COUNTDOWN: f32 = 5.0;
@@ -182,7 +185,7 @@ impl HookmanAi {
         self.lost = false;
         self.countdown = 0.0;
         self.contact = 0.0;
-        self.watch = Watch { sweep: WATCH_RADIUS, sight: WATCH_RADIUS, ..Default::default() };
+        self.watch = Watch { sweep: WATCH_RADIUS, sight: WATCH_RADIUS, rate: WATCH_RATE, ..Default::default() };
         let current = self.cruise.clone().or_else(|| self.follow.as_ref().map(|(r, laps, _)| (r.clone(), *laps)));
         self.walk = current.map(|(r, laps)| RouteWalk::new(r, laps));
         let patrol = self.walk.as_ref().is_some_and(|w| w.route.start() != 0);
@@ -228,18 +231,19 @@ impl HookmanAi {
         };
     }
 
-    /// Behaviour 1's done (+4, FUN_004198F0): its window ran empty at the route's end; or it has no route.
+    /// Behaviour 1's done (+4, set by FUN_004198F0 when a drive step leaves its window empty); or it has no route.
     fn route_done(&self) -> bool {
-        self.route.as_ref().is_none_or(|r| r.window.waypoints.is_empty() && r.walk.ended())
+        self.route.as_ref().is_none_or(|r| r.done)
     }
 
     /// The update FUN_003FDDD8 (every frame, before the path frame). `rot` is the car's rotation, `players` the local
-    /// players, `busy` FUN_003E97A0 (`Hookmen::busy`), `latch` DAT_00618B1C. Returns true when a flash took a target.
-    pub fn update(&mut self, g: Option<&RoadGraph>, pos: Vec3, rot: Mat3, players: &[Player], busy: bool, latch: &mut bool, dt: f32) -> bool {
-        // FUN_0040FC50: the sweep about the car (its position the centre); a player inside sets the contact time.
+    /// players, `cops` the cop cars' positions (the cop list 0x7141E8), `busy` FUN_003E97A0 (`Hookmen::busy`), `latch` DAT_00618B1C. Returns true when a flash took a target.
+    pub fn update(&mut self, g: Option<&RoadGraph>, pos: Vec3, rot: Mat3, players: &[Player], cops: &[Vec3], busy: bool, latch: &mut bool, dt: f32) -> bool {
+        // FUN_0040FC50: the sweep about the car (its position the centre); a cop car (the cop list DAT_007141E8, count
+        // DAT_00618B50) inside its sight (FUN_0040FE70) sets the contact time.
         self.watch.sweep_about(rot, pos, dt);
         self.contact = (self.contact - dt).max(0.0);
-        if players.iter().any(|p| self.watch.sees(p.pos)) {
+        if cops.iter().any(|&c| self.watch.sees(c)) {
             self.contact = CONTACT_TIME;
         }
         if self.target.is_none() || self.state == 0 {
@@ -542,37 +546,37 @@ mod tests {
     }
 
     #[test]
-    fn a_flash_behind_the_car_picks_and_the_sweep_holds_it_off() {
+    fn a_flash_picks_and_a_cop_in_the_sweep_holds_it_off() {
         let rot = Mat3::IDENTITY;
         let dt = 1.0 / 60.0;
         // Behind (+z; the sweep looks along −z): out of the 40 m sight, inside 50 m.
         let behind = player(Vec3::new(0.0, 1.0, 45.0), true);
         let mut latch = true;
         let mut h = HookmanAi::new(None, None, 2, None, None);
-        assert!(!h.update(None, Vec3::ZERO, rot, &[player(behind.pos, false)], false, &mut latch, dt));
-        assert!(h.update(None, Vec3::ZERO, rot, &[behind], false, &mut latch, dt));
+        assert!(!h.update(None, Vec3::ZERO, rot, &[player(behind.pos, false)], &[], false, &mut latch, dt));
+        assert!(h.update(None, Vec3::ZERO, rot, &[behind], &[], false, &mut latch, dt));
         assert_eq!((h.state, h.target, latch), (6, Some(0), false));
-        // Ahead: the sweep sees the player, so the flash only clears the latch.
+        // A cop car ahead in the sweep's sight: the flash only clears the latch.
         let ahead = player(Vec3::new(0.0, 0.0, -30.0), true);
         let mut latch = true;
         let point = Vec3::new(500.0, 0.0, 0.0);
         let mut h = HookmanAi::new(None, None, 1, Some(point), None);
-        assert!(!h.update(None, Vec3::ZERO, rot, &[ahead], false, &mut latch, dt));
+        assert!(!h.update(None, Vec3::ZERO, rot, &[ahead], &[Vec3::new(0.0, 0.0, -30.0)], false, &mut latch, dt));
         assert_eq!((h.state, latch), (0, false));
         // A busy cruise, or too high: nothing.
         let mut latch = true;
-        assert!(!h.update(None, Vec3::ZERO, rot, &[behind], true, &mut latch, dt));
-        assert!(!h.update(None, Vec3::ZERO, rot, &[player(Vec3::new(0.0, 6.0, 45.0), true)], false, &mut latch, dt));
+        assert!(!h.update(None, Vec3::ZERO, rot, &[behind], &[], true, &mut latch, dt));
+        assert!(!h.update(None, Vec3::ZERO, rot, &[player(Vec3::new(0.0, 6.0, 45.0), true)], &[], false, &mut latch, dt));
         assert!(latch);
         // Race to the start: behaviour 5 at the point, state 4; done within 5 m → behaviour 0, state 5.
         h.contact = 0.0;
-        assert!(h.update(None, Vec3::ZERO, rot, &[behind], false, &mut latch, dt));
+        assert!(h.update(None, Vec3::ZERO, rot, &[behind], &[], false, &mut latch, dt));
         assert_eq!((h.state, h.behaviour), (4, 5));
         let me = CopCar { pos: Vec3::new(497.0, 0.0, 0.0), rot, vel: Vec3::ZERO, speed: 0.0, steer: 0.0, width: 1.0, length: 2.0 };
         let far = CopCar { pos: Vec3::new(100.0, 0.0, 0.0), ..me };
         assert!(matches!(h.step(None, &far, &[], &mut || 0.5), CopDrive::Goal(_)));
         assert_eq!(h.step(None, &me, &[], &mut || 0.5), CopDrive::Stop);
-        h.update(None, me.pos, rot, &[behind], false, &mut latch, dt);
+        h.update(None, me.pos, rot, &[behind], &[], false, &mut latch, dt);
         assert_eq!((h.state, h.behaviour, h.done()), (5, 0, true));
         assert!((h.distance - ((500.0f32 * 500.0 + 45.0 * 45.0).sqrt() - 3.0)).abs() < 1e-3);
     }
@@ -583,17 +587,17 @@ mod tests {
         let mut latch = true;
         // No cruise route: the follow route at once (behaviour 1, state 2).
         let mut h = HookmanAi::new(None, Some((route(3), 1, Vec::new())), 0, None, Some(100.0));
-        assert!(h.update(None, Vec3::ZERO, rot, &[player(Vec3::new(0.0, 0.0, 45.0), true)], false, &mut latch, 1.0 / 60.0));
+        assert!(h.update(None, Vec3::ZERO, rot, &[player(Vec3::new(0.0, 0.0, 45.0), true)], &[], false, &mut latch, 1.0 / 60.0));
         assert_eq!((h.state, h.behaviour, h.countdown), (2, 1, 7.5));
         // Without a graph there is no route: done at once → state 3.
         let far = player(Vec3::new(0.0, 0.0, 150.0), false);
-        h.update(None, Vec3::ZERO, rot, &[far], false, &mut latch, 1.0);
+        h.update(None, Vec3::ZERO, rot, &[far], &[], false, &mut latch, 1.0);
         assert_eq!((h.state, h.countdown, h.counting()), (3, 6.5, true));
         for _ in 0..7 {
-            h.update(None, Vec3::ZERO, rot, &[far], false, &mut latch, 1.0);
+            h.update(None, Vec3::ZERO, rot, &[far], &[], false, &mut latch, 1.0);
         }
         assert!(h.lost && latch);
-        h.update(None, Vec3::ZERO, rot, &[player(Vec3::new(0.0, 0.0, 50.0), false)], false, &mut latch, 1.0);
+        h.update(None, Vec3::ZERO, rot, &[player(Vec3::new(0.0, 0.0, 50.0), false)], &[], false, &mut latch, 1.0);
         assert_eq!((h.countdown, h.distance), (7.5, 50.0));
     }
 
