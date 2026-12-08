@@ -52,6 +52,65 @@ pub fn confirm_prompt(action: Action) -> Option<&'static str> {
     }
 }
 
+/// The front end's message box (`Reset_Confirmation`, FUN_00364F50, front end +0x10C) as MenuConfirm (screen 6)
+/// opens it: the question in its description (`Reset_Confirmation-Description`, a text widget in `smallspace`,
+/// FUN_00365070) and a list (`Reset_Confirmation-ListMenu`) of `Yes` (4) and `No` (8), `No` selected
+/// (FUN_0033B580 → FUN_00365E68(box, question, 0x0C, 8) → FUN_00365EC8). In the front end the list sits under the
+/// description (FUN_003657D0: x its own, y the description's y + text height) and feeds the movie as a message-box
+/// list. Cross or start answers with the selected item (FUN_00365AC0); triangle answers with the first no / cancel
+/// item (FUN_003663C0). The description's colour, scale and the text height used are GU-88.
+pub struct ConfirmLook {
+    pub desc: HelpBox,
+    pub color: [f32; 4],
+    pub shadow: Option<([f32; 2], [f32; 4])>,
+    pub list: crate::pause::Style,
+}
+
+impl ConfirmLook {
+    pub fn from_ui(ui: &mc3_assets::tune::Tune) -> ConfirmLook {
+        let d = "Reset_Confirmation-Description";
+        let l = |k: &str| format!("Reset_Confirmation-ListMenu.{k}");
+        let v4 = |k: &str, def: [f32; 4]| crate::pause::vec4(ui, k, def);
+        let shadow = (ui.f32(&format!("{d}.EnableShadow"), 0.0) != 0.0).then(|| {
+            ([ui.f32(&format!("{d}.ShadowOffsetX"), 3.0), ui.f32(&format!("{d}.ShadowOffsetY"), 3.0)], v4(&format!("{d}.ShadowColor"), [0.0, 0.0, 0.0, 0.5]))
+        });
+        ConfirmLook {
+            desc: HelpBox::from_keys(ui, d, (0.0, 0.0, 0.0)),
+            color: v4(&format!("{d}.BlendColor"), [1.0; 4]),
+            shadow,
+            list: crate::pause::Style {
+                x: ui.f32(&l("PosX"), 0.0),
+                y: ui.f32(&l("PosY"), 0.0),
+                zoom: ui.f32(&l("TextZoom"), 1.0),
+                row: ui.f32(&l("RowHeight"), 22.0),
+                vert_offset: 0.0,
+                highlight_y: 0.0,
+                bbox: ui.f32(&l("BoundingBoxHeight"), 0.0),
+                width: ui.f32(&l("Column_0.Width"), 0.0),
+                align: ui.f32(&l("Column_0.AlignmentH"), 1.0) as i32,
+                reg: v4("RegColor", [0.8, 0.5, 0.12, 1.0]),
+                cursor: v4("CursorColor", [0.8, 0.8, 0.8, 1.0]),
+                pulse_speed: ui.f32(&l("CursorPulseSpeed"), 0.0),
+                pulse_min: ui.f32(&l("CursorMinPulseValue"), 0.0),
+                move_len: ui.f32(&l("UpDownAnimLengthMin"), 0.0),
+            },
+        }
+    }
+}
+
+/// The message box's items (FUN_00365EC8 with 0x0C): `Yes` (4) then `No` (8); the selection starts on 8.
+pub fn confirm_items() -> (Vec<Item>, usize) {
+    (vec![Item { label: "Yes".into(), value: false, action: Action::Answer(4) }, Item { label: "No".into(), value: false, action: Action::Answer(8) }], 1)
+}
+
+/// FUN_0033B580's front-end setup: the answer triangle gives (FUN_003663C0: the first item whose value is 2 or 8).
+pub fn confirm_cancel(items: &[Item]) -> Option<u8> {
+    items.iter().find_map(|i| match i.action {
+        Action::Answer(v @ (2 | 8)) => Some(v),
+        _ => None,
+    })
+}
+
 /// FUN_0033DBB0's step to the next race type in direction `dir`: the types run −1 (the race editor's user races)
 /// ..= 22 with `bomb_tag` (15) skipped, and `cp_ordered` (7) comes twice, one lap then circuit going forward (the
 /// screen's byte +0x131, `one_lap`).
@@ -634,6 +693,18 @@ pub struct HelpBox {
 }
 
 impl HelpBox {
+    /// A text widget tuned as `<prefix>.PosX` etc. (FUN_00428510 → FUN_00422848), with the constructor's defaults.
+    pub fn from_keys(ui: &mc3_assets::tune::Tune, prefix: &str, defaults: (f32, f32, f32)) -> HelpBox {
+        let k = |key: &str| format!("{prefix}.{key}");
+        HelpBox {
+            x: ui.f32(&k("PosX"), defaults.0),
+            y: ui.f32(&k("PosY"), defaults.1),
+            right: ui.f32(&k("BBoxWidth"), defaults.2) - 1.0,
+            align: ui.f32(&k("Alignment"), 1.0) as i32,
+            scale: [ui.f32(&k("ScaleX"), 1.0), ui.f32(&k("ScaleY"), 1.0)],
+        }
+    }
+
     /// `defaults`: the constructor's (x, y, width) (MenuArcade: 125, 300, 360).
     pub fn from_ui(ui: &mc3_assets::tune::Tune, name: &str, defaults: (f32, f32, f32)) -> HelpBox {
         let k = |key: &str| format!("{name}_Help.{key}");
@@ -949,6 +1020,9 @@ mod tests {
         let all = MainMenuContext { network: true, garage_cars: 1 };
         assert_eq!(labels(&all), ["CM_Career", "CM_Tokyo", "CM_Arcade", "CM_Networking", "GE_EXIT_TO_RE", "SD_Garage", "CM_Options", "CM_QuitGame"]);
         assert_eq!(confirm_prompt(Action::QuitGame), Some("PM_AreYouSureQuitGame"));
+        let (items, selected) = confirm_items();
+        assert_eq!(items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>(), ["Yes", "No"]);
+        assert_eq!((selected, confirm_cancel(&items)), (1, Some(8)));
         assert_eq!(confirm_prompt(Action::Arcade), None);
     }
 

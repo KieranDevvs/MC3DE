@@ -917,6 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-88 MenuConfirm's message box description (`frontend::ConfirmLook`, U-03): drawn at the tune's ScaleX 1.0
+      (FUN_00365070 sets the widget scale 0.8 with FUN_004249E8; whether the `.ui` load runs after it is not traced),
+      in its BlendColor (0.9, 0.9, 0.9, 0.75) as the text colour, and the list placed at the description's y + the
+      engine font's laid-out height (the PS2's text vt+0xC8 size is not traced); compare in PCSX2
 - [x] GU-87 Arcade help button (`update_arcade`, U-03; closed 2026-12-08): each menu sets its own pad reader's
       slots (FUN_00421318 on its hudKeyboardInput, menu +0x50); MenuArcade's (FUN_0033C918) puts slot 8 on select
       (0x100) and registers −0x3FFFF416, so the help is on select as the engine has it (MenuSimple's FUN_0037FD78 and
@@ -2470,7 +2474,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
       layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); Career / Tokyo
       open MenuCareer and Arcade MenuArcade; MenuConfirm
-      (screen 6) and its questions traced, the message box not yet; MenuArcade (0x19) traced and ported,
+      (screen 6) and its message box ported (Quit Game's yes returns to the title; GU-88); MenuArcade (0x19) traced and ported,
       `frontend::ArcadeSetup`: city / race type / race over the `.loc` lists; MenuCustom (0x1A) ported,
       `frontend::CustomOptions`, its time / weather applied, cross loads the race; open: applying its traffic /
       pedestrian / opponent options; MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,

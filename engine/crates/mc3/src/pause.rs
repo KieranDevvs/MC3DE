@@ -42,6 +42,8 @@ pub enum Action {
     Arcade,
     /// FUN_00353F08: FUN_0033D4B8, screen 0x1E.
     Network,
+    /// A message box answer (MenuConfirm's list, FUN_00365EC8): 4 yes, 8 no, 1 accept, 2 cancel.
+    Answer(u8),
     /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.
     QuitGame,
     /// MenuArcade's value items (frontend::ArcadeSetup): city FUN_0033D9E8, race type FUN_0033DDA0, race
@@ -234,7 +236,7 @@ pub struct Style {
     pub move_len: f32,
 }
 
-fn vec4(t: &Tune, key: &str, default: [f32; 4]) -> [f32; 4] {
+pub fn vec4(t: &Tune, key: &str, default: [f32; 4]) -> [f32; 4] {
     match t.get(key) {
         Some([a, b, c, d, ..]) => [a.parse().unwrap_or(default[0]), b.parse().unwrap_or(default[1]), c.parse().unwrap_or(default[2]), d.parse().unwrap_or(default[3])],
         _ => default,
@@ -314,12 +316,15 @@ pub struct PauseMenu {
     time: f32,
     move_start: Option<f32>,
     frames: f32,
+    /// The list's +0x431: a message box's list (FUN_003657D0), whose movie `offSetY` is (y + `HilightYOffset`) ·
+    /// 480 / 448 rather than y + `HilightYOffset` − 20.
+    pub message_box: bool,
 }
 
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0 }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, message_box: false }
     }
 
     /// POPUP_UP / POPUP_DOWN: the centred list wraps (+0x376), so any non-empty list plays the move sound (a single
@@ -453,7 +458,7 @@ impl PauseMenu {
         let s = &self.style;
         vec![
             ("offSetX", Value::Int(s.x as i32)),
-            ("offSetY", Value::Int(s.y as i32 + s.highlight_y as i32 - 20)),
+            ("offSetY", Value::Int(if self.message_box { ((s.y + s.highlight_y) * SCREEN_RATIO) as i32 } else { s.y as i32 + s.highlight_y as i32 - 20 })),
             ("lineheight", Value::Float(s.row * SCREEN_RATIO)),
             ("scrollable", Value::Int(self.items.get(self.selected).is_some_and(|i| i.value) as i32)),
             ("currentselection", Value::Int(self.selected as i32)),

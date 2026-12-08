@@ -181,6 +181,9 @@ struct Args {
     /// `--main-menu` (with --shot): the front end's main menu (MenuModeSelect on `bg_main.swf`) stepped --flash-frames
     /// times, `--menu-select N` moves the selection down N times first.
     main_menu: bool,
+    /// `--confirm` (with --main-menu): the selected item's MenuConfirm question over the menu (Quit Game with
+    /// `--menu-select 5`).
+    confirm: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
@@ -256,6 +259,7 @@ fn parse_args() -> Result<Args> {
         flash_frames: 60,
         pause: false,
         main_menu: false,
+        confirm: false,
         save_select: false,
         name_keyboard: None,
         menu_select: 0,
@@ -311,6 +315,7 @@ fn parse_args() -> Result<Args> {
             "--shot" => out.shot = Some(value()?),
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
+            "--confirm" => out.confirm = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
@@ -4807,6 +4812,12 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         for _ in 0..args.menu_select {
             menu.menu.down();
         }
+        if args.confirm {
+            match menu.menu.action().and_then(frontend::confirm_prompt) {
+                Some(q) => menu.open_confirm(std::path::Path::new(&tune), args.settings.lang(), menu.menu.action().unwrap(), q),
+                None => log::warn!("--confirm: the selected item asks no question"),
+            }
+        }
         for _ in 0..args.flash_frames {
             menu.step(1.0 / 60.0, 0);
         }
@@ -5121,6 +5132,7 @@ fn pause_layers(
 ) -> (Vec<mc3_render::ui::UiTriangles>, Vec<mc3_render::ui::Sprite>) {
     let triangles = p.player.as_ref().map(|player| flash_triangles(ui, device, queue, player, &mut p.textures, rect)).unwrap_or_default();
     let text = match (font, &p.help) {
+        (Some(font), _) if p.confirm.is_some() => confirm_sprites(font, p.confirm.as_mut().unwrap(), strings, rect),
         (Some(font), Some((b, Some(id)))) => help_text(font, b, strings.get(id), rect),
         (Some(font), _) if rows => pause_text(font, &p.menu, strings, rect),
         _ => Vec::new(),
@@ -5889,7 +5901,7 @@ impl Paused {
                 p
             });
         let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None })
     }
 
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
@@ -5930,15 +5942,33 @@ impl Paused {
                 }
                 p
             });
-        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None }
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
+    /// MenuConfirm's activation (FUN_0034AAF0 → FUN_0033B580): the message box opens with `question`.
+    fn open_confirm(&mut self, tune: &std::path::Path, lang: &'static str, action: pause::Action, question: &'static str) {
+        let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, "reset_confirmation.ui")).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
+        let look = frontend::ConfirmLook::from_ui(&ui);
+        let (items, selected) = frontend::confirm_items();
+        let mut menu = pause::PauseMenu::new(look.list, items);
+        menu.selected = selected;
+        menu.message_box = true;
+        self.confirm = Some(Confirm { action, question, look, menu });
+    }
+
     fn step(&mut self, dt: f32, race_state: i32) {
         self.menu.step(dt);
+        if let Some(c) = &mut self.confirm {
+            c.menu.step(dt);
+        }
         if let Some(player) = &mut self.player {
             if self.front_end {
-                for (k, v) in self.menu.frontend_globals() {
+                let globals = match &self.confirm {
+                    Some(c) => c.menu.frontend_globals(),
+                    None => self.menu.frontend_globals(),
+                };
+                for (k, v) in globals {
                     player.set_global(k, v);
                 }
                 if player.get_global("MenuOptionScreen").int() != self.option_screen {
@@ -5987,6 +6017,36 @@ fn help_text(font: &font::Font, b: &frontend::HelpBox, text: &str, (x0, y0, w, h
         s.dst[1] = y0 + s.dst[1] * fy;
         s.dst[3] *= fy;
     }
+    sprites
+}
+
+/// MenuConfirm's message box: the description (FUN_00424F88: the shadow first at its offset, then the text,
+/// wrapped in the box) and below it the Yes / No list (FUN_003657D0 moves the list to the description's y + its text
+/// height; GU-88), drawn as the menus' rows.
+fn confirm_sprites(font: &font::Font, c: &mut Confirm, strings: &strings::Strings, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
+    let (x0, y0, w, h) = rect;
+    let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
+    let b = &c.look.desc;
+    let scale = b.scale[0];
+    let align = match b.align {
+        0 => font::Align::Centre(b.right),
+        2 => font::Align::Right(b.right),
+        _ => font::Align::Left,
+    };
+    let text = font.wrap(strings.get(c.question), scale, b.right);
+    let mut sprites = Vec::new();
+    if let Some((off, color)) = c.look.shadow {
+        font.layout_box(&text, b.x - 0.5 + off[0], b.y - 0.5 + off[1], scale, color, align, Some(&mut sprites));
+    }
+    let (_, text_h) = font.layout_box(&text, b.x - 0.5, b.y - 0.5, scale, c.look.color, align, Some(&mut sprites));
+    for s in &mut sprites {
+        s.dst[0] = x0 + s.dst[0] * fx;
+        s.dst[2] *= fx;
+        s.dst[1] = y0 + s.dst[1] * fy;
+        s.dst[3] *= fy;
+    }
+    c.menu.style.y = b.y + text_h;
+    sprites.extend(pause_text(font, &c.menu, strings, rect));
     sprites
 }
 
@@ -6081,6 +6141,16 @@ struct Paused {
     /// The screen's help box and, while it is shown, its string id: the list is hidden and the movie's `showbar` is
     /// 0 (FUN_0033CF40; FUN_0033D0C8 puts both back).
     help: Option<(frontend::HelpBox, Option<String>)>,
+    /// MenuConfirm's message box over the screen (screen 6), with the action that asked.
+    confirm: Option<Confirm>,
+}
+
+/// MenuConfirm (screen 6): the front end's message box with its question and Yes / No list (`frontend::ConfirmLook`).
+struct Confirm {
+    action: pause::Action,
+    question: &'static str,
+    look: frontend::ConfirmLook,
+    menu: pause::PauseMenu,
 }
 
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
@@ -6544,7 +6614,14 @@ impl App {
                 Err(e) => log::warn!("career menu: {e:#}"),
             },
             a => match frontend::confirm_prompt(a) {
-                Some(q) => log::info!("main menu: {a:?} asks {q} (MenuConfirm is not ported yet)"),
+                Some(q) => {
+                    log::info!("main menu: {a:?} asks {q}");
+                    let tune = self.game.tune_dir.clone();
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(m)) = (tune, self.title.as_mut().and_then(|t| t.menu.as_mut())) {
+                        m.open_confirm(std::path::Path::new(&tune), lang, a, q);
+                    }
+                }
                 None => log::info!("main menu: {a:?} is not ported yet"),
             },
         }
@@ -6673,6 +6750,27 @@ impl App {
                 let fonts = self.game.scene_dir.join("strings").join("fonts");
                 self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("menu font: {e:#}")).ok();
             }
+        }
+    }
+
+    /// A MenuConfirm answer (FUN_0034AC50: 1 / 4 yes → FUN_0033BAF0, 2 / 8 no → FUN_0033BA88). Yes to Quit Game
+    /// (0x26) releases the profile (the save select's +0x12C, FUN_00577980) and goes back to the title screen
+    /// (FUN_0033A270(0x29)); the race editor's and garage's yes (MenuPause FUN_00358318, MenuModeSelect FUN_00353F38)
+    /// are not ported and close the box. No closes it (FUN_0033A270(0): back to the screen that asked).
+    fn confirm_answer(&mut self, answer: u8) {
+        let Some(t) = &mut self.title else { return };
+        let Some(c) = t.menu.as_mut().and_then(|m| m.confirm.take()) else { return };
+        let yes = matches!(answer, 1 | 4);
+        log::info!("message box: {} to {:?}", if yes { "yes" } else { "no" }, c.action);
+        if yes && c.action == pause::Action::QuitGame {
+            self.game.save = None;
+            t.menu = None;
+            t.saves = None;
+            t.listed.clear();
+            t.idle = 0.0;
+            t.prev_pad = u32::MAX;
+        } else if yes {
+            log::info!("message box: {:?} is not ported yet", c.action);
         }
     }
 
@@ -6831,6 +6929,33 @@ impl App {
         }
         if t.menu.is_none() && t.saves.is_some() {
             self.update_save_select(pressed, dt);
+            return;
+        }
+        if let Some(c) = t.menu.as_mut().and_then(|m| m.confirm.as_mut()) {
+            if pressed & 0x1000 != 0 {
+                c.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                c.menu.down();
+            }
+            // Cross / start answer with the selected item (FUN_00365AC0), triangle with the first no / cancel item
+            // (FUN_003663C0).
+            let answer = if pressed & (0x40 | 0x800) != 0 {
+                match c.menu.action() {
+                    Some(pause::Action::Answer(v)) => Some(v),
+                    _ => None,
+                }
+            } else if pressed & 0x10 != 0 {
+                frontend::confirm_cancel(&c.menu.items)
+            } else {
+                None
+            };
+            if let Some(m) = &mut t.menu {
+                m.step(dt, 0);
+            }
+            if let Some(v) = answer {
+                self.confirm_answer(v);
+            }
             return;
         }
         if let Some(m) = &mut t.menu {

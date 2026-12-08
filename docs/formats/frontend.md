@@ -228,16 +228,27 @@ ported. `mc3 <scene> --name-keyboard TEXT --shot x.png` renders it; the look has
 - MenuConfirm (FUN_0034AA68, vtable 0x628CA8, front end +0xB8) is screen 6: FUN_0033B480(n) stores n at front end
   +0xFC and switches to it; its activation (FUN_0034AAF0) opens the message box +0x10C with the question
   FUN_0033B580 picks for n (in the front end: 9 `PM_AreYouSureExitToEditor`, 0x0C `PM_AreYouSureExitToGarage`, 0x26
-  `PM_AreYouSureQuitGame`; the `_Warn` texts are for a race before its state 6); cross / circle answer through
-  FUN_0033BAF0 / FUN_0033BA88. Yes to 0x26 releases the save select's profile object (+0xB0 +0x12C, FUN_00577980),
+  `PM_AreYouSureQuitGame`; the `_Warn` texts are for a race before its state 6), with FUN_00365E68(box, text,
+  0x0C, 8): FUN_00365EC8 lists the buttons the mask asks for (4 `Yes`, 8 `No`, 1 `Accept`, 2 `Cancel`, in that order,
+  each item's value its bit) and selects the default 8. The box (FUN_00364F50 `Reset_Confirmation`, vtable 0x62ADA8;
+  its init FUN_00365070) has the list `Reset_Confirmation-ListMenu` (+0x60 +8) and the description text widget
+  `Reset_Confirmation-Description` (+0x60 +0xC, `smallspace`, FUN_004249E8 scale 0.8), tuned by
+  `reset_confirmation.ui` (description at 40, 200 in a 425 × 140 box, shadow 3, 3; list at 165, rows 35, column 0
+  138 wide centred). Its update FUN_003657D0 in the front end moves the list to the description's y + the text's
+  height (text vt+0xC8) and sets the list's +0x431 (the movie feed's message-box `offSetY`); in a race it feeds
+  `offSetX` / `offSetY` / `highlightOffsetY` 87 / `targetMenuHeight` / `targetMenuWidth` 640 to the pause movie.
+  Events (FUN_00365AC0): cross and start send the selected item's value (0x4001E71C), triangle the first item whose
+  value is 2 or 8 (FUN_003663C0). MenuConfirm's FUN_0034AC50 then answers: 1 / 4 → FUN_0033BAF0, 2 / 8 →
+  FUN_0033BA88 (back to the screen that asked, FUN_0033A270(0)). Yes to 0x26 releases the save select's profile object (+0xB0 +0x12C, FUN_00577980),
   clears DAT_006144F5 and goes back to the title (FUN_0033A270(0x29)); 9 runs MenuPause FUN_00358318, 0x0C
   MenuModeSelect FUN_00353F38.
 
 Ported (`frontend`, 2026-12-08): the items (network hidden, the garage entry with garage cars), the layout, the
 `bg_main.swf` feed, and start on the title screen opening the save game select (below; straight to the main menu
 when `--profile` chose the save already).
-Career, Tokyo and Arcade start the session from the command line until their screens are ported; the others log
-their confirm question. `mc3 <scene> --main-menu --shot x.png` renders it.
+Quit Game, Race Editor and Garage open MenuConfirm's box (`frontend::ConfirmLook`, `Paused::open_confirm`; `mc3
+<scene> --main-menu --menu-select 5 --confirm --shot x.png`): yes to Quit Game returns to the title screen with no
+profile; the race editor's and garage's yes are not ported and close the box. `mc3 <scene> --main-menu --shot x.png` renders it.
 
 ## Arcade
 
