@@ -8273,11 +8273,47 @@ impl App {
         if self.results_up() {
             return;
         }
+        // The garage's own screens are not ported (C-01): start leaves it (FUN_00332220).
+        if self.game.garage && self.pause.is_none() {
+            self.garage_exit();
+            return;
+        }
         if self.pause.is_some() {
             self.close_pause();
         } else if self.game.chase.is_some() {
             self.open_pause();
         }
+    }
+
+    /// Leaving the garage, FUN_00332220 (from MenuGarage's exits, after the save point FUN_00332578, not ported):
+    /// the slot +0x731 becomes the garage's current one (DAT_006E08FD). In career: with no car or a cop car in the
+    /// slot (FUN_002C31A0 → FUN_004B2178), DAT_00617984 = 2, career event 5 (the city menu), the career city
+    /// (knowledge base +0x50) made current (FUN_004C0940), the update and the leave, so the front end comes back
+    /// at MenuCareer; with a car, the session race reset (set-up +0x13 / +0x14 = 1, +0x15 / +0x49 / +0x4A = 0) and
+    /// the update and the leave: the career goes on to its next state. Outside career it requests app state 6 (back
+    /// to the race) or 0x16 (the front end); the port comes back to the front end.
+    fn garage_exit(&mut self) {
+        let career = self.career_session && self.career.is_some();
+        log::info!("garage: exit{}", if career { " (career)" } else { "" });
+        if !career {
+            self.front_end();
+            return;
+        }
+        let car = self.game.save.as_ref().and_then(|s| {
+            let g = s.garage();
+            g.slots.get(g.current as usize).map(|s| s.car.clone())
+        });
+        self.career_call(|c| {
+            let cop = car.as_deref().and_then(|n| c.t.vehicle_recs.get(c.t.vehicle(n) as usize)).is_some_and(|r| r.cop());
+            if car.is_none() || cop {
+                c.event(5, None);
+                let city = c.kb.city;
+                c.root.set_city(city);
+            }
+            c.update();
+            c.leave();
+        });
+        self.career_next();
     }
 
     /// Pad bits on the pause screen (the pad's edges, or a mapped key's): start toggles the pause; up / down / cross
@@ -11214,8 +11250,9 @@ impl App {
                 self.career_cruise(city);
             }
             1 => self.open_career_menu(),
+            7 => self.career_garage(),
             s => {
-                log::info!("career: state {s} is a front-end screen not ported yet (C-01)");
+                log::info!("career: state {s} is not a game state");
                 self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
                 self.open_main_menu();
             }
@@ -11344,6 +11381,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.starter = s.starter;
         self.args.session_cops = s.cops;
         self.args.career_cruise = false;
+        self.args.garage = false;
         self.args.hookman_cars = None;
         self.args.autocross_cars = (s.race_type == 21).then(|| (0..s.racers.clamp(0, 8) as usize).map(|j| s.slots.get(j).and_then(|x| x.as_ref()).map_or(-1, |x| x.car)).collect());
         self.args.opponents = None;
@@ -11380,8 +11418,41 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.autocross_cars = None;
         self.args.session_cops = 100;
         self.args.career_cruise = true;
+        self.args.garage = false;
         self.args.hookman_cars = Some((c.kb.p.career_order, cruise::hookman_cars(&c.t, &c.kb, city as i8)));
         self.args.opponents = None;
+        self.career_car(&scene);
+        self.args.scene = scene;
+        self.career_session = true;
+        let mut l = Loading::start(&self.args, false, false);
+        l.restart = true;
+        self.loading = Some(l);
+    }
+
+    /// The career's garage (root state 7): FUN_004C00D0's request 0x12, app state 5 (FUN_001A6470: DAT_00619B00 = 5,
+    /// the game states reloaded) over the career city in the conditions' time and weather, with the garage's current
+    /// car at the garage spot (`--garage`, customisation.md "Where the garage runs").
+    fn career_garage(&mut self) {
+        let Some(c) = &self.career else { return };
+        let city = c.kb.city;
+        let scene = self.career_scene(city, c.conditions.time, c.conditions.weather);
+        log::info!("career garage in {scene}");
+        self.args.career_difficulty = None;
+        self.args.career_logos = None;
+        self.args.career_load = None;
+        self.args.race = None;
+        self.args.race_setup = None;
+        self.args.laps = None;
+        self.args.last_man_out = false;
+        self.args.point_limit = None;
+        self.args.traffic = None;
+        self.args.powerups = None;
+        self.args.autocross_cars = None;
+        self.args.career_cruise = false;
+        self.args.hookman_cars = None;
+        self.args.opponents = None;
+        self.args.garage = true;
+        self.args.garage_view = None;
         self.career_car(&scene);
         self.args.scene = scene;
         self.career_session = true;
@@ -11543,6 +11614,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.autocross_cars = None;
             self.args.session_cops = 100;
             self.args.career_cruise = false;
+            self.args.garage = false;
             self.args.hookman_cars = None;
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };

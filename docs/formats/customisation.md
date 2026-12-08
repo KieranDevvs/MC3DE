@@ -92,9 +92,15 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   end FUN_003259A8 → FUN_00324DC8; leave FUN_001BE4C8). The front-end constructor loads the current garage car (the
   garage slot DAT_006E08FD, or the showroom record when DAT_006179B5) into the player vehicle, places the camera
   from `OverviewSpot` / `OverviewLookatSpot` and steps the car's physics 60 times to settle it (FUN_002C3338).
-  Leaving the garage (FUN_00332220): in career, with a car, DAT_00617984 = 2 and career event 5 → MenuCareer,
-  else the career's garage start (session race reset, the garage camera career +0x20..+0x2C per city); outside
-  career request 6 (back to the race) or 0x16.
+  Leaving the garage (FUN_00332220, after the save point FUN_00332578): DAT_006E08FD = the front end's slot +0x731;
+  in career, with no car in the slot or a cop car (FUN_002C31A0 → FUN_004B2178, class 9 / 10), DAT_00617984 = 2,
+  career event 5, the career city (knowledge base +0x50) made current, the update and the leave → MenuCareer; with
+  a car, the session race reset (set-up +0x13 / +0x14 = 1, DAT_006F2CF0 = 0, DAT_006F2CF2 = the slot, the garage
+  camera career +0x20..+0x2C per city), the update and the leave → the career's next state; outside career
+  request 0x16 when the front end was entered from state 3, else 6 (back to the race). Ported: career state 7
+  loads the career city's variant with `--garage` (`career_garage`) and the exit is `garage_exit`; as the garage
+  screens are not ported, Start leaves it (interim binding), and outside career the port returns to its front
+  end. The save point is not ported (S-03).
 - **Car and camera** (FUN_00325BB8, FUN_00326588): the car's body goes to `CarSpot<city>` (FUN_005611D8) with the
   euler (0, `CarAngle<city>`, 0) (+0x8C..+0x94). The camera (the car's camera object, front end +0xC) is an orbit
   camera: target +0x79C, distance +0xA4, yaw +0xA8, −pitch +0xAC, FOV +0x88 = `CameraFOV`. Its 22 views are

@@ -2622,7 +2622,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       cars (the `find_hook` class's offers, headlight pick, race activations with their announcements and the
       one-shot races' timed run with its miss and HUD timer are ported, race.md "Career cruise"; live, the one-shot
       run by unit test only; the hookman cars, their flash, follow, race-to-start and pick states and the class
-      outcomes FUN_003E6F90 are ported by unit test, GU-106), the garage (7) state (C-01; the city menu state 1 is MenuCareer, ported, frontend.md "Career menu"); the save is written back at
+      outcomes FUN_003E6F90 are ported by unit test, GU-106), the garage (7) state loads the garage and its exit returns to the career (C-01, customisation.md "Where the garage runs"; its screens open there; the city menu state 1 is MenuCareer, ported, frontend.md "Career menu"); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
@@ -2713,7 +2713,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       camera". The `.mcgarage` views and the camera moves FUN_00326228 / FUN_00332B58 are ported, `garage::Views` /
       `GarageCamera`, `--garage-view`. The `_garage_props` library replaces the street props in the garage
       (FUN_00391DC0; exported per variant, `--garage`) and the race HUD is off there. Its lights, glows and prop bodies come from the garage
-      library there. Open: the garage screens over it (they pick the views) and the garage exit FUN_00332220)
+      library there. Career state 7 loads the garage (`career_garage`) and the exit FUN_00332220 is ported
+      (`garage_exit`: the cop / no-car return to MenuCareer, else the career's next state), Start leaving it until
+      the screens are ported. Open: the garage screens over it (they pick the views and call the exit) and the
+      exit's save point FUN_00332578)
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`)
