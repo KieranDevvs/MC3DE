@@ -98,6 +98,37 @@ impl ConfirmLook {
     }
 }
 
+/// FeView's message box records (FUN_003211D0: FeView +0x820.., FUN_003665E0 `Msg Box <name>`, tuned by
+/// FUN_00366630 as `MsgBox<name>.PosY` / `TextZoom` / `RowHeight` / `VerticalOffset` / `HighlightYOffset`), indexed by
+/// the front-end background (FeView +0x3C).
+pub const MSG_BOX_RECORDS: [&str; 8] =
+    ["MsgBoxMainMenu", "MsgBoxArcade", "MsgBoxCareer", "MsgBoxOptions", "MsgBoxNetworking", "MsgBoxSaveGameSelect", "MsgBoxTitleScreen", "MsgBoxLanguageSelect"];
+
+/// The record a background switch applies (FUN_00322350 / FUN_00322308: background 6, the title's
+/// `bg_savegame.swf`, stores 5).
+pub fn msg_box_record(background: usize) -> usize {
+    if background == 6 { 5 } else { background }
+}
+
+impl ConfirmLook {
+    /// A background switch's FUN_00323908 → FUN_00366248 on the front end's box (+0x10C, built in the front end's
+    /// constructor FUN_00341DA8, so after the box's own init and tune): PosY → the description's y (vt+0x94),
+    /// TextZoom → the description's scale (FUN_004249E8) and the list's zoom (FUN_0033FD30), RowHeight → list +0x60,
+    /// VerticalOffset → the text columns' OffsetY (FUN_0033FCD8), HighlightYOffset → +0x42E. Missing keys take
+    /// FUN_003665E0's defaults (0, 1.0, 30, 0, 0).
+    pub fn apply_record(&mut self, feview: &mc3_assets::tune::Tune, background: usize) {
+        let name = MSG_BOX_RECORDS[msg_box_record(background)];
+        let k = |key: &str| format!("{name}.{key}");
+        let zoom = feview.f32(&k("TextZoom"), 1.0);
+        self.desc.y = feview.f32(&k("PosY"), 0.0);
+        self.desc.scale = [zoom, zoom];
+        self.list.zoom = zoom;
+        self.list.row = feview.f32(&k("RowHeight"), 30.0);
+        self.list.vert_offset = feview.f32(&k("VerticalOffset"), 0.0);
+        self.list.highlight_y = feview.f32(&k("HighlightYOffset"), 0.0);
+    }
+}
+
 /// The message box's items (FUN_00365EC8 with 0x0C): `Yes` (4) then `No` (8); the selection starts on 8.
 pub fn confirm_items() -> (Vec<Item>, usize) {
     (vec![Item { label: "Yes".into(), value: false, action: Action::Answer(4) }, Item { label: "No".into(), value: false, action: Action::Answer(8) }], 1)
@@ -891,6 +922,18 @@ pub fn traffic_label(v: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn msg_box_record_applies() {
+        let feview = mc3_assets::tune::Tune::parse("type: a\nmc3FeView {\n  MsgBoxMainMenu.PosY 200 \n  MsgBoxMainMenu.TextZoom 1.000000 \n  MsgBoxMainMenu.RowHeight 35 \n  MsgBoxMainMenu.VerticalOffset 5 \n  MsgBoxMainMenu.HighlightYOffset 0 \n  MsgBoxSaveGameSelect.TextZoom 0.800000 \n}\n");
+        let ui = mc3_assets::tune::Tune::parse("type: a\nx {\n  Reset_Confirmation-Description.ScaleX 0.5 \n  Reset_Confirmation-Description.PosY 9 \n}\n");
+        let mut look = ConfirmLook::from_ui(&ui);
+        look.apply_record(&feview, 0);
+        assert_eq!((look.desc.y, look.desc.scale, look.list.zoom, look.list.row, look.list.vert_offset, look.list.highlight_y), (200.0, [1.0, 1.0], 1.0, 35.0, 5.0, 0.0));
+        assert_eq!(msg_box_record(6), 5);
+        look.apply_record(&feview, 6);
+        assert_eq!((look.desc.y, look.desc.scale, look.list.row), (0.0, [0.8, 0.8], 30.0));
+    }
 
     #[test]
     fn save_select() {

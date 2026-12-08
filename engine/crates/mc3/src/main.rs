@@ -5949,7 +5949,11 @@ impl Paused {
     /// MenuConfirm's activation (FUN_0034AAF0 → FUN_0033B580): the message box opens with `question`.
     fn open_confirm(&mut self, tune: &std::path::Path, lang: &'static str, action: pause::Action, question: &'static str) {
         let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, "reset_confirmation.ui")).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
-        let look = frontend::ConfirmLook::from_ui(&ui);
+        let mut look = frontend::ConfirmLook::from_ui(&ui);
+        // The main menu's background is 0 (`bg_main.swf`), whose switch applied FeView's `MsgBoxMainMenu`.
+        let feview = tune.join("ui").join("en").join("feview.mc3feview");
+        let feview = mc3_assets::tune::Tune::load(feview).map_err(|e| log::warn!("message box: {e:#}")).unwrap_or_default();
+        look.apply_record(&feview, 0);
         let (items, selected) = frontend::confirm_items();
         let mut menu = pause::PauseMenu::new(look.list, items);
         menu.selected = selected;

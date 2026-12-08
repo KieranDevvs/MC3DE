@@ -237,6 +237,14 @@ ported. `mc3 <scene> --name-keyboard TEXT --shot x.png` renders it; the look has
   138 wide centred). Its update FUN_003657D0 in the front end moves the list to the description's y + the text's
   height (text vt+0xC8) and sets the list's +0x431 (the movie feed's message-box `offSetY`); in a race it feeds
   `offSetX` / `offSetY` / `highlightOffsetY` 87 / `targetMenuHeight` / `targetMenuWidth` 640 to the pause movie.
+  Each front-end background switch (FUN_00322350 / FUN_00322308 → FUN_00323908, while the box exists; it is built in
+  the front end's constructor FUN_00341DA8) applies FeView's record for the background (FeView +0x820 + 4 · bg,
+  bg 6 storing 5; records `Msg Box Main Menu`, `Arcade`, `Career`, `Options`, `Networking`, `Save Game Select`,
+  `Title Screen`, `Language Select`, FUN_003665E0 defaults PosY 0, TextZoom 1, RowHeight 30, VerticalOffset 0,
+  HighlightYOffset 0) with FUN_00366248: PosY → the description's y, TextZoom → the description's scale and the
+  list's zoom, RowHeight → list +0x60, VerticalOffset → the text columns' OffsetY (FUN_0033FCD8), HighlightYOffset
+  → +0x42E. The keys are `MsgBox<Name>.<field>` in `feview.mc3feview` (FUN_00366630); the main menu's is PosY 200,
+  TextZoom 1, RowHeight 35, VerticalOffset 5. So the init's 0.8 and the tune's ScaleX are both replaced.
   Events (FUN_00365AC0): cross and start send the selected item's value (0x4001E71C), triangle the first item whose
   value is 2 or 8 (FUN_003663C0). MenuConfirm's FUN_0034AC50 then answers: 1 / 4 → FUN_0033BAF0, 2 / 8 →
   FUN_0033BA88 (back to the screen that asked, FUN_0033A270(0)). Yes to 0x26 releases the save select's profile object (+0xB0 +0x12C, FUN_00577980),

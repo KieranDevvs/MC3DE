@@ -917,13 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-88 MenuConfirm's message box description scale (`frontend::ConfirmLook`, U-03): drawn at the tune's
-      ScaleX / ScaleY 1.0. FUN_00365070 (the box's init vt+0x98, run by FUN_0041FA18) sets the widget scale +0xE8 /
-      +0xEC to 0.8 (FUN_004249E8), and the widget's tune load (vt+0x88 FUN_00424AD0) writes the same fields from
-      `ScaleX` / `ScaleY`; which runs last for this widget is not traced (the tune walk is a container's vt+0x88,
-      FUN_00422D00). Traced 2026-12-08: the text colour is `BlendColor` (widget +0x60, copied to the text box each
-      update by FUN_00424650), and the list's y uses the text height FUN_0041F3F8 measures (FUN_002BC8A0, wrapped at
-      BBoxWidth − 1, at the widget scale), as the engine does; compare the scale in PCSX2
+- [x] GU-88 MenuConfirm's message box description scale (`frontend::ConfirmLook`, U-03; closed 2026-12-08): the
+      front-end background switch (FUN_00323908 → FUN_00366248) applies FeView's `MsgBox<Name>` record after the box's
+      init (0.8) and tune (ScaleX): TextZoom sets the description's scale and the list's zoom, with PosY, RowHeight,
+      VerticalOffset and HighlightYOffset; the main menu's (`MsgBoxMainMenu`) is applied, `ConfirmLook::apply_record`
 - [x] GU-87 Arcade help button (`update_arcade`, U-03; closed 2026-12-08): each menu sets its own pad reader's
       slots (FUN_00421318 on its hudKeyboardInput, menu +0x50); MenuArcade's (FUN_0033C918) puts slot 8 on select
       (0x100) and registers −0x3FFFF416, so the help is on select as the engine has it (MenuSimple's FUN_0037FD78 and
