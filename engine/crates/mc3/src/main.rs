@@ -1209,6 +1209,13 @@ const TIMES: [&str; 3] = ["dawn", "dusk", "midnight"];
 const WEATHERS: [&str; 3] = ["clear", "cloudy", "rainy"];
 
 impl Game {
+    /// MenuModeSelect's item conditions (FUN_00353FC0): no network adapter (M-03), and the garage's car count
+    /// DAT_006E08FC from the loaded save (capped at the 30 slots, as `Save::garage` loads it).
+    fn main_menu_context(&self) -> frontend::MainMenuContext {
+        let garage_cars = self.save.as_ref().map_or(0, |s| s.garage.len().min(crate::garage::GARAGE_SLOTS));
+        frontend::MainMenuContext { network: false, garage_cars }
+    }
+
     /// A matched cheat code's effects (FUN_0034A4B0's branches, cheats.md), with a note for the ones the engine does
     /// not show yet.
     fn apply_cheat(&mut self, c: cheats::Cheat) -> Option<&'static str> {
@@ -5275,7 +5282,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let mut menu = if args.save_select {
             Paused::save_select(std::path::Path::new(&tune), args.settings.lang(), &save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default())
         } else {
-            Paused::main_menu(std::path::Path::new(&tune), args.settings.lang(), &frontend::MainMenuContext::default())
+            Paused::main_menu(std::path::Path::new(&tune), args.settings.lang(), &game.main_menu_context())
         };
         for _ in 0..args.menu_select {
             menu.menu.down();
@@ -8434,7 +8441,7 @@ impl App {
                 let tune = std::path::Path::new(&tune);
                 if let Some(m) = &mut t.menu {
                     let selected = m.menu.selected;
-                    *m = Paused::main_menu(tune, lang, &frontend::MainMenuContext::default());
+                    *m = Paused::main_menu(tune, lang, &self.game.main_menu_context());
                     for _ in 0..selected {
                         m.menu.down();
                     }
@@ -8458,7 +8465,7 @@ impl App {
     fn open_main_menu(&mut self) {
         let Some(tune) = self.game.tune_dir.clone() else { return };
         if let Some(t) = &mut self.title {
-            t.menu = Some(Paused::main_menu(std::path::Path::new(&tune), self.args.settings.lang(), &frontend::MainMenuContext::default()));
+            t.menu = Some(Paused::main_menu(std::path::Path::new(&tune), self.args.settings.lang(), &self.game.main_menu_context()));
         }
         self.load_pause_font();
     }

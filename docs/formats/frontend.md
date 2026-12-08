@@ -269,7 +269,8 @@ ported. `mc3 <scene> --name-keyboard TEXT --shot x.png` renders it; the look has
   clears DAT_006144F5 and goes back to the title (FUN_0033A270(0x29)); 9 runs MenuPause FUN_00358318, 0x0C
   MenuModeSelect FUN_00353F38.
 
-Ported (`frontend`, 2026-12-08): the items (network hidden, the garage entry with garage cars), the layout, the
+Ported (`frontend`, 2026-12-08): the items (network hidden, the garage entry when the loaded save's garage has
+cars, `Game::main_menu_context`), the layout, the
 `bg_main.swf` feed, and start on the title screen opening the save game select (below; straight to the main menu
 when `--profile` chose the save already).
 Quit Game, Race Editor and Garage open MenuConfirm's box (`frontend::ConfirmLook`, `Paused::open_confirm`; `mc3

@@ -2526,7 +2526,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       from G-12: the options screen's `CM_Cheat_Codes` entry (ported 2026-12-08 as MenuCheats, S-04; the console's
       `cheat <code>` stays)
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
-      layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); Career / Tokyo
+      layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); `SD_Garage` shows
+      with the loaded save's garage cars (DAT_006E08FC, `Game::main_menu_context`; its confirm's yes is not ported); Career / Tokyo
       open MenuCareer and Arcade MenuArcade, Options MenuGeneral (screen 7, `frontend::options_items`; its linked
       screens are S-04's, all ported 2026-12-08); MenuConfirm
       (screen 6) and its message box ported (Quit Game's yes returns to the title; GU-88); MenuArcade (0x19) traced and ported,
