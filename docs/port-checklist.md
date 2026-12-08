@@ -934,6 +934,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
+- [ ] GU-98 The race end's finishing grid settle (G-04; opened 2026-12-08): FUN_003DD5F0 (race state 9) resets each
+      racer onto its `FinishingGrid` place (ported, `Game::place_on_finishing_grid`), then re-applies the vehicle's
+      held powerup (FUN_002DB538 with vehicle +0x44 +0x3C) and runs 60 world steps (FUN_004F2630 on DAT_0070E518 and
+      each car's FUN_002C3338) inside the same frame. The port skips the powerup (powerup pickups are not ported)
+      and lets the cars settle over the following frames. Replace by tracing FUN_004F2630 / FUN_002C3338's step
+      length and running the settle.
 - [x] GU-97 The results screen's look and pause key (G-04; opened 2026-12-08, closed 2026-12-08): the rows go to
       `ResultsList` (front end +0xEC, FUN_00341DA8: 4 columns, 14 rows; FUN_0033C3F8 adds them, FUN_0033C458 sets
       column 2, FUN_0033C488 column 3), laid out by `resultslist.ui` (`ResultsList.PosX` 80, column 2 width 200
@@ -2503,8 +2509,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (event 5, state 10 with +0x26, then FUN_003DDBB8(5) and MenuCareer; live). State 9's enter is ported with the
       career's post-race rewards (FUN_003DD9B8: reward cars to the garage, `k$CE`; race.md "Race-over states"); its
       results screen (MenuResults, screen 3) opens at state 7 and its Accept moves checkpoint races on to state 8
-      (race.md "The results screen"; live with a forced finish). Open: state 9's outro
-      FUN_003DF7B0 (only checkpoint races have a `FinishingCutScene`) and screen 4 (MenuRewards), the
+      (race.md "The results screen"; live with a forced finish), and state 9 puts the racers on the `FinishingGrid`
+      (FUN_003DD5F0; live: 8 racers, the player at entry 0; GU-98). Open: state 9's outro
+      FUN_003DF7B0 (the `FinishingCutScene`s ship no `cast.ian`, so the game's load fails as the intros' do; its
+      resets of the traffic, peds and cops are open) and screen 4 (MenuRewards), the
       confirm's FUN_00357F08 event 3 (the pause's Look For Other Races, event 4, and Go to Garage, event 6,
       are ported; the root's teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the

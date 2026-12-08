@@ -363,6 +363,9 @@ pub struct Race {
     /// `CutSceneList`: the `CutScene` (intro) and `FinishingCutScene` (outro) nodes.
     pub intro: Option<CutSceneNode>,
     pub outro: Option<CutSceneNode>,
+    /// `FinishingGrid n { RacerData x y z dx dy dz … }` (FUN_003D9220, race +0x714 count / +0x718 entries): the racers'
+    /// places for the race end (FUN_003DD5F0), position and direction.
+    pub finishing_grid: Vec<(Vec3, Vec3)>,
     /// `NumPreRaceCameras`: the `CameraNode` (race +0x694) and `FinishingCameraNode` (+0x6D4, direction negated).
     pub pre_race_camera: Option<CameraNode>,
     pub finishing_camera: Option<CameraNode>,
@@ -602,6 +605,12 @@ impl Race {
     pub fn start(&self) -> Option<(Vec3, f32)> {
         self.player.map(|(p, d)| (p, (-d.x).atan2(-d.z)))
     }
+
+    /// FUN_003DD5F0's place for racer `i` on the `FinishingGrid`: the entry's position and the heading FUN_0023FB18
+    /// ("zxy") takes from the frame FUN_003D9220 builds (z = −direction, y up): atan2(−dx, −dz). None past the grid.
+    pub fn finish_spot(&self, i: usize) -> Option<(Vec3, f32)> {
+        self.finishing_grid.get(i).map(|&(p, d)| (p, (-d.x).atan2(-d.z)))
+    }
 }
 
 fn cutscene_node(n: &Node) -> CutSceneNode {
@@ -763,6 +772,18 @@ pub fn parse(text: &str) -> Result<Race> {
                     node.direction = -node.direction;
                     race.finishing_camera = Some(node);
                 }
+            }
+            "finishinggrid" => {
+                let count: usize = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
+                race.finishing_grid = n
+                    .children
+                    .iter()
+                    .filter(|c| c.key.eq_ignore_ascii_case("RacerData"))
+                    .map(|c| c.floats())
+                    .filter(|f| f.len() >= 6)
+                    .map(|f| (Vec3::new(f[0], f[1], f[2]), Vec3::new(f[3], f[4], f[5])))
+                    .take(count)
+                    .collect();
             }
             "cutscenelist" => {
                 for c in &n.children {
@@ -998,6 +1019,24 @@ Opponent
     }
 
     const SAMPLE: &str = "RaceType cp_ordered\nNumOfLaps 2 \nPlayerPosDir 1.0\t0.0\t2.0  -1.0\t0.0\t0.0 \nnumCheckpoints 1 \n\nCheckpoint 5 0 6  7.4  32.9  500.0  0.0  Arrow 4.0  0  Type Normal \nnumOpponents 1 \n\nOpponent\n{\n\tCarType vp_saleens7_04\n\tPosDir 3 0 4  0 0 1 \n\tRoute\n\t{\n\t\tnumWaypoints 0\n\t}\n}\nCutSceneList\n{\n\tnumCutSceneNodes 2\n\tCutScene 5\n\t{\n\t\tfilename 2 a_2c\n\t\tfilename 3 a_3c\n\t\tPos 10 0 0\n\t\tEndPos 5 0 0\n\t}\n\tFinishingCutScene 7\n\t{\n\t\tfilename 2 b\n\t\tPos 0 0 0\n\t\tEndPos 0 0 0\n\t}\n}\n";
+
+    #[test]
+    fn parses_the_finishing_grid() {
+        let r = parse("RaceType cp_ordered
+FinishingGrid 2
+{
+	RacerData -637.5	0.0	-952.0  0.0	0.0	-1.0 
+	RacerData 1 2 3  1 0 0 
+	RacerData 9 9 9  1 0 0 
+}
+").unwrap();
+        assert_eq!(r.finishing_grid.len(), 2);
+        let (p, h) = r.finish_spot(0).unwrap();
+        assert_eq!(p, Vec3::new(-637.5, 0.0, -952.0));
+        assert!(h.abs() < 1e-6, "{h}");
+        assert!((r.finish_spot(1).unwrap().1 + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!(r.finish_spot(2).is_none());
+    }
 
     #[test]
     fn parses_a_race() {

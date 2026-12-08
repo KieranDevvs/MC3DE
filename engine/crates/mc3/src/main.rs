@@ -1367,6 +1367,8 @@ struct Game {
     icon_model: Option<(Scene, Option<ModelId>)>,
     /// The race's props (`numBangers`, W-04) and their models per pack (`<scene>/props/<stem>_<pack>.glb`), placed.
     race_bangers: Vec<mc3_assets::race::Banger>,
+    /// The race's `FinishingGrid` places (race +0x714, `Race::finish_spot`): position and heading per racer.
+    finishing_grid: Vec<(Vec3, f32)>,
     banger_models: Vec<(Scene, Option<ModelId>)>,
     /// The race props' bodies (`props::Props` JSON layout) for `load_race_props`, and the bodies once made: their
     /// render instances are the banger model's `…#prop<u32::MAX>.<k>@…` parts.
@@ -1729,6 +1731,7 @@ impl Game {
             icon_params: icons::Params::default(),
             icon_model: None,
             race_bangers: Vec::new(),
+            finishing_grid: Vec::new(),
             banger_models: Vec::new(),
             race_body_json: None,
             race_props: None,
@@ -2073,6 +2076,7 @@ impl Game {
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.race_bangers = race.as_ref().map(|r| r.bangers.clone()).unwrap_or_default();
+            game.finishing_grid = race.as_ref().map(|r| (0..r.finishing_grid.len()).filter_map(|i| r.finish_spot(i)).collect()).unwrap_or_default();
             game.load_debris(&city, &time, &weather);
         }
         // The play state's enter FUN_001A5700 first starts the replay recorder, which reseeds the simulation stream
@@ -3206,6 +3210,34 @@ impl Game {
             .and_then(|d| mc3_assets::overlay::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
             .map(|t| mc3_assets::reset::parse(&t))
             .unwrap_or_default()
+    }
+
+    /// FUN_003DD5F0 (race state 9's enter): with a `FinishingGrid` every racer of the vehicle list (the player, then
+    /// the opponents that are not cops) up to the grid's count whose car is not in special mode 1 (car +0x15C bit 0,
+    /// never set in the port) gets the grid entry as its reset point (vehicle +0x20..+0x2C, heading from "zxy") and is
+    /// reset there (vt+0x24(1): FUN_0051B718 stores it as the car's respawn point +0x80 / +0x8C, FUN_002DCFD8 puts it
+    /// on the ground, the car reset moves the car), its nitro charges (car +0x180 +0x12) kept across the reset's
+    /// refill. Not ported (GU-98): the held powerup re-applied (FUN_002DB538 with vehicle +0x44 +0x3C) and the 60
+    /// world steps (FUN_004F2630 and each car's FUN_002C3338) that settle the cars within the same frame.
+    fn place_on_finishing_grid(&mut self) {
+        let Some(world) = &mut self.world else { return };
+        if self.finishing_grid.is_empty() {
+            return;
+        }
+        let cars = self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car));
+        let mut placed = 0;
+        for (car, &spot) in cars.zip(&self.finishing_grid) {
+            let charges = car.nitro.as_ref().map(|n| n.charges);
+            car.respawn = Some(spot);
+            car.reset(world);
+            if let (Some(n), Some(c)) = (&mut car.nitro, charges) {
+                n.charges = c;
+            }
+            placed += 1;
+        }
+        self.prev_pose = None;
+        self.accumulator = 0.0;
+        log::info!("race end: {placed} racers on the finishing grid");
     }
 
     /// Debug teleport (E-09): to the next `.reset` point of the city, or (`to_camera`) below the fly camera.
@@ -7662,6 +7694,10 @@ impl App {
         clock.state = 10;
         self.game.save_point = true;
         self.race_rewards();
+        // Offline with fewer than two local players: FUN_003DD5F0, then race vt+0xE0 and the outro FUN_003DF7B0.
+        if self.args.players < 2 {
+            self.game.place_on_finishing_grid();
+        }
     }
 
     /// FUN_003DD9B8 (career, outside the replay, once per race, +0x0F): the individual rewards unlocked since the

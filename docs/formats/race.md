@@ -1083,6 +1083,22 @@ Race state +0x32 is set at the race state's construction and FUN_003ED278 when D
 FUN_0035E4C0 can only hold in career, and FUN_0035E488 (session race type 0..3 or 16) rules it out for the types
 that reach state 9 on their own (state 7 → 8 for 1, 3, 16).
 
+**The finishing grid (FUN_003DD5F0, state 9).** With the race's `FinishingGrid` (FUN_003D9220: race +0x714 the
+count n from the header, +0x718 n entries of 0x30 bytes: row 0 = d × up, row 1 = up (0, 1, 0), row 2 = d =
+−direction, row 3 = the position, for each `RacerData x y z dx dy dz`; FUN_003E03C8(i) = entry i), for each vehicle i
+< min(n, vehicle count DAT_0070E584 +0x28) with a controller (+0x14) whose car's special-mode bit 0 (+0x15C) is
+clear: the vehicle's reset point +0x20..+0x2C is set to the entry's position and the "zxy" yaw (FUN_0023FB18:
+atan2(m[6], m[8]) = atan2(−dx, −dz)), the controller's +0x34 = 1, vt+0x24(1) resets it there (AI racers
+FUN_00402F08 → FUN_0051B790: FUN_0051B718 stores the point as the car's respawn +0x80 / +0x8C, FUN_002DCFD8 drops
+it onto the ground (ray y + 1 → y − 3, mask 0x800, ground-aligned), the controller's reset moves the car; then the
+driver state is cleared), with the nitro charges (car +0x180 +0x12) kept across the reset and the held powerup
+re-applied (FUN_002DB538(+0x44, its +0x3C, 0, 0)); the reset point is put back, car +8 +0x13C = 1, and the car goes
+to special mode 4 (FUN_002DD890) unless already. Then 60 times: the world step FUN_004F2630(DAT_0070E518) and each
+car's FUN_002C3338. Ported (`Race::finish_spot`, `Game::place_on_finishing_grid`): the placement with the charges
+kept; the powerup and the 60-step settle are GU-98. The outro FUN_003DF7B0 (race +0x70C, the `FinishingCutScene`
+picked for the racer count) plays nothing in the shipped data: no `*_eor_*` cutscene has a `cast.ian`, the only
+path FUN_0026CC48 loads (cutscenes.md).
+
 **The career's post-race rewards (FUN_003DD9B8).** The race set-up FUN_003DEAB8 (outside the replay) clears race
 +0x0D..+0x0F and calls FUN_004CECD0 on the prize object (root +0x14): FUN_004D7860 refreshes its reward states
 +0x6C (every unique (type, id) of the unlocking rules, `IsUnlocked(type, id, 1)`), FUN_004D77F0 copies them to
@@ -1098,7 +1114,7 @@ event: 0x2F with a performance reward, else 0x30 with parts, else 0x31 with pain
 Ported (`App::race_over_states`, `go_to_menus`, `career_menus`, `race_state_9`, `race_rewards`,
 `Career::snapshot_rewards` / `new_rewards`, `career::RewardItem`): states 8 → 9 → 10 → 11, state 9's rewards, state
 11's career update and leave, and the career's Go to Menus (live: CareerStart's race → save, result 5,
-MenuCareer). Not ported: FUN_003DD5F0 / vt+0xE0 (FUN_003DF2B8) and the outro FUN_003DF7B0 (only checkpoint races
+MenuCareer), FUN_003DD5F0 (the finishing grid, below). Not ported: vt+0xE0 (FUN_003DF2B8) and the outro FUN_003DF7B0 (only checkpoint races
 have a `FinishingCutScene`; checkpoint races reach state 9 through the results screen's Accept), front-end screen 4 (unreachable for
 the types that get here), the speech events (A-07), the front end's vt+0xD8 and the save message. The rewards are
 not seen live (no follow race reachable from the test profile).
