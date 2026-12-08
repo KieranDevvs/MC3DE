@@ -80,12 +80,17 @@ impl Root {
         self.city = if uid == 0 { 5 } else { kb.find(uid).map_or(5, |f| kb.rec(f).r.city as i32) };
     }
 
-    /// FUN_004C08D8 and FUN_004C08C8 (FUN_004C0898).
-    pub fn reset(&mut self) {
+    /// FUN_004C08D8: no state, city or uid, no movie.
+    pub fn clear(&mut self) {
         self.state = 0;
         self.set_city(5);
         self.uid = 0;
         self.movie.clear();
+    }
+
+    /// FUN_004C0898: cleared (FUN_004C08D8) and the holds released (FUN_004C08C8).
+    pub fn reset(&mut self) {
+        self.clear();
         self.hold = false;
         self.menu_hold = false;
     }
@@ -161,12 +166,21 @@ pub struct Car {
     pub motorcycle: bool,
 }
 
-/// What a task reads beyond the knowledge base.
-#[derive(Clone, Copy, Debug, Default)]
+/// What the career reads of the game beyond itself.
+#[derive(Clone, Copy, Debug)]
 pub struct World {
     pub car: Option<Car>,
+    /// The player's vehicle type (−1 none) and its performance setting, which FUN_004C3438 keys the fillers by.
+    pub vehicle: i32,
+    pub perf: i8,
     /// DAT_006E08FC: the cars in the player's garage (up to 30 slots of 0x104 bytes at DAT_006E0900).
     pub owned_cars: u8,
+}
+
+impl Default for World {
+    fn default() -> World {
+        World { car: None, vehicle: -1, perf: 0, owned_cars: 0 }
+    }
 }
 
 /// The data a task works on.

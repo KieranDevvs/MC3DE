@@ -1722,7 +1722,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       knowledge base's race records to feed it; the knowledge base, `kb`, and the flow, `flow`; the task manager, its
       scheduler, flow control, save / load and the task classes with the root's update, `taskmgr` (progress.md
       "Task manager"; the mediator's race setups the tasks ask for are `taskmgr::Effect::SetupRaces`, still to
-      run))
+      run); the root's reset, update, events, race booking and percentages, `career_root` (progress.md "Career
+      root"; `kSKL` not yet recorded))
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in

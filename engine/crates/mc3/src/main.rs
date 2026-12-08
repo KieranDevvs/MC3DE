@@ -66,6 +66,8 @@ mod stats;
 mod tasks;
 #[allow(dead_code)] // Run by the career root (X-13), which waits for the front end and the profile (X-15 / X-21).
 mod taskmgr;
+#[allow(dead_code)] // Driven by the front end (X-15) and the race session (G-04 / G-05).
+mod career_root;
 mod strings;
 mod controlmap;
 mod engine_sound;

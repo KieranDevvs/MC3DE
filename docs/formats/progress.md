@@ -292,6 +292,43 @@ states 1 and 6 the scheduler and the flow take run, the state's request is made 
 FUN_004C0200, 3 cruise FUN_004C0270, 4 race FUN_004C03B0, 5 movie FUN_004C0540, 6 the flow take, 7 garage
 FUN_004C05C8), the tasks step, and a change of control runs the update again.
 
+## Career root (DAT_00619E00, FUN_004BF5A0; ported, `career_root`)
+
+The root owns the knowledge base +0x0C (which owns the unlocker +0x0C and the task manager +0x10), the flow +0x10
+(dynamic difficulty +0x1C, side quests +0x20, fillers +0x24, conditions +0x28), the prize money +0x14 and the race
+mediator +0x18.
+
+- **Reset** (FUN_004BF768, a new career): +0x20 / +0x24 cleared, the state cleared (FUN_004C0898), the knowledge
+  base reset (FUN_004C6538, which also resets the unlocker FUN_004D4130 and the task manager FUN_004D2460), the flow
+  reset (FUN_004C3C60, with the conditions' FUN_004C13A8), the percentages +0x58..+0x60 zeroed, `kCAR` recorded,
+  and `kWIN`, `k2ND`, `k3RD`, `kTRS`, `k$CE`, `kTOU`, `k%AG`, `k%AF`, `k%AE` seeded (mode 4).
+- **Leaving for a front end** (FUN_004C00D0): the state kept in +0x24, then cleared (FUN_004C08D8).
+- **Events** (FUN_004BFD60, career mode only): the event is kept in +0x28. After a race, the first event adds the
+  race's score object's value (root +0x1C, set by FUN_004C01F8 from the race session; vt+0x38 after FUN_004CA9B8
+  gives it the event) to the current race's `RetryScore` (FUN_004C24D8). 5 → state 1, 6 → state 7; after a race
+  1..3 → state 4 with the current race, 0 / 4 → state 3 in the current city, the career changed; after a cruise
+  nothing; another state hangs. Then the task manager's event; after a race with event 0 the race is booked
+  (FUN_004C06B8) and the flow generates (FUN_004C3D48) unless +0x56 holds, and the conditions' advance is triggered;
+  the percentages are recomputed and `k%AG` / `k%AF` / `k%AE` (mode 2), `kCAR` and `kSKL` recorded.
+- **Race booked** (FUN_004C06B8): a hookman's race counts on its progress entry and beats the hookman at its race
+  count (FUN_004C8B18); a side-quest race is won (FUN_004D1010), a filler adds to its city's filler wins
+  (FUN_004C35F0); the record goes to the history as won (FUN_004C8478); a side quest's class's offered races lose
+  their setup (FUN_004D12F8).
+- **Race picked** (FUN_004C0010): state 4 with the uid, the career changed, the task manager's vt+0x34 fan-out (no
+  class implements it), `kCAR` / `kSKL`. **Movie over** (FUN_004C0078): the current city, state 3, the task
+  manager's movie-done fan-out.
+- **Cruise entry** (FUN_004C0270) past the state: at the first career order, or in Tokyo with no Tokyo progress, the
+  flow generates; the fillers follow the player's car (FUN_004C3438); the rewards walk (FUN_004CE620); the race
+  set-up block DAT_00619B14 (city, mode 4, racers 8; G-04); the conditions advance (FUN_004C14F8). **Race entry**
+  (FUN_004C03B0) past the state: the dynamic difficulty's setup when the record has none (FUN_004C1A38), the
+  mediator's setup (FUN_004C05E8), the race set-up block and the conditions' advance, the autocross slots
+  (FUN_004CD2B0).
+- **Percentages** (FUN_004C0C80). Career (FUN_004C0CF0): done = the first three cities' hookmen's races (all of a
+  beaten hookman's, else those won so far) + side-quest races won + 2 × retired `Tournament`s + 1 with `CareerStart`
+  done; total = all those hookman races + side-quest races + 2 × `Tournament` instances + 1. Tokyo (FUN_004C0F90):
+  min(Tokyo filler wins, `NumTokyoRaces`) + 2 × retired `TokyoTournament`s over `NumTokyoRaces` + 2 × instances.
+  +0x60 is the two combined. +0x58 / +0x5C are what the unlocker's percentage conditions read.
+
 ## Dynamic difficulty (ported, `dyndiff`)
 
 In career the race set-up runs the mediator's vt+0x34 after its tune load: `hookmen` FUN_003F6C10, `checkpoint`
