@@ -177,6 +177,36 @@ pub fn put_car_record(o: &mut [u8], vehicle: usize, r: &crate::garage::CarRecord
     }
 }
 
+/// What an options structure says of the profile: (profile, nickname, garage slots (TypeName, profile name), current
+/// slot, car records by vehicle index).
+pub struct ProfileParts {
+    pub profile: String,
+    pub nickname: String,
+    pub slots: Vec<(String, String)>,
+    pub current: u8,
+    pub cars: Vec<(usize, crate::garage::CarRecord)>,
+}
+
+/// The inverse of `put_profile` / `put_garage` / `put_car_record`.
+pub fn read_profile(o: &[u8]) -> ProfileParts {
+    let nick: Vec<u16> = (0..20).map(|i| u16::from_le_bytes([o[0x4F4 + 2 * i], o[0x4F5 + 2 * i]])).take_while(|&c| c != 0).collect();
+    let n = (o[0x564] as usize).min(30);
+    let slots = (0..n)
+        .map(|k| {
+            let c = &o[0x568 + k * 0x104..0x568 + (k + 1) * 0x104];
+            (read_str(&c[0xDF..0xF5]), read_str(&c[0xF5..0x102]))
+        })
+        .collect();
+    let cars = (0..VEHICLES)
+        .filter_map(|i| {
+            let b: &[u8; crate::garage::RECORD_SIZE] = o[0x845C + i * 0x1BC..0x845C + (i + 1) * 0x1BC].try_into().unwrap();
+            let r = crate::garage::CarRecord::from_bytes(b);
+            (r != crate::garage::CarRecord::default()).then_some((i, r))
+        })
+        .collect();
+    ProfileParts { profile: read_str(&o[0x2E8..0x2F1]), nickname: String::from_utf16_lossy(&nick), slots, current: o[0x565], cars }
+}
+
 fn read_str(b: &[u8]) -> String {
     String::from_utf8_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]).into_owned()
 }
@@ -291,6 +321,24 @@ mod tests {
         assert_eq!(o, &opts[..]);
         assert_eq!(&c[..4], b"XJ97");
         assert!(read_career_file(&f, s ^ 1 << 18).is_err());
+    }
+
+    #[test]
+    fn profile_parts_round_trip() {
+        let vehicles: Vec<String> = (0..94).map(|i| format!("vp_car_{i}")).collect();
+        let no_cfg = |_: &str| None;
+        let no_text = |_: &str| None;
+        let env = OptionsEnv { vehicles: &vehicles, carcfg: &no_cfg, map: [(0, 0); 40], text: &no_text, af4: 2, language: 0, c4a4: false, seed: 1 };
+        let mut o = default_options(&env);
+        put_profile(&mut o, "KID", "Kiddo");
+        let mut seed = 1;
+        put_garage(&mut o, &[(Some(3), None, "Mine".into()), (Some(7), None, "Two".into())], 1, &mut seed);
+        let r = crate::garage::CarRecord { spent: 500, perf_owned: 6 };
+        put_car_record(&mut o, 7, &r);
+        let p = read_profile(&o);
+        assert_eq!((p.profile.as_str(), p.nickname.as_str(), p.current), ("KID", "Kiddo", 1));
+        assert_eq!(p.slots, vec![("vp_car_3".to_string(), "Mine".to_string()), ("vp_car_7".to_string(), "Two".to_string())]);
+        assert_eq!(p.cars, vec![(7, r)]);
     }
 
     #[test]

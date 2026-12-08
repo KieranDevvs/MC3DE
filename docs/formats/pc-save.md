@@ -95,3 +95,14 @@ city bytes), `file01` (the default user races), `icon.sys` (`ps2save::icon_sys`)
 `psx2icon/iconview.psi`). The export picks English (language 0), DAT_0061C4A4 clear, the PAL region (DAT_00619AF4 =
 2) and `rand` seed 1 for the default plates; the game would use its boot values. The folder is the card's file
 layout; putting it on a `.ps2` card image is left to a card tool (or a PCSX2 folder memory card).
+
+## PS2 import
+
+`mc3 --import-ps2-save DIR` (main.rs `import_ps2_save`) reads a card save folder (`DIR` named `BESLES-53717<name>`,
+its career file named the same): the file must carry the data's stamp (the game refuses others with error −10); the
+options give the profile name (+0x2E8; the folder name without the prefix when empty), the nickname (+0x4F4), the
+garage slots (count +0x564, current +0x565, each slot's TypeName and profile name; the PC save keeps no slot
+configuration, so a slot's paint and parts are not imported) and the non-zero car records (+0x845C, by `vehicle.lst`
+index); the career stream is read through a new career (`Career::load_save`, the game's FUN_004BF990 order, which must
+use every byte) and stored as the profile's career fields with its statistics and money; the slot bytes 0x12928 /
+0x12929 give the percentage and city. The profile is written to the saves folder unless one of that name exists.

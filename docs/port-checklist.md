@@ -2865,7 +2865,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       profile name since the engine's files are named by profile, frontend.md "Save game select"); open: the garage
       save and the career's changed flag)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
-- [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
+- [x] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
+      (2026-12-08: `mc3 --import-ps2-save <BESLES-53717name folder>` reads the card's save folder: the stamp check,
+      the options' profile name, nickname, garage slots and car records, and the career stream through the career's
+      own load order (`Fields::from_stream`, every byte read), into a new PC profile (pc-save.md "PS2 import"; an
+      existing profile is not replaced). Decision: the container formats (`.ps2` card images, `.max`, `.psu`) are
+      third-party tool formats, not the game's; the folder is taken out of them with a card tool or a PCSX2 folder
+      memory card, so only the folder is read. Round-tripped with `--export-ps2-save`; no real PS2 save was available
+      (none on the PCSX2 cards).)
 - [x] S-03 Autosave and multiple slots
       (2026-12-08: multiple slots are the save game select's profiles (S-01); the race's save point writes
       the loaded save; the game options' `autosave_off` line sets the save manager's name to `startsaving`
