@@ -940,7 +940,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       y (FUN_0023E810's product order not traced; the same for an upright logo); the effect FUN_001D5410 waits for
       R-18 (resolved 2026-12-08: the career cruise takes its bangers, the logos among them, and its start from the
       city's first roam race through FUN_003DFA68, race.md "Career cruise: the hookman cars"; the set-up's empty
-      name is not read for session type 1). Not checked live.
+      name is not read for session type 1). Checked live 2026-12-08 (`--input-script "2:cruise:1"`, a fresh career):
+      the Atlanta cruise loads `atl_cruise_easy_cruise_race01`'s 12 bangers as 12 logo bodies and starts at its
+      `PlayerPosDir`; their collection is not yet driven live.
 - [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08; the front-end flags resolved 2026-12-08: the
       manager's +0x44 is the MenuRewards object, which FUN_00341DA8 builds only in career, and +0x21E is the pause
       request FUN_003458B0, which the port's no-screen test covers as its pause opens at once): the race stays frozen under the screen as under the

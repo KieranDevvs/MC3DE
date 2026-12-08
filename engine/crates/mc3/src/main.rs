@@ -9821,6 +9821,9 @@ enum ScriptEvent {
     Wheel(f32),
     /// `log`: the top list's selection and rows to the log.
     Log,
+    /// `cruise:<city>`: (a port test hook) the career loaded and its cruise (root state 3) started in the city
+    /// directly, without the career's own state.
+    Cruise(i32),
     /// `quit`.
     Quit,
 }
@@ -9897,6 +9900,7 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
                 out.push((t + hold.parse::<f32>()?, ScriptEvent::Pad(bit, false)));
             }
             "log" => out.push((t, ScriptEvent::Log)),
+            "cruise" => out.push((t, ScriptEvent::Cruise(arg.parse()?))),
             "quit" => out.push((t, ScriptEvent::Quit)),
             _ => anyhow::bail!("input script: unknown action {action:?}"),
         }
@@ -11272,6 +11276,13 @@ impl App {
     /// with `GoToGarage` / `GarageAtCareerStart` retired, FUN_003498C8) and the cop-car help box wait on C-01; the
     /// career is loaded from the profile's stream (`Save::career`) when it has one, and not yet written back.
     fn career_continue(&mut self, city: i32) {
+        self.career_load();
+        self.career_start(city);
+    }
+
+    /// The career (FUN_004BF990 at the first Continue): loaded once from the tunes, with the profile's career stream
+    /// when it has one.
+    fn career_load(&mut self) {
         if self.career.is_none() {
             let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
             match self.game.tune_dir.as_deref().map(|t| career_root::Career::load(std::path::Path::new(t), seed)) {
@@ -11295,6 +11306,9 @@ impl App {
                 None => log::warn!("career: no tune folder"),
             }
         }
+    }
+
+    fn career_start(&mut self, city: i32) {
         let cars = self.game.save.as_ref().map_or(0, |s| s.garage().slots.len());
         let started = self.career_call(|c| {
             c.world.owned_cars = cars.min(30) as u8;
@@ -11316,8 +11330,8 @@ impl App {
     /// (queued; its end is `career_movie_done`), 4 its race (`career_race`), 3 the cruise of its city
     /// (`career_cruise`), 1 the city menu: FUN_004C00D0's requests 8 and 0x16 (app state 7, FUN_001A5B08) enter the
     /// front end at DAT_00617984, which every path to state 1 sets to 2 (the garage's exit FUN_00332220, Go to Menus
-    /// FUN_0033BF48): MenuCareer (screen 0x1C, `open_career_menu`). The garage (7, request 0x12: app state 5,
-    /// FUN_001A6470 with DAT_00619B00 = 5) is not ported (C-01): the front end comes back.
+    /// FUN_0033BF48): MenuCareer (screen 0x1C, `open_career_menu`); 7 the garage (request 0x12: app state 5,
+    /// FUN_001A6470 with DAT_00619B00 = 5, `career_garage`).
     fn career_next(&mut self) {
         let Some(c) = &mut self.career else { return };
         let out = std::mem::take(&mut c.out);
@@ -11505,7 +11519,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.session_cops = 100;
         self.args.session_nitros = 100;
         self.args.career_cruise = true;
-        self.args.cruise_base = c.t.cruise_race(city as usize).map(str::to_string);
+        // The `.loc` name (`cruise\easy\…`) by its file, as `career_race` loads.
+        self.args.cruise_base = c.t.cruise_race(city as usize).map(|n| n.rsplit(['\\', '/']).next().unwrap_or(n).to_string());
         self.args.garage = false;
         self.args.hookman_cars = Some((c.kb.p.career_order, cruise::hookman_cars(&c.t, &c.kb, city as i8)));
         self.args.opponents = None;
@@ -11923,6 +11938,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         _ => 0.0,
                     };
                     log::info!("input script: title {} pause {} car {speed:.1} m/s menu {state:?}", self.title.is_some(), self.pause.is_some());
+                }
+                ScriptEvent::Cruise(city) => {
+                    self.career_load();
+                    self.title = None;
+                    self.career_cruise(city);
                 }
                 ScriptEvent::Quit => std::process::exit(0),
             }
