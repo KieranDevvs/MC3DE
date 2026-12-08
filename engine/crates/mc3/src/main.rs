@@ -10535,6 +10535,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     // The statistics and the play time are the career's (+0xAC8, DAT_00614438), not the race's.
                     let mut game = game;
                     self.game.flush_trips();
+                    // FUN_001A9780: each game state torn down for the load resets the career root (FUN_004C0898: its
+                    // state cleared, the holds released).
+                    if let Some(c) = &mut self.career {
+                        c.teardown();
+                    }
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;
                     game.career_session = self.career_session;
