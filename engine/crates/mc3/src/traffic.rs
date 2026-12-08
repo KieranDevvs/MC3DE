@@ -1682,6 +1682,20 @@ impl CityTraffic {
         self.road_occupied[road] -= len;
     }
 
+    /// FUN_0021DC60 (the race outro FUN_003DF7B0): every car in use (+0x108, +0xD0 = 1 or +0xF8) is despawned
+    /// (FUN_0021DB68; a physical car's body leaves with the next `pre_step`), the active count +0x80 = 0 (recounted
+    /// each frame) and the spawner walk +0xAC reset (FUN_00219658: cursor and pass 0, the window 3; FUN_002195D8
+    /// re-picks the areas' pools, which `pick_pool` does at each placement). The scan and its list are kept.
+    pub fn clear(&mut self) {
+        for i in 0..self.cars.len() {
+            if self.cars[i].active {
+                self.remove(i);
+            }
+        }
+        self.walk_cursor = 0;
+        self.walk_pass = 0;
+    }
+
     fn remove(&mut self, i: usize) {
         let e = self.cars[i].edge as usize;
         self.detach(i, e as u16);

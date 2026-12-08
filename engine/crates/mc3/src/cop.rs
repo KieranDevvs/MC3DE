@@ -997,6 +997,8 @@ pub struct CopAi {
     route: Option<(Route, i32)>,
     /// A behaviour whose enter waits for the first step (it needs the road graph and the car).
     pending: Option<u8>,
+    /// The `.rac` record's +9 is clear (`NonCompetitorAI` given): FUN_00402170 resets such cops.
+    pub non_competitor: bool,
 }
 
 impl CopAi {
@@ -1011,7 +1013,7 @@ impl CopAi {
     pub fn with_route(keys: CopKeys, enabled: bool, route: Option<(Route, i32)>) -> CopAi {
         let walk = route.clone().map(|(r, laps)| RouteWalk::new(r, laps));
         let (state, pending) = if enabled { (3, Some(4)) } else { (1, None) };
-        CopAi { keys, state, behaviour: 0, flags: 0, target: None, level: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0, chase_goal: None, enabled, walk, route, pending }
+        CopAi { keys, state, behaviour: 0, flags: 0, target: None, level: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0, chase_goal: None, enabled, walk, route, pending, non_competitor: false }
     }
 
     /// FUN_003FC380: a switch only when the behaviour changes; the new one's enter runs (5: the planner reset
@@ -1040,6 +1042,21 @@ impl CopAi {
             6 => self.lead = engage_lead(flags, if flags & 0x10 != 0 { rand01() } else { 0.0 }),
             _ => {}
         }
+    }
+
+    pub fn non_competitor(mut self, yes: bool) -> CopAi {
+        self.non_competitor = yes;
+        self
+    }
+
+    /// FUN_004111B0(…, 0), from FUN_00402170 (the pre-race camera start and the race outro FUN_003DF7B0) on cops
+    /// whose record +9 is clear: state 1 with behaviour 0, no target, the route walk reset (FUN_00407D80); racer
+    /// +0x72 (`enabled`) is kept.
+    pub fn reset_idle(&mut self) {
+        let mut fresh = CopAi::with_route(self.keys, false, self.route.clone());
+        fresh.enabled = self.enabled;
+        fresh.non_competitor = self.non_competitor;
+        *self = fresh;
     }
 
     /// Race trigger kind 16's prepare FUN_004113E0: state 0, behaviour 0 (a forced switch, FUN_003FC3D8; behaviour 0
@@ -1312,6 +1329,16 @@ impl CopAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outro_idles_an_enabled_cop() {
+        let mut ai = CopAi::with_route(CopKeys::default(), true, None).non_competitor(true);
+        assert_eq!((ai.state, ai.pending), (3, Some(4)));
+        ai.target = Some(TargetId::Player);
+        ai.reset_idle();
+        assert_eq!((ai.state, ai.behaviour, ai.pending, ai.target), (1, 0, None, None));
+        assert!(ai.enabled && ai.non_competitor);
+    }
 
     #[test]
     fn the_watch_sweeps_ahead_of_the_cop() {

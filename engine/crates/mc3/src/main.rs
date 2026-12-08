@@ -1404,6 +1404,9 @@ struct Game {
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
     cutscene: Option<cutscene::Cutscene>,
+    /// Race +0x70C / +0x6F4 / +0x700: the `FinishingCutScene` entry for the racer count (FUN_003D8A88), its
+    /// directory and placement; the outro FUN_003DF7B0 runs when there is one.
+    outro: Option<(std::path::PathBuf, Vec3, Vec3)>,
     /// The `--race` progress and its clock (DAT_00619DB8).
     race: Option<(race::RaceProgress, race::RaceClock)>,
     /// The race's pre-race camera (race +0x730) and its current view (position, rows).
@@ -1801,6 +1804,7 @@ impl Game {
             hud_color: [1.0; 4],
             car_paint: None,
             cutscene: None,
+            outro: None,
             race: None,
             pre_race_cam: None,
             pre_race_view: None,
@@ -1990,6 +1994,12 @@ impl Game {
                 }
                 None => log::info!("race: no intro cutscene for {racers} racers"),
             }
+        }
+        // The race parse picks the outro for the racer count too (race +0x70C), with or without a starter.
+        if let Some(race) = &race {
+            let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+            let racers = mc3_assets::race::racer_count(race, |c| classes.get(c).copied());
+            game.outro = race.outro.as_ref().and_then(|n| n.pick(racers)).map(|(name, pos, dir)| (tune_root.parent().unwrap_or(&tune_root).join("cutscene").join(name.to_ascii_lowercase()), pos, dir));
         }
         // The race state's clock: the pre-race lasts at least the intro cutscene (its camera frames / 30).
         let intro_length = game.cutscene.as_ref().map_or(0.0, |c| c.camera_length());
@@ -2658,7 +2668,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -3727,6 +3737,30 @@ impl Game {
     /// refill; then 60 world steps (FUN_004F2630), each followed by the vehicles' frame updates (FUN_002C3338), settle them
     /// within the frame (the port's step with its contact hooks alone, GU-98). Not ported (GU-98): the held powerup
     /// re-applied (FUN_002DB538 with vehicle +0x44 +0x3C).
+    /// FUN_003DF7B0, the race outro (with the cutscene manager DAT_00615BC8 and a `FinishingCutScene` picked): the
+    /// cutscene is placed at +0x6F4 / +0x700 and played (it fails to load in the shipped data, which has no outro
+    /// `cast.ian`), then the world is reset for it: the traffic cleared (FUN_0021DC60, `CityTraffic::clear`) and
+    /// the cops with `NonCompetitorAI` idle (FUN_00402170 → FUN_004111B0(…, 0)). Not ported: the racers' cutscene
+    /// hand-over FUN_003DF6D8(race, 0), the props' reset FUN_003920C8, DAT_006237B0's FUN_0038D330 and the peds'
+    /// FUN_0045E7C8 / FUN_0045EB20 (the port has no pedestrians).
+    fn race_outro(&mut self) {
+        let Some((dir, pos, heading)) = self.outro.clone() else { return };
+        match cutscene::Cutscene::load(&dir, false) {
+            Ok(mut cs) => {
+                cs.place(pos, heading);
+                log::info!("race outro cutscene {}", dir.display());
+                self.cutscene = Some(cs);
+            }
+            Err(e) => log::info!("race outro cutscene {}: not played ({e:#})", dir.display()),
+        }
+        if let Some(t) = &mut self.traffic {
+            t.clear();
+        }
+        for ai in self.opponents.iter_mut().filter(|o| o.cop).filter_map(|o| o.cop_ai.as_mut()).filter(|a| a.non_competitor) {
+            ai.reset_idle();
+        }
+    }
+
     fn place_on_finishing_grid(&mut self) {
         let Some(world) = &mut self.world else { return };
         if self.finishing_grid.is_empty() {
@@ -8748,6 +8782,7 @@ impl App {
         // Offline with fewer than two local players: FUN_003DD5F0, then race vt+0xE0 and the outro FUN_003DF7B0.
         if self.args.players < 2 {
             self.game.place_on_finishing_grid();
+            self.game.race_outro();
         }
         // FUN_0035E4C0: no screen up, career (race state +0x32), FUN_0035E488 clear (not the session types 0..3 /
         // 16), offline, not the replay; the manager's MenuRewards object +0x44 exists in career only, and the pause

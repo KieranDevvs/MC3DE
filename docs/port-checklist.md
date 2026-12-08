@@ -2608,9 +2608,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       frontend.md "Rewards screen": the summary with the race's title, place, prize and money, a page per reward
       found, each left with cross through the Flash key table, flash.md "Keys"; then state 10; GU-104; shot-checked
       both pages); state 6's enter pays the race's prize by place into the money with `k$CE` and writes the title
-      (FUN_003DD8A8, `Career::pay_race`, race.md "Race-over states"). Open: state 9's outro
-      FUN_003DF7B0 (the `FinishingCutScene`s ship no `cast.ian`, so the game's load fails as the intros' do; its
-      resets of the traffic, peds and cops are open) (the pause's Look For Other Races, event 4, Go to Garage, event
+      (FUN_003DD8A8, `Career::pay_race`, race.md "Race-over states"). State 9's outro
+      FUN_003DF7B0 is ported (`Game::race_outro`: the `FinishingCutScene` for the racer count is tried, failing as
+      the intros do without a `cast.ian`; the traffic cleared, FUN_0021DC60, and the `NonCompetitorAI` cops idled,
+      FUN_00402170; the props' FUN_003920C8, FUN_0038D330, the peds and the racers' hand-over FUN_003DF6D8 have no
+      port counterpart yet and are left out). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
       6, and Instant Replay's FUN_00357F08, event 3 with the replay itself on X-22, are ported, live; the root's
       teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the

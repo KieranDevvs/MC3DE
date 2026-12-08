@@ -1252,7 +1252,12 @@ Ported (`Race::finish_spot`, `Game::place_on_finishing_grid`): the placement wit
 settle, and the finish mode (the car reset FUN_002DC140 clears +0x15C and +0x17C; FUN_002DD890(car, 4) sets +0x17C =
 −1 when the steering input +0x6C < 0, else 1); the powerup is GU-98. The outro FUN_003DF7B0 (race +0x70C, the `FinishingCutScene`
 picked for the racer count) plays nothing in the shipped data: no `*_eor_*` cutscene has a `cast.ian`, the only
-path FUN_0026CC48 loads (cutscenes.md).
+path FUN_0026CC48 loads (cutscenes.md). The outro's resets still run whenever an entry was picked: the traffic is
+cleared (FUN_0021DC60: every car in use despawned, the spawner walk FUN_00219658 back to cursor and pass 0, the
+areas' pools re-picked by FUN_002195D8) and FUN_00402170 resets cops whose record +9 is clear (`NonCompetitorAI`)
+with FUN_004111B0(…, 0), state 1; also the props (FUN_003920C8), FUN_0038D330 and the peds. Ported
+(`Game::race_outro`, `CityTraffic::clear`, `CopAi::reset_idle`) except the props, FUN_0038D330, the peds and the
+racers' hand-over FUN_003DF6D8.
 
 **The career's post-race rewards (FUN_003DD9B8).** The race set-up FUN_003DEAB8 (outside the replay) clears race
 +0x0D..+0x0F and calls FUN_004CECD0 on the prize object (root +0x14): FUN_004D7860 refreshes its reward states
