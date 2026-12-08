@@ -2483,8 +2483,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       place of the save game select (screen 0x28, U-03 / S-01), 30 s idle replays `mc3intro`. `--flash bg_savegame
       --flash-global PressStart=…` renders it headless)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
-      Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that the screens set to 1 / 2 and
-      that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68);
+      Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that keeps frenzy / autocross out of Next Race, is set to 1 / 2 only on the
+      network paths (traced 2026-12-08: FUN_00371C78 = 1 and FUN_00371B98 = 2 in the network screens, FUN_00345198's
+      invite branch = 2 behind DAT_00614944, which only the invite handler FUN_0036CCD0 sets), so offline its static 0
+      is exact (frontend.md "Next Race"); set-up +0x38 is the online vehicle filter, unused offline (frontend.md);
       from G-12: the options screen's `CM_Cheat_Codes` entry (ported 2026-12-08 as MenuCheats, S-04; the console's
       `cheat <code>` stays)
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,

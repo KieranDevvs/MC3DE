@@ -700,7 +700,13 @@ items FUN_0034C6D0.
 
 - Activation: set-up +0x46 (Last Man Out) = 0; unless the screen before was 0x26 (FUN_0033C6F0) the lap choice
   (screen byte +0x120) = 0 and +0x121 = its laps. A type 10 set-up with screen +0x124 set becomes 15. FUN_0034DEA0
-  steps set-up +0x38 (mod 19) to a value FUN_00346218 accepts, both ways.
+  steps set-up +0x38 (mod 19) to a value FUN_00346218 accepts, both ways. +0x38 is the online vehicle filter:
+  FUN_00346218 accepts it when some vehicle (the table DAT_006E0170 that FUN_004D4638 allows, then the extra list
+  DAT_006E0900) passes FUN_00347AA8 with it (0 / −1 everything; 1 / 2 by vehicle +0xDE clear / set; 3..11 the
+  class tests FUN_004B21E0 / FUN_004B21F0 / FUN_004B2200 combined with +0xDE; 12..18 FUN_004B2138 / 2128 / 2148 /
+  2158 / 2168 / 2188 / 2178). Its only readers are online (traced 2026-12-08): the online items FUN_0034CAB8
+  (0x34CBF0: −1 becomes 0), the car filter FUN_00347530 (only when DAT_00619D5C +0x10 ≠ −1) and the host info
+  FUN_001B6F08 (byte +0x20). Offline it changes nothing, so the port keeps no value for it.
 - Items: battle types (FUN_004BDFD8: 10..15), 20 (0x14, paint) and 18 (frenzy) go to FUN_0034D4D8 (below); the
   rest run FUN_0033EB28 (also run by MenuArcade's cross FUN_0033E298; per-type
   set-up defaults: +0x34 = 1, +0x30 = 10, +0x24 = +0x28 = 0; tag 13: +0x1C = 1, +0x2C = 500, +0x34 = 0; 20: +0x34 = 0,
@@ -741,7 +747,8 @@ Ported (`frontend::RaceTypeOptions`, `frontend::BattleOptions`, 2026-12-08): the
 race with the lap override (`--laps`, applied to race +0x664), Last Man Out (`--last-man-out`, race.md "Last Man
 Out") and the limit +0x2C (`--point-limit`: frenzy's target, FUN_003F7640 copying session +0x2C to +0x13E4; 0 leaves
 only the clock, FUN_003F7FC0). Open: what the other battle options do in the race (the battle and paint race
-classes are not ported), the type 10 / 15 swap's effect on the loaded race, +0x38.
+classes are not ported) and the flag transfer swap's effect: types 10 and 15 build the same race class (FUN_003E0988,
+race.md "Race classes"), which reads the session type itself (G-02).
 
 ## Loading screens
 
@@ -853,7 +860,9 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   locations.md) is named and FUN_0033D6F8 walks on from it in steps of the argument, wrapping, until a record whose
   type +0x00 equals the set-up's (a `bomb_tag` (15) session looks for `capture_the_flag` (10), restored to 15 after),
   whose type FUN_0033D9A0 allows (not 1 `find_hook`, 2 `hookman_cruise`, 3 `follow` or 15; 18 `frenzy` and 21
-  `autocross` only while DAT_00617AE0, a front-end mode the front-end screens set to 1 / 2 (static 0), is 0), whose
+  `autocross` only while DAT_00617AE0 is 0: a front-end mode set to 1 by FUN_00371C78 and 2 by FUN_00371B98 (the
+  network screens) and FUN_00345198 (a network invite, DAT_00614944 from FUN_0036CCD0), cleared by FUN_0036D668 /
+  FUN_00372428 and the main menu's items; offline it stays 0), whose
   laps +0x10 == 1 matches the session race's for type 7 (sprint vs circuit), and that FUN_004D43B0 finds available
   (the career unlock test: always with the `roadtrip` cheat DAT_00619B1C, else FUN_004D42A8's city test and the
   race's career order +0x11 against the progress, cheats.md). When the walk comes back to its start that first
