@@ -227,13 +227,17 @@ impl ArcadeSetup {
     /// (FUN_0033DDA0), the race `CM_<loc name>` (FUN_0033DDE0; not for a cruise), the racers `CM_<n>_Players`
     /// (FUN_0033DF48); then one vehicle entry per player (FUN_0033E520, the label built from `Player0_Vehicle` and the
     /// garage car, not ported). All are value items.
-    pub fn items(&self, city_name: &str, race_name: &str, laps: i32) -> Vec<Item> {
+    /// `cars`: each player's car item label ([`car_label`]; offline, front-end mode 0, one per racer).
+    pub fn items(&self, city_name: &str, race_name: &str, laps: i32, cars: &[String]) -> Vec<Item> {
         let mut v = vec![Item { label: format!("CM_{city_name}").into(), action: Action::ArcadeCity, value: true }];
         v.push(Item { label: race_type_label(self.race_type, laps == 1).unwrap_or_default().into(), action: Action::ArcadeType, value: true });
         if self.race_type != 0 {
             v.push(Item { label: format!("CM_{race_name}").into(), action: Action::ArcadeRace, value: true });
         }
         v.push(Item { label: format!("CM_{}_Players", self.players).into(), action: Action::ArcadePlayers, value: true });
+        for (i, c) in cars.iter().enumerate().take(self.players.max(0) as usize) {
+            v.push(Item { label: c.clone().into(), action: Action::ArcadeCar(i), value: true });
+        }
         v
     }
 
@@ -533,6 +537,85 @@ impl BattleOptions {
     }
 }
 
+/// A player's car on the arcade screen (DAT_006F2CF0[player] flag, DAT_006F2CF2[player] index): a garage slot
+/// (flag 0, DAT_006E0900 records) or a showroom car (flag 1, DAT_006E2778 records, one per vehicle-list entry; the
+/// index is the vehicle's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CarChoice {
+    Garage(usize),
+    Showroom(usize),
+}
+
+/// What FUN_00348018 steps over: the garage slots' car names, the showroom order (position → vehicle,
+/// `career::showroom_order`) and which vehicles may be picked.
+pub struct CarLists<'a> {
+    pub garage: &'a [String],
+    pub order: &'a [usize],
+    pub unlocked: &'a dyn Fn(usize) -> bool,
+}
+
+impl CarLists<'_> {
+    /// FUN_00347AA8 with the arcade's filter (−1) and special editions allowed (1): any car not named `blank`.
+    fn garage_ok(&self, i: usize) -> bool {
+        !self.garage[i].eq_ignore_ascii_case("blank")
+    }
+
+    /// FUN_00347F10: the first allowed garage slot from `i` in steps of `dir`.
+    fn try_garage(&self, i: i32, dir: i32) -> Option<CarChoice> {
+        let mut i = i;
+        while 0 <= i && (i as usize) < self.garage.len() {
+            if self.garage_ok(i as usize) {
+                return Some(CarChoice::Garage(i as usize));
+            }
+            i += dir;
+        }
+        None
+    }
+
+    /// FUN_00347DE0: the first unlocked showroom car (FUN_004D4638) from position `p` in steps of `dir`.
+    fn try_showroom(&self, p: i32, dir: i32) -> Option<CarChoice> {
+        let mut p = p;
+        while 0 <= p && (p as usize) < self.order.len() {
+            let v = self.order[p as usize];
+            if (self.unlocked)(v) {
+                return Some(CarChoice::Showroom(v));
+            }
+            p += dir;
+        }
+        None
+    }
+
+    /// FUN_00348018(front end, 0, dir, −1, 1, player) from MenuArcade's car item (FUN_0033E520): from a garage
+    /// slot the next garage slot, then the showroom from its end in `dir`, then the garage from its end; from a
+    /// showroom car the next showroom position (vehicle +0x12), then the garage from its end, then the showroom
+    /// from its end. None keeps the car.
+    pub fn step(&self, cur: CarChoice, dir: i32) -> Option<CarChoice> {
+        let start = |n: usize| if dir < 0 { n as i32 - 1 } else { 0 };
+        match cur {
+            CarChoice::Garage(i) => self
+                .try_garage(i as i32 + dir, dir)
+                .or_else(|| self.try_showroom(start(self.order.len()), dir))
+                .or_else(|| self.try_garage(start(self.garage.len()), dir)),
+            CarChoice::Showroom(v) => {
+                let p = self.order.iter().position(|&x| x == v).map_or(-1, |p| p as i32);
+                self.try_showroom(p + dir, dir)
+                    .or_else(|| self.try_garage(start(self.garage.len()), dir))
+                    .or_else(|| self.try_showroom(start(self.order.len()), dir))
+            }
+        }
+    }
+}
+
+/// FUN_0033ECC0's car item label for player `i` (0-based): `Player0_Vehicle` (with i + 1) and the slot's profile
+/// name (+0xF5) for a garage car, `Showroom0_Vehicle` and `<vp>_short` (from +0xDF) for a showroom car, joined by
+/// `%s %s`.
+pub fn car_label(i: usize, car: CarChoice, garage_names: &[String], vehicles: &[String]) -> String {
+    match car {
+        CarChoice::Garage(s) => format!("Player0_Vehicle%{}|={}", i + 1, garage_names.get(s).map_or("", |n| n.as_str())),
+        CarChoice::Showroom(v) => format!("Showroom0_Vehicle%{}|{}_short", i + 1, vehicles.get(v).map_or("", |n| n.as_str())),
+    }
+}
+
 /// FUN_0034B980.
 pub fn time_label(t: i32) -> &'static str {
     match t {
@@ -582,6 +665,25 @@ mod tests {
 
     fn labels(c: &MainMenuContext) -> Vec<String> {
         main_menu_items(c).iter().map(|i| i.label.to_string()).collect()
+    }
+
+    #[test]
+    fn car_steps() {
+        let garage = vec!["vp_a".to_string(), "blank".to_string(), "vp_c".to_string()];
+        let order = vec![2, 0, 1, 3];
+        let unlocked = |v: usize| v != 1;
+        let l = CarLists { garage: &garage, order: &order, unlocked: &unlocked };
+        assert_eq!(l.step(CarChoice::Garage(0), 1), Some(CarChoice::Garage(2)));
+        assert_eq!(l.step(CarChoice::Garage(2), 1), Some(CarChoice::Showroom(2)));
+        assert_eq!(l.step(CarChoice::Showroom(2), 1), Some(CarChoice::Showroom(0)));
+        assert_eq!(l.step(CarChoice::Showroom(0), 1), Some(CarChoice::Showroom(3)));
+        assert_eq!(l.step(CarChoice::Showroom(3), 1), Some(CarChoice::Garage(0)));
+        assert_eq!(l.step(CarChoice::Garage(0), -1), Some(CarChoice::Showroom(3)));
+        assert_eq!(l.step(CarChoice::Showroom(2), -1), Some(CarChoice::Garage(2)));
+        let none: Vec<String> = Vec::new();
+        let l = CarLists { garage: &none, order: &order, unlocked: &unlocked };
+        assert_eq!(l.step(CarChoice::Showroom(3), 1), Some(CarChoice::Showroom(2)));
+        assert_eq!(car_label(0, CarChoice::Showroom(1), &none, &["a".into(), "vp_x".into()]), "Showroom0_Vehicle%1|vp_x_short");
     }
 
     #[test]
@@ -699,7 +801,7 @@ mod tests {
         assert_eq!(s.race, 1);
         s.step_city(&w, 1);
         assert_eq!(s.city, 0);
-        let labels: Vec<String> = s.items("sd", "x", 1).iter().map(|i| i.label.to_string()).collect();
+        let labels: Vec<String> = s.items("sd", "x", 1, &["car".to_string()]).iter().map(|i| i.label.to_string()).collect();
         assert_eq!(labels[0], "CM_sd");
     }
 

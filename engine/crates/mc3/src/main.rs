@@ -5157,6 +5157,14 @@ struct Arcade {
     battle: frontend::BattleOptions,
     /// MenuCustomRaceType's byte +0x124: flag transfer off (capture the flag as type 15), kept across visits.
     flag_transfer_off: bool,
+    /// The players' cars (DAT_006F2CF0 / F2) and what the car select steps over: the garage slots' cars and profile
+    /// names (empty: the engine loads no save, S-01), the vehicle names, the showroom order and the unlocks.
+    cars: Vec<frontend::CarChoice>,
+    garage: Vec<String>,
+    garage_names: Vec<String>,
+    vehicles: Vec<String>,
+    order: Vec<usize>,
+    car_unlocked: Vec<bool>,
 }
 
 /// The cities' `.loc` lists (game order: sd, atlanta, detroit, tokyo) with each race's (type, laps), and the
@@ -5219,7 +5227,34 @@ impl Arcade {
         setup.validate(&world);
         let title = game.strings.get("CM_Arcade").to_string();
         let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
-        let mut a = Arcade { screen, setup, world, custom: None, race_type: None, battle: frontend::BattleOptions::defaults(0), flag_transfer_off: false };
+        let (vehicles, order, car_unlocked) = match &game.career {
+            Some((t, u, p)) => (
+                t.vehicles.clone(),
+                career::showroom_order(&t.vehicle_recs.iter().map(|r| r.ui_order).collect::<Vec<_>>()),
+                (0..t.vehicles.len()).map(|v| career::vehicle_unlocked(u, p, v as i32)).collect(),
+            ),
+            None => (Vec::new(), Vec::new(), Vec::new()),
+        };
+        // The engine has no garage slots (no save game, S-01): the command line's car stands for the player's,
+        // as its showroom car; without one the first unlocked showroom car.
+        let current = args.car.as_deref().map(sound::vp_name).and_then(|vp| vehicles.iter().position(|v| v.eq_ignore_ascii_case(&vp)));
+        let first = order.iter().copied().find(|&v| car_unlocked.get(v).copied().unwrap_or(false));
+        let cars = current.or(first).map(frontend::CarChoice::Showroom).into_iter().collect();
+        let mut a = Arcade {
+            screen,
+            setup,
+            world,
+            custom: None,
+            race_type: None,
+            battle: frontend::BattleOptions::defaults(0),
+            flag_transfer_off: false,
+            cars,
+            garage: Vec::new(),
+            garage_names: Vec::new(),
+            vehicles,
+            order,
+            car_unlocked,
+        };
         a.rebuild();
         Ok(a)
     }
@@ -5232,7 +5267,10 @@ impl Arcade {
             (Some(_), Some(_)) if frontend::takes_battle_items(s.race_type) => self.battle.items(s.race_type),
             (Some(o), Some(t)) => t.items(s.race_type, laps, o.opponents),
             (Some(o), None) => o.items(s.race_type, s.city, None),
-            _ => s.items(career::CITIES[s.city], &name, laps),
+            _ => {
+                let cars: Vec<String> = self.cars.iter().enumerate().map(|(i, &c)| frontend::car_label(i, c, &self.garage_names, &self.vehicles)).collect();
+                s.items(career::CITIES[s.city], &name, laps, &cars)
+            }
         };
         let selected = self.screen.menu.selected.min(items.len().saturating_sub(1));
         let style = self.screen.menu.style;
@@ -5248,6 +5286,13 @@ impl Arcade {
             pause::Action::ArcadeRace => self.setup.step_race(&self.world, dir),
             // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
             pause::Action::ArcadePlayers => self.setup.players = 1,
+            pause::Action::ArcadeCar(i) => {
+                let unlocked = |v: usize| self.car_unlocked.get(v).copied().unwrap_or(false);
+                let lists = frontend::CarLists { garage: &self.garage, order: &self.order, unlocked: &unlocked };
+                if let Some(c) = self.cars.get(i).and_then(|&c| lists.step(c, dir)) {
+                    self.cars[i] = c;
+                }
+            }
             a => {
                 if let (Some(_), true) = (&self.race_type, frontend::takes_battle_items(self.setup.race_type)) {
                     let opponents = self.custom.map_or(0, |o| o.opponents);
@@ -5290,6 +5335,15 @@ impl Arcade {
         }
         self.screen.menu.selected = 0;
         self.rebuild();
+    }
+
+    /// Player 1's car model for the race (FUN_0033E298 copies the chosen record into the set-up): a showroom car's
+    /// `<vp>.glb` beside the scene.
+    fn car_path(&self, scene: &str) -> Option<String> {
+        let frontend::CarChoice::Showroom(v) = *self.cars.first()? else { return None };
+        let vp = self.vehicles.get(v)?;
+        let dir = std::path::Path::new(scene).parent()?;
+        Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
     }
 
     /// The lap override FUN_0034C870 puts in DAT_00619D84 (0 keeps the race's).
@@ -5620,10 +5674,16 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
     let mut sprites = Vec::new();
     // A `a|b` label is two strings joined by a space (`%s %s`, as FUN_0034BC10's opponent car); a `key%v` part is
     // the string with `v` in its `%s` (as FUN_0034CD68's `RO_Lap_Limit`).
-    // `v` may be `a~b` parts, each a number or a string id, joined by a space (`%d %s`, as RO_Time_Limit's minutes).
+    // `v` may be `a~b` parts, each a number or a string id, joined by a space (`%d %s`, as RO_Time_Limit's minutes);
+    // it fills the string's first `%s` or `%d`. A `=text` part is the text itself (a garage slot's profile name).
     let value = |v: &str| v.split('~').map(|p| if p.parse::<i32>().is_ok() { p.to_string() } else { strings.get(p).to_string() }).collect::<Vec<_>>().join(" ");
+    let fill = |t: &str, v: &str| match [t.find("%s"), t.find("%d")].into_iter().flatten().min() {
+        Some(i) => format!("{}{}{}", &t[..i], v, &t[i + 2..]),
+        None => t.to_string(),
+    };
     let part = |k: &str| match k.split_once('%') {
-        Some((k, v)) => strings.get(k).replacen("%s", &value(v), 1),
+        _ if k.starts_with('=') => k[1..].to_string(),
+        Some((k, v)) => fill(strings.get(k), &value(v)),
         None => strings.get(k).to_string(),
     };
     for r in menu.rows(|id| id.split('|').map(part).collect::<Vec<_>>().join(" "), |t, z| font.line_width(t, z)) {
@@ -6183,6 +6243,13 @@ impl App {
             log::info!("arcade: {race:?} ({scene}), laps {laps}");
             self.args.race = race;
             self.args.laps = Some(laps);
+            if let Some(car) = a.car_path(&scene) {
+                log::info!("arcade car {car}");
+                if self.args.collision.is_none() {
+                    self.args.collision = data::collision_for(&scene).filter(|c| std::path::Path::new(c).is_file());
+                }
+                self.args.car = Some(car);
+            }
             self.args.scene = scene;
             self.title = None;
             let mut l = Loading::start(&self.args, false, false);

@@ -147,6 +147,19 @@ their confirm question. `mc3 <scene> --main-menu --shot x.png` renders it.
   `HM_Ordered_Track`; a user race shows `GE_EXIT_TO_RE`), the race `CM_<race name>` (FUN_0033DDE0; not for a
   cruise), the racers `CM_<n>_Players` (FUN_0033DF48: offline 1 .. min(2, connected pads)), and per player a car
   entry (FUN_0033E520 → the car select FUN_00348018; label `Player0_Vehicle` / `Showroom0_Vehicle` with the car).
+- Car select (FUN_0033E520: player = the selected row − screen byte +0x130, the first car row): FUN_00348018(front
+  end, 0, dir, −1, 1, player) steps the player's car (DAT_006F2CF0[player]: 0 a garage slot DAT_006E0900 +
+  DAT_006F2CF2[player] · 0x104, count DAT_006E08FC, current DAT_006E08FD; 1 a showroom car DAT_006E2778, one carcfg
+  per vehicle-list entry, the career garage of customisation.md), then copies the chosen record into the set-up's
+  car config (+0x120 + player · 0x2C, FUN_004AE0A8). From a garage slot: the next allowed slot in dir
+  (FUN_00347F10), else the showroom from its end in dir (FUN_00347DE0), else the garage from its end. From a
+  showroom car: the next showroom position (the vehicle's +0x12) in dir, else the garage from its end, else the
+  showroom from its end. Showroom positions run over DAT_006E0178 (FUN_004B1D88: a vehicle's `UIOrder` is its
+  position, the others fill the free positions in `vehicle.lst` order). Allowed (FUN_00347AA8 with filter −1): the
+  name (+0xDF) is not `blank` (a special edition, vehicle +0x14, would be refused only with its last argument 0);
+  showroom cars also need FUN_004D4638 (unknown names pass; else DAT_00619B1E, the `VP` rules default on, or the
+  `VP_ARCADE` rules default off). The label (FUN_0033ECC0): `Player0_Vehicle` (`P%d Owned:`) with the slot's profile
+  name (+0xF5), or `Showroom0_Vehicle` (`P%d Stock:`) with `<+0xDF>_short`, joined by `%s %s`.
 - City (FUN_0033D9E8): (city + dir) mod 4 until a city with races that is unlocked (and, in a front-end mode other
   than 0, Tokyo only with set-up +0x3C == 1); on a change the type is stepped +1 then −1, the city's first race
   named and walked forward, stepping the type in dir until a race is found.
@@ -167,8 +180,10 @@ their confirm question. `mc3 <scene> --main-menu --shot x.png` renders it.
 
 Ported (`frontend::ArcadeSetup`, 2026-12-08): the set-up from the command line's race (or the scene's city), the
 activation checks, the city / type / race steps and the walk over the cities' `.loc` lists with the profile's
-unlocks, the items over `bg_arcade.swf`; cross loads the race behind the loading screen (MenuCustom, the car
-select and the help box are not ported). `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
+unlocks, the items over `bg_arcade.swf`; cross goes on to MenuCustom; the car select (`frontend::CarLists`,
+2026-12-08) over the showroom with the profile's unlocks (the engine has no garage slots without a save game, S-01:
+the command line's car stands for player 1's as a showroom car, else the first unlocked one), the chosen car's
+model loaded for the race. The help box is not ported. `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
 
 ## Race options (MenuCustom)
 

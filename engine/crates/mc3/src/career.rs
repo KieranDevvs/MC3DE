@@ -14,6 +14,7 @@ pub mod reward {
     ];
     pub const GENERIC: u32 = 0;
     pub const VP: u32 = 1;
+    pub const VP_ARCADE: u32 = 2;
     pub const VAI: u32 = 3;
     pub const H: u32 = 4;
     pub const C: u32 = 5;
@@ -189,7 +190,7 @@ impl HookRec {
 }
 
 /// A `vehicle.lst` record's career fields (FUN_004B22C8): `AiCORangeStart` +0x10 (s16, 0), `AiCORangeEnd` +0x0F
-/// (u8, 0xFF), `PerformanceBase` +0x15 and `PerformanceFull` +0x18 (acceleration, top speed, handling; value × 255).
+/// (u8, 0xFF), `UIOrder` +0x12 (s16, −1), `PerformanceBase` +0x15 and `PerformanceFull` +0x18 (acceleration, top speed, handling; value × 255).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VehicleRec {
     /// `Class` +0x08 (the 0x619A40 index, FUN_004B1430; −1 unknown).
@@ -198,6 +199,8 @@ pub struct VehicleRec {
     pub group: i32,
     pub co_start: i16,
     pub co_end: u8,
+    /// `UIOrder` +0x12 (−1 when absent): the car's place in the showroom order (FUN_004B1D88).
+    pub ui_order: i16,
     pub base: [u8; 3],
     pub full: [u8; 3],
 }
@@ -243,7 +246,7 @@ pub fn vehicle_recs(text: &str) -> Vec<VehicleRec> {
         match (parts.next(), parts.next()) {
             (Some("Vehicle"), None) => {
                 in_vehicle = true;
-                out.push(VehicleRec { class: -1, co_end: 0xFF, ..Default::default() });
+                out.push(VehicleRec { class: -1, co_end: 0xFF, ui_order: -1, ..Default::default() });
             }
             (Some("Manufacturer"), None) => in_vehicle = false,
             (Some("PerformanceBase"), None) if in_vehicle => block = Some(false),
@@ -255,6 +258,7 @@ pub fn vehicle_recs(text: &str) -> Vec<VehicleRec> {
                     ("Class", None) => r.class = Tables::class(v),
                     ("Group", None) => r.group = Tables::group(v).max(0),
                     ("AiCORangeStart", _) => r.co_start = atoi(v) as i16,
+                    ("UIOrder", None) => r.ui_order = atoi(v) as i16,
                     ("AiCORangeEnd", _) => r.co_end = atoi(v) as u8,
                     ("Acceleration" | "TopSpeed" | "Handling", Some(full)) => {
                         let i = ["Acceleration", "TopSpeed", "Handling"].iter().position(|x| *x == k).unwrap_or(0);
@@ -803,6 +807,37 @@ pub fn tokyo_progress(p: &Profile) -> i32 {
     p.filler_wins[3].min(n) * 100 / n
 }
 
+/// FUN_004D4638 → FUN_004D45C8: whether a car (vehicle index; unknown −1 passes) may be picked: DAT_00619B1E, its
+/// `VP` rules (FUN_004D4548, default on) or its `VP_ARCADE` rules (default off).
+pub fn vehicle_unlocked(u: &Unlocker, p: &Profile, vehicle: i32) -> bool {
+    p.all_vehicles || u.is_unlocked(p, Kind::Builtin(reward::VP), vehicle, true) || u.is_unlocked(p, Kind::Builtin(reward::VP_ARCADE), vehicle, false)
+}
+
+/// FUN_004B1D88: the showroom order DAT_006E0178 (position → vehicle index). A car with a `UIOrder` takes that
+/// position (two cars on one position hang the game: the later is skipped here); the rest fill the free positions
+/// in `vehicle.lst` order, each from where the last left off.
+pub fn showroom_order(ui_orders: &[i16]) -> Vec<usize> {
+    let n = ui_orders.len();
+    let mut order: Vec<Option<usize>> = vec![None; n];
+    for (i, &o) in ui_orders.iter().enumerate() {
+        if 0 <= o && (o as usize) < n && order[o as usize].is_none() {
+            order[o as usize] = Some(i);
+        }
+    }
+    let mut pos = 0;
+    for (i, &o) in ui_orders.iter().enumerate() {
+        if o < 0 {
+            while pos < n && order[pos].is_some() {
+                pos += 1;
+            }
+            if pos < n {
+                order[pos] = Some(i);
+            }
+        }
+    }
+    order.into_iter().flatten().collect()
+}
+
 /// FUN_004D42A8(city): whether a city is unlocked (the `roadtrip` cheat DAT_00619B1D passes all; else `C` for
 /// the city).
 pub fn city_unlocked(u: &Unlocker, p: &Profile, city: usize, roadtrip: bool) -> bool {
@@ -1122,6 +1157,7 @@ mod tests {
         p.hookmen_beaten[1][1] = true;
         p.career_order = 2;
         assert!(u.is_unlocked(&p, Kind::Builtin(reward::VP), 1, true));
+        assert_eq!(showroom_order(&[-1, 0, -1, 2, -1]), [1, 0, 3, 2, 4]);
         p.career_order = 0;
         assert!(!u.reward(&p, reward::NITRO));
     }
