@@ -962,6 +962,13 @@ then the restart FUN_00357E70) and FUN_00357D68 (event 4, FUN_004BFB88, FUN_004C
 item's FUN_00353F38 sends 6 and the Change Vehicle return FUN_00363878 2 (both with the update and the leave), and
 FUN_00358318 sends 5. Race state 11 runs the update and the leave once for the cruise types 1 / 3.
 
-Ported (`App::career_report`): the state-6 report with the player's won flag (`Game::player_won`, set at the finish
-from the won test) and the career Restart. The statistics, the score object, the race-over states 10 / 11 and the
-confirm / garage / Change Vehicle events are open (G-04).
+FUN_0033B580's questions for these choices: 0x14 `StartCruise_Warn` before race state 6, else `StartCruise`; 0x0C
+`PM_AreYouSureExitToGarage_Warn` before state 6 with the pause manager outside state 7, else
+`PM_AreYouSureExitToGarage`; 0x15 `PM_ShowReplayConfirm`. FUN_00353F38 first puts the root in its garage state
+(FUN_004C05C8); outside career it switches the pause manager to 0x12, and FUN_00357D68 runs the arcade's roam restart.
+
+Ported (`App::career_report`, `career_leave_race`): the state-6 report with the player's won flag
+(`Game::player_won`, set at the finish from the won test), the career Restart, and the pause's Look For Other Races
+(event 4) and Go to Garage (event 6) behind their questions. Live: Look For Other Races in CareerStart's race gives
+the race again (the task asks for it). The statistics, the score object, the race-over states 10 / 11, the Change
+Vehicle return and the non-career branches are open (G-04).

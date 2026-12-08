@@ -2478,8 +2478,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race +0x0D; the career marked changed), the career pause list is the career's (`Context::career`), and its
       Restart (FUN_00358088) reports 3, updates, leaves and reloads the race (live). Open: the race-over flow after
       the result (race states 10 / 11: the save, then FUN_004BFB88 + FUN_004C00D0 for the cruise types 1 / 3; the
-      confirm's FUN_00357D68 event 4 back to cruising and FUN_00357F08 event 3), FUN_003DDC70's statistics, the
-      score object (root +0x1C), `teardown` after races, the pause's Look For Other Races / Garage in career, the
+      confirm's FUN_00357F08 event 3), FUN_003DDC70's statistics, the score object (root +0x1C), `teardown` after
+      races (the pause's Look For Other Races, event 4, and Go to Garage, event 6, are ported), the
       session's cops / starter / nitro / autocross
       fields (the race still takes the arcade difficulty preset), the career loading screen, races picked while
       cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01), the save written back (S-01))

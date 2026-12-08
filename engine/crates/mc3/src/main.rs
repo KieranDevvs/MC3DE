@@ -7238,6 +7238,8 @@ impl App {
         log::info!("pause message box: {} to {:?}", if yes { "yes" } else { "no" }, c.action);
         if yes && c.action == pause::Action::Menus {
             self.go_to_menus();
+        } else if yes && matches!(c.action, pause::Action::LookForRacers | pause::Action::Garage) {
+            self.career_leave_race(c.action);
         } else if yes && c.action == pause::Action::TuneVehicle {
             self.open_ig_tune();
         } else if yes {
@@ -7342,9 +7344,39 @@ impl App {
                     p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::Menus, question);
                 }
             }
+            // FUN_0033B480(0x14) / (0x0C): MenuConfirm with FUN_0033B580's question.
+            Some(act @ (pause::Action::LookForRacers | pause::Action::Garage)) => {
+                let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+                let question = if act == pause::Action::Garage { frontend::garage_prompt(race_state) } else { frontend::cruise_prompt(race_state) };
+                if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
+                    p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), act, question);
+                }
+            }
             Some(a) => log::info!("pause: {a:?} is not ported yet"),
             None => {}
         }
+    }
+
+    /// FUN_0033BAF0's career answers: 0x14 → FUN_00357D68 (the event 4, back to cruising), 0x0C → FUN_00353F38 (the
+    /// root's garage state, FUN_004C05C8, then the event 6), each followed by the update and the leave
+    /// (`career_next`). Outside career they switch the pause manager (the arcade's roam restart, state 6; the front
+    /// end's garage, 0x12), not ported.
+    fn career_leave_race(&mut self, act: pause::Action) {
+        if !self.game.career_session {
+            log::info!("pause message box: {act:?} outside career is not ported yet");
+            return;
+        }
+        let Some(c) = &mut self.career else { return };
+        self.pause = None;
+        if act == pause::Action::Garage {
+            c.root.garage();
+            c.event(6, None);
+        } else {
+            c.event(4, None);
+        }
+        c.update();
+        c.leave();
+        self.career_next();
     }
 
     /// The race Next Race loads (`pause::next_race` over the city's `.loc` / `.locinf`) and the city variant of

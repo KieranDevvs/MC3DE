@@ -68,6 +68,18 @@ pub fn menus_prompt(race_type: usize, race_state: i32) -> &'static str {
     }
 }
 
+/// MenuConfirm's question for Look For Other Races (FUN_0033B580, choice 0x14): `StartCruise_Warn` while the race
+/// is not over (race state < 6), else `StartCruise`.
+pub fn cruise_prompt(race_state: i32) -> &'static str {
+    if race_state < 6 { "StartCruise_Warn" } else { "StartCruise" }
+}
+
+/// MenuConfirm's question for Go to Garage over the pause (FUN_0033B580, choice 0x0C, pause manager state 2):
+/// `PM_AreYouSureExitToGarage_Warn` while the race is not over (race state < 6), else `PM_AreYouSureExitToGarage`.
+pub fn garage_prompt(race_state: i32) -> &'static str {
+    if race_state < 6 { "PM_AreYouSureExitToGarage_Warn" } else { "PM_AreYouSureExitToGarage" }
+}
+
 /// The front end's message box (`Reset_Confirmation`, FUN_00364F50, front end +0x10C) as MenuConfirm (screen 6)
 /// opens it: the question in its description (`Reset_Confirmation-Description`, a text widget in `smallspace`,
 /// FUN_00365070) and a list (`Reset_Confirmation-ListMenu`) of `Yes` (4) and `No` (8), `No` selected
@@ -1714,6 +1726,8 @@ mod tests {
         assert_eq!(menus_prompt(7, 6), "PM_AreYouSureExitToMenus");
         assert_eq!(menus_prompt(1, 2), "PM_AreYouSureExitToMenus");
         assert_eq!(menus_prompt(3, 2), "PM_AreYouSureExitToMenus");
+        assert_eq!((cruise_prompt(4), cruise_prompt(6)), ("StartCruise_Warn", "StartCruise"));
+        assert_eq!((garage_prompt(5), garage_prompt(9)), ("PM_AreYouSureExitToGarage_Warn", "PM_AreYouSureExitToGarage"));
     }
 
     #[test]
