@@ -94,8 +94,12 @@ kits' 30 complete). A stat moves its fields by k = sum / 100 as stock + (max −
 
 The hydraulics (`H04`..`H28`) and the air suspension's `R00`, `R08`, `R10`, `R14` take the upgraded tune whole;
 the air suspension's `R04` / `R0C` are rebuilt as min(part +0x0C / +0x10 − r, r − (part +0x24 + part +0x30)) + the
-wheel's `SuspensionOffset`, with r half the tyre diameter (model +0x12D8 front / +0x12D0 rear) and part = car +8 →
-+0x314 (GU-85: the port keeps the stock values). Last, both wheels' `StaticFric` / `SlidingFric` are scaled by carcfg
+wheel's `SuspensionOffset` as the blend left it (the stock tune's: FUN_002E01F8 writes the carcfg ride height
+afterwards), with r half the tyre diameter (model +0x12D8 front / +0x12D0 rear) and part = car +8 → +0x314, the body
+geometry at pack root +0xA4 (tag 0x7A22F0, given to the model constructor FUN_002F6BF8 by FUN_004167C0 / FUN_0050C098;
+no registration found, exported by offset as `Geometry` `G0C`..`G30`; the 350Z: +0x0C 0.41, +0x10 0.48, +0x1C 0.13,
++0x20 0.11, +0x24 0.26, +0x30 0.01). The port does this in `CarSim::new`, which knows the diameters
+(`upgrade::air_depths`). Last, both wheels' `StaticFric` / `SlidingFric` are scaled by carcfg
 +0xD4 (front) / +0xD3 (rear) / 100 and Aero `AngCDamp[1]` / `AngVel2Damp[1]` by +0xD5 / 100; only the reset (100)
 and the carcfg copy write those bytes, so the scale is 1.
 

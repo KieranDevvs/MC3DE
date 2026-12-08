@@ -50,7 +50,7 @@ pub const GRIP: [i8; 3] = [100, 100, 100];
 
 /// FUN_002E2300 on the exported tune sets: `stock` with the upgraded fields lerped toward `max`. `levels` are the
 /// carcfg's level bytes +0x52..+0x5E (`garage::Upgrades::state`); `bike` is the model's wheel count +0x3814 = 2.
-/// The air suspension's `R04` / `R0C` are rebuilt from the car part's geometry here (GU-85: kept from stock).
+/// The air suspension's `R04` / `R0C` need the tyre diameters, so `CarSim::new` rebuilds them ([`air_depths`]).
 pub fn apply(stock: &Value, max: &Value, mods: &Mods, levels: &[u8], bike: bool, grip: [i8; 3]) -> Value {
     let lv = |a: usize, b: usize| levels.get(a..b).unwrap_or(&[]);
     let p = stats(&mods.power, lv(0, 7), 9);
@@ -163,6 +163,34 @@ pub fn apply(stock: &Value, max: &Value, mods: &Mods, levels: &[u8], bike: bool,
     out
 }
 
+/// The pack's body geometry (root +0xA4, tag 0x7A22F0; car model +0x314), exported by offset: its registration is
+/// not found. +0x0C / +0x10 front / rear and +0x24, +0x30 feed [`air_depths`]; +0x1C / +0x20 are the wheel-arch
+/// limits of FUN_00301398.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct Geometry {
+    #[serde(rename = "G0C", default)]
+    pub g0c: f32,
+    #[serde(rename = "G10", default)]
+    pub g10: f32,
+    #[serde(rename = "G24", default)]
+    pub g24: f32,
+    #[serde(rename = "G30", default)]
+    pub g30: f32,
+}
+
+/// FUN_002E2300's air-suspension depths (`R04` front, `R0C` rear): with r half the tyre diameter (model +0x12D8 front
+/// / +0x12D0 rear, the carcfg's), min(geometry +0x0C / +0x10 − r, r − (+0x24 + +0x30)) plus the wheel tune's
+/// `SuspensionOffset` as the blend left it (the stock tune's: the carcfg's ride height is written afterwards,
+/// FUN_002E01F8).
+pub fn air_depths(g: &Geometry, diameters: [f32; 2], offsets: [f32; 2]) -> [f32; 2] {
+    let depth = |top: f32, d: f32, off: f32| {
+        let r = d * 0.5;
+        let (a, b) = (top - r, r - (g.g24 + g.g30));
+        (if b < a { b } else { a }) + off
+    };
+    [depth(g.g0c, diameters[0], offsets[0]), depth(g.g10, diameters[1], offsets[1])]
+}
+
 /// a + (b − a)·k in f32 for numbers and element-wise for arrays.
 fn lerp_value(a: &Value, b: &Value, k: f32) -> Value {
     match (a, b) {
@@ -255,5 +283,13 @@ mod tests {
         let low = |x: &Value| x["Trans"]["Low"].as_f64().unwrap() as f32;
         assert_eq!(low(&o), low(&v["Stock"]) + (low(&v["Max"]) - low(&v["Stock"])) * 1.0);
         crate::carsim::tune::CarPhysics::load_upgraded(&path, &levels, false).unwrap();
+    }
+
+    #[test]
+    fn air_depths_take_the_tighter_limit() {
+        let g = Geometry { g0c: 0.41, g10: 0.48, g24: 0.26, g30: 0.01 };
+        // Front r 0.3: min(0.11, 0.03) + 0.05; rear r 0.35: min(0.13, 0.08) − 0.02.
+        let d = air_depths(&g, [0.6, 0.7], [0.05, -0.02]);
+        assert!((d[0] - 0.08).abs() < 1e-6 && (d[1] - 0.06).abs() < 1e-6, "{d:?}");
     }
 }

@@ -917,10 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-85 Air suspension depths of an upgraded car (`carsim::upgrade`, V-10): FUN_002E2300 rebuilds the
-      air-ride tune's `R04` / `R0C` from the car part's geometry (car +8 → +0x314: +0x0C / +0x10, +0x24, +0x30) and
-      the tyre radius; the part's fields are not mapped, so the port keeps the stock values. Only matters with the
-      air suspension (`HydraulicsState0`)
+- [x] GU-85 Air suspension depths of an upgraded car (`carsim::upgrade`, V-10; closed 2026-12-08): the car part at
+      car +8 → +0x314 is the pack root +0xA4 body geometry (tag 0x7A22F0, model constructor FUN_002F6BF8), now exported
+      by offset as `Geometry`; `CarSim::new` rebuilds `R04` / `R0C` from it, the carcfg tyre diameters and the stock
+      `SuspensionOffset` (`upgrade::air_depths`, vehicle-physics.md "Performance upgrades")
 - [x] GU-84 Race vehicle demand without the key (`career::race_rec`, X-13; closed 2026-12-08): the record
       constructor FUN_004B9A08 never writes +0x24..+0x26 and the heap fills new blocks with DAT_00618D38 =
       0xCDCDCDCD (FUN_003AFDF0 → FUN_0042E6A0); a PCSX2 read of all four cities' records (DAT_00619D4C) gave CD CD CD
@@ -2211,7 +2211,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_002E2300: the pack's `vehMods` rows (root +0xC8, now exported as `Mods`) turn the levels +0x52..+0x5E into
       per-stat percentages that lerp named stock / max tune fields (`carsim::upgrade`, `CarPhysics::load_upgraded`,
       vehicle-physics.md "Performance upgrades"); the player car loads its carcfg's levels. The earlier finding that
-      the levels had no physics reader is superseded (FUN_002E2300 reads them as blocks from +0x52). Open: GU-85)
+      the levels had no physics reader is superseded (FUN_002E2300 reads them as blocks from +0x52); GU-85 closed)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
       94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers

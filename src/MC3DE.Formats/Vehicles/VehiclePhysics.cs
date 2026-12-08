@@ -13,7 +13,7 @@ namespace MC3DE.Formats.Vehicles;
 public static class VehiclePhysics
 {
     public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178, DamageTag = 0x007A1AB8,
-        ModsTag = 0x007A2590;
+        ModsTag = 0x007A2590, GeometryTag = 0x007A22F0;
 
     /// <summary>vehMods row lists: (name, pointer offset, rows, row bytes): power 7 × 0x1E (exhaust, headers, intake,
     /// turbo, engine, computer, nitrous), transmission 2 × 0x14, chassis 2 × 0x20, brakes 1 × 0x10, tires 1 × 0x12.</summary>
@@ -196,6 +196,17 @@ public static class VehiclePhysics
         // vehDamage (pack root +0xA0): the collision damage accumulator's limits (damage.md "Collision damage").
         int dmg = Ptr(0xA0);
         if (IsTag(dmg, DamageTag)) result["Damage"] = Block(data, dmg, Damage);
+        // The body geometry (pack root +0xA4, tag 0x7A22F0; the car model keeps it at +0x314, FUN_002F6BF8): its
+        // registration is not found, so the floats go out by offset ("G0C" = +0x0C). Readers: the wheel-arch clearance
+        // FUN_00301398 (+0x1C front / +0x20 rear) and the upgraded air suspension's depths FUN_002E2300 (+0x0C front /
+        // +0x10 rear, +0x24, +0x30).
+        int geo = Ptr(0xA4);
+        if (IsTag(geo, GeometryTag))
+        {
+            var block = new Dictionary<string, object>();
+            for (int off = 0x0C; off <= 0x30; off += 4) block[$"G{off:X2}"] = F(data, geo + off);
+            result["Geometry"] = block;
+        }
         // vehMods (pack root +0xC8, tag 0x7A2590): the performance upgrades' per-part rows (FUN_0030D5C8..FUN_0030D9C0),
         // each a list of s16: +0x00 the category, +0x02 the level count, +0x04..+0x0A the percentage at levels 0..3
         // (`L1Percentage` +0x06, `L2Percentage` +0x08; defaults 0 / 50 / 100 / 100, FUN_0030C980), then the stat

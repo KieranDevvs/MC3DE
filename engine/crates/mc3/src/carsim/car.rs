@@ -174,7 +174,14 @@ impl CarSim {
         let base_com = tune.center_of_mass;
         let com_drop = match tune.carcfg_wheels.clone() {
             Some(s) => {
-                let (d, p) = s.apply(&mut tune, [front.first().map_or(-0.3, |m| 2.0 * m.y), rear.first().map_or(-0.3, |m| 2.0 * m.y)]);
+                let model_d = [front.first().map_or(-0.3, |m| 2.0 * m.y), rear.first().map_or(-0.3, |m| 2.0 * m.y)];
+                // FUN_002E2300 (a per-part tuned car) rebuilds the air suspension's depths before FUN_002E01F8 writes
+                // the ride heights.
+                if let (true, Some(g), Some(air)) = (tune.upgraded, tune.geometry.clone(), tune.air_ride.as_mut()) {
+                    let d = super::upgrade::air_depths(&g, s.diameters(model_d), [tune.wheel_front.suspension_offset, tune.wheel_back.suspension_offset]);
+                    (air.front_down, air.rear_down) = (d[0], d[1]);
+                }
+                let (d, p) = s.apply(&mut tune, model_d);
                 // FUN_002DFB60 / FUN_002DFCD8: the bound hull's bottom (cars; the port has no bikes).
                 let (wd8, wdc) = (tune.wd8, tune.wdc);
                 if let Some(b) = tune.bound.as_mut() {

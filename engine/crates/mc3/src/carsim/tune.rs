@@ -137,6 +137,13 @@ pub struct CarTune {
     /// The `.carcfg` wheel settings (FUN_002E01F8), applied by `CarSim::new` with the model's wheel heights.
     #[serde(skip)]
     pub carcfg_wheels: Option<super::carcfg::WheelSettings>,
+    /// The pack's body geometry (root +0xA4; set on the tune by [`CarPhysics::load_upgraded`]).
+    #[serde(default)]
+    pub geometry: Option<super::upgrade::Geometry>,
+    /// Tuned per part (carcfg +0xDD = −1): `CarSim::new` rebuilds the air suspension's depths
+    /// ([`super::upgrade::air_depths`]).
+    #[serde(skip)]
+    pub upgraded: bool,
     /// Wrapper fields by offset (names not registered): +0x94 / +0x98 / +0x9C speed-dependent steering (FUN_002DD710).
     #[serde(rename = "W94", default)]
     pub w94: f32,
@@ -300,8 +307,13 @@ impl CarPhysics {
         if let (Some(stock), Some(max), Some(mods)) = (v.get("Stock").cloned(), v.get("Max").cloned(), v.get("Mods").cloned()) {
             let mods: super::upgrade::Mods = serde_json::from_value(mods).with_context(|| format!("parsing {} Mods", path.display()))?;
             v["Stock"] = super::upgrade::apply(&stock, &max, &mods, levels, bike, super::upgrade::GRIP);
+            if let Some(g) = v.get("Geometry").cloned() {
+                v["Stock"]["Geometry"] = g;
+            }
         }
-        serde_json::from_value(v).with_context(|| format!("parsing {}", path.display()))
+        let mut p: CarPhysics = serde_json::from_value(v).with_context(|| format!("parsing {}", path.display()))?;
+        p.stock.upgraded = true;
+        Ok(p)
     }
 }
 
