@@ -1128,6 +1128,17 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
     screen, nothing while a help box hides the list.
   - The in-race pause list takes hover and the left click; a screen over it (Options and its sub-screens) also
     the right click and the value steps.
+  - A row the mouse picks pins the centred list's scroll (`PauseMenu::visible`, `pinned`): the game's list puts the
+    selection in its middle, which would move another row under a still cursor. The keys and the wheel unpin it.
+  - The wheel steps the selection: a line away from the user is up (0x1000), towards is down (0x4000), one a frame
+    (`App::take_wheel`; a touchpad's pixels count 40 to the line).
+- **Prompts.** The prompts stay the PS2 pad glyphs for every device: the game has no PC prompt set (its PC maps
+  are on the disc, but no keyboard glyphs, strings or front-end images for them), so the keyboard's keys for each
+  action are listed on the Keyboard Config screen instead.
+- **Scripted input.** `--input-script "secs:action[:arg];…"` replays key (`key:KeyJ`), text, click
+  (`click:left|right`), cursor (`move:x,y`, or `row:i[:l|r]` over a row of the top list), wheel and `log` / `quit`
+  events through the window's own handlers (`App::key_input`) from the app's start; with a windowed `--main-menu` the
+  game ends at the title. This drove the checks of the windowed menus (2026-12-08).
 - **PC options.** MenuGeneral's list ends with a port line, `PC Options` (screen 0xF0, unused by the game), opening
   a screen on MenuGameOptions' layout and movie with the `settings.json` options the game has no screen for:
   resolution (1280 x 720 .. 3840 x 2160, `frontend::RESOLUTIONS`), window mode, v-sync, MSAA, FXAA, render scale, PS2 look, draw distance, car detail distance, HUD aspect, mouse

@@ -379,12 +379,15 @@ pub struct PauseMenu {
     /// The list's +0x431: a message box's list (FUN_003657D0), whose movie `offSetY` is (y + `HilightYOffset`) ·
     /// 480 / 448 rather than y + `HilightYOffset` − 20.
     pub message_box: bool,
+    /// The first row shown while the mouse picked the selection (a port addition, U-09): the centred list would
+    /// otherwise scroll the hovered row to the middle and move another row under the cursor. Cleared by the keys.
+    pinned: Option<usize>,
 }
 
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None }
     }
 
     /// The rows replaced in place (the list rebuilt, as FUN_00383140), the selection kept within them.
@@ -392,6 +395,7 @@ impl PauseMenu {
         self.zoom.resize(items.len(), self.style.zoom);
         self.selected = self.selected.min(items.len().saturating_sub(1));
         self.items = items;
+        self.pinned = None;
     }
 
     /// The first selectable row (FUN_005880E0 at activation).
@@ -419,6 +423,9 @@ impl PauseMenu {
         if count <= n {
             return 0..count;
         }
+        if let Some(first) = self.pinned.filter(|&f| f + n <= count && (f..f + n).contains(&self.selected)) {
+            return first..first + n;
+        }
         let first = (self.selected as i32 - n as i32 / 2).clamp(0, (count - n) as i32) as usize;
         first..(first + n).min(count)
     }
@@ -426,6 +433,7 @@ impl PauseMenu {
     /// POPUP_UP / POPUP_DOWN: the centred list wraps (+0x376), so any non-empty list plays the move sound (a single
     /// item counts as moved, FUN_00589050).
     pub fn up(&mut self) {
+        self.pinned = None;
         if !self.items.is_empty() {
             queue_sound(SOUND_UP);
         }
@@ -457,6 +465,19 @@ impl PauseMenu {
         })
     }
 
+    /// The frame point (512 × 448 pixels) in the middle of row `i` (`side` −1 / 1: a quarter of the column width left /
+    /// right of its middle), the inverse of [`PauseMenu::row_at`], for scripted input (`--input-script`).
+    pub fn row_point(&self, i: usize, side: i32) -> Option<(f32, f32)> {
+        let s = &self.style;
+        let shown = self.visible();
+        if s.row <= 0.0 || !shown.contains(&i) {
+            return None;
+        }
+        let y = s.y + (i - shown.start) as f32 * s.row + s.vert_offset + s.row * 0.5;
+        let x = if s.width > 0.0 { s.x + s.width * (0.5 + 0.25 * side as f32) } else { crate::hud::FRAME_W * 0.5 };
+        Some((x, y))
+    }
+
     /// A left click's side on value row `i` (PC only; the PS2 has no pointer): −1 left of the text column's middle,
     /// 1 right of it, as POPUP_LEFT / POPUP_RIGHT; 0 for a row that is not a value row or a list without a column
     /// width.
@@ -474,12 +495,14 @@ impl PauseMenu {
             return;
         }
         queue_sound(if i < self.selected { SOUND_UP } else { SOUND_DOWN });
+        self.pinned = Some(self.visible().start);
         self.previous = self.selected;
         self.selected = i;
         self.move_start = Some(self.time);
     }
 
     pub fn down(&mut self) {
+        self.pinned = None;
         if !self.items.is_empty() {
             queue_sound(SOUND_DOWN);
         }
@@ -696,6 +719,23 @@ mod tests {
         assert_eq!((m.selected, m.previous), (2, 1));
         m.select(0);
         assert_eq!(m.selected, 2);
+    }
+
+    /// A row the mouse picks keeps the centred list where it was, so the cursor stays over that row; the keys
+    /// centre it again.
+    #[test]
+    fn mouse_pins_the_scroll() {
+        let item = || Item { label: "x".into(), value: false, action: Action::CtrlAction(0) };
+        // BoundingBoxHeight 280, RowHeight 23: (280 + 6) / 23 = 12 rows of 20.
+        let mut m = PauseMenu::new(style(), (0..20).map(|_| item()).collect());
+        assert_eq!(m.visible(), 0..12);
+        let (x, y) = m.row_point(10, 0).unwrap();
+        assert_eq!(m.row_at(x, y), Some(10));
+        m.select(10);
+        assert_eq!(m.visible(), 0..12);
+        assert_eq!(m.row_at(x, y), Some(10));
+        m.down();
+        assert_eq!((m.selected, m.visible()), (11, 5..17));
     }
 
     fn style() -> Style {

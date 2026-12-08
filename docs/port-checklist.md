@@ -2217,12 +2217,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Decision: the pad-to-player assignment follows the PS2's port order; the press-edge actions (shifts, camera,
       IN_ZONE, music) stay player 1's, CAM_UP excepted (the psx2 maps bind it to triangle, so the engine's old
       triangle debug reset is gone; R still resets). Rumble still drives only the first pad, I-04)
-- [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
+- [x] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
       - Pad: the traced pad word.
       - Keyboard: the game's PC map POPUP / PAUSE keys (`Input::menu_keys`; frontend.md "PC keyboard and mouse").
-      - Mouse: hover, left click and right click on the front end and the pause list.
-      - Open: button prompts per device. The game's prompts are the PS2 glyphs only; no keyboard glyph set has
-        been found in the data yet.
+      - Mouse: hover, left click, right click and the wheel on the front end and the pause list (U-09).
+      - Prompts (conservative decision, 2026-12-08): the PS2 pad glyphs for every device. The data has no PC prompt
+        set (the PC control maps only; no keyboard glyphs, strings or images), and inventing one would be a guess;
+        the keyboard's keys per action are shown on the Keyboard Config screen.
 
 ## 8. Vehicles and physics (`V`)
 
@@ -2593,9 +2594,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       frontend.md "Loading screens"); Restart / Next Race keep the generic one (type 0). Open: the career, garage
       and network screens (`loadscreen_career_*`, `loadscreen_garage_*`, `loading_network_*`), which wait on the
       front end / career (U-03, X-13))
-- [ ] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
+- [x] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
       - Mouse in menus: ported (2026-12-08; `mouse_menu`, `PauseMenu::row_at`; frontend.md "PC keyboard and mouse").
-        Hover selects, a left click is cross, a right click triangle. Not yet driven live.
+        Hover selects, a left click is cross, a right click triangle; a hover-picked row pins the
+        list's scroll, and the wheel steps the selection.
       - Value rows by mouse: a left click on a value row's left / right half steps it (`PauseMenu::click_side`).
       - PC options screen (2026-12-08): MenuGeneral's port line `PC Options` (screen 0xF0) with the graphics,
         HUD aspect, mouse steering and gearbox settings (frontend.md "PC keyboard and mouse"; applied at the next
@@ -2603,8 +2605,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - Keyboard rebinding (2026-12-08): MenuGeneral's port line `Keyboard Config` (screen 0xF1) on the controller
         screen's layout: `Load: PC Default`, then each PC map action with its keys; cross waits for a key (Escape
         cancels), square / Delete clears, triangle saves `key_bindings` (`App::update_key_config`).
-      - Open: a live run of the mouse and the keyboard screen in the windowed game (checked headless and by unit
-        tests only).
+      - Live check (2026-12-08): the windowed game driven by `--input-script` through the window's own handlers
+        (the user's desktop not touched): title → save select by keys, right click back, mouse into the main menu,
+        Options, PC Options (MSAA stepped by both halves), the wheel to Keyboard Config, a key captured and cleared,
+        and the race pause by hover and click. It found the centred list scrolling a hovered row away from the
+        cursor (fixed by the pin). OS-level input (a real mouse) is the same winit events.
 
 ## 14. Cameras, cutscenes and video (`K`)
 

@@ -116,7 +116,7 @@ use std::time::Instant;
 static BOOT: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 use vehicle::{Car, Controls, World};
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
@@ -183,6 +183,9 @@ struct Args {
     /// `--main-menu` (with --shot): the front end's main menu (MenuModeSelect on `bg_main.swf`) stepped --flash-frames
     /// times, `--menu-select N` moves the selection down N times first.
     main_menu: bool,
+    /// `--input-script "secs:action[:arg];…"`: scripted key / mouse events from the app's start through the window's
+    /// handlers, for checking the windowed game (`ScriptEvent`).
+    input_script: Vec<(f32, ScriptEvent)>,
     /// `--confirm` (with --main-menu): the selected item's MenuConfirm question over the menu (Quit Game with
     /// `--menu-select 5`).
     confirm: bool,
@@ -324,6 +327,7 @@ fn parse_args() -> Result<Args> {
         flash_frames: 60,
         pause: false,
         main_menu: false,
+        input_script: Vec::new(),
         confirm: false,
         options: false,
         audio_options: false,
@@ -478,6 +482,7 @@ fn parse_args() -> Result<Args> {
             "--rear-mirror" => out.settings.rear_mirror = value()?.parse().map_err(|e| anyhow::anyhow!("--rear-mirror: {e}"))?,
             "--overlay" => out.overlay = true,
             "--bench" => out.bench = value()?.parse()?,
+            "--input-script" => out.input_script = parse_input_script(&value()?)?,
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
             // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
             "--intro" => out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from)),
@@ -7236,6 +7241,7 @@ impl App {
         let mut pressed = (pad ^ self.menu_prev_pad) & pad;
         self.menu_prev_pad = pad;
         let (cursor, buttons) = self.menu_cursor();
+        pressed |= self.take_wheel();
         let clicked = buttons & !self.menu_prev_mouse;
         self.menu_prev_mouse = buttons;
         let moved = cursor != self.menu_cursor_at;
@@ -7653,6 +7659,80 @@ fn mouse_menu(menu: Option<&mut pause::PauseMenu>, cursor: Option<(f32, f32)>, m
     bits
 }
 
+/// One `--input-script` event.
+#[derive(Clone, Debug)]
+enum ScriptEvent {
+    /// `key:<KeyCode name>`: a press, then its release.
+    Key(KeyCode, bool),
+    /// `text:<chars>`: typed characters (the name keyboard).
+    Text(String),
+    /// `click:left|right|middle`: a mouse button press, then its release.
+    Button(u32, bool),
+    /// `move:x,y`: the cursor at the window fraction (x, y).
+    Move(f32, f32),
+    /// `row:i[:l|r]`: the cursor over row i of the top list (its left / right half for a value row).
+    Row(usize, i32),
+    /// `wheel:lines`: the mouse wheel turned (positive away from the user).
+    Wheel(f32),
+    /// `log`: the top list's selection and rows to the log.
+    Log,
+    /// `quit`.
+    Quit,
+}
+
+/// `secs:action[:arg]` entries separated by `;`; key and click entries add their release 0.1 s later.
+fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
+    let mut out = Vec::new();
+    for entry in text.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+        let mut parts = entry.splitn(3, ':');
+        let t: f32 = parts.next().unwrap_or("").parse().map_err(|_| anyhow::anyhow!("input script: bad time in {entry:?}"))?;
+        let action = parts.next().unwrap_or("");
+        let arg = parts.next().unwrap_or("");
+        match action {
+            "key" => {
+                let k = controlmap::key_by_name(arg).or_else(|| matches!(arg, "Escape" | "Delete" | "Enter").then(|| match arg {
+                    "Escape" => KeyCode::Escape,
+                    "Delete" => KeyCode::Delete,
+                    _ => KeyCode::Enter,
+                }));
+                let k = k.ok_or_else(|| anyhow::anyhow!("input script: unknown key {arg:?}"))?;
+                out.push((t, ScriptEvent::Key(k, true)));
+                out.push((t + 0.1, ScriptEvent::Key(k, false)));
+            }
+            "text" => out.push((t, ScriptEvent::Text(arg.to_string()))),
+            "click" => {
+                let bit = match arg {
+                    "left" | "" => 1,
+                    "right" => 2,
+                    "middle" => 4,
+                    _ => anyhow::bail!("input script: unknown button {arg:?}"),
+                };
+                out.push((t, ScriptEvent::Button(bit, true)));
+                out.push((t + 0.1, ScriptEvent::Button(bit, false)));
+            }
+            "move" => {
+                let (x, y) = arg.split_once(',').ok_or_else(|| anyhow::anyhow!("input script: move needs x,y"))?;
+                out.push((t, ScriptEvent::Move(x.trim().parse()?, y.trim().parse()?)));
+            }
+            "row" => {
+                let (i, side) = arg.split_once(':').unwrap_or((arg, ""));
+                let side = match side {
+                    "l" => -1,
+                    "r" => 1,
+                    _ => 0,
+                };
+                out.push((t, ScriptEvent::Row(i.parse()?, side)));
+            }
+            "wheel" => out.push((t, ScriptEvent::Wheel(arg.parse()?))),
+            "log" => out.push((t, ScriptEvent::Log)),
+            "quit" => out.push((t, ScriptEvent::Quit)),
+            _ => anyhow::bail!("input script: unknown action {action:?}"),
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(out)
+}
+
 /// The game's audio for the scene and car `args` name, with the settings' volumes and music channel; `loadscreen`
 /// plays a load-screen clip (loader at 0x1AC3D0), whose pick is seeded from the clock (the game's rand() seed has
 /// been advanced by many calls by then).
@@ -7828,6 +7908,10 @@ struct App {
     movie: Option<Playing>,
     /// Pad word last update and the keyboard's share of the skip input (FUN_00364A90).
     movie_prev_pad: u32,
+    /// Mouse-wheel lines not yet turned into menu steps (`App::take_wheel`).
+    wheel: f32,
+    /// When the app started (`--input-script` times).
+    script_start: Instant,
     /// The front end's music list is up (music events 2 / 3, FUN_001BE628 / FUN_001BE9A0).
     fe_music: bool,
     movie_keys: movie::SkipInput,
@@ -7967,6 +8051,7 @@ impl App {
     }
 
     fn update(&mut self) {
+        self.run_input_script();
         if self.movie_active() {
             // FUN_00364A90: the pad word against last update's, plus the keyboard (Enter = start, Space = cross).
             let pad = self.input.pad_buttons();
@@ -9012,6 +9097,185 @@ impl App {
         }
     }
 
+    /// One key event (the window's, or `--input-script`'s): `key` the physical key, `text` what it types. True when
+    /// the app should exit (Escape outside the front end).
+    fn key_input(&mut self, key: Option<KeyCode>, pressed: bool, repeat: bool, text: Option<&str>) -> bool {
+            // On the keyboard screen Delete is square (clear the action's keys).
+            if pressed
+                && key == Some(KeyCode::Delete)
+                && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_none()))
+            {
+                self.update_key_config(0x80, 0.0);
+                return false;
+            }
+            // The keyboard screen waiting for a key takes the next press.
+            if pressed
+                && !repeat
+                && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_some()))
+            {
+                if let Some(code) = key {
+                    self.key_config_capture(code);
+                }
+                return false;
+            }
+            // The name keyboard takes the keys while it is up: characters through its typed path (FUN_00583F10:
+            // Backspace 8, Enter 10, Escape 27), the arrows as up / down / left / right (hudKeyboardInput's
+            // PC keys DIK 0xC8 / 0xD0 / 0xCB / 0xCD, slots 4..7).
+            if pressed && self.title.as_ref().is_some_and(|t| t.kb.is_some()) {
+                let arrow = match key {
+                    Some(KeyCode::ArrowUp) => 0x1000,
+                    Some(KeyCode::ArrowDown) => 0x4000,
+                    Some(KeyCode::ArrowLeft) => 0x8000,
+                    Some(KeyCode::ArrowRight) => 0x2000,
+                    _ => 0,
+                };
+                if let Some(nk) = self.title.as_mut().and_then(|t| t.kb.as_mut()) {
+                    if arrow != 0 {
+                        nk.kb.pad(arrow);
+                    }
+                }
+                match key {
+                    Some(KeyCode::Backspace) => self.typed.push('\u{8}'),
+                    Some(KeyCode::Enter | KeyCode::NumpadEnter) => self.typed.push('\n'),
+                    Some(KeyCode::Escape) => self.typed.push('\u{1b}'),
+                    _ if arrow == 0 => self.typed.extend(text.unwrap_or("").chars().filter(|c| !c.is_control())),
+                    _ => {}
+                }
+                return false;
+            }
+            if let Some(code) = key {
+                let opening = code == KeyCode::Backquote && !repeat;
+                if self.movie.is_none() && pressed && (self.console.open || opening) {
+                    self.console_key(code, text);
+                    return false;
+                }
+                match pressed {
+                    _ if self.movie.is_some() => {
+                        // Mapped keys feed the movie skip test as pad changes (Input::movie_key: PAUSE = start,
+                        // POPUP_SELECT = cross, from pc_controls_keyboard_only.map).
+                        if let (false, Some(bits)) = (repeat, self.input.movie_key(code)) {
+                            self.movie_keys.changed = true;
+                            if pressed {
+                                self.movie_keys.pressed |= bits;
+                            }
+                        }
+                    }
+                    true => {
+                        // PAUSE toggles the pause menu; POPUP_UP / POPUP_DOWN / POPUP_SELECT / POPUP_BACK drive it
+                        // as the pad's bits (pause_press).
+                        if !repeat && self.loading.is_none() && self.title.is_none() {
+                            if self.input.bound("PAUSE", code) {
+                                self.toggle_pause();
+                            } else if self.pause.is_some() {
+                                let bits = [("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000)];
+                                let bit = bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
+                                self.pause_press(bit);
+                            }
+                        }
+                        match code {
+                            // On the front end Escape is a back key (Input::menu_keys).
+                            KeyCode::Escape if self.title.is_none() => return true,
+                            KeyCode::F3 if !repeat => self.overlay = !self.overlay,
+                            // Debug teleports (E-09): F5 cycles the car through the city's `.reset` points, F6 drops
+                            // it below the fly camera.
+                            KeyCode::F5 | KeyCode::F6 if !repeat => self.game.teleport(code == KeyCode::F6),
+                            KeyCode::KeyP => {
+                                let c = self.game.fly;
+                                println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
+                            }
+                            KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::KeyT | KeyCode::KeyY if !repeat => {
+                                if let (Some((c, t, w)), Some(g)) = (self.game.next_variant(code), &mut self.gfx) {
+                                    if let Err(e) = self.game.switch(&mut g.renderer, &g.device, &g.queue, &c, &t, &w) {
+                                        log::error!("switch failed: {e:#}");
+                                    }
+                                    self.last = Instant::now();
+                                }
+                            }
+                            KeyCode::KeyM if !repeat => {
+                                if let Some(s) = &mut self.sound {
+                                    s.next_track();
+                                }
+                            }
+                            KeyCode::KeyN if !repeat => {
+                                if let Some(s) = &mut self.sound {
+                                    s.toggle_music();
+                                }
+                            }
+                            KeyCode::F2 if self.game.chase.is_some() && !repeat => {
+                                self.game.use_chase = !self.game.use_chase;
+                                if !self.game.use_chase {
+                                    if let Some(chase) = &self.game.chase {
+                                        let d = chase.forward();
+                                        self.game.fly = FlyCamera { position: chase.render_position, yaw: (-d.x).atan2(-d.z), pitch: d.y.asin() };
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        self.keys.insert(code);
+                    }
+                    false => {
+                        self.keys.remove(&code);
+                    }
+                }
+            }
+        false
+    }
+
+    /// The `--input-script` events that are due (their releases follow 0.1 s later), through the window's handlers.
+    fn run_input_script(&mut self) {
+        let now = self.script_start.elapsed().as_secs_f32();
+        while self.args.input_script.first().is_some_and(|(t, _)| *t <= now) {
+            let (_, e) = self.args.input_script.remove(0);
+            log::info!("input script: {e:?}");
+            match e {
+                ScriptEvent::Key(code, pressed) => {
+                    if self.key_input(Some(code), pressed, false, None) {
+                        log::info!("input script: exit requested");
+                    }
+                }
+                ScriptEvent::Text(text) => self.typed.extend(text.chars()),
+                ScriptEvent::Button(bit, pressed) => {
+                    if pressed {
+                        self.input.mouse.buttons |= bit;
+                    } else {
+                        self.input.mouse.buttons &= !bit;
+                    }
+                }
+                ScriptEvent::Move(x, y) => {
+                    self.input.mouse.x = x;
+                    self.input.mouse.y = y;
+                }
+                ScriptEvent::Row(i, side) => {
+                    let point = self.script_menu().and_then(|m| m.row_point(i, side));
+                    match (point, self.gfx.as_ref()) {
+                        (Some((fx, fy)), Some(g)) => {
+                            let (w, h) = (g.config.width as f32, g.config.height as f32);
+                            let (x0, y0, rw, rh) = ui_rect(&self.args.settings, w, h);
+                            self.input.mouse.x = (fx / hud::FRAME_W * rw + x0) / w;
+                            self.input.mouse.y = (fy / hud::FRAME_H * rh + y0) / h;
+                        }
+                        _ => log::warn!("input script: no row {i} on the screen"),
+                    }
+                }
+                ScriptEvent::Wheel(lines) => self.wheel += lines,
+                ScriptEvent::Log => {
+                    let state = self.script_menu().map(|m| (m.selected, m.items.iter().map(|it| it.label.to_string()).collect::<Vec<_>>()));
+                    log::info!("input script: title {} pause {} menu {state:?}", self.title.is_some(), self.pause.is_some());
+                }
+                ScriptEvent::Quit => std::process::exit(0),
+            }
+        }
+    }
+
+    /// The list scripted row moves point at: the front end's top screen, else the race's pause list.
+    fn script_menu(&mut self) -> Option<&mut pause::PauseMenu> {
+        if let Some(t) = &mut self.title {
+            return title_menu(t);
+        }
+        self.pause.as_mut().map(|p| &mut p.menu)
+    }
+
     /// One title-screen update: the movie, start / cross (the engine has no save game select yet, U-03 / S-01, so they
     /// go straight into the loaded game), and the 30 s idle replay of `mc3intro` (the legal screen that follows it on
     /// the PS2 is not shown again: the world is already loaded).
@@ -9325,6 +9589,20 @@ impl App {
     }
 
     /// The cursor in 512 × 448 frame pixels (the UI rect the menus draw into) and the mouse button word.
+    /// The mouse wheel in the menus (a port addition, U-09): one whole line a frame as POPUP_UP (0x1000, wheel away)
+    /// or POPUP_DOWN (0x4000), which also scrolls a list the mouse pinned (`PauseMenu::visible`).
+    fn take_wheel(&mut self) -> u32 {
+        if 1.0 <= self.wheel {
+            self.wheel -= 1.0;
+            0x1000
+        } else if self.wheel <= -1.0 {
+            self.wheel += 1.0;
+            0x4000
+        } else {
+            0
+        }
+    }
+
     fn menu_cursor(&self) -> (Option<(f32, f32)>, u32) {
         let cursor = self.gfx.as_ref().map(|g| {
             let (w, h) = (g.config.width as f32, g.config.height as f32);
@@ -9338,11 +9616,13 @@ impl App {
         // The pad word, with the keyboard's menu keys through the PC map (Input::menu_keys).
         let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
         let (cursor, buttons) = self.menu_cursor();
+        let wheel = self.take_wheel();
         let Some(t) = &mut self.title else { return };
         let dt = t.last.elapsed().as_secs_f32().min(0.1);
         t.last = Instant::now();
         // A button held from the movies does not count until it is released (the first update only records it).
         let mut pressed = if t.prev_pad == u32::MAX { 0 } else { (pad ^ t.prev_pad) & pad };
+        pressed |= wheel;
         t.prev_pad = pad;
         let clicked = buttons & !t.prev_mouse;
         t.prev_mouse = buttons;
@@ -9671,124 +9951,12 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                // On the keyboard screen Delete is square (clear the action's keys).
-                if event.state == ElementState::Pressed
-                    && event.physical_key == PhysicalKey::Code(KeyCode::Delete)
-                    && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_none()))
-                {
-                    self.update_key_config(0x80, 0.0);
-                    return;
-                }
-                // The keyboard screen waiting for a key takes the next press.
-                if event.state == ElementState::Pressed
-                    && !event.repeat
-                    && self.title.as_ref().is_some_and(|t| t.keys_cfg.is_some_and(|(c, _)| c.is_some()))
-                {
-                    if let PhysicalKey::Code(code) = event.physical_key {
-                        self.key_config_capture(code);
-                    }
-                    return;
-                }
-                // The name keyboard takes the keys while it is up: characters through its typed path (FUN_00583F10:
-                // Backspace 8, Enter 10, Escape 27), the arrows as up / down / left / right (hudKeyboardInput's
-                // PC keys DIK 0xC8 / 0xD0 / 0xCB / 0xCD, slots 4..7).
-                if event.state == ElementState::Pressed && self.title.as_ref().is_some_and(|t| t.kb.is_some()) {
-                    let arrow = match event.physical_key {
-                        PhysicalKey::Code(KeyCode::ArrowUp) => 0x1000,
-                        PhysicalKey::Code(KeyCode::ArrowDown) => 0x4000,
-                        PhysicalKey::Code(KeyCode::ArrowLeft) => 0x8000,
-                        PhysicalKey::Code(KeyCode::ArrowRight) => 0x2000,
-                        _ => 0,
-                    };
-                    if let Some(nk) = self.title.as_mut().and_then(|t| t.kb.as_mut()) {
-                        if arrow != 0 {
-                            nk.kb.pad(arrow);
-                        }
-                    }
-                    match event.physical_key {
-                        PhysicalKey::Code(KeyCode::Backspace) => self.typed.push('\u{8}'),
-                        PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => self.typed.push('\n'),
-                        PhysicalKey::Code(KeyCode::Escape) => self.typed.push('\u{1b}'),
-                        _ if arrow == 0 => self.typed.extend(event.text.as_deref().unwrap_or("").chars().filter(|c| !c.is_control())),
-                        _ => {}
-                    }
-                    return;
-                }
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    let opening = code == KeyCode::Backquote && !event.repeat;
-                    if self.movie.is_none() && event.state == ElementState::Pressed && (self.console.open || opening) {
-                        self.console_key(code, event.text.as_deref());
-                        return;
-                    }
-                    match event.state {
-                        _ if self.movie.is_some() => {
-                            // Mapped keys feed the movie skip test as pad changes (Input::movie_key: PAUSE = start,
-                            // POPUP_SELECT = cross, from pc_controls_keyboard_only.map).
-                            if let (false, Some(bits)) = (event.repeat, self.input.movie_key(code)) {
-                                self.movie_keys.changed = true;
-                                if event.state == ElementState::Pressed {
-                                    self.movie_keys.pressed |= bits;
-                                }
-                            }
-                        }
-                        ElementState::Pressed => {
-                            // PAUSE toggles the pause menu; POPUP_UP / POPUP_DOWN / POPUP_SELECT / POPUP_BACK drive it
-                            // as the pad's bits (pause_press).
-                            if !event.repeat && self.loading.is_none() && self.title.is_none() {
-                                if self.input.bound("PAUSE", code) {
-                                    self.toggle_pause();
-                                } else if self.pause.is_some() {
-                                    let bits = [("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000)];
-                                    let bit = bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
-                                    self.pause_press(bit);
-                                }
-                            }
-                            match code {
-                                // On the front end Escape is a back key (Input::menu_keys).
-                                KeyCode::Escape if self.title.is_none() => event_loop.exit(),
-                                KeyCode::F3 if !event.repeat => self.overlay = !self.overlay,
-                                // Debug teleports (E-09): F5 cycles the car through the city's `.reset` points, F6 drops
-                                // it below the fly camera.
-                                KeyCode::F5 | KeyCode::F6 if !event.repeat => self.game.teleport(code == KeyCode::F6),
-                                KeyCode::KeyP => {
-                                    let c = self.game.fly;
-                                    println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
-                                }
-                                KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::KeyT | KeyCode::KeyY if !event.repeat => {
-                                    if let (Some((c, t, w)), Some(g)) = (self.game.next_variant(code), &mut self.gfx) {
-                                        if let Err(e) = self.game.switch(&mut g.renderer, &g.device, &g.queue, &c, &t, &w) {
-                                            log::error!("switch failed: {e:#}");
-                                        }
-                                        self.last = Instant::now();
-                                    }
-                                }
-                                KeyCode::KeyM if !event.repeat => {
-                                    if let Some(s) = &mut self.sound {
-                                        s.next_track();
-                                    }
-                                }
-                                KeyCode::KeyN if !event.repeat => {
-                                    if let Some(s) = &mut self.sound {
-                                        s.toggle_music();
-                                    }
-                                }
-                                KeyCode::F2 if self.game.chase.is_some() && !event.repeat => {
-                                    self.game.use_chase = !self.game.use_chase;
-                                    if !self.game.use_chase {
-                                        if let Some(chase) = &self.game.chase {
-                                            let d = chase.forward();
-                                            self.game.fly = FlyCamera { position: chase.render_position, yaw: (-d.x).atan2(-d.z), pitch: d.y.asin() };
-                                        }
-                                    }
-                                }
-                                _ => {}
-                            }
-                            self.keys.insert(code);
-                        }
-                        ElementState::Released => {
-                            self.keys.remove(&code);
-                        }
-                    }
+                let key = match event.physical_key {
+                    PhysicalKey::Code(code) => Some(code),
+                    _ => None,
+                };
+                if self.key_input(key, event.state == ElementState::Pressed, event.repeat, event.text.as_deref()) {
+                    event_loop.exit();
                 }
             }
             WindowEvent::MouseInput { button, state, .. } => {
@@ -9808,6 +9976,14 @@ impl ApplicationHandler for App {
                 } else {
                     self.input.mouse.buttons &= !bit;
                 }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                // A line per notch; a touchpad's pixels as 40 to the line.
+                self.wheel += match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                };
+                self.wheel = self.wheel.clamp(-4.0, 4.0);
             }
             WindowEvent::CursorMoved { position, .. } => {
                 // Position × 1 / size, as the game scales its cursor by the frame (FUN_00527C38).
@@ -10786,7 +10962,8 @@ fn main() -> Result<()> {
     // the menus replay `mc3intro`, FUN_003632D0) shows loading screen 4 (FUN_001AA9E8(0, 4, 1) at 0x1A5E18), the
     // Flash pack `legal_<lang>` on the PAL disc (FUN_001AB138). The engine has no front end yet (U-03), so after the
     // boot movies (`--intro`) the legal screen covers the first load.
-    let legal = args.movies.last().is_some_and(|m| m == "mc3intro");
+    // A windowed `--main-menu` (no --shot) also ends at the title.
+    let legal = args.movies.last().is_some_and(|m| m == "mc3intro") || (args.main_menu && args.shot.is_none());
     let loading = Loading::start(&args, legal, false);
     let game = Game::base(&args, Scene::default());
     let keymap = {
@@ -10815,7 +10992,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
