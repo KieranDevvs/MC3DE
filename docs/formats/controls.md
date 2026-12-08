@@ -407,6 +407,17 @@ table at 0x66B3AC (12-byte entries: kind, code, name pointer; the names a `.map`
 `mouseXtra1..5` 3 / 0x8, 0x10, 0x12, 0x14, 0x18 and `mouseWheelUp` / `Down` kind 5 codes 0 / 1 (GU-70, closed). The
 extra buttons and the wheel are bound by no shipped map, so the engine leaves them out.
 
+Steering wheels (decision 2026-12-08, I-01). `pc_controls_wheel.map` (map1) and `pc_controls_pad.map` bind the
+unreleased PC port's joystick devices: DVC 11 axes (STEER_AXIS KEY 0, STEER_AXIS_UP_DN KEY 1), DVC 10 buttons (the
+wheel map's GAS 2, BRAKE 3, HANDBRAKE 7, WEIGHT_XFER 6, NITRO 5, LOOKBACK 4, HEADLIGHTS 10, HORN 11, PAUSE 12) and
+DVC 12 (MAP, the music keys; a POV hat by its use). The PS2 executable's poll FUN_00234D08 has no case for DVC 10..12,
+so how those numbers address a device (DirectInput button / axis / POV order, presumably) cannot be traced, and the
+engine does not read them. A wheel is read like any gamepad gilrs recognises (Windows.Gaming.Input / SDL mappings):
+through the PS2 pad map, so the wheel steers when its mapping puts the wheel axis on the left stick X (STEER_AXIS, DVC
+9 KEY 0), and the pedals act when they land on stick axes, which the controller screen's capture can bind to GAS /
+BRAKE (DVC 9, axes 0..3); pedals reported as triggers are not read (the PS2 pad has none). The force-feedback wheel
+path stays out (I-04).
+
 ### 4.3 Lookback filter (in FUN_0050B088, after the poll)
 
 If `A(10)` (LOOKBACK) ≠ 0: for every action i outside 22..25 whose (DVC, KEY) equals the binding of CAM_PAN_LEFT,

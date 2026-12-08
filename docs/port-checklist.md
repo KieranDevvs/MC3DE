@@ -2184,8 +2184,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 7. Engine — input and controls (`I`)
 
-- [ ] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input (partial: keyboard + gilrs gamepads
-      for driving; no wheel/force feedback; menus not yet)
+- [x] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input (keyboard through the game's PC map,
+      gilrs gamepads through the PS2 pad map, mouse steering through `pc_controls_mouse.map`; the menus by keyboard,
+      mouse and pad since U-09 / I-06 / PC-05. Wheels, conservative decision 2026-12-08: the PC wheel / pad maps bind
+      devices 10..12 that the PS2 poll has no case for, so their addressing cannot be traced; a wheel is read as the
+      gamepad gilrs presents (steering on the left stick X, pedals bindable when they are stick axes; triggers not
+      read); force feedback stays out (I-04); controls.md "Steering wheels")
 - [x] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
       (2026-12-07; controls.md 4.2.2): the keyboard map drives every driving action, camera, music, pause and the
       movie skip; gamepads use the PS2 pad maps A/B/C (I-03); `pc_controls_mouse.map` is evaluated through the poll's
