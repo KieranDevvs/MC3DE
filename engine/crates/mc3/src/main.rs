@@ -188,6 +188,8 @@ struct Args {
     options: bool,
     /// `--audio-options` (with --main-menu --options and --shot): the audio options screen MenuAudio (screen 9).
     audio_options: bool,
+    /// `--hud-options` (with --main-menu --options and --shot): the HUD options screen MenuHud (screen 8).
+    hud_options: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
@@ -269,6 +271,7 @@ fn parse_args() -> Result<Args> {
         confirm: false,
         options: false,
         audio_options: false,
+        hud_options: false,
         save_select: false,
         name_keyboard: None,
         menu_select: 0,
@@ -329,6 +332,7 @@ fn parse_args() -> Result<Args> {
             "--confirm" => out.confirm = true,
             "--options" => out.options = true,
             "--audio-options" => out.audio_options = true,
+            "--hud-options" => out.hud_options = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
@@ -4692,7 +4696,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     // --pause hides the HUD elements as the live pause does (FUN_002721E8).
     game.hud_paused = args.pause;
     let (hw, hh) = args.settings.fixed_scene_size().unwrap_or((w, h));
-    let frame_sprites: Vec<_> = huds.iter().flat_map(|hd| hud_sprites(hd, &game, hw, hh, args.settings.rear_mirror)).collect();
+    let frame_sprites: Vec<_> = huds.iter().flat_map(|hd| hud_sprites(hd, &game, hw, hh, &args.settings)).collect();
     let (frame_sprites, mut sprites) = if args.settings.ps2_look { (frame_sprites, Vec::new()) } else { (Vec::new(), frame_sprites) };
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
@@ -4841,6 +4845,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.audio_options {
                 menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.hud_options {
+                menu = Paused::hud_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
+            }
         }
         if args.confirm {
             match menu.menu.action().and_then(frontend::confirm_prompt) {
@@ -4985,7 +4992,8 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
 }
 
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
-fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_option: u8) -> Vec<mc3_render::ui::Sprite> {
+fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &settings::Settings) -> Vec<mc3_render::ui::Sprite> {
+    let mirror_option = settings.rear_mirror;
     let Some(w) = &game.world else { return Vec::new() };
     // The HUD's player (M-01): slot 0 is the player's car and race record; slot k is local player k + 1, a racer
     // in `opponents` (its place is its entry in `places`, after the player's).
@@ -5004,7 +5012,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
     let fwd = fwd.try_normalize().unwrap_or(Vec3::Z);
     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
     let vehicle = game.car_path.as_deref().and_then(|c| std::path::Path::new(c).file_stem()?.to_str().map(str::to_string)).unwrap_or_default();
-    let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.frame_dt, city_bounds: game.city.city_bounds, ..Default::default() };
+    let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.frame_dt, city_bounds: game.city.city_bounds, north_up: !settings.minimap_rotation, ..Default::default() };
     // FUN_0027F208: racers whose vehicle has +0x139 set (`NonCompetitorAI` absent) and whose path +0x18 < 0. A cop
     // record (+0x84 = 3) is drawn only while its path vt+0x30 (0x412510: the pursuit target +0x218 in states 4..7)
     // is set, as FUN_00283148's bare triangle in CopColor2; a watching cop draws none.
@@ -5975,6 +5983,18 @@ impl Paused {
         p
     }
 
+    /// MenuHud (screen 8, `MenuHud`) in the front end: its arrow, mirror, mini map rotation and icon transparency
+    /// lines (FUN_003524D8) from the settings on `bg_options` with `MenuOptionScreen` 4 and the heading `HudOptions`
+    /// (the activation FUN_00352948).
+    fn hud_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings) -> Paused {
+        let items = frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency);
+        let mut p = Paused::front_end_screen(tune, lang, "menuhud.ui", "bg_options", items, frontend::HUD_OPTION_SCREEN, Some(strings.get("HudOptions")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
     /// MenuAudio (screen 9, constructor FUN_00383E68, vtable 0x62C0D8) in the front end: its volume and sound mode
     /// lines (FUN_00384390) from the settings on `bg_options` with `MenuOptionScreen` 4 and the heading
     /// `AudioOptions` (the activation FUN_00384810).
@@ -6714,8 +6734,9 @@ impl App {
     /// (FUN_0033A270(0)), cross on an entry switches to its screen (FUN_00339D58), none of which is ported yet.
     fn update_options(&mut self, pressed: u32, dt: f32) {
         if let Some(a) = self.title.as_mut().and_then(|t| t.options_link.as_mut()) {
-            // MenuAudio (MenuSimple's events): up / down move, left / right step the line's option (the callbacks
-            // FUN_00384278 etc.), triangle goes back to the options screen (the settings file keeps the values).
+            // MenuAudio / MenuHud (MenuSimple's events): up / down move, left / right step the line's option (the
+            // callbacks FUN_00384278 etc. / FUN_003522E8 etc.), triangle goes back to the options screen (the settings
+            // file keeps the values).
             if pressed & 0x1000 != 0 {
                 a.menu.up();
             }
@@ -6732,9 +6753,17 @@ impl App {
                         settings::set_game_volumes(s.game_volumes);
                     }
                     Some(pause::Action::SoundMode) => s.sound_mode = settings::SOUND_MODES[frontend::step_sound_mode(s.sound_mode_index(), dir)].into(),
+                    Some(pause::Action::HudOption(0)) => s.hud_arrow = settings::HUD_ARROWS[frontend::step_three(s.hud_arrow_index(), dir)].into(),
+                    Some(pause::Action::HudOption(1)) => s.rear_mirror = frontend::step_three(s.rear_mirror.min(2) as usize, dir) as u8,
+                    Some(pause::Action::HudOption(2)) => s.minimap_rotation = !s.minimap_rotation,
+                    Some(pause::Action::HudOption(3)) => s.icon_transparency = !s.icon_transparency,
                     _ => {}
                 }
-                a.menu.items = frontend::audio_items(s.game_volumes, s.sound_mode_index());
+                a.menu.items = if matches!(a.menu.action(), Some(pause::Action::HudOption(_))) {
+                    frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency)
+                } else {
+                    frontend::audio_items(s.game_volumes, s.sound_mode_index())
+                };
             }
             a.step(dt, 0);
             if pressed & 0x10 != 0 {
@@ -6766,6 +6795,13 @@ impl App {
                     let lang = self.args.settings.lang();
                     if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
                         t.options_link = Some(Paused::audio_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
+                    }
+                }
+                Some(pause::Action::Screen(8)) => {
+                    log::info!("options: HUD");
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                        t.options_link = Some(Paused::hud_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
                     }
                 }
                 a => log::info!("options: {a:?} is not ported yet"),
@@ -7222,7 +7258,7 @@ impl App {
         // 16-bit copy as on the PS2 (R-23); the debug overlay and console stay over the window.
         let ps2_frame = self.args.settings.fixed_scene_size().filter(|_| self.args.settings.ps2_look);
         let (lw, lh) = ps2_frame.unwrap_or((g.config.width, g.config.height));
-        let hud: Vec<_> = g.huds.iter().flat_map(|hud| hud_sprites(hud, &self.game, lw, lh, self.args.settings.rear_mirror)).collect();
+        let hud: Vec<_> = g.huds.iter().flat_map(|hud| hud_sprites(hud, &self.game, lw, lh, &self.args.settings)).collect();
         let rect = match ps2_frame {
             Some((w, h)) => (0.0, 0.0, w as f32, h as f32),
             None => ui_rect(&self.args.settings, lw as f32, lh as f32),

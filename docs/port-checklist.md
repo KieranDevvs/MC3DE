@@ -2568,8 +2568,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Vehicle volumes (tenths, wrapping 0..10, FUN_00384278 etc.) and the sound mode (GU-89), kept in the settings
       file (`game_volumes`, `sound_mode`, saved on triangle) and used as the sounds' category multipliers the next
       time sounds are set up (the race's `GameAudio`); speech now takes the Voice option. In a race the screen's
-      leading music channel line (FUN_00384338) is not ported (the in-race options are not). The controller, game,
-      HUD, camera, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)")
+      leading music channel line (FUN_00384338) is not ported (the in-race options are not). `CM_Hud_Options` opens
+      MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the
+      rear-view mirror (`rear_mirror`), the mini map rotation (`minimap_rotation`; off keeps north up, FUN_002868C8 /
+      `HudInput::north_up`) and the icon transparency (`icon_transparency`, kept for the racers' world icons
+      FUN_002FF480, which are not ported); the in-race `CM_Hud_On` / `_Off` line is not. The controller, game,
+      camera, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)" / "HUD options
+      (MenuHud)")
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)

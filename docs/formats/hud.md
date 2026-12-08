@@ -213,7 +213,8 @@ stretched to the display.
   `x = zoom·(fz·sW·dx − fx·sD·dz)`, `y = zoom·(fx·sW·dx + fz·sD·dz)` in an orthographic viewport ±size/2 at Pos.
   (fx, fz) is the car matrix's row 2 (+Z, the car's rear: the car sim drives along −Z). The projection
   FUN_00531418(left −s/2, right s/2, top s/2, bottom −s/2) with the viewport's negative y scale puts view +y **down**
-  the screen, so the car's front is up (a north-up option uses (0, 1): −Z, the map's north, up). The border's "N"
+  the screen, so the car's front is up (the mini map rotation option off, options +0x2B0 ≠ 0 via FUN_004BDA08, uses
+  (0, 1): −Z, the map's north, up; the player's icon then turns with the car; ported as `minimap_rotation`). The border's "N"
   knob then reads upright, as the other HUD textures stored upside down.
 - Draw (FUN_00286D78 then FUN_00286368): clear the viewport; the border ring (half size size·BorderScale/2, normal
   blend, colour RegularBorderColor × 1.0) and the mask disk (half size size/2, written to frame alpha only), both

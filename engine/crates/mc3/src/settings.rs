@@ -83,6 +83,13 @@ pub struct Settings {
     /// The HUD's 3D arrow option (options 0x6E0398 +0x2A0 per profile, `CM_Arrow_Middle` / `CM_Arrow_Classic` /
     /// `CM_Arrow_Off`; reset to 1, Classic, by FUN_004BC790): "Middle", "Classic" or "Off" (hud.md "3D arrow").
     pub hud_arrow: String,
+    /// The mini map's rotation (options +0x2B0 per profile, FUN_004BDA08; reset to 0, `CM_Mini_Map_Rotation_On`):
+    /// true turns the map with the car (FUN_002868C8 takes the car's heading), false keeps north up (0, 1).
+    pub minimap_rotation: bool,
+    /// The icon mode's transparency (options +0x2B8 per profile, FUN_004BDA28; reset to 1,
+    /// `CM_Icon_Mode_Transparency_Off`): true draws the racers' world icons with the depth test off (FUN_003E9620 /
+    /// FUN_002FF480: ZTST 1, always) instead of 2. Those icons are not ported yet.
+    pub icon_transparency: bool,
     /// The game's audio options (options 0x6E0398 +0x2D4..+0x2E0, DAT_006E066C..678; reset by FUN_004BC790; the
     /// options screen MenuAudio, S-04): SFX, Voice, Music and Player Vehicle, 0..1 in tenths (FUN_004BD288). Each
     /// sound's volume is multiplied by its category's value (audio.md "Audio options").
@@ -121,6 +128,9 @@ pub fn round_tenth(v: f32) -> f32 {
     let v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
     (v * 10.0 + 0.5) as i32 as f32 * 0.1
 }
+
+/// The 3D arrow options in option order (MenuHud FUN_003524D8).
+pub const HUD_ARROWS: [&str; 3] = ["Middle", "Classic", "Off"];
 
 /// The sound modes in option order (FUN_00384390: `CM_Stereo`, `CM_Surround`, `CM_Mono`).
 pub const SOUND_MODES: [&str; 3] = ["Stereo", "Surround", "Mono"];
@@ -172,6 +182,8 @@ impl Default for Settings {
             music_channel: "All_Cities".into(),
             rear_mirror: 2,
             hud_arrow: "Classic".into(),
+            minimap_rotation: true,
+            icon_transparency: false,
             game_volumes: GAME_VOLUMES,
             sound_mode: "Stereo".into(),
             mods: Vec::new(),
@@ -239,6 +251,12 @@ impl Settings {
         }
         self.sound_mode = SOUND_MODES[self.sound_mode_index()].into();
         self
+    }
+
+    /// The 3D arrow option's value (`CM_Arrow_Middle` 0, `CM_Arrow_Classic` 1, `CM_Arrow_Off` 2; case ignored,
+    /// anything else 1).
+    pub fn hud_arrow_index(&self) -> usize {
+        HUD_ARROWS.iter().position(|m| m.eq_ignore_ascii_case(&self.hud_arrow)).unwrap_or(1)
     }
 
     /// The sound mode's index in [`SOUND_MODES`] (case ignored); anything else is 0, Stereo.

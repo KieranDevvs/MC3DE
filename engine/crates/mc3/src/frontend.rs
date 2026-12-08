@@ -193,6 +193,35 @@ pub fn step_sound_mode(mode: usize, dir: i32) -> usize {
     if n > 2 { 0 } else if n < 0 { 2 } else { n as usize }
 }
 
+/// MenuHud's `MenuOptionScreen` (its activation FUN_00352948 and update FUN_00352A28).
+pub const HUD_OPTION_SCREEN: i32 = 4;
+
+/// FUN_003524D8's items in the front end (all value lines): the 3D arrow `CM_Arrow_Middle` / `CM_Arrow_Classic` /
+/// `CM_Arrow_Off` (options +0x2A0: 0 / 1 / 2), the mirror `CM_Mirror_On` / `CM_Mirror_Off` / `CM_Mirror_Auto` (+0x298:
+/// 0 / 1 / 2), `CM_Mini_Map_Rotation_On` / `_Off` (+0x2B0 0 / else) and `CM_Icon_Mode_Transparency_Off` / `_On`
+/// (+0x2B8 1 / else). Outside the front end (app state DAT_00619958 +4 ≠ 7) a leading `CM_Hud_On` / `CM_Hud_Off` line
+/// (front end +0xEA + player, FUN_00352180) shows.
+pub fn hud_items(arrow: usize, mirror: u8, rotation: bool, transparency: bool) -> Vec<Item> {
+    let arrow = ["CM_Arrow_Middle", "CM_Arrow_Classic", "CM_Arrow_Off"][arrow.min(2)];
+    let mirror = match mirror {
+        2 => "CM_Mirror_Auto",
+        1 => "CM_Mirror_Off",
+        _ => "CM_Mirror_On",
+    };
+    let rotation = if rotation { "CM_Mini_Map_Rotation_On" } else { "CM_Mini_Map_Rotation_Off" };
+    let icons = if transparency { "CM_Icon_Mode_Transparency_On" } else { "CM_Icon_Mode_Transparency_Off" };
+    [arrow, mirror, rotation, icons].into_iter().zip(0..).map(|(l, k)| Item { label: l.into(), action: Action::HudOption(k), value: true }).collect()
+}
+
+/// The arrow / mirror step (FUN_003522E8 / FUN_00352228): 0 with −1 gives 2, 2 with +1 gives 0, else value + dir.
+pub fn step_three(v: usize, dir: i32) -> usize {
+    match (v, dir) {
+        (0, -1) => 2,
+        (2, 1) => 0,
+        _ => (v as i32 + dir).clamp(0, 2) as usize,
+    }
+}
+
 /// The message box's items (FUN_00365EC8 with 0x0C): `Yes` (4) then `No` (8); the selection starts on 8.
 pub fn confirm_items() -> (Vec<Item>, usize) {
     (vec![Item { label: "Yes".into(), value: false, action: Action::Answer(4) }, Item { label: "No".into(), value: false, action: Action::Answer(8) }], 1)
@@ -992,6 +1021,14 @@ mod tests {
         let v = options_items(true);
         assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
         assert_eq!(options_items(false).len(), 7);
+    }
+
+    #[test]
+    fn hud_lines() {
+        let s = crate::settings::Settings::default();
+        let v = hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency);
+        assert_eq!(v.iter().map(|i| i.label.as_ref()).collect::<Vec<_>>(), ["CM_Arrow_Classic", "CM_Mirror_Auto", "CM_Mini_Map_Rotation_On", "CM_Icon_Mode_Transparency_Off"]);
+        assert_eq!((step_three(0, -1), step_three(2, 1), step_three(1, 1), step_three(1, -1)), (2, 0, 2, 0));
     }
 
     #[test]

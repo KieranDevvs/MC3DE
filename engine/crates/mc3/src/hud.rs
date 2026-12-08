@@ -1822,7 +1822,8 @@ impl LocalMap {
         let s = if 0.0 < car.dt { self.smoothing.powf(car.dt * 60.0) } else { self.smoothing };
         let zoom = target * (1.0 - s) + self.zoom.get() * s;
         self.zoom.set(zoom);
-        let (fx, fz) = car.forward;
+        // The view's heading (FUN_002868C8): the car's forward, or (0, 1) with the rotation option off.
+        let (fx, fz) = if car.north_up { (0.0, 1.0) } else { car.forward };
         let r = self.size * 0.5;
         let (cx, cy) = (self.pos.0 + r, self.pos.1 + r);
         // The map viewport's orthographic projection FUN_00531418(left −s/2, right s/2, top s/2, bottom −s/2) and the
@@ -1941,9 +1942,12 @@ impl LocalMap {
         // 6. The player's icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle in the car's
         //    frame, (0, 0, −1.1), (∓0.7, 0, 1.1), scaled so it is `scale` frame pixels per unit whatever the zoom:
         //    first the outline (RacerOutlineColor, PlayerTriangleZoom × RacerIconBkgZoomMultiplier), then the icon
-        //    (PlayerColor, PlayerTriangleZoom). Heading-up, so it always points up at the map centre.
+        //    (PlayerColor, PlayerTriangleZoom). Through the view it points up heading-up, and turns with the car
+        //    north-up.
+        let back = (fz * car.forward.0 - fx * car.forward.1, fx * car.forward.0 + fz * car.forward.1);
+        let side = (back.1, -back.0);
         for (scale, color) in [(self.player_zoom * self.outline_mult, self.outline_color), (self.player_zoom, self.player_color)] {
-            let p = |x: f32, y: f32| to_screen(x * scale, y * scale);
+            let p = |a: f32, b: f32| to_screen((a * side.0 + b * back.0) * scale, (a * side.1 + b * back.1) * scale);
             let tip = p(0.0, -1.1);
             out.push(Sprite {
                 texture: self.white,
@@ -2023,6 +2027,9 @@ pub struct HudInput {
     /// Car position (x, z) and forward direction (x, z), and the city file prefix ("atlanta", ...).
     pub position: (f32, f32),
     pub forward: (f32, f32),
+    /// The mini map rotation option off (options +0x2B0 ≠ 0, the `minimap_rotation` setting): FUN_002868C8 takes
+    /// (0, 1) for the view's heading instead of the car's, so the map keeps north up and the player's icon turns.
+    pub north_up: bool,
     /// The opponent racers on the map, in the racer list's order: position (x, z), rear direction (+Z row, x, z) and
     /// whether it is a cop in pursuit (drawn as FUN_00283148's bare triangle in CopColor2).
     pub opponents: Vec<((f32, f32), (f32, f32), bool)>,

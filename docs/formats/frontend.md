@@ -452,8 +452,8 @@ activation vt+0xDC FUN_003504B0, deactivation vt+0xE0 FUN_00350620 (MenuSimple's
 - Triangle goes back (MenuSimple FUN_003802C0 → FUN_0033A270(0)).
 
 Ported (`frontend::options_items`, `Paused::options`, 2026-12-08): the front end's screen with the PAL disc's eight
-entries; triangle returns to the main menu; cross on `CM_AudioOptions` opens MenuAudio (below), the other linked
-screens are not ported (cross logs it). `mc3 <scene>
+entries; triangle returns to the main menu; cross on `CM_AudioOptions` / `CM_Hud_Options` opens MenuAudio / MenuHud
+(below), the other linked screens are not ported (cross logs it). `mc3 <scene>
 --main-menu --options --shot x.png`.
 
 ## Audio options (MenuAudio)
@@ -482,6 +482,34 @@ Ported (`frontend::audio_items`, `step_volume`, `step_sound_mode`, `Paused::audi
 options screen's `CM_AudioOptions` opens it; the values live in the settings file (`game_volumes`, `sound_mode`),
 saved on triangle, and apply when sounds are next set up (not to sounds already playing; no test sound).
 `mc3 <scene> --main-menu --options --audio-options --shot x.png`.
+
+## HUD options (MenuHud)
+
+Screen 8 (`MenuHud` on MenuSimple). Overrides found from its strings: items FUN_003524D8 (list title `Hud Options`),
+activation FUN_00352948 and update FUN_00352A28 (`MenuOptionScreen` 4 and the heading `HudOptions`, as MenuAudio;
+the update hides the list when the screen is not 8).
+
+- The player is front end +0x220 (−1 → 0); the per-profile options are indexed by the player record's profile
+  (FUN_004B7148(player) +0x18). Lines, all value lines:
+  - outside the front end (app state DAT_00619958 +4 ≠ 7), `CM_Hud_On` / `CM_Hud_Off` by front end +0xEA + player;
+    FUN_00352180 flips it and passes it to the player's HUD (FUN_0051A050 → +0x70, FUN_00272BF8);
+  - the 3D arrow, options +0x2A0: 0 `CM_Arrow_Middle`, 1 `CM_Arrow_Classic`, else `CM_Arrow_Off` (FUN_003522E8 →
+    FUN_004BBB40);
+  - the rear-view mirror, +0x298: 2 `CM_Mirror_Auto`, 1 `CM_Mirror_Off`, else `CM_Mirror_On` (FUN_00352228 →
+    FUN_004BBB08);
+  - the mini map, +0x2B0: 0 `CM_Mini_Map_Rotation_On`, else `_Off` (FUN_003523A8 flips through FUN_004BBBB0);
+  - the icons, byte +0x2B8: 1 `CM_Icon_Mode_Transparency_Off`, else `_On` (FUN_00352440 flips through FUN_004BBD68).
+- The arrow and mirror steps: 0 with −1 gives 2, 2 with +1 gives 0, else value + direction. Defaults (FUN_004BC790):
+  arrow 1, mirror 2, mini map 0, icons 1.
+- Readers: the mini map getter FUN_004BDA08 is used by the local map's view FUN_002868C8 (rotation off: the heading
+  (0, 1), north up) and FUN_00283A98 (one icon kind turned by its matrix only with rotation on); the icon getter
+  FUN_004BDA28 by FUN_003E9620 and FUN_002FF480 reads player 0's byte directly: the racers' world icons drawn with
+  ZTST 1 (always, "transparency on", seen through walls) or 2.
+
+Ported (`frontend::hud_items`, `step_three`, `Paused::hud_options`, 2026-12-08): the four front-end lines over the
+settings `hud_arrow`, `rear_mirror`, `minimap_rotation` and `icon_transparency`, saved on triangle; the mini map's
+north-up view and turning player icon are drawn (`HudInput::north_up`); the arrow model changes at the next game
+load; the world icons are not ported. `mc3 <scene> --main-menu --options --hud-options --shot x.png`.
 
 ## Race type (MenuCustomRaceType)
 
