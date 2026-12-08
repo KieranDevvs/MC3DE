@@ -726,8 +726,88 @@ career loaded `ordered_easy04_chopsuey_race02`; with only purpose-4 races put as
 draw, 13 s in). The one-shot run is ported (`Cruise::start_one_shot` / `tick` / `end_one_shot`, the HUD timer as
 race type 1; vt+0xF0 is 0 in the port, which has none of its points; event 0xD's countdown voice is not posted, as
 in the races). Not ported: the hookman cars (+0x1318 / +0x1330) and their chase and
-follow picks (FUN_003E6F90 → FUN_003E7950 / FUN_003E7C08 / FUN_003E7D40, `CC_RaceToRaceStart_won` / `_lost`), the
+follow picks (traced below, "the hookman cars"), the
 cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
+
+### Career cruise: the hookman cars (traced 2026-12-08)
+
+**Loading.** The cruise's load FUN_003E9FF0 (session type 1) runs vt+0xC4 / vt+0xC8, then FUN_003E81F8: FUN_003E83C8
+for every open race and then every put-aside race of purpose 2 (FUN_004CA648, +0x4C), then race +0x2C = n records of
+0x90 bytes (FUN_003D1060) and +0x5B8 = n of 0x60 (FUN_003D1690), n = +0x18. Then vt+0xF4 (FUN_003DFA68, the
+city's player start), the cops / traffic hooks and FUN_003E5620 (the 16 markers, then the cars' records).
+FUN_003E83C8(race): only a race of the session's city, while fewer than 3 cars are loaded (vt+0x64 FUN_003E99F8 =
++0x18), with a hookman-cruise linkage (FUN_004C9E38(race, 0) ≠ −1; FUN_004B8928 gives the race's linkage bytes):
+a new 0x12C0-byte race (FUN_003EC978, the roam / hookman_cruise / follow class 0x6303A0) at +0x1318 + 4·k loads the
+city's race name (city record +0x18, by the slot) through vt+0x54 (FUN_003D36E8) with the cruise as parent, which
+clears +0x12C1; with the race's flag +0x24 bit 0 a second at +0x1330 + 4·k loads the follow slot (the linkage's
+byte +1), clearing +0x12C2. Each load keeps its first opponent record's +0x50 (route) at +0x1324 / +0x133C + 4·k.
+A failed load frees both; else {k, `HookmanIdx` +0x05, uid} goes to +0x1348 + 12·m (count +0x136C) and +0x18 += 1.
+The shipped hookman-cruise `.rac` files (`RaceType hookman_cruise`, e.g. `atlanta/follow/…_patrol.rac`) hold one
+opponent with a looping `Route` and `FollowMaxDistance` 200, `FollowCountdown` 5.
+
+FUN_003E5620, for each car k: the follow race's first record (when that race has one opponent, +0x18 = 1) is copied
+to +0x2C + k·0x90 (+0x133C = its route), then the cruise race's over it (FUN_003E8718 sets the car; +0x1324 its
+route); the record gets type +0x00 = 1, +0x50 = the cruise route, +0x54 = the follow route, +0x08 = k. When neither
++0x12C1 nor +0x12C2 was cleared (no load succeeded), +0x18 = 0. FUN_003E8718: the hookman's entry is the city
+record +0x34 + hookman · 12 (vt+0x68 FUN_003E9A00 = +0x134C + k·12); its vehicle byte +5 (≥ 0) becomes the
+record's car (FUN_004AF7B0 on +0x6C), its carcfg (FUN_004BB5A8) is applied (FUN_004AFE60) and its upgrade level is
+FUN_004B1FB0(vehicle, the career order +0xABD, 1) · 100 (FUN_004ADD20), as the career's opponents.
+
+**The hookman driver** (record type 1 → FUN_003FDB60, vtable 0x630E28; opponent-ai.md "Racer creation"): the base
+FUN_003F99E8, then +0x1D4 = record +0x50 (the cruise route), +0x1D8 = +0x54 (the follow route), path type +8 = 2,
++0x1DC = 40000, +0x1E0 = 5, the state +0x1CC = 0, the target +0x1C8 = 0, +0x1C4 = 0, +0x1C0 / +0x1D0 / +0x274 = 0.
+Its reset FUN_003FE530 (and FUN_003FE4D0): target 0, the global flash latch DAT_00618B1C = 1, +0x1D0 = 0,
++0x1C4 = 0, +0x274 = 0, FUN_003FA048, headlights off (FUN_002F7608(car, 0)), the contact time +0x270 = 0, the
+current route +0x10 = the cruise route (else the follow route), state 0, behaviour 4 when the route's +6 is set
+else 0, path +0x118 = 0, both behaviours reset. The update FUN_003FDDD8 (every frame):
+- The contact time +0x270 −= the step (≥ 0); touching any player car (FUN_0040FE70 with DAT_007141E8[i]) sets 5 s.
+- State 0 (no target): for each local player whose car is not held (+0x15C bit 1), while the cruise holds no chase
+  (FUN_003E97A0 = 0) and the player's racer has neither won (+0x5D) nor finished (+0x98): within 50 m in xz
+  (DAT_00618B14) and 5 m in y (DAT_00618B18), with the car's headlights held (+0x13E) or +0x274, and the latch set:
+  the latch is cleared and FUN_002DF9A0 re-applies the car's locks; unless the contact time runs, the player
+  becomes the target, path +0x118 = 1 and by the mode +0x1E4: 1 (race to start) the chase behaviour +0x190 aims at
+  the point +0x224 (FUN_0040B928(1), B950(0), B958(0)), +0x10 = its route, behaviour 5, state 4; 0 (follow) +0x10 =
+  the follow route (reset), +0x1C4 = +0x1E0 and, with a cruise route, a drive to the follow route's first node
+  (FUN_00408AA0, radius its +0x18; behaviour 5, state 1), else the follow route on +0x180 (FUN_0040CB18, behaviour
+  1, state 2); 2 → state 6.
+- States 1 → 2 when +0x1C0 or the behaviour reports done (vt+0x30): the follow route on +0x180, behaviour 1; 2 → 3
+  when done; 4 → 5 (behaviour 0) when done.
+- Following (states 1..3, FUN_003FE6A8): with d the xz distance to the target, beyond √+0x1DC the countdown
+  +0x1C4 −= the step and below 0 the follower is lost (+0x1D0 = 1; the latch set again, FUN_002DF9A0 once); inside,
+  +0x1C4 = +0x1E0; +0x1C = d. Racing to the start (4, 5, FUN_003FE718): +0x1C = the target's xz distance to the
+  point − its own.
+
+The cruise's set-up vt+0xEC (FUN_003E8A64) gives each car its mode from its race (FUN_003E8900, the open or put-aside
+record by uid): with a follow race of one opponent +0x1E0 = 7.5 and +0x1DC = `FollowMaxDistance`²; flag bit 0 →
+mode 0; bit 1 → mode 1 with the point = the race's start beacon (session city record +0x20 + race · 0x30 + 0x14)
+and 5 (FUN_003FE728: +0x224.., +0x230 / +0x234); neither → mode 2 (FUN_004C9E38(race, 1) must exist).
+
+**The cruise's handling** (vt+0x40 FUN_003E6F90, every unpaused frame after vt+0x3C and the racers, before the
+countdown FUN_003DE380): over the cars of path type 2: following (1..3) → f = the car; when its route is done (path
+vt+0x34) and the player is within 28 m (xz² < 784) → made = f; else when the countdown runs (FUN_003FE6C8: +0x1C4 <
++0x1E0) the warning w = (int)(+0x1C4 / 1.5) + 1 for that car; when lost (+0x1D0) → lost = the car. Racing to the
+start (4, 5) → r = the car; done → made = r. State 6 → made = picked = the car. Then:
+- A follow made (f, made) → FUN_003E7C08 (unless picked, +0x0D): car mode 4 (FUN_0051A7A8), event 0x1B, racer +0 /
+  +0x5D = 1, +0xC = the clock, the race picked (FUN_004C0010 with the car's uid), +0x0D, `Prepare_To_Race` (splash
+  22), race state 6.
+- Else, unpicked and in race state < 6: lost → FUN_003E7B08 (the player's car reset: FUN_002DA428, FUN_002ED800,
+  FUN_002DC110, the HUD FUN_00272690; `hud_you_lost`; event 0x1A; the car's driver reset FUN_003FE4D0; FUN_00281578;
+  the next activation at least now + `MinDelayForRaceActivationAfterFollow`), no chase; a new follow (f, +0x12C8 =
+  −1) → FUN_003E7770 (a one-shot race ended quietly, FUN_003E60D0(0, 1); the race reopened if put aside,
+  FUN_003E7A98; `hud_follow` with the hookman's name; car mode 0; events 0x17 (racer +0x70) and 0x34 (city,
+  hookman)); no warning but one was up (+0x12D0 ≠ 0) → `hud_keep_up`, event 0x19; a first warning → +0x12D0 = w,
+  `hud_catch_up`, event 0x18; a changed one → +0x12D0 = w, the number (`%d`, 0x660D2C). Otherwise: a new race to
+  the start (r, +0x12CC = −1) → FUN_003E7860 (as FUN_003E7770 with `hud_race_to_race_start` and event 0x1E, +0x1484
+  = 0); the hookman there first (made = r) → once (+0x1484): event 0x1D and its car in mode 4 (FUN_002DD890);
+  without r, a state-6 car → FUN_003E7950 (the race reopened, racer +0x5D, the race picked, `Prepare_To_Race`,
+  state 6).
+- +0x12C8 = f (or −1 when lost), +0x12CC = r, +0x12D0 = 0 without a warning.
+The texts are +0x139C[i] (constructor, 0x660C68: `hud_follow`, `hud_you_lost`, `hud_catch_up`, none, `hud_keep_up`,
+`hud_race_to_race_start`); FUN_003E7610 shows them as splash 0xE, the warnings as 0x10 / 0x11 by +0x12D0's parity;
+`hud_follow` / `hud_race_to_race_start` format the hookman's translated name (city record +0x2C by the car's +0x18).
+A race to the start ends at its marker: FUN_003E5B48 shows only the chased car's race (+0x12CC) and, when the
+player enters it (FUN_003DC3A8, no flash needed), FUN_003E7D40(uid, won = the hookman's route not done): car mode 4,
+event 0x1C, racer +0 / +0x5D, the race picked, `CC_RaceToRaceStart_won` / `_lost` (splash 22), state 6.
 
 ## `.srac` (3 files, `tune/race/detroit/`)
 
