@@ -254,6 +254,8 @@ pub struct Racer {
     /// update (FUN_003F4AC0 → FUN_003DD108), so it is 1 for the frame of the bonus; counted here so a once-per-draw
     /// reader sees each one across the engine's physics sub-steps.
     pub bonuses: u32,
+    /// +3 clear: eliminated (Last Man Out, FUN_003F8BA0; set by the racer init FUN_003D1508).
+    pub eliminated: bool,
 }
 
 pub struct RaceProgress {
@@ -316,6 +318,7 @@ impl RaceProgress {
                 time_left: race.start_time,
                 timed_out: false,
                 bonuses: 0,
+                eliminated: false,
             },
             wide: false,
             to_finish: 0.0,
@@ -357,10 +360,21 @@ impl RaceProgress {
     /// must be 0: the opponents' lap handler FUN_003F3878 counts each opponent that finishes there. Lose-the-cops
     /// (type 16) returns +0x5D as it stands. One player: won when no opponent finished first.
     pub fn base_won(&self, opponents_finished: usize) -> bool {
+        if self.racer.eliminated {
+            return false;
+        }
         if (self.time_local() || self.time_global()) && self.racer.time_left == 0.0 {
             return false;
         }
         opponents_finished == 0
+    }
+
+    /// FUN_003F8BA0's racer record: +3 = 0, finished (+0 = 1) and timed out (+2 = 1) at the race clock (+0x0C).
+    pub fn eliminate(&mut self, time: f32) {
+        self.racer.eliminated = true;
+        self.racer.timed_out = true;
+        self.racer.finished = Some(time);
+        self.won = Some(false);
     }
 
     /// A race class's own finish (frenzy's FUN_003F7FC0 → vt+0x6C FUN_003F8118): finished at `time`, `won` its
@@ -620,9 +634,71 @@ pub fn opponent_mask(opponents: Option<(i32, i32)>) -> u32 {
     (count.max(0)..total.min(32)).fold(u32::MAX, |m, i| m & !(1 << i))
 }
 
+/// FUN_00578818, the game's name hash: each character (A..Z lowered, `\` read as `/`, as a signed byte) is added and
+/// the sum multiplied by 0x401 then xored with itself >> 6; a leading `"` makes the hash stop at the next one.
+/// Finally h · 9, xored with itself >> 11, times 0x8001.
+pub fn name_hash(s: &str) -> i32 {
+    let b = s.as_bytes();
+    let quoted = b.first() == Some(&b'"');
+    let mut h: u32 = 0;
+    for &c in b.iter().skip(quoted as usize).take_while(|&&c| !(quoted && c == b'"')) {
+        let c = if c.is_ascii_uppercase() { c + 0x20 } else if c == b'\\' { b'/' } else { c };
+        h = h.wrapping_add(c as i8 as i32 as u32).wrapping_mul(0x401);
+        h ^= h >> 6;
+    }
+    let t = h.wrapping_add(h << 3);
+    (t ^ (t >> 11)).wrapping_mul(0x8001) as i32
+}
+
+/// FUN_003DD2D0 (offline, after the race's racers are set up): an AI racer without a name takes the string
+/// `Opponent_%02d` (in Tokyo, session +0 = 3: `OpponentTokyo_%02d` below 30, else `Opponent_%02d` of k − 30) for k =
+/// `seed` % 61 (C remainder) and, while an earlier racer (the local players, then the opponents before it) has
+/// that text, k = (k + 1) % 61. `seed`: the car's index in the vehicle table (FUN_004AF820 → FUN_004B2A90, −1 when
+/// absent), or the hash of the set-up slot's name (FUN_004BE8D0) when it has one.
+pub fn opponent_name(strings: &crate::strings::Strings, seed: i32, tokyo: bool, taken: &[String]) -> String {
+    let mut k = seed % 61;
+    loop {
+        let key = if tokyo && k < 30 {
+            format!("OpponentTokyo_{k:02}")
+        } else if tokyo {
+            format!("Opponent_{:02}", k - 30)
+        } else {
+            format!("Opponent_{k:02}")
+        };
+        let text = strings.get(&key);
+        if !taken.iter().any(|t| t == text) {
+            return text.to_owned();
+        }
+        k = (k + 1) % 61;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_hash_matches_the_game() {
+        assert_eq!(name_hash(""), 0);
+        assert_eq!(name_hash("ABC"), name_hash("abc"));
+        assert_eq!(name_hash("a\\b"), name_hash("a/b"));
+        assert_eq!(name_hash("\"ab\"cd"), name_hash("ab"));
+        let mut h: u32 = (b'a' as u32).wrapping_mul(1025);
+        h ^= h >> 6;
+        let t = h.wrapping_mul(9);
+        assert_eq!(name_hash("a"), (t ^ (t >> 11)).wrapping_mul(32769) as i32);
+    }
+
+    #[test]
+    fn opponent_names_skip_the_taken_ones() {
+        let s = crate::strings::Strings::default();
+        // Without tables the key is the text: 63 % 61 = 2, then 3 when 2 is taken; a negative seed stays negative.
+        assert_eq!(opponent_name(&s, 63, false, &[]), "Opponent_02");
+        assert_eq!(opponent_name(&s, 2, false, &["Opponent_02".into()]), "Opponent_03");
+        assert_eq!(opponent_name(&s, -1, false, &[]), "Opponent_-1");
+        assert_eq!(opponent_name(&s, 31, true, &[]), "Opponent_01");
+        assert_eq!(opponent_name(&s, 29, true, &[]), "OpponentTokyo_29");
+    }
 
     #[test]
     fn arcade_opponent_mask() {

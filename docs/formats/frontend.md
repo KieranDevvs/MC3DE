@@ -738,8 +738,9 @@ items FUN_0034C6D0.
 
 Ported (`frontend::RaceTypeOptions`, `frontend::BattleOptions`, 2026-12-08): the regular and battle items and steps
 (FUN_0033EB28's defaults at MenuArcade's cross); cross on MenuCustom opens it, triangle goes back, cross loads the
-race with the lap override (`--laps`, applied to race +0x664). Open: what Last Man Out and the battle options do in
-the race (the battle race classes are not ported), the type 10 / 15 swap's effect on the loaded race, +0x38.
+race with the lap override (`--laps`, applied to race +0x664) and Last Man Out (`--last-man-out`, race.md "Last
+Man Out"). Open: what the battle options do in the race (the battle race classes are not ported), the type 10 / 15
+swap's effect on the loaded race, +0x38.
 
 ## Loading screens
 

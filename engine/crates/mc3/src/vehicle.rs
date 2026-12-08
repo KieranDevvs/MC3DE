@@ -57,6 +57,14 @@ pub struct Controls {
 pub const GROUP_CITY: Group = Group::GROUP_1;
 pub const GROUP_CAR: Group = Group::GROUP_2;
 pub const GROUP_PROP: Group = Group::GROUP_3;
+/// A Last Man Out racer once eliminated (FUN_003F8E98 → FUN_002F3860: its collision group and mask both 0x800, the
+/// old ones kept): it meets the city and other ghosts only (whether the game's city meets group 0x800 is GU-91).
+pub const GROUP_GHOST: Group = Group::GROUP_7;
+
+/// FUN_002F3860's groups for an eliminated car.
+pub fn ghost_groups() -> InteractionGroups {
+    groups(GROUP_GHOST, GROUP_CITY | GROUP_GHOST)
+}
 
 pub fn groups(memberships: Group, filter: Group) -> InteractionGroups {
     InteractionGroups::new(memberships, filter, InteractionTestMode::And)

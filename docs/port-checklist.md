@@ -917,6 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-91 Last Man Out ghost contacts (`vehicle::ghost_groups`, U-03; opened 2026-12-08): an eliminated car's
+      collision group and mask both become 0x800 (FUN_002F3860, car +0x18 → +4 +0x14 and car +4 +0xBC). Which game
+      objects carry 0x800 in their own mask (the city's collision, props, traffic) is not traced, so the port lets a
+      ghost meet the city and other ghosts and nothing else (other cars, props, traffic).
 - [x] GU-90 Controller screen's unmapped-row marker (`CtrlConfig::rebuild`, S-04; closed 2026-12-08): FUN_00383140
       puts the front-end core's +0x14 (DAT_00617ADC, set by FUN_00341DA8 to DAT_006F4864, the renderer's default
       texture) in column 0 (the image column: width 1, `ImageScale` 1.01, `OffsetY` 5, `ImgColor` 0.5 0 0.01) of
@@ -2495,8 +2499,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_004CD108 through the career mediator, `Mediator::arcade_setup`: the picks or MenuCustom's opponent car,
       their presets and upgrades, and the cops drawn; FUN_003D7760 swaps them in); open: its pedestrian option (no
       peds, F-21); MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
-      its lap override applied, and its battle options (`frontend::BattleOptions`); open: Last Man Out and the
-      battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
+      its lap override applied, and its battle options (`frontend::BattleOptions`); Last Man Out ported (`lastman`,
+      race.md "Last Man Out": the racer count − 1 laps, the eliminations each lap, the ghosted cars, splash 27 and
+      the opponents' names, `race::opponent_name`; the eliminated player's banner checked in a headless run, the
+      ghosts' city contact GU-91); open: the battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
       play no appear / disappear sounds: their lists show and hide instantly, and only network / stats screens call

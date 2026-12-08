@@ -176,9 +176,9 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   FUN_003F24C0 (laps − its argument + 1 at 0x3F25D0), FUN_003F7640 (3 when byte +0x13EE is set, else 0x7FFFFFFF:
   endless), and FUN_003F8728 (the racer count − 1, kept at +0x12E4, both decremented later: an elimination count).
   Owners (2026-12-06): FUN_003F24C0 is the autocross class's slot +0x138 (vtable 0x630628), FUN_003F7640 the frenzy
-  class's slot +0x30 (type 18, vtable 0x6309D8, constructor FUN_003F74A0), FUN_003F8728 another class's slot at
-  0x630B50 (the elimination count fits `last_man_out`, type 19, not confirmed). None of these race classes is ported,
-  so the checkpoint races keep `NumOfLaps`.
+  class's slot +0x30 (type 18, vtable 0x6309D8, constructor FUN_003F74A0), FUN_003F8728 the Last Man Out class's
+  slot +0x30 (vtable 0x630B20, types 7 / 22 with session +0x46; "Last Man Out" below). Frenzy, autocross and Last
+  Man Out are ported (`frenzy`, `autocross`, `lastman`).
 - The HUD lap counter (FUN_0027C7A8) shows lap = laps − (remaining − 1).
 - Time bonus (in the pass handler): for "local" timed races (FUN_003F33D0: types 5 and 8) FUN_003F4B40 shows the
   checkpoint's `d` (+0x00) as `%i` and, while the racer has not finished, sets the racer's time +8 = d; for "global"
@@ -337,6 +337,54 @@ opponents + non-competitors + cops, `OpponentCount` +0x0F (default 0), `NumLaps`
 `NonCopetitorCarTypes` / `CopCarTypes` name resolved to a car index (FUN_004B2A90) and added with flag 0 / 1
 (FUN_004B9B00). Counts in the shipped `.rinf` files: all 927 have the first nine keys, 923 `NumLaps`, 913 the car
 type lists, 265 `CutSceneBitMask`, 14 `CopCount` (not a key either reader knows).
+
+### Last Man Out (types 7 / 22 with session +0x46, class 0x630B20; traced and ported 2026-12-08, `mc3::lastman`)
+
+The set-up's Last Man Out byte (+0x46, MenuCustomRaceType's `RO_LastManOut`) is copied to the session DAT_00619B10
++0x46 (FUN_004B6E50 / FUN_004B6FF0). FUN_003E9E30 then builds FUN_003F8678 (0x12F0 bytes on the checkpoint class
+FUN_003F3100) for `cp_ordered` and `ordered_track`: +0x12E0 a lap flag, +0x12E4 the racers still in. Its slots
+against 0x630770: +0x30 FUN_003F8728, +0x40 FUN_003F86D8, +0x4C FUN_003F9008, +0x6C FUN_003F89E0 (the base finish
+FUN_003F4D10), +0x138 FUN_003F8980, +0x13C FUN_003F8A00.
+
+- Set-up FUN_003F8728 (after the base FUN_003F3220): +0x12E0 = 0, +0x12E4 = the racer count (DAT_0070E584 +0x28),
+  laps +0x664 = the count − 1 (online, each absent local slot takes one off both), at least 1; every racer's laps
+  remaining +0x14 = the laps and each racer's AI route takes them (FUN_00407C88). FUN_003F8898 then restores every
+  racer's collision groups (FUN_002F38C0) and sets them to −1 (car +0x18 → +4 +0x14 and car +4 +0xBC: everything).
+  Ported as the race's laps (`lastman::laps`), from which the racers and routes are built.
+- Lap handlers: the local players' FUN_003F8980 (after the base FUN_003F3608) and the opponents' FUN_003F8A00 (after
+  FUN_003F3878) set +0x12E0 when the racer is still in (+3; the first also needs +0x14 ≥ 0).
+- Update FUN_003F86D8: the base update FUN_003F4AC0, then FUN_003F8A50, then +0x12E0 = 0. FUN_003F8A50 (only with
+  the flag): the first active racer with the most laps remaining (FUN_003DFC90) is eliminated when no other active
+  racer has that count (FUN_003DFE80) and the count is not 0; then FUN_003F8EF0 eliminates every active racer whose
+  laps remaining exceed the leader's (FUN_003DFD88, the first active racer with the fewest, taken before these) by
+  more than 1. When more than one went in all, every active racer's +0x14 drops by the number less one (cut so the
+  leader keeps at least 1; each racer floored at 1). `lastman::eliminate`.
+- Elimination FUN_003F8BA0 (racer i, when its vehicle DAT_0070E584[i] exists): +3 = 0; every other local player
+  present (on one machine all of them) gets splash 27 (`splash_lastman_elimination`) with `Opponent Eliminated`
+  (`%s Eliminated`) formatted with the racer's name (record vt+0x18); +0 = 0, +2 = 1, +0x0C = the race clock
+  (DAT_00619DB8 [3]). An AI racer (record vt+0x10 = 0): the finish mode FUN_002DD890(car, 4), race vt+0x70
+  (FUN_003F5568, which shows nothing with +0x46 set), +0 = 1. A local player: +0x5D = 0, the finish vt+0x6C
+  (FUN_003F4D10: on one machine splash 27 with `hud_lose_on_elimination`, as +3 is clear), +0 = 1; when every local
+  player then has +0 set, on one machine, the race state goes to 6 (if not already) and nothing more happens. Then
+  FUN_003F8E98: FUN_002DADE8 resets the car's control state (when car +0x44 is set) and FUN_002F3860 makes it a
+  ghost (the old groups saved, both set to 0x800, car flags +0x281 = 1 / +0x139 = 0); +0x12E4 −= 1.
+- FUN_003F9008 (vt+0x4C, a local slot leaving): online only (DAT_00619D5C +0x10 ≥ 0): +0x12E4 and the laps −1, and
+  while the leader has more than 1 lap left each active local player's +0x14 −1; then the base FUN_003DEE48. Not
+  ported (no network play).
+- HUD: the place display FUN_00291D78 shows +0x12E4 as the total. The post-race results list FUN_0035D850 shows a
+  racer that finished with a time ≤ 1 or timed out (+2) as `hud_eliminated` instead of `hud_time_up` (0x35DC38; the
+  results list is not ported). The racer record's +3 clear makes the base won test lose (race.md "Racer won flag").
+- Racer names (record vt+0x18): the local players' records 0x62FE50 return their inline +0x64, the opponents'
+  0x62FE30 their +0x5C, set through vt+0x14 (FUN_003D1740, a copy of the wide string). FUN_003DD2D0 names the
+  opponents after the racers are set up: online from FUN_003DF9E8's ids, career ones by FUN_004AB348's list, and
+  offline any still unnamed one takes `Opponent_%02d` (Tokyo, session +0 = 3: `OpponentTokyo_%02d` below 30, else
+  `Opponent_%02d` of k − 30) for k = seed % 61, stepping k = (k + 1) % 61 past a text an earlier racer has (the
+  local players, then the opponents before it, FUN_00435F40). The seed is the car's index in the vehicle table
+  (FUN_004AF820 → FUN_004B2A90 on the `.rac` record's car, −1 if absent) or, when the set-up slot has a name
+  (FUN_004BE8D0), its hash FUN_00578818 (Jenkins' one-at-a-time, A..Z lowered, `\` as `/`). `race::opponent_name`,
+  `race::name_hash`.
+- Port: an eliminated car gets `vehicle::ghost_groups` (meets the city and other ghosts; GU-91), finishes with the
+  finish steering, and is ranked as timed out at the elimination time.
 
 ## `.autox` (FUN_003F1CC0)
 

@@ -1288,7 +1288,7 @@ const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2",
 /// The text splashes ported (FUN_00295830 builds them with FUN_002977C8, the dynamic text class, font `smallspace`,
 /// channel 0, the standard animation): 9 and 10 (manager +0x30 / +0x34) take `splash_player_winlose`.
 /// 24 (+0x6C) is `splash_music`, the song title (channel 2, 100 characters, no sound).
-const SPLASH_TEXTS: [(usize, &str); 4] = [(9, "splash_player_winlose"), (10, "splash_player_winlose"), (15, "splash_hookman_wide"), (24, "splash_music")];
+const SPLASH_TEXTS: [(usize, &str); 5] = [(9, "splash_player_winlose"), (10, "splash_player_winlose"), (15, "splash_hookman_wide"), (24, "splash_music"), (27, "splash_lastman_elimination")];
 
 /// Each splash's channel (splash +0x10, the third constructor argument in FUN_00295830): 4 `splash_target_time`, 11..13
 /// `splash_player_finished`, 16 `splash_hookman_timer` and 25 / 26 `splash_flagmsg_team` / `_blue` run on channel 1,

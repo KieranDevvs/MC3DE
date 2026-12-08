@@ -35,6 +35,7 @@ mod difficulty;
 mod dyndiff;
 mod cop;
 mod frenzy;
+mod lastman;
 mod flash;
 mod autocross;
 mod corridor;
@@ -236,6 +237,9 @@ struct Args {
     race: Option<String>,
     /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
     laps: Option<i32>,
+    /// `--last-man-out`: the set-up's Last Man Out (+0x46, MenuCustomRaceType's `RO_LastManOut`), copied to the
+    /// session DAT_00619B10 +0x46 (`lastman`).
+    last_man_out: bool,
     /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
     /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
     traffic: Option<i32>,
@@ -320,6 +324,7 @@ fn parse_args() -> Result<Args> {
         cutscene_at: None,
         race: None,
         laps: None,
+        last_man_out: false,
         traffic: None,
         opponents: None,
         race_setup: None,
@@ -347,6 +352,7 @@ fn parse_args() -> Result<Args> {
             "--cutscene" => out.cutscene = Some(value()?),
             "--race" => out.race = Some(value()?),
             "--laps" => out.laps = Some(value()?.parse()?),
+            "--last-man-out" => out.last_man_out = true,
             "--traffic" => out.traffic = Some(value()?.parse()?),
             "--opponent-slots" => {
                 let v = value()?;
@@ -988,6 +994,8 @@ struct Game {
     /// The statistics recorder DAT_00619DF8 (offline single-player).
     stats: stats::Stats,
     frenzy: Option<frenzy::Frenzy>,
+    /// Last Man Out's elimination state (`lastman`): the lap flag race +0x12E0 and the racers in +0x12E4.
+    last_man: Option<lastman::LastMan>,
     /// The roads' +0x20 the race's parse leaves (`traffic::race_road_density`); none without a race (the load's 0.08).
     road_density: Option<f32>,
     /// An autocross race's state (type 21, `autocross`).
@@ -1260,6 +1268,7 @@ impl Game {
             save: args.profile.as_deref().and_then(load_profile),
             stats: stats::Stats::new(),
             frenzy: None,
+            last_man: None,
             road_density: None,
             autocross: None,
             pre_race_audio: None,
@@ -1391,6 +1400,15 @@ impl Game {
                         o.car = vp.clone();
                         o.upgrade = *upgrade;
                     }
+                }
+                // Last Man Out (`cp_ordered` / `ordered_track`): FUN_003F8728's laps, the racer count less one.
+                let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+                if args.last_man_out && lastman::applies(kind) {
+                    let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                    let racers = mc3_assets::race::racer_count(&r, |c| classes.get(c).copied());
+                    r.laps = Some(lastman::laps(racers));
+                    game.last_man = Some(lastman::LastMan::new(racers));
+                    log::info!("last man out: {racers} racers, {} laps", lastman::laps(racers));
                 }
                 (Some(r), Some(p))
             }
@@ -1880,6 +1898,10 @@ impl Game {
                 if let Some(p) = &preset {
                     game.lead_offsets = (p.ahead, p.behind);
                 }
+                // FUN_003DD2D0's names: the vehicle table's order and the city (Tokyo has its own list).
+                let vehicle_names = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_names(&t)).unwrap_or_default();
+                let tokyo = game.variant.as_ref().is_some_and(|v| v.0 == "tokyo");
+                let mut names: Vec<String> = Vec::new();
                 for (slot, o) in r.opponents.iter().enumerate() {
                     let vp = o.car.to_ascii_lowercase();
                     let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
@@ -1898,9 +1920,17 @@ impl Game {
                     // A set-up slot's name (racer setup +0x279, the arcade's `<vehicle>_<n>` preset) comes first.
                     let named = args.race_setup.as_ref().and_then(|s| s.slots.get(slot)?.as_ref()).map(|s| s.1.clone()).filter(|n| !n.is_empty());
                     let dir = tune_root.join("vehicle").join("customdata");
-                    let cfg_name = loads.then(|| named.into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).is_file())).flatten();
+                    let cfg_name = loads.then(|| named.clone().into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).is_file())).flatten();
                     let cfg = cfg_name.as_ref().and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok());
-                    log::info!("opponent {slot}: {vp}, carcfg {}, upgrade {}", cfg_name.as_deref().unwrap_or("(default)"), o.upgrade);
+                    // Its name: seeded by the set-up slot's name's hash when it has one, else the car's vehicle table
+                    // index; the earlier racers' names are skipped. (The local players' records, compared first in
+                    // the game, carry no name in the port.)
+                    let seed = match &named {
+                        Some(n) => race::name_hash(n),
+                        None => vehicle_names.iter().position(|v| v.eq_ignore_ascii_case(&vp)).map_or(-1, |i| i as i32),
+                    };
+                    let name = race::opponent_name(&game.strings, seed, tokyo, &names);
+                    log::info!("opponent {slot}: {vp}, carcfg {}, upgrade {}, name {name}", cfg_name.as_deref().unwrap_or("(default)"), o.upgrade);
                     let wheels = cfg.as_ref().map_or_else(carsim::carcfg::WheelSettings::opponent_default, carsim::carcfg::WheelSettings::from_carcfg);
                     // Its sound records' upgrade levels (the default carcfg's are 0).
                     let audio_levels = cfg.as_ref().map(|c| engine_sound::AudioLevels::from_levels(&crate::garage::Upgrades::from_carcfg(c).state)).unwrap_or_default();
@@ -1954,7 +1984,8 @@ impl Game {
                                     log::warn!("opponent {vp} exhaust: {e:#}");
                                     None
                                 });
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                names.push(name.clone());
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -2001,7 +2032,7 @@ impl Game {
                 log::info!("player {} at grid slot {slot}", slot + 1);
                 let id = game.opponents.len();
                 // The player's car and carcfg: the player's effect.
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: String::new(), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -3075,6 +3106,13 @@ impl Game {
             for part in &mut self.marker_parts {
                 part.update(dt);
             }
+            // Last Man Out's lap handler FUN_003F8980: an active racer's lap or finish sets the lap flag.
+            if let Some(m) = &mut self.last_man
+                && !progress.racer.eliminated
+                && events.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_)))
+            {
+                m.lap = true;
+            }
             for e in events {
                 log::info!("race {:.2} s: {e:?}", clock.time);
                 // FUN_003F3DC8: a `RespawnAllowed` checkpoint moves the player's respawn point there (car +0x80 =
@@ -3105,7 +3143,7 @@ impl Game {
                     // FUN_003F3440: no opponent finished first, time left in a timed race) → 9 with `rw_1_pl`; otherwise 10 with `hud_time_up` when
                     // the racer's time is out, else the place (racer +0x10): `rw_2_pl`, `rw_3_pl` or `rw_gre4_pl`
                     // formatted with it. The elimination / cops / arrested messages are not ported (GU-61).
-                    let won = progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && progress.base_won(self.opponents.iter().filter(|o| o.progress.racer.finished.is_some()).count()));
+                    let won = progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && progress.base_won(self.opponents.iter().filter(|o| o.progress.racer.finished.is_some() && !o.progress.racer.eliminated).count()));
                     // Frenzy's finish (FUN_003F8118, also from the time-out FUN_003DE548) shows FUN_003F8200 instead:
                     // time left ≤ 0 → 10 `hud_time_up`; won → 9 `hud_you_win` (a tie, 9 `hud_tie`, needs several
                     // players); else 10 `hud_you_lose`.
@@ -3397,6 +3435,10 @@ impl Game {
                         if let Some(t) = &mut self.triggers {
                             t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
                         }
+                        // FUN_003F8980 for this player (Last Man Out).
+                        if let (Some(m), false) = (&mut self.last_man, o.progress.racer.eliminated) {
+                            m.lap = true;
+                        }
                     }
                     // FUN_003F4B40: its time bonuses queue splash 8 on its HUD.
                     for e in &passed {
@@ -3408,8 +3450,10 @@ impl Game {
                     // FUN_003F4D10 for this player: its result splash (won: no other racer finished first), and its
                     // car's finish mode (+0x17C = the steering's sign).
                     if let Some(e) = passed.iter().find(|e| matches!(e, race::Event::Finished(_) | race::Event::TimeOut)) {
-                        let others = before.iter().chain(after.iter()).filter(|r| r.progress.racer.finished.is_some()).count()
-                            + usize::from(self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some()));
+                        // (An eliminated racer is marked finished but not counted: race +0x12C4 counts lap-handler
+                        // finishes.)
+                        let others = before.iter().chain(after.iter()).filter(|r| r.progress.racer.finished.is_some() && !r.progress.racer.eliminated).count()
+                            + usize::from(self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some() && !p.racer.eliminated));
                         let won = o.progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && o.progress.base_won(others));
                         let place = self.places.get(k + 1).copied().unwrap_or(1);
                         let (index, text) = finish_splash(&self.strings, &o.progress, won, matches!(e, race::Event::TimeOut), place);
@@ -3441,6 +3485,10 @@ impl Game {
                 if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
                     if let Some(t) = &mut self.triggers {
                         t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
+                    }
+                    // Last Man Out's FUN_003F8A00: an active opponent's lap or finish sets the lap flag.
+                    if let (Some(m), false) = (&mut self.last_man, o.progress.racer.eliminated || o.cop) {
+                        m.lap = true;
                     }
                 }
                 let l = o.progress.lap_length();
@@ -3679,6 +3727,97 @@ impl Game {
                 && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some() || o.progress.racer.timed_out)
             {
                 clock.finish();
+            }
+            // Last Man Out's race update FUN_003F86D8: after the base update, FUN_003F8A50 when the lap flag is set.
+            if let Some(m) = &mut self.last_man
+                && let Some((p, clock)) = &mut self.race
+                && std::mem::take(&mut m.lap)
+            {
+                // The racer list +0x5BC: the player, then the opponents (cop records are not racers).
+                let ids: Vec<Option<usize>> = std::iter::once(None).chain(self.opponents.iter().enumerate().filter(|(_, o)| !o.cop).map(|(k, _)| Some(k))).collect();
+                let racer = |id: &Option<usize>| match id {
+                    None => &p.racer,
+                    Some(k) => &self.opponents[*k].progress.racer,
+                };
+                let mut entries: Vec<lastman::Entry> = ids.iter().map(|id| lastman::Entry { active: !racer(id).eliminated, laps_left: racer(id).laps_left }).collect();
+                let out = lastman::eliminate(&mut entries);
+                for (id, e) in ids.iter().zip(&entries).filter(|(_, e)| e.active) {
+                    match id {
+                        None => p.racer.laps_left = e.laps_left,
+                        Some(k) => self.opponents[*k].progress.racer.laps_left = e.laps_left,
+                    }
+                }
+                for i in out {
+                    let id = ids[i];
+                    let (name, local) = match id {
+                        None => (String::new(), Some(0)),
+                        Some(k) => (self.opponents[k].name.clone(), self.opponents[k].local),
+                    };
+                    // FUN_003F8BA0: every other local player gets splash 27 with `Opponent Eliminated` (`%s
+                    // Eliminated`) formatted with the racer's name (its record's vt+0x18; the port's local players have
+                    // none).
+                    let text = self.strings.get("Opponent Eliminated").replacen("%s", &name, 1);
+                    if local != Some(0) {
+                        self.splashes.push(hud::SplashEvent { index: 27, at: self.clock, text: text.clone() });
+                    }
+                    for (slot, q) in self.local_splashes.iter_mut().enumerate() {
+                        if local != Some(slot + 1) {
+                            q.push(hud::SplashEvent { index: 27, at: self.clock, text: text.clone() });
+                        }
+                    }
+                    log::info!("last man out {:.1} s: racer {i} ({}) eliminated", clock.time, if name.is_empty() { "a player" } else { &name });
+                    // The record: +3 = 0, +0 = 0, +2 = 1, +0x0C = the race clock, then finished (+0 = 1).
+                    let chassis = match id {
+                        None => {
+                            p.eliminate(clock.time);
+                            car.chassis
+                        }
+                        Some(k) => {
+                            self.opponents[k].progress.eliminate(clock.time);
+                            self.opponents[k].car.chassis
+                        }
+                    };
+                    if let Some(slot) = local {
+                        // A local player (vt+0x10 ≠ 0): +0x5D = 0 and the finish vt+0x6C (FUN_003F4D10 on one machine):
+                        // splash 27 `hud_lose_on_elimination` on its HUD, its car in the finish mode (FUN_0051B918(4)),
+                        // its ability component reset (FUN_00510200).
+                        let lose = hud::SplashEvent { index: 27, at: self.clock, text: self.strings.get("hud_lose_on_elimination").to_owned() };
+                        let c = match id {
+                            None => {
+                                self.splashes.push(lose);
+                                if let Some(g) = &mut self.ability {
+                                    g.reset();
+                                }
+                                &mut *car
+                            }
+                            Some(k) => {
+                                if let Some(q) = self.local_splashes.get_mut(slot - 1) {
+                                    q.push(lose);
+                                }
+                                &mut self.opponents[k].car
+                            }
+                        };
+                        let steer = c.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                        c.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+                        // Every local player out (racer +0 set) on one machine: race state 6, and no ghosting.
+                        let all_out = p.racer.finished.is_some() && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some());
+                        if all_out {
+                            if clock.state < 6 {
+                                clock.finish();
+                            }
+                            continue;
+                        }
+                    } else {
+                        // An AI racer: the finish mode FUN_002DD890(car, 4) (+0x17C = the steering's sign), then race
+                        // vt+0x70 (FUN_003F5568: no message with Last Man Out on).
+                        let c = &mut self.opponents[id.expect("an AI racer is an opponent")].car;
+                        let steer = c.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                        c.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+                    }
+                    // FUN_003F8E98: the car becomes a ghost (FUN_002F3860, groups 0x800); one racer fewer in.
+                    props::set_groups(world, chassis, vehicle::ghost_groups());
+                    m.racers_in -= 1;
+                }
             }
             for (id, f) in trail_hits {
                 let target = match id {
@@ -5251,8 +5390,9 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         clock: clock.time,
         finished: p.racer.finished,
         place,
-        // FUN_003D8A88 counts no class 9 (`copcar`) cars.
-        racers: 1 + game.opponents.iter().filter(|o| o.class != Some(9)).count() as i32,
+        // FUN_003D8A88 counts no class 9 (`copcar`) cars; with Last Man Out FUN_00291D78 shows the racers in
+        // (race +0x12E4).
+        racers: game.last_man.map_or_else(|| 1 + game.opponents.iter().filter(|o| o.class != Some(9)).count() as i32, |m| m.racers_in),
         laps: p.laps,
         laps_left: p.racer.laps_left,
         lap_start: p.racer.lap_start,
@@ -7614,14 +7754,15 @@ impl App {
             a.open_race_type();
             return;
         }
-        // Cross on MenuCustomRaceType starts the race (FUN_0034C600 → FUN_0034C870 offline); Last Man Out (set-up
-        // +0x46) is not applied (frontend.md).
+        // Cross on MenuCustomRaceType starts the race (FUN_0034C600 → FUN_0034C870 offline), with Last Man Out (set-up
+        // +0x46, `lastman`).
         if pressed & 0x40 != 0 {
             let Some((race, scene)) = a.race(&self.args.scene) else { return };
             let laps = a.laps();
             log::info!("arcade: {race:?} ({scene}), laps {laps}");
             self.args.race = race;
             self.args.laps = Some(laps);
+            self.args.last_man_out = a.race_type.is_some_and(|t| t.last_man_out);
             self.args.traffic = a.traffic_option();
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
@@ -8358,6 +8499,8 @@ struct OpponentCar {
     driver: ai_driver::Driver,
     /// The vehicle pack name (`vp_…`), for its sounds.
     vp: String,
+    /// The racer's name (its record's vt+0x18: the opponents' +0x5C, set by FUN_003DD2D0; `race::opponent_name`).
+    name: String,
     /// Contact hits since the sound last took them (force, scraping).
     impacts: Vec<(f32, bool)>,
     /// The racer's own checkpoint record (the AI tests, wide flag set) and rubber band.
