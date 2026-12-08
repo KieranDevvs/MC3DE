@@ -921,7 +921,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (its `.type` binds none to `default.shadert`'s %0, `texcombine decal`, `lighting dir`), so the port draws it
       untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in
       effect at the race draw (FUN_003DB608 sets none of its own). Replace with PCSX2's look of the icons (their
-      colour over a racer ahead at night and by day).
+      colour over a racer ahead at night and by day). Blocked until PCSX2 can be driven into a race (the computer-use grant cannot name the
+      portable PCSX2; PINE has no pad input); the static question is which shader class `default.shadert` maps to
+      and the rig its begin uploads (the class begins 0x3B73B8.. re-upload the rig colours, FUN_002AE1D0).
 - [x] GU-93 The in-race message box's layout (`Paused::open_confirm` over the pause list, U-03; opened and closed
       2026-12-08). In a race the front end is built again on `tune/ui/ingame` (FUN_00344B98, called from 0x1AA058).
       The background switches that apply FeView records (FUN_00322350 / FUN_00322308) are all in front-end code, so
@@ -2682,7 +2684,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (pc-save.md "Save points"). The save message MenuSaveMessage (screen 0x15) is traced: it shows while the card
       write is pending, and the engine's write finishes within the save point's frame, so it is not drawn (decision,
       pc-save.md "The save message"). The garage exit's save point (FUN_00332578) moves to C-01 with the garage.)
-- [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
+- [x] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
+      (closed 2026-12-08: the executable's 65 `CM_` option strings hold no units, difficulty or display lines, so the
+      game's option screens are all those below; the display options are the PC's, PC-03. Of the rest, the arcade
+      set-up's `CM_Game_Version_Classic` / `_SE` show only in network modes (DAT_00617AE0 ≠ 0, FUN_0033ECC0), Change
+      Vehicle's screen (`CM_RestartNewCar`, FUN_00363A40) is U-04, the front-end city camera is U-03, the world icons'
+      colour GU-94 and their per-view sets M-01.)
       (partial 2026-12-08: the options screen MenuGeneral (screen 7) is ported from the main menu (U-03); its
       `CM_AudioOptions` link opens MenuAudio (screen 9, `Paused::audio_options`): the SFX / Music / Voice / Player
       Vehicle volumes (tenths, wrapping 0..10, FUN_00384278 etc.) and the sound mode (GU-89), kept in the settings
