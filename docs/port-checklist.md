@@ -941,7 +941,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       colour over a racer ahead at night and by day). Blocked until PCSX2 can be driven into a race (the computer-use grant cannot name the
       portable PCSX2; PINE has no pad input); the static question is which shader class `default.shadert` maps to
       and the rig its begin uploads (the class begins 0x3B73B8.. re-upload the rig colours, FUN_002AE1D0).
-- [ ] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
+- [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
       (((x − 1)·k + 1)/2 clamped to `LowestAllowedRubberBanding`..`HighestAllowedRubberBanding`, k the
@@ -950,6 +950,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
+      (Closed 2026-12-08: the car values are the car-sim tunes' transmission `High` (+0x60 the transmission data,
+      +0x0C High, raw mph; opponent-ai.md), car +0x4C → +0x34 / +0x38 the stock / fully upgraded tunes. The load
+      now runs FUN_003F65B8 for a career checkpoint race (`dyndiff::Mediator::apply` with each opponent's
+      `<vp>.physics.json` Max − Stock `High` and AiCORange at the career key): the levels replace the slots'
+      upgrades, the scale replaces 0.5 in `career_preset`, and the realised ratio × the default difficulty goes to
+      the race record once (+0x07).)
 - [x] GU-102 A powerup voice's +0x6C byte (G-10; opened and closed 2026-12-08): FUN_002D1B50 stops the vehicle's
       voice +0x48 before playing on +0x4C unless that voice's +0x6C byte is 1. The voice class FUN_0044B0C8 (vtable
       0x632858) sets +0x6C when the sound has finished or been stopped (vt+0x20 FUN_0044BBE8, FUN_0044B8D8), so the
@@ -2564,7 +2570,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       are ported; the root's teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the
       cops byte, the starter, the traffic level and the autocross slots are ported, race.md "Career set-up fields")
-      (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
+      (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale and the opponents' re-levelled upgrades are ported,
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), the cruise's hookman
       cars and one-shot races (the `find_hook` class's offers, headlight pick and race activations with their
       announcements are ported, race.md "Career cruise"; live; one-shot candidates are not activated until their

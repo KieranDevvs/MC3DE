@@ -299,7 +299,7 @@ struct Args {
     race_setup: Option<ArcadeRaceSetup>,
     /// A career race's difficulty inputs (DAT_00619B00 = 2): the current race record's `CareerOrder` (+0x25), its
     /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
-    career_difficulty: Option<(i32, usize, f32, f32)>,
+    career_difficulty: Option<(i32, usize, f32, f32, f32)>,
     /// A career race's current record for its loading screen (FUN_001AB138 in career).
     career_load: Option<(loadscreen::CareerRace, loadscreen::CareerTexts)>,
 }
@@ -1267,6 +1267,8 @@ struct Game {
     race_reported: bool,
     /// Race +0x0F: the career's post-race rewards were handled (FUN_003DD9B8, once per race).
     rewards_done: bool,
+    /// The career difficulty ratio the load's mediator realised (FUN_003F65B8), for the race record.
+    career_realised: Option<f32>,
     /// The rewards object's found list (+0x74) and paid flags (+0x9C) from the last `race_rewards`.
     reward_pages: Vec<(usize, bool)>,
     /// Race state 7's results screen was opened (FUN_003EE598 → race vt+0x100(1), once per state 7 entry).
@@ -1704,6 +1706,7 @@ impl Game {
             career_session: false,
             race_reported: false,
             rewards_done: false,
+            career_realised: None,
             reward_pages: Vec::new(),
             results_shown: false,
             cruise: None,
@@ -2411,6 +2414,25 @@ impl Game {
                 // AiCORange; the port's player car is the stock config, upgrade 0) and write it over every AI racer's
                 // rubber band and the race's lead tables.
                 let race_kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+                // In career the checkpoint mediator's vt+0x34 (FUN_003F6D60 → FUN_003F65B8, at the load): the current race
+                // record's difficulty over its default re-levels each AI car's upgrade (FUN_003F6628, by the car-sim
+                // tunes' transmission `High`, stock and full, and its `vehicle.lst` AiCORange at the career key) and
+                // sets the rubber-band scale +0x3C from the rest (FUN_003F68F8); the realised ratio goes back to the
+                // record once (+0x07).
+                let career_levels = args.career_difficulty.filter(|_| difficulty::checkpoint_flow(race_kind).is_some()).map(|(key, _, _, _, ratio)| {
+                    let m = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("checkpoint.mediator")).map(|t| dyndiff::Mediator::load(&Tune::parse(&t))).unwrap_or_default();
+                    let ranges = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
+                    let cars: Vec<(f32, f32)> = r.opponents.iter().map(|o| {
+                        let vp = o.car.to_ascii_lowercase();
+                        let speed = crate::carsim::tune::CarPhysics::load(audio_root.join("vehicles").join(format!("{vp}.physics.json"))).map_or(0.0, |p| p.max.trans.high - p.stock.trans.high);
+                        let (start, end) = ranges.get(&vp).copied().unwrap_or((0, 0xFF));
+                        (speed, (key - start) as f32 / (end - start) as f32)
+                    }).collect();
+                    let d = m.apply(ratio, &cars);
+                    log::info!("career difficulty: ratio {ratio}, upgrades {:?}, rubber band {:?}, realised {}", d.0, d.1, d.2);
+                    d
+                });
+                let career_scale = career_levels.as_ref().and_then(|d| d.1);
                 // The checkpoint mediator's tune (vt+0x28 at the set-up; its +0x48 scores a career win).
                 game.mediator_tune = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("checkpoint.mediator")).map(|t| difficulty::MediatorTune::parse(&t)).unwrap_or_default();
                 let preset = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("definitions.rubberbanding")).ok().and_then(|t| {
@@ -2419,9 +2441,9 @@ impl Game {
                     let (start, end) = ranges.get(&sound::vp_name(car_path).to_ascii_lowercase()).copied().unwrap_or((0, 0xFF));
                     // In career (FUN_003F6D40 with the checkpoint mediator's career key and flow) the current race
                     // record's order and flow, then the fail-safe fade (FUN_003F6418, `checkpoint.mediator`).
-                    if let Some((key, flow, retry, target)) = args.career_difficulty {
+                    if let Some((key, flow, retry, target, _)) = args.career_difficulty {
                         let m = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("checkpoint.mediator")).map(|t| difficulty::MediatorTune::parse(&t)).unwrap_or_default();
-                        let p = difficulty::career_preset(&table, race_kind, key, flow, &m, retry, target);
+                        let p = difficulty::career_preset(&table, race_kind, key, flow, &m, retry, target, career_scale);
                         if p.is_some() {
                             log::info!("difficulty preset: flow {flow} at career order {key}, retries {retry} / {target}");
                         }
@@ -2437,6 +2459,8 @@ impl Game {
                 if let Some(p) = &preset {
                     game.lead_offsets = (p.ahead, p.behind);
                 }
+                let levels = career_levels.as_ref().map(|d| d.0.clone()).unwrap_or_default();
+                game.career_realised = career_levels.map(|d| d.2);
                 // FUN_003DD2D0's names: the vehicle table's order and the city (Tokyo has its own list).
                 let vehicle_names = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_names(&t)).unwrap_or_default();
                 let tokyo = game.variant.as_ref().is_some_and(|v| v.0 == "tokyo");
@@ -2484,7 +2508,9 @@ impl Game {
                             log::warn!("opponent {vp} paint: {e:#}");
                         }
                     }
-                    let tune = car_tune_upgraded(&audio_root, &vp, o.upgrade).map(|mut t| {
+                    // FUN_004ADD20: the career's re-levelled upgrade (+0xDD) replaces the slot's.
+                    let upgrade = levels.get(slot).copied().flatten().map_or(o.upgrade, |l| l as f32 / 100.0);
+                    let tune = car_tune_upgraded(&audio_root, &vp, upgrade).map(|mut t| {
                         t.carcfg_wheels = Some(wheels.clone());
                         t
                     });
@@ -10659,7 +10685,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.race_setup = Some(ArcadeRaceSetup { mask: s.mask, slots });
         self.args.career_difficulty = c.kb.find_open(c.kb.current).map(|i| {
             let o = &c.kb.open[i];
-            (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score)
+            (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score, o.r.difficulty / o.r.default_difficulty)
         });
         self.args.career_load = Some(Self::career_load_screen(c));
         self.args.race = Some(file);
@@ -11565,6 +11591,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         c.teardown();
                         // The new race's set-up (FUN_003DEAB8, outside the replay) snapshots the rewards.
                         c.snapshot_rewards();
+                        // FUN_003F6D60: the realised difficulty ratio × the default goes to the current race record
+                        // (vt+0x0C) once (+0x07).
+                        if let (Some(f), Some(i)) = (game.career_realised, c.kb.current_index()) {
+                            let o = &mut c.kb.open[i];
+                            if !o.r.adjusted {
+                                let d = o.r.default_difficulty * f;
+                                o.set_difficulty(d);
+                                o.r.adjusted = true;
+                            }
+                        }
                     }
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;

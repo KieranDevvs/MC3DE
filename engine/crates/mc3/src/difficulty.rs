@@ -220,10 +220,12 @@ pub fn fail_safe_fade(mut p: Preset, m: &MediatorTune, retry: f32, target: f32) 
 }
 
 /// A career race's checkpoint preset (FUN_003F6D40 → FUN_003F6018 in career): the race record's `CareerOrder` (+0x25)
-/// as the key in its flow (`career_flow`), the throttle scale (mediator +0x3C, GU-95) and the fail-safe fade.
-pub fn career_preset(table: &RubberBanding, race_type: usize, key: i32, flow: usize, m: &MediatorTune, retry: f32, target: f32) -> Option<Preset> {
+/// as the key in its flow (`career_flow`), the throttle scale (mediator +0x3C from FUN_003F68F8, `scale`; 0.5 without
+/// AI racers) and the fail-safe fade.
+#[allow(clippy::too_many_arguments)]
+pub fn career_preset(table: &RubberBanding, race_type: usize, key: i32, flow: usize, m: &MediatorTune, retry: f32, target: f32, scale: Option<f32>) -> Option<Preset> {
     checkpoint_flow(race_type)?;
-    table.lookup(flow, key).map(|p| fail_safe_fade(scale_throttles(p, MEDIATOR_SCALE), m, retry, target))
+    table.lookup(flow, key).map(|p| fail_safe_fade(scale_throttles(p, scale.unwrap_or(MEDIATOR_SCALE)), m, retry, target))
 }
 
 #[cfg(test)]
