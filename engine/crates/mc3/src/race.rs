@@ -282,8 +282,8 @@ pub struct RaceProgress {
 }
 
 impl RaceProgress {
-    /// The race +0x664 laps: `NumOfLaps`, default 1 (FUN_003D49D0; a non-zero front-end override DAT_00619D84 is not
-    /// modelled). The racer starts with laps remaining = laps (FUN_003D1590) and next unset (FUN_003D1508).
+    /// The race +0x664 laps: `NumOfLaps`, default 1 (FUN_003D49D0; a non-zero front-end override DAT_00619D84 is put in
+    /// `race.laps` at load, `--laps`). The racer starts with laps remaining = laps (FUN_003D1590) and next unset (FUN_003D1508).
     pub fn new(race: &Race) -> RaceProgress {
         let race_type = RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0);
         let checkpoints = race

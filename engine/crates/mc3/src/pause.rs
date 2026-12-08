@@ -58,6 +58,9 @@ pub enum Action {
     CustomPowerups,
     CustomOpponents,
     CustomOpponentCar,
+    StartRace,
+    RaceLaps,
+    LastManOut,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

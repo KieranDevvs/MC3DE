@@ -321,6 +321,82 @@ impl CustomOptions {
     }
 }
 
+/// DAT_00617AF0: MenuCustomRaceType's lap choices; index 0 keeps the race's own laps (`RE_LAP_DEFAULT`).
+pub const LAP_CHOICES: [i32; 13] = [0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 50, 75, 99];
+
+/// FUN_004BDFD8: the battle types (10..=15).
+pub fn is_battle(race_type: i32) -> bool {
+    (10..=15).contains(&race_type)
+}
+
+/// MenuCustomRaceType (front-end screen 0x1B, constructor FUN_0034C1F8, vtable 0x628FD8) after MenuCustom: the
+/// lap choice (screen byte +0x120, an index into [`LAP_CHOICES`]) and Last Man Out (set-up +0x46). Its activation
+/// FUN_0034C2D0 clears Last Man Out and, unless coming back from screen 0x26, the lap choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RaceTypeOptions {
+    pub lap: usize,
+    pub last_man_out: bool,
+}
+
+impl RaceTypeOptions {
+    /// The laps the race takes (FUN_0034C870: DAT_00619D84 = the choice, 0 = the race's own).
+    pub fn laps(&self) -> i32 {
+        LAP_CHOICES[self.lap]
+    }
+
+    /// FUN_0034CD68 offline (heading `Race Type`) for a race of `race_type` with `race_laps` (`.loc` +0x10) and
+    /// `opponents` (set-up +0x40): autocross (21) gets `StartRace` and the laps; a one-lap race only `StartRace`;
+    /// others Last Man Out (laps > 1, not types 4 / 5 / 6, more than one opponent: otherwise it is switched off)
+    /// and, unless it is on, the laps. The battle types, 18 and 20 take FUN_0034D4D8's items instead (not ported).
+    pub fn items(&mut self, race_type: i32, race_laps: i32, opponents: i32) -> Vec<Item> {
+        let start = Item { label: "StartRace".into(), action: Action::StartRace, value: false };
+        let lmo = self.last_man_out;
+        self.last_man_out = false;
+        if is_battle(race_type) || race_type == 20 || race_type == 18 {
+            return Vec::new();
+        }
+        if race_type == 21 {
+            return vec![start, self.lap_item()];
+        }
+        if race_laps == 1 {
+            return vec![start];
+        }
+        let mut v = Vec::new();
+        if race_laps > 1 && !matches!(race_type, 4..=6) && opponents > 1 {
+            self.last_man_out = lmo;
+            let label = if lmo { "RO_LastManOut_On" } else { "RO_LastManOut_Off" };
+            v.push(Item { label: label.into(), action: Action::LastManOut, value: true });
+        }
+        if !self.last_man_out {
+            v.push(self.lap_item());
+        }
+        v
+    }
+
+    fn lap_item(&self) -> Item {
+        let label = if self.lap == 0 { "RE_LAP_DEFAULT".to_string() } else { format!("RO_Lap_Limit%{}", self.laps()) };
+        Item { label: label.into(), action: Action::RaceLaps, value: true }
+    }
+
+    /// Left / right: the laps (FUN_0034E428, ignored with Last Man Out on) wrap over the 13 choices, autocross's
+    /// over the first 6; Last Man Out (FUN_0034E3D8) toggles and, turned on, resets the laps.
+    pub fn change(&mut self, action: Action, dir: i32, race_type: i32) {
+        match action {
+            Action::RaceLaps if !self.last_man_out => {
+                let n = if race_type == 21 { 6 } else { 13 };
+                self.lap = (self.lap as i32 + dir).rem_euclid(n) as usize;
+            }
+            Action::LastManOut => {
+                self.last_man_out = !self.last_man_out;
+                if self.last_man_out {
+                    self.lap = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// FUN_0034B980.
 pub fn time_label(t: i32) -> &'static str {
     match t {
@@ -370,6 +446,30 @@ mod tests {
 
     fn labels(c: &MainMenuContext) -> Vec<String> {
         main_menu_items(c).iter().map(|i| i.label.to_string()).collect()
+    }
+
+    #[test]
+    fn race_type_items() {
+        let labels = |o: &mut RaceTypeOptions, t, l, n| o.items(t, l, n).iter().map(|i| i.label.to_string()).collect::<Vec<_>>();
+        let mut o = RaceTypeOptions::default();
+        assert_eq!(labels(&mut o, 21, 3, 0), ["StartRace", "RE_LAP_DEFAULT"]);
+        assert_eq!(labels(&mut o, 7, 1, 7), ["StartRace"]);
+        assert_eq!(labels(&mut o, 7, 3, 7), ["RO_LastManOut_Off", "RE_LAP_DEFAULT"]);
+        assert_eq!(labels(&mut o, 5, 3, 7), ["RE_LAP_DEFAULT"]);
+        o.change(Action::RaceLaps, -1, 7);
+        assert_eq!((o.lap, o.laps()), (12, 99));
+        assert_eq!(labels(&mut o, 7, 3, 1), ["RO_Lap_Limit%99"]);
+        o.change(Action::LastManOut, 1, 7);
+        assert_eq!(labels(&mut o, 7, 3, 7), ["RO_LastManOut_On"]);
+        assert_eq!(o.laps(), 0);
+        o.change(Action::RaceLaps, 1, 7);
+        assert_eq!(o.lap, 0);
+        // Without its item Last Man Out goes off again.
+        assert_eq!(labels(&mut o, 7, 3, 1), ["RE_LAP_DEFAULT"]);
+        assert!(!o.last_man_out);
+        let mut o = RaceTypeOptions { lap: 5, last_man_out: false };
+        o.change(Action::RaceLaps, 1, 21);
+        assert_eq!(o.lap, 0);
     }
 
     #[test]

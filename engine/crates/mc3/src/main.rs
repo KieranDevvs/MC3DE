@@ -200,6 +200,8 @@ struct Args {
     /// `--race PATH`: a `.rac` race (path, or a name searched under `tune/race`): the player starts at its
     /// `PlayerPosDir` and its intro cutscene plays (X-12, partial).
     race: Option<String>,
+    /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
+    laps: Option<i32>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -251,6 +253,7 @@ fn parse_args() -> Result<Args> {
         cutscene: None,
         cutscene_at: None,
         race: None,
+        laps: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -274,6 +277,7 @@ fn parse_args() -> Result<Args> {
             "--dent" => out.dent = Some(value()?.parse()?),
             "--cutscene" => out.cutscene = Some(value()?),
             "--race" => out.race = Some(value()?),
+            "--laps" => out.laps = Some(value()?.parse()?),
             "--cutscene-at" => {
                 let v = floats(&value()?)?;
                 if v.len() != 6 {
@@ -1211,7 +1215,13 @@ impl Game {
     fn load_rest(mut game: Game, args: &Args) -> Result<Game> {
         let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let (race, race_path) = match args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()? {
-            Some((r, p)) => (Some(r), Some(p)),
+            // The race +0x664 takes DAT_00619D84 when it is non-zero (race.md "Laps").
+            Some((mut r, p)) => {
+                if let Some(n) = args.laps.filter(|&n| n > 0) {
+                    r.laps = Some(n);
+                }
+                (Some(r), Some(p))
+            }
             None => (None, None),
         };
         let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
@@ -4696,7 +4706,12 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let mut a = Arcade::open(args, &game)?;
         for &i in &args.arcade_steps {
             if i == usize::MAX {
-                a.open_custom();
+                // Cross: MenuArcade → MenuCustom → MenuCustomRaceType.
+                if a.custom.is_none() {
+                    a.open_custom();
+                } else {
+                    a.open_race_type();
+                }
                 continue;
             }
             a.screen.menu.selected = i.min(a.screen.menu.items.len().saturating_sub(1));
@@ -4705,7 +4720,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         for _ in 0..args.flash_frames {
             a.screen.step(1.0 / 60.0, 0);
         }
-        println!("arcade items: {:?} -> {:?}", a.screen.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>(), a.race(&args.scene));
+        println!("arcade items: {:?} -> {:?}, laps {}", a.screen.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>(), a.race(&args.scene), a.laps());
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
@@ -5136,6 +5151,8 @@ struct Arcade {
     world: ArcadeLists,
     /// MenuCustom (screen 0x1A) after cross: the race options over the same background.
     custom: Option<frontend::CustomOptions>,
+    /// MenuCustomRaceType (screen 0x1B) after MenuCustom's cross: laps and Last Man Out.
+    race_type: Option<frontend::RaceTypeOptions>,
 }
 
 /// The cities' `.loc` lists (game order: sd, atlanta, detroit, tokyo) with each race's (type, laps), and the
@@ -5198,7 +5215,7 @@ impl Arcade {
         setup.validate(&world);
         let title = game.strings.get("CM_Arcade").to_string();
         let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
-        let mut a = Arcade { screen, setup, world, custom: None };
+        let mut a = Arcade { screen, setup, world, custom: None, race_type: None };
         a.rebuild();
         Ok(a)
     }
@@ -5207,9 +5224,10 @@ impl Arcade {
     fn rebuild(&mut self) {
         let s = &self.setup;
         let (name, laps) = self.world.lists[s.city].get(s.race).map_or((String::new(), 1), |r| (r.name.clone(), r.laps));
-        let items = match &self.custom {
-            Some(o) => o.items(s.race_type, s.city, None),
-            None => s.items(career::CITIES[s.city], &name, laps),
+        let items = match (&self.custom, &mut self.race_type) {
+            (Some(o), Some(t)) => t.items(s.race_type, laps, o.opponents),
+            (Some(o), None) => o.items(s.race_type, s.city, None),
+            _ => s.items(career::CITIES[s.city], &name, laps),
         };
         let selected = self.screen.menu.selected.min(items.len().saturating_sub(1));
         let style = self.screen.menu.style;
@@ -5226,7 +5244,9 @@ impl Arcade {
             // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
             pause::Action::ArcadePlayers => self.setup.players = 1,
             a => {
-                if let Some(o) = &mut self.custom {
+                if let Some(t) = &mut self.race_type {
+                    t.change(a, dir, self.setup.race_type);
+                } else if let Some(o) = &mut self.custom {
                     o.change(a, dir);
                 }
             }
@@ -5241,6 +5261,19 @@ impl Arcade {
         self.custom = Some(frontend::CustomOptions::new(frontend::max_opponents(self.setup.race_type, opponents, self.setup.players)));
         self.screen.menu.selected = 0;
         self.rebuild();
+    }
+
+    /// MenuCustom's cross (FUN_0034B118's next screen 0x1B): MenuCustomRaceType, its activation (FUN_0034C2D0)
+    /// clearing Last Man Out and the lap choice.
+    fn open_race_type(&mut self) {
+        self.race_type = Some(frontend::RaceTypeOptions::default());
+        self.screen.menu.selected = 0;
+        self.rebuild();
+    }
+
+    /// The lap override FUN_0034C870 puts in DAT_00619D84 (0 keeps the race's).
+    fn laps(&self) -> i32 {
+        self.race_type.map_or(0, |t| t.laps())
     }
 
     /// The race file and the scene of its `Time` / `Weather` for the set-up's race, MenuCustom's time and weather
@@ -5564,8 +5597,13 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
     let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
     let style = menu.style;
     let mut sprites = Vec::new();
-    // A `a|b` label is two strings joined by a space (`%s %s`, as FUN_0034BC10's opponent car).
-    for r in menu.rows(|id| id.split('|').map(|k| strings.get(k)).collect::<Vec<_>>().join(" "), |t, z| font.line_width(t, z)) {
+    // A `a|b` label is two strings joined by a space (`%s %s`, as FUN_0034BC10's opponent car); a `key%v` part is
+    // the string with `v` in its `%s` (as FUN_0034CD68's `RO_Lap_Limit`).
+    let part = |k: &str| match k.split_once('%') {
+        Some((k, v)) => strings.get(k).replacen("%s", v, 1),
+        None => strings.get(k).to_string(),
+    };
+    for r in menu.rows(|id| id.split('|').map(part).collect::<Vec<_>>().join(" "), |t, z| font.line_width(t, z)) {
         let start = sprites.len();
         let squeeze = r.zoom_x / r.zoom_y;
         let align = if squeeze < 1.0 {
@@ -6093,8 +6131,12 @@ impl App {
         }
         a.screen.step(dt, 0);
         if pressed & 0x10 != 0 {
-            // Back from MenuCustom to MenuArcade, or from MenuArcade to the main menu (FUN_0033A270(0)).
-            if a.custom.is_some() {
+            // Back from MenuCustomRaceType to MenuCustom, MenuCustom to MenuArcade, or MenuArcade to the main menu
+            // (FUN_0033A270(0)).
+            if a.race_type.is_some() {
+                a.race_type = None;
+                a.rebuild();
+            } else if a.custom.is_some() {
                 a.custom = None;
                 a.rebuild();
             } else if let Some(t) = &mut self.title {
@@ -6106,10 +6148,18 @@ impl App {
             a.open_custom();
             return;
         }
+        if pressed & 0x40 != 0 && a.race_type.is_none() {
+            a.open_race_type();
+            return;
+        }
+        // Cross on MenuCustomRaceType starts the race (FUN_0034C600 → FUN_0034C870 offline); Last Man Out (set-up
+        // +0x46) is not applied (frontend.md).
         if pressed & 0x40 != 0 {
             let Some((race, scene)) = a.race(&self.args.scene) else { return };
-            log::info!("arcade: {race:?} ({scene})");
+            let laps = a.laps();
+            log::info!("arcade: {race:?} ({scene}), laps {laps}");
             self.args.race = race;
+            self.args.laps = Some(laps);
             self.args.scene = scene;
             self.title = None;
             let mut l = Loading::start(&self.args, false, false);

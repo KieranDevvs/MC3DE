@@ -199,7 +199,37 @@ select and the help box are not ported). `mc3 <scene> --arcade [--arcade-steps 1
 Ported (`frontend::CustomOptions`, 2026-12-08): the options, their items and steps; cross from MenuArcade opens it,
 triangle goes back, cross loads the race with the chosen time and weather (the scene variant). Open: pedestrians,
 traffic, power-ups and the opponent count / car are kept but not applied (the race's use of set-up +0x0C / +0x10 /
-+0x40 for regular races is not traced), the opponent-car step, MenuCustomRaceType (0x1B).
++0x40 for regular races is not traced), the opponent-car step.
+
+## Race type (MenuCustomRaceType)
+
+Screen 0x1B (front end +0x64, constructor FUN_0034C1F8, vtable 0x628FD8) follows MenuCustom's cross. Overrides:
+activation FUN_0034C2D0, update FUN_0034C4E0 (heading `CM_Arcade`, `ShowTxtPromptHelp` 0), events FUN_0034C600,
+items FUN_0034C6D0.
+
+- Activation: set-up +0x46 (Last Man Out) = 0; unless the screen before was 0x26 (FUN_0033C6F0) the lap choice
+  (screen byte +0x120) = 0 and +0x121 = its laps. A type 10 set-up with screen +0x124 set becomes 15. FUN_0034DEA0
+  steps set-up +0x38 (mod 19) to a value FUN_00346218 accepts, both ways.
+- Items: battle types (FUN_004BDFD8: 10..15), 20 (0x14) and 18 (frenzy) go to FUN_0034D4D8 (not ported: kill /
+  time / point limits, power-ups, set-up +0x24 / +0x28 / +0x2C / +0x34); the rest run FUN_0033EB28 (per-type
+  set-up defaults: +0x34 = 1, +0x30 = 10, +0x24 = +0x28 = 0; tag 13: +0x1C = 1, +0x2C = 500, +0x34 = 0; 20: +0x34 = 0,
+  +0x1C = 1, +0x24 = 2, +0x2C = 60; 18: +0x1C = 0, +0x2C = 100; 21 / 22: +0x1C = 0; others +0x2C = 3) then
+  FUN_0034CD68. Offline, heading `Race Type`:
+  - autocross (21): `StartRace` (a plain item) and the laps;
+  - a listed race (+0x48 = 0) whose `.loc` laps (+0x10) are 1: `StartRace` only;
+  - otherwise (laps from `.loc`, or 0x6C2DE2 for a user race): Last Man Out when laps > 1, the type is not 4 / 5 / 6
+    and the opponents (+0x40) are more than one (`RO_LastManOut_On` / `_Off`, a value item, FUN_0034E3D8); +0x46
+    is cleared while its item is absent. Then, unless Last Man Out is on, the laps.
+  - The laps item (FUN_0034E428): `RE_LAP_DEFAULT` for choice 0, else `RO_Lap_Limit` with the choice's laps in its
+    `%s`. Left / right wrap the choice over the 13 entries of DAT_00617AF0 (0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 50,
+    75, 99), autocross over the first 6, and do nothing with Last Man Out on; turning Last Man Out on resets it.
+- Cross (FUN_0034C600, anywhere on the list) offline runs FUN_0034C870: DAT_00619D78 = 1, DAT_00619D84 = the
+  choice's laps (0 keeps `NumOfLaps`, race.md "Laps"), the rest of the set-up copied, FUN_004B6BD8(session, set-up)
+  and the pause manager's state 6: the race loads.
+
+Ported (`frontend::RaceTypeOptions`, 2026-12-08): the regular items and steps; cross on MenuCustom opens it, triangle
+goes back, cross loads the race with the lap override (`--laps`, applied to race +0x664). Open: the battle items
+(FUN_0034D4D8), Last Man Out's effect on the race, the set-up defaults of FUN_0033EB28 and +0x38.
 
 ## Loading screens
 
