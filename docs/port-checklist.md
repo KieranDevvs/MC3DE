@@ -918,6 +918,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-108 A car part file's LOD level from its node name (F-18; opened 2026-12-13): the body variants are
+      lodgroups whose levels are separate `.mesh.pck` files named by their child node (`…_lod_group_hlod_…`,
+      `_mlod_`, `_llod`); the export takes `hlod` / `mlod` / `llod` as levels 0 / 1 / 2 (before, every level drew at
+      once). Interim until the lodgroup's child order is read from the node records (model +0xDC → +8).
 - [ ] GU-107 The death surface's contact test (F-17; opened 2026-12-13): FUN_001BB508 runs for a world contact
       pair of the car; the port takes a pair with a point penetrating deeper than Rapier's allowed linear error (5 mm)
       as one. Interim: Tokyo's reset point 0 (`Garage`, (−152.3, 0.2, 88.0)) lies on a `death` polygon (y 0.15, the
@@ -1642,7 +1646,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       and the draw mask FUN_00302478, by each car's carcfg (bumpers, skirts, spoilers, hoods, taillights, grills,
       brush guards, wheelie bars, side exhausts); open: blowers / engine kits, body variants, one-shot kits,
       mudflaps, pop-up headlights, louvers, runtime garage changes; the carbon hood and taillight casing materials
-      are ported, customisation.md "Switch shaders")
+      are ported, customisation.md "Switch shaders"; the body variants too, `BodyIdx` over table +0x2FB4, GU-108)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
       novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:

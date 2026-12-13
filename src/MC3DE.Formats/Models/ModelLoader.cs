@@ -634,7 +634,10 @@ public sealed class ModelLoader
                 if (!file.Contains("_stk_", StringComparison.OrdinalIgnoreCase) && !file.Contains("stock", StringComparison.OrdinalIgnoreCase)) continue;
             }
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
-            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : 0, Slots: slots));
+            // A lodgroup's levels are separate files named by their child node (`…_lod_group_hlod_…`, `_mlod_`, `_llod`:
+            // the body variants), GU-108.
+            int lod = stem.Contains("_mlod_", StringComparison.OrdinalIgnoreCase) ? 1 : stem.Contains("_llod_", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : lod, Slots: slots));
         }
         // Wheels: tyre and rim from the shared tire.ppf/rim.ppf, chosen and sized by the car's stock .carcfg
         // (rim diameter, tyre model/profile/width per axle), placed at each axle and mirrored for the right side.

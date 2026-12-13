@@ -266,6 +266,9 @@ public static class CarDefinition
         (0x2AFC, "FrontBumperIdx", 1), (0x2B5C, "RearBumperIdx", 1), (0x2BBC, "SideSkirtIdx", 1), (0x2C7C, "HoodIdx", 1),
         (0x2C1C, "SpoilerIdx", 1), (0x2CDC, "BlowerIdx", 1), (0x2E34, "TaillightGeomIdx", 1), (0x2FD4, "BrushGuardIdx", 1),
         (0x3034, "FrontGrillIdx", 1), (0x30F4, "WheelieBarIdx", 1), (0x2F54, "ExhaustSide", 1), (0x2E94, "RearBumperIdx", 2),
+        // The body variants (8 entries): FUN_002F94C8 sets car +0x24 (the parts draw's selected set) for
+        // table[BodyIdx] and clears the rest, as for the other slots; FUN_00302478 leaves them out of its list.
+        (0x2FB4, "BodyIdx", 1),
     ];
 
     /// <summary>
@@ -291,7 +294,7 @@ public static class CarDefinition
         int count = BitConverter.ToInt32(data, m + 0x328);
         if (nodes < 0) return result;
         foreach (var (table, key, per) in PartSlots)
-            for (int j = 0; j < 24 * per; j++)
+            for (int j = 0; j < (table == 0x2FB4 ? 8 : 24) * per; j++)
             {
                 int node = BitConverter.ToInt32(data, m + table + 4 * j);
                 if (node <= 0 || node >= count) continue;

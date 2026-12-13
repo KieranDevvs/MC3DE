@@ -297,19 +297,14 @@ string names a part, so the choice is by index, not by name.
   garage changing parts at runtime. Those files keep the old rule (drawn when stock by name; the export lists them
   as warnings, 257 files across the 94 cars).
 
-- **Body variants (`BodyIdx`, traced 2026-12-13).** The body table is model +0x2FB4 (count +0x31A0; the chopped-top
-  `vroot_body_*` lodgroups, none on the 350Z). FUN_00302478 does not mask it; instead the car draw FUN_002FD818 passes
-  car +0x11E0 to the parts draw FUN_00304278 (0x2FEE2C, stack argument 15), whose body loop (per pass 0..4) draws
-  the lodgroup with the node mask (vt+0x20) and, at LOD levels 0 and 1, toggles the selected body node's mask bit
-  (table[BodyIdx]) off, draws that node alone (FUN_003B1DF0) and toggles it back. The body table has only three
-  readers (FUN_00302CC0's catalogue, this draw, FUN_002F94C8's zones at 0x2FA098). The draw-mask list FUN_00302478
-  builds (the car setup 0x2F6D20) is kept at render object +0x320 (count +0x31C) and handed at 0x2FD28C to the
-  object at +0x284 (vt+0x14(count, list)); it keeps every body node. The parts draw's two masks are car bitsets
-  (one bit per model node, count model +0x328): param 13 = car +0x1C (words +0x20, nodes +0x22) for the first
-  lodgroup draw, param 14 = car +0x24 (+0x28, +0x2A) for the second draw and the body toggle (passed by the car draw
-  at 0x2FDFF4 / 0x2FDFF8); the car setup FUN_002F6BF8 allocates both zeroed. Open: their writers (which bits mean
-  hidden: zeroed masks draw everything, so a set bit likely hides), what hides the unselected body nodes
-  (the +0x284 object's use of the list, or the lodgroup draw's own mask), and FUN_003B1DF0's draw.
+- **Body variants (`BodyIdx`, ported 2026-12-13).** The body table is model +0x2FB4 (8 entries; the chopped-top
+  `vroot_body_*` lodgroups, none on the 350Z). The parts draw FUN_00304278 draws the lodgroup twice per pass with
+  two car node bitsets (set = drawn), which FUN_002F94C8 fills: car +0x1C (passed as param 13) holds every node but
+  the part nodes of all slots, body included; car +0x24 (param 14) holds the selected part of each slot, the body's
+  being table[car +0x11E0 = `BodyIdx`]. At LOD levels 0 and 1 the selected body's bit is cleared for the second
+  draw and the node drawn alone (FUN_003B1DF0), then set back. So a body variant masks like any part: ported as the
+  `BodyIdx` slot (`CarDefinition.PartSlots`). Its LOD levels are separate files (GU-108). Checked: the Bel Air's
+  `vp_belair_57_11` (a chopped top) against its stock config.
 
 ## Switch shaders (the carbon hood and taillight casing; ported 2026-12-13)
 
