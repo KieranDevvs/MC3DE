@@ -313,7 +313,7 @@ are exported as `extras.mc3.drivingRumble` (`CarDefinition.ReadDrivingRumble`).
 
 Called with the player and the LOOKBACK (action 10) state. Player fields: +0x08 the camera manager, +0x24.. the
 camera slots (+0x24 + 4·i = slot 9 + i: POV, chase1..4), +0x38 the reverse camera (`%s_reverse`, slot 14), +0x48 the
-camera index. It returns at once while slot 16 (+0x40) or certain special cameras (+0x4C with +0x2A0 ≥ 8) are active,
+camera index. It returns at once while slot 16 (+0x40) or the cinematic camera (+0x4C) shows a view ≥ 8 (+0x2A0),
 or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is current (−1 inside a transition).
 - **Held:** index 0 (POV): POV +0x144 = −1 and +0xD4 = 1 (look back with ReverseOffset, yaw π, snap). Otherwise,
   unless the reverse camera is already current: when player +0x50 == 1 and the car's vt+0x38 (airtime) > 0 the
@@ -367,8 +367,72 @@ in use), then:
 - the camera manager's (+8) vt+0x28, and FUN_005213A8(1.0, +0x4C, −1) again.
 **FUN_001C6C08 (player +0x90):** +0 = DAT_0070E524, +0x0C = 1, then its +0x10 object's vt+0x10.
 **FUN_005213A8(scale, special, k)** (k = −1 resets; k ≥ 0 needs +0x6B4 + k clear, sets it and builds view k from the
-0x50-byte record +0x2A4 + 0x50 k, scaling its offsets by `scale` for k = 0 / 1 / 6, …) is the special-camera set-up:
-the special cameras (crash and event views) are not traced as a whole yet, X-17.
+0x50-byte record +0x2A4 + 0x50 k, scaling its offsets by `scale` for k = 0 / 1 / 6, …) is the cinematic camera's view set-up (below).
+
+## Cinematic camera (player +0x4C, traced 2026-12-13)
+
+A camTrackCS subclass (FUN_00520C10 at 0x514F0C: FUN_0051C580, then vtable 0x634D08; +0x14 registration FUN_005216A8,
++0x2C activation FUN_00521330 = FUN_0051C770 and the 13 enable bytes +0x6B4.. = 1, +0x30 update FUN_00521388 = the
+plain camTrackCS update FUN_0051C7D0, +0x3C the jolt FUN_00591060). FUN_00514668 loads `<car>_cinematic.camtrackcs`
+(15 cars ship one: aprilia_mille_04, cuevito_99, d_chingon_04, d_duc_smart_05, d_lux_05, delegance_03, ducati_999r_04,
+ducati_ss1000_04, kwz_cop_98, monster_sr4_04, ninja_03, skully_01, wcc_cfl_03, wcc_eldiablo_r_03, wcc_eldiablo_st_00;
+the others' missing-file path, FUN_00590FD0, is not traced). Constructor values: BlendTime +0x80 0.7, MinAppXZPos 3.5,
+MaxAppXZPos 9.5, MinSpeed 10, MaxSpeed 25, SSFov 40 / 60, SSDistScale 0.8, SSDistMin / Max 2 / 5, view +0x2A0 = −1.
+**Views** (FUN_005216A8 names; 0x50-byte records +0x2A4 + 0x50 k, defaults FUN_00520920, record vtable 0x634D50):
+0 Tuck, 1 Wheelie, 2 Nosie, 3 Side, 4 Burnout, 5 Air, 6 Turn, 7 Reverse, 8 Hydraulics, 9 AirRide, 10 Finish, 11 Results,
+12 Over. Record fields (FUN_00520A20): +0x08 TrackTo → camera +0xA0, +0x14 Offset → +0x164, +0x20 AppXRot → +0xB8,
++0x24 RevAppXZPos → +0x188, +0x28 / +0x2C Min/MaxAppXZPos → +0x18C / +0x190, +0x30 / +0x34 Min/MaxAppYPos →
++0x194 / +0x198, +0x38 / +0x3C Min/MaxFOV → +0x278 / +0x27C, +0x40 DistScale → +0x280, +0x44 / +0x48 DistMin / Max →
++0x284 / +0x288 (+0x00 = −1 and +0x04 BlendTime have no reader found). Defaults: TrackTo (0, 1, 0.5), Offset (0, 0, 2),
+AppXRot 10, Rev 10, XZ 4 / 9, Y 10 / 10, FOV 40 / 60, DistScale 0.8, Dist 2 / 5. Per view (TrackTo; Offset; DistMin /
+Max): 0 (0, 1.1, 0); (0, 0.1, 0.5); 0.5 / 0.7 — 1 (0, 1.2, 0); (0, 0.16, 0.5); 1.2 / 1.3 — 2 (0, 1, 0); (2, 1, −6);
+6 / 7, XZ 6 / 8 — 3 (0, 1, 0); (0, 3, 7.3); 4 / 9 — 4 (0, 1, 0); (2.5, 1.5, 8.15); |Offset| ∓ 1, XZ 0 — 5 (0, 1, 0);
+(3, 5, 5); 6 / 8 — 6 (−0, 1, 0); (−0.27, 0.2, 0.9); 0.8 / 1.0 — 7 (0, 1, 0); (0, 2.5, 8); |Offset| ∓ 1, XZ 0 — 8 (0, 1,
+0); (0, 1.5, 7); 6 / 8, Y 1 / 10 — 9 (0, 1.1, 0.5); (3.5, −0.5, 5); 4 / 6, AppXRot 0.01, Y 0 / 5 — 10 (0, 1, 0); (0,
+2.5, 8); |Offset| ∓ 1, blend 0.2 — 11 (0, 1.2, 0); (0, 0.4, 5); |Offset| ∓ 1, blend 0 — 12 (0, 1.5, 0); (0, 1, 6);
+|Offset| ∓ 1, blend 0.
+**FUN_005213A8(scale, cam, k):** 0 when k = +0x2A0 or (k ≥ 0 and enable byte +0x6B4 + k is 0); k = −1 sets +0x2A0 = −1
+and returns 1; otherwise copies the record, +0xD4 = 1 (snap), MinSpeed / MaxSpeed +0x19C / +0x1A0 = 2 / 10 for k = 8
+else 10 / 25; the side s is the yaw rate ((car +0x68 → +0xC) angular velocity · (0, 1, 0)), −steer (car +0x6C) for
+k = 3 / 12, +steer for k = 4 / 9, and s > 0 mirrors TrackTo.x and Offset.x; k = 0 / 1 / 6 scale Offset and DistMin /
+Max by `scale` (FUN_005157A8 passes the current camera's +0xD8); k = 4 with car +0xD4 (+0x14 > 0) takes TrackTo.z
+from its +0x18 → +0xF8; then +0x2A0 = k. **FUN_005157A8(player, 1, k)** proceeds when +0x4C is not current (or k = 11
+/ 12): k = 11 / 12 cut, else +0x1DC → +0x10..+0x1C zeroed and a mode-3 blend over +0x80.
+**Triggers** (FUN_00517808, the end of FUN_00515C80 at 0x516684; FUN_005213A8's only callers are FUN_005157A8 and
+FUN_005173C0), gated on the player's session slot. By race state (DAT_00619DB8 +4): 5 / 6 with view < 10 and racer
++0x98 set: both time warpers stopped (FUN_0051C208 on +0x284 / +0x2C8), the view ended, the LOOKBACK released, POV
+→ index 2 (cut), then view 10 Finish; ≥ 9 with player +0x20: a cut to +0x20; wrong camera current: return when
+paused (DAT_00619958 +4 = 3) or +0x40 / +0x3C / +0x38 current; state 7 (or 5 / 6 at view 11): view 11 Results with
+yaw = the relative yaw + π, free look FUN_00516C18 on +0x60; states 5–8 / 10 / 11 at view ≥ 12: an orbit (yaw −=
+camFX CamRotRate / 60) and view 12 Over unless the pause camera (+0x64) is on. While racing (+0x4C not current, player
++0x50 = 1, FUN_0031EE10(manager +0x38) = 0, camera index ≠ 0), the first that holds: 0 Tuck (bike, aero (car +8)
++0x14 = +0x20, no brake, speed > 10; ends when they differ or braking), 1 Wheelie (arcade s16 +0x10 > 0, wheel car
++0xD8 off the ground, speed > 10; ends at ≤ 0), 2 Nosie (bike, +0x10 < 0, wheel +0xDC off, > 10; ends at ≥ 0 with that
+wheel down), 4 Burnout (controller +0x14 > 0 and car +0x150 > 0.5), 8 Hydraulics (car +0x18C with +0x10 and a press
+of action 22 / 23; ends on action 11 or off), 9 AirRide (car +0x188, FUN_002CED70 ≠ 0, +0x188 +0xD ≠ 0; ends when off
+or action 11 is held, which clears +0x6BD), 3 Side (not a bike, arcade s16 +0x12 ≠ 0), 6 Turn (bike, |C +0x24| >
+0.75, > 10), 5 Air (airtime > 0.1 and the radius-2 sphere at body +0x34 and the segment centre → centre + 2 · (v −
+(0, 2.5, 0)) both clear; ends when the 1 s segment hits past 0.5 s airborne, or on landing), 7 Reverse (bike, on the
+ground, gear 0, car +0x78 ≠ 0, > 10; ends below 0.01). Views 10–12 never end on their own; the end is FUN_005157A8(…,
+0, −1). While current, CAM_PAN 22 / 23 turn view 8's yaw by ∓2 / 60 (view 9's only while LOOKBACK is held).
+Unresolved: aero +0x14 / +0x20, FUN_002CED70, FUN_0031EE10, the missing-file path.
+
+## Wipeout camera (slot 16, player +0x40)
+
+`%s_wipeout` (none ship). The path at 0x515E3C: car +0x15C bit 8 or 2, unless +0x40 is current or paused; target the
+rider (owner +0x20 +0x40) for a bike with its rider on, else the body +0x60; activated, +0x144 = 0; a cut (and car
+model +0x13C = 1) at index 0 or with owner +0x10 +0x46 ≠ 0, else a 0.5 s blend; with +0x46 ≠ 0 the second time
+warper FUN_0051C190(player +0x2C8) (offline, one local player), +0x144 = −1 and the shake FUN_005145E8(JoltDuration
++0x14C, JoltAmplitude +0x148, player +0x6C).
+
+## Camera director (player +0x44)
+
+FUN_0051B938 (0x100 bytes, vtable 0x634C30, set up by FUN_0051BA88): +0xB8 a free camera (FUN_0051BF80, vtable
+0x634C40) on its own matrix +0xC0, +0xF8 a camTrackCS `replay_chase1`, +0xF4 the POV camera, +0xFC a 0x200-byte shot
+selector (FUN_0051D070), +0x9C / +0xA0 = 30 / 50. Each frame (FUN_00516730 → FUN_0051BD30) state 3 advances the shots
+(FUN_0051D5E8), else it samples the car every +0x14 s (FUN_0051D2F8). FUN_0051BBF8 resets it (fields zeroed, +0x50 =
++0x5C = −9999, +0x14 = 2, +0x28 = 1, +0xB4 = *DAT_00618B68, +0xB8 FOV 60, the three cameras activated, +0x48 / +0x49
+= 1, FUN_0051E888 re-picks the selector's mode with p = 0.25 on DAT_006D5558). What its shots drive is K-05.
 
 ## Camera switching and transitions (K-01)
 

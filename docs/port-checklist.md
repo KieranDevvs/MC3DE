@@ -2702,9 +2702,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-17 Cameras: chase/POV/replay/cutscene camera code (wreck recovery, GU-64: the player's camera reset FUN_005173C0 on player +0x6C when
       the car was righted, and FUN_001C6C08 on player +0x90) (2026-12-13: chase / POV are K-01, cutscenes F-51,
       replays K-05; FUN_005173C0 and its callees are traced, camera.md "Wreck camera reset": a cut back to the chosen
-      camera, the lookback released, the camFX slots cleared, and the special camera (+0x4C) reset; open: the
-      special cameras themselves (FUN_005213A8's views from the 0x50-byte records +0x2A4, the crash / event views),
-      which the reset and the lookback test lean on, then the reset's port)
+      camera, the lookback released, the camFX slots cleared, and the cinematic camera (+0x4C) reset; the cinematic
+      camera (13 trick / finish views, `<car>_cinematic`), the wipeout camera (slot 16) and the camera director (+0x44,
+      K-05) are traced, camera.md; open: their port, then the reset's)
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking (the parts are tracked as A-01 backend
       and 3D sound (done), A-02 / A-03 playback (done), A-04 engine sound (done), A-06 music (done), and A-05 effects,
       A-07 speech, A-08 mixing / ducking (open))
