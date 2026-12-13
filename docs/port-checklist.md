@@ -986,11 +986,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         (FUN_004608C8, `peds::lod`: 0 within 14 m of the camera on x / z, 2 to 80 m, 3 beyond and not drawn, 1 never)
         reaches the LOD group as min(LOD >> 2, count − 1) = 0 for every drawn LOD, and FUN_002A7DC0 draws that level
         (else the nearest resident level below, then above), so the game draws the LOD 0 meshes, as the engine does.
-      - The spawn point's object-grid clearance is not checked. Traced: FUN_00469D60 takes the point's one cell
-        (FUN_004FEE28, then FUN_004FEF10: the head +0x1C[cell], none when cell ≥ +8 count) and walks the cell's list
-        (next +8); for each object it takes the position +0x24..+0x2C of vt+0xC's result and the radius vt+0x18 and
-        rejects the point when the 3-D distance ≤ radius + 2.0 (DAT_00667380) + 2.0. Open: which objects the grid
-        holds (FUN_004FF8F0's callers: traffic, racers, ...) and each kind's vt+0x18 radius.
+      - (Resolved, exact.) The spawn point's object-grid clearance (FUN_00469D60, `Peds::clear`): no member of the
+        point's own 20 m cell (FUN_004FEE28 / FUN_004FEF10) within its vt+0x18 radius + 2.0 (DAT_00667380) + 2.0 in
+        3-D. The members (FUN_004FF8F0's callers) and their vt+0x18: the player and opponent cars (0x51B860: the
+        bound's radius, 1 without one), traffic cars (0x22E8F0 / 0x2240E4 / 0x224934; 0x5BB228: pool +0x270), train
+        segments (FUN_00213538; their half length) and pedestrians (FUN_0045F538 / FUN_00460988; vtable 0x632C80,
+        type 4, 0.5 = DAT_00667384).
       - A polygon's spawn count (the 3-byte record's first byte) is never raised in the engine. In the game it counts
         the pedestrians on the polygon: the walker steering FUN_00466B10 (X-11) lowers the old polygon's (FUN_00467388,
         not below 0) and raises the new one's (FUN_00467348, from 0x467100) as a walker moves on, and the manager reset

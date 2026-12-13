@@ -16,6 +16,8 @@ pub const LIMIT_CAP: u32 = 50;
 /// group's `.cal`).
 pub const WALK: usize = 0;
 pub const IDLE: usize = 4;
+/// A pedestrian's grid radius (vtable 0x632C80 vt+0x18 → DAT_00667384).
+pub const PED_RADIUS: f32 = 0.5;
 
 /// One view's circles in the world (FUN_00501080 with the car instance's matrix, FUN_0051B808): x' = x·m0 + z·m6 + m9,
 /// z' = x·m2 + z·m8 + m11, so circles 1 and 2 sit 56.25 m along −z (the car's forward) from the position.
@@ -174,10 +176,20 @@ impl Peds {
         at
     }
 
+    /// FUN_00469D60's grid test: no member of the point's own 20 m cell (FUN_004FEE28 / FUN_004FEF10) within its
+    /// radius (vt+0x18) + 2.0 (DAT_00667380) + 2.0 of the point, in 3-D.
+    fn clear(&self, at: Vec3, grid: (f32, f32), objects: &[(Vec3, f32)]) -> bool {
+        let cell = |p: Vec3| (((p.x - grid.0) / 20.0) as i32, ((p.z - grid.1) / 20.0) as i32);
+        let c = cell(at);
+        objects.iter().copied().chain(self.peds.iter().map(|q| (q.position, PED_RADIUS))).all(|(p, r)| cell(p) != c || r + 4.0 < p.distance(at))
+    }
+
     /// One update (FUN_00469700): the zone walk, despawns, spawns, and the walk's restart; then each instance's clock.
     /// `rand` is the shared seed DAT_006D5550's `(seed >> 16) & 0x7FFF`; `frames` the slots' frame counts and loop
-    /// flags by group and index.
-    pub fn update(&mut self, zones: &[Zone], rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>) {
+    /// flags by group and index. `grid` is the object grid's origin (`avoid::grid_origin`) and `objects` its other
+    /// members' positions and vt+0x18 radii (the cars' bound radius, the traffic cars' +0x270, the train segments'
+    /// half length); the pedestrians add themselves (0.5, DAT_00667384).
+    pub fn update(&mut self, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32)], rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>) {
         if self.pack.pool == 0 {
             return;
         }
@@ -211,8 +223,9 @@ impl Peds {
                 let polygon = self.candidates[cursor as usize] as usize;
                 let p = &self.pack.polygons[polygon];
                 if self.spawned < self.limit && p.enabled != 0 && !(1..=3).contains(&p.kind) && p.count < p.cap {
-                    // FUN_00469CB0: four tries at a point the view zones accept (the object-grid clearance, GU-118).
-                    let at = (0..4).map(|_| self.point(polygon, rand)).find(|at| zones.iter().any(|z| z.accepts((at.x, at.z))));
+                    // FUN_00469CB0: four tries at a point the view zones accept and clear of the objects in its grid
+                    // cell (FUN_00469D60).
+                    let at = (0..4).map(|_| self.point(polygon, rand)).find(|at| zones.iter().any(|z| z.accepts((at.x, at.z))) && self.clear(*at, grid, objects));
                     if let Some(position) = at {
                         // FUN_00469EB8: the next type and its look counter (wrapping after 15).
                         self.type_rr += 1;
@@ -300,6 +313,18 @@ mod tests {
     }
 
     #[test]
+    fn spawn_points_keep_clear_of_grid_objects_in_their_cell() {
+        let peds = Peds::new(pack(), 1);
+        let at = Vec3::new(105.0, 0.0, 105.0);
+        // Radius 1 + 4 m: 4.9 m away in the same cell blocks, 5.1 m away does not, nor 1 m away across a cell edge.
+        assert!(!peds.clear(at, (0.0, 0.0), &[(Vec3::new(105.0, 0.0, 109.9), 1.0)]));
+        assert!(peds.clear(at, (0.0, 0.0), &[(Vec3::new(105.0, 0.0, 110.1), 1.0)]));
+        assert!(peds.clear(Vec3::new(105.0, 0.0, 100.5), (0.0, 0.0), &[(Vec3::new(105.0, 0.0, 99.5), 1.0)]));
+        // The distance is 3-D: 4.9 m straight up blocks too.
+        assert!(!peds.clear(at, (0.0, 0.0), &[(Vec3::new(105.0, 4.9, 105.0), 1.0)]));
+    }
+
+    #[test]
     fn zone_circles_follow_the_view() {
         // Facing −z (z row +z): circles 1 / 2 56.25 m along −z.
         let z = Zone::new(Vec3::new(10.0, 0.0, 20.0), Vec3::Z);
@@ -317,7 +342,7 @@ mod tests {
         // The view at the origin facing +x (z row −x): circles 1 / 2 at (56.25, 0), so the grid 100..140 m out lies in the ring.
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
         for _ in 0..4 {
-            peds.update(&zones, &mut rand, &frames);
+            peds.update(&zones, (0.0, 0.0), &[], &mut rand, &frames);
         }
         assert!(!peds.peds.is_empty(), "nobody spawned");
         assert!(peds.peds.iter().all(|p| zones[0].accepts((p.position.x, p.position.z))));
@@ -328,10 +353,10 @@ mod tests {
         assert!(peds.peds.len() as u32 <= peds.limit);
         // Clocks advance by the scale.
         let before: Vec<f32> = peds.peds.iter().map(|p| p.frame).collect();
-        peds.update(&zones, &mut rand, &frames);
+        peds.update(&zones, (0.0, 0.0), &[], &mut rand, &frames);
         assert!(peds.peds.iter().zip(&before).all(|(p, b)| (p.frame - b - p.scale).abs() < 1e-4 || p.frame == p.scale));
         // A view 1 km away: everyone is beyond circle 2 and despawns.
-        peds.update(&[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], &mut rand, &frames);
+        peds.update(&[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], &mut rand, &frames);
         assert!(peds.peds.is_empty());
     }
 }

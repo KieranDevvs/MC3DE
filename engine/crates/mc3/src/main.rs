@@ -4883,8 +4883,24 @@ impl Game {
             let frames = |group: usize, slot: usize| assets.and_then(|a| a.clip(group, slot)).map(|c| (c.frames.len(), c.looping));
             let mut lcg = engine_sound::Lcg::default();
             let mut rand = || lcg.next();
+            // The object grid's other members (DAT_0061B164) by position and vt+0x18 radius: the player and the
+            // opponents (0x51B860: the car bound's radius, 1 without one), the traffic cars (pool +0x270) and the train
+            // segments (their half length).
+            let mut objects: Vec<(Vec3, f32)> = Vec::new();
+            if let Some(w) = &self.world {
+                for c in self.car.iter().chain(self.opponents.iter().map(|o| &o.car)) {
+                    objects.push((w.physics.bodies[c.chassis].translation(), c.bound_extents().map_or(1.0, |e| e.2)));
+                }
+            }
+            if let Some(t) = &self.traffic {
+                objects.extend(t.grid_objects().into_iter().map(|(t, _)| (t.position, t.radius)));
+            }
+            if let Some(tr) = &self.trains {
+                objects.extend(tr.grid_objects().into_iter().map(|(t, _)| (t.position, t.radius)));
+            }
+            let grid = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
             if let Some(p) = &mut self.peds {
-                p.update(&zones, &mut rand, &frames);
+                p.update(&zones, grid, &objects, &mut rand, &frames);
             }
         }
         if let Some(d) = &mut self.debris {

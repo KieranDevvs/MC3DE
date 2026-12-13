@@ -137,7 +137,9 @@ Each update (FUN_00469700, when the pool exists):
    and for each further vertex lerps towards it by rand / 32768 (the pedestrian seed DAT_006D5550). FUN_00469D60
    accepts it when it lies inside circle 1 and outside circle 0 of some view zone (vt+0x24 FUN_00501310, through
    FUN_00500BF0) and no object in its object-grid cell (FUN_004FEE28 / FUN_004FEF10 on DAT_0061B164) is nearer than
-   its radius + 4 m (DAT_00667380 = 2.0 plus the argument 2.0). Then the type, look and instance as below.
+   its radius (vt+0x18) + 4 m (DAT_00667380 = 2.0 plus the argument 2.0), measured in 3-D. The grid's members are the
+   player and opponent cars (radius: the car bound's), traffic cars (pool +0x270), train segments (half length) and
+   the pedestrians themselves (grid vtable 0x632C80, type 4, radius 0.5 = DAT_00667384). Then the type, look and instance as below.
 **The new pedestrian** (FUN_0045F990 / FUN_0045F708 / FUN_0045F538): its matrix +0xF0..+0x11C is the identity
 at the point (+0x114), the velocity +0x120 and its copies +0x12C / +0x138 are zero / the point, and its home and
 current polygon ((+0xD4) +0x18 / +0x1A) is the candidate. The start draws the rate +0x15C (below; every read of it feeds the clip controller FUN_004633C8, so it is a playback rate, not a body scale), sets state
