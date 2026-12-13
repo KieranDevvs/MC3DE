@@ -1815,9 +1815,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       arrive as V2-16, single V4-32 quads (slot 12) and STROW + STMOD 2 byte deltas, and wrap past 1). Each slot also
       has two or three 0x7AA6C8 stream records near its end
       (slot 0: +0x11F00, +0x123E0, +0x12890), not read yet. The first `rider_skin`
-      pass names no `ps2microcode` (the base renderer); the second is `skinned_fresnel` (program 9). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
-      (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
-      (FUN_002E5BC0 samples the animations), the head swap.)
+      pass names no `ps2microcode` (the base renderer); the second is `skinned_fresnel` (program 9). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the rider pose on the bike
+      (FUN_002E5BC0 samples the 105-channel animations, `rider/shared_anim`), the skinned draw in the engine and
+      exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
+      blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
