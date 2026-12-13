@@ -5700,6 +5700,18 @@ impl Game {
             if let Some(b) = &mut self.traffic_bodies {
                 b.pre_step(world, &traffic_cars);
             }
+            // Traffic against traffic (FUN_002297B8, from the braking step): an obstacle car whose bound touched a
+            // braking car's is made physical (FUN_00229C78), and the solver takes the pair's contact.
+            if let (Some(b), Some(t)) = (&mut self.traffic_bodies, &mut self.traffic) {
+                for slot in t.take_touched() {
+                    if let Some(c) = traffic_cars.iter().find(|c| c.slot == slot)
+                        && b.force(world, c)
+                    {
+                        let (_, r, _) = c.matrix.to_scale_rotation_translation();
+                        t.set_physical(slot, r);
+                    }
+                }
+            }
             world.snapshot();
             let before = props::saved(world);
             let mut hooks = props::ContactHooks {

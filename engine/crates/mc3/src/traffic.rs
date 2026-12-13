@@ -446,6 +446,8 @@ struct Car {
     stamp: u64,
     /// Physical (+0x148, a pooled vehicle: `traffic_body`), with the body's rotation; the position is its origin.
     body: Option<Quat>,
+    /// While physical: its sleep object (vehicle +0x260) is awake (state 1), as the last physical tick reported.
+    awake: bool,
     /// +0x15A (FUN_0022A828): no edge to go on; it stands, speed 0, until it is removed.
     stuck: bool,
     /// +0x157, the damage bits (FUN_00227FC8 / FUN_00229310): 1 a light touch, 4 / 2 / 8 / 0x10 / 0x20 / 0x40 / 0x7F
@@ -613,6 +615,8 @@ pub struct CityTraffic {
     city: String,
     /// The race's controlled ambients and the scheduler's cursors for them.
     scripted: Vec<Scripted>,
+    /// This tick's touched obstacle cars to make physical (`take_touched`).
+    touched: Vec<usize>,
     scripted_cursors: [usize; 2],
     /// Each race record's scripted car (None when its model did not load).
     ambient_slots: Vec<Option<usize>>,
@@ -732,7 +736,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -1063,7 +1067,9 @@ impl CityTraffic {
                     let heading = heading.try_normalize().unwrap_or(Vec3::Z);
                     let target = if s.path_done() { None } else { s.rec.nodes.get(s.cur.max(0) as usize).map(|n| n.position) };
                     let dir = target.and_then(|t| (t - pos).try_normalize()).unwrap_or(heading);
-                    let brake = self.obstacle_brake(pos, dir, v, pool, (true, k));
+                    let mut touched = std::mem::take(&mut self.touched);
+                    let brake = self.obstacle_brake(pos, dir, v, pool, (true, k), &mut touched);
+                    self.touched = touched;
                     let axle = self.models[pool].axle;
                     let per_metre = self.models[pool].wheel_phase;
                     let s = &mut self.scripted[k];
@@ -1774,7 +1780,10 @@ impl CityTraffic {
         let (pool, pos, v) = (self.cars[i].pool, self.cars[i].position, self.cars[i].speed);
         let dir = self.look_direction(i);
         let mut braking = false;
-        if let Some(a) = self.obstacle_brake(pos, dir, v, pool, (false, i)) {
+        let mut touched = std::mem::take(&mut self.touched);
+        let brake = self.obstacle_brake(pos, dir, v, pool, (false, i), &mut touched);
+        self.touched = touched;
+        if let Some(a) = brake {
             braking = true;
             let c = &mut self.cars[i];
             c.speed += a * dt;
@@ -1794,7 +1803,7 @@ impl CityTraffic {
 
     /// FUN_00225450 / FUN_00225648 / FUN_00225750 for a car at `pos` looking along `dir` at speed `v`: the
     /// deceleration when it brakes behind an obstacle (+0x159 = 1), else None. `me` is the car itself (scripted, index).
-    fn obstacle_brake(&self, pos: Vec3, dir: Vec3, v: f32, pool: usize, me: (bool, usize)) -> Option<f32> {
+    fn obstacle_brake(&self, pos: Vec3, dir: Vec3, v: f32, pool: usize, me: (bool, usize), touched: &mut Vec<usize>) -> Option<f32> {
         let radius = self.models[pool].radius;
         // FUN_00225450: corridor half-width w = pool +0x264 + 0.2, range L = 3 + pool +0x260 + v² / (2 · 35.7632) + 5
         // (at most 40 m); the direction is towards FUN_00226730's look-ahead point, normalised in 3-D.
@@ -1805,7 +1814,7 @@ impl CityTraffic {
         let w = m.half_width + CORRIDOR_MARGIN;
         let range = (GAP_MARGIN + m.front + v * v * -0.5 / MAX_DECEL + 5.0).min(40.0);
         let mut best = range * range;
-        let mut obstacle: Option<(f32, f32)> = None;
+        let mut obstacle: Option<(f32, f32, Option<usize>)> = None;
         // The player car (type 0) is tested like any other object.
         for q in self.player.iter().chain(self.others.iter()) {
             if (q.position.y - pos.y).abs() >= 5.0 {
@@ -1817,13 +1826,13 @@ impl CityTraffic {
             let lateral = (dir.x * fw.x + dir.z * fw.z).abs() * q.half_width + (dir.z * fw.x - dir.x * fw.z).abs() * q.half_length;
             if f > 0.0 && f * f < best && (dz * dir.x - dx * dir.z).abs() < w + lateral {
                 best = f * f;
-                obstacle = Some((best, q.radius));
+                obstacle = Some((best, q.radius, None));
             }
         }
         // The other traffic cars, pooled and scripted (both are type-2 grid objects).
         let pooled = self.cars.iter().enumerate().filter(|&(j, c)| c.active && (me.0 || j != me.1));
         let scripted = self.scripted.iter().enumerate().filter(|&(j, s)| s.car.active && (!me.0 || j != me.1));
-        for c in pooled.map(|(_, c)| c).chain(scripted.map(|(_, s)| &s.car)) {
+        for (slot, c) in pooled.map(|(j, c)| (Some(j), c)).chain(scripted.map(|(_, s)| (None, &s.car))) {
             if (c.position.y - pos.y).abs() >= 5.0 {
                 continue;
             }
@@ -1838,16 +1847,54 @@ impl CityTraffic {
             let across = (dir.z * side.x - dir.x * side.z).abs() * om.half_width;
             if (dz * dir.x - dx * dir.z).abs() < w + along + across {
                 best = f * f;
-                obstacle = Some((best, om.radius));
+                obstacle = Some((best, om.radius, slot));
             }
         }
-        let (d2, r) = obstacle?;
+        let (d2, r, slot) = obstacle?;
+        // FUN_00225750: a near car (level ≤ 1) within (pool +0x270 + r)² of a traffic-car obstacle first runs
+        // FUN_002297B8; when it reports the pair touching, the braking is skipped (+0x159 stays clear).
+        let me_car = if me.0 { &self.scripted[me.1].car } else { &self.cars[me.1] };
+        if me_car.level <= 1
+            && d2 < (radius + r) * (radius + r)
+            && let Some(j) = slot
+            && let Some(touch) = self.traffic_touch(me_car, j)
+        {
+            if let Some(j) = touch {
+                touched.push(j);
+            }
+            return None;
+        }
         if v <= 0.0 {
             return None;
         }
         let g = d2.sqrt() - radius - r - GAP_MARGIN;
         let a = if g > 1.0 { -0.5 * v * v / g } else { MAX_DECEL };
         (a < BRAKE_THRESHOLD).then_some(a.max(MAX_DECEL))
+    }
+
+    /// FUN_002297B8(car, obstacle pool car `j`): None when it declines (the braking goes on): an obstacle physical
+    /// and awake (vehicle +0x260 state 1), either car without a bound, or the bounds not touching (the pair object
+    /// 0x6B7C20, FUN_004DC6F0 / FUN_004DD178's narrow phase). Touching: Some(Some(j)) when the obstacle is to be made
+    /// physical (FUN_00229C78; the cars' +0x30 vt+0x90, 0x4DFD68, is 0.0 for both, so the obstacle is the one), or
+    /// Some(None) when it is physical already (frozen or asleep); the pair then goes to the physics world's contacts
+    /// (DAT_0070E518 +0x30 vt+0x1C), which the engine's solver finds itself between the two bodies.
+    fn traffic_touch(&self, me: &Car, j: usize) -> Option<Option<usize>> {
+        let o = &self.cars[j];
+        if o.body.is_some() && o.awake {
+            return None;
+        }
+        let a = &self.models[me.pool].physics.as_ref()?.1;
+        let b = &self.models[o.pool].physics.as_ref()?.1;
+        let pose = |m: Mat4| {
+            let (_, r, t) = m.to_scale_rotation_translation();
+            (r, t)
+        };
+        let pa = pose(basis(me.heading, me.position));
+        let pb = pose(match o.body {
+            Some(r) => Mat4::from_rotation_translation(r, o.position),
+            None => basis(o.heading, o.position),
+        });
+        crate::traffic_body::bounds_touch(a, pa, b, pb).then_some(o.body.is_none().then_some(j))
     }
 
     /// FUN_00226650(car, braking): +0x154 counts the frames braking in a row up to 8 (0 when not braking) and bit 3 of
@@ -2155,7 +2202,14 @@ impl CityTraffic {
     pub fn set_physical(&mut self, slot: usize, rotation: Quat) {
         if let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) {
             c.body = Some(rotation);
+            c.awake = true;
         }
+    }
+
+    /// The pool cars that a braking car's FUN_002297B8 found touching it this tick and that FUN_00229C78 is to make
+    /// physical (the caller's `TrafficBodies::force`, then `set_physical`).
+    pub fn take_touched(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.touched)
     }
 
     /// FUN_00226FD8, a physical car's tick, with its body's pose and velocity and how long it has run its wheels
@@ -2190,6 +2244,7 @@ impl CityTraffic {
         }
         let c = &mut self.cars[r.slot];
         c.body = Some(r.rotation);
+        c.awake = !r.still;
         c.position = r.origin;
         // After 0.75 s of wheels: flag 0x8 (no wheel phase) and speed 0 (FUN_002293F8 / FUN_00229418).
         if 0.75 < r.time {

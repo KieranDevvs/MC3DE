@@ -236,6 +236,25 @@ pub fn colliders(bound: &Bound) -> Vec<ColliderBuilder> {
     out
 }
 
+/// FUN_004DC6F0 / FUN_004DD178(pair, 1): whether two traffic cars' bounds touch, each placed at (rotation, origin).
+pub fn bounds_touch(a: &Bound, pa: (Quat, Vec3), b: &Bound, pb: (Quat, Vec3)) -> bool {
+    fn parts(bound: &Bound, (r, t): (Quat, Vec3)) -> Vec<(Pose, SharedShape)> {
+        let at = Pose::from_parts(t, r);
+        let mut out = Vec::new();
+        for c in colliders(bound) {
+            let c = c.build();
+            let pose = at * *c.position();
+            match c.shape().as_compound() {
+                Some(k) => out.extend(k.shapes().iter().map(|(p, s)| (pose * *p, s.clone()))),
+                None => out.push((pose, c.shared_shape().clone())),
+            }
+        }
+        out
+    }
+    let (a, b) = (parts(a, pa), parts(b, pb));
+    a.iter().any(|(p, s)| b.iter().any(|(q, t)| rapier3d::parry::query::intersection_test(p, s.as_ref(), q, t.as_ref()).is_ok_and(|r| r.intersecting)))
+}
+
 /// One traffic car's body.
 struct Body {
     handle: RigidBodyHandle,
@@ -669,5 +688,17 @@ mod tests {
         assert_eq!(col.position().translation, Vec3::new(0.0, 0.5, 0.1));
         let aabb = col.compute_aabb();
         assert!((aabb.maxs - Vec3::new(1.0, 1.0, 2.1)).length() < 1e-5, "{aabb:?}");
+    }
+
+    #[test]
+    fn two_cars_bounds_touch_only_when_they_overlap() {
+        let b = mc3_assets::bnd::parse("version: 1.10\ntype: box\nsize: 2 1 4\ncentroid: 0 0.5 0\nmaterials: 1\ntype: BASE\nmtl default {\n\telasticity: 0.1\n\tfriction: 0.5\n}\n").unwrap();
+        let at = |z: f32| (Quat::IDENTITY, Vec3::new(0.0, 0.0, z));
+        // Nose to tail: 4 m long boxes 3.9 m apart overlap, 4.1 m apart do not.
+        assert!(bounds_touch(&b, at(0.0), &b, at(3.9)));
+        assert!(!bounds_touch(&b, at(0.0), &b, at(4.1)));
+        // Turned a quarter round, the second is 2 m long along z: 2.9 m apart overlap.
+        let turned = (Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), Vec3::new(0.0, 0.0, 2.9));
+        assert!(bounds_touch(&b, at(0.0), &b, turned));
     }
 }
