@@ -938,7 +938,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-108 A car part file's LOD level from its node name (F-18; opened and closed 2026-12-13): the level is
       that of the LOD descriptor listing the file's mesh (`CarDefinition.MeshLodBones`: descriptors 0 / 1 / 2 of
       `FindLodDescriptors`); the name rule (`_mlod_` / `_llod_`) stays only for a file no descriptor lists. The
-      descriptors corrected 17 `_m` files in 11 cars (e.g. the GT750's stock hood, taillights and spoiler, the Magnum's,
+      descriptors corrected 17 `_m` files in 9 cars (e.g. the GT750's stock hood, taillights and spoiler, the Magnum's,
       the El Camino's) that the name rule had drawn at level 0 over their high-detail meshes.
 - [ ] GU-107 The death surface's contact test (F-17; opened 2026-12-13): FUN_001BB508 runs for a world contact
       pair of the car; the port takes a pair with a point penetrating deeper than Rapier's allowed linear error (5 mm)
