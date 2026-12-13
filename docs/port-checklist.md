@@ -1064,8 +1064,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         level's swept probe (DAT_00619EEC +0x18 vt+0x6C, radius 0.1, type mask 0x100, list byte 0x0B) from → to; a hit
         counts unless the hit object's +0x2C ≤ 0.01 with the contact's +0x14 ≥ 0.001 (FUN_004DEFE8); out = the hit
         point, else the end. FUN_0045FE68(ped, point, 1) = FUN_00467AE8(walker, point, 1, 0): FUN_004679E8 (keeps the
-        current target, flag 4) and a temporary target without the 0x40 keep-facing flag. Next: FUN_00460168's
-        point-list path, FUN_004679E8, the +0x18C / +0x180 use (the dive's motion), the sound id 0x24's bank. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        current target, flag 4) and a temporary target without the 0x40 keep-facing flag. The dive's +0x18C flag and +0x180
+        escape vector are written (FUN_00461260, and +0x188 at 0x4613E8) but no load of +0x180..+0x18C exists in the
+        pedestrian code (0x45C000..0x46AFFF, by disassembly), so the dive moves by its clip's root motion along the facing
+        FUN_00461260 set. Next: FUN_00460168's point-list path, FUN_004679E8, the sound id 0x24's bank. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
