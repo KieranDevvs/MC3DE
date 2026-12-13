@@ -1083,8 +1083,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_004619A0 walks there and plays the three slots. FUN_0023A648(a, ab, p) = the squared distance from p (the behaviour's +0x0C, the ped's
         position) to its nearest point on the segment a → a + ab (FUN_00239DE8), so FUN_00467138 takes the closed-kind
         portal edge nearest the pedestrian. Next: the speech table's content (event manager +0x10's +0x38..+0x5C: its
-        constructor near 0x1BADCC sets only +0x3C = FUN_002BB830("smallspace", 0); the other slots are filled elsewhere,
-        open), then the port of the reactions. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        constructor near 0x1BADCC sets only +0x3C = FUN_002BB830("smallspace", 0); the other slots are filled elsewhere: no
+        other FUN_002BB830 string load sits in 0x1B0000..0x1C0000, so they come another way; next trace from the readers
+        of +0x38..+0x5C instead), then the port of the reactions. Interim for that port: the speech line (event 0x24) is
+        not played, as its table is not yet known. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
