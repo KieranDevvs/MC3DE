@@ -2195,31 +2195,38 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       decoded and the pedestrian (22 bones, 69 ch) and rider (34 bones, 105 ch) skeletons match; root motion and
       mirroring traced (anim.md). The player (euler composition, interpolation) is ported with the features that
       animate: pedestrians X-11, rider F-19, cutscenes F-51
-- [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?) (partial: the
+- [x] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?) (partial: the
       `cast.cs` / `events.cs` structure and the loader's keywords are documented, cutscenes.md; the 465 `.anim` files are ANI1
       channel animations parsed by `mc3_assets::anim1`; the 21 `.sanim` (`aniD`) duplicates are unused; the per-actor `.anim`
       path is never reached, so no `.anim` is loaded and only the two scenes with `cast.ian` animate (GU-117; 2026-12-13: FUN_0026CC48's only callers are FUN_003DF450's two calls, 0x3DF488 intro
       race +0x6B4 / 0x3DF4AC outro +0x6F4, no data reference to it, and it always passes the constant 0 to the scene
-      loader, vfunc +0x10 of object +0x10C20, which then loads `cast.ian`, decoded by `parse_ian`); open: the channels' meaning,
-      the engine's
+      loader, vfunc +0x10 of object +0x10C20, which then loads `cast.ian`, decoded by `parse_ian`); the channels: the camera's 10 (position, Euler, focal length, aperture,
+      2 unused) and the actor's 105 (rider pose: 3 root + 34 bones × 3 Euler); the engine's
       playback (the camera, actor, event and skeleton-pose logic is traced, cutscenes.md; the scene placement: race
       object +0x6B4 / +0x6C0 (intro) or +0x6F4 / +0x700 (outro) via FUN_0026CD48, filled from the `.rac`
       `CutSceneList`: the entry for the race's racer count, at `Pos` facing `EndPos`),
       (audio sync: none, no shipped cutscene has an `AUDIOSTREAM` event, cutscenes.md "Audio"); ported: `mc3_assets::cutscene` parses every `cast.cs` / `events.cs`, `mc3::cutscene` plays the scene
       clock, events (startup, timed, the parked `ENDSCENE`, `GENERIC` strings) and the camera (cast.ian frames or the
       quantized ANI1 curves, nearest frame, placement), `--cutscene NAME --cutscene-at p,d`, and the race intro
-      (`--race`); actors' skeleton poses open (2026-12-13: the only animated scenes' one actor is the race starter
+      (`--race`); actors (2026-12-13: the only animated scenes' one actor is the race starter
       `DETstarter02_m` (`cast.cs`: `ref ENTITY DETstarter02_m`, `ANIM DETstarter02_m/DETstarter02_m`), and its 105
       `cast.ian` values per frame match the riders' 105-channel layout, 3 root + 34 bones × 3 Euler, `PackClip.Pose`;
       the starter is rider slot 62 of `rider.ppf` (its name is in that slot only; `customriders.txt` lists the 70
       slots' riders in order, counts 3 + 6 + 9 × 3 + 5 × 4 + 14 × 1, the 14 `<CTY>starter..` last), so its model,
-      34-bone skeleton and pose are `RiderModel` / `PackClip.Pose` and it exports as `rider_62.glb`; to do: draw it
-      with the engine's skinned path (F-19). Traced 2026-12-13: the cast.ian actor is a pedestrian-system instance —
+      34-bone skeleton and pose are `RiderModel` / `PackClip.Pose` and it exports as `rider_62.glb`; drawn with the engine's
+      skinned path (F-19). Traced 2026-12-13: the cast.ian actor is a pedestrian-system instance —
       the cutscene client (DAT_006163C8, vtable 0x625518 at +0x0C) creates it in slot +0x30 FUN_0026C778 through the
       ped manager's FUN_0045E968 (a name with `starter`: the `racestarter` / `racestarter_m` animation groups, then
       FUN_00465DB0), and each frame (actor update FUN_00314560, +0x40 set) slot +0x34 FUN_005BBD90 → FUN_0045F890
-      stores the frame's values at instance +0x158 and the actor's 3 × 4 matrix (+0x10) at +0xF0..+0x11C; to do:
-      read how the instance draw (FUN_00460350) poses from +0x158 and places by +0xF0, then draw it); the camera's clip planes and FOV scale, GU-43)
+      stores the frame's values at instance +0x158 and the actor's 3 × 4 matrix (+0x10) at +0xF0..+0x11C; the instance
+      draw FUN_00460350 (cutscene-driven, +0x154 bit 6) points the skeleton's world matrix (+0x0C) at +0xF0 and poses
+      with FUN_00458C88(+0x158, skeleton, 1): root = values 0..2 (FUN_00458FD8), rotations from value 3. Ported:
+      `Cutscene::actors` (ENTITYPOS matrix × the scene transform, ENTITYANIM phase; `place` re-runs the startup
+      events, as the game places before starting), `cutscene::rider_slot`, and the engine loads `riders/rider_NN.glb`
+      and poses / skins / places it each frame (`CutsceneActor`; checked by eye: `--cutscene racestart_13l_puffy_2c_1
+      --cutscene-at 271.694,0,-720.654,-5,0,0` in Detroit shows the starter walking at the race spot). Its
+      `rider_cloth` batches draw without the cloth clips and shader passes (F-19)); the camera's clip planes and FOV
+      scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [x] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`

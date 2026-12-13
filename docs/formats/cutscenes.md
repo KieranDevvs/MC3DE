@@ -151,7 +151,10 @@ FUN_005BBD90 → FUN_0045F890(entity +0x58, frame values, actor +0x10) stores th
 the 12-float matrix at +0xF0..+0x11C. The entity is a pedestrian instance made by slot +0x30 FUN_0026C778 →
 FUN_0045E968 (the ped manager, DAT_00619494; it hangs unless the manager's +0xFC / +0xFD are set): a name containing
 `starter` loads the `racestarter` animation group (`racestarter_m` when the name contains `_m`) and creates the
-instance with FUN_00465DB0; other names take the part before `_` as the body type (FUN_00465CD0).
+instance with FUN_00465DB0; other names take the part before `_` as the body type (FUN_00465CD0). The instance's draw FUN_00460350, cutscene-driven (+0x154 bit 6, FUN_0045F918), points the skeleton's world
+matrix (+0x0C) at the 12 floats at +0xF0 and poses it with FUN_00458C88(+0x158, skeleton, 1): the fast path's
+rotations from value 3 on and the root position from values 0..2 (FUN_00458FD8). The engine draws the starter's
+`rider.ppf` slot this way (`mc3::cutscene::Cutscene::actors`, `CutsceneActor` in main.rs).
 
 ## Events (registry FUN_003116F0)
 

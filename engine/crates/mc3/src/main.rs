@@ -661,6 +661,14 @@ fn color_filter(dir: &std::path::Path, stem: &str) -> [f32; 4] {
 /// The city's additive slot colour (F-35): the instance / placement draws' pass 4 (FUN_0024B2B0 0x24B520, the
 /// placement twin 0x2564D8) set the base colour to `m_reflectedObjectColorMod` (parFileIO +0x110) as GS bytes,
 /// rgb (int)(c · 255) and alpha ((int)(a · 255) + 1) >> 1, against the default 0x80 (= 1.0): the factor is byte / 128.
+/// A cutscene actor drawn as a skinned character (F-51).
+struct CutsceneActor {
+    name: String,
+    scene: Scene,
+    skin: mc3_assets::skin::Skin,
+    model: Option<ModelId>,
+}
+
 fn additive_slot_color(tune_dir: Option<&str>, stem: &str) -> [f32; 4] {
     let dir = std::path::PathBuf::from(tune_dir.unwrap_or("../out/assets/tune"));
     let Ok(par) = Tune::load(dir.join(format!("{stem}.parfileio"))) else { return [1.0; 4] };
@@ -1549,6 +1557,8 @@ struct Game {
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
     cutscene: Option<cutscene::Cutscene>,
+    /// The cutscene's actors drawn as skinned characters (F-51): entity name, its rider model, skin and model id.
+    cutscene_actors: Vec<CutsceneActor>,
     /// Race +0x70C / +0x6F4 / +0x700: the `FinishingCutScene` entry for the racer count (FUN_003D8A88), its
     /// directory and placement; the outro FUN_003DF7B0 runs when there is one.
     outro: Option<(std::path::PathBuf, Vec3, Vec3)>,
@@ -1979,6 +1989,7 @@ impl Game {
             hud_color: [1.0; 4],
             car_paint: None,
             cutscene: None,
+            cutscene_actors: Vec::new(),
             outro: None,
             race: None,
             pre_race_cam: None,
@@ -2180,6 +2191,7 @@ impl Game {
                             cs.place(pos, dir);
                             log::info!("race intro cutscene {name} ({racers} racers)");
                             game.cutscene = Some(cs);
+                            game.load_cutscene_actors(&tune_root);
                         }
                         Err(e) => log::info!("race intro cutscene {name}: not played ({e:#})"),
                     }
@@ -2390,6 +2402,7 @@ impl Game {
                     }
                     log::info!("cutscene {name} ({})", if curve { "curve data" } else { "cast.ian" });
                     game.cutscene = Some(cs);
+                    game.load_cutscene_actors(tune_dir);
                 }
                 Err(e) => log::warn!("cutscene {name}: {e:#}"),
             }
@@ -3129,6 +3142,30 @@ impl Game {
             let m = renderer.add_model(device, queue, scene);
             renderer.set_overlay(m, true);
             *id = Some(m);
+        }
+    }
+
+    /// The playing cutscene's actors (F-51, cutscenes.md "Actors"): the game makes each a pedestrian-system instance
+    /// (FUN_0045E968); a race starter's body is its `rider.ppf` slot (`customriders.txt`, `cutscene::rider_slot`),
+    /// exported as `riders/rider_NN.glb`. An actor without a model is not drawn.
+    fn load_cutscene_actors(&mut self, tune_root: &std::path::Path) {
+        self.cutscene_actors.clear();
+        let Some(cs) = &self.cutscene else { return };
+        let riders = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("customdata").join("customriders.txt")).unwrap_or_default();
+        for a in cs.actors() {
+            let Some(slot) = cutscene::rider_slot(&riders, a.name) else {
+                log::info!("cutscene actor {}: no rider slot, not drawn", a.name);
+                continue;
+            };
+            let glb = self.scene_dir.join("riders").join(format!("rider_{slot:02}.glb"));
+            match (Scene::load(&glb), mc3_assets::skin::Skin::load(&glb)) {
+                (Ok(scene), Ok(skin)) if a.values.len() >= 3 + 3 * skin.joints.len() => {
+                    log::info!("cutscene actor {} = rider {slot}", a.name);
+                    self.cutscene_actors.push(CutsceneActor { name: a.name.to_string(), scene, skin, model: None });
+                }
+                (Ok(_), Ok(skin)) => log::info!("cutscene actor {}: {} values for {} bones, not drawn", a.name, a.values.len(), skin.joints.len()),
+                (Err(e), _) | (_, Err(e)) => log::info!("cutscene actor {}: {} not loaded ({e:#})", a.name, glb.display()),
+            }
         }
     }
 
@@ -5987,6 +6024,34 @@ impl Game {
     }
 
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
+        // The cutscene actors (FUN_00460350 for a cutscene-driven instance): pose from the frame's values
+        // (FUN_00458C88, root = values 0..2), placed by the actor's matrix (+0xF0); hidden once the scene ends.
+        for actor in &mut self.cutscene_actors {
+            let view = self.cutscene.as_ref().and_then(|cs| cs.actors().into_iter().find(|a| a.name == actor.name).map(|a| (a.values.to_vec(), a.rows, a.position)));
+            let id = *actor.model.get_or_insert_with(|| renderer.add_model(device, queue, &actor.scene));
+            let Some((values, rows, position)) = view else {
+                renderer.set_visible(id, false);
+                continue;
+            };
+            renderer.set_visible(id, true);
+            if let Ok(pose) = actor.skin.pose(&values) {
+                for (mi, mesh) in actor.scene.meshes.iter().enumerate() {
+                    for (pi, prim) in mesh.primitives.iter().enumerate() {
+                        if actor.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {
+                            renderer.update_vertices(queue, id, mi, pi, &actor.skin.skin(mi, pi, &prim.vertices, &pose));
+                        }
+                    }
+                }
+            }
+            let world = glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), position.extend(1.0));
+            renderer.set_instances(queue, id, &vec![world; actor.scene.instances.len()]);
+        }
+        if self.cutscene.is_none() && !self.cutscene_actors.is_empty() && self.cutscene_actors.iter().all(|a| a.model.is_some()) {
+            for a in &self.cutscene_actors {
+                renderer.set_visible(a.model.unwrap(), false);
+            }
+            self.cutscene_actors.clear();
+        }
         let (proj, view, eye) = self.camera_matrices(aspect);
         self.last_view_proj = Some(proj * view);
         // FUN_0039E818: this view's occluders.

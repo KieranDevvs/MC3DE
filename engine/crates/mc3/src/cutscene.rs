@@ -6,7 +6,10 @@
 //! (FUN_00313390) advances and samples, and the scene time grows by dt. Start (FUN_00312158) runs the startup events
 //! and zeroes the time.
 //!
-//! Actor skeleton poses (FUN_00314560 / FUN_00458C88) are not played yet: the cutscene actors are not loaded.
+//! Actors (cutscenes.md "Actors"): a `cast.ian` actor is a pedestrian-system instance; each update FUN_00314560
+//! advances its phase like the camera's and hands the frame's values and its matrix (set by `ENTITYPOS`: the event's
+//! matrix × the scene transform) to the instance (FUN_0045F890), whose draw poses the skeleton from the values with
+//! FUN_00458C88 (root position = values 0..2) and places it by that matrix (FUN_00460350). [`Cutscene::actors`].
 
 use std::path::Path;
 
@@ -73,10 +76,45 @@ pub struct Cutscene {
     /// The scene transform (+0x10BE0): rotation rows and position.
     placement: ([Vec3; 3], Vec3),
     pub view: Option<CameraView>,
+    /// The cast's entities: name, animation (index into `anims`) and phase, matrix (rotation rows, position).
+    entities: Vec<Entity>,
     /// Set by the `ENDSCENE` event (the owner's listener slot +0x14).
     pub ended: bool,
     /// `GENERIC` event strings handed to the owner's listener (slot +0x10), oldest first.
     pub messages: Vec<String>,
+}
+
+struct Entity {
+    name: String,
+    anim: Option<usize>,
+    phase: f32,
+    matrix: ([Vec3; 3], Vec3),
+}
+
+/// One actor this frame: its entity name, the animation frame's values (`cast.ian`: 3 root + 3 per bone) and its world
+/// matrix (rotation rows, row-vector convention, and position).
+pub struct ActorView<'a> {
+    pub name: &'a str,
+    pub values: &'a [f32],
+    pub rows: [Vec3; 3],
+    pub position: Vec3,
+}
+
+/// The `rider.ppf` slot of a rider name in `tune/vehicle/customdata/customriders.txt` (`riders { name count … }`: the
+/// slots are the names' counts in order; the race starters are slots 56..69, e.g. `DETstarter02_m` = 62, F-51).
+pub fn rider_slot(customriders: &str, name: &str) -> Option<usize> {
+    let mut slot = 0;
+    let mut words = customriders.split_whitespace().skip_while(|w| *w != "{").skip(1);
+    while let (Some(n), Some(c)) = (words.next(), words.next()) {
+        if n == "}" {
+            break;
+        }
+        if n.eq_ignore_ascii_case(name) {
+            return Some(slot);
+        }
+        slot += c.parse::<usize>().ok()?;
+    }
+    None
 }
 
 /// FUN_0026CD48 → FUN_002410D8: the scene's rotation from a direction: z = −normalize(dir), x = normalize(z.z, 0,
@@ -133,6 +171,7 @@ impl Cutscene {
             phase: 0.0,
             placement: ([Vec3::X, Vec3::Y, Vec3::Z], Vec3::ZERO),
             view: None,
+            entities: Vec::new(),
             ended: false,
             messages: Vec::new(),
         };
@@ -147,8 +186,11 @@ impl Cutscene {
     }
 
     /// FUN_0026CD48: place the scene (a race cutscene's `Pos` / `EndPos` direction, cutscenes.md).
+    /// The game places the scene before the manager starts it (FUN_0026CFE8 → FUN_00312158), so the startup events
+    /// (`ENTITYPOS` takes the scene transform) run again here.
     pub fn place(&mut self, position: Vec3, direction: Vec3) {
         self.placement = placement(position, direction);
+        self.start();
     }
 
     /// FUN_00312158: clear the done flags, run the startup events, time 0.
@@ -173,6 +215,28 @@ impl Cutscene {
                     self.phase = 0.0;
                 }
             }
+            // FUN_00314D68: the event's matrix (Orientation → FUN_00240040, Position) × the scene transform → the
+            // actor's vt+0x24.
+            "ENTITYPOS" => {
+                let v = |k: &str| {
+                    let f: Vec<f32> = e.field(k).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                    Vec3::new(f.first().copied().unwrap_or(0.0), f.get(1).copied().unwrap_or(0.0), f.get(2).copied().unwrap_or(0.0))
+                };
+                let rows = crate::camfx::euler_rows(v("Orientation"));
+                let (p, t) = self.placement;
+                let mul = |r: Vec3| r.x * p[0] + r.y * p[1] + r.z * p[2];
+                let matrix = (rows.map(mul), mul(v("Position")) + t);
+                let name = e.field("Entity").unwrap_or_default().to_string();
+                self.entity(&name).matrix = matrix;
+            }
+            // FUN_00314C60: the actor's vt+0x20(anim) starts it (phase 0).
+            "ENTITYANIM" => {
+                let name = e.field("Entity").unwrap_or_default().to_string();
+                let anim = e.field("Anim").and_then(|a| self.anims.iter().position(|(n, f)| n.eq_ignore_ascii_case(a) && f.is_some()));
+                let entity = self.entity(&name);
+                entity.anim = anim;
+                entity.phase = 0.0;
+            }
             "ENDSCENE" => self.ended = true,
             "GENERIC" => self.messages.push(e.field("EventString").unwrap_or_default().to_string()),
             _ => {}
@@ -196,8 +260,38 @@ impl Cutscene {
             }
             self.execute(k);
         }
+        // FUN_00314560 per actor: phase += dt / (frames / 30), clamped to 0..1.
+        for i in 0..self.entities.len() {
+            if let Some(frames) = self.entities[i].anim.and_then(|a| self.anims[a].1.as_ref()) {
+                let n = frames.len() as f32;
+                let e = &mut self.entities[i];
+                e.phase = (e.phase + dt / (n / 30.0)).clamp(0.0, 1.0);
+            }
+        }
         self.update_camera(dt);
         self.time += dt;
+    }
+
+    fn entity(&mut self, name: &str) -> &mut Entity {
+        let k = match self.entities.iter().position(|e| e.name.eq_ignore_ascii_case(name)) {
+            Some(k) => k,
+            None => {
+                self.entities.push(Entity { name: name.to_string(), anim: None, phase: 0.0, matrix: self.placement });
+                self.entities.len() - 1
+            }
+        };
+        &mut self.entities[k]
+    }
+
+    /// The animated actors this frame (FUN_00314560's frame pick, FUN_003136A8).
+    pub fn actors(&self) -> Vec<ActorView<'_>> {
+        self.entities
+            .iter()
+            .filter_map(|e| {
+                let frames = self.anims[e.anim?].1.as_ref()?;
+                Some(ActorView { name: &e.name, values: frames.at(e.phase), rows: e.matrix.0, position: e.matrix.1 })
+            })
+            .collect()
     }
 
     /// FUN_00313390: phase += dt / (frames / 30) clamped to 0..1, the frame's position and Euler angles (FUN_00240040)
@@ -217,6 +311,19 @@ impl Cutscene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rider_slots_follow_the_custom_rider_counts() {
+        let text = "riders\n{\n\tcjrider 3\n\tcoprider 6\n\tATLstarter00_f 1\n\tDETstarter02_m 1\n}\n";
+        assert_eq!(rider_slot(text, "cjrider"), Some(0));
+        assert_eq!(rider_slot(text, "ATLstarter00_f"), Some(9));
+        assert_eq!(rider_slot(text, "detstarter02_m"), Some(10));
+        assert_eq!(rider_slot(text, "nobody"), None);
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/customriders.txt");
+        if let Ok(t) = std::fs::read_to_string(shipped) {
+            assert_eq!(rider_slot(&t, "DETstarter02_m"), Some(62));
+        }
+    }
 
     #[test]
     fn placement_faces_the_direction() {
@@ -247,6 +354,18 @@ mod tests {
         assert_eq!(cs.messages, vec!["SwitchCamera".to_string()]);
         // EndScene at 15.466667 s: reached on the update whose time passes it, run on the next.
         assert!((frames as f32 / 60.0 - 15.5).abs() < 0.05, "{frames}");
+        // The starter: 105 values per frame (3 + 34 rider bones × 3), placed at the scene's origin.
+        let mut cs2 = Cutscene::load(&dir, false).unwrap();
+        cs2.update(1.0 / 60.0);
+        let actors = cs2.actors();
+        assert_eq!(actors.len(), 1);
+        assert_eq!(actors[0].name, "DETstarter02_m");
+        assert_eq!(actors[0].values.len(), 105);
+        assert_eq!(actors[0].position, Vec3::ZERO);
+        drop(actors);
+        // Placed: the actor's matrix takes the scene transform (the game starts the scene after placing it).
+        cs2.place(Vec3::new(271.694, 0.0, -720.654), Vec3::new(-5.0, 0.0, 0.0));
+        assert_eq!(cs2.actors()[0].position, Vec3::new(271.694, 0.0, -720.654));
         // Curve data (the per-actor `.anim` path) loads too.
         Cutscene::load(&dir, true).unwrap();
     }
