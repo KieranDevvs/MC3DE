@@ -773,10 +773,11 @@ impl Peds {
                 face(p, s.escape, false);
                 play(p, clip, IDLE, WALK);
             }
-            // FUN_004615A0: on a crossing (+0x191, with the walker's +0x44 bit 0; GU-118: taken as set) the fast walk
-            // three times (+0x192); else the facing (no return point), the clip, the walk.
+            // FUN_004615A0: on a crossing (+0x191) while heading for the main target (the walker's +0x44 bit 0, cleared
+            // by a temporary target, FUN_00467AE8's mask −2) the fast walk three times (+0x192); else the facing (no
+            // return point), the clip, the walk.
             3 => {
-                if p.react.crossing {
+                if p.react.crossing && p.detour.is_none() {
                     p.react.hurry = true;
                     play(p, 1, 1, 1);
                 } else {

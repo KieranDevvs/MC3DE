@@ -1102,8 +1102,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         the clip object's +4 float, read by FUN_0045FED0, is the root's 3-D travel first → last frame, 0 for untransformed
         clips: atlanta's packed values 1.785 / 2.949 / 3.458 / 4.271 / 0.753 / 0.415 … equal the ANI1 roots'); (resolved: FUN_0045FED0 probes the escape, then only when clear its
         reverse, and FUN_00460118 runs on a hit of either, at that hit; the clip slots are loaded at the packs' slot
-        indices, `peds::SLOT_INDEX`, not the `.cal` row order); the walker's +0x44 bit 0 in the kind 3 +0x191 case is taken
-        as set (resolved: +0x191 is set on entering a kind 1 polygon, FUN_00466B10 at 0x466BBC, and cleared by the
+        indices, `peds::SLOT_INDEX`, not the `.cal` row order); (resolved: the walker's +0x44 bit 0 is "heading for the main
+        target", set at the start, 0x46783C, the return, 0x467D74, and the resume, 0x467F64, and cleared by a temporary
+        target, FUN_00467AE8's mask −2; +0x191 is set on entering a kind 1 polygon, FUN_00466B10 at 0x466BBC, and cleared by the
         avoidance's idle stop, 0x468CD0, and a kind 4 reset; with it an alert plays the fast walk three times, +0x192,
         and the end skips the walk switch; the alert's FUN_00467A28 flag is 0, so it saves no return point; FUN_00460F20
         reads the timed-out flag +0x21: a fired, timed-out stimulus of the running kind +0x17C, or a fired one of lower
