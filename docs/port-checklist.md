@@ -986,8 +986,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         reaches the LOD group as min(LOD >> 2, count − 1) = 0 for every drawn LOD, and FUN_002A7DC0 draws that level
         (else the nearest resident level below, then above), so the game draws the LOD 0 meshes, as the engine does.
       - The spawn point's object-grid clearance (FUN_00469D60: no object nearer than its radius + 4 m) is not checked.
-      - A polygon's spawn count (the 3-byte record's first byte) is never raised: the spawner only reads it, and no
-        writer is known, so a polygon with cap > 0 can take a pedestrian on every pass.
+      - A polygon's spawn count (the 3-byte record's first byte) is never raised in the engine. In the game it counts
+        the pedestrians on the polygon: the walker steering FUN_00466B10 (X-11) lowers the old polygon's (FUN_00467388,
+        not below 0) and raises the new one's (FUN_00467348, from 0x467100) as a walker moves on, and the manager reset
+        FUN_0045E7C8 zeroes every count; it waits on that steering, so a polygon with cap > 0 can take a pedestrian on
+        every pass.
       - The clip frames come from the `ped/anim` ANI1 files named by the `.cal` rows (the pack's compiled clips match
         them in frames and channels) as floats, not through the pack clips' quantisation.
       - The size scale +0x15C only sets the clock's rate; whether the draw also scales the body is not traced.

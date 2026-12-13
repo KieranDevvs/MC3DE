@@ -101,7 +101,9 @@ area and the spawner does not read it). Each shared edge is stored twice, and th
 polygon across it. Counts (vertices / polygons / edges): San Diego 2293 / 1178 / 2166, Atlanta 931 / 491 / 872,
 Detroit 2671 / 1436 / 2840, Tokyo 2015 / 1084 / 2064. Polygons have 3 to 8 vertices, lie on the sidewalks
 (y −7 .. 14), and kinds 0 and 2 dominate (San Diego 832 / 272, with 5 of kind 3 and 69 of kind 4; Tokyo only 0 and
-2). In the 3-byte table the first byte is 0 in the file and the cap is 0..3 (Detroit has 13 records { 0, 1, 255 }).
+2). In the 3-byte table the first byte counts the pedestrians on the polygon (the walker steering FUN_00466B10 lowers
+the old polygon's, FUN_00467388, never below 0, and raises the new one's, FUN_00467348; the reset FUN_0045E7C8 zeroes
+it and sets the third byte). It is 0 in the file and the cap is 0..3 (Detroit has 13 records { 0, 1, 255 }).
 
 ### Spawning (2026-12-13)
 
