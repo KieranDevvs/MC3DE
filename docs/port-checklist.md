@@ -1756,41 +1756,33 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109; mudflaps and louvers are inside
       the one-shot kits and grills; closed 2026-12-13 with GU-108..110 open and the garage's live changes under C-05)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
-      novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md; traced 2026-12-13: the rider model. FUN_002E53E8 (the rider object's setup) takes rider record
-      [profile +0x1214] of the list at `decal.pck`'s root +0x40 (70 records of 0xC0 bytes: +0x00 → a pair of stream
-      records { vtable 0x7AA718 / 0x7AA6C8, loaded pointer, block offset, handle 0x3000000 + slot } for pack 6 =
-      `rider.ppf`, then colour floats), streams it (FUN_003B2248) and reads the loaded block's model at +0x20
-      (vtable 0x7AA728; +0x68 → the 34-bone skeleton, FUN_0058DEC8 / FUN_0058E470 build the pose). A `rider.ppf`
-      slot (70, one per record) is a chain of 0x90-headed blocks: the textures (0x4500 bytes on slot 0, with named
-      entries; slot base 0x6829310), then the model block (header +0 → itself + 0x20). Its meshes are skinned and not
-      in the compiled-mesh layout (`PckMesh.FindEmbedded` finds none); the same open format as the pedestrians
-      (peds.md). Slot 0 read 2026-12-13 (entry 0x2600020: 0x13000 bytes at 0x10000): block 0 is the 0x90-byte
-      header (+0x0C size 0x4500, +0x14 = 0xE) and the texture data; block 1 at +0x4590 holds the model with absolute
-      pointers (slot base 0x6829310 = slot offset 0): header +0x04 0x2D8C0, +0x14 → +0x45C0, +0x1C → +0x4760; at
-      +0x45B0 the words 0x00030022 / 0x00010066 and → +0x45D0 / +0x4770; +0x45C0 = { 34, → +0x47F0, → +0x46F8 };
-      the bones are 0x44-byte records from +0x4614 (as the pedestrians', anim.md), each with its name inline
-      (`root`, `spine_01..03`, `neck`, `head`, …, from +0x4ED8). Pointers sit only in +0x4F00..+0x5F00 and the
-      slot's last 0x1100 bytes; the first VIF code is at +0x54D4 (`STCYCL 1,1`, `UNPACK V3-8` ×40 at VU 0x9A), the
-      region between being the packed vertex data. Caution: walked as a plain VIF chain it misaligns at once (the
-      words after that unpack are not 8-bit triplets), and +0x5460.. are 0x20-byte rows opening with 0.5 and small
-      words (0x00000005, 0x00300005, …), so the codes are likely embedded in per-batch records; find the reader before
-      decoding. 0x7AA728 / 0x7AA718 / 0x7AA6C8 have no code references: they are pack type tags shifted by the packer
-      build (vehicle-setup.md, car-definition.md), so the class comes from the rider stream's fixup: FUN_003B2248,
-      on the first load, runs FUN_003B2AD0(block + 0x20, context { block + 0x20, delta = that − block +0, size +0x0C })
-      with DAT_0070E570 pointing at the context, then sets block +0 = block + 0x20 and +0x18 = FUN_003B2B98 (the
-      release); afterwards FUN_002A61A0(owner, block + 0x20, +0x28 (− 0x10 unless +0x24), 0). FUN_003B2AD0 → FUN_003B2B18: the base
-      fixup FUN_002A6760, then vtable 0x62E4C0 for the object at block + 0x20, its +0x78 relocated and fixed by
-      FUN_0046CB28 and its +0x80 by FUN_003B2BF0. FUN_003B2BF0: +0 and +4 are arrays relocated by FUN_0042E448
-      with element fixups 0x3B2BB8 / 0x3B2BE8, +8 / +0xC / +0xE cleared (a runtime list), so likely the texture /
-      shader dictionaries. FUN_0046CB28 (+0x78) switches on the object's byte +4: 0 FUN_0049DC18, 1 FUN_0047AA98,
-      2 FUN_0046D808, 3 FUN_004789B8, 9 FUN_004812D8, 10 FUN_00494190, 11 FUN_00484558, 13 FUN_0049D9D0, 16
-      FUN_004785F8 (with DAT_00618884 = 1 around it). Caution: both fixups add the context delta (block + 0x20 −
-      block +0) to the stored words, so they are not plain absolute addresses with base 0x6829310 as read above
-      (that reading put +0x78 inside the bones, type byte 105); redo the pointer base from FUN_003B2248's context
-      before following them. `decal.pck` (base 0x6800000): root +0x40 → 0x6805D88, an array of record pointers
-      (not inline 0xC0 records); record 0 at 0x6805DC0 starts with two stream records 0x682E470 / 0x682E480 =
-      { 0x7AA718, loaded 0, block offset 0x2700, handle 0x1800058 / 0x1800059 }: the handle's low bits (0x58) exceed
-      the 70 slots, so the handle → slot mapping and the 0x2700 offset still need the stream code (FUN_0042CC30). Open: the skinned mesh layout
+      novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md; traced 2026-12-13: the rider model. FUN_002E53E8 (the rider object's setup) takes record [profile +0x1214]
+      (×0xC0) of the list at `decal.pck`'s root +0x40 (two levels of pointer), whose +0x00 → a pair of stream records
+      { tag 0x7AA718 / 0x7AA6C8, loaded pointer, block offset, handle }. A handle is pack (bits 23+) and slot (low 23
+      bits) into the pack table DAT_00714CC0, filled by FUN_002CADB0: 1 `decal` (`decal_g` when DAT_00619B00 = 5),
+      2 `exhaust`, 3 `tire`, 4 `brake`, 5 `rim`, 6 `rider`, 7 `shared_tex` (`$/resources/vehicle/%s`); FUN_0042CC30 →
+      FUN_0042CA40 sets loaded = the streamed slot + block offset, or queues the slot (FUN_0042AAA8). In `decal.pck`
+      (base 0x6800000) the rider stream records run from 0x682F5A0 (rider slot 0) in 0x50-byte steps, held by 0xC0-byte
+      records 0x6806320 + 0xC0·n (n = slot 0..67; the two records before them point at exhaust slots 56 / 60 and the
+      list base is not settled); block offset 0x4500 for slots 0..4, 0xEBE0..0x121E0 for the rest. FUN_003B2248 then
+      fixes the block up once: FUN_003B2AD0 → FUN_003B2B18 on block + 0x20 with delta = (block + 0x20) − block +0 (the
+      block's stored address), so a stored pointer A is at slot offset A − (block +0) + block offset + 0x20 (for
+      slot 0: A − 0x682D830 + 0x4520 = A − 0x6829310). FUN_003B2B18 runs the base fixup FUN_002A6760, sets vtable 0x62E4C0 (the tags have no
+      code references; they are pack tags shifted by the packer build), and fixes +0x78 with FUN_0046CB28 (a switch on
+      that object's byte +4: 0 FUN_0049DC18, 1 FUN_0047AA98, 2 FUN_0046D808, 3 FUN_004789B8, 9 FUN_004812D8, 10
+      FUN_00494190, 11 FUN_00484558, 13 FUN_0049D9D0, 16 FUN_004785F8) and +0x80 with FUN_003B2BF0 (two arrays
+      relocated by FUN_0042E448 with element fixups 0x3B2BB8 / 0x3B2BE8, then a cleared runtime list); both are 0 on
+      rider slot 0. Rider slot 0 (`rider.ppf` entry 0x2600020: 0x13000 bytes at 0x10000): +0x0000 a 0x90-byte header
+      and 0x4500 bytes of textures; the model block at +0x4500 = { stored address 0x682D830, …, +0x0C size 0xDA00 },
+      its object at +0x4520 (tag 0x7AA728): +0x04 1, +0x08 → +0x5080 the shader list { tag 0x7A2440, → 5 pointers,
+      5 / 5 } (instances tagged 0x7AB470), +0x10 → +0x5A30 the mesh container, +0x20 four 9999.0, +0x40 the bounding
+      sphere (−0.0003, −0.157, −0.026, r 0.936), +0x68 → +0x45B0 the skeleton (+0x10 = { 34, → +0x47F0, → +0x46F8 },
+      0x44-byte bones from +0x4614 with inline names `root`, `spine_01..03`, `neck`, `head`, …). The mesh container's
+      +0x10 = { tag 0x7A22A0, 0x122, 7 batches, → +0x5A58 (a u16 table), → +0x5A80 } and +0x5A80 is 7 × { → batch,
+      u16 1, u16 n } (n = 116, 116, 80, 1124, 2364, 1124, 80; batches at +0x5AD0, +0xAE00, +0xCBA0, +0xF440, +0xF5D0,
+      +0x11360, +0x115F0). A batch is { → batch + 0x10, u16 ×4 } then a VIF chain at +0x10: `UNPACK V4-32` ×2 to VU
+      0x98 (a header: 0x38800000, three floats, the vertex count), then `UNPACK V4-16` × that count to 0xEE (41 on
+      batch 0), …; earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
