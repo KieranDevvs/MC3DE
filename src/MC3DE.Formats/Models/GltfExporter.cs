@@ -224,6 +224,12 @@ public static class GltfExporter
                 if (node["extras"]?["mc3"] is not JsonObject nodeMc3) node["extras"] = new JsonObject { ["mc3"] = nodeMc3 = new JsonObject() };
                 nodeMc3["parts"] = new JsonArray(slots.Select(s => (JsonNode)new JsonArray(s.Key, s.Index)).ToArray());
             }
+            if (part.Sphere is { } sphere)
+            {
+                // The game's draw bounding sphere (world centre, radius) for the city-texture thumbnail switch (GU-111).
+                if (node["extras"]?["mc3"] is not JsonObject sphereMc3) node["extras"] = new JsonObject { ["mc3"] = sphereMc3 = new JsonObject() };
+                sphereMc3["sphere"] = new JsonArray(sphere.X, sphere.Y, sphere.Z, sphere.W);
+            }
             if (!t.IsIdentity)
                 node["matrix"] = new JsonArray(t.M11, t.M12, t.M13, t.M14, t.M21, t.M22, t.M23, t.M24,
                                                t.M31, t.M32, t.M33, t.M34, t.M41, t.M42, t.M43, t.M44);

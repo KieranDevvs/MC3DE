@@ -8,7 +8,7 @@ namespace MC3DE.Formats.Models;
 /// <summary>A mesh part placed in model space, with each material's resolved texture path.</summary>
 /// <param name="Pass">City render pass (GS state) for the part, or null for the default (see <see cref="CityPass"/>).</param>
 /// <param name="Lod">Cars: the LOD level the part belongs to (0 high, 1 med, 2 low); null = drawn at every level (wheels).</param>
-public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null);
+public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null, Vector4? Sphere = null);
 
 /// <summary>
 /// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
@@ -1014,14 +1014,14 @@ public sealed class ModelLoader
         // Each instance is drawn through one 0x1C-byte grid record (FUN_0024C548; tag 0x79FFB0 = its vtable at record
         // +0x10, 4-aligned): tag -4 (record +0x0C) -> the instance object (its 0x79FF88 tag at +0x28), tag -6 (record
         // +0x0A) = the material variant table (FUN_0024C330). One record per instance in all four cities.
-        var instanceTables = new Dictionary<int, int>();
+        var instanceTables = new Dictionary<int, (int Table, float Radius)>();
         for (int o = 0x84; o + 4 <= data.Length; o += 4)
         {
             if (BitConverter.ToUInt32(data, o) != CityInstanceRecordTag + tagDelta) continue;
             uint ip = BitConverter.ToUInt32(data, o - 4);
             if (ip < baseAddr + 0x80 || ip - baseAddr + 0x80 + 0x2C > (uint)data.Length) continue;
             int tag = Reb(ip) + 0x28;
-            if (BitConverter.ToUInt32(data, tag) == CityInstanceVtable + tagDelta) instanceTables[tag] = data[o - 6];
+            if (BitConverter.ToUInt32(data, tag) == CityInstanceVtable + tagDelta) instanceTables[tag] = (data[o - 6], BitConverter.ToSingle(data, o + 8));
         }
         for (int o = 0x80; o + 0x40 <= data.Length; o += 8)
         {
@@ -1033,8 +1033,11 @@ public sealed class ModelLoader
             var meshes = MeshSlots(o);
             if (meshes.Count == 0) continue;
             instances++;
-            int instanceTable = instanceTables.GetValueOrDefault(o, 0);
-            foreach (var (mesh, pass) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass, instanceTable);
+            // The draw FUN_0024BDA8 measures distance to the record's radius (vt+0x14 FUN_005BB8F0: tag +0x08) around
+            // this centre (GU-111); the sphere is exported for the city-texture thumbnail switch.
+            var (instanceTable, instanceRadius) = instanceTables.GetValueOrDefault(o, (0, float.NaN));
+            Vector4? instanceSphere = float.IsFinite(instanceRadius) ? new Vector4(centre, instanceRadius) : null;
+            foreach (var (mesh, pass) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass, instanceTable, instanceSphere);
         }
 
         // Placed instanced buildings: 0x60-byte records (FUN_002571D0) whose tag 0x7A00B8 is the run-time vtable at
@@ -1067,7 +1070,9 @@ public sealed class ModelLoader
             // instances, whose meshes are centre-relative and drawn translated by the centre (vt+0x18 -> +0x2C).
             placements++;
             int placementTable = data[o - 6];   // record +0x0A: the material variant table
-            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass, placementTable);
+            // FUN_00256E30's sphere: tag +0x08 radius around the tag +0x40 world centre (GU-111).
+            var placementSphere = new Vector4(F(0x40), F(0x44), F(0x48), F(0x08));
+            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass, placementTable, placementSphere);
         }
 
         List<(int Mesh, CityPass Pass)> MeshSlots(int obj)
@@ -1095,7 +1100,7 @@ public sealed class ModelLoader
                 AddPart(Reb(p), Matrix4x4.Identity, CityPass.Sky, materials.SkyTable);   // FUN_0025C1E8: root +0x10's table
         }
 
-        void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table)
+        void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table, Vector4? sphere = null)
         {
             if (!cache.TryGetValue(mesh, out var m))
             {
@@ -1146,11 +1151,11 @@ public sealed class ModelLoader
                 foreach (var (op, sub, subTex) in split)
                 {
                     if (op is { } o) overrideCounts[$"{o} from {pass} (split)"] = overrideCounts.GetValueOrDefault($"{o} from {pass} (split)") + 1;
-                    parts.Add(new ModelPart(op is null ? $"0x{mesh:x}" : $"0x{mesh:x}:{op}", sub, transform, subTex, op ?? pass));
+                    parts.Add(new ModelPart(op is null ? $"0x{mesh:x}" : $"0x{mesh:x}:{op}", sub, transform, subTex, op ?? pass, Sphere: sphere));
                 }
                 return;
             }
-            parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
+            parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass, Sphere: sphere));
         }
         warnings.Insert(0, $"{cache.Values.Count(v => v is null)} meshes not decoded, {cache.Values.Count(v => v is not null && v.Materials.Sum(x => x.Triangles.Length) == 0)} with no triangles");
         warnings.Add("named shader parts by pass: " + string.Join(", ", namedPasses.Select(kv => $"{kv.Key}: {kv.Value}")));
