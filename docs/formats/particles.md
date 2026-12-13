@@ -218,6 +218,28 @@ Ported (`chunks.rs`): emit, update (one 1/60 step per 1/60 s of real time, which
 reset, the traffic hit, the strike burst, and the draw. The draw shows `chunk0..2.glb` instances posed by `chunks::transform` at
 colour 0.5 with the vertex colours replaced by 1, untextured (white), as the game's (GU-81).
 
+## Fragments (ring DAT_00694E58; emit side traced 2026-12-13)
+
+FUN_001D4ED0(a1, a2, a3, count, from, to, velocity, spread, colour A, colour B) writes `count` records into a ring
+of 512 0x40-byte records at DAT_00694E58 (next slot DAT_006146A8, wrapping at 0x200). Users: a damaged traffic
+car's `+0x155` burst (FUN_00228758, as many fragments as body chunks, traffic.md) and the prop contact post callback
+FUN_003911F0 (never active on the disc, city.md); four call sites in all. Record k (f = k / count, s = DAT_00618E20
+· DAT_0061469C, the game step 1/60 × 1.0 by default):
+
+| Offset | Value |
+|---|---|
+| +0x00 | 1 (active) |
+| +0x04 | 0: the age (the reset FUN_001D53C8 sets +0x04 and +0x08 of all 512 records to 1.0 and the slot to 0) |
+| +0x08 | a1: the lifetime |
+| +0x0C | a2 |
+| +0x10..+0x18 | position: from + (to − from) · f + velocity · f · s (spread along the segment and one step's travel) |
+| +0x1C..+0x24 | velocity + (2r − 1) · spread per axis, r = the LCG DAT_006D5558 (× 0x343FD + 0x269EC3, bits 16..30 / 32768) drawn three times |
+| +0x34 | a3 |
+| +0x38 / +0x3C | colour A / B as packed RGBA (each float × 255) |
+
+FUN_001D53C0, called after each record, is empty. Open: the update and draw (the readers of the ring), and what
++0x0C / +0x34 select.
+
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
 A per-city manager (FUN_001CE108, created by FUN_001CE4D8 into DAT_00614638) kicks up paper / leaf quads along
