@@ -26,7 +26,10 @@ not traced further yet.
 
 The pedestrian bodies are not in the standard compiled-mesh format: `PckMesh.FindEmbedded` finds only 12 tiny or
 empty meshes in `sd_peds.pck` (nothing drawable), so the skinned body meshes use another layout (sub-object +0x24
-FUN_00469F20 or +0x60 FUN_004663A0 are the likely owners). Not decoded yet.
+FUN_00469F20 or +0x60 FUN_004663A0 are the likely owners). Not decoded yet. The VIF data is the riders' skinned
+packet stream all the same: `sd_peds.pck` holds 3,634 `MSCAL 8` codes (rider slot 0: 56), the program the riders'
++2 / +44 / +86 / +128 packets call (vu1.md, F-19 RiderModel), but no 0x7A22A0 batch object (the riders' container,
+{ tag, 0x122, count, … }) — so the packets are reached through another container, still to find (2026-12-13).
 
 Sub-objects traced so far:
 
