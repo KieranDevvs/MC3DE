@@ -918,6 +918,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
+      virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
+      the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
+      (FUN_003033A0). The port draws every rim the same way and ignores the constants. Open: what types 0 / 1 and
+      the constants change; the class's vtable is filled at runtime (BSS 0x7Axxxx), so it needs a live read of the
+      rim object at model +0xCC → +4 → +0x20 in a race (blocked: PCSX2 has no pad input here).
 - [ ] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:
@@ -2463,7 +2469,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (all 43 rear-bumper exhaust nodes sit under their bumper node) and the gated wheels (tyre, rim, brake) for the
       player and opponents. Checked with the eye placed inside the 350Z (the five slot volumes holding a point in the
       body, the four wheel kinds landing on their wheels); goldens unchanged.
-- [ ] R-28 The wheel rim draw (opened 2026-12-13 from R-27): FUN_00304278's rim type, traced. The render object's
+- [x] R-28 The wheel rim draw (opened and closed 2026-12-13 from R-27): FUN_00304278's rim type, traced. The render object's
       joint record (+0x134, 0x10 bytes by bone) +0xC holds the spin per frame ω · dt · 0.9 (wheel +0x188,
       DAT_00618E20; FUN_002F8580 0x2F8BCC / 0x2F9164), also written to the wheel shaders' constants (FUN_003033A0,
       slots +0x78 / +0x7A). Type 0 when |spin| ≤ π/8 and the camera is within 7 + 7 · (D − 0.305) / 0.406 m of the
@@ -2477,9 +2483,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the tyre instance's x row, which the export's mirror also points inward): in the chase view it drops the rear
       rims, which the tyres hide there anyway (goldens unchanged). Otherwise the type is the 5th argument of the rim
       mesh's virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20). DAT_70000060 = 2 for the wheel passes
-      (argument 11). Open: what the mesh draw does with types 0 / 1 (resource class unknown statically; the spin shader constants
-      may be the motion blur), and porting; also whether traffic cars take camera volumes (the port draws them by
-      another path).
+      (argument 11). What the mesh draw does with types 0 / 1 (and the spin shader
+      constants) is GU-112. Traffic cars take no camera volumes or facing test in the game either: they are drawn by
+      the traffic draw FUN_0022AEC8, and none of the model +0x3888 readers (0x2F6070..0x307760) is on that path.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
       submission; open: a run on a mid-range GPU and the memory budget)
