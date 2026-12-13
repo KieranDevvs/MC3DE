@@ -1788,7 +1788,18 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files (partial: all
       36 variants export (`mc3de world`) and switch; per-variant fog/sky applied; `_fog` packs = pre-built particle-fog volumes, format,
       fading and draw traced (weather.md). The texture is `fx_particlefog_particle`; read (`mc3_assets::fogpack`, all 36 packs) and drawn
-      in the engine (`mc3::particlefog`, GU-27). Open: lighting parameters, rain/snow)
+      in the engine (`mc3::particlefog`, GU-27). Open: lighting parameters, rain/snow. Audit 2026-12-13 of the
+      variant parFileIO (`<city>_<time>_<weather>.parfileio`, 41 keys, embedded at city root +0x40, city.md "City
+      root"): the engine reads fog colour / start / end / clamp, the ambient tweak radius / constant, the vehicle
+      modifier, `mAmbientLight`, the directional rotation / elevation / colour, `light_glow_size`, `flare_size`,
+      road shine and reflection width / height, `m_globalLightMod`; the export applies Hue / Saturation / Value.
+      `fog_threshold` and the `indoor_*` set have no effect (FUN_00257D78 uses threshold 0 and lerps to indoor with
+      weight 0); `Brightness` has no reader. Still to trace (root +0x40 + field, readers not yet found; a scan of
+      DAT_00615B40 loads gives only false positives): `lightfog_scale` (FUN_00257D78's second fog mode: who sets the
+      flag), `refl_bk_color`, `refl_dist`, `light_glow_intensity`, `flare_on` / `flare_intensiry` / `flare_distance`,
+      the skylight set (`m_skylightRot` / `Elevation` / `Color`, `m_drawSkylightPos`, `m_useSkylight`),
+      `m_staticLightYOffset` / `m_staticLightColor`, `m_ambientScale`, `m_reflectedObjectColorMod`,
+      `mLightAttenuation`, `mLightFalloff`. Rain and snow drawing is R-16; their files are read, F-42)
 - [x] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (polygon-soup bounds (types 9/10)
       decoded and exported for all four cities with per-polygon surfaces; the 46 text `.bnd` files (traffic-vehicle
       boxes, agro chunks, the rider ragdoll, the 18-wheelers' composites) are parsed by `mc3_assets::bnd`
