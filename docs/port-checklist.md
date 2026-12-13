@@ -984,7 +984,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         nobody reacts to cars or the player; a spawn starts from the stored instance state (timer mode 1) where the
         game reuses one of its 50 pool instances, keeping a despawned idler's timer mode; the walker's avoidance
         FUN_004683F0 is not run (gated by LOD < 2, i.e. within 14 m of the camera, state 5, a nonzero step, the
-        update's flag +0x19A and DAT_006194AC = 1, never written). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        update's flag +0x19A and DAT_006194AC = 1, never written; +0x19A is FUN_00460988's sixth argument, 1 at its
+        one call 0x464AE4, so it does run). Traced 2026-12-13: FUN_004683F0 = FUN_00468ED0 (the 3 × 3 grid cells
+        around the instance's cell (FUN_004FEF40); for each other member less than 3 m above it, gap = distance² −
+        (own vt+0x18 radius + its radius)²: the smallest gap whose FUN_00469198 test passes is the nearest blocker
+        (gap → √, its position kept), and members with gap < 0.05 are listed (up to 8)), FUN_00468D60 (20 static
+        records at walker +? (stride 8: → object with a box +0x08..+0x1C and a position +0x34): gap = distance² −
+        (the box's larger x / z extent)², nearest below 36 passing FUN_00469198), then FUN_00468808: the nearer of
+        the two by surface distance (the box's larger extent, or the member's radius; each side's clearance
+        max(2 · size, 6)) is avoided through FUN_004684C8 (a detour); a moving member ahead (its vt+0x10 velocity ·
+        own facing ≥ 0, within 0.75 m) makes the walker idle then walk (FUN_0045FD20(ped, 4, 0), (ped, 0, 1)); a
+        failed detour or one under 0.75 m switches to idle, clears +0x191 and calls FUN_0045F868(ped, 2, 0). Open:
+        FUN_00469198, FUN_004684C8, FUN_0045F868, the static records' source. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
