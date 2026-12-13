@@ -52,8 +52,8 @@ are Atlanta dawn clear's.
 | +0x08 / +0x0C | count (18) / the 18 material variant tables (0x10 each, tag 0x7A1FB8) | TexDict_Fixup each; published as DAT_0070FA44 ("Textures and materials") |
 | +0x10 | the sky hat's material table (12 entries) | TexDict_Fixup |
 | +0x14 / +0x18 | count (7) / the zone records (0x14 bytes, FUN_0025D4A0): +0x00 a pointer (+4 of its target is a 0x7A2320 texture object), +0x04 / +0x08 count / array of 0x1C-byte instance grid records (FUN_0024C548), +0x0C / +0x10 count / array of 0x60-byte placements (FUN_002571D0). Atlanta: 651 instances and 3,608 placements over the 7 | "Placed instances" |
-| +0x1C | the instance lists (FUN_0025B988): +0x00 instance count (651), +0x04 placement count (3,608), +0x08 / +0x0C pointer arrays to every instance / placement, +0x10 / +0x14 (zero-filled arrays), +0x18 byte 1 | the variant swap FUN_0025A460 when set (FUN_002575F0) |
-| +0x20 / +0x24 / +0x28 | byte 1 / f32 150.0 / byte: 0, set to 1 in game mode 5 (FUN_002575F0) | readers of +0x20 / +0x24 open |
+| +0x1C | the potentially-visible-set object (FUN_0025B988): +0x00 instance count (651), +0x04 placement count (3,608), +0x08 / +0x0C pointer arrays to every instance / placement, +0x10 / +0x14 per-cell pointers (cell index FUN_0025B120, below root +0x268 cells) to { f32, run lists }, +0x18 byte: has cells. Per view (two; FUN_0025A460 resets them, with the view distances 650 / 1100, or 500 / 900 in split screen) FUN_0025A550 decodes the camera cell's lists (u16 entries: index & 0x3FFF, a run of (entry >> 14) + 1; bit 15 of the count merges the cell below) into visible lists: instances at +0x84 + view · 0x640 (count +0x64 + view · 4), placements at +0x1024 + view · 12000 (count +0x74 + …), and two more (+0x6C / +0x7C). The draws FUN_0024BAA8 (instances) / FUN_00256A60 (placements) walk them for the current view (root +0x1A0) | R-06 |
+| +0x20 / +0x24 / +0x28 | byte 1: use the PVS (the draws above test `+0x1C ≠ 0 && +0x20`) / f32 150.0: without the PVS, FUN_0024C1F0 draws a grid record's object only within 150 + its radius of the camera / byte: 0, set to 1 in game mode 5 (FUN_002575F0, which also resets the PVS) | |
 | +0x2C / +0x30 | the destination / source colour tables (256 vec4 each) | FUN_00257720 recolours; DAT_0070FA40 ("Colour table") |
 | +0x40..+0x18F | the embedded lighting parFileIO (vtable 0x6252D8, FUN_0025D320 → FUN_0055F268; `fog_*`, `m_globalLightMod` +0x128, …) | "Fog", "Lighting" |
 | +0x190 | the sky hat / lightning object (DAT_00625224) | FUN_0025C948; updated by FUN_0025BD50 each frame |
@@ -63,7 +63,7 @@ are Atlanta dawn clear's.
 | +0x1CC / +0x1D0 | runtime objects (+0x1CC: a list of 0x18-byte entries updated by FUN_0058C7D8 each frame, FUN_0058C760 on unload) | — |
 | +0x1D4..+0x224 | 21 texture references fixed through the texture dictionary class (DAT_0070E56C vt+0x24); Atlanta fills 5 (four 0x7A2320 texture objects, one 0x7A20E0 binding); released by refcount (+6) | roles open |
 | +0x228 | the streamed texture table (FUN_002BA660: +0x00 count pair 838 / 838, four pointer arrays; DAT_0070FA48): FUN_002B88FC looks a streamed level up in it by the texture's 11-bit index (+0x88 bits 21..31) | "Textures" |
-| +0x22C / +0x230 / +0x234 | i32 −999 / −999 / byte 0 | readers open |
+| +0x22C / +0x230 / +0x234 | i32 −999 / −999 / byte 0 | no reader found (scanned: every DAT_00615B40 load, and the city code 0x240000..0x262000) |
 | +0x238 / +0x244 | the city bounds min / max (x, y, z) | FUN_002580B0 |
 
 ## Placed instances (shared buildings, roads, trees)

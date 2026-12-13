@@ -1764,9 +1764,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the batch decoder loses no block: of the Atlanta pack's VU batches 10,850 carry V3-16 positions at header +0x62
       (decoded), only 26 V3-8, one V3-32 and 16 none, far too few for whole blocks. Open as above)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
-      (traced 2026-12-13: city.md "City root", every field City_Fixup touches with its fixup and role; open: the
-      readers of +0x20 / +0x24 (150.0) / +0x22C / +0x230 (−999) / +0x234, the zone record's +0x00 pointer, and the
-      roles of the 21 texture references +0x1D4..+0x224)
+      (traced 2026-12-13: city.md "City root", every field City_Fixup touches with its fixup and role; +0x1C is the
+      city's PVS, +0x20 its switch, +0x24 the 150 m draw radius without it; open: the zone record's +0x00 pointer,
+      the roles of the 21 texture references +0x1D4..+0x224, and +0x22C / +0x230 / +0x234, for which no reader was
+      found)
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
       the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided, 7 double_sided_hdr_object,
       8 doublesided_prop); `hdr_object`'s `basecolor %1..%4` tint is exported as the material colour factor
@@ -2209,7 +2210,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `set_instances`, padded by the 0.5-unit carpaint dent reach) and is skipped when the box is outside the view
       frustum; the sky is never culled. Goldens unchanged pixel for pixel. 4K bench (350Z, 200 frames): Atlanta
       midnight 2,678 of 5,862 draws, frame 4.42 -> 2.68 ms; Tokyo 2,015 of 7,225, 2.33 ms. Open: occlusion culling of
-      the city draw with the occluders, the occluder primitives and the dynamic dataset, LOD selection)
+      the city draw with the occluders, the occluder primitives and the dynamic dataset, LOD selection; the city's PVS,
+      root +0x1C, city.md "City root": per-cell run-length lists of visible instances / placements, FUN_0025A550)
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting (from GU-106:
