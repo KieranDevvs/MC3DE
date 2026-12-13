@@ -47,7 +47,11 @@ Textures (`PedModel.ReadTextures`): each body has eight, `<CTY><body>a1..a4.tex`
 They are city texture objects (CityTextures layout, resident levels) whose type word is 0x793638 (0x7A1C20 in
 Tokyo) and whose +0x78 points at the name. The pack also holds 96 texture bindings (24 per body) { type 0x7933F8 in
 `sd_peds`, 0x1CD02, → name, → texture object } that name the `a` and `b` textures in alternating order (e.g. file
-0x5A800). Each mesh has two batches (batch shader table 0 / 1); that they take one `a` and one `b` texture, which
+0x5A800). Each mesh has two batches (batch shader table 0 / 1). By the bones they weight (anim.md's order), batch 0 is the
+head and bare arms (San Diego mesh 0: 212 of 326 vertices on `head` (4), the rest on the neck, elbows, wrists and
+index bones) and batch 1 the clothed body (root, spine, clavicles, shoulders, pelvis and legs). Each binding is
+referenced (at node + 0x1C) by a 0xC0-byte node that also points (+0x08) at a 0x1A0-byte pedestrian instance (type
+0x7A0258, e.g. `sd_peds` file 0x47D40), as the mesh containers are from the LOD records. That they take one `a` and one `b` texture, which
 batch takes which, and who picks the variant (likely the 0x1A0-byte instances) are still to trace.
 
 Sub-objects traced so far:
