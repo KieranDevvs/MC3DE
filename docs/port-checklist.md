@@ -1085,8 +1085,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         position) to its nearest point on the segment a → a + ab (FUN_00239DE8), so FUN_00467138 takes the closed-kind
         portal edge nearest the pedestrian. Next: the speech table's content (event manager +0x10's +0x38..+0x5C: its
         constructor near 0x1BADCC sets only +0x3C = FUN_002BB830("smallspace", 0); the other slots are filled elsewhere: no
-        other FUN_002BB830 string load sits in 0x1B0000..0x1C0000, so they come another way; next trace from the readers
-        of +0x38..+0x5C instead), then port it. Interims of the port: the
+        other FUN_002BB830 string load sits in 0x1B0000..0x1C0000, so they come another way; the other +0x38 / +0x3C stores
+        near it, 0x1B1A34 / 0x1B4954 / 0x1B49B8, fill other structures; next trace from FUN_001BABF8's handle use,
+        FUN_002093F0 / FUN_00209430, back to whatever registers the speech banks), then port it. Interims of the port: the
         speech line (event 0x24) is not played; a local opponent's Zone flag is false (no gauge for it here) and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
         for every player, its velocity zero at +0xB0 ≤ 0.5, so a stopped car is a kind 4 threat; +0x39 is the racer's +0x00
         finished flag through the race's +0x5BC list; +0x3B is the Zone ability active, player +0x11C = ability index 0 and
