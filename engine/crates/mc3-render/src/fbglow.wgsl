@@ -123,32 +123,39 @@ fn fs_glow_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32
     return vec4<f32>(floor(t.rgb * 255.0 / 128.0) / 255.0, 0.0);
 }
 
-// Phase 4's alpha sprite (FUN_00561F18's second FUN_002AE670): the 256 × 256 reflection target over the whole PS2
-// frame (UVs 0..256 over 512 × 448, so u = x / 2, v = y · 256 / 448 at the pixel's integer position), bilinear with
-// repeat (TEX1 0x121, CLAMP 0), under RGBAQ 0x80808080 (modulate: the texel), colour mask 8 (alpha only), destination
-// alpha test DATE / DATM 1 (TEST 0xC000: only where the frame alpha has bit 7, i.e. ≥ 0x80 = 1.0 here). Written
-// first into a scene-sized texture (the scene cannot be read while it is drawn), then copied into the scene's alpha.
-fn reflect_texel(i: i32, j: i32) -> f32 {
-    return textureLoad(reflect, vec2<i32>(i & 255, j & 255), 0).a;
+// Phase 4's two sprites (FUN_00561F18's FUN_002AE670s, glow.md "Phase 4"): the 256 × 256 reflection target over the
+// whole PS2 frame (UVs 0..256 over 512 × 448, so u = x / 2, v = y · 256 / 448 at the pixel's integer position),
+// bilinear with repeat (TEX1 0x121, CLAMP 0), under RGBAQ 0x80808080 (modulate: the texel). First the colour (mask 7,
+// `ALPHA_1` 0x58: Cs·Ad >> 7 + Cd, every pixel as its alpha test fails with AFAIL RGB only), then the alpha (mask 8,
+// destination alpha test DATE / DATM 1, TEST 0xC000: only where the frame alpha has bit 7, i.e. ≥ 0x80 = 1.0 here),
+// both from the frame alpha before them. Written first into a scene-sized texture (the scene cannot be read while it
+// is drawn) as the colour to add and the new alpha, then drawn into the scene (`fs_glow_alpha`).
+fn reflect_texel(i: i32, j: i32) -> vec4<f32> {
+    return textureLoad(reflect, vec2<i32>(i & 255, j & 255), 0);
 }
 
 @fragment
 fn fs_glow_phase4(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let a = textureLoad(src, vec2<i32>(floor(pos.xy)), 0).a;
-    if (a < 254.5 / 255.0) {
-        return vec4<f32>(0.0, 0.0, 0.0, a);
-    }
     let p = (floor(pos.xy) + 0.5) * vec2<f32>(512.0, 448.0) / glow.scene.xy - 0.5;
     let g = p * vec2<f32>(256.0 / 512.0, 256.0 / 448.0) - 0.5;
     let b = vec2<i32>(floor(g));
     let f = g - floor(g);
     let top = mix(reflect_texel(b.x, b.y), reflect_texel(b.x + 1, b.y), f.x);
     let bottom = mix(reflect_texel(b.x, b.y + 1), reflect_texel(b.x + 1, b.y + 1), f.x);
-    return vec4<f32>(0.0, 0.0, 0.0, mix(top, bottom, f.y));
+    let t = mix(top, bottom, f.y);
+    // Bytes: the texel, Ad (the port's frame alpha is 1.0 = 0x80) and (Cs · Ad) >> 7.
+    let cs = floor(t.rgb * 255.0 + 0.5);
+    let ad = floor(a * 128.0 + 0.5);
+    let add = floor(cs * ad / 128.0) / 255.0;
+    if (a < 254.5 / 255.0) {
+        return vec4<f32>(add, a);
+    }
+    return vec4<f32>(add, t.a);
 }
 
-// The new alpha into the scene (alpha only).
+// Into the scene: the colour added (the pipeline's blend, clamped by the target), the new alpha replacing the old.
 @fragment
 fn fs_glow_alpha(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0, 0.0, 0.0, textureLoad(src, vec2<i32>(floor(pos.xy)), 0).a);
+    return textureLoad(src, vec2<i32>(floor(pos.xy)), 0);
 }

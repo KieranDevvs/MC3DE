@@ -7396,8 +7396,12 @@ impl Game {
                 (a, l(&self.neon_textures[1]))
             });
             self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
-            // FUN_00253F48: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
-            self.reflection_layer = self.reflection_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
+            // FUN_00253F48: FUN_0052ECB8(2, 0x80), Cs·As + Cd, at the end of phase 4 into its target.
+            self.reflection_layer = self.reflection_texture.as_ref().map(|(w, h, rgba)| {
+                let l = renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba);
+                renderer.set_reflection(l, true);
+                l
+            });
             // FUN_00252520's sprite state FUN_0052ECB8(2, 0x80): Cs·As + Cd.
             self.prop_glow_layers = (self.glow_textures.len() == 4).then(|| {
                 let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);

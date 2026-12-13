@@ -157,11 +157,42 @@ target over the whole frame twice with FUN_002AE670 (UVs 0..256 over 0..W × 0..
 So the frame alpha the glow reads is, for every surface drawn before phase 4 with alpha ≥ 0x80 (the city's opaque
 walls: 2,368 of Detroit midnight's 3,065 city textures have alpha 0x80), the mirrored sky's alpha at that screen
 position (0 above the reflection dome's horizon, the dome texture's alpha below it: 9..49 for Detroit midnight), and
-what phases 8 and later write over it (decals 0, the blend slot, the props, the cars). Port: `Renderer::draw_reflect`
-draws the mirrored second mesh into a 256 × 256 target (`fbglow::reflection_sky`), and at the additive step the scene
-pass ends, `fs_glow_phase4` applies the rule (`fbglow::phase4_alpha`, bilinear with repeat at u = x / 2,
-v = y · 256 / 448) into a scene-sized texture and `fs_glow_alpha` writes it back (alpha only); the additive slot's
-pipelines write no frame alpha. Interims: GU-128.
+what phases 8 and later write over it (decals 0, the blend slot, the props, the cars).
+
+**The target's camera and contents (traced 2026-12-13, R-16).** FUN_00562318 copies the camera object (0x1A8 bytes)
+and binds the target through the texture dictionary's vt+0x18 (FUN_002B9DF8(lib, +0x28, +0x2C, camera +0x3C, the
+saved view +0x50, 0)): FRAME = the colour target (FUN_002B9580), the screen size DAT_0070E510 / 514 = the target's 256 ×
+256 (FUN_0052A7E8), ZBUF = the depth target's (+0x38 >> 5; FUN_002B9D40), the copy made current (FUN_00527B48 →
+FUN_00527B90) and its viewport reset to the new screen (FUN_00530EB8 → FUN_00530F30(0, 1, camera, 0, 0, 256, 256)):
++0x16C..+0x178 = (0, 0, 256, 256), aspect +0x134 = DAT_0061C318 · 256 / 256 and, the camera being a perspective one
+(+0x138 bit 0 clear), FUN_005311F0(+0x19C FOV, +0x1A0 aspect 0, near, far) rebuilds its projection with that
+aspect. DAT_0061C318 is the display aspect × 448 / 512 (FUN_00527DE0), so the target sees the view's vertical FOV
+with clip x scaled by 512 / 448 against the view's (`fbglow::phase4_camera`); the sprites stretch it back over the
+frame. vt+0x1C (FUN_002BA078) restores the frame, the ZBUF and the camera with its own viewport. The depth target
++0x2C is its own 256 × 256 16-bit texture (vt+0x14(lib, name, 2, 256, 256, 0x10, 0), FUN_00561540), cleared with the
+colour by FUN_0052A3F8(1.0, 3, …) (bit 0 colour, bit 1 depth): the sky writes none, so the phase's draws are tested
+against nothing the frame drew. Between FUN_00561A50 and FUN_00562420 run every renderer whose mask has bit 4
+(FUN_0024A810: the city's additive slot with the base colour 0x98 = `m_reflectedObjectColorMod`, FUN_00256268; the
+props' pass 4; the car renderer) and, if mcGlow exists, FUN_00253F48, the road reflection list (the car lights', the
+sun's, the props' FUN_0025A1A8 entries). With more than one local player and no network session the test at the
+phase's top skips it whole, its renderers included (and the code at 0x1AA2A4 clears bit 4 of the phase mask DAT_00615B0C,
+0x7FF in the image, when the session's +0x50 is 2, and sets it otherwise); without the manager (+0x1D0, always built with the city at 0x257990) the renderers would draw into
+the frame.
+
+**The colour sprite** (the first FUN_002AE670): colour mask 7, `ALPHA_1` 0x58 = (Cs − 0)·Ad >> 7 + Cd (A = Cs, B =
+0, C = Ad, D = Cd), the texel under RGBAQ 0x80808080, TEST = ATE, ATST 6 (GREATER), AREF (0x40 + 0) >> 1 = 0x20, AFAIL
+3 (RGB only: a failing texel still writes its colour), no z write: every pixel takes the target's colour times its
+frame alpha (`fbglow::phase4_color`). The road's grain alpha (0..30) gives it ≤ 30 / 128 of the mirrored sky and the
+reflection list; surfaces at 0x80 (the opaque walls, `city_window`'s panes) the whole of it; the clear (0) none.
+
+Port: per single view with the city (`Frame::env_map`), the renderer draws the target before the scene in the scene's
+format and samples (`Renderer::draw_view`: clear, the reflection sky `Pass::SkyReflect` with the main sky pipeline,
+the additive slot's step and the layers marked `Renderer::set_reflection`, the reflection list) with the uniform's
+view and sky matrices through `fbglow::phase4_camera`; at the additive step the scene pass ends, `fs_glow_phase4`
+computes both sprites (the colour to add and the new alpha; bilinear with repeat at u = x / 2, v = y · 256 / 448)
+into a scene-sized texture and `fs_glow_alpha` adds the colour and replaces the alpha. With more than one view the
+additive step and the list are not drawn. The additive slot's pipelines write As (into the target). Interims:
+GU-128.
 
 ## Sun (FUN_0024FFB0, traced 2026-12-13; ported as `mc3_render::sun`)
 

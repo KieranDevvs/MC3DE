@@ -126,6 +126,27 @@ pub fn phase4_alpha(frame: u8, target: u8) -> u8 {
     }
 }
 
+/// Phase 4's colour sprite (FUN_00561F18's first FUN_002AE670, glow.md "Phase 4"): the target texel under RGBAQ
+/// 0x80808080 (modulate: the texel) with colour mask 7 and `ALPHA_1` 0x58, (Cs − 0)·Ad >> 7 + Cd clamped, Ad the frame
+/// alpha byte before the alpha sprite rewrites it (`frame_alpha`, 0x80 = 1). Its alpha test (state 6 GREATER, AREF
+/// state 0x40 → 0x20) fails with AFAIL 3 (RGB only), so every pixel takes the colour.
+pub fn phase4_color(frame: u8, frame_alpha: u8, target: u8) -> u8 {
+    (frame as u32 + ((modulate(target as u32, 0x80) * frame_alpha as u32) >> 7)).min(255) as u8
+}
+
+/// The horizontal scale of phase 4's camera against the view's: the library's target bind (texture dictionary vt+0x18,
+/// FUN_002B9DF8) sets the screen size to the target's 256 × 256 (FUN_0052A7E8) and resets the copied camera's viewport
+/// to it (FUN_00530EB8 → FUN_00530F30(0, 1, camera, 0, 0, 256, 256)), whose aspect +0x134 = DAT_0061C318 · 256 / 256
+/// then rebuilds the perspective (FUN_005311F0 with the camera's FOV +0x19C and aspect +0x1A0 = 0, the main cameras'
+/// FUN_0031EE38 value): DAT_0061C318 = display aspect · 448 / 512 (FUN_00527DE0), so against the view's
+/// DAT_0061C318 · 512 / 448 the target's x is 512 / 448 wider in clip space at the same vertical FOV.
+pub const PHASE4_X_SCALE: f32 = PS2_FRAME.0 / PS2_FRAME.1;
+
+/// Phase 4's camera: the view's projection × view with clip x scaled by [`PHASE4_X_SCALE`].
+pub fn phase4_camera(view_proj: glam::Mat4) -> glam::Mat4 {
+    glam::Mat4::from_scale(glam::Vec3::new(PHASE4_X_SCALE, 1.0, 1.0)) * view_proj
+}
+
 /// The reflection sky's camera (FUN_0025C1E8 with its mirror flag): the sky hat at the camera with the y row of its
 /// matrix (and the offset, 0 in every file) negated, so `sky_view_proj` × diag(1, −1, 1).
 pub fn reflection_sky(sky_view_proj: glam::Mat4) -> glam::Mat4 {
@@ -174,6 +195,27 @@ mod tests {
         assert_eq!(phase4_alpha(0x17, 0x30), 0x17);
         assert_eq!(phase4_alpha(0x7F, 0x30), 0x7F);
         assert_eq!(phase4_alpha(0, 0x30), 0);
+    }
+
+    #[test]
+    fn phase4_colour_adds_the_target_by_the_frame_alpha() {
+        // A wall (alpha 0x80) takes the whole texel, the road's grain (30) 30 / 128 of it, the clear (0) none.
+        assert_eq!(phase4_color(0x40, 0x80, 0x30), 0x70);
+        assert_eq!(phase4_color(0x40, 30, 0x30), 0x40 + 11);
+        assert_eq!(phase4_color(0x40, 0, 0xFF), 0x40);
+        assert_eq!(phase4_color(0xF0, 0x80, 0x30), 0xFF);
+    }
+
+    #[test]
+    fn phase4_camera_widens_x_by_512_over_448() {
+        // A point at the edge of the view (ndc x 0.875) reaches the target's edge.
+        let proj = glam::Mat4::perspective_rh(1.0, 4.0 / 3.0, 0.25, 1000.0);
+        let p = proj * glam::Vec4::new(0.0, 0.0, -10.0, 1.0);
+        let edge = glam::Vec4::new(0.875 * p.w, 0.3 * p.w, p.z, p.w);
+        let q = glam::Mat4::from_scale(glam::Vec3::new(PHASE4_X_SCALE, 1.0, 1.0)) * edge;
+        assert!((q.x / q.w - 1.0).abs() < 1e-6 && (q.y / q.w - 0.3).abs() < 1e-6);
+        let m = phase4_camera(proj);
+        assert!((m.x_axis.x - proj.x_axis.x * 8.0 / 7.0).abs() < 1e-6 && m.y_axis.y == proj.y_axis.y);
     }
 
     #[test]

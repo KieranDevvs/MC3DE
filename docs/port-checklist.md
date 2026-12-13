@@ -993,12 +993,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
         slot 0, the blend slots' failing texels keep it; since 2026-12-13 phase 4's alpha sprite, glow.md "Phase 4":
-        alpha ≥ 0x80 takes the mirrored reflection sky's, and the additive slot writes none). Phase 4's target holds
-        only the clear and the mirrored sky: what the phase's own renderers draw into it (the additive slot, the props,
-        the car renderer, the pack renderers with bit 4) is not drawn there, as the target's depth (+0x2C, cleared by
-        FUN_0052A3F8(1.0, 3, …)) and the camera's viewport inside the 256 × 256 target (library vt+0x18) are not
-        traced; the target is taken to hold the whole view, as the sprite stretches 0..256 over the frame. The
-        phase's colour sprite (Cs·Ad + Cd) is R-16's. Not modelled: draws whose colour mask leaves the frame alpha
+        alpha ≥ 0x80 takes the mirrored reflection sky's). Phase 4's target (since 2026-12-13, R-16, glow.md "Phase
+        4"): its camera (512 / 448 wider in x), depth (its own, cleared) and colour sprite are traced and ported; it
+        holds the clear, the mirrored sky, the city's additive slot (writing As) and the road reflection list. Not
+        drawn into it: the props' pass-4 work (meshes of `reflect` types, FUN_00396DA8; the export keeps no prop lod
+        flags, GU-125), the car renderer's phase-4 work and the pack-loaded renderers with bit 4 (unresolved). Not
+        modelled: draws whose colour mask leaves the frame alpha
         (`colorwrite rgb`: carpaint and the car materials after it, `doublesided`, water passes 2 / 3, `city_specular`
         pass 1, `colorwrite a` passes) still write theirs, and the cars, trains, pedestrians, particles and the other
         layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
@@ -3391,6 +3391,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       collection's fade and culling, FUN_00259FA0 / FUN_00252300 per light with flashing, and passes 3 (`fx_glowstar`)
       and 4 (`fx_glowcone`); GU-77 closed; their road reflections (FUN_0025A1A8) wait with the car lights' on R-16)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
+      (**2026-12-13: the wet-road reflection is ported** (glow.md "Phase 4"): phase 4's target is drawn with the view
+      camera reset to the 256 × 256 viewport (FUN_002B9DF8 → FUN_00530F30: aspect DAT_0061C318 · 1, so clip x × 512 /
+      448, `fbglow::phase4_camera`), its own cleared depth, the mirrored sky, the city's additive slot and the road
+      reflection list (the car lights' and the sun's, `Renderer::set_reflection`), and FUN_00561F18's colour sprite adds
+      it to the frame weighted by the frame alpha (ALPHA 0x58, AFAIL RGB only: `fbglow::phase4_color`, fs_glow_phase4);
+      with more than one local player phase 4 (and so the additive slot and the list) is not drawn. All 8 goldens
+      re-stored for it: the additive slot's lamps, shafts and Tokyo's `hdr_object` signs now reach the frame only
+      through the sprite (× the frame alpha, at 256 × 256), and surfaces with frame alpha 0x80 (walls, panes) take the
+      mirrored reflection dome in full below the horizon, which brightens the dawn / dusk facades strongly (Tokyo dusk
+      rainy saturates): what the traced chain gives (wall As = texel 0x80 × vertex 0x80); worth a PCSX2 capture when
+      one is possible. Left: the props' `reflect` meshes and road reflections (FUN_0025A1A8 → FUN_00255EE0, not
+      traced), the car renderer's phase-4 work, rain, snow, particle fog, the sense-of-speed effect; interims GU-128.)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
       reflection pass; FUN_00561A50 clears with the colour at +0x28E0 (FUN_0052A3F8), sets a render-state block and
