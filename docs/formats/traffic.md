@@ -378,7 +378,11 @@ two round-robin groups (cursors +0x8C / +0x90) with per-frame limits.
 (+0xE0); flag 0x10 hands over to FUN_0022A848 (flag 1 clear) / FUN_0022A8D0; past the end the point is on the next edge
 (or, during a lane change, +0x108) at (t' − 1) · +0x140 / that edge's length (+ +0x104), clamped to 1 (FUN_00501EB8,
 or FUN_00501FE8 for edges with flag 1). Cars with +0xD0 = 1 aim at their +0xB4 object's point.
-**FUN_00225450** (look-ahead): the direction is normalised (FUN_00226730's point − the car's position +0xD4); the
+**FUN_00226730 for a path car** (2026-12-13): with +0xD0 = 1 and a slot record +0xB4 whose path cursor (+0x0C) is
+not done (FUN_0022E770: a `StartToEndPath` cursor +4 at or past the record's node count +0xA4; other motions never
+end), the point is the car's position + s towards the cursor's node (FUN_0022E700: record +0xA0 + 12 · cursor), else
+the position + s along the heading +0xE0. Ported for the race's controlled ambients (`tick_scripted`).
+**FUN_00225450** (look-ahead): the direction is normalised in 3-D (FUN_00226730's point − the car's position +0xD4); the
 corridor half-width w = pool +0x264 + 0.2 (DAT_006B9EB8); the range L = 3.0 + pool +0x260 + v² / (2 · 35.7632) + 5,
 capped at 40, and the grid is searched along the direction (FUN_004FF1D8 beyond 20 m, else FUN_004FF370 around the
 car). **FUN_00225648** keeps the last obstacle (+0xC4) while still accepted, else takes the accepted object with the

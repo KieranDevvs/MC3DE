@@ -1057,7 +1057,12 @@ impl CityTraffic {
                     hazards(s);
                 } else {
                     let (pool, pos, heading, v) = (s.car.pool, s.car.position, s.car.heading, s.car.speed);
-                    let dir = Vec3::new(heading.x, 0.0, heading.z).try_normalize().unwrap_or(Vec3::Z);
+                    // FUN_00226730 for a path car (+0xD0 = 1, slot +0xB4): towards the cursor's node (FUN_0022E700)
+                    // while the path is not done (FUN_0022E770), else along the heading (+0xE0); normalised in 3-D
+                    // by FUN_00225450.
+                    let heading = heading.try_normalize().unwrap_or(Vec3::Z);
+                    let target = if s.path_done() { None } else { s.rec.nodes.get(s.cur.max(0) as usize).map(|n| n.position) };
+                    let dir = target.and_then(|t| (t - pos).try_normalize()).unwrap_or(heading);
                     let brake = self.obstacle_brake(pos, dir, v, pool, (true, k));
                     let axle = self.models[pool].axle;
                     let per_metre = self.models[pool].wheel_phase;
@@ -1792,7 +1797,7 @@ impl CityTraffic {
     fn obstacle_brake(&self, pos: Vec3, dir: Vec3, v: f32, pool: usize, me: (bool, usize)) -> Option<f32> {
         let radius = self.models[pool].radius;
         // FUN_00225450: corridor half-width w = pool +0x264 + 0.2, range L = 3 + pool +0x260 + v² / (2 · 35.7632) + 5
-        // (at most 40 m); the direction is towards FUN_00226730's look-ahead point (GU-38: the car's heading here).
+        // (at most 40 m); the direction is towards FUN_00226730's look-ahead point, normalised in 3-D.
         // FUN_00225648 / FUN_002251B0: the nearest object within 5 m in height whose forward distance f along the
         // direction is below L and whose lateral offset is below w + its oriented half extents across the direction;
         // the braking distance is f.
@@ -1883,25 +1888,24 @@ impl CityTraffic {
     /// the heading; past the edge's end it is the next edge's curve point at the carried-over parameter (clamped to 1).
     /// On edges with flag 0x10 the point is on the car's copy of the edge curve (FUN_0022A848 / FUN_0022A8D0 evaluate
     /// the cubic FUN_00224FC8 copies from the edge) at t'.
+    /// FUN_00225450 normalises the point − the car's position (+0xD4) in 3-D.
     fn look_direction(&self, i: usize) -> Vec3 {
         let c = &self.cars[i];
-        let heading = Vec3::new(c.heading.x, 0.0, c.heading.z).try_normalize().unwrap_or(Vec3::Z);
+        let heading = c.heading.try_normalize().unwrap_or(Vec3::Z);
         let s = (LOOK_TIME * c.speed).max(5.0);
         let t = c.t + s / self.tangent(c.edge, c.t).length().max(1e-3);
         if t <= 1.0 {
             if self.graph.edges[c.edge as usize].flags & 0x10 == 0 {
                 return heading;
             }
-            let here = self.graph.edge_point(c.edge, c.t);
             let point = self.graph.edge_point(c.edge, t);
-            return Vec3::new(point.x - here.x, 0.0, point.z - here.z).try_normalize().unwrap_or(heading);
+            return (point - c.position).try_normalize().unwrap_or(heading);
         }
         let Some(next) = c.next else { return heading };
         let len = self.graph.edges[c.edge as usize].length();
         let next_len = self.graph.edges[next as usize].length().max(1e-3);
         let point = self.graph.edge_point(next, ((t - 1.0) * len / next_len).min(1.0));
-        let here = self.graph.edge_point(c.edge, c.t);
-        Vec3::new(point.x - here.x, 0.0, point.z - here.z).try_normalize().unwrap_or(heading)
+        (point - c.position).try_normalize().unwrap_or(heading)
     }
 
     fn cruise(&mut self, i: usize, dt: f32) {
