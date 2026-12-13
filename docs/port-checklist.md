@@ -1781,8 +1781,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x10 = { tag 0x7A22A0, 0x122, 7 batches, → +0x5A58 (a u16 table), → +0x5A80 } and +0x5A80 is 7 × { → batch,
       u16 1, u16 n } (n = 116, 116, 80, 1124, 2364, 1124, 80; batches at +0x5AD0, +0xAE00, +0xCBA0, +0xF440, +0xF5D0,
       +0x11360, +0x115F0). A batch is { → batch + 0x10, u16 ×4 } then a VIF chain at +0x10: `UNPACK V4-32` ×2 to VU
-      0x98 (a header: 0x38800000, three floats, the vertex count), then `UNPACK V4-16` × that count to 0xEE (41 on
-      batch 0), …; earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
+      0x98 (a header: 0x38800000, three floats, the vertex count), then the vertex streams. Batch 0 (+0x5AE0..+0xAE00) is a plain VIF
+      chain of packets double-buffered at VU 0x98 / 0x1C5, each { `UNPACK V4-32` ×2 to base (header: 2⁻¹⁴ =
+      0x38800000, three floats, then { n, 0, float, n }), `V4-16` ×n to base + 0x56, `V4-16` ×n to base + 0x2C,
+      unsigned `V4-8` ×n to base + 0x80, `V3-8` ×n to base + 2, `ITOP base`, `MSCAL 8` } with n ≤ 42 (some packets
+      fill a stream with `STROW` + `STMOD 2` instead). Read from the data only (VU program 8 not disassembled yet):
+      base + 0x56 = position xyz in 2⁻¹⁴ units with w = the first bone's matrix address (bone × 4: 72, 76, …);
+      base + 0x2C = UV in 1/4096 units; base + 0x80 = two weights summing to 128 with z = the second bone's matrix
+      address; base + 2 = the normal × 127. Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
