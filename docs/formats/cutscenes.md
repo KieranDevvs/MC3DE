@@ -144,6 +144,15 @@ delta, 0 = unchanged; deltas are multiplied by the play direction, and the value
 reads its slice of the frame (FUN_003137B0 / FUN_00313568 objects at +0x0C offsets), so the camera's 10 values have
 the `.anim` camera layout (35 mm focal length, 1.26 in aperture, the fill words decoding to −8192).
 
+Actors (2026-12-13): an actor update FUN_00314560 either poses its own animation object (+0x40 clear:
+FUN_00458C88 with the frame, then the object's vt+0x10) or, for `cast.ian` actors (+0x40 set), hands the frame to the
+cutscene client (scene +4 = DAT_006163C8, created by FUN_0026C660, vtable 0x625518 at +0x0C): slot +0x34
+FUN_005BBD90 → FUN_0045F890(entity +0x58, frame values, actor +0x10) stores the values pointer at entity +0x158 and
+the 12-float matrix at +0xF0..+0x11C. The entity is a pedestrian instance made by slot +0x30 FUN_0026C778 →
+FUN_0045E968 (the ped manager, DAT_00619494; it hangs unless the manager's +0xFC / +0xFD are set): a name containing
+`starter` loads the `racestarter` animation group (`racestarter_m` when the name contains `_m`) and creates the
+instance with FUN_00465DB0; other names take the part before `_` as the body type (FUN_00465CD0).
+
 ## Events (registry FUN_003116F0)
 
 Each event type is registered with a factory (FUN_003119E0): `CAMERA` 0x5BEAC8, `ENTITYANIM` 0x5BEB18, `ENTITYPOS`

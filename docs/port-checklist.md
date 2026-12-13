@@ -2214,7 +2214,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the starter is rider slot 62 of `rider.ppf` (its name is in that slot only; `customriders.txt` lists the 70
       slots' riders in order, counts 3 + 6 + 9 × 3 + 5 × 4 + 14 × 1, the 14 `<CTY>starter..` last), so its model,
       34-bone skeleton and pose are `RiderModel` / `PackClip.Pose` and it exports as `rider_62.glb`; to do: draw it
-      with the engine's skinned path (F-19), after tracing the actor's placement (FUN_00314060 / FUN_00314560)); the camera's clip planes and FOV scale, GU-43)
+      with the engine's skinned path (F-19). Traced 2026-12-13: the cast.ian actor is a pedestrian-system instance —
+      the cutscene client (DAT_006163C8, vtable 0x625518 at +0x0C) creates it in slot +0x30 FUN_0026C778 through the
+      ped manager's FUN_0045E968 (a name with `starter`: the `racestarter` / `racestarter_m` animation groups, then
+      FUN_00465DB0), and each frame (actor update FUN_00314560, +0x40 set) slot +0x34 FUN_005BBD90 → FUN_0045F890
+      stores the frame's values at instance +0x158 and the actor's 3 × 4 matrix (+0x10) at +0xF0..+0x11C; to do:
+      read how the instance draw (FUN_00460350) poses from +0x158 and places by +0xF0, then draw it); the camera's clip planes and FOV scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [x] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`
