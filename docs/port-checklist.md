@@ -1016,7 +1016,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         +0x98 (the call at 0x45E8D0 passes root +0x98), so the list is → root +0xDC (file 0x1E0 in every pack): 20
         records {→ object, f32 distance} stored empty (0, 100000.0), a nearest-objects table filled at runtime,
         apparently by FUN_00464E78 (called first in FUN_00465060 when its gate DAT_006194AD / DAT_006194A8 allows).
-        Open: FUN_00464E78 (what objects it collects, the box +0x08..+0x1C and position +0x34 layout); then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        FUN_00464E78 (traced): clears the 20 records (0, 100000.0), takes player 0's instance position (FUN_0051A050 →
+        FUN_0051B808 +0x24..+0x2C) and queries the world object set DAT_00619EEC with a sphere there (query +0x64 = 1,
+        +0x68 mask 0x0E, centre +0x6C, radius +0x78 = √DAT_006D9100 = 80 m; iterate vt+0xC8 / vt+0xCC), keeping the
+        first 20 hits whose vt+0x0C type is 4 and whose position (+0x34..+0x3C) lies within 80 m, with their squared
+        distance (in query order, not sorted). Open: which world objects report type 4 (the city's instanced props,
+        from the object-type tables) and their box (+4 → +0xC → +0x08..+0x1C); then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
