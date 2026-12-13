@@ -1087,7 +1087,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         constructor near 0x1BADCC sets only +0x3C = FUN_002BB830("smallspace", 0); the other slots are filled elsewhere: no
         other FUN_002BB830 string load sits in 0x1B0000..0x1C0000, so they come another way; next trace from the readers
         of +0x38..+0x5C instead), then port it. Interims of the port: the
-        speech line (event 0x24) is not played; a local opponent's steer is 0 and its Zone flag false (no gauge for it here) and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
+        speech line (event 0x24) is not played; a local opponent's Zone flag is false (no gauge for it here) and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
         for every player, its velocity zero at +0xB0 ≤ 0.5, so a stopped car is a kind 4 threat; +0x39 is the racer's +0x00
         finished flag through the race's +0x5BC list; +0x3B is the Zone ability active, player +0x11C = ability index 0 and
         +0x118 = state 3, abilities.md; +0x38 is the gear 0, reverse: sim +4 → transmission +0x14 → gear +0x14); the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); the probes (FUN_0045EF30's swept

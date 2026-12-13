@@ -4924,15 +4924,15 @@ impl Game {
                 (3 <= v.len()).then(|| Vec3::new(v[0], v[1], v[2]))
             };
             // The threat records (FUN_00464040): the players' cars (the car and the local split-screen opponents) by the
-            // instance position, the body velocity, the z row, the speed (+0xB0) and the steer (+0x6C; the local
-            // opponents' steer is GU-118, 0).
+            // instance position, the body velocity, the z row, the speed (+0xB0) and the steer (+0x6C: each pad's steer).
             let mut threats = Vec::new();
             if let Some(w) = &self.world {
                 // +0x39: the racer's finished flag.
                 // +0x3B: the Zone ability active (only the player's car has a gauge here).
                 let done = self.race.as_ref().is_some_and(|r| r.0.racer.finished.is_some());
                 let zone = self.ability.as_ref().is_some_and(|g| g.kind == ability::Kind::Zone && g.state == 3);
-                let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0.0, false, o.progress.racer.finished.is_some()));
+                let pads = &self.local_controls;
+                let locals = self.opponents.iter().filter_map(|o| o.local.map(|s| (&o.car, pads.get(s.wrapping_sub(1)).map_or(0.0, |c| c.steer), false, o.progress.racer.finished.is_some())));
                 for (c, steer, zone, finished) in self.car.iter().map(|c| (c, controls.steer, zone, done)).chain(locals) {
                     let b = &w.physics.bodies[c.chassis];
                     threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, zone, c.sim.as_ref().is_some_and(|s| s.trans.gear == 0), finished));
