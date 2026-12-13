@@ -300,7 +300,8 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
   FUN_001A6798(1)), state 3 is the pause (FUN_001A5918 → FUN_001A6798(0)).
 - `Shake`: FUN_005194C8(duration, scale, camfx) starts a timed shake, replacing a weaker one; called through
   FUN_005145E8 by the special cameras (0x515E60, with their JoltDuration / JoltAmplitude) and by the slipstream turbo's
-  fire FUN_002E12F0 for the local player (0.5 s, 0.78; ported).
+  fire FUN_002E12F0 for the local player (0.5 s, 0.78; ported), and by the jolt of a racer's contact callback
+  FUN_002D2CC8 on a player's car (damage.md "Jolt"; ported).
 - `Rumble`: FUN_00519488(camfx, 1, 1.0) from an event handler (0x511214, FUN_005145B8); not in free driving.
 
 Each local player has its own camFX, run by its own player update (split-screen: `local_camfx`, M-01).

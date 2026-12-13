@@ -192,6 +192,21 @@ impl Health {
     }
 }
 
+/// The jolt of the contact callback FUN_002D2CC8 (0x2D3134..0x2D3248): an impulse of `impulse` (N·s) on a car
+/// moving at `speed` (car +0xB0) gives s = impulse × 0.33333 against J = JoltThreshold + (100 − JoltThreshold) ·
+/// clamp((speed − 5) / 25, 0, 1); above it the shake's blend t = clamp((s − J) / 20000, 0, 1), else none.
+pub fn jolt(jolt_threshold: f32, speed: f32, impulse: f32) -> Option<f32> {
+    let s = impulse * 0.33333;
+    let j = jolt_threshold + (100.0 - jolt_threshold) * ((speed - 5.0) / 25.0).clamp(0.0, 1.0);
+    (j < s).then(|| ((s - j) / 20000.0).clamp(0.0, 1.0))
+}
+
+/// The shake FUN_005145E8(duration, amplitude) for a jolt blend `t` from the shaken player's vehCamShake values
+/// [duration min, amplitude min, duration max, amplitude max].
+pub fn jolt_shake(values: [f32; 4], t: f32) -> (f32, f32) {
+    (values[0] + (values[2] - values[0]) * t, values[1] + (values[3] - values[1]) * t)
+}
+
 /// One body zone: the `zonebounds` sphere (bounds record +0x20 centre, +0x2C radius) and its amounts (+0x18 dent,
 /// +0x1C scratch).
 #[derive(Clone, Copy, Debug, Default)]
@@ -368,7 +383,7 @@ mod tests {
 
     #[test]
     fn collision_response() {
-        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, jolt_threshold: 6000.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
         let mut h = Health::new(tune);
         let car = Blow::default();
         let r = |h: &mut Health, j: Vec3, up: Vec3, lean: bool| h.respond(j, up, 1.0, lean, car);
@@ -400,8 +415,19 @@ mod tests {
     }
 
     #[test]
+    fn jolt_threshold_falls_with_speed() {
+        // Standing: 6000 · 3 N·s is only just J; at 30 m/s J is 100.
+        assert_eq!(jolt(6000.0, 0.0, 18000.0), None);
+        let t = jolt(6000.0, 0.0, 18030.0).unwrap();
+        assert!(t > 0.0 && t < 1e-3);
+        assert!((jolt(6000.0, 30.0, 3000.0).unwrap() - 900.0 / 20000.0).abs() < 1e-4);
+        assert_eq!(jolt(6000.0, 30.0, 1e9), Some(1.0));
+        assert_eq!(jolt_shake([0.4, 0.2, 0.8, 0.4], 0.5), (0.6, 0.3));
+    }
+
+    #[test]
     fn wipeout_branch() {
-        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, jolt_threshold: 6000.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
         let bike = Blow { two_wheeler: true, player: true, ..Default::default() };
         // 7000 against the world: wiped out.
         let mut h = Health::new(tune.clone());

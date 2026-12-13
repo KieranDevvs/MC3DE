@@ -200,6 +200,9 @@ pub struct Scene {
     /// Cars: the driving-rumble scale, low and high top-speed fractions (`extras.mc3.drivingRumble`, pack root
     /// +0x30; CarDefinition.cs, camera.md "camFX").
     pub driving_rumble: Option<[f32; 3]>,
+    /// Cars: the impact shake's duration min, amplitude min, duration max and amplitude max (`extras.mc3.impactShake`,
+    /// the pack's vehCamShake +0x1C / +0x18 / +0x24 / +0x20; damage.md "Jolt").
+    pub impact_shake: Option<[f32; 4]>,
     /// Cities: the resident root's bounds (+0x238 min, +0x244 max; `extras.mc3.cityBounds`), the HUD map rectangle
     /// for Tokyo (FUN_002580B0).
     pub city_bounds: Option<[f32; 6]>,
@@ -362,6 +365,14 @@ impl Scene {
             .and_then(|v| v["mc3"]["cityBounds"].as_array().cloned())
             .filter(|a| a.len() == 6)
             .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
+        let impact_shake = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["impactShake"].as_array().cloned())
+            .filter(|a| a.len() == 4)
+            .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
         let driving_rumble = doc
             .as_json()
             .extras
@@ -400,7 +411,7 @@ impl Scene {
             .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
             .and_then(|v| v["mc3"]["exhaustRule"].as_array().cloned())
             .map(|a| a.iter().map(|x| x.as_i64().unwrap_or(0) as i32).collect());
-        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, lod_rule, exhaust, exhaust_rule };
+        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, impact_shake, lod_rule, exhaust, exhaust_rule };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();

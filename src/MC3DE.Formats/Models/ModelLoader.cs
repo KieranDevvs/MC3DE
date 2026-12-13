@@ -57,6 +57,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     public float? SpawnShift { get; init; }
     /// <summary>Driving-rumble scale / low / high (<see cref="CarDefinition.ReadDrivingRumble"/>), cars only.</summary>
     public float[]? DrivingRumble { get; init; }
+    /// <summary>Impact shake duration / amplitude min and max (<see cref="CarDefinition.ReadImpactShake"/>), cars only.</summary>
+    public float[]? ImpactShake { get; init; }
     /// <summary>Cars: the LOD rule: the four switch distances (<see cref="CarDefinition.ReadLodDistances"/>), then the
     /// lodgroup's centre (x, y, z) and radius (<see cref="CarDefinition.ReadLodSphere"/>).</summary>
     public float[]? LodRule { get; init; }
@@ -723,6 +725,7 @@ public sealed class ModelLoader
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
+            ImpactShake = CarDefinition.ReadImpactShake(data),
             Exhausts = exhaustLocators,
             ExhaustRule = exhaustTables is { } er ? [er.Variants, er.SideFlag, .. er.SideCounts] : null,
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,

@@ -112,9 +112,14 @@ FUN_00514528(index) (FUN_0051A050 on the player list DAT_0061B1E0) gives that pl
 that object's byte +0x51 = 1 and the game state DAT_006199F0 +4 ≠ 3 (paused), FUN_005145E8(duration, amplitude) with
 t = clamp((s − J) / 20000, 0, 1), duration = lerp(ImpactShakeDurationMin +0x1C, ImpactShakeDurationMax +0x24, t)
 and amplitude = lerp(ImpactShakeAmplitudeMin +0x18, ImpactShakeAmplitudeMax +0x20, t) from the shaken player's
-vehCamShake (owner +0x4C root +0x30; the field registration FUN_002E3F30 names +0x0C..+0x24). So the jolt shakes the
-other human player's camera in a car-to-car hit: never with one local player. Not ported (needs the local players'
-cameras, M-01, and the four ImpactShake values exported).
+vehCamShake (owner +0x4C root +0x30; the field registration FUN_002E3F30 names +0x0C..+0x24; the 350Z 0.4..0.8 s,
+0.2..0.4). Every racer runs FUN_002D2CC8: the player set-up (0x50C1D8) builds the damage base class (vtable 0x6277C8,
+callback +0x14 FUN_002D2CC8), the AI set-up (0x416904) the derived class (constructor 0x41C3B0, vtable 0x631658),
+whose callback FUN_0041C420 calls FUN_002D2CC8 and then FUN_004A3B30. So an AI car (or another local player) hitting
+a player's car hard enough shakes that player's camera; the player's own hits on AI cars never do (index | 0x80).
+The +0x6C object is the one whose update 0x515C80 (from 0x512058) drives the DrivingRumble, so +0x51 is the CamShake
+option. Ported (`damage::jolt` / `jolt_shake`, `Car::jolts` for the player and every opponent, the shakes through
+`Car::shake`; the values exported as `extras.mc3.impactShake`, `CarDefinition.ReadImpactShake`).
 
 **Wipeout (traced 2026-12-13).** FUN_002D41E8's wipeout branch: an impact above WipeoutThreshold (+0x18) with the
 new damage below MaxDamage runs it unless the damage object's byte +0x44 is set and the other instance (argument 5,

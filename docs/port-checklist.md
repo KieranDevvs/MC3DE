@@ -1619,12 +1619,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       "Death surfaces": the death blow, the player's splash 10 `Rust_Mod_Applied` / `hud_you_lose` and
       `Impacts_2:SPLASH`, and the in-fluid recovery: the player's Race Over pause through FUN_003460A0 with the pause
       object's +0xE9, else FUN_0025D978 in place; GU-107 for the contact test), for the player and the local players
-      (the AI cars' damage path is not ported; the screen object's vt+0x0C / vt+0x14 around its +0xE9 are the
+      (the AI cars' damage path is not ported, though the game runs it: the AI damage class 0x631658's callback
+      FUN_0041C420 calls FUN_002D2CC8, so AI cars take damage, wreck and wipe out like the player's; the screen object's vt+0x0C / vt+0x14 around its +0xE9 are the
       shared reference count's add 0x5E82D8 and release 0x4260C8, resolved 2026-12-13; the in-fluid recovery's DAT_00619958 vt+0x0C(1)
       is FUN_001A5278, which queues app state 1 in the manager's 10-entry request ring (+0x0C.., head +0x2C, count
       +0x30; not while state 8 is queued), whose enter FUN_001A56D0 selects the race step (FUN_001A71C8) and sets +4 =
-      1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (needs R-11), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (traced 2026-12-13, damage.md "Jolt": a camera shake for the other
-      human player in a car-to-car hit; needs the local players' cameras, M-01), dents for cars other than the player's (only the player car's model takes the dent
+      1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (needs R-11), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
+      hit on a player's car shakes that player's camera), dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
       (the brake calipers are ported: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of `BrakeMdlIdx`, carcfg

@@ -25,4 +25,19 @@ public class CarSpawnShiftTests
         var e = pkg.Entries.First(x => x.Name.EndsWith("/vp_350z_04.pck", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(1.004f, CarDefinition.ReadSpawnShift(pkg.Read(e))!.Value, 2);
     }
+
+    [Fact]
+    public void Impact_shake_reads_duration_and_amplitude_by_the_field_registration()
+    {
+        // vehCamShake at root +0x30 (file 0xB0 → 0x100): AmplitudeMin +0x18, DurationMin +0x1C, AmplitudeMax +0x20,
+        // DurationMax +0x24 (FUN_002E3F30).
+        var d = new byte[0x200];
+        BitConverter.GetBytes(0x0680_0000u).CopyTo(d, 0);
+        BitConverter.GetBytes(0x0680_0000u + 0x100 - 0x80).CopyTo(d, 0xB0);
+        BitConverter.GetBytes(0.2f).CopyTo(d, 0x100 + 0x18);
+        BitConverter.GetBytes(0.4f).CopyTo(d, 0x100 + 0x1C);
+        BitConverter.GetBytes(0.4f).CopyTo(d, 0x100 + 0x20);
+        BitConverter.GetBytes(0.8f).CopyTo(d, 0x100 + 0x24);
+        Assert.Equal([0.4f, 0.2f, 0.8f, 0.4f], CarDefinition.ReadImpactShake(d)!);
+    }
 }

@@ -1917,6 +1917,37 @@ impl Car {
         true
     }
 
+    /// The jolt of this car's contact callback FUN_002D2CC8 (run by every racer's damage object: the player's base class
+    /// 0x6277C8 directly, the AI's 0x631658 through FUN_0041C420): for each touching pair whose other body is a player's
+    /// car (archetype flag 8, no 0x80 on the index; `players`), the blend t of [`jolt`] from this car's JoltThreshold and
+    /// speed and the pair's summed impulse. The caller shakes that player's camera (FUN_005145E8 with
+    /// [`jolt_shake`] of that player's own car's vehCamShake) when the CamShake option is on (+0x6C → +0x51). Runs
+    /// before the `ontheroad` cheat's return (0x2D3EF4).
+    ///
+    /// [`jolt`]: crate::carsim::damage::jolt
+    /// [`jolt_shake`]: crate::carsim::damage::jolt_shake
+    pub fn jolts(&self, world: &World, players: &[RigidBodyHandle]) -> Vec<(RigidBodyHandle, f32)> {
+        let (Some(h), Some(sim)) = (&self.health, &self.sim) else { return vec![] };
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return vec![] };
+        let mut out = Vec::new();
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                let Some(o) = world.physics.colliders.get(other).and_then(|c| c.parent()) else { continue };
+                if o == self.chassis || !players.contains(&o) {
+                    continue;
+                }
+                if let Some(t) = crate::carsim::damage::jolt(h.tune.jolt_threshold, sim.speed, pair.total_impulse().length()) {
+                    out.push((o, t));
+                }
+            }
+        }
+        out
+    }
+
     /// The wipeout's per-frame part of the vehicle update FUN_002C35F8, outside the wreck (mode 2 comes first):
     /// - in mode 8, FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has run out the mode
     ///   is cleared (FUN_002DD860(car, 8)), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360) and the bike set

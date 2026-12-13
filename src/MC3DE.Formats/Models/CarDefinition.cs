@@ -181,6 +181,23 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The impact camera shake of the car's vehCamShake (root +0x30; field registration FUN_002E3F30):
+    /// ImpactShakeDurationMin +0x1C, ImpactShakeAmplitudeMin +0x18, ImpactShakeDurationMax +0x24,
+    /// ImpactShakeAmplitudeMax +0x20, returned as [durationMin, amplitudeMin, durationMax, amplitudeMax] (the jolt of
+    /// the contact callback FUN_002D2CC8, damage.md "Jolt"). Null when absent.
+    /// </summary>
+    public static float[]? ReadImpactShake(byte[] data)
+    {
+        if (data.Length < 0xB4) return null;
+        uint baseAddr = U32(data, 0), p = U32(data, 0xB0);
+        if (p < baseAddr) return null;
+        long o = (long)p - baseAddr + 0x80;
+        if (o + 0x28 > data.Length) return null;
+        var v = new[] { BitConverter.ToSingle(data, (int)o + 0x1C), BitConverter.ToSingle(data, (int)o + 0x18), BitConverter.ToSingle(data, (int)o + 0x24), BitConverter.ToSingle(data, (int)o + 0x20) };
+        return v.All(float.IsFinite) ? v : null;
+    }
+
+    /// <summary>
     /// Wheel centres in car space (metres), from the named records "axle0".."axle3" (left front, right front,
     /// left rear, right rear; car faces -Z, left is -X). Each record's position is the three floats stored
     /// 12 bytes before the record's name pointer. Returns fewer entries for bikes or if not found.

@@ -250,6 +250,8 @@ pub struct DamageTune {
     pub wipeout_threshold: f32,
     /// +0x1C: an impact above this (and above ImpactThreshold) ends a two-wheel lean (V +0x12 = 99).
     pub weightxfer_threshold: f32,
+    /// +0x24: the jolt's threshold at standing speed (FUN_002D2CC8 0x2D3174; damage.md "Jolt").
+    pub jolt_threshold: f32,
     /// +0x28: an impact above this may take the car past MaxDamage.
     pub fatal_blow: f32,
     /// +0x2C: how long a wiped-out two-wheeler is held (FUN_002D49D8 / FUN_002C35F8 → damage +0x2C), real seconds.

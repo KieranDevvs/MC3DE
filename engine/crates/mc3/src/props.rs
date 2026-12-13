@@ -1203,6 +1203,7 @@ mod tests {
             city_bounds: None,
             lod_rule: None,
             driving_rumble: None,
+            impact_shake: None,
             exhaust_rule: None,
             exhaust: vec![],
         };

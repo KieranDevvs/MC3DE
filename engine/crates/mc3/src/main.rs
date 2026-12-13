@@ -5387,6 +5387,27 @@ impl Game {
                 }
             }
             car.collide(world, v_before, &racers);
+            // The jolt (FUN_002D2CC8 0x2D3134..): every racer's contact with a player's car shakes that player's camera.
+            let players: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis)).collect();
+            let mut jolts = car.jolts(world, &players);
+            for o in &self.opponents {
+                jolts.extend(o.car.jolts(world, &players));
+            }
+            for (h, t) in jolts {
+                let queue = |shake: &mut Option<(f32, f32)>, values: Option<[f32; 4]>| {
+                    let Some(v) = values else { return };
+                    let (d, k) = carsim::damage::jolt_shake(v, t);
+                    // Each FUN_005194C8 call keeps the stronger timed shake (scale · duration).
+                    if shake.is_none_or(|(d0, k0)| d0 * k0 < d * k) {
+                        *shake = Some((d, k));
+                    }
+                };
+                if h == car.chassis {
+                    queue(&mut car.shake, self.car_scene.as_ref().and_then(|s| s.impact_shake));
+                } else if let Some(o) = self.opponents.iter_mut().find(|o| o.car.chassis == h) {
+                    queue(&mut o.car.shake, o.scene.impact_shake);
+                }
+            }
             // The car's contact callback FUN_002C4720 (local player only: owner +0x5E clear) per touching object: props
             // are type 4, opponents 8 (ambient traffic and peds have no bodies here). Zone loses value on props, Agro
             // strikes (ability.rs `Gauge::contact`).
