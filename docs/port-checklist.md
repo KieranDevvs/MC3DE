@@ -918,6 +918,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
+      resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
+      thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:
+      round(log2(x · DAT_00615FE8 = 1)), a vt slot of three draw classes at 0x6271D8 / 0x62E568 / 0x635C90) or, with
+      DAT_006BE588 set (a byte of the drawn city object, set around FUN_0024A810), whenever it has one. Open: the
+      argument the draws pass to FUN_002B6FF0 and what +0x86 indexes, to see whether the thumbnail shows in a settled
+      frame (stream latency is a hardware matter and not ported).
 - [ ] GU-110 Car part files with no model node (F-18; opened 2026-12-13): `lonsht1_dub_300c` / `_m`
       (vp_chrysler300c_05), `ext_h` / `ext_m` (vp_d_duc_smart_05), `exhaust_h` / `exhaust_m` (vp_d_lux_05) name no
       node of their model (+0xDC → +8), so the export leaves them undrawn. Open: how the game binds a part file to
@@ -1829,11 +1836,15 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the traffic (AI-02). `<city>.graph` = the pedestrian sidewalk graph, read by `mc3_assets::sidewalk` (all four
       cities); the `.ait` files = reflector / trash rails (ported); `.map` = controller maps (controls.md); `.density` =
       traffic spawn weights (`mc3_assets::traffic`)
-- [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?) (finding: the city `.ppf`
-      stream packs hold texture levels only, no mesh (0x7A1E18), instance or definition tags (checked in
-      atlanta_midnight_clear.ppf, 58 MB); all 1,353 resident mesh headers are referenced by instances / placements.
-      So the Atlanta road hole of F-32 is not explained by streamed geometry either: next candidates are culling or
-      winding of that ground mesh, or a pass that draws it)
+- [x] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?) (closed 2026-12-13,
+      city.md "Streaming"): everything but texture levels is resident in the city `.pck` (meshes, instances,
+      placements, PVS, lights, texture objects with 18 resident levels in Atlanta; collision in `_bnd`); only texture
+      levels stream, from `<city>_midnight_<weather>.ppf` (pack 123), requested at bind time (FUN_002B8718 → FUN_0042CC30,
+      priority 3) in the city's instance / placement draws (mode DAT_00615FEC = 2), with the texture's 16 × 16 4-bit
+      thumbnail (city root +0x228, 838 entries, uploaded by FUN_002BA1F0) drawn until the level arrives. There are no
+      streaming zones (the city's cells are the PVS, F-33). `.cagl` is the creature animation group list
+      (traffic.md), `.rel` is the DNAS network-authentication module (not part of the city). The engine loads every
+      level up front; the distance thumbnail rule is GU-111.)
 - [x] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`):
       `.mccolorfilter` traced and drawn by the engine; `global_lighting.gt` parsed (city.md) and shown unused (no reader
       of the loaded values anywhere in the executable); the object light rig (parFileIO ambient / sun + the two

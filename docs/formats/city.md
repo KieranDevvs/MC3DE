@@ -289,6 +289,16 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   `$/resources/city/%s_midnight_%s` from the city and weather only and opens it as stream pack 123 (FUN_0042E8D8 →
   FUN_0042CC80, extension `ppf`). The dawn/dusk files are never streamed: most are missing or stubs, and Tokyo's
   (5.9 MB each, against 62 MB for midnight) hold only a subset (`ModelLoader.CityTexturePack`).
+- Streaming (F-39, traced 2026-12-13): only texture levels stream. The texture bind (vt+0x2C FUN_002B8718) works by
+  the mode DAT_00615FEC: 3 (the default) binds as is; the city instance / placement draws (FUN_0024B2B0 and its twin,
+  and FUN_003071FC) set 2 and restore 3, FUN_0026E7E0 sets 0 (nothing writes 1). Mode 2: when the level index +0x86 is
+  below the draw's level DAT_006BE810 (FUN_002B6FF0: round(log2(x · DAT_00615FE8)), DAT_00615FE8 = 1) or the drawn
+  object's byte DAT_006BE588 is set, a texture with a thumbnail (+0x88 bits 21..31, an index into the city root's
+  +0x228 table) draws it; otherwise the level's stream entry (+0x3C + 12 · +0x86) is requested (FUN_0042CC30, priority
+  3) when not loaded and marked used when it is, and a request that fails also falls back to the thumbnail (or no
+  texture). Mode 0 only falls back, never requests. The +0x228 table (FUN_002BA660 relocates its four arrays) holds
+  per texture 0x80 bytes of 4-bit texels (16 × 16) and a 0x40-byte CLUT (16 colours), which FUN_002BA1F0 uploads once
+  per frame (stamped with the frame counter DAT_700005C0) through GIF packets.
 - Tokyo (added in Remix) was packed by a later tool build: every type tag is 0x488 higher (city root 0x007A05C0,
   textures 0x007A27A8 as in the vehicle packs). `CityTags.Delta` derives the offset from the root tag.
 ### Fog (FUN_00257D78 → FUN_002AE4F8)
