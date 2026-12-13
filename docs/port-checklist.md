@@ -1008,8 +1008,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         direction +0x20 and the facing snap to normalise(p − position). On reaching it FUN_00469350 (bit 1 set, bit 5
         clear) → FUN_00467D20: the target pointer back to the main target +0x14, flags &= ~2, |= 1, the direction to
         it; with 0x40 set the facing is not snapped (it turns back at π/2 per second). Bit 0 only matters with bit 7
-        (FUN_00468140's idle switch), which only +0xC0 = 1 instances set. Open: FUN_0023F7B8's sign convention and
-        the static records' source; then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        (FUN_00468140's idle switch), which only +0xC0 = 1 instances set. FUN_0023F7B8(a, m): rows (cos a, 0, −sin a),
+        (0, 1, 0), (sin a, 0, cos a) (FUN_0041C790 cos, FUN_0041C8B0 sin), so the turned facing is (fx cos a + fz sin a,
+        fy, −fx sin a + fz cos a), with a = −k · π/8 when fz · lx − fx · lz ≥ 0 (l the lateral vector FUN_00469198
+        returned for the blocker), else +k · π/8. Open: the static records' source; then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
