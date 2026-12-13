@@ -3122,7 +3122,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       program 14's reflect loop (vu1.md: 0.75 · (clip x, y / w + clip-space normal x, y) + 0.5) and ported: the
       exporter emits kind `specular` (SpecularMap from the second pass record, tint 127 / 255 and 100 / 128), and
       scene.wgsl draws base × 127 / 255 plus the reflection × As after the fog (pass 2 fogblend 0); V sign GU-37
-- [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre (partial: the vinyl
+- [x] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre (done 2026-12-13:
+      every class's passes are traced and drawn; what remains is GU-126's / GU-12's documented interims and the rims
+      (program 17's texgen, R-13) and the phase-4 wet-road composite (R-16). History: the vinyl
       images are decoded, `mc3_assets::vinyl` / vinyl.md: all 2,569 clean vinyls (RLE, FUN_003B2890) and 2,276 damaged
       variants from `decal.pck` + `decal.ppf`, the per-vinyl info (default colours), the colour lists
       (`calipercolors` for the vinyl colours), the palette recolour FUN_002CA068 (`vinyl::recolour`) and
@@ -3131,7 +3133,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (default colours) as carpaint pass 2 (`__decal__`: model UVs, modulate2x with the lit colour, blended by its
       alpha; scene.wgsl kind 5). The car's `.carcfg` vinyl and colours apply by default (`vinyl::CarVinyl`;
       the stock configs all use the transparent vinyl 0, presets such as `--carcfg vp_350z_04_8` carry vinyls with
-      custom wheel colours). Open: the paint itself (pass 1 metal-flake
+      custom wheel colours). The paint itself (pass 1 metal-flake
       map, pass 3 Fresnel env map; carpaint is still the GU-12 preview colour; the paint map's composition is now
       fully traced, customisation.md "Resolved": flat `m_paintColor1`, the centred ramp sprite at half alpha, then the
       additive city lights; `mc3_assets::paint` reads the 76 jobs, selects the car's from `PaintType` / `PaintPreset`
