@@ -1836,8 +1836,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `steer_slow` / `_med` / `_fast` / `_right` / `_forward` / `_brake` / `_burnout` / `_wheelie` / `_duck` /
       `_lookright` / `_reverse` / `_stop` / `_standup` (+ `_forward` / `_backward`), `reverse`, `eject_back` /
       `_front` / `_left` / `_right` / `_over`, `impact_armright` / `_legflail`, `garageidle1..4` (the random idle
-      states 2..5 after 10 s) and `reset` (`base`, `mods`, `trim` are not clips). Open: the table order behind the
-      state numbers (bike object +0x48), the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
+      states 2..5 after 10 s) and `reset` (`base`, `mods`, `trim` are not clips). FUN_00416B00 (the caller at 0x416B94)
+      allocates the 0x1D0-byte rider (FUN_002E4AE0), gets the vehicle record v = FUN_005A14C0(x) = x +0x40, and calls
+      FUN_002E53E8(rider, (v +0x4C) +0x4C, v +4, v +0, (arg +0x4C) +0x1C, (v +8) +0x304, arg, 0x6BBBA0), storing
+      the rider at v +0x20; the second argument is the clip owner (+0x48 table). Open: what v +0x4C is (by its
+      writer) and the table order behind the state numbers, the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
