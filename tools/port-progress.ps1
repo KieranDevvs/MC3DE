@@ -5,8 +5,9 @@
 .EXAMPLE
   ./tools/port-progress.ps1
   ./tools/port-progress.ps1 -Remaining   # also list the open items
+  ./tools/port-progress.ps1 -Update      # rewrite the checklist's **Progress: done / total** line
 #>
-param([switch]$Remaining)
+param([switch]$Remaining, [switch]$Update)
 $ErrorActionPreference = 'Stop'
 $file = Join-Path $PSScriptRoot '../docs/port-checklist.md'
 $rows = [System.Collections.Generic.List[object]]::new()
@@ -28,4 +29,12 @@ $rows | Where-Object Total -gt 0 | ForEach-Object {
 $done = ($rows | Measure-Object Done -Sum).Sum
 $total = ($rows | Measure-Object Total -Sum).Sum
 "Overall: $done / $total items ({0}%)" -f [int][math]::Round(100 * $done / [math]::Max(1, $total))
+if ($Update) {
+    $text = [System.IO.File]::ReadAllText($file)
+    $line = "**Progress: $done / $total items checked ({0}%)**" -f [int][math]::Round(100 * $done / [math]::Max(1, $total))
+    $new = [regex]::Replace($text, '(?m)^\*\*Progress: .*\*\*$', $line)
+    if ($new -eq $text -and -not $text.Contains($line)) { throw "No **Progress: ...** line in $file" }
+    [System.IO.File]::WriteAllText($file, $new, [System.Text.UTF8Encoding]::new($false))
+    "Updated: $line"
+}
 if ($Remaining) { ''; 'Open items:'; $open | ForEach-Object { "  $_" } }
