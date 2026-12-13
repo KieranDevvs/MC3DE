@@ -1013,6 +1013,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         setters not traced), so a pedestrian beyond 14 m keeps its last rig there. The riders (`rider_*` pass 1, the
         same entry) and the cutscene actors keep texture × vertex colour: the rig a rider or actor draws with is not
         traced.
+      - The trains' passes 1 / 2 are not lit (the engine keeps the opaque 22/255 base, GU-22). Traced: the segment
+        draw FUN_00213DD0 sets state 1 = 1 (`dir`) before every car (0x214344), selects program 1 (FUN_002A4DE0(0, 0)),
+        resets the rig (FUN_002A68F0) and fills it with FUN_00258750(1.0, manager, rig, the car's position, 3) and
+        FUN_001D7B18 (no change), uploads it through the hook DAT_00615D08 and draws the model (vt+0x20, indices 0 and
+        1); with +0x71 it first draws the lamps' glows (FUN_002546B8, colour (1, 0.9, 0.8, 1)). So pass 1 is program
+        1's lit branch (min(rig, 1) × vertex colour / 255 × 22 · 128 / 255, white `none` texture, alpha 64 of 128
+        passing AREF 63, normal blend), pass 2 program 7's texgen branch (`texgen reflect`, basecolor 255, alpha 64,
+        Cs Cd As Cd), pass 3 the diffuse on program 1's lit branch. Missing to port it: a rig per drawn object (the
+        renderer has one frame rig, the player car's; traffic uses a scale interim), the base renderer's vertex alpha
+        byte (not exported), and program 7's texgen colour under `lighting none`.
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
@@ -1032,9 +1042,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         since: FUN_002F7D10 writes car +0x1310 (`RimChromecolor`) into the rim model's `rim_chrome_color_*` (drawn,
         GU-127), FUN_002F7E10 car +0x1320 (`ExhaustChromeColor`) into the +0xD4 model's `chrome_color_*` (FUN_00302A64,
         render object +0x94..+0x9A) and +0x8C..+0x92, FUN_002F7F00 car +0x1300 (`ChromeColor`) into render object
-        +0x84..+0x8A of the body array, whose names' resolver is not found (no other FUN_002B31E8 caller in 0x30xxxx);
-        the body's chrome keeps the pack values. `headlights_on` (0 in the packs) is not driven, so `chrome headlight`
-        stays at lift 0.
+        +0x84..+0x8A of the body array, whose names' resolver is not found (no other FUN_002B31E8 caller in 0x30xxxx;
+        2026-12-13: no halfword store to offset 0x84..0x8A lies within 10 instructions of any FUN_002B31E8 call in the
+        exe, and FUN_00302A64's own lookups are `chrome_color_r..a` → +0x94..+0x9A); the body's chrome keeps the
+        pack values. `headlights_on` (0 in the packs) has no runtime writer (traced 2026-12-13, vu1.md "The point-light
+        branch is never selected"), so `chrome headlight` stays at lift 0 as in the game.
       - `aa_chrome`'s draw also switches an anti-aliasing state when DAT_00618980 (FUN_002AD160(1, 1, 0, 0),
         FUN_0052FA68(DAT_00618984)); not modelled.
       - The rims' chrome (`more_chrome_wheel_hi_lod`, program 17): traced and drawn since 2026-12-13 (vu1.md
@@ -3237,10 +3249,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
       the riders' and cutscene actors' rig, the car parts' skinning (program 15's bone quads) and the untraced rim
       classes' extra passes (GU-127)); the trains' lit base and
-      reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);
-      the point-light path of program 17 (mem 34.x bit 4, 0x35A) and its night drivers; the variant's skylight
-      parameters (the `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` ones are read by
-      `lightrig::RigParams`). Done 2026-12-13: program 17 (`light_texgen_dc`) is traced and the rims' chrome is drawn
+      reflection passes (`train.shadert` passes 1 / 2 with white `none` textures, GU-22; the draw is traced, GU-127:
+      the engine has no per-object rig to draw them with). Done 2026-12-13: the point-light paths (program 1 0x524,
+      6 0x4AF, 17 0x35A) are never selected (no `lighting point` in any `.shadert`; state 1 is only ever set to
+      min(·, DAT_00615D04 = 1)) and `headlights_on` has no runtime writer, so night lighting is the rig's alone
+      (vu1.md "The point-light branch is never selected"); the skylight (FUN_002583C8) only runs with car +0x280,
+      which is never set, and every `parFileIO` has `m_useSkylight 0` (city.md "Skylight"); the body `ChromeColor`
+      slots' names stay unresolved (no lookup stores to +0x84..+0x8A, GU-126). Done 2026-12-13: program 17 (`light_texgen_dc`) is traced and the rims' chrome is drawn
       with it, coloured by the carcfg's `RimChromecolor` as the car update FUN_002FC880 writes it (vu1.md
       "`light_texgen_dc`"; GU-127 interims; all 94 car glbs re-exported). Done 2026-12-13: the base renderer is VU program 1
       (FUN_002A4DE0(0, 0) for the car, train and pedestrian draws); its `lighting dir` branch (0x25C) colours min(rig, 1)

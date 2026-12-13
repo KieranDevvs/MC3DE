@@ -46,7 +46,7 @@ FUN_002AFFE0 at 0x2B0E90) << 1 | state 2 << 3 | the cull table byte (state 0) | 
   (`itof0`; mem 24..26 hold the directions / 128), S = Σ_k max(n · mem 24+k column, 0) · mem 28+k + mem 31, colour =
   min(S, 1) (`miniw`) × the +128 bytes · 1/255 (`muly` I = 1/255) × mem 42, `ftoi0`; UVs +44 `itof12` through the
   texture matrix. With bit value 1 set, 0x2AF: the second UV set (+44.zw) and +128 / +129;
-- else bit value 4 (`lighting point`) → 0x524 (mem 28..31, the point-light path; not traced);
+- else bit value 4 (`lighting point`) → 0x524 (mem 28..31, the point-light path; never selected, below);
 - else bit value 1 → 0x20A; else 0x1B6: the +128 colour × 1/255 × mem 42, unlit.
 
 So the lit colour is the named programs' rig × mem 42 (below) **times the vertex colour / 255**. The car templates on
@@ -355,8 +355,20 @@ Program 17 is the rim pack's chrome program (`rim.ppf`; the `more_chrome_wheel*`
 `vu17.txt`). Its vertex loop branches on mem 34.x: the texgen branch (bits 0x30, 0xD3..0x111) is program 6's texgen loop
 word for word: n = normal / 128 through the xy rows of the clip matrix mem 20..22 (no w term), (u, v) = mem 53.x ·
 clip.xy + n.xy through the texture matrix mem 16..18, × Q = 1 / clip.w, and colour = min(rig dots · mem 28..31 +
-ambient, 1) × mem 42. Bit 4 (0x35A) is the point-light path, the others store the UVs. It is a single-pass program:
+ambient, 1) × mem 42. Bit 4 (0x35A) is the point-light path (never selected, below), the others store the UVs. It is a single-pass program:
 one xgkick (0x357), no A+D list at mem 768.
+
+**The point-light branch is never selected (traced 2026-12-13, R-13).** Bit value 4 of mem 34.x is `lighting` = 2
+(state 1, 0x70000064). No `.shadert` in the game data has `lighting point`; the only code writes of state 1 are the
+car draw (0x2FF15C..0x2FF17C) and the train segment draw FUN_00213DD0 (0x214344), both min(·, DAT_00615D04) with 1 as
+the fallback, and DAT_00615D04 starts at 1 and its only writers (0x2143A8, 0x26C9C8) store 1. So programs 1, 6 and 17
+never take their point-light paths (0x524, 0x4AF, 0x35A), and on the rims the texgen test (bits 0x30) comes first anyway.
+`headlights_on`, the `chrome headlight` lift (below), has no runtime writer: the string at 0x64B005 (beside
+`taillight_lights_on`, `reverselight_lights_on`, `thirdbrake_on`) is not referenced, and the copy at 0x65E324 only by
+the chrome class constructor (0x3BC064: FUN_002B3290 registers it with default 0, FUN_002B31E8 resolves it) and the
+registration FUN_003C2168 (0x3C21AC). So the headlight chrome keeps lift 0 at night as by day, as the engine draws it.
+The night lighting of cars is therefore only the rig's (city.md "Player car rig": the headlight in slot 2 at midnight,
+the point lights in the ambient).
 
 The rim classes (template factory FUN_003B3A10, strcmp → vtable; constructor vt+0x24, draw vt+0x28):
 

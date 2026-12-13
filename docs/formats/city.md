@@ -496,13 +496,25 @@ Ported: `lightrig::CarRig` (update on the game step), `CarRig::with_static_light
   0.5.
 - **Static light** FUN_002FB1B8 (not when +0x280 / +0x281): slot 1 direction −normalize(normalize(camera − car) +
   (0, `m_staticLightYOffset`, 0)), colour `m_staticLightColor` (root +0x134 / +0x138), after the halving.
-- **Car +0x280** is only cleared (0x2F6778), so FUN_002583C8 (a second point light in slot 1) never runs. Setup
+- **Car +0x280** is only cleared (0x2F6778), so the skylight gather FUN_002583C8 (below) never runs. Setup
   (0x2F647C..0x2F66C0): +0x2AC = (0, 1, 0), +0x2E4 = (0, 0, 1), +0x1CC = 1.
 - **Garage** FUN_002FAFB8 (front end DAT_006179B0; `garageShared` at +0x8C8): ambient `AmbientColor` (+0x954); slot
   0 vector FUN_00338958 = camera (+0xC → +0x34) + (0, 2, 0) − the car (+0x714[+0x72C] → +4 → +0x80), colour
   `LightColor` (+0x95C); slot 1 vector (0, 2, 0.6) (+0x93C), colour 0.5 grey (+0x948), both set by the constructor
   FUN_00324DC8; slot 2 vector (1, 1, 1), black; FUN_002A6A80 makes each direction −normalize(vector); everything
   × 0.5. `Light Intensity` (+0x958) has no reader here.
+
+### Skylight (FUN_002583C8, traced 2026-12-13, R-13)
+
+The skylight fields are read only by FUN_002583C8(k, manager, rig, &light, p, n), which the player car update
+FUN_002FB3B0 calls instead of FUN_00258608 when car +0x280 is set (0x2FB3FC); +0x280 is only cleared, so it never
+runs. With `m_useSkylight` (manager +0x130 = parFileIO +0xF0) it would put the sky in slot 0: direction FUN_0025D280 =
+−(1, 0, 0) rotated by `m_skylightElevation` then `m_skylightRot` (degrees × 0.017453; FUN_0025D1E0's rotation
+order, negated), colour `m_skylightColor` (+0x120) × k, no point light, ambient `mAmbientLight`, the sun in slot 2;
+without it, the point-light gather of FUN_00258608 (tweak 0.1 / 20, FUN_00258200 + `mAmbientLight`, the sun). Every
+shipped `parFileIO` (80 variants) has `m_useSkylight 0` and `m_drawSkylightPos 0`; no other reader of +0xCC / +0xD0 /
++0xE0 / +0xF0 (parFileIO offsets) through the lighting block was found. So the skylight never lights anything, and
+the engine does not model it.
 
 ### Colour table (Hue / Saturation / Value)
 
