@@ -1987,7 +1987,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       themselves. First passes (2026-12-13): every rider template but `rider_visor_normal` / `rider_stealth` /
       the helmets, and `ped.shadert`, starts `ps2blend 0 0 As Cs 0` + `alphafunc always`, an opaque overwrite
       (`cutscene::first_pass_opaque`); the engine draws such a character in `Pass::Opaque` (the starter's jacket
-      had shown see-through under the default blend).)
+      had shown see-through under the default blend). Second passes: every template declares only input 0, so their
+      `texture %1` / `%2` are the instance's further bindings, and the only runtime slots `rider.ppf` names are
+      `__envmap__` (43 occurrences) and `__specular__` (8): the riders' Fresnel pass reflects the car env-map target
+      and its reduced copy, so it waits on the env-map pass like GU-12 (a live GS capture of frame phase 4).)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
