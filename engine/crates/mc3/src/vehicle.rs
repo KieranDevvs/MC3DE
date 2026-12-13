@@ -1397,6 +1397,7 @@ impl Car {
     /// pop-up headlight entry). Kinds 18..21 gate the parts draw's wheel loops (FUN_00304278 arguments 7..10): the
     /// wheel of `whl_l0`, `whl_l1`, `whl_r0`, `whl_r1` (tyre, rim and brake) is left out while the eye is inside.
     pub fn hide_inside(&self, transforms: &mut [Mat4], chassis: Mat4, eye: Vec3) {
+        self.cull_inner_rims(transforms, eye);
         if self.volumes.is_empty() {
             return;
         }
@@ -1434,6 +1435,30 @@ impl Car {
         for (t, parts) in transforms.iter_mut().zip(&self.parts) {
             if parts.iter().any(|(k, i)| inside.iter().any(|(key, index)| k == key && index.is_none_or(|x| x == *i))) {
                 *t = Mat4::ZERO;
+            }
+        }
+    }
+
+    /// FUN_00304278's facing test (0x304F40.. left, 0x305B60.. right): with row 0 of the wheel matrix (the tyre's x
+    /// row, scaled by 2 · width; it points inward on both sides, the right joints being turned by π), the point q =
+    /// wheel centre + 0.3 m (DAT_00616348) along it for the front wheels (loop entry 0, `whl_l0` / `whl_r0`), the
+    /// centre itself for the rear (0, $f21), and v = normalise(q − eye): v · row0 < −0.05 makes the draw type 3
+    /// (argument 11 is always 1), which skips the rim and the brake. So a wheel seen from the car's inner side draws
+    /// its tyre only (R-28).
+    fn cull_inner_rims(&self, transforms: &mut [Mat4], eye: Vec3) {
+        for w in &self.wheels {
+            let Some(&tyre) = w.parts.first() else { continue };
+            let t = transforms[tyre];
+            if t == Mat4::ZERO {
+                continue;
+            }
+            let row0 = t.x_axis.truncate();
+            let centre = t.transform_point3(self.rest[tyre].inverse().transform_point3(w.centre));
+            let q = if w.front { centre + row0.normalize_or_zero() * 0.3 } else { centre };
+            if (q - eye).normalize_or_zero().dot(row0) < -0.05 {
+                for &i in w.parts[1..].iter().chain(&w.brakes) {
+                    transforms[i] = Mat4::ZERO;
+                }
             }
         }
     }

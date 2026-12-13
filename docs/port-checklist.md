@@ -2468,12 +2468,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       DAT_00618E20; FUN_002F8580 0x2F8BCC / 0x2F9164), also written to the wheel shaders' constants (FUN_003033A0,
       slots +0x78 / +0x7A). Type 0 when |spin| ≤ π/8 and the camera is within 7 + 7 · (D − 0.305) / 0.406 m of the
       wheel (D = vehicle +0x12D8 × FUN_002CA708's ratio), else 1 (the code's type 2 needs a distance both ≤ and >
-      that, so never). Then a facing test: (wheel centre (matrix position) + axis · k − camera), normalised, dotted
-      with the axis below −0.05 gives type 3 (argument 11 is always 1); the axis is row1 × row2 of the wheel matrix
-      with k = DAT_00616348 for loop entry 0, row 0 with k = fVar35 for entry 1. Type 3 skips the rim (+0xCC) and the
-      brake (+0xD0); otherwise the type is the 5th argument of the rim mesh's virtual draw (FUN_003B23C8 → resource
-      +0x20, vt +0x20). DAT_70000060 = 2 for the wheel passes (argument 11). Open: k for entry 1 (fVar35 at that
-      point), what the mesh draw does with types 0 / 1 (resource class unknown statically; the spin shader constants
+      that, so never). Then a facing test (0x304F40.. and 0x305B60.., both loops alike):
+      q = wheel centre + normalise(row1 × row2) · 0.3 (DAT_00616348) for loop entry 0 (the front wheels `whl_l0` /
+      `whl_r0`), the centre itself for entry 1 ($f21 = 0 at 0x3047A8); v = normalise(q − camera) dotted with row 0
+      (unnormalised: the tyre's x row, 2 · width long) below −0.05 gives type 3 (argument 11 is always 1). Row 0 points
+      inward on both sides (the joints carry no rotation; the car update turns the right ones by π, 0x2F9128), so a
+      wheel seen from the car's inner side skips its rim (+0xCC) and brake (+0xD0). Ported (`Car::cull_inner_rims`,
+      the tyre instance's x row, which the export's mirror also points inward): in the chase view it drops the rear
+      rims, which the tyres hide there anyway (goldens unchanged). Otherwise the type is the 5th argument of the rim
+      mesh's virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20). DAT_70000060 = 2 for the wheel passes
+      (argument 11). Open: what the mesh draw does with types 0 / 1 (resource class unknown statically; the spin shader constants
       may be the motion blur), and porting; also whether traffic cars take camera volumes (the port draws them by
       another path).
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
