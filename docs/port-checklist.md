@@ -1830,7 +1830,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the stopped / moving branch near line 200. When no second request is pending (+0xB6 = −1), request +0xB4 below
       0x11 dispatches through the jump table at 0x649E70 (0x2E6214, 0x2E62D4, 0x2E63B0, 0x2E66B8, 0x2E6968, 0x2E6B40,
       0x2E6BE4, 0x2E6C4C, 8 / 9 0x2E6CF0, 10 0x2E7164, 11..13 0x2E7198, 14 0x2E7330, 15 / 16 0x2E7220), which Ghidra
-      does not follow: next, read those cases from the disassembly. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
+      does not follow. The cases are the request transition machine, not the clip map: each sets the next request
+      (+0xB6) and a blend time (f0, stored at +0x1A8 for some) and rejoins at 0x2E7184 / 0x2E7188; case 0: f20 < −1
+      → request 10 (3.0); else bike +0x150 > 0, +0x70 > 0.1, +0x78 > 0 and ((+0x14) +0x14) ≠ 0 → request 7 (2.0); else
+      f20 > 2 → request 1 (+0x1A8 = 2.0). Next: cases 1..16 the same way, then FUN_002E5B90 (request → clip). FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
       clip through FUN_002E5A98 (clip +0xC0, frame +0xC4 = 0, or the last frame when mode 3 (backwards), mode +0xC8):
       states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
