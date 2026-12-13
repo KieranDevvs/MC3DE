@@ -171,7 +171,9 @@ without a car. Each pedestrian is skinned on the CPU from its slot's clip frame 
 Transformed clip's root x / z set to 0, which is what FUN_00460350's offset (FUN_00463460) amounts to, and drawn at its
 position, unless its LOD (FUN_004608C8: the squared x / z distance to the camera against DAT_006D9110 / 6D910C /
 6D9108 = 6400 / 196 / 196, set at 0x461F78; 3 beyond 80 m, 2 beyond 14 m, else 0, so 1 never) is 3, which
-FUN_00460350 does not draw. Interims: GU-118.
+FUN_00460350 does not draw. The drawn LODs 0 and 2 both reach the LOD group as level min(LOD >> 2, count − 1) = 0, which
+FUN_002A7DC0 draws when resident (else the nearest resident level below, then above): the most detailed mesh.
+Interims: GU-118.
 
 Sub-objects traced so far:
 
