@@ -293,10 +293,25 @@ string names a part, so the choice is by index, not by name.
   (`extras.mc3.opaque`), which the carbon wing needed.
 - **Open:** the blowers (`BlowerIdx` − 1 over a table with an entry per LOD: index 1..5 lv0, 6..10 lv1, 11..15 lv2 on
   the Bel Air; the `mscp_*` engine kits), `BodyIdx` (the `vroot_body_*` chopped-top variants, not in the mask),
-  `OneShotKitIdx` (`oneshotkits`), the mudflaps, the pop-up headlights (`hl_rotate`), the louvers, the
-  `normal_hood` / `carbon_hood` and taillight material names (`CarbonFiberHood`, `TaillightMaterialIdx`), and the
+  `OneShotKitIdx` (`oneshotkits`), the mudflaps, the pop-up headlights (`hl_rotate`), the louvers, and the
   garage changing parts at runtime. Those files keep the old rule (drawn when stock by name; the export lists them
   as warnings, 257 files across the 94 cars).
+
+## Switch shaders (the carbon hood and taillight casing; ported 2026-12-13)
+
+`CarbonFiberHood` and `TaillightMaterialIdx` pick a material, not a mesh (the catalogue names `normal_hood` /
+`carbon_hood` and `normal_taillights` / `carbon_taillights` / `chrome_taillights`, FUN_00302CC0). The car pack's
+shader table holds a switch shader for each: class 0x22 (FUN_003B6158: sub-shaders `carpaint`, `carbon_fiber` with
+`fx_carbon_fiber`; variable `HoodShaderIdx`) and class 0x23 (FUN_003B6318: `carpaint_novinyl`, `carbon_fiber`,
+`chrome`; `TaillightCasingShaderIdx`). A switch keeps its sub-shaders at +0x30 (count +0x38) and the car variable
+index at +0x3C; its draw (FUN_003B62E0 / FUN_003B64F0 → FUN_003B6120) runs sub-shader [variables[+0x3C]]. The car
+update FUN_002FC880 writes the variables through the model object's parameter indices (pack root +0x08 → +0x72 the
+hood's, FUN_002F7BA0: `CarbonFiberHood` == 1; +0x74 the casing's, FUN_002F7BC8: car +0x1210 = `TaillightMaterialIdx`;
+the 350Z's are 31 and 40, the switches' +0x3C). Port: `CarDefinition.ShaderTableObjects` resolves a switch entry to
+sub-shader 0 and appends the others after the table (the export had found sub-shader 0 by scanning past the switch);
+the exporter splits each car-pack mesh's switch materials into one copy per sub-shader, tagged like a body part
+(`CarbonFiberHood` 0 / 1, `TaillightMaterialIdx` 0..2), so `Car::select_parts` picks them. Checked: the 350Z's
+`vp_350z_04_7` (carbon hood) in the garage view and `_3` (chrome casings).
 
 ## Not customisation
 

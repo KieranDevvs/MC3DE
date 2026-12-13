@@ -1641,7 +1641,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `Car::show_brakes` and the caliper material colour; body parts ported 2026-12-13, customisation.md "Body parts": the model object's per-slot node tables
       and the draw mask FUN_00302478, by each car's carcfg (bumpers, skirts, spoilers, hoods, taillights, grills,
       brush guards, wheelie bars, side exhausts); open: blowers / engine kits, body variants, one-shot kits,
-      mudflaps, pop-up headlights, louvers, the carbon hood and taillight materials, runtime garage changes)
+      mudflaps, pop-up headlights, louvers, runtime garage changes; the carbon hood and taillight casing materials
+      are ported, customisation.md "Switch shaders")
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
       novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:

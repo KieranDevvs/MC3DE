@@ -755,6 +755,39 @@ public sealed class ModelLoader
                 list.AddRange(et.Sides.SelectMany((l, side) => l.Take(Math.Clamp(et.SideCounts[side], 0, 4)).Select((bone, k) => ($"side{side}_exhaust{k}", bone))));
             exhaustLocators = list.Where(b => b.Bone >= 0 && b.Bone < pose.Length).GroupBy(b => b.Key).ToDictionary(g => g.Key, g => pose[g.First().Bone]);
         }
+        // Switch shaders (customisation.md "Switch shaders"): a car-pack mesh's materials on a switch go out once per
+        // sub-shader (the extra ones at the table's appended indices), each tagged like a body part with the `.carcfg`
+        // key whose value picks it (the hood: `CarbonFiberHood`, sub-shader 1 when it is 1; the taillight casing:
+        // `TaillightMaterialIdx`); the rest of the mesh stays as it was.
+        if (CarDefinition.ShaderTableObjects(data) is { Switches.Count: > 0 } table && CarDefinition.ReadSwitchVariables(data) is { } vars)
+        {
+            string carDir = definition.Name[..(definition.Name.LastIndexOf('/') + 1)];
+            var switchKeys = table.Switches
+                .Select(sw => (sw.Index, sw.Subs, Key: sw.Variable == vars.Hood ? "CarbonFiberHood" : sw.Variable == vars.Taillight ? "TaillightMaterialIdx" : null))
+                .Where(sw => sw.Key is not null).ToDictionary(sw => sw.Index);
+            var split = new List<ModelPart>();
+            foreach (var part in parts)
+            {
+                if (!part.MeshPath.StartsWith(carDir, StringComparison.OrdinalIgnoreCase) || !part.Mesh.Materials.Any(m => switchKeys.ContainsKey(m.ShaderIndex)))
+                {
+                    split.Add(part);
+                    continue;
+                }
+                var rest = new Mesh { Vertices = part.Mesh.Vertices, Materials = part.Mesh.Materials.Where(m => !switchKeys.ContainsKey(m.ShaderIndex)).ToList() };
+                if (rest.Materials.Count > 0) split.Add(part with { Mesh = rest, MaterialTextures = Colours(rest) });
+                foreach (var group in part.Mesh.Materials.Where(m => switchKeys.ContainsKey(m.ShaderIndex)).GroupBy(m => m.ShaderIndex))
+                {
+                    var sw = switchKeys[group.Key];
+                    for (int k = 0; k < sw.Subs.Length; k++)
+                    {
+                        var mesh = new Mesh { Vertices = part.Mesh.Vertices, Materials = group.Select(m => m with { ShaderIndex = sw.Subs[k] }).ToList() };
+                        var slots = (part.Slots ?? []).Append((sw.Key!, k)).ToList();
+                        split.Add(part with { MeshPath = $"{part.MeshPath}#{sw.Key}{k}", Mesh = mesh, MaterialTextures = Colours(mesh), Slots = slots });
+                    }
+                }
+            }
+            parts = split;
+        }
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),

@@ -550,21 +550,15 @@ public static class CarDefinition
             return s.EndsWith(".shadert", StringComparison.Ordinal) ? s[..^8] : null;
         }
 
-        for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
+        if (ShaderTableObjects(data) is { } objects)
         {
-            if (!Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, o) == ShaderTableVtable + dl) || !Valid(U32(data, o + 4))) continue;
-            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
-            int table = Reb(U32(data, o + 4));
-            if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
-            var result = new List<(string, IReadOnlyList<string>)>(count);
-            for (int i = 0; i < count; i++)
+            var result = new List<(string, IReadOnlyList<string>)>(objects.Objects.Count);
+            foreach (int? at in objects.Objects)
             {
-                uint p = U32(data, table + i * 4);
                 string? t = null;
                 IReadOnlyList<string> tex = [];
-                if (Valid(p))
+                if (at is int obj)
                 {
-                    int obj = Reb(p);
                     t = TemplateOf(obj);
                     int found = obj;
                     for (int k = obj + 16; t is null && k < Math.Min(data.Length - 0x30, obj + 0x100); k += 16)
@@ -697,17 +691,11 @@ public static class CarDefinition
         uint baseAddr = U32(data, 0);
         bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
         int Reb(uint p) => (int)(p - baseAddr + 0x80);
-        for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
+        if (ShaderTableObjects(data) is { } objects)
         {
-            if (!Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, o) == ShaderTableVtable + dl) || !Valid(U32(data, o + 4))) continue;
-            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
-            int table = Reb(U32(data, o + 4));
-            if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < objects.Objects.Count; i++)
             {
-                uint p = U32(data, table + i * 4);
-                if (!Valid(p) || Reb(p) + 0x2C > data.Length) continue;
-                int obj = Reb(p);
+                if (objects.Objects[i] is not int obj || obj + 0x2C > data.Length) continue;
                 // Only instances that name their template (+0x28 → "*.shadert"): containers hold other data here.
                 uint t = U32(data, obj + 0x28);
                 if (!Valid(t)) continue;
@@ -727,6 +715,78 @@ public static class CarDefinition
             return result;
         }
         return result;
+    }
+
+    /// <summary>
+    /// The shader table's objects (file offsets, null where the pointer is invalid) by shader index, with the switch
+    /// shaders resolved (customisation.md "Switch shaders"): a switch (class 0x22 the hood, FUN_003B6158; 0x23 the
+    /// taillight casing, FUN_003B6318) keeps its sub-shaders at +0x30 (count +0x38) and draws sub-shader
+    /// [car variable +0x3C] (FUN_003B62E0 / FUN_003B64F0 → FUN_003B6120). Its own index takes sub-shader 0; the others
+    /// are appended after the table, and <c>Switches</c> lists, per switch, its index, variable and the indices of
+    /// every sub-shader in order.
+    /// </summary>
+    public static (List<int?> Objects, List<(int Index, int Variable, int[] Subs)> Switches)? ShaderTableObjects(byte[] data)
+    {
+        if (data.Length < 0x100) return null;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        bool Named(int obj)
+        {
+            if (obj + 0x2C > data.Length || !Valid(U32(data, obj + 0x28))) return false;
+            int t = Reb(U32(data, obj + 0x28)), end = Array.IndexOf(data, (byte)0, t);
+            return end > t && System.Text.Encoding.ASCII.GetString(data, t, end - t).EndsWith(".shadert", StringComparison.Ordinal);
+        }
+        for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
+        {
+            if (!Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, o) == ShaderTableVtable + dl) || !Valid(U32(data, o + 4))) continue;
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
+            int table = Reb(U32(data, o + 4));
+            if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
+            var objects = new List<int?>(count);
+            var switches = new List<(int, int, int[])>();
+            var extra = new List<int?>();
+            for (int i = 0; i < count; i++)
+            {
+                uint p = U32(data, table + i * 4);
+                if (!Valid(p)) { objects.Add(null); continue; }
+                int obj = Reb(p);
+                if (obj + 0x40 <= data.Length && (U32(data, obj + 4) & 0x7F) is 0x22 or 0x23 && Valid(U32(data, obj + 0x30))
+                    && U32(data, obj + 0x38) is >= 2 and <= 8)
+                {
+                    int arr = Reb(U32(data, obj + 0x30)), n = (int)U32(data, obj + 0x38);
+                    var subs = Enumerable.Range(0, n).Select(k => Valid(U32(data, arr + 4 * k)) ? Reb(U32(data, arr + 4 * k)) : -1).ToArray();
+                    if (subs.All(Named))
+                    {
+                        objects.Add(subs[0]);
+                        var indices = new int[n];
+                        indices[0] = i;
+                        for (int k = 1; k < n; k++) { indices[k] = count + extra.Count; extra.Add(subs[k]); }
+                        switches.Add((i, data[obj + 0x3C], indices));
+                        continue;
+                    }
+                }
+                objects.Add(obj);
+            }
+            objects.AddRange(extra);
+            return (objects, switches);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The car variables the switch shaders read (vehicle model object, pack root +0x08): +0x72 the hood's
+    /// (FUN_002FC880 → FUN_002F7BA0 writes `CarbonFiberHood` == 1) and +0x74 the taillight casing's (FUN_002F7BC8 writes
+    /// car +0x1210, `TaillightMaterialIdx`). Null when the model object is missing.
+    /// </summary>
+    public static (int Hood, int Taillight)? ReadSwitchVariables(byte[] data)
+    {
+        if (data.Length < 0x90) return null;
+        uint baseAddr = U32(data, 0);
+        uint p = U32(data, 0x88);
+        long m = (long)p - baseAddr + 0x80;
+        if (p == 0 || m < 0x80 || m + 0x76 > data.Length) return null;
+        return (BitConverter.ToInt16(data, (int)m + 0x72), BitConverter.ToInt16(data, (int)m + 0x74));
     }
 
     /// <summary>Tag of the car pack's own texture objects (the city texture class, tag 0x007A2320 there).</summary>
