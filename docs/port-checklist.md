@@ -1815,8 +1815,15 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       arrive as V2-16, single V4-32 quads (slot 12) and STROW + STMOD 2 byte deltas, and wrap past 1). Each slot also
       has two or three 0x7AA6C8 stream records near its end
       (slot 0: +0x11F00, +0x123E0, +0x12890), not read yet. The first `rider_skin`
-      pass names no `ps2microcode` (the base renderer); the second is `skinned_fresnel` (program 9). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the rider pose on the bike
-      (FUN_002E5BC0 samples the 105-channel animations, `rider/shared_anim`), the skinned draw in the engine and
+      pass names no `ps2microcode` (the base renderer); the second is `skinned_fresnel` (program 9). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Animations (2026-12-13): the 33 files with 105 channels are one
+      rider clip, `rider/shared_anim/rider_stand.anim` (10 frames; the archive lists it 17 times), and the race
+      starters' 32 (`ped/anim/{atl,det,san}starter_*`: walk, run, look, countdown, pancake, …), so the starters are
+      drawn on the rider skeleton. `tune/rider` holds the crash ragdoll (`rider.rag`, `rider_ragdoll.bnd` / `.phys`).
+      FUN_002E5BC0 (1,198 lines) is the rider's per-frame state machine: it streams the model (FUN_003B2248), keeps an
+      idle timer at +0x198 (+= DAT_00618E20 while the bike is stopped, speed +0xB0 below 4.47, cleared otherwise) and
+      after 10 s picks a random idle state 2..5 (the LCG DAT_006D5558, FUN_002E5AC8(rider, state, …)); states 10 /
+      +0xB4 / +0xB6 are the other modes. Open: the rider pose on the bike (FUN_002E5BC0's remaining states and how
+      the pose is built with only `rider_stand` as a clip), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
