@@ -5663,6 +5663,7 @@ impl Game {
                     // In fluid with two local players: FUN_0025D978, the car reset in place.
                     if o.car.fluid_recovery {
                         o.car.reset_in_place(world);
+                        self.stats.count("gDIP");
                     }
                 }
             }
@@ -5676,9 +5677,10 @@ impl Game {
             // In fluid (FUN_002C35F8 0x2C3898..): for the player (+0x5E clear) with input on (DAT_00619958 +9 clear),
             // one local player, outside the team / score types, offline and before the racer's finish byte, the pause
             // object's +0xE9 = 1, the game state vt+0x0C(1) and FUN_003460A0 (the pause opens, as Race Over); else
-            // FUN_0025D978 resets the car where it is. The stat `gDIP` (0x64819D, mode 0) is recorded for the player
-            // when FUN_00513718 passes (X-13).
+            // FUN_0025D978 resets the car where it is. Then for a local player (+0x5E clear) the stat `gDIP` (0x64819D,
+            // mode 0, value 1) when FUN_00513718 passes (always offline).
             if car.fluid_recovery {
+                self.stats.count("gDIP");
                 let (kind, finished) = self.race.as_ref().map_or((0, false), |(p, _)| (p.race_type, p.racer.finished.is_some()));
                 if !self.opponents.iter().any(|o| o.local.is_some()) && !matches!(kind, 10..=15 | 18 | 20) && !finished {
                     self.race_lost = true;
