@@ -19,8 +19,13 @@ public class PedModelTests
 
         foreach (var city in new[] { "atlanta", "detroit", "sd", "tokyo" })
         {
-            var models = PedModel.ReadAll(Read($"resources/city/{city}_peds.pck"));
+            byte[] pck = Read($"resources/city/{city}_peds.pck");
+            var models = PedModel.ReadAll(pck);
             Assert.Equal(12, models.Count);
+            var bodies = PedModel.ReadBodies(pck);
+            string prefix = city switch { "atlanta" => "ATL", "detroit" => "DET", "sd" => "SAN", _ => "TOK" };
+            Assert.Equal(new[] { "mped01", "mped02", "fped01", "fped02" }.Select(n => prefix + n), bodies.Select(b => b.Name));
+            Assert.Equal(models.Select(m => m.Offset), bodies.SelectMany(b => b.Lods).Select(m => m.Offset));    // the bodies own the meshes in file order
             for (int body = 0; body < 4; body++)
             {
                 var lods = models.Skip(body * 3).Take(3).Select(m => m.VertexCount).ToArray();

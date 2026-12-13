@@ -35,9 +35,14 @@ the records run from file 0x4AFA0 in `sd_peds`, with float 1.761 / 0.35 and a ra
 
 Every city ships 12 meshes, four bodies × three detail levels of falling vertex count (San Diego: 611 / 399 / 229,
 649 / 367 / 226, 634 / 361 / 224, 601 / 360 / 229), 132 packets in all for San Diego (one per `MSCAL 8`). Bones
-index the 22-bone pedestrian skeleton, weights sum to 1, and the bodies stand about 1.84 m tall. Which body is
-`mped01` / `mped02` / `fped01` / `fped02`, the materials (batch shader table → the pack's shaders and textures) and
-the skeleton binding are still to read.
+index the 22-bone pedestrian skeleton, weights sum to 1, and the bodies stand about 1.84 m tall. The bodies
+(`PedModel.ReadBodies`): a body table { → list, u16 4, u16 4 } lists four entries { 1, → …, → name, → previous
+entry } named `<CTY>mped01`, `mped02`, `fped01`, `fped02` (CTY = ATL / DET / SAN / TOK); the 0x7A0318 object at
+entry + 0x28 has +0x0C → a list whose +0x10.. holds three LOD entries { 0x10000, type, → LOD record }, and an LOD
+record starts with → the mesh container (then 1, 1, → …, f32 radius). In every city the bodies own the 12 meshes in
+file order (mped01 = meshes 0..2, …, fped02 = 9..11), highest detail first. Each entry is preceded by a u16 table of
+22 bone indices and its texture names (`SANmped02b1.tex`); the materials (batch shader table → the pack's shaders
+and textures) and the skeleton binding are still to read.
 
 Sub-objects traced so far:
 

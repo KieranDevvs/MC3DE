@@ -2,6 +2,9 @@ using System.Buffers.Binary;
 
 namespace MC3DE.Formats.Models;
 
+/// <summary>A pedestrian body (e.g. <c>SANmped01</c>) and its three detail levels, highest first.</summary>
+public sealed record PedBody(string Name, IReadOnlyList<PedModel> Lods);
+
 /// <summary>
 /// The skinned pedestrian meshes in `resources/city/&lt;city&gt;_peds.pck` (F-21, peds.md). Each mesh container is
 /// { type word, 0x116, u32 batch count, → u16 batch shader table, → list of { → batch, u16, u16 } } (the riders'
@@ -51,6 +54,57 @@ public sealed class PedModel
             if (ok) models.Add(new PedModel { Offset = o, Batches = batches, BatchShaders = shaders });
         }
         return models;
+    }
+
+    /// <summary>
+    /// The pack's bodies with their three detail levels, highest first. The body table is { → list, u16 n, u16 n };
+    /// each list entry → { 1, → …, → name (e.g. "SANmped01"), → previous entry }, and the 0x7A0318 object at entry
+    /// + 0x28 has +0x0C → a list whose +0x10.. holds three LOD entries { 0x10000, type, → LOD record }; an LOD record
+    /// starts with → the mesh container (then 1, 1, → …, f32 radius).
+    /// </summary>
+    public static IReadOnlyList<PedBody> ReadBodies(byte[] pck)
+    {
+        var models = ReadAll(pck).ToDictionary(m => m.Offset);
+        long bias = (long)U32(pck, 0) - 0x80;
+        int Ptr(int at)
+        {
+            long t = U32(pck, at) - bias;
+            return t >= 0x80 && t + 0x40 <= pck.Length ? (int)t : -1;
+        }
+        string? Name(int at)
+        {
+            if (at < 0) return null;
+            int end = Array.IndexOf(pck, (byte)0, at, Math.Min(32, pck.Length - at));
+            if (end <= at) return null;
+            string n = System.Text.Encoding.ASCII.GetString(pck, at, end - at);
+            return n.Length >= 6 && n[^5..^2] == "ped" && n.All(char.IsAsciiLetterOrDigit) ? n : null;
+        }
+        for (int t = 0x80; t + 8 <= pck.Length; t += 4)
+        {
+            int n = BinaryPrimitives.ReadUInt16LittleEndian(pck.AsSpan(t + 4));
+            if (n is 0 or > 8 || BinaryPrimitives.ReadUInt16LittleEndian(pck.AsSpan(t + 6)) != n) continue;
+            int list = Ptr(t);
+            if (list < 0) continue;
+            var bodies = new List<PedBody>();
+            for (int i = 0; i < n; i++)
+            {
+                int entry = Ptr(list + i * 4);
+                string? name = entry < 0 ? null : Name(Ptr(entry + 8));
+                if (name is null || U32(pck, entry + 0x28) >> 16 != 0x7A) break;
+                int lodList = Ptr(entry + 0x28 + 0x0C);
+                var lods = new List<PedModel>();
+                for (int l = 0; l < 3 && lodList >= 0; l++)
+                {
+                    int lodEntry = Ptr(lodList + 0x10 + l * 4);
+                    int record = lodEntry < 0 ? -1 : Ptr(lodEntry + 8);
+                    if (record >= 0 && models.TryGetValue(Ptr(record), out var m)) lods.Add(m);
+                }
+                if (lods.Count != 3) break;
+                bodies.Add(new PedBody(name, lods));
+            }
+            if (bodies.Count == n) return bodies;
+        }
+        return [];
     }
 
     private static uint U32(byte[] s, int at) => BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(at));
