@@ -2205,7 +2205,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (`--race`); actors' skeleton poses open (2026-12-13: the only animated scenes' one actor is the race starter
       `DETstarter02_m` (`cast.cs`: `ref ENTITY DETstarter02_m`, `ANIM DETstarter02_m/DETstarter02_m`), and its 105
       `cast.ian` values per frame match the riders' 105-channel layout, 3 root + 34 bones × 3 Euler, `PackClip.Pose`;
-      to do: find the starter's model and skeleton, and draw it once the engine has a skinned path, F-19); the camera's clip planes and FOV scale, GU-43)
+      the starter is rider slot 62 of `rider.ppf` (its name is in that slot only; `customriders.txt` lists the 70
+      slots' riders in order, counts 3 + 6 + 9 × 3 + 5 × 4 + 14 × 1, the 14 `<CTY>starter..` last), so its model,
+      34-bone skeleton and pose are `RiderModel` / `PackClip.Pose` and it exports as `rider_62.glb`; to do: draw it
+      once the engine has a skinned path, F-19); the camera's clip planes and FOV scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`
