@@ -49,10 +49,15 @@ Tokyo) and whose +0x78 points at the name. The pack also holds 96 texture bindin
 `sd_peds`, 0x1CD02, → name, → texture object } that name the `a` and `b` textures in alternating order (e.g. file
 0x5A800). Each mesh has two batches (batch shader table 0 / 1). By the bones they weight (anim.md's order), batch 0 is the
 head and bare arms (San Diego mesh 0: 212 of 326 vertices on `head` (4), the rest on the neck, elbows, wrists and
-index bones) and batch 1 the clothed body (root, spine, clavicles, shoulders, pelvis and legs). Each binding is
-referenced (at node + 0x1C) by a 0xC0-byte node that also points (+0x08) at a 0x1A0-byte pedestrian instance (type
-0x7A0258, e.g. `sd_peds` file 0x47D40), as the mesh containers are from the LOD records. That they take one `a` and one `b` texture, which
-batch takes which, and who picks the variant (likely the 0x1A0-byte instances) are still to trace.
+index bones) and batch 1 the clothed body (root, spine, clavicles, shoulders, pelvis and legs). In `sd_peds`
+mped01's 24 bindings are each referenced (at node + 0x1C) by a 0xC0-byte node that also points (+0x08) at one of
+the 0x1A0-byte objects of type 0x7A0258 (file 0x45E60 + 0x1A0·k, k = 12, 14, 16, 19..25, 27..33, 35..41), in the
+order a1, a1, a1, b1, (a2 b2), (a2 b3), (a2 b4), b1, (a3 b2), (a3 b3), (a3 b4), b1, (a4 b2), (a4 b3), (a4 b4) —
+consistent with a 4 × 4 grid of a / b variants, though that is not proven; mped02's bindings are referenced from
+differently laid-out structures (e.g. file 0x546F8). So the 0x1A0 objects may be per-variant materials rather than
+pedestrians (the "instance" reading of +0x60 below is unconfirmed). That they take one `a` and one `b` texture, which
+batch takes which, and who picks the variant are still to trace (the game code: the destructors FUN_00465730 / FUN_0045F250 hold no
+draw logic; no texture-name format string exists, so variants are picked by index).
 
 Sub-objects traced so far:
 
