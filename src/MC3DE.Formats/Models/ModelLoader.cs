@@ -23,7 +23,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite, TemplateOpaque, TemplateAdditive, TemplateDecal, TemplateDecalBlend, TemplateBlend, TemplateCutout }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite, TemplateOpaque, TemplateAdditive, TemplateDecal, TemplateDecalBlend, TemplateBlend, TemplateCutout, TemplateCutoutBlend, TemplateCutoutDecal }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -54,6 +54,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// `texgen reflect` (mem 53.x, scale, slide, ambient lift; CarDefinition.MetalflakeTexgen); exported as
     /// `extras.mc3.texgen`.</summary>
     public IReadOnlyDictionary<string, Vector4> Texgen { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Cars: per material key, the render states of its shader instances' first pass (the pack's compiled
+    /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
+    /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<int, int>> MaterialStates { get; init; } = new Dictionary<string, IReadOnlyDictionary<int, int>>();
     /// <summary>Material keys drawn by the `ambient_body` shader class (0x2E), whose base colour is the instance's
     /// `ambientBodyColor` parameters (the traffic cars' paint and fade); exported as `extras.mc3.kind` = basecolor.</summary>
     public IReadOnlySet<string> BaseColor { get; init; } = new HashSet<string>();
@@ -282,6 +286,10 @@ public sealed class ModelLoader
         }
         return _templatePasses[name] = pass;
     }
+
+    /// <summary>The state ids that decide how a texel is written (cull, blend, alphafunc, alpharef, depthwrite,
+    /// colorwrite, alphablend, failalpha; models.md "Material render states").</summary>
+    private static readonly HashSet<int> StateIds = [0, 3, 4, 5, 7, 9, 11, 12];
 
     /// <summary>Single-pass templates only: a multi-pass template keeps the default pass (GU-125).</summary>
     private static IReadOnlyDictionary<int, int>? StatesOrNull(TemplateStates? s) => s is { MultiPass: false, States.Count: > 0 } ? s.States : null;
@@ -541,6 +549,7 @@ public sealed class ModelLoader
         // Material key → the first passes of the templates that use it (RigLit).
         var keyPasses = new Dictionary<string, HashSet<(string? Program, string TexCombine, int R, int G, int B, int A)>>(StringComparer.OrdinalIgnoreCase);
         var keyTemplates = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var keyStates = new Dictionary<string, HashSet<string?>>(StringComparer.OrdinalIgnoreCase);
         string? Note(string? key, MeshMaterial mat)
         {
             if (key is null) return null;
@@ -548,6 +557,11 @@ public sealed class ModelLoader
             if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
             if (!keyTemplates.TryGetValue(key, out var ts)) keyTemplates[key] = ts = [];
             ts.Add(template);
+            // The instance's first-pass texel-write states, when its template has one pass (carpaint's maths: R-11).
+            if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
+            ks.Add(template != "carpaint" && TemplateStatesOf(template) is { MultiPass: false } && states.TryGetValue(mat.ShaderIndex, out var ps)
+                ? string.Join(",", ps.Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}"))
+                : null);
             var first = TemplateFirstPass(template);
             // The instance's own `basecolor` (state 8, its template arguments substituted: black_matte's `tint`).
             if (states.TryGetValue(mat.ShaderIndex, out var st) && st.TryGetValue(8, out uint bc))
@@ -867,6 +881,9 @@ public sealed class ModelLoader
             // alphafunc always) draws opaque even with basecolor alpha 0 (the 350Z's full-carbon wing).
             Opaque = keyTemplates.Where(kv => kv.Value.All(TemplateOpaqueAnyAlpha)).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
             Texgen = texgenKeys,
+            MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
+                .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))
+                    .ToDictionary(e => int.Parse(e[0]), e => (int)uint.Parse(e[1])), StringComparer.OrdinalIgnoreCase),
             RigLit = keyPasses
                 .Where(kv => kv.Value.Count == 1 && RigPrograms.Contains(kv.Value.First().Program ?? ""))
                 .ToDictionary(kv => kv.Key, kv =>
@@ -886,16 +903,22 @@ public sealed class ModelLoader
     /// ABE 1, add, ALWAYS, no z write; decal ABE 0, ALWAYS, z write; blend normal, GREATER 0xCC, AFAIL RGB only.
     /// Templates 5 hdr_object / 7 double_sided_hdr_object / 6 doublesided set blendset normal, alpharef 45 (AREF 22) and
     /// alphafunc GREATER (5 also alphablend 1); template 3 city_window_cutout sets ps2blend Cd Cs As Cs, alpharef 250
-    /// (AREF 125), alphafunc LESS and failalpha RGB only. Null keeps the slot (other templates, or the sky slot).
+    /// (AREF 125), alphafunc LESS and failalpha RGB only (no alphablend: in the decal slot it writes Cs). Template 8
+    /// doublesided_prop sets only cull none, the slots' own cull (the defaults'), and no template material is in a
+    /// sky slot. Null keeps the slot. Each draws among its slot's meshes in mesh order (the renderer's pass groups).
     /// </summary>
-    internal static CityPass? TemplatePass(int template, CityPass slot) => (template, slot) switch
+    public static CityPass? TemplatePass(int template, CityPass slot) => (template, slot) switch
     {
         (5 or 6 or 7, CityPass.Opaque) => CityPass.TemplateOpaque,
         (5 or 6 or 7, CityPass.Additive) => CityPass.TemplateAdditive,
         (5, CityPass.Decal) => CityPass.TemplateDecalBlend,
         (6 or 7, CityPass.Decal) => CityPass.TemplateDecal,
         (5 or 6 or 7, CityPass.Blend) => CityPass.TemplateBlend,
-        (3, CityPass.Opaque or CityPass.Blend) => CityPass.TemplateCutout,
+        (3, CityPass.Opaque) => CityPass.TemplateCutout,
+        // In the blend slot: the same states, drawn among the blend slot's meshes.
+        (3, CityPass.Blend) => CityPass.TemplateCutoutBlend,
+        // The decal slot's alphablend 0 stays (the template sets none): Cs, depth written only below AREF 125.
+        (3, CityPass.Decal) => CityPass.TemplateCutoutDecal,
         _ => null,
     };
 

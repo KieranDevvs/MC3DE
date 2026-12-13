@@ -42,4 +42,19 @@ public class TemplateStatesTests
         // Only the first pass.
         Assert.Equal(new Dictionary<int, int> { [3] = 0 }, TemplateStates.Parse("#if PS2\nblendset normal\nnextpass\nblendset add\n#else\n").States);
     }
+
+    /// <summary>The class-2 templates' states over each city slot's (city.md "Class-2 templates", R-08).</summary>
+    [Fact]
+    public void City_template_passes_follow_the_slot_states()
+    {
+        Assert.Equal(CityPass.TemplateCutout, ModelLoader.TemplatePass(3, CityPass.Opaque));
+        Assert.Equal(CityPass.TemplateCutoutBlend, ModelLoader.TemplatePass(3, CityPass.Blend));
+        Assert.Equal(CityPass.TemplateCutoutDecal, ModelLoader.TemplatePass(3, CityPass.Decal));
+        Assert.Equal(CityPass.TemplateDecalBlend, ModelLoader.TemplatePass(5, CityPass.Decal));
+        Assert.Equal(CityPass.TemplateDecal, ModelLoader.TemplatePass(6, CityPass.Decal));
+        // doublesided_prop's cull none is the slots' own; the sky keeps its slot.
+        Assert.Null(ModelLoader.TemplatePass(8, CityPass.Blend));
+        Assert.Null(ModelLoader.TemplatePass(8, CityPass.Opaque));
+        Assert.Null(ModelLoader.TemplatePass(5, CityPass.Sky));
+    }
 }

@@ -37,6 +37,7 @@ pub struct RenderState {
 const BLEND_SETS: [u32; 7] = [0x44, 0x8068, 0x8062, 0x81, 0x58, 0x80A8, 0x54];
 
 const ALWAYS: u8 = 1;
+const GEQUAL: u8 = 5;
 const GREATER: u8 = 6;
 const NOTEQUAL: u8 = 7;
 
@@ -50,6 +51,15 @@ impl RenderState {
     /// blend set 0x10001 (raw ALPHA 0x01, (Cd − Cs)·As + Cs), ATST 1 (ALWAYS), AREF 0, ABE 1 (and lighting, base
     /// colour 0x00FFFFFF).
     pub const TRAFFIC: RenderState = RenderState { blend: 0x10001, atst: ALWAYS, aref: 0, alphablend: true, ..RenderState::DEFAULTS };
+
+    /// A car (FUN_002FD4A8): the defaults, copied per car right before its model draw (FUN_003033E8).
+    pub const CARS: RenderState = RenderState::DEFAULTS;
+
+    /// A car material drawn after the car's carpaint: carpaint's draw (FUN_003B6DC8) replays its list `01 01 03 00
+    /// 09 07` (lighting dir, blend set 0, colorwrite rgb) and restores nothing, so those carry over to the materials
+    /// after it. Blend set 0 is the defaults' and frame alpha is not modelled, so every pass resolves as over `CARS`
+    /// (`carpaint_leftovers_change_no_pass`).
+    pub const CARS_AFTER_CARPAINT: RenderState = RenderState { blend: 0, colorwrite: 7, ..RenderState::DEFAULTS };
 
     /// The trains (slot 6, FUN_0022FF80, pass mask 0x20): the loop's defaults; the begin FUN_0022FFD8 and the car
     /// draw FUN_00213DD0 set only the lighting.
@@ -106,7 +116,9 @@ impl RenderState {
         let drops_zero = matches!(self.atst, GREATER | NOTEQUAL) && self.gs_aref() == 0;
         if self.writes_source() {
             return match (self.atst, self.gs_aref(), self.afail, self.cull, self.zwrite) {
-                (ALWAYS, _, _, 0, true) => Some(Pass::Opaque),
+                (ALWAYS, _, _, 0, true) => Some(Pass::TypeOpaque),
+                // Only As = 0 texels fail, and they are dropped (`aa_trim`, `aa_chrome`: ABE off over NOTEQUAL 0).
+                (_, _, 0, 0, true) if drops_zero => Some(Pass::TypeSource),
                 // `alpharef 5` → AREF 2 (wgsl TYPE_CUTOUT_REF).
                 (GREATER, 2, 0, 0, true) => Some(Pass::TypeCutout),
                 (GREATER, 2, 2, 2, true) => Some(Pass::TypeCutoutDepth),
@@ -121,6 +133,9 @@ impl RenderState {
             (ALWAYS, false) => Some(Pass::TypeBlendAlwaysNoZ),
             // A failing (As = 0) texel either is dropped (keep) or blends with As = 0, which leaves Cd (rgb only).
             _ if drops_zero && matches!(self.afail, 0 | 3) => Some(if self.zwrite { Pass::TypeBlend } else { Pass::TypeBlendNoZ }),
+            // `lit_textured`: alphafunc greaterequal, alpharef 32 (AREF 16), failalpha rgbaonly: passing texels blend
+            // with depth, failing ones blend without (wgsl TYPE_GEQUAL_REF).
+            (GEQUAL, true) if self.gs_aref() == 16 && matches!(self.afail, 1 | 3) => Some(Pass::TypeBlendGequal),
             _ => None,
         }
     }
@@ -178,10 +193,37 @@ mod tests {
         assert_eq!(t(TRAIN_INSIDE), Some(Pass::TypeCutoutDepth));
         assert_eq!(t(TRAIN_PEOPLE), Some(Pass::TypeCutout));
         assert_eq!(t(TRAIN_SHADOW), Some(Pass::TypeBlendAlways));
-        assert_eq!(t(TRAIN_ADS), Some(Pass::Opaque));
+        assert_eq!(t(TRAIN_ADS), Some(Pass::TypeOpaque));
         // Over the defaults (NOTEQUAL 0) a bare `blendset normal` drops only As = 0 texels.
         assert_eq!(t(AMBIENT_EMISSIVE_BRAKELIGHT), Some(Pass::TypeBlend));
         assert_eq!(t(AMBIENT_SHADOW), Some(Pass::TypeBlendNoZ));
+    }
+
+    // Car shader instances' first-pass lists as the packs hold them (the 350Z).
+    const LIT_TEXTURED: &[(u8, u32)] = &[(3, 0), (4, 5), (5, 32), (9, 7), (12, 1)];
+    const BLACK_MATTE: &[(u8, u32)] = &[(3, 0x1000A), (4, 1), (7, 1), (9, 15)];
+    const AA_TRIM: &[(u8, u32)] = &[(3, 0x10144), (7, 1), (9, 7), (11, 0)];
+    const AA_CHROME: &[(u8, u32)] = &[(3, 0), (7, 1), (9, 7), (11, 0)];
+    const CAR_WINDOW: &[(u8, u32)] = &[(3, 0), (4, 1), (9, 15)];
+    const LICENSEPLATE: &[(u8, u32)] = &[(3, 0), (9, 7)];
+
+    #[test]
+    fn car_materials_resolve_over_the_per_car_defaults() {
+        let t = |s| RenderState::CARS.with(s).pass();
+        assert_eq!(t(LIT_TEXTURED), Some(Pass::TypeBlendGequal));
+        assert_eq!(t(BLACK_MATTE), Some(Pass::TypeOpaque));
+        assert_eq!(t(AA_TRIM), Some(Pass::TypeSource), "ABE off over NOTEQUAL 0");
+        assert_eq!(t(AA_CHROME), Some(Pass::TypeSource));
+        assert_eq!(t(CAR_WINDOW), Some(Pass::TypeBlendAlways));
+        assert_eq!(t(EMISSIVE_HEADLIGHT), Some(Pass::TypeBlendAlways));
+        assert_eq!(t(LICENSEPLATE), Some(Pass::TypeBlend));
+    }
+
+    #[test]
+    fn carpaint_leftovers_change_no_pass() {
+        for s in [LIT_TEXTURED, BLACK_MATTE, AA_TRIM, AA_CHROME, CAR_WINDOW, LICENSEPLATE, EMISSIVE_HEADLIGHT, &[][..]] {
+            assert_eq!(RenderState::CARS.with(s).pass(), RenderState::CARS_AFTER_CARPAINT.with(s).pass());
+        }
     }
 
     #[test]

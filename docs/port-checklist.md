@@ -996,9 +996,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         (normal blend, alpha test GREATER 0x37).
       - Frame alpha (`colorwrite` a, AFAIL FB_ONLY's alpha write) is not modelled; nothing reads it until R-15.
       - Order: the new passes draw where the models' default pass is (after the city opaque slot), not in the game's
-        pass 0x20 after the city's additive (4) and decal (8) passes.
-      - Only the traffic and trains resolve their states; the fx models (markers, flags, icons, reflector studs, the
-        heads) keep the passes their own draws give them, and the cars (vp packs) keep theirs (R-11).
+        pass 0x20 after the city's additive (4) and decal (8) passes. Within a step a model's materials draw in its
+        primitive order (mesh, then material), with instances of one mesh batched together rather than in the city
+        draw lists' object order.
+      - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps
+        the default pass; carpaint (and its states' effect on the materials after it, none on any resolved pass) is
+        R-11's.
+      - Only the traffic, trains and cars resolve their states; the fx models (markers, flags, icons, reflector
+        studs, the heads) keep the passes their own draws give them.
 - [ ] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
       fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
       these interim choices:
@@ -3022,9 +3027,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       t5 / t6 / t7 make every slot blend normally with alpha test GREATER 22 / 128 (alpharef 45); t5 sets alphablend 1
       and colorwrite rgba, t6 colorwrite rgb and cull none. Ported (city.md "Class-2 templates"): the slot states
       traced in FUN_00256268 and the per-slot passes Template{Opaque, Additive, Decal, DecalBlend, Blend, Cutout};
-      e.g. Atlanta's overpass railings now cut out and Tokyo's signs no longer add. Interim: template materials draw
-      after their slot's other meshes instead of interleaved in mesh order; city_window_cutout of the blend slot draws
-      with the opaque slot's; template 8 `doublesided_prop` (cull none only) and the sky slot keep the slot state.
+      e.g. Atlanta's overpass railings now cut out and Tokyo's signs no longer add.
       `.type` models (traffic, trains, fx): a material whose template's single PS2 pass is `alphafunc always` with a
       ps2blend that reduces to Cs (`TemplateStates`, operand fallback as FUN_002AFFE0; `ambient_body` (Cd − Cs)·As + Cs
       with vertex alpha ≤ 1/128) draws in Pass::Opaque, split from the mesh's other materials. **Renderer states
@@ -3037,9 +3040,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `mc3_assets::gs::RenderState` resolves it over the renderer's state into Pass::TypeBlend / TypeBlendNoZ /
       TypeBlendAlways / TypeBlendAlwaysNoZ / TypeCutout / TypeCutoutDepth (the trains' `train_inside` (AFAIL ZB_ONLY,
       cull back), `train_people`, `train_shadow`; the traffic's wheels, shadows and lamp lenses); the train body's
-      diffuse test is AREF 2 (`alpharef 5`), not 5. Interims GU-125. Open: the cars' (vp packs) material states
-      (FUN_002FD4A8's per-car defaults plus each template; carpaint leaves states 1 / 3 / 9 set, R-11), the fx models'
-      draws, the skid trails above, and the city template interleaving)
+      diffuse test is AREF 2 (`alpharef 5`), not 5. Cars (models.md "Material render states"): each material's
+      pack instance list (`CarDefinition.ReadShaderStates`) exported as `extras.mc3.states` and resolved over
+      FUN_002FD4A8's per-car defaults (`RenderState::CARS`; carpaint's leftover states 1 / 3 / 9 change no resolved
+      pass), new passes TypeSource (`aa_trim` / `aa_chrome`), TypeBlendGequal (`lit_textured`, AREF 16 with its
+      FB_ONLY fail) and TypeOpaque; the renderer draws a step's passes as one group in each model's primitive order,
+      so these materials, and the city's class-2 template materials, draw among their model's / slot's other meshes;
+      city_window_cutout gets its own blend-slot and decal-slot passes (the decal slot's ABE 0: Cs); template 8 and the
+      sky slot are exact as the slot. Interims GU-125. Open: the fx models' draws, the skid trails above, and the pass
+      0x20 order)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
       GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported

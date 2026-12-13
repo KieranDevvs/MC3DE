@@ -116,6 +116,11 @@ pub struct Material {
     /// The runtime texture slot the material's template binds (`extras.mc3.slot`, e.g. `__licenseplate__`): the
     /// engine replaces its preview colour with the car's own image (`plate::car_plate`).
     pub slot: Option<String>,
+    /// Cars: the shader instances' first-pass render states (`extras.mc3.states`, `gs::RenderState`).
+    pub states: Vec<(u8, u32)>,
+    /// The pass its states resolve to over the drawing renderer's (`Scene::resolve_material_states`); the renderer
+    /// draws the material's primitives of a `Pass::Default` instance there.
+    pub pass: Option<Pass>,
 }
 
 #[derive(Clone, Debug)]
@@ -208,6 +213,18 @@ pub enum Pass {
     TypeCutout,
     /// As `TypeCutout` with back faces culled and failing texels writing depth only (AFAIL ZB_ONLY: `train_inside`).
     TypeCutoutDepth,
+    /// Blend Cs (or blending off), texels with As = 0 discarded, z write (`aa_trim`, `aa_chrome`).
+    TypeSource,
+    /// Cs with alpha test ALWAYS (`black_matte`, `chrome`, …): the opaque pipeline, drawn in the model's material
+    /// order with its other materials.
+    TypeOpaque,
+    /// city_window_cutout in the blend slot (`TemplateCutout`'s states, drawn among the blend slot's meshes).
+    TemplateCutoutBlend,
+    /// city_window_cutout in the decal slot: alphablend 0 (the slot's), Cs; depth written where As < 125 / 128.
+    TemplateCutoutDecal,
+    /// Normal blend, alpha test GEQUAL 16 / 128 (`alpharef 32`); failing texels blend without depth (AFAIL FB_ONLY:
+    /// `lit_textured`).
+    TypeBlendGequal,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -552,7 +569,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -584,6 +601,16 @@ impl Scene {
     }
 }
 
+impl Scene {
+    /// Resolves every material's `states` over `base` (the drawing renderer's state, `gs::RenderState`) into its
+    /// `pass` (R-08).
+    pub fn resolve_material_states(&mut self, base: gs::RenderState) {
+        for m in &mut self.materials {
+            m.pass = (!m.states.is_empty()).then(|| base.with(&m.states).pass()).flatten();
+        }
+    }
+}
+
 fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
     let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     if let Some(mesh) = node.mesh() {
@@ -609,6 +636,8 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "templatedecalblend" => Pass::TemplateDecalBlend,
                 "templateblend" => Pass::TemplateBlend,
                 "templatecutout" => Pass::TemplateCutout,
+                "templatecutoutblend" => Pass::TemplateCutoutBlend,
+                "templatecutoutdecal" => Pass::TemplateCutoutDecal,
                 _ => Pass::Default,
             })
             .unwrap_or_default();
@@ -646,9 +675,11 @@ fn material(m: gltf::Material) -> Result<Material> {
     let mut layer = Layer::None;
     let mut uv_scroll = [0.0; 2];
     let mut slot = None;
+    let mut states = Vec::new();
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         slot = v["mc3"]["slot"].as_str().map(str::to_owned);
+        states = v["mc3"]["states"].as_array().map(|a| a.iter().filter_map(|p| Some((p[0].as_u64()? as u8, p[1].as_u64()? as u32))).collect()).unwrap_or_default();
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
         } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "rig") {
@@ -692,7 +723,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             };
         }
     }
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot })
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot, states, pass: None })
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
@@ -715,7 +746,7 @@ mod data_tests {
 
     #[test]
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
-        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None };
+        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
         let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None, states: vec![] };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };

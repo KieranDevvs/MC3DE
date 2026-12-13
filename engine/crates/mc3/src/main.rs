@@ -2682,7 +2682,9 @@ impl Game {
         if let (Some(collision), Some(car_path)) = (&args.collision, &args.car) {
             // "flat": a large ground plane for physics tests (development aid, not game content).
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
-            let car_scene = Scene::load(car_path)?;
+            let mut car_scene = Scene::load(car_path)?;
+            // R-08: the car draw FUN_002FD4A8 copies the state defaults before each car's materials.
+            car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
             let shift = car_scene.spawn_shift;
             let garage = args.garage.then(|| garage_view(game.tune_dir.as_deref(), &game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default(), &sound::vp_name(car_path), args.garage_view)).flatten();
             let (x, ground, z, heading, up) = match args.spawn.filter(|_| garage.is_none()) {
@@ -3067,6 +3069,7 @@ impl Game {
                         log::warn!("opponent {vp}: no model at {}", glb.display());
                         continue;
                     };
+                    scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
                     let heading = (-o.direction.x).atan2(-o.direction.z);
                     let start = mc3_assets::reset::ResetPoint { position: o.position, heading, name: String::new() };
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
@@ -4228,7 +4231,8 @@ impl Game {
             self.props = None;
             self.race_props = None;
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
-            let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
+            let mut car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
+            car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1))?;
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             car.hill_cam = Some(self.hill_cam);

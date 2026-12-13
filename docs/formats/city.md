@@ -344,9 +344,14 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   the opaque / additive slots they blend normally with texels at alpha ≤ 22 / 128 discarded (z write per slot),
   in the decal slot 6 / 7 alpha-test without blending and 5 blends, and in the blend slot the pass / fail pair
   uses AREF 22. Template 3 `city_window_cutout`: ps2blend Cd Cs As Cs ((Cd − Cs)·As + Cs), alpharef 250
-  (AREF 125), LESS, failalpha RGB only (every texel draws colour, only those below 125 write depth). Counts per
-  slot: the exporter's "class-2 template materials by slot" warning (Tokyo: 4,518 hdr_object parts in the additive
-  slot).
+  (AREF 125), LESS, failalpha RGB only (every texel draws colour, only those below 125 write depth); it sets no
+  alphablend, so in the decal slot (ABE 0; Detroit 1 part, San Diego 3) it writes Cs (Pass::TemplateCutoutDecal), and
+  in the blend slot it draws among that slot's meshes (Pass::TemplateCutoutBlend). Template 8 `doublesided_prop`
+  (Tokyo: 26 blend-slot parts, 2 opaque) sets only cull none, which every slot already has (the defaults' cull 0), so it
+  draws as the slot; no sky mesh has a template material in any of the four cities. The template materials draw among
+  their slot's meshes in mesh order (the renderer draws a slot's passes as one group, per model in primitive order).
+  Counts per slot: the exporter's "class-2 template materials by slot" warning (Tokyo: 4,518 hdr_object parts in the
+  additive slot).
 - `tune/<city>_<time>_<weather>.gma` (36 + 4 `_garage`, 768 bytes): three 256-byte ramps (R, G, B; e.g. sd dusk
   clear starts 0, 0, 1, 2, 3, 5 … and ends at 255): per-variant gamma / colour lookup tables. The executable
   contains no `gma` string at all, so the PS2 game never reads them (likely for another platform's build).

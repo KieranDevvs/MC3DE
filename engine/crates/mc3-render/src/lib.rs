@@ -210,6 +210,9 @@ struct GpuModel {
     /// Buffer slot -> scene instance index (instances are sorted by mesh for batching).
     order: Vec<usize>,
     batches: Vec<Batch>,
+    /// The batches in model order (primitive = mesh then material, then first instance), the draw order within a
+    /// step's pass group.
+    ordered: Vec<usize>,
     visible: bool,
     /// A car: its instances take the frame's dent table of this slot.
     dent: Option<u8>,
@@ -269,6 +272,9 @@ struct Pipelines {
     template_fail: wgpu::RenderPipeline,
     cutout_pass: wgpu::RenderPipeline,
     cutout_fail: wgpu::RenderPipeline,
+    /// city_window_cutout in the decal slot (no blend).
+    cutout_decal_pass: wgpu::RenderPipeline,
+    cutout_decal_fail: wgpu::RenderPipeline,
     /// `.type` material states (mc3_assets::gs, R-08): normal blend without alpha test, with / without z write.
     type_blend_always: wgpu::RenderPipeline,
     type_blend_always_noz: wgpu::RenderPipeline,
@@ -277,6 +283,11 @@ struct Pipelines {
     /// Cs, GREATER 2 / 128, back faces culled; failing texels write depth only (AFAIL ZB_ONLY, `train_inside`).
     type_cutout_culled: wgpu::RenderPipeline,
     type_cutout_depth: wgpu::RenderPipeline,
+    /// Cs, As = 0 dropped, z write (`aa_trim`, `aa_chrome`).
+    type_source: wgpu::RenderPipeline,
+    /// Normal blend, GEQUAL 16 / 128 with depth; failing texels blend without (`lit_textured`, AFAIL FB_ONLY).
+    type_gequal_pass: wgpu::RenderPipeline,
+    type_gequal_fail: wgpu::RenderPipeline,
     /// Dynamic quads (the roadside debris draw, FUN_001CEED0 pass 8): TEST ATE, ATST GREATER, AREF 5, AFAIL
     /// FB_ONLY, ZTST GEQUAL; ZBUF write on; ALPHA 0x44 (normal blend); frame alpha masked. Drawn as a passing
     /// pass (blend + depth) and a failing pass (blend only).
@@ -580,10 +591,15 @@ impl Renderer {
             // city_window_cutout: (Cd − Cs)·As + Cs = Cs·(1 − As) + Cd·As.
             cutout_pass: make("cutout-pass", "fs_cutout_pass", Some(inverse), true),
             cutout_fail: make("cutout-fail", "fs_cutout_fail", Some(inverse), false),
+            cutout_decal_pass: make("cutout-decal-pass", "fs_cutout_pass", None, true),
+            cutout_decal_fail: make("cutout-decal-fail", "fs_cutout_fail", None, false),
             type_blend_always: make("type-blend-always", "fs_blend_always", Some(normal), true),
             type_blend_always_noz: make("type-blend-always-noz", "fs_blend_always", Some(normal), false),
             type_cutout: make("type-cutout", "fs_type_cutout", None, true),
             type_cutout_culled: make_full("type-cutout-culled", "vs_main", "fs_type_cutout", None, true, Some(wgpu::Face::Back), wgpu::ColorWrites::ALL),
+            type_source: make("type-source", "fs_type_source", None, true),
+            type_gequal_pass: make("type-gequal-pass", "fs_type_gequal_pass", Some(normal), true),
+            type_gequal_fail: make("type-gequal-fail", "fs_type_gequal_fail", Some(normal), false),
             type_cutout_depth: make_full("type-cutout-depth", "vs_main", "fs_type_cutout_fail", None, true, Some(wgpu::Face::Back), wgpu::ColorWrites::empty()),
             // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
             // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
@@ -960,12 +976,16 @@ impl Renderer {
                 // `ambient_body` (Layer::BaseColor) in an opaque node blends by its base colour's alpha (GU-115).
                 let pass = match pass {
                     Pass::Opaque if scene.materials.get(primitives[primitive].material).is_some_and(|m| m.layer == Layer::BaseColor) => Pass::BaseColor,
+                    // R-08: a material whose render states resolved to a pass (cars, `Scene::resolve_material_states`).
+                    Pass::Default => scene.materials.get(primitives[primitive].material).and_then(|m| m.pass).unwrap_or(Pass::Default),
                     p => p,
                 };
                 batches.push(Batch { primitive, pass, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
         }
+        let mut ordered: Vec<usize> = (0..batches.len()).collect();
+        ordered.sort_by_key(|&b| (batches[b].primitive, batches[b].instances.start));
         let matrices: Vec<[f32; 21]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None)).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
@@ -983,6 +1003,7 @@ impl Renderer {
             mesh_primitives,
             instance_buffer,
             order,
+            ordered,
             batches,
             visible: true,
             dent: None,
@@ -1332,105 +1353,139 @@ impl Renderer {
         let p = &self.pipelines;
         // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
         // models (default state) after the opaque pass.
-        let steps: [(Pass, &wgpu::RenderPipeline); 34] = [
-            (Pass::Sky, &p.sky),
-            (Pass::Opaque, &p.opaque),
-            (Pass::BaseColor, &p.base_color),
-            // Class-2 template materials of the opaque slot (and city_window_cutout of the opaque / blend slots).
-            (Pass::TemplateOpaque, &p.template_blend_z),
-            (Pass::TemplateCutout, &p.cutout_pass),
-            (Pass::TemplateCutout, &p.cutout_fail),
+        // Steps in the game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
+        // models (default state) after the opaque pass. A step is a group of passes drawn together: per model, its
+        // batches of the group's passes in model order (mesh, then material: `GpuModel::ordered`), each with its
+        // pass's pipelines (two for the GS's per-pixel pass / fail pairs), so a material's own state applies where
+        // the game draws it among the slot's other meshes (R-08).
+        fn one<'p>(pass: Pass, pipelines: &[&'p wgpu::RenderPipeline]) -> Vec<(Pass, Vec<&'p wgpu::RenderPipeline>)> {
+            vec![(pass, pipelines.to_vec())]
+        }
+        let steps: Vec<Vec<(Pass, Vec<&wgpu::RenderPipeline>)>> = vec![
+            one(Pass::Sky, &[&p.sky]),
+            // The city's opaque slot: class-2 template materials and city_window_cutout among the slot's meshes.
+            vec![
+                (Pass::Opaque, vec![&p.opaque]),
+                (Pass::TemplateOpaque, vec![&p.template_blend_z]),
+                (Pass::TemplateCutout, vec![&p.cutout_pass, &p.cutout_fail]),
+            ],
+            one(Pass::BaseColor, &[&p.base_color]),
             // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
-            (Pass::Water, &p.prop_default),
-            (Pass::Train, &p.train_pass),
-            (Pass::Default, &p.blend_pass),
-            // `.type` materials by their resolved states (mc3_assets::gs), drawn where their models' default pass
-            // is (GU-125).
-            (Pass::TypeBlend, &p.translucent),
-            (Pass::TypeBlendNoZ, &p.card_pass),
-            (Pass::TypeBlendAlways, &p.type_blend_always),
-            (Pass::TypeBlendAlwaysNoZ, &p.type_blend_always_noz),
-            (Pass::TypeCutout, &p.type_cutout),
-            (Pass::TypeCutoutDepth, &p.type_cutout_culled),
-            (Pass::TypeCutoutDepth, &p.type_cutout_depth),
+            one(Pass::Water, &[&p.prop_default]),
+            one(Pass::Train, &[&p.train_pass]),
+            // The non-city models' materials: the default pass and the `.type` / car materials by their resolved
+            // states (mc3_assets::gs), in model order.
+            vec![
+                (Pass::Default, vec![&p.blend_pass]),
+                (Pass::TypeOpaque, vec![&p.opaque]),
+                (Pass::TypeBlend, vec![&p.translucent]),
+                (Pass::TypeBlendNoZ, vec![&p.card_pass]),
+                (Pass::TypeBlendAlways, vec![&p.type_blend_always]),
+                (Pass::TypeBlendAlwaysNoZ, vec![&p.type_blend_always_noz]),
+                (Pass::TypeCutout, vec![&p.type_cutout]),
+                (Pass::TypeCutoutDepth, vec![&p.type_cutout_culled, &p.type_cutout_depth]),
+                (Pass::TypeSource, vec![&p.type_source]),
+                (Pass::TypeBlendGequal, vec![&p.type_gequal_pass, &p.type_gequal_fail]),
+            ],
             // Game pass 0x20 (flagless props) before 0x40 (props with `alpha`).
-            (Pass::PropDefault, &p.prop_default),
-            (Pass::Prop, &p.prop_pass),
-            (Pass::Card, &p.card_pass),
+            one(Pass::PropDefault, &[&p.prop_default]),
+            one(Pass::Prop, &[&p.prop_pass]),
+            one(Pass::Card, &[&p.card_pass]),
             // The additive slot (0x4): road reflectors overwrite, the rest add.
-            (Pass::Overwrite, &p.overwrite),
-            (Pass::Additive, &p.additive),
-            (Pass::AdditiveCulled, &p.additive_culled),
-            (Pass::TemplateAdditive, &p.template_blend_noz),
-            (Pass::Decal, &p.opaque),
-            (Pass::TemplateDecal, &p.template_test_z),
-            (Pass::TemplateDecalBlend, &p.template_blend_z),
-            (Pass::Blend, &p.city_blend_pass),
-            (Pass::Blend, &p.city_blend_fail),
-            (Pass::TemplateBlend, &p.template_blend_z),
-            (Pass::TemplateBlend, &p.template_fail),
-            (Pass::Translucent, &p.translucent),
+            vec![
+                (Pass::Overwrite, vec![&p.overwrite]),
+                (Pass::Additive, vec![&p.additive]),
+                (Pass::AdditiveCulled, vec![&p.additive_culled]),
+                (Pass::TemplateAdditive, vec![&p.template_blend_noz]),
+            ],
+            vec![
+                (Pass::Decal, vec![&p.opaque]),
+                (Pass::TemplateDecal, vec![&p.template_test_z]),
+                (Pass::TemplateDecalBlend, vec![&p.template_blend_z]),
+                (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),
+            ],
+            vec![
+                (Pass::Blend, vec![&p.city_blend_pass, &p.city_blend_fail]),
+                (Pass::TemplateBlend, vec![&p.template_blend_z, &p.template_fail]),
+                (Pass::TemplateCutoutBlend, vec![&p.cutout_pass, &p.cutout_fail]),
+            ],
+            one(Pass::Translucent, &[&p.translucent]),
             // The race's draw (vt+0xA8 from the player draw): the pickups' model.
-            (Pass::Unfogged, &p.unfogged),
+            one(Pass::Unfogged, &[&p.unfogged]),
             // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).
-            (Pass::Icon, &p.icon),
-            (Pass::IconAlways, &p.icon_always),
+            one(Pass::Icon, &[&p.icon]),
+            one(Pass::IconAlways, &[&p.icon_always]),
         ];
         // Stealth's cloak: the cars are drawn after the non-city models' step; a cloaked car copies the view so far
         // (FUN_002FD818's FUN_0052AFB0 sprite into `__metalflake__`), so the scene pass ends there and resumes after
         // the copy.
         let cloaked = self.models.iter().any(|m| m.visible && !m.overlay && m.cloak);
-        let split = if cloaked { steps.iter().position(|s| s.0 == Pass::Default).map_or(steps.len(), |i| i + 1) } else { steps.len() };
+        let split = if cloaked { steps.iter().position(|s| s.iter().any(|g| g.0 == Pass::Default)).map_or(steps.len(), |i| i + 1) } else { steps.len() };
         // Frustum culling (R-06): a batch whose instances' world box is outside the view is skipped. The sky hat
         // is drawn with its own matrix and never culled.
         let planes = frustum_planes(&frame.view_proj);
         let mut drawn = 0;
-        let draw_steps = |pass: &mut wgpu::RenderPass, steps: &[(Pass, &wgpu::RenderPipeline)], drawn: &mut usize| {
-            for &(step, pipeline) in steps {
-                pass.set_pipeline(pipeline);
+        let draw_steps = |pass: &mut wgpu::RenderPass<'_>, steps: &[Vec<(Pass, Vec<&wgpu::RenderPipeline>)>], drawn: &mut usize| {
+            let mut current: Option<*const wgpu::RenderPipeline> = None;
+            for group in steps {
                 for model in self.models.iter().filter(|m| m.visible && !m.overlay && !m.cloak) {
-                    pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
                     // R-06: the view's draw mask (the city's visibility lists).
                     let mask = model.masks.get(view).and_then(|m| m.as_deref());
                     let on = |slot: u32| mask.is_none_or(|m| m[slot as usize]);
-                    for batch in model.batches.iter().filter(|b| b.pass == step && (step == Pass::Sky || box_in_frustum(&planes, b.bounds.get()))) {
+                    let mut bound = false;
+                    for &bi in &model.ordered {
+                        let batch = &model.batches[bi];
+                        let Some((step, pipelines)) = group.iter().find(|g| g.0 == batch.pass) else { continue };
+                        if *step != Pass::Sky && !box_in_frustum(&planes, batch.bounds.get()) {
+                            continue;
+                        }
                         if mask.is_some() && !(batch.instances.start..batch.instances.end).any(on) {
                             continue;
                         }
-                        *drawn += 1;
+                        if !bound {
+                            pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+                            bound = true;
+                        }
                         let prim = &model.primitives[batch.primitive];
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                         let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref());
-                        if thumb.is_none() && mask.is_none() {
-                            pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
-                            pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
-                            continue;
-                        }
-                        // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs of
-                        // drawn instances in the same state share a draw.
-                        let state = |slot: u32| {
-                            let Some(thumb) = thumb else { return 0 };
-                            let level = model.spheres.get(slot as usize).copied().flatten().map_or(0, |s| {
-                                draw_level((s.truncate() - frame.camera_pos).length() - s.w)
-                            });
-                            (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
-                        };
-                        let mut start = batch.instances.start;
-                        while start < batch.instances.end {
-                            if !on(start) {
-                                start += 1;
+                        for &pipeline in pipelines {
+                            *drawn += 1;
+                            if current != Some(pipeline as *const _) {
+                                pass.set_pipeline(pipeline);
+                                current = Some(pipeline as *const _);
+                            }
+                            if thumb.is_none() && mask.is_none() {
+                                pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                                pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
                                 continue;
                             }
-                            let s = state(start);
-                            let mut end = start + 1;
-                            while end < batch.instances.end && on(end) && state(end) == s {
-                                end += 1;
+                            // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs
+                            // of drawn instances in the same state share a draw.
+                            let state = |slot: u32| {
+                                let Some(thumb) = thumb else { return 0 };
+                                let level = model.spheres.get(slot as usize).copied().flatten().map_or(0, |s| {
+                                    draw_level((s.truncate() - frame.camera_pos).length() - s.w)
+                                });
+                                (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
+                            };
+                            let mut start = batch.instances.start;
+                            while start < batch.instances.end {
+                                if !on(start) {
+                                    start += 1;
+                                    continue;
+                                }
+                                let s = state(start);
+                                let mut end = start + 1;
+                                while end < batch.instances.end && on(end) && state(end) == s {
+                                    end += 1;
+                                }
+                                let group = thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref());
+                                pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
+                                pass.draw_indexed(0..prim.index_count, 0, start..end);
+                                start = end;
                             }
-                            let group = thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref());
-                            pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
-                            pass.draw_indexed(0..prim.index_count, 0, start..end);
-                            start = end;
                         }
                     }
                 }

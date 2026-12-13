@@ -211,6 +211,38 @@ fn fs_type_cutout_fail(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_type_source(in: VertexOut) -> @location(0) vec4<f32> {
+    // Cs (blending off, `aa_trim` / `aa_chrome`) over the defaults' alpha test NOTEQUAL 0.
+    let c = shade(in);
+    if (c.a <= 0.0) {
+        discard;
+    }
+    return fogged(in, vec4<f32>(c.rgb, 1.0));
+}
+
+// `lit_textured`: alphafunc greaterequal, alpharef 32 → AREF 16 of 128, failalpha rgbaonly. The GS compares 8-bit
+// alpha, so As is taken in whole PS2 units.
+const TYPE_GEQUAL_REF: f32 = 16.0;
+
+@fragment
+fn fs_type_gequal_pass(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (round(c.a * 128.0) < TYPE_GEQUAL_REF) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
+fn fs_type_gequal_fail(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (round(c.a * 128.0) >= TYPE_GEQUAL_REF) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
 fn fs_additive(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0x4: ALPHA 0x48 = Cs * As + Cd (pipeline blend SrcAlpha, One), alpha test ALWAYS. FUN_00256268 sets
     // PRMODE FGE for every city pass, and the GS fogs the source colour towards FOGCOL before blending.

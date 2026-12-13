@@ -173,6 +173,12 @@ public static class GltfExporter
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "carpaint" } };
+            // Cars: the shader instances' first-pass render states as [id, value] pairs (R-08).
+            if (key is not null && model.MaterialStates.TryGetValue(key, out var mst))
+            {
+                if (mat["extras"]?["mc3"] is not JsonObject stMc3) mat["extras"] = new JsonObject { ["mc3"] = stMc3 = new JsonObject() };
+                stMc3["states"] = new JsonArray(mst.OrderBy(e => e.Key).Select(e => (JsonNode)new JsonArray(e.Key, (uint)e.Value)).ToArray());
+            }
             materials.Add(mat);
             return materialIndex[k] = materials.Count - 1;
         }

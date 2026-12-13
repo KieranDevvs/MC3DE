@@ -118,6 +118,24 @@ depth elsewhere, back faces culled; `train_people` writes Cs where As > 2 / 128 
 write Cs. The exporter writes each single-pass template's first-pass stream as the part's `extras.mc3.states`
 ([id, value] pairs; `TemplateStates.States`), splitting a mesh's materials by it.
 
+- **Cars** (vp packs; the car renderer, slot 10, mask 0x594, begin FUN_003071F8): FUN_002FD4A8 copies the defaults
+  before each car (then the dent FUN_002FD2E8, the light rig, the fog FUN_00257D78 and the model draw FUN_003033E8).
+  Each material is a pack shader instance whose first-pass list (instance +8, `CarDefinition.ReadShaderStates`) is
+  its template's compiled stream; the exporter writes it per material (`Model.MaterialStates`, the material's
+  `extras.mc3.states`, ids 0, 3, 4, 5, 7, 9, 11, 12) when every instance behind the material key has the same list
+  and a single-pass template, and the engine resolves it over `RenderState::CARS` (the defaults;
+  `Scene::resolve_material_states`). Carpaint (R-11) replays `01 01 03 00 09 07` (lighting dir, blend set 0,
+  colorwrite rgb) without restoring them; over the defaults that changes no resolved pass (blend set 0 is the
+  defaults', frame alpha is not drawn), so the materials after it resolve the same (`carpaint_leftovers_change_no_pass`).
+  The 350Z: `lit_textured` (normal, GEQUAL 32 → AREF 16, failalpha rgbaonly) blends with depth where As ≥ 16 / 128
+  and without elsewhere; `aa_trim` / `aa_chrome` (alphablend 0 over NOTEQUAL 0) write Cs and drop As = 0;
+  `black_matte`, `chrome`, `carbon_fiber` (`ps2blend 0 0 As Cs`, ALWAYS) write Cs; `car_window`, `car_decal`,
+  `emissive_*` blend every texel with depth; `licenseplate` blends and drops As = 0. Multi-pass templates
+  (`colored_glass`, `masked_chrome`, `default_shiny`, …) keep the model's default pass.
+- **Order**: each material draws where its model draws it, among the model's other materials (the renderer's pass
+  groups: a model's batches of every pass of the group in primitive order, each with its own pipeline), not in a
+  separate pass after them.
+
 ## Tools
 
 - `mc3de models game/ASSETS.DAT out/models [--lod high|med|low|vlow]` exports OBJ + MTL + PNG.
