@@ -125,7 +125,11 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   the lightning flash) with **alpha 0** (no alpha byte is packed). The other branch (0x5118A8) clears to
   DAT_0061C4B0, set by FUN_00257A78 from env +0xA0..+0xAC = `refl_bk_color` with alpha (a·255 + 1) >> 1.
 - Sky hat (FUN_0025C1E8): colour mask 0xF and constant colour 0x98 = the caller's colour (the main view passes
-  (1, 1, 1, 1): alpha (255 + 1) >> 1 = 0x80), so the sky writes its texture alpha.
+  (1, 1, 1, 1): alpha (255 + 1) >> 1 = 0x80), so the sky writes its texture alpha. In rainy weather (session
+  DAT_00619B10 +0x8 = 2) it also sets the base colour 0x80 to v | v << 8 | v << 16 | 0x80000000 with
+  v = (int)((FUN_0025BFF8 flash · 0.5 + 0.5) · 255) & 0xFF (the flash is always 0: v = 0x7F), so mem 42's RGB and the
+  sky's colour are 127 / 255 of the clear-weather value (alpha unchanged); this holds for every FUN_0025C1E8 draw
+  (the main view, phase 4's mirrored sky, the car environment map). Port: `mc3_render::sky_base_scale`.
 - Props (begin FUN_0038BE98): 0x84 is not set, so the defaults' 0xF stands and props write As.
 - **Phase 4 rewrites it** (below): after the city's phase 2 every frame alpha ≥ 0x80 becomes the reflection
   target's alpha, so the walls (texel alpha 0x80) carry the mirrored sky's alpha, not 0x80.

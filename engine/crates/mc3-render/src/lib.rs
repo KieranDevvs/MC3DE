@@ -61,11 +61,27 @@ pub struct Frame {
     /// marked `set_after_sun`: only with one view (the call is behind the same player-count test as the glow) and
     /// once `set_sun_texture` gave `fx_hlight_glow`. None: not drawn.
     pub sun: Option<sun::SunDraw>,
+    /// The sky hat's base colour (render state 0x80, mem 42) as a factor on its RGB: [`sky_base_scale`]. Applied to
+    /// every draw of the sky hat (the main view, phase 4's mirrored sky and the car environment map), which all go
+    /// through FUN_0025C1E8.
+    pub sky_base: f32,
+}
+
+/// FUN_0025C1E8 (the sky hat draw): in rainy weather (session DAT_00619B10 +0x8 = 2, the index into "clear",
+/// "cloudy", "rainy" at 0x619B58) it sets the base colour 0x80 to v | v << 8 | v << 16 | 0x80000000 with
+/// v = (int)((flash · 0.5 + 0.5) · 255) & 0xFF, flash = FUN_0025BFF8 (always 0 in the shipped game, GU-08); otherwise
+/// the base stays 0x80FFFFFF. FUN_002AD1D8 makes mem 42 = base × instance (0x98 = 0x80FFFFFF here), RGB × 128 / 255:
+/// so the sky's RGB is scaled by v / 255 against the neutral 0xFF.
+pub fn sky_base_scale(weather: u32, flash: f32) -> f32 {
+    if weather != 2 {
+        return 1.0;
+    }
+    (((flash * 0.5 + 0.5) * 255.0) as i32 & 0xFF) as f32 / 255.0
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sky_base: 1.0 }
     }
 }
 
@@ -2120,7 +2136,8 @@ impl Renderer {
         let uniform = FrameUniform {
             view_proj: frame.view_proj.to_cols_array(),
             sky_view_proj: frame.sky_view_proj.to_cols_array(),
-            camera_pos: frame.camera_pos.extend(1.0).to_array(),
+            // w: the sky hat's base colour factor (vs_sky).
+            camera_pos: frame.camera_pos.extend(frame.sky_base).to_array(),
             fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], 1.0],
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
@@ -3035,6 +3052,19 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
         visibility,
         ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
         count: None,
+    }
+}
+
+#[cfg(test)]
+mod sky_base_tests {
+    use super::sky_base_scale;
+
+    #[test]
+    fn rain_halves_the_sky_hat_base_colour() {
+        assert_eq!(sky_base_scale(0, 0.0), 1.0);
+        assert_eq!(sky_base_scale(1, 0.0), 1.0);
+        assert_eq!(sky_base_scale(2, 0.0), 127.0 / 255.0);
+        assert_eq!(sky_base_scale(2, 1.0), 1.0);
     }
 }
 

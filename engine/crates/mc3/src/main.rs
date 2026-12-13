@@ -702,6 +702,8 @@ struct Environment {
     fb_glow: Option<mc3_render::fbglow::FbGlow>,
     /// The sun's fields of the variant's `.mcglow` (FUN_0024FFB0, R-15).
     sun: Option<mc3_render::sun::Params>,
+    /// The sky hat's base colour factor (FUN_0025C1E8: rainy weather, the lightning flash always 0).
+    sky_base: f32,
 }
 
 /// FUN_0024D778 / FUN_00250870: the variant's `<stem>.mcglow` gives `sm_currentFoggyVal` / `sm_currentBrightVal`; the
@@ -807,6 +809,8 @@ impl Environment {
             road: (par.f32("m_roadShiniess", 0.0), par.f32("m_reflectionWidthMod", 0.0), par.f32("m_reflectionHeightMod", 0.0)),
             lamps: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().map(|t| glow::LampTune::from_tune(&t)),
             sun: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().and_then(|t| glow::sun_params(&t)),
+            // The weather index (session +0x8: clear 0, cloudy 1, rainy 2) is the variant name's last word.
+            sky_base: mc3_render::sky_base_scale(if stem.ends_with("_rainy") { 2 } else { 0 }, 0.0),
             fb_glow: Tune::load(dir.join("hdr").join(format!("{stem}_hdrparam0.mcfbglowparams")))
                 .ok()
                 .and_then(|t| glow::fb_glow_params(&t))
@@ -8147,6 +8151,7 @@ impl Game {
             frame.fog_end = env.fog_end;
             frame.fog_max = env.fog_max;
             frame.clear_color = env.clear_color;
+            frame.sky_base = env.sky_base;
             frame.color_filter = env.color_filter;
             // Drawn by the renderer only for a single view (FUN_001CD4B0 runs while the session has one local player).
             frame.fb_glow = env.fb_glow;

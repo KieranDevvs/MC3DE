@@ -1004,7 +1004,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         holds the mirrored sky. The walls' frame alpha 0x80 is confirmed: program 0 (0x12F..0x13D) stores the
         colour-table entry × mem 42 in all four channels, mem 42.w is the base colour's alpha unscaled (0x80), every
         Atlanta opaque vertex has table alpha 1.0, and all 3,059 Atlanta / 3,229 Detroit city textures are PSMT8 / PSMT4
-        with TCC 1, TFX modulate and a CT32 CLUT (no TEXA). Not modelled: draws whose colour mask leaves the frame alpha
+        with TCC 1, TFX modulate and a CT32 CLUT (no TEXA); the colour sprite's RGBAQ (0x80808080), the target's clear
+        and the mirrored sky's colour carry no `m_roadShiniess` or other factor (R-16's note), except the rainy sky
+        hat's base colour (ported). Not modelled: draws whose colour mask leaves the frame alpha
         (`colorwrite rgb`: carpaint and the car materials after it, `doublesided`, water passes 2 / 3, `city_specular`
         pass 1, `colorwrite a` passes) still write theirs, and the cars, trains, pedestrians, particles and the other
         layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
@@ -3406,8 +3408,20 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       re-stored for it: the additive slot's lamps, shafts and Tokyo's `hdr_object` signs now reach the frame only
       through the sprite (× the frame alpha, at 256 × 256), and surfaces with frame alpha 0x80 (walls, panes) take the
       mirrored reflection dome in full below the horizon, which brightens the dawn / dusk facades strongly (Tokyo dusk
-      rainy saturates): what the traced chain gives (wall As = texel 0x80 × vertex 0x80); worth a PCSX2 capture when
-      one is possible. Particle fog: already ported under F-35 / GU-27 (`mc3::particlefog`); since 2026-12-13 it is
+      rainy saturated until the sky fix below): what the traced chain gives (wall As = texel 0x80 × vertex 0x80);
+      worth a PCSX2 capture when one is possible. Checked 2026-12-13 for a scale on the added colour: sprite 1's
+      RGBAQ is the constant 0x80FFFFFF on the stack (0x562140..0x562150, FUN_002AE670's tenth argument), which it
+      halves to 0x80808080 (DAT_70000114 ≠ 2): neutral under modulate; `m_roadShiniess` (city manager +0x148) is
+      read only by FUN_00255CD8 (0x255E50, 0x25601C: the car lights' reflection records), not by the sprite, the
+      target's clear (env +0x28E0, 0) or the sky's colour (FUN_00561A50 passes (1, 1, 1, 1): 0x98 = 0x80FFFFFF, base
+      0x80 = 0x80FFFFFF, fog state 0x88 = 0). The one scale found is in the sky draw itself: **FUN_0025C1E8 sets the
+      base colour 0x80 to v·0x010101 | 0x80000000, v = (int)((flash · 0.5 + 0.5) · 255) when the weather (session
+      +0x8; "clear", "cloudy", "rainy" at 0x619B58) is 2**, so a rainy sky hat (main view, phase 4's mirrored sky and
+      the car environment map) is drawn at 127 / 255 in RGB (the flash is always 0, GU-08). Ported
+      (`mc3_render::sky_base_scale`, `Frame::sky_base`, vs_sky); only tokyo_dusk_rainy_fly changed (re-stored: its
+      sky shows its clouds and the walls take the darker mirrored sky instead of saturating). In clear and cloudy
+      variants every link is neutral, so Atlanta dawn's white lower storeys stay as the traced result pending a PCSX2
+      capture. Particle fog: already ported under F-35 / GU-27 (`mc3::particlefog`); since 2026-12-13 it is
       drawn only with one local player, as the view draw calls FUN_001D38B0 (0x511C30) behind the +0x50 = 1 test.
       Leads for the rest (2026-12-13, not yet ported): **rain** is drawn by the view draw (FUN_005116C0, view +0x84,
       not in the garage, DAT_00619B00 ≠ 5) through FUN_00564DF0: FUN_00564D18 (the update), then with `m_active`
