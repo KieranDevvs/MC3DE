@@ -83,19 +83,7 @@ public sealed class RiderModel
         int skeleton = Ptr(slot, obj + 0x68);
         int boneCount = (int)U32(slot, skeleton + 0x10);
         int firstBone = Ptr(slot, skeleton + 0x08);
-        var bones = new List<RiderBone>(boneCount);
-        for (int i = 0; i < boneCount; i++)
-        {
-            int r = firstBone + i * 0x44;
-            int nameAt = Ptr(slot, r + 0x0C);
-            string name = CString(slot, nameAt);
-            uint parent = U32(slot, r + 0x1C);
-            int parentIndex = parent == 0 ? -1 : (Ptr(slot, r + 0x1C) - firstBone) / 0x44;
-            byte mirror = slot[r + 0x3C];
-            bones.Add(new RiderBone(BinaryPrimitives.ReadUInt16LittleEndian(slot[(r + 0x38)..]), name, parentIndex,
-                Vec3(slot, r), Vec3(slot, r + 0x20), Vec3(slot, r + 0x2C),
-                BinaryPrimitives.ReadUInt16LittleEndian(slot[(r + 0x10)..]), mirror == 0xFF ? -1 : mirror));
-        }
+        var bones = ReadBones(slot, firstBone, boneCount, (long)stored - obj);
 
         int container = Ptr(slot, obj + 0x10);
         int batchObject = Ptr(slot, container + 0x0C);
@@ -180,6 +168,24 @@ public sealed class RiderModel
     /// Decodes a skinned VIF chain (the riders' and the pedestrians' MSCAL 8 packets). Each packet opens with two
     /// 32-bit header words unpacked to its VU base: as V4-32 in the riders, as S-32 in the pedestrian packs.
     /// </summary>
+    /// <summary>Reads <paramref name="count"/> 0x44-byte bone records at <paramref name="first"/>; stored pointers
+    /// map to offsets as <c>pointer − bias</c>.</summary>
+    internal static List<RiderBone> ReadBones(ReadOnlySpan<byte> s, int first, int count, long bias)
+    {
+        var bones = new List<RiderBone>(count);
+        for (int i = 0; i < count; i++)
+        {
+            int r = first + i * 0x44;
+            string name = CString(s, checked((int)(U32(s, r + 0x0C) - bias)));
+            int parentIndex = U32(s, r + 0x1C) == 0 ? -1 : (checked((int)(U32(s, r + 0x1C) - bias)) - first) / 0x44;
+            byte mirror = s[r + 0x3C];
+            bones.Add(new RiderBone(BinaryPrimitives.ReadUInt16LittleEndian(s[(r + 0x38)..]), name, parentIndex,
+                Vec3(s, r), Vec3(s, r + 0x20), Vec3(s, r + 0x2C),
+                BinaryPrimitives.ReadUInt16LittleEndian(s[(r + 0x10)..]), mirror == 0xFF ? -1 : mirror));
+        }
+        return bones;
+    }
+
     internal static List<RiderPacket> ReadChain(ReadOnlySpan<byte> s, int k, int end)
     {
         var packets = new List<RiderPacket>();

@@ -25,6 +25,37 @@ public class PedModelTests
             var bodies = PedModel.ReadBodies(pck);
             string prefix = city switch { "atlanta" => "ATL", "detroit" => "DET", "sd" => "SAN", _ => "TOK" };
             Assert.Equal(new[] { "mped01", "mped02", "fped01", "fped02" }.Select(n => prefix + n), bodies.Select(b => b.Name));
+            foreach (var body in bodies)
+            {
+                Assert.Equal(22, body.Bones.Count);
+                Assert.Equal(["root", "spine_01", "spine_02", "neck", "head"], body.Bones.Take(5).Select(b => b.Name[^(b.Name.EndsWith("_root") ? 4 : b.Name.Length)..]));
+                Assert.Equal(-1, body.Bones[0].Parent);
+                Assert.Equal(16, body.Looks.Count);
+                foreach (var lod in body.Lods)
+                {
+                    // The batch with the most head (bone 4) vertices takes the face / skin (`a`) texture in every look
+                    // and the largest other batch the clothing (`b`); bare skin elsewhere (San Diego fped01's legs,
+                    // Detroit mped01's hands) is drawn with `a` too.
+                    int Most(Func<RiderVertex, bool> on) => Enumerable.Range(0, lod.Batches.Count)
+                        .MaxBy(bi => lod.Batches[bi].SelectMany(p => p.Vertices).Count(on));
+                    int headBatch = Most(v => v.Bone0 == 4);
+                    int legBatch = Enumerable.Range(0, lod.Batches.Count).Where(bi => bi != headBatch)
+                        .MaxBy(bi => lod.Batches[bi].Sum(p => p.Vertices.Length));
+                    foreach (var look in body.Looks)
+                    {
+                        Assert.True(look[lod.BatchShaders[headBatch]][^6] == 'a', $"{body.Name} head batch {headBatch}: {string.Join("/", look)}");
+                        Assert.True(look[lod.BatchShaders[legBatch]][^6] == 'b', $"{body.Name} clothing batch {legBatch}: {string.Join("/", look)}");
+                    }
+                }
+                for (int k = 0; k < 16; k++)
+                {
+                    var faces = body.Looks[k].Single(n => n[^6] == 'a');
+                    var clothes = body.Looks[k].Single(n => n[^6] == 'b');
+                    bool aFirst = body.Looks[0][0][^6] == 'a';
+                    Assert.Equal(body.Name + "a" + (aFirst ? k / 4 + 1 : k % 4 + 1) + ".tex", faces);
+                    Assert.Equal(body.Name + "b" + (aFirst ? k % 4 + 1 : k / 4 + 1) + ".tex", clothes);
+                }
+            }
             var textures = PedModel.ReadTextures(pck);
             Assert.Equal(32, textures.Count);
             foreach (var body in bodies)

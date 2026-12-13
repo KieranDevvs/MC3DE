@@ -3,7 +3,33 @@ using System.Buffers.Binary;
 namespace MC3DE.Formats.Models;
 
 /// <summary>A pedestrian body (e.g. <c>SANmped01</c>) and its three detail levels, highest first.</summary>
-public sealed record PedBody(string Name, IReadOnlyList<PedModel> Lods);
+/// <param name="Looks">The 16 material sets (LOD group +0x04 count, +0x08 → { type, → slot list, u16 2, u16 2 }):
+/// per set, the texture name each shader takes (slot { type, 0, → texture object or binding }).</param>
+public sealed record PedBody(string Name, IReadOnlyList<PedModel> Lods, IReadOnlyList<RiderBone> Bones,
+    IReadOnlyList<IReadOnlyList<string>> Looks)
+{
+    /// <summary>
+    /// One detail level in one look as a <see cref="RiderModel"/> for <see cref="RiderGltf"/>, each shader taking its
+    /// texture from <see cref="Looks"/> (<paramref name="textures"/> from <see cref="PedModel.ReadTextures"/>).
+    /// </summary>
+    public RiderModel ToRiderModel(int lod, int look, IReadOnlyDictionary<string, Textures.CityTexture> textures)
+    {
+        var set = Looks[look];
+        var model = Lods[lod];
+        var all = model.Batches.SelectMany(b => b).SelectMany(p => p.Vertices).ToList();
+        var centre = all.Aggregate(System.Numerics.Vector3.Zero, (a, v) => a + v.Position) / all.Count;
+        float radius = all.Max(v => (v.Position - centre).Length());
+        return new RiderModel
+        {
+            BoundingSphere = new System.Numerics.Vector4(centre, radius),
+            Bones = Bones,
+            Batches = model.Batches,
+            BatchShaders = model.BatchShaders,
+            Shaders = set.Select(_ => "ped.shadert").ToList(),
+            ShaderTextures = set.Select(n => new RiderTextureRef(textures[n].ObjectOffset, n)).ToList(),
+        };
+    }
+}
 
 /// <summary>
 /// The skinned pedestrian meshes in `resources/city/&lt;city&gt;_peds.pck` (F-21, peds.md). Each mesh container is
@@ -60,7 +86,8 @@ public sealed class PedModel
     /// The pack's bodies with their three detail levels, highest first. The body table is { → list, u16 n, u16 n };
     /// each list entry → { 1, → …, → name (e.g. "SANmped01"), → previous entry }, and the 0x7A0318 object at entry
     /// + 0x28 has +0x0C → a list whose +0x10.. holds three LOD entries { 0x10000, type, → LOD record }; an LOD record
-    /// starts with → the mesh container (then 1, 1, → …, f32 radius).
+    /// starts with → the mesh container (then 1, 1, → …, f32 radius). Entry + 0x38 → the skeleton instance, whose
+    /// +0 → { u16 bone count, u16 3, …, +8 → the 0x44-byte bone records }.
     /// </summary>
     public static IReadOnlyList<PedBody> ReadBodies(byte[] pck)
     {
@@ -77,6 +104,7 @@ public sealed class PedModel
             int end = Array.IndexOf(pck, (byte)0, at, Math.Min(32, pck.Length - at));
             if (end <= at) return null;
             string n = System.Text.Encoding.ASCII.GetString(pck, at, end - at);
+            if (n.EndsWith(".tex")) return n.All(c => char.IsAsciiLetterOrDigit(c) || c == '.') ? n : null;
             return n.Length >= 6 && n[^5..^2] == "ped" && n.All(char.IsAsciiLetterOrDigit) ? n : null;
         }
         for (int t = 0x80; t + 8 <= pck.Length; t += 4)
@@ -100,7 +128,24 @@ public sealed class PedModel
                     if (record >= 0 && models.TryGetValue(Ptr(record), out var m)) lods.Add(m);
                 }
                 if (lods.Count != 3) break;
-                bodies.Add(new PedBody(name, lods));
+                int skeleton = Ptr(entry + 0x38), header = skeleton < 0 ? -1 : Ptr(skeleton);
+                if (header < 0 || Ptr(header + 8) < 0) break;
+                int boneCount = BinaryPrimitives.ReadUInt16LittleEndian(pck.AsSpan(header));
+                int group = Ptr(entry + 0x34), sets = group < 0 ? -1 : Ptr(group + 8);
+                if (sets < 0) break;
+                var looks = new List<IReadOnlyList<string>>();
+                for (int k = 0; k < pck[group + 4]; k++)
+                {
+                    int slots = Ptr(sets + k * 16 + 4);
+                    var names = new List<string>();
+                    for (int j = 0, nj = BinaryPrimitives.ReadUInt16LittleEndian(pck.AsSpan(sets + k * 16 + 8)); j < nj; j++)
+                    {
+                        int target = Ptr(Ptr(slots + j * 4) + 8);
+                        names.Add(Name(Ptr(target + 8)) ?? Name(Ptr(target + 0x78)) ?? "");
+                    }
+                    looks.Add(names);
+                }
+                bodies.Add(new PedBody(name, lods, RiderModel.ReadBones(pck, Ptr(header + 8), boneCount, bias), looks));
             }
             if (bodies.Count == n) return bodies;
         }

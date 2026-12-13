@@ -439,6 +439,33 @@ riders.SetAction(r =>
     }
 });
 
+// mc3de peds <archive> <outdir>: each city's four pedestrian bodies × three LODs as <city>_<body>_lodN.glb (look 0)
+var pedsOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
+var peds = new Command("peds", "Export the pedestrian bodies (resources/city/<city>_peds.pck) as skinned glTF (.glb).") { archiveArg, pedsOut };
+peds.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var dir = r.GetValue(pedsOut)!;
+    dir.Create();
+    foreach (var city in new[] { "atlanta", "detroit", "sd", "tokyo" })
+    {
+        byte[] pck = archive.Read(archive.Entries.First(e => e.Name == $"resources/city/{city}_peds.pck"));
+        var textures = PedModel.ReadTextures(pck);
+        foreach (var body in PedModel.ReadBodies(pck))
+            for (int lod = 0; lod < body.Lods.Count; lod++)
+            {
+                var model = body.ToRiderModel(lod, 0, textures);
+                string name = $"{city}_{body.Name[3..]}_lod{lod}";
+                RiderGltf.Export(model, offset =>
+                {
+                    var t = textures.Values.First(t => t.ObjectOffset == offset);
+                    return (t.Tex0.Width, t.Tex0.Height, MC3DE.Formats.Textures.CityTextures.DecodeRgba(pck, t));
+                }, name, Path.Combine(dir.FullName, name + ".glb"));
+                Console.WriteLine($"{name}: {model.VertexCount} vertices, {model.TriangleCount} triangles, {model.Batches.Count} batches, textures {string.Join(" ", body.Looks[0])}");
+            }
+    }
+});
+
 // mc3de collision <archive> <city> <out.glb>   e.g. atlanta
 var cityNameArg = new Argument<string>("city") { Description = "City name: atlanta, detroit, sd, tokyo." };
 var collision = new Command("collision", "Export a city's collision mesh (<city>_bnd.pck) as glTF for the engine.") { archiveArg, cityNameArg, glbArg };
@@ -1002,6 +1029,7 @@ setup.SetAction(r =>
     }
     // Bike riders (F-19): the 70 skinned rider models (rider.ppf slots, bind pose, per-shader textures) as riders/rider_NN.glb.
     rc |= Step("riders", Path.Combine(outDir.FullName, "riders"), "riders", assetsDat, Path.Combine(outDir.FullName, "riders"));
+    rc |= Step("peds", Path.Combine(outDir.FullName, "peds"), "peds", assetsDat, Path.Combine(outDir.FullName, "peds"));
     Console.WriteLine($"Exports took {sw.Elapsed.TotalSeconds:N0} s.");
     Console.WriteLine(rc == 0 ? $"Setup complete: run the engine with {Path.Combine(outDir.FullName, "atlanta_midnight_clear.glb")}" : "Setup finished with errors (see above).");
     return rc;
@@ -1046,7 +1074,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, riders, collision, propPhysics, racePropPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, riders, peds, collision, propPhysics, racePropPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 

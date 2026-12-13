@@ -41,7 +41,9 @@ entry } named `<CTY>mped01`, `mped02`, `fped01`, `fped02` (CTY = ATL / DET / SAN
 entry + 0x28 has +0x0C → a list whose +0x10.. holds three LOD entries { 0x10000, type, → LOD record }, and an LOD
 record starts with → the mesh container (then 1, 1, → …, f32 radius). In every city the bodies own the 12 meshes in
 file order (mped01 = meshes 0..2, …, fped02 = 9..11), highest detail first. Each entry is preceded by a u16 table of
-22 bone indices and its texture names (`SANmped02b1.tex`); the skeleton binding is still to read.
+22 bone indices and its texture names (`SANmped02b1.tex`); the skeleton: type +0x38 → the skeleton instance, +0 → { u16 22, u16 3, …, +8 → the
+0x44-byte bone records } (`PedBody.Bones`). `mc3de peds <ASSETS.DAT> <dir>` writes every body × LOD as skinned glTF
+in bind pose with look 0's textures (`<city>_<body>_lodN.glb`, via `PedBody.ToRiderModel` and `RiderGltf`).
 
 Textures (`PedModel.ReadTextures`): each body has eight, `<CTY><body>a1..a4.tex` and `b1..b4.tex`, 32 per city.
 They are city texture objects (CityTextures layout, resident levels) whose type word is 0x793638 (0x7A1C20 in
@@ -56,8 +58,11 @@ the 0x1A0-byte objects of type 0x7A0258 (file 0x45E60 + 0x1A0·k, k = 12, 14, 16
 order a1, a1, a1, b1, (a2 b2), (a2 b3), (a2 b4), b1, (a3 b2), (a3 b3), (a3 b4), b1, (a4 b2), (a4 b3), (a4 b4) —
 consistent with a 4 × 4 grid of a / b variants, though that is not proven; mped02's bindings are referenced from
 differently laid-out structures (e.g. file 0x546F8). So the 0x1A0 objects may be per-variant materials rather than
-pedestrians (the "instance" reading of +0x60 below is unconfirmed). By content batch 0 takes an `a` (face) texture and
-batch 1 a `b` (clothing) one; the variant is picked by index (no texture-name format string exists), by the look
+pedestrians (the "instance" reading of +0x60 below is unconfirmed). The textures per batch come from the body's LOD group (type
++0x34): +0x04 u8 16 sets, +0x08 → 16 × { type 0x7932D0, → slot list, u16 2, u16 2 }, each slot { type 0x793210, 0,
+→ texture object or binding }, one per shader: set k = (`a`(k/4+1), `b`(k%4+1)), or `b` first in Atlanta mped02
+and Detroit fped02, whose head batch is shader 1; the head batch always takes `a` (`PedBody.Looks`). Extra small
+batches of bare skin (Detroit mped01's hands, San Diego fped01's legs) take `a` too; the variant is picked by index (no texture-name format string exists), by the look
 counter below (GU-116 for the mapping).
 
 Spawning and the look (2026-12-13). The spawner FUN_00469750 walks its spawn points and for each one that may
