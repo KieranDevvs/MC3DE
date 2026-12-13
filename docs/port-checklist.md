@@ -2456,7 +2456,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the rim, +0xD0 the brake), the same four flags for every wheel: kind 21 (arg 12, set = the camera outside the
       volume) binds the brake +0xD0 and draws it (FUN_003B23C8) for draws not of type 3, else the tyre +0xC4; kind 20 (arg 11) turns a draw type 1 into 3 and skips the GS state change at
       DAT_70000060 / DAT_7000010C bit 0; kinds 18 / 19 (args 9 / 10) gate the wheel loop's two sides (vehicle-setup.md: model +0x3824 the
-      left wheel records, +0x3844 the right). Open: the exact per-side rule at 0x305378.. and what draw types 1 / 3
+      left wheel records, +0x3844 the right). Side 0's wheel records (+0x3844 + 4 · side) draw only when kind 18's
+      flag is set (the camera outside that volume), side 1's only when kind 19's is. Open: what draw types 1 / 3
       are,
       the export of the volumes, and the engine side.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
