@@ -30,6 +30,14 @@ public class PackClipTests
         var order = Suffixes("vp_ducati_999r_04_g.pck", ducati).ToList();
         foreach (var (name, clips) in packs) Assert.Equal(order, Suffixes(name, clips));
 
+        // The vehicle's clip table: requests 0..16 are the first 17 clips; states follow (eject → fly → loop chains).
+        var table = PackClip.ReadTable(assets.Read(assets.Entries.First(e => e.Name.EndsWith("vp_ducati_999r_04_g.pck"))));
+        Assert.Equal(Enumerable.Range(0, 17), table.Take(17));
+        Assert.Equal([17, 18, 19, 20, 21, 22, 23, -1, -1, -1, 25, 24, 26, 27, 28, 29, 30, 31, -1, -1, -1, 32, 33, 34, 35, 36,
+            -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 37, 38, 39, 40, 41], table.Skip(17));
+        Assert.All(packs, p => Assert.Equal(table,
+            PackClip.ReadTable(assets.Read(assets.Entries.First(e => e.Name == p.Name)))));
+
         var sit = ducati[18];
         Assert.Equal("vp_ducati_999r_04_idle_sit", sit.Name);
         Assert.Equal((60, 105, 38), (sit.Frames, sit.Channels, sit.Tracks));

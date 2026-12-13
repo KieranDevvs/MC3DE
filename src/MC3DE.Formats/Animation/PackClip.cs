@@ -30,6 +30,33 @@ public sealed record PackClip(string Name, int Offset, int Frames, int Channels,
         return clips;
     }
 
+    /// <summary>
+    /// The vehicle's clip table (class tag 0x7A1CD8, at pack root +0x4C; the rider reads it as (rider +0xA0)): 17 request
+    /// clips (FUN_002E5B90, table +4 + 4·request) then 41 state clips (FUN_002E5BA8, table +0x48 + 4·state). Each entry
+    /// is an index into <see cref="ReadAll"/>'s list, or −1 where the slot is empty (states 7..9, 18..20 — streamed — and
+    /// 26..35). Empty when the pack has no table.
+    /// </summary>
+    public static int[] ReadTable(byte[] pck)
+    {
+        if (pck.Length < 0xD0) return [];
+        uint stored = U32(pck, 0);
+        uint table = U32(pck, 0x80 + 0x4C);
+        if (table == 0 || !Points(pck, 0x80 + 0x4C)) return [];
+        int t = checked((int)((long)table - stored + 0x80));
+        if (U32(pck, t) != TableTag) return [];
+        var clips = ReadAll(pck).Select((c, i) => (c.Offset, i)).ToDictionary(x => x.Offset, x => x.i);
+        var entries = new int[TableEntries];
+        for (int i = 0; i < entries.Length; i++)
+        {
+            uint p = U32(pck, t + 4 + 4 * i);
+            entries[i] = p == 0 ? -1 : clips[checked((int)((long)p - stored + 0x80))];
+        }
+        return entries;
+    }
+
+    public const uint TableTag = 0x7A1CD8;
+    public const int RequestClips = 17, StateClips = 41, TableEntries = RequestClips + StateClips;
+
     /// <summary>The clip object at file offset <paramref name="offset"/>.</summary>
     public static PackClip Read(byte[] pck, int offset)
     {
