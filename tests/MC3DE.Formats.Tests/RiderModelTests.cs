@@ -25,6 +25,13 @@ public class RiderModelTests
         Assert.Equal(1790, first.TriangleCount);
         Assert.Equal(34, first.BoneCount);
         Assert.Equal(0.937f, first.BoundingSphere.W, 3);
+        Assert.Equal(["root", "spine_01", "spine_02", "spine_03", "neck", "head", "visor"], first.Bones.Take(7).Select(b => b.Name));
+        Assert.Equal("toe_r", first.Bones[33].Name);
+        Assert.Equal(3, first.Bones[9].Parent);           // clavicle_l under spine_03
+        Assert.Equal(16, first.Bones[9].Mirror);          // ↔ clavicle_r
+        Assert.Equal(25, first.Bones[26].Parent);         // hip_l under pelvis
+        // 3 root translations + 3 rotations per bone = the rider animations' 105 channels (anim.md).
+        Assert.Equal(105, 3 + 3 * first.BoneCount);
 
         int vertices = 0, triangles = 0;
         for (int slot = 0; slot < 70; slot++)
@@ -32,6 +39,13 @@ public class RiderModelTests
             var model = RiderModel.Read(pack.Slot(slot), blocks[slot]);
             vertices += model.VertexCount;
             triangles += model.TriangleCount;
+            foreach (var bone in model.Bones)
+            {
+                // The stored bind position is the parent's plus the local offset; no bind rotations.
+                Assert.Equal(Vector3.Zero, bone.Euler);
+                var expect = bone.Parent < 0 ? bone.Offset : model.Bones[bone.Parent].BindPosition + bone.Offset;
+                Assert.True(Vector3.Distance(expect, bone.BindPosition) < 1e-4f, $"slot {slot} bone {bone.Name}");
+            }
             var centre = new Vector3(model.BoundingSphere.X, model.BoundingSphere.Y, model.BoundingSphere.Z);
             foreach (var packet in model.Batches.SelectMany(b => b))
             {

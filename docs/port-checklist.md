@@ -1776,8 +1776,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       and 0x4500 bytes of textures; the model block at +0x4500 = { stored address 0x682D830, …, +0x0C size 0xDA00 },
       its object at +0x4520 (tag 0x7AA728): +0x04 1, +0x08 → +0x5080 the shader list { tag 0x7A2440, → 5 pointers,
       5 / 5 } (instances tagged 0x7AB470), +0x10 → +0x5A30 the mesh container, +0x20 four 9999.0, +0x40 the bounding
-      sphere (−0.0003, −0.157, −0.026, r 0.936), +0x68 → +0x45B0 the skeleton (+0x10 = { 34, → +0x47F0, → +0x46F8 },
-      0x44-byte bones from +0x4614 with inline names `root`, `spine_01..03`, `neck`, `head`, …). The mesh container's
+      sphere (−0.0003, −0.157, −0.026, r 0.936), +0x68 → +0x45B0 the skeleton (+0x08 → the 34 bone records inline at
+      +0x20, +0x10 the count): 0x44-byte run-time bones (anim.md) with +0x00 the model-space bind position, +0x14 next
+      sibling, +0x18 first child, +0x1C parent; `root` (DOF 0x238E), `spine_01..03`, `neck`, `head`, `visor`,
+      `hair_01/02`, clavicle / shoulder / elbow / wrist / thumb / index_middle01..02 × l / r, `jacket_l/r`, `pelvis`,
+      hip / knee / ankle / toe × l / r (mirror partners at +0x3C); every euler is 0, so the bind pose is the summed
+      offsets (checked on all 70 slots), and 3 + 34 × 3 = the 105 channels. The mesh container's
       +0x10 = { tag 0x7A22A0, 0x122, 7 batches, → +0x5A58 (a u16 table), → +0x5A80 } and +0x5A80 is 7 × { → batch,
       u16 1, u16 n } (n = 116, 116, 80, 1124, 2364, 1124, 80; batches at +0x5AD0, +0xAE00, +0xCBA0, +0xF440, +0xF5D0,
       +0x11360, +0x115F0). Caution: the container's +0x0C points at that batch object, which is not always at +0x10

@@ -10,6 +10,14 @@ namespace MC3DE.Formats.Models;
 public readonly record struct RiderVertex(Vector3 Position, Vector2 Uv, Vector3 Normal, int Bone0, int Bone1, int Bone2,
     float Weight0, float Weight1, float Weight2);
 
+/// <summary>
+/// A skeleton bone (the 0x44-byte run-time bone record, anim.md): model-space bind position (+0x00), name (+0x0C),
+/// DOF flags (+0x10), next sibling (+0x14), first child (+0x18), parent (+0x1C), local offset (+0x20), euler (+0x2C),
+/// index (+0x38), mirror partner (+0x3C, −1 none). Every rider bone's euler is zero, so the bind pose is the offsets.
+/// </summary>
+public sealed record RiderBone(int Index, string Name, int Parent, Vector3 BindPosition, Vector3 Offset, Vector3 Euler,
+    ushort Flags, int Mirror);
+
 /// <summary>One VU packet: a triangle strip whose vertices with <see cref="Adc"/> set close no triangle.</summary>
 public sealed record RiderPacket(RiderVertex[] Vertices, bool[] Adc)
 {
@@ -26,6 +34,7 @@ public sealed record RiderPacket(RiderVertex[] Vertices, bool[] Adc)
 /// <code>
 /// block (at the stream record's block offset): +0x00 the block's stored address, +0x0C size; object at +0x20:
 ///   +0x08 → shader list, +0x10 → mesh container, +0x40 bounding sphere (x, y, z, r), +0x68 → skeleton
+/// skeleton: +0x08 → the bone records (inline at +0x20), +0x10 u32 bone count (0x44 bytes each, <see cref="RiderBone"/>)
 /// mesh container +0x0C → { tag, 0x122, u32 batch count, → u16 table, → list of { → batch, u16, u16 } }
 /// batch: { → batch + 0x10, u16 qword count, u16 ×3 }, then a VIF chain of packets:
 ///   UNPACK V4-32 ×2 → base (header), V4-16 → base + 0x56 (xyz × 2⁻¹⁴, w bone 0 × 4),
@@ -40,7 +49,8 @@ public sealed class RiderModel
     public const float UvScale = 1f / 4096f;
 
     public required Vector4 BoundingSphere { get; init; }
-    public required int BoneCount { get; init; }
+    public required IReadOnlyList<RiderBone> Bones { get; init; }
+    public int BoneCount => Bones.Count;
     public required IReadOnlyList<IReadOnlyList<RiderPacket>> Batches { get; init; }
 
     public int VertexCount => Batches.Sum(b => b.Sum(p => p.Vertices.Length));
@@ -56,6 +66,20 @@ public sealed class RiderModel
         var sphere = new Vector4(F32(slot, obj + 0x40), F32(slot, obj + 0x44), F32(slot, obj + 0x48), F32(slot, obj + 0x4C));
         int skeleton = Ptr(slot, obj + 0x68);
         int boneCount = (int)U32(slot, skeleton + 0x10);
+        int firstBone = Ptr(slot, skeleton + 0x08);
+        var bones = new List<RiderBone>(boneCount);
+        for (int i = 0; i < boneCount; i++)
+        {
+            int r = firstBone + i * 0x44;
+            int nameAt = Ptr(slot, r + 0x0C);
+            string name = System.Text.Encoding.ASCII.GetString(slot[nameAt..][..slot[nameAt..].IndexOf((byte)0)]);
+            uint parent = U32(slot, r + 0x1C);
+            int parentIndex = parent == 0 ? -1 : (Ptr(slot, r + 0x1C) - firstBone) / 0x44;
+            byte mirror = slot[r + 0x3C];
+            bones.Add(new RiderBone(BinaryPrimitives.ReadUInt16LittleEndian(slot[(r + 0x38)..]), name, parentIndex,
+                Vec3(slot, r), Vec3(slot, r + 0x20), Vec3(slot, r + 0x2C),
+                BinaryPrimitives.ReadUInt16LittleEndian(slot[(r + 0x10)..]), mirror == 0xFF ? -1 : mirror));
+        }
 
         int container = Ptr(slot, obj + 0x10);
         int batchObject = Ptr(slot, container + 0x0C);
@@ -68,7 +92,7 @@ public sealed class RiderModel
             int qwords = BinaryPrimitives.ReadUInt16LittleEndian(slot[(batch + 4)..]);
             batches.Add(ReadChain(slot, batch + 0x10, batch + 0x10 + qwords * 16));
         }
-        return new RiderModel { BoundingSphere = sphere, BoneCount = boneCount, Batches = batches };
+        return new RiderModel { BoundingSphere = sphere, Bones = bones, Batches = batches };
     }
 
     /// <summary>
@@ -208,5 +232,6 @@ public sealed class RiderModel
     }
 
     private static uint U32(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadUInt32LittleEndian(s[at..]);
+    private static Vector3 Vec3(ReadOnlySpan<byte> s, int at) => new(F32(s, at), F32(s, at + 4), F32(s, at + 8));
     private static float F32(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadSingleLittleEndian(s[at..]);
 }
