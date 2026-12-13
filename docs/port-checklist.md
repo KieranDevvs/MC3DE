@@ -1846,11 +1846,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       above 5, and the paired 8 / 9 are chosen by the sign of f24; with the pack order the random idle states 2..5
       land on garageidle1..4 (T index 19..22). Still open: who fills T (the clip-name patterns have no references in
       Ghidra's project either, 0x649ED3 +0x1ED, checked 2026-12-13), and the state slots past idle_sit for packs
-      without idle_leanback / _turnright / _flipoff (the exe lists them, the Ducati pack lacks them). All 15 bike packs (aprilia_mille, cuevito,
-      delegance, ducati_999r / ss1000, kwz_cop, monster_sr4, ninja, skully, wcc_cfl / eldiablo_r / eldiablo_st, …)
+      without idle_leanback / _turnright / _flipoff (the exe lists them, the Ducati pack lacks them). All 12 bike packs (aprilia_mille, cuevito,
+      delegance, ducati_999r / ss1000, kwz_cop, monster_sr4, ninja, skully, wcc_cfl / eldiablo_r / eldiablo_st)
       hold the same 42 clips in the same order; the doubled lookright / right / impact_armright / fly_right /
       loop_right entries are byte copies apart from their own internal pointers (1, 4 and 10 differing words of
-      the first 350), and two airborne names are stored cut short as `y_over` / `y_back` (from `rider_fly_…`).
+      the first 350).
       42 entries give request slots 0..16 and state slots 0..24 only, while FUN_002E5BC0 sets states up to 0x28,
       so states 0x19..0x28 (all reached from request / state translations) index past the pack's list: what T
       holds there is still open. The translations at decompile lines ~680..950 act on the current state (+0xBA), not a
@@ -1878,8 +1878,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       allocates the 0x1D0-byte rider (FUN_002E4AE0), gets the vehicle record v = FUN_005A14C0(x) = x +0x40, and calls
       FUN_002E53E8(rider, (v +0x4C) +0x4C, v +4, v +0, (arg +0x4C) +0x1C, (v +8) +0x304, arg, 0x6BBBA0), storing
       the rider at v +0x20; the second argument is the clip owner (+0x48 table). A bike's clips are objects tagged
-      0x7AE048 (`vp_ducati_999r_04_g.pck`: 42) = { tag, u16 frames, u16 105 channels, …, +0x18 / +0x24 pointers, name
-      inline at +0x30 }; nothing in the pack lists them, so the game looks them up by name: the exe's patterns at
+      0x7AE048 (`vp_ducati_999r_04_g.pck`: 42) = { tag, u16 frames, u16 105 channels, …, +0x18 → sampled data, +0x24 → name }; nothing in the pack lists them, so the game looks them up by name: the exe's patterns at
       0x649EDC.. are, in order, `%s_steer_stop`, `_steer_slow`, `_med`, `_fast`, `_duck`, `_brake`, `_wheelie`,
       `_burnout`, `_lookright`, `_reverse`, `_forward`, `_right`, `_standup`, `_standup_forward`, `_standup_backward`,
       `%s_reverse`, `%s_idle_sit`, `%s_garageidle%d`, `%s_idle_leanback`, `_idle_turnright`, `_idle_flipoff`,
@@ -1895,7 +1894,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `…right` entries stand where a left variant would be (mirrored, bone +0x3C partners). Since the random idle
       states 2..5 must be the garage idles, the +0x48 table is not this order from 0 (open).
       FUN_002E5898 (from the rider setup) only builds the crash ragdoll
-      (`tune/rider`, FUN_00445780) posed from `rider_stand`. Open: the table-filling loop, the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
+      (`tune/rider`, FUN_00445780) posed from `rider_stand`. Clip format (PackClip.cs, sampler FUN_004591D0 via
+      FUN_00457BE0): pointers are stored addresses (file = stored − word 0 + 0x80); +0x08 u16 flags, bit 12 = curve clip
+      (FUN_00458198, none in the packs); data = { u16 channels, u8 tracks, → u8 map[channels] (0xFF constant),
+      → f32 base[], → f32 scale[], → u16 frames × tracks }, value = base + scale · data[frame · tracks + map]; all 504
+      clips decode, every track used by exactly one channel, values finite (|v| < 8.5, root translation largest);
+      channel counts are 105 except e.g. eldiablo_r's impact_legflail (102). Open: the table-filling loop, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
