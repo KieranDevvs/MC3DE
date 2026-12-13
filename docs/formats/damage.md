@@ -46,7 +46,18 @@ one local offline player outside a pending race-over the HUD shows splash 10 wit
 0 / 1 / 3) or `hud_you_lose` and a HUD sound plays; FUN_0025FA30(car, 1, 0); FUN_002D2888(damage, 0xFF); the damage
 object's vt+0x18(1e7) and FUN_002D41E8(damage, …, impulse (0, 1e8, 0), pair, 1, 1, −1), a wrecking blow; then,
 unless the app's +8 flag or the AI flag +0x5E is set, a rumble (FUN_0045AB80, 200) or the owner +0x14 vt+0x24(3).
-The wreck recovery skips the righting while in fluid (above). Only the fluid flag is ported (GU-04).
+The wreck recovery skips the righting while in fluid (above). FUN_001BBB20 also needs the material's type +4 = 2
+(`type: SURFACE`; `death` is the only SURFACE with depth ≥ 1, the water ones are BASE). The splash's sound is
+"%s_2:%s" with FUN_00208400's `Impacts` and the HUD table DAT_006B50C0 +0xDC (`kAudSfx_Splash`, `SPLASH`):
+`Impacts_2:SPLASH`, FUN_00207610 in the sound manager's +0x28 group; the splash's other conditions are the car's
++0x5E clear, one local player (DAT_00619B10 +0x50 < 2), not a team / score type (FUN_004B9F28), offline
+(DAT_00619D5C +0x10 < 0) and the racer's record byte +0 (race +0x98 + slot · 0xA4, its finish) clear; it also
+calls the front-end manager's object (DAT_00617ADC +0xC → +0xC) vt+0x0C, sets its +0xE9 (the pause object's race
+over) and calls vt+0x14. The damage object's vt+0x18 is FUN_002D2B48 (offline: FUN_002D49D8 with a flagless result
+whose damage is +0x28 + value · +0x10, at most MaxDamage − 1). The in-fluid recovery's player branch (0x2C3898..)
+also needs DAT_00619958 +9 clear: it sets the pause object's +0xE9, calls DAT_00619958 vt+0x0C(1) and
+FUN_003460A0(front end, player), which opens the pause (as Race Over). Ported (`Car::fluid_contacts`,
+`Car::update_wreck`, `Game::race_lost`) for the player and the local players.
 
 **Collision damage** (FUN_002D41E8, the damage object's response; the car's object has vtable 0x631658 over the
 base 0x6277C8, slot +0x0C the contact callback FUN_002D2CC8). The limits are the pack's **vehDamage** tune (root

@@ -918,6 +918,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-107 The death surface's contact test (F-17; opened 2026-12-13): FUN_001BB508 runs for a world contact
+      pair of the car; the port takes a pair with a point penetrating deeper than Rapier's allowed linear error (5 mm)
+      as one. Interim: Tokyo's reset point 0 (`Garage`, (−152.3, 0.2, 88.0)) lies on a `death` polygon (y 0.15, the
+      only surface under it), and the 350Z settling there grazes it at −2.6e-5 m, which the threshold ignores (the
+      golden `tokyo_garage_street` stays clear). Replace from PCSX2: whether a car reset to that point is totaled, and
+      the PS2 bound's clearance there.
 - [x] GU-106 The career cruise's hookman cars (G-04; opened 2026-12-08): ported from the trace (race.md "Career
       cruise: the hookman cars"): loaded from the open and purpose-2 put-aside races with a cruise race name (at
       most 3, the follow race required with flag bit 0, exactly one opponent), with the hookman record's car,
@@ -1607,9 +1613,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (pack root +0xA0) are ported (`Health`, `Car::collide`, damage.md "Collision damage") and dent the player car's
       zones from its contacts (GU-51). The wreck is ported (`Car::wreck` / `Car::update_wreck`: entry past FatalBlow
       at MaxDamage, the forced brake and steering, DamageOutDelay in real time, then repair and righting in place;
-      the fluid check is skipped, the port has no fluid). Open: the `death`-surface handler FUN_001BB508 beyond its
-      fluid flag (GU-04; damage.md "Death surfaces": the forced wreck through FUN_002D41E8 with (0, 1e8, 0), the
-      HUD splash 10 and sound, the in-fluid recovery path FUN_003460A0 / FUN_0025D978); the zone texture copy (needs R-11), detachable
+      in fluid the car is not righted). The `death`-surface handler FUN_001BB508 is ported (2026-12-13, damage.md
+      "Death surfaces": the death blow, the player's splash 10 `Rust_Mod_Applied` / `hud_you_lose` and
+      `Impacts_2:SPLASH`, and the in-fluid recovery: the player's Race Over pause through FUN_003460A0 with the pause
+      object's +0xE9, else FUN_0025D978 in place; GU-107 for the contact test), for the player and the local players
+      (the AI cars' damage path is not ported); open from it: the front-end manager object's vt+0x0C / +0xE9 /
+      vt+0x14 calls before the splash, the game state vt+0x0C(1) and the `gDIP` stat (X-13); the zone texture copy (needs R-11), detachable
       parts, the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)

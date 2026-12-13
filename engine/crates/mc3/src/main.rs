@@ -1424,6 +1424,13 @@ struct Game {
     hookman_speech: Option<Vec<(i32, i32, String)>>,
     /// The HUD reset FUN_00272690 ran this step (the lost follower): its sound part on the next audio update.
     hud_reset: bool,
+    /// The death surface's `Impacts_2:SPLASH` (FUN_001BB508) is due on the next audio update.
+    death_sound: bool,
+    /// The pause object's race-over byte +0xE9 (DAT_00617ADC +0xC → +0xC), set by the death surface (FUN_001BB508)
+    /// and the in-fluid recovery: the pause shows `RaceOverScreen` without `Continue…` (with the racer's finish).
+    race_lost: bool,
+    /// The in-fluid recovery's FUN_003460A0 is due: the pause opens.
+    race_lost_pause: bool,
     /// The same reset's local map part (FUN_00286840), taken by player 0's next HUD input.
     map_zoom_reset: std::cell::Cell<bool>,
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
@@ -1864,6 +1871,9 @@ impl Game {
             speech_events: Vec::new(),
             hookman_speech: None,
             hud_reset: false,
+            death_sound: false,
+            race_lost: false,
+            race_lost_pause: false,
             map_zoom_reset: std::cell::Cell::new(false),
             hud_sound_events: Vec::new(),
             prev_pose: None,
@@ -5422,9 +5432,26 @@ impl Game {
             for o in &mut self.opponents {
                 o.slide_contact(world, car.chassis, PHYSICS_DT);
             }
-            car.fluid_contacts(world);
+            // FUN_001BB508 on a death surface; for the player (not an AI car, +0x5E), with one local player, outside
+            // the team / score race types (FUN_004B9F28: 10..15, 18, 20) and before the racer's record byte +0 (its
+            // finish) is set, offline: splash 10 with `Rust_Mod_Applied` (race types 0, 1, 3) or `hud_you_lose`
+            // (FUN_00296BA8 / FUN_00296758) and the sound `Impacts_2:SPLASH` ("%s_2:%s" with FUN_00208400's
+            // `Impacts` and the HUD table DAT_006B50C0 +0xDC, kAudSfx_Splash; FUN_00207610 in the +0x28 group). The
+            // front-end manager's object (DAT_00617ADC +0xC → +0xC) gets vt+0x0C, +0xE9 = 1 and vt+0x14 before it,
+            // not traced (F-17).
+            if car.fluid_contacts(world, true) && !self.opponents.iter().any(|o| o.local.is_some()) {
+                let (kind, finished) = self.race.as_ref().map_or((0, false), |(p, _)| (p.race_type, p.racer.finished.is_some()));
+                if !matches!(kind, 10..=15 | 18 | 20) && !finished {
+                    let id = if matches!(kind, 0 | 1 | 3) { "Rust_Mod_Applied" } else { "hud_you_lose" };
+                    let text = self.strings.get(id).to_owned();
+                    self.splashes.push(hud::SplashEvent { index: 10, at: self.clock, text });
+                    self.death_sound = true;
+                    self.race_lost = true;
+                }
+            }
             for o in &mut self.opponents {
-                o.car.fluid_contacts(world);
+                let local = o.local.is_some();
+                o.car.fluid_contacts(world, local);
             }
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
@@ -5633,6 +5660,10 @@ impl Game {
             for (i, o) in self.opponents.iter_mut().enumerate().filter(|(_, o)| o.local.is_some()) {
                 if o.car.update_wreck(world, real_dt) {
                     recovered.push(i + 1);
+                    // In fluid with two local players: FUN_0025D978, the car reset in place.
+                    if o.car.fluid_recovery {
+                        o.car.reset_in_place(world);
+                    }
                 }
             }
         }
@@ -5642,6 +5673,20 @@ impl Game {
         if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
             && car.update_wreck(world, real_dt)
         {
+            // In fluid (FUN_002C35F8 0x2C3898..): for the player (+0x5E clear) with input on (DAT_00619958 +9 clear),
+            // one local player, outside the team / score types, offline and before the racer's finish byte, the pause
+            // object's +0xE9 = 1, the game state vt+0x0C(1) and FUN_003460A0 (the pause opens, as Race Over); else
+            // FUN_0025D978 resets the car where it is. The stat `gDIP` (0x64819D, mode 0) is recorded for the player
+            // when FUN_00513718 passes (X-13).
+            if car.fluid_recovery {
+                let (kind, finished) = self.race.as_ref().map_or((0, false), |(p, _)| (p.race_type, p.racer.finished.is_some()));
+                if !self.opponents.iter().any(|o| o.local.is_some()) && !matches!(kind, 10..=15 | 18 | 20) && !finished {
+                    self.race_lost = true;
+                    self.race_lost_pause = true;
+                } else {
+                    car.reset_in_place(world);
+                }
+            }
             self.reset_holder(0);
             // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
             // ability component (+0xEC) reset (FUN_00510200).
@@ -8335,7 +8380,7 @@ impl App {
     fn open_pause(&mut self) {
         let Some(paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
         self.open_pause_screen(paused);
-        let race_over = self.game.race.as_ref().is_some_and(|(progress, _)| progress.racer.finished.is_some());
+        let race_over = self.game.race_lost || self.game.race.as_ref().is_some_and(|(progress, _)| progress.racer.finished.is_some());
         // FUN_003460A0: with MenuPause +0x120 set and the race not over the pause opens on the tuner (0x3A). The port
         // puts it over the pause list, so its back leads there (the PS2's screen stack under it is not traced).
         if self.game.tuning && !race_over {
@@ -8384,6 +8429,10 @@ impl App {
             return;
         }
         if self.pause.is_some() {
+            // MenuPause's events (FUN_00357960) drop PAUSE while the pause object's race-over byte +0xE9 is set.
+            if self.game.race_lost {
+                return;
+            }
             self.close_pause();
         } else if self.game.chase.is_some() {
             self.open_pause();
@@ -9544,8 +9593,8 @@ impl Paused {
         let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, true, lang, name)).map_err(|e| log::warn!("pause: {e:#}")).unwrap_or_default();
         let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menupause.ui"));
         let (race_type, race_state, race_over) = match &game.race {
-            Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some()),
-            None => (0, 0, false),
+            Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some() || game.race_lost),
+            None => (0, 0, game.race_lost),
         };
         let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..Default::default() }, ..Default::default() };
         let menu = pause::PauseMenu::new(style, pause::items(&context));
@@ -10516,6 +10565,9 @@ impl App {
                 self.career_save("race end");
             }
             self.race_over_states();
+            if std::mem::take(&mut self.game.race_lost_pause) && self.pause.is_none() {
+                self.open_pause();
+            }
             self.game.rumble.enabled = self.args.settings.vibration;
             self.input.set_motors(self.game.rumble.motors());
         } else {
@@ -10706,6 +10758,9 @@ impl App {
             }
             if std::mem::take(&mut self.game.hud_reset) {
                 sound.hud_reset();
+            }
+            if std::mem::take(&mut self.game.death_sound) {
+                sound.play_hud("Impacts_2:SPLASH");
             }
             if let Some(list) = self.game.hookman_speech.take() {
                 sound.load_hookman_speech(&list);

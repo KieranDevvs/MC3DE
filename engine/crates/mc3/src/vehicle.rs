@@ -326,6 +326,9 @@ pub struct Car {
     /// vt+0x18 with the level = the contacts' mean point; cleared by vt+0x10 in the wreck recovery (FUN_002C35F8,
     /// 0x2C3B94). The tyre sound then forces the water surface (id 6, audWheel FUN_00570638).
     pub in_fluid: bool,
+    /// The last wreck recovery found the car in fluid (FUN_00263588): it was not righted, and the caller runs
+    /// FUN_003460A0 or FUN_0025D978.
+    pub fluid_recovery: bool,
     /// Car +0x14E, the burnout state: −1 while the start line ramps the burnout, 1 / 2 while a burnout is held
     /// (ramping / full), 3 after its release while the launch runs, 0 otherwise (FUN_002DDBD8).
     pub burn_state: i8,
@@ -640,6 +643,7 @@ impl Car {
                 cloaked: false,
                 wreck: None,
                 in_fluid: false,
+                fluid_recovery: false,
                 burn_state: 0,
                 input_override: 0,
                 respawn: None,
@@ -719,6 +723,7 @@ impl Car {
             cloaked: false,
             wreck: None,
             in_fluid: false,
+            fluid_recovery: false,
             burn_state: 0,
             input_override: 0,
             respawn: None,
@@ -1591,6 +1596,74 @@ impl Car {
         }
     }
 
+    /// FUN_001BB508's fluid entry: a contact with a surface whose `depth` is at least 1 (FUN_001BBB20) sets the
+    /// fluid flag while it is clear (buoyancy vt+0x18), then deals the death blow: the damage modes cleared
+    /// (FUN_002D2888(damage, 0xFF)), the damage object's vt+0x18 FUN_002D2B48(1e7) (offline: FUN_002D49D8 with a
+    /// result of no flags, the damage raised by 1e7 × the static scale +0x10 but held below MaxDamage) and the
+    /// response FUN_002D41E8 with the impulse (0, 1e8, 0), arguments 6 = 1 and 7 = 1 (a blast: no lift is taken off;
+    /// no explosion, as the car is now in fluid), which wrecks it. Returns whether the car entered fluid this step
+    /// (the caller shows the player's splash and sound). FUN_0025FA30(car, 1, 0), a wheel-probe filter, has no port
+    /// counterpart (V-07). `damage`: the car's damage is modelled (the player and the local players; the AI cars'
+    /// contact callback is not ported), else only the flag is set.
+    pub fn fluid_contacts(&mut self, world: &World, damage: bool) -> bool {
+        if self.in_fluid {
+            return false;
+        }
+        let Some(sim) = self.sim.as_ref() else { return false };
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return false };
+        let mut entered = false;
+        'pairs: for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                // A contact in the game's sense: a point penetrating deeper than the solver's allowed error (5 mm).
+                // Rapier's speculative points (dist > 0) are not touching yet, and within the allowed error it is a
+                // resting touch (GU-107: the 350Z settling at Tokyo's reset point 0, on a `death` polygon, grazes it
+                // at −2.6e-5 m).
+                let slop = world.physics.integration_parameters.allowed_linear_error();
+                if !pair.manifolds().iter().any(|m| m.points.iter().any(|p| p.dist < -slop)) {
+                    continue;
+                }
+                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                let Some(tag) = world.physics.colliders.get(other).map(|c| c.user_data as usize) else { continue };
+                let Some(name) = tag.checked_sub(1).and_then(|t| world.surface_names.get(t)) else { continue };
+                if sim.surfaces.index_of(name).is_some_and(|i| 1.0 <= sim.surfaces.list[i].depth) {
+                    log::info!("fluid: the car entered {name} at {:.1}", body.translation());
+                    entered = true;
+                    break 'pairs;
+                }
+            }
+        }
+        if !entered {
+            return false;
+        }
+        self.in_fluid = true;
+        self.rumble |= 1 << crate::rumble::FLUID;
+        let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
+        let v = body.linvel();
+        let fwd = *body.rotation() * -Vec3::Z;
+        if let (true, Some(h)) = (damage, &mut self.health) {
+            h.set_mode(0xFF, false);
+            // FUN_002D2B48(1e7): new damage = damage + 1e7 · +0x10, at most MaxDamage − 1.
+            h.damage = (h.damage + 1.0e7 * h.static_scale).min(h.tune.max_damage - 1.0);
+            // FUN_002D41E8 against the death surface (a static object: scale +0x10), argument 7 set.
+            let (_, flipped, end_lean, wreck) = h.respond(Vec3::new(0.0, 1.0e8, 0.0), up, h.static_scale, true);
+            let leaning = self.arcade.as_ref().is_some_and(|a| a.lean_state != 0);
+            if end_lean && leaning && let Some(a) = self.arcade.as_mut() {
+                a.lean_state = 99;
+            }
+            if flipped && let Some(z) = &mut self.zones {
+                z.damage_group(4);
+            }
+            if wreck && self.finish_steer.is_none() {
+                let dir = if 1.0 < v.length() { v.normalize() } else { fwd };
+                let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                self.wreck = Some(Wreck { steer: if steer < 0.0 { -1.0 } else { 1.0 }, dir, delay: h.tune.damage_out_delay });
+                log::info!("damage: wrecked by the death surface, held {:.1} s", h.tune.damage_out_delay);
+                self.rumble |= 1 << crate::rumble::WRECK;
+            }
+        }
+        true
+    }
+
     /// The damage path of the contact callback FUN_002D2CC8, per contact pair after the physics step: the response
     /// FUN_002D41E8 ([`Health::respond`]) with the pair's summed impulse, then the zone selection (0x2D3F38..0x2D4190)
     /// with the pair's contact points in car space, the damage fraction before and after, and the scratch: |s_car² −
@@ -1598,32 +1671,6 @@ impl Car {
     /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8).
     ///
     /// [`Health::respond`]: crate::carsim::damage::Health::respond
-    /// FUN_001BB508's fluid entry: a contact with a surface whose `depth` is at least 1 (FUN_001BBB20) sets the
-    /// fluid flag while it is clear. The handler's wreck, HUD message and sound are F-17 / GU-64 (damage.md).
-    pub fn fluid_contacts(&mut self, world: &World) {
-        if self.in_fluid {
-            return;
-        }
-        let Some(sim) = self.sim.as_ref() else { return };
-        let Some(body) = world.physics.bodies.get(self.chassis) else { return };
-        for &col in body.colliders() {
-            for pair in world.physics.contact_pairs_with(col) {
-                if !pair.has_any_active_contact() {
-                    continue;
-                }
-                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
-                let Some(tag) = world.physics.colliders.get(other).map(|c| c.user_data as usize) else { continue };
-                let Some(name) = tag.checked_sub(1).and_then(|t| world.surface_names.get(t)) else { continue };
-                if sim.surfaces.index_of(name).is_some_and(|i| 1.0 <= sim.surfaces.list[i].depth) {
-                    log::info!("fluid: the car entered {name}");
-                    self.in_fluid = true;
-                    self.rumble |= 1 << crate::rumble::FLUID;
-                    return;
-                }
-            }
-        }
-    }
-
     pub fn collide(&mut self, world: &World, v_car: Vec3) {
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
         let bodies = &world.physics.bodies;
@@ -1709,14 +1756,28 @@ impl Car {
     /// The wreck's per-frame part: FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has
     /// run out the vehicle update FUN_002C35F8 clears the modes (FUN_002DD860), resets the damage (FUN_002D2A68:
     /// damage 0, every zone like new) and rebuilds the body upright where it is, x = unit(+0x160 × up), z = x × up,
-    /// placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). The original skips the righting while the car is in fluid
-    /// (FUN_00263588); the port has no fluid, so it always rights the car. Then the engine reset (car +0x0C vt+0x10 =
+    /// placed on the ground (FUN_002DD6E8 → FUN_002DD2B8), unless the car is in fluid (FUN_00263588, read before the
+    /// buoyancy reset): then it stays as it is and `fluid_recovery` tells the caller to run FUN_003460A0 or
+    /// FUN_0025D978. Then the engine reset (car +0x0C vt+0x10 =
     /// FUN_00262740), the car reset FUN_002DC140 (the whole mode word +0x15C cleared, so the start-line and finish
     /// modes too; [`CarSim::car_reset`]), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360) and the nitro reset
     /// FUN_002DA428 with its charge count (+0x12) kept; the resets of objects the port lacks are GU-64. Returns true
     /// on the frame the car recovers (the caller then resets the player's look-back warper and ability).
     ///
     /// [`CarSim::car_reset`]: crate::carsim::car::CarSim::car_reset
+    /// FUN_0025D978, the car reset where it stands: inputs and speed cleared, the car-sim parts reset, the body's
+    /// velocities zero.
+    pub fn reset_in_place(&mut self, world: &mut World) {
+        if let Some(body) = world.physics.bodies.get_mut(self.chassis) {
+            body.set_linvel(Vec3::ZERO, true);
+            body.set_angvel(Vec3::ZERO, true);
+        }
+        if let Some(sim) = &mut self.sim {
+            sim.reset();
+            sim.inputs = Default::default();
+        }
+    }
+
     pub fn update_wreck(&mut self, world: &mut World, real_dt: f32) -> bool {
         let Some(w) = &mut self.wreck else { return false };
         w.delay -= real_dt;
@@ -1725,8 +1786,9 @@ impl Car {
         }
         let dir = w.dir;
         self.wreck = None;
-        // The recovery's buoyancy reset (car +0x0C vt+0x10, 0x2C3B94).
-        self.in_fluid = false;
+        // FUN_00263588 is read before the buoyancy reset below: in fluid the car is not righted, and the caller runs
+        // FUN_003460A0 (the player's Race Over pause) or FUN_0025D978 (reset in place).
+        self.fluid_recovery = self.in_fluid;
         if let Some(h) = &mut self.health {
             h.reset();
         }
@@ -1737,8 +1799,14 @@ impl Car {
         let fwd = -x.cross(Vec3::Y);
         let heading = if fwd == Vec3::ZERO { 0.0 } else { (-fwd.x).atan2(-fwd.z) };
         let at = world.physics.bodies[self.chassis].center_of_mass();
-        log::info!("damage: wreck over, car repaired");
-        self.place_on_ground(world, at, heading);
+        if self.fluid_recovery {
+            log::info!("damage: wreck over in fluid, car repaired where it is");
+        } else {
+            log::info!("damage: wreck over, car repaired");
+            self.place_on_ground(world, at, heading);
+        }
+        // The recovery's buoyancy reset (car +0x0C vt+0x10, 0x2C3B94).
+        self.in_fluid = false;
         self.start_line = None;
         self.finish_steer = None;
         // FUN_002DC140: the burnout state +0x14E (and +0x14F) and amount +0x150 back to 0.
@@ -1995,6 +2063,23 @@ mod wreck_tests {
         // No carsim here, so no ModelOffset: the body origin lands on the ground below that point.
         let p = body.translation();
         assert!((p.x - at.x).abs() < 1e-3 && (p.z - at.z).abs() < 1e-3 && p.y.abs() < 1e-3, "{p:?} {at:?}");
+    }
+
+    /// In fluid the recovery leaves the car where it is, not righted (FUN_00263588 before the buoyancy reset), and
+    /// reports it for FUN_003460A0 / FUN_0025D978.
+    #[test]
+    fn a_wreck_in_fluid_is_not_righted() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
+        let Ok(scene) = Scene::load(root.join("vp_350z_04.glb")) else { return };
+        let mut world = World::flat();
+        let mut car = Car::new(&mut world, &scene, Vec3::new(5.0, 2.0, 7.0), 0.0, None, None).unwrap();
+        let tilt = Quat::from_rotation_z(1.5);
+        world.physics.bodies[car.chassis].set_rotation(tilt, true);
+        car.in_fluid = true;
+        car.wreck = Some(Wreck { steer: 1.0, dir: Vec3::X, delay: 1.0 });
+        assert!(car.update_wreck(&mut world, 1.0));
+        assert!(car.fluid_recovery && !car.in_fluid);
+        assert!(world.physics.bodies[car.chassis].rotation().angle_between(tilt) < 1e-4);
     }
 }
 
