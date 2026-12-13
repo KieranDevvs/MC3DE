@@ -4935,7 +4935,7 @@ impl Game {
                 let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0.0, false, o.progress.racer.finished.is_some()));
                 for (c, steer, zone, finished) in self.car.iter().map(|c| (c, controls.steer, zone, done)).chain(locals) {
                     let b = &w.physics.bodies[c.chassis];
-                    threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, zone, finished));
+                    threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, zone, c.sim.as_ref().is_some_and(|s| s.trans.gear == 0), finished));
                 }
             }
             // FUN_0045EF30's level probe (radius 0.1, mask 0x100, list 0x0B) as a ray against the static world (GU-118).
