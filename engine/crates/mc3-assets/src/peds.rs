@@ -18,11 +18,13 @@ pub struct Polygon {
 }
 
 /// A body type (the pool's +0x18 list): its name (`SANmped01`) and its animation group's name (`mped01` / `fped01`,
-/// the type's +0x40 → root +0x88).
+/// the type's +0x40 → root +0x88), and +0x48 == 1, a female type (1 on every `fped` type, 0 on every `mped` one; the
+/// dive's speech line FUN_00461260 picks the female pools by it).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BodyType {
     pub name: String,
     pub group: String,
+    pub female: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,7 +95,7 @@ impl PedPack {
         let types = (0..u16_at(table + 4)?)
             .map(|i| {
                 let e = ptr(list + 4 * i)?;
-                Ok(BodyType { name: cstr(ptr(e + 8)?), group: cstr(ptr(e + 0x40)? + 8) })
+                Ok(BodyType { name: cstr(ptr(e + 8)?), group: cstr(ptr(e + 0x40)? + 8), female: u32_at(e + 0x48)? == 1 })
             })
             .collect::<Result<Vec<_>>>()?;
         let counters = ptr(spawner + 0x34)?;

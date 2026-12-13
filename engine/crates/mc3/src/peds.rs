@@ -470,6 +470,8 @@ pub struct Peds {
     avoiders: u32,
     /// DAT_006194A0: the pedestrians in a fence reaction.
     pub fences: u32,
+    /// The dives' speech events this update (audio event 0x24), each the pedestrian's female flag.
+    pub speech: Vec<bool>,
 }
 
 impl Peds {
@@ -491,6 +493,7 @@ impl Peds {
             counts: vec![0; pack.polygons.len()],
             table: Vec::new(),
             fences: 0,
+            speech: Vec::new(),
             avoiders: 0,
             pack,
         }
@@ -789,7 +792,8 @@ impl Peds {
                 if p.slot == clip {
                     return;
                 }
-                // The speech line (audio event 0x24) is GU-118: its table is open.
+                // FUN_001A4660(event 0x24, player, 0, type +0x48 == 1): the dive's speech line (`GameAudio::ped_speech`).
+                self.speech.push(self.pack.types.get(p.kind).is_some_and(|t| t.female));
                 if let Some((kind, a, b)) = Self::closed_edge(&self.pack, p) {
                     if self.take_edge(p, s.escape, kind, a, b, rand) {
                         return;
@@ -1172,7 +1176,7 @@ mod tests {
             vertices,
             polygons,
             edges,
-            types: ["m1", "m2", "f1", "f2"].iter().map(|n| mc3_assets::peds::BodyType { name: n.to_string(), group: if n.starts_with('f') { "fped01" } else { "mped01" }.into() }).collect(),
+            types: ["m1", "m2", "f1", "f2"].iter().map(|n| mc3_assets::peds::BodyType { name: n.to_string(), group: if n.starts_with('f') { "fped01" } else { "mped01" }.into(), female: n.starts_with('f') }).collect(),
             limit: 50,
             pool: 50,
             active_capacity: 50,

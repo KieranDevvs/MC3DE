@@ -1083,18 +1083,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         edge) must lie ahead along the escape (dot > 0) and within √DAT_006D9114 = 14 m (196, set at 0x461F78), then
         FUN_004619A0 walks there and plays the three slots. FUN_0023A648(a, ab, p) = the squared distance from p (the behaviour's +0x0C, the ped's
         position) to its nearest point on the segment a → a + ab (FUN_00239DE8), so FUN_00467138 takes the closed-kind
-        portal edge nearest the pedestrian. Next: the speech table's content (event manager +0x10's +0x38..+0x5C: its
-        constructor near 0x1BADCC sets only +0x3C = FUN_002BB830("smallspace", 0); the other slots are filled elsewhere: no
-        other FUN_002BB830 string load sits in 0x1B0000..0x1C0000, so they come another way; the other +0x38 / +0x3C stores
-        near it, 0x1B1A34 / 0x1B4954 / 0x1B49B8, fill other structures; each slot is a random-line picker: FUN_002093F0 = ready when
-        +0x00 last time + +0x04 gap ≤ now (DAT_0070E524); FUN_00209430 picks without repeats (FUN_00209270 → index +0x08,
-        used bits +0x0C, +0x10 left, vt+0x1C the line count) and FUN_002090F8 writes the line's name into the 0x80
-        buffer FUN_002058B0 plays; (correction: FUN_002BB830 is the font cache, a name lowercased and looked up at 0x6BE848, default `arial12`, so
-        the "smallspace" store at 0x1BADCC belongs to another object, not the speech table, and the table's builder is
-        still unknown); FUN_002090F8 takes the line's name from the picker's
-        vt+0x18 (index → text, up to 0xFF) and plays it as a `Stream:` entry (prefix 0x63F24F), so the lines are streamed
-        audio named by the picker's source; next find what writes the event manager +0x10's +0x38..+0x5C pickers), then port it. Interims of the port: the
-        speech line (event 0x24) is not played; a local opponent's Zone flag is false (no gauge for it here) and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
+        portal edge nearest the pedestrian. The speech table (resolved 2026-12-13): FUN_001B95B8, at the speech set-up FUN_001B9778,
+        builds the pickers from the format table 0x63B028 (`city/%s/ped/` + `ped_male_drastic`, `ped_male_high`,
+        `ped_male_slight`, `ambient_hit`; `ped_female_drastic`, `ped_female_high`, `ped_female_slight`), each with a plain
+        and a `_quick` picker (+4, suffix 0x63B730), male at +0x38, female at +0x58; event 0x24 reads only the drastic
+        pair; no `_quick` playlist ships, so a failed load leaves that slot 0 and FUN_001BABF8 does nothing. The event is
+        raised by the dive handler FUN_00461260 with the type's +0x48 == 1 (female: 1 on every `fped` type); FUN_001BABF8
+        runs on channel 1 (+0xFC) with gap 2.0. Each picker is a random-line playlist (FUN_00209430 / FUN_00209270, the
+        engine's `Playlist`) streaming `speech\<line>`. Ported as `GameAudio::ped_speech` (`Speech::ped`). Interims of the port: a local opponent's Zone flag is false (no gauge for it here) and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
         for every player, its velocity zero at +0xB0 ≤ 0.5, so a stopped car is a kind 4 threat; +0x39 is the racer's +0x00
         finished flag through the race's +0x5BC list; +0x3B is the Zone ability active, player +0x11C = ability index 0 and
         +0x118 = state 3, abilities.md; +0x38 is the gear 0, reverse: sim +4 → transmission +0x14 → gear +0x14); (resolved: the alert's 3 × 3 cell block leans along a moving car's direction, FUN_004FF5B0: per axis c − 2..c

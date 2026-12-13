@@ -1488,6 +1488,8 @@ struct Game {
     hud_sound_events: Vec<(&'static str, bool)>,
     /// Speech events the game raised since the sound last took them (FUN_001A4660: id, heli flag).
     speech_events: Vec<(u8, u32)>,
+    /// The pedestrians' dive lines (event 0x24): the female flag and player 0's car speed.
+    ped_speech: Vec<(bool, f32)>,
     /// FUN_001B91F8's hookman pools to load into the speech manager (city, hookman, name), set at a career cruise load.
     hookman_speech: Option<Vec<(i32, i32, String)>>,
     /// The HUD reset FUN_00272690 ran this step (the lost follower): its sound part on the next audio update.
@@ -1970,6 +1972,7 @@ impl Game {
             pending_shift: (false, false),
             impacts: Vec::new(),
             speech_events: Vec::new(),
+            ped_speech: Vec::new(),
             hookman_speech: None,
             hud_reset: false,
             death_sound: false,
@@ -4978,6 +4981,12 @@ impl Game {
             let senses = peds::Senses { threats: &threats, ray: &ray, ground: &ground, clip: &clip };
             if let Some(p) = &mut self.peds {
                 p.update(dt, &zones, grid, &objects, camera, player, &props, &senses, &mut rand, &frames, &root);
+                // Event 0x24 reads player 0's car speed (+0xB0) when it is handled (FUN_001BA158).
+                let speed = match (&self.world, &self.car) {
+                    (Some(w), Some(c)) => c.speed(w),
+                    _ => 0.0,
+                };
+                self.ped_speech.extend(p.speech.drain(..).map(|female| (female, speed)));
             }
         }
         if let Some(d) = &mut self.debris {
@@ -11472,6 +11481,9 @@ impl App {
             }
             for (id, arg) in std::mem::take(&mut self.game.speech_events) {
                 sound.speech_event(id, arg);
+            }
+            for (female, speed) in std::mem::take(&mut self.game.ped_speech) {
+                sound.ped_speech(female, speed);
             }
             sound.update(car, dt);
             // FUN_001ADA78: each song start shows its title on the player's HUD (splash 24 `splash_music`, channel 2,

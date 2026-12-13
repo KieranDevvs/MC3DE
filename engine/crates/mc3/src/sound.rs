@@ -1267,6 +1267,9 @@ struct Speech {
     prerace: [Playlist; 3],
     /// FUN_001B91F8: the hookmen's pre-race pools (+0x10, count +0x0C, 12-byte {city, hookman, pool}).
     hookmen: Vec<(i32, i32, Playlist)>,
+    /// FUN_001B95B8's `city/<city>/ped/ped_{male,female}_drastic{,_quick}` (+0x38 / +0x3C / +0x58 / +0x5C), the
+    /// pools event 0x24 reads; no `_quick` playlist ships, so those stay empty (a failed load leaves the slot 0).
+    peds: [Playlist; 4],
     rand: GameRand,
     timers: [f32; 2],
     busy: bool,
@@ -1292,7 +1295,10 @@ impl Speech {
         log::info!("speech: {} cop lines ({})", pools.iter().take(9).map(|p| p.songs.len()).sum::<usize>(), dir.display());
         let pre = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(root.join("tune").join("playlist").join("prerace").join(format!("{n}.play"))).unwrap_or_default());
         let prerace = [pre("chopper"), pre("muscle"), pre("generic")];
-        Speech { root: root.to_path_buf(), pools, prerace, hookmen: Vec::new(), rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
+        let ped_dir = root.join("tune").join("playlist").join("city").join(city).join("ped");
+        let ped = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(ped_dir.join(format!("ped_{n}.play"))).unwrap_or_default());
+        let peds = [ped("male_drastic"), ped("male_drastic_quick"), ped("female_drastic"), ped("female_drastic_quick")];
+        Speech { root: root.to_path_buf(), pools, prerace, hookmen: Vec::new(), peds, rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
     }
 
     /// FUN_001BABF8(gap, priority, manager, pool, channel, index −1): nothing while busy (+0x100) or before the
@@ -1304,6 +1310,7 @@ impl Speech {
         }
         let list = match pool {
             100..=102 => &mut self.prerace[pool - 100],
+            300..=303 => &mut self.peds[pool - 300],
             200.. => match self.hookmen.get_mut(pool - 200) {
                 Some(h) => &mut h.2,
                 None => return false,
@@ -1328,6 +1335,15 @@ impl Speech {
         self.busy = true;
         self.timers[slot] = 0.0;
         true
+    }
+
+    /// FUN_001BA158 (`GameAudio::ped_speech`): returns whether a line started.
+    fn ped(&mut self, female: bool, speed: f32) -> bool {
+        const MPH: f32 = 0.44704;
+        if !(10.0 * MPH <= speed && speed <= 125.0 * MPH) {
+            return false;
+        }
+        self.play(2.0, 300 + usize::from(85.0 * MPH < speed) + 2 * usize::from(female), 1)
     }
 
     /// FUN_001A4C18's cop cases (`heli` the event's last argument): 0x25 `detain` (gap 5 s), 0x26 `warning` (4 s),
@@ -2228,6 +2244,14 @@ impl GameAudio {
         self.speech.play(1.0, 200 + k, 0);
     }
 
+    /// Event 0x24 (FUN_001BA158), a pedestrian's dive: when player 0's car speed (+0xB0) lies within
+    /// DAT_00614504 = 10 and DAT_00614508 = 125 mph (× 0.44704), FUN_001BABF8(2.0, 0, …, channel 1) on the table at
+    /// +0x38: the `_quick` pool (+4) above DAT_0061450C = 85 mph, the female pools (+0x20) for a female type. No mix
+    /// event, no volume test.
+    pub fn ped_speech(&mut self, female: bool, speed: f32) {
+        self.speech.ped(female, speed);
+    }
+
     /// The `Speech` mix event's start (FUN_00206880(manager, 7)), which the narrator (0x35, FUN_001B8938), garage
     /// (0x1F, 0x2F..0x31, 0x33), pre-race (0x34) and race-result (0x32, a win) speech handlers run before their line
     /// when the speech volume (manager +0x14 → +0x0C) is not 0; the cop lines and the pre-race chatter do not.
@@ -2851,7 +2875,7 @@ mod tests {
         let one = |line: &str| Playlist::parse(&format!("num_songs: 1
 {line}
 "));
-        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), prerace: [one("a"), one("b"), one("c")], hookmen: vec![(0, 1, one("speech/narrator/h"))], rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
+        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), prerace: [one("a"), one("b"), one("c")], hookmen: vec![(0, 1, one("speech/narrator/h"))], peds: [one("speech/Male_001"), Playlist::parse(""), one("speech/Female_001"), Playlist::parse("")], rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
         // A hookman pool (FUN_001BA4D0's gap 1.0): refused before 1 s of silence, played after.
         assert!(!sp.play(1.0, 200, 0) && !sp.busy);
         sp.timers = [1.5; 2];
@@ -2879,6 +2903,19 @@ mod tests {
         sp.timers = [0.0; 2];
         sp.event(speech_event::PRERACE, 2);
         assert!(sp.busy);
+        // A pedestrian's dive (event 0x24): channel 1's gap 2.0, only at 10..125 mph, and above 85 mph the empty
+        // `_quick` pools.
+        let reset = |sp: &mut Speech| {
+            sp.busy = false;
+            sp.loading = None;
+            sp.timers = [0.0, 3.0];
+        };
+        reset(&mut sp);
+        assert!(!sp.ped(false, 5.0 * 0.44704) && !sp.ped(true, 130.0 * 0.44704) && !sp.ped(false, 90.0 * 0.44704));
+        assert!(sp.ped(true, 40.0 * 0.44704) && sp.timers == [0.0, 0.0]);
+        reset(&mut sp);
+        sp.timers[1] = 2.0;
+        assert!(!sp.ped(false, 40.0 * 0.44704), "the gap must be passed");
     }
 
 
