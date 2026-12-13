@@ -619,6 +619,12 @@ public sealed class ModelLoader
         // its name holds as whole `_`-separated words. The blowers (`BlowerIdx`, the `mscp_*` roots; `lv0..2` are kit
         // levels, each its own index) tag their files the same way.
         var slotParts = CarDefinition.ReadParts(data).ToList();
+        // A file whose name holds no table node is matched through its mesh's bone (GU-110): the LOD descriptors give
+        // each mesh's level and bone, and the draw mask hides a bone with its table node, so every table node on the
+        // bone's parent chain owns the file (the 300C's `lonsht1_dub_300c` hangs on `body_chpd_300c`, BodyIdx 1; the
+        // Ducati Smart's `ext_*` and the Lux's `exhaust_*` on the side-exhaust node, ExhaustSide 0).
+        var meshLodBones = CarDefinition.MeshLodBones(data);
+        var skeletonBones = bones;
         foreach (var e in pkg.Entries.DistinctBy(e => e.Name).Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase)))
         {
             string file = Path.GetFileName(e.Name);
@@ -627,6 +633,14 @@ public sealed class ModelLoader
             // Every table node on the file's path (a part nested in another, e.g. a grill under the stock hood, hides
             // with either: FUN_00302478 drops each unselected node).
             // The pop-up headlights are drawn whatever the config (untagged), at the rest pose (GU-109).
+            int? boneLod = null;
+            if (owners.Count == 0 && skeletonBones is not null && meshLodBones.TryGetValue(file[..^".pck".Length], out var lb))
+            {
+                var chain = new List<string>();
+                for (int k = lb.Bone; k >= 0 && k < skeletonBones.Count && chain.Count < 64; k = skeletonBones[k].Parent) chain.Add(skeletonBones[k].Name);
+                owners = slotParts.Where(p => chain.Contains(p.Node, StringComparer.OrdinalIgnoreCase)).ToList();
+                if (owners.Count > 0) boneLod = lb.Lod;
+            }
             owners.RemoveAll(o => o.Key == CarDefinition.PopupHeadlights && owners.Count > 1);
             var slots = owners.Count > 0 && owners.Any(o => o.Key != CarDefinition.PopupHeadlights) ? owners.Select(o => (o.Key, o.Index)).ToList() : null;
             if (owners.Count == 0)
@@ -637,7 +651,7 @@ public sealed class ModelLoader
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
             // A lodgroup's levels are separate files named by their child node (`…_lod_group_hlod_…`, `_mlod_`, `_llod`:
             // the body variants), GU-108.
-            int lod = stem.Contains("_mlod_", StringComparison.OrdinalIgnoreCase) ? 1 : stem.Contains("_llod_", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+            int lod = boneLod ?? (stem.Contains("_mlod_", StringComparison.OrdinalIgnoreCase) ? 1 : stem.Contains("_llod_", StringComparison.OrdinalIgnoreCase) ? 2 : 0);
             parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : lod, Slots: slots));
         }
         // Wheels: tyre and rim from the shared tire.ppf/rim.ppf, chosen and sized by the car's stock .carcfg

@@ -925,10 +925,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       DAT_006BE588 set (a byte of the drawn city object, set around FUN_0024A810), whenever it has one. Open: the
       argument the draws pass to FUN_002B6FF0 and what +0x86 indexes, to see whether the thumbnail shows in a settled
       frame (stream latency is a hardware matter and not ported).
-- [ ] GU-110 Car part files with no model node (F-18; opened 2026-12-13): `lonsht1_dub_300c` / `_m`
-      (vp_chrysler300c_05), `ext_h` / `ext_m` (vp_d_duc_smart_05), `exhaust_h` / `exhaust_m` (vp_d_lux_05) name no
-      node of their model (+0xDC → +8), so the export leaves them undrawn. Open: how the game binds a part file to
-      its node, to confirm it never draws them.
+- [x] GU-110 Car part files with no model node (F-18; opened and closed 2026-12-13): the game draws meshes through
+      the LOD descriptors, each mesh on a bone (a model node), and the draw mask hides a node with its slot; so a part
+      file belongs to the table nodes on its mesh's bone chain. `lonsht1_dub_300c` / `_m` hang on `body_chpd_300c`
+      (body table +0x2FB4 index 1, `BodyIdx` 1), the Ducati Smart's `ext_h` / `ext_m` on `exhaust` and the Lux's
+      `exhaust_h` / `exhaust_m` on `exhaust_bone` (side-exhaust table +0x2F54 index 0). The export falls back to the
+      bone chain when a file's name holds no table node (`CarDefinition.MeshLodBones`, which also gives the LOD
+      level); after a re-export of the 94 cars no file is left without an owner (257 before).
 - [ ] GU-109 The pop-up headlights' pose (F-18; opened 2026-12-13): FUN_002F94C8 hands each +0x2DD4 bone to the
       car's animator (FUN_00308230(car +0x74, …, 0xC, node)); the export draws the meshes at the rest pose. Open:
       what that animator does with kind 0xC (when the lights rise, and the angle) and porting it.

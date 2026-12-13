@@ -71,6 +71,41 @@ public class CarSpawnShiftTests
     }
 
     [Fact]
+    public void Mesh_lod_bones_give_each_descriptor_mesh_its_level_and_bone()
+    {
+        // Lodgroup block (+0x1C = 9999) pointing at three descriptors { u16 2, u16 count, tag, headers, names, bones }.
+        const uint B = 0x0680_0000;
+        var d = new byte[0x1000];
+        uint Va(int file) => B + (uint)file - 0x80;
+        BitConverter.GetBytes(B).CopyTo(d, 0);
+        int lod = 0x100;
+        int[] desc = [0x200, 0x240, 0x280];
+        for (int i = 0; i < 3; i++) BitConverter.GetBytes(Va(desc[i])).CopyTo(d, lod + 4 * i);
+        BitConverter.GetBytes(9999f).CopyTo(d, lod + 0x1C);
+        void Desc(int at, int names, int bones, (string Name, int Bone)[] meshes)
+        {
+            BitConverter.GetBytes((ushort)2).CopyTo(d, at);
+            BitConverter.GetBytes((ushort)meshes.Length).CopyTo(d, at + 2);
+            BitConverter.GetBytes(Va(names)).CopyTo(d, at + 12);
+            BitConverter.GetBytes(Va(bones)).CopyTo(d, at + 16);
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                int text = names + 0x40 + 0x20 * i;
+                System.Text.Encoding.ASCII.GetBytes(meshes[i].Name).CopyTo(d, text);
+                BitConverter.GetBytes(Va(text)).CopyTo(d, names + 4 * i);
+                BitConverter.GetBytes((uint)meshes[i].Bone).CopyTo(d, bones + 4 * i);
+            }
+        }
+        Desc(desc[0], 0x400, 0x380, [("shell_h.mesh", 0), ("lonsht1_dub_300c.mesh", 19)]);
+        Desc(desc[1], 0x600, 0x3A0, [("lonsht1_dub_300c_m.mesh", 19)]);
+        Desc(desc[2], 0x800, 0x3C0, []);
+        var map = CarDefinition.MeshLodBones(d);
+        Assert.Equal((0, 19), map["lonsht1_dub_300c.mesh"]);
+        Assert.Equal((1, 19), map["lonsht1_dub_300c_m.mesh"]);
+        Assert.Equal((0, 0), map["shell_h.mesh"]);
+    }
+
+    [Fact]
     public void A_switch_shader_takes_sub_shader_zero_and_appends_the_others()
     {
         // Shader table { vtable 0x7A1138, ptr table, u16 count }; entry 1 a hood switch (class 0x22 at +4, sub-shaders

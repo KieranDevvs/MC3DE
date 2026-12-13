@@ -301,10 +301,11 @@ string names a part, so the choice is by index, not by name.
   Bel Air's `_7` (blower scoop through the hood) and the Charger 69 (closed headlight doors).
 - **Mudflaps and louvers** are not slots of their own: their meshes sit under the one-shot kits and front grills
   (tagged `OneShotKitIdx` / `FrontGrillIdx`); `MudFlaps` / `Louvers` in the exe are garage menu names.
-- **Open:** six part files whose node is not in their model (the 300C's `lonsht1_dub_300c` / `_m`, the Ducati
-  Smart's `ext_h` / `ext_m`, the Lux's `exhaust_h` / `exhaust_m`) stay undrawn (GU-110); the garage changing parts
-  at runtime is C-05. Those files keep the old rule (drawn when stock by name; the export lists them
-  as warnings, 257 files across the 94 cars).
+- **Files without a table node in their name (GU-110, 2026-12-13).** Each mesh sits in a LOD descriptor on a bone
+  (a model node); a file whose name holds no table node takes the table nodes on its mesh's bone chain
+  (`CarDefinition.MeshLodBones`, with the descriptor's LOD level): the 300C's `lonsht1_dub_300c` / `_m` are body
+  variant 1's (`body_chpd_300c`), the Ducati Smart's `ext_h` / `ext_m` and the Lux's `exhaust_h` / `exhaust_m` the side
+  exhaust's index 0. Every car's files now have an owner. The garage changing parts at runtime is C-05.
 
 - **Body variants (`BodyIdx`, ported 2026-12-13).** The body table is model +0x2FB4 (8 entries; the chopped-top
   `vroot_body_*` lodgroups, none on the 350Z). The parts draw FUN_00304278 draws the lodgroup twice per pass with

@@ -430,6 +430,35 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// Every LOD descriptor mesh by name (e.g. "lonsht1_dub_300c.mesh"): its LOD level (the descriptor's index in
+    /// <see cref="FindLodDescriptors"/>) and the bone it hangs on (the descriptor's +16 list). The first name wins.
+    /// </summary>
+    public static IReadOnlyDictionary<string, (int Lod, int Bone)> MeshLodBones(byte[] data)
+    {
+        var map = new Dictionary<string, (int, int)>(StringComparer.OrdinalIgnoreCase);
+        if (FindLodDescriptors(data) is not { } lods) return map;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        for (int level = 0; level < lods.Length; level++)
+        {
+            int d = lods[level];
+            if (d + 20 > data.Length || !Valid(U32(data, d + 12)) || !Valid(U32(data, d + 16))) continue;
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(d + 2));
+            int nameList = Reb(U32(data, d + 12)), boneList = Reb(U32(data, d + 16));
+            for (int i = 0; i < count && nameList + i * 4 + 4 <= data.Length && boneList + i * 4 + 4 <= data.Length; i++)
+            {
+                uint n = U32(data, nameList + i * 4);
+                if (!Valid(n)) break;
+                int s = Reb(n), end = Array.IndexOf(data, (byte)0, s);
+                if (end <= s) break;
+                map.TryAdd(System.Text.Encoding.ASCII.GetString(data, s, end - s), (level, (int)U32(data, boneList + i * 4)));
+            }
+        }
+        return map;
+    }
+
+    /// <summary>
     /// The bone each LOD mesh hangs on: a LOD descriptor (tag 0x7A0EF0) is { u16 2, u16 meshes, tag, ptr mesh
     /// headers, ptr names, ptr bone indices (u32 per mesh, into <see cref="ReadSkeleton"/>) }. Returns header offset
     /// → bone index (350Z LOD 0: the suspension arms 2-5, `neonglow.mesh` 15 `neon`, the trunk 16 `trunkbone`).
