@@ -2715,7 +2715,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       per-emitter simulation ported (`mc3::particles`); the birth-rule (`.asbirthrule`) system's birth / update /
       draw traced (particles.md) and its birth / spew / update ported (`mc3::particles`); the roadside paper system's spawn / update / quad ported (`mc3::particles`, GU-25); the rail spawner
       (car kick-up, ambient carry, node colours from the light rig) ported (`mc3::debris`) and drawn in the engine
-      (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); a particle renderer and the effect triggers open)
+      (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); the particle drawing and the effect
+      triggers are tracked as R-18 (smoke, sparks, glass, nitrous, backfire, water) and R-16 (rain, snow, fog, sense of
+      speed), both open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
 - [x] X-21 Save data layout (memory card) and options (from X-13: `Career::save` / `load_save` give the career stream as typed
       fields in order; X-21 encodes them with the writers' sizes) (started: the memory-card job queue, CreateSavegame / SaveCareerData
