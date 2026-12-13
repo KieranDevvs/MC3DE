@@ -136,6 +136,19 @@ Each update (FUN_00469700, when the pool exists):
    accepts it when it lies inside circle 1 and outside circle 0 of some view zone (vt+0x24 FUN_00501310, through
    FUN_00500BF0) and no object in its object-grid cell (FUN_004FEE28 / FUN_004FEF10 on DAT_0061B164) is nearer than
    its radius + 4 m (DAT_00667380 = 2.0 plus the argument 2.0). Then the type, look and instance as below.
+**The new pedestrian** (FUN_0045F990 / FUN_0045F708 / FUN_0045F538): its matrix +0xF0..+0x11C is the identity
+at the point (+0x114), the velocity +0x120 and its copies +0x12C / +0x138 are zero / the point, and its home and
+current polygon ((+0xD4) +0x18 / +0x1A) is the candidate. The start draws the scale +0x15C (below), sets state
++0xB8 = 2 and starts the animation slot chosen by the spawner: index 4 with chance 41/101 (rand % 101 < 41), else
+index 0. The type's +0x40 → its **animation group** in root +0x88 (FUN_00463268: { → 16-byte slots, u16 count,
+…, name `mped01` / `fped01` }, two groups, one per creatureanimgroup entry); a slot is { → clip, u32 index, u8
+Transformed, u8 Loop, u8 Lateral, type 0x7A0350 }, and FUN_00462C30 takes the first slot with the index (else slot
+0). The 23 slots follow the `.cal` rows in order (their flag bytes match the Transformed / Loop / Lateral columns
+row for row, e.g. `idle` and the five standing clips have Transformed 0, the two lateral spins Lateral 1), with
+indices 0..14 for rows 0..14 and then 16, 17, 15, 20, 21, 18, 19, 22, so index 0 is `walk` and index 4 `idle`: a
+spawned pedestrian stands idle 41 % of the time and otherwise walks. Kind 0 male (+0xC0 = 0) idlers also call
+FUN_004638A0(+0xE0, 0); a +0xC0 = 1 instance sets (+0xD0) +0x44 |= 0x80.
+
 4. **Restart** (FUN_00469A30): once the polygon walk has ended and the candidate window has caught up, the
    candidate list is cleared and the walk starts again (FUN_005008F0).
 

@@ -2017,8 +2017,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       vertices, 3..8-sided polygons with kind / cap, portal edges naming the polygon across), and the spawner's
       spawning is traced (peds.md "Spawning": the spawner inline at root +0x24, candidate polygons by circle against
       the view zones, the point pick, despawn, the 50 / 10 limit; the view zones are three circles per player in the
-      car's frame, r 60 at the car and r 150 / 206.25 about 56.25 m ahead). Open: the instance start and its update
-      (FUN_0045F538 / FUN_00460350: walking on the mesh, X-11), the pack's other sub-objects (+0x60 pool, +0x88, +0x98,
+      car's frame, r 60 at the car and r 150 / 206.25 about 56.25 m ahead). The start is traced (identity facing at the point, idle 41 % / walk
+      otherwise, from the type's animation group in root +0x88). Open: the instance update (FUN_00460350: walking on
+      the mesh, X-11), the pack's other sub-objects (+0x60 pool, +0x88, +0x98,
       +0xE4), and porting spawn + draw to the engine (the skinned path exists, F-19))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
