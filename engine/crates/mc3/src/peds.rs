@@ -177,11 +177,15 @@ pub struct React {
     pub fence: bool,
     /// +0x18D: the ground ray (FUN_0045F0A0) on, set by a dive.
     pub ground: bool,
+    /// +0x191: set on entering a kind 1 polygon (FUN_00466B10), cleared by the avoidance's stop (0x468CD0) and a
+    /// kind 4 reset; +0x192: an alert played as the fast walk, which then skips the walk switch at the end.
+    pub crossing: bool,
+    pub hurry: bool,
 }
 
 impl Default for React {
     fn default() -> React {
-        React { alert: 1, pick: 0, state: 5, kind: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false }
+        React { alert: 1, pick: 0, state: 5, kind: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false, crossing: false, hurry: false }
     }
 }
 
@@ -540,6 +544,10 @@ impl Peds {
             ped.idle = true;
             ped.timer = idle_time(rand);
         }
+        // FUN_00466B10: a kind 1 polygon sets +0x191.
+        if poly.kind == 1 {
+            ped.react.crossing = true;
+        }
         if poly.enabled == 0 {
             return;
         }
@@ -688,7 +696,10 @@ impl Peds {
             _ => return,
         };
         if !ok || distance < 0.75 {
+            // 0x468CD0: also +0x191 and +0x154 bit 1 cleared.
             switch(p, IDLE, false);
+            p.react.crossing = false;
+            p.react.frozen = false;
         }
     }
 
@@ -762,10 +773,16 @@ impl Peds {
                 face(p, s.escape, false);
                 play(p, clip, IDLE, WALK);
             }
-            // FUN_004615A0 (the +0x191 case is GU-118: no stored instance sets it): the facing, the clip, the walk.
+            // FUN_004615A0: on a crossing (+0x191, with the walker's +0x44 bit 0; GU-118: taken as set) the fast walk
+            // three times (+0x192); else the facing (no return point), the clip, the walk.
             3 => {
-                face(p, s.escape, true);
-                play(p, clip, NONE, WALK);
+                if p.react.crossing {
+                    p.react.hurry = true;
+                    play(p, 1, 1, 1);
+                } else {
+                    face(p, s.escape, false);
+                    play(p, clip, NONE, WALK);
+                }
             }
             _ => {
                 if p.slot == clip {
@@ -1006,7 +1023,9 @@ impl Peds {
             if interrupt {
                 if current == 4 {
                     p.react.frozen = false;
+                    p.react.crossing = false;
                 }
+                p.react.hurry = false;
                 p.react.state = 5;
                 p.react.slots = [NONE; 4];
                 p.react.done = true;
@@ -1100,7 +1119,9 @@ impl Peds {
                 3 if finished => enter(&mut p, 4),
                 4 => {
                     p.react.state = 5;
-                    switch(&mut p, WALK, false);
+                    if !std::mem::take(&mut p.react.hurry) {
+                        switch(&mut p, WALK, false);
+                    }
                     p.react.heading = None;
                     p.arrive2 = ARRIVE2;
                     p.detour = p.react.back.take();
