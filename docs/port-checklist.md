@@ -1011,9 +1011,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         skinned vertex colour): the rig is sampled at the pedestrian's position, not less the clip's turned root offset
         (FUN_00463460, the translation FUN_00460350 subtracts unless flag +0x154 bit 6); it is recomputed every frame,
         where the game refreshes it only when (+0x19A ≠ 0 and LOD ≠ 2) or flag +0x154 bit 3 (+0x19A and the flag's
-        setters not traced), so a pedestrian beyond 14 m keeps its last rig there. The riders (`rider_*` pass 1, the
-        same entry) and the cutscene actors keep texture × vertex colour: the rig a rider or actor draws with is not
-        traced.
+        setters not traced), so a pedestrian beyond 14 m keeps its last rig there. The cutscene actors (ported
+        2026-12-13): a `cast.ian` actor is a pedestrian instance, so it takes the same rig and the same interims, at
+        its matrix's translation (bit 6 set); its `rider.ppf` body's colour scale is each template's first-pass mem 42
+        (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is
+        not traced). The bike riders (traced 2026-12-13: the car draw FUN_002FD818 copies the car's uploaded rig,
+        slot 1 × 0.75, ambient × 5 clamped, `lightrig::rider_rig`) are not drawn by the engine (no bike is driven),
+        so that rig has no user yet.
       - The trains (ported 2026-12-13, vu1.md "The trains": each car lit by its own FUN_00258750(1.0, …, 3) rig as an
         instance rig, `Renderer::set_object_rigs`; passes 3 and 1 on program 1's lit branch in one normal-blended
         fragment, `fs_train` / `lighting::train_body`). Pass 2 (program 7's texgen: white `none` at alpha 64 · F,
@@ -3247,15 +3251,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `ps2microcode` in its PS2 section) are exported as `extras.mc3.kind = "rig"` (`Model.RigLit`) and lit by the rig
       in the engine: colour = texture × rig × the first pass's mem 42 scale (basecolor / 128 for `texcombine modulate2x`,
       / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
-      the riders' and cutscene actors' rig, the car parts' skinning (program 15's bone quads) and the untraced rim
-      classes' extra passes (GU-127)); the trains' reflection pass (`train.shadert` pass 2: program 7's F reads a mem 53
+      the car parts' skinning (program 15's bone quads) and the untraced rim classes' extra passes (GU-127)); the
+      trains' reflection pass (`train.shadert` pass 2: program 7's F reads a mem 53
       the train draw never uploads, GU-127). Done 2026-12-13: the trains are lit per car (FUN_00213DD0's own
       FUN_00258750(1.0, …, 3) rig as an instance rig index, `Renderer::set_object_rigs` / `set_instances_rigged`;
       passes 3 and 1 on program 1's lit branch with its traced byte steps: I = 0x3B807FED, so a white vertex gives
       alpha 63 / colour 127, `fs_train`, `lighting::train_body`, vu1.md "The trains"); the `cpv` materials take the
       +128 alpha byte (`_DENT`.w); program 7's texgen colour is (1, 1, 1, F) × mem 42 with no rig (vu1.md "Program 7's
       texgen", `lighting::texgen7_colour`), so `masked_chrome`'s pass 2 no longer multiplies by the lifted rig (scene.wgsl
-      flags bit 16; the rims' program-17 pass keeps it). Done 2026-12-13: the point-light paths (program 1 0x524,
+      flags bit 16; the rims' program-17 pass keeps it). Done 2026-12-13: the riders' and cutscene actors' rigs: the
+      bike rider's is the car's uploaded rig with slot 1 × 0.75 and the ambient × 5 clamped (FUN_002FD818 at
+      0x2FEF48, `lightrig::rider_rig`; no bike rider is drawn yet), a `cast.ian` actor's is the pedestrians'
+      FUN_0045FC40 (it is a pedestrian instance), baked into its skinned colour × each template's first-pass mem 42
+      (`cutscene::first_pass_lit_scale`; vu1.md "Program 1"; GU-127). Done 2026-12-13: the point-light paths (program 1 0x524,
       6 0x4AF, 17 0x35A) are never selected (no `lighting point` in any `.shadert`; state 1 is only ever set to
       min(·, DAT_00615D04 = 1)) and `headlights_on` has no runtime writer, so night lighting is the rig's alone
       (vu1.md "The point-light branch is never selected"); the skylight (FUN_002583C8) only runs with car +0x280,

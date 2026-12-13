@@ -351,6 +351,18 @@ pub fn ped_rig(grid: &LightGrid, q: &RigParams, p: Vec3, lod: u32) -> Rig {
     rig
 }
 
+/// The bike rider's rig (the car draw FUN_002FD818 at 0x2FEF48.., before the rider's draw owner +0x20 vt+0x14): a copy
+/// (FUN_005BE638) of the car's rig as uploaded for its body (car +0x2FC, with the static light), slot 1's colour
+/// × 0.75 and the ambient × 5 clamped to [0, 1]. Drawn only when the rider's sphere (+0x64, radius 1.5) is in the
+/// frustum and not occluded (FUN_0039E8E0). The engine draws no bike rider yet (GU-127).
+#[allow(dead_code)]
+pub fn rider_rig(car: &Rig) -> Rig {
+    let mut rig = *car;
+    rig.colors[1] *= 0.75;
+    rig.ambient = (rig.ambient * 5.0).clamp(Vec3::ZERO, Vec3::ONE);
+    rig
+}
+
 /// FUN_001CEBE8's node colour for the roadside debris: 0.15 × (the three slot colours) + 0.4 × ambient.
 pub fn debris_node_color(rig: &Rig) -> Vec3 {
     (rig.colors[0] + rig.colors[1] + rig.colors[2]) * 0.15 + rig.ambient * 0.4
@@ -462,6 +474,15 @@ mod tests {
         let lit = r.with_static_light(Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0), 0.0, Vec3::splat(0.5), false);
         assert_eq!(lit.directions[1], Vec3::NEG_Z);
         assert_eq!(lit.colors[1], Vec3::splat(0.5));
+    }
+
+    #[test]
+    fn rider_rig_dims_the_static_light_and_lifts_the_ambient() {
+        let car = Rig { directions: [Vec3::X, Vec3::Y, Vec3::Z], colors: [Vec3::splat(0.2), Vec3::splat(0.4), Vec3::splat(0.1)], ambient: Vec3::new(0.05, 0.1, 0.3) };
+        let r = rider_rig(&car);
+        assert_eq!(r.directions, car.directions);
+        assert_eq!(r.colors, [Vec3::splat(0.2), Vec3::splat(0.4 * 0.75), Vec3::splat(0.1)]);
+        assert_eq!(r.ambient, Vec3::new(0.25, 0.5, 1.0));
     }
 
     #[test]

@@ -765,6 +765,8 @@ struct CutsceneActor {
     scene: Scene,
     skin: mc3_assets::skin::Skin,
     model: Option<ModelId>,
+    /// Each material's first-pass colour scale under the rig (`cutscene::first_pass_lit_scale`; 1 without a template).
+    lit_scales: Vec<Vec3>,
 }
 
 fn additive_slot_color(tune_dir: Option<&str>, stem: &str) -> [f32; 4] {
@@ -3435,7 +3437,8 @@ impl Game {
                         scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
                     }
                     log::info!("cutscene actor {} = rider {slot}{}", a.name, if opaque { " (opaque)" } else { "" });
-                    self.cutscene_actors.push(CutsceneActor { name: a.name.to_string(), scene, skin, model: None });
+                    let lit_scales = scene.materials.iter().map(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).map_or(Vec3::ONE, |t| cutscene::first_pass_lit_scale(&t))).collect();
+                    self.cutscene_actors.push(CutsceneActor { name: a.name.to_string(), scene, skin, model: None, lit_scales });
                 }
                 (Ok(_), Ok(skin)) => log::info!("cutscene actor {}: {} values for {} bones, not drawn", a.name, a.values.len(), skin.joints.len()),
                 (Err(e), _) | (_, Err(e)) => log::info!("cutscene actor {}: {} not loaded ({e:#})", a.name, glb.display()),
@@ -7216,6 +7219,7 @@ impl Game {
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
         // The cutscene actors (FUN_00460350 for a cutscene-driven instance): pose from the frame's values
         // (FUN_00458C88, root = values 0..2), placed by the actor's matrix (+0xF0); hidden once the scene ends.
+        let actor_eye = self.camera_matrices(aspect).2;
         for actor in &mut self.cutscene_actors {
             let view = self.cutscene.as_ref().and_then(|cs| cs.actors().into_iter().find(|a| a.name == actor.name).map(|a| (a.values.to_vec(), a.rows, a.position)));
             let id = *actor.model.get_or_insert_with(|| renderer.add_model(device, queue, &actor.scene));
@@ -7224,11 +7228,31 @@ impl Game {
                 continue;
             };
             renderer.set_visible(id, true);
+            // A `cast.ian` actor is a pedestrian instance (FUN_0045E968), cutscene-driven (+0x154 bit 6), so its draw
+            // FUN_00460350 lights it with FUN_0045FC40's rig at the instance matrix's translation (bit 6: no root
+            // offset), n = 3 − LOD, through program 1's skinned entry: min(rig, 1) × the template's mem 42.
+            let rig = match (&self.light_grid, &self.rig_params) {
+                (Some(grid), Some((params, _))) => {
+                    let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
+                    Some(lightrig::ped_rig(grid, &q, position, peds::lod(actor_eye, position)))
+                }
+                _ => None,
+            };
             if let Ok(pose) = actor.skin.pose(&values) {
                 for (mi, mesh) in actor.scene.meshes.iter().enumerate() {
                     for (pi, prim) in mesh.primitives.iter().enumerate() {
                         if actor.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {
-                            renderer.update_vertices(queue, id, mi, pi, &actor.skin.skin(mi, pi, &prim.vertices, &pose));
+                            let verts = match &rig {
+                                Some(r) => {
+                                    let scale = actor.lit_scales.get(prim.material).copied().unwrap_or(Vec3::ONE);
+                                    actor.skin.skin_lit(mi, pi, &prim.vertices, &pose, |n| {
+                                        let n = (rows[0] * n.x + rows[1] * n.y + rows[2] * n.z).normalize_or_zero();
+                                        mc3_render::lighting::skinned_lit(mc3_render::lighting::rig_sum(r.directions, r.colors, r.ambient, n), scale)
+                                    })
+                                }
+                                None => actor.skin.skin(mi, pi, &prim.vertices, &pose),
+                            };
+                            renderer.update_vertices(queue, id, mi, pi, &verts);
                         }
                     }
                 }

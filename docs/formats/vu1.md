@@ -67,7 +67,12 @@ draw) and recomputed by FUN_0045FC40 when (+0x19A ≠ 0 and LOD +0xBC ≠ 2) or 
 FUN_00258750(DAT_006194B0 = 0.399, manager, rig, p, 3 − LOD), the ambient × DAT_006194B4 = 0.999 clamped to [0, 1],
 FUN_001D7B18; p = the instance matrix's translation less the clip's root offset (FUN_00463460: x, 0, z of the current
 frame) turned by its rows, unless flag +0x154 bit 6. `ped.shadert` (basecolor 255, `modulate`) makes mem 42 = 128, so
-the pedestrian is texel × min(S, 1) (`lightrig::ped_rig`, `Skin::skin_lit`; GU-127 interims).
+the pedestrian is texel × min(S, 1) (`lightrig::ped_rig`, `Skin::skin_lit`; GU-127 interims). A cutscene `cast.ian`
+actor is such an instance (cutscenes.md "Actors"), lit the same way at its matrix's translation (bit 6). The bike
+rider is drawn by the car draw FUN_002FD818 (0x2FEF48..: the rider owner +0x20, sphere +0x64 radius 1.5 in the
+frustum and not occluded, then vt+0x14 with state 1 = `dir`) under a copy (FUN_005BE638) of the car's uploaded rig
+(car +0x2FC, after the static light) with slot 1's colour × 0.75 (rig +0x60) and the ambient (+0x78) × 5 clamped to
+[0, 1] (`lightrig::rider_rig`).
 
 Ported (`ModelLoader.TemplateFirstPass` reports the branch as `builtin:dir`, `Model.VertexColour`, `extras.mc3.cpv`,
 scene.wgsl flags bit 15, `mc3_render::lighting`; the pedestrians' colour baked into their CPU-skinned vertices). The
