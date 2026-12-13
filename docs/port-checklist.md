@@ -1817,7 +1817,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       dir, target) turns the kept direction towards the target by k of the angle between them (acos of the dot,
       clamped to ±1, FUN_002FA9C8 rotates; |dot| < 0.001 snaps to the target): 0.25 for the point light (car
       +0x2AC), 0.25 for slot 1 (+0x2C8), 0.1 for the sun (+0x2E4). FUN_001D7B18 on the rig ambient lifts c(1 − k) + k
-      with k = DAT_006146F8 = 0 (no writer), i.e. no change. `m_reflectedObjectColorMod` in the city draw: in the
+      with k = DAT_006146F8 = 0 (no writer), i.e. no change. Car +0x280 (which would swap the static light for a second point light
+      and FUN_00258608 for FUN_002583C8) has only one writer, the setup's clear at 0x2F6778, so the player car
+      always has slot 0 = the strongest point light, slot 1 = the static camera light, slot 2 = the sun. `m_reflectedObjectColorMod` in the city draw: in the
       instance / placement draws' pass 4 (the additive slot; FUN_0024B2B0 at 0x24B520, FUN_00256A60's twin at
       0x2564D8) the base colour (render block +0x38) is set to the mod's rgb × 255 with alpha (a · 255 + 1) >> 1,
       against the default 0x80 = 1.0, so every additive city mesh is scaled by mod × 255 / 128 (Atlanta midnight
