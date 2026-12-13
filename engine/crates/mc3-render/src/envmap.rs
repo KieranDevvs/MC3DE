@@ -99,9 +99,51 @@ pub fn env_map(subject: Option<Vec3>, eye: Vec3, camera_right: Vec3, garage: boo
     EnvMap { sky_view_proj, scroll: scroll(camera_right), intensity: if garage || midnight { INTENSITY_BRIGHT } else { INTENSITY } }
 }
 
+/// `car_window`'s pass-2 vertex alpha (VU program 10, vu1.md "specular2_dc"): the loop stores F = clamp((n_c.w + 1) ·
+/// mem 53.w, mem 53.y, mem 53.z) at +44.w with mem 53 = (EnvScale, Min / 2, Max / 2, Scale) (FUN_003B7AE8), and the
+/// pass sends ftoi0(F · mem 52.w), mem 52.w = 255: in PS2 units (1 = 0x80). `params` unhalved, as exported.
+/// scene.wgsl's `vs_main` computes the same.
+pub fn window_alpha(n_c_w: f32, params: [f32; 4]) -> f32 {
+    (255.0 * ((n_c_w + 1.0) * params[3]).clamp(0.5 * params[1], 0.5 * params[2])).floor() / 128.0
+}
+
+/// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
+/// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
+/// passes this way).
+pub fn fold_normal(c1: Vec3, a1: f32, c2: Vec3, a2: f32) -> (Vec3, f32) {
+    let a = 1.0 - (1.0 - a1) * (1.0 - a2);
+    if a <= 0.0 {
+        return (c1, 0.0);
+    }
+    ((c1 * a1 * (1.0 - a2) + c2 * a2) / a, a)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_alpha_is_the_halved_fresnel_clamp_in_bytes() {
+        // The class defaults (0.2, 0.2, 0.9, 0.99): F in [0.1, 0.45], 25 .. 114 of 0x80.
+        let p = [0.2, 0.2, 0.9, 0.99];
+        assert_eq!(window_alpha(-1.0, p), 25.0 / 128.0);
+        assert_eq!(window_alpha(1.0, p), 114.0 / 128.0);
+        // Between: (0.2 + 1) · 0.99 = 1.188 → clamped to 0.45; (−0.7 + 1) · 0.99 = 0.297 → 75.
+        assert_eq!(window_alpha(0.2, p), 114.0 / 128.0);
+        assert_eq!(window_alpha(-0.7, p), 75.0 / 128.0);
+    }
+
+    #[test]
+    fn folded_passes_match_two_blends() {
+        let (c1, a1, c2, a2) = (Vec3::new(0.2, 0.4, 0.6), 0.5, Vec3::new(0.9, 0.1, 0.3), 0.3);
+        let (c, a) = fold_normal(c1, a1, c2, a2);
+        for cd in [Vec3::ZERO, Vec3::ONE, Vec3::new(0.3, 0.7, 0.1)] {
+            let two = c2 * a2 + (c1 * a1 + cd * (1.0 - a1)) * (1.0 - a2);
+            let one = c * a + cd * (1.0 - a);
+            assert!((two - one).length() < 1e-6, "{two} {one}");
+        }
+        assert_eq!(fold_normal(c1, 0.0, c2, 0.0).1, 0.0);
+    }
 
     #[test]
     fn look_rows_are_a_right_handed_frame_looking_along_dir() {

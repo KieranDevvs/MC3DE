@@ -96,10 +96,25 @@ pub enum Layer {
     /// rig's sum times it with its alpha (the racers' world icons, untextured `default.shadert` with `lighting dir`).
     /// `opaque`: the template's blend writes Cs whatever the alpha (`ps2blend 0 0 As Cs 0`, `extras.mc3.opaque`), so
     /// the texture and basecolor alpha are unused.
-    Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]>, tinted: bool, opaque: bool },
+    /// `extra`: the passes after the first that the engine folds into the draw (R-11, `RigPasses`).
+    Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]>, tinted: bool, opaque: bool, extra: RigPasses },
     /// `ambient_body` (shader class 0x2E, `extras.mc3.kind` = basecolor): the base colour is the instance's
     /// `ambientBodyColor` parameters (FUN_003B8BD8), i.e. the instance colour; the model's other materials ignore it.
     BaseColor,
+}
+
+/// The later passes of a rig-lit car material that the engine draws with its first, in one fragment (R-11).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RigPasses {
+    /// The template's first pass only.
+    #[default]
+    None,
+    /// `car_window` (VU program 10, `specular2_dc`; vu1.md): pass 2 lays `__envmap__` over the glass at the texgen
+    /// 1 · (mem 53.x · clip.xy + n_c.xy) + 0.5 (the template's texture matrix: scale 1, slide 0.5) with colour
+    /// (127, 127, 127, 255 · clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z)), normal blend. `params` =
+    /// (`WinFresnelEnvScale`, `WinFresnelMin`, `WinFresnelMax`, `WinFresnelScale`) unhalved (`extras.mc3.fresnel`);
+    /// mem 53.y / .z are their halves.
+    Window { params: [f32; 4] },
 }
 
 #[derive(Clone, Debug)]
@@ -712,7 +727,9 @@ fn material(m: gltf::Material) -> Result<Material> {
             // `morph`: program 10 (`specular2_dc`) runs the carpaint morph stage (vu1.md).
             let t: Vec<f32> = mc3["texgen"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             let texgen = (t.len() == 4).then(|| [t[0], t[1], t[2], t[3]]);
-            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen, tinted: false, opaque: mc3["opaque"].as_bool().unwrap_or(false) };
+            let f: Vec<f32> = mc3["fresnel"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
+            let extra = if f.len() == 4 { RigPasses::Window { params: [f[0], f[1], f[2], f[3]] } } else { RigPasses::None };
+            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen, tinted: false, opaque: mc3["opaque"].as_bool().unwrap_or(false), extra };
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "basecolor") {
             layer = Layer::BaseColor;
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "slot") {
@@ -813,6 +830,9 @@ mod data_tests {
             assert!(!s.instances.is_empty() && !s.meshes.is_empty());
             assert!(s.spawn_shift.is_some());
             assert!(s.city_bounds.is_none());
+            // R-11: `car_window` carries its second pass with the class defaults (`extras.mc3.fresnel`).
+            let window = s.materials.iter().find(|m| m.name == "none@car_window").unwrap();
+            assert!(matches!(window.layer, Layer::Rig { extra: RigPasses::Window { params: [0.2, 0.2, 0.9, 0.99] }, .. }), "{:?}", window.layer);
         }
         let city = engine_dir().join("tokyo_midnight_clear.glb");
         if city.exists() {

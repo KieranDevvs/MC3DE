@@ -167,6 +167,9 @@ public static class GltfExporter
                 // aa_trim / carpaint_novinyl: the paint map through `texgen reflect` (CarDefinition.MetalflakeTexgen).
                 if (model.Texgen.TryGetValue(key, out var tg)) slotMc3["texgen"] = new JsonArray(tg.X, tg.Y, tg.Z, tg.W);
             }
+            // `car_window`'s second pass: the environment map through program 10's texgen (CarDefinition.ReadWindowFresnel).
+            if (key is not null && model.WindowFresnel.TryGetValue(key, out var wf) && mat["extras"]?["mc3"] is JsonObject wfMc3)
+                wfMc3["fresnel"] = new JsonArray(wf.X, wf.Y, wf.Z, wf.W);
             // `ambient_body` (shader class 0x2E): the engine sets the base colour per instance (the traffic paint).
             if (key is not null && model.BaseColor.Contains(key))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "basecolor" } };

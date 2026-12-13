@@ -1007,13 +1007,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       - `more_chrome_wheel_hi_lod` (the rims, `rim.ppf`, class vtable 0x62EB20: mem 53.x 0.8, `rim_chrome_color_r..a`
         defaults (1, 1, 1, 0.2), FUN_003BDC50) draws through VU program 17 (`light_texgen_dc`), whose texgen is not
         traced, and the rims are drawn by the base path (R-13): not bound to the map.
-      - Not drawn (traced so far, 2026-12-13): `car_window`'s Fresnel pass (class 0x0D draw FUN_003B7FC8 / setup
-        FUN_003B7AE8: mem 40 = (3, 0, 0, 0), mem 52 = (127, 127, 127, 255), mem 53 = (`WinFresnelEnvScale`,
-        `WinFresnelMin` / 2, `WinFresnelMax` / 2, `WinFresnelScale`), defaults (0.2, 0.2, 0.9, 0.99), and the two
-        textures' TEX0 / TEX1 / CLAMP / MIPTBP1 A+D lists at mem 768..783; program 10's loop stores 53.x · clip.xy +
-        n_c.xy through the texture matrix at +127 / +128 and the clamped Fresnel term at +43.w, and its pass section
-        (0x13B..0x435) rewrites the batch's STQ / RGBAQ between kicks: which kick carries which texture is not yet
-        settled), carbon fibre (class 0x21 FUN_003B8430 / FUN_003B86D8: binds `fx_carbon_fiber`, `__specular__`,
+      - `car_window`'s second pass (vu1.md "`specular2_dc`", drawn since 2026-12-13): its vertex alpha ⌊255 · F⌋ is
+        interpolated perspective-correct (the PS2's RGBAQ affinely), and the two passes are folded into one normal-blended
+        fragment, so the frame alpha they write (`colorwrite rgba`) is not modelled (nothing reads it until R-15).
+        Program 10's third pass (mem 40.x bit 1) is set up but never kicked (traced: 41.w = 2 ends at 0x436), so it is
+        not drawn.
+      - Not drawn (traced so far, 2026-12-13): carbon fibre (class 0x21 FUN_003B8430 / FUN_003B86D8: binds `fx_carbon_fiber`, `__specular__`,
         `__envmap__`; mem 52 = (+0x30, +0x30 / 2 when > 1.1 else 0, 0, 0), mem 53 = (0.8, 0.1, 0.8, 1); program 12's
         pass section not traced) and `masked_chrome`'s pass 2 (`ps2blend Cs Cd Ad Cd` over pass 1's alpha-only write;
         most instances list only %0, so what %1 binds when unlisted, FUN_002B0338, is not traced).
@@ -3147,9 +3146,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       0.2, `exhaust_chrome` 0.8, their registry / own colours and ambient lifts) and `__specular__` (the map reduced to
       64 × 64 in pass 0x100, FUN_003B53A8); `CarDefinition.ChromeSetup` exports the texgen and colour per instance
       setup (test `Chrome_slots_carry_their_texgen`, every car re-exported) and the engine samples the map or its copy
-      there (flags bits 10 / 11). `more_chrome_wheel_hi_lod` (rims, program 17) is GU-126. Open (GU-126 records what is traced): the glass's pass 2
-      (`car_window`, program 10's `WinFresnel*` env pass), `masked_chrome`'s second pass, and carbon fibre's passes
-      (program 12, three passes per the template's notes), decals (`car_decal` / `__logo__` done, GU-12))
+      there (flags bits 10 / 11). `more_chrome_wheel_hi_lod` (rims, program 17) is GU-126. **Glass (2026-12-13):**
+      program 10's passes traced (vu1.md "`specular2_dc`"): `car_window` draws pass 1 (`none` × tint) and pass 2, the
+      environment map at 1 · (`WinFresnelEnvScale` · clip.xy + n_c.xy) + 0.5 × 127 / 128 with As = texel alpha ×
+      ⌊255 · F⌋ / 128 (mem 53 = (EnvScale, Min / 2, Max / 2, Scale)), normal blend; its pass 3 is never kicked. The
+      export tags the window key (`extras.mc3.fresnel`, test `Window_keys_carry_the_fresnel_pass`, every car
+      re-exported) and scene.wgsl (flags bit 12) folds both passes into one fragment (`envmap::window_alpha`,
+      `envmap::fold_normal`); golden sd_garage_street re-stored for the rear window's reflection. Open (GU-126 records what is traced): `masked_chrome`'s second pass, and carbon fibre's
+      passes (program 12, three passes per the template's notes), decals (`car_decal` / `__logo__` done, GU-12))
 - [x] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (closed 2026-12-07: no car or traffic lamp has a cone. The glow record's cone bit (+0xA7 & 8, drawn by pass 4
       with `fx_glowcone`) is set only by FUN_00252300 from a prop light's `draw_cone` (+0x82), the prop light glows

@@ -215,6 +215,39 @@ Ported (`mc3_render::envmap`, `Renderer::draw_env_map`): per view, before the sc
 (steps 1 and the clear: nothing else writes before the alpha sprite in the port), the reflection sky (`Pass::SkyReflect`,
 the exporter's `CityPass.SkyReflect`), the backdrop; carpaint's pass 3 and the cloak's env pass sample it.
 
+## `specular2_dc` (program 10): `car_window`'s passes (traced 2026-12-13, R-11)
+
+- **Vertex loop** (0x89..0xE9, as program 13's morph and rig colour): per vertex the output STQ is the model UVs
+  (+44.xy, `itof12`) × Q with Q from the texture matrix's z row (`mulq.xyz vf25`), the colour the rig × mem 42; the
+  texgen set (mem 53.x · clip.xy + n_c.xy, through the texture matrix mem 16..18, × Q) is stored at +128.xy and copied
+  to +128.zw (`mr32` twice: both halves the same set; program 13's second set with I = 0.2 is not here), and the
+  Fresnel term F = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) at +44.w (not × the mem 792 factor).
+- **EE side** (class 0x0D, vtable 0x62F7E0; constructor FUN_003B7820, draw FUN_003B7FC8, setup vt+0x3C FUN_003B7AE8):
+  the draw points layer texture 0 at `none` (+0x3C) or `car_window_blank_dmg` (+0x40) by the registry's `WindowsBroken`;
+  the setup writes `basecolor` = `tintR..A` (alpha halved), mem 40 = (3, 0, 0, 0), mem 52 = (127, 127, 127, 255),
+  mem 53 = (`WinFresnelEnvScale`, `WinFresnelMin` / 2, `WinFresnelMax` / 2, `WinFresnelScale`) (defaults 0.2, 0.2,
+  0.9, 0.99; every pack holds them), and per texture eight A+D quads: TEX0_1, TEX1_1, CLAMP_1, MIPTBP1_1 and four
+  TEXFLUSH (address 0x3F): texture 0 at mem 768..775, texture 1 at 776..783 (`UNPACK` 0x6C104300, 16 quads). Every pack's
+  instance binds (`none`, `__envmap__`).
+- **Passes** (state mem 41.w, the unclipped path 0x359; the clipped path 0x282 / 0x2CD sends the same packets):
+  1. 41.w = 0 (0x366): a TEXFLUSH + 768..775 packet (texture 0), then the batch as the loop wrote it.
+     When mem 40.x & 3 = 0 the batch ends here.
+  2. mem 40.x bit 0 (0x39A): TEXFLUSH + 776..780 (texture 1's registers), the batch rewritten (0x3C0..0x3E6): STQ.xy =
+     +128.xy (the texgen set), RGBAQ = ftoi0((1, 1, 1, F) × mem 52) = (127, 127, 127, 255 · F); 41.w = 1, then (0x172)
+     TEXFLUSH + 776..783 and the batch (0x3EA).
+  3. mem 40.x bit 1 (0x3F4): TEXFLUSH + 778..782 (texture 1's CLAMP, MIPTBP1 and three TEXFLUSH), the batch rewritten
+     with the same STQ and (127, 127, 127, F · mem 42.w), 41.w = 2. **Never drawn:** 41.w = 2 goes 0x13B → 0x168 →
+     0x19C, which ends the program at 0x436 on either branch; the kick at 0x432 is reached only from 0x359, which
+     41.w = 2 never reaches. The next batch starts over at 41.w = 0.
+
+  No pass sends ALPHA or TEST: all draw with the material's state (`blendset normal`, `alphafunc always`, `colorwrite
+  rgba`: (Cs − Cd)·As + Cd). With mem 40.x = 3, `car_window` draws **pass 1** (`none` × tint, the rig × mem 42 under
+  `modulate2x`) and **pass 2**: the environment map (TEX0 TCC 1, TFX modulate) at 1 · (`WinFresnelEnvScale` · clip.xy
+  + n_c.xy) + 0.5 (the template's `texgen reflect` with scales 1, slides 0.5) × 127 / 128 with As = texel alpha ×
+  ⌊255 · F⌋ / 128, F in [0.1, 0.45] with the defaults, over pass 1. Ported: scene.wgsl flags bit 12 folds the two
+  normal blends into one fragment (`envmap::fold_normal`, `envmap::window_alpha`); the export tags the window key with
+  `extras.mc3.fresnel` (`CarDefinition.ReadWindowFresnel`).
+
 ## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
 
 First reading (2026-12-02, vertex loop 0x9F..0xF4): a two-bone skinned program. Per vertex, +86.xyz (itof0 × the batch

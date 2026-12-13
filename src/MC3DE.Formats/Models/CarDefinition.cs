@@ -760,6 +760,16 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// R-11: `car_window`'s second pass (VU program 10, vu1.md "`specular2_dc`"): its draw setup FUN_003B7AE8 uploads
+    /// mem 53 = (`WinFresnelEnvScale`, `WinFresnelMin` / 2, `WinFresnelMax` / 2, `WinFresnelScale`) from the car's
+    /// registry (class defaults 0.2, 0.2, 0.9, 0.99 registered by FUN_003B7820; every pack holds them). Returned
+    /// unhalved, in that order.
+    /// </summary>
+    public static System.Numerics.Vector4 ReadWindowFresnel(byte[] data) => new(
+        ReadRegistryValue(data, "WinFresnelEnvScale") ?? 0.2f, ReadRegistryValue(data, "WinFresnelMin") ?? 0.2f,
+        ReadRegistryValue(data, "WinFresnelMax") ?? 0.9f, ReadRegistryValue(data, "WinFresnelScale") ?? 0.99f);
+
+    /// <summary>
     /// GU-12: the `texgen reflect` of the two car shader classes that bind the paint map (`__metalflake__`,
     /// DAT_00616220) outside carpaint, both drawn by VU program 6 (`noise_cn_lighttexgen_dc`), whose batch loop
     /// 0x160..0x1AD (mem 34 bits 0x30) gives (u, v) = clip.xy × mem 53.x + the normal's clip-space xy, then the texture

@@ -56,6 +56,11 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// `texgen reflect` (mem 53.x, scale, slide, ambient lift; CarDefinition.MetalflakeTexgen); exported as
     /// `extras.mc3.texgen`.</summary>
     public IReadOnlyDictionary<string, Vector4> Texgen { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Cars: `car_window` keys whose instances bind `__envmap__` as texture 1, with the class's mem 53 parameters
+    /// (`WinFresnelEnvScale`, `WinFresnelMin`, `WinFresnelMax`, `WinFresnelScale`, unhalved;
+    /// <see cref="CarDefinition.ReadWindowFresnel"/>): VU program 10's second pass lays the map over the glass
+    /// (vu1.md "`specular2_dc`"). Exported as `extras.mc3.fresnel` (R-11).</summary>
+    public IReadOnlyDictionary<string, Vector4> WindowFresnel { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Cars: per material key, the render states of its shader instances' first pass (the pack's compiled
     /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
     /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
@@ -543,6 +548,7 @@ public sealed class ModelLoader
         var shaderBindings = CarDefinition.ReadShaderBindings(data);
         var slotKeys = new Dictionary<string, IReadOnlyList<string>>();
         var texgenKeys = new Dictionary<string, Vector4>();
+        var windowKeys = new Dictionary<string, Vector4>();
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -580,6 +586,10 @@ public sealed class ModelLoader
             if (key.Contains("@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
             // car_window draws with the registry's window tint as `basecolor` (CarDefinition.ReadWindowTint).
             if (key == "none@car_window") (first.R, first.G, first.B, first.A) = windowTint;
+            // Its second pass: texture 1 (`__envmap__` in every pack) through program 10's texgen (R-11).
+            if (key == "none@car_window" && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count
+                && shaderBindings[mat.ShaderIndex].Bindings is { Count: 2 } wb && wb[1] == "__envmap__")
+                windowKeys[key] = CarDefinition.ReadWindowFresnel(data);
             // aa_trim draws with the registry's trim tint as `basecolor` (CarDefinition.ReadTrimTint).
             if (template == "aa_trim") (first.R, first.G, first.B, first.A) = CarDefinition.ReadTrimTint(data);
             // The chrome classes draw with their registry or own colour as `basecolor` (CarDefinition.ChromeSetup).
@@ -905,6 +915,7 @@ public sealed class ModelLoader
             // alphafunc always) draws opaque even with basecolor alpha 0 (the 350Z's full-carbon wing).
             Opaque = keyTemplates.Where(kv => kv.Value.All(TemplateOpaqueAnyAlpha)).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
             Texgen = texgenKeys,
+            WindowFresnel = windowKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
                 .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))
                     .ToDictionary(e => int.Parse(e[0]), e => (int)uint.Parse(e[1])), StringComparer.OrdinalIgnoreCase),

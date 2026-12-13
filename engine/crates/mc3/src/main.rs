@@ -2506,7 +2506,7 @@ impl Game {
                 // Untextured, `lighting dir`: the object rig's sum × mem 42 (the icon colour), GU-94.
                 for m in &mut scene.materials {
                     m.base = None;
-                    m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: true, opaque: false };
+                    m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: true, opaque: false, extra: mc3_assets::RigPasses::None };
                 }
                 game.icon_model = Some((scene, None));
             }
@@ -2528,7 +2528,7 @@ impl Game {
                         // Lit by the HUD's lights through program 18 (hud::arrow_rig), × mem 42 = the default
                         // material FUN_00527960 (1, 1, 1, 1): the `.mod`'s own ambient / diffuse are read and dropped.
                         for m in &mut scene.materials {
-                            m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false };
+                            m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: mc3_assets::RigPasses::None };
                         }
                         game.hud_arrow = Some((t, scene, None));
                     }

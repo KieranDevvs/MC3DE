@@ -1095,13 +1095,15 @@ impl Renderer {
                     // Bit 6: the instance colour multiplies the rig's sum and gives the alpha (`tinted`).
                     // Bits 10 / 11: the texgen samples the environment map / its specular copy (the chrome classes,
                     // R-11), when the view drew it.
-                    Layer::Rig { texgen, tinted, opaque, .. } => (
+                    // Bit 12: `car_window`'s second pass, the map over the glass (texgen = its mem 53 parameters).
+                    Layer::Rig { texgen, tinted, opaque, extra, .. } => (
                         m.base,
                         8 | (texgen.is_some() as u32) << 5
                             | (tinted as u32) << 6
                             | (opaque as u32) << 7
                             | ((texgen.is_some() && m.slot.as_deref() == Some("__envmap__")) as u32) << 10
-                            | ((texgen.is_some() && m.slot.as_deref() == Some("__specular__")) as u32) << 11,
+                            | ((texgen.is_some() && m.slot.as_deref() == Some("__specular__")) as u32) << 11
+                            | (matches!(extra, mc3_assets::RigPasses::Window { .. }) as u32) << 12,
                     ),
                     _ => (m.base, 0),
                 };
@@ -1121,6 +1123,7 @@ impl Renderer {
                 };
                 let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
                     Layer::Rig { texgen: Some(t), .. } => t,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
                     _ => [0.0; 4],
                 } };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

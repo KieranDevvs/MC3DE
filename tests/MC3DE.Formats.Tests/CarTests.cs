@@ -182,6 +182,34 @@ public class CarTests(ITestOutputHelper output)
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.Texgen["colour:chrome#__specular__"]);
     }
 
+    /// <summary>R-11: `car_window` binds (`none`, `__envmap__`) in every pack, and every pack holds the class's
+    /// `WinFresnel*` defaults (0.2, 0.2, 0.9, 0.99); the 350Z's window key carries them for program 10's second pass.</summary>
+    [GameFact]
+    public void Window_keys_carry_the_fresnel_pass()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        int windows = 0;
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            foreach (var (template, names) in CarDefinition.ReadShaderBindings(data) ?? [])
+            {
+                if (template != "car_window") continue;
+                Assert.Equal(["none", "__envmap__"], names);
+                Assert.Equal(new System.Numerics.Vector4(0.2f, 0.2f, 0.9f, 0.99f), CarDefinition.ReadWindowFresnel(data));
+                windows++;
+            }
+        }
+        Assert.Equal(86, windows);
+        var model = loader.LoadCar("vp_350z_04.dat");
+        Assert.Equal(new System.Numerics.Vector4(0.2f, 0.2f, 0.9f, 0.99f), model.WindowFresnel["none@car_window"]);
+    }
+
     /// <summary>
     /// GU-12: `aa_trim` and `carpaint_novinyl` bind only the paint map (`__metalflake__`) and draw it through VU program
     /// 6's texgen (CarDefinition.MetalflakeTexgen). Every pack keeps the class defaults: `trim_color` (1, 1, 1, 1) and

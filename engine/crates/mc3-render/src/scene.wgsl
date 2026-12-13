@@ -121,6 +121,13 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     out.clip_xy = out.clip.xy;
     out.clip_n = clip_n.xyw;
     out.fresnel = clamp((clip_n.w + 1.0) * material.tint.w, material.tint.y, material.tint.z);
+    // `car_window` (flags bit 12; VU program 10, vu1.md "specular2_dc"): the same term with mem 53 = (EnvScale,
+    // Min / 2, Max / 2, Scale) (texgen holds them unhalved), stored at +44.w and sent by pass 2 as the vertex alpha
+    // ftoi0(255 · F) (mem 52.w = 255): in PS2 units (1 = 0x80) floor(255 · F) / 128.
+    if ((material.flags & 4096u) != 0u) {
+        let p = material.texgen;
+        out.fresnel = floor(255.0 * clamp((clip_n.w + 1.0) * p.w, 0.5 * p.y, 0.5 * p.z)) / 128.0;
+    }
     let n = normalize(out.normal + vec3<f32>(0.0, 1e-6, 0.0));
     var lit = camera.car_rig[6].rgb;
     for (var k = 0; k < 3; k++) {
@@ -479,6 +486,21 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = rig_lit(in) * in.color.rgb;
             alpha = in.color.a;
         }
+    }
+    // `car_window`'s second pass (flags bit 12; VU program 10 0x39A..0x3E9, vu1.md "specular2_dc"), when the view drew
+    // the map: texture 1 (`__envmap__`) at STQ = 1 · (mem 53.x · clip.xy + n_c.xy) + 0.5 (the template's texture matrix:
+    // scale 1, slide 0.5; perspective-correct), colour (127, 127, 127, 255 · F) under modulate (TCC 1), the class's
+    // normal blend over pass 1: both folded into one normal-blended fragment (`envmap::fold_normal`).
+    if ((material.flags & 4096u) != 0u && camera.time.z > 0.5) {
+        let e = textureSample(env_tex, env_sampler, material.texgen.x * in.clip_xy + in.clip_n.xy + 0.5);
+        let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);
+        let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        let a1 = clamp(alpha, 0.0, 1.0);
+        let a = 1.0 - (1.0 - a1) * (1.0 - a2);
+        if (a > 0.0) {
+            rgb = (c1 * a1 * (1.0 - a2) + e.rgb * (127.0 / 128.0) * a2) / a;
+        }
+        alpha = a;
     }
     if (material.kind == 4u) {
         // city_specular: pass 1 base x vertex colour at basecolor 127 (tint.rgb = 127 / 255); pass 2 the reflection
