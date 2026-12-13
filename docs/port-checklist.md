@@ -966,9 +966,11 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-117 Cutscenes without `cast.ian` (F-51; opened 2026-12-13): the game loads a cutscene's animation only
       from `cast.ian` (the per-actor `.anim` path is unreachable, cutscenes.md), which only the two
       `racestart_13l_puffy` scenes ship; for every other scene the load fails (the +0x0C1C ok byte cleared). What
-      the game then shows (skipped scene, static camera) is not traced; interim: the engine plays the scene's
-      `cscamera.anim` curves as before. Close by tracing the failed-load path (FUN_0026CED8 / FUN_003DF450's use of
-      the ok byte) or watching a race intro in PCSX2.
+      the game then shows: nothing — traced 2026-12-13, the cutscene manager's start FUN_0026CFE8 activates the
+      manager (+0x18 = 1, the camera hand-over through the callback FUN_0026C550) and starts the scene only when the
+      ok byte (scene +0x10C1C) is set, and the scene update FUN_003122B0 does nothing without it; so a scene
+      without `cast.ian` is skipped and the race keeps its own camera. Interim until ported: the engine still plays
+      the scene's `cscamera.anim` curves. Close by making `mc3::cutscene` skip scenes without `cast.ian`.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants

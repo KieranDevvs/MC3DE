@@ -133,7 +133,8 @@ scene constructor / destructor at 0x311D1C / 0x311E64), LoadCSAnimCurveData FUN_
 loader (0x312598) and has no data reference, and FUN_0026CC48 has no other caller or reference. So none of the 465
 `.anim` files is loaded by the shipped game, and only the two `racestart_13l_puffy` scenes animate (GU-117). The
 camera update FUN_00313390 reads values 0..7 of a frame whatever the value count, so a 20-value camera's values
-8..19 (0, 0, −0.037, 0, 0, 0 and fill in `eor_02`) are never read.
+8..19 (0, 0, −0.037, 0, 0, 0 and fill in `eor_02`) are never read. With the load failed, the manager's start FUN_0026CFE8 neither activates the manager (+0x18) nor
+starts the scene, and the scene update FUN_003122B0 is gated on the same ok byte (+0x10C1C): the scene is skipped.
 
 `ianD` (FUN_003138A8 → FUN_00313AA8; `mc3_assets::anim1::parse_ian`, which decodes the shipped files to their exact
 length): `"ianD"`, u32 actors (2), u32 frames (465), u32 values per frame (115), u32 fixed-point shift (18), one u32
