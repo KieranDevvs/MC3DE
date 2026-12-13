@@ -4824,7 +4824,17 @@ impl Game {
                     traffic::PlayerObstacle { position: m.w_axis.truncate(), forward: -m.z_axis.truncate(), half_width, half_length, radius }
                 }));
             }
-            t.tick(dt, focus, forward, player, car.map(|c| c.2.abs()), others);
+            // One view per local player (FUN_00519900 → FUN_00502CC0: the local player count), each from its car.
+            let mut views = vec![traffic::TrafficView { position: focus, forward, speed: car.map(|c| c.2.abs()) }];
+            if let Some(w) = &self.world {
+                let mut locals: Vec<_> = self.opponents.iter().filter_map(|o| o.local.map(|i| (i, o))).collect();
+                locals.sort_by_key(|&(i, _)| i);
+                for (_, o) in locals {
+                    let m = o.car.pose(w);
+                    views.push(traffic::TrafficView { position: m.w_axis.truncate(), forward: -m.z_axis.truncate(), speed: Some(o.car.speed(w).abs()) });
+                }
+            }
+            t.tick(dt, &views, player, others);
             // The sound slots (FUN_00216DB8, from the traffic update at 0x21C684), with a view per local player
             // (FUN_002169A0: the camera, the car's position and velocity; at most two).
             let mut views = Vec::new();

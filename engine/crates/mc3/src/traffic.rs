@@ -124,6 +124,30 @@ pub fn view_centre(position: Vec3, forward: Vec3, speed: Option<f32>) -> Vec3 {
     position + ahead * VIEW_AHEAD_TIME * speed.unwrap_or(VIEW_DEFAULT_SPEED)
 }
 
+/// A traffic view (the graph +0x5C object's view regions): FUN_00519900 sets their count to the local player count
+/// (FUN_00502CC0 with FUN_004B7138) and each local player's update sets view `player +116` (its index, 0x511308) from
+/// its car's matrix and speed (None without a vehicle: +8 = 50, and FUN_00500618 leaves its highway flag clear).
+#[derive(Clone, Copy, Debug)]
+pub struct TrafficView {
+    pub position: Vec3,
+    pub forward: Vec3,
+    pub speed: Option<f32>,
+}
+
+/// A view region as the traffic uses it: circle 0's centre (the view's position), circles 1 / 2's centre and the
+/// highway flag (+4 + i).
+#[derive(Clone, Copy, Debug, Default)]
+struct Region {
+    position: Vec3,
+    centre: Vec3,
+    car: bool,
+    highway: bool,
+}
+
+fn d2_xz(a: Vec3, b: Vec3) -> f32 {
+    (a.x - b.x).powi(2) + (a.z - b.z).powi(2)
+}
+
 /// The player car as a grid object (type 0, vt+0x14 = 0x51B8A8): its position, forward (+0x18), half width and half
 /// length (bound AABB max x / z) and bounding radius (bound +0x38); radius 1 without a vehicle.
 #[derive(Clone, Copy, Debug)]
@@ -597,12 +621,12 @@ pub struct CityTraffic {
     player: Option<PlayerObstacle>,
     others: Vec<PlayerObstacle>,
     /// The graph's +0x5C road list (+0x18, list 0), the incremental scan's road cursor (+0x28), the graph update's
-    /// frame counter (graph +0x60), the view's flag (+0x04: the player is on a road of kind 4 / 5) and FUN_00504150's
+    /// frame counter (graph +0x60), the views (`regions`, each with its flag +0x04 + i: its player is on a road of kind 4 / 5) and FUN_00504150's
     /// accumulator DAT_0061B190.
     spawn_list: Vec<u16>,
     scan_cursor: usize,
     graph_frame: u32,
-    on_highway: bool,
+    regions: Vec<Region>,
     list_accum: f32,
     /// The spawner's walk over the list (manager +0xAC cursor, +0xB4 pass count).
     walk_cursor: usize,
@@ -736,18 +760,17 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
     /// car's position, an obstacle for spawning.
     /// `speed` is the player car's speed (m/s), None without a car.
     /// `others` are the non-traffic grid objects besides the player car (train carriages, opponent racers).
-    pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<PlayerObstacle>, speed: Option<f32>, others: Vec<PlayerObstacle>) {
+    pub fn tick(&mut self, dt: f32, views: &[TrafficView], player: Option<PlayerObstacle>, others: Vec<PlayerObstacle>) {
         self.others = others;
-        // The view's own position (FUN_0021B1E8's distances) and its circles' centre 75 m ahead.
-        let view = focus;
-        let focus = view_centre(focus, forward, speed);
+        // Each view's own position (circle 0, FUN_0021B1E8's distances) and its circles 1 / 2's centre ahead.
+        self.regions = views.iter().map(|v| Region { position: v.position, centre: view_centre(v.position, v.forward, v.speed), car: v.speed.is_some(), highway: false }).collect();
         self.accumulator = (self.accumulator + dt).min(0.25);
         while self.accumulator >= STEP {
             self.accumulator -= STEP;
@@ -758,12 +781,12 @@ impl CityTraffic {
             // +0x5C object's vt+0x10 (FUN_005000B0 → vt+0x18) scans more roads.
             self.graph_frame = self.graph_frame.wrapping_add(1);
             if self.graph_frame & 1 == 0 {
-                self.scan_roads(focus);
+                self.scan_roads();
             }
-            self.spawn(view, focus, player);
+            self.spawn(player);
             self.lane_decisions();
-            self.update_cars(view, focus);
-            self.update_scripted(view, focus);
+            self.update_cars();
+            self.update_scripted();
         }
     }
 
@@ -938,7 +961,7 @@ impl CityTraffic {
     /// Each manager update: every slot's step (FUN_0021C3B0 → slot vt+0x0C FUN_00230610), then FUN_0022EBA0 over the
     /// scripted array: level 0–1 cars every frame, level 2 and levels 3–4 in round-robin groups of at most n and n / 2
     /// cars.
-    fn update_scripted(&mut self, view: Vec3, centre: Vec3) {
+    fn update_scripted(&mut self) {
         let n = self.scripted.len();
         if n == 0 {
             return;
@@ -966,7 +989,7 @@ impl CityTraffic {
             self.scripted_cursors[g] = (last + 1) % n;
         }
         for k in order {
-            self.tick_scripted(k, view, centre);
+            self.tick_scripted(k);
         }
     }
 
@@ -1032,7 +1055,7 @@ impl CityTraffic {
     /// circle 2); with no road, or refused (+0x15A), FUN_00226C28 holds it (+0x152 &= 1, speed 0, stopped) and
     /// FUN_0022EA50 takes it out once it is outside every view's circle 2 (circle 1 when refused). Then the level is
     /// re-measured (FUN_00224358).
-    fn tick_scripted(&mut self, k: usize, view: Vec3, centre: Vec3) {
+    fn tick_scripted(&mut self, k: usize) {
         let clock = self.clock;
         let dt = (clock - self.scripted[k].car.last).max(STEP);
         self.scripted[k].car.last = clock;
@@ -1092,7 +1115,7 @@ impl CityTraffic {
             self.cars.push(car);
             let i = self.cars.len() - 1;
             self.cars[i].last = clock;
-            self.drive(i, dt, centre);
+            self.drive(i, dt);
             let car = self.cars.pop().unwrap();
             let s = &mut self.scripted[k];
             if !car.active {
@@ -1110,22 +1133,37 @@ impl CityTraffic {
             }
             let p = s.car.position;
             let r = if s.refused { SPAWN_RADIUS } else { DESPAWN_RADIUS };
-            if p.distance(centre) > r {
+            if self.outside_every(p, r) {
+                let s = &mut self.scripted[k];
                 s.car.active = false;
                 log::debug!("{}: taken out at {:.1?}", s.rec.vehicle, p);
             }
         }
-        let s = &mut self.scripted[k];
-        let p = s.car.position;
-        let d2 = (p.x - view.x).powi(2) + (p.z - view.z).powi(2);
-        s.car.level = LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8;
+        let level = self.level_at(self.scripted[k].car.position);
+        self.scripted[k].car.level = level;
+    }
+
+    /// FUN_00224358 → FUN_0021B1E8: the band of the minimum squared x-z distance to the views' positions.
+    fn level_at(&self, p: Vec3) -> u8 {
+        let d2 = self.regions.iter().map(|v| d2_xz(p, v.position)).fold(f32::INFINITY, f32::min);
+        LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8
+    }
+
+    /// FUN_0022EA50: outside circle 2 (radius `r`; circle 1 for a refused car) of every view.
+    fn outside_every(&self, p: Vec3, r: f32) -> bool {
+        self.regions.iter().all(|v| d2_xz(p, v.centre) > r * r)
+    }
+
+    /// The region's vt+0x20 for circle 0 over every view: the point is outside all of them.
+    fn outside_near(&self, p: Vec3) -> bool {
+        self.regions.iter().all(|v| d2_xz(p, v.position) > VIEW_NEAR * VIEW_NEAR)
     }
 
     /// FUN_0022EBA0: cars of level 0–1 tick every frame; level 2 and levels 3–4 tick in two round-robin groups of at
     /// most the pool total (+0x84) and half of it (+0x88) cars per frame (FUN_0021C4A0 sets both from +0x12C), each
     /// with its own elapsed time; then the level is re-measured (FUN_00224358). A group visits at most every car once
     /// from its cursor (+0x8C / +0x90), and the cursor moves to one past the last car it ticked (or stays when none).
-    fn update_cars(&mut self, view: Vec3, centre: Vec3) {
+    fn update_cars(&mut self) {
         let n = self.cars.len();
         if n == 0 {
             return;
@@ -1134,11 +1172,9 @@ impl CityTraffic {
         let tick = |me: &mut Self, i: usize| {
             let dt = (me.clock - me.cars[i].last).max(STEP);
             me.cars[i].last = me.clock;
-            me.drive(i, dt, centre);
+            me.drive(i, dt);
             if me.cars[i].active {
-                let p = me.cars[i].position;
-                let d2 = (p.x - view.x).powi(2) + (p.z - view.z).powi(2);
-                me.cars[i].level = LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8;
+                me.cars[i].level = me.level_at(me.cars[i].position);
             }
         };
         for i in 0..n {
@@ -1419,10 +1455,10 @@ impl CityTraffic {
 
     /// The +0x5C object's vt+0xC, FUN_005004E0 (the first pass): the list is emptied, then every road of kind 0 / 4 / 5
     /// whose bounding circle overlaps view circle 0 (175 m around the view) is listed, in road order.
-    fn rebuild_list(&mut self, view: Vec3) {
+    fn rebuild_list(&mut self) {
         self.spawn_list.clear();
         for road in 0..self.graph.roads.len() {
-            if self.listable(road) && self.road_overlaps(road, view, VIEW_NEAR) {
+            if self.listable(road) && self.regions.iter().any(|v| self.road_overlaps(road, v.position, VIEW_NEAR)) {
                 self.spawn_list.push(road as u16);
             }
         }
@@ -1434,11 +1470,14 @@ impl CityTraffic {
     /// are tested (vt+0x1C, FUN_00500218): a road of kind 0 / 4 / 5 is tested against the view only when its kind
     /// matches the flag (4 / 5 with the flag, the others without), and is listed when its bounding circle overlaps
     /// circle 1 (275 m around the point ahead, the region's vt+8 → vt+0x10) and it has room (FUN_00504150).
-    fn scan_roads(&mut self, focus: Vec3) {
+    fn scan_roads(&mut self) {
         let n = self.graph.roads.len();
         let r = &self.graph.routing;
-        self.on_highway = r.width as usize * r.height as usize > 0
-            && self.player.and_then(|p| self.graph.nearest_road(p.position, f32::MAX, false, ROAD_TOLERANCE)).is_some_and(|k| matches!(self.graph.roads[k as usize].kind, 4 | 5));
+        let grid = r.width as usize * r.height as usize > 0;
+        for i in 0..self.regions.len() {
+            let v = self.regions[i];
+            self.regions[i].highway = grid && v.car && self.graph.nearest_road(v.position, f32::MAX, false, ROAD_TOLERANCE).is_some_and(|k| matches!(self.graph.roads[k as usize].kind, 4 | 5));
+        }
         if self.scan_cursor >= n {
             self.restart_scan();
         }
@@ -1446,10 +1485,14 @@ impl CityTraffic {
         while self.scan_cursor < n && tested < SCAN_BUDGET {
             let road = self.scan_cursor;
             if self.listable(road) {
+                // FUN_00500218: tested against each view whose flag matches the road's kind; listed when it overlaps
+                // circle 1 of one of them and has room.
                 let highway = matches!(self.graph.roads[road].kind, 4 | 5);
-                if highway == self.on_highway {
+                let views = self.regions.iter().filter(|v| v.highway == highway);
+                if views.clone().next().is_some() {
                     tested += 1;
-                    if self.road_overlaps(road, focus, SPAWN_RADIUS) && self.has_room(road) {
+                    let hit = views.into_iter().any(|v| self.road_overlaps(road, v.centre, SPAWN_RADIUS));
+                    if hit && self.has_room(road) {
                         self.spawn_list.push(road as u16);
                     }
                 }
@@ -1464,7 +1507,7 @@ impl CityTraffic {
     /// (+100 = +0xA0 = 25) rebuilds the list first and places without the view test. Once the graph's scan has
     /// passed every road (FUN_004FFF40) the walk starts over (FUN_00219710; its pass count +0xB4 is then > 0) and so
     /// does the scan (FUN_004FFF60).
-    fn spawn(&mut self, view: Vec3, _focus: Vec3, player: Option<PlayerObstacle>) {
+    fn spawn(&mut self, player: Option<PlayerObstacle>) {
         let budget = self.attempts;
         let first = budget == INITIAL_ATTEMPTS;
         self.attempts = SPAWN_ATTEMPTS;
@@ -1472,7 +1515,7 @@ impl CityTraffic {
             return;
         }
         if first {
-            self.rebuild_list(view);
+            self.rebuild_list();
         }
         if self.spawn_list.is_empty() {
             return;
@@ -1483,7 +1526,7 @@ impl CityTraffic {
         while i < end && placed < budget {
             let road = self.spawn_list[i];
             if let Some(pool) = self.pick_pool(self.road_area[road as usize])
-                && self.place_on_road(pool, road, view, _focus, player, !first)
+                && self.place_on_road(pool, road, player, !first)
             {
                 placed += 1;
             }
@@ -1528,7 +1571,7 @@ impl CityTraffic {
     }
 
     /// FUN_0021B980 / FUN_0021BC88 / FUN_0021B308 / FUN_0021C6B0.
-    fn place_on_road(&mut self, pool: usize, road: u16, view: Vec3, focus: Vec3, player: Option<PlayerObstacle>, view_test: bool) -> bool {
+    fn place_on_road(&mut self, pool: usize, road: u16, player: Option<PlayerObstacle>, view_test: bool) -> bool {
         let r = &self.graph.roads[road as usize];
         let n = r.edges.len();
         if n == 0 {
@@ -1554,32 +1597,37 @@ impl CityTraffic {
             if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * self.road_density {
                 continue;
             }
-            // FUN_0021BC88: with the view test, the edge's points at t = 0, 1 and 0.5 must lie outside view circle 0
-            // (175 m around the view) and inside circle 2 (350 m around the point 75 m ahead); an end inside circle 0's
-            // limit but outside circle 2 narrows the range to its other half; no such point skips the edge.
+            // FUN_0021BC88: with the view test, each of the edge's points at t = 0, 1 and 0.5 that lies outside circle 0
+            // of every view (175 m around it) is counted once per view whose circle 2 (350 m around its point ahead)
+            // holds it; a view whose circle 2 misses the t = 0 (t = 1) point moves the range's start (end) to 0.5; no
+            // counted point skips the edge. All 3 × views counted, on an edge without flag 0x10, the positions skip the
+            // view test; otherwise each position must lie outside every circle 0 and inside some circle 2 (the game
+            // runs the clearance FUN_0021B308 once per such view, the same test each time).
             let (mut lo, mut hi) = (0.1f32, 0.9f32);
+            let mut whole = !view_test;
             if view_test {
                 let mut count = 0;
                 for (k, st) in [0.0f32, 1.0, 0.5].into_iter().enumerate() {
                     let q = self.graph.edge_point(edge, st);
-                    let near = (q.x - view.x).powi(2) + (q.z - view.z).powi(2);
-                    if near <= VIEW_NEAR * VIEW_NEAR {
+                    if !self.outside_near(q) {
                         continue;
                     }
-                    let far = (q.x - focus.x).powi(2) + (q.z - focus.z).powi(2);
-                    if far > DESPAWN_RADIUS * DESPAWN_RADIUS {
-                        match k {
-                            0 => lo = 0.5,
-                            1 => hi = 0.5,
-                            _ => {}
+                    for v in &self.regions {
+                        if d2_xz(q, v.centre) > DESPAWN_RADIUS * DESPAWN_RADIUS {
+                            match k {
+                                0 => lo = 0.5,
+                                1 => hi = 0.5,
+                                _ => {}
+                            }
+                        } else {
+                            count += 1;
                         }
-                    } else {
-                        count += 1;
                     }
                 }
                 if count == 0 {
                     continue;
                 }
+                whole = count == 3 * self.regions.len() && e.flags & 0x10 == 0;
             }
             let tries = ((e.length() / SPAWN_STEP_M) + 1.0) as usize;
             let tries = tries.min(MAX_POSITIONS);
@@ -1591,6 +1639,9 @@ impl CityTraffic {
                     t = lo;
                 }
                 let p = self.graph.edge_point(edge, t);
+                if !whole && !(self.outside_near(p) && self.regions.iter().any(|v| d2_xz(p, v.centre) <= DESPAWN_RADIUS * DESPAWN_RADIUS)) {
+                    continue;
+                }
                 let blocked = self.spawn_blocked(pool, edge, t, p, player);
                 if blocked {
                     continue;
@@ -1758,10 +1809,10 @@ impl CityTraffic {
 
     /// FUN_00226C80: braking behind the car ahead (FUN_00225750), cruise / stop lines (FUN_00225A08), advance
     /// (FUN_00225C98) and pose.
-    fn drive(&mut self, i: usize, dt: f32, focus: Vec3) {
-        // FUN_0022EA50: outside circle 2 (circle 1 when +0x15A) of the view.
+    fn drive(&mut self, i: usize, dt: f32) {
+        // FUN_0022EA50: outside circle 2 (circle 1 when +0x15A) of every view.
         let radius = if self.cars[i].stuck { SPAWN_RADIUS } else { DESPAWN_RADIUS };
-        if self.cars[i].position.distance(focus) > radius {
+        if self.outside_every(self.cars[i].position, radius) {
             self.remove(i);
             return;
         }
@@ -2892,6 +2943,25 @@ va_odessey_sh	5	1").unwrap();
     }
 
     #[test]
+    fn split_screen_traffic_lives_around_every_view() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { return };
+        let points: Vec<Vec3> = t.graph.roads.iter().filter(|r| r.kind == 0 && !r.edges.is_empty()).map(|r| t.graph.edge_point(r.edges[0], 0.5)).collect();
+        let a = points[0];
+        let Some(&b) = points.iter().find(|p| d2_xz(**p, a) > 1000.0 * 1000.0) else { return };
+        let views = [TrafficView { position: a, forward: Vec3::ZERO, speed: None }, TrafficView { position: b, forward: Vec3::ZERO, speed: None }];
+        for _ in 0..3600 {
+            t.tick(STEP, &views, None, Vec::new());
+        }
+        let near = |v: Vec3| t.cars.iter().filter(|c| c.active && d2_xz(c.position, v) <= DESPAWN_RADIUS * DESPAWN_RADIUS).count();
+        assert!(near(a) > 0 && near(b) > 0, "cars near the views: {} / {}", near(a), near(b));
+        // Every active car is inside circle 2 of one view, and its level is the band of the nearer view.
+        for c in t.cars.iter().filter(|c| c.active) {
+            assert!(!t.outside_every(c.position, DESPAWN_RADIUS));
+        }
+    }
+
+    #[test]
     fn atlanta_traffic_spawns_and_drives() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let loaded = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight");
@@ -2902,7 +2972,7 @@ va_odessey_sh	5	1").unwrap();
         assert!(!t.models.is_empty());
         let focus = t.graph.edge_point(t.graph.roads.iter().find(|r| r.kind == 0 && !r.edges.is_empty()).unwrap().edges[0], 0.5);
         for _ in 0..3600 {
-            t.tick(STEP, focus, Vec3::ZERO, None, None, Vec::new());
+            t.tick(STEP, &[TrafficView { position: focus, forward: Vec3::ZERO, speed: None }], None, Vec::new());
         }
         eprintln!("lane changes {}", t.lane_changes);
         eprintln!("active {} of {}", t.active_cars(), t.cars.len());

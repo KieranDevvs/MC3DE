@@ -371,6 +371,22 @@ positions: level 0 below 50 m … 4 beyond 225 m. Manager +0xA8 = 0.1 (the share
 and +0x13C = total / 30 + 1 at load (2 in the pack). FUN_0022EBA0 ticks levels 0–1 every frame and levels 2 and 3–4 in
 two round-robin groups (cursors +0x8C / +0x90) with per-frame limits.
 
+## Views (traced 2026-12-13)
+
+The graph's +0x5C object has 8 view regions; their count +0x14 is the local player count: FUN_00519900 (the players'
+set-up) creates the players and calls FUN_00502CC0(graph, FUN_004B7138()) (+0x5C → +0x14 = DAT_00619B10 +0x4C), and
+each player's update sets view `player +116`, its index (stored at 0x511308), from its own car. Every traffic test
+runs over those views: the update level is the band of the minimum distance to the views' positions (FUN_0021B1E8);
+the full rebuild lists a road whose circle overlaps circle 0 of any view (FUN_005004E0: vt+0x18 false for one);
+FUN_00500618 sets each view's flag from its own player's nearest road (FUN_00514528(i), skipped when
+FUN_0051A060(DAT_0061B1E0, i) is false) and FUN_00500218 tests a road against each view whose flag matches the road's
+kind, listing it when it overlaps circle 1 of one of them; FUN_0021BC88 counts each end / middle point that is outside
+circle 0 of every view once per view whose circle 2 holds it (a view missing the t = 0 or t = 1 point narrows the
+range), fails the edge with no count, and, unless all 3 × views points counted on an edge without flag 0x10, tests each
+position too: outside every circle 0 and inside some circle 2, running the clearance FUN_0021B308 once per such view
+(the `iVar6 == 2 && count == 0` branch to 0.25..0.75 is unreachable, the count having just been raised); the despawn
+FUN_0022EA50 takes a car out only outside circle 2 of every view. Ported (`TrafficView`, `CityTraffic::tick`).
+
 ## Obstacles (traced 2026-12-02)
 
 **FUN_00226730** (look-ahead point): s = max(5, DAT_006B9ED0 · v), DAT_006B9ED0 = DAT_006B7BC8 = 0.625 (set at

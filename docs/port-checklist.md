@@ -976,6 +976,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       intro loads with `Cutscene::load(dir, false)` (main.rs, the FUN_003DF450 path), which fails without
       `cast.ian` and logs "not played", keeping the race camera; the `.anim` curve path is used only by the
       `--cutscene NAME` viewer (a dev aid for the unused data, not game behaviour).
+- [ ] GU-119 Traffic against a controlled ambient (`traffic.rs` `obstacle_brake`, AI-02; opened 2026-12-13): the
+      game's FUN_002297B8 treats a race's controlled ambient like any traffic car (type 2, the same vehicle activation
+      FUN_00229C78), but the engine's scripted cars have no physics body, so a car braking behind one keeps braking
+      instead of making it physical. Closing it needs the scripted cars' bodies in `traffic_body` (their slots past
+      the pool cars) and their physical tick.
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
@@ -3302,7 +3307,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       normal arrays, 491 `GraphNode` polygons of type sidewalk / corner / alcove / wall with their `Connection` edges
       and one user float each in Atlanta) and goes with the pedestrians (AI-05; its reader is not located: the keyword
       strings at 0x6672C4.. have no direct references). Remaining road-graph fields: F-38
-- [ ] AI-02 Traffic spawning, density, lane following, reactions (partial 2026-12-02: traced (traffic.md) and ported
+- [x] AI-02 Traffic spawning, density, lane following, reactions (done 2026-12-13; traced (traffic.md) and ported
       in `mc3::traffic`: pools per density row with each `.vehicle` `SpeedCoeff`, the road area from the name prefix,
       the area-weighted pool pick, edge placement (flags, kinds 4 / 5, 0.08 cars per metre, positions every 10 m,
       50 m clearance), the car start (2 mph, ±5 m/s per slot), the next edge by free capacity, cruise to the edge
@@ -3311,9 +3316,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       wheel phase +0x14C, the steer index +0x150 from the drive steps, the body lean and the wheel spin / steer
       within 75 m of view depth; the lane change's step takes the trailing heading too). lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); traffic against traffic
       (FUN_002297B8 from the braking step) is ported 2026-12-13 (traffic.md "Traffic against traffic": the bound pair
-      test, the obstacle made physical, the braking skipped; `traffic_touch`, `traffic_body::bounds_touch`); open: the
-      same test with a race's controlled ambient as the obstacle (the engine cannot make those cars physical, so they
-      are braked behind as before), and the update levels; FUN_002251B0 (the obstacle test) is
+      test, the obstacle made physical, the braking skipped; `traffic_touch`, `traffic_body::bounds_touch`); the same
+      test with a race's controlled ambient as the obstacle is GU-119; the update levels and every view test take one
+      view per local player (2026-12-13, traffic.md "Views": FUN_00519900 → FUN_00502CC0 with the local player
+      count, the levels' minimum distance, the scan's per-view highway flag, the full rebuild's circle 0, FUN_0021BC88's
+      per-view counts and per-position test, the despawn outside every view; `TrafficView`); FUN_002251B0 (the obstacle test) is
       ported in `obstacle_brake`, and GU-38 is closed)
       (2026-12-07: the races' controlled ambients (16,660 scripted traffic cars: parked, wrecked with hazards, on fire,
       or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; their
