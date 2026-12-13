@@ -1990,7 +1990,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       had shown see-through under the default blend). Second passes: every template declares only input 0, so their
       `texture %1` / `%2` are the instance's further bindings, and the only runtime slots `rider.ppf` names are
       `__envmap__` (43 occurrences) and `__specular__` (8): the riders' Fresnel pass reflects the car env-map target
-      and its reduced copy, so it waits on the env-map pass like GU-12 (a live GS capture of frame phase 4).)
+      and its reduced copy, so it waits on the env-map pass like GU-12 (a live GS capture of frame phase 4). Head swap (traced 2026-12-13): FUN_002E9310 loads +0xD0 = entry
+      +0xD4 of the list at (DAT_006160CC +0x3C) → +0 when +0xD4 ≠ −1 and +0x1B6 is set; the rider draw FUN_002E97A8
+      then (+0xD4 ≠ −1, +0xD0 loaded) draws the head resource's model ((+0xD0) +4) +0x20 through its vt+0x20(model,
+      rider +0x114, rider +0xE0, pass 0..6, rider +0x17C, 0, 0); the snowman (+0xD4 = 3) first advances a clock +0x180
+      by the frame time and calls FUN_002F4410(min(clock / 60, 1)). Open: what +0xE0 holds (the head bone's matrix?),
+      whether the rider's own head batches are hidden, and FUN_002F4410.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
