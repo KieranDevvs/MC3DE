@@ -1617,8 +1617,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       "Death surfaces": the death blow, the player's splash 10 `Rust_Mod_Applied` / `hud_you_lose` and
       `Impacts_2:SPLASH`, and the in-fluid recovery: the player's Race Over pause through FUN_003460A0 with the pause
       object's +0xE9, else FUN_0025D978 in place; GU-107 for the contact test), for the player and the local players
-      (the AI cars' damage path is not ported); open from it: the front-end manager object's vt+0x0C / +0xE9 /
-      vt+0x14 calls before the splash, the game state vt+0x0C(1) and the `gDIP` stat (X-13); the zone texture copy (needs R-11), detachable
+      (the AI cars' damage path is not ported; the screen object's vt+0x0C / vt+0x14 around its +0xE9 are the
+      shared reference count's add 0x5E82D8 and release 0x4260C8, resolved 2026-12-13); open from it: the game state
+      vt+0x0C(1) and the `gDIP` stat (X-13); the zone texture copy (needs R-11), detachable
       parts, the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)

@@ -52,8 +52,8 @@ The wreck recovery skips the righting while in fluid (above). FUN_001BBB20 also 
 `Impacts_2:SPLASH`, FUN_00207610 in the sound manager's +0x28 group; the splash's other conditions are the car's
 +0x5E clear, one local player (DAT_00619B10 +0x50 < 2), not a team / score type (FUN_004B9F28), offline
 (DAT_00619D5C +0x10 < 0) and the racer's record byte +0 (race +0x98 + slot · 0xA4, its finish) clear; it also
-calls the front-end manager's object (DAT_00617ADC +0xC → +0xC) vt+0x0C, sets its +0xE9 (the pause object's race
-over) and calls vt+0x14. The damage object's vt+0x18 is FUN_002D2B48 (offline: FUN_002D49D8 with a flagless result
+holds the front-end manager's screen object (DAT_00617ADC +0xC → +0xC; vt+0x0C 0x5E82D8 adds to its reference
+count +4, vt+0x14 0x4260C8 releases it), sets its +0xE9 (race over) and releases it. The damage object's vt+0x18 is FUN_002D2B48 (offline: FUN_002D49D8 with a flagless result
 whose damage is +0x28 + value · +0x10, at most MaxDamage − 1). The in-fluid recovery's player branch (0x2C3898..)
 also needs DAT_00619958 +9 clear: it sets the pause object's +0xE9, calls DAT_00619958 vt+0x0C(1) and
 FUN_003460A0(front end, player), which opens the pause (as Race Over). Ported (`Car::fluid_contacts`,
