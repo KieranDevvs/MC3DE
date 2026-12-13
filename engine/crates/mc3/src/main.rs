@@ -1512,6 +1512,11 @@ struct Game {
     glass: Option<particles::Emitter>,
     glass_texture: Option<(u32, u32, Vec<u8>)>,
     glass_layer: Option<mc3_render::DynLayerId>,
+    /// The traffic contact's body bits (emitter DAT_00615838: `tune/vehicle/ambientBodyChunk`, 256 particles,
+    /// `fx_ambient_body_chunk`, BlendSet 0) and its layer.
+    body_bits: Option<particles::Emitter>,
+    body_bit_texture: Option<(u32, u32, Vec<u8>)>,
+    body_bit_layer: Option<mc3_render::DynLayerId>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -1958,6 +1963,9 @@ impl Game {
             glass: None,
             glass_texture: None,
             glass_layer: None,
+            body_bits: None,
+            body_bit_texture: None,
+            body_bit_layer: None,
             reflectors: None,
             debris: None,
             light_grid: None,
@@ -2644,6 +2652,18 @@ impl Game {
             match Tune::load(tune_dir.join("vehicle").join("ambientwindowglass.ptx")) {
                 Ok(t) => game.glass = Some(particles::Emitter::new(particles::Ptx::from_tune(&t), 256)),
                 Err(e) => log::warn!("window glass ptx: {e}"),
+            }
+            // The contact's body bits (0x22D388: `tune/vehicle/ambientBodyChunk`, 256, `fx_ambient_body_chunk`).
+            match Tune::load(tune_dir.join("vehicle").join("ambientbodychunk.ptx")) {
+                Ok(t) => game.body_bits = Some(particles::Emitter::new(particles::Ptx::from_tune(&t), 256)),
+                Err(e) => log::warn!("body bit ptx: {e}"),
+            }
+            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_ambient_body_chunk.png")).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.body_bit_texture = Some((img.width(), img.height(), img.into_raw()));
+                }
+                Err(e) => log::warn!("body bit texture: {e}"),
             }
             match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_ambient_glass.png")).unwrap_or_default()) {
                 Ok(img) => {
@@ -3779,6 +3799,9 @@ impl Game {
         self.sparks = sparks::Sparks::default();
         self.spark_list.clear();
         if let Some(g) = &mut self.glass {
+            g.particles.clear();
+        }
+        if let Some(g) = &mut self.body_bits {
             g.particles.clear();
         }
         self.traffic = self.load_traffic(city, time);
@@ -5477,6 +5500,24 @@ impl Game {
                         && let Some(v) = t.hit_velocity(slot, agro)
                     {
                         self.chunks.traffic_hit(point, v, &mut sound::GameRand::shared());
+                        // And 25 body bits at the contact (0x228454..): the body colour (or the forced chunk colour),
+                        // each channel × clamp01(0.75 · (the three rig colours) + ambient) of the car's object rig
+                        // (+0x1A0, FUN_00258750(mAmbientVehicleModifier, …, n = 3) in the traffic draw; the tweak
+                        // constant / radius 0.1 / 20 after the first player update), as ColorBirth and ColorDeath.
+                        if let (Some(e), Some(colour), Some(c)) = (&mut self.body_bits, t.bit_colour(slot), traffic_cars.iter().find(|c| c.slot == slot)) {
+                            let scale = match (&self.light_grid, &self.rig_params) {
+                                (Some(grid), Some((params, intensity))) => {
+                                    let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
+                                    let rig = grid.rig(&q, c.matrix.w_axis.truncate(), *intensity, 3);
+                                    ((rig.colors[0] + rig.colors[1] + rig.colors[2]) * 0.75 + rig.ambient).clamp(Vec3::ZERO, Vec3::ONE)
+                                }
+                                _ => Vec3::ONE,
+                            };
+                            let lit = (colour.truncate() * scale).extend(colour.w);
+                            (e.ptx.color_birth, e.ptx.color_death) = (lit, lit);
+                            e.position = point;
+                            e.spawn(25, &mut sound::GameRand::shared());
+                        }
                     }
                     if t.contact(slot, j, agro) {
                         self.traffic_hits.push((slot, j));
@@ -5914,6 +5955,9 @@ impl Game {
             if let Some(g) = &mut self.glass {
                 g.update(1.0 / 60.0, &mut sound::GameRand::shared());
             }
+            if let Some(g) = &mut self.body_bits {
+                g.update(1.0 / 60.0, &mut sound::GameRand::shared());
+            }
         }
         // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
         // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
@@ -5981,6 +6025,7 @@ impl Game {
             // FUN_00566EC8: FUN_0052ECB8(2, 0x80), Cs·As + Cd, no depth write.
             self.trail_layer = self.trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             // BlendSet 0: (Cs − Cd)·As + Cd.
+            self.body_bit_layer = self.body_bit_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             self.glass_layer = self.glass_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             // FUN_001D5B08: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
             self.spark_layer = self.spark_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
@@ -6378,6 +6423,13 @@ impl Game {
         }
         // The traffic window glass (FUN_001F5770 sprites).
         if let (Some(layer), Some(g)) = (self.glass_layer, &self.glass) {
+            let inv = view.inverse();
+            let mut tris = Vec::new();
+            exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            renderer.set_dynamic_triangles(device, layer, &tris);
+        }
+        // The traffic contact's body bits.
+        if let (Some(layer), Some(g)) = (self.body_bit_layer, &self.body_bits) {
             let inv = view.inverse();
             let mut tris = Vec::new();
             exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);

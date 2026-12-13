@@ -918,6 +918,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the body bits (DAT_00615838, `ambientBodyChunk`), the window glass (FUN_00229018 →
       DAT_00615834, `ambientWindowGlass`) and the strike burst's sparks (FUN_001D4ED0, ported) → R-18.
+- [ ] GU-113 The traffic body bits' light scale (X-09; opened 2026-12-13): the game reads the car's object rig
+      (+0x1A0) as its last draw FUN_0022AEC8 left it (a car it has not drawn keeps an older rig, or the cleared one:
+      directions (0, −1, 0), colours 0, ambient 0.25); the port computes the rig at the contact, at the car's current
+      position (main.rs, the traffic contact). Close by keeping a per-car rig updated where the traffic draw runs.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
@@ -2106,7 +2110,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traffic window glass is ported (the `.mcambientwindow` panes, FUN_00229018 → FUN_001F49A8; `GlassBurst`,
       `Emitter::spawn_rotated`); open: the body bits (DAT_00615838; traced:
       the light scale is the car's object rig, the colour index the start's rand % 256 (ported, car `colour`), traffic.md;
-      next: the bits' port), impact voice, part drops and the other contacts)
+      ported, GU-113), impact voice, part drops and the other contacts)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
       camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the

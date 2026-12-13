@@ -325,6 +325,11 @@ impl Density {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PackedPool {
     pub name: String,
+    /// +0x1FC: `BodyColorTune`, eight colours.
+    pub body_colours: [Vec3; 8],
+    /// +0x304 / +0x310: the window object's `m_forceChunkColor` and `m_chunkColor`.
+    pub force_chunk_colour: bool,
+    pub chunk_colour: [f32; 4],
     /// Pool +0x8C, the tune's `SpeedCoeff`.
     pub speed_coeff: f32,
     /// Pool +0x298: the offset from the curve point back to the model origin (the axle).
@@ -548,7 +553,14 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
             skid_volume_max: f(0x1F4)?,
             impact,
         };
-        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics, sounds });
+        let mut body_colours = [Vec3::ZERO; 8];
+        for (k, c) in body_colours.iter_mut().enumerate() {
+            *c = Vec3::new(f(0x1FC + 0xC * k)?, f(0x200 + 0xC * k)?, f(0x204 + 0xC * k)?);
+        }
+        // The `.mcambientwindow` object at +0x2F0: +0x14 m_forceChunkColor (byte), +0x20 m_chunkColor.
+        let force_chunk_colour = u32_at(p + 0x304)? & 0xFF != 0;
+        let chunk_colour = [f(0x310)?, f(0x314)?, f(0x318)?, f(0x31C)?];
+        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics, sounds, body_colours, force_chunk_colour, chunk_colour });
     }
     Ok(out)
 }
@@ -611,6 +623,8 @@ mcAmbientWindow {
         assert_eq!(names, [("va_bus_t", 1.0), ("va_civic_sh", 1.0), ("va_tacoma_sh", 1.0)]);
         // The civic's axle offset: −z of its first wheel (+0x374 = −2.177 for the delivery truck, −1.362 here).
         assert!((pools[1].axle - 1.362).abs() < 1e-3, "{}", pools[1].axle);
+        // The body colours and the window object's chunk colour (+0x1FC.., +0x304 / +0x310).
+        assert_eq!((pools[1].body_colours[2], pools[1].force_chunk_colour, pools[1].chunk_colour), (Vec3::new(0.75, 0.75, 0.74), false, [1.0; 4]));
         // The physics constants (traffic.md "Physical traffic cars"): W = mass · gravity · 9.8 and the springs from it.
         // The civic's voices (traffic.md "Traffic sounds"): the drive volume through (0, 0.5), (0.45, 0.85), (1, 1).
         let snd = &pools[1].sounds;

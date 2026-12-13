@@ -140,6 +140,9 @@ pub struct TrafficModel {
     /// The window panes of `tune/traffic/<name>.mcambientwindow` (the model's tune +0x2F0, FUN_00220F90; none
     /// without a file, the constructor's count).
     pub windows: Vec<mc3_assets::traffic::AmbientWindowQuad>,
+    /// The contact's body-bit colour per body-colour index (FUN_00227FC8): the packed pool's `m_chunkColor` when its
+    /// `m_forceChunkColor` is set, else `BodyColorTune`[i] with alpha 1; None without a packed pool.
+    pub bit_colours: Option<[Vec4; 8]>,
     pub scene: mc3_assets::Scene,
     base: Vec<Mat4>,
     pub id: Option<mc3_render::ModelId>,
@@ -665,7 +668,10 @@ impl TrafficModel {
             .and_then(|t| mc3_assets::traffic::AmbientWindows::parse(&String::from_utf8_lossy(&t)).ok())
             .map(|w| w.windows)
             .unwrap_or_default();
-        Ok(Some(TrafficModel { windows, name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        let bit_colours = packed_pool.map(|p| {
+            std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
+        });
+        Ok(Some(TrafficModel { windows, bit_colours, name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -2328,6 +2334,12 @@ impl CityTraffic {
     /// The bursts the struck cars threw this tick (FUN_00228758), for the body chunks.
     pub fn take_bursts(&mut self) -> Vec<Burst> {
         std::mem::take(&mut self.bursts)
+    }
+
+    /// A car's contact body-bit colour (FUN_00227FC8, before the light rig) and its position (+0x64).
+    pub fn bit_colour(&self, slot: usize) -> Option<Vec4> {
+        let c = self.cars.get(slot)?;
+        self.models[c.pool].bit_colours.map(|b| b[c.colour as usize % 8])
     }
 
     /// The window-glass sprays queued by the physical ticks (FUN_00229018).
