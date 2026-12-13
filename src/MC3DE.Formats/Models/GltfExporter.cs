@@ -244,6 +244,12 @@ public static class GltfExporter
                 if (node["extras"]?["mc3"] is not JsonObject sphereMc3) node["extras"] = new JsonObject { ["mc3"] = sphereMc3 = new JsonObject() };
                 sphereMc3["sphere"] = new JsonArray(sphere.X, sphere.Y, sphere.Z, sphere.W);
             }
+            if (part.Pvs is { } pvs)
+            {
+                // The part's object in the city's potentially-visible set (kind 0 instance / 1 placement, index; R-06).
+                if (node["extras"]?["mc3"] is not JsonObject pvsMc3) node["extras"] = new JsonObject { ["mc3"] = pvsMc3 = new JsonObject() };
+                pvsMc3["pvs"] = new JsonArray(pvs.Kind, pvs.Index);
+            }
             if (!t.IsIdentity)
                 node["matrix"] = new JsonArray(t.M11, t.M12, t.M13, t.M14, t.M21, t.M22, t.M23, t.M24,
                                                t.M31, t.M32, t.M33, t.M34, t.M41, t.M42, t.M43, t.M44);

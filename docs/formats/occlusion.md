@@ -55,6 +55,17 @@ FUN_005318D0 builds at 0x70000790 / 0x700007D0 from the camera's near / far (+0x
 (+0x14C..+0x168) times the view matrix, the "+" flags of both (mask 0x555) being the six frustum planes; the engine
 uses the six planes of its view-projection, as the debris rail test does (GU-26).
 
+Since R-06 (2026-12-13) the engine also runs it where the game culls draws with it: the city's instances and
+placements (FUN_0025A550, city.md "Visibility", `mc3::cityvis`) and the library props' collection for the mesh passes
+(FUN_0038CB68, glow.md "Prop light glows", `PropGlows::meshes`), per view with that view's occluders.
+
+**Who offers occluders** (traced 2026-12-13): FUN_0039DC38 has two callers. FUN_0039E818 offers the static geoms
+(+0x6AD4, 0x24-byte records, count +0x6AD0) with argument 0. The car draw FUN_002F6028 offers the car's own occluder
+(car model +0x70 → +4, its vertices +0x0C (count +8) placed by the car's matrix through FUN_0039C298) with argument
+1 when the camera is within 5.5 m of the car and less than 1.25 m above or below it; that dataset (presumably
+FUN_0039ED00's `LoadDynamicGeomDataset`) is not traced and not ported (GU-124). Nothing offers the `.occlude`
+files' primitives (the 4 San Diego planes): they are loaded and never used.
+
 ## `<city>_pvs.aib` (not read)
 
 Despite the name, `city/<city>/<city>_pvs.aib` is not visibility data: it is a second, much denser road graph in

@@ -5,6 +5,7 @@ Create or refresh them with --update after checking the new images by eye.
 
   python tools/golden.py            # render to out/golden/new/, compare with out/golden/ref/, exit 1 on a mismatch
   python tools/golden.py --update   # render and store the results as the new references
+  python tools/golden.py --update NAME...   # store only the named scenes; compare the others as usual
 
 Tolerance per image: mean absolute difference <= 2.0 (0..255, over RGB) and at most 1 % of pixels off by more than 24.
 Needs the exported data (out/engine) and a release build of the engine (engine/target/release/mc3[.exe]).
@@ -57,14 +58,20 @@ def compare(a_path, b_path):
 
 
 def main():
-    update = "--update" in sys.argv[1:]
+    argv = sys.argv[1:]
+    update = "--update" in argv
+    # Named scenes after --update: only those are stored (a traced change to one scene), the rest compared.
+    only = {a for a in argv if a != "--update"}
+    unknown = only - {name for name, _ in SCENES}
+    if unknown:
+        sys.exit(f"unknown scenes: {', '.join(sorted(unknown))}")
     if not os.path.exists(EXE):
         sys.exit(f"build the engine first: {EXE} not found")
     failed = 0
     for name, args in SCENES:
         new = render(name, args)
         ref = os.path.join(REF, name + ".png")
-        if update:
+        if update and (not only or name in only):
             os.makedirs(REF, exist_ok=True)
             shutil.copyfile(new, ref)
             print(f"{name}: reference stored")

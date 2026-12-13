@@ -413,6 +413,13 @@ FUN_0038CB68(cell depth, list) then collects the list's props in order while few
   byte +0x203C is the mesh passes' fade, 255 up to 0.375 D falling to 0 at 0.75 D.) The three constants are
   initialised data, never written.
 
+The mesh passes (FUN_0038C520 with a pass other than 1 and 0x200, traced 2026-12-13) walk the same list last to
+first and skip a prop whose +0x203C byte b is 0, i.e. at d ≥ 0.75 D (F = 0.75 D: 255 up to F / 2, then
+(int)((F − d) · 255 / (F / 2))); the others draw through the class vt+0x18 with the per-draw colour register
+DAT_70000080 = ((a + 1) >> 1) << 24 | 0xFFFFFF, a = 4b for b < 0x40 in passes 2, 4 and 0x40 (else 0xFF) and, in the
+other passes, ~4b for b < 0x40 (else 0). Ported (R-06): the city model draws a library prop's parts (and its break
+parts) only when the view collects it with b > 0 (`PropGlows::meshes`); the register's alpha is not applied (GU-124).
+
 Pass 0x200 (FUN_0038C520(manager, 0x200)) goes through the collected props last to first: mcGlow +0xA8 = fade / 256,
 then for a type with lights the class draw (vt+0x18 = FUN_0038EC00 for every prop class) → FUN_00396DA8, which calls
 FUN_00259FA0 for each light record (class vt+0x2C). The matrix (class vt+0x24): classes 2 / 16 Euler angles +0x20 and

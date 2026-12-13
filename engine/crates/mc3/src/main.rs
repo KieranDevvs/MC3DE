@@ -49,6 +49,7 @@ mod cutscene;
 mod markers;
 mod icons;
 mod neon;
+mod cityvis;
 mod occlusion;
 mod exhaust;
 mod glow;
@@ -1744,6 +1745,11 @@ struct Game {
     fog: Option<mc3_assets::fogpack::FogPack>,
     /// The city's `.occlude` occluders and the last view's selection (R-06).
     occluders: Option<mc3_assets::occlude::Occluders>,
+    /// The city draw's visibility (R-06, `cityvis`): the variant pack's PVS and the views' lists.
+    city_vis: Option<cityvis::CityVis>,
+    /// Per city scene instance, its prop in the library (`prop_glows`' props), for the mesh passes' collection;
+    /// built on first use for the current city scene (None: rebuild).
+    city_prop_parts: Option<Vec<Option<usize>>>,
     occluder_view: occlusion::OccluderView,
     fog_texture: Option<(u32, u32, Vec<u8>)>,
     /// Renderer dynamic layers (debris; fog normal / additive), rebuilt when `layers_dirty`.
@@ -2208,6 +2214,8 @@ impl Game {
             debris_texture: None,
             fog: None,
             occluders: None,
+            city_vis: None,
+            city_prop_parts: None,
             occluder_view: occlusion::OccluderView::default(),
             fog_texture: None,
             debris_layer: None,
@@ -3880,6 +3888,8 @@ impl Game {
         self.load_fog(city, time, weather);
         self.load_peds(city);
         self.load_occluders(city);
+        self.load_city_vis(city, time, weather);
+        self.city_prop_parts = None;
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
@@ -3944,6 +3954,63 @@ impl Game {
             }
             Err(e) => log::warn!("{city}: no roadside debris: {e:#}"),
         }
+    }
+
+    /// The city's potentially-visible set (`resources/city/<variant>.pck` root +0x1C, R-06).
+    fn load_city_vis(&mut self, city: &str, time: &str, weather: &str) {
+        self.city_vis = None;
+        let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
+        let path = assets.join("resources").join("city").join(format!("{city}_{time}_{weather}.pck"));
+        match std::fs::read(&path).map_err(anyhow::Error::from).and_then(|d| mc3_assets::pvs::CityPvs::parse(&d)) {
+            Ok(p) => {
+                log::info!("{city}: PVS {} instances, {} placements, {} cell lists", p.instances.len(), p.placements.len(), p.lists.iter().flatten().count());
+                self.city_vis = Some(cityvis::CityVis::new(p));
+            }
+            Err(e) => log::warn!("{}: no PVS: {e:#}", path.display()),
+        }
+    }
+
+    /// FUN_0025A550 for view `view` (< 2) with the view's camera, and the city model's draw mask for it; a view
+    /// without a PVS slot (players 3 and 4, GU-124) or a city without a PVS draws every object.
+    /// The library props' mesh passes draw only the props the view's collection keeps with a mesh fade above 0
+    /// (FUN_0038C520 / FUN_0038CB68, `PropGlows::meshes`).
+    fn update_city_vis(&mut self, renderer: &mut Renderer, view_index: usize, (proj, view, eye): (glam::Mat4, glam::Mat4, Vec3), occluders: &occlusion::OccluderView) {
+        let Some(city) = self.city_model else { return };
+        let split = !self.local_controls.is_empty();
+        let mut mask = match &mut self.city_vis {
+            Some(v) if view_index < cityvis::VIEWS => {
+                // FUN_002575F0 at the session start (FUN_001A3AA8): the PVS reset, once the players are known.
+                if !v.reset_done {
+                    v.reset(split);
+                }
+                v.update(view_index, eye, &occlusion::frustum_planes(proj * view), occluders, cityvis::PS2_FRAME_MS);
+                Some(v.mask(view_index, &self.city.instances))
+            }
+            _ => None,
+        };
+        if let Some((pg, _)) = &self.prop_glows {
+            let parts = self.city_prop_parts.get_or_insert_with(|| cityvis::prop_parts(&self.city.instances, &pg.lib));
+            let vp = proj * view;
+            let v = propglow::View {
+                eye,
+                view,
+                in_frustum: &|c, r| sphere_in_frustum(&vp, c, r),
+                occluded: &|c, r| occluders.occluded(c, r),
+                split: !self.local_controls.is_empty(),
+                clock: self.clock,
+                cut: 0.0,
+                range: 0.0,
+                tan_half: 0.0,
+            };
+            let drawn = pg.meshes(&v);
+            let m = mask.get_or_insert_with(|| vec![true; self.city.instances.len()]);
+            for (on, k) in m.iter_mut().zip(parts.iter()) {
+                if let Some(k) = k {
+                    *on &= drawn.get(*k).copied().unwrap_or(true);
+                }
+            }
+        }
+        renderer.set_view_mask(city, view_index, mask.as_deref());
     }
 
     /// The city occluders (`city/<city>/<city>.occlude`, F-37).
@@ -4117,6 +4184,7 @@ impl Game {
     fn switch_to(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, city: &str, time: &str, weather: &str, scene: Scene, t: Instant) -> Result<()> {
         let stem = format!("{city}_{time}_{weather}");
         self.city = scene;
+        self.city_prop_parts = None;
         self.city_key = None;
         if let Some(id) = self.city_model {
             renderer.replace_model(device, queue, id, &self.city);
@@ -7541,6 +7609,10 @@ impl Game {
             };
             pg.queue(&v, par, glow_players, &mut glow_entries, &mut glow_far);
         }
+        // FUN_0025A550 (the city draw's lists) and the props' collection for the mesh passes, for this view.
+        let occ = std::mem::take(&mut self.occluder_view);
+        self.update_city_vis(renderer, 0, (proj, view, view.inverse().w_axis.truncate()), &occ);
+        self.occluder_view = occ;
         // The car lamps (FUN_0030FE30 from the car draw, pass 0x400 of the car renderer, slot 10), each record faced
         // with its cut and queued, in the renderer's list order: each car joins at the head when built (FUN_002F6BF8 →
         // FUN_0024AFE0), the AI racers first (FUN_00401D70, racer order) and then the local players (FUN_00519888, slot
@@ -7822,14 +7894,19 @@ impl Game {
 
     /// Local player `player`'s view (0: the player's camera, else that local player's chase camera, M-01).
     fn player_frame(&self, player: usize, aspect: f32) -> mc3_render::Frame {
-        let Some(i) = player.checked_sub(1) else { return self.frame(aspect) };
-        let Some(chase) = self.local_chase.get(i) else { return self.frame(aspect) };
+        self.frame_from(aspect, self.player_matrices(player, aspect))
+    }
+
+    /// Projection, view and eye position of local player `player`'s camera (`camera_matrices` for player 0).
+    fn player_matrices(&self, player: usize, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
+        let Some(i) = player.checked_sub(1) else { return self.camera_matrices(aspect) };
+        let Some(chase) = self.local_chase.get(i) else { return self.camera_matrices(aspect) };
         // During a transition both cameras track the car's matrix position, as the player's (`camera_matrices`), and
         // the camera effects' view replaces the blend.
         if let (Some(_), Some(Some((p, f, up)))) = (self.local_blend.get(i).and_then(Option::as_ref), self.local_blend_view.get(i)) {
-            return self.frame_from(aspect, chase.matrices_with_up(aspect, *p, *f, *up));
+            return chase.matrices_with_up(aspect, *p, *f, *up);
         }
-        let matrices = match (self.local_blend.get(i).and_then(Option::as_ref), &self.world, self.opponents.iter().find(|o| o.local == Some(player))) {
+        match (self.local_blend.get(i).and_then(Option::as_ref), &self.world, self.opponents.iter().find(|o| o.local == Some(player))) {
             (Some((old, left, time)), Some(w), Some(o)) => {
                 let t = 1.0 - left / time * old.tune.blend_goal;
                 let tracked = w.physics.bodies[o.car.chassis].translation();
@@ -7837,8 +7914,7 @@ impl Game {
                 chase.matrices_at(aspect, p, f)
             }
             _ => chase.matrices(aspect),
-        };
-        self.frame_from(aspect, matrices)
+        }
     }
 
     /// FUN_002FADA8: the strongest headlight on the player car at `p`: the traffic cars (type 2) in the object grid's
@@ -7986,7 +8062,12 @@ impl Game {
 
     fn status(&self) -> String {
         let traffic = self.traffic.as_ref().map(|t| format!(", traffic {}", t.active_cars())).unwrap_or_default();
-        self.car_status() + &traffic
+        // R-06: view 0's city lists (instances + placements), and the fallback's radius when it was taken.
+        let vis = self.city_vis.as_ref().map(|v| {
+            let (i, p) = v.visible(0);
+            if v.fallback(0) { format!(", city {}+{} (radius {:.0})", i.len(), p.len(), v.radius(0)) } else { format!(", city {}+{} (PVS)", i.len(), p.len()) }
+        });
+        self.car_status() + &traffic + &vis.unwrap_or_default()
     }
 
     fn car_status(&self) -> String {
@@ -8534,7 +8615,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             over = s;
         }
     }
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &split_views(&mut game, args.split, w as f32 / h as f32), Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
+    let views = split_views(&mut game, &mut renderer, args.split, w as f32 / h as f32);
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &views, Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
@@ -8548,7 +8630,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
 /// display's × w / h, FUN_00530F30); mode 0 is the whole frame.
 /// With more than one local player only their viewports are drawn (a three-player session leaves the fourth
 /// quarter to the clear colour, GU-76); `--split` alone draws the player's view in every viewport.
-fn split_views(game: &mut Game, mode: u32, aspect: f32) -> Vec<(mc3_render::Frame, Option<[f32; 4]>)> {
+fn split_views(game: &mut Game, renderer: &mut Renderer, mode: u32, aspect: f32) -> Vec<(mc3_render::Frame, Option<[f32; 4]>)> {
     let players = game.local_controls.len() as u32 + 1;
     (0..if players > 1 { players } else { 4 })
         .map_while(|player| mc3_render::split_viewport(mode, player).map(|r| (player, r)))
@@ -8560,6 +8642,10 @@ fn split_views(game: &mut Game, mode: u32, aspect: f32) -> Vec<(mc3_render::Fram
             for c in &mut game.local_chase {
                 c.aspect = a;
             }
+            // FUN_0025A550 per view, with the view's own occluders (FUN_0039E818).
+            let m = game.player_matrices(player as usize, a);
+            let occ = game.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, m.2, m.0 * m.1)).unwrap_or_default();
+            game.update_city_vis(renderer, player as usize, m, &occ);
             (game.player_frame(player as usize, a), (mode != 0).then_some(rect))
         })
         .collect()
@@ -14773,7 +14859,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             g.ui.draw(&g.device, &g.queue, view, w, h, &pause_rows);
         };
         // One view per local player in the session's layout (M-01); the whole frame with one player.
-        let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, self.args.split, aspect) };
+        let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, self.args.split, aspect) };
         g.renderer.render_views(&g.device, &g.queue, &view, &g.targets, &views, |frame_view, w, h| {
             if ps2_frame.is_some() {
                 draw_layers(frame_view, w, h, &hud);

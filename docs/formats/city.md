@@ -52,7 +52,7 @@ are Atlanta dawn clear's.
 | +0x08 / +0x0C | count (18) / the 18 material variant tables (0x10 each, tag 0x7A1FB8) | TexDict_Fixup each; published as DAT_0070FA44 ("Textures and materials") |
 | +0x10 | the sky hat's material table (12 entries) | TexDict_Fixup |
 | +0x14 / +0x18 | count (7) / the zone records (0x14 bytes, FUN_0025D4A0): +0x00 → the district's name, a C string (resolved 2026-12-13; the packer placed each string just before a texture object): Atlanta `bh dt fwy lf mt ug we`, Detroit `dt fwy hp rr wf ws`, San Diego `be dt fwy hl ml pk`, Tokyo `asakusa ginza imperial shibuya shinjuku wharf`, so the zone records are the city's districts; only the fixup's loop walks the records by index, and no run-time reader of the name was found, +0x04 / +0x08 count / array of 0x1C-byte instance grid records (FUN_0024C548), +0x0C / +0x10 count / array of 0x60-byte placements (FUN_002571D0). Atlanta: 651 instances and 3,608 placements over the 7 | "Placed instances" |
-| +0x1C | the potentially-visible-set object (FUN_0025B988): +0x00 instance count (651), +0x04 placement count (3,608), +0x08 / +0x0C pointer arrays to every instance / placement, +0x10 / +0x14 per-cell pointers (cell index FUN_0025B120, below root +0x268 cells) to { f32, run lists }, +0x18 byte: has cells. Per view (two; FUN_0025A460 resets them, with the view distances 650 / 1100, or 500 / 900 in split screen) FUN_0025A550 decodes the camera cell's lists (u16 entries: index & 0x3FFF, a run of (entry >> 14) + 1; bit 15 of the count merges the cell below) into visible lists: instances at +0x84 + view · 0x640 (count +0x64 + view · 4), placements at +0x1024 + view · 12000 (count +0x74 + …), and two more (+0x6C / +0x7C). The draws FUN_0024BAA8 (instances) / FUN_00256A60 (placements) walk them for the current view (root +0x1A0) | R-06 |
+| +0x1C | the potentially-visible-set object (FUN_0025B988): +0x00 instance count (651), +0x04 placement count (3,608), +0x08 / +0x0C pointer arrays to every instance / placement, +0x10 / +0x14 per-cell pointers (cell index FUN_0025B120, below root +0x268 cells) to { f32, run lists }, +0x18 byte: has cells. Per view (two; FUN_0025A460 resets them, with the view distances 650 / 1100, or 500 / 900 in split screen) FUN_0025A550 decodes the camera cell's lists (u16 entries: index & 0x3FFF, a run of (entry >> 14) + 1; bit 15 of the count merges the cell below) into visible lists: instances at +0x84 + view · 0x640 (count +0x64 + view · 4), placements at +0x1024 + view · 12000 (count +0x74 + …), and two more (+0x6C / +0x7C). The draws FUN_0024BAA8 (instances) / FUN_00256A60 (placements) walk them for the current view (root +0x1A0); "Visibility" below | R-06 (ported) |
 | +0x20 / +0x24 / +0x28 | byte 1: use the PVS (the draws above test `+0x1C ≠ 0 && +0x20`) / f32 150.0: without the PVS, FUN_0024C1F0 draws a grid record's object only within 150 + its radius of the camera / byte: 0, set to 1 in game mode 5 (FUN_002575F0, which also resets the PVS) | |
 | +0x2C / +0x30 | the destination / source colour tables (256 vec4 each) | FUN_00257720 recolours; DAT_0070FA40 ("Colour table") |
 | +0x40..+0x18F | the embedded lighting parFileIO (vtable 0x6252D8, FUN_0025D320 → FUN_0055F268; `fog_*`, `m_globalLightMod` +0x128, …) | "Fog", "Lighting" |
@@ -69,6 +69,69 @@ shaders (12..24 bindings each). Entry 0, the skyline, has no binding in any pack
 | +0x228 | the streamed texture table (FUN_002BA660: +0x00 count pair 838 / 838, four pointer arrays; DAT_0070FA48): FUN_002B88FC looks a streamed level up in it by the texture's 11-bit index (+0x88 bits 21..31) | "Textures" |
 | +0x22C / +0x230 / +0x234 | i32 −999 / −999 / byte 0 | the same in all 36 variants, +0x234's other three bytes 0xCD (the PC packer's uninitialised-heap fill: padding); no reader in the game (scanned: every DAT_00615B40 load with its register followed 60 instructions, the city code 0x240000..0x262000 and the manager's vtable 0x625228 methods); the port ignores them |
 | +0x238 / +0x244 | the city bounds min / max (x, y, z) | FUN_002580B0 |
+
+## Visibility (PVS, traced 2026-12-13, R-06)
+
+The instance and placement draws (FUN_0024BAA8 / FUN_00256A60) draw only the current view's lists when the root's
+PVS (+0x1C) is set and its switch +0x20 is 1 (every variant), else every grid record within root +0x24 (150 m) +
+its radius of the camera (FUN_0024A668 → FUN_0024C1F0). The lists are rebuilt each frame per view by FUN_0025A550
+(called from the city draw at 0x25BFDC with the view root +0x1A0 and the camera block's position). The PVS object
+(fixup FUN_0025B988; Atlanta midnight clear values):
+
+| Offset | Field |
+|---|---|
+| +0x00 / +0x04 | instance (651) / placement (3,608) counts |
+| +0x08 / +0x0C | pointers to every instance grid record (vtable 0x6250C0: vt+0x10 the instance object's centre +0x2C, vt+0x14 the record's radius +0x18) / placement record (0x6251B8: world centre +0x50, radius +0x18); no null entries in the packs |
+| +0x10 | per cell (root +0x268 of them) a 12-byte member record: s16 instance count, s16 placement count, → s16 instance indices, → s16 placement indices (the fallback walk's) |
+| +0x14 | per cell → { f32 height, u16 instance run count (bit 15: a delta), u16 placement run count, the run words } or null; a run word is a first index (& 0x3FFF) and (word >> 14) more. Atlanta has 2,158 lists (970 deltas), Detroit 2,209, San Diego 2,391, Tokyo 2,691 |
+| +0x18 | byte 1: has cells |
+| +0x1C.. | run time per view (two): the disc table (+0x1C), its row count (+0x24), the radius it was built for (+0x2C, 10 in the packs), the fallback flag (+0x34 byte), the radius blend (+0x38, 0; no writer found), visible lists (+0x64 count / +0x84 instances (400), +0x74 / +0x1024 placements (3,000), +0x6C / +0xD04 and +0x7C / +0x6DE4 a second set, below) |
+| +0x40 / +0x4C | bytes 1 / 1: the height gate / use the PVS |
+| +0x44 / +0x48 | 650 / 1100: the fallback radius's bounds (FUN_0025A460, run only in game mode 5, sets 500 / 900 in split screen) |
+| +0x60 | 10: the height margin |
+| +0x7104 / +0x7108 | 800 / 800: each view's fallback radius |
+| +0x710C / +0x7110 | 34 / 40 ms: FUN_0025AFF8(rate) sets 17 · 60 / rate and 20 · 60 / rate (FUN_001A7000 at 0x1A70D4: rate 30 when app +0x40 is 1 or the step mode +0x58 is 2, as in a race; 20 for step mode 3; else 60) |
+| +0x7114 | per view, the radius rule's frame counter |
+| +0x711C / +0x7120 | 40 / 10: the radius's shrink / grow steps |
+
+FUN_0025A550(pvs, view, camera):
+
+- Camera outside the city bounds (FUN_00258D38: root +0x238 < x < +0x244 and +0x240 < z < +0x24C): return, the lists
+  are kept from the last frame.
+- Its cell (FUN_00257C10: ⌊x / 40⌋ − root +0x274, ⌊z / 40⌋ − +0x278; DAT_00615B44 = 40) and the cell's list
+  (FUN_0025B168 → FUN_0025B120: index z · width + x for 0 ≤ x ≤ width and 0 ≤ z ≤ height, both bounds inclusive,
+  then index < +0x268; height −9999 and no list otherwise). No list when the camera is higher than the cell's height
+  + 10 and +0x40 is set, or when +0x4C is 0.
+- FUN_0025B200 clears the view's lists (and the members' +9 view bits).
+- **PVS path** (a list with any runs): the instance runs are expanded into a buffer; a delta cell's are then merged
+  with the x − 1 neighbour's (read with its counts unmasked; no delta's neighbour is a delta in any city): each
+  neighbour index is looked for by a forward scan of the own (ascending) entries; a match marks the own entry 0xFFFF
+  and drops the neighbour's, anything else is appended. So a delta list is the symmetric difference with its
+  neighbour (the data agrees: 965 of Atlanta's 970 delta lists share entries with their neighbour). Each entry
+  other than 0xFFFF is listed when its sphere passes FUN_0039C830 (the six planes of the culling context's view
+  frustum, built by FUN_00531A18 as FUN_005318D0 builds the camera's: left, right, near, bottom, top, far; a
+  plane distance above the radius culls) and the occluders (FUN_0039E8E0). The placements the same. Then the
+  view's fallback radius = +0x48 + (+0x44 − +0x48) · +0x38 (1100) and the counter 0.
+- **Fallback** (no list, or one with no runs): the disc FUN_0025B3A8(radius) (rebuilt when the radius changes): n =
+  min((int)(2 · radius / 40) − 1, 100) rows, row k at dz = k − (n − 1) / 2 with half width (int)(√(radius² −
+  (40 · dz)²) / 40) cells (both stored as bytes). FUN_0025B4F8 walks the rows, each cell x from −half to +half: its
+  centre (FUN_00257D20: ((x + origin) · 40 + 20, 0, …)) with radius 40 · 0.70711 is tested against the 0x70000790
+  matrix only (left, right and near: VCLIP with the "+" mask 0x555 after `ctc2 0`), and the occluders only when
+  DAT_006BDA75 is set (cleared at 0x39BFDC, never set). A passing cell's members are added by FUN_0025B718 (index
+  z · width + x, 0 ≤ index < +0x268): each not yet flagged for the view, while the instance count is below 399 (it
+  breaks at 399), when FUN_0024A258 passes (FUN_00531C20: the camera's six planes; and the occluders), flagged;
+  placements the same up to 3,000. Then the radius follows the measured frame time DAT_00618E58 (EE timer, s) ·
+  1000: above +0x7110 the counter counts up and from the fifth such frame each shrinks the radius by +0x711C (not
+  below +0x44); below +0x710C the counter counts down and when it reaches 0 (or was 0) it restarts at 10 and grows
+  the radius by +0x7120 (not above +0x48); in between nothing changes. At the race's 40 ms (two 50 Hz vblanks) the
+  radius stays.
+- With DAT_700005A0 set, each listed object is also tested against a second frustum (view + 1, or 3 for view 1) with
+  |depth| < 100 into a second set (≤ 50 instances, ≤ 100 placements), drawn in pass 8 through vt+0x24 when root
+  +0x1D0 is set (FUN_00563C58). Not traced further.
+
+Ported: `mc3_assets::pvs` reads the object and grid, `mc3::cityvis` runs FUN_0025A550 per view (two; the views'
+draw masks go to the renderer, `Renderer::set_view_mask`), the exporter tags each city part with its object
+(`extras.mc3.pvs`: kind 0 instance / 1 placement, index). Interims: GU-124.
 
 ## Placed instances (shared buildings, roads, trees)
 

@@ -984,6 +984,23 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
+      fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
+      these interim choices:
+      - Frame time: the fallback radius rule reads the PS2's measured frame time (DAT_00618E58); the port passes the
+        race's nominal 40 ms (two 50 Hz vblanks), at which the pack's thresholds (34 / 40 ms) leave the radius alone.
+        A PS2 frame that overruns would shrink it (PCSX2 check).
+      - Views: the PVS has two view slots; the port's views 3 and 4 (four-player split) draw every city object. Which
+        slot the game gives them is not traced.
+      - The second list set (DAT_700005A0: a second frustum, |depth| < 100, ≤ 50 / 100 objects, drawn in pass 8
+        through vt+0x24 when city root +0x1D0 is set) is not traced or ported.
+      - The car's own occluder (FUN_002F6028: car model +0x70 → +4, offered as a primitive when the camera is within
+        5.5 m and 1.25 m in height; its dataset, presumably FUN_0039ED00's, not traced) is not ported.
+      - Prop meshes: the per-draw colour register's alpha (DAT_70000080 from the mesh fade, glow.md) is not applied;
+        a collected prop draws at full strength until its fade byte reaches 0 (d ≥ 0.75 D). The race props (their own
+        models) are not masked by the collection.
+      - Draw order: the port draws by batch (pass, mesh), not in the lists' order (matters only for blended passes,
+        R-08).
 - [ ] GU-123 Loading-screen interims (`loadscreen.rs`, `Loading`, `App::begin_loading` / `draw_loading`, E-05;
       opened 2026-12-13): the screen types, the garage's screen, the clip, the pass pacing and the kept city are
       ported (loading.md "Ported"), with these interim choices:
@@ -2955,16 +2972,25 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-04 Fly camera
 - [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
       export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5. The Tokyo 5 are named bindings `none` (e.g. material 257): FUN_002B66F0 maps the name `none` to DAT_0070E5FC, which FUN_002B5CF0 sets from the texture library lookup of `none` (FUN_002B9B88 → FUN_002B7038 loads it by name); no `none` texture exists in ASSETS.DAT or TEXTURE.DAT; the load (FUN_002B7038) then builds an 8 × 8 PSMT4 image with an all-white palette (alpha 0x80), so `none` is opaque white (traced 2026-12-07, GU-12): `CityMaterials.NoneTexture`, and every Tokyo variant now exports 0 untextured materials
-- [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching (partial: the run-time occluders
-      are ported, `mc3::occlusion`: FUN_0039E818 / FUN_0039DC38 selection, up to 8 sets of up to 16 planes, and the
-      sphere test FUN_0039E8E0, applied to the debris rails, the particle fog, the traffic lamps and the checkpoint
-      markers (occlusion.md). Batching: instances of one mesh in one pass are one instanced draw. Frustum culling
-      (2026-12-07): each batch keeps the world box of its instances (`mc3_render` `world_bounds`, updated by
-      `set_instances`, padded by the 0.5-unit carpaint dent reach) and is skipped when the box is outside the view
-      frustum; the sky is never culled. Goldens unchanged pixel for pixel. 4K bench (350Z, 200 frames): Atlanta
-      midnight 2,678 of 5,862 draws, frame 4.42 -> 2.68 ms; Tokyo 2,015 of 7,225, 2.33 ms. Open: occlusion culling of
-      the city draw with the occluders, the occluder primitives and the dynamic dataset, LOD selection; the city's PVS,
-      root +0x1C, city.md "City root": per-cell run-length lists of visible instances / placements, FUN_0025A550)
+- [x] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching (closed 2026-12-13; interims
+      GU-124). **City PVS** (city.md "Visibility"): FUN_0025A550 per view (`mc3::cityvis`, `mc3_assets::pvs`): the
+      camera's 40 m cell's run lists (delta cells merged with their x − 1 neighbour: the symmetric difference), each
+      instance / placement kept when its sphere is inside the six frustum planes (FUN_0039C830) and not occluded; with
+      no list the fallback disc of cells (radius 800 from the pack, 1100 after a PVS frame; left / right / near cell
+      test, ≤ 399 instances / 3,000 placements) and its frame-time radius rule; outside the city bounds the lists are
+      kept; the session start's reset FUN_0025A460 (height gate off, 650 / 1100 or 500 / 900 split) is applied. The
+      exporter tags each city part with its PVS object (`extras.mc3.pvs`); the renderer draws a model's instances
+      through a per-view mask (`Renderer::set_view_mask`). **Props**: the city model draws a library prop's parts only
+      when the view's collection (FUN_0038C520 / FUN_0038CB68, already ported for the glows) keeps it with a mesh fade
+      above 0 (d < 0.75 D; glow.md). **Occluders**: the static geoms as before; the `.occlude` primitives are offered
+      by nobody (never used); the car's own occluder (FUN_002F6028, camera within 5.5 m) is GU-124. **LOD**: the city
+      has none (the five mesh slots are passes; textures switch to thumbnails, GU-111); props have one mesh (+0xB4);
+      the cars' LOD (F-16, level 3 = not drawn off screen), traffic's draw distance and fade (GU-113 / GU-114) and the
+      peds' LOD (FUN_004608C8) were ported with their systems. **Batching** (port-side, not parity): instances of one
+      mesh in one pass are one instanced draw, split into runs of drawn instances; each batch keeps its world box and
+      is skipped outside the frustum. Goldens: `tokyo_dusk_rainy_fly` re-stored (its camera's cell has no list, so the
+      800 m fallback disc drops the far skyline); the rest within tolerance. 4K bench (350Z, 200 frames): Atlanta
+      midnight 581 of 9,468 batches, frame 2.48 ms; Tokyo midnight 1,179 of 13,155, 2.39 ms
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting (from GU-106:

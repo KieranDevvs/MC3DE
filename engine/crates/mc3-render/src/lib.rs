@@ -217,6 +217,9 @@ struct GpuModel {
     overlay: bool,
     /// Stealth's cloak (car +0x281): every batch is drawn through `Pipelines::cloak` over a copy of the view.
     cloak: bool,
+    /// Per view (the index in `render_views`): which buffer slots are drawn (R-06: the city's visibility lists); None
+    /// or a missing view = every slot.
+    masks: Vec<Option<Vec<bool>>>,
 }
 
 impl GpuModel {
@@ -972,6 +975,7 @@ impl Renderer {
             dent: None,
             overlay: false,
             cloak: false,
+            masks: Vec::new(),
         });
         ModelId(self.models.len() - 1)
     }
@@ -1060,6 +1064,16 @@ impl Renderer {
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
+    }
+
+    /// Sets which of `model`'s instances (indexed like the scene's `instances`) view `view` draws (R-06: the city's
+    /// visibility lists, `mc3::cityvis`); None draws every instance.
+    pub fn set_view_mask(&mut self, model: ModelId, view: usize, mask: Option<&[bool]>) {
+        let m = &mut self.models[model.0];
+        if m.masks.len() <= view {
+            m.masks.resize(view + 1, None);
+        }
+        m.masks[view] = mask.map(|k| m.order.iter().map(|&i| k.get(i).copied().unwrap_or(true)).collect());
     }
 
     pub fn set_visible(&mut self, model: ModelId, visible: bool) {
@@ -1218,7 +1232,7 @@ impl Renderer {
                 let (tw, th) = (targets.size.0 as f32, targets.size.1 as f32);
                 [x * tw, y * th, w * tw, h * th]
             });
-            drawn += self.draw_view(device, queue, scene_out, targets, frame, viewport, i == 0, i + 1 == views.len());
+            drawn += self.draw_view(device, queue, scene_out, targets, frame, viewport, i, i + 1 == views.len());
         }
         self.drawn.set(drawn);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("post") });
@@ -1248,8 +1262,9 @@ impl Renderer {
         queue.submit([encoder.finish()]);
     }
 
-    /// One view's scene and overlay passes into `scene_out`, submitted; returns the batches drawn. `first` clears the
-    /// colour target, `last` lets the multisampled buffer be discarded after its resolve.
+    /// One view's scene and overlay passes into `scene_out`, submitted; returns the batches drawn. View 0 clears the
+    /// colour target, `last` lets the multisampled buffer be discarded after its resolve; `view` picks the models'
+    /// draw masks.
     #[allow(clippy::too_many_arguments)]
     fn draw_view(
         &self,
@@ -1259,9 +1274,10 @@ impl Renderer {
         targets: &Targets,
         frame: &Frame,
         viewport: Option<[f32; 4]>,
-        first: bool,
+        view: usize,
         last: bool,
     ) -> usize {
+        let first = view == 0;
         let (color, resolve_target) = match &targets.msaa {
             Some(m) => (m, Some(scene_out)),
             None => (scene_out, None),
@@ -1352,19 +1368,27 @@ impl Renderer {
                 pass.set_pipeline(pipeline);
                 for model in self.models.iter().filter(|m| m.visible && !m.overlay && !m.cloak) {
                     pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+                    // R-06: the view's draw mask (the city's visibility lists).
+                    let mask = model.masks.get(view).and_then(|m| m.as_deref());
+                    let on = |slot: u32| mask.is_none_or(|m| m[slot as usize]);
                     for batch in model.batches.iter().filter(|b| b.pass == step && (step == Pass::Sky || box_in_frustum(&planes, b.bounds.get()))) {
+                        if mask.is_some() && !(batch.instances.start..batch.instances.end).any(on) {
+                            continue;
+                        }
                         *drawn += 1;
                         let prim = &model.primitives[batch.primitive];
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        let Some(Some(thumb)) = model.thumbs.get(prim.material) else {
+                        let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref());
+                        if thumb.is_none() && mask.is_none() {
                             pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
                             pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
                             continue;
-                        };
+                        }
                         // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs of
-                        // instances in the same state share a draw.
+                        // drawn instances in the same state share a draw.
                         let state = |slot: u32| {
+                            let Some(thumb) = thumb else { return 0 };
                             let level = model.spheres.get(slot as usize).copied().flatten().map_or(0, |s| {
                                 draw_level((s.truncate() - frame.camera_pos).length() - s.w)
                             });
@@ -1372,12 +1396,16 @@ impl Renderer {
                         };
                         let mut start = batch.instances.start;
                         while start < batch.instances.end {
+                            if !on(start) {
+                                start += 1;
+                                continue;
+                            }
                             let s = state(start);
                             let mut end = start + 1;
-                            while end < batch.instances.end && state(end) == s {
+                            while end < batch.instances.end && on(end) && state(end) == s {
                                 end += 1;
                             }
-                            let group = if s == 0 { None } else { thumb.groups[s - 1].as_ref() };
+                            let group = thumb.filter(|_| s != 0).and_then(|t| t.groups[s - 1].as_ref());
                             pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
                             pass.draw_indexed(0..prim.index_count, 0, start..end);
                             start = end;

@@ -23,6 +23,7 @@ pub mod plate;
 pub mod occlude;
 pub mod phys;
 pub mod prop;
+pub mod pvs;
 pub mod reflector;
 pub mod race;
 pub mod reset;
@@ -209,6 +210,9 @@ pub struct Instance {
     /// Cities: the game's draw bounding sphere (world centre, radius; `extras.mc3.sphere`, GU-111), from which the
     /// draw level that picks texture thumbnails is measured.
     pub sphere: Option<[f32; 4]>,
+    /// Cities: the part's object in the city's potentially-visible set (`extras.mc3.pvs`: kind 0 instance / 1
+    /// placement, its index in the PVS's arrays; `pvs::CityPvs`, R-06). None: not a PVS object (the sky, props).
+    pub pvs: Option<(u8, u32)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -603,7 +607,8 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
             let f: Vec<f32> = a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             (f.len() == 4).then(|| [f[0], f[1], f[2], f[3]])
         });
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere });
+        let pvs = extras.as_ref().and_then(|v| Some((v["mc3"]["pvs"][0].as_u64()? as u8, v["mc3"]["pvs"][1].as_u64()? as u32)));
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere, pvs });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);
@@ -687,7 +692,7 @@ mod data_tests {
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
         let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
-        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None };
+        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
         s.scale_pass_colors(Pass::Additive, [0.5, 0.5, 0.5, 1.0]);
         assert_eq!(s.instances[0].mesh, 0);

@@ -75,6 +75,21 @@ pub fn fade(p: &LitProp, depth: f32, split: bool) -> Option<u8> {
     Some(if start < d { !(((d - start) / (draw - start) * 255.0) as i32 as u8) } else { 255 })
 }
 
+/// FUN_0038CB68's mesh-pass fade +0x203C for a collected prop at `depth`: with F = 0.75 D (DAT_00617F54 × the
+/// draw distance, halved in split screen), 255 up to F / 2, (int)((F − d) · 255 / (F − F / 2)) beyond, 0 from F.
+/// The mesh passes (FUN_0038C520 with a pass other than 1 and 0x200) skip a prop whose byte is 0.
+pub fn mesh_fade(p: &LitProp, depth: f32, split: bool) -> u8 {
+    let f = draw_distance(p, split) * FADE_START;
+    let d = (depth.abs() - p.radius).max(0.0);
+    if f <= d {
+        0
+    } else if f * 0.5 < d {
+        ((f - d) * (255.0 / (f - f * 0.5))) as i32 as u8
+    } else {
+        255
+    }
+}
+
 fn draw_distance(p: &LitProp, split: bool) -> f32 {
     if split { p.draw_distance * 0.5 } else { p.draw_distance }
 }
@@ -310,6 +325,17 @@ impl PropGlows {
         out
     }
 
+    /// The props the mesh passes draw for this view (R-06), by index into the library's props: those collected
+    /// (FUN_0038C520(manager, 1)) whose mesh fade (`mesh_fade`) is above 0.
+    pub fn meshes(&self, v: &View) -> Vec<bool> {
+        let mut on = vec![false; self.lib.props.len()];
+        for (k, _) in self.collected(v) {
+            let p = &self.lib.props[k];
+            on[k] = mesh_fade(p, v.view.transform_point3(p.world_centre()).z, v.split) != 0;
+        }
+        on
+    }
+
     /// Pass 0x200: the collected props last to first, each lit one's lights queued (face FUN_002541B0, queue
     /// FUN_00251AA8 0xC0) at mcGlow +0xA8 = fade / 256. Each light's flag bit 3 records whether its entry was queued
     /// (the class-0 placement reads it next frame).
@@ -364,6 +390,20 @@ mod tests {
         assert_eq!(fade(&p, -102.0, false), None);
         // Split screen halves the draw distance.
         assert_eq!(fade(&p, -60.0, true), None);
+    }
+
+    #[test]
+    fn prop_meshes_fade_out_by_three_quarters_of_the_draw_distance() {
+        // D = 100, F = 75: full to d = 37.5, then (75 − d) · 255 / 37.5, 0 from d = 75 (radius 2: depth − 2).
+        let p = prop(100.0, 2.0);
+        assert_eq!(mesh_fade(&p, -30.0, false), 255);
+        assert_eq!(mesh_fade(&p, -39.5, false), 255);
+        // d = 58: 17 · 6.8 = 115.6 → 115.
+        assert_eq!(mesh_fade(&p, -60.0, false), 115);
+        assert_eq!(mesh_fade(&p, -76.9, false), 0);
+        assert_eq!(mesh_fade(&p, -77.0, false), 0);
+        // Split screen: F = 37.5.
+        assert_eq!(mesh_fade(&p, -40.0, true), 0);
     }
 
     fn view<'a>(eye: Vec3, inf: &'a dyn Fn(Vec3, f32) -> bool, occ: &'a dyn Fn(Vec3, f32) -> bool) -> View<'a> {

@@ -169,4 +169,29 @@ public class CityTests
         Assert.All(sky, t => Assert.NotNull(t));
         Assert.Empty(sky.Intersect(city));
     }
+
+    /// <summary>Every instance and placement part carries its index in the PVS's arrays (root +0x1C, R-06), and the
+    /// part's sphere is the PVS entry's (the instance object's centre / the placement's world centre, radius +0x18).</summary>
+    [GameFact]
+    public void City_parts_carry_their_pvs_index()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var model = new ModelLoader(assets).Load(City + ".pck:city");
+        var pvs = model.Parts.Where(p => p.Pvs is not null).ToList();
+        Assert.Equal(651, pvs.Where(p => p.Pvs!.Value.Kind == 0).Select(p => p.Pvs!.Value.Index).Distinct().Count());
+        Assert.Equal(3608, pvs.Where(p => p.Pvs!.Value.Kind == 1).Select(p => p.Pvs!.Value.Index).Distinct().Count());
+        Assert.All(pvs, p => Assert.NotNull(p.Sphere));
+        // The sky and the prop library carry none.
+        Assert.All(model.Parts.Where(p => p.Pass is CityPass.Sky or CityPass.Prop or CityPass.PropDefault or CityPass.Card), p => Assert.Null(p.Pvs));
+        var data = assets.Read(assets.Entries.First(e => e.Name == City + ".pck"));
+        uint b = BitConverter.ToUInt32(data, 0);
+        int R(uint ptr) => (int)(ptr - b) + 0x80;
+        float F(int o) => BitConverter.ToSingle(data, o);
+        int root = R(BitConverter.ToUInt32(data, 0x80 + 0x1C));
+        foreach (var p in pvs.Where(p => p.Pvs!.Value.Kind == 1))
+        {
+            int rec = R(BitConverter.ToUInt32(data, R(BitConverter.ToUInt32(data, root + 0x0C)) + 4 * p.Pvs!.Value.Index));
+            Assert.Equal(new System.Numerics.Vector4(F(rec + 0x50), F(rec + 0x54), F(rec + 0x58), F(rec + 0x18)), p.Sphere!.Value);
+        }
+    }
 }
