@@ -120,6 +120,10 @@ pub enum RigPasses {
     /// (90, 90, 50) / 128 added by the frame alpha (Cs · Ad + Cd); pass 3 `__envmap__` at 0.5 · (0.8 · clip.xy + n_c.xy)
     /// + 0.5 × 127 / 128, normal blend with As = texel alpha × ⌊128 · clamp(n_c.w + 1, 0.1, 0.8)⌋ / 128.
     Carbon { uv: [f32; 2] },
+    /// `masked_chrome` (VU program 7 twice; vu1.md "`masked_chrome`"): pass 1 writes texture %0's alpha only, pass 2
+    /// draws `__envmap__` through program 7's texgen (mem 53.x · clip.xy + n_c.xy through the matrix: `texgen` = (mem
+    /// 53.x, scale, slide, ambient lift), `extras.mc3.masked`) × the rig × the chrome colour, blended by that frame alpha.
+    Masked { texgen: [f32; 4] },
 }
 
 #[derive(Clone, Debug)]
@@ -733,11 +737,14 @@ fn material(m: gltf::Material) -> Result<Material> {
             let t: Vec<f32> = mc3["texgen"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             let texgen = (t.len() == 4).then(|| [t[0], t[1], t[2], t[3]]);
             let f: Vec<f32> = mc3["fresnel"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
+            let m: Vec<f32> = mc3["masked"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             let c: Vec<f32> = mc3["carbon"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             let extra = if f.len() == 4 {
                 RigPasses::Window { params: [f[0], f[1], f[2], f[3]] }
             } else if c.len() == 2 {
                 RigPasses::Carbon { uv: [c[0], c[1]] }
+            } else if m.len() == 4 {
+                RigPasses::Masked { texgen: [m[0], m[1], m[2], m[3]] }
             } else {
                 RigPasses::None
             };
@@ -848,6 +855,10 @@ mod data_tests {
             // Its carbon fibre (wing, hood switch) at UV scale 1 (`extras.mc3.carbon`).
             let carbon = s.materials.iter().find(|m| m.name.ends_with("fx_carbon_fiber.tex@carbon_fiber")).unwrap();
             assert!(matches!(carbon.layer, Layer::Rig { opaque: true, extra: RigPasses::Carbon { uv: [1.0, 0.0] }, .. }), "{:?}", carbon.layer);
+            // Its masked chrome (logo, trim): pass 2's map over pass 1's alpha (`extras.mc3.masked`), normal blend, ALWAYS.
+            let logo = s.materials.iter().find(|m| m.name == "colour:masked_chrome#__logo__").unwrap();
+            assert!(matches!(logo.layer, Layer::Rig { extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 1.0] }, .. }), "{:?}", logo.layer);
+            assert_eq!(logo.states, vec![(3, 0), (4, 1), (9, 15)]);
         }
         let city = engine_dir().join("tokyo_midnight_clear.glb");
         if city.exists() {

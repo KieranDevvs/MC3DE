@@ -283,6 +283,26 @@ the exporter's `CityPass.SkyReflect`), the backdrop; carpaint's pass 3 and the c
   carbon_passes`, `envmap::carbon_alpha`); the export tags carbon keys with mem 52 (`extras.mc3.carbon`,
   `CarDefinition.CarbonUvScale`, one key per scale).
 
+## `masked_chrome`: the map through texture %0's alpha (traced 2026-12-13, R-11)
+
+Class 0x12 (vtable 0x62F260, constructor FUN_003BCBE8, setup FUN_003BCE08; the chrome table above), bucket 1. The
+template draws two passes with program 7 (whose vertex loop and texgen loop 0x160.. are program 6's: (u, v) = mem 53.x
+· clip.xy + n_c.xy through the texture matrix, × Q):
+
+1. `texture %0` (the trim atlas or `__logo__`), `texgen passthru`, `texcombine modulate2x`, `blendset normal`,
+   `colorwrite a` and the sweep's alpha test (NOTEQUAL 0): only the frame alpha is written, Ad = texel alpha × the
+   vertex alpha 0x80 / 128.
+2. `texture %1`, `texgen reflect` (scale 0.5, slide 0.5), `texcombine modulate`, `ps2blend Cs Cd Ad Cd` (ALPHA
+   0x54), `alphafunc always`, `colorwrite rgba`: the texel × the rig (ambient lifted by `chrome_color_a`, or the
+   instance's own) × the basecolor the setup writes (the chrome colour × 255, alpha 0x80), laid over the frame by Ad.
+
+What %1 binds needs no runtime lookup: every instance's second pass layer (instance +0x24 → layer; texture array +8,
+count byte +0x18, next layer +0x1C) holds `__envmap__` as the pack compiled it, though most instances' first layer
+lists only %0 (172 instances in the 94 packs; test `Masked_chrome_keys_carry_the_envmap_pass`). Two instances carry
+their own arguments ((0.65, 0, 0, lift 0.2) and (1, 1, 1, 0.2)). Ported: the export tags the keys (`extras.mc3.masked`
+= the setup's texgen, states normal blend / ALWAYS / rgba, `CarDefinition.SecondLayerTextures`), and scene.wgsl
+flags bit 14 draws pass 2's colour with As = Ad, normal-blended (`envmap::masked_pass`).
+
 ## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
 
 First reading (2026-12-02, vertex loop 0x9F..0xF4): a two-bone skinned program. Per vertex, +86.xyz (itof0 × the batch

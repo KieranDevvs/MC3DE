@@ -424,7 +424,7 @@ fn water(in: VertexOut) -> vec4<f32> {
 // texgen (aa_trim's draw setup FUN_003BB620 re-uploads the colour matrix through FUN_002AE1D0 with that ambient).
 fn rig_lit(in: VertexOut) -> vec3<f32> {
     var lift = 0.0;
-    if ((material.flags & 32u) != 0u) {
+    if ((material.flags & (32u | 16384u)) != 0u) {
         lift = material.texgen.w;
     }
     return min(in.rig_color + (vec3<f32>(1.0) - camera.car_rig[6].rgb) * lift, vec3<f32>(1.0));
@@ -495,6 +495,15 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = rig_lit(in) * in.color.rgb;
             alpha = in.color.a;
         }
+    }
+    // masked_chrome (flags bit 14; vu1.md "`masked_chrome`"), when the view drew the map: pass 1 (`colorwrite a`)
+    // writes texture %0's alpha As1 = texel alpha × 0x80 / 128 to the frame, pass 2 draws `__envmap__` at program 7's
+    // texgen (texgen.y · (texgen.x · clip.xy + n_c.xy) + texgen.z) × the lifted rig × the class's basecolor (`texcombine
+    // modulate`: the chrome colour, tint.rgb) with ALPHA 0x54, (Cs − Cd)·Ad + Cd: drawn as a normal blend with As = Ad.
+    if ((material.flags & 16384u) != 0u && camera.time.z > 0.5) {
+        let e = textureSampleLevel(env_tex, env_sampler, material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z, 0.0);
+        rgb = e.rgb * rig_lit(in) * material.tint.rgb;
+        alpha = clamp(base.a * material.tint.w, 0.0, 1.0);
     }
     // `car_window`'s second pass (flags bit 12; VU program 10 0x39A..0x3E9, vu1.md "specular2_dc"), when the view drew
     // the map: texture 1 (`__envmap__`) at STQ = 1 · (mem 53.x · clip.xy + n_c.xy) + 0.5 (the template's texture matrix:

@@ -238,6 +238,37 @@ public class CarTests(ITestOutputHelper output)
         Assert.Contains(model.Carbon, kv => kv.Key.EndsWith("fx_carbon_fiber.tex@carbon_fiber") && kv.Value == new System.Numerics.Vector2(1, 0));
     }
 
+    /// <summary>R-11: every `masked_chrome` instance's second pass layer binds `__envmap__` (its template's `texture
+    /// %1`), whatever its first layer lists; the keys carry the class setup's texgen and pass 2's states.</summary>
+    [GameFact]
+    public void Masked_chrome_keys_carry_the_envmap_pass()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var instanceSet = new HashSet<(string, int)>();
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            var bindings = CarDefinition.ReadShaderBindings(data) ?? [];
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                if (bindings[i].Template != "masked_chrome") continue;
+                Assert.Equal(["__envmap__"], CarDefinition.SecondLayerTextures(data, i));
+                instanceSet.Add((name, CarDefinition.ShaderInstance(data, CarDefinition.ShaderTableObjects(data)!.Value.Objects[i]!.Value)!.Value));
+            }
+        }
+        Assert.Equal(172, instanceSet.Count);
+        var model = loader.LoadCar("vp_350z_04.dat");
+        var keys = model.MaskedChrome.Keys.Order().ToList();
+        Assert.Equal(["colour:masked_chrome#__logo__", "resources/vehicle/vp_350z_04/vp_350z_04.pck#vp_350z_04_trim@masked_chrome"], keys);
+        Assert.All(keys, k => Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.MaskedChrome[k]));
+        Assert.All(keys, k => Assert.Equal([(3, 0), (4, 1), (9, 15)], model.MaterialStates[k].OrderBy(e => e.Key).Select(e => (e.Key, e.Value))));
+    }
+
     /// <summary>
     /// GU-12: `aa_trim` and `carpaint_novinyl` bind only the paint map (`__metalflake__`) and draw it through VU program
     /// 6's texgen (CarDefinition.MetalflakeTexgen). Every pack keeps the class defaults: `trim_color` (1, 1, 1, 1) and

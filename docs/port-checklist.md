@@ -1019,8 +1019,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         whichever drew last in the material order of sweep 0 and the wheels, which the port does not follow; the
         racers at LOD 0 (x = 2) and every car at the lower levels (0) may skip them. The specular pass reads the frame
         alpha pass 1 wrote (Ad); the port takes it from the same fragment.
-      - Not drawn (traced so far, 2026-12-13): `masked_chrome`'s pass 2 (`ps2blend Cs Cd Ad Cd` over pass 1's
-        alpha-only write; most instances list only %0, so what %1 binds when unlisted, FUN_002B0338, is not traced).
+      - `masked_chrome` (vu1.md "`masked_chrome`", drawn since 2026-12-13): the two passes are one fragment of pass 2's
+        colour with As = pass 1's Ad, normal-blended with z written. Where pass 1's texel alpha is 0 its alpha test fails
+        and the frame keeps an earlier alpha (whatever the draws before it wrote: frame alpha is not modelled, R-15),
+        which pass 2 then blends by; the port takes Ad = 0 there (the frame colour kept). Texel alpha above 0x80 (Ad up
+        to 255 / 128, the blend overshooting) is clamped to 1 by the texture decode, as everywhere in the port.
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
       states"), with these interim choices:
@@ -3157,7 +3160,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ⌊255 · F⌋ / 128 (mem 53 = (EnvScale, Min / 2, Max / 2, Scale)), normal blend; its pass 3 is never kicked. The
       export tags the window key (`extras.mc3.fresnel`, test `Window_keys_carry_the_fresnel_pass`, every car
       re-exported) and scene.wgsl (flags bit 12) folds both passes into one fragment (`envmap::window_alpha`,
-      `envmap::fold_normal`); golden sd_garage_street re-stored for the rear window's reflection. Open (GU-126 records what is traced): `masked_chrome`'s second pass, decals (`car_decal` / `__logo__` done, GU-12). **Carbon fibre (2026-12-13):** program 12
+      `envmap::fold_normal`); golden sd_garage_street re-stored for the rear window's reflection. **Masked chrome (2026-12-13):** pass 2's `texture %1` is `__envmap__` in every instance's
+      second pass layer (the pack's own data; FUN_002B0338's lookup is not needed); pass 1 writes texture %0's alpha
+      only, pass 2 lays the map × the lifted rig × the chrome colour over the frame by it (ALPHA 0x54). Exported as
+      `extras.mc3.masked` (test `Masked_chrome_keys_carry_the_envmap_pass`; `CarDefinition.ChromeSetup` now reads a
+      table entry's instance as `ReadShaderBindings` finds it, which changed no other material), drawn by scene.wgsl
+      flags bit 14 (`envmap::masked_pass`). Left to their items: rims (program 17's texgen, R-13) and the phase-4
+      wet-road composite (R-16). Decals (`car_decal` / `__logo__` done, GU-12). **Carbon fibre (2026-12-13):** program 12
       traced (vu1.md "`carbon_fiber_dc`"): the texture at (UV · mem 52.x − mem 52.y) lit × 255 / 128 writing Cs and its
       alpha (ALPHA 0x0A), `__specular__` at 0.5 · (0.2 · clip.xy + n_c.xy) + 0.5 × (90, 90, 50) / 128 added by that frame
       alpha (ALPHA 0x58), `__envmap__` at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5 × 127 / 128 by As = texel alpha ×

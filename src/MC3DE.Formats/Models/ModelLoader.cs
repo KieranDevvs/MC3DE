@@ -65,6 +65,11 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// pass 1's mem 52 UV scale and offset (<see cref="CarDefinition.CarbonUvScale"/>): VU program 12 draws the three
     /// passes (vu1.md "`carbon_fiber_dc`"). Exported as `extras.mc3.carbon` (R-11).</summary>
     public IReadOnlyDictionary<string, Vector2> Carbon { get; init; } = new Dictionary<string, Vector2>();
+    /// <summary>Cars: `masked_chrome` keys whose instances' pass 2 binds `__envmap__` (<see
+    /// cref="CarDefinition.SecondLayerTextures"/>), with the class setup's texgen (mem 53.x, the template's scale, slide,
+    /// the ambient lift; <see cref="CarDefinition.ChromeSetup"/>): pass 1 writes texture %0's alpha only, pass 2 lays the
+    /// lit map × the chrome colour over the frame by it (vu1.md "`masked_chrome`"). Exported as `extras.mc3.masked`.</summary>
+    public IReadOnlyDictionary<string, Vector4> MaskedChrome { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Cars: per material key, the render states of its shader instances' first pass (the pack's compiled
     /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
     /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
@@ -554,6 +559,7 @@ public sealed class ModelLoader
         var texgenKeys = new Dictionary<string, Vector4>();
         var windowKeys = new Dictionary<string, Vector4>();
         var carbonKeys = new Dictionary<string, Vector2>();
+        var maskedKeys = new Dictionary<string, Vector4>();
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -576,8 +582,15 @@ public sealed class ModelLoader
             if (!keyTemplates.TryGetValue(key, out var ts)) keyTemplates[key] = ts = [];
             ts.Add(template);
             // The instance's first-pass texel-write states, when its template has one pass (carpaint's maths: R-11).
+            // masked_chrome's two passes (R-11): pass 1 (`colorwrite a`) writes texture %0's alpha, pass 2 (`texture %1`:
+            // `__envmap__` in every pack, `texcombine modulate`, `ps2blend Cs Cd Ad Cd`, `alphafunc always`, `colorwrite
+            // rgba`) draws the lit map × the class's basecolor over the frame by that alpha. The engine draws both as one
+            // fragment of colour pass 2's and alpha Ad, normal-blended over an always-passing test with z written.
+            var masked = template == "masked_chrome" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..]
+                && CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) is { } ms ? ms : ((Vector4, (int, int, int, int))?)null;
             if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
-            ks.Add(template != "carpaint" && TemplateStatesOf(template) is { MultiPass: false } && states.TryGetValue(mat.ShaderIndex, out var ps)
+            if (masked is not null) ks.Add("3=0,4=1,9=15");
+            else ks.Add(template != "carpaint" && TemplateStatesOf(template) is { MultiPass: false } && states.TryGetValue(mat.ShaderIndex, out var ps)
                 ? string.Join(",", ps.Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}"))
                 : null);
             // The draw sweep that draws it (instance +4 bits 7..11, FUN_002A98C8); -1 when the table has no object.
@@ -606,6 +619,11 @@ public sealed class ModelLoader
             if (key.StartsWith("colour:", StringComparison.Ordinal) && CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) is { } chromeSetup
                 && slotKeys.TryGetValue(key, out var chromeSlots) && chromeSlots[0] is "__envmap__" or "__specular__")
                 (first.R, first.G, first.B, first.A) = chromeSetup.Color;
+            if (masked is { } mc)
+            {
+                maskedKeys[key] = mc.Item1;
+                (first.TexCombine, first.R, first.G, first.B, first.A) = ("modulate", mc.Item2.Item1, mc.Item2.Item2, mc.Item2.Item3, mc.Item2.Item4);
+            }
             set.Add(first);
             return key;
         }
@@ -622,6 +640,10 @@ public sealed class ModelLoader
                 // Carbon fibre instances differ by their UV scale (mem 52, R-11): one key per scale other than 1.
                 if (template == "carbon_fiber" && CarDefinition.CarbonUvScale(data, mat.ShaderIndex) is { X: not 1f } cs)
                     keyed += $"~uv{cs.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                // masked_chrome instances with their own arguments (colour, lift) differ from the registry's (R-11).
+                if (template == "masked_chrome" && CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) is { } mi
+                    && CarDefinition.ChromeSetup(data, template, -1) is { } mr && mi != mr)
+                    keyed += $"~{mi.Color.R},{mi.Color.G},{mi.Color.B},{mi.Texgen.W.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
                 if (!_slotTextures.ContainsKey(keyed))
                 {
                     if (!_slotTextures.TryGetValue(key, out var tex) && load() is { } loaded) _slotTextures[key] = tex = loaded;
@@ -930,6 +952,7 @@ public sealed class ModelLoader
             Texgen = texgenKeys,
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,
+            MaskedChrome = maskedKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
                 .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))
                     .ToDictionary(e => int.Parse(e[0]), e => (int)uint.Parse(e[1])), StringComparer.OrdinalIgnoreCase),

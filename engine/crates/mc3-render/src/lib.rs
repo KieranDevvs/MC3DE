@@ -1097,6 +1097,7 @@ impl Renderer {
                     // R-11), when the view drew it.
                     // Bit 12: `car_window`'s second pass, the map over the glass (texgen = its mem 53 parameters).
                     // Bit 13: carbon fibre's passes 2 and 3 (texgen.xy = pass 1's mem 52 UV scale and offset).
+                    // Bit 14: masked_chrome's pass 2, the map by the texture's alpha (texgen = its class setup's).
                     Layer::Rig { texgen, tinted, opaque, extra, .. } => (
                         m.base,
                         8 | (texgen.is_some() as u32) << 5
@@ -1105,7 +1106,8 @@ impl Renderer {
                             | ((texgen.is_some() && m.slot.as_deref() == Some("__envmap__")) as u32) << 10
                             | ((texgen.is_some() && m.slot.as_deref() == Some("__specular__")) as u32) << 11
                             | (matches!(extra, mc3_assets::RigPasses::Window { .. }) as u32) << 12
-                            | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13,
+                            | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14,
                     ),
                     _ => (m.base, 0),
                 };
@@ -1127,6 +1129,7 @@ impl Renderer {
                     Layer::Rig { texgen: Some(t), .. } => t,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen }, .. } => texgen,
                     _ => [0.0; 4],
                 } };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

@@ -130,6 +130,14 @@ pub fn carbon_passes(c1: Vec3, a1: f32, specular: Vec3, env: Vec3, a3: f32) -> V
     c + (env * (127.0 / 128.0) - c) * a3.clamp(0.0, 1.0)
 }
 
+/// `masked_chrome`'s two passes as one fragment (vu1.md "`masked_chrome`"): pass 1 writes only the frame alpha Ad =
+/// texture %0's alpha (`colorwrite a`, vertex alpha 0x80); pass 2 draws the map's texel × the lifted rig × the chrome
+/// colour (`texcombine modulate`, basecolor = colour × 255) and ALPHA 0x54 lays it over the frame by Ad: returns
+/// (pass 2's colour, Ad), which a normal blend over the frame turns into (Cs − Cd)·Ad + Cd. scene.wgsl does the same.
+pub fn masked_pass(env: Vec3, rig: Vec3, colour: Vec3, texel_alpha: f32) -> (Vec3, f32) {
+    (env * rig.min(Vec3::ONE) * colour, texel_alpha.clamp(0.0, 1.0))
+}
+
 /// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
 /// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
 /// passes this way).
@@ -174,6 +182,17 @@ mod tests {
         // The map over it at a3, clamped first.
         let c = carbon_passes(Vec3::splat(2.0), 0.0, Vec3::ZERO, Vec3::ZERO, 0.5);
         assert!((c - Vec3::splat(0.5)).length() < 1e-6);
+    }
+
+    #[test]
+    fn masked_chrome_lays_the_lit_map_by_the_mask_alpha() {
+        let (c, a) = masked_pass(Vec3::new(0.5, 0.6, 0.8), Vec3::splat(1.5), Vec3::new(1.0, 0.65, 0.0), 0.25);
+        assert!((c - Vec3::new(0.5, 0.39, 0.0)).length() < 1e-6);
+        assert_eq!(a, 0.25);
+        // Over a frame colour: (Cs − Cd)·Ad + Cd.
+        let cd = Vec3::splat(0.2);
+        assert!(((c - cd) * a + cd - Vec3::new(0.275, 0.2475, 0.15)).length() < 1e-6);
+        assert_eq!(masked_pass(Vec3::ONE, Vec3::ONE, Vec3::ONE, 0.0).1, 0.0);
     }
 
     #[test]

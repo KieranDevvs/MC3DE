@@ -618,6 +618,37 @@ public static class CarDefinition
         ReadShaderBindings(data)?.Select(s => (s.Template, s.Bindings.FirstOrDefault(n => !n.StartsWith("__", StringComparison.Ordinal)))).ToList();
 
     /// <summary>
+    /// The texture names of one pass layer of a shader instance: a layer at <paramref name="layer"/> (the instance's
+    /// first at +8, each next one at its +0x1C) holds its texture array at +8 (count byte +0x18), each entry a by-name
+    /// binding (vtable 0x007A1260, name +8) or the pack's resident texture object (tag 0x007A14A0, name +0x78).
+    /// </summary>
+    private static List<string> LayerTextures(byte[] data, int layer)
+    {
+        int obj = layer - 8;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        var names = new List<string>();
+        if (obj + 0x14 > data.Length || !Valid(U32(data, obj + 0x10))) return names;
+        int arr = Reb(U32(data, obj + 0x10));
+        for (int i = 0; i < 8 && arr + 4 * i + 4 <= data.Length; i++)
+        {
+            uint p = U32(data, arr + 4 * i);
+            if (!Valid(p)) break;
+            int b = Reb(p);
+            if (b + 0x7C > data.Length) break;
+            // A by-name binding (name +8), or the pack's resident texture object itself (name +0x78).
+            int nameAt = Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureBindingVtable + dl) ? b + 8
+                : Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureObjectTag + dl) ? b + 0x78 : -1;
+            if (nameAt < 0 || !Valid(U32(data, nameAt))) break;
+            int s = Reb(U32(data, nameAt)), end = Array.IndexOf(data, (byte)0, s);
+            if (end <= s) break;
+            names.Add(System.Text.Encoding.ASCII.GetString(data, s, end - s));
+        }
+        return names;
+    }
+
+    /// <summary>
     /// The shader table with every texture binding's name in order, runtime slots ("__envmap__", "__decal__", …)
     /// included: the leading entries of a shader instance's +0x10 texture array, each a by-name binding (vtable
     /// 0x007A1260, name +8) or one of the pack's resident texture objects (tag 0x007A14A0, name +0x78: e.g. the
@@ -629,27 +660,7 @@ public static class CarDefinition
         uint baseAddr = U32(data, 0);
         bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
         int Reb(uint p) => (int)(p - baseAddr + 0x80);
-        List<string> TexturesOf(int obj)
-        {
-            var names = new List<string>();
-            if (obj + 0x14 > data.Length || !Valid(U32(data, obj + 0x10))) return names;
-            int arr = Reb(U32(data, obj + 0x10));
-            for (int i = 0; i < 8 && arr + 4 * i + 4 <= data.Length; i++)
-            {
-                uint p = U32(data, arr + 4 * i);
-                if (!Valid(p)) break;
-                int b = Reb(p);
-                if (b + 0x7C > data.Length) break;
-                // A by-name binding (name +8), or the pack's resident texture object itself (name +0x78).
-                int nameAt = Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureBindingVtable + dl) ? b + 8
-                    : Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureObjectTag + dl) ? b + 0x78 : -1;
-                if (nameAt < 0 || !Valid(U32(data, nameAt))) break;
-                int s = Reb(U32(data, nameAt)), end = Array.IndexOf(data, (byte)0, s);
-                if (end <= s) break;
-                names.Add(System.Text.Encoding.ASCII.GetString(data, s, end - s));
-            }
-            return names;
-        }
+        List<string> TexturesOf(int obj) => LayerTextures(data, obj + 8);
         string? TemplateOf(int obj)
         {
             if (obj + 0x2C > data.Length) return null;
@@ -785,6 +796,40 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The shader instance a table entry stands for: the entry itself when it names its template (+0x28 →
+    /// "*.shadert"), else the first 16-byte-aligned object within 0x100 bytes after it that does (as
+    /// <see cref="ReadShaderBindings"/> finds it). Null when none does.
+    /// </summary>
+    public static int? ShaderInstance(byte[] data, int obj)
+    {
+        uint baseAddr = U32(data, 0);
+        for (int k = obj; k < Math.Min(data.Length - 0x30, obj + 0x100); k += 16)
+        {
+            uint p = U32(data, k + 0x28);
+            if (p < baseAddr || p - baseAddr + 0x80 >= (uint)data.Length - 4) continue;
+            int t = (int)(p - baseAddr + 0x80), end = Array.IndexOf(data, (byte)0, t);
+            if (end > t && System.Text.Encoding.ASCII.GetString(data, t, end - t).EndsWith(".shadert", StringComparison.Ordinal)) return k;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// R-11: the textures of a shader instance's second pass layer (instance +0x24 → layer; its texture array at +8,
+    /// count byte +0x18), as the pack compiled them: `masked_chrome`'s pass 2 (`texture %1`) binds `__envmap__` in every
+    /// pack, though most instances' first layer names only %0. Null when the entry has no second layer.
+    /// </summary>
+    public static IReadOnlyList<string>? SecondLayerTextures(byte[] data, int index)
+    {
+        if (data.Length < 0x100 || ShaderTableObjects(data) is not { } table || index < 0 || index >= table.Objects.Count
+            || table.Objects[index] is not int obj || obj + 0x28 > data.Length) return null;
+        obj = ShaderInstance(data, obj) ?? obj;
+        uint baseAddr = U32(data, 0), p = U32(data, obj + 0x24);
+        if (p < baseAddr || p - baseAddr + 0x80 + 0x20 > (uint)data.Length) return null;
+        int layer = (int)(p - baseAddr + 0x80);
+        return LayerTextures(data, layer).Take(data[layer + 0x18]).ToList();
+    }
+
+    /// <summary>
     /// GU-12: the `texgen reflect` of the two car shader classes that bind the paint map (`__metalflake__`,
     /// DAT_00616220) outside carpaint, both drawn by VU program 6 (`noise_cn_lighttexgen_dc`), whose batch loop
     /// 0x160..0x1AD (mem 34 bits 0x30) gives (u, v) = clip.xy × mem 53.x + the normal's clip-space xy, then the texture
@@ -839,8 +884,8 @@ public static class CarDefinition
         if (cls is not { } c) return null;
         string[] comp = ["r", "g", "b", "a"];
         float[] v = Enumerable.Range(0, 4).Select(i => ReadRegistryValue(data, c.Prefix + comp[i]) ?? c.Defaults[i]).ToArray();
-        if (c.OwnFlag is int flag && ShaderTableObjects(data) is { } table && index >= 0 && index < table.Objects.Count && table.Objects[index] is int obj
-            && obj + 0x58 <= data.Length && data[obj + flag] != 0)
+        if (c.OwnFlag is int flag && ShaderTableObjects(data) is { } table && index >= 0 && index < table.Objects.Count && table.Objects[index] is int entry
+            && ShaderInstance(data, entry) is int obj && obj + 0x58 <= data.Length && data[obj + flag] != 0)
         {
             v = Enumerable.Range(0, 4).Select(i => BitConverter.ToSingle(data, obj + 0x30 + 4 * i)).ToArray();
             // `chrome headlight`: the lift is `headlights_on` and the colour moves toward DAT_006D4C60 by it.
