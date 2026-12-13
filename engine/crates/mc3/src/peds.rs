@@ -55,25 +55,26 @@ pub struct Threat {
     pub cone: f32,
     /// +0x10: 1 when the steer (+0x6C) > 0.2 at +0xB0 ≥ 11, 2 when < −0.2, else 0.
     pub turn: u8,
-    /// +0x3A two-wheeler (FUN_002C31D8), +0x3B (player +0x11C = 0 and +0x118 = 3; GU-118: false), +0x38 (car +4 →
+    /// +0x3A two-wheeler (FUN_002C31D8), +0x3B (player +0x11C = 0 and +0x118 = 3: the Zone ability
+    /// active, which keeps the ranges at their 50 mph values), +0x38 (car +4 →
     /// +0x14 → +0x14 = 0; GU-118: false) and +0x39 (the racer's +0x00, its finished flag: race +0x5BC list).
     pub two_wheeler: bool,
-    pub start: bool,
+    pub zone: bool,
     pub flip: bool,
     pub stop: bool,
 }
 
 impl Threat {
     /// FUN_00464040 / FUN_0046A088 for a player car (the flags +0x3A / +0x3B and the turn only above 0.5).
-    pub fn new(position: Vec3, velocity: Vec3, z_row: Vec3, speed: f32, steer: f32, two_wheeler: bool, finished: bool) -> Threat {
+    pub fn new(position: Vec3, velocity: Vec3, z_row: Vec3, speed: f32, steer: f32, two_wheeler: bool, zone: bool, finished: bool) -> Threat {
         let moving = 0.5 < speed;
         let velocity = if moving { velocity } else { Vec3::ZERO };
-        let (steer, two_wheeler) = if moving { (steer, two_wheeler) } else { (0.0, false) };
+        let (steer, two_wheeler, zone) = if moving { (steer, two_wheeler, zone) } else { (0.0, false, false) };
         let flat = Vec3::new(velocity.x, 0.0, velocity.z);
         let dir = flat.normalize_or_zero();
         let turn = if 11.0 <= speed && 0.2 < steer { 1 } else if 11.0 <= speed && steer < -0.2 { 2 } else { 0 };
         let cone = std::f32::consts::FRAC_PI_8.clamp(0.349, std::f32::consts::PI);
-        Threat { position, dir, speed: flat.length(), slide: 1.0 - dir.dot(z_row).abs().min(1.0), cone, turn, two_wheeler, start: false, flip: false, stop: finished }
+        Threat { position, dir, speed: flat.length(), slide: 1.0 - dir.dot(z_row).abs().min(1.0), cone, turn, two_wheeler, zone, flip: false, stop: finished }
     }
 
     /// FUN_0046A1A0(threat, ped): the reaction kind (0 run, 1 run, 2 dive, 3 alert, 4 a stopped car), the escape, the
@@ -82,7 +83,7 @@ impl Threat {
         let off = Vec3::new(ped.x - self.position.x, 0.0, ped.z - self.position.z);
         // The widths: w (DAT_00619864 / 68) splits kinds 0 and 1, w2 (DAT_0061986C / 70) the path test.
         let (w, w2) = if self.two_wheeler { (0.2, 0.5) } else { (0.6, 1.2) };
-        let k = if self.start { 0.0 } else { ((self.speed * 2.2369 - 50.0) / 80.0).clamp(0.0, 1.0) };
+        let k = if self.zone { 0.0 } else { ((self.speed * 2.2369 - 50.0) / 80.0).clamp(0.0, 1.0) };
         let (big, r1, r2) = (25.0 + 45.0 * k, 10.0 + 60.0 * k, 7.0 + 5.0 * k);
         let d = off.length();
         if big < d {
@@ -1133,7 +1134,7 @@ mod tests {
     #[test]
     fn threats_sort_pedestrians_into_reaction_kinds() {
         // A car at the origin heading +z at 20 m/s (45 mph: k = 0, so R 25, r1 10, r2 7), not sliding.
-        let t = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false);
+        let t = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false, false);
         let k = |x: f32, z: f32| t.assess(Vec3::new(x, 0.0, z), true).map(|s| (s.kind, s.escape));
         assert_eq!(k(0.3, 5.0), Some((0, Vec3::new(0.3, 0.0, 0.0))));
         assert_eq!(k(1.0, 5.0).map(|s| s.0), Some(1));
@@ -1143,12 +1144,12 @@ mod tests {
         assert_eq!(k(0.0, -5.0), None);
         assert_eq!(k(0.0, 30.0), None);
         // A car at 0.5 m/s or less is a stopped one: kind 4 within 8 m for a ped on its polygon.
-        let stopped = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 0.4), Vec3::Z, 0.4, 0.0, false, false);
+        let stopped = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 0.4), Vec3::Z, 0.4, 0.0, false, false, false);
         assert_eq!(stopped.assess(Vec3::new(3.0, 0.0, 3.0), true).map(|s| s.kind), Some(4));
         assert_eq!(stopped.assess(Vec3::new(3.0, 0.0, 3.0), false), None);
         assert_eq!(stopped.assess(Vec3::new(9.0, 0.0, 0.0), true), None);
         // Turning (steer > 0.2 at 11 m/s or more) flips the escape on the side the record's +0x38 does not match.
-        let left = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.5, false, false);
+        let left = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.5, false, false, false);
         assert_eq!(left.assess(Vec3::new(0.3, 0.0, 5.0), true).map(|s| s.escape), Some(Vec3::new(0.3, 0.0, 0.0)));
         assert_eq!(left.assess(Vec3::new(-0.3, 0.0, 5.0), true).map(|s| s.escape), Some(Vec3::new(0.3, 0.0, 0.0)));
     }
@@ -1165,7 +1166,7 @@ mod tests {
             (seed >> 16) & 0x7FFF
         };
         let frames = |_: usize, _: usize| Some((10usize, true));
-        let threats = [Threat::new(Vec3::new(105.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false)];
+        let threats = [Threat::new(Vec3::new(105.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false, false)];
         let senses = Senses { threats: &threats, ray: &|_, _| None, clip: &|_, _| (false, 0.0) };
         peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &senses, &mut rand, &frames, &|_, _, _| None);
         // Head on within r1: kind 0, the avoidRun slot (13) facing the escape (on the line: the direction turned π/2).

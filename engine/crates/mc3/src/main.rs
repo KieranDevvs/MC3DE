@@ -4929,11 +4929,13 @@ impl Game {
             let mut threats = Vec::new();
             if let Some(w) = &self.world {
                 // +0x39: the racer's finished flag.
+                // +0x3B: the Zone ability active (only the player's car has a gauge here).
                 let done = self.race.as_ref().is_some_and(|r| r.0.racer.finished.is_some());
-                let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0.0, o.progress.racer.finished.is_some()));
-                for (c, steer, finished) in self.car.iter().map(|c| (c, controls.steer, done)).chain(locals) {
+                let zone = self.ability.as_ref().is_some_and(|g| g.kind == ability::Kind::Zone && g.state == 3);
+                let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0.0, false, o.progress.racer.finished.is_some()));
+                for (c, steer, zone, finished) in self.car.iter().map(|c| (c, controls.steer, zone, done)).chain(locals) {
                     let b = &w.physics.bodies[c.chassis];
-                    threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, finished));
+                    threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, zone, finished));
                 }
             }
             // FUN_0045EF30's level probe (radius 0.1, mask 0x100, list 0x0B) as a ray against the static world (GU-118).
