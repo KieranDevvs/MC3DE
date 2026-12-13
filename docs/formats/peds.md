@@ -59,6 +59,19 @@ pedestrians (the "instance" reading of +0x60 below is unconfirmed). That they ta
 batch takes which, and who picks the variant are still to trace (the game code: the destructors FUN_00465730 / FUN_0045F250 hold no
 draw logic; no texture-name format string exists, so variants are picked by index).
 
+Spawning and the look (2026-12-13). The spawner FUN_00469750 walks its spawn points and for each one that may
+spawn: picks the type round-robin with FUN_00469EB8 (spawner +0x28 cycles over the type list's u16 count at
+(pool +0x18) +4) and bumps that type's byte counter (spawner +0x34)[type], which wraps after 15, so each type
+steps through 16 looks in turn; takes a free instance from the pool (FUN_00465AF8: the stack +0x10 / u16 count
++0x14, binding the type with FUN_0045FDE0, instance +0x20 / +0xC8 = type); chooses, by `rand` (seed DAT_006D5550)
+% 101 < 41, entry 4 rather than 0 of a list (FUN_00462C30, first entry whose +4 matches); stores the type's counter
+at instance +0x199; and starts it (FUN_0045F538). The start draws a size: with chance ≤ 0.4 (rand / 32768) the
+scale +0x15C is 1.1 + 0.35 · rand / 32768, else 1.0, passed to FUN_004633C8 with 1.0. The instance update
+FUN_00460350 draws through FUN_0046ACE0(type, +0xBC, +0x199): with type +0x2C set it loads the type's light block
+(+0x30, into DAT_006D4C70..) and calls vfunc +0x28 of (type +0x2C) +4 + 0x20 three times (i = 0..2) with
+(…, type +0x38, i, LOD +0xBC, look +0x199), else vfunc +0x28 of type +0x34 once. So the look index 0..15 reaches
+the model draw; that it is the a × b texture pick (16 = 4 × 4) fits the bindings but is not yet read from that vfunc.
+
 Sub-objects traced so far:
 
 - +0x60 (FUN_004663A0): two arrays of **0x1A0-byte pedestrian instances** (pointer +0x00 / count u16 +0x04 and
