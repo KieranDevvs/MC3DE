@@ -1472,6 +1472,10 @@ pub struct GameAudio {
     /// option.
     traffic_impacts: HashMap<(usize, usize), ToneSet>,
     default_volume: f32,
+    /// The rain object's loop `rain:rain` (+0x1424; bank `rain`, group 7 `Ambient Effects`, manager +0x2C).
+    rain: Option<ToneSet>,
+    /// The `Ambient Effects` mixer group's volume (volumegroup.mix `AmbientEffects.Volume`) × the SFX option.
+    ambient_volume: f32,
 }
 
 /// A prop type's positional voice (FUN_0044C388 embedded in its sound record) and where it last played.
@@ -2049,6 +2053,7 @@ impl GameAudio {
         let impacts_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Impacts.Volume", 1.0)) * option_sfx();
         let traffic_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Traffic.Volume", 1.0)) * option_sfx();
         let default_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Default.Volume", 1.0)) * option_sfx();
+        let ambient_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("AmbientEffects.Volume", 1.0)) * option_sfx();
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let mut music = Music::new(root, 5);
@@ -2070,7 +2075,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
@@ -2165,6 +2170,29 @@ impl GameAudio {
         for k in gone {
             if let Some((_, _, mut set, _)) = self.traffic_voices.remove(&k) {
                 set.kill(&self.audio);
+            }
+        }
+    }
+
+    /// The rain loop (FUN_00564F30 at 0x565AD0): `Some(volume)` while a rain object is active, started when it is not
+    /// playing (after FUN_0044A738's pan 2.0; the engine plays effects centred) and set to `volume` (FUN_0044A638)
+    /// every update; `None` stops it (no rain object).
+    pub fn rain_loop(&mut self, volume: Option<f32>) {
+        match volume {
+            Some(v) => {
+                if self.rain.is_none() {
+                    let mut set = self.banks.tones("rain:rain", "rain");
+                    set.mix = 7;
+                    self.rain = Some(set);
+                }
+                if let Some(set) = &mut self.rain {
+                    set.drive(&self.audio, v, self.ambient_volume, 1.0);
+                }
+            }
+            None => {
+                if let Some(mut set) = self.rain.take() {
+                    set.kill(&self.audio);
+                }
             }
         }
     }

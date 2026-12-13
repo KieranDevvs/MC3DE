@@ -987,8 +987,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
-- [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes are ported as weather.md "Rain" traces them
-      (`mc3::rain`), with these interim choices:
+- [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes, the falling rain / snow and the loop sound are
+      ported as weather.md "Rain" and "Snow" trace them (`mc3::rain`, `mc3::snow`), with these interim choices:
       - The world probe (DAT_00619EEC +0x18 vt+0x60, arguments 0, −1, −1, 1) is the static collision only
         (`World::segment_probe`: cars and other dynamic bodies are not tested), and every hit counts as a polygon hit
         (the game also needs the hit object to yield a polygon, bound types 0x0B / 0x10, before it builds the frame).
@@ -997,6 +997,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       - One view: only the main view's rain object is updated and drawn (each view has its own, FUN_00511258).
       - Program 4's fog term (mem 32, the vertex fog word) is not applied: the dynamic layers draw unfogged.
       - Fly mode has no collision world, so its probes miss and nothing is emitted.
+      - Snow / streaks (since 2026-12-13): only the main view's object is updated and drawn; the quad path's
+        FUN_00530200 batches (12 particles, primitive 3) are drawn with the engine's clipping, not the immediate VU
+        program's clip test (hud.md: a primitive with a vertex outside the frustum is dropped; for these batches not
+        traced); the sphere test uses the engine's frustum, not FUN_00531710; the depth test is the engine's layer
+        test (the rain draw leaves GEQUAL); the sprite path's 110-per-batch split has no visible effect and is not
+        modelled. Detroit's flakes (half-size 0.25 · 0.031 m) are as the trace gives them; worth a PCSX2 look.
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these interim choices:
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
@@ -3433,28 +3439,26 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       variants every link is neutral, so Atlanta dawn's white lower storeys stay as the traced result pending a PCSX2
       capture. Particle fog: already ported under F-35 / GU-27 (`mc3::particlefog`); since 2026-12-13 it is
       drawn only with one local player, as the view draw calls FUN_001D38B0 (0x511C30) behind the +0x50 = 1 test.
-      **Rain splashes ported 2026-12-13** (`mc3::rain`, weather.md "Rain", interims GU-129): the shipped rain is only
-      the 255 splash records. The falling drops' fields (`m_emitRate`, `m_emitSpeed`, `m_randVel`, `m_emitRand`,
-      `m_length`, the shared statics `m_maxParticles` ..) are written and never read, the suppression spheres
-      (FUN_00564D18) only set +0x1470, which nothing reads (and DAT_00623080 is 0 with no writer), and the four corner
-      probes only feed FUN_00566070, whose results are dropped. The update FUN_00564F30 (from FUN_00512600: the target
-      car's speed +0xB0 into +0x14A4 and its draw object's ground frame +0xE0, else a frame probed under the camera)
-      places the centre, the cover test, the wind and FUN_00566240's emission; the draw is sprite program 4's MSCAL 2
-      quad (vu1.md), normal blend, `fx_splash`, after the glow lists and before the sparks. tokyo_dusk_rainy_fly (no
-      collision world in fly mode) is unchanged; a rainy drive shows the splashes on the road. Not ported: the rain
-      loop sound (+0x1424, bank `rain`, `rain:rain`, volume +0x1428 · 0.15 + 0.1 easing by the frame time to 1 in the
-      open and 0 under cover). **Snow** (view +0x88) by FUN_00568BF0, only when the rain object's byte
-      +0x14C0 is 0. Traced 2026-12-13: FUN_00511258 builds both the snow object (FUN_00568640 + FUN_00569B50, when
-      FUN_00569AB8 finds `tune/weather/snow/<city>_<time>.snow`, which all 12 do) and the rain object only when the
-      session weather (+8) is 2, in every city; FUN_00512600 copies the rain centre +0x1474 into the snow's +0xA4 and
-      runs its update FUN_005688E0; the draw recentres the cube grid on it (FUN_00569690 / 0x7A0 / 0x898 / 0x9A8 shift
-      rows and columns past `ThresholdX` / `ThresholdZ`), then per cube passes a sphere test (FUN_00531710, radius
-      cube +0x24 + 5) and draws its particles either as quads (`Size` along the camera's right / up rows, UVs 0..1,
-      colour +0xF0, `SkewScaler` (+0xF8) shifting the top corners by −(particle +0x0C, +0x10) · it in x / y) or, with byte +0 set, through
-      the sprite drawer FUN_0052D098 (radius `Size`, 110 per batch), texture +0x110 (`snowflake`), normal blend, fog
-      off. Next: the update FUN_005688E0 / FUN_00568118, where `On=` (+0x148) is read, and whether the Detroit-only
-      snow label (FUN_0034B900) is reflected in the data (every city's file has `On= 1`; Amount 500 in Detroit, 28
-      elsewhere). **Sense of speed / motion blur** (traced 2026-12-13): `g_motionBlurFadeStart` / `End` (0x614840 /
+      **Rain splashes ported 2026-12-13** (`mc3::rain`, weather.md "Rain", interims GU-129): the rain object draws only
+      its 255 splash records (the falling drops' fields `m_emitRate` .. and the shared statics are written and never
+      read; the suppression spheres FUN_00564D18 only set +0x1470, which nothing reads; the four corner probes only
+      feed FUN_00566070, whose results are dropped). The update FUN_00564F30 (from FUN_00512600) places the centre,
+      the cover test, the wind and FUN_00566240's emission; the draw is sprite program 4's MSCAL 2 quad (vu1.md),
+      normal blend, `fx_splash`, after the glow lists and before the sparks. **Falling rain and snow ported
+      2026-12-13** (`mc3::snow`, weather.md "Snow"): the "snow" object (view +0x88) is the game's falling
+      precipitation in every city. FUN_00511258 builds it with the rain object whenever the weather is `rainy`, then
+      clears the rain's splashes-on +0x1480 in Detroit (session city 2) and the snow's sprite byte +0 everywhere else;
+      the files agree (Detroit: 500 `snowflake` sprites per cube, Stride 4; the other cities share one file: 20
+      `mcsheetrain` streaks, Stride 3, `SkewScaler` 0.139). `On=` (+0x148) is read by nothing. Traced and ported: the
+      update FUN_005688E0 (gusts FUN_00568A18, particle step FUN_00568118, spawn FUN_00567DC8), the draw's grid
+      (first-draw recentre FUN_005695A8 with 500 pre-warm steps of 0.1 s, the row / column rotations FUN_00569690 /
+      0x7A0 / 0x898 / 0x9A8, birth / death from the rain centre), the per-cube sphere test and both paths (quads with the
+      top corners skewed by −v · `SkewScaler`; program-21 sprites of half-size 0.25 · `Size` with RGB halved); drawn
+      right after the splashes, not while the rain object is under cover. Goldens: only tokyo_dusk_rainy_fly changed
+      (its streaks; fly mode has no cover probes), re-stored. **Rain loop sound ported 2026-12-13**
+      (`Rain::loop_level`, `GameAudio::rain_loop`): +0x1428 eased by the frame time to 1 in the open and 0 under cover,
+      volume +0x1428 · 0.15 + 0.1, group 7 `Ambient Effects` (manager +0x2C); BANKS.DAT has no `rain.bnk`, so the loop
+      is silent in the shipped game and in the engine alike. **Sense of speed / motion blur** (traced 2026-12-13): `g_motionBlurFadeStart` / `End` (0x614840 /
       0x614844) are read only by FUN_001DF1A0(clut, shift), which fills a 256-entry CLUT (FUN_0052FC50, uploaded by
       FUN_0052FF80): entry j takes v = (j << shift) & 0xFF where (−2 · shift) & 0xFF & j is 0, else 255, and stores
       clamp((v / 255 − start) / (end − start), 0, 1) · 255 in all four bytes. **The per-view blur of FUN_001DD580 is

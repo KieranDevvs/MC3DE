@@ -1,6 +1,7 @@
 //! Rain (R-16; docs/formats/weather.md "Rain"): the view's `mcRain` object (constructor FUN_00564960, fields
 //! FUN_00566700), its update FUN_00564F30 (from FUN_00512600) with the splash emitter FUN_00566240, and its draw
-//! FUN_00564DF0 → FUN_00565DE8 (sprite program 4, MSCAL 2). The shipped game draws only the 255 splash records: the
+//! FUN_00564DF0 → FUN_00565DE8 (sprite program 4, MSCAL 2). This object draws only its 255 splash records (the falling
+//! rain is `mc3::snow`'s object): the
 //! falling drops' fields (`m_emitRate`, `m_emitSpeed`, `m_randVel`, `m_emitRand`, `m_length` and the shared statics
 //! `m_maxParticles` ..) are registered and written but read by no code.
 
@@ -140,11 +141,16 @@ pub struct Rain {
     pub centre: Vec3,
     /// +0x20: the wind, (`m_windStrength`, 0, 0) turned about y by the current direction.
     pub wind: Vec3,
+    /// +0x1480: the splashes are drawn (FUN_00565DE8 returns at once without it). The constructor sets it;
+    /// FUN_00511258 clears it in Detroit (session city 2), whose `.snow` file draws snowflakes instead.
+    pub splashes_on: bool,
+    /// +0x1428: the loop sound's level, eased by the frame time to 1 in the open and 0 under cover.
+    pub loop_level: f32,
 }
 
 impl Rain {
     pub fn new(tune: RainTune) -> Rain {
-        Rain { tune, splashes: [Splash::default(); SPLASHES], next: 0, under_cover: false, centre: Vec3::ZERO, wind: Vec3::ZERO }
+        Rain { tune, splashes: [Splash::default(); SPLASHES], next: 0, under_cover: false, centre: Vec3::ZERO, wind: Vec3::ZERO, splashes_on: true, loop_level: 0.0 }
     }
 
     /// FUN_00564F30. `frame_z`: the z row of the view's ground frame (the target car's draw object +0xE0, or the
@@ -201,8 +207,15 @@ impl Rain {
         *current += (*target - *current) * 0.07;
         let (s, co) = current.to_radians().sin_cos();
         self.wind = Vec3::new(t.wind_strength * co, 0.0, -t.wind_strength * s);
+        // The loop sound (0x565AD0..0x565B98).
+        self.loop_level = if self.under_cover { (self.loop_level - dt).max(0.0) } else { (self.loop_level + dt).min(1.0) };
         let emit = !stepped && surface.is_some() && 0.9 <= basis.up.y;
         self.splashes(dt, &basis, emit, players, rand);
+    }
+
+    /// The loop's volume (FUN_0044A638's argument): +0x1428 · 0.15 + 0.1.
+    pub fn loop_volume(&self) -> f32 {
+        self.loop_level * 0.15 + 0.1
     }
 
     /// FUN_00566240: emission (`m_splashRate` / players · 30 per second, at least one per update, scattered ±
@@ -240,7 +253,7 @@ impl Rain {
     /// `m_splashYScale`) along the view's right / up, and the GS colour (`m_color` RGB bytes, alpha (a·255 + 1) / 2).
     /// Records with alpha byte 0 draw nothing and are left out.
     pub fn sprites(&self) -> Vec<(Vec3, f32, f32, [u8; 4])> {
-        if !self.tune.active {
+        if !self.tune.active || !self.splashes_on {
             return Vec::new();
         }
         let c = self.tune.color;
@@ -309,6 +322,20 @@ mod tests {
     }
 
     #[test]
+    fn the_loop_level_eases_in_the_open_and_out_under_cover() {
+        let mut r = rain();
+        let mut w = WindStatics::default();
+        assert!((r.loop_volume() - 0.1).abs() < 1e-7);
+        r.update(0.75, cam(), Vec3::Z, 0.0, 1, |_, _| None, &mut GameRand::new(1), &mut w);
+        r.update(0.75, cam(), Vec3::Z, 0.0, 1, |_, _| None, &mut GameRand::new(1), &mut w);
+        assert_eq!((r.loop_level, r.loop_volume()), (1.0, 0.25));
+        r.update(0.25, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y)), &mut GameRand::new(1), &mut w);
+        assert!(r.under_cover && (r.loop_level - 0.75).abs() < 1e-7);
+        r.update(1.0, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y)), &mut GameRand::new(1), &mut w);
+        assert_eq!(r.loop_level, 0.0);
+    }
+
+    #[test]
     fn splashes_are_emitted_on_the_ground_and_fade() {
         let mut r = rain();
         let mut w = WindStatics::default();
@@ -342,6 +369,8 @@ mod tests {
         r.splashes[1..].iter_mut().for_each(|s| s.alpha = 0.0);
         let s = r.sprites();
         assert_eq!(s, vec![(Vec3::new(0.0, 0.25, 0.0), 0.5, 0.25, [191, 191, 191, 128])]);
+        r.splashes_on = false;
+        assert!(r.sprites().is_empty(), "Detroit: +0x1480 clear");
     }
 
     #[test]

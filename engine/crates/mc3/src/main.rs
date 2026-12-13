@@ -107,6 +107,7 @@ mod pause;
 mod sound;
 mod particlefog;
 mod rain;
+mod snow;
 mod particles;
 mod peds;
 mod pickups;
@@ -1793,6 +1794,10 @@ struct Game {
     rain: Option<rain::Rain>,
     rain_texture: Option<(u32, u32, Vec<u8>)>,
     rain_layer: Option<mc3_render::DynLayerId>,
+    /// The view's "snow" (R-16, `tune/weather/snow/<city>_<time>.snow`, rainy variants): its texture and layer.
+    snow: Option<snow::Snow>,
+    snow_texture: Option<(u32, u32, Vec<u8>)>,
+    snow_layer: Option<mc3_render::DynLayerId>,
     /// The checkpoint markers' ground discs (untextured, normal blend).
     marker_layer: Option<mc3_render::DynLayerId>,
     /// The pickups' draw (abilities.md "Draw", FUN_00553618): the 15 type tunes, the textures (glow, bubble, the 15
@@ -2266,6 +2271,9 @@ impl Game {
             rain: None,
             rain_texture: None,
             rain_layer: None,
+            snow: None,
+            snow_texture: None,
+            snow_layer: None,
             marker_layer: None,
             pickup_tunes: Vec::new(),
             pickup_start_sounds: Vec::new(),
@@ -4167,10 +4175,27 @@ impl Game {
     fn load_rain(&mut self, city: &str, time: &str, weather: &str) {
         self.rain = None;
         self.rain_texture = None;
+        self.snow = None;
+        self.snow_texture = None;
         if weather != "rainy" {
             return;
         }
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
+        // FUN_00511258: the snow object when FUN_00569AB8 finds `tune/weather/snow/<city>_<time>.snow` (all 12 do);
+        // byte +0 (the sprite path) is cleared for every city but Detroit (session city 2).
+        let detroit = city == "detroit";
+        if let Ok(text) = mc3_assets::overlay::read_to_string(assets.join("tune").join("weather").join("snow").join(format!("{city}_{time}.snow"))) {
+            let tune = snow::SnowTune::parse(&text);
+            let png = assets.parent().map(|o| o.join("png").join("texture").join(format!("{}.png", tune.texture)));
+            match png.as_ref().map(|p| image::open(mc3_assets::overlay::resolve(p))) {
+                Some(Ok(img)) => {
+                    let img = img.to_rgba8();
+                    self.snow_texture = Some((img.width(), img.height(), img.into_raw()));
+                    self.snow = Some(snow::Snow::new(tune, detroit, &mut sound::GameRand::shared()));
+                }
+                _ => log::warn!("{city}: no {} texture; no snow", tune.texture),
+            }
+        }
         let tune = mc3_assets::tune::Tune::load(assets.join("tune").join("effects").join(format!("{city}_{time}_{weather}.mcrain")))
             .map(|t| rain::RainTune::from_tune(&t, true))
             .unwrap_or_else(|_| rain::RainTune::defaults(true));
@@ -4179,7 +4204,9 @@ impl Game {
             Some(Ok(img)) => {
                 let img = img.to_rgba8();
                 self.rain_texture = Some((img.width(), img.height(), img.into_raw()));
-                self.rain = Some(rain::Rain::new(tune));
+                let mut r = rain::Rain::new(tune);
+                r.splashes_on = !detroit;
+                self.rain = Some(r);
             }
             _ => log::warn!("{city}: no fx_splash texture; no rain"),
         }
@@ -7451,6 +7478,9 @@ impl Game {
             });
             // FUN_00564DF0: FUN_0052ECB8(0, 0x80) normal blend, ZTST GEQUAL, no z write.
             self.rain_layer = self.rain_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            // FUN_00568BF0: lighting, z write and fog off, FUN_0052ECB8(0, 0x80) normal blend (the depth test as the
+            // rain's draw left it).
+            self.snow_layer = self.snow_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             // The pickups: the glow FUN_0052ECB8(2) additive; the icon, the bubble and the fan after FUN_00553D70's
             // FUN_0052ECB8(0) normal blend.
             self.pickup_layers = self
@@ -7474,6 +7504,7 @@ impl Game {
                 .flatten()
                 .flatten()
                 .chain(self.rain_layer)
+                .chain(self.snow_layer)
                 .chain(self.spark_layer)
                 .chain(self.pickup_layers.iter().flatten().copied())
                 .collect();
@@ -7547,7 +7578,7 @@ impl Game {
         // frame is the target car's (its draw object +0xE0, FUN_002F7F80: `neon::ground_frame`) with its speed +0xB0,
         // or, without a car, the frame of a probe from the camera + 0.5 to − 30 with speed 0.
         if let (Some(layer), true) = (self.rain_layer, self.rain.is_some()) {
-            let (_, view, eye) = self.camera_matrices(aspect);
+            let (proj, view, eye) = self.camera_matrices(aspect);
             let back = view.inverse().z_axis.truncate();
             let world = self.world.as_ref();
             let probe = |a: Vec3, b: Vec3| world.and_then(|w| w.segment_probe(a, b));
@@ -7588,6 +7619,23 @@ impl Game {
                     })
                     .collect();
                 renderer.set_dynamic_quads(device, layer, &quads);
+                // The snow object (FUN_00512600: the rain centre +0x1474 into +0xA4, then FUN_005688E0; its draw
+                // FUN_00568BF0 at 0x511CC0 only while the rain object is not under cover, +0x14C0).
+                if let (Some(s), Some(snow_layer)) = (&mut self.snow, self.snow_layer) {
+                    let mut rand = sound::GameRand::shared();
+                    s.update(dt, &mut rand);
+                    let quads: Vec<mc3_render::DynQuad> = if r.under_cover {
+                        Vec::new()
+                    } else {
+                        s.follow(r.centre, &mut rand);
+                        let vp = proj * view;
+                        s.quads(r.centre.y, right, up, |c, radius| sphere_in_frustum(&vp, c, radius))
+                            .into_iter()
+                            .map(|(corners, uv, c)| mc3_render::DynQuad { corners, uv, color: [c[0] as f32 / 128.0, c[1] as f32 / 128.0, c[2] as f32 / 128.0, c[3] as f32 / 128.0] })
+                            .collect()
+                    };
+                    renderer.set_dynamic_quads(device, snow_layer, &quads);
+                }
             }
         }
         if let Some((field, scene, Some(id))) = &self.reflectors {
@@ -12931,6 +12979,8 @@ impl App {
             }
             sound.update_props(&listeners);
             sound.update_traffic(&mut self.game.traffic_sound, &listeners);
+            // The rain object's loop (FUN_00564F30: only while it is active, the `rainy` weather).
+            sound.rain_loop(self.game.rain.as_ref().filter(|r| r.tune.active).map(|r| r.loop_volume()));
             let car = match (&self.game.world, &mut self.game.car) {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();
