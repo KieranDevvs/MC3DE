@@ -2189,7 +2189,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       playback (the camera, actor, event and skeleton-pose logic is traced, cutscenes.md; the scene placement: race
       object +0x6B4 / +0x6C0 (intro) or +0x6F4 / +0x700 (outro) via FUN_0026CD48, filled from the `.rac`
       `CutSceneList`: the entry for the race's racer count, at `Pos` facing `EndPos`),
-      audio sync; ported: `mc3_assets::cutscene` parses every `cast.cs` / `events.cs`, `mc3::cutscene` plays the scene
+      (audio sync: none, no shipped cutscene has an `AUDIOSTREAM` event, cutscenes.md "Audio"); ported: `mc3_assets::cutscene` parses every `cast.cs` / `events.cs`, `mc3::cutscene` plays the scene
       clock, events (startup, timed, the parked `ENDSCENE`, `GENERIC` strings) and the camera (cast.ian frames or the
       quantized ANI1 curves, nearest frame, placement), `--cutscene NAME --cutscene-at p,d`, and the race intro
       (`--race`); actors' skeleton poses open; the camera's clip planes and FOV scale, GU-43)

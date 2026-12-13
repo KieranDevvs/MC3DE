@@ -40,6 +40,12 @@ Shipped usage: 396 `CAMERA`, 1,777 `ENTITYPOS` and 1,777 `ENTITYANIM` startup ev
 `ParentBone:`, `Offset:`, `Type:`, `Duration:`, `AudioStreamName:`, `ClipNear:` and `ClipFar:`, which the shipped
 files do not use.
 
+Audio (2026-12-13): `AudioStreamName:` belongs to the event type `AUDIOSTREAM` (registered at 0x311820 with the
+factory FUN_005BED28: a 0x30-byte event, vtable 0x6283C0 at +0x0C). Its field parser FUN_003154C0 copies the name
+(32 bytes) to event +0x10, and its fire FUN_00315488 marks it done (+4 = 1) and passes the name to vfunc +0x24 of
+the scene's +4 object. No shipped `cast.cs` / `events.cs` (1,156 folders) has an `AUDIOSTREAM` event or any
+`Audio` field, so no cutscene starts a stream and there is no audio sync to port.
+
 ## Animations (`.anim`, ANI1)
 
 All 465 `.anim` files under `cutscene/` (the `cscamera.anim` cameras and actor animations) are `ANI1` channel
