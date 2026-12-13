@@ -1004,8 +1004,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps
         the default pass; carpaint (and its states' effect on the materials after it, none on any resolved pass) is
         R-11's.
-      - Only the traffic, trains and cars resolve their states; the fx models (markers, flags, icons, reflector
-        studs, the heads) keep the passes their own draws give them.
+      - Order: the markers' passes draw after the city blend slot with the race's other draws, the studs with the
+        pickups (`Pass::Unfogged`); their slots in the frame are not modelled.
 - [ ] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
       fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
       these interim choices:
@@ -3052,7 +3052,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       sky slot are exact as the slot. The traffic and trains draw in pass 0x20 (slots 5, 6) after the city's
       additive and decal slots. Skid trails traced and ported (particles.md "Tyre tracks", `tyre_tracks.rs`: the ring
       per wheel, the feed FUN_002C34B0, the update FUN_004528E0, the draw FUN_00453440 after the scene loop).
-      Interims GU-125. Open: the fx models' draws)
+      The fx models' own draws: the markers (FUN_003CB6E8: defaults, fog off; flares blend every texel without
+      depth, the arrow's passes add with depth: Pass::MarkerFlare / MarkerAdd / MarkerStripe), the reflector studs
+      (FUN_001DBD08: defaults, unfogged: Pass::Unfogged), the world icons and pickups (already traced, GU-94 /
+      GU-101); `ctf_flag` is not drawn by the port (no capture-the-flag mode yet). Interims GU-125.)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
       GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported

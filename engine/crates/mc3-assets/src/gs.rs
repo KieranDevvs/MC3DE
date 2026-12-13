@@ -38,6 +38,7 @@ const BLEND_SETS: [u32; 7] = [0x44, 0x8068, 0x8062, 0x81, 0x58, 0x80A8, 0x54];
 
 const ALWAYS: u8 = 1;
 const GEQUAL: u8 = 5;
+const LESS: u8 = 2;
 const GREATER: u8 = 6;
 const NOTEQUAL: u8 = 7;
 
@@ -131,6 +132,9 @@ impl RenderState {
         match (self.atst, self.zwrite) {
             (ALWAYS, true) => Some(Pass::TypeBlendAlways),
             (ALWAYS, false) => Some(Pass::TypeBlendAlwaysNoZ),
+            // alphafunc less with AREF 0 fails every texel; failalpha rgbaonly then blends it without depth
+            // (`cp_flarebg`, `cp_flaretop`).
+            (LESS, _) if self.gs_aref() == 0 && self.afail == 1 => Some(Pass::TypeBlendAlwaysNoZ),
             // A failing (As = 0) texel either is dropped (keep) or blends with As = 0, which leaves Cd (rgb only).
             _ if drops_zero && matches!(self.afail, 0 | 3) => Some(if self.zwrite { Pass::TypeBlend } else { Pass::TypeBlendNoZ }),
             // `lit_textured`: alphafunc greaterequal, alpharef 32 (AREF 16), failalpha rgbaonly: passing texels blend
@@ -217,6 +221,14 @@ mod tests {
         assert_eq!(t(CAR_WINDOW), Some(Pass::TypeBlendAlways));
         assert_eq!(t(EMISSIVE_HEADLIGHT), Some(Pass::TypeBlendAlways));
         assert_eq!(t(LICENSEPLATE), Some(Pass::TypeBlend));
+    }
+
+    #[test]
+    fn marker_flares_blend_every_texel_without_depth() {
+        // cp_flarebg / cp_flaretop's first pass over the marker draw's defaults (FUN_003CB6E8): blendset normal,
+        // colorwrite rgb, alpharef 0, alphafunc less, failalpha rgbaonly, alphablend 1 (Pass::MarkerFlare unfogged).
+        let flare: &[(u8, u32)] = &[(3, 0), (4, 2), (5, 0), (9, 7), (11, 1), (12, 1)];
+        assert_eq!(RenderState::DEFAULTS.with(flare).pass(), Some(Pass::TypeBlendAlwaysNoZ));
     }
 
     #[test]

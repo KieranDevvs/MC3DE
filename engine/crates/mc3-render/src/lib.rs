@@ -255,6 +255,10 @@ struct Pipelines {
     additive: wgpu::RenderPipeline,
     additive_culled: wgpu::RenderPipeline,
     icon: wgpu::RenderPipeline,
+    /// The marker draw's passes (unfogged; mc3_assets::Pass::Marker*).
+    marker_flare: wgpu::RenderPipeline,
+    marker_add: wgpu::RenderPipeline,
+    marker_stripe: wgpu::RenderPipeline,
     icon_always: wgpu::RenderPipeline,
     blend_pass: wgpu::RenderPipeline,
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
@@ -490,6 +494,11 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::OneMinusSrcAlpha, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
+        // Blend set 1 `add`: ALPHA 0x68 with FIX 0x80, Cs·FIX/0x80 + Cd = Cs + Cd.
+        let add_one = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::REPLACE,
+        };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
@@ -571,6 +580,9 @@ impl Renderer {
             base_color: make("base-color", "fs_base_color", Some(inverse), true),
             additive: make("additive", "fs_additive", Some(additive), false),
             // `checkpoint_arrow.shadert` pass 2: Cs·As + Cd, `cull back`, `colorwrite rgb`, the default depth write.
+            marker_flare: make_with("marker-flare", "vs_unfogged", "fs_blend_always", Some(normal), false),
+            marker_add: make_with("marker-add", "vs_unfogged", "fs_blend_always", Some(add_one), true),
+            marker_stripe: make_full("marker-stripe", "vs_unfogged", "fs_additive", Some(additive), true, Some(wgpu::Face::Back), wgpu::ColorWrites::COLOR),
             additive_culled: make_full("additive-culled", "vs_main", "fs_additive", Some(additive), true, Some(wgpu::Face::Back), wgpu::ColorWrites::COLOR),
             // The racers' world icons (FUN_002FF480): Cs·As + Cd, no z write, unfogged; ZTST 2 or 1 (always).
             icon: make_depth("icon", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::LessEqual),
@@ -1423,6 +1435,12 @@ impl Renderer {
                 (Pass::TemplateCutoutBlend, vec![&p.cutout_pass, &p.cutout_fail]),
             ],
             one(Pass::Translucent, &[&p.translucent]),
+            // The race's marker draw (FUN_003CB6E8), after the scene loop.
+            vec![
+                (Pass::MarkerFlare, vec![&p.marker_flare]),
+                (Pass::MarkerAdd, vec![&p.marker_add]),
+                (Pass::MarkerStripe, vec![&p.marker_stripe]),
+            ],
             // The race's draw (vt+0xA8 from the player draw): the pickups' model.
             one(Pass::Unfogged, &[&p.unfogged]),
             // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).

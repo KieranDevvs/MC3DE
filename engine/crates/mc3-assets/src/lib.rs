@@ -222,6 +222,13 @@ pub enum Pass {
     TemplateCutoutBlend,
     /// city_window_cutout in the decal slot: alphablend 0 (the slot's), Cs; depth written where As < 125 / 128.
     TemplateCutoutDecal,
+    /// The marker draw (FUN_003CB6E8: the defaults, fog off): `cp_flarebg` / `cp_flaretop` (normal blend, alphafunc
+    /// less 0 → every texel fails, failalpha rgbaonly): blended without depth, unfogged.
+    MarkerFlare,
+    /// `checkpoint_arrow` pass 1 (`blendset add`: Cs + Cd, alphafunc always, cull none): z write, unfogged.
+    MarkerAdd,
+    /// `checkpoint_arrow` pass 2 (`ps2blend Cs 0 As Cd`: Cs·As + Cd, cull back, colorwrite rgb): z write, unfogged.
+    MarkerStripe,
     /// Normal blend, alpha test GEQUAL 16 / 128 (`alpharef 32`); failing texels blend without depth (AFAIL FB_ONLY:
     /// `lit_textured`).
     TypeBlendGequal,

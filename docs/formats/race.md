@@ -569,6 +569,14 @@ models to `<data>/<name>.glb`.
 
 ### Marker draw (FUN_003CB6E8, per checkpoint marker and player view)
 
+Render state (R-08, traced 2026-12-13): after the culls the draw turns the immediate-mode fog off (FUN_0052EE00(0)),
+copies the defaults (FUN_002A4EF0) and flushes them, then sets fogblend 0 (state 2), lighting by DAT_00615D04,
+alphablend 1, basecolor and state 14 (the part alpha) before the models. So the flares' templates (`cp_flarebg`,
+`cp_flaretop`: blendset normal, alphafunc less, alpharef 0, failalpha rgbaonly, colorwrite rgb) blend every texel
+without depth and unfogged (`Pass::MarkerFlare`), the arrow's pass 1 (`blendset add` = Cs + Cd, alphafunc always,
+cull none) adds with depth (`Pass::MarkerAdd`) and its stripe pass (Cs·As + Cd, cull back, rgb) is
+`Pass::MarkerStripe`, all unfogged.
+
 Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= marker +9..+0xB as floats of
 `pfVar15`), radius b +0x44 (pf[0x11] ... read as pf[0x1B] after the copy below), height c +0x40, style tune +0x64
 (pf[0x19]), part states +0x74.. / timers +0x94.. (FUN_003CA0D0(k): state 1 → 1 − timer, 2 → timer, else 1).

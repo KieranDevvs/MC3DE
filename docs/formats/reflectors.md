@@ -59,6 +59,10 @@ modulate, normal blend `Cs Cd As Cd`, alpharef 0).
 
 ## Draw (vtable +0x14 = FUN_001DBD08 → FUN_001DB4A8 per rail)
 
+Render state (R-08): FUN_001DBD08 copies the defaults (FUN_002A4EF0), flushes them and sets alphablend 1; fogblend
+stays 0, so the studs (`road_reflector.shadert`: normal blend over alphafunc notequal 0, depth write) draw unfogged
+(`Pass::Unfogged`).
+
 Skipped when the game mode (DAT_00619B10 + 0x50) is 2. Per rail:
 
 - minimum brightness = clamp(mean(mAmbientLight.rgb) × 1.5, 0, 1): the city variant's parFileIO `mAmbientLight`

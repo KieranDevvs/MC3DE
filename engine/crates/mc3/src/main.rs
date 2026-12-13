@@ -2441,11 +2441,15 @@ impl Game {
             let name = markers::STYLE_NAMES[if kind == 20 { 9 } else { 0 }];
             game.marker_style = Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default();
             game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
+            // The marker draw sets the defaults (FUN_002A4EF0) and fog off (state 2 = 0, FUN_0052EE00(0)); the flares'
+            // templates (`cp_flarebg`, `cp_flaretop`: alphafunc less 0, failalpha rgbaonly) blend every texel without
+            // depth, the arrow's pass 1 (`blendset add`, alphafunc always) adds with depth.
             for m in ["checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short", "checkpoint_arrow"] {
+                let pass = if m == "checkpoint_arrow" { mc3_assets::Pass::MarkerAdd } else { mc3_assets::Pass::MarkerFlare };
                 match Scene::load(game.scene_dir.join(format!("{m}.glb"))) {
                     Ok(mut scene) => {
                         let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
-                            i.pass = mc3_assets::Pass::Translucent;
+                            i.pass = pass;
                             i
                         }).collect();
                         scene.instances = (0..r.checkpoints.len()).flat_map(|_| one.iter().cloned()).collect();
@@ -2468,7 +2472,7 @@ impl Game {
                         m.slide_sine = Some([1.0, 1.0, 0.5]);
                     }
                     let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
-                        i.pass = mc3_assets::Pass::AdditiveCulled;
+                        i.pass = mc3_assets::Pass::MarkerStripe;
                         i
                     }).collect();
                     scene.instances = (0..r.checkpoints.len()).flat_map(|_| one.iter().cloned()).collect();
@@ -3605,8 +3609,10 @@ impl Game {
             let field = reflectors::ReflectorField::new(mc3_assets::reflector::Reflectors::load(&path)?);
             let mut scene = Scene::load(&model)?;
             let mut one = std::mem::take(&mut scene.instances);
+            // FUN_001DBD08: the defaults (fogblend 0: unfogged) and alphablend 1; `road_reflector.shadert` blends normally
+            // over alphafunc notequal 0 with depth.
             for i in &mut one {
-                i.pass = mc3_assets::Pass::Translucent;
+                i.pass = mc3_assets::Pass::Unfogged;
             }
             scene.instances = (0..field.capacity).flat_map(|_| one.iter().cloned()).collect();
             Ok((field, scene))
