@@ -4948,7 +4948,7 @@ impl Game {
                 let (_, hit) = physics?.cast_shape(&rapier3d::prelude::Pose::from_translation(from), motion, &ball, options, rapier3d::prelude::QueryFilter::exclude_dynamic())?;
                 Some(from + motion * hit.time_of_impact)
             };
-            // FUN_0045F0A0's ground probe (GU-118: a ray against the static world).
+            // FUN_0045F0A0, the world ray query (vt+0x60, type mask 0x100, list mask 1; GU-118: the masks not applied).
             let ground = |from: Vec3, to: Vec3| -> Option<Vec3> {
                 let d = to - from;
                 let len = d.length();
