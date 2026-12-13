@@ -1808,7 +1808,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       follows FUN_0022AEC8 → FUN_00258750): FUN_00258608 / FUN_002583C8 gather the lights, slot colours ease
       towards their targets by 0.06 a frame, the sun slot (city only, DAT_00619B10 +4 ≠ 1) fades by a down-sun
       ray (car +0x1CC, 3 / s), every slot colour is halved, and the cloak zeroes them (ambient 0.5). Open: porting
-      FUN_002FB3B0 / FUN_002FB1B8 as the player car's rig, and `m_reflectedObjectColorMod` in the city draw. No
+      FUN_002FB3B0 / FUN_002FB1B8 as the player car's rig, and `m_reflectedObjectColorMod` in the city draw: in the
+      instance / placement draws' pass 4 (the additive slot; FUN_0024B2B0 at 0x24B520, FUN_00256A60's twin at
+      0x2564D8) the base colour (render block +0x38) is set to the mod's rgb × 255 with alpha (a · 255 + 1) >> 1,
+      against the default 0x80 = 1.0, so every additive city mesh is scaled by mod × 255 / 128 (Atlanta midnight
+      clear 0.46875: × 0.934). No
       reader found (by direct root loads, functions given the root, the eight address sites, and the name strings,
       referenced only by the registration FUN_0025CC10): `refl_dist`, `light_glow_intensity`, `flare_on` /
       `flare_intensiry` / `flare_distance`, the skylight set, `mLightAttenuation`, `mLightFalloff`. Rain and snow drawing is R-16; their files are read, F-42)
