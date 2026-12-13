@@ -1020,8 +1020,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_0051B808 +0x24..+0x2C) and queries the world object set DAT_00619EEC with a sphere there (query +0x64 = 1,
         +0x68 mask 0x0E, centre +0x6C, radius +0x78 = √DAT_006D9100 = 80 m; iterate vt+0xC8 / vt+0xCC), keeping the
         first 20 hits whose vt+0x0C type is 4 and whose position (+0x34..+0x3C) lies within 80 m, with their squared
-        distance (in query order, not sorted). Open: which world objects report type 4 (the city's instanced props,
-        from the object-type tables) and their box (+4 → +0xC → +0x08..+0x1C); then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        distance (in query order, not sorted). Type 4 (a vt+0x0C returning 4, FUN_005C2B98) is the prop instances'
+        collision sub-object (city.md "Collision callbacks": vtables 0x62CAE8 / 0x62C9D8 / 0x62C6A8 / 0x62C8C8 /
+        0x62C7B8 and the other prop classes' 0x62C300 / 0x62C438 / 0x62C570 / 0x62D5A0 / 0x62D6B0 / 0x62D7C0 /
+        0x62DD48), so the table holds the props within 80 m of player 0. Open: the box at (+4) +0xC +0x08..+0x1C
+        (likely the prop's physics bound) and the engine's prop list to feed it; then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
