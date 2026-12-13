@@ -1074,8 +1074,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         dive. The sound: audio event 0x24 (FUN_001A4660 → FUN_001A4C18 → FUN_001BA158 on the event manager's +0x10):
         when player 0's car speed (+0xB0) lies between DAT_00614504 = 10 and DAT_00614508 = 125 mph (× 0.44704), a speech line
         from the table at +0x38 (+4 above DAT_0061450C = 85 mph, +0x20 for a female pedestrian) through FUN_001BABF8 (not
-        while +8 / +9 / +0x100, and only once the cooldown +0xF8 has passed 2.0; then reset). Next: FUN_00467328,
-        FUN_004601E8, FUN_0023A648, the speech table's content and DAT_006675D0. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        while +8 / +9 / +0x100, and only once the cooldown +0xF8 has passed 2.0; then reset). FUN_00467328 =
+        FUN_005A0C68 (the across polygon's kind is 3 or 4, the closed kinds); DAT_006675D0 = FLT_MAX. FUN_004601E8(ped,
+        escape, kind, a, b): kind 3 → rand % 101 < 31 or more than 3 already doing it (DAT_006194A0) → none, +0xC4 = 8;
+        else DAT_006194A0 += 1 and slots 8 / 9 / 10; kind 4 → the walker's arrive² = DAT_0061949C (0) and slots 5 / 6 /
+        7; both through FUN_00461808: the point on the edge a → b nearest the ped (FUN_00239DE8; a itself for a degenerate
+        edge) must lie ahead along the escape (dot > 0) and within √DAT_006D9114 = 14 m (196, set at 0x461F78), then
+        FUN_004619A0 walks there and plays the three slots. Next: FUN_0023A648 and the speech table's content. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.

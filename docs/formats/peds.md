@@ -243,9 +243,9 @@ DAT_006194A8.
 - **Obstacle table** (root +0xDC → 20 × {object, f32 distance²}, stored empty as (0, 100000.0)): FUN_00465060 refills it
   (FUN_00464E78) only when DAT_006194A8 is positive (DAT_006194AD = 1), then zeroes the count (FUN_0045FA40) before the
   instances update. The refill queries the level (DAT_00619EEC, vtable 0x6274B8 vt+0xC8 / vt+0xCC) with a sphere of
-  √DAT_006D9100 = 80 m at player 0's car and mask 0x0E (bit 1 the active records +0x40, bit 2 the inactive +0x50, bit
+  √DAT_006D9100 = 30 m (900, set at 0x461F78) at player 0's car and mask 0x0E (bit 1 the active records +0x40, bit 2 the inactive +0x50, bit
   3 the state-3 table; not bit 0, the static table +0x34), keeping the first 20 type-4 objects (vt+0x0C FUN_005C2B98:
-  the prop instances) whose position +0x34 lies within 80 m.
+  the prop instances) whose position +0x34 lies within 30 m.
 - **Members** (FUN_00468ED0): the object grid's 3 × 3 cells round the walker; each member less than 3 m above it with
   gap = distance² − (0.5 + radius)² (vt+0x18) below the best so far (from FLT_MAX) and in the path (FUN_00469198 with
   its radius) is the blocker. Velocities (vt+0x10): cars and traffic their body's +0x40 (0x51B848, 0x22AB50), train

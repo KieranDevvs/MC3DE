@@ -25,9 +25,9 @@ pub const ARRIVE2: f32 = 0.35;
 pub const TURN_RATE: f32 = std::f32::consts::FRAC_PI_2;
 /// FUN_0045FB80's stop chance on a kind 2 polygon: rand % 101 ≤ DAT_006194A4 (15, never written).
 pub const STOP_CHANCE: u32 = 15;
-/// FUN_00464E78: the obstacle table's 20 records and its query radius² (DAT_006D9100, 80 m).
+/// FUN_00464E78: the obstacle table's 20 records and its query radius² (DAT_006D9100 = 900, set with the LOD thresholds at 0x461F78: 30 m).
 pub const TABLE_LEN: usize = 20;
-pub const TABLE_D2: f32 = 6400.0;
+pub const TABLE_D2: f32 = 900.0;
 
 /// FUN_00469198(walker, ped, p, size): the point `p` lies in the walker's path when its distance t along the facing is
 /// 0..6 and its distance from the path is below 1.1 · the ped's radius (vt+0x18, 0.5) + `size`; returns the lateral
@@ -576,7 +576,7 @@ impl Peds {
             self.range.reset();
         }
         // FUN_00465060: with walkers avoiding in the last update (DAT_006194A8 > 0; DAT_006194AD is 1) FUN_00464E78
-        // clears the table and fills it with the first 20 props within 80 m of player 0 (the level query's order; here
+        // clears the table and fills it with the first 20 props within 30 m of player 0 (the level query's order; here
         // the props' index order, GU-118); then FUN_0045FA40 zeroes the count. Without such walkers the table stays.
         if 0 < self.avoiders {
             self.table.clear();
