@@ -950,7 +950,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (255 − 4·b) / 255 for b < 0x40, else 0: the `ambientBodyColorA`, so As = f × the texture alpha and
       `ambient_body`'s (Cd − Cs)·As + Cs fades the body out over the last 1/16 of D (187.5..200 m in play). The
       engine draws `ambient_body` opaque (Pass::Opaque) until the cull. Close by drawing those materials blended
-      while f > 0.
+      while f > 0. Engine notes: the pass is per node, not per instance, so a fading car needs its body drawn in a
+      blended pass (result Cs·(1 − As) + Cd·As, As = texture alpha × f: an inverted source alpha) while the
+      others stay opaque, e.g. a second instance buffer for the fading cars, or the opaque pass skipping them.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
