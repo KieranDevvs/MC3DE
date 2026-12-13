@@ -387,8 +387,12 @@ fn walk_to(p: &mut Ped, point: Vec3, a: usize, b: usize, c: usize) -> bool {
     true
 }
 
-/// FUN_00467A28(walker, v, 1): the walker's direction and the facing snapped to it.
-fn face(p: &mut Ped, v: Vec3) {
+/// FUN_00467A28(walker, v, save): the walker's direction and the facing set to it; with `save` FUN_004679E8 first
+/// keeps the return point (once).
+fn face(p: &mut Ped, v: Vec3, save: bool) {
+    if save && p.react.back.is_none() {
+        p.react.back = Some(p.position);
+    }
     let v = v.normalize_or_zero();
     if v != Vec3::ZERO {
         p.react.heading = Some(v);
@@ -753,12 +757,12 @@ impl Peds {
             // threat is gone, then the walk once.
             4 => {
                 p.react.frozen = true;
-                face(p, s.escape);
+                face(p, s.escape, false);
                 play(p, clip, IDLE, WALK);
             }
             // FUN_004615A0 (the +0x191 case is GU-118: no stored instance sets it): the facing, the clip, the walk.
             3 => {
-                face(p, s.escape);
+                face(p, s.escape, true);
                 play(p, clip, NONE, WALK);
             }
             _ => {
@@ -785,12 +789,12 @@ impl Peds {
                 // A lateral clip (+10) faces the car and, off the side flag, plays the next slot; else the escape.
                 let mut clip = clip;
                 if lateral {
-                    face(p, s.toward);
+                    face(p, s.toward, true);
                     if !s.side {
                         clip += 1;
                     }
                 } else {
-                    face(p, escape);
+                    face(p, escape, true);
                 }
                 p.react.ground = true;
                 play(p, clip, NONE, 2);

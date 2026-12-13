@@ -1102,8 +1102,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         the clip object's +4 float, read by FUN_0045FED0, is the root's 3-D travel first → last frame, 0 for untransformed
         clips: atlanta's packed values 1.785 / 2.949 / 3.458 / 4.271 / 0.753 / 0.415 … equal the ANI1 roots'); (resolved: FUN_0045FED0 probes the escape, then only when clear its
         reverse, and FUN_00460118 runs on a hit of either, at that hit; the clip slots are loaded at the packs' slot
-        indices, `peds::SLOT_INDEX`, not the `.cal` row order); the kind 3 +0x191 case and
-        the kind 4 timed-out flag (+0x21) are not handled; +0x154 bit 1 clears at state 4 → 5; the avoidance detours do
+        indices, `peds::SLOT_INDEX`, not the `.cal` row order); the kind 3 +0x191 case is not handled (resolved: the
+        timed-out flag +0x21 is never read by the handler FUN_004610B0; FUN_00467A28(walker, v, flag) always sets the
+        facing, its flag only saves the return point through FUN_004679E8: kinds 0..3 save it, kind 4 not); +0x154 bit 1 clears at state 4 → 5; the avoidance detours do
         not save FUN_004679E8's return point. The ground ray FUN_0045F0A0 needs +0x18D: 0 in every stored instance and
         set only by a dive (FUN_00461260; the store at 0x4AED1C is the save's car-record conversion), so a walker keeps
         its height between targets and takes each target's height on arrival, and a dived one at LOD 0 follows the
