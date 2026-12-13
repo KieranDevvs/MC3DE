@@ -8877,10 +8877,10 @@ impl App {
     /// `hud_keep_up`, splash 14), FUN_003E7B08 (`hud_you_lost` with the name, the car's driver reset FUN_003FE4D0 with
     /// the flash latch, the next activation at least `MinDelayForRaceActivationAfterFollow` away unless none is left)
     /// and the picks, with the lost player's nitro refill (FUN_002DA428), damage reset (FUN_002DC110), splash flush
-    /// and start-block reset (FUN_00281578). Not
-    /// ported: the events (0x17..0x1E, 0x34), the lost player's car resets FUN_002ED800 (the nitro flame's +0x92,
-    /// particles) and the HUD gauges' resets in FUN_00272690 (its splash flush is ported), and the lost hookman car's own reset (FUN_003FE500: the
-    /// owner re-apply FUN_002C2FF0 through the vehicle record's embedded +0x1C vt+0xC).
+    /// and start-block reset (FUN_00281578), the HUD reset and the hookman car's reset. Events 0x17..0x1E are music
+    /// no-ops; 0x34 plays the hookman's pre-race speech. Not ported: FUN_002ED800 (the nitro flame's +0x92, R-18) and
+    /// the parts of the lost hookman car's reset (FUN_003FE500 → FUN_002C2FF0) on objects the port
+    /// lacks (GU-106).
     fn cruise_hookmen(&mut self) {
         if !self.game.career_session || self.game.opponents.iter().all(|o| o.hook.is_none()) {
             return;
@@ -8958,6 +8958,32 @@ impl App {
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
                 if let Some(h) = &mut self.game.opponents[i].hook {
                     h.reset();
+                }
+                // FUN_003FE500: the hookman car's owner re-apply FUN_002C2FF0 (vehicle record vt+0x0C): the tunes
+                // re-blended with the config's hydraulics bit 0x80 cleared, the wheel settings and the centre of mass
+                // (FUN_002E2290 / FUN_002E01F8 / FUN_002E3C08); FUN_0059AE78's car reset (owner +4 vt+0x0C =
+                // FUN_0025D978: inputs and speed cleared, the car-sim parts reset, the body's velocities zero; run
+                // again at the end), damage reset (owner +0x10 vt+0x0C = FUN_002D2A68) and arcade reset (owner +0x28
+                // vt+0x10 = FUN_002D5360). The rest is noted in GU-106.
+                let o = &mut self.game.opponents[i].car;
+                if let Some(sim) = &mut o.sim {
+                    sim.hydraulics_reapply(false);
+                    sim.reset();
+                    sim.inputs = Default::default();
+                }
+                if let Some(h) = &mut o.health {
+                    h.reset();
+                }
+                if let Some(z) = &mut o.zones {
+                    z.reset();
+                }
+                if let Some(a) = &mut o.arcade {
+                    a.reset();
+                }
+                if let Some(world) = &mut self.game.world {
+                    let body = &mut world.physics.bodies[o.chassis];
+                    body.set_linvel(Vec3::ZERO, true);
+                    body.set_angvel(Vec3::ZERO, true);
                 }
                 self.game.hookmen.latch = true;
                 // FUN_00281578: the map waypoint DAT_00615C1C = −1 (the port has none) and the race start block

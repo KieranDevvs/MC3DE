@@ -958,7 +958,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       part (FUN_002E2290, FUN_002E01F8, FUN_002E3C08, with the config's hydraulics bit 0x80 cleared) is the port's
       `Car::hydraulics_reapply(false)` (carsim/car.rs); FUN_0025D978 is the car reset (vehicle-physics.md vt+0x0C:
       inputs, speed and velocity cleared); FUN_0059F9B8 clears the meter; FUN_002E1A88 zeroes owner +0x48's +4 / +8.
-      Next: FUN_002C31F0, FUN_0059AE78, the o +8 / +0x0C vt+0x0C, FUN_004528C8, o +0x40 vt+0x18 and FUN_002DADB8) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
+      Ported 2026-12-13 (`cruise_hookmen`, `Outcome::Lost`): that re-apply, the car reset (twice in the game) with the
+      body's velocities zeroed, and from FUN_0059AE78 (read from the disassembly; Ghidra's listing is shifted by the
+      branch-likely delay slots) the damage reset (owner +0x10 vt+0x0C, skipped while the owner byte +0x34 is set: only
+      the base constructor FUN_0059AD58 and FUN_0059AE78 itself write it, both 0) and the arcade reset (owner +0x28
+      vt+0x10 = FUN_002D5360). FUN_0059AE78's others: owner +0 vt+0x0C, +0x24 vt+0x14 (the position watch's latch,
+      V-08), +0x20 vt+0x0C (rider, V-09), +0x2C FUN_0059F9B8 (zeroes +0x08..+0x24), +0x30 FUN_002644F8, +0x34 = 0.
+      FUN_002C31F0 rebuilds the axle factors from the model (unchanged values); FUN_002DADB8 (owner +0x44) is
+      FUN_002DADE8 plus +0x34 = 0 / +0x31 = 0 (G-10). Still to identify: owner +0, +8 (the render object with the
+      model +0x304 and effects +0x214) and +0x0C vt+0x0C, +0x30 (FUN_002644F8), +0x40 vt+0x18 and the 0x54-byte
+      records +0x3C (FUN_004528C8 zeroes +4, +8, +0x18, +0x50)) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
       situations FUN_001A4AD8, whose table 0x6382B0 gives all eight the shared no-op 0x1A4C0C, and the speech switch
       FUN_001A4C18 has no case for them, so on the disc they do nothing; 0x34 (city, hookman) is FUN_001BA4D0: the
       speech manager's 12-byte list +0x10 (count +0x0C) of {city, hookman, pool} picks the hookman's pool, played by
