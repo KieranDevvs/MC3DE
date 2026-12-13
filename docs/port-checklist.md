@@ -918,6 +918,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-109 The pop-up headlights' pose (F-18; opened 2026-12-13): FUN_002F94C8 hands each +0x2DD4 bone to the
+      car's animator (FUN_00308230(car +0x74, …, 0xC, node)); the export draws the meshes at the rest pose. Open:
+      what that animator does with kind 0xC (when the lights rise, and the angle) and porting it.
 - [ ] GU-108 A car part file's LOD level from its node name (F-18; opened 2026-12-13): the body variants are
       lodgroups whose levels are separate `.mesh.pck` files named by their child node (`…_lod_group_hlod_…`,
       `_mlod_`, `_llod`); the export takes `hlod` / `mlod` / `llod` as levels 0 / 1 / 2 (before, every level drew at
@@ -1647,7 +1650,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       brush guards, wheelie bars, side exhausts); open: blowers / engine kits, body variants, one-shot kits,
       mudflaps, pop-up headlights, louvers, runtime garage changes; the carbon hood and taillight casing materials
       are ported, customisation.md "Switch shaders"; the body variants too, `BodyIdx` over table +0x2FB4, GU-108; the one-shot kits, `OneShotKitIdx` over table
-      +0x3094; the side exhaust also needs `UseSideExhaust`, car +0x11EC)
+      +0x3094; the side exhaust also needs `UseSideExhaust`, car +0x11EC; the blowers, `BlowerIdx` − 1 over table
+      +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
       novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:

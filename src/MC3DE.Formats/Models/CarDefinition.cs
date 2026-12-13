@@ -255,6 +255,9 @@ public static class CarDefinition
         return result;
     }
 
+    /// <summary>The <see cref="ReadParts"/> key of the pop-up headlight bones (always drawn).</summary>
+    public const string PopupHeadlights = "(popup headlights)";
+
     /// <summary>
     /// The body-part slots of the vehicle model object (pack root +0x08; customisation.md "Body parts") in the order
     /// the draw mask FUN_00302478 tests them: the table offset, the `.carcfg` key whose car field selects it, and the
@@ -278,6 +281,9 @@ public static class CarDefinition
     /// <see cref="PartSlots"/> tables (node records model +0xDC → +8, 0x44 bytes, name at +0xC). Empty when the model
     /// object is missing.
     /// </summary>
+    /// <remarks>Also lists the pop-up headlight bones (table +0x2DD4, 4 entries) under the key
+    /// <see cref="PopupHeadlights"/>: FUN_002F94C8 always sets them in the parts draw's selected set (car +0x24) and
+    /// hands each to the car's animator (FUN_00308230 kind 0xC), so they are drawn whatever the config.</remarks>
     public static List<(string Key, int Index, string Node)> ReadParts(byte[] data)
     {
         var result = new List<(string, int, string)>();
@@ -295,8 +301,8 @@ public static class CarDefinition
         int dc = Ptr(m + 0xDC), nodes = dc < 0 ? -1 : Ptr(dc + 8);
         int count = BitConverter.ToInt32(data, m + 0x328);
         if (nodes < 0) return result;
-        foreach (var (table, key, per) in PartSlots)
-            for (int j = 0; j < (table == 0x2FB4 ? 8 : 24) * per; j++)
+        foreach (var (table, key, per) in PartSlots.Append((0x2DD4, PopupHeadlights, 1)))
+            for (int j = 0; j < (table == 0x2FB4 ? 8 : table == 0x2DD4 ? 4 : 24) * per; j++)
             {
                 int node = BitConverter.ToInt32(data, m + table + 4 * j);
                 if (node <= 0 || node >= count) continue;
@@ -304,7 +310,9 @@ public static class CarDefinition
                 if (name < 0) continue;
                 int end = Array.IndexOf(data, (byte)0, name);
                 if (end < 0) continue;
-                result.Add((key, j / per, System.Text.Encoding.ASCII.GetString(data, name, end - name)));
+                // The blower table is indexed by car +0x1200 = `BlowerIdx` − 1 (FUN_002C6678), so entry j is BlowerIdx j + 1
+                // and BlowerIdx 0 shows none.
+                result.Add((key, j / per + (key == "BlowerIdx" ? 1 : 0), System.Text.Encoding.ASCII.GetString(data, name, end - name)));
             }
         return result;
     }

@@ -291,9 +291,15 @@ string names a part, so the choice is by index, not by name.
   full-carbon spoilers, rear bumpers, taillights). The rig materials whose blend writes Cs whatever the alpha
   (`black_matte`, `carbon_fiber`: `ps2blend 0 0 As Cs 0`, alphafunc always) now draw opaque
   (`extras.mc3.opaque`), which the carbon wing needed.
-- **Open:** the blowers (`BlowerIdx` − 1 over a table with an entry per LOD: index 1..5 lv0, 6..10 lv1, 11..15 lv2 on
-  the Bel Air; the `mscp_*` engine kits), `BodyIdx` (the `vroot_body_*` chopped-top variants, not in the mask),
-  the mudflaps, the pop-up headlights (`hl_rotate`), the louvers, and the
+- **Blowers and pop-up headlights (ported 2026-12-13).** The blower table +0x2CDC (the `mscp_*` kit roots: on the
+  Bel Air 0 `mscp_stk`, 1..5 the five kits at `lv0`, 6..10 at `lv1`, 11..15 at `lv2`, each its own index) is indexed
+  by car +0x1200 = `BlowerIdx` − 1, so BlowerIdx 0 shows none; +0x2D3C holds each kit's `valve` node at the same
+  index (nested, so it hides with its kit). The export tags the blower files (`vroot_blowers_…_mscp_<kit>_…`) like
+  the other parts. The pop-up headlight bones, table +0x2DD4 (4 entries: `hl_rotate`, `hlbone_0/1`, …), are always
+  set in the selected set by FUN_002F94C8, which also hands each to the car's animator (FUN_00308230 kind 0xC): the
+  export draws their meshes untagged at the rest pose (GU-109; before, they were dropped as unmatched). Checked: the
+  Bel Air's `_7` (blower scoop through the hood) and the Charger 69 (closed headlight doors).
+- **Open:** the mudflaps, the louvers, and the
   garage changing parts at runtime. Those files keep the old rule (drawn when stock by name; the export lists them
   as warnings, 257 files across the 94 cars).
 

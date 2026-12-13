@@ -616,18 +616,19 @@ public sealed class ModelLoader
         // Body parts (customisation.md "Body parts"): every part of the model's slot tables, tagged with its `.carcfg`
         // key and index; the engine draws the one the car's config selects (FUN_00302478 hides the rest). A part file
         // is named by its node path (`vroot_<bone>_<node>_<node>_geo…`, `<node>_geo`), so it belongs to the table node
-        // its name holds as whole `_`-separated words. The blowers (`BlowerIdx`, engine kits with a table entry per
-        // LOD) are not drawn yet, as before.
-        var slotParts = CarDefinition.ReadParts(data).Where(p => p.Key != "BlowerIdx").ToList();
+        // its name holds as whole `_`-separated words. The blowers (`BlowerIdx`, the `mscp_*` roots; `lv0..2` are kit
+        // levels, each its own index) tag their files the same way.
+        var slotParts = CarDefinition.ReadParts(data).ToList();
         foreach (var e in pkg.Entries.DistinctBy(e => e.Name).Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase)))
         {
             string file = Path.GetFileName(e.Name);
-            if (file.StartsWith("mscp_", StringComparison.OrdinalIgnoreCase) || file.StartsWith("vroot_blowers_", StringComparison.OrdinalIgnoreCase)) continue; // engine kits
             string stem = "_" + file[..^".mesh.pck".Length] + "_";
             var owners = slotParts.Where(p => stem.Contains($"_{p.Node}_", StringComparison.OrdinalIgnoreCase)).ToList();
             // Every table node on the file's path (a part nested in another, e.g. a grill under the stock hood, hides
             // with either: FUN_00302478 drops each unselected node).
-            var slots = owners.Count > 0 ? owners.Select(o => (o.Key, o.Index)).ToList() : null;
+            // The pop-up headlights are drawn whatever the config (untagged), at the rest pose (GU-109).
+            owners.RemoveAll(o => o.Key == CarDefinition.PopupHeadlights && owners.Count > 1);
+            var slots = owners.Count > 0 && owners.Any(o => o.Key != CarDefinition.PopupHeadlights) ? owners.Select(o => (o.Key, o.Index)).ToList() : null;
             if (owners.Count == 0)
             {
                 if (slotParts.Count > 0) warnings.Add($"{file}: no slot node; drawn only if stock by name");
