@@ -2457,8 +2457,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       volume) binds the brake +0xD0 and draws it (FUN_003B23C8) for draws not of type 3, else the tyre +0xC4; kind 20 (arg 11) turns a draw type 1 into 3 and skips the GS state change at
       DAT_70000060 / DAT_7000010C bit 0; kinds 18 / 19 (args 9 / 10) gate the wheel loop's two sides (vehicle-setup.md: model +0x3824 the
       left wheel records, +0x3844 the right). Side 0's wheel records (+0x3844 + 4 · side) draw only when kind 18's
-      flag is set (the camera outside that volume), side 1's only when kind 19's is. Open: what draw types 1 / 3
-      are,
+      flag is set (the camera outside that volume), side 1's only when kind 19's is. A wheel's draw type is 1 when a
+      normalised direction dotted with a row of the wheel matrix (sp+0x3B8.. in the decompile, FUN_00304278 ~0x305300)
+      is below −0.05 (likely its far side facing the camera), raised to 3 when kind 20's flag is set. Open: which
+      direction and row exactly, what types 1 / 3 change in the draw,
       the export of the volumes, and the engine side.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
