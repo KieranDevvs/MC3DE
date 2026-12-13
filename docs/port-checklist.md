@@ -984,6 +984,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
+      "`light_texgen_dc`" traces them (program 17's texgen, the class draw's lift and colour, the carcfg's
+      `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these interim choices:
+      - `more_chrome_wheel`'s spin-blur pick (FUN_003BD4E8: the `_m_b1` / `_m_b2` texture above π / 8 / π / 2 of
+        `rimSpeed`) is not modelled: pass 1's mask is always the `_m` texture (GU-112).
+      - `more_chrome_wheel` instances whose second layer binds `__specular__` (144), `tex_overlay_chrome_wheel_hi_lod`
+        (both passes), `davin_speed_reflector_insert`, `wheel_floating_poly`, `default_shiny_rim(_no_alpha)`,
+        `wheel_inner` and `single_pass_wheel` stay on the base path with their %0 texture (their classes are not
+        traced); `more_chrome_wheel` pass 1's vertex alpha is taken as 0x80, as masked_chrome's.
+      - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
+      - Only the rim's LOD-0 mesh is drawn (the slot's three meshes are not switched), and the rims take the player
+        car's rig, as every car's materials do.
+      - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read; the carcfg's colour replaces the
+        class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
@@ -999,14 +1013,17 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha write is not modelled), so the carpaint draw is opaque under its normal blend.
       - The chrome classes' colours are the pack registry's (`chrome_color_*`, `side_exhaust_chrome_color_*`, the
         class defaults the packs hold) or the instance's own: the car's per-frame update FUN_002FC880 writes registry
-        slots through setters (FUN_002F76B8 slot +0x94 from car +0x29C +0x38, FUN_002F78A0 slot +0x96, …) whose slots
-        are not matched to names yet (FUN_00302A64 caches the `chrome_color_*` indices at +0x94..+0x9A of the car's
-        render object), and `headlights_on` (0 in the packs) is not driven, so `chrome headlight` stays at lift 0.
+        slots through setters (FUN_002F76B8 slot +0x94 from car +0x29C +0x38, FUN_002F78A0 slot +0x96, …). Traced
+        since: FUN_002F7D10 writes car +0x1310 (`RimChromecolor`) into the rim model's `rim_chrome_color_*` (drawn,
+        GU-127), FUN_002F7E10 car +0x1320 (`ExhaustChromeColor`) into the +0xD4 model's `chrome_color_*` (FUN_00302A64,
+        render object +0x94..+0x9A) and +0x8C..+0x92, FUN_002F7F00 car +0x1300 (`ChromeColor`) into render object
+        +0x84..+0x8A of the body array, whose names' resolver is not found (no other FUN_002B31E8 caller in 0x30xxxx);
+        the body's chrome keeps the pack values. `headlights_on` (0 in the packs) is not driven, so `chrome headlight`
+        stays at lift 0.
       - `aa_chrome`'s draw also switches an anti-aliasing state when DAT_00618980 (FUN_002AD160(1, 1, 0, 0),
         FUN_0052FA68(DAT_00618984)); not modelled.
-      - `more_chrome_wheel_hi_lod` (the rims, `rim.ppf`, class vtable 0x62EB20: mem 53.x 0.8, `rim_chrome_color_r..a`
-        defaults (1, 1, 1, 0.2), FUN_003BDC50) draws through VU program 17 (`light_texgen_dc`), whose texgen is not
-        traced, and the rims are drawn by the base path (R-13): not bound to the map.
+      - The rims' chrome (`more_chrome_wheel_hi_lod`, program 17): traced and drawn since 2026-12-13 (vu1.md
+        "`light_texgen_dc`"); its interims are GU-127.
       - `car_window`'s second pass (vu1.md "`specular2_dc`", drawn since 2026-12-13): its vertex alpha ⌊255 · F⌋ is
         interpolated perspective-correct (the PS2's RGBAQ affinely), and the two passes are folded into one normal-blended
         fragment, so the frame alpha they write (`colorwrite rgba`) is not modelled (nothing reads it until R-15).
@@ -1337,7 +1354,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
       (FUN_003033A0). The port draws every rim the same way and ignores the constants. Open: what types 0 / 1 and
       the constants change; the class's vtable is filled at runtime (BSS 0x7Axxxx), so it needs a live read of the
-      rim object at model +0xCC → +4 → +0x20 in a race (blocked: PCSX2 has no pad input here).
+      rim object at model +0xCC → +4 → +0x20 in a race (blocked: PCSX2 has no pad input here). Traced 2026-12-13: one
+      reader of the spin is `more_chrome_wheel`'s texture pick FUN_003BD4E8 (`rimSpeed` against π / 8 and π / 2, the
+      `_m` / `_m_b1` / `_m_b2` textures; vu1.md "`light_texgen_dc`", GU-127).
 - [x] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:
@@ -3203,8 +3222,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       / 255 otherwise; decal: texture alone), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
       the base renderers' (`builtin`, programs 0–5) lighting, the skinning, the extra passes and peds); the trains' lit base and
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);
-      the variant's `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` and skylight parameters
-      (city.md parFileIO layout, from R-14)
+      the point-light path of program 17 (mem 34.x bit 4, 0x35A) and its night drivers; the variant's skylight
+      parameters (the `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` ones are read by
+      `lightrig::RigParams`). Done 2026-12-13: program 17 (`light_texgen_dc`) is traced and the rims' chrome is drawn
+      with it, coloured by the carcfg's `RimChromecolor` as the car update FUN_002FC880 writes it (vu1.md
+      "`light_texgen_dc`"; GU-127 interims; all 94 car glbs re-exported))
 - [x] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (sky hat meshes drawn
       around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
       Fog is traced (GU-08: linear, capped at fog_clamp). Hue / Saturation / Value are not a screen filter: they

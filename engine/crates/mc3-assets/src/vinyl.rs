@@ -344,6 +344,30 @@ pub fn vinyl_color(list: &ColorList, index: i8, x: u8, y: u8, alpha: u8) -> Opti
     }
 }
 
+/// Root field of the chrome colours (`chromecolors`, FUN_002CC3E0).
+pub const CHROME_COLORS: usize = 0x7C;
+
+/// A chrome colour as the car constructor FUN_002C6678 sets it (0x2C6F88..0x2C7050): `ChromeColor` (+0xA5 → car +0x1300),
+/// `RimChromecolor` (+0xA6 → +0x1310) and `ExhaustChromeColor` (+0xA7 → +0x1320) index `chromecolors` (root +0x7C),
+/// or for −1 the colour wheel at (x, y) with value −1 (FUN_00326D88(x, y, −1, out, 0)) and alpha / 150. The alpha is
+/// the chrome classes' ambient lift (`rim_chrome_color_a`: the list's `chrome` is (1, 1, 1, 0.2), the class default).
+pub fn chrome_color(list: &ColorList, index: i8, x: u8, y: u8, alpha: u8) -> Option<[f32; 4]> {
+    if index == -1 {
+        let c = color_wheel(x as f32, y as f32, -1.0, false);
+        Some([c[0], c[1], c[2], alpha as f32 / 150.0])
+    } else {
+        list.colors.get(index as usize).map(|c| c.0)
+    }
+}
+
+/// The rims' chrome colour from a `.carcfg` (`RimChromecolor`, `RimCustomX` / `Y` / `A`; car +0x1310), which the car
+/// update FUN_002FC880 writes every frame through FUN_002F7D10 into the wheel parameter array (car +0x30) at the rim
+/// model's `rim_chrome_color_r..a` slots (FUN_003027E4: render object +0x9C..+0xA2).
+pub fn rim_chrome_color(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f32; 4]> {
+    let int = |k: &str| cfg.get(k).and_then(|v| v.first()).and_then(|s| s.parse::<i32>().ok());
+    chrome_color(list, int("RimChromecolor")? as i8, int("RimCustomX").unwrap_or(0) as u8, int("RimCustomY").unwrap_or(0) as u8, int("RimCustomA").unwrap_or(0) as u8)
+}
+
 /// A car's vinyl choice from its `.carcfg` (car-definition.md: `Vinyl` +0x90, the vinyl colour block +0x9C..+0xB1);
 /// `Vinyl` is the decal.pck index (FUN_002C7518), and vinyl 0 is fully transparent (no vinyl).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -504,6 +528,20 @@ CarCfg {
         assert_eq!(names[5], ("neoncolors".to_string(), 11));
         let calipers = p.color_list(VINYL_COLORS).unwrap();
         assert_eq!(calipers.colors[1], ([1.0, 1.0, 1.0, 1.0], "white".to_string()));
+    }
+
+    #[test]
+    fn rim_chrome_colour_follows_the_carcfg() {
+        let cfg = |idx: i32| crate::tune::Tune::parse(&format!("RimChromecolor {idx}\nRimCustomX 64\nRimCustomY 64\nRimCustomA 75\n"));
+        let Some(p) = packs() else { return };
+        let list = p.color_list(CHROME_COLORS).unwrap();
+        assert_eq!(list.name, "chromecolors");
+        // Entry 0 `chrome` is the rim class's default (1, 1, 1, lift 0.2); entry 1 `gold`.
+        assert_eq!(rim_chrome_color(&cfg(0), &list), Some([1.0, 1.0, 1.0, 0.2]));
+        assert_eq!(rim_chrome_color(&cfg(1), &list).map(|c| c[3]), Some(0.5));
+        // 255 (−1): the colour wheel with value −1 (× 0.65) and alpha / 150.
+        let w = color_wheel(64.0, 64.0, -1.0, false);
+        assert_eq!(rim_chrome_color(&cfg(255), &list), Some([w[0], w[1], w[2], 0.5]));
     }
 
     #[test]

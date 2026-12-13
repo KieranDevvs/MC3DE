@@ -152,6 +152,9 @@ pub struct Material {
     /// Back faces culled: a swept material whose resolved state has cull 2 (the sweeps' cull back,
     /// `gs::RenderState::CARS`; `Scene::resolve_material_states`).
     pub cull: bool,
+    /// Cars: a wheel rim's chrome (`extras.mc3.rim`, R-13): its colour and ambient lift are the car's
+    /// `rim_chrome_color_r..a` (the carcfg's `RimChromecolor`, written each frame by the car update FUN_002FC880).
+    pub rim: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -610,7 +613,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -714,6 +717,29 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
     }
 }
 
+impl Material {
+    /// A rim chrome material (`rim`) with the car's `rim_chrome_color` (r, g, b, lift): the class draw FUN_003BDC50 /
+    /// FUN_003BE4D0 re-uploads the rig ambient as amb + (1 − amb) · lift (FUN_002AE1D0) and writes `basecolor` =
+    /// (int)(c · 255) & 0xFF per channel with alpha 0x80, which `texcombine modulate2x` makes mem 42 = basecolor / 128.
+    pub fn set_rim_chrome(&mut self, c: [f32; 4]) {
+        if !self.rim {
+            return;
+        }
+        let byte = |x: f32| ((x * 255.0) as i32 & 0xFF) as f32 / 128.0;
+        if let Layer::Rig { scale, texgen, extra, .. } = &mut self.layer {
+            scale[0] = byte(c[0]);
+            scale[1] = byte(c[1]);
+            scale[2] = byte(c[2]);
+            if let Some(t) = texgen {
+                t[3] = c[3];
+            }
+            if let RigPasses::Masked { texgen } = extra {
+                texgen[3] = c[3];
+            }
+        }
+    }
+}
+
 fn material(m: gltf::Material) -> Result<Material> {
     let pbr = m.pbr_metallic_roughness();
     let base = pbr.base_color_texture().map(|t| t.texture().index());
@@ -722,10 +748,12 @@ fn material(m: gltf::Material) -> Result<Material> {
     let mut slot = None;
     let mut states = Vec::new();
     let mut sweep = None;
+    let mut rim = false;
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         slot = v["mc3"]["slot"].as_str().map(str::to_owned);
         sweep = v["mc3"]["sweep"].as_u64().map(|s| s as u8);
+        rim = v["mc3"]["rim"].as_bool().unwrap_or(false);
         states = v["mc3"]["states"].as_array().map(|a| a.iter().filter_map(|p| Some((p[0].as_u64()? as u8, p[1].as_u64()? as u32))).collect()).unwrap_or_default();
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
@@ -786,7 +814,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             };
         }
     }
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot, states, pass: None, sweep, cull: false })
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot, states, pass: None, sweep, cull: false, rim })
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
@@ -808,8 +836,20 @@ mod data_tests {
     use super::*;
 
     #[test]
+    fn rim_chrome_takes_the_car_colour() {
+        let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.2]), tinted: false, opaque: true, extra: RigPasses::None }, uv_scroll: [0.0; 2], slide_sine: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, sweep: None, cull: false, rim: true };
+        // `gold` (1, 0.85, 0.55, 0.5): basecolor bytes (255, 216, 140) / 128, lift 0.5.
+        m.set_rim_chrome([1.0, 0.849999, 0.549999, 0.5]);
+        assert_eq!(m.layer, Layer::Rig { scale: [255.0 / 128.0, 216.0 / 128.0, 140.0 / 128.0, 1.0], morph: false, texgen: Some([0.8, 0.5, 0.5, 0.5]), tinted: false, opaque: true, extra: RigPasses::None });
+        // Not a rim: unchanged.
+        let mut n = Material { rim: false, ..m.clone() };
+        n.set_rim_chrome([0.0; 4]);
+        assert_eq!(n.layer, m.layer);
+    }
+
+    #[test]
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
-        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false };
+        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
         let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None, states: vec![] };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
@@ -823,7 +863,7 @@ mod data_tests {
 
     #[test]
     fn only_swept_materials_take_the_sweeps_cull() {
-        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states, pass: None, sweep, cull: false };
+        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states, pass: None, sweep, cull: false, rim: false };
         let window = vec![(3, 0), (4, 1), (9, 15)];
         let mut s = Scene { materials: vec![mat(window.clone(), Some(5)), mat(Vec::new(), Some(0)), mat(Vec::new(), None)], ..Default::default() };
         s.resolve_material_states(gs::RenderState::CARS);

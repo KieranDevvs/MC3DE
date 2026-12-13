@@ -1277,6 +1277,13 @@ fn apply_car_paint(
             }
         }
         log::info!("paint job {} (type {})", job.name, job.paint_type);
+        // The rims' chrome colour and lift (R-13): the carcfg's `RimChromecolor` (car +0x1310), which the car update
+        // FUN_002FC880 writes into the rim model's `rim_chrome_color_r..a` every frame (FUN_002F7D10).
+        if let Some(c) = vinyl::rim_chrome_color(cfg, &packs.color_list(vinyl::CHROME_COLORS)?) {
+            for m in &mut scene.materials {
+                m.set_rim_chrome(c);
+            }
+        }
         paint_out = Some((job, map, t));
         // The licence plate (`__licenseplate__`): the carcfg's `LicenseBG` style and letters (mc3_assets::plate).
         let styles = mc3_assets::plate::parse_styles(&mc3_assets::overlay::read_to_string(assets.join("tune/vehicle/customdata/customplates.txt"))?);

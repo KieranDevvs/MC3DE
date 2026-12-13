@@ -303,6 +303,59 @@ their own arguments ((0.65, 0, 0, lift 0.2) and (1, 1, 1, 0.2)). Ported: the exp
 = the setup's texgen, states normal blend / ALWAYS / rgba, `CarDefinition.SecondLayerTextures`), and scene.wgsl
 flags bit 14 draws pass 2's colour with As = Ad, normal-blended (`envmap::masked_pass`).
 
+## `light_texgen_dc` (program 17): the rims' chrome (traced 2026-12-13, R-13)
+
+Program 17 is the rim pack's chrome program (`rim.ppf`; the `more_chrome_wheel*` templates, scratch disassembly
+`vu17.txt`). Its vertex loop branches on mem 34.x: the texgen branch (bits 0x30, 0xD3..0x111) is program 6's texgen loop
+word for word: n = normal / 128 through the xy rows of the clip matrix mem 20..22 (no w term), (u, v) = mem 53.x ·
+clip.xy + n.xy through the texture matrix mem 16..18, × Q = 1 / clip.w, and colour = min(rig dots · mem 28..31 +
+ambient, 1) × mem 42. Bit 4 (0x35A) is the point-light path, the others store the UVs. It is a single-pass program:
+one xgkick (0x357), no A+D list at mem 768.
+
+The rim classes (template factory FUN_003B3A10, strcmp → vtable; constructor vt+0x24, draw vt+0x28):
+
+| Template | Class | Vtable | Draw |
+|---|---|---|---|
+| `more_chrome_wheel_hi_lod` | 0x19 | 0x62EB20 | FUN_003BDC50 |
+| `more_chrome_wheel_hi_lod_aa` | 0x1A | 0x62EAC8 | FUN_003BDFF0: FUN_002AD160(1, 1, 0, 0) around FUN_003BDC50 |
+| `tex_overlay_chrome_wheel_hi_lod` | 0x1B | 0x62EA70 | FUN_003BDC50 |
+| `more_chrome_wheel` | 0x18 | 0x62EA18 | FUN_003BE4D0 |
+| `single_pass_wheel` | 0x1C | 0x62EBD0 | FUN_003BD628 |
+
+`subtract_chrome_wheel_hi_lod` shares 0x62EB20; `davin_speed_reflector_insert` (0x62EB78), `wheel_floating_poly`
+(0x62EC30) and `default_shiny_rim(_no_alpha)` (0x62F3C0) are their own. The constructors register
+`rim_chrome_color_r/g/b` = 1 and `rim_chrome_color_a` = 0.2 (indices at +0x41..+0x44); five arguments (hi_lod) or six
+(overlay, `more_chrome_wheel`) give the instance its own colour (+0x30..+0x3C, flag byte +0x40). FUN_003BDC50: the base
+setup FUN_003B5F50; lift = `rim_chrome_color_a` (or +0x3C); the ambient re-uploaded as amb + (1 − amb) · lift
+(FUN_002AE1D0); mem 53 = (0.8, 1, 1, 1); `basecolor` = the colour × 255 with alpha 0x80; FUN_002B2158 draws the
+template; then the ambient and `basecolor` 0x80FFFFFF are restored. FUN_003BE4D0 adds DAT_00615E50 = 2 for the draw and
+the spin-blur pick FUN_003BD5F8 → FUN_003BD4E8: texture %0 = the `_m` / `_m_b1` / `_m_b2` variant (+0x38 + 4i, loaded by
+FUN_003BD390 from the base name with three suffix strings) for i = 0 when `rimSpeed` (render object +0x7A) ≤ π / 8,
+1 up to π / 2, 2 above, falling back to a lower index when missing, and 0 always when flag +0x4C is clear
+(FUN_003BD2B8 sets it unless the template's last argument is `noswap`).
+
+The templates (`shaderlib/*.shadert`): `more_chrome_wheel_hi_lod` is one pass, `ps2microcode light_texgen_dc`,
+`lighting dir`, `texture %0`, `texcombine modulate2x`, `ps2blend 0 0 As Cs 0`, `texgen reflect` (scale / slide 0.5),
+`colorwrite rgba`, `alphafunc always`. `more_chrome_wheel` is masked_chrome's shape: pass 1 `texture %0` through the
+base renderer, `colorwrite a`; pass 2 program 17 with `texture %1`, `ps2blend Cs Cd Ad Cd`. `tex_overlay` draws the
+chrome (%1) as hi_lod, then %0 unlit, normal-blended, `colorwrite rgb`.
+
+Each rim.ppf slot holds its own shader table (vtable 0x7A1138 + 0x1308; bindings 0x7A1260 + 0x1308, read by
+CarDefinition on the slot rebased to its load address, `ModelLoader.RebasedSlot`). Every `more_chrome_wheel_hi_lod`
+/ `_aa` instance binds `__envmap__` or `__specular__` as %0 (403); `more_chrome_wheel`'s second layer binds
+`__envmap__` (226) or `__specular__` (144) (test `Rim_chrome_keys_carry_program_17s_texgen`).
+
+The colour: the car update FUN_002FC880 writes the rim model's `rim_chrome_color_r..a` (resolved into render object
++0x9C..+0xA2 by FUN_003027E4) from car +0x1310 every frame (FUN_002F7D10 → the +0x30 registry array), and the car's
+colour apply FUN_002C6678 fills +0x1310 from the carcfg: `RimChromecolor` indexes the `chromecolors` list (root +0x7C,
+FUN_002CC3E0; entry 0 `chrome` = (1, 1, 1, 0.2), the class default), or −1 takes the colour wheel at
+(`RimCustomX`, `RimCustomY`, −1) with alpha `RimCustomA` / 150 (`vinyl::rim_chrome_color`).
+
+Ported: the export keys the hi_lod chrome (`colour:<template>#<map>`, texgen (0.8, 0.5, 0.5, lift 0.2), rig-lit at
+255 / 128) and `more_chrome_wheel` over `__envmap__` (masked, the rim's own %0 texture), tagged `extras.mc3.rim`; the
+engine writes the carcfg's colour into them (`Material::set_rim_chrome`: (int)(c · 255) & 0xFF / 128 and the lift).
+Interims: GU-127.
+
 ## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
 
 First reading (2026-12-02, vertex loop 0x9F..0xF4): a two-bone skinned program. Per vertex, +86.xyz (itof0 × the batch

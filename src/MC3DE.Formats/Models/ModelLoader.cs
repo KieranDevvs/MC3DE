@@ -80,6 +80,11 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Material keys drawn by the `ambient_body` shader class (0x2E), whose base colour is the instance's
     /// `ambientBodyColor` parameters (the traffic cars' paint and fade); exported as `extras.mc3.kind` = basecolor.</summary>
     public IReadOnlySet<string> BaseColor { get; init; } = new HashSet<string>();
+    /// <summary>Cars: the wheel rims' chrome keys (`rim.ppf`'s `more_chrome_wheel_hi_lod` / `_aa` through VU program 17,
+    /// `more_chrome_wheel`'s pass 2), whose colour and ambient lift are the car's `rim_chrome_color_r..a`: the car update
+    /// FUN_002FC880 writes the carcfg's `RimChromecolor` (car +0x1310) there every frame (FUN_002F7D10), so the engine
+    /// replaces the exported class defaults (1, 1, 1, 0.2) with it. Exported as `extras.mc3.rim` (R-13).</summary>
+    public IReadOnlySet<string> RimChrome { get; init; } = new HashSet<string>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -693,6 +698,76 @@ public sealed class ModelLoader
                 };
             return (string?)key;
         }
+        // The wheel rim (R-13): the rim.ppf slot's LOD-0 mesh, each material keyed by its shader instance in the slot's
+        // own shader table (tag delta +0x1308; ReadShaderBindings on the rebased slot). The chrome classes (vu1.md
+        // "`light_texgen_dc`"): `more_chrome_wheel_hi_lod` / `_aa` (classes 0x19 / 0x1A, one pass of VU program 17 with
+        // texture %0 = `__envmap__` or `__specular__`) and `more_chrome_wheel` (0x18: pass 1 writes %0's alpha, pass 2 lays
+        // `__envmap__` through program 17 by it, as masked_chrome) draw the map at 0.5 · (0.8 · clip.xy + n.xy) + 0.5 ×
+        // the rig lifted by `rim_chrome_color_a` × `rim_chrome_color` (FUN_003BDC50 / FUN_003BE4D0); the class defaults
+        // (1, 1, 1, 0.2) go out and the engine puts the car's `RimChromecolor` in (Model.RimChrome). The other templates
+        // keep the base path with their own %0 texture by name (the slot's first texture when none matches).
+        var rimKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ModelPart? RimPart(int slot)
+        {
+            if (LoadSlot(RimPath, slot).Parts.FirstOrDefault() is not { } part) return null;
+            var pack = Ppf(RimPath);
+            if (RebasedSlot(pack, slot) is not { } sdata || CarDefinition.ReadShaderBindings(sdata) is not { } binds) return part;
+            var rstates = CarDefinition.ReadShaderStates(sdata);
+            var named = pack.Textures(slot).Where(t => t.Name is not null).GroupBy(t => t.Name!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            string? Named(string name)
+            {
+                if (!named.TryGetValue(name, out var tex)) return null;
+                string key = $"{RimPath}#{slot}@{tex.ObjectOffset:x}";
+                if (!_slotTextures.ContainsKey(key))
+                    _slotTextures[key] = new Texture { Width = tex.Tex0.Width, Height = tex.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = pack.DecodeRgba(tex) };
+                return key;
+            }
+            string StatesOf(int si) => rstates.TryGetValue(si, out var ps)
+                ? string.Join(",", ps.Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}")) : "";
+            void Register(string key, string template, string states)
+            {
+                if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
+                // Program 17's pass: the rig × mem 42 = the rim colour × 255 (alpha 0x80) under `texcombine modulate2x`.
+                set.Add(("light_texgen_dc", "modulate2x", 255, 255, 255, 255));
+                if (!keyTemplates.TryGetValue(key, out var ts)) keyTemplates[key] = ts = [];
+                ts.Add(template);
+                if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
+                ks.Add(states);
+                rimKeys.Add(key);
+            }
+            var keys = part.Mesh.Materials.Select((m, k) =>
+            {
+                if (m.ShaderIndex >= binds.Count) return part.MaterialTextures[k];
+                var (template, names) = binds[m.ShaderIndex];
+                if (template is "more_chrome_wheel_hi_lod" or "more_chrome_wheel_hi_lod_aa" && names is [var env, ..] && env is "__envmap__" or "__specular__")
+                {
+                    string key = $"colour:{template}#{env}";
+                    slotKeys[key] = [env];
+                    texgenKeys[key] = new Vector4(0.8f, 0.5f, 0.5f, 0.2f);
+                    Register(key, template, StatesOf(m.ShaderIndex));
+                    if (!_slotTextures.ContainsKey(key))
+                    {
+                        var c = CarDefinition.PreviewColour(template);
+                        _slotTextures[key] = new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [(byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(c.W * 255)] };
+                    }
+                    return key;
+                }
+                string? own = names is [var first, ..] ? Named(first) : null;
+                if (template == "more_chrome_wheel" && own is not null && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is ["__envmap__", ..])
+                {
+                    string key = own + "@more_chrome_wheel";
+                    _slotTextures[key] = _slotTextures[own];
+                    maskedKeys[key] = new Vector4(0.8f, 0.5f, 0.5f, 0.2f);
+                    // Pass 1 (the base renderer, `colorwrite a`) writes %0's alpha; pass 2 (normal over ALWAYS, rgba)
+                    // lays the lit map by it: the masked draw's states, as masked_chrome's.
+                    Register(key, template, "3=0,4=1,9=15");
+                    return key;
+                }
+                return own ?? part.MaterialTextures[k];
+            }).ToList();
+            return part with { MaterialTextures = keys };
+        }
         var embedded = PckMesh.FindEmbedded(data)
             .Where(h => lods is null || h < lods[1])                         // LOD 0 only
             .Select(h => (Header: h, Mesh: PckMesh.ReadAt(data, h).ToMesh()))
@@ -793,7 +868,8 @@ public sealed class ModelLoader
         if (cfg is null) warnings.Add("No .carcfg; wheel sizes estimated from the axle height.");
         if (wheels.Count > 0 && Exists("resources/vehicle/tire.ppf"))
         {
-            var rim = cfg is null ? LoadStockRim(carName) : LoadRim(cfg.RimModel) ?? LoadStockRim(carName);
+            int? rimSlot = cfg is null ? StockRimSlot(carName) : RimSlot(cfg.RimModel) ?? StockRimSlot(carName);
+            var rim = rimSlot is int rsl ? RimPart(rsl) : null;
             if (rim is null) warnings.Add("No rim found.");
             foreach (var w in wheels)
             {
@@ -953,6 +1029,7 @@ public sealed class ModelLoader
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,
             MaskedChrome = maskedKeys,
+            RimChrome = rimKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
                 .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))
                     .ToDictionary(e => int.Parse(e[0]), e => (int)uint.Parse(e[1])), StringComparer.OrdinalIgnoreCase),
@@ -1432,14 +1509,29 @@ public sealed class ModelLoader
     /// for vp_d_cobalt_05). Falls back to slot 1 (a generic rim). The real default is in the car definition; not decoded.
     /// </summary>
     /// <summary>A rim by the config's RimMdlIdx: the n-th rim.ppf slot that has meshes (empty slots are skipped).</summary>
-    private ModelPart? LoadRim(int model)
+    private int? RimSlot(int model)
     {
-        const string rimPath = "resources/vehicle/rim.ppf";
-        if (!Exists(rimPath)) return null;
-        var pack = Ppf(rimPath);
+        if (!Exists(RimPath)) return null;
+        var pack = Ppf(RimPath);
         for (int s = 0, n = 0; s < pack.Slots.Count; s++)
-            if (pack.Meshes(s).Count > 0 && n++ == model) return LoadSlot(rimPath, s).Parts.FirstOrDefault();
+            if (pack.Meshes(s).Count > 0 && n++ == model) return s;
         return null;
+    }
+
+    private const string RimPath = "resources/vehicle/rim.ppf";
+
+    /// <summary>
+    /// A vehicle-pack slot's bytes with the slot's load address (+ 0x80) written over its first word, so that
+    /// <see cref="CarDefinition"/>'s readers, which rebase pointers on a car pack's leading word, read the slot's objects
+    /// (its shader table, instances and bindings, tag delta +0x1308).
+    /// </summary>
+    public static byte[]? RebasedSlot(PpfPack pack, int slot)
+    {
+        if (pack.SlotBase(slot) is not { } b) return null;
+        var s = pack.Slot(slot).ToArray();
+        if (s.Length < 0x100) return null;
+        BitConverter.GetBytes(b + 0x80).CopyTo(s, 0);
+        return s;
     }
 
     /// <summary>The `brakes` list entry's model (customwheels.txt; like the rims, the index among brake.ppf's non-empty
@@ -1458,9 +1550,9 @@ public sealed class ModelLoader
         mesh.Vertices.Aggregate((Min: new Vector3(float.MaxValue), Max: new Vector3(float.MinValue)),
             (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
 
-    private ModelPart? LoadStockRim(string carName)
+    private int? StockRimSlot(string carName)
     {
-        const string rimPath = "resources/vehicle/rim.ppf";
+        const string rimPath = RimPath;
         if (!Exists(rimPath)) return null;
         var pack = Ppf(rimPath);
         string key = carName.StartsWith("vp_d_", StringComparison.OrdinalIgnoreCase) ? carName[5..]
@@ -1469,7 +1561,7 @@ public sealed class ModelLoader
         for (int s = 0; s < pack.Slots.Count; s++)
             if (pack.Textures(s).Any(t => t.Name?.Contains(key, StringComparison.OrdinalIgnoreCase) == true) && pack.Meshes(s).Count > 0)
             { slot = s; break; }
-        return LoadSlot(rimPath, slot).Parts.FirstOrDefault();
+        return slot;
     }
 
     /// <summary>Loads one compiled part from a car package (untextured until the car's shader list is decoded).</summary>

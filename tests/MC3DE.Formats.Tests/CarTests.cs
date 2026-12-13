@@ -269,6 +269,46 @@ public class CarTests(ITestOutputHelper output)
         Assert.All(keys, k => Assert.Equal([(3, 0), (4, 1), (9, 15)], model.MaterialStates[k].OrderBy(e => e.Key).Select(e => (e.Key, e.Value))));
     }
 
+    /// <summary>R-13: the rim pack's slots carry their own shader tables (tag delta +0x1308, read on the rebased slot):
+    /// every `more_chrome_wheel_hi_lod` / `_aa` instance binds the environment map or its specular copy as %0 (VU program
+    /// 17's one pass) and every `more_chrome_wheel` instance's second layer binds one of the two. The 350Z's stock rim
+    /// keys carry program 17's texgen with the class default lift, rig-lit under `modulate2x`.</summary>
+    [GameFact]
+    public void Rim_chrome_keys_carry_program_17s_texgen()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var pack = loader.Ppf("resources/vehicle/rim.ppf");
+        int hiLod = 0;
+        var masked = new Dictionary<string, int>();
+        for (int slot = 0; slot < pack.Slots.Count; slot++)
+        {
+            if (ModelLoader.RebasedSlot(pack, slot) is not { } data || CarDefinition.ReadShaderBindings(data) is not { } binds) continue;
+            for (int i = 0; i < binds.Count; i++)
+            {
+                if (binds[i].Template is "more_chrome_wheel_hi_lod" or "more_chrome_wheel_hi_lod_aa")
+                {
+                    Assert.Contains(binds[i].Bindings[0], new[] { "__envmap__", "__specular__" });
+                    hiLod++;
+                }
+                if (binds[i].Template == "more_chrome_wheel")
+                {
+                    string second = CarDefinition.SecondLayerTextures(data, i)?.FirstOrDefault() ?? "none";
+                    masked[second] = masked.GetValueOrDefault(second) + 1;
+                }
+            }
+        }
+        output.WriteLine($"{hiLod} hi-lod chrome instances; more_chrome_wheel: {string.Join(", ", masked.Select(kv => $"{kv.Key} {kv.Value}"))}");
+        Assert.Equal(403, hiLod);
+        Assert.Equal(["__envmap__", "__specular__"], masked.Keys.Order());
+        var model = loader.LoadCar("vp_350z_04.dat");
+        const string key = "colour:more_chrome_wheel_hi_lod#__specular__";
+        Assert.Contains(key, model.RimChrome);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.Texgen[key]);
+        Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[key]);
+        Assert.Contains(key, model.Opaque);
+    }
+
     /// <summary>
     /// GU-12: `aa_trim` and `carpaint_novinyl` bind only the paint map (`__metalflake__`) and draw it through VU program
     /// 6's texgen (CarDefinition.MetalflakeTexgen). Every pack keeps the class defaults: `trim_color` (1, 1, 1, 1) and

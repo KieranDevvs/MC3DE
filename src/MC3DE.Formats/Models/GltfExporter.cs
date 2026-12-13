@@ -176,6 +176,9 @@ public static class GltfExporter
             // masked_chrome's pass 2: the environment map over texture %0's alpha (CarDefinition.SecondLayerTextures).
             if (key is not null && model.MaskedChrome.TryGetValue(key, out var mk) && mat["extras"]?["mc3"] is JsonObject mkMc3)
                 mkMc3["masked"] = new JsonArray(mk.X, mk.Y, mk.Z, mk.W);
+            // The rims' chrome: the engine puts the car's `RimChromecolor` in for the class defaults (Model.RimChrome).
+            if (key is not null && model.RimChrome.Contains(key) && mat["extras"]?["mc3"] is JsonObject rimMc3)
+                rimMc3["rim"] = true;
             // `ambient_body` (shader class 0x2E): the engine sets the base colour per instance (the traffic paint).
             if (key is not null && model.BaseColor.Contains(key))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "basecolor" } };
