@@ -663,10 +663,12 @@ fn color_filter(dir: &std::path::Path, stem: &str) -> [f32; 4] {
 /// placement twin 0x2564D8) set the base colour to `m_reflectedObjectColorMod` (parFileIO +0x110) as GS bytes,
 /// rgb (int)(c · 255) and alpha ((int)(a · 255) + 1) >> 1, against the default 0x80 (= 1.0): the factor is byte / 128.
 /// A cutscene actor drawn as a skinned character (F-51).
-/// The pedestrians' bodies (the pack's types, in order: `<scene>/peds/<city>_<body>_lod0.glb`, look 0, GU-118) and
+/// The pedestrians' bodies (the pack's types, in order; per type its looks `<scene>/peds/<city>_<body>_look<k>.glb`, the
+/// detail level 0 the game always draws) and
 /// each animation group's walk / idle clips (`tune/ped/<city>/<group>.cal` rows 0 and 4 → `ped/anim/<file>.anim`).
 struct PedAssets {
-    bodies: Vec<PedBodyAsset>,
+    /// Per type, per look.
+    bodies: Vec<Vec<PedBodyAsset>>,
     /// Group 0 `mped01`, 1 `fped01`; per group the slots [walk, idle].
     clips: [[Option<PedClip>; 2]; 2],
 }
@@ -3784,7 +3786,7 @@ impl Game {
     fn load_peds(&mut self, city: &str) {
         self.peds = None;
         if let Some(a) = self.ped_assets.take() {
-            self.stale_ped_models.extend(a.bodies.iter().flat_map(|b| b.models.iter().copied()));
+            self.stale_ped_models.extend(a.bodies.iter().flatten().flat_map(|b| b.models.iter().copied()));
         }
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let result = (|| -> anyhow::Result<(peds::Peds, PedAssets)> {
@@ -3793,14 +3795,23 @@ impl Game {
             let mut bodies = Vec::new();
             for t in &pack.types {
                 let body = t.name.get(3..).unwrap_or(&t.name).to_ascii_lowercase();
-                let glb = self.scene_dir.join("peds").join(format!("{city}_{body}_lod0.glb"));
-                let mut scene = Scene::load(&glb)?;
-                let skin = mc3_assets::skin::Skin::load(&glb)?;
-                // `ped.shadert`'s first pass is an opaque overwrite (`cutscene::first_pass_opaque`).
-                if scene.materials.iter().all(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).is_ok_and(|t| cutscene::first_pass_opaque(&t))) {
-                    scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
+                let mut looks = Vec::new();
+                // The LOD group's sets (16): look k draws set min(k, count − 1) (FUN_002A64D8).
+                for look in 0.. {
+                    let glb = self.scene_dir.join("peds").join(format!("{city}_{body}_look{look}.glb"));
+                    if !glb.exists() {
+                        break;
+                    }
+                    let mut scene = Scene::load(&glb)?;
+                    let skin = mc3_assets::skin::Skin::load(&glb)?;
+                    // `ped.shadert`'s first pass is an opaque overwrite (`cutscene::first_pass_opaque`).
+                    if scene.materials.iter().all(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).is_ok_and(|t| cutscene::first_pass_opaque(&t))) {
+                        scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
+                    }
+                    looks.push(PedBodyAsset { scene, skin, models: Vec::new() });
                 }
-                bodies.push(PedBodyAsset { scene, skin, models: Vec::new() });
+                anyhow::ensure!(!looks.is_empty(), "no looks exported for {city}_{body} (mc3de peds)");
+                bodies.push(looks);
             }
             let mut clips: [[Option<PedClip>; 2]; 2] = Default::default();
             for (g, group) in ["mped01", "fped01"].iter().enumerate() {
@@ -6170,19 +6181,21 @@ impl Game {
         }
         let camera_eye = self.camera_matrices(aspect).2;
         if let (Some(p), Some(a)) = (&self.peds, &mut self.ped_assets) {
-            let mut used = vec![0usize; a.bodies.len()];
+            let mut used: Vec<Vec<usize>> = a.bodies.iter().map(|l| vec![0; l.len()]).collect();
             for ped in p.peds.iter().filter(|q| peds::lod(camera_eye, q.position) <= 2) {
                 let group = p.pack.types.get(ped.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
                 let Some(clip) = a.clips.get(group).and_then(|g| g.get(usize::from(ped.slot == peds::IDLE))).and_then(|c| c.as_ref()) else { continue };
-                let Some(body) = a.bodies.get_mut(ped.kind) else { continue };
+                let Some(looks) = a.bodies.get_mut(ped.kind) else { continue };
+                let look = (ped.look as usize).min(looks.len() - 1);
+                let body = &mut looks[look];
                 let Some(frame) = clip.frames.get((ped.frame as usize).min(clip.frames.len().saturating_sub(1))) else { continue };
                 let mut values = frame.clone();
                 if clip.transformed && values.len() >= 3 {
                     values[0] = 0.0;
                     values[2] = 0.0;
                 }
-                let n = used[ped.kind];
-                used[ped.kind] += 1;
+                let n = used[ped.kind][look];
+                used[ped.kind][look] += 1;
                 if body.models.len() <= n {
                     body.models.push(renderer.add_model(device, queue, &body.scene));
                 }
@@ -6199,9 +6212,11 @@ impl Game {
                 }
                 renderer.set_instances(queue, id, &vec![glam::Mat4::from_translation(ped.position); body.scene.instances.len()]);
             }
-            for (k, body) in a.bodies.iter().enumerate() {
-                for &id in &body.models[used[k]..] {
-                    renderer.set_visible(id, false);
+            for (k, looks) in a.bodies.iter().enumerate() {
+                for (l, body) in looks.iter().enumerate() {
+                    for &id in &body.models[used[k][l]..] {
+                        renderer.set_visible(id, false);
+                    }
                 }
             }
         }

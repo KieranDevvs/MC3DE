@@ -981,7 +981,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Walkers stay at their spawn point and face the identity (the start's matrix): the steering that sets the
         velocity +0x120 and moves the instance by the clip's root motion (FUN_00460AF8 → FUN_00468140, X-11) is not
         ported, so a walking clip plays in place.
-      - Every pedestrian draws look 0: only look 0 is exported (`mc3de peds`). The detail level is exact: the LOD
+      - (Resolved, exact.) Looks: `mc3de peds` also exports detail level 0 in each of the 16 looks
+        (`<city>_<body>_look<k>.glb`) and the engine draws look min(look, count − 1). The detail level is exact: the LOD
         (FUN_004608C8, `peds::lod`: 0 within 14 m of the camera on x / z, 2 to 80 m, 3 beyond and not drawn, 1 never)
         reaches the LOD group as min(LOD >> 2, count − 1) = 0 for every drawn LOD, and FUN_002A7DC0 draws that level
         (else the nearest resident level below, then above), so the game draws the LOD 0 meshes, as the engine does.
@@ -2040,7 +2041,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       otherwise, from the type's animation group in root +0x88). Ported 2026-12-13 (`mc3::peds`, `mc3_assets::peds`, `load_peds`):
       the spawner on the 60 Hz step with one view zone per player, the clocks, and the skinned draw with the root
       motion cancelled (FUN_00460350), opaque (`ped.shadert`); interims in GU-118. Open: walking along the mesh (the
-      steering, X-11), the looks and LODs, and the pack's other sub-objects (+0x98, +0xE4))
+      steering, X-11), and the pack's other sub-objects (+0x98, +0xE4))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).

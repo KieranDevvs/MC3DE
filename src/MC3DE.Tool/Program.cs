@@ -463,6 +463,17 @@ peds.SetAction(r =>
                 }, name, Path.Combine(dir.FullName, name + ".glb"));
                 Console.WriteLine($"{name}: {model.VertexCount} vertices, {model.TriangleCount} triangles, {model.Batches.Count} batches, textures {string.Join(" ", body.Looks[0])}");
             }
+        // The drawn detail level is always 0 (peds.md), in each of the body's looks: look k draws material set k.
+        foreach (var body in PedModel.ReadBodies(pck))
+            for (int look = 0; look < body.Looks.Count; look++)
+            {
+                string name = $"{city}_{body.Name[3..]}_look{look}";
+                RiderGltf.Export(body.ToRiderModel(0, look, textures), offset =>
+                {
+                    var t = textures.Values.First(t => t.ObjectOffset == offset);
+                    return (t.Tex0.Width, t.Tex0.Height, MC3DE.Formats.Textures.CityTextures.DecodeRgba(pck, t));
+                }, name, Path.Combine(dir.FullName, name + ".glb"));
+            }
     }
 });
 
