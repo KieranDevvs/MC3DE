@@ -60,6 +60,14 @@ public class PackClipTests
         AssertNear(new(0.267f, 0.8797f, -0.3657f), At("wrist_r"));
         Assert.Equal(Matrix4x4.Identity, PackClip.EulerMatrix(Vector3.Zero));
 
+        // The one short clip (102 channels) leaves the last bone's channels as the previous clip set them.
+        var shortClips = packs.SelectMany(p => p.Clips).Where(c => c.Channels != 105).ToList();
+        Assert.Equal(["vp_wcc_eldiablo_r_03_impact_legflail"], shortClips.Select(c => c.Name));
+        var buffer = ducati[2].Sample(3);
+        float[] tail = buffer[102..];
+        shortClips[0].SampleInto(0, buffer);
+        Assert.Equal(tail, buffer[102..]);
+
         foreach (var clip in packs.SelectMany(p => p.Clips))
         {
             // Every track is used by exactly one channel, and all channels are root translation + 3 rotations per bone.

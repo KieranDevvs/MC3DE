@@ -93,9 +93,18 @@ public sealed record PackClip(string Name, int Offset, int Frames, int Channels,
     public float[] Sample(int frame)
     {
         var values = new float[Channels];
-        for (int c = 0; c < Channels; c++)
-            values[c] = Map[c] == 0xFF ? Base[c] : Base[c] + Scale[c] * Data[frame * Tracks + Map[c]];
+        SampleInto(frame, values);
         return values;
+    }
+
+    /// <summary>
+    /// Writes one frame into the pose's channel buffer as the game does: only this clip's channels, so a buffer longer
+    /// than the clip keeps its earlier values past it (eldiablo_r's 102-channel impact_legflail leaves toe_r as it was).
+    /// </summary>
+    public void SampleInto(int frame, float[] values)
+    {
+        for (int c = 0; c < Channels && c < values.Length; c++)
+            values[c] = Map[c] == 0xFF ? Base[c] : Base[c] + Scale[c] * Data[frame * Tracks + Map[c]];
     }
 
     /// <summary>

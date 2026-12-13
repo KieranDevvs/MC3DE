@@ -50,7 +50,8 @@ The bike packs (`vp_<bike>_g.pck`, 12 of them) carry the rider's 42 clips as sam
 addresses (file = stored − word 0 + 0x80). Clip: +0x04 u16 frames, +0x06 u16 channels, +0x08 u16 flags (bit 12: a
 curve clip, evaluated per channel by FUN_00458198; none ship), +0x18 → sampled data, +0x24 → name. Sampled data
 (FUN_004591D0, via FUN_00457BE0): u16 channels, u8 tracks, → u8 map[channels] (0xFF = constant), → f32 base[],
-→ f32 scale[], → u16 data[frames][tracks]; value = base + scale · data[frame · tracks + map]. The pack root (file
+→ f32 scale[], → u16 data[frames][tracks]; value = base + scale · data[frame · tracks + map], written for the clip's own channel count only (FUN_00457BE0
+passes −1, so the loop ends at data +0x00; eldiablo_r's 102-channel `impact_legflail` leaves the last bone as it was). The pack root (file
 0x80) +0x4C → the clip table (tag 0x7A1CD8): 17 request clips then 41 state clips (F-19, port-checklist).
 
 Posing (FUN_00458C88, fast path when the skeleton has 3 translation channels and 3 rotations on every bone): bone
