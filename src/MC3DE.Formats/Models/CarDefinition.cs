@@ -770,6 +770,21 @@ public static class CarDefinition
         ReadRegistryValue(data, "WinFresnelMax") ?? 0.9f, ReadRegistryValue(data, "WinFresnelScale") ?? 0.99f);
 
     /// <summary>
+    /// R-11: carbon fibre's base-texture scale (VU program 12, vu1.md "`carbon_fiber_dc`"): the class (0x21; constructor
+    /// FUN_003B82D0) keeps +0x30 / +0x34 = 1, or, when the instance has five arguments, its
+    /// arguments [3] and [4] parsed as floats (the packs hold 1 or 20), and its draw setup FUN_003B86D8 uploads mem 52 = (+0x30, +0x30 / 2 when
+    /// &gt; 1.1 else 0, 0, 0): pass 1's STQ is (UV · mem 52.x − mem 52.y) · Q. Value: (mem 52.x, mem 52.y) for the
+    /// shader-table entry <paramref name="index"/>, or null when it is not a carbon fibre instance.
+    /// </summary>
+    public static System.Numerics.Vector2? CarbonUvScale(byte[] data, int index)
+    {
+        if (ShaderTableObjects(data) is not { } table || index < 0 || index >= table.Objects.Count || table.Objects[index] is not int obj
+            || obj + 0x38 > data.Length || (data[obj + 4] & 0x7F) != 0x21) return null;
+        float s = BitConverter.ToSingle(data, obj + 0x30);
+        return new(s, s > 1.1f ? s * 0.5f : 0f);
+    }
+
+    /// <summary>
     /// GU-12: the `texgen reflect` of the two car shader classes that bind the paint map (`__metalflake__`,
     /// DAT_00616220) outside carpaint, both drawn by VU program 6 (`noise_cn_lighttexgen_dc`), whose batch loop
     /// 0x160..0x1AD (mem 34 bits 0x30) gives (u, v) = clip.xy × mem 53.x + the normal's clip-space xy, then the texture

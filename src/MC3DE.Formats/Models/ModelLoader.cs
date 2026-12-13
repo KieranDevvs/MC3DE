@@ -61,6 +61,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <see cref="CarDefinition.ReadWindowFresnel"/>): VU program 10's second pass lays the map over the glass
     /// (vu1.md "`specular2_dc`"). Exported as `extras.mc3.fresnel` (R-11).</summary>
     public IReadOnlyDictionary<string, Vector4> WindowFresnel { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Cars: `carbon_fiber` keys whose instances bind (`fx_carbon_fiber`, `__specular__`, `__envmap__`), with
+    /// pass 1's mem 52 UV scale and offset (<see cref="CarDefinition.CarbonUvScale"/>): VU program 12 draws the three
+    /// passes (vu1.md "`carbon_fiber_dc`"). Exported as `extras.mc3.carbon` (R-11).</summary>
+    public IReadOnlyDictionary<string, Vector2> Carbon { get; init; } = new Dictionary<string, Vector2>();
     /// <summary>Cars: per material key, the render states of its shader instances' first pass (the pack's compiled
     /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
     /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
@@ -549,6 +553,7 @@ public sealed class ModelLoader
         var slotKeys = new Dictionary<string, IReadOnlyList<string>>();
         var texgenKeys = new Dictionary<string, Vector4>();
         var windowKeys = new Dictionary<string, Vector4>();
+        var carbonKeys = new Dictionary<string, Vector2>();
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -590,6 +595,11 @@ public sealed class ModelLoader
             if (key == "none@car_window" && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count
                 && shaderBindings[mat.ShaderIndex].Bindings is { Count: 2 } wb && wb[1] == "__envmap__")
                 windowKeys[key] = CarDefinition.ReadWindowFresnel(data);
+            // Carbon fibre's three passes (`fx_carbon_fiber`, `__specular__`, `__envmap__` in every pack; R-11).
+            if (template == "carbon_fiber" && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count
+                && shaderBindings[mat.ShaderIndex].Bindings is ["fx_carbon_fiber", "__specular__", "__envmap__", ..]
+                && CarDefinition.CarbonUvScale(data, mat.ShaderIndex) is { } carbonUv)
+                carbonKeys[key] = carbonUv;
             // aa_trim draws with the registry's trim tint as `basecolor` (CarDefinition.ReadTrimTint).
             if (template == "aa_trim") (first.R, first.G, first.B, first.A) = CarDefinition.ReadTrimTint(data);
             // The chrome classes draw with their registry or own colour as `basecolor` (CarDefinition.ChromeSetup).
@@ -609,6 +619,9 @@ public sealed class ModelLoader
             {
                 // Glass instances differ by their own colour: one key per shader.
                 string keyed = glass.ContainsKey(mat.ShaderIndex) ? $"{key}@{template}#{mat.ShaderIndex}" : $"{key}@{template}";
+                // Carbon fibre instances differ by their UV scale (mem 52, R-11): one key per scale other than 1.
+                if (template == "carbon_fiber" && CarDefinition.CarbonUvScale(data, mat.ShaderIndex) is { X: not 1f } cs)
+                    keyed += $"~uv{cs.X.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
                 if (!_slotTextures.ContainsKey(keyed))
                 {
                     if (!_slotTextures.TryGetValue(key, out var tex) && load() is { } loaded) _slotTextures[key] = tex = loaded;
@@ -916,6 +929,7 @@ public sealed class ModelLoader
             Opaque = keyTemplates.Where(kv => kv.Value.All(TemplateOpaqueAnyAlpha)).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
             Texgen = texgenKeys,
             WindowFresnel = windowKeys,
+            Carbon = carbonKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
                 .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))
                     .ToDictionary(e => int.Parse(e[0]), e => (int)uint.Parse(e[1])), StringComparer.OrdinalIgnoreCase),

@@ -1012,10 +1012,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         fragment, so the frame alpha they write (`colorwrite rgba`) is not modelled (nothing reads it until R-15).
         Program 10's third pass (mem 40.x bit 1) is set up but never kicked (traced: 41.w = 2 ends at 0x436), so it is
         not drawn.
-      - Not drawn (traced so far, 2026-12-13): carbon fibre (class 0x21 FUN_003B8430 / FUN_003B86D8: binds `fx_carbon_fiber`, `__specular__`,
-        `__envmap__`; mem 52 = (+0x30, +0x30 / 2 when > 1.1 else 0, 0, 0), mem 53 = (0.8, 0.1, 0.8, 1); program 12's
-        pass section not traced) and `masked_chrome`'s pass 2 (`ps2blend Cs Cd Ad Cd` over pass 1's alpha-only write;
-        most instances list only %0, so what %1 binds when unlisted, FUN_002B0338, is not traced).
+      - Carbon fibre (vu1.md "`carbon_fiber_dc`", drawn since 2026-12-13) draws all three passes on every car, as the
+        player's car does at LOD 0 (mem 40.x = 3). Program 12 draws pass 2 only with mem 40.x bit 0 and passes 2 / 3
+        only when 40.x & 3 ≠ 0, and the class uploads no mem 40: the last writer before it is the car draw FUN_002FD818
+        (x = 3 / 2 / 0 by the car's vinyl flag +0x1221 and LOD), carpaint's setup (the same x) or the tyre class (3),
+        whichever drew last in the material order of sweep 0 and the wheels, which the port does not follow; the
+        racers at LOD 0 (x = 2) and every car at the lower levels (0) may skip them. The specular pass reads the frame
+        alpha pass 1 wrote (Ad); the port takes it from the same fragment.
+      - Not drawn (traced so far, 2026-12-13): `masked_chrome`'s pass 2 (`ps2blend Cs Cd Ad Cd` over pass 1's
+        alpha-only write; most instances list only %0, so what %1 binds when unlisted, FUN_002B0338, is not traced).
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
       states"), with these interim choices:
@@ -3152,8 +3157,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ⌊255 · F⌋ / 128 (mem 53 = (EnvScale, Min / 2, Max / 2, Scale)), normal blend; its pass 3 is never kicked. The
       export tags the window key (`extras.mc3.fresnel`, test `Window_keys_carry_the_fresnel_pass`, every car
       re-exported) and scene.wgsl (flags bit 12) folds both passes into one fragment (`envmap::window_alpha`,
-      `envmap::fold_normal`); golden sd_garage_street re-stored for the rear window's reflection. Open (GU-126 records what is traced): `masked_chrome`'s second pass, and carbon fibre's
-      passes (program 12, three passes per the template's notes), decals (`car_decal` / `__logo__` done, GU-12))
+      `envmap::fold_normal`); golden sd_garage_street re-stored for the rear window's reflection. Open (GU-126 records what is traced): `masked_chrome`'s second pass, decals (`car_decal` / `__logo__` done, GU-12). **Carbon fibre (2026-12-13):** program 12
+      traced (vu1.md "`carbon_fiber_dc`"): the texture at (UV · mem 52.x − mem 52.y) lit × 255 / 128 writing Cs and its
+      alpha (ALPHA 0x0A), `__specular__` at 0.5 · (0.2 · clip.xy + n_c.xy) + 0.5 × (90, 90, 50) / 128 added by that frame
+      alpha (ALPHA 0x58), `__envmap__` at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5 × 127 / 128 by As = texel alpha ×
+      ⌊128 · clamp(n_c.w + 1, 0.1, 0.8)⌋ / 128 (ALPHA 0x44); the export tags carbon keys with mem 52 (1 or 20 in the packs,
+      `extras.mc3.carbon`, test `Carbon_keys_carry_the_uv_scale`, every car re-exported), scene.wgsl flags bit 13
+      (`envmap::carbon_passes`, `carbon_alpha`). The carpaint doc's mem 40 bit 0 reading was inverted and is corrected
+      (pass 2 needs it set).)
 - [x] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (closed 2026-12-07: no car or traffic lamp has a cone. The glow record's cone bit (+0xA7 & 8, drawn by pass 4
       with `fx_glowcone`) is set only by FUN_00252300 from a prop light's `draw_cone` (+0x82), the prop light glows

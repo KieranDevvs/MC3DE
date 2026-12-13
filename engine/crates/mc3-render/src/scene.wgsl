@@ -128,6 +128,11 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
         let p = material.texgen;
         out.fresnel = floor(255.0 * clamp((clip_n.w + 1.0) * p.w, 0.5 * p.y, 0.5 * p.z)) / 128.0;
     }
+    // Carbon fibre (flags bit 13; VU program 12, vu1.md "carbon_fiber_dc"): F with the class's constant mem 53 =
+    // (0.8, 0.1, 0.8, 1) (FUN_003B86D8), sent by pass 3 as ftoi0(F · mem 42.w), mem 42.w = 0x80 (basecolor 0x80FFFFFF).
+    if ((material.flags & 8192u) != 0u) {
+        out.fresnel = floor(128.0 * clamp((clip_n.w + 1.0) * 1.0, 0.1, 0.8)) / 128.0;
+    }
     let n = normalize(out.normal + vec3<f32>(0.0, 1e-6, 0.0));
     var lit = camera.car_rig[6].rgb;
     for (var k = 0; k < 3; k++) {
@@ -439,6 +444,10 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // normal's clip xy, through the texture matrix (scale, slide), perspective-correct (STQ with Q = 1 / w).
         base_uv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
     }
+    // Carbon fibre's pass 1 (flags bit 13): STQ = (UV · mem 52.x − mem 52.y) · Q (program 12, 0xA2..0xBA).
+    if ((material.flags & 8192u) != 0u) {
+        base_uv = in.uv0 * material.texgen.x - material.texgen.y;
+    }
     var base_sample = gs_sample(base_tex, base_uv, in.depth);
     // The chrome classes' `__envmap__` / `__specular__` (flags bits 10 / 11, R-11), when the view drew the map.
     if ((material.flags & 1024u) != 0u && camera.time.z > 0.5) {
@@ -501,6 +510,18 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = (c1 * a1 * (1.0 - a2) + e.rgb * (127.0 / 128.0) * a2) / a;
         }
         alpha = a;
+    }
+    // Carbon fibre's passes 2 and 3 (flags bit 13; program 12 0x3F6..0x468, vu1.md "carbon_fiber_dc"), when the view
+    // drew the map, over pass 1 (ALPHA 0x0A: Cs, its alpha As = texel alpha written to the frame, `colorwrite rgba`):
+    // pass 2 `__specular__` at 0.5 · (0.2 · clip.xy + n_c.xy) + 0.5 (I = 0.2; the template's matrix, scale 0.5, slide
+    // 0.5) × (90, 90, 50) / 128, ALPHA 0x58 (Cs · Ad + Cd); pass 3 `__envmap__` at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5
+    // × 127 / 128, ALPHA 0x44 (normal) with As = texel alpha × the vertex's ⌊128 · F⌋ / 128. Each result clamped (GS).
+    if ((material.flags & 8192u) != 0u && camera.time.z > 0.5) {
+        let ad = min(base.a * material.tint.w, 255.0 / 128.0);
+        let sp = textureSampleLevel(specular_tex, env_sampler, 0.5 * (0.2 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        rgb = min(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) + sp.rgb * vec3<f32>(90.0, 90.0, 50.0) / 128.0 * ad, vec3<f32>(1.0));
+        let e = textureSampleLevel(env_tex, env_sampler, 0.5 * (0.8 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        rgb = mix(rgb, e.rgb * (127.0 / 128.0), clamp(e.a * in.fresnel, 0.0, 1.0));
     }
     if (material.kind == 4u) {
         // city_specular: pass 1 base x vertex colour at basecolor 127 (tint.rgb = 127 / 255); pass 2 the reflection

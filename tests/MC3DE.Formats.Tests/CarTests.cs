@@ -210,6 +210,34 @@ public class CarTests(ITestOutputHelper output)
         Assert.Equal(new System.Numerics.Vector4(0.2f, 0.2f, 0.9f, 0.99f), model.WindowFresnel["none@car_window"]);
     }
 
+    /// <summary>R-11: every `carbon_fiber` instance binds (`fx_carbon_fiber`, `__specular__`, `__envmap__`) and scales
+    /// its UVs by 1 or 20 (mem 52 = (s, s / 2 when s &gt; 1.1)); the keys carry it.</summary>
+    [GameFact]
+    public void Carbon_keys_carry_the_uv_scale()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var scales = new SortedSet<string>();
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            var bindings = CarDefinition.ReadShaderBindings(data) ?? [];
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                if (bindings[i].Template != "carbon_fiber") continue;
+                Assert.Equal(["fx_carbon_fiber", "__specular__", "__envmap__"], bindings[i].Bindings.Take(3));
+                scales.Add(CarDefinition.CarbonUvScale(data, i)!.Value.ToString());
+            }
+        }
+        Assert.Equal(["<1, 0>", "<20, 10>"], scales);
+        var model = loader.LoadCar("vp_350z_04.dat");
+        Assert.Contains(model.Carbon, kv => kv.Key.EndsWith("fx_carbon_fiber.tex@carbon_fiber") && kv.Value == new System.Numerics.Vector2(1, 0));
+    }
+
     /// <summary>
     /// GU-12: `aa_trim` and `carpaint_novinyl` bind only the paint map (`__metalflake__`) and draw it through VU program
     /// 6's texgen (CarDefinition.MetalflakeTexgen). Every pack keeps the class defaults: `trim_color` (1, 1, 1, 1) and

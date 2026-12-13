@@ -107,6 +107,29 @@ pub fn window_alpha(n_c_w: f32, params: [f32; 4]) -> f32 {
     (255.0 * ((n_c_w + 1.0) * params[3]).clamp(0.5 * params[1], 0.5 * params[2])).floor() / 128.0
 }
 
+/// Carbon fibre's pass-3 vertex alpha (VU program 12, vu1.md "carbon_fiber_dc"): F = clamp((n_c.w + 1) · mem 53.w,
+/// mem 53.y, mem 53.z) with the class's mem 53 = (0.8, 0.1, 0.8, 1) (FUN_003B86D8), sent as ftoi0(F · mem 42.w),
+/// mem 42.w = 0x80: in PS2 units ⌊128 · F⌋ / 128. scene.wgsl's `vs_main` computes the same.
+pub fn carbon_alpha(n_c_w: f32) -> f32 {
+    (128.0 * ((n_c_w + 1.0) * CARBON_MEM53[3]).clamp(CARBON_MEM53[1], CARBON_MEM53[2])).floor() / 128.0
+}
+
+/// Carbon fibre's mem 53 (FUN_003B86D8: 0x3F4CCCCD, 0x3DCCCCCD, 0x3F4CCCCD, 1): the pass-3 texgen scale and the
+/// Fresnel clamp's min, max and scale.
+pub const CARBON_MEM53: [f32; 4] = [0.8, 0.1, 0.8, 1.0];
+
+/// Carbon fibre's pass 2 colour (program 12 0x416..0x419: (1, 1, 1, 1) × I = 90 (x, y), 50 (z), 255 (w), `ftoi0`).
+pub const CARBON_SPECULAR_RGB: [f32; 3] = [90.0, 90.0, 50.0];
+
+/// Carbon fibre's three passes over the frame, per channel (GS colour clamp after each): pass 1 writes `c1` and its
+/// alpha `a1` (ALPHA 0x0A, `colorwrite rgba`), pass 2 adds the specular texel × (90, 90, 50) / 128 by that frame alpha
+/// (ALPHA 0x58: Cs · Ad + Cd), pass 3 lays the map's texel × 127 / 128 over it by `a3` (ALPHA 0x44).
+pub fn carbon_passes(c1: Vec3, a1: f32, specular: Vec3, env: Vec3, a3: f32) -> Vec3 {
+    let ad = a1.min(255.0 / 128.0);
+    let c = (c1.clamp(Vec3::ZERO, Vec3::ONE) + specular * Vec3::from(CARBON_SPECULAR_RGB) / 128.0 * ad).min(Vec3::ONE);
+    c + (env * (127.0 / 128.0) - c) * a3.clamp(0.0, 1.0)
+}
+
 /// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
 /// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
 /// passes this way).
@@ -131,6 +154,26 @@ mod tests {
         // Between: (0.2 + 1) · 0.99 = 1.188 → clamped to 0.45; (−0.7 + 1) · 0.99 = 0.297 → 75.
         assert_eq!(window_alpha(0.2, p), 114.0 / 128.0);
         assert_eq!(window_alpha(-0.7, p), 75.0 / 128.0);
+    }
+
+    #[test]
+    fn carbon_alpha_clamps_to_its_class_constants() {
+        assert_eq!(carbon_alpha(-1.0), 12.0 / 128.0); // 0.1 · 128 = 12.8
+        assert_eq!(carbon_alpha(1.0), 102.0 / 128.0); // 0.8 · 128 = 102.4
+        assert_eq!(carbon_alpha(-0.5), 64.0 / 128.0);
+    }
+
+    #[test]
+    fn carbon_passes_add_specular_by_the_frame_alpha_then_blend_the_map() {
+        let c1 = Vec3::new(0.1, 0.1, 0.1);
+        // No frame alpha, no Fresnel: pass 1 alone.
+        assert_eq!(carbon_passes(c1, 0.0, Vec3::ONE, Vec3::ONE, 0.0), c1);
+        // Full alpha: + (90, 90, 50) / 128 of a white specular texel.
+        let c = carbon_passes(c1, 1.0, Vec3::ONE, Vec3::ZERO, 0.0);
+        assert!((c - Vec3::new(0.1 + 90.0 / 128.0, 0.1 + 90.0 / 128.0, 0.1 + 50.0 / 128.0)).length() < 1e-6);
+        // The map over it at a3, clamped first.
+        let c = carbon_passes(Vec3::splat(2.0), 0.0, Vec3::ZERO, Vec3::ZERO, 0.5);
+        assert!((c - Vec3::splat(0.5)).length() < 1e-6);
     }
 
     #[test]

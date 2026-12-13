@@ -54,7 +54,7 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   - It then branches to 0x35B / 0x310 / 0x2C5. Those resend the batch's triangles, clipping any that cross a plane
     (`fcor` tests, the clipper routine at 0x1EA) and reusing the vertex data computed above.
   - So **the three passes share the lit colour and texture coordinates and differ only in the GS registers the EE
-    supplies** (texture, blend, test). Mem 40 bit 0 selects a two-pass variant (0x19A).
+    supplies** (texture, blend, test). Mem 40.x bit 0 selects the three-pass variant (0x19A; clear: two passes).
 - 0x127..0x170: optional fog. When mem 40.z bit 0 / vi4 bit 3 is set, the per-vertex fog is (w − mem 32.x) ×
   32.y, clamped to [32.z, 32.w], and written into the vertices' w (`ftoi4`).
 - **EE side: the carpaint shader class** (shader type 4, vtable 0x62E968, fixed up by `Shader_FixupLayered`).
@@ -68,7 +68,10 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     one set per pass. So **pass n uses texture n of the shader**; only the texture changes.
   - Parameters → **mem 53** (0x6C014035): (EnvScale, FresnelMin, FresnelMax, FresnelScale) from the instance's
     parameter array.
-  - Flags → mem 40 (DAT_0061632C, DAT_00616313).
+  - Flags → mem 40 = (DAT_0061632C, 0, 0, DAT_00616313). The car draw FUN_002FD818 (0x2FE3BC, again at 0x2FEBEC)
+    uploads mem 40 = (x, …) and keeps x in DAT_0061632C: x = 3 at the car's LOD 0 when its +0x304 object's +0x1221 is
+    set (the vinyl texture exists: FUN_002C55A0's fifth argument, 1 from the player's vehicle setups FUN_0050B708 /
+    FUN_0050B920, 0 from the racers' FUN_00416250 unless a cop), 2 at LOD 0 otherwise, 0 at the lower levels.
   - Eight quads at 0x6BEB80 → mem 43..50: the batch clip planes used at 0x4C.
 - Rereading the per-vertex loop with these names:
   - The reflection coordinates are scaled by `CarPaintEnvScale` (mem 53.x).
@@ -105,7 +108,8 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
 - **Per-pass vertex data** (unclipped path 0x3E7..0x48F; the clipped path follows the same states):
   1. Pass 1 (texture 0 = input `color`): the lit colour (lights × mem 42), the reflection UVs scaled by
      `CarPaintEnvScale`.
-  2. Pass 2 (texture 1 = `lightMap`): only when mem 40.x bit 0 is clear (otherwise two passes). The output UVs are
+  2. Pass 2 (texture 1 = `lightMap`): only when mem 40.x bit 0 is set (0x41E: `ibne` skips to 0x44F when it is
+     clear; corrected 2026-12-13, R-11), i.e. on a car with its vinyl texture. The output UVs are
      replaced by the vertex's own model UVs (input +128 .xy).
   3. Pass 3 (texture 2 = `envMap`): colour = (1, 1, 1, a) × mem 42 (the material colour), with
      a = vertex +44.w × +44.z, the Fresnel term written by the per-vertex loop times the per-batch factor from
@@ -247,6 +251,37 @@ the exporter's `CityPass.SkyReflect`), the backdrop; carpaint's pass 3 and the c
   ⌊255 · F⌋ / 128, F in [0.1, 0.45] with the defaults, over pass 1. Ported: scene.wgsl flags bit 12 folds the two
   normal blends into one fragment (`envmap::fold_normal`, `envmap::window_alpha`); the export tags the window key with
   `extras.mc3.fresnel` (`CarDefinition.ReadWindowFresnel`).
+
+## `carbon_fiber_dc` (program 12): carbon fibre's three passes (traced 2026-12-13, R-11)
+
+- **Vertex loop** (0x89..0xED; morph and rig colour as program 13): STQ = (+44.xy `itof12` × mem 52.x − mem 52.y) × Q
+  (0xA6 / 0xAA / 0xB6 / 0xBA; Q from the texture matrix's z row), the colour the rig × mem 42; two texgen sets, each
+  through the texture matrix (mem 16..18) and × Q: set A = 0.2 · clip.xy + n_c.xy (`mulai` I = 0.2) at +128.xy, set
+  B = mem 53.x · clip.xy + n_c.xy at +128.zw; F = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) at +44.w.
+- **EE side** (class 0x21; constructor FUN_003B82D0 binds `fx_carbon_fiber`, `__specular__`, `__envmap__` and keeps
+  +0x30 / +0x34 = 1, or arguments [3] / [4] of a five-argument instance: the packs hold 1 or 20; draw FUN_003B8430,
+  setup vt+0x3C FUN_003B86D8): basecolor 0x80FFFFFF; per texture five A+D quads TEX0_1, TEX1_1, CLAMP_1, MIPTBP1_1 and
+  **ALPHA_1** (0x42) = 0x0A, 0x58, 0x44 for textures 0, 1, 2, 15 quads at mem 768..782 (`UNPACK` 0x6C0F4300); mem 52 =
+  (+0x30, +0x30 / 2 when > 1.1 else 0, 0, 0) and mem 53 = (0.8, 0.1, 0.8, 1) (`UNPACK` 0x6C024034). The draw saves
+  the state block and the ALPHA copies around the template's draw and restores them, then resets the texture matrix
+  (FUN_002AE128(0, 0)). The template (`carbon_fiber.shadert`): one pass, `texcombine modulate2x`, `ps2blend 0 0 As Cs
+  0`, `alphafunc always`, `colorwrite rgba`, scales / slides 0.5 (the matrix s = 0.5 u + 0.5).
+- **Passes** (state mem 41.w; unclipped 0x3BB, the clipped paths 0x32F / 0x2E4 / 0x299 send the same packets, and
+  unlike program 10's third pass this one is kicked at 0x469):
+  1. TEXFLUSH + 768..772 (`fx_carbon_fiber`, ALPHA 0x0A: (0 − 0)·As + Cs = Cs), the batch as written.
+  2. mem 40.x bit 0: TEXFLUSH + 773..777 (`__specular__`, ALPHA 0x58: Cs · Ad + Cd), the batch rewritten (0x416..0x423)
+     with STQ.xy = set A and RGBAQ = (90, 90, 50, 255).
+  3. TEXFLUSH + 778..782 (`__envmap__`, ALPHA 0x44: (Cs − Cd)·As + Cd), the batch rewritten (0x44B..0x465) with STQ.xy
+     = set B and RGBAQ = (127, 127, 127, ftoi0(F · mem 42.w)).
+
+  The class uploads no mem 40, so the passes follow the last writer: the car draw's x (3 / 2 / 0, program 13 above:
+  carpaint's setup re-uploads it), or the tyre class (`tire.shadert`, vtable 0x62E9C0, setup FUN_003BEAF0 / draw
+  FUN_003BF000: (3, 0, 0, 0)); x = 3 (the player's car at LOD 0) draws all three, 2 passes 1 and 3, 0 pass 1 alone.
+  So carbon fibre is the texture lit (× 255 / 128, writing its alpha to the frame), plus the reduced map × (90, 90, 50)
+  / 128 by that alpha (the texture's alpha is the weave's gloss mask: 0 .. 0x42), then the map at 0.8 · clip.xy + n_c.xy
+  over it with As = texel alpha × ⌊128 · F⌋ / 128, F in [0.1, 0.8]. Ported: scene.wgsl flags bit 13 (`envmap::
+  carbon_passes`, `envmap::carbon_alpha`); the export tags carbon keys with mem 52 (`extras.mc3.carbon`,
+  `CarDefinition.CarbonUvScale`, one key per scale).
 
 ## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
 

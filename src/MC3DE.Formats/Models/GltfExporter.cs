@@ -170,6 +170,9 @@ public static class GltfExporter
             // `car_window`'s second pass: the environment map through program 10's texgen (CarDefinition.ReadWindowFresnel).
             if (key is not null && model.WindowFresnel.TryGetValue(key, out var wf) && mat["extras"]?["mc3"] is JsonObject wfMc3)
                 wfMc3["fresnel"] = new JsonArray(wf.X, wf.Y, wf.Z, wf.W);
+            // Carbon fibre's passes 2 and 3 over its texture at pass 1's UV scale (CarDefinition.CarbonUvScale).
+            if (key is not null && model.Carbon.TryGetValue(key, out var cuv) && mat["extras"]?["mc3"] is JsonObject cfMc3)
+                cfMc3["carbon"] = new JsonArray(cuv.X, cuv.Y);
             // `ambient_body` (shader class 0x2E): the engine sets the base colour per instance (the traffic paint).
             if (key is not null && model.BaseColor.Contains(key))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "basecolor" } };
