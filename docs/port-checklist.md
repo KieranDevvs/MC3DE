@@ -1624,7 +1624,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       shared reference count's add 0x5E82D8 and release 0x4260C8, resolved 2026-12-13; the in-fluid recovery's DAT_00619958 vt+0x0C(1)
       is FUN_001A5278, which queues app state 1 in the manager's 10-entry request ring (+0x0C.., head +0x2C, count
       +0x30; not while state 8 is queued), whose enter FUN_001A56D0 selects the race step (FUN_001A71C8) and sets +4 =
-      1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (needs R-11), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
+      1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (needs R-11), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (2026-12-13: it needs a blast, argument 7, and blasts come only from the
+      Pulse powerup's pool FUN_002BF9F0, itself open under the powerups item with the solver's use of a force contact;
+      so it waits for Pulse) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
       hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per
       car model); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
