@@ -995,8 +995,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         (another cutout reference, culled blends, AFAIL FB_ONLY, `add` / `sub` sets) keep the model's default pass
         (normal blend, alpha test GREATER 0x37).
       - Frame alpha (`colorwrite` a, AFAIL FB_ONLY's alpha write) is not modelled; nothing reads it until R-15.
-      - Order: the new passes draw where the models' default pass is (after the city opaque slot), not in the game's
-        pass 0x20 after the city's additive (4) and decal (8) passes. Within a step a model's materials draw in its
+      - Order: the traffic (slot 5) and trains (slot 6) draw in the game's pass 0x20, after the city's additive and
+        decal slots and before the blend slot (`Renderer::set_pass_0x20`); the flagless props (slot 4, also pass
+        0x20) still draw before the city's additive slot with the flagged props, and the cars (renderer slot 10,
+        mask 0x594: passes 4, 0x10, …) with the other models after the opaque slot. Within a step a model's materials draw in its
         primitive order (mesh, then material), with instances of one mesh batched together rather than in the city
         draw lists' object order.
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps
@@ -3047,8 +3049,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FB_ONLY fail) and TypeOpaque; the renderer draws a step's passes as one group in each model's primitive order,
       so these materials, and the city's class-2 template materials, draw among their model's / slot's other meshes;
       city_window_cutout gets its own blend-slot and decal-slot passes (the decal slot's ABE 0: Cs); template 8 and the
-      sky slot are exact as the slot. Interims GU-125. Open: the fx models' draws, the skid trails above, and the pass
-      0x20 order)
+      sky slot are exact as the slot. The traffic and trains draw in pass 0x20 (slots 5, 6) after the city's
+      additive and decal slots. Interims GU-125. Open: the fx models' draws and the skid trails above)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
       GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported

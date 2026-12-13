@@ -4114,7 +4114,10 @@ impl Game {
     fn upload_trains(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
         if let Some(t) = &mut self.trains {
             for m in &mut t.models {
-                m.id = Some(renderer.add_model(device, queue, &m.scene));
+                let id = renderer.add_model(device, queue, &m.scene);
+                // The trains' renderer: slot 6 (FUN_0022FF80), mask 0x20.
+                renderer.set_pass_0x20(id, Some(6));
+                m.id = Some(id);
             }
         }
     }
@@ -4122,7 +4125,10 @@ impl Game {
     fn upload_traffic(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
         if let Some(t) = &mut self.traffic {
             for m in &mut t.models {
-                m.id = Some(renderer.add_model(device, queue, &m.scene));
+                let id = renderer.add_model(device, queue, &m.scene);
+                // The traffic renderer: slot 5 (pack root +0x120), cars drawn in pass 0x20.
+                renderer.set_pass_0x20(id, Some(5));
+                m.id = Some(id);
                 log::debug!("traffic model {} uploaded: {} instances", m.name, m.scene.instances.len());
             }
         }

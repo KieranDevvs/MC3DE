@@ -220,6 +220,9 @@ struct GpuModel {
     overlay: bool,
     /// Stealth's cloak (car +0x281): every batch is drawn through `Pipelines::cloak` over a copy of the view.
     cloak: bool,
+    /// Drawn in the game's pass 0x20 at this renderer slot (the traffic 5, the trains 6), after the city's additive
+    /// and decal slots, instead of with the other non-city models.
+    pass_0x20: Option<u8>,
     /// Per view (the index in `render_views`): which buffer slots are drawn (R-06: the city's visibility lists); None
     /// or a missing view = every slot.
     masks: Vec<Option<Vec<bool>>>,
@@ -1009,6 +1012,7 @@ impl Renderer {
             dent: None,
             overlay: false,
             cloak: false,
+            pass_0x20: None,
             masks: Vec::new(),
         });
         ModelId(self.models.len() - 1)
@@ -1117,6 +1121,11 @@ impl Renderer {
     /// Moves `model` to the overlay pass (drawn with `Frame::overlay_view_proj` over the finished scene).
     pub fn set_overlay(&mut self, model: ModelId, on: bool) {
         self.models[model.0].overlay = on;
+    }
+
+    /// Draws `model` in the game's pass 0x20 at renderer slot `slot` (`GpuModel::pass_0x20`): lower slots first.
+    pub fn set_pass_0x20(&mut self, model: ModelId, slot: Option<u8>) {
+        self.models[model.0].pass_0x20 = slot;
     }
 
     /// Draws `model` cloaked (Stealth, car +0x281): after the non-city models, the view is copied into a 256 × 256
@@ -1361,20 +1370,7 @@ impl Renderer {
         fn one<'p>(pass: Pass, pipelines: &[&'p wgpu::RenderPipeline]) -> Vec<(Pass, Vec<&'p wgpu::RenderPipeline>)> {
             vec![(pass, pipelines.to_vec())]
         }
-        let steps: Vec<Vec<(Pass, Vec<&wgpu::RenderPipeline>)>> = vec![
-            one(Pass::Sky, &[&p.sky]),
-            // The city's opaque slot: class-2 template materials and city_window_cutout among the slot's meshes.
-            vec![
-                (Pass::Opaque, vec![&p.opaque]),
-                (Pass::TemplateOpaque, vec![&p.template_blend_z]),
-                (Pass::TemplateCutout, vec![&p.cutout_pass, &p.cutout_fail]),
-            ],
-            one(Pass::BaseColor, &[&p.base_color]),
-            // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
-            one(Pass::Water, &[&p.prop_default]),
-            one(Pass::Train, &[&p.train_pass]),
-            // The non-city models' materials: the default pass and the `.type` / car materials by their resolved
-            // states (mc3_assets::gs), in model order.
+        let models_group = || -> Vec<(Pass, Vec<&wgpu::RenderPipeline>)> {
             vec![
                 (Pass::Default, vec![&p.blend_pass]),
                 (Pass::TypeOpaque, vec![&p.opaque]),
@@ -1386,7 +1382,22 @@ impl Renderer {
                 (Pass::TypeCutoutDepth, vec![&p.type_cutout_culled, &p.type_cutout_depth]),
                 (Pass::TypeSource, vec![&p.type_source]),
                 (Pass::TypeBlendGequal, vec![&p.type_gequal_pass, &p.type_gequal_fail]),
+            ]
+        };
+        let steps: Vec<Vec<(Pass, Vec<&wgpu::RenderPipeline>)>> = vec![
+            one(Pass::Sky, &[&p.sky]),
+            // The city's opaque slot: class-2 template materials and city_window_cutout among the slot's meshes.
+            vec![
+                (Pass::Opaque, vec![&p.opaque]),
+                (Pass::TemplateOpaque, vec![&p.template_blend_z]),
+                (Pass::TemplateCutout, vec![&p.cutout_pass, &p.cutout_fail]),
             ],
+            one(Pass::BaseColor, &[&p.base_color]),
+            // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
+            one(Pass::Water, &[&p.prop_default]),
+            // The non-city models' materials: the default pass and the `.type` / car materials by their resolved
+            // states (mc3_assets::gs), in model order.
+            models_group(),
             // Game pass 0x20 (flagless props) before 0x40 (props with `alpha`).
             one(Pass::PropDefault, &[&p.prop_default]),
             one(Pass::Prop, &[&p.prop_pass]),
@@ -1404,6 +1415,8 @@ impl Renderer {
                 (Pass::TemplateDecalBlend, vec![&p.template_blend_z]),
                 (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),
             ],
+            // Pass 0x20 (FUN_0024A810's order: slot 5 the traffic, slot 6 the trains), before 0x40.
+            [models_group(), one(Pass::Train, &[&p.train_pass])].concat(),
             vec![
                 (Pass::Blend, vec![&p.city_blend_pass, &p.city_blend_fail]),
                 (Pass::TemplateBlend, vec![&p.template_blend_z, &p.template_fail]),
@@ -1428,7 +1441,11 @@ impl Renderer {
         let draw_steps = |pass: &mut wgpu::RenderPass<'_>, steps: &[Vec<(Pass, Vec<&wgpu::RenderPipeline>)>], drawn: &mut usize| {
             let mut current: Option<*const wgpu::RenderPipeline> = None;
             for group in steps {
-                for model in self.models.iter().filter(|m| m.visible && !m.overlay && !m.cloak) {
+                // The pass-0x20 group is the one holding Pass::Train; its models draw only there.
+                let late = group.iter().any(|g| g.0 == Pass::Train);
+                let mut models: Vec<&GpuModel> = self.models.iter().filter(|m| m.visible && !m.overlay && !m.cloak && m.pass_0x20.is_some() == late).collect();
+                models.sort_by_key(|m| m.pass_0x20);
+                for model in models {
                     // R-06: the view's draw mask (the city's visibility lists).
                     let mask = model.masks.get(view).and_then(|m| m.as_deref());
                     let on = |slot: u32| mask.is_none_or(|m| m[slot as usize]);

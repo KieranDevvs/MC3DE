@@ -132,6 +132,9 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   `black_matte`, `chrome`, `carbon_fiber` (`ps2blend 0 0 As Cs`, ALWAYS) write Cs; `car_window`, `car_decal`,
   `emissive_*` blend every texel with depth; `licenseplate` blends and drops As = 0. Multi-pass templates
   (`colored_glass`, `masked_chrome`, `default_shiny`, …) keep the model's default pass.
+- **Pass 0x20**: the traffic (slot 5) and the trains (slot 6) draw in the scene loop's pass 0x20, after the city's
+  additive (4) and decal (8) slots and before its blend slot (0x40); the engine draws those models there
+  (`Renderer::set_pass_0x20`, lower slot first).
 - **Order**: each material draws where its model draws it, among the model's other materials (the renderer's pass
   groups: a model's batches of every pass of the group in primitive order, each with its own pipeline), not in a
   separate pass after them.
