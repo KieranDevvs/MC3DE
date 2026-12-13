@@ -38,7 +38,7 @@ pub const MADE_RANGE2: f32 = 784.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Player {
     pub pos: Vec3,
-    /// Car +0x15C bit 1 (held).
+    /// Car +0x15C bit 1: the wreck mode (FUN_002DD890(car, 2) from the damage response FUN_002D49D8, its only setter).
     pub held: bool,
     /// Racer +0x5D (won) or +0x98 (finished).
     pub done: bool,

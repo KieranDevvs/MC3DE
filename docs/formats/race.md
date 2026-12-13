@@ -775,7 +775,8 @@ else 0, path +0x118 = 0, both behaviours reset. The update FUN_003FDDD8 (every f
 - The sweep +0x250 turns about the car (FUN_0040FC50: radii 40 m and rate 3 rad/s, set by the path's vt+0xC
   FUN_003FDCE8, which the racer set-up FUN_00402700 calls at 0x402BC8). The contact time +0x270 −= the step (≥ 0);
   a cop car inside the sweep's sight (FUN_0040FE70 over the cop list DAT_007141E8, count DAT_00618B50) sets 5 s.
-- State 0 (no target): for each local player whose car is not held (+0x15C bit 1), while the cruise holds no chase
+- State 0 (no target): for each local player whose car is not wrecked (+0x15C bit 1, set only by the damage
+  response FUN_002D49D8 through FUN_002DD890(car, 2)), while the cruise holds no chase
   (FUN_003E97A0 = 0) and the player's racer has neither won (+0x5D) nor finished (+0x98): within 50 m in xz
   (DAT_00618B14) and 5 m in y (DAT_00618B18), with the car's headlights held (+0x13E) or +0x274, and the latch set:
   the latch is cleared and FUN_002DF9A0 re-applies the car's locks; unless the contact time runs, the player

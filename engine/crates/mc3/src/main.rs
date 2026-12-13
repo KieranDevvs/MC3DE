@@ -4665,11 +4665,12 @@ impl Game {
             let view = |a: &cop::CopAi, c: &Car| cop::CopView { state: a.state, target: a.target, running: free(c) };
             let mut cop_views: Vec<cop::CopView> = self.opponents.iter().filter_map(|o| o.cop_ai.as_ref().map(|a| view(a, &o.car))).collect();
             let mut cop_index = 0;
-            // The hookman cars' update (path vt+0x44 FUN_003FDDD8) sees the player (car +0x15C held as any car mode,
-            // +0x13E the headlights as the light update writes them) and FUN_003E97A0, kept current as each car updates.
+            // The hookman cars' update (path vt+0x44 FUN_003FDDD8) sees the player (car +0x15C bit 1: the wreck, the
+            // one FUN_002DD890(car, 2), from FUN_002D49D8; +0x13E the headlights as the light update writes them) and
+            // FUN_003E97A0, kept current as each car updates.
             let hook_player = hookman::Player {
                 pos: player_pos,
-                held: !free(car),
+                held: car.wreck.is_some(),
                 done: self.player_won,
                 headlights: controls.headlights && car.finish_steer.is_none() && car.wreck.is_none(),
             };
