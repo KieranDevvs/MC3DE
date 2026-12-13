@@ -780,6 +780,57 @@ public static class CarDefinition
     };
 
     /// <summary>
+    /// R-11: the chrome classes that bind the environment map (`__envmap__`) or its reduced copy (`__specular__`) through
+    /// VU program 6's texgen (vu1.md "Program 6's batch entry"). Each class's instance setup (vt+0x3C) re-uploads the rig
+    /// ambient as amb + (1 − amb) · lift (FUN_002AE1D0), mem 53 = (x, 1, 1, 1) (`UNPACK` 0x6C014035) and `basecolor` =
+    /// (r, g, b) × 255 with alpha 0x80; its draw (vt+0x28) restores the ambient and basecolor 0x80FFFFFF after the
+    /// template's passes. (r, g, b, lift) come from the car's registry (class defaults registered by the constructor,
+    /// vt+0x24) unless the instance carries its own four template arguments (instance +0x30..+0x3C, flag byte):
+    /// <list type="bullet">
+    /// <item>`chrome` (class 0x10, vtable 0x62F310; constructor FUN_003BBFA8, setup FUN_003BC230): mem 53.x 0.8;
+    /// `chrome_color_r..a` (defaults 1); own arguments when +0x54; with the single argument `headlight` (+0x55) the
+    /// lift is the registry's `headlights_on` (default 0, FUN_003C2168) and the colour moves toward the headlight
+    /// colour DAT_006D4C60 by it (at 0: the instance's own colour).</item>
+    /// <item>`aa_chrome` (class 0x29, vtable 0x62F1B0; FUN_003BB9D0, draw FUN_003BBB88): mem 53.x 0.2;
+    /// `chrome_color_r..a`; no own arguments.</item>
+    /// <item>`exhaust_chrome` (class 0x11, vtable 0x62F2B8; FUN_003BC670, setup FUN_003BC898 → FUN_003B6088): mem 53.x
+    /// 0.8; `side_exhaust_chrome_color_r..a` (defaults 0, 1, 0, 1); own arguments when +0x50.</item>
+    /// <item>`masked_chrome` (class 0x12, vtable 0x62F260; FUN_003BCBE8, setup FUN_003BCE08): mem 53.x 0.8;
+    /// `chrome_color_r..a`; own arguments (five or more) when +0x40.</item>
+    /// </list>
+    /// The template's texture matrix is scale 0.5, slide 0.5 for all four. Value: (texgen (mem 53.x, scale, slide,
+    /// lift), basecolor bytes) for the shader-table entry <paramref name="index"/>, or null for other templates.
+    /// </summary>
+    public static (System.Numerics.Vector4 Texgen, (int R, int G, int B, int A) Color)? ChromeSetup(byte[] data, string template, int index)
+    {
+        (float X, string Prefix, float[] Defaults, int? OwnFlag)? cls = template switch
+        {
+            "chrome" => (0.8f, "chrome_color_", [1f, 1f, 1f, 1f], 0x54),
+            "aa_chrome" => (0.2f, "chrome_color_", [1f, 1f, 1f, 1f], null),
+            "exhaust_chrome" => (0.8f, "side_exhaust_chrome_color_", [0f, 1f, 0f, 1f], 0x50),
+            "masked_chrome" => (0.8f, "chrome_color_", [1f, 1f, 1f, 1f], 0x40),
+            _ => null,
+        };
+        if (cls is not { } c) return null;
+        string[] comp = ["r", "g", "b", "a"];
+        float[] v = Enumerable.Range(0, 4).Select(i => ReadRegistryValue(data, c.Prefix + comp[i]) ?? c.Defaults[i]).ToArray();
+        if (c.OwnFlag is int flag && ShaderTableObjects(data) is { } table && index >= 0 && index < table.Objects.Count && table.Objects[index] is int obj
+            && obj + 0x58 <= data.Length && data[obj + flag] != 0)
+        {
+            v = Enumerable.Range(0, 4).Select(i => BitConverter.ToSingle(data, obj + 0x30 + 4 * i)).ToArray();
+            // `chrome headlight`: the lift is `headlights_on` and the colour moves toward DAT_006D4C60 by it.
+            if (template == "chrome" && data[obj + 0x55] != 0)
+            {
+                float on = ReadRegistryValue(data, "headlights_on") ?? 0f;
+                if (on != 0f) throw new InvalidDataException("chrome headlight: headlights_on is not 0 in the pack");
+                v[3] = on;
+            }
+        }
+        int B(float f) => (int)(f * 255f) & 0xFF;
+        return (new System.Numerics.Vector4(c.X, 0.5f, 0.5f, v[3]), (B(v[0]), B(v[1]), B(v[2]), 255));
+    }
+
+    /// <summary>
     /// `aa_trim`'s `basecolor`: its draw setup FUN_003BB620 writes the registry's `trim_color_r..b` (class defaults 1,
     /// FUN_003BB414) as (int)(f · 255) with alpha 0x80, in place of a template basecolor.
     /// </summary>

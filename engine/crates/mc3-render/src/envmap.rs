@@ -9,6 +9,8 @@ use glam::{Mat4, Vec3, Vec4};
 
 /// The target's size (FUN_00561540: +0x20 / +0x24).
 pub const SIZE: u32 = 256;
+/// `__specular__`'s side (FUN_003B5214: DAT_0061894C / DAT_00618950 = 0x40).
+pub const SPECULAR_SIZE: u32 = 64;
 
 /// FUN_00561540: the camera's FOV +0x40, 100° in the garage (DAT_00619B00 = 5), else 140°.
 pub const FOV_GARAGE: f32 = 100.0;

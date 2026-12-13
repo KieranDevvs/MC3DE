@@ -253,12 +253,27 @@ uploads (`UNPACK` 0x6C014035):
 | Class | Draw setup | mem 53 | Template texture matrix | Colour |
 |---|---|---|---|---|
 | `aa_trim` (0x28, vtable 0x62F1F4) | FUN_003BB620 | (0.439, 1, 1, 1) (FUN_003B5FF0) | scale 1, slide 0.5 | basecolor = `trim_color_r..b` × 255 (alpha 0x80); the ambient re-uploaded as amb + (1 − amb) × `trim_color_a` (FUN_002AE1D0) |
-| `aa_chrome` (0x29, vtable 0x62F19C) | FUN_003BBB88 | (0.2, 1, 1, 1) | (template) | basecolor = `chrome_color_r..b`, the same ambient lift by `chrome_color_a` |
+| `aa_chrome` (0x29, vtable 0x62F1B0) | FUN_003BBB88 | (0.2, 1, 1, 1) | scale 0.5, slide 0.5 | basecolor = `chrome_color_r..b`, the same ambient lift by `chrome_color_a` |
+| `chrome` (0x10, vtable 0x62F310) | FUN_003BC570 → vt+0x3C FUN_003BC230 | (0.8, 1, 1, 1) | scale 0.5, slide 0.5 | basecolor = `chrome_color_r..b` (defaults 1), lift `chrome_color_a` (1); an instance with four arguments (+0x54) its own (r, g, b, lift); `chrome headlight` (+0x55): lift = `headlights_on` (default 0, FUN_003C2168), colour moved toward DAT_006D4C60 by it |
+| `exhaust_chrome` (0x11, vtable 0x62F2B8) | FUN_003BCAE8 → FUN_003BC898 (mem 53 by FUN_003B6088) | (0.8, 1, 1, 1) | scale 0.5, slide 0.5 | basecolor = `side_exhaust_chrome_color_r..b` (defaults 0, 1, 0), lift `_a` (1); own arguments when +0x50 |
+| `masked_chrome` (0x12, vtable 0x62F260) | FUN_003BD0C8 → FUN_003BCE08 | (0.8, 1, 1, 1) | pass 2: scale 0.5, slide 0.5 | basecolor = `chrome_color_r..b`, lift `chrome_color_a`; own arguments (six or more) when +0x40 |
 | `carpaint_novinyl` (0x3E, vtable 0x62E8FC) | FUN_003B6FF0 | the registry's (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale), defaults (0, 0.2, 0.9, 0.99) (FUN_003B6EA8) | scale 0.5, slide 0.5 | template basecolor 255 |
 
 Every car pack keeps the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale` 0), so `aa_trim` is the paint map ×
 255 / 128 unlit (the lift makes the rig 1) at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first
 pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
+
+The chrome classes (R-11, traced 2026-12-13; the template factory FUN_003B3A10.. maps each `.shadert` name to its
+class vtable): each class draw restores the ambient (FUN_002AE1D0 with the saved +0x44) and basecolor 0x80FFFFFF
+after the template's passes, and first calls FUN_003B5F50(DAT_00618988, texture), which sets the bound textures' +0x10
+(a LOD value from the camera FOV; no effect on the map, which has one level). `chrome` / `aa_chrome` /
+`exhaust_chrome` bind `__envmap__` or `__specular__` as %0; the packs register every chrome class's registry default,
+and every `chrome headlight` pack has `headlights_on` 0. `__specular__` (FUN_003B5214: `specular`, 64 × 64, 32-bit,
+the texture manager's create FUN_002B9CC8 as the map) is redrawn in pass 0x100 (FUN_00562D60 → FUN_003B53A8, after the
+map's pass-8 rebuild): the orthographic camera (−1..1, view negated), FBMSK(1, 1), preset 0xE (overwrite), the map
+as a sprite FUN_0052AFB0(0, 0, 64, 64, 0, 0, 256, 256) with RGBAQ 0x80FFFFFF halved in RGB (0x7F): the map reduced,
+× 127 / 128 in RGB. Ported (`CarDefinition.ChromeSetup`, `extras.mc3.texgen`, the engine's flags bits 10 / 11 and
+`Renderer::draw_env_map`'s second pass).
 
 ## `distort_dc` (program 16, `distort.shadert`: Stealth's cloaked car body; traced 2026-12-08)
 

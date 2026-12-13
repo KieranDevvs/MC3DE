@@ -582,6 +582,10 @@ public sealed class ModelLoader
             if (key == "none@car_window") (first.R, first.G, first.B, first.A) = windowTint;
             // aa_trim draws with the registry's trim tint as `basecolor` (CarDefinition.ReadTrimTint).
             if (template == "aa_trim") (first.R, first.G, first.B, first.A) = CarDefinition.ReadTrimTint(data);
+            // The chrome classes draw with their registry or own colour as `basecolor` (CarDefinition.ChromeSetup).
+            if (key.StartsWith("colour:", StringComparison.Ordinal) && CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) is { } chromeSetup
+                && slotKeys.TryGetValue(key, out var chromeSlots) && chromeSlots[0] is "__envmap__" or "__specular__")
+                (first.R, first.G, first.B, first.A) = chromeSetup.Color;
             set.Add(first);
             return key;
         }
@@ -603,28 +607,38 @@ public sealed class ModelLoader
                 }
                 return keyed;
             }
-            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } texName
+            // The chrome classes draw only texture %0 (their templates' single pass): an instance whose %0 is the
+            // environment map or its copy samples that, whatever else its list names (R-11).
+            bool envChrome = template is "chrome" or "aa_chrome" or "exhaust_chrome" && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count
+                && shaderBindings[mat.ShaderIndex].Bindings is { Count: > 0 } envNames && envNames[0] is "__envmap__" or "__specular__";
+            if (!envChrome && shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } texName
                 && ResolveTexture("vehicle/shared_texture/", texName + ".tex") is { } texPath
                 && PerTemplate(texPath, () => LoadTexture(texPath)) is { } sharedKey)
                 return sharedKey;
             // `none`: the library's texture of that name, built by FUN_002B7038 as an 8 × 8 PSMT4 image whose 16
             // palette entries are (255, 255, 255, 0x80): opaque white. Bound for the rig-lit templates only (the base
             // renderers' lighting is not ported, R-13), so the colour is the rig × the pass's basecolor.
-            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is "none"
+            if (!envChrome && shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is "none"
                 && RigPrograms.Contains(TemplateFirstPass(template).Program ?? ""))
                 return PerTemplate("none", () => new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [255, 255, 255, 255] });
-            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } own
+            if (!envChrome && shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } own
                 && (own is not ("window" or "noalpha") || glass.ContainsKey(mat.ShaderIndex)) && packTextures.TryGetValue(own, out var pt))
                 return PerTemplate($"{definition.Name}#{own}", () => new Texture { Width = pt.Tex0.Width, Height = pt.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, pt) });
             var c = CarDefinition.PreviewColour(template);
             string key = $"colour:{template}";
             // Only runtime slots bound (not carpaint, whose passes the engine draws): one key per slot list.
             if (template != "carpaint" && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count
-                && shaderBindings[mat.ShaderIndex].Bindings is { Count: > 0 } slotNames && slotNames.All(n => n.StartsWith("__", StringComparison.Ordinal)))
+                && shaderBindings[mat.ShaderIndex].Bindings is { Count: > 0 } slotNames && (envChrome || slotNames.All(n => n.StartsWith("__", StringComparison.Ordinal))))
             {
                 key = $"colour:{template}#{string.Join('+', slotNames)}";
+                // The chrome classes (`__envmap__` / `__specular__` through program 6's texgen, R-11): one key per
+                // instance setup that differs from the registry's (an instance's own arguments).
+                var chrome = slotNames[0] is "__envmap__" or "__specular__" ? CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) : null;
+                if (chrome is { } inst && CarDefinition.ChromeSetup(data, template, -1) is { } reg && inst != reg)
+                    key += $"~{inst.Color.R},{inst.Color.G},{inst.Color.B},{inst.Texgen.W.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
                 slotKeys[key] = slotNames;
                 if (slotNames[0] == "__metalflake__" && CarDefinition.MetalflakeTexgen(data, template) is { } tg) texgenKeys[key] = tg;
+                if (chrome is { } ct) texgenKeys[key] = ct.Texgen;
             }
             if (!_slotTextures.ContainsKey(key))
                 _slotTextures[key] = new Texture

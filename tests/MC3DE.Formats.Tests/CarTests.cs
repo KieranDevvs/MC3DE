@@ -146,6 +146,42 @@ public class CarTests(ITestOutputHelper output)
         Assert.Equal((5, 5, 5, 100, 0), glass[23]);
     }
 
+    /// <summary>R-11: the chrome classes' texgen and colour (CarDefinition.ChromeSetup): mem 53.x 0.8 (`chrome`,
+    /// `exhaust_chrome`, `masked_chrome`) or 0.2 (`aa_chrome`), texture matrix 0.5 / 0.5, the registry's or the
+    /// instance's own colour and ambient lift; `chrome headlight` has lift `headlights_on` (0 in every pack).</summary>
+    [GameFact]
+    public void Chrome_slots_carry_their_texgen()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var seen = new SortedSet<string>();
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            var bindings = CarDefinition.ReadShaderBindings(data) ?? [];
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                if (bindings[i].Template is not ("chrome" or "aa_chrome" or "exhaust_chrome" or "masked_chrome")) continue;
+                var (tg, c) = CarDefinition.ChromeSetup(data, bindings[i].Template, i)!.Value;
+                Assert.Equal(bindings[i].Template == "aa_chrome" ? 0.2f : 0.8f, tg.X);
+                Assert.Equal((0.5f, 0.5f), (tg.Y, tg.Z));
+                seen.Add($"{bindings[i].Template} {string.Join('+', bindings[i].Bindings)} ({c.R},{c.G},{c.B}) lift {tg.W}");
+            }
+        }
+        foreach (var s in seen) output.WriteLine(s);
+        Assert.Contains("chrome __envmap__ (255,255,255) lift 1", seen);
+        var model = loader.LoadCar("vp_350z_04.dat");
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.Texgen["colour:chrome#__envmap__"]);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.Texgen["colour:chrome#__envmap__~255,255,255,0.2"]);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0f), model.Texgen["colour:chrome#__envmap__~255,255,255,0"]);
+        Assert.Equal(new System.Numerics.Vector4(0.2f, 0.5f, 0.5f, 1f), model.Texgen["colour:aa_chrome#__envmap__"]);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.Texgen["colour:chrome#__specular__"]);
+    }
+
     /// <summary>
     /// GU-12: `aa_trim` and `carpaint_novinyl` bind only the paint map (`__metalflake__`) and draw it through VU program
     /// 6's texgen (CarDefinition.MetalflakeTexgen). Every pack keeps the class defaults: `trim_color` (1, 1, 1, 1) and

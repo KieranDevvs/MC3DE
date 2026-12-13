@@ -997,6 +997,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         perspective-correct, as its other vertex colours.
       - Pass 1's As is taken as 1 (the paint map's alpha is 0x80 where `paint_map` fills it; the ramp sprite's
         alpha write is not modelled), so the carpaint draw is opaque under its normal blend.
+      - The chrome classes' colours are the pack registry's (`chrome_color_*`, `side_exhaust_chrome_color_*`, the
+        class defaults the packs hold) or the instance's own: the car's per-frame update FUN_002FC880 writes registry
+        slots through setters (FUN_002F76B8 slot +0x94 from car +0x29C +0x38, FUN_002F78A0 slot +0x96, …) whose slots
+        are not matched to names yet (FUN_00302A64 caches the `chrome_color_*` indices at +0x94..+0x9A of the car's
+        render object), and `headlights_on` (0 in the packs) is not driven, so `chrome headlight` stays at lift 0.
+      - `aa_chrome`'s draw also switches an anti-aliasing state when DAT_00618980 (FUN_002AD160(1, 1, 0, 0),
+        FUN_0052FA68(DAT_00618984)); not modelled.
+      - `more_chrome_wheel_hi_lod` (the rims, `rim.ppf`, class vtable 0x62EB20: mem 53.x 0.8, `rim_chrome_color_r..a`
+        defaults (1, 1, 1, 0.2), FUN_003BDC50) draws through VU program 17 (`light_texgen_dc`), whose texgen is not
+        traced, and the rims are drawn by the base path (R-13): not bound to the map.
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
       states"), with these interim choices:
@@ -1929,12 +1939,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         (`UseCustomLogosFront` / `Rear`, the font path) keeps the preview colour: no shipped carcfg sets it.
       - `__envmap__` (chrome / aa_chrome / exhaust_chrome / more_chrome_wheel_hi_lod): the 256 × 256 render target
         of FUN_00561540, traced and drawn (2026-12-13, vu1.md "The environment map", R-11; carpaint's pass 3 uses
-        it); the chrome templates' passes are not drawn with it yet.
+        it); `chrome` / `aa_chrome` / `exhaust_chrome` sample it through program 6's texgen (R-11, vu1.md table).
       - `__specular__` (chrome / aa_chrome / exhaust_chrome ×85): a 64 × 64 32-bit target `specular` (FUN_003B5214)
-        redrawn by FUN_003B5394 (orthographic −1..1, view negated, blend preset 0xE) from DAT_00615B40 +0x1D0 → +0x28,
-        the env-map manager's colour target: a reduced copy of `__envmap__`. Both wait on the env-map pass: the
-        target holds frame phase 4's draws from the main camera over the clear colour and sky, composited back
-        onto the screen (vu1.md "Frame order"); the phase-4 renderer set and draws need a live GS capture.
+        redrawn by FUN_003B53A8 in pass 0x100 (orthographic −1..1, view negated, blend preset 0xE) from DAT_00615B40
+        +0x1D0 → +0x28, the env-map manager's colour target: the map reduced, × 127 / 128 in RGB. Ported (R-11,
+        2026-12-13, vu1.md "Program 6's batch entry").
       - `__metalflake__` outside carpaint (`aa_trim` ×257, `carpaint_novinyl`): DAT_00616220, with `aa_trim`'s
         registry tint `trim_color_r..a` (default 1, FUN_003BB414 → instance +0x30..+0x33). **Ported (2026-12-07):**
         both draw it through VU program 6's texgen loop (0x160..0x1AD), (s, t) = scale · (mem 53.x · clip.xy + the
@@ -3123,9 +3132,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       carpaint states are ported: the class's list `01 01 03 00 09 07` over the sweep's (`gs::CARPAINT_STATES`:
       normal blend, NOTEQUAL 0, z write, culled → `Pass::TypeBlend`). Interims GU-126. Goldens re-stored for the
       paint's reflection: atlanta_drive_4s, detroit / sd / tokyo_garage_street. The phase-4 use of the same
-      target (the wet-road reflection layer composited by the frame's alpha) is R-16's. Open: chrome (`chrome`,
-      `aa_chrome`, `exhaust_chrome`, `more_chrome_wheel_hi_lod`: `__envmap__` / `__specular__` through program 6;
-      `chrome`'s mem 53 and the `__specular__` target FUN_003B5214 / FUN_003B5394 untraced), the glass's pass 2
+      target (the wet-road reflection layer composited by the frame's alpha) is R-16's. **Chrome (2026-12-13):** the
+      classes traced from the template factory (vu1.md "Program 6's batch entry": `chrome` mem 53.x 0.8, `aa_chrome`
+      0.2, `exhaust_chrome` 0.8, their registry / own colours and ambient lifts) and `__specular__` (the map reduced to
+      64 × 64 in pass 0x100, FUN_003B53A8); `CarDefinition.ChromeSetup` exports the texgen and colour per instance
+      setup (test `Chrome_slots_carry_their_texgen`, every car re-exported) and the engine samples the map or its copy
+      there (flags bits 10 / 11). `more_chrome_wheel_hi_lod` (rims, program 17) is GU-126. Open: the glass's pass 2
       (`car_window`, program 10's `WinFresnel*` env pass), `masked_chrome`'s second pass, and carbon fibre's passes
       (program 12, three passes per the template's notes), decals (`car_decal` / `__logo__` done, GU-12))
 - [x] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow

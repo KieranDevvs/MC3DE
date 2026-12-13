@@ -36,6 +36,8 @@ struct MaterialParams {
 // The car environment map `__envmap__` (vu1.md "The environment map"): repeating, bilinear, level 0 (FUN_002B9070).
 @group(0) @binding(1) var env_tex: texture_2d<f32>;
 @group(0) @binding(2) var env_sampler: sampler;
+// `__specular__`, the map's 64 × 64 copy (FUN_003B53A8), sampled the same way.
+@group(0) @binding(3) var specular_tex: texture_2d<f32>;
 
 @group(1) @binding(0) var<uniform> material: MaterialParams;
 @group(1) @binding(1) var base_tex: texture_2d<f32>;
@@ -430,7 +432,14 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // normal's clip xy, through the texture matrix (scale, slide), perspective-correct (STQ with Q = 1 / w).
         base_uv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
     }
-    let base_sample = gs_sample(base_tex, base_uv, in.depth);
+    var base_sample = gs_sample(base_tex, base_uv, in.depth);
+    // The chrome classes' `__envmap__` / `__specular__` (flags bits 10 / 11, R-11), when the view drew the map.
+    if ((material.flags & 1024u) != 0u && camera.time.z > 0.5) {
+        base_sample = textureSampleLevel(env_tex, env_sampler, base_uv, 0.0);
+    }
+    if ((material.flags & 2048u) != 0u && camera.time.z > 0.5) {
+        base_sample = textureSampleLevel(specular_tex, env_sampler, base_uv, 0.0);
+    }
     let window_sample = gs_sample(layer_tex, in.uv1, in.depth);
     let detail_sample = gs_sample(layer_tex, in.uv0 * material.scale, in.depth);
 
@@ -537,6 +546,14 @@ fn fs_color_filter() -> @location(0) vec4<f32> {
 @fragment
 fn fs_env_sky(in: VertexOut) -> @location(0) vec4<f32> {
     return clamp(shade(in), vec4<f32>(0.0), vec4<f32>(1.0));
+}
+
+// `__specular__` (FUN_003B53A8): the whole map as a 64 × 64 sprite (UVs 0 .. 256), RGBAQ 0x80FFFFFF halved in RGB
+// (0x7F) under modulate, every channel overwritten.
+@fragment
+fn fs_env_specular(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let t = textureSampleLevel(base_tex, tex_sampler, pos.xy / 64.0, 0.0);
+    return vec4<f32>(t.rgb * (127.0 / 128.0), t.a);
 }
 
 // The environment map's backdrop (FUN_00562F68 → FUN_00562D90, manager +0x28D0 = 1 from the constructor): a sprite

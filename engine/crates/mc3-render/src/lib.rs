@@ -482,6 +482,10 @@ struct EnvTarget {
     backdrop_pipeline: wgpu::RenderPipeline,
     /// `fx_static_envmap_night` / `_garage` (manager +0x34) as group 1, when set.
     backdrop: Option<wgpu::BindGroup>,
+    /// `__specular__` (FUN_003B5214): the 64 × 64 copy of the map, its pipeline and the map as group 1.
+    specular: wgpu::TextureView,
+    specular_pipeline: wgpu::RenderPipeline,
+    specular_source: wgpu::BindGroup,
 }
 
 /// Per-size render targets: depth and, with MSAA, the multisampled colour buffer; with a render scale or FXAA, the
@@ -547,6 +551,8 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // `__specular__`, the map's reduced copy (FUN_003B53A8).
+                texture_entry(3),
             ],
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -771,7 +777,20 @@ impl Renderer {
                 mapped_at_creation: false,
             })
         };
-        let frame_group = |label: &str, buffer: &wgpu::Buffer, env: &wgpu::TextureView| {
+        // `__specular__` (FUN_003B5214): a 64 × 64, 32-bit render texture made by the same texture-manager create as
+        // the map (FUN_002B9CC8 → FUN_002B9070), so sampled the same way.
+        let specular_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("__specular__"),
+            size: wgpu::Extent3d { width: envmap::SPECULAR_SIZE, height: envmap::SPECULAR_SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: ENV_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let specular_view = specular_texture.create_view(&Default::default());
+        let frame_group = |label: &str, buffer: &wgpu::Buffer, env: &wgpu::TextureView, specular: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &camera_layout,
@@ -779,17 +798,33 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(env) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(specular) },
                 ],
             })
         };
         let camera_buffer = frame_buffer("camera");
-        let camera_group = frame_group("camera", &camera_buffer, &env_view);
+        let camera_group = frame_group("camera", &camera_buffer, &env_view, &specular_view);
         let overlay_buffer = frame_buffer("overlay camera");
-        let overlay_group = frame_group("overlay camera", &overlay_buffer, &env_view);
+        let overlay_group = frame_group("overlay camera", &overlay_buffer, &env_view, &specular_view);
         let clear_buffer = frame_buffer("view clear");
-        let clear_group = frame_group("view clear", &clear_buffer, &env_view);
+        let clear_group = frame_group("view clear", &clear_buffer, &env_view, &specular_view);
         let env_buffer = frame_buffer("envmap camera");
-        let env_group = frame_group("envmap camera", &env_buffer, &white);
+        let env_group = frame_group("envmap camera", &env_buffer, &white, &white);
+        // The specular copy reads the map as its base texture (group 1).
+        let specular_source = {
+            let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
+            let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("__specular__ source"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("__specular__ source"),
+                layout: &material_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&env_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&white) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+                ],
+            })
+        };
         // The map's own draws (FUN_00562F68): one sample, no depth (nothing depth-tested is drawn into it yet, GU-126).
         let make_env = |label: &str, vs: &str, fs: &str, blend: Option<wgpu::BlendState>, write_mask: wgpu::ColorWrites, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -823,6 +858,10 @@ impl Renderer {
             // The backdrop: blend set 1 (add, Cs·FIX / 0x80 + Cd), colour mask 7.
             backdrop_pipeline: make_env("envmap-backdrop", "vs_fullscreen", "fs_env_backdrop", Some(add_one), wgpu::ColorWrites::COLOR, &[]),
             backdrop: None,
+            specular: specular_view,
+            // FUN_003B53A8: preset 0xE (overwrite), FBMSK(1, 1) (every channel written).
+            specular_pipeline: make_env("envmap-specular", "vs_fullscreen", "fs_env_specular", None, wgpu::ColorWrites::ALL, &[]),
+            specular_source,
         };
         let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("post.wgsl"),
@@ -1054,7 +1093,16 @@ impl Renderer {
                     Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
                     // Bit 3: lit by the car rig; bit 5: the base texture through `texgen reflect`.
                     // Bit 6: the instance colour multiplies the rig's sum and gives the alpha (`tinted`).
-                    Layer::Rig { texgen, tinted, opaque, .. } => (m.base, 8 | (texgen.is_some() as u32) << 5 | (tinted as u32) << 6 | (opaque as u32) << 7),
+                    // Bits 10 / 11: the texgen samples the environment map / its specular copy (the chrome classes,
+                    // R-11), when the view drew it.
+                    Layer::Rig { texgen, tinted, opaque, .. } => (
+                        m.base,
+                        8 | (texgen.is_some() as u32) << 5
+                            | (tinted as u32) << 6
+                            | (opaque as u32) << 7
+                            | ((texgen.is_some() && m.slot.as_deref() == Some("__envmap__")) as u32) << 10
+                            | ((texgen.is_some() && m.slot.as_deref() == Some("__specular__")) as u32) << 11,
+                    ),
                     _ => (m.base, 0),
                 };
                 // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
@@ -1947,6 +1995,26 @@ impl Renderer {
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
+        drop(pass);
+        // Pass 0x100's FUN_00562D60 → FUN_003B53A8: the whole map drawn into `__specular__` (FUN_0052AFB0(0, 0, 64, 64,
+        // 0, 0, 256, 256) with RGBAQ 0x80FFFFFF, halved in RGB), overwriting every channel.
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("__specular__"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.env.specular,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.env.group, &[]);
+        pass.set_bind_group(1, &self.env.specular_source, &[]);
+        pass.set_pipeline(&self.env.specular_pipeline);
+        pass.draw(0..3, 0..1);
     }
 
     /// Model draw calls before culling (every batch of the visible models; a batch drawn in two steps counts once).
