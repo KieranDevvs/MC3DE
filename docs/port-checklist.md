@@ -3401,8 +3401,25 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       through the sprite (× the frame alpha, at 256 × 256), and surfaces with frame alpha 0x80 (walls, panes) take the
       mirrored reflection dome in full below the horizon, which brightens the dawn / dusk facades strongly (Tokyo dusk
       rainy saturates): what the traced chain gives (wall As = texel 0x80 × vertex 0x80); worth a PCSX2 capture when
-      one is possible. Left: the props' `reflect` meshes and road reflections (FUN_0025A1A8 → FUN_00255EE0, not
-      traced), the car renderer's phase-4 work, rain, snow, particle fog, the sense-of-speed effect; interims GU-128.)
+      one is possible. Particle fog: already ported under F-35 / GU-27 (`mc3::particlefog`); since 2026-12-13 it is
+      drawn only with one local player, as the view draw calls FUN_001D38B0 (0x511C30) behind the +0x50 = 1 test.
+      Leads for the rest (2026-12-13, not yet ported): **rain** is drawn by the view draw (FUN_005116C0, view +0x84,
+      not in the garage, DAT_00619B00 ≠ 5) through FUN_00564DF0: FUN_00564D18 (the update), then with `m_active`
+      (+0x14CC) blend 0, the 8 × 8 white texture DAT_006F4864, fog off, ZTST GEQUAL, no z write, the identity world
+      matrix, and FUN_00565DE8 (the draw); **snow** (view +0x88) by FUN_00568BF0, only when the rain object's byte
+      +0x14C0 is 0. **Sense of speed / motion blur**: `g_motionBlurFadeStart` / `End` (0x614840 / 0x614844) are read
+      only by FUN_001DF1A0(clut, shift), which fills a 256-entry CLUT (FUN_0052FC50, uploaded by FUN_0052FF80): entry j
+      takes v = (j << shift) & 0xFF where (−2 · shift) & 0xFF & j is 0, else 255, and stores clamp((v / 255 − start) /
+      (end − start), 0, 1) · 255 in all four bytes: a ramp from an 8-bit value (likely depth) to a weight. The blur's buffers come from FUN_001DC9A8(view count):
+      DAT_00614720 (frame width × 448 or 512, flags 0x14000002 / 4), DAT_0061471C (frame size, 0x0C000008: the draw
+      buffer itself), DAT_0061474C (frame size), a per-view record table DAT_00614738 (16 bytes: FUN_001DCCF8(w, view)
+      = (0.5, 0.5, 0.5, w); the view draw sets w = 1.0 at its start); FUN_001DD580 runs FUN_001DCD90 per view (a
+      jittered copy with a random 10..20-pixel inset and cos(4 t), cos(3.85 t), cos(2.66 t) terms, then 32-pixel
+      strips). The view draw also computes clamp((v − 26.8224) · 0.037282273, 0, 1) (60 to 120 mph in m/s) from the
+      float +0xB0 of (view +0x6C → +0 → +0x14 → +4) into the float +0x38 + 4 · (FUN_004B7148(view +0x74) +0x14) of
+      city manager +0x1C's object. Their callers, the sst blur fields'
+      readers and the draw state are the next trace. Left: these, the props' `reflect` meshes and road reflections
+      (FUN_0025A1A8 → FUN_00255EE0, not traced) and the car renderer's phase-4 work; interims GU-128.)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
       reflection pass; FUN_00561A50 clears with the colour at +0x28E0 (FUN_0052A3F8), sets a render-state block and

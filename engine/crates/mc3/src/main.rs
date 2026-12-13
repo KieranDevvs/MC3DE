@@ -7471,7 +7471,14 @@ impl Game {
             renderer.set_dynamic_quads(device, id, &quads);
         }
         // FUN_001D3FC8: camera-facing sprites (radius `m_particleSize`, frame 0), nearest first, normal or additive.
-        if let (Some(pack), Some((normal, additive))) = (&self.fog, self.fog_layers) {
+        // The view draw calls FUN_001D38B0 (0x511C30) only while the session has one local player (+0x50 = 1).
+        if let (Some(_), Some((normal, additive))) = (&self.fog, self.fog_layers) {
+            if !self.local_controls.is_empty() {
+                renderer.set_dynamic_quads(device, normal, &[]);
+                renderer.set_dynamic_quads(device, additive, &[]);
+            }
+        }
+        if let (Some(pack), Some((normal, additive)), true) = (&self.fog, self.fog_layers, self.local_controls.is_empty()) {
             let (proj, view, eye) = self.camera_matrices(aspect);
             let vp = proj * view;
             let inv = view.inverse();
