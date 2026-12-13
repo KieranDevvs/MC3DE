@@ -1033,8 +1033,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         target; 1 → 2 once the clip finishes (FUN_0045FEB0 → FUN_004637B0), snapping the facing to +0x18 first when +0x24
         is set (FUN_00467A28); 2 → 3 once +0x10 is set; 3 → 4 once the clip finishes; 4 → 5: +0x25 = 0, wanted 5, and
         FUN_00461698 (the walk again, FUN_0045FD20(ped, 0, 0), unless +0x192, which it clears; the walker resumes,
-        FUN_00467F20). Next: FUN_00461BC0, FUN_004637B0, FUN_00467A80, FUN_00467F20, and the handler table (+0x28..+0x2C:
-        who fills the slots from the stimulus). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        FUN_00467F20). The handler (+0x28..+0x2C, a member-function pointer {s16 this delta, s16 vtable index (−1
+        = plain), function}): the pack holds stale build-time values (0, −1, 0x53B040, not an entry); the instance fixup
+        FUN_00461D88 (and the start, by +0xC0) sets it from DAT_0066739C = {0, −1, FUN_004610B0} for the walk-mesh
+        instances (+0xC0 = 0) or DAT_006673A4 = {0, −1, FUN_00461198} for the point-list ones. FUN_004610B0(ped, dt,
+        stimulus): a fired stimulus (+0x20) while the reaction state is 5 sets the wanted state +0x17C = the stimulus's
+        +0x24 and runs FUN_00461260 (kinds 0..2), FUN_004615A0 (3) or FUN_00461630 (4, with dt); then a cleared stimulus
+        (+0x29, perception back to 1) calls FUN_00461CA0(+0x168) and sets +0xC4 = 8 (from 3, DAT_006194A0 −1, not below
+        0). Next: FUN_00461260, FUN_004615A0, FUN_00461630, FUN_00461CA0, FUN_00461BC0, FUN_004637B0, FUN_00467A80,
+        FUN_00467F20. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
