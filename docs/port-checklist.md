@@ -1002,9 +1002,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         about y); detour point = position + 2 · the turned facing; a walk-mesh behaviour (+0x10 = 1) checks it with
         FUN_00466A68, other behaviours ray-test 1.5 m up (FUN_00466860, 0.25); then while the target is farther than
         √arrive² from the blocker FUN_00467AE8(walker, detour, 0, 1, 0) inserts it as a temporary target, else the
-        walker arrives (FUN_00469350). Open: FUN_00466A68, FUN_00467AE8 and the return from a temporary target
-        (FUN_00469350's bit 1 / 5 paths: FUN_00467D20 / FUN_00467F20), FUN_0023F7B8's sign convention, the static
-        records' source. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        walker arrives (FUN_00469350). FUN_00466A68 = the detour point (x, z) inside the behaviour's current polygon
+        (FUN_005A09E8 its vertices, FUN_0023CA40 a 2-D point-in-polygon test). FUN_00467AE8(walker, p, 0, 1, 0): flags
+        +0x44 &= ~5, |= 2 (a temporary target) and |= 0x40; the target pointer +0x10 → the temporary point +0x2C; the
+        direction +0x20 and the facing snap to normalise(p − position). On reaching it FUN_00469350 (bit 1 set, bit 5
+        clear) → FUN_00467D20: the target pointer back to the main target +0x14, flags &= ~2, |= 1, the direction to
+        it; with 0x40 set the facing is not snapped (it turns back at π/2 per second). Bit 0 only matters with bit 7
+        (FUN_00468140's idle switch), which only +0xC0 = 1 instances set. Open: FUN_0023F7B8's sign convention and
+        the static records' source; then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
