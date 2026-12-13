@@ -170,6 +170,20 @@ public class CityTests
         Assert.Empty(sky.Intersect(city));
     }
 
+    /// <summary>The sky hat's two meshes: the first is the main view's sky (FUN_0025BF50, param_5 = 1), the second the
+    /// car environment map's (FUN_00562F68, param_5 = 0), each once, with different textures from the same table.</summary>
+    [GameFact]
+    public void Sky_hat_exports_the_environment_maps_mesh()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var model = new ModelLoader(assets).Load(City + ".pck:city");
+        var sky = Assert.Single(model.Parts, p => p.Pass == CityPass.Sky);
+        var reflect = Assert.Single(model.Parts, p => p.Pass == CityPass.SkyReflect);
+        Assert.NotEqual(sky.MeshPath, reflect.MeshPath);
+        Assert.NotEqual(sky.MaterialTextures, reflect.MaterialTextures);
+        Assert.Null(reflect.Pvs);
+    }
+
     /// <summary>Every instance and placement part carries its index in the PVS's arrays (root +0x1C, R-06), and the
     /// part's sphere is the PVS entry's (the instance object's centre / the placement's world centre, radius +0x18).</summary>
     [GameFact]

@@ -146,9 +146,10 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     library vt+0x18) and draws the clear and the sky (FUN_00561A50); after it FUN_00562420 restores the frame buffer
     (library vt+0x1C) and FUN_00561F18 draws the target over the whole screen twice (FUN_002AE670, screen size
     DAT_0070E510 / 514): RGB (colour mask 7) with blend 0x58 (Cs · Ad + Cd), then alpha (mask 8) with blend preset 2.
-    So `__envmap__` holds the phase-4 draws, seen from the main camera, over the clear colour and sky; the cars use it
-    from the next frame on. Phase 8 runs FUN_00562730, FUN_00562F68, FUN_005641E8 and FUN_00563990; phase 0x100
-    FUN_00562D60 (not read). Renderers registered by the exe with bit 4: index 10 (vtable 0x627FB0, the car
+    So in phase 4 the target collects that phase's draws (seen from the main camera, over the clear colour and the
+    mirrored sky) and they reach the screen weighted by the frame's alpha: the wet-road reflection layer (R-16), not
+    what the cars sample. Phase 8 rebuilds the target as the cars' environment map before their passes 0x100 / 0x400
+    ("The environment map" below); phase 0x100 runs FUN_00562D60 (FUN_003B53A8 on DAT_00618944, not read). Renderers registered by the exe with bit 4: index 10 (vtable 0x627FB0, the car
     renderer, mask 0x594, begin FUN_003071F8 / end FUN_003072A0 swap in the car draw lists of DAT_00618938) and
     index 4 (vtable 0x62CCE8, the props, mask 0x66; FUN_0038BE98 sets alpha test 6 / ref 0x2D and z test for phase
     4). The pack-loaded renderers (vtables 0x624DA8, 0x624F78, 0x6250F0, 0x6251E8, 0x625268, 0x632CC8, index and
@@ -169,6 +170,50 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     (itof0(+128.xyz) − 127.5) × table[+128.w & 0xF].w + itof0(+86.xyz) × batch scale (header +0.x) and stores it
     over +86. In the car packs every carpaint batch is `V3-16` positions → +86, `V2-16` / `V2-8` UVs → +44,
     `V4-8` → +128 (the dent vector and zone, not a colour), `V3-8` normals → +2 (the 350Z: 213 of 219 batches).
+
+## The environment map (traced 2026-12-13, R-11)
+
+What the cars' `__envmap__` passes sample: the manager's 256 × 256 colour target (+0x28) and 16-bit depth (+0x2C),
+rebuilt for every view in phase 8 of the pass loop FUN_0024A80C (only phase 4 is gated, on a network session or one
+local player, DAT_00619B10 +0x4C = 1), so the cars of the same view (passes 0x100 / 0x400) see it.
+
+- **Subject.** The view draw (0x5119F4..0x511A6C) points manager +0x48 at the view's car position (player +0x18 →
+  +0x34; in the garage a copy of the garage car's) or at the static (10000, −10000, 0), then calls FUN_00562530.
+- **Camera** (FUN_00562530): the perspective camera +0x3C gets FUN_005311F0(+0x40, 1, 0.25, 1000), FOV +0x40 = 100°
+  in the garage and 140° elsewhere (FUN_00561540), aspect 1, over the 256 × 256 viewport; its matrix +0x80 is
+  FUN_002410D8(rows, eye − P) at P = subject + (0, 1, 0), eye = the main camera position (the view saved at +0x50:
+  +0x74..+0x7C): z = −(eye − P) normalised, x = (z.z, 0, −z.x) normalised, y = z × x (straight up / down: x =
+  (−z.y, 0, 0), y = (0, 0, z.y²)); then x and y are negated (a half turn about z). So it looks from just above the
+  car back at the camera, the picture turned upside down.
+- **Phase 8 begin** (FUN_00562730): +0xB0 / +0xB4 = 0.3 · the camera rows' dot with the camera → +0x48 direction
+  (read by nothing found yet); binds the target with the orthographic camera +0x38 and clears it (FUN_0052A3F8 mode
+  3) to manager +0x28E0 (zero: transparent black); saves the fog state at +0xC0.
+- **Pass 8 city objects** (FUN_00563C58, from the city renderer slot 3's draw FUN_0024BAA8 when the pass is 8): the
+  view's second visibility set (city.md "Visibility": |depth| < 100, ≤ 50 instances / ≤ 100 placements) queued by
+  their vt+0x24 into manager +0xC4 / +0xE0 (0x50 each), drawn when one local player (DAT_00619B10 +0x50 = 1) with
+  the camera above: basecolor 0x00FFFFFF, raw ALPHA 0x0A (Cs), ATST always, ABE 0, z write, z test GEQUAL, lighting
+  and fog off; in the garage (DAT_00619B00 = 5) also the garage props' passes 2 and 0x20. Not ported (GU-126).
+- **After pass 8** (FUN_00562F68), into the target with the camera above:
+  1. A sprite over the whole target (FUN_002AE670) with the `none` texture DAT_0070E5FC (alpha 0x80), colour mask
+     8, z test always, no z write, colour alpha ((int)(+0xB8 · 255) & 0xFF) + 1 >> 1: the alpha becomes the
+     intensity +0xB8 (0.374 in the garage or at midnight, DAT_00619B10 +4 = 1; else 0.15): 48 or 19 of 0x80.
+  2. The sky hat's **second mesh** (FUN_0025C1E8(city, +0x80, (1, 1, 1, 1), 0, 0): param_5 = 0 picks object +0x38,
+     param_4 = 0 not mirrored) at the camera, fog off, z test GEQUAL without z write, blend set 5 (overwrite) with
+     ABE 1, colour mask 0xF: it writes its colour and its alpha As (texel × vertex alpha) where it covers.
+  3. The backdrop +0x34 (`fx_static_envmap_garage` in the garage, else `fx_static_envmap_night` at every time of
+     day), z test always, blend set 1 (Cs + Cd), colour mask 7: with +0x28D0 = 1 (constructor, 0x5614C4)
+     FUN_00562D90 draws a sprite over the whole target with UVs (u0, 0) .. (u0 + width, height) in 1/16 texels and
+     RGBAQ 0x80FFFFFF halved in RGB (0x7F), u0 = atan2(camera x row .x, .z) (FUN_0041CC00, the camera object
+     DAT_00615B40 +0x19C) × width / 2π, + width when negative: a panorama turned with the camera heading.
+- **Glows** (FUN_005641E8, one local player): the orthographic camera +0x3C, `fx_envmap_glow` (+0x30), raw ALPHA
+  0x48 (Cs·As + Cd), and FUN_00254130 draws mcGlow's list at +0x2CC (records with flag 0x40, FUN_002514F0,
+  glow.md) through the sprite program. Not ported (GU-126).
+- **Sampling.** The target's texture object (FUN_002B9070, vtable 0x6271F8) has TEX0 PSMCT32 with TCC 1 and TFX 0
+  (modulate), TEX1 0x121 (bilinear, level 0) and CLAMP 0 (repeat).
+
+Ported (`mc3_render::envmap`, `Renderer::draw_env_map`): per view, before the scene, clear to (0, 0, 0, intensity)
+(steps 1 and the clear: nothing else writes before the alpha sprite in the port), the reflection sky (`Pass::SkyReflect`,
+the exporter's `CityPass.SkyReflect`), the backdrop; carpaint's pass 3 and the cloak's env pass sample it.
 
 ## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
 

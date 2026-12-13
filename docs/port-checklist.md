@@ -984,6 +984,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
+      the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
+      the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
+      sample it, with these interim choices:
+      - Not drawn into it: pass 8's city objects (FUN_00563C58: the view's second visibility set within 100 m, and
+        the garage props) and the glows (FUN_005641E8 → FUN_00254130, mcGlow's flag-0x40 list); the map has no depth
+        target, so the sky is not depth-tested against them.
+      - The backdrop is sampled repeating: the sprite's UVs run u0 .. u0 + width, but the `fx_static_envmap_*`
+        texture objects' CLAMP is not traced (tex.md flags).
+      - The PS2 interpolates the pass-3 colour (the Fresnel alpha) affinely in screen space; the engine's varying is
+        perspective-correct, as its other vertex colours.
+      - Pass 1's As is taken as 1 (the paint map's alpha is 0x80 where `paint_map` fills it; the ramp sprite's
+        alpha write is not modelled), so the carpaint draw is opaque under its normal blend.
 - [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
       materials draw with their templates' first-pass states over their renderer's (models.md "Material render
       states"), with these interim choices:
@@ -1480,9 +1493,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
       256 × 256 texture and draws the cloaked model's batches with s = 2u + 0.5, t = −2v + 0.5 (u, v = clip.xy / w −
       0.045 · n_c.xy), repeating and bilinear (`vs_cloak` / `fs_cloak`). Interim: the copy's alpha (the frame
-      buffer's) is taken as opaque; no fog on the draw; the env-map pass is not drawn (traced: `__envmap__` at
+      buffer's) is taken as opaque; no fog on the draw; the env-map pass (`__envmap__` at
       0.5 · (0.4 · clip.xy + n_c.xy) + 0.5 perspective-correct, colour (1, 1, 1, clamp(n_c.w + 1, 0, 0.2) × 1) × mem 42,
-      the mem 792 `.z` being 1 from every writer; it waits on the port's `__envmap__`, R-11's open pass-3 env map); the whole car model is cloaked (the PS2 skips the lights and
+      the mem 792 `.z` being 1 from every writer) is drawn since 2026-12-13 over the port's environment map (R-11,
+      GU-126) in `fs_cloak`, its colour taken as the copy's (mem 42 × 1); the whole car model is cloaked (the PS2 skips the lights and
       shadow and draws the wheels through their own path, not traced); bikes' riders (`rider_stealth.shadert`) are
       not cloaked. Replace from PCSX2's GS state at a Stealth car's draw (FRAME alpha, FBA, the pass-3 STQ) and a
       capture to compare the ×4 tiling.
@@ -1914,8 +1928,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         Saleen's `dcl_mftr_saleen_lg`; test `logo_strips_follow_the_carcfg`). Only the custom logo text
         (`UseCustomLogosFront` / `Rear`, the font path) keeps the preview colour: no shipped carcfg sets it.
       - `__envmap__` (chrome / aa_chrome / exhaust_chrome / more_chrome_wheel_hi_lod): the 256 × 256 render target
-        of FUN_00561540 (camera FOV 100° in the garage / 140°, near 0.25, far 1000, axes negated, over
-        `fx_static_envmap_garage` / `_night` (+0x34) blended 0.374 at night or in the garage, else 0.15).
+        of FUN_00561540, traced and drawn (2026-12-13, vu1.md "The environment map", R-11; carpaint's pass 3 uses
+        it); the chrome templates' passes are not drawn with it yet.
       - `__specular__` (chrome / aa_chrome / exhaust_chrome ×85): a 64 × 64 32-bit target `specular` (FUN_003B5214)
         redrawn by FUN_003B5394 (orthographic −1..1, view negated, blend preset 0xE) from DAT_00615B40 +0x1D0 → +0x28,
         the env-map manager's colour target: a reduced copy of `__envmap__`. Both wait on the env-map pass: the
@@ -3100,7 +3114,20 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with the lit colour (scene.wgsl kind 5; the stock 350Z is `coppermetallic`; parameters: the class defaults, GU-40).
       The reflected city lights are drawn into the map each frame (FUN_002CDE70: the light-camera half-vector spot,
       sized and faded by the paint type's table values, the nearest 10 lights of the light grid; axes traced, GU-41;
-      `Renderer::update_texture`). Open: the pass-3 Fresnel env map), chrome, glass, decals, carbon fibre)
+      `Renderer::update_texture`). **The pass-3 Fresnel env map (2026-12-13):** the environment map `__envmap__` is traced
+      (vu1.md "The environment map": rebuilt for each view in pass 8 from a 100° / 140° camera above the view's car
+      looking back at the eye, turned half round: the intensity alpha, the sky hat's second mesh, the heading-scrolled
+      `fx_static_envmap_*` backdrop) and ported (`mc3_render::envmap`, `Renderer::draw_env_map`; the exporter emits the
+      second skyhat mesh as `CityPass.SkyReflect`, all city variants re-exported); carpaint pass 3 lays it over the
+      paint at 0.2 · clip.xy + n_c.xy + 0.5 with As = its alpha × the per-vertex Fresnel term (scene.wgsl kind 5). The
+      carpaint states are ported: the class's list `01 01 03 00 09 07` over the sweep's (`gs::CARPAINT_STATES`:
+      normal blend, NOTEQUAL 0, z write, culled → `Pass::TypeBlend`). Interims GU-126. Goldens re-stored for the
+      paint's reflection: atlanta_drive_4s, detroit / sd / tokyo_garage_street. The phase-4 use of the same
+      target (the wet-road reflection layer composited by the frame's alpha) is R-16's. Open: chrome (`chrome`,
+      `aa_chrome`, `exhaust_chrome`, `more_chrome_wheel_hi_lod`: `__envmap__` / `__specular__` through program 6;
+      `chrome`'s mem 53 and the `__specular__` target FUN_003B5214 / FUN_003B5394 untraced), the glass's pass 2
+      (`car_window`, program 10's `WinFresnel*` env pass), `masked_chrome`'s second pass, and carbon fibre's passes
+      (program 12, three passes per the template's notes), decals (`car_decal` / `__logo__` done, GU-12))
 - [x] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (closed 2026-12-07: no car or traffic lamp has a cone. The glow record's cone bit (+0xA7 & 8, drawn by pass 4
       with `fx_glowcone`) is set only by FUN_00252300 from a prop light's `draw_cone` (+0x82), the prop light glows

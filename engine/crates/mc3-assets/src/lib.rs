@@ -162,6 +162,9 @@ pub enum Pass {
     Blend,
     /// The city's sky hat: drawn first, centred on the camera, no depth write, no fog.
     Sky,
+    /// The sky hat's second mesh (FUN_0025C1E8 with param_5 = 0): drawn only into the car environment map
+    /// (`__envmap__`, FUN_00562F68; vu1.md "The environment map"), never in the main view.
+    SkyReflect,
     /// Normal blending with alpha test GREATER 0 (`road_reflector.shadert`: alpharef 0), drawn after the city.
     Translucent,
     /// City prop libraries (FUN_0038BE98, passes 2 / 4 / 0x40): normal blend, alpha test GREATER AREF 0x2D, fog.
@@ -642,6 +645,7 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "decal" => Pass::Decal,
                 "blend" => Pass::Blend,
                 "sky" => Pass::Sky,
+                "skyreflect" => Pass::SkyReflect,
                 "prop" => Pass::Prop,
                 "propdefault" => Pass::PropDefault,
                 "card" => Pass::Card,
@@ -714,8 +718,12 @@ fn material(m: gltf::Material) -> Result<Material> {
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "slot") {
             // Only a runtime slot (`slot`), drawn with its preview colour unless the engine binds the car's image.
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {
-            // The carpaint shader class defaults (FUN_003B6790); the car's own values replace them.
+            // The carpaint shader class defaults (FUN_003B6790); the car's own values replace them. Its draw replays the
+            // class's state list, not a template stream (`gs::CARPAINT_STATES`).
             layer = Layer::CarPaint { paint: None, vinyl: None, params: [0.0, 0.2, 0.9, 0.99] };
+            if states.is_empty() {
+                states = gs::CARPAINT_STATES.to_vec();
+            }
         } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "card") {
             let s: Vec<f32> = mc3["uvScroll"].as_array().context("uvScroll")?.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             uv_scroll = [*s.first().context("uvScroll")?, *s.get(1).context("uvScroll")?];

@@ -307,8 +307,9 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   `offset`. The draw (FUN_0025C1E8) places the mesh at the camera + `offset`, rotated by layer 0's angle (degrees),
   and uses the **first mesh only** for the main view (FUN_0025BF50); the second mesh is the reflection sky
   (0x561EDC mirrored, 0x56354C). In rainy variants the constant colour is (0.5 + 0.5 × flash) × 255. Every pack
-  has angles and speeds 0 and every skyhat file `offset` 0, so the sky is static; the export now emits only the
-  first mesh.
+  has angles and speeds 0 and every skyhat file `offset` 0, so the sky is static. The export emits the first mesh
+  as pass `sky` and the second (pack +0x14) as `skyreflect`, which only the car environment map draws (vu1.md "The
+  environment map").
 - Water (`water.shadert`, named class-1 shader 0x7A1F58 with the template name at +0x28; 7 in Atlanta, 10 Detroit,
   23 San Diego, 54 Tokyo meshes): the record holds the compiled passes (+0x1C pass 1's texture-matrix container,
   +0x24 → the next pass record: texture slot +0x08, container +0x14, next +0x1C), matching the template's PS2

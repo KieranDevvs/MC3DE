@@ -1,0 +1,151 @@
+//! The car environment map `__envmap__` (vu1.md "The environment map"): the environment-map manager (DAT_00615B40
+//! +0x1D0, FUN_00561378 / FUN_00561540) keeps a 256 × 256 32-bit render target that carpaint's third pass (and the
+//! other car shaders binding `__envmap__`) samples. Each view's pass 8 rebuilds it: FUN_00562730 clears it, and after
+//! the pass FUN_00562F68 draws, from a 100° (garage) / 140° camera at the view's car looking back at the main camera
+//! (FUN_00562530), the intensity into the alpha, the sky hat's second mesh, and the static backdrop scrolled by the
+//! camera heading.
+
+use glam::{Mat4, Vec3, Vec4};
+
+/// The target's size (FUN_00561540: +0x20 / +0x24).
+pub const SIZE: u32 = 256;
+
+/// FUN_00561540: the camera's FOV +0x40, 100° in the garage (DAT_00619B00 = 5), else 140°.
+pub const FOV_GARAGE: f32 = 100.0;
+pub const FOV: f32 = 140.0;
+/// FUN_00562530 → FUN_005311F0(+0x40, 1, 0.25, 1000): aspect 1, near 0.25, far 1000.
+pub const NEAR: f32 = 0.25;
+pub const FAR: f32 = 1000.0;
+
+/// FUN_00561540: the intensity +0xB8, 0.374 (0x3EBF7CEE) in the garage or at midnight (DAT_00619B10 +4 = 1), else
+/// 0.15 (0x3E19999A).
+pub const INTENSITY_BRIGHT: f32 = f32::from_bits(0x3EBF_7CEE);
+pub const INTENSITY: f32 = f32::from_bits(0x3E19_999A);
+
+/// The subject when the view has no car (the view draw at 0x511A38: (10000, −10000, 0)).
+pub const NO_SUBJECT: Vec3 = Vec3::new(10000.0, -10000.0, 0.0);
+
+/// The map as one view draws it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EnvMap {
+    /// The environment camera's projection × view without translation: the sky hat is drawn at the camera
+    /// (FUN_0025C1E8 places it at the matrix position + the skyhat `offset`, 0 in every variant).
+    pub sky_view_proj: Mat4,
+    /// The backdrop's horizontal offset as a fraction of its width (FUN_00562F68: u0 / width, in [0, 1)).
+    pub scroll: f32,
+    /// The alpha written over the whole target before the sky (+0xB8, the alpha sprite's colour).
+    pub intensity: f32,
+}
+
+/// FUN_002410D8(out, dir): the rows of a frame looking along `dir`: z = −dir normalised, x = (z.z, 0, −z.x)
+/// normalised, y = z × x; when z is vertical, x = (−z.y, 0, 0) and y = (0, 0, z.y²) (its degenerate branch).
+pub fn look_rows(dir: Vec3) -> [Vec3; 3] {
+    let len2 = dir.length_squared();
+    let z = if len2 > 0.0 { -dir / len2.sqrt() } else { Vec3::ZERO };
+    if z.x == 0.0 && z.z == 0.0 {
+        return [Vec3::new(-z.y, 0.0, 0.0), Vec3::new(0.0, 0.0, z.x * 0.0 - z.y * -z.y), z];
+    }
+    let (a, c) = (z.z, -z.x);
+    let l2 = a * a + c * c;
+    let s = if l2 > 0.0 { 1.0 / l2.sqrt() } else { 0.0 };
+    let x = Vec3::new(a * s, 0.0, c * s);
+    let y = Vec3::new(z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x);
+    [x, y, z]
+}
+
+/// FUN_00562530: the environment camera's rows and position. The camera sits 1 m above the subject (manager +0x48:
+/// the view's car position, or [`NO_SUBJECT`]) and its z row points away from the main camera position (the saved
+/// view +0x74..+0x7C), so it looks back at the camera; the x and y rows are then negated (a half turn about z).
+pub fn camera(subject: Vec3, eye: Vec3) -> ([Vec3; 3], Vec3) {
+    let pos = subject + Vec3::Y;
+    let [x, y, z] = look_rows(eye - pos);
+    ([-x, -y, z], pos)
+}
+
+/// The view matrix of a camera with world rows `rows` at `pos` (camera space x = row 0 · (p − pos), …; it looks
+/// along −z as the GL-style projection FUN_005311F0 expects).
+pub fn view(rows: [Vec3; 3], pos: Vec3) -> Mat4 {
+    let [x, y, z] = rows;
+    Mat4::from_cols(
+        Vec4::new(x.x, y.x, z.x, 0.0),
+        Vec4::new(x.y, y.y, z.y, 0.0),
+        Vec4::new(x.z, y.z, z.z, 0.0),
+        Vec4::new(-x.dot(pos), -y.dot(pos), -z.dot(pos), 1.0),
+    )
+}
+
+/// FUN_005311F0 as the engine builds its projections: right-handed, depth 0..1, `fov_y` the full angle.
+pub fn projection(fov_y: f32, near: f32, far: f32) -> Mat4 {
+    let h = 1.0 / (fov_y * 0.5).tan();
+    let r = far / (near - far);
+    Mat4::from_cols(Vec4::new(h, 0.0, 0.0, 0.0), Vec4::new(0.0, h, 0.0, 0.0), Vec4::new(0.0, 0.0, r, -1.0), Vec4::new(0.0, 0.0, r * near, 0.0))
+}
+
+/// FUN_00562F68's backdrop offset: atan2(right.x, right.z) of the main camera's x row (camera +0x00 / +0x08,
+/// FUN_0041CC00), × width / 2π, wrapped into [0, width) (+ width when negative); returned / width.
+pub fn scroll(camera_right: Vec3) -> f32 {
+    let a = camera_right.x.atan2(camera_right.z) * f32::from_bits(0x3E22_F983);
+    if a < 0.0 { a + 1.0 } else { a }
+}
+
+/// The map for a view: `subject` the view's car (None: [`NO_SUBJECT`]), `eye` / `camera_right` the main camera's
+/// position and x row.
+pub fn env_map(subject: Option<Vec3>, eye: Vec3, camera_right: Vec3, garage: bool, midnight: bool) -> EnvMap {
+    let (rows, _) = camera(subject.unwrap_or(NO_SUBJECT), eye);
+    let fov = if garage { FOV_GARAGE } else { FOV };
+    let sky_view_proj = projection(fov.to_radians(), NEAR, FAR) * view(rows, Vec3::ZERO);
+    EnvMap { sky_view_proj, scroll: scroll(camera_right), intensity: if garage || midnight { INTENSITY_BRIGHT } else { INTENSITY } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn look_rows_are_a_right_handed_frame_looking_along_dir() {
+        let [x, y, z] = look_rows(Vec3::new(3.0, -1.0, 4.0));
+        let d = Vec3::new(3.0, -1.0, 4.0).normalize();
+        assert!((z + d).length() < 1e-6);
+        assert!(x.y == 0.0 && (x.length() - 1.0).abs() < 1e-6);
+        assert!((x.cross(y) - z).length() < 1e-5, "{x} {y} {z}");
+        // Straight down: the degenerate branch (x = (−z.y, 0, 0), y = (0, 0, z.y²)).
+        assert_eq!(look_rows(Vec3::new(0.0, -2.0, 0.0)), [Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0), Vec3::Y]);
+    }
+
+    #[test]
+    fn the_camera_sits_above_the_car_looking_at_the_eye_turned_half_round() {
+        let car = Vec3::new(10.0, 0.0, 5.0);
+        let eye = Vec3::new(10.0, 1.0, 15.0);
+        let (rows, pos) = camera(car, eye);
+        assert_eq!(pos, Vec3::new(10.0, 1.0, 5.0));
+        // Looking along −z (towards the eye, +Z in the world): z = −Z.
+        assert!((rows[2] - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-6);
+        // The half turn: x and y negated from the plain look-at (x = (z.z, 0, −z.x) = (−1, 0, 0) → (1, 0, 0)).
+        assert!((rows[0] - Vec3::X).length() < 1e-6 && (rows[1] + Vec3::Y).length() < 1e-6, "{rows:?}");
+        // The eye projects to the centre of the map.
+        let v = projection(FOV.to_radians(), NEAR, FAR) * view(rows, pos);
+        let c = v * eye.extend(1.0);
+        assert!((c.x / c.w).abs() < 1e-6 && (c.y / c.w).abs() < 1e-6 && c.w > 0.0);
+        // A point above the line of sight lands in the lower half (the half turn flips the image).
+        let up = v * (eye + Vec3::Y * 3.0).extend(1.0);
+        assert!(up.y / up.w < 0.0);
+    }
+
+    #[test]
+    fn scroll_follows_the_camera_heading() {
+        assert_eq!(scroll(Vec3::Z), 0.0);
+        assert!((scroll(Vec3::X) - 0.25).abs() < 1e-6);
+        assert!((scroll(-Vec3::X) - 0.75).abs() < 1e-6);
+        assert!((scroll(-Vec3::Z) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn intensity_and_fov_by_place_and_time() {
+        assert!((INTENSITY_BRIGHT - 0.374).abs() < 1e-6 && (INTENSITY - 0.15).abs() < 1e-6);
+        let m = |g, n| env_map(None, Vec3::ZERO, Vec3::X, g, n).intensity;
+        assert_eq!((m(true, false), m(false, true), m(false, false)), (INTENSITY_BRIGHT, INTENSITY_BRIGHT, INTENSITY));
+        // The garage camera's 100° against 140°: a narrower view scales clip x up.
+        let p = |g| env_map(None, Vec3::new(0.0, 0.0, 10.0), Vec3::X, g, false).sky_view_proj.col(0).x.abs();
+        assert!(p(true) > p(false));
+    }
+}

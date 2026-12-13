@@ -1774,6 +1774,9 @@ struct Game {
     /// The checkpoint markers' glows (FUN_00255458): the `fx_hlight_glow` and `fx_starpattern` textures and their
     /// additive layers.
     glow_textures: Vec<(u32, u32, Vec<u8>)>,
+    /// The car environment map's backdrop (FUN_00561540, manager +0x34): `fx_static_envmap_garage` in the garage,
+    /// else `fx_static_envmap_night`.
+    env_backdrop: Option<(u32, u32, Vec<u8>)>,
     glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// Passes 3 and 4 (`fx_glowstar` +0x13C, `fx_glowcone` +0x138), for the prop lights.
     prop_glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
@@ -2234,6 +2237,7 @@ impl Game {
             pickup_layers: Vec::new(),
             pickup_model: None,
             glow_textures: Vec::new(),
+            env_backdrop: None,
             glow_layers: None,
             prop_glow_layers: None,
             car_lights: None,
@@ -2435,6 +2439,14 @@ impl Game {
                 (i.width(), i.height(), i.into_raw())
             })
             .collect();
+        let backdrop = if game.garage { "fx_static_envmap_garage" } else { "fx_static_envmap_night" };
+        game.env_backdrop = image::open(mc3_assets::overlay::resolve(png.join(format!("{backdrop}.png"))))
+            .map_err(|e| log::warn!("envmap backdrop {backdrop}: {e}"))
+            .ok()
+            .map(|i| {
+                let i = i.to_rgba8();
+                (i.width(), i.height(), i.into_raw())
+            });
         if let Some(r) = &race {
             // FUN_003C9758 / FUN_003C9C98: style 9 for race type 20, else 0; every marker starts fading out (1).
             let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
@@ -7278,6 +7290,9 @@ impl Game {
         self.occluder_view = self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, eye, proj * view)).unwrap_or_default();
         if self.layers_dirty {
             renderer.clear_dynamic_layers();
+            if let Some((w, h, rgba)) = &self.env_backdrop {
+                renderer.set_env_backdrop(device, queue, *w, *h, rgba);
+            }
             self.debris_layer = self.debris_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AlphaTest, 5.0 / 128.0, *w, *h, rgba)
             });
@@ -7934,7 +7949,24 @@ impl Game {
 
     /// Local player `player`'s view (0: the player's camera, else that local player's chase camera, M-01).
     fn player_frame(&self, player: usize, aspect: f32) -> mc3_render::Frame {
-        self.frame_from(aspect, self.player_matrices(player, aspect))
+        let (proj, view, eye) = self.player_matrices(player, aspect);
+        let mut frame = self.frame_from(aspect, (proj, view, eye));
+        // The environment map's subject is the view's own car (the view draw at 0x511A1C: player +0x18 → +0x34).
+        if player > 0 && frame.env_map.is_some() {
+            let subject = match (&self.world, self.opponents.iter().find(|o| o.local == Some(player))) {
+                (Some(w), Some(o)) => Some(o.car.pose(w).w_axis.truncate()),
+                _ => None,
+            };
+            frame.env_map = Some(self.env_map(subject, view, eye));
+        }
+        frame
+    }
+
+    /// The view's car environment map (`mc3_render::envmap`): from the view's car `subject`, the camera at `eye` with
+    /// view matrix `view` (its x row the camera's right).
+    fn env_map(&self, subject: Option<Vec3>, view: glam::Mat4, eye: Vec3) -> mc3_render::envmap::EnvMap {
+        let midnight = self.variant.as_ref().is_some_and(|v| v.1 == "midnight");
+        mc3_render::envmap::env_map(subject, eye, view.row(0).truncate(), self.garage, midnight)
     }
 
     /// Projection, view and eye position of local player `player`'s camera (`camera_matrices` for player 0).
@@ -8001,6 +8033,13 @@ impl Game {
             frame.fog_max = env.fog_max;
             frame.clear_color = env.clear_color;
             frame.color_filter = env.color_filter;
+            // Pass 8 rebuilds the car environment map for every view of a city or the garage (FUN_0024A80C with the
+            // manager DAT_00615B40 +0x1D0, built with the city at 0x257990).
+            let subject = match (&self.world, &self.car) {
+                (Some(w), Some(c)) => Some(c.pose(w).w_axis.truncate()),
+                _ => None,
+            };
+            frame.env_map = Some(self.env_map(subject, view, eye));
         }
         frame.time = self.clock;
         if self.hud_arrow_matrix.is_some() {

@@ -23,7 +23,9 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite, TemplateOpaque, TemplateAdditive, TemplateDecal, TemplateDecalBlend, TemplateBlend, TemplateCutout, TemplateCutoutBlend, TemplateCutoutDecal }
+/// SkyReflect: the skyhat's second mesh, which only the car environment map draws (FUN_00562F68, vu1.md "The
+/// environment map"); the main view never draws it.
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite, TemplateOpaque, TemplateAdditive, TemplateDecal, TemplateDecalBlend, TemplateBlend, TemplateCutout, TemplateCutoutBlend, TemplateCutoutDecal, SkyReflect }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -1197,6 +1199,11 @@ public sealed class ModelLoader
             uint p = BitConverter.ToUInt32(data, o + 0x10);
             if (BitConverter.ToUInt32(data, o + 0x0C) > 0 && p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p)))
                 AddPart(Reb(p), Matrix4x4.Identity, CityPass.Sky, materials.SkyTable);   // FUN_0025C1E8: root +0x10's table
+            // The second mesh (pack +0x14 = object +0x38): FUN_0025C1E8 with param_5 = 0, drawn by the car environment
+            // map (FUN_00562F68 at 0x56354C) with the same table.
+            uint p2 = BitConverter.ToUInt32(data, o + 0x14);
+            if (BitConverter.ToUInt32(data, o + 0x0C) > 1 && p2 >= baseAddr && p2 - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p2)))
+                AddPart(Reb(p2), Matrix4x4.Identity, CityPass.SkyReflect, materials.SkyTable);
         }
 
         void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table, Vector4? sphere = null, (int, int)? pvs = null)

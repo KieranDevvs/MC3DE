@@ -42,6 +42,12 @@ const LESS: u8 = 2;
 const GREATER: u8 = 6;
 const NOTEQUAL: u8 = 7;
 
+/// The carpaint class's state list (shader +0, `01 01 03 00 09 07 FF`, replayed by its draw FUN_003B6DC8 through
+/// FUN_002B1F40 for all three passes, vu1.md "Blend"): lighting dir, blend set 0, colorwrite rgb. The template's own
+/// `colorwrite rgba` / `alphafunc always` / `depthfunc closerequal` lines are not in it, so the passes draw with the
+/// sweep's states (`RenderState::CARS`) plus these: normal blend, alpha test NOTEQUAL 0, z write, back faces culled.
+pub const CARPAINT_STATES: [(u8, u32); 3] = [(1, 1), (3, 0), (9, 7)];
+
 impl RenderState {
     /// The defaults table 0x615D10 (FUN_002A4EF0): cull 0, blend set 0 (normal), alphafunc 7 (NOTEQUAL) with
     /// alpharef 0, depthwrite 1, colorwrite 0xF, alphablend 1, failalpha 0.
@@ -257,6 +263,14 @@ mod tests {
         // colorwrite rgb, alpharef 0, alphafunc less, failalpha rgbaonly, alphablend 1 (Pass::MarkerFlare unfogged).
         let flare: &[(u8, u32)] = &[(3, 0), (4, 2), (5, 0), (9, 7), (11, 1), (12, 1)];
         assert_eq!(RenderState::DEFAULTS.with(flare).pass(), Some(Pass::TypeBlendAlwaysNoZ));
+    }
+
+    #[test]
+    fn carpaint_draws_normal_blend_culled() {
+        let s = RenderState::CARS.with(&CARPAINT_STATES);
+        assert_eq!(s, RenderState::CARS_AFTER_CARPAINT);
+        assert!(s.normal_blend() && s.zwrite && s.atst == NOTEQUAL && s.gs_aref() == 0);
+        assert_eq!(s.pass_and_cull(), (Some(Pass::TypeBlend), true));
     }
 
     #[test]

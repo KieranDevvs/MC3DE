@@ -13,7 +13,8 @@ struct Camera {
     fog_color: vec4<f32>,
     fog: vec4<f32>,              // start, end, max amount, enabled (0/1)
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
-    time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524)
+    time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524), y = the PS2 look's mips, z = the view drew
+                                 // the environment map (in the map's own pass: z = backdrop scroll, w = intensity)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
 };
@@ -32,6 +33,9 @@ struct MaterialParams {
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
+// The car environment map `__envmap__` (vu1.md "The environment map"): repeating, bilinear, level 0 (FUN_002B9070).
+@group(0) @binding(1) var env_tex: texture_2d<f32>;
+@group(0) @binding(2) var env_sampler: sampler;
 
 @group(1) @binding(0) var<uniform> material: MaterialParams;
 @group(1) @binding(1) var base_tex: texture_2d<f32>;
@@ -70,6 +74,9 @@ struct VertexOut {
     @location(8) rig_color: vec3<f32>,
     // clip w (the view depth): the GS's Q = 1 / w for the PS2 look's mip level.
     @location(9) depth: f32,
+    // carpaint_3pass_dc's per-vertex Fresnel term (+44.w): clamp((n_c.w + 1) · FresnelScale, FresnelMin, FresnelMax)
+    // (`addz.w`, `mulw.w`, `maxy.w`, `miniz.w`), × the mem 792 entry's `.z` (1 from every car's FUN_002FD2E8).
+    @location(10) fresnel: f32,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -111,6 +118,7 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     out.reflect_uv = 0.75 * (out.clip.xy / out.clip.w + clip_n.xy) + 0.5;
     out.clip_xy = out.clip.xy;
     out.clip_n = clip_n.xyw;
+    out.fresnel = clamp((clip_n.w + 1.0) * material.tint.w, material.tint.y, material.tint.z);
     let n = normalize(out.normal + vec3<f32>(0.0, 1e-6, 0.0));
     var lit = camera.car_rig[6].rgb;
     for (var k = 0; k < 3; k++) {
@@ -493,6 +501,15 @@ fn shade(in: VertexOut) -> vec4<f32> {
             let vinyl = clamp(v.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
             rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
         }
+        // Pass 3 (texture 2, `__envmap__`), when the view drew the map: STQ = the second texgen set 0.2 · clip.xy +
+        // n_c.xy (I = 0.2, not divided by w) through the template's texture matrix (scale 1, slide 0.5), colour
+        // (1, 1, 1, Fresnel) × mem 42 (rgb 0xFF: × 255 / 128 under modulate), TCC 1, normal blend: the map's texel
+        // × 255 / 128 laid over the paint with As = its alpha × the Fresnel term.
+        if (camera.time.z > 0.5) {
+            let e = textureSample(env_tex, env_sampler, 0.2 * in.clip_xy + in.clip_n.xy + 0.5);
+            let reflection = min(e.rgb * (255.0 / 128.0), vec3<f32>(1.0));
+            rgb = mix(rgb, reflection, clamp(e.a * in.fresnel, 0.0, 1.0));
+        }
     }
     if (material.kind == 1u) {
         rgb = rgb + window_sample.rgb * material.tint.rgb * base.a;
@@ -513,6 +530,24 @@ fn vs_fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> 
 @fragment
 fn fs_color_filter() -> @location(0) vec4<f32> {
     return camera.color_filter;
+}
+
+// The environment map's sky (FUN_00562F68 → FUN_0025C1E8 with the second mesh): fog off (state 2 = 0), blend set 5
+// (Cs) with ABE on, colour mask 0xF: the texel × the vertex colour and its alpha written as they are.
+@fragment
+fn fs_env_sky(in: VertexOut) -> @location(0) vec4<f32> {
+    return clamp(shade(in), vec4<f32>(0.0), vec4<f32>(1.0));
+}
+
+// The environment map's backdrop (FUN_00562F68 → FUN_00562D90, manager +0x28D0 = 1 from the constructor): a sprite
+// over the whole 256 × 256 target with UVs u0 .. u0 + width, 0 .. height (u0 = the camera heading's offset,
+// camera.time.z of the map's uniform as a fraction of the width), RGBAQ 0x80FFFFFF halved in RGB (0x7F), blend set
+// 1 (Cs + Cd), colour mask 7.
+@fragment
+fn fs_env_backdrop(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = vec2<f32>(pos.x / 256.0 + camera.time.z, pos.y / 256.0);
+    let t = textureSampleLevel(base_tex, tex_sampler, uv, 0.0);
+    return vec4<f32>(t.rgb * (127.0 / 128.0), 1.0);
 }
 
 // Stealth's cloaked car body (abilities.md "Powerup holder", vu1.md `distort_dc`): the car draw copies the view into
@@ -536,5 +571,14 @@ fn vs_cloak(v: VertexIn) -> VertexOut {
 @fragment
 fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
     // The copy's alpha (the frame buffer's) is not known: taken as opaque (GU-103).
-    return vec4<f32>(textureSample(base_tex, tex_sampler, in.reflect_uv).rgb, 1.0);
+    var c = textureSample(base_tex, tex_sampler, in.reflect_uv).rgb;
+    // The 776..779 pass (`__envmap__`, vu1.md `distort_dc`), when the view drew the map: the second set
+    // mem 53.x · clip.xy + n_c.xy (mem 53 = (0.4, 0, 0.2, 1) in the cloak) through the template's texture matrix
+    // (scales / slides 0.5), colour mem 42 × (1, 1, 1, Fresnel) with Fresnel = clamp((n_c.w + 1) · 1, 0, 0.2) × the
+    // mem 792 `.z` (1), normal blend; the 772..775 pass (`noalpha`, alpha 0) changes nothing.
+    if (camera.time.z > 0.5) {
+        let e = textureSample(env_tex, env_sampler, 0.5 * (0.4 * in.clip_xy + in.clip_n.xy) + 0.5);
+        c = mix(c, e.rgb, clamp(e.a * clamp(in.clip_n.z + 1.0, 0.0, 0.2), 0.0, 1.0));
+    }
+    return vec4<f32>(c, 1.0);
 }

@@ -124,8 +124,9 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   its template's compiled stream; the exporter writes it per material (`Model.MaterialStates`, the material's
   `extras.mc3.states`, ids 0, 3, 4, 5, 7, 9, 11, 12) when every instance behind the material key has the same list
   and a single-pass template, and the engine resolves it over `RenderState::CARS` (the defaults
-  with the sweeps' cull back, "Car draw sweeps"; `Scene::resolve_material_states`). Carpaint (R-11) replays `01 01 03 00 09 07` (lighting dir, blend set 0,
-  colorwrite rgb) without restoring them; over the defaults that changes no resolved pass (blend set 0 is the
+  with the sweeps' cull back, "Car draw sweeps"; `Scene::resolve_material_states`). Carpaint (R-11) replays its class list `01 01 03 00 09 07` (lighting dir, blend set 0,
+  colorwrite rgb; `gs::CARPAINT_STATES`, the carpaint materials' states: normal blend, NOTEQUAL 0, z write, culled →
+  `Pass::TypeBlend`) without restoring them; over the defaults that changes no resolved pass (blend set 0 is the
   defaults', frame alpha is not drawn), so the materials after it resolve the same (`carpaint_leftovers_change_no_pass`).
   The 350Z: `lit_textured` (normal, GEQUAL 32 → AREF 16, failalpha rgbaonly) blends with depth where As ≥ 16 / 128
   and without elsewhere; `aa_trim` / `aa_chrome` (alphablend 0 over NOTEQUAL 0) write Cs and drop As = 0;

@@ -11,7 +11,10 @@ use mc3_assets::{Layer, Pass, Scene};
 use wgpu::util::DeviceExt;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The car environment map's format: PSMCT32 (FUN_00561540's 32-bit colour target), stored as raw bytes.
+const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+pub mod envmap;
 pub mod ui;
 
 /// Per-frame parameters: cameras, fog and the clear colour (city variant from its .parfileio / skyhat tune).
@@ -45,11 +48,14 @@ pub struct Frame {
     /// The overlay pass's light rig, in `car_rig`'s layout, for its rig-lit materials (the 3D arrow: the HUD's
     /// immediate-mode lights through VU program 18, hud.md "3D arrow"). None: no rig.
     pub overlay_rig: Option<([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3])>,
+    /// The car environment map this view draws before its scene (`envmap`, vu1.md "The environment map"); the cars'
+    /// `__envmap__` passes sample it. None: not drawn, and those passes are skipped.
+    pub env_map: Option<envmap::EnvMap>,
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None }
     }
 }
 
@@ -367,6 +373,12 @@ impl Pipelines {
     }
 }
 
+/// The alpha the environment map's intensity sprite writes (FUN_00562F68 at 0x563210: colour alpha
+/// ((int)(+0xB8 · 255) & 0xFF) + 1 >> 1, × the `none` texel 0x80 >> 7), as a 0..1 value of the target (1 = 0x80).
+pub fn env_alpha(intensity: f32) -> f32 {
+    ((((intensity * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0
+}
+
 /// One textured, vertex-coloured quad drawn as the strip 0-1-2-3 (corners in the PS2 strip order).
 #[derive(Clone, Copy, Debug)]
 pub struct DynQuad {
@@ -457,6 +469,19 @@ pub struct Renderer {
     grab_pipeline: wgpu::RenderPipeline,
     grab_layout: wgpu::BindGroupLayout,
     dynamic: Vec<DynLayer>,
+    env: EnvTarget,
+}
+
+/// The car environment map (`envmap`): its target, the frame uniform and group 0 of its own pass (a white texture in
+/// place of the map), its pipelines and the backdrop's material group.
+struct EnvTarget {
+    view: wgpu::TextureView,
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    sky: wgpu::RenderPipeline,
+    backdrop_pipeline: wgpu::RenderPipeline,
+    /// `fx_static_envmap_night` / `_garage` (manager +0x34) as group 1, when set.
+    backdrop: Option<wgpu::BindGroup>,
 }
 
 /// Per-size render targets: depth and, with MSAA, the multisampled colour buffer; with a render scale or FXAA, the
@@ -499,10 +524,6 @@ impl Renderer {
             label: Some("scene.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
         });
-        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("camera"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
-        });
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -513,6 +534,21 @@ impl Renderer {
             },
             count: None,
         };
+        // The frame's uniform and the car environment map (`envmap`): the main passes bind the map, the map's own
+        // pass a white texture.
+        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("camera"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                texture_entry(1),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("material"),
             entries: &[
@@ -697,39 +733,6 @@ impl Renderer {
             },
         };
 
-        let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("camera"),
-            size: std::mem::size_of::<FrameUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let camera_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("camera"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera_buffer.as_entire_binding() }],
-        });
-        let overlay_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("overlay camera"),
-            size: std::mem::size_of::<FrameUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let overlay_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("overlay camera"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: overlay_buffer.as_entire_binding() }],
-        });
-        let clear_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("view clear"),
-            size: std::mem::size_of::<FrameUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let clear_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("view clear"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: clear_buffer.as_entire_binding() }],
-        });
         let white = texture(device, queue, 1, 1, &[255, 255, 255, 255]).1;
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -740,6 +743,87 @@ impl Renderer {
             anisotropy_clamp: 16,
             ..Default::default()
         });
+        // `__envmap__` (FUN_00561540): 256 × 256, 32-bit; sampled through TEX0 TCC 1 / TFX modulate, TEX1 0x121
+        // (bilinear, level 0 only) and CLAMP 0 (repeat) (FUN_002B9070).
+        let env_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("__envmap__"),
+            size: wgpu::Extent3d { width: envmap::SIZE, height: envmap::SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: ENV_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let env_view = env_texture.create_view(&Default::default());
+        let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let frame_buffer = |label: &str| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: std::mem::size_of::<FrameUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let frame_group = |label: &str, buffer: &wgpu::Buffer, env: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &camera_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(env) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+                ],
+            })
+        };
+        let camera_buffer = frame_buffer("camera");
+        let camera_group = frame_group("camera", &camera_buffer, &env_view);
+        let overlay_buffer = frame_buffer("overlay camera");
+        let overlay_group = frame_group("overlay camera", &overlay_buffer, &env_view);
+        let clear_buffer = frame_buffer("view clear");
+        let clear_group = frame_group("view clear", &clear_buffer, &env_view);
+        let env_buffer = frame_buffer("envmap camera");
+        let env_group = frame_group("envmap camera", &env_buffer, &white);
+        // The map's own draws (FUN_00562F68): one sample, no depth (nothing depth-tested is drawn into it yet, GU-126).
+        let make_env = |label: &str, vs: &str, fs: &str, blend: Option<wgpu::BlendState>, write_mask: wgpu::ColorWrites, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some(vs), compilation_options: Default::default(), buffers },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: ENV_FORMAT, blend, write_mask })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let model_buffers = [
+            Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<GpuVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &VERTEX_ATTRS }),
+            Some(wgpu::VertexBufferLayout { array_stride: INSTANCE_STRIDE, step_mode: wgpu::VertexStepMode::Instance, attributes: &INSTANCE_ATTRS }),
+        ];
+        let env = EnvTarget {
+            view: env_view,
+            buffer: env_buffer,
+            group: env_group,
+            // The sky hat's second mesh: blend set 5 (overwrite, Cs) with ABE on and colour mask 0xF, so it writes its
+            // colour and As (FUN_00562F68 → FUN_0025C1E8).
+            sky: make_env("envmap-sky", "vs_sky", "fs_env_sky", None, wgpu::ColorWrites::ALL, &model_buffers),
+            // The backdrop: blend set 1 (add, Cs·FIX / 0x80 + Cd), colour mask 7.
+            backdrop_pipeline: make_env("envmap-backdrop", "vs_fullscreen", "fs_env_backdrop", Some(add_one), wgpu::ColorWrites::COLOR, &[]),
+            backdrop: None,
+        };
         let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("post.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()),
@@ -819,8 +903,26 @@ impl Renderer {
         });
         Self {
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(),
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
         }
+    }
+
+    /// The car environment map's backdrop (FUN_00561540, manager +0x34: `fx_static_envmap_garage` in the garage, else
+    /// `fx_static_envmap_night`), RGBA8 with PS2 alpha scaled to 255.
+    pub fn set_env_backdrop(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
+        let view = texture(device, queue, width, height, rgba).1;
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("envmap backdrop"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
+        self.env.backdrop = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("envmap backdrop"),
+            layout: &self.material_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.white) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        }));
     }
 
     /// Removes every dynamic layer (e.g. on a city switch).
@@ -1419,7 +1521,8 @@ impl Renderer {
             fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], 1.0],
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
-            time: [frame.time, self.ps2_mips as u32 as f32, 0.0, 0.0],
+            // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
+            time: [frame.time, self.ps2_mips as u32 as f32, frame.env_map.is_some() as u32 as f32, 0.0],
             car_rig: rig_rows(frame.car_rig),
             car_dent: std::array::from_fn(|r| {
                 let t = &frame.car_dent[r / 4];
@@ -1445,6 +1548,9 @@ impl Renderer {
             queue.write_buffer(&self.clear_buffer, 0, bytemuck::bytes_of(&u));
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        if let Some(env) = &frame.env_map {
+            self.draw_env_map(queue, &mut encoder, &uniform, env);
+        }
         let p = &self.pipelines;
         // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
         // models (default state) after the opaque pass.
@@ -1799,6 +1905,50 @@ impl Renderer {
         total
     }
 
+    /// The view's car environment map (vu1.md "The environment map"), drawn before its scene as the game's pass 8
+    /// rebuilds it before the cars' passes 0x100 / 0x400: FUN_00562730 clears it to manager +0x28E0 (zero), FUN_00562F68
+    /// writes the intensity into its alpha (a `none` sprite with colour alpha +0xB8, colour mask 8: the clear here),
+    /// draws the sky hat's second mesh from the environment camera and adds the backdrop over the whole target.
+    /// Interim (GU-126): the city objects of FUN_00563C58 and the glows of FUN_005641E8 are not drawn.
+    fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
+        let u = FrameUniform { sky_view_proj: env.sky_view_proj.to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
+        queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("envmap"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.env.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: env_alpha(env.intensity) as f64 }), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.env.group, &[]);
+        pass.set_pipeline(&self.env.sky);
+        for model in self.models.iter().filter(|m| m.visible && !m.overlay) {
+            let mut bound = false;
+            for batch in model.batches.iter().filter(|b| b.pass == Pass::SkyReflect) {
+                if !bound {
+                    pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+                    bound = true;
+                }
+                let prim = &model.primitives[batch.primitive];
+                pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+            }
+        }
+        if let Some(group) = &self.env.backdrop {
+            pass.set_pipeline(&self.env.backdrop_pipeline);
+            pass.set_bind_group(1, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
     /// Model draw calls before culling (every batch of the visible models; a batch drawn in two steps counts once).
     pub fn draw_calls(&self) -> usize {
         self.models.iter().filter(|m| m.visible).map(|m| m.batches.len()).sum()
@@ -1903,6 +2053,13 @@ mod mip_tests {
         order.sort_by_key(|&s| crate::draw_order(s));
         assert_eq!(order, vec![None, Some(0), Some(1), Some(4), Some(5), Some(6)]);
         assert_eq!(order.iter().map(|&s| crate::glass_sweep(s)).collect::<Vec<_>>(), vec![false, false, false, false, true, true]);
+    }
+
+    #[test]
+    fn env_alpha_halves_the_intensity_byte() {
+        // 0.374 → 95 → 48 (0x30) of 0x80; 0.15 → 38 → 19.
+        assert_eq!(crate::env_alpha(crate::envmap::INTENSITY_BRIGHT), 48.0 / 128.0);
+        assert_eq!(crate::env_alpha(crate::envmap::INTENSITY), 19.0 / 128.0);
     }
 
     #[test]
