@@ -952,7 +952,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       slot +0x18 of the record class whose vtable 0x6250C0 sits at record +0x10, set by FUN_0024BC08 / 0x24C564; its
       vt+0x14 FUN_005BB8F0 returns record +0x18, i.e. tag +0x08, the radius as for placements, and vt+0xC FUN_0024A318
       follows record +0x0C to the instance object and returns its vt+0x18, +0x2C: the city.md "Instances" centre
-      +0x04 counted from that object's tag at +0x28), not one derived from the meshes. Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
+      +0x04 counted from that object's tag at +0x28); the placement draw FUN_00256E30 (slot +0x18 of vtable 0x6251B8,
+      set at record +0x10 by FUN_002571D0) takes the same radius (its vt+0x14 is FUN_005BB8F0 too) around record +0x50,
+      tag +0x40, the world centre), not one derived from the meshes. Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
       instance's textures to the thumbnails by that distance), and checking the result against PCSX2 where it can
       be reached.
 - [x] GU-110 Car part files with no model node (F-18; opened and closed 2026-12-13): the game draws meshes through
