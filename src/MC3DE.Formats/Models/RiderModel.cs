@@ -53,6 +53,12 @@ public sealed class RiderModel
     public int BoneCount => Bones.Count;
     public required IReadOnlyList<IReadOnlyList<RiderPacket>> Batches { get; init; }
 
+    /// <summary>The shader list's template names (object +0x08 → { tag, → instances, u16 count }; instance +0x28 → name).</summary>
+    public required IReadOnlyList<string> Shaders { get; init; }
+
+    /// <summary>Per batch, its index into <see cref="Shaders"/> (the u16 table at the batch object's +0x0C).</summary>
+    public required IReadOnlyList<int> BatchShaders { get; init; }
+
     public int VertexCount => Batches.Sum(b => b.Sum(p => p.Vertices.Length));
     public int TriangleCount => Batches.Sum(b => b.Sum(p => p.Triangles().Count()));
 
@@ -72,7 +78,7 @@ public sealed class RiderModel
         {
             int r = firstBone + i * 0x44;
             int nameAt = Ptr(slot, r + 0x0C);
-            string name = System.Text.Encoding.ASCII.GetString(slot[nameAt..][..slot[nameAt..].IndexOf((byte)0)]);
+            string name = CString(slot, nameAt);
             uint parent = U32(slot, r + 0x1C);
             int parentIndex = parent == 0 ? -1 : (Ptr(slot, r + 0x1C) - firstBone) / 0x44;
             byte mirror = slot[r + 0x3C];
@@ -85,6 +91,13 @@ public sealed class RiderModel
         int batchObject = Ptr(slot, container + 0x0C);
         int count = (int)U32(slot, batchObject + 0x08);
         int list = Ptr(slot, batchObject + 0x10);
+        var shaders = new List<string>();
+        int shaderList = Ptr(slot, obj + 0x08), instances = Ptr(slot, shaderList + 4);
+        for (int i = 0, n = BinaryPrimitives.ReadUInt16LittleEndian(slot[(shaderList + 8)..]); i < n; i++)
+            shaders.Add(CString(slot, Ptr(slot, Ptr(slot, instances + i * 4) + 0x28)));
+        int table = Ptr(slot, batchObject + 0x0C);
+        var batchShaders = new int[count];
+        for (int i = 0; i < count; i++) batchShaders[i] = BinaryPrimitives.ReadUInt16LittleEndian(slot[(table + i * 2)..]);
         var batches = new List<IReadOnlyList<RiderPacket>>(count);
         for (int i = 0; i < count; i++)
         {
@@ -92,7 +105,7 @@ public sealed class RiderModel
             int qwords = BinaryPrimitives.ReadUInt16LittleEndian(slot[(batch + 4)..]);
             batches.Add(ReadChain(slot, batch + 0x10, batch + 0x10 + qwords * 16));
         }
-        return new RiderModel { BoundingSphere = sphere, Bones = bones, Batches = batches };
+        return new RiderModel { BoundingSphere = sphere, Bones = bones, Batches = batches, Shaders = shaders, BatchShaders = batchShaders };
     }
 
     /// <summary>
@@ -232,6 +245,7 @@ public sealed class RiderModel
     }
 
     private static uint U32(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadUInt32LittleEndian(s[at..]);
+    private static string CString(ReadOnlySpan<byte> s, int at) => System.Text.Encoding.ASCII.GetString(s[at..][..s[at..].IndexOf((byte)0)]);
     private static Vector3 Vec3(ReadOnlySpan<byte> s, int at) => new(F32(s, at), F32(s, at + 4), F32(s, at + 8));
     private static float F32(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadSingleLittleEndian(s[at..]);
 }

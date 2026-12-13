@@ -30,6 +30,11 @@ public class RiderModelTests
         Assert.Equal(3, first.Bones[9].Parent);           // clavicle_l under spine_03
         Assert.Equal(16, first.Bones[9].Mirror);          // ↔ clavicle_r
         Assert.Equal(25, first.Bones[26].Parent);         // hip_l under pelvis
+        Assert.Equal(["rider_skin.shadert", "rider_cloth.shadert", "rider_chrome.shadert", "rider_leathers.shadert",
+            "rider_helmet_shiny.shadert"], first.Shaders);
+        Assert.Equal([0, 1, 1, 2, 3, 2, 4], first.BatchShaders);
+        // The shaders' %0 binding is the slot's own atlas, the texture object at +0x5120.
+        Assert.Contains(pack.Textures(0), t => t.ObjectOffset == 0x5120 && t.Name == "vp_cj_01_x");
         // 3 root translations + 3 rotations per bone = the rider animations' 105 channels (anim.md).
         Assert.Equal(105, 3 + 3 * first.BoneCount);
 
@@ -37,6 +42,7 @@ public class RiderModelTests
         for (int slot = 0; slot < 70; slot++)
         {
             var model = RiderModel.Read(pack.Slot(slot), blocks[slot]);
+            Assert.All(model.BatchShaders, i => Assert.InRange(i, 0, model.Shaders.Count - 1));
             vertices += model.VertexCount;
             triangles += model.TriangleCount;
             foreach (var bone in model.Bones)
