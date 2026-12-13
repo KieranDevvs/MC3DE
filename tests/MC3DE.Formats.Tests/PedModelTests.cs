@@ -25,6 +25,15 @@ public class PedModelTests
             var bodies = PedModel.ReadBodies(pck);
             string prefix = city switch { "atlanta" => "ATL", "detroit" => "DET", "sd" => "SAN", _ => "TOK" };
             Assert.Equal(new[] { "mped01", "mped02", "fped01", "fped02" }.Select(n => prefix + n), bodies.Select(b => b.Name));
+            var textures = PedModel.ReadTextures(pck);
+            Assert.Equal(32, textures.Count);
+            foreach (var body in bodies)
+                foreach (var part in new[] { "a", "b" })
+                    for (int i = 1; i <= 4; i++)
+                    {
+                        var t = textures[$"{body.Name}{part}{i}.tex"];
+                        Assert.Equal(t.Tex0.Width * t.Tex0.Height * 4, Textures.CityTextures.DecodeRgba(pck, t).Length);
+                    }
             Assert.Equal(models.Select(m => m.Offset), bodies.SelectMany(b => b.Lods).Select(m => m.Offset));    // the bodies own the meshes in file order
             for (int body = 0; body < 4; body++)
             {

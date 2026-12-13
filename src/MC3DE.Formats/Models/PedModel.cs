@@ -107,5 +107,34 @@ public sealed class PedModel
         return [];
     }
 
+    /// <summary>
+    /// The bodies' textures by name (e.g. <c>SANmped01a1.tex</c>, four <c>a</c> and four <c>b</c> per body), as level-0
+    /// <see cref="Textures.CityTexture"/>s: city texture objects whose type word is 0x793638 (0x7A1C20 in Tokyo) and
+    /// whose +0x78 points at the name.
+    /// </summary>
+    public static IReadOnlyDictionary<string, Textures.CityTexture> ReadTextures(byte[] pck)
+    {
+        long bias = (long)U32(pck, 0) - 0x80;
+        var names = new Dictionary<int, string>();
+        for (int at = pck.AsSpan().IndexOf(".tex\0"u8); at > 0; )
+        {
+            int start = at;
+            while (start > 0 && pck[start - 1] is >= 0x20 and < 0x7F) start--;
+            names[start] = System.Text.Encoding.ASCII.GetString(pck, start, at + 4 - start);
+            int next = pck.AsSpan(at + 5).IndexOf(".tex\0"u8);
+            at = next < 0 ? -1 : at + 5 + next;
+        }
+        var tagged = new Dictionary<int, string>();
+        for (int o = 0x80; o + 0x80 <= pck.Length; o += 16)
+            if (names.TryGetValue((int)(U32(pck, o + 0x78) - bias), out var name)) tagged[o] = name;
+        if (tagged.Count == 0) return new Dictionary<string, Textures.CityTexture>();
+        uint tag = tagged.Keys.Select(o => U32(pck, o)).Where(t => t is > 0x700000 and < 0x800000).GroupBy(t => t).MaxBy(g => g.Count())?.Key ?? 0;
+        if (tag == 0) return new Dictionary<string, Textures.CityTexture>();
+        var result = new Dictionary<string, Textures.CityTexture>();
+        foreach (var t in Textures.CityTextures.Find(pck, tag - Textures.CityTextures.Tag))
+            if (t.Level == 0 && tagged.TryGetValue(t.ObjectOffset, out var name)) result[name] = t;
+        return result;
+    }
+
     private static uint U32(byte[] s, int at) => BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(at));
 }

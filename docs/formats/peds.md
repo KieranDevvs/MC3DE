@@ -41,8 +41,14 @@ entry } named `<CTY>mped01`, `mped02`, `fped01`, `fped02` (CTY = ATL / DET / SAN
 entry + 0x28 has +0x0C → a list whose +0x10.. holds three LOD entries { 0x10000, type, → LOD record }, and an LOD
 record starts with → the mesh container (then 1, 1, → …, f32 radius). In every city the bodies own the 12 meshes in
 file order (mped01 = meshes 0..2, …, fped02 = 9..11), highest detail first. Each entry is preceded by a u16 table of
-22 bone indices and its texture names (`SANmped02b1.tex`); the materials (batch shader table → the pack's shaders
-and textures) and the skeleton binding are still to read.
+22 bone indices and its texture names (`SANmped02b1.tex`); the skeleton binding is still to read.
+
+Textures (`PedModel.ReadTextures`): each body has eight, `<CTY><body>a1..a4.tex` and `b1..b4.tex`, 32 per city.
+They are city texture objects (CityTextures layout, resident levels) whose type word is 0x793638 (0x7A1C20 in
+Tokyo) and whose +0x78 points at the name. The pack also holds 96 texture bindings (24 per body) { type 0x7933F8 in
+`sd_peds`, 0x1CD02, → name, → texture object } that name the `a` and `b` textures in alternating order (e.g. file
+0x5A800). Each mesh has two batches (batch shader table 0 / 1); that they take one `a` and one `b` texture, which
+batch takes which, and who picks the variant (likely the 0x1A0-byte instances) are still to trace.
 
 Sub-objects traced so far:
 
