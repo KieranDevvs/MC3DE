@@ -228,7 +228,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       (FUN_0028A7E0, F-75) and race state, so they move to U-05
 - [x] GU-22 Trains: the body (`train.shadert`; Detroit `body.mesh`, Tokyo / SD `main.mesh`, chosen by mesh name since
       the export does not carry per-primitive shader indices) now uses a Train pass: the diffuse where its alpha
-      passes GREATER 5 of 128 (pass 3: ps2blend 0 0 As Cs = Cs, failalpha depthonly) and the pass-1 base colour
+      passes GREATER `alpharef 5` (AREF (5 + (5 >> 7)) >> 1 = 2 of 128; was 5 of 128 until R-08) (pass 3: ps2blend 0 0 As Cs = Cs, failalpha depthonly) and the pass-1 base colour
       22,22,22 elsewhere (the .type gives `none` for textures %1 and %2). The base colour scale is traced: the
       `.shadert` parser (0x2B17D4) stores `basecolor` R, G, B as raw bytes and A as (a + 1) >> 1 and emits them as the
       primitive colour (FUN_002B04B0(ctx, 8, rgba)); an untextured pass writes that colour as is, so 22,22,22 is
@@ -984,6 +984,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-125 `.type` material state interims (`mc3_assets::gs`, R-08; opened 2026-12-13): the traffic and train
+      materials draw with their templates' first-pass states over their renderer's (models.md "Material render
+      states"), with these interim choices:
+      - Base colour: the traffic begin sets basecolor 0x00FFFFFF (alpha 0) and only `ambient_body`'s draw leaves
+        0x80FFFFFF behind, so on the PS2 the materials the first traffic car draws before its body (wheels set their
+        own; `ambient_shadow` does not) have As = 0 that frame. The port draws every car with base alpha 0x80, as all
+        later cars see it.
+      - Multi-pass templates (`train.shadert` aside, which has Pass::Train) and states the engine has no pass for
+        (another cutout reference, culled blends, AFAIL FB_ONLY, `add` / `sub` sets) keep the model's default pass
+        (normal blend, alpha test GREATER 0x37).
+      - Frame alpha (`colorwrite` a, AFAIL FB_ONLY's alpha write) is not modelled; nothing reads it until R-15.
+      - Order: the new passes draw where the models' default pass is (after the city opaque slot), not in the game's
+        pass 0x20 after the city's additive (4) and decal (8) passes.
+      - Only the traffic and trains resolve their states; the fx models (markers, flags, icons, reflector studs, the
+        heads) keep the passes their own draws give them, and the cars (vp packs) keep theirs (R-11).
 - [ ] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
       fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
       these interim choices:
@@ -3012,8 +3027,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with the opaque slot's; template 8 `doublesided_prop` (cull none only) and the sky slot keep the slot state.
       `.type` models (traffic, trains, fx): a material whose template's single PS2 pass is `alphafunc always` with a
       ps2blend that reduces to Cs (`TemplateStates`, operand fallback as FUN_002AFFE0; `ambient_body` (Cd − Cs)·As + Cs
-      with vertex alpha ≤ 1/128) draws in Pass::Opaque, split from the mesh's other materials; the rest keep the
-      default pass until the vehicle renderer's inherited states are traced)
+      with vertex alpha ≤ 1/128) draws in Pass::Opaque, split from the mesh's other materials. **Renderer states
+      traced (2026-12-13, models.md "Material render states")**: the state ids / keyword values of the template parser
+      FUN_002B0AC0, the defaults table 0x615D10 and who restores it (the scene loop before slots 0, 2..6, 8; the car
+      draw per car), the material draws saving and restoring exactly their template's mask (FUN_002B3B30 /
+      FUN_002B2158 / FUN_002B2418), the traffic renderer (pack root +0x120: slot 5, mask 0x34, begin FUN_00222860;
+      cars drawn in pass 0x20 over ATST ALWAYS and raw ALPHA 0x01) and the trains (slot 6, the defaults). Ported: the
+      exporter writes each single-pass template's state stream (`extras.mc3.states`, `TemplateStates.States`) and
+      `mc3_assets::gs::RenderState` resolves it over the renderer's state into Pass::TypeBlend / TypeBlendNoZ /
+      TypeBlendAlways / TypeBlendAlwaysNoZ / TypeCutout / TypeCutoutDepth (the trains' `train_inside` (AFAIL ZB_ONLY,
+      cull back), `train_people`, `train_shadow`; the traffic's wheels, shadows and lamp lenses); the train body's
+      diffuse test is AREF 2 (`alpharef 5`), not 5. Interims GU-125. Open: the cars' (vp packs) material states
+      (FUN_002FD4A8's per-car defaults plus each template; carpaint leaves states 1 / 3 / 9 set, R-11), the fx models'
+      draws, the skid trails above, and the city template interleaving)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
       GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported

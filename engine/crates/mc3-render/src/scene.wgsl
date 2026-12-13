@@ -172,13 +172,42 @@ fn fs_base_color(in: VertexOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
     // train.shadert (PS2): pass 1 draws basecolor 22,22,22 (raw bytes, 0x2B17D4: 22/255) (no input texture, rgb only); pass 3 draws the diffuse
-    // with ps2blend 0 0 As Cs 0 (= Cs), alpharef 5 GREATER and failalpha depthonly, so texels at alpha <= 5 of 128
-    // keep the base colour. The reflection pass (texture %2, not supplied) is not drawn (GU-22).
+    // with ps2blend 0 0 As Cs 0 (= Cs), alpharef 5 GREATER (AREF (5 + (5 >> 7)) >> 1 = 2 of 128) and failalpha
+    // depthonly, so texels at alpha <= 2 of 128 keep the base colour. The reflection pass (texture %2, not supplied) is not drawn (GU-22).
     let c = shade(in);
-    if (c.a > 5.0 / 128.0) {
+    if (c.a > TYPE_CUTOUT_REF) {
         return fogged(in, vec4<f32>(c.rgb, 1.0));
     }
     return fogged(in, vec4<f32>(vec3<f32>(22.0 / 255.0), 1.0));
+}
+
+// `.type` materials (mc3_assets::gs, R-08). `alpharef 5` → AREF (5 + (5 >> 7)) >> 1 = 2 of 128.
+const TYPE_CUTOUT_REF: f32 = 2.0 / 128.0;
+
+@fragment
+fn fs_blend_always(in: VertexOut) -> @location(0) vec4<f32> {
+    // Normal blend, alpha test ALWAYS (`emissive_*`, `default`, `ambient_shadow` in the traffic pass, `train_shadow`).
+    return fogged(in, shade(in));
+}
+
+@fragment
+fn fs_type_cutout(in: VertexOut) -> @location(0) vec4<f32> {
+    // ps2blend 0 0 As Cs 0 (= Cs), alphafunc greater, alpharef 5 (`train_people` / `train_inside`).
+    let c = shade(in);
+    if (c.a <= TYPE_CUTOUT_REF) {
+        discard;
+    }
+    return fogged(in, vec4<f32>(c.rgb, 1.0));
+}
+
+@fragment
+fn fs_type_cutout_fail(in: VertexOut) -> @location(0) vec4<f32> {
+    // AFAIL ZB_ONLY (`failalpha depthonly`): the failing texels write depth only (the pipeline masks colour).
+    let c = shade(in);
+    if (c.a > TYPE_CUTOUT_REF) {
+        discard;
+    }
+    return c;
 }
 
 @fragment

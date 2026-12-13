@@ -10,7 +10,7 @@ namespace MC3DE.Formats.Models;
 /// <param name="Lod">Cars: the LOD level the part belongs to (0 high, 1 med, 2 low); null = drawn at every level (wheels).</param>
 /// <param name="Pvs">Cities: the part's object in the potentially-visible set (city.md "City root" +0x1C): kind 0 an
 /// instance (index into the PVS's instance array +0x08), 1 a placement (its placement array +0x0C).</param>
-public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null, Vector4? Sphere = null, (int Kind, int Index)? Pvs = null);
+public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null, Vector4? Sphere = null, (int Kind, int Index)? Pvs = null, IReadOnlyDictionary<int, int>? States = null);
 
 /// <summary>
 /// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
@@ -222,14 +222,17 @@ public sealed class ModelLoader
                 baseColor.Add(key);
             }
             // Materials whose template draws opaquely (TemplateStates.IsOpaque) get their own Opaque part; the rest
-            // keep the default pass.
+            // keep the default pass, split by their template's first-pass render states (exported as
+            // `extras.mc3.states`, which the engine resolves over the drawing renderer's state, R-08).
             var passes = mesh.Materials.Select(m => m.ShaderIndex < type.Shaders.Count && TemplateOpaque(type.Shaders[m.ShaderIndex].Shader, mesh, m) ? CityPass.Opaque : (CityPass?)null).ToList();
-            if (passes.All(p => p is null))
-                parts.Add(new ModelPart(meshPath, mesh, transform, textures));
+            var states = mesh.Materials.Select((m, k) => passes[k] is null && m.ShaderIndex < type.Shaders.Count ? StatesOrNull(TemplateStatesOf(type.Shaders[m.ShaderIndex].Shader)) : null).ToList();
+            string Signature(int k) => (passes[k]?.ToString() ?? "") + "|" + (states[k] is { } st ? string.Join(",", st.Select(e => $"{e.Key}={e.Value}")) : "");
+            if (passes.All(p => p is null) && states.Select((_, k) => Signature(k)).Distinct().Count() == 1)
+                parts.Add(new ModelPart(meshPath, mesh, transform, textures, States: states.FirstOrDefault()));
             else
-                foreach (var g in Enumerable.Range(0, mesh.Materials.Count).GroupBy(k => passes[k]))
+                foreach (var g in Enumerable.Range(0, mesh.Materials.Count).GroupBy(Signature))
                     parts.Add(new ModelPart(meshPath, new Mesh { Vertices = mesh.Vertices, Materials = g.Select(k => mesh.Materials[k]).ToList() },
-                        transform, g.Select(k => textures[k]).ToList(), g.Key));
+                        transform, g.Select(k => textures[k]).ToList(), passes[g.First()], States: states[g.First()]));
         }
         // The `glow_*` bone tags (the traffic models' lamps, FUN_0021F98C), as locators at the bones' rest transforms; a
         // bone whose name ends in a one-letter suffix (`coplight0_r`) also goes out as `<tag>_<letter>` (the colour test
@@ -278,6 +281,21 @@ public sealed class ModelLoader
             }
         }
         return _templatePasses[name] = pass;
+    }
+
+    /// <summary>Single-pass templates only: a multi-pass template keeps the default pass (GU-125).</summary>
+    private static IReadOnlyDictionary<int, int>? StatesOrNull(TemplateStates? s) => s is { MultiPass: false, States.Count: > 0 } ? s.States : null;
+
+    /// <summary>The parsed PS2 section of `shaderlib/<template>` (cached), or null when the template is missing.</summary>
+    private TemplateStates? TemplateStatesOf(string template)
+    {
+        if (!template.EndsWith(".shadert", StringComparison.OrdinalIgnoreCase)) template += ".shadert";
+        if (!_templateStates.TryGetValue(template, out var states))
+        {
+            string path = "shaderlib/" + template;
+            states = _templateStates[template] = Exists(path) ? TemplateStates.Parse(System.Text.Encoding.Latin1.GetString(ReadFile(path))) : null;
+        }
+        return states;
     }
 
     /// <summary>True when `shaderlib/<template>`'s single pass writes Cs whatever the source alpha.</summary>

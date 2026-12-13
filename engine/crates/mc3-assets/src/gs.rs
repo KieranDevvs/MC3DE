@@ -1,0 +1,197 @@
+//! GS render states of a model draw (R-08; models.md "Material render states").
+//!
+//! The game keeps the render state in the scratchpad block DAT_70000060[id] (state ids as the `.shadert` keywords
+//! compile them, FUN_002B0AC0 → FUN_002B04B0). A renderer's object draw starts from the defaults table 0x615D10
+//! (FUN_002A4EF0; the scene loop FUN_0024A810 calls it before the begin of the renderers in slots 0, 2..6 and 8),
+//! the renderer's begin sets its own states over them, and each material's draw (FUN_002B3B30 / FUN_002B2158 /
+//! FUN_002B2418) replays its pass's state stream (FUN_002B1F40) and restores exactly the template's state mask
+//! afterwards, so a material draws with the renderer's state plus its own and leaves nothing behind.
+
+use crate::Pass;
+
+/// The states a pass's stream can set that decide how a texel is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderState {
+    /// State 0 `cull`: none 0, front 1, back 2.
+    pub cull: u8,
+    /// State 3 blend set: a preset index (FUN_002AD1D8's 7-entry table) or, with bit 0x10000, the raw GS ALPHA low
+    /// byte with FIX in bits 8..15.
+    pub blend: u32,
+    /// State 4 `alphafunc` (GS ATST: never 0, always 1, less 2, lessequal 3, equal 4, greaterequal 5, greater 6,
+    /// notequal 7).
+    pub atst: u8,
+    /// State 5 `alpharef`, raw (0..255); the GS AREF is `gs_aref`.
+    pub aref: u32,
+    /// State 7 `depthwrite`.
+    pub zwrite: bool,
+    /// State 9 `colorwrite` (r 1, g 2, b 4, a 8).
+    pub colorwrite: u8,
+    /// State 11 `alphablend` (PRMODE ABE).
+    pub alphablend: bool,
+    /// State 12 `failalpha` (GS AFAIL: keep 0, fb only 1, zb only 2, rgb only 3).
+    pub afail: u8,
+}
+
+/// FUN_002AD1D8's blend-set presets → GS ALPHA (low byte A | B << 2 | C << 4 | D << 6, FIX << 32 shown as bits
+/// 8..15 here): normal, add, sub, lightmap, matte, overwrite, destalphainvdestalpha.
+const BLEND_SETS: [u32; 7] = [0x44, 0x8068, 0x8062, 0x81, 0x58, 0x80A8, 0x54];
+
+const ALWAYS: u8 = 1;
+const GREATER: u8 = 6;
+const NOTEQUAL: u8 = 7;
+
+impl RenderState {
+    /// The defaults table 0x615D10 (FUN_002A4EF0): cull 0, blend set 0 (normal), alphafunc 7 (NOTEQUAL) with
+    /// alpharef 0, depthwrite 1, colorwrite 0xF, alphablend 1, failalpha 0.
+    pub const DEFAULTS: RenderState = RenderState { cull: 0, blend: 0, atst: NOTEQUAL, aref: 0, zwrite: true, colorwrite: 0xF, alphablend: true, afail: 0 };
+
+    /// The traffic renderer (traffic pack root +0x120: slot 5, pass mask 0x34; vtable 0x624DA8) in pass 0x20, where
+    /// FUN_0022AEC8 poses and draws the cars: the loop's defaults, then its begin FUN_00222860's pass-0x20 branch:
+    /// blend set 0x10001 (raw ALPHA 0x01, (Cd − Cs)·As + Cs), ATST 1 (ALWAYS), AREF 0, ABE 1 (and lighting, base
+    /// colour 0x00FFFFFF).
+    pub const TRAFFIC: RenderState = RenderState { blend: 0x10001, atst: ALWAYS, aref: 0, alphablend: true, ..RenderState::DEFAULTS };
+
+    /// The trains (slot 6, FUN_0022FF80, pass mask 0x20): the loop's defaults; the begin FUN_0022FFD8 and the car
+    /// draw FUN_00213DD0 set only the lighting.
+    pub const TRAINS: RenderState = RenderState::DEFAULTS;
+
+    /// This state with a material pass's stream (`Instance::states`) applied; ids that do not decide the texel write
+    /// (lighting, fog, base colour, …) are ignored.
+    pub fn with(mut self, states: &[(u8, u32)]) -> RenderState {
+        for &(id, v) in states {
+            match id {
+                0 => self.cull = v as u8,
+                3 => self.blend = v,
+                4 => self.atst = v as u8,
+                5 => self.aref = v,
+                7 => self.zwrite = v != 0,
+                9 => self.colorwrite = v as u8,
+                11 => self.alphablend = v != 0,
+                12 => self.afail = v as u8,
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// The GS AREF (0x80 = 1.0): (v + (v >> 7)) >> 1 (city.md "Render passes").
+    pub fn gs_aref(&self) -> u32 {
+        let v = self.aref & 0xFF;
+        (v + (v >> 7)) >> 1
+    }
+
+    /// The GS ALPHA register's operands and FIX: (A, B, C, D, FIX).
+    pub fn alpha(&self) -> (u32, u32, u32, u32, u32) {
+        let v = if self.blend & 0x10000 != 0 { self.blend & 0xFFFF } else { BLEND_SETS.get(self.blend as usize).copied().unwrap_or(0x44) };
+        (v & 3, v >> 2 & 3, v >> 4 & 3, v >> 6 & 3, v >> 8 & 0xFF)
+    }
+
+    /// True when the written colour is Cs whatever the alpha: blending off, (A − B) = 0 or C = FIX with FIX 0
+    /// with D = Cs, or (Cs − 0)·FIX + 0 with FIX 0x80 (the `overwrite` blend set).
+    pub fn writes_source(&self) -> bool {
+        let (a, b, c, d, fix) = self.alpha();
+        !self.alphablend || (d == 0 && (a == b || (c == 2 && fix == 0))) || (a == 0 && b == 2 && c == 2 && d == 2 && fix == 0x80)
+    }
+
+    /// True for (Cs − Cd)·As + Cd.
+    pub fn normal_blend(&self) -> bool {
+        self.alphablend && self.alpha() == (0, 1, 0, 1, 0)
+    }
+
+    /// The engine pass that draws texels as this state does, when it has one (None: the model keeps its pass).
+    /// Frame alpha (colorwrite's a bit, AFAIL FB_ONLY's alpha write) is not modelled: nothing in the port reads the
+    /// frame's alpha yet (R-15).
+    pub fn pass(&self) -> Option<Pass> {
+        // A test that only drops As = 0 texels: GREATER / NOTEQUAL against AREF 0.
+        let drops_zero = matches!(self.atst, GREATER | NOTEQUAL) && self.gs_aref() == 0;
+        if self.writes_source() {
+            return match (self.atst, self.gs_aref(), self.afail, self.cull, self.zwrite) {
+                (ALWAYS, _, _, 0, true) => Some(Pass::Opaque),
+                // `alpharef 5` → AREF 2 (wgsl TYPE_CUTOUT_REF).
+                (GREATER, 2, 0, 0, true) => Some(Pass::TypeCutout),
+                (GREATER, 2, 2, 2, true) => Some(Pass::TypeCutoutDepth),
+                _ => None,
+            };
+        }
+        if !self.normal_blend() || self.cull != 0 {
+            return None;
+        }
+        match (self.atst, self.zwrite) {
+            (ALWAYS, true) => Some(Pass::TypeBlendAlways),
+            (ALWAYS, false) => Some(Pass::TypeBlendAlwaysNoZ),
+            // A failing (As = 0) texel either is dropped (keep) or blends with As = 0, which leaves Cd (rgb only).
+            _ if drops_zero && matches!(self.afail, 0 | 3) => Some(if self.zwrite { Pass::TypeBlend } else { Pass::TypeBlendNoZ }),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The first-pass state streams of the templates the traffic and trains use (TemplateStates.States).
+    const AMBIENT_WHEEL: &[(u8, u32)] = &[(3, 0), (4, 6), (5, 0), (9, 7), (12, 3)];
+    const AMBIENT_SHADOW: &[(u8, u32)] = &[(3, 0), (7, 0), (9, 7)];
+    const EMISSIVE_HEADLIGHT: &[(u8, u32)] = &[(3, 0), (4, 1)];
+    const AMBIENT_EMISSIVE_BRAKELIGHT: &[(u8, u32)] = &[(3, 0)];
+    const TRAIN_INSIDE: &[(u8, u32)] = &[(0, 2), (3, 0x1000A), (4, 6), (5, 5), (9, 0xF), (12, 2)];
+    const TRAIN_PEOPLE: &[(u8, u32)] = &[(0, 0), (3, 0x1000A), (4, 6), (5, 5), (9, 0xF), (12, 0)];
+    const TRAIN_SHADOW: &[(u8, u32)] = &[(3, 0x10044), (4, 1), (5, 0), (9, 7)];
+    const TRAIN_ADS: &[(u8, u32)] = &[(3, 0x1000A), (4, 1), (9, 7)];
+
+    #[test]
+    fn alpharef_converts_as_the_state_replay() {
+        assert_eq!(RenderState { aref: 5, ..RenderState::DEFAULTS }.gs_aref(), 2);
+        assert_eq!(RenderState { aref: 45, ..RenderState::DEFAULTS }.gs_aref(), 22);
+        assert_eq!(RenderState { aref: 255, ..RenderState::DEFAULTS }.gs_aref(), 128);
+    }
+
+    #[test]
+    fn blend_sets_and_raw_blends_decode() {
+        assert!(RenderState::DEFAULTS.normal_blend());
+        assert!(RenderState { blend: 5, ..RenderState::DEFAULTS }.writes_source(), "overwrite: Cs · FIX/128, FIX 0x80");
+        assert!(!RenderState { blend: 5, ..RenderState::DEFAULTS }.normal_blend());
+        // ps2blend 0 0 As Cs 0 = Cs; ps2blend Cs Cd As Cd 0 = normal.
+        assert!(RenderState::DEFAULTS.with(&[(3, 0x1000A)]).writes_source());
+        assert!(RenderState::DEFAULTS.with(&[(3, 0x10044)]).normal_blend());
+        // The traffic begin's raw 0x01 is (Cd − Cs)·As + Cs: neither.
+        assert!(!RenderState::TRAFFIC.writes_source() && !RenderState::TRAFFIC.normal_blend());
+        assert!(RenderState::DEFAULTS.with(&[(11, 0)]).writes_source(), "ABE off");
+    }
+
+    #[test]
+    fn traffic_materials_resolve_over_the_pass_0x20_begin() {
+        let t = |s| RenderState::TRAFFIC.with(s).pass();
+        assert_eq!(t(AMBIENT_WHEEL), Some(Pass::TypeBlend));
+        // No alphafunc of its own: the begin's ATST ALWAYS.
+        assert_eq!(t(AMBIENT_SHADOW), Some(Pass::TypeBlendAlwaysNoZ));
+        assert_eq!(t(EMISSIVE_HEADLIGHT), Some(Pass::TypeBlendAlways));
+        assert_eq!(t(AMBIENT_EMISSIVE_BRAKELIGHT), Some(Pass::TypeBlendAlways));
+        // A template that sets no blend keeps the begin's (Cd − Cs)·As + Cs: no engine pass.
+        assert_eq!(t(&[(9, 7)]), None);
+    }
+
+    #[test]
+    fn train_materials_resolve_over_the_defaults() {
+        let t = |s| RenderState::TRAINS.with(s).pass();
+        assert_eq!(t(TRAIN_INSIDE), Some(Pass::TypeCutoutDepth));
+        assert_eq!(t(TRAIN_PEOPLE), Some(Pass::TypeCutout));
+        assert_eq!(t(TRAIN_SHADOW), Some(Pass::TypeBlendAlways));
+        assert_eq!(t(TRAIN_ADS), Some(Pass::Opaque));
+        // Over the defaults (NOTEQUAL 0) a bare `blendset normal` drops only As = 0 texels.
+        assert_eq!(t(AMBIENT_EMISSIVE_BRAKELIGHT), Some(Pass::TypeBlend));
+        assert_eq!(t(AMBIENT_SHADOW), Some(Pass::TypeBlendNoZ));
+    }
+
+    #[test]
+    fn unmodelled_states_keep_the_models_pass() {
+        let d = RenderState::DEFAULTS;
+        // AREF other than 0 with a blend, a cutout at another reference, culled blends, FB_ONLY fails.
+        assert_eq!(d.with(&[(4, 6), (5, 64)]).pass(), None);
+        assert_eq!(d.with(&[(3, 5), (4, 6), (5, 64)]).pass(), None);
+        assert_eq!(d.with(&[(0, 2)]).pass(), None);
+        assert_eq!(d.with(&[(12, 1)]).pass(), None);
+        assert_eq!(d.with(&[(3, 1)]).pass(), None, "add");
+    }
+}

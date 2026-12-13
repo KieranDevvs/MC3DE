@@ -656,6 +656,14 @@ impl TrafficModel {
             log::warn!("traffic: no model {}", glb.display());
             return Ok(None);
         };
+        // The cars draw in the traffic renderer's pass 0x20: each material's states over the begin's (R-08).
+        for i in &mut scene.instances {
+            if i.pass == mc3_assets::Pass::Default {
+                if let Some(p) = mc3_assets::gs::RenderState::TRAFFIC.with(&i.states).pass() {
+                    i.pass = p;
+                }
+            }
+        }
         // The bound file is named by the model's `.type` (`bound.bnd`, `root_bound_bound.bnd`, …): the folder's
         // first `.bnd`.
         let dir = assets.join("vehicle").join(name).join("bound");

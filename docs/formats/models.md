@@ -70,6 +70,54 @@ bone0 <name> { offset x y z  euler x y z  transX transY transZ rotX rotY rotZ sc
 Model space = the chain of parent offsets (rotations are all zero in sampled files; assumed radians,
 X then Y then Z). Wheels sit on bones 4-7 at their axle positions.
 
+## Material render states (traced 2026-12-13, R-08)
+
+The GS state lives in the scratchpad block DAT_70000060[id] (+0x10C a dirty mask; FUN_002AD1D8 sends it). A
+`.shadert` pass compiles to a state stream of (id, value) pairs (the template parser FUN_002B0AC0 → FUN_002B04B0),
+replayed by FUN_002B1F40. The ids that decide how a texel is written:
+
+| Id | Keyword | Values |
+|---|---|---|
+| 0 | `cull` | none 0, front 1, back 2 |
+| 3 | `blendset` / `ps2blend` | presets normal 0, add 1, sub 2, lightmap 3, matte 4, overwrite 5, destalphainvdestalpha 6 (FUN_002AD1D8: 0x44, FIX 0x80 · 0x68, FIX 0x80 · 0x62, 0x81, 0x58, FIX 0x80 · 0xA8, 0x54); `ps2blend A B C D FIX` = A \| B << 2 \| C << 4 \| D << 6 \| FIX << 8 \| 0x10000 (raw GS ALPHA) |
+| 4 | `alphafunc` | GS ATST: never 0, always 1, less 2, lessequal 3, equal 4, greaterequal 5, greater 6, notequal 7 |
+| 5 | `alpharef` | raw; GS AREF = (v + (v >> 7)) >> 1 (so `alpharef 5` is 2 of 128) |
+| 7 | `depthwrite` | 1 / on → 1, 0 / off → 0, any other word 1 (FUN_002B00B0) |
+| 9 | `colorwrite` | an optional r, g, b, a in that order: bits 1, 2, 4, 8 |
+| 11 | `alphablend` | PRMODE ABE (boolean as `depthwrite`) |
+| 12 | `failalpha` | GS AFAIL: keep 0, rgbaonly 1, depthonly 2, rgbonly 3 |
+
+Keywords and their words compare case-insensitively (FUN_00432850: `failalpha rgbOnly` is 3) and a word that matches
+nothing takes the list's first value (FUN_002AFFE0). The other ids: 1 lighting, 2 fogblend, 6 depthfunc, 8 basecolor,
+10 destalphatest, 13 smoothshade.
+
+**Who sets what.** The defaults table 0x615D10 (FUN_002A4EF0): cull 0, lighting 0, fogblend 0, blend set 0, ATST 7
+(NOTEQUAL) / AREF 0, depthfunc 2, depthwrite 1, basecolor 0x80FFFFFF, colorwrite 0xF, destalphatest 0, alphablend 1,
+failalpha 0, smoothshade 1. The scene loop FUN_0024A810 copies it in before the begin of the renderers in slots 0,
+2..6 and 8 (per pass); the car draw FUN_002FD4A8 copies it per car. A material's draw (the base shader's vt+0x28
+FUN_002B3B30 for templated shaders, the shader classes' FUN_002B2158 / FUN_002B2418 for named ones such as
+`ambient_body` FUN_003B8D00) saves the states of its template's mask (template +8, or the record's +0x2C), replays each
+pass's stream and draws, then restores exactly those states: a material draws with the renderer's state plus its own
+and leaves nothing behind (carpaint's FUN_003B6DC8 is the exception: it only marks states 3, 4 and 9 for resend).
+
+- **Traffic** (`<city>_traffic.pck` root +0x120 → the renderer: mask 0x34, slot 5, vtable 0x624DA8; begin FUN_00222860,
+  draw FUN_0024A668 → FUN_0022AEC8 per car): the cars are posed and drawn in pass 0x20, where the begin sets lighting,
+  basecolor 0x00FFFFFF, blend set 0x10001 (raw ALPHA 0x01: (Cd − Cs)·As + Cs), ATST 1 (ALWAYS), AREF 0 and ABE 1 over
+  the defaults (pass 4: blend set 0, ATST 6, AREF 0x2D, for the lamp glows). `ambient_body`'s draw FUN_003B8D00 leaves
+  basecolor 0x80FFFFFF behind it (it is not in the class's restored mask), so every material drawn after the first car's
+  body sees base alpha 0x80.
+- **Trains** (slot 6, FUN_0022FF80, mask 0x20): the defaults; the begin FUN_0022FFD8 and the car draw FUN_00213DD0 set
+  only the lighting.
+
+Resolved per material (`mc3_assets::gs::RenderState`): `ambient_wheel` (normal, GREATER 0, rgb
+only on fail) blend and drop As = 0 texels; `ambient_shadow` (normal, `depthwrite 0`) blends every texel without
+depth in the traffic pass (ATST ALWAYS from the begin), drops As = 0 over the defaults; `emissive_*`,
+`ambient_emissive_*` and `default` blend every texel with depth; `train_inside` writes Cs where As > 2 / 128 and only
+depth elsewhere, back faces culled; `train_people` writes Cs where As > 2 / 128 and nothing elsewhere, no culling;
+`train_shadow` blends every texel with depth; `train_ads` and the `ps2blend 0 0 As Cs` / `alphafunc always` templates
+write Cs. The exporter writes each single-pass template's first-pass stream as the part's `extras.mc3.states`
+([id, value] pairs; `TemplateStates.States`), splitting a mesh's materials by it.
+
 ## Tools
 
 - `mc3de models game/ASSETS.DAT out/models [--lod high|med|low|vlow]` exports OBJ + MTL + PNG.

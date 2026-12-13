@@ -486,10 +486,17 @@ impl CityTrains {
                 let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
                 let mut one = std::mem::take(&mut scene.instances);
                 // train.shadert's base and diffuse passes for the body (Detroit `body.mesh`, Tokyo / SD `main.mesh`);
-                // the interior, ads, people and shadow meshes use other shaders and stay opaque (GU-22).
+                // the interior, ads, people and shadow materials draw with their templates' states over the
+                // defaults (slot 6; mc3_assets::gs, R-08), opaque where those have no engine pass.
                 for i in &mut one {
                     let body = i.name.ends_with("/body.mesh") || i.name.ends_with("/main.mesh");
-                    i.pass = if body { mc3_assets::Pass::Train } else { mc3_assets::Pass::Opaque };
+                    i.pass = if body {
+                        mc3_assets::Pass::Train
+                    } else if i.pass == mc3_assets::Pass::Default {
+                        mc3_assets::gs::RenderState::TRAINS.with(&i.states).pass().unwrap_or(mc3_assets::Pass::Opaque)
+                    } else {
+                        i.pass
+                    };
                 }
                 let cars = trains.iter().flat_map(|t| &t.cars).filter(|c| c.model == m).count();
                 scene.instances = (0..cars).flat_map(|_| one.iter().cloned()).collect();

@@ -269,6 +269,14 @@ struct Pipelines {
     template_fail: wgpu::RenderPipeline,
     cutout_pass: wgpu::RenderPipeline,
     cutout_fail: wgpu::RenderPipeline,
+    /// `.type` material states (mc3_assets::gs, R-08): normal blend without alpha test, with / without z write.
+    type_blend_always: wgpu::RenderPipeline,
+    type_blend_always_noz: wgpu::RenderPipeline,
+    /// Cs, alpha test GREATER 2 / 128, failing texels dropped, no culling (`train_people`).
+    type_cutout: wgpu::RenderPipeline,
+    /// Cs, GREATER 2 / 128, back faces culled; failing texels write depth only (AFAIL ZB_ONLY, `train_inside`).
+    type_cutout_culled: wgpu::RenderPipeline,
+    type_cutout_depth: wgpu::RenderPipeline,
     /// Dynamic quads (the roadside debris draw, FUN_001CEED0 pass 8): TEST ATE, ATST GREATER, AREF 5, AFAIL
     /// FB_ONLY, ZTST GEQUAL; ZBUF write on; ALPHA 0x44 (normal blend); frame alpha masked. Drawn as a passing
     /// pass (blend + depth) and a failing pass (blend only).
@@ -572,6 +580,11 @@ impl Renderer {
             // city_window_cutout: (Cd − Cs)·As + Cs = Cs·(1 − As) + Cd·As.
             cutout_pass: make("cutout-pass", "fs_cutout_pass", Some(inverse), true),
             cutout_fail: make("cutout-fail", "fs_cutout_fail", Some(inverse), false),
+            type_blend_always: make("type-blend-always", "fs_blend_always", Some(normal), true),
+            type_blend_always_noz: make("type-blend-always-noz", "fs_blend_always", Some(normal), false),
+            type_cutout: make("type-cutout", "fs_type_cutout", None, true),
+            type_cutout_culled: make_full("type-cutout-culled", "vs_main", "fs_type_cutout", None, true, Some(wgpu::Face::Back), wgpu::ColorWrites::ALL),
+            type_cutout_depth: make_full("type-cutout-depth", "vs_main", "fs_type_cutout_fail", None, true, Some(wgpu::Face::Back), wgpu::ColorWrites::empty()),
             // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
             // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
             dynamic: make_with("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true),
@@ -1319,7 +1332,7 @@ impl Renderer {
         let p = &self.pipelines;
         // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
         // models (default state) after the opaque pass.
-        let steps: [(Pass, &wgpu::RenderPipeline); 27] = [
+        let steps: [(Pass, &wgpu::RenderPipeline); 34] = [
             (Pass::Sky, &p.sky),
             (Pass::Opaque, &p.opaque),
             (Pass::BaseColor, &p.base_color),
@@ -1331,6 +1344,15 @@ impl Renderer {
             (Pass::Water, &p.prop_default),
             (Pass::Train, &p.train_pass),
             (Pass::Default, &p.blend_pass),
+            // `.type` materials by their resolved states (mc3_assets::gs), drawn where their models' default pass
+            // is (GU-125).
+            (Pass::TypeBlend, &p.translucent),
+            (Pass::TypeBlendNoZ, &p.card_pass),
+            (Pass::TypeBlendAlways, &p.type_blend_always),
+            (Pass::TypeBlendAlwaysNoZ, &p.type_blend_always_noz),
+            (Pass::TypeCutout, &p.type_cutout),
+            (Pass::TypeCutoutDepth, &p.type_cutout_culled),
+            (Pass::TypeCutoutDepth, &p.type_cutout_depth),
             // Game pass 0x20 (flagless props) before 0x40 (props with `alpha`).
             (Pass::PropDefault, &p.prop_default),
             (Pass::Prop, &p.prop_pass),

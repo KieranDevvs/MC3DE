@@ -244,6 +244,12 @@ public static class GltfExporter
                 if (node["extras"]?["mc3"] is not JsonObject sphereMc3) node["extras"] = new JsonObject { ["mc3"] = sphereMc3 = new JsonObject() };
                 sphereMc3["sphere"] = new JsonArray(sphere.X, sphere.Y, sphere.Z, sphere.W);
             }
+            if (part.States is { Count: > 0 } states)
+            {
+                // `.type` materials: the template's first-pass render states as [id, value] pairs (TemplateStates.States).
+                if (node["extras"]?["mc3"] is not JsonObject statesMc3) node["extras"] = new JsonObject { ["mc3"] = statesMc3 = new JsonObject() };
+                statesMc3["states"] = new JsonArray(states.Select(e => (JsonNode)new JsonArray(e.Key, e.Value)).ToArray());
+            }
             if (part.Pvs is { } pvs)
             {
                 // The part's object in the city's potentially-visible set (kind 0 instance / 1 placement, index; R-06).

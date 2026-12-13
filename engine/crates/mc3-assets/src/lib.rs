@@ -17,6 +17,7 @@ pub mod damage;
 pub mod fogpack;
 pub mod flash;
 pub mod glow;
+pub mod gs;
 pub mod vinyl;
 pub mod paint;
 pub mod plate;
@@ -193,6 +194,20 @@ pub enum Pass {
     /// z write (FUN_0052EE80(1)), z test 2, no fog (FUN_0052EE00(0)), unlit (FUN_0052E8A0(0)), alpha test on with the
     /// player draw's ATST 7 / 5 and AREF 0 (GU-101): texels with alpha above 0 pass.
     Unfogged,
+    /// `.type` materials (`gs::RenderState::pass`): normal blend, texels with As = 0 discarded (alpha test GREATER /
+    /// NOTEQUAL 0; a failing texel's AFAIL colour write blends with As = 0 and changes nothing), z write.
+    TypeBlend,
+    /// As `TypeBlend` without z write (`ambient_shadow`: `depthwrite 0`).
+    TypeBlendNoZ,
+    /// Normal blend, alpha test ALWAYS, z write (`emissive_*`, `default`, `train_shadow`).
+    TypeBlendAlways,
+    /// As `TypeBlendAlways` without z write (`ambient_shadow` in the traffic pass 0x20, ATST ALWAYS from its begin).
+    TypeBlendAlwaysNoZ,
+    /// Blend Cs (overwrite), alpha test GREATER 2 / 128 (`alpharef 5`), failing texels discarded, no culling, z write
+    /// (`train_people`).
+    TypeCutout,
+    /// As `TypeCutout` with back faces culled and failing texels writing depth only (AFAIL ZB_ONLY: `train_inside`).
+    TypeCutoutDepth,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -213,6 +228,9 @@ pub struct Instance {
     /// Cities: the part's object in the city's potentially-visible set (`extras.mc3.pvs`: kind 0 instance / 1
     /// placement, its index in the PVS's arrays; `pvs::CityPvs`, R-06). None: not a PVS object (the sky, props).
     pub pvs: Option<(u8, u32)>,
+    /// `.type` parts: the material template's first-pass render states (`extras.mc3.states`: [id, value] pairs as the
+    /// template parser FUN_002B0AC0 compiles them; `gs::RenderState`). Empty: none exported.
+    pub states: Vec<(u8, u32)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -608,7 +626,14 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
             (f.len() == 4).then(|| [f[0], f[1], f[2], f[3]])
         });
         let pvs = extras.as_ref().and_then(|v| Some((v["mc3"]["pvs"][0].as_u64()? as u8, v["mc3"]["pvs"][1].as_u64()? as u32)));
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere, pvs });
+        let states = extras
+            .as_ref()
+            .and_then(|v| v["mc3"]["states"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| Some((p[0].as_u64()? as u8, p[1].as_u64()? as u32)))
+            .collect();
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere, pvs, states });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);
@@ -692,7 +717,7 @@ mod data_tests {
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
         let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
-        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None };
+        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None, states: vec![] };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
         s.scale_pass_colors(Pass::Additive, [0.5, 0.5, 0.5, 1.0]);
         assert_eq!(s.instances[0].mesh, 0);
