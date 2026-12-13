@@ -95,15 +95,21 @@ then `body.mesh`). `train.shadert`'s passes, with the neutral instance colour 0x
    colour ftoi0(min(S, 1) × byte · I × mem 42), ≤ 11 → GS (11 · 255) >> 7 = 21; alpha 63 for a 255
    vertex, which fails `alpharef 127` (AREF 63), but `failalpha rgbonly` still blends the colour (normal, As = 63 /
    128) without writing depth.
-2. Program 7's texgen (below): `texture %2` (`none`), `lighting none`, basecolor 255 / 127: white at alpha 64 · F,
-   `ps2blend Cs Cd As Cd`. F takes mem 53.y..w, which no part of the train draw uploads: only the car shader classes
-   write mem 53 (`UNPACK` 0x6C014035 / 0x6C024034 at 0x3B603C..0x3C34A4), so it holds whatever the last such class
-   draw left (GU-127).
+2. Program 7's texgen (below), `lighting none`, basecolor 255 / 127 under `modulate`: mem 42 = (128, 128, 128, 64).
+   The template's material is the `train.shadert` shader class (factory FUN_003B3800, vtable 0x62F9A0, constructor
+   FUN_003B6528: bucket 0x3F; traced 2026-12-13): its draw FUN_003B6558 puts the city root's (DAT_00615B40) +0x1D0 →
+   +0x28 (the environment map manager, constructed by FUN_00561378 at 0x257998, and its colour target) in as the
+   second pass layer's first texture (instance +0x24 → +8; restored after), uploads mem 53 = (0.4, 0.5, 1, 1.5)
+   (FUN_003B5FF0) and mem 52 = (0, 1, 0, 0) with the neutral dent table (FUN_002F42E0), then draws the template
+   (FUN_002B2158). So pass 2 lays the map at 0.5 · (0.4 · clip.xy + n_c.xy) + 0.5 (× Q) with colour (128, 128, 128,
+   ftoi0(64 · F)), F = clamp((n_c.w + 1) · 1.5, 0.5, 1): the texel, As = texel alpha × ⌊64 · F⌋ / 128, `ps2blend Cs
+   Cd As Cd` (normal); AREF 63 GREATER with `failalpha rgbonly`, so it blends where it fails too.
 3. `texture %0`, `lighting dir`, basecolor 255: mem 42 = (128, 128), the diffuse × ftoi0(min(S, 1) × byte
    · I × mem 42) >> 7, `ps2blend 0 0 As Cs` (= Cs) where the alpha passes AREF 2, else depth only.
 
 Ported (`Renderer::set_object_rigs` / `set_instances_rigged`: each car's own rig as an instance rig index; scene.wgsl
-`fs_train`, `lighting::train_body`): passes 3 and 1 in one normal-blended fragment; pass 2 is not drawn (GU-127).
+`fs_train`, `lighting::train_body`, `lighting::train_reflection_alpha`): passes 3 and 1 in one normal-blended fragment,
+pass 2 folded over pass 1 when the view drew the map.
 
 ## `carpaint_3pass_dc` (program 13)
 

@@ -1033,11 +1033,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         so that rig has no user yet.
       - The trains (ported 2026-12-13, vu1.md "The trains": each car lit by its own FUN_00258750(1.0, …, 3) rig as an
         instance rig, `Renderer::set_object_rigs`; passes 3 and 1 on program 1's lit branch in one normal-blended
-        fragment, `fs_train` / `lighting::train_body`). Pass 2 (program 7's texgen: white `none` at alpha 64 · F,
-        `ps2blend Cs Cd As Cd`) is not drawn: F = min(max((n_c.w + 1) · mem 53.w, mem 53.y), mem 53.z) reads mem 53,
-        which nothing on the train path uploads; only the car shader classes write it (0x3B603C..0x3C34A4), so at the
-        train draw it holds what the frame's last such class draw left. Missing fact: mem 53.y..w at the slot-6
-        draw (a runtime VU1 memory value). The instance colour (state 0x0E) is the defaults table 0x615D10's
+        fragment, `fs_train` / `lighting::train_body`). Pass 2 (ported 2026-12-13): the `train.shadert` class draw
+        FUN_003B6558 binds the environment map and uploads mem 53 = (0.4, 0.5, 1, 1.5) itself (vu1.md "The trains"),
+        folded over pass 1 in `fs_train`; interims: the GS clamps after each pass where the fold clamps once, with no
+        map drawn the pass is left out, and the train material is taken to be built by the shader factory FUN_003B3800
+        as every named template is (the `.type` loader's factory call is not traced). The instance colour (state 0x0E) is the defaults table 0x615D10's
         0x80FFFFFF (reset once before slot 6); the lamps' glows (FUN_002546B8, drawn first when +0x71) are not
         checked for a state 0x0E write.
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
@@ -3269,9 +3269,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
       the car parts' skinning (program 15's bone quads: the bone index is +86.w, which the `V3-16` position unpack
       fills by the VIF's W rule for V3 formats; that value, and so what lies at VU 768 + index (the class setups put
-      the GS register block there), needs a PCSX2 read of VU1 memory at a car-part draw)); the
-      trains' reflection pass (`train.shadert` pass 2: program 7's F reads a mem 53
-      the train draw never uploads, GU-127). Done 2026-12-13: the rims' `tex_overlay_chrome_wheel_hi_lod` (a later pass keeps the earlier passes'
+      the GS register block there), needs a PCSX2 read of VU1 memory at a car-part draw)). Done 2026-12-13: the trains' reflection pass (`train.shadert` pass 2: the
+      class draw FUN_003B6558 binds the environment map and uploads mem 53 = (0.4, 0.5, 1, 1.5); `fs_train`,
+      `lighting::train_reflection_alpha`; GU-127). Done 2026-12-13: the rims' `tex_overlay_chrome_wheel_hi_lod` (a later pass keeps the earlier passes'
       render states but starts with microcode 0, passthru / texsrc 0 and `modulate`, FUN_002B1F40 / FUN_002B1AF0; so
       pass 2 is program 1's unlit branch: the texture × the inherited rim colour × 128 / 255 over the chrome,
       `extras.mc3.rimOverlay`), `default_shiny_rim(_no_alpha)` (FUN_003BB378, mem 53 = (0.8, 0.2, 0.8, 1); program 11's

@@ -233,11 +233,28 @@ fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
     }
     // Where pass 3 fails (depth only): pass 1, texture %1 = `none` (white, 0x80), basecolor 22 → mem 42 = (22 · 128 /
     // 255, 64), normal blend over the frame: As = 63 of 128 for a 255 vertex (64 · 0.99998), which fails `alpharef 127`
-    // (AREF 63) but `failalpha rgbonly` still blends the colour. Pass 2 (program 7's texgen, `none` white at alpha
-    // 64 · F) is not drawn: F takes mem 53, which the train draw does not upload (GU-127).
+    // (AREF 63) but `failalpha rgbonly` still blends the colour.
     let cv1 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(22.0 * 128.0 / 255.0), 64.0));
     let c1 = min(floor(cv1 * vec4<f32>(255.0, 255.0, 255.0, 128.0) / 128.0), vec4<f32>(255.0));
-    return fogged(in, vec4<f32>(c1.rgb / 255.0, c1.a / 128.0));
+    var rgb = c1.rgb / 255.0;
+    var alpha = c1.a / 128.0;
+    // Pass 2, when the view drew the map: the class draw FUN_003B6558 binds the environment map (city root +0x1D0, the
+    // map manager, +0x28) as the pass's texture and uploads mem 53 = (0.4, 0.5, 1, 1.5); program 7's texgen lays it at
+    // 0.5 · (0.4 · clip.xy + n_c.xy) + 0.5 with colour (128, 128, 128, ⌊64 · F⌋) (basecolor 255 / 127 under `modulate`),
+    // F = clamp((n_c.w + 1) · 1.5, 0.5, 1), normal-blended over pass 1 (`ps2blend Cs Cd As Cd`; `failalpha rgbonly`
+    // blends where the alpha test fails): `lighting::train_reflection_alpha`, folded as `envmap::fold_normal`.
+    if (camera.time.z > 0.5) {
+        let e = textureSampleLevel(env_tex, env_sampler, 0.5 * (0.4 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        let f = clamp((in.clip_n.z + 1.0) * 1.5, 0.5, 1.0);
+        let a2 = clamp(e.a * floor(64.0 * f) / 128.0, 0.0, 1.0);
+        let a1 = clamp(alpha, 0.0, 1.0);
+        let a = 1.0 - (1.0 - a1) * (1.0 - a2);
+        if (a > 0.0) {
+            rgb = (rgb * a1 * (1.0 - a2) + e.rgb * a2) / a;
+        }
+        alpha = a;
+    }
+    return fogged(in, vec4<f32>(rgb, alpha));
 }
 
 // `.type` materials (mc3_assets::gs, R-08). `alpharef 5` → AREF (5 + (5 >> 7)) >> 1 = 2 of 128.

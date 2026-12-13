@@ -81,7 +81,8 @@ pub fn texgen7_colour(n_c_w: f32, mem53: Vec4, mem42: Vec4) -> Vec4 {
 /// One `train.shadert` texel as the segment draw FUN_00213DD0 leaves it (scene.wgsl `fs_train`): pass 3 (the diffuse,
 /// basecolor 255, `lighting dir`) where its alpha passes AREF 2, the opaque Cs; else pass 1 (the white `none` texture,
 /// basecolor 22 / 127) with its blend alpha. Returns (rgb bytes, alpha of 0x80, pass 3 drawn). `sum` is the car's own
-/// rig sum, `cpv` the mesh's vertex colour, `texel` the diffuse (alpha 0x80 = 1). Pass 2 is not modelled (GU-127).
+/// rig sum, `cpv` the mesh's vertex colour, `texel` the diffuse (alpha 0x80 = 1). Pass 2, laid over pass 1 by
+/// `train_reflection_alpha`, is folded in by scene.wgsl.
 pub fn train_body(sum: Vec3, cpv: Vec4, texel: [u8; 4]) -> ([u32; 3], u32, bool) {
     const NEUTRAL: [u8; 4] = [0xFF, 0xFF, 0xFF, 0x80];
     let v = cpv.to_array().map(cpv_byte);
@@ -92,6 +93,17 @@ pub fn train_body(sum: Vec3, cpv: Vec4, texel: [u8; 4]) -> ([u32; 3], u32, bool)
     }
     let c1 = gs_modulate([255, 255, 255, 128], builtin_lit_bytes(sum, v, mem42([22, 22, 22, 127], NEUTRAL, false)));
     ([c1[0], c1[1], c1[2]], c1[3], false)
+}
+
+/// The train class's mem 53 (FUN_003B6558 → FUN_003B5FF0: 0x3ECCCCCD, 0.5, 1, 1.5).
+pub const TRAIN_MEM53: [f32; 4] = [0.4, 0.5, 1.0, 1.5];
+
+/// `train.shadert` pass 2's blend alpha (of 0x80) for an environment-map texel alpha `env_a` (0x80 = 1): program 7's
+/// texgen colour (1, 1, 1, F) × mem 42 (basecolor 255 / 127 under `modulate`: (128, 128, 128, 64)), `ftoi0`, then the
+/// GS's (T · C) >> 7: env_a × ⌊64 · F⌋ / 128 with F = clamp((n_c.w + 1) · 1.5, 0.5, 1) (`texgen7_colour`).
+pub fn train_reflection_alpha(n_c_w: f32, env_a: f32) -> f32 {
+    let c = texgen7_colour(n_c_w, Vec4::from_array(TRAIN_MEM53), mem42([255, 255, 255, 127], [0xFF, 0xFF, 0xFF, 0x80], false));
+    env_a * c.w.floor() / 128.0
 }
 
 #[cfg(test)]
@@ -170,6 +182,16 @@ mod tests {
         assert_eq!(texgen7_colour(-1.0, p, m).w, 0.2 * 64.0);
         assert_eq!(texgen7_colour(1.0, p, m).w, 0.9 * 64.0);
         assert!((texgen7_colour(-0.5, p, m).w - 0.495 * 64.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn train_reflection_alpha_follows_the_class_fresnel() {
+        // Facing (n_c.w = −1): F = 0.5 → 32; edge-on (n_c.w = 0): 1.5 → clamped 1 → 64; between: 0.75 → 48.
+        assert_eq!(train_reflection_alpha(-1.0, 1.0), 32.0 / 128.0);
+        assert_eq!(train_reflection_alpha(0.0, 1.0), 64.0 / 128.0);
+        assert_eq!(train_reflection_alpha(-0.5, 1.0), 48.0 / 128.0);
+        // The map's own alpha scales it.
+        assert_eq!(train_reflection_alpha(0.0, 0.5), 32.0 / 128.0);
     }
 
     #[test]
