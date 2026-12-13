@@ -2153,8 +2153,8 @@ impl CityTraffic {
             c.smoke = c.smoke.saturating_sub(25);
         }
         // +0x155 → FUN_00228758: int(+0x155 / 255 · 25 · DAT_00618E20 · 30) chunks (mask 7, life 1.5) from the
-        // matrix position + up × 0.75 at the graph velocity (FUN_0022AAE0) × 1.5 + 6 up, spread (8, 6, 8); the
-        // fragment burst FUN_001D4ED0 beside it is not ported; then −int(DAT_00618E20 · 15 · 30) = 7.
+        // matrix position + up × 0.75 at the graph velocity (FUN_0022AAE0) × 1.5 + 6 up, spread (8, 6, 8), and as
+        // many sparks (FUN_001D4ED0, emitted by the caller from the same burst); then −int(DAT_00618E20 · 15 · 30) = 7.
         if c.burst != 0 {
             let count = (f32::from(c.burst) / 255.0 * 25.0 * (1.0 / 60.0 * 30.0)) as i32;
             let up = r.rotation * Vec3::Y;

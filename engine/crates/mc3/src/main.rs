@@ -1499,6 +1499,14 @@ struct Game {
     /// The body chunks (DAT_0061458C, chunks.rs) and their three models.
     chunks: chunks::Chunks,
     chunk_models: Vec<(Scene, Option<ModelId>)>,
+    /// The impact sparks (DAT_00694E58, sparks.rs), the last update's draw list, the fixed-step carry, their
+    /// texture `fx_spark` (DAT_00614694) and additive layer, and whether they streak (one local player).
+    sparks: sparks::Sparks,
+    spark_list: Vec<usize>,
+    spark_carry: f32,
+    spark_texture: Option<(u32, u32, Vec<u8>)>,
+    spark_layer: Option<mc3_render::DynLayerId>,
+    spark_streaks: bool,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -1936,6 +1944,12 @@ impl Game {
             traffic_hits: Vec::new(),
             chunks: chunks::Chunks::default(),
             chunk_models: Vec::new(),
+            sparks: sparks::Sparks::default(),
+            spark_list: Vec::new(),
+            spark_carry: 0.0,
+            spark_texture: None,
+            spark_layer: None,
+            spark_streaks: args.players < 2,
             reflectors: None,
             debris: None,
             light_grid: None,
@@ -2608,6 +2622,14 @@ impl Game {
                 }
                 Some(Err(e)) => log::warn!("slipstream trail texture: {e}"),
                 None => {}
+            }
+            // The sparks' texture (FUN_001D6360: `fx_spark`).
+            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_spark.png")).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.spark_texture = Some((img.width(), img.height(), img.into_raw()));
+                }
+                Err(e) => log::warn!("spark texture: {e}"),
             }
             game.wheel_fx = Some(wheel_fx::WheelFx::load(&assets.join("tune").join("effects")));
             game.layers_dirty = true;
@@ -3733,6 +3755,8 @@ impl Game {
         self.traffic_sound.reset();
         self.traffic_hits.clear();
         self.chunks.reset();
+        self.sparks = sparks::Sparks::default();
+        self.spark_list.clear();
         self.traffic = self.load_traffic(city, time);
         if let (Some(d), Some(t)) = (self.road_density, &mut self.traffic) {
             t.road_density = d;
@@ -5443,6 +5467,24 @@ impl Game {
                 // A struck car's chunk bursts (FUN_00228758 → FUN_001BF9F8: life 1.5, a = b = 1, spread (8, 6, 8)).
                 for burst in t.take_bursts() {
                     self.chunks.emit(1.5, 2.0, burst.position, burst.velocity, Vec3::new(8.0, 6.0, 8.0), burst.count, 7, &mut sound::GameRand::shared());
+                    // And as many sparks (FUN_001D4ED0: life 2, no floor (−100000), size 0.1) along one 1/15 s step
+                    // of the graph velocity × 1.5, moving at it + 3.5 up (the chunks' velocity has + 6), spread (2.5,
+                    // 3, 2.5), white-yellow (1, 1, 0.7, 1) to orange (1, 0.3, 0.1, 1).
+                    let v = burst.velocity - Vec3::new(0.0, 6.0, 0.0);
+                    self.sparks.emit(
+                        &mut sound::GameRand::shared(),
+                        2.0,
+                        -100000.0,
+                        0.1,
+                        burst.count,
+                        burst.position,
+                        burst.position + v / 15.0,
+                        v + Vec3::new(0.0, 3.5, 0.0),
+                        Vec3::new(2.5, 3.0, 2.5),
+                        [1.0, 1.0, 0.7, 1.0],
+                        [1.0, 0.3, 0.1, 1.0],
+                        1.0 / 60.0,
+                    );
                 }
             }
             // The props' contact sounds (FUN_003889D0, after the solve), not against the cars (TypeFlags 8 / 4).
@@ -5830,6 +5872,12 @@ impl Game {
         }
         // The body chunks (0x1A390C FUN_001BF8B0, right after FUN_0051A100): one fixed 1/60 step a (60 Hz) frame.
         self.chunks.update(real_dt);
+        // The sparks (FUN_001D5878, the same frame), one 1/60 step a 60 Hz frame.
+        self.spark_carry += real_dt;
+        while 1.0 / 60.0 <= self.spark_carry {
+            self.spark_carry -= 1.0 / 60.0;
+            self.spark_list = self.sparks.update(&mut sound::GameRand::shared(), 1.0 / 60.0, 1.0 / 60.0);
+        }
         // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
         // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
         if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &mut self.car)
@@ -5895,6 +5943,8 @@ impl Game {
             });
             // FUN_00566EC8: FUN_0052ECB8(2, 0x80), Cs·As + Cd, no depth write.
             self.trail_layer = self.trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
+            // FUN_001D5B08: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
+            self.spark_layer = self.spark_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
@@ -6277,6 +6327,14 @@ impl Game {
             if let Some(s) = self.player_leader.and_then(|i| self.opponents.get(i)).and_then(|o| o.car.slipstream.as_ref()) {
                 s.trail.triangles(eye, cam_z, &mut tris);
             }
+            renderer.set_dynamic_triangles(device, layer, &tris);
+        }
+        // The impact sparks (FUN_001D5B08), facing the camera like the exhaust's sprites (sprite program 4).
+        if let Some(layer) = self.spark_layer {
+            let inv = view.inverse();
+            let sprites = self.sparks.sprites(&self.spark_list, proj * view, self.spark_streaks);
+            let mut tris = Vec::new();
+            exhaust::billboards(&sprites, inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The exhaust nitro sprites, facing the camera (the view's right / up rows).

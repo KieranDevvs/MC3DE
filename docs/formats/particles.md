@@ -247,24 +247,27 @@ Below the floor (+0x0C) the y is set to floor + 0.001 and, when falling, it boun
 LCG), vx, vz ×= r · 30 · DAT_00618E20 and vy = −vy · r · 30 · DAT_00618E20 (r / 2 at 60 Hz). Then DAT_00614698 = 1
 and the frame counter DAT_006146A0 += 1.
 
-**Draw** (FUN_001D5B08): `fx_spark` bound (blend preset 2, alpha 0x80), each listed record through the view matrix
-DAT_700006D0..; clip w ≤ 0.5 drops it (record +0 = 1), else it is kept (bit 1). In batches of 32 sprites
-(FUN_0031EA20), per spark: with the setting DAT_00619B10 +0x50 ≥ 2, a streak: the screen position (from pos − v ·
-s / DAT_00618E50) against the cached +0x28 / +0x2C (a first draw, +0 bit 0, takes no delta), length L =
+**Draw** (FUN_001D5B08): `fx_spark` bound (blend preset 2, alpha 0x80), each listed record through the matrix
+DAT_700006D0.. (FUN_0052E4E0: the camera DAT_0070E50C's projection +0x10 · the view 0x70000650 · the model
+0x700005D0, here the identity at 0x6BBB70; FUN_005311F0 builds +0x10 as a GL projection: 1 / (tan(fov / 2) ·
+aspect), 1 / tan(fov / 2), −(far + near) / (far − near), −1, −2 far near / (far − near); so x / w, y / w are in
+−1..1 and w is the view depth); clip w ≤ 0.5 drops it (record +0 = 1), else it is kept (bit 1). In batches of 32 sprites
+(FUN_0031EA20), per spark: with one local player (DAT_00619B10 +0x50 < 2; the flag
+is (count < 2) ^ 1 and 0 takes the streak), a streak: the screen position of pos (pos − v · s /
+DAT_00618E50 is computed but unused) against the cached +0x28 / +0x2C (a first draw, +0 bit 0, takes no delta), length L =
 clamp(5 · |Δscreen| · w, −200, 200), angle atan2(Δy, Δx) folded to [0, π), brightness b = (max(0, 1 − 0.1 L) +
 0.15) · 0.85, × 2 (w − 0.5) when w ≤ 1; colour FUN_001D43F0(age / life, b, colour A, colour B); the sprite
 (vu1.md "Sprite program 4", one tile: FUN_0031E7D8(1); q0 the position with tile 0, q1 the colour, rx = size / 2 +
-size · L, ry = size / 2 and the angle, so the streak runs along the turned view right). Below 2: an unstretched sprite of the size
+size · L, ry = size / 2 and the angle, so the streak runs along the turned view right). In split-screen: an unstretched sprite of the size
 with colour FUN_001D4518(t, colour A, colour B), t = age / life in both modes (f12 at 0x1D5EEC).
 The blends: each byte b of A and B becomes the float 1 + b / 256 (b in mantissa bits 15..22), the channel is
 A + t · (B − A), and the result's mantissa bits 15..22 are the byte again (floor of 256 · (x − 1)); FUN_001D43F0 also
-takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte × b, FUN_001D4518 leaves it. The
-simulation is ported (`mc3::sparks`). The draw is sprite program 4, the quad `exhaust::billboards` already draws
-(GU-53), so it needs no new renderer. Open: the output space of the draw's matrix (scratchpad
-0x700006D0..0x7000070C: NDC or GS pixels, which sets the units of Δscreen and so of L and the brightness; no direct store to +0x6D0
-exists, so it is written by the camera upload the draw calls first, FUN_0052E0C8(0x6BBB70) and, with DAT_70000758
-set, FUN_0052E4E0: read those next), then
-drawing them through `exhaust::billboards` (`particles::Sprite`, colours byte / 255) and hooking up the emitters.
+takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte × b, FUN_001D4518 leaves it. Ported:
+`mc3::sparks` (emit, update, `Sparks::sprites`), drawn through `exhaust::billboards` on an additive layer
+(`fx_spark`), and emitted by a struck traffic car's burst (FUN_00228758: life 2, floor −100000, size 0.1, count =
+the chunk count, from the burst point to one 1/15 s step of the graph velocity × 1.5, moving at it + 3.5 up, spread
+(2.5, 3, 2.5), colours (1, 1, 0.7, 1) → (1, 0.3, 0.1, 1)). The other emitters are the prop contact callback
+(FUN_003911F0, never active on the disc) and the call sites 0x38B184 / 0x38E924 (not yet read).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 

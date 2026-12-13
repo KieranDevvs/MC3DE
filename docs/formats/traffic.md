@@ -660,7 +660,7 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
     then lowers +0x156 by 25;
   - FUN_00228758 (+0x155 ≠ 0) throws int(+0x155 / 255 · 12.5) body chunks (particles.md "Body chunks") and as many
     fragments (FUN_001D4ED0), then lowers +0x155 by 7.
-  Ported: the bytes, the decay and the chunk burst; not the smoke emitter or the fragments. Then
+  Ported: the bytes, the decay, the chunk burst and the sparks (particles.md "Sparks"); not the smoke emitter. Then
   FUN_001D4628 (−100000, the pair, …). A car at +0x157 ≥ 0x7F no longer drives (FUN_0022E8F0) nor rejoins the graph
   (FUN_0022A278); one rejoining with any damage does so at speed 0 (FUN_0022A338).
 - **Lamps.** The physical tick keeps a lane change's indicator bit (+0x158 2 / 3 → +0x152 bit 1 / 2), toggles bit 0
