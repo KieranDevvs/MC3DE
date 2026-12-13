@@ -1833,7 +1833,20 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       does not follow. The cases are the request transition machine, not the clip map: each sets the next request
       (+0xB6) and a blend time (f0, stored at +0x1A8 for some) and rejoins at 0x2E7184 / 0x2E7188; case 0: f20 < −1
       → request 10 (3.0); else bike +0x150 > 0, +0x70 > 0.1, +0x78 > 0 and ((+0x14) +0x14) ≠ 0 → request 7 (2.0); else
-      f20 > 2 → request 1 (+0x1A8 = 2.0). Next: cases 1..16 the same way, then FUN_002E5B90 (request → clip). FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
+      f20 > 2 → request 1 (+0x1A8 = 2.0). f20 = −(velocity · bike axis) (0x2E5DEC), f24 / f23 / f22 / s1 = rider
+      +0xAC input +0x18 / +0x24 / +0x20 / +0x28 (s1 bits 0x01, 0x20 used). Case 1: as case 0's request 7 (3.0); f20 > 5
+      → 2 (2.0); f20 ≤ 1 → 0 (3.0, 0x2E7178); else s1 & 0x20 → 9 if f24 > 0.1 else 8 (3.0). Case 2 (from 0x2E63B0) tests
+      s1 & 1, bike +0x14C bit 0, bike vfunc +0x38 against 0.25, f22 against ±0.5, |f23| and bike +0x70 / +0x74 against
+      0.5, f20 against 20 and 5 → requests 15 / 16 / 4 / 6 / 5 / 14 / 3 / 1 / 8 / 9 (directions not yet transcribed).
+      Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
+      so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
+      first 17 clips in stored order (0 steer_stop, 1 slow, 2 med, 3 fast, 4 duck, 5 brake, 6 wheelie, 7 burnout,
+      8 / 9 lookright ×2, 10 steer_reverse, 11 forward, 12 / 13 right ×2, 14 standup, 15 _forward, 16 _backward): case
+      0 picks 10 when rolling backwards, 7 (burnout) when held still under throttle, 1 above 2 m/s, case 1 picks 2
+      above 5, and the paired 8 / 9 are chosen by the sign of f24; with the pack order the random idle states 2..5
+      land on garageidle1..4 (T index 19..22). Still open: who fills T (the clip-name patterns have no references in
+      Ghidra's project either, 0x649ED3 +0x1ED, checked 2026-12-13), and the state slots past idle_sit for packs
+      without idle_leanback / _turnright / _flipoff (the exe lists them, the Ducati pack lacks them). FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
       clip through FUN_002E5A98 (clip +0xC0, frame +0xC4 = 0, or the last frame when mode 3 (backwards), mode +0xC8):
       states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
