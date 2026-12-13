@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 315 / 384 items checked (82%)**
+**Progress: 316 / 385 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-131 Drop-shadow interims (R-17; opened 2026-12-13): the traffic cars' drop shadow is ported as shadows.md
+      "Traffic drop shadow" traces it (`traffic::ShadowProbe`, `drop_shadow_matrix`, `CityTraffic::drop_shadows`), and
+      the player cars' and bikes' drop shadow is traced (shadows.md "Car drop shadow") but not drawn, with these interims:
+      - The player cars' and bikes' `neonglow.mesh` quad stays hidden: the static trace of its draw (FUN_003035D0 →
+        the `drop_shadow` class FUN_003B9160 / FUN_003B8F90, program 1's unlit 0x1B6 branch, the GS states) gives
+        RGBAQ (127, 0, 0, 127) × `vp_shadow` (white, alpha falloff) under the normal blend, an opaque red quad, not
+        what a drop shadow looks like, so a step is still missed. Only a live GS read in a race (the shadow draw's RGBAQ, TEX0 and the parameter
+        array `*(draw object + 0x2C)`) can settle it, and a race cannot be reached in PCSX2 without pad input (PINE,
+        `tools/pine.py`, has none). When drawn, its pose is the model pose of the `neon` bone (bone 15 on the 350Z, the
+        `drop_shadow` tag 16 = bone + 1), which no code found sets apart from the skeleton (rest at the car origin).
+      - The traffic probe's collision query (DAT_00619EEC vt+0x18 → +0x60 with 0, −1, −1, 1) is not traced: the port
+        casts against every collider except the car's own body.
+      - The traffic shadow is drawn in pass 0x10 by the game (before every traffic and train body of pass 0x20); the
+        engine draws it among its model's nodes in pass 0x20.
 - [ ] GU-130 Sense-of-speed interims (R-16; opened 2026-12-13): the effect is ported as glow.md "Sense of speed"
       traces it (`mc3::senseofspeed`, `mc3_render::sos`), with these interim choices:
       - The depth remap's block-swizzle sprite lists (0x69FC00 / 0x6A3C00, FUN_001DDC70 / FUN_001DE358) and the
@@ -3534,7 +3548,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       road's view of the mirrored world is still to find, e.g. from the decal-slot pass 8 draw (ALPHA 0x01): city.md's
       pass table gives that slot blending off with constant alpha 0 (destination alpha 0 written) and the state block's
       cull slot flips "for reflections", which points to a destination-alpha composite in a later pass, not traced)
-- [ ] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon
+- [x] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon
       underglow, 7 vertices at y 0, R-12), not a shadow, so the drop shadow is not part of the car model. FUN_00566A70
       loads the shared `vehicle/shared_texture/vp_shadow.tex` with `model/bound` (`bound.mod`: a generic 38-vertex car
       shape, y 0.34..1.27, plus `bound.em`) and `model/bikeshadow` (`carshadow_x.em` also exists), so the shadow is
@@ -3550,7 +3564,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       pack holds (1, 0, 0, 1, additive 0), and `vp_shadow` and the quad colours are white, so the static path gives an
       opaque red shadow; the base renderer's colour (R-13) or the node binding must differ: a live GS read decides,
       shadows.md. The quad stays hidden meanwhile.) The neon underglow (FUN_002FFD08) is traced separately (R-12).
-      FUN_00566EC8 is a 32-segment trail effect, not the shadow)
+      FUN_00566EC8 is a 32-segment trail effect, not the shadow. Closed 2026-12-13 (shadows.md "Car drop shadow" and
+      "Traffic drop shadow"): FUN_0022AEC8 is the traffic draw, not the player car's, and the binding is read: the car
+      record's node mask +0x381C (350Z: a 250-bit set holding only bit 15) draws exactly `neonglow.mesh` (LOD 0, bone
+      15), the bone the `drop_shadow` tag (16 = bone + 1) names. The colour was re-derived through program 1 (the
+      template's `lighting none` → the unlit 0x1B6 branch: the +128 bytes (255) · 1/255 × mem 42 = (128, 0, 0, 128),
+      the neutral instance colour, `texcombine modulate`), the class draw (FUN_003B9160 → FUN_003B8F90 with the
+      parameter copy, indices 0..4 = `shadowR..isAdditive`, no index writer), FBMSK 0xFF000000 and the normal blend:
+      an opaque red quad, so the player cars' and bikes' shadow stays hidden (GU-131: a live GS read needs pad
+      input). Ported: the traffic shadow, FUN_0022AEC8's pass 0x10 (cars pass 1 drew within 60 m: the cached ground
+      probe from +0.25 to −3, the node at the ground frame + 0.05, `traffic::ShadowProbe`, `drop_shadow_matrix`,
+      `CityTraffic::drop_shadows`; `ambient_shadow` with the black `vp_shadow_ambient`). The `.em` hulls stay undrawn
+      (no code draws them); no pedestrian or prop has a drop shadow (no other model names a shadow template; the
+      trains' `train_shadow` is part of their port))
 - [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (from GU-106: the lost hookman car's
       owner reset runs its render object's vt+0x0C FUN_002F7530 (+0x30C / +0x310 / +0x124 / +0x128 and +0x1AC..+0x1BC
       zeroed, the skid object +0x29C FUN_0030EF50, the trail +0x284 FUN_00566EB8, FUN_002FA600, the effects +0x214

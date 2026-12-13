@@ -8122,19 +8122,22 @@ impl Game {
             }
             renderer.set_object_rigs(&rigs);
         }
-        if let Some(t) = &self.traffic {
+        if let Some(t) = &mut self.traffic {
             // FUN_0022AEC8 pass 1 draws a car only when its view depth |z| is within the draw distance FUN_00229C00,
             // its sphere is in the frustum (FUN_0039C5C0) and the occluders leave it (FUN_0039E8E0) (traffic.md, GU-113 /
             // GU-114 / GU-115), and paints its `ambient_body` materials with the car's
             // base colour (FUN_0021F8E8 → FUN_003B8BD8).
             let eye = view.inverse().w_axis.truncate();
             let view_proj = proj * view;
-            for (i, m) in t.models.iter().enumerate() {
-                if let Some(id) = m.id {
+            let ids: Vec<_> = t.models.iter().map(|m| m.id).collect();
+            for (i, id) in ids.into_iter().enumerate() {
+                if let Some(id) = id {
                     let mut transforms = t.instance_transforms(i, &view);
                     let per = t.nodes_per_car(i);
                     let mut colors = vec![[1.0; 4]; transforms.len()];
-                    for (k, (active, p, r, d, paint)) in t.instance_cars(i, eye, 200.0).into_iter().enumerate() {
+                    let cars = t.instance_cars(i, eye, 200.0);
+                    let mut drawn = vec![false; cars.len()];
+                    for (k, (active, p, r, d, paint)) in cars.into_iter().enumerate() {
                         let range = k * per..(k + 1) * per;
                         if !active || range.end > transforms.len() {
                             continue;
@@ -8143,6 +8146,7 @@ impl Game {
                         if d < depth || !sphere_in_frustum(&view_proj, p, r) || self.occluder_view.occluded(p, r) {
                             transforms[range].fill(glam::Mat4::ZERO);
                         } else {
+                            drawn[k] = true;
                             // The fade byte +0xBF: 0xFF to 0.75·D, then (D − depth) · 255 / (0.25·D); below 0x40 FUN_0021F8E8
                             // gets f = (255 − 4·b) / 255 (else 0) as `ambientBodyColorA`, alpha ((int)(f·255) + 1) >> 1.
                             let b = if depth <= d * 0.75 { 255 } else { ((d - depth) * (255.0 / (d - d * 0.75))) as i32 as u8 };
@@ -8150,6 +8154,30 @@ impl Game {
                             let alpha = ((((f * 255.0) as i32) & 0xFF) + 1 >> 1) as f32 / 128.0;
                             let c = paint.unwrap_or(Vec3::ONE);
                             colors[range].fill([c.x, c.y, c.z, alpha]);
+                        }
+                    }
+                    // Pass 0x10: the drop shadows (`CityTraffic::drop_shadows`; the node is not leaned with the body),
+                    // cast against every collider but the car's own body (GU-131).
+                    let (world, bodies) = (self.world.as_ref(), self.traffic_bodies.as_ref());
+                    let mut cast = |slot: usize, from: Vec3, to: Vec3| -> Option<(f32, Vec3)> {
+                        let world = world?;
+                        let mut filter = rapier3d::prelude::QueryFilter::default();
+                        if let Some(h) = bodies.and_then(|b| b.handle(slot)) {
+                            filter = filter.exclude_rigid_body(h);
+                        }
+                        let len = from.y - to.y;
+                        world
+                            .physics
+                            .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), len, true, filter)
+                            .map(|(_, h)| (from.y - h.time_of_impact, h.normal))
+                    };
+                    let shadows = t.drop_shadows(i, &view, &drawn, &mut cast);
+                    let nodes = t.shadow_nodes(i).to_vec();
+                    for (k, shadow) in shadows.into_iter().enumerate() {
+                        for (j, _) in nodes.iter().enumerate().filter(|(_, s)| **s) {
+                            if let Some(slot) = transforms.get_mut(k * per + j) {
+                                *slot = shadow.unwrap_or(glam::Mat4::ZERO);
+                            }
                         }
                     }
                     renderer.set_instances_colored(queue, id, &transforms, &colors);

@@ -410,6 +410,11 @@ impl TrafficBodies {
         }
     }
 
+    /// The body of a car, by slot (`CarPose::slot`).
+    pub fn handle(&self, slot: usize) -> Option<RigidBodyHandle> {
+        self.bodies.get(&slot).map(|b| b.handle)
+    }
+
     /// A physical car's wheel compressions (wheel +0x08), by body slot; None for a static or missing body.
     pub fn compressions(&self, slot: usize) -> Option<Vec<f32>> {
         self.bodies.get(&slot)?.physical.as_ref().map(|(w, _)| w.iter().map(|w| w.compression).collect())

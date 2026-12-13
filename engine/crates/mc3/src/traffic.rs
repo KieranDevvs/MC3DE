@@ -192,6 +192,9 @@ pub struct TrafficModel {
     wheels: Vec<Option<bool>>,
     /// Pool +0x278: wheel phase steps per metre.
     wheel_phase: f32,
+    /// Per template instance: on the `drop_shadow` bonetag's bone (FUN_0021F98C keeps its index at +0x360), the
+    /// node FUN_0022AEC8's pass 0x10 lays on the ground (`CityTraffic::drop_shadows`).
+    shadows: Vec<bool>,
     /// The scripted cars drawn with this model (indices into `CityTraffic::scripted`), after the pool's slots.
     scripted: Vec<usize>,
     /// The packed pool's physics constants and the bound (`vehicle/<va>/bound/*.bnd`), for the physical car (V-07);
@@ -488,6 +491,8 @@ struct Car {
     /// keeps the slot's last one, and until the first draw it is the reset rig's (FUN_002A69E0: colours 0, ambient
     /// 0.25), so None here means 0.25.
     rig_scale: Option<Vec3>,
+    /// The drop shadow's ground probe (FUN_0022AEC8 pass 0x10, car +0x17B..+0x19C).
+    shadow: ShadowProbe,
     /// +0x155, the burst level (0xFF on an Agro strike, FUN_00229310 bits 0x80; −7 a tick in FUN_00228758). Like
     /// +0x156 it is cleared only by the constructor and the manager reset (FUN_002235C0), not by a car start.
     burst: u8,
@@ -708,6 +713,7 @@ impl TrafficModel {
         let template = std::mem::take(&mut scene.instances);
         let type_text = mc3_assets::overlay::read_to_string(assets.join("vehicle").join(name).join(format!("{name}.type"))).unwrap_or_default();
         let wheels = wheel_roles(&type_text, template.iter().map(|i| i.name.as_str()));
+        let shadows = drop_shadow_nodes(&type_text, template.iter().map(|i| i.name.as_str()));
         // +0x278 from the pack, else as the set-up FUN_0021F888 computes it: 128 / (2π · whl_l0's height).
         let wheel_phase = packed_pool.map(|p| p.wheel_phase).unwrap_or_else(|| {
             mc3_assets::overlay::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).filter(|o| o.y > 0.0).map_or(0.0, |o| 128.0 / (std::f32::consts::TAU * o.y))
@@ -731,7 +737,7 @@ impl TrafficModel {
             std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
         });
         let (paint, draw_distance) = packed_pool.map_or((None, 0.0), |p| (Some(p.body_colours), p.draw_distance));
-        Ok(Some(TrafficModel { windows, bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        Ok(Some(TrafficModel { windows, bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -2266,6 +2272,47 @@ impl CityTraffic {
         self.models[model].base.len()
     }
 
+    /// Per node of a car of `model`: the drop-shadow node (`TrafficModel::shadows`).
+    pub fn shadow_nodes(&self, model: usize) -> &[bool] {
+        &self.models[model].shadows
+    }
+
+    /// FUN_0022AEC8's pass 0x10 for the cars of `model`, in `instance_cars` order: a car pass 1 drew in this view
+    /// (`drawn`, byte +0x15C + view clear) whose view depth +0x160 (|z| in `view`) is at most 60 m (DAT_006157D8;
+    /// the switch DAT_00615821 is 1 and nothing writes it) probes the ground (`ShadowProbe::update`; `cast(slot, from,
+    /// to)`, the slot as `body_cars` numbers it) and, while the probe hit, draws its drop-shadow node at
+    /// `drop_shadow_matrix` (the model's vt+0x20 with the node mask +0x2B0, sweep 0). None: no shadow this frame.
+    pub fn drop_shadows(&mut self, model: usize, view: &Mat4, drawn: &[bool], cast: &mut dyn FnMut(usize, Vec3, Vec3) -> Option<(f32, Vec3)>) -> Vec<Option<Mat4>> {
+        let n = self.pool_slots();
+        let m = &self.models[model];
+        let (axle, slots) = (m.axle, (m.first_slot..m.first_slot + m.size).chain(m.scripted.iter().map(|&k| n + k)).collect::<Vec<_>>());
+        slots
+            .into_iter()
+            .enumerate()
+            .map(|(k, slot)| {
+                let (c, curve) = if slot < n {
+                    (&mut self.cars[slot], None)
+                } else {
+                    let s = &mut self.scripted[slot - n];
+                    (&mut s.car, Some(s.point))
+                };
+                if !c.active || !drawn.get(k).copied().unwrap_or(false) || view.transform_point3(c.position).z.abs() > 60.0 {
+                    return None;
+                }
+                let matrix = match c.body {
+                    Some(r) => Mat4::from_rotation_translation(r, c.position),
+                    None => basis(c.heading, c.position),
+                };
+                // +0xD4: the curve point (a scripted car's own, a pooled car's position + heading · pool +0x298); a
+                // physical car's is its position.
+                let point = if c.body.is_some() { c.position } else { curve.unwrap_or(c.position + c.heading * axle) };
+                let (position, physical) = (c.position, c.body.is_some());
+                let (normal, y) = c.shadow.update(point, position, physical, |from, to| cast(slot, from, to))?;
+                Some(drop_shadow_matrix(matrix, normal, y))
+            })
+            .collect()
+    }
+
     /// The cars' instance transforms (inactive slots collapse to zero), posed as FUN_0022AEC8's draw does when the
     /// car's view depth (+0x160, |z| in `view`) is below 75 m (DAT_006157D4): the body leans by l = speed ·
     /// sin(+0x150) clamped to ±3, i = (int)(1.25 l) & 0x7F, rows (C, −S, 0), (S, C, 0), (0, 0, 1) with S = 0.4 sin i
@@ -2727,6 +2774,24 @@ impl CityTraffic {
 /// of each list, the first of each steered. Per instance name (the mesh file at the end of the path): Some(steered)
 /// for a posed wheel.
 fn wheel_roles<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) -> Vec<Option<bool>> {
+    let (mesh_bone, tags) = type_bindings(type_text);
+    let list = |side: char| -> Vec<i64> {
+        (0..5).filter_map(|k| tags.iter().find(|(t, _)| *t == format!("whl_{side}{k}")).map(|&(_, b)| b)).collect()
+    };
+    let (left, right) = (list('l'), list('r'));
+    let half = (left.len() + right.len()) / 2;
+    names
+        .map(|n| {
+            let file = n.rsplit('/').next().unwrap_or(n).to_ascii_lowercase();
+            let bone = mesh_bone.iter().find(|(m, _)| *m == file)?.1;
+            [&left, &right].iter().find_map(|l| l.iter().take(half).position(|&b| b == bone)).map(|i| i == 0)
+        })
+        .collect()
+}
+
+/// A `.type` file's mesh → bone bindings (`lodgroup` lines `high n mesh bone …`, mesh names lower-cased) and its
+/// `bonetag` block (tag → bone).
+fn type_bindings(type_text: &str) -> (Vec<(String, i64)>, Vec<(String, i64)>) {
     let mut mesh_bone: Vec<(String, i64)> = Vec::new();
     let mut tags: Vec<(String, i64)> = Vec::new();
     let mut in_tags = false;
@@ -2752,18 +2817,7 @@ fn wheel_roles<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) -> Vec
             _ => {}
         }
     }
-    let list = |side: char| -> Vec<i64> {
-        (0..5).filter_map(|k| tags.iter().find(|(t, _)| *t == format!("whl_{side}{k}")).map(|&(_, b)| b)).collect()
-    };
-    let (left, right) = (list('l'), list('r'));
-    let half = (left.len() + right.len()) / 2;
-    names
-        .map(|n| {
-            let file = n.rsplit('/').next().unwrap_or(n).to_ascii_lowercase();
-            let bone = mesh_bone.iter().find(|(m, _)| *m == file)?.1;
-            [&left, &right].iter().find_map(|l| l.iter().take(half).position(|&b| b == bone)).map(|i| i == 0)
-        })
-        .collect()
+    (mesh_bone, tags)
 }
 
 /// A bone's model-space position in a `.skel` file: the sum of the `offset` lines of the bone and its parents (the
@@ -2881,6 +2935,73 @@ fn steer_index(heading: Vec3, toward: Vec3) -> u16 {
 /// which also zeroes it, is always clear there: the step starts with +0x152 &= 1).
 fn wheel_phase(phase: u16, speed: f32, dt: f32, per_metre: f32) -> u16 {
     if speed == 0.0 { 0 } else { phase.wrapping_add((speed * dt * per_metre) as i32 as u16) & 0x7F }
+}
+
+/// A traffic car's drop-shadow probe, kept from draw to draw (FUN_0022AEC8 pass 0x10): the curve point it last cast
+/// from (+0x180..+0x188), the hit flag (+0x17B), the recast flag (+0x17C), the ground normal (+0x18C..+0x194) and the
+/// ground height (+0x19C). The constructor and the manager reset (FUN_00223810) set +0x17C = 1 and +0x17B = 0; a car
+/// start keeps the slot's probe.
+#[derive(Clone, Copy, Debug)]
+struct ShadowProbe {
+    last: Vec3,
+    hit: bool,
+    force: bool,
+    normal: Vec3,
+    y: f32,
+}
+
+impl Default for ShadowProbe {
+    fn default() -> ShadowProbe {
+        ShadowProbe { last: Vec3::ZERO, hit: false, force: true, normal: Vec3::ZERO, y: 0.0 }
+    }
+}
+
+impl ShadowProbe {
+    /// FUN_0022AEC8 pass 0x10's probe: `point` is the curve point +0xD4, `origin` the matrix translation +0x64.
+    /// A point more than 0.01 off the last cast's height sets the recast flag; the probe casts again when the point
+    /// moved more than √5.1 m, the flag is set or the car is physical (+0x148), down the collision world
+    /// (DAT_00619EEC vt+0x18 → +0x60) from origin + 0.25 to origin − 3 (`cast(from, to)` → the hit's height and
+    /// normal). A miss sets the flag, a hit clears it and keeps the height and normal. Returns the kept (normal,
+    /// height) while the last cast hit.
+    fn update(&mut self, point: Vec3, origin: Vec3, physical: bool, cast: impl FnOnce(Vec3, Vec3) -> Option<(f32, Vec3)>) -> Option<(Vec3, f32)> {
+        if (self.last.y - point.y).abs() > 0.01 {
+            self.force = true;
+        }
+        if (point - self.last).length_squared() > 5.1 || self.force || physical {
+            let hit = cast(origin + Vec3::new(0.0, 0.25, 0.0), origin - Vec3::new(0.0, 3.0, 0.0));
+            self.hit = hit.is_some();
+            match hit {
+                None => self.force = true,
+                Some((y, normal)) => {
+                    (self.y, self.normal, self.force) = (y, normal, false);
+                }
+            }
+            self.last = point;
+        }
+        self.hit.then_some((self.normal, self.y))
+    }
+}
+
+/// The drop-shadow node's world matrix (FUN_0022AEC8 pass 0x10): rows x = n × the car matrix's z row (+0x58), the
+/// ground normal n, z = x × n, at (+0x64, the ground height + 0.05, +0x6C). It goes into the pose as its local matrix
+/// (× the inverse car matrix, FUN_00240B20 / FUN_0023E2B8), so the node draws at this matrix whatever the body's lean.
+pub fn drop_shadow_matrix(car: Mat4, normal: Vec3, ground_y: f32) -> Mat4 {
+    let x = normal.cross(car.z_axis.truncate());
+    let z = x.cross(normal);
+    Mat4::from_cols(x.extend(0.0), normal.extend(0.0), z.extend(0.0), Vec4::new(car.w_axis.x, ground_y + 0.05, car.w_axis.z, 1.0))
+}
+
+/// The instances on the `drop_shadow` bonetag's bone (the traffic model set-up FUN_0021F98C stores its index at model
+/// +0x360; the `.type` file's `lodgroup` lines bind each mesh to a bone, e.g. `shadow_L.mesh 2` and `drop_shadow 2`).
+fn drop_shadow_nodes<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) -> Vec<bool> {
+    let (mesh_bone, tags) = type_bindings(type_text);
+    let bone = tags.iter().find(|(t, _)| t == "drop_shadow").map(|&(_, b)| b);
+    names
+        .map(|n| {
+            let file = n.rsplit('/').next().unwrap_or(n).to_ascii_lowercase();
+            bone.is_some() && mesh_bone.iter().find(|(m, _)| *m == file).map(|&(_, b)| b) == bone
+        })
+        .collect()
 }
 
 fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
@@ -3031,6 +3152,52 @@ va_odessey_sh	5	1").unwrap();
         assert_eq!(steer_index(Vec3::new(0.0, 0.0, -1.0), Vec3::new(0.1, 0.0, -1.0)), 126);
         assert_eq!(wheel_phase(120, 10.0, 0.05, 20.0), 2);
         assert_eq!(wheel_phase(120, 0.0, 0.05, 20.0), 0);
+    }
+
+    #[test]
+    fn drop_shadow_node_follows_the_bonetag() {
+        let ty = "lodgroup {\n\tmesh {\n\t\thigh 3 shadow_L.mesh 2 whl0_H.mesh 4 body_H.mesh 0 9999.0\n\t}\n}\nbonetag {\n\twhl_l0\t4\n\tdrop_shadow\t2\n}\n";
+        let names = ["vehicle/x/shadow_L.mesh", "vehicle/x/whl0_H.mesh", "vehicle/x/body_H.mesh"];
+        assert_eq!(drop_shadow_nodes(ty, names.into_iter()), vec![true, false, false]);
+        // No `drop_shadow` tag: no shadow node.
+        assert_eq!(drop_shadow_nodes("lodgroup {\n\thigh 1 shadow_L.mesh 2 9999.0\n}\n", ["x/shadow_L.mesh"].into_iter()), vec![false]);
+    }
+
+    #[test]
+    fn drop_shadow_lies_on_the_ground_frame() {
+        // A car facing −z (z row +z) leaned 0.1 rad about z, over a slope: x = n × z row, z = x × n, at (x, y + 0.05, z).
+        let car = Mat4::from_rotation_translation(Quat::from_rotation_z(0.1), Vec3::new(3.0, 7.0, -2.0));
+        let n = Vec3::new(0.0, 0.8, 0.6);
+        let m = drop_shadow_matrix(car, n, 5.0);
+        let zr = car.z_axis.truncate();
+        assert!((m.x_axis.truncate() - n.cross(zr)).length() < 1e-6);
+        assert!((m.y_axis.truncate() - n).length() < 1e-6);
+        assert!((m.z_axis.truncate() - n.cross(zr).cross(n)).length() < 1e-6);
+        assert_eq!(m.w_axis, Vec4::new(3.0, 5.05, -2.0, 1.0));
+    }
+
+    #[test]
+    fn shadow_probe_casts_again_only_when_fun_0022aec8_does() {
+        let mut p = ShadowProbe::default();
+        let mut casts = 0;
+        let mut hit = |y: f32| {
+            casts += 1;
+            Some((y, Vec3::Y))
+        };
+        let o = Vec3::new(10.0, 1.0, 0.0);
+        // The reset's +0x17C = 1 casts once, from origin + 0.25 down to origin − 3.
+        let mut seen = (Vec3::ZERO, Vec3::ZERO);
+        assert_eq!(p.update(o, o, false, |f, t| { seen = (f, t); hit(0.5) }), Some((Vec3::Y, 0.5)));
+        assert_eq!(seen, (Vec3::new(10.0, 1.25, 0.0), Vec3::new(10.0, -2.0, 0.0)));
+        // Within √5.1 m and level: the kept hit.
+        assert_eq!(p.update(o + Vec3::new(2.0, 0.0, 0.0), o, false, |_, _| hit(9.0)), Some((Vec3::Y, 0.5)));
+        // A height change over 0.01 or a physical car casts again.
+        assert_eq!(p.update(o + Vec3::new(0.0, 0.02, 0.0), o, false, |_, _| hit(0.6)), Some((Vec3::Y, 0.6)));
+        assert_eq!(p.update(o + Vec3::new(0.0, 0.02, 0.0), o, true, |_, _| hit(0.7)), Some((Vec3::Y, 0.7)));
+        // Farther than √5.1: cast; a miss hides the shadow and forces the next cast.
+        assert_eq!(p.update(o + Vec3::new(3.0, 0.02, 0.0), o, false, |_, _| None), None);
+        assert_eq!(p.update(o + Vec3::new(3.0, 0.02, 0.0), o, false, |_, _| hit(0.8)), Some((Vec3::Y, 0.8)));
+        assert_eq!(casts, 4);
     }
 
     #[test]

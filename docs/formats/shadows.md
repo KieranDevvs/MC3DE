@@ -49,17 +49,20 @@ DAT_006146BC. What that list draws is not traced yet.
 
 ## Car drop shadow (traced 2026-12-02)
 
-- **Node.** Every car's skeleton has a `drop_shadow` node (350Z index 16). The model setup FUN_0021F98C stores its index
-  at model +0x360 and sets / clears its bits in the masks +0x2B0 / +0x2B8 / +0x2C8. Each frame the car pose
-  FUN_0022AEC8 casts a ray down through the collision world (DAT_00619EEC vt+0x18 → +0x60; hit point and normal kept
-  at car +0x18C.., hit flag +0x17B) and builds the node's world matrix: up = the ground normal, the other axes from
-  the car's heading (+0x58..+0x60), position = (car x, ground y + 0.05, car z). The node's local matrix is that ×
-  the inverse car matrix (FUN_00240B20 / FUN_0023E2B8), written into the pose (+0xB0, +0x2A8) and pushed with vt+0x20.
+- **Node.** Every car pack has a `drop_shadow` tag record { name, 16, 0 } (350Z at 0x3ED8; tags hold bone + 1), so it
+  names bone 15, `neon` (parent `vroot`, rest at the car origin), the bone the LOD-0 descriptor hangs `neonglow.mesh`
+  on. (Corrected 2026-12-13: FUN_0021F98C and FUN_0022AEC8, which an earlier note took for the car's pose, are the
+  traffic model set-up and draw, section "Traffic drop shadow"; nothing in the exe looks the car pack's tag up (its
+  string 0x64AF84 has no reference) and no code found poses the player car's bone 15 apart from the skeleton.)
 - **Mesh.** The only flat mesh in a car pack is `neonglow.mesh`, 7 vertices at y 0 with UVs that run v ≈ 0.99 at the
   ends to 0.01 across the middle (350Z: x ±1.437, z −2.688..2.571; Aprilia: ±0.407, −1.328..1.346), i.e. a ground
   quad larger than the car. Its one material uses shader 2 of the 350Z's table, `drop_shadow` (the mesh shader table
   holds u16 indices from +0, mesh-pck.md; the earlier junk index came from reading at +4), so the quad is the drop
-  shadow geometry; its binding to the `drop_shadow` node is not read (F-15).
+  shadow geometry. **Binding (read 2026-12-13):** the pass draws the body lodgroup with the node mask at car record
+  +0x381C (the record at pack offset 0xD0 on the 350Z, its +0xD8 the lodgroup; the pointer is relocated by
+  0x307564): a bitset { ptr words, u16 8 words, u16 250 bits } whose only set bit is 15, and the lodgroup draw
+  FUN_002A7EF8 draws a sub-mesh only when its bone byte (+6) has its bit set, so pass 0x400 draws `neonglow.mesh`
+  alone (LOD 0 only; the other levels have no quad).
 - **Material.** Every car's shader table has a `drop_shadow` entry (350Z index 2) binding `vp_shadow` (64², white
   with an alpha falloff; `vp_shadow_ambient` is the black variant the traffic packs carry). `drop_shadow.shadert`
   (PS2): no lighting, texture modulate, colorwrite rgb. Its shader class (vtable 0x62F730, constructor FUN_003B8DC8)
@@ -111,7 +114,26 @@ DAT_006146BC. What that list draws is not traced yet.
   the traffic cars' `vp_shadow_ambient` (RGB 0, alpha falloff) gives a black shadow fading out, while the player
   cars' `vp_shadow` (RGB 255) would give a red one.
 
-Open (R-17): the mesh → node binding (F-15), and the player cars' shadow colour. **The parameter array (corrected
+- **Colour, re-derived (2026-12-13).** FUN_002A98C8 calls the shader's vt+0x28, the class's FUN_003B9160: it calls
+  vt+0x3C = FUN_003B8F90(shader, the parameter array, 0x70E528, 0) (states 3 / 7 / 8 as above, then FUN_002B2118
+  replays the first pass), draws the template (FUN_002B2158: each pass's stream FUN_002B1F40, then the material) and
+  restores z write 1, blend set 0 and basecolor 0x80FFFFFF. The class's indices +0x30..+0x34 are 0..4, and the
+  registry's first five nodes are `shadowR`, `shadowG`, `shadowB`, `shadowA`, `isAdditive` = (1, 0, 0, 1, 0) (350Z
+  0x5A04..0x5AD0; no code stores into the array's first entries). So state 8 = 0x800000FF. FUN_003035D0 first
+  resets the states (FUN_002A4EF0, instance colour 0x80FFFFFF) and sets lighting 1, which the template's `lighting
+  none` (stream `01 00 09 07`) replaces; `texcombine modulate` makes state 0x2D = 1. Mem 42 (FUN_002AD1D8) = the
+  basecolor as is (neutral instance colour) with RGB × 128 / 255: (128, 0, 0, 128). Program 1 (state word: texgen 0,
+  lighting 0, the cull byte 0xC0 for cull 2, `texsrc 0`) takes the unlit branch 0x1B6: colour = ftoi0(the +128
+  bytes · 0.0039215 × mem 42); the quad's +128 stream (`UNPACK` V4-8 unsigned at 0x118) is (255, 255, 255, 255), so
+  RGBAQ = (127, 0, 0, 127). The texture is `vp_shadow` (the car renderer's set-up FUN_002F6B68 → FUN_00566A70 registers
+  `vehicle/shared_texture/vp_shadow` with the texture library before any car loads; the binding fixup FUN_002B6DC0
+  finds it by name, FUN_002B66F0): white, alpha 0..0x80. Under TEX0 MODULATE, `colorwrite rgb` (FBMSK 0xFF000000),
+  the normal blend and z test without z write, that is an opaque red quad fading at its edges. Nothing traced turns
+  it dark, so a step is still missed; a live GS read of this draw in a race would settle it, and a race cannot be
+  reached in PCSX2 without pad input. The engine keeps the quad hidden (GU-131).
+
+Open (R-17, GU-131): the player cars' and bikes' shadow colour (above). The bikes carry the same quad (`neonglow.mesh`,
+Aprilia ±0.41 × −1.33..1.35) and `drop_shadow` shaders. **The parameter array (corrected
 2026-12-07):** the pass draw passes a2 = s6 + 0x2C (0x2FDB3C) to FUN_003035D0, which hands `*a2` to the lodgroup
 draw (M +0xD8 vt+0x20); so draw object +0x2C is a pointer, the first of five arrays at +0x2C..+0x3C that
 FUN_00302B3C allocates (+0x2C = FUN_002B3568(the body model's registry, M +0xD8 → +4 → +0x20 → +8): a fresh copy of
@@ -129,3 +151,28 @@ the shadow draw's GS state (PCSX2); until then the engine keeps the quad hidden.
 emulator's menus driven by hand, and desktop control of the portable PCSX2 was not available.) (2026-12-06) The names `shadowR..isAdditive` occur twice in the executable (0x64B141.. and 0x65E1BB..,
 beside `BodyColorA` and the caliper names); only the class constructor FUN_003B8DC8 references them (0x3B8E78 /
 0x3B8EE8, the second copy), so no code sets these parameters by name: the writer goes by index.
+
+## Traffic drop shadow (traced and ported 2026-12-13)
+
+A traffic model's `.type` binds its shadow mesh to the `drop_shadow` tag's bone (`va_bus_t`: `shadow_L.mesh 2`,
+`drop_shadow 2`, bone `shadow` at the origin): a flat quad (y 0..0.007) with `ambient_shadow` (`lighting none`,
+`texcombine modulate`, `blendset normal`, `colorwrite rgb`, `depthwrite 0`) and `vp_shadow_ambient` (RGB 0, alpha
+falloff), a dark blob. The set-up FUN_0021F98C keeps the bone at model +0x360 and the node in the mask +0x2B0.
+
+The traffic draw FUN_0022AEC8 (thunk 0x5BB188), **pass 0x10**: for a car pass 1 drew in this view (byte +0x15C + view
+clear) with a pose (+0xB0) and view depth +0x160 at most DAT_006157D8 = 60 m, and while DAT_00615821 (1, never
+written) is set:
+- **Probe.** With p = the curve point +0xD4: |+0x184 − p.y| > 0.01 sets the recast flag +0x17C. When |p − +0x180|² >
+  5.1, the flag is set or the car is physical (+0x148), it casts the collision world (DAT_00619EEC vt+0x18 → +0x60)
+  from (+0x64, +0x68 + 0.25, +0x6C) to (+0x64, +0x68 − 3, +0x6C): the hit flag goes to +0x17B; a miss sets +0x17C, a hit
+  keeps the normal (+0x18C..+0x194) and height (+0x19C) and clears it; +0x180 = p. Otherwise the kept hit stands. The
+  constructor and manager reset FUN_00223810 set +0x17C = 1, +0x17B = 0.
+- **Node.** While +0x17B is set: rows x = n × the car matrix's z row (+0x58), n, z = x × n, translation (+0x64, +0x19C +
+  0.05, +0x6C) is the node's world matrix (pose +0xB0 + 0x30 · bone); × the inverse car matrix it is its local matrix
+  (+0x2A8 → +4 + 0x40 · bone). Then the model draws (vt+0x20) with the parameters +0x2AC, the pose, sweep 0, level 0
+  and the node mask +0x2B0: the shadow alone. The begin FUN_00222860 sets for pass 0x10 only basecolor and the instance
+  colour 0x80FFFFFF.
+
+Ported: `traffic::ShadowProbe` (the cache), `drop_shadow_matrix`, `CityTraffic::drop_shadows` and `shadow_nodes`;
+the engine's traffic draw replaces the shadow node's transform (it is not leaned with the body; hidden without a hit
+or past 60 m). Interims (GU-131): the query's collider filter, and the draw in pass 0x20 among the model's nodes.
