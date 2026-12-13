@@ -1798,7 +1798,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       standing figure in bind pose (checked 2026-12-13 with a software raster of slot 0). All 70 slots decode
       the same way (model block at +0x4500, slots 6..8 +0x4680; 2..9 batches; 118,953 vertices, 100,567 triangles;
       every packet opens with two ADC vertices; bone addresses ≤ 132); only slots 24..26 have a vertex (a foot)
-      0.023 outside the stored sphere (r 1.045). Each slot also has two or three 0x7AA6C8 stream records near its end
+      0.023 outside the stored sphere (r 1.045). Read by `RiderModel.cs` (RiderModelTests: all 70 slots; UVs also
+      arrive as V2-16, single V4-32 quads (slot 12) and STROW + STMOD 2 byte deltas, and wrap past 1). Each slot also
+      has two or three 0x7AA6C8 stream records near its end
       (slot 0: +0x11F00, +0x123E0, +0x12890), not read yet. The first `rider_skin`
       pass names no `ps2microcode` (the base renderer); the second is `skinned_fresnel` (program 9). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike

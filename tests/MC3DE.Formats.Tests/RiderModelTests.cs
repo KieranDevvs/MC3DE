@@ -1,0 +1,53 @@
+using System.Numerics;
+using MC3DE.Formats.Archives;
+using MC3DE.Formats.Models;
+
+namespace MC3DE.Formats.Tests;
+
+public class RiderModelTests
+{
+    [GameFact]
+    public void Rider_slots_decode_to_bind_pose_skinned_meshes()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        byte[] Read(string name) => assets.Read(assets.Entries.First(e => e.Name == name));
+        var pack = new PpfPack(Read("resources/vehicle/rider.ppf"));
+        var blocks = RiderModel.ModelBlocks(Read("resources/vehicle/decal.pck"));
+
+        Assert.Equal(70, pack.Slots.Count);
+        Assert.Equal(Enumerable.Range(0, 70), blocks.Keys.Order());
+        Assert.Equal(0x4500, blocks[0]);
+        Assert.Equal(0x4680, blocks[6]);
+
+        var first = RiderModel.Read(pack.Slot(0), blocks[0]);
+        Assert.Equal(7, first.Batches.Count);
+        Assert.Equal(2014, first.VertexCount);
+        Assert.Equal(1790, first.TriangleCount);
+        Assert.Equal(34, first.BoneCount);
+        Assert.Equal(0.937f, first.BoundingSphere.W, 3);
+
+        int vertices = 0, triangles = 0;
+        for (int slot = 0; slot < 70; slot++)
+        {
+            var model = RiderModel.Read(pack.Slot(slot), blocks[slot]);
+            vertices += model.VertexCount;
+            triangles += model.TriangleCount;
+            var centre = new Vector3(model.BoundingSphere.X, model.BoundingSphere.Y, model.BoundingSphere.Z);
+            foreach (var packet in model.Batches.SelectMany(b => b))
+            {
+                // Every strip packet opens with two vertices that close no triangle.
+                Assert.True(packet.Adc[0] && packet.Adc[1]);
+                foreach (var v in packet.Vertices)
+                {
+                    // Slots 24..26 have a foot vertex 0.023 outside the stored sphere.
+                    Assert.True(Vector3.Distance(v.Position, centre) <= model.BoundingSphere.W + 0.025f);
+                    Assert.True(v.Bone0 < model.BoneCount && v.Bone1 < model.BoneCount && v.Bone2 < model.BoneCount,
+                        $"slot {slot} bones {v.Bone0} {v.Bone1} {v.Bone2}");
+                    Assert.Equal(1f, v.Weight0 + v.Weight1 + v.Weight2, 2);
+                }
+            }
+        }
+        Assert.Equal(118953, vertices);
+        Assert.Equal(100567, triangles);
+    }
+}
