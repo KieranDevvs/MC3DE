@@ -1808,7 +1808,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       follows FUN_0022AEC8 → FUN_00258750): FUN_00258608 / FUN_002583C8 gather the lights, slot colours ease
       towards their targets by 0.06 a frame, the sun slot (city only, DAT_00619B10 +4 ≠ 1) fades by a down-sun
       ray (car +0x1CC, 3 / s), every slot colour is halved, and the cloak zeroes them (ambient 0.5). Open: porting
-      FUN_002FB3B0 / FUN_002FB1B8 as the player car's rig. `m_reflectedObjectColorMod` in the city draw: in the
+      FUN_002FB3B0 / FUN_002FB1B8 as the player car's rig. Its gather FUN_00258608(1.0, manager, rig, &light, pos,
+      10) (FUN_002583C8 when car +0x280): FUN_00258B90(manager, pos, list, 10, 1) picks the strongest point light
+      (returned for slot 0), the manager's ambient tweak constant / radius (+0x88 / +0x8C = parFileIO +0x48 / +0x4C)
+      are overwritten with 0.1 / 20, FUN_00258200 sums the tweak ambient, plus `mAmbientLight` (manager +0xE0..),
+      FUN_00258A88(1.0, manager, rig, 2) puts the sun in slot 2, and the sum goes to rig +0x78..; FUN_002FB3B0 then
+      eases slot 0 (FUN_00259C68 / FUN_00259D10 direction and colour, FUN_002FAB58 0.25 smoothing). `m_reflectedObjectColorMod` in the city draw: in the
       instance / placement draws' pass 4 (the additive slot; FUN_0024B2B0 at 0x24B520, FUN_00256A60's twin at
       0x2564D8) the base colour (render block +0x38) is set to the mod's rgb × 255 with alpha (a · 255 + 1) >> 1,
       against the default 0x80 = 1.0, so every additive city mesh is scaled by mod × 255 / 128 (Atlanta midnight
