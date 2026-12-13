@@ -138,17 +138,19 @@ pub struct Stimulus {
 }
 
 /// What the reactions read outside the pack: the threats, the level's swept probe (FUN_0045EF30: the hit point from →
-/// to, None when clear) and a slot's clip record (its +10 lateral flag and its +4 length).
+/// to, None when clear), the ground probe (FUN_0045F0A0) and a slot's clip record (its +10 lateral flag and its +4
+/// length).
 pub struct Senses<'a> {
     pub threats: &'a [Threat],
     pub ray: &'a dyn Fn(Vec3, Vec3) -> Option<Vec3>,
+    pub ground: &'a dyn Fn(Vec3, Vec3) -> Option<Vec3>,
     pub clip: &'a dyn Fn(usize, usize) -> (bool, f32),
 }
 
 #[cfg(test)]
 impl Senses<'static> {
     pub fn none() -> Senses<'static> {
-        Senses { threats: &[], ray: &|_, _| None, clip: &|_, _| (false, 0.0) }
+        Senses { threats: &[], ray: &|_, _| None, ground: &|_, _| None, clip: &|_, _| (false, 0.0) }
     }
 }
 
@@ -1053,7 +1055,7 @@ impl Peds {
             // FUN_0045F0A0 for a dived ped at LOD 0: the ground probe from 1 m above the old position to 1 m below the new
             // one sets the height (GU-118: through the level ray).
             if p.react.ground && level == 0 {
-                if let Some(hit) = (senses.ray)(old + Vec3::Y, p.position - Vec3::Y) {
+                if let Some(hit) = (senses.ground)(old + Vec3::Y, p.position - Vec3::Y) {
                     p.position.y = hit.y;
                 }
             }
@@ -1167,7 +1169,7 @@ mod tests {
         };
         let frames = |_: usize, _: usize| Some((10usize, true));
         let threats = [Threat::new(Vec3::new(105.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false, false, false)];
-        let senses = Senses { threats: &threats, ray: &|_, _| None, clip: &|_, _| (false, 0.0) };
+        let senses = Senses { threats: &threats, ray: &|_, _| None, ground: &|_, _| None, clip: &|_, _| (false, 0.0) };
         peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &senses, &mut rand, &frames, &|_, _, _| None);
         // Head on within r1: kind 0, the avoidRun slot (13) facing the escape (on the line: the direction turned π/2).
         let p = &peds.peds[0];

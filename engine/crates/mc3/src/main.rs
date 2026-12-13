@@ -4938,9 +4938,18 @@ impl Game {
                     threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, zone, c.sim.as_ref().is_some_and(|s| s.trans.gear == 0), finished));
                 }
             }
-            // FUN_0045EF30's level probe (radius 0.1, mask 0x100, list 0x0B) as a ray against the static world (GU-118).
+            // FUN_0045EF30's level probe: a 0.1 m sphere swept from → to against the static world (GU-118: the type mask
+            // 0x100, the list 0x0B and the hit filter FUN_004DEFE8 are not applied); the hit is the sphere's centre there.
             let physics = self.world.as_ref().map(|w| &w.physics);
             let ray = |from: Vec3, to: Vec3| -> Option<Vec3> {
+                let motion = to - from;
+                let ball = rapier3d::parry::shape::Ball::new(0.1);
+                let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: true, ..Default::default() };
+                let (_, hit) = physics?.cast_shape(&rapier3d::prelude::Pose::from_translation(from), motion, &ball, options, rapier3d::prelude::QueryFilter::exclude_dynamic())?;
+                Some(from + motion * hit.time_of_impact)
+            };
+            // FUN_0045F0A0's ground probe (GU-118: a ray against the static world).
+            let ground = |from: Vec3, to: Vec3| -> Option<Vec3> {
                 let d = to - from;
                 let len = d.length();
                 (0.0 < len).then_some(())?;
@@ -4957,7 +4966,7 @@ impl Game {
                 };
                 (c.lateral, travel)
             };
-            let senses = peds::Senses { threats: &threats, ray: &ray, clip: &clip };
+            let senses = peds::Senses { threats: &threats, ray: &ray, ground: &ground, clip: &clip };
             if let Some(p) = &mut self.peds {
                 p.update(dt, &zones, grid, &objects, camera, player, &props, &senses, &mut rand, &frames, &root);
             }

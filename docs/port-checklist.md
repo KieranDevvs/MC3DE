@@ -1090,8 +1090,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         speech line (event 0x24) is not played; a local opponent's Zone flag is false (no gauge for it here) and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
         for every player, its velocity zero at +0xB0 ≤ 0.5, so a stopped car is a kind 4 threat; +0x39 is the racer's +0x00
         finished flag through the race's +0x5BC list; +0x3B is the Zone ability active, player +0x11C = ability index 0 and
-        +0x118 = state 3, abilities.md; +0x38 is the gear 0, reverse: sim +4 → transmission +0x14 → gear +0x14); the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); the probes (FUN_0045EF30's swept
-        0.1 m sphere, mask 0x100, list 0x0B; FUN_0045F0A0's ground probe) are rays against the static physics world; (resolved:
+        +0x118 = state 3, abilities.md; +0x38 is the gear 0, reverse: sim +4 → transmission +0x14 → gear +0x14); the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); FUN_0045EF30 is a 0.1 m sphere swept against the static
+        physics world (its mask 0x100, list 0x0B and hit filter FUN_004DEFE8 not applied; the hit is the sphere's centre)
+        and FUN_0045F0A0's ground probe a ray; (resolved:
         the clip object's +4 float, read by FUN_0045FED0, is the root's 3-D travel first → last frame, 0 for untransformed
         clips: atlanta's packed values 1.785 / 2.949 / 3.458 / 4.271 / 0.753 / 0.415 … equal the ANI1 roots'); (resolved: FUN_0045FED0 probes the escape, then only when clear its
         reverse, and FUN_00460118 runs on a hit of either, at that hit; the clip slots are loaded at the packs' slot
