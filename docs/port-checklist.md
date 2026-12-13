@@ -1056,7 +1056,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         kinds 0..2 play the reaction clip, skip state 2 (0x18) and play slot 2 once (state 3) before walking on; kind 4
         plays its clip, then slot 4 (idle) until the done flag (the threat gone), then slot 0 (the walk) once; kind 3
         plays its clip then the walk (or, in the +0x191 case, slot 1 twice); the blocked dive walks to the point
-        (state 0 waits until within DAT_006194C4 of the target on x / z, FUN_00467A80) then plays 11, 12, 12. A state
+        (state 0 waits until within DAT_006194C4 = 0.55 m of the target on x / z, FUN_00467A80) then plays 11, 12, 12. A state
         plays its slot through FUN_00461BC0 = FUN_0045FD20(ped, slot, 0); a clip is finished (FUN_004637B0) when its
         frame count ≤ frame + rate. FUN_00467F20 (the walker resumes): arrive² 0.35, flags 1 (0x21 with bit 5, the
         target +0x38), bit 7 kept, the target pointer back to the main target and the direction and facing snapped to
