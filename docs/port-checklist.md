@@ -2067,7 +2067,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] P-06 One-step setup: `mc3de setup <iso>` that validates the disc (SLES-53717 hash), extracts and exports
       all engine assets into a game folder (`Ps2Iso` + `DiscCheck`; runs world, audio, strings and every car glTF
       into `out/engine`; extraction resumes)
-- [ ] P-07 Engine asset container format decided beyond single `.glb` files (packages/indices for streaming)
+- [x] P-07 Engine asset container format decided beyond single `.glb` files (packages/indices for streaming)
+      (decided, 2026-12-13, the user's call: keep loose `.glb` files. The engine loads a whole city at once and the PC
+      holds it, so per-city packages with an index wait until load time or memory calls for streaming)
 - [x] P-08 Export is deterministic and incremental (re-run only what changed) (deterministic: a second full `world`
       export into another folder is byte-identical (76 files). Incremental: `ExportStamps` (`.export-stamps.json` per
       output folder; stamp = tool build module ids + the archives' sizes and timestamps) skips `world` variants and
