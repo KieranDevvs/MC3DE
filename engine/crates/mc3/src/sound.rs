@@ -2619,6 +2619,28 @@ impl GameAudio {
         }
     }
 
+    /// The HUD reset FUN_00272690's sound part: the ability bar's vt+0x34 FUN_00299F80 (+0x5C = 0; its START +0x54
+    /// and LOOP +0x58 stopped when playing) and the slipstream bar's FUN_0028C508 → FUN_0028C528 (the meter +0x54 and
+    /// the full alert +0x58 stopped when playing; its last value is kept).
+    pub fn hud_reset(&mut self) {
+        let audio = &self.audio;
+        if let Some((_, start, lp, _)) = &mut self.ability {
+            for s in [start, lp] {
+                if s.playing(audio) {
+                    s.stop(audio);
+                }
+            }
+        }
+        self.ability_on = false;
+        for n in ["Hud_MC3:HUD_SST_METER", "Hud_MC3:HUD_SST_FULL_ALERT"] {
+            if let Some(s) = self.hud_sounds.get_mut(n)
+                && s.playing(audio)
+            {
+                s.stop(audio);
+            }
+        }
+    }
+
     /// The ability's HUD sounds, once per game frame (player 0's).
     fn ability_step(&mut self, car: &CarSoundState) {
         // The ability's HUD sounds: on entering the meter's "on" state START plays (+0x54) and LOOP starts (+0x58);

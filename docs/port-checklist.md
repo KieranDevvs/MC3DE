@@ -936,9 +936,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       response FUN_002D49D8, so the hookman ignores a wrecked player, not one in the start-line or finish mode); FUN_002DF9A0 on the flashing / lost player's car is ported (2026-12-13: the car's ability locks recomputed
       with the loaded race's type, `HookmanAi::relock`); the
       lost player's car resets FUN_002ED800 (it only clears the nitro particle emitter's +0x92, particles.md: R-18),
-      the HUD reset FUN_00272690's per-gauge vt+0x34 resets
-      (its splash flush FUN_00296610, every channel's ring released and the 30 splashes reset before `hud_you_lost`,
-      is ported 2026-12-13, as are FUN_002DC110, the damage object's reset owner +0x10 vt+0x0C = FUN_002D2A68
+      the HUD reset FUN_00272690's map elements (the global map's
+      vt+0x40(0) and the local map's FUN_00286840, not traced) (the rest of it is ported 2026-12-13: the splash flush
+      FUN_00296610, every channel's ring released and the 30 splashes reset before `hud_you_lost`; the gauges' vt+0x34,
+      by the vtables the constructors store: the ability bar 0x626A18 → FUN_00299F80 and the slipstream bar →
+      FUN_0028C528 stop their two loops (`GameAudio::hud_reset`), the speedometer, tachometer, gear, indicator, damage
+      meter, nitro bar, mirror and network element share the no-op 0x5BC0E8 and the timer, clock, rank, drop counter,
+      flag and chat ones are no-ops too, the lap counter's FUN_0027C748 (lap 1, best −1) acts on an element not shown
+      in race types 0..3 and the powerup element's (+0x3C / +0x40 / +0x48 = 0) on one the port lacks; as are FUN_002DC110, the damage object's reset owner +0x10 vt+0x0C = FUN_002D2A68
       (damage 0, every zone like new), the nitro refill FUN_002DA428
       and FUN_00281578, the map waypoint −1 and the start block cleared then named "" in the session's city), the lost
       hookman car's own reset FUN_003FE500 (its vehicle record's (FUN_003FC520: racer +0x24, FUN_002C2DC8) embedded +0x1C vt+0xC, the owner re-apply FUN_002C2FF0: the tunes re-blended by carcfg +0xDD, the car's parts reset; resolved 2026-12-08, not ported) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music

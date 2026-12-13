@@ -146,7 +146,7 @@ stretched to the display.
 - Ported (`hud.rs` `TurboBar`, the sounds `GameAudio::slipstream_meter`); with the burnout non-zero the bar shows it
   while the burnout state car +0x14E > 0 (vehicle-arcade.md "Burnout").
 
-## Ability bar (hudZoneMeter, manager +0x30, vtable 0x626A20; setup FUN_00299DE0, draw FUN_0029A6E0)
+## Ability bar (hudZoneMeter, manager +0x30, vtable 0x626A18 (the constructor FUN_00299B80's store; vt+0x34 FUN_00299F80 stops its loops); setup FUN_00299DE0, draw FUN_0029A6E0)
 
 - Instance `zonebar_<p>_player_game-player_<n>.hudzonemeter` (PosX/PosY, anchor 1 = localMap); shared object
   DAT_006269FC built by FUN_0029AC80 under the name `slipstreamturbo` (0x646931), so `slipstreamturbo.hudzonemetershared`

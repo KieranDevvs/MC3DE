@@ -1422,6 +1422,8 @@ struct Game {
     speech_events: Vec<(u8, u32)>,
     /// FUN_001B91F8's hookman pools to load into the speech manager (city, hookman, name), set at a career cruise load.
     hookman_speech: Option<Vec<(i32, i32, String)>>,
+    /// The HUD reset FUN_00272690 ran this step (the lost follower): its sound part on the next audio update.
+    hud_reset: bool,
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
     /// step; rendering blends them with the current state by accumulator / step.
     prev_pose: Option<(Vec3, glam::Quat)>,
@@ -1859,6 +1861,7 @@ impl Game {
             impacts: Vec::new(),
             speech_events: Vec::new(),
             hookman_speech: None,
+            hud_reset: false,
             hud_sound_events: Vec::new(),
             prev_pose: None,
             prev_cam: None,
@@ -8940,6 +8943,10 @@ impl App {
                 // The HUD reset FUN_00272690 → FUN_00296610 empties every splash channel (each ring entry released
                 // with vt+0x3C) and resets the 30 splashes (vt+0x34) before `hud_you_lost` is queued.
                 self.game.splashes.clear();
+                // and the gauges' vt+0x34: the ability and slipstream bars stop their loops (`GameAudio::hud_reset`);
+                // the others are no-ops (0x5BC0E8 and the like) or belong to elements the port draws from game state
+                // (the lap counter, not shown in the cruise) or lacks (the powerup element, the maps' vt+0x40 / FUN_00286840).
+                self.game.hud_reset = true;
                 let t = text(self, "hud_you_lost");
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
                 if let Some(h) = &mut self.game.opponents[i].hook {
@@ -10661,6 +10668,9 @@ impl App {
             }
             for (car, voice, name, at) in std::mem::take(&mut self.game.powerup_car_sounds) {
                 sound.play_car_powerup(car, voice, &name, at, &listeners);
+            }
+            if std::mem::take(&mut self.game.hud_reset) {
+                sound.hud_reset();
             }
             if let Some(list) = self.game.hookman_speech.take() {
                 sound.load_hookman_speech(&list);
