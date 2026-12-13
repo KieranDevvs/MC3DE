@@ -1830,8 +1830,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x04 u16 frames 16 / 10 / 8, +0x06 u16 105 channels, name at block +0x50), the cloth flap per speed; slot 6
       lays its blocks out differently (not read yet). Rider +0xA0 is FUN_002E53E8's second argument, passed by its two
       callers (0x416B94 and 0x50C49C, after a 0x1D0-byte allocation and FUN_002E4AE0) as ((s2 +0x4C) +0x4C), an
-      object of the vehicle, so the clip table at its +0x48 belongs to the bike, not to `decal.pck`. Open: which
-      object that is (likely the bike's model / pack, so the clips sit in the `vp_*` bike packs), the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
+      object of the vehicle, so the clip table at its +0x48 belongs to the bike, not to `decal.pck`. The clips
+      are in the bike packs: 15 `vp_<bike>/<bike>_g.pck` (e.g. `vp_ducati_999r_04`, `vp_aprilia_mille_04`,
+      `vp_kwz_cop_98`, the choppers `vp_cuevito_99`, `vp_d_chingon_04`) name theirs `vp_<bike>_<clip>`: `idle_sit`,
+      `steer_slow` / `_med` / `_fast` / `_right` / `_forward` / `_brake` / `_burnout` / `_wheelie` / `_duck` /
+      `_lookright` / `_reverse` / `_stop` / `_standup` (+ `_forward` / `_backward`), `reverse`, `eject_back` /
+      `_front` / `_left` / `_right` / `_over`, `impact_armright` / `_legflail`, `garageidle1..4` (the random idle
+      states 2..5 after 10 s) and `reset` (`base`, `mods`, `trim` are not clips). Open: the table order behind the
+      state numbers (bike object +0x48), the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
