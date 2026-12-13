@@ -90,15 +90,16 @@ DAT_00615D04 = 1)) before every car (0x214344), selects program 1 (FUN_002A4DE0(
 change), uploads it through the hook DAT_00615D08 and draws the model (vt+0x20, indices 0 and 1: `bodyint.mesh`
 then `body.mesh`). `train.shadert`'s passes, with the neutral instance colour 0x80FFFFFF:
 
-1. `texture %1` (`none`: white, alpha 0x80), no `lighting` line (keeps `dir`), basecolor 22 / 127: mem 42 = (21 ·
-   128 / 255, 64); colour ftoi0(min(S, 1) × byte · I × mem 42), ≤ 10 → GS (10 · 255) >> 7 = 19; alpha 63 for a 255
+1. `texture %1` (`none`: white, alpha 0x80), no `lighting` line (keeps `dir`), basecolor 22 / 127: mem 42 = (22 ·
+   128 / 255, 64) (the neutral instance colour keeps the stored basecolor, below; corrected 2026-12-13 from 21);
+   colour ftoi0(min(S, 1) × byte · I × mem 42), ≤ 11 → GS (11 · 255) >> 7 = 21; alpha 63 for a 255
    vertex, which fails `alpharef 127` (AREF 63), but `failalpha rgbonly` still blends the colour (normal, As = 63 /
    128) without writing depth.
 2. Program 7's texgen (below): `texture %2` (`none`), `lighting none`, basecolor 255 / 127: white at alpha 64 · F,
    `ps2blend Cs Cd As Cd`. F takes mem 53.y..w, which no part of the train draw uploads: only the car shader classes
    write mem 53 (`UNPACK` 0x6C014035 / 0x6C024034 at 0x3B603C..0x3C34A4), so it holds whatever the last such class
    draw left (GU-127).
-3. `texture %0`, `lighting dir`, basecolor 255: mem 42 = (254 · 128 / 255, 128), the diffuse × ftoi0(min(S, 1) × byte
+3. `texture %0`, `lighting dir`, basecolor 255: mem 42 = (128, 128), the diffuse × ftoi0(min(S, 1) × byte
    · I × mem 42) >> 7, `ps2blend 0 0 As Cs` (= Cs) where the alpha passes AREF 2, else depth only.
 
 Ported (`Renderer::set_object_rigs` / `set_instances_rigged`: each car's own rig as an instance rig index; scene.wgsl
@@ -168,8 +169,9 @@ Ported (`Renderer::set_object_rigs` / `set_instances_rigged`: each car's own rig
   matrix, rows r0..r2) uploads mem 24..26 with quad j = (−d0·r_j, −d1·r_j, −d2·r_j, 0) / 128 (`UNPACK` 0x6C030018),
   so with the integer normal n the program's dot k is −d_k · (n · M) / 128 = −d_k · n_world, clamped at 0; the colour
   is clamp(Σ dot_k · colour_k + ambient, ≤ 1) × mem 42. Mem 42 (state replay FUN_002AD1D8, 0x2AD948..0x2ADAC0) is
-  the product of state 8 (`basecolor`, 0x70000080) and state 0x0E (0x70000098, the instance colour; 0x80FFFFFF
-  means neutral): rgb · rgb >> 8, alpha · alpha >> 7, each rgb × 1.0 when state 0x2D (0x70000114) is 2, else ×
+  the product of state 8 (`basecolor`, 0x70000080) and state 0x0E (0x70000098, the instance colour): rgb · rgb >> 8,
+  alpha · alpha >> 7, except that a neutral 0x80FFFFFF on either side takes the other as is (0x2AD974 / 0x2AD984;
+  corrected 2026-12-13: the earlier ports took basecolor · 0xFF >> 8, so 255 → 254, 22 → 21), each rgb × 1.0 when state 0x2D (0x70000114) is 2, else ×
   128 / 255 (so 0xFF → 128 = PS2 1.0). The `texcombine` keywords parse (FUN_002AFFE0 at 0x2B0C98) as decal 0,
   modulate 1, modulate2x 2, add 3, window 4 into shader byte +18, and the layer bind FUN_002B1BA0 (0x2B1EB0) copies
   that byte to 0x70000114, i.e. **state 0x2D** (traced 2026-12-13), for every pass it binds. Every texture's TEX0 is
@@ -452,6 +454,48 @@ Ported: the export keys the hi_lod chrome (`colour:<template>#<map>`, texgen (0.
 (`extras.mc3.rimInsert`, replaced by the car's insert colour, `Material::set_rim_insert`); the
 engine writes the carcfg's colour into them (`Material::set_rim_chrome`: (int)(c · 255) & 0xFF / 128 and the lift).
 Interims: GU-127.
+
+**Inherited pass state (traced 2026-12-13, R-13).** FUN_002B2158 / FUN_002B2418 save the states of the template's
+mask (+0x2C) and the layer triple 0x70000110..0x70000118, then per pass FUN_002B1F40 replays only that pass's own
+(id, value) stream (the parser FUN_002B04B0 records only the lines written), sets the microcode from the pass's byte +4
+and binds the layer (FUN_002B1BA0), which always rewrites the texture, `texcombine` (byte +0x12 → state 0x2D) and the
+`texgen` / `texsrc` byte (+0x11 → 0x70000118); after the passes the saved states come back. `nextpass` (0x2B16B0)
+finishes the stream (FUN_002B05D8) and builds a fresh pass (FUN_002B1AF0 / FUN_002B19F8: microcode 0, layer byte +0x11
+= 0, `texcombine` byte 1). So a later pass keeps the earlier passes' render states (`basecolor`, blend, …) unless it
+sets them, but its microcode, `texgen passthru` / `texsrc 0` and `texcombine modulate` are the fresh pass's.
+
+**`tex_overlay_chrome_wheel_hi_lod`** (class 0x1B, draw FUN_003BDC50): pass 1 is the hi_lod chrome of the first
+layer's map (`__envmap__` / `__specular__`) through program 17, `ps2blend 0 0 As Cs` (opaque). Pass 2 names no program
+and no texgen: program 1 with `lighting none`, texgen passthru, texsrc 0 → its unlit branch 0x1B6 (UVs +44 through the
+texture matrix; colour = the +128 bytes · I (0.0039215) × mem 42, `ftoi0`), with the second layer's texture, the
+`basecolor` the class draw set (the rim colour × 255, alpha 0x80: neither pass sets one) under `modulate` (× 128 / 255),
+`blendset normal`, `colorwrite rgb`. Every vertex of its meshes has +128 = (255, 255, 255, 255), so the texture × the rim
+colour byte / 255 is laid over the chrome by the texel alpha (`envmap::overlay_pass`, flags bit 18).
+
+**`default_shiny_rim` / `_no_alpha`** (class vtable 0x62F3C0, constructor FUN_003BB298: bucket 1; draw FUN_003BB378 =
+FUN_003B5F50(DAT_00618988 = 1, texture), vt+0x3C FUN_003BB2D8 = pass 1's states (FUN_002B2118) and mem 53 =
+DAT_00618960 = (0.8, 0.2, 0.8, 1) (no writer in the executable), then FUN_002B2158; no colour or ambient of its own).
+Program 11 (`texgen_fresnel_dc`) batch entry 0xAF tests mem 34.x: bits 0x30 → 0xD3..0x109, program 7's texgen word for
+word ((u, v) = mem 53.x · clip.xy + n_c.xy through the texture matrix × Q; colour (1, 1, 1, F) × mem 42, F = min(max((n_c.w
++ 1) · mem 53.w, mem 53.y), mem 53.z)); bit 2 → 0x16D, with bit 1 clear 0x172..0x1AE: UVs +44 `itof12` through the
+matrix, colour min(rig, 1) × mem 42 (no vertex colour). Pass 1 (`lighting dir`, passthru, basecolor 255, `modulate2x`)
+is the rig-lit texture with its own states; pass 2 (`lighting none`, `texgen reflect` scale / slide 0.5, the second
+layer's `__envmap__` / `__specular__`) the texgen. `default_shiny_rim`: basecolor 64 64 64 127 under `modulate` → mem 42
+= (32.1, 64), colour 32 → the map × 32 / 128, `ps2blend Cs 0 Ad Cd`: added by pass 1's frame alpha (pass 1 `colorwrite
+rgba`, normal blend, alpharef 32 GEQUAL, `failalpha rgbaonly`), folded into pass 1's blend (`envmap::shiny_add`, flags
+bit 19). `_no_alpha`: pass 1 `ps2blend 0 0 As Cs`, `colorwrite rgb`; pass 2 basecolor 255 under `modulate` → the map ×
+1 laid over by its alpha × ⌊128 · F⌋ / 128, F = clamp(n_c.w + 1, 0.2, 0.8) (`ps2blend Cs Cd As Cd`; `envmap::shiny_blend`,
+flags bits 19 + 20).
+
+**`sprocket`** (the bikes; factory 0x3B4688 → 52-byte object, vtable 0x62ED38, constructor FUN_003BA6F8: bucket 3,
+registers `sprocketSpeed` = 0 at +0x30; draw FUN_003BA780): the ambient re-uploaded with the constant lift 0.2, mem 53
+= (0.8, 1, 1, 1) (FUN_003B5FF0), `basecolor` 0x80FFFFFF, FUN_003B5F50(1, texture), pass 1's layer byte +0x11 (object
++0x21) = 1 when `sprocketSpeed` > π / 8 else 0 (texsrc 1: program 1's second UV set), the template, then the ambient
+and basecolor restored and 0x70000118 = 0. Pass 1 (program 1, `lighting dir`, `decal`, `colorwrite a`, alpharef 200
+GEQUAL, `failalpha rgbaonly`, cull none) writes the texel alpha × ftoi0(byte · I · 128) / 128; pass 2 (program 6's
+texgen, `texture %1` = `__envmap__` in all 14 packs, `modulate2x`, `ps2blend Cs Cd Ad Cd`, depth not written) the map
+× the lifted rig × 255 / 128 by it: masked_chrome's shape, rig-lit (`extras.mc3.maskedLit`). No code reference to the
+`sprocketSpeed` strings (0x64B330, 0x65E214 besides the constructor) was found, so its writer is not traced (GU-127).
 
 ## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
 

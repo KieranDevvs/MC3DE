@@ -181,6 +181,16 @@ public static class GltfExporter
             {
                 mkMc3["masked"] = new JsonArray(mk.X, mk.Y, mk.Z, mk.W);
                 if (model.MaskedSpecular.Contains(key)) mkMc3["maskedMap"] = "__specular__";
+                // `sprocket`: pass 2 rig-lit (program 6) though not rim chrome (Model.MaskedLit).
+                if (model.MaskedLit.Contains(key)) mkMc3["maskedLit"] = true;
+                // `tex_overlay_chrome_wheel_hi_lod`: the texture laid over the chrome (Model.RimOverlay).
+                if (model.RimOverlay.Contains(key)) mkMc3["rimOverlay"] = true;
+            }
+            // `default_shiny_rim(_no_alpha)`: the map through program 11's texgen over the lit texture (Model.ShinyRim).
+            if (key is not null && model.ShinyRim.TryGetValue(key, out var shiny) && mat["extras"]?["mc3"] is JsonObject shMc3)
+            {
+                shMc3["shiny"] = shiny.NoAlpha ? "blend" : "add";
+                shMc3["shinyMap"] = shiny.Specular ? "__specular__" : "__envmap__";
             }
             // The rims' chrome: the engine puts the car's `RimChromecolor` in for the class defaults (Model.RimChrome).
             if (key is not null && model.RimChrome.Contains(key) && mat["extras"]?["mc3"] is JsonObject rimMc3)

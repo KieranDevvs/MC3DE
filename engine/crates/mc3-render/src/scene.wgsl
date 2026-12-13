@@ -215,27 +215,27 @@ fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
     // train.shadert (PS2), drawn by the segment draw FUN_00213DD0 with state 1 = `dir` and program 1 (FUN_002A4DE0(0,
     // 0)) under the car's own rig (FUN_00258750(1.0, …, the car's position, 3), instance rig; vu1.md "Program 1"):
     // every lit pass is ftoi0(min(rig, 1) × (vertex byte · I) × mem 42), GS-modulated by its texel ((T · C) >> 7). The
-    // vertex bytes are the mesh's Cpv through FUN_002A9F20 (⌊min(c · 255 + 0.5, 255)⌋); mem 42 = basecolor · 0xFF >> 8
-    // × 128 / 255 (`modulate`), alpha ((a + 1) >> 1) · 0x80 >> 7.
+    // vertex bytes are the mesh's Cpv through FUN_002A9F20 (⌊min(c · 255 + 0.5, 255)⌋); mem 42 = the stored basecolor
+    // (the instance colour is the neutral 0x80FFFFFF, FUN_002AD1D8) × 128 / 255 (`modulate`), alpha (a + 1) >> 1.
     var s = vec3<f32>(1.0);
     if (in.rig_ambient.w > 0.0) {
         s = min(in.rig_color, vec3<f32>(1.0));
     }
     let q = floor(min(in.color * 255.0 + 0.5, vec4<f32>(255.0))) * VU_BYTE;
-    // Pass 3: the diffuse (%0), basecolor 255 → mem 42 = (254 · 128 / 255, 128); ps2blend 0 0 As Cs (= Cs), alpharef 5
+    // Pass 3: the diffuse (%0), basecolor 255 → mem 42 = (128, 128); ps2blend 0 0 As Cs (= Cs), alpharef 5
     // GREATER (AREF 2), failalpha depthonly.
     let t = gs_sample(base_tex, in.uv0, in.depth);
     let tb = floor(t * vec4<f32>(255.0, 255.0, 255.0, 128.0) + 0.5);
-    let cv3 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(254.0 * 128.0 / 255.0), 128.0));
+    let cv3 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(128.0), 128.0));
     let c3 = min(floor(tb * cv3 / 128.0), vec4<f32>(255.0));
     if (c3.a > 2.0) {
         return fogged(in, vec4<f32>(c3.rgb / 255.0, 1.0));
     }
-    // Where pass 3 fails (depth only): pass 1, texture %1 = `none` (white, 0x80), basecolor 22 → mem 42 = (21 · 128 /
+    // Where pass 3 fails (depth only): pass 1, texture %1 = `none` (white, 0x80), basecolor 22 → mem 42 = (22 · 128 /
     // 255, 64), normal blend over the frame: As = 63 of 128 for a 255 vertex (64 · 0.99998), which fails `alpharef 127`
     // (AREF 63) but `failalpha rgbonly` still blends the colour. Pass 2 (program 7's texgen, `none` white at alpha
     // 64 · F) is not drawn: F takes mem 53, which the train draw does not upload (GU-127).
-    let cv1 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(21.0 * 128.0 / 255.0), 64.0));
+    let cv1 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(22.0 * 128.0 / 255.0), 64.0));
     let c1 = min(floor(cv1 * vec4<f32>(255.0, 255.0, 255.0, 128.0) / 128.0), vec4<f32>(255.0));
     return fogged(in, vec4<f32>(c1.rgb / 255.0, c1.a / 128.0));
 }
@@ -558,6 +558,32 @@ fn shade(in: VertexOut) -> vec4<f32> {
         }
         rgb = e.rgb * lit * material.tint.rgb;
         alpha = clamp(base.a * material.tint.w, 0.0, 1.0);
+        // Flags bit 18: the rims' `tex_overlay_chrome_wheel_hi_lod` (`envmap::overlay_pass`): that chrome is pass 1,
+        // opaque (`ps2blend 0 0 As Cs`); pass 2, program 1's unlit branch (a fresh pass: passthru, texsrc 0), lays the
+        // base texture × the inherited basecolor (the rim colour) under `modulate` (× 128 / 255) over it by the texel
+        // alpha, rgb only.
+        if ((material.flags & 262144u) != 0u) {
+            rgb = mix(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), base.rgb * material.tint.rgb * (128.0 / 255.0), clamp(base.a, 0.0, 1.0));
+            alpha = 1.0;
+        }
+    }
+    // The rims' `default_shiny_rim` (flags bit 19) / `_no_alpha` (bit 20) pass 2, when the view drew the map: program
+    // 11's texgen (`envmap::shiny_add` / `shiny_blend`; class mem 53 = (0.8, 0.2, 0.8, 1)), the map at texgen.y ·
+    // (texgen.x · clip.xy + n_c.xy) + texgen.z. "add": × 32 / 128 added by pass 1's frame alpha (`ps2blend Cs 0 Ad Cd`,
+    // folded into pass 1's normal blend); "no_alpha": laid over pass 1 by its alpha × ⌊128 · F⌋ / 128.
+    if ((material.flags & 524288u) != 0u && camera.time.z > 0.5) {
+        let suv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        var e = textureSampleLevel(env_tex, env_sampler, suv, 0.0);
+        if ((material.flags & 131072u) != 0u) {
+            e = textureSampleLevel(specular_tex, env_sampler, suv, 0.0);
+        }
+        let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        if ((material.flags & 1048576u) != 0u) {
+            let f = floor(128.0 * clamp(in.clip_n.z + 1.0, 0.2, 0.8)) / 128.0;
+            rgb = mix(c1, e.rgb, clamp(e.a * f, 0.0, 1.0));
+        } else {
+            rgb = c1 + e.rgb * (32.0 / 128.0);
+        }
     }
     // `car_window`'s second pass (flags bit 12; VU program 10 0x39A..0x3E9, vu1.md "specular2_dc"), when the view drew
     // the map: texture 1 (`__envmap__`) at STQ = 1 · (mem 53.x · clip.xy + n_c.xy) + 0.5 (the template's texture matrix:

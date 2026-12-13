@@ -127,8 +127,18 @@ pub enum RigPasses {
     /// draws `__envmap__` through program 7's texgen (mem 53.x · clip.xy + n_c.xy through the matrix: `texgen` = (mem
     /// 53.x, scale, slide, ambient lift), `extras.mc3.masked`) × the chrome colour (program 7: no rig; the rims'
     /// `more_chrome_wheel`, program 17: the lifted rig), blended by that frame alpha. `specular`: pass 2 lays
-    /// `__specular__`, the map's reduced copy, instead (`extras.mc3.maskedMap`, the rims' second layer).
-    Masked { texgen: [f32; 4], specular: bool },
+    /// `__specular__`, the map's reduced copy, instead (`extras.mc3.maskedMap`, the rims' second layer). `lit`: pass 2
+    /// colours with the lifted rig though the material is not rim chrome (`sprocket`, program 6;
+    /// `extras.mc3.maskedLit`). `overlay`: the rims' `tex_overlay_chrome_wheel_hi_lod` (`extras.mc3.rimOverlay`): pass 1
+    /// is the opaque chrome of the map (program 17), pass 2 the base texture × the rim colour × 128 / 255 (program 1's
+    /// unlit branch under `modulate`, the inherited `basecolor`), normal-blended by its alpha, rgb only.
+    Masked { texgen: [f32; 4], specular: bool, lit: bool, overlay: bool },
+    /// The rims' `default_shiny_rim(_no_alpha)` (VU program 11, `texgen_fresnel_dc`; class draw FUN_003BB378, mem 53 =
+    /// (0.8, 0.2, 0.8, 1)): pass 1 the rig-lit texture, pass 2 the map (`__specular__` when `specular`) at 0.5 · (0.8 ·
+    /// clip.xy + n_c.xy) + 0.5 × (1, 1, 1, F) × mem 42. `no_alpha` false (`extras.mc3.shiny` = "add"): basecolor 64
+    /// under `modulate`, the map × 32 / 128 added by pass 1's frame alpha (`ps2blend Cs 0 Ad Cd`); true ("blend"):
+    /// basecolor 255, the map laid over by its alpha × ⌊128 · F⌋ / 128 (`ps2blend Cs Cd As Cd`).
+    Shiny { no_alpha: bool, specular: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -749,15 +759,15 @@ impl Material {
 
     /// A rim insert (`rim_insert`) with the car's `rim_insert_color` (r, g, b, a): the class draw FUN_003BD7E0 writes
     /// `basecolor` = (int)(c · 255) & 0xFF per channel, alpha ((int)(a · 255) + 1) >> 1 (state 8, restored to
-    /// 0x80FFFFFF after), which under `texcombine modulate2x` and the neutral instance colour makes mem 42 =
-    /// (basecolor · 255 >> 8, alpha) (FUN_002AD1D8); the scale is mem 42 / 128.
+    /// 0x80FFFFFF after), which under `texcombine modulate2x` and the neutral instance colour 0x80FFFFFF is mem 42 as
+    /// stored (FUN_002AD1D8 0x2AD974 skips the product); the scale is mem 42 / 128.
     pub fn set_rim_insert(&mut self, c: [f32; 4]) {
         if !self.rim_insert {
             return;
         }
-        let byte = |x: f32| (((x * 255.0) as i32 & 0xFF) * 255 >> 8) as f32 / 128.0;
+        let byte = |x: f32| ((x * 255.0) as i32 & 0xFF) as f32 / 128.0;
         if let Layer::Rig { scale, .. } = &mut self.layer {
-            *scale = [byte(c[0]), byte(c[1]), byte(c[2]), ((((c[3] * 255.0) as i32 + 1) >> 1) * 0x80 >> 7) as f32 / 128.0];
+            *scale = [byte(c[0]), byte(c[1]), byte(c[2]), (((c[3] * 255.0) as i32 + 1) >> 1) as f32 / 128.0];
         }
     }
 }
@@ -796,7 +806,14 @@ fn material(m: gltf::Material) -> Result<Material> {
             } else if c.len() == 2 {
                 RigPasses::Carbon { uv: [c[0], c[1]] }
             } else if m.len() == 4 {
-                RigPasses::Masked { texgen: [m[0], m[1], m[2], m[3]], specular: mc3["maskedMap"] == "__specular__" }
+                RigPasses::Masked {
+                    texgen: [m[0], m[1], m[2], m[3]],
+                    specular: mc3["maskedMap"] == "__specular__",
+                    lit: mc3["maskedLit"].as_bool().unwrap_or(false),
+                    overlay: mc3["rimOverlay"].as_bool().unwrap_or(false),
+                }
+            } else if let Some(shiny) = mc3["shiny"].as_str() {
+                RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__" }
             } else if mc3["cpv"].as_bool().unwrap_or(false) {
                 RigPasses::VertexColour
             } else {
@@ -875,13 +892,13 @@ mod data_tests {
 
     #[test]
     fn rim_insert_takes_the_car_colour() {
-        // The export's class defaults (1, 0.1, 0.1, 1): basecolor (255, 25, 25, 128) → mem 42 (254, 24, 24, 128).
+        // The export's class defaults (1, 0.1, 0.1, 1): basecolor (255, 25, 25, 128) = mem 42 (neutral instance colour).
         let mut m = Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: [0.0; 4], morph: false, texgen: None, tinted: false, opaque: false, extra: RigPasses::VertexColour }, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: true };
         m.set_rim_insert([1.0, 0.1, 0.1, 1.0]);
-        assert!(matches!(m.layer, Layer::Rig { scale: [s0, s1, s2, s3], .. } if s0 == 254.0 / 128.0 && s1 == 24.0 / 128.0 && s2 == 24.0 / 128.0 && s3 == 1.0), "{:?}", m.layer);
+        assert!(matches!(m.layer, Layer::Rig { scale: [s0, s1, s2, s3], .. } if s0 == 255.0 / 128.0 && s1 == 25.0 / 128.0 && s2 == 25.0 / 128.0 && s3 == 1.0), "{:?}", m.layer);
         // Alpha 0.5: (127 + 1) >> 1 = 64.
         m.set_rim_insert([0.0, 0.5, 1.0, 0.5]);
-        assert!(matches!(m.layer, Layer::Rig { scale: [s0, s1, _, s3], .. } if s0 == 0.0 && s1 == 126.0 / 128.0 && s3 == 0.5), "{:?}", m.layer);
+        assert!(matches!(m.layer, Layer::Rig { scale: [s0, s1, _, s3], .. } if s0 == 0.0 && s1 == 127.0 / 128.0 && s3 == 0.5), "{:?}", m.layer);
         let mut n = Material { rim_insert: false, ..m.clone() };
         n.set_rim_insert([1.0; 4]);
         assert_eq!(n.layer, m.layer);
@@ -902,12 +919,34 @@ mod data_tests {
         let gltf = r#"{"asset":{"version":"2.0"},"materials":[{"name":"w","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"masked":[0.8,0.5,0.5,0.2],"maskedMap":"__specular__","rim":true}}}]}"#;
         let doc = gltf::Gltf::from_slice(gltf.as_bytes()).unwrap();
         let m = material(doc.materials().next().unwrap()).unwrap();
-        assert!(matches!(m.layer, Layer::Rig { extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 0.2], specular: true }, .. }), "{:?}", m.layer);
+        assert!(matches!(m.layer, Layer::Rig { extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 0.2], specular: true, lit: false, overlay: false }, .. }), "{:?}", m.layer);
         assert!(m.rim);
         let gltf = gltf.replace(r#","maskedMap":"__specular__""#, "");
         let doc = gltf::Gltf::from_slice(gltf.as_bytes()).unwrap();
         let m = material(doc.materials().next().unwrap()).unwrap();
         assert!(matches!(m.layer, Layer::Rig { extra: RigPasses::Masked { specular: false, .. }, .. }));
+    }
+
+    #[test]
+    fn overlay_sprocket_and_shiny_rims_parse_their_passes() {
+        // `tex_overlay_chrome_wheel_hi_lod` (`rimOverlay`), `sprocket` (`maskedLit`), `default_shiny_rim(_no_alpha)`.
+        let gltf = r#"{"asset":{"version":"2.0"},"materials":[
+            {"name":"o","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"masked":[0.8,0.5,0.5,0.2],"rimOverlay":true,"rim":true}}},
+            {"name":"s","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"masked":[0.8,0.5,0.5,0.2],"maskedLit":true}}},
+            {"name":"a","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"shiny":"add","shinyMap":"__envmap__"}}},
+            {"name":"b","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,1],"shiny":"blend","shinyMap":"__specular__"}}}]}"#;
+        let doc = gltf::Gltf::from_slice(gltf.as_bytes()).unwrap();
+        let m: Vec<Material> = doc.materials().map(|m| material(m).unwrap()).collect();
+        assert!(matches!(m[0].layer, Layer::Rig { extra: RigPasses::Masked { lit: false, overlay: true, specular: false, .. }, .. }));
+        assert!(m[0].rim);
+        assert!(matches!(m[1].layer, Layer::Rig { extra: RigPasses::Masked { lit: true, overlay: false, .. }, .. }));
+        assert!(!m[1].rim);
+        assert!(matches!(m[2].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: false, specular: false }, texgen: None, .. }));
+        assert!(matches!(m[3].layer, Layer::Rig { extra: RigPasses::Shiny { no_alpha: true, specular: true }, .. }));
+        // The overlay's chrome takes the car's rim colour and lift like the other rim chrome.
+        let mut o = m[0].clone();
+        o.set_rim_chrome([1.0, 0.5, 0.0, 0.6]);
+        assert!(matches!(o.layer, Layer::Rig { extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 0.6], .. }, scale: [s0, _, 0.0, _], .. } if s0 == 255.0 / 128.0));
     }
 
     #[test]
@@ -960,7 +999,7 @@ mod data_tests {
             assert!(matches!(carbon.layer, Layer::Rig { opaque: true, extra: RigPasses::Carbon { uv: [1.0, 0.0] }, .. }), "{:?}", carbon.layer);
             // Its masked chrome (logo, trim): pass 2's map over pass 1's alpha (`extras.mc3.masked`), normal blend, ALWAYS.
             let logo = s.materials.iter().find(|m| m.name == "colour:masked_chrome#__logo__").unwrap();
-            assert!(matches!(logo.layer, Layer::Rig { extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 1.0], specular: false }, .. }), "{:?}", logo.layer);
+            assert!(matches!(logo.layer, Layer::Rig { extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 1.0], specular: false, .. }, .. }), "{:?}", logo.layer);
             assert_eq!(logo.states, vec![(3, 0), (4, 1), (9, 15)]);
         }
         let city = engine_dir().join("tokyo_midnight_clear.glb");

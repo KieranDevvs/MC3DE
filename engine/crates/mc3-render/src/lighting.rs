@@ -38,14 +38,23 @@ pub fn cpv_byte(c: f32) -> u8 {
     (c * 255.0 + 0.5).min(255.0) as u8
 }
 
-/// Mem 42 as the state replay FUN_002AD1D8 builds it (vu1.md "Lighting"): rgb = basecolor · instance >> 8, × 1 for
-/// `texcombine modulate2x` (state 0x2D = 2) else × 128 / 255; alpha = the stored basecolor alpha ((a + 1) >> 1) ·
-/// the instance alpha >> 7. The neutral instance colour is 0x80FFFFFF.
+/// Mem 42 as the state replay FUN_002AD1D8 builds it (vu1.md "Lighting"; 0x2AD948..0x2AD9EC): the stored basecolor
+/// (rgb, alpha (a + 1) >> 1) when the instance colour (state 0x0E) is the neutral 0x80FFFFFF, the instance colour when
+/// the stored basecolor is 0x80FFFFFF, else their product (rgb · rgb >> 8, alpha · alpha >> 7); rgb × 1 for `texcombine
+/// modulate2x` (state 0x2D = 2) else × 128 / 255.
 pub fn mem42(basecolor: [u8; 4], instance: [u8; 4], modulate2x: bool) -> Vec4 {
     let k = if modulate2x { 1.0 } else { 128.0 / 255.0 };
-    let c = |i: usize| ((basecolor[i] as u32 * instance[i] as u32) >> 8) as f32 * k;
-    let a = ((((basecolor[3] as u32 + 1) >> 1) * instance[3] as u32) >> 7) as f32;
-    Vec4::new(c(0), c(1), c(2), a)
+    let stored = [basecolor[0] as u32, basecolor[1] as u32, basecolor[2] as u32, (basecolor[3] as u32 + 1) >> 1];
+    let inst = instance.map(|b| b as u32);
+    const NEUTRAL: [u32; 4] = [0xFF, 0xFF, 0xFF, 0x80];
+    let m = if inst == NEUTRAL {
+        stored
+    } else if stored == NEUTRAL {
+        inst
+    } else {
+        [(stored[0] * inst[0]) >> 8, (stored[1] * inst[1]) >> 8, (stored[2] * inst[2]) >> 8, (stored[3] * inst[3]) >> 7]
+    };
+    Vec4::new(m[0] as f32 * k, m[1] as f32 * k, m[2] as f32 * k, m[3] as f32)
 }
 
 /// VU program 1's lit branch in bytes (0x25C..0x2AE): ftoi0(min(S, 1) × (+128 byte · I) × mem 42), S.w = 1 (the rig's
@@ -119,11 +128,15 @@ mod tests {
     #[test]
     fn mem42_halves_rgb_unless_modulate2x_and_halves_the_stored_alpha() {
         let neutral = [0xFF, 0xFF, 0xFF, 0x80];
-        // train.shadert pass 1: 22 · 255 >> 8 = 21, × 128 / 255; alpha (127 + 1) >> 1 = 64.
+        // train.shadert pass 1 under the neutral instance colour: the stored basecolor 22, × 128 / 255; alpha (127 + 1)
+        // >> 1 = 64.
         let m = mem42([22, 22, 22, 127], neutral, false);
-        assert!((m.x - 21.0 * 128.0 / 255.0).abs() < 1e-5 && m.w == 64.0);
-        // basecolor 255 under modulate2x: 254; alpha (255 + 1) >> 1 = 128.
-        assert_eq!(mem42([255, 255, 255, 255], neutral, true), Vec4::new(254.0, 254.0, 254.0, 128.0));
+        assert!((m.x - 22.0 * 128.0 / 255.0).abs() < 1e-5 && m.w == 64.0);
+        // basecolor 255 under modulate2x: 255; alpha (255 + 1) >> 1 = 128.
+        assert_eq!(mem42([255, 255, 255, 255], neutral, true), Vec4::new(255.0, 255.0, 255.0, 128.0));
+        // A non-neutral instance colour multiplies (rgb >> 8, alpha >> 7); over basecolor 0x80FFFFFF it is taken as is.
+        assert_eq!(mem42([22, 22, 22, 127], [0x80, 0x40, 0xFF, 0x40], true), Vec4::new(11.0, 5.0, 21.0, 32.0));
+        assert_eq!(mem42([255, 255, 255, 255], [0x80, 0x40, 0xFF, 0x40], true), Vec4::new(128.0, 64.0, 255.0, 64.0));
     }
 
     #[test]
@@ -168,11 +181,11 @@ mod tests {
         // Half lit with a 0.6 grey vertex (153): ftoi0(0.5 · 0.59999 · 127.498) = 38 → T · 38 >> 7.
         let (c, _, _) = train_body(Vec3::splat(0.5), Vec4::new(0.6, 0.6, 0.6, 1.0), [200, 100, 50, 128]);
         assert_eq!(c, [59, 29, 14]);
-        // A window texel (alpha 2 of 0x80): pass 1, white × ftoi0(min(S, 1) · 0.99998 · 10.54) = 10 → 10 · 255 >> 7 = 19,
+        // A window texel (alpha 2 of 0x80): pass 1, white × ftoi0(min(S, 1) · 0.99998 · 11.04) = 11 → 11 · 255 >> 7 = 21,
         // alpha 63.
         let (c, a, p3) = train_body(Vec3::splat(2.0), Vec4::ONE, [255, 255, 255, 2]);
         assert!(!p3);
-        assert_eq!((c, a), ([19, 19, 19], 63));
+        assert_eq!((c, a), ([21, 21, 21], 63));
         // Unlit (S = 0): black at the same alpha.
         assert_eq!(train_body(Vec3::ZERO, Vec4::ONE, [0, 0, 0, 0]), ([0, 0, 0], 63, false));
     }

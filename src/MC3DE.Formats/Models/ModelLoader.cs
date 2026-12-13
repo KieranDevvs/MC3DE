@@ -80,6 +80,20 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// instead of `__envmap__` (`rim.ppf`'s `more_chrome_wheel` instances whose second layer binds it, R-13),
     /// `extras.mc3.maskedMap`.</summary>
     public IReadOnlySet<string> MaskedSpecular { get; init; } = new HashSet<string>();
+    /// <summary>Cars: the <see cref="MaskedChrome"/> keys whose pass 2 colours with the object rig lifted by the texgen's
+    /// ambient lift (VU program 6's texgen, rig-lit) though they are not rim chrome: `sprocket` (class vtable 0x62ED38,
+    /// draw FUN_003BA780). Exported as `extras.mc3.maskedLit` (R-13).</summary>
+    public IReadOnlySet<string> MaskedLit { get; init; } = new HashSet<string>();
+    /// <summary>Cars: the rims' `tex_overlay_chrome_wheel_hi_lod` keys (<see cref="MaskedChrome"/> keys on the rim's own
+    /// texture): pass 1 is the hi-lod chrome of the map through program 17, pass 2 the texture on the base renderer's
+    /// unlit branch (a fresh pass: `texgen passthru`, `texsrc 0`, microcode 0) × the inherited `basecolor` (the rim
+    /// colour) under `modulate`, normal-blended, rgb only. Exported as `extras.mc3.rimOverlay` (R-13).</summary>
+    public IReadOnlySet<string> RimOverlay { get; init; } = new HashSet<string>();
+    /// <summary>Cars: the rims' `default_shiny_rim` (false) / `default_shiny_rim_no_alpha` (true) keys (class 0x62F3C0,
+    /// draw FUN_003BB378, mem 53 = (0.8, 0.2, 0.8, 1)), value = whether pass 2 lays `__specular__` instead of
+    /// `__envmap__`: pass 1 the rig-lit texture, pass 2 the map through program 11's texgen. Exported as
+    /// `extras.mc3.shiny` ("add" / "blend") and `extras.mc3.shinyMap` (R-13).</summary>
+    public IReadOnlyDictionary<string, (bool NoAlpha, bool Specular)> ShinyRim { get; init; } = new Dictionary<string, (bool, bool)>();
     /// <summary>Cars: per material key, the render states of its shader instances' first pass (the pack's compiled
     /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
     /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
@@ -333,7 +347,7 @@ public sealed class ModelLoader
                     (pass.R, pass.G, pass.B, pass.A) = (r, g, b, a);
             }
             // A first pass that writes only the frame alpha (`colorwrite a`: `sprocket`, whose pass 2 lays the map by it)
-            // shows no colour of its own; it keeps the base path (GU-127).
+            // shows no colour of its own (LoadCar draws `sprocket` as masked chrome, R-13).
             if (pass.Program is null or "builtin" && lighting == "dir" && texgen is null or "passthru" && texsrc is null or "0" && colorwrite != "a")
                 pass.Program = BuiltinDir;
             else if (pass.Program == "builtin") pass.Program = null;
@@ -600,6 +614,9 @@ public sealed class ModelLoader
         var carbonKeys = new Dictionary<string, Vector2>();
         var maskedKeys = new Dictionary<string, Vector4>();
         var maskedSpecular = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var maskedLit = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rimOverlayKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var shinyKeys = new Dictionary<string, (bool, bool)>(StringComparer.OrdinalIgnoreCase);
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -628,6 +645,13 @@ public sealed class ModelLoader
             // fragment of colour pass 2's and alpha Ad, normal-blended over an always-passing test with z written.
             var masked = template == "masked_chrome" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..]
                 && CarDefinition.ChromeSetup(data, template, mat.ShaderIndex) is { } ms ? ms : ((Vector4, (int, int, int, int))?)null;
+            // `sprocket` (the bikes; class vtable 0x62ED38, draw FUN_003BA780, R-13) is masked_chrome's shape: pass 1 (the
+            // base renderer, `colorwrite a`, `decal`, basecolor 0x80FFFFFF) writes texture %0's alpha × the vertex alpha
+            // byte / 255; pass 2 (program 6's texgen, `lighting dir`, `texture %1` = `__envmap__` in every pack,
+            // `modulate2x`, `ps2blend Cs Cd Ad Cd`) lays the map × the rig lifted by the constant 0.2 (FUN_002AE1D0) ×
+            // 255 / 128 by it, at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5 (mem 53 = (0.8, 1, 1, 1), FUN_003B5FF0).
+            bool sprocket = template == "sprocket" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..];
+            if (sprocket) masked = (new Vector4(0.8f, 0.5f, 0.5f, 0.2f), (255, 255, 255, 255));
             if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
             if (masked is not null) ks.Add("3=0,4=1,9=15");
             else ks.Add(template != "carpaint" && TemplateStatesOf(template) is { MultiPass: false } && states.TryGetValue(mat.ShaderIndex, out var ps)
@@ -663,6 +687,11 @@ public sealed class ModelLoader
             {
                 maskedKeys[key] = mc.Item1;
                 (first.TexCombine, first.R, first.G, first.B, first.A) = ("modulate", mc.Item2.Item1, mc.Item2.Item2, mc.Item2.Item3, mc.Item2.Item4);
+                if (sprocket)
+                {
+                    (first.Program, first.TexCombine) = ("noise_cn_lighttexgen_dc", "modulate2x");
+                    maskedLit.Add(key);
+                }
             }
             set.Add(first);
             return key;
@@ -789,7 +818,48 @@ public sealed class ModelLoader
                     }
                     return key;
                 }
+                // `tex_overlay_chrome_wheel_hi_lod` (class 0x1B, draw FUN_003BDC50 as hi_lod): pass 1 (`texture %1`, the
+                // first layer's `__envmap__` / `__specular__`) is the hi_lod chrome through program 17; pass 2 is a fresh
+                // pass (FUN_002B1AF0 / FUN_002B19F8: microcode 0, layer byte +0x11 = 0, so `texgen passthru` / `texsrc 0`;
+                // FUN_002B1BA0 rewrites the texgen and texcombine bytes per layer, FUN_002B1F40 only the pass's own states)
+                // with `lighting none`: VU program 1's unlit branch 0x1B6, the second layer's texture × the +128 bytes · I ×
+                // mem 42, where `basecolor` is inherited from the class draw (the rim colour × 255, alpha 0x80; neither pass
+                // sets it) under `modulate` (× 128 / 255); normal blend by the texel alpha, `colorwrite rgb`.
+                if (template == "tex_overlay_chrome_wheel_hi_lod" && names is [var oenv, ..] && oenv is "__envmap__" or "__specular__"
+                    && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is [var overlay, ..] && Named(overlay) is { } otex)
+                {
+                    string key = otex + "@tex_overlay#" + oenv;
+                    _slotTextures[key] = _slotTextures[otex];
+                    maskedKeys[key] = new Vector4(0.8f, 0.5f, 0.5f, 0.2f);
+                    if (oenv == "__specular__") maskedSpecular.Add(key);
+                    rimOverlayKeys.Add(key);
+                    Register(key, template, StatesOf(m.ShaderIndex));
+                    return key;
+                }
                 string? own = names is [var first, ..] ? Named(first) : null;
+                // `default_shiny_rim(_no_alpha)` (class vtable 0x62F3C0, bucket 1; draw FUN_003BB378: FUN_003B5F50, vt+0x3C
+                // FUN_003BB2D8 = pass 1's states (FUN_002B2118) and mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1), no writer;
+                // then the template): both passes run program 11. Pass 1 (`lighting dir`, `texgen passthru`) is its lit
+                // branch 0x16D: the texture × min(rig, 1) × mem 42 (basecolor 255, `modulate2x`), its own states. Pass 2
+                // (`texture %1`, the second layer's `__envmap__` / `__specular__`, `lighting none`, `texgen reflect`) is
+                // its texgen branch 0xD3, program 7's word for word: (1, 1, 1, F) × mem 42 at 0.5 · (0.8 · clip.xy +
+                // n_c.xy) + 0.5. `default_shiny_rim`: basecolor 64 64 64 127 under `modulate` → 32 / 128, `ps2blend Cs 0
+                // Ad Cd` (added by pass 1's frame alpha); `_no_alpha`: basecolor 255 under `modulate` → 1, alpha
+                // ⌊128 · F⌋, `ps2blend Cs Cd As Cd` (normal).
+                if (template is "default_shiny_rim" or "default_shiny_rim_no_alpha" && own is not null
+                    && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is [var smap, ..] && smap is "__envmap__" or "__specular__")
+                {
+                    string key = $"{own}@{template}#{smap}";
+                    _slotTextures[key] = _slotTextures[own];
+                    shinyKeys[key] = (template == "default_shiny_rim_no_alpha", smap == "__specular__");
+                    if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
+                    set.Add(("texgen_fresnel_dc", "modulate2x", 255, 255, 255, 255));
+                    if (!keyTemplates.TryGetValue(key, out var ts)) keyTemplates[key] = ts = [];
+                    ts.Add(template);
+                    if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
+                    ks.Add(StatesOf(m.ShaderIndex));
+                    return key;
+                }
                 if (template == "more_chrome_wheel" && own is not null && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is [var map, ..]
                     && map is "__envmap__" or "__specular__")
                 {
@@ -1096,6 +1166,9 @@ public sealed class ModelLoader
             Carbon = carbonKeys,
             MaskedChrome = maskedKeys,
             MaskedSpecular = maskedSpecular,
+            MaskedLit = maskedLit,
+            RimOverlay = rimOverlayKeys,
+            ShinyRim = shinyKeys,
             RimChrome = rimKeys,
             RimInsert = rimInsertKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })

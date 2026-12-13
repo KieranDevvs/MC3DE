@@ -1115,8 +1115,10 @@ impl Renderer {
                     // Bit 14: masked_chrome's pass 2, the map by the texture's alpha (texgen = its class setup's).
                     // Bit 15: VU program 1's lit branch, the rig × the vertex colour / 255 (`RigPasses::VertexColour`).
                     // Bit 16: masked_chrome's pass 2 runs program 7, whose texgen colour is (1, 1, 1, F) × mem 42 (no
-                    // rig); the rims' `more_chrome_wheel` (`rim`) runs program 17, rig-lit. Bit 17: that pass lays
-                    // `__specular__` instead of `__envmap__`.
+                    // rig); the rims' `more_chrome_wheel` (`rim`) runs program 17 and `sprocket` (`lit`) program 6, both
+                    // rig-lit. Bit 17: that pass (or `Shiny`'s) lays `__specular__` instead of `__envmap__`. Bit 18: the
+                    // rims' `tex_overlay`, the base texture over the chrome. Bits 19 / 20: `default_shiny_rim` /
+                    // `_no_alpha`'s pass 2 (program 11's texgen; texgen = (mem 53.x, scale, slide, 0)).
                     Layer::Rig { texgen, tinted, opaque, extra, .. } => (
                         m.base,
                         8 | (texgen.is_some() as u32) << 5
@@ -1128,8 +1130,11 @@ impl Renderer {
                             | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
                             | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
                             | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15
-                            | ((matches!(extra, mc3_assets::RigPasses::Masked { .. }) && !m.rim) as u32) << 16
-                            | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. }) as u32) << 17,
+                            | ((matches!(extra, mc3_assets::RigPasses::Masked { lit: false, .. }) && !m.rim) as u32) << 16
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. } | mc3_assets::RigPasses::Shiny { specular: true, .. }) as u32) << 17
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { overlay: true, .. }) as u32) << 18
+                            | (matches!(extra, mc3_assets::RigPasses::Shiny { .. }) as u32) << 19
+                            | (matches!(extra, mc3_assets::RigPasses::Shiny { no_alpha: true, .. }) as u32) << 20,
                     ),
                     _ => (m.base, 0),
                 };
@@ -1152,6 +1157,7 @@ impl Renderer {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
                     _ => [0.0; 4],
                 } };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

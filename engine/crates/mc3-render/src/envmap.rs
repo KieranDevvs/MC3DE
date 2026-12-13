@@ -140,6 +140,42 @@ pub fn masked_pass(env: Vec3, rig: Vec3, colour: Vec3, texel_alpha: f32) -> (Vec
     (env * rig.min(Vec3::ONE) * colour, texel_alpha.clamp(0.0, 1.0))
 }
 
+/// The rims' `tex_overlay_chrome_wheel_hi_lod` as one fragment (R-13): pass 1 the opaque chrome (program 17, `ps2blend
+/// 0 0 As Cs`), pass 2 the texel × the rim colour scale `rim` (byte / 128, as the chrome's) × 128 / 255 (program 1's
+/// unlit branch, mem 42 = basecolor × 128 / 255 under `modulate`, × the white +128 bytes · I) laid over it by the texel
+/// alpha (`blendset normal`, `colorwrite rgb`). scene.wgsl flags bit 18 does the same.
+pub fn overlay_pass(chrome: Vec3, texel: Vec4, rim: Vec3) -> Vec3 {
+    let c = chrome.clamp(Vec3::ZERO, Vec3::ONE);
+    c + (texel.truncate() * rim * (128.0 / 255.0) - c) * texel.w.clamp(0.0, 1.0)
+}
+
+/// `default_shiny_rim(_no_alpha)`'s class mem 53 (FUN_003BB2D8 uploads DAT_00618960, which nothing writes): the texgen
+/// scale and the Fresnel clamp's min, max and scale.
+pub const SHINY_MEM53: [f32; 4] = [0.8, 0.2, 0.8, 1.0];
+
+/// Their pass-2 texgen as scene.wgsl takes it: (mem 53.x, the template's matrix scale, slide, 0).
+pub const SHINY_TEXGEN: [f32; 4] = [SHINY_MEM53[0], 0.5, 0.5, 0.0];
+
+/// `default_shiny_rim_no_alpha`'s pass-2 vertex alpha: program 11's texgen colour (1, 1, 1, F) × mem 42.w = 0x80
+/// (`lighting::texgen7_colour`), `ftoi0`: ⌊128 · F⌋ / 128 with F = clamp((n_c.w + 1) · 1, 0.2, 0.8).
+pub fn shiny_alpha(n_c_w: f32) -> f32 {
+    (128.0 * ((n_c_w + 1.0) * SHINY_MEM53[3]).clamp(SHINY_MEM53[1], SHINY_MEM53[2])).floor() / 128.0
+}
+
+/// `default_shiny_rim`'s pass 2 folded into pass 1's normal blend: the map × ftoi0((64 · 128 / 255)) = 32 / 128
+/// (basecolor 64 under `modulate`) added by the frame alpha pass 1 wrote (`ps2blend Cs 0 Ad Cd`, Ad = pass 1's As), so
+/// the fragment is c1 + env × 32 / 128 under pass 1's alpha.
+pub fn shiny_add(c1: Vec3, env: Vec3) -> Vec3 {
+    c1.clamp(Vec3::ZERO, Vec3::ONE) + env * (32.0 / 128.0)
+}
+
+/// `default_shiny_rim_no_alpha`'s pass 2: the map (basecolor 255 under `modulate`: × 1) laid over pass 1 by its
+/// alpha × `shiny_alpha` (`ps2blend Cs Cd As Cd`).
+pub fn shiny_blend(c1: Vec3, env: Vec4, n_c_w: f32) -> Vec3 {
+    let c = c1.clamp(Vec3::ZERO, Vec3::ONE);
+    c + (env.truncate() - c) * (env.w * shiny_alpha(n_c_w)).clamp(0.0, 1.0)
+}
+
 /// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
 /// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
 /// passes this way).
@@ -195,6 +231,41 @@ mod tests {
         let cd = Vec3::splat(0.2);
         assert!(((c - cd) * a + cd - Vec3::new(0.275, 0.2475, 0.15)).length() < 1e-6);
         assert_eq!(masked_pass(Vec3::ONE, Vec3::ONE, Vec3::ONE, 0.0).1, 0.0);
+    }
+
+    #[test]
+    fn overlay_lays_the_rim_texture_over_the_chrome() {
+        let rim = Vec3::new(255.0 / 128.0, 128.0 / 128.0, 0.0);
+        // Opaque texel: the texture × the rim byte / 255.
+        let c = overlay_pass(Vec3::splat(0.3), Vec4::new(0.5, 0.5, 0.5, 1.0), rim);
+        assert!((c - Vec3::new(0.5, 0.5 * 128.0 / 255.0, 0.0)).length() < 1e-6);
+        // Transparent texel: the chrome alone, clamped.
+        assert_eq!(overlay_pass(Vec3::splat(1.5), Vec4::ZERO, rim), Vec3::ONE);
+        // Half: the normal blend.
+        let c = overlay_pass(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 0.5), Vec3::splat(255.0 / 128.0));
+        assert!((c - Vec3::splat(0.5)).length() < 1e-6);
+    }
+
+    #[test]
+    fn shiny_rims_add_or_blend_the_map() {
+        // F = clamp(n_c.w + 1, 0.2, 0.8): ⌊25.6⌋ = 25 and ⌊102.4⌋ = 102 of 0x80.
+        assert_eq!(shiny_alpha(-1.0), 25.0 / 128.0);
+        assert_eq!(shiny_alpha(1.0), 102.0 / 128.0);
+        assert_eq!(shiny_alpha(-0.5), 64.0 / 128.0);
+        // The pass-2 colour: mem 42 = 64 · 128 / 255 = 32.1 → 32 (`lighting::mem42`, `ftoi0`).
+        let m42 = crate::lighting::mem42([64, 64, 64, 127], [255, 255, 255, 0x80], false);
+        assert_eq!(m42.x as u32, 32);
+        assert_eq!(m42.w, 64.0);
+        let c = shiny_add(Vec3::splat(0.25), Vec3::new(1.0, 0.5, 0.0));
+        assert!((c - Vec3::new(0.5, 0.375, 0.25)).length() < 1e-6);
+        // Folded into pass 1's blend by A1: c1·A1 + Cd(1 − A1) + env · 32 / 128 · Ad, Ad = A1.
+        let (c1, a1, env, cd) = (Vec3::splat(0.2), 0.75, Vec3::splat(0.8), Vec3::splat(0.1));
+        let two = c1 * a1 + cd * (1.0 - a1) + env * 0.25 * a1;
+        assert!((shiny_add(c1, env) * a1 + cd * (1.0 - a1) - two).length() < 1e-6);
+        // `_no_alpha`: basecolor 255 under modulate (× 128 / 255 → 128 = 1), blended by texel alpha × F.
+        let c = shiny_blend(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), -0.5);
+        assert!((c - Vec3::splat(0.5)).length() < 1e-6);
+        assert_eq!(shiny_blend(Vec3::splat(0.4), Vec4::new(1.0, 0.0, 0.0, 0.0), 1.0), Vec3::splat(0.4));
     }
 
     #[test]

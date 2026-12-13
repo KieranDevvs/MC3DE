@@ -144,8 +144,8 @@ pub fn first_pass_opaque(template: &str) -> bool {
 }
 
 /// A shader template's first PS2 pass colour scale for a skinned draw (VU program 1's MSCAL 8, program 9: min(rig, 1)
-/// × mem 42; vu1.md "Program 1") in PS2 units (1 = 0x80): mem 42 / 128 with mem 42 = basecolor · 0xFF >> 8, × 128 / 255
-/// unless `texcombine modulate2x` (`mc3_render::lighting::mem42`, the neutral instance colour). A pass without a
+/// × mem 42; vu1.md "Program 1") in PS2 units (1 = 0x80): mem 42 / 128 with mem 42 = the stored basecolor (the neutral
+/// instance colour), × 128 / 255 unless `texcombine modulate2x` (`mc3_render::lighting::mem42`). A pass without a
 /// `basecolor` line is taken at 255 (GU-127).
 pub fn first_pass_lit_scale(template: &str) -> Vec3 {
     let mut ps2 = false;
@@ -383,13 +383,13 @@ mod tests {
     #[test]
     fn first_pass_lit_scale_is_mem_42_over_128() {
         let t = "#if PS2\nlighting dir\ntexcombine modulate\nbasecolor 255 255 255 255\nnextpass\ntexcombine modulate2x\nbasecolor 22 22 22 127\n#else\n#endif\n";
-        // 255 · 255 >> 8 = 254, × 128 / 255 under modulate.
-        assert!((first_pass_lit_scale(t) - Vec3::splat(254.0 / 255.0)).length() < 1e-6);
-        // modulate2x keeps 254: × 254 / 128; only the first pass counts.
-        assert_eq!(first_pass_lit_scale(&t.replace("texcombine modulate\n", "texcombine modulate2x\n")), Vec3::splat(254.0 / 128.0));
-        // basecolor 128 under modulate2x: 127 / 128; a missing basecolor is 255.
-        assert_eq!(first_pass_lit_scale("#if PS2\ntexcombine modulate2x\nbasecolor 128 64 0 255\n#endif\n"), Vec3::new(127.0, 63.0, 0.0) / 128.0);
-        assert_eq!(first_pass_lit_scale("#if PS2\ntexcombine modulate2x\n#endif\n"), Vec3::splat(254.0 / 128.0));
+        // 255 under the neutral instance colour, × 128 / 255 under modulate: 1.
+        assert!((first_pass_lit_scale(t) - Vec3::ONE).length() < 1e-6);
+        // modulate2x keeps 255: × 255 / 128; only the first pass counts.
+        assert_eq!(first_pass_lit_scale(&t.replace("texcombine modulate\n", "texcombine modulate2x\n")), Vec3::splat(255.0 / 128.0));
+        // basecolor 128 under modulate2x: 1; a missing basecolor is 255.
+        assert_eq!(first_pass_lit_scale("#if PS2\ntexcombine modulate2x\nbasecolor 128 64 0 255\n#endif\n"), Vec3::new(128.0, 64.0, 0.0) / 128.0);
+        assert_eq!(first_pass_lit_scale("#if PS2\ntexcombine modulate2x\n#endif\n"), Vec3::splat(255.0 / 128.0));
     }
 
     #[test]

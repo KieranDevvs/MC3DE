@@ -995,14 +995,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
         `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
         from the carcfg's `RimInsertColor`, below), `wheel_inner` / `wheel_floating_poly` / `single_pass_wheel`
-        (program 1; `wheel_floating_poly` and `single_pass_wheel` are one pass). Still on the base path with their %0
-        texture, with the missing facts: `tex_overlay_chrome_wheel_hi_lod` (class 0x1B draws through FUN_003BDC50 as
-        hi_lod, so pass 1 is program 17's chrome of %1; pass 2 is %0 on the base renderer with `lighting none` and no
-        `texgen` / `texsrc` line, and which texgen / texsrc state it inherits from pass 1 decides program 1's branch:
-        the state inheritance between passes of FUN_002B2158 is not traced); `default_shiny_rim(_no_alpha)` (class
-        0x62F3C0, draw vt+0x28 = FUN_003BB378 not traced; both passes run program 11 `texgen_fresnel_dc`, whose texgen
-        branch and mem 53 at that draw are not traced); `sprocket` (a bike template: pass 1 writes only the frame alpha,
-        pass 2 program 6's texgen of %1 by it; its class and draw are not traced). `more_chrome_wheel` pass 1's vertex
+        (program 1; `wheel_floating_poly` and `single_pass_wheel` are one pass); since 2026-12-13 also
+        `tex_overlay_chrome_wheel_hi_lod`, `default_shiny_rim(_no_alpha)` and the bikes' `sprocket` (vu1.md "Inherited pass
+        state" and the three paragraphs after it). Their interims: the folded passes clamp once where the GS clamps after
+        each pass; `default_shiny_rim`'s Ad is taken as pass 1's alpha clamped to 1 (texels above 0x80 would add more);
+        `sprocket`'s pass 1 is always the first UV set (`sprocketSpeed`, which switches pass 1 to texsrc 1 above π / 8,
+        keeps its registered 0: no writer of the name is found and no bike is driven) and its alpha is the texel × the
+        vertex byte / 255 without `ftoi0`'s dropped step (127 of 128 for a white vertex), as the base renderer's other car
+        templates; when the view has not drawn the map, the three fall back to their pass-1 texture. `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's.
       - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
       - Only the rim's LOD-0 mesh is drawn (the slot's three meshes are not switched), and the rims take the player
@@ -3269,10 +3269,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
       the car parts' skinning (program 15's bone quads: the bone index is +86.w, which the `V3-16` position unpack
       fills by the VIF's W rule for V3 formats; that value, and so what lies at VU 768 + index (the class setups put
-      the GS register block there), needs a PCSX2 read of VU1 memory at a car-part draw) and the rim classes
-      `tex_overlay_chrome_wheel_hi_lod`, `default_shiny_rim(_no_alpha)` and `sprocket` (GU-127)); the
+      the GS register block there), needs a PCSX2 read of VU1 memory at a car-part draw)); the
       trains' reflection pass (`train.shadert` pass 2: program 7's F reads a mem 53
-      the train draw never uploads, GU-127). Done 2026-12-13: the trains are lit per car (FUN_00213DD0's own
+      the train draw never uploads, GU-127). Done 2026-12-13: the rims' `tex_overlay_chrome_wheel_hi_lod` (a later pass keeps the earlier passes'
+      render states but starts with microcode 0, passthru / texsrc 0 and `modulate`, FUN_002B1F40 / FUN_002B1AF0; so
+      pass 2 is program 1's unlit branch: the texture × the inherited rim colour × 128 / 255 over the chrome,
+      `extras.mc3.rimOverlay`), `default_shiny_rim(_no_alpha)` (FUN_003BB378, mem 53 = (0.8, 0.2, 0.8, 1); program 11's
+      lit branch then its texgen, program 7's: `extras.mc3.shiny`) and `sprocket` (vtable 0x62ED38, FUN_003BA780:
+      masked chrome lit by program 6, `extras.mc3.maskedLit`) (vu1.md "Inherited pass state"; GU-127 interims; all 94
+      car glbs re-exported); mem 42 keeps the stored basecolor under the neutral instance colour (FUN_002AD1D8
+      0x2AD974; the trains' pass 1 is 22 · 128 / 255, not 21, pass 3 128, `set_rim_insert` and the cutscene scales
+      unscaled by 255 / 256). Done 2026-12-13: the trains are lit per car (FUN_00213DD0's own
       FUN_00258750(1.0, …, 3) rig as an instance rig index, `Renderer::set_object_rigs` / `set_instances_rigged`;
       passes 3 and 1 on program 1's lit branch with its traced byte steps: I = 0x3B807FED, so a white vertex gives
       alpha 63 / colour 127, `fs_train`, `lighting::train_body`, vu1.md "The trains"); the `cpv` materials take the

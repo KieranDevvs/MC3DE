@@ -263,7 +263,7 @@ public class CarTests(ITestOutputHelper output)
         }
         Assert.Equal(172, instanceSet.Count);
         var model = loader.LoadCar("vp_350z_04.dat");
-        var keys = model.MaskedChrome.Keys.Order().ToList();
+        var keys = model.MaskedChrome.Keys.Where(k => !model.RimOverlay.Contains(k)).Order().ToList();
         Assert.Equal(["colour:masked_chrome#__logo__", "resources/vehicle/vp_350z_04/vp_350z_04.pck#vp_350z_04_trim@masked_chrome"], keys);
         Assert.All(keys, k => Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.MaskedChrome[k]));
         Assert.All(keys, k => Assert.Equal([(3, 0), (4, 1), (9, 15)], model.MaterialStates[k].OrderBy(e => e.Key).Select(e => (e.Key, e.Value))));
@@ -307,6 +307,97 @@ public class CarTests(ITestOutputHelper output)
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.Texgen[key]);
         Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[key]);
         Assert.Contains(key, model.Opaque);
+    }
+
+    /// <summary>
+    /// R-13: the rims' `tex_overlay_chrome_wheel_hi_lod` (pass 1 the hi-lod chrome of its first layer's map, pass 2 a
+    /// fresh pass: program 1's unlit branch with its second layer's texture × the inherited rim colour) and
+    /// `default_shiny_rim(_no_alpha)` (program 11: the rig-lit texture, then the second layer's map through the texgen)
+    /// are keyed on the rim's own texture. Every vertex of the overlay's mesh has +128 = (255, 255, 255, 255), so pass 2's
+    /// byte factor is 1. The 350Z's stock rim carries both.
+    /// </summary>
+    [GameFact]
+    public void Overlay_and_shiny_rims_are_keyed_on_their_texture()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var pack = loader.Ppf("resources/vehicle/rim.ppf");
+        int overlay = 0, shiny = 0, vertices = 0;
+        for (int slot = 0; slot < pack.Slots.Count; slot++)
+        {
+            if (ModelLoader.RebasedSlot(pack, slot) is not { } data || CarDefinition.ReadShaderBindings(data) is not { } binds) continue;
+            for (int i = 0; i < binds.Count; i++)
+            {
+                string? second = CarDefinition.SecondLayerTextures(data, i)?.FirstOrDefault();
+                if (binds[i].Template == "tex_overlay_chrome_wheel_hi_lod")
+                {
+                    Assert.Contains(binds[i].Bindings[0], new[] { "__envmap__", "__specular__" });
+                    Assert.False(second is null or "__envmap__" or "__specular__");
+                    overlay++;
+                }
+                if (binds[i].Template is "default_shiny_rim" or "default_shiny_rim_no_alpha")
+                {
+                    Assert.Contains(second, new[] { "__envmap__", "__specular__" });
+                    shiny++;
+                }
+            }
+            foreach (var part in loader.LoadSlot("resources/vehicle/rim.ppf", slot).Parts)
+                foreach (var mat in part.Mesh.Materials)
+                {
+                    if (mat.ShaderIndex >= binds.Count || binds[mat.ShaderIndex].Template != "tex_overlay_chrome_wheel_hi_lod") continue;
+                    foreach (int v in mat.Triangles.Distinct())
+                    {
+                        Assert.Equal(new System.Numerics.Vector4(255, 255, 255, 255), part.Mesh.Vertices[v].Dent);
+                        vertices++;
+                    }
+                }
+        }
+        output.WriteLine($"{overlay} overlay instances ({vertices} vertices), {shiny} shiny");
+        Assert.True(overlay > 0 && shiny > 0 && vertices > 0);
+        var model = loader.LoadCar("vp_350z_04.dat");
+        string o = model.RimOverlay.Single(k => k.EndsWith("@tex_overlay#__specular__", StringComparison.Ordinal));
+        Assert.Contains(o, model.RimChrome);
+        Assert.Contains(o, model.MaskedSpecular);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.MaskedChrome[o]);
+        Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[o]);
+        string sh = model.ShinyRim.Keys.Single();
+        Assert.EndsWith("@default_shiny_rim#__envmap__", sh);
+        Assert.Equal((false, false), model.ShinyRim[sh]);
+        Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[sh]);
+        Assert.DoesNotContain(sh, model.RimChrome);
+        Assert.DoesNotContain(sh, model.Texgen.Keys);
+    }
+
+    /// <summary>
+    /// R-13: `sprocket` (the bikes; class vtable 0x62ED38, draw FUN_003BA780) is masked chrome: pass 1 writes texture
+    /// %0's alpha × the vertex alpha byte / 255 (every sprocket vertex holds 255), pass 2 lays `__envmap__` (every
+    /// instance's second layer) × the rig lifted by 0.2 × 255 / 128 by it, at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5.
+    /// </summary>
+    [GameFact]
+    public void Sprocket_is_rig_lit_masked_chrome()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var model = loader.LoadCar("vp_ducati_999r_04.dat");
+        string key = model.MaskedLit.Single();
+        Assert.EndsWith("@sprocket", key);
+        Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.MaskedChrome[key]);
+        Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[key]);
+        Assert.DoesNotContain(key, model.MaskedSpecular);
+        Assert.DoesNotContain(key, model.RimChrome);
+        Assert.Equal([(3, 0), (4, 1), (9, 15)], model.MaterialStates[key].OrderBy(e => e.Key).Select(e => (e.Key, e.Value)));
+        int vertices = 0;
+        foreach (var part in model.Parts)
+            for (int k = 0; k < part.Mesh.Materials.Count; k++)
+            {
+                if (part.MaterialTextures[k] != key) continue;
+                foreach (int v in part.Mesh.Materials[k].Triangles.Distinct())
+                {
+                    Assert.Equal(255f, part.Mesh.Vertices[v].Dent.W);
+                    vertices++;
+                }
+            }
+        Assert.True(vertices > 0);
     }
 
     /// <summary>
