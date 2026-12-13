@@ -8859,7 +8859,7 @@ impl App {
     /// the flash latch, the next activation at least `MinDelayForRaceActivationAfterFollow` away unless none is left)
     /// and the picks, with the lost player's nitro refill (FUN_002DA428) and start-block reset (FUN_00281578). Not
     /// ported: the events (0x17..0x1E, 0x34), the lost player's car resets FUN_002ED800 (the nitro flame's +0x92,
-    /// particles), FUN_002DC110 (owner +0x10 vt+0x0C) and the HUD's FUN_00272690, and the lost hookman car's own reset (FUN_003FE500: the
+    /// particles), FUN_002DC110 (owner +0x10 vt+0x0C) and the HUD gauges' resets in FUN_00272690 (its splash flush is ported), and the lost hookman car's own reset (FUN_003FE500: the
     /// owner re-apply FUN_002C2FF0 through the vehicle record's embedded +0x1C vt+0xC).
     fn cruise_hookmen(&mut self) {
         if !self.game.career_session || self.game.opponents.iter().all(|o| o.hook.is_none()) {
@@ -8914,6 +8914,9 @@ impl App {
                 if let Some(n) = self.game.car.as_mut().and_then(|c| c.nitro.as_mut()) {
                     n.reset();
                 }
+                // The HUD reset FUN_00272690 → FUN_00296610 empties every splash channel (each ring entry released
+                // with vt+0x3C) and resets the 30 splashes (vt+0x34) before `hud_you_lost` is queued.
+                self.game.splashes.clear();
                 let t = text(self, "hud_you_lost");
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
                 if let Some(h) = &mut self.game.opponents[i].hook {
