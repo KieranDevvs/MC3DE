@@ -1787,7 +1787,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       FUN_004785F8 (with DAT_00618884 = 1 around it). Caution: both fixups add the context delta (block + 0x20 −
       block +0) to the stored words, so they are not plain absolute addresses with base 0x6829310 as read above
       (that reading put +0x78 inside the bones, type byte 105); redo the pointer base from FUN_003B2248's context
-      before following them. Open: the skinned mesh layout
+      before following them. `decal.pck` (base 0x6800000): root +0x40 → 0x6805D88, an array of record pointers
+      (not inline 0xC0 records); record 0 at 0x6805DC0 starts with two stream records 0x682E470 / 0x682E480 =
+      { 0x7AA718, loaded 0, block offset 0x2700, handle 0x1800058 / 0x1800059 }: the handle's low bits (0x58) exceed
+      the 70 slots, so the handle → slot mapping and the 0x2700 offset still need the stream code (FUN_0042CC30). Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
