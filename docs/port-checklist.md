@@ -935,10 +935,11 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-109 The pop-up headlights' pose (F-18; opened 2026-12-13): FUN_002F94C8 hands each +0x2DD4 bone to the
       car's animator (FUN_00308230(car +0x74, …, 0xC, node)); the export draws the meshes at the rest pose. Open:
       what that animator does with kind 0xC (when the lights rise, and the angle) and porting it.
-- [ ] GU-108 A car part file's LOD level from its node name (F-18; opened 2026-12-13): the body variants are
-      lodgroups whose levels are separate `.mesh.pck` files named by their child node (`…_lod_group_hlod_…`,
-      `_mlod_`, `_llod`); the export takes `hlod` / `mlod` / `llod` as levels 0 / 1 / 2 (before, every level drew at
-      once). Interim until the lodgroup's child order is read from the node records (model +0xDC → +8).
+- [x] GU-108 A car part file's LOD level from its node name (F-18; opened and closed 2026-12-13): the level is
+      that of the LOD descriptor listing the file's mesh (`CarDefinition.MeshLodBones`: descriptors 0 / 1 / 2 of
+      `FindLodDescriptors`); the name rule (`_mlod_` / `_llod_`) stays only for a file no descriptor lists. The
+      descriptors corrected 17 `_m` files in 11 cars (e.g. the GT750's stock hood, taillights and spoiler, the Magnum's,
+      the El Camino's) that the name rule had drawn at level 0 over their high-detail meshes.
 - [ ] GU-107 The death surface's contact test (F-17; opened 2026-12-13): FUN_001BB508 runs for a world contact
       pair of the car; the port takes a pair with a point penetrating deeper than Rapier's allowed linear error (5 mm)
       as one. Interim: Tokyo's reset point 0 (`Garage`, (−152.3, 0.2, 88.0)) lies on a `death` polygon (y 0.15, the

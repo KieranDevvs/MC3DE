@@ -633,13 +633,11 @@ public sealed class ModelLoader
             // Every table node on the file's path (a part nested in another, e.g. a grill under the stock hood, hides
             // with either: FUN_00302478 drops each unselected node).
             // The pop-up headlights are drawn whatever the config (untagged), at the rest pose (GU-109).
-            int? boneLod = null;
             if (owners.Count == 0 && skeletonBones is not null && meshLodBones.TryGetValue(file[..^".pck".Length], out var lb))
             {
                 var chain = new List<string>();
                 for (int k = lb.Bone; k >= 0 && k < skeletonBones.Count && chain.Count < 64; k = skeletonBones[k].Parent) chain.Add(skeletonBones[k].Name);
                 owners = slotParts.Where(p => chain.Contains(p.Node, StringComparer.OrdinalIgnoreCase)).ToList();
-                if (owners.Count > 0) boneLod = lb.Lod;
             }
             owners.RemoveAll(o => o.Key == CarDefinition.PopupHeadlights && owners.Count > 1);
             var slots = owners.Count > 0 && owners.Any(o => o.Key != CarDefinition.PopupHeadlights) ? owners.Select(o => (o.Key, o.Index)).ToList() : null;
@@ -649,9 +647,9 @@ public sealed class ModelLoader
                 if (!file.Contains("_stk_", StringComparison.OrdinalIgnoreCase) && !file.Contains("stock", StringComparison.OrdinalIgnoreCase)) continue;
             }
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
-            // A lodgroup's levels are separate files named by their child node (`…_lod_group_hlod_…`, `_mlod_`, `_llod`:
-            // the body variants), GU-108.
-            int lod = boneLod ?? (stem.Contains("_mlod_", StringComparison.OrdinalIgnoreCase) ? 1 : stem.Contains("_llod_", StringComparison.OrdinalIgnoreCase) ? 2 : 0);
+            // The level of the LOD descriptor that lists the file's mesh (GU-108); by name only for a file no descriptor lists.
+            int lod = meshLodBones.TryGetValue(file[..^".pck".Length], out var dl) ? dl.Lod
+                : stem.Contains("_mlod_", StringComparison.OrdinalIgnoreCase) ? 1 : stem.Contains("_llod_", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
             parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : lod, Slots: slots));
         }
         // Wheels: tyre and rim from the shared tire.ppf/rim.ppf, chosen and sized by the car's stock .carcfg
