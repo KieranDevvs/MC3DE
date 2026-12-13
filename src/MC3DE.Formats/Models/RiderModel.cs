@@ -147,6 +147,35 @@ public sealed class RiderModel
         return blocks;
     }
 
+    /// <summary>
+    /// Each slot's streamed cloth clip blocks (stream records tagged 0x7AA6C8 for the rider pack), in slot order: the
+    /// slow / med / fast clips the rider plays as states 0x12..0x14 (records at rider +0x184 / +0x188 / +0x18C, F-19).
+    /// Each block's object (block + 0x20) is a clip tagged 0x7AF350 in the <see cref="Animation.PackClip"/> layout.
+    /// </summary>
+    public static IReadOnlyDictionary<int, int[]> ClothBlocks(ReadOnlySpan<byte> decalPck)
+    {
+        const int RiderPack = 6;
+        var blocks = new Dictionary<int, SortedSet<int>>();
+        for (int o = 0; o + 16 <= decalPck.Length; o += 4)
+        {
+            uint tag = U32(decalPck, o), handle = U32(decalPck, o + 12);
+            if (tag != 0x7AA6C8 || U32(decalPck, o + 4) != 0 || handle >> 23 != RiderPack) continue;
+            int slot = (int)(handle & 0x7FFFFF), offset = (int)U32(decalPck, o + 8);
+            if (slot >= 0x1000 || (offset & 0xF) != 0) continue;
+            if (!blocks.TryGetValue(slot, out var set)) blocks[slot] = set = new SortedSet<int>();
+            set.Add(offset);
+        }
+        return blocks.ToDictionary(b => b.Key, b => b.Value.ToArray());
+    }
+
+    /// <summary>The cloth clip in a slot's block (<see cref="ClothBlocks"/>).</summary>
+    public static Animation.PackClip ReadCloth(byte[] slot, int block)
+    {
+        if (U32(slot, block + 0x20) != Animation.PackClip.StreamedTag)
+            throw new InvalidDataException($"block 0x{block:X} holds no streamed clip");
+        return Animation.PackClip.Read(slot, block + 0x20, (long)U32(slot, block) - (block + 0x20));
+    }
+
     private static List<RiderPacket> ReadChain(ReadOnlySpan<byte> s, int k, int end)
     {
         var packets = new List<RiderPacket>();

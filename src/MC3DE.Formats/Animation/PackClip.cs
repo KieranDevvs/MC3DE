@@ -20,7 +20,7 @@ namespace MC3DE.Formats.Animation;
 public sealed record PackClip(string Name, int Offset, int Frames, int Channels, int Tracks, byte[] Map, float[] Base,
     float[] Scale, ushort[] Data)
 {
-    public const uint Tag = 0x7AE048;
+    public const uint Tag = 0x7AE048, StreamedTag = 0x7AF350;
 
     /// <summary>Every sampled clip in a pack, in stored order.</summary>
     public static IReadOnlyList<PackClip> ReadAll(byte[] pck)
@@ -58,11 +58,19 @@ public sealed record PackClip(string Name, int Offset, int Frames, int Channels,
     public const uint TableTag = 0x7A1CD8;
     public const int RequestClips = 17, StateClips = 41, TableEntries = RequestClips + StateClips;
 
-    /// <summary>The clip object at file offset <paramref name="offset"/>.</summary>
-    public static PackClip Read(byte[] pck, int offset)
+    /// <summary>The clip object at file offset <paramref name="offset"/> of a `.pck`.</summary>
+    public static PackClip Read(byte[] pck, int offset) => Read(pck, offset, (long)U32(pck, 0) - 0x80);
+
+    /// <summary>
+    /// The clip object at <paramref name="offset"/>, its pointers resolved as stored − <paramref name="bias"/> (a `.pck`:
+    /// word 0 − 0x80; a streamed rider block: the block's first word − (block + 0x20)). A clip with no frames and no
+    /// data (the empty cloth placeholders) reads as zero frames and channels.
+    /// </summary>
+    public static PackClip Read(byte[] pck, int offset, long bias)
     {
-        uint stored = U32(pck, 0);
-        int At(int o) => checked((int)((long)U32(pck, o) - stored + 0x80));
+        int At(int o) => checked((int)(U32(pck, o) - bias));
+        if (U32(pck, offset + 0x18) == 0 && U32(pck, offset + 0x24) == 0)
+            return new PackClip("", offset, 0, 0, 0, [], [], [], []);
         int frames = BinaryPrimitives.ReadUInt16LittleEndian(pck.AsSpan(offset + 4));
         int channels = BinaryPrimitives.ReadUInt16LittleEndian(pck.AsSpan(offset + 6));
         int flags = BinaryPrimitives.ReadUInt16LittleEndian(pck.AsSpan(offset + 8));

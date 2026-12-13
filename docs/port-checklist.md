@@ -1868,12 +1868,16 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
       not `.anim` files: slot 0's three blocks are `cjrider_cloth_slow` / `_med` / `_fast` (object tag 0x7AF350,
-      +0x04 u16 frames 16 / 10 / 8, +0x06 u16 105 channels, name at block +0x50), the cloth flap per speed; slot 6
-      lays its blocks out differently (not read yet). Rider +0xA0 is FUN_002E53E8's second argument, passed by its two
+      +0x04 u16 frames 16 / 10 / 8, +0x06 u16 105 channels, → name), the cloth flap per speed, in the PackClip
+      layout with pointers stored − (block's first word − (block + 0x20)) (RiderModel.ClothBlocks / ReadCloth): 41
+      slots (`<rider>_cloth_slow` / `_med` / `_fast`, 16 / 10 / 8 frames, `maryrider_cloth_fast` 10, the 32 starters'
+      `<CITY>starterNN_<f|m>_cloth_…`) decode, all 105 channels and finite; the other 29 (slots 3..8, 36..55,
+      67..69) hold empty placeholders (frames 0, channels 0, no data, 0x50-byte blocks), so those riders' cloth
+      states play nothing. Rider +0xA0 is FUN_002E53E8's second argument, passed by its two
       callers (0x416B94 and 0x50C49C, after a 0x1D0-byte allocation and FUN_002E4AE0) as ((s2 +0x4C) +0x4C), an
       object of the vehicle, so the clip table at its +0x48 belongs to the bike, not to `decal.pck`. The clips
-      are in the bike packs: 15 `vp_<bike>/<bike>_g.pck` (e.g. `vp_ducati_999r_04`, `vp_aprilia_mille_04`,
-      `vp_kwz_cop_98`, the choppers `vp_cuevito_99`, `vp_d_chingon_04`) name theirs `vp_<bike>_<clip>`: `idle_sit`,
+      are in the bike packs: 12 `vp_<bike>/<bike>_g.pck` (e.g. `vp_ducati_999r_04`, `vp_aprilia_mille_04`,
+      `vp_kwz_cop_98`, the chopper `vp_cuevito_99`) name theirs `vp_<bike>_<clip>`: `idle_sit`,
       `steer_slow` / `_med` / `_fast` / `_right` / `_forward` / `_brake` / `_burnout` / `_wheelie` / `_duck` /
       `_lookright` / `_reverse` / `_stop` / `_standup` (+ `_forward` / `_backward`), `reverse`, `eject_back` /
       `_front` / `_left` / `_right` / `_over`, `impact_armright` / `_legflail`, `garageidle1..4` (the random idle

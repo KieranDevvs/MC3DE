@@ -74,4 +74,31 @@ public class RiderModelTests
         Assert.Equal(118953, vertices);
         Assert.Equal(100567, triangles);
     }
+
+    [GameFact]
+    public void Rider_slots_stream_three_cloth_clips()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        byte[] Read(string name) => assets.Read(assets.Entries.First(e => e.Name == name));
+        var pack = new PpfPack(Read("resources/vehicle/rider.ppf"));
+        var cloth = RiderModel.ClothBlocks(Read("resources/vehicle/decal.pck"));
+
+        Assert.Equal(new[] { 0x11F00, 0x123E0, 0x12890 }, cloth[0]);
+        var clips = Enumerable.Range(0, 70).Select(slot =>
+            cloth[slot].Select(b => RiderModel.ReadCloth(pack.Slot(slot).ToArray(), b)).ToList()).ToList();
+        Assert.All(clips, c => Assert.Equal(3, c.Count));
+        Assert.Equal(["cjrider_cloth_slow", "cjrider_cloth_med", "cjrider_cloth_fast"], clips[0].Select(c => c.Name));
+        Assert.Equal([16, 10, 8], clips[0].Select(c => c.Frames));
+        // 41 riders animate their clothes; the other 29 carry empty placeholders (no frames, no channels).
+        Assert.Equal(41, clips.Count(c => c.All(x => x.Frames > 0)));
+        Assert.Equal(29, clips.Count(c => c.All(x => x.Frames == 0)));
+        foreach (var clip in clips.SelectMany(c => c).Where(c => c.Frames > 0))
+        {
+            Assert.Equal(105, clip.Channels);
+            for (int f = 0; f < clip.Frames; f++)
+                Assert.All(clip.Sample(f), v => Assert.True(float.IsFinite(v) && MathF.Abs(v) < 10));
+        }
+        Assert.All(clips.Where(c => c[0].Frames > 0), c =>
+            Assert.Equal(["_cloth_slow", "_cloth_med", "_cloth_fast"], c.Select(x => x.Name[x.Name.LastIndexOf("_cloth")..])));
+    }
 }
