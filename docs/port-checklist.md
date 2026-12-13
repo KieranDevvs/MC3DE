@@ -1881,6 +1881,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       FUN_004587C8 blends the current and pending request poses by +0x1A4 (lines ~541..586, endpoints below 0.01 /
       above 0.99 taken whole). So the cases' (2.0) / (3.0) / (5.0) are fades lasting 1/2, 1/3 and 1/5 s
       (DAT_00618E20 is the frame time, engine/overview.md); +0x19C's approach rates are likewise per second.
+      The ambient branch (decompile lines ~140..200, outside a request): idle timer +0x198 > 10 s → random state 2..5
+      (garage idles) and the timer is reset; else the first of state 7 when the transmission's time since a shift
+      ((bike +0x14) +0x1C) < 0.1, state 8 when the brake (B 0x74) > 0, state 9 when the handbrake (B 0x78) > 0 —
+      each only if its T slot holds a clip, and slots 7..9 are empty in every pack, so these never play; then with
+      the idle timer at 0 the cloth state by speed f42: > 44.7 → 0x14 (cloth_fast), > 22.35 → 0x13 (med), > 4.47
+      → 0x12 (slow) (100 / 50 / 10 mph in m/s), else none; with the timer running and request 0 → state 1
+      (idle_sit).
       Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly; check reused registers by hand).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
