@@ -1000,6 +1000,8 @@ setup.SetAction(r =>
         Console.WriteLine($"[car {i + 1}/{cars.Count}]");
         rc |= Gltf(vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
     }
+    // Bike riders (F-19): the 70 skinned rider models (rider.ppf slots, bind pose, per-shader textures) as riders/rider_NN.glb.
+    rc |= Step("riders", Path.Combine(outDir.FullName, "riders"), "riders", assetsDat, Path.Combine(outDir.FullName, "riders"));
     Console.WriteLine($"Exports took {sw.Elapsed.TotalSeconds:N0} s.");
     Console.WriteLine(rc == 0 ? $"Setup complete: run the engine with {Path.Combine(outDir.FullName, "atlanta_midnight_clear.glb")}" : "Setup finished with errors (see above).");
     return rc;
