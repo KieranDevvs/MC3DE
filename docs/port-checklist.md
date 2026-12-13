@@ -934,7 +934,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       + byte car +0xBB + view. DAT_006B7BC4 is copied from DAT_006157D0 (initialised 200.0) at 0x229A40 and 0x22DB80; FUN_001BE628
       saves it into DAT_0061453C and doubles it (0x1BE970: 400 m, with a flag at s5 +4), and 0x1BEB24 restores it
       (0x274368 is another variable, base 0x620000). FUN_001BE628 is the front end's entry (state vtable 0x623EC0; leave
-      FUN_001BE9A0), so the base is 400 m behind the menus and 200 m in play. Next: sp+0x118 (a lane of a vector store, likely the view depth), then mirror the cull with a per-car rig.
+      FUN_001BE9A0), so the base is 400 m behind the menus and 200 m in play. Next: sp+0x118 (its address is kept at sp+0x124 from 0x22B56C and stored through
+      inside the view loop 0x22B590.., likely the view depth), then mirror the cull with a per-car rig.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
