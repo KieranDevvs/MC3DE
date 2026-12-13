@@ -1825,7 +1825,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (decoded), only 26 V3-8, one V3-32 and 16 none, far too few for whole blocks. Open as above)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
       (traced 2026-12-13: city.md "City root", every field City_Fixup touches with its fixup and role; +0x1C is the
-      city's PVS, +0x20 its switch, +0x24 the 150 m draw radius without it; open: the zone record's +0x00 pointer,
+      city's PVS, +0x20 its switch, +0x24 the 150 m draw radius without it; the zone record's +0x00 is its district name (resolved
+      2026-12-13, city.md; the records are the districts, e.g. Tokyo's `asakusa` … `wharf`); open:
       the roles of the 21 texture references +0x1D4..+0x224 (2026-12-13: resolved for 1..21 in city.md, the city's
       shared textures (detail grains, the `hdr_object` colour strip, shared bases) and `none`; open: entry 0, a
       skyline-over-glow image no binding references, whose run-time reader is not found), and +0x22C / +0x230 /
