@@ -12,6 +12,8 @@ struct Glow {
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> glow: Glow;
+// The reflection target of the scene loop's phase 4 (FUN_00562318 .. FUN_00561F18; glow.md "Phase 4").
+@group(0) @binding(3) var reflect: texture_2d<f32>;
 
 @vertex
 fn vs_glow(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -119,4 +121,34 @@ fn fs_glow_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32
     let uv = vec2<f32>(3.0) + max(p, vec2<f32>(0.0)) * vec2<f32>(125.0 / 509.0, 125.0 / 445.0);
     let t = texel(uv, vec2<f32>(128.0));
     return vec4<f32>(floor(t.rgb * 255.0 / 128.0) / 255.0, 0.0);
+}
+
+// Phase 4's alpha sprite (FUN_00561F18's second FUN_002AE670): the 256 × 256 reflection target over the whole PS2
+// frame (UVs 0..256 over 512 × 448, so u = x / 2, v = y · 256 / 448 at the pixel's integer position), bilinear with
+// repeat (TEX1 0x121, CLAMP 0), under RGBAQ 0x80808080 (modulate: the texel), colour mask 8 (alpha only), destination
+// alpha test DATE / DATM 1 (TEST 0xC000: only where the frame alpha has bit 7, i.e. ≥ 0x80 = 1.0 here). Written
+// first into a scene-sized texture (the scene cannot be read while it is drawn), then copied into the scene's alpha.
+fn reflect_texel(i: i32, j: i32) -> f32 {
+    return textureLoad(reflect, vec2<i32>(i & 255, j & 255), 0).a;
+}
+
+@fragment
+fn fs_glow_phase4(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let a = textureLoad(src, vec2<i32>(floor(pos.xy)), 0).a;
+    if (a < 254.5 / 255.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, a);
+    }
+    let p = (floor(pos.xy) + 0.5) * vec2<f32>(512.0, 448.0) / glow.scene.xy - 0.5;
+    let g = p * vec2<f32>(256.0 / 512.0, 256.0 / 448.0) - 0.5;
+    let b = vec2<i32>(floor(g));
+    let f = g - floor(g);
+    let top = mix(reflect_texel(b.x, b.y), reflect_texel(b.x + 1, b.y), f.x);
+    let bottom = mix(reflect_texel(b.x, b.y + 1), reflect_texel(b.x + 1, b.y + 1), f.x);
+    return vec4<f32>(0.0, 0.0, 0.0, mix(top, bottom, f.y));
+}
+
+// The new alpha into the scene (alpha only).
+@fragment
+fn fs_glow_alpha(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, textureLoad(src, vec2<i32>(floor(pos.xy)), 0).a);
 }

@@ -115,6 +115,23 @@ pub fn composite(frame: u32, texel: u32) -> u32 {
     (frame + modulate(texel, 0xFF)).min(255)
 }
 
+/// Phase 4's alpha sprite (FUN_00561F18, glow.md "Phase 4"): colour mask 8 and the destination alpha test DATE / DATM
+/// 1 (TEST 0xC000, DAT_00615E28[2]), so a frame alpha with bit 7 set becomes the reflection target's texel × 0x80 >> 7
+/// (RGBAQ 0x80808080) and any other is kept.
+pub fn phase4_alpha(frame: u8, target: u8) -> u8 {
+    if frame & 0x80 != 0 {
+        modulate(target as u32, 0x80) as u8
+    } else {
+        frame
+    }
+}
+
+/// The reflection sky's camera (FUN_0025C1E8 with its mirror flag): the sky hat at the camera with the y row of its
+/// matrix (and the offset, 0 in every file) negated, so `sky_view_proj` × diag(1, −1, 1).
+pub fn reflection_sky(sky_view_proj: glam::Mat4) -> glam::Mat4 {
+    sky_view_proj * glam::Mat4::from_scale(glam::Vec3::new(1.0, -1.0, 1.0))
+}
+
 /// The uniform the glow shader reads.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -147,6 +164,29 @@ impl GlowUniform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phase4_replaces_only_alpha_with_bit_7() {
+        // A city wall (texel 0x80 × vertex 0x80) takes the target's alpha; the sky (0x17) and a decal (0) keep theirs.
+        assert_eq!(phase4_alpha(0x80, 0x0C), 0x0C);
+        assert_eq!(phase4_alpha(0x80, 0), 0);
+        assert_eq!(phase4_alpha(0xFF, 0x30), 0x30);
+        assert_eq!(phase4_alpha(0x17, 0x30), 0x17);
+        assert_eq!(phase4_alpha(0x7F, 0x30), 0x7F);
+        assert_eq!(phase4_alpha(0, 0x30), 0);
+    }
+
+    #[test]
+    fn reflection_sky_mirrors_the_dome_below_the_camera() {
+        // Looking along −z, a dome point 40 up lands above the centre in the main sky and below it mirrored.
+        let proj = glam::Mat4::perspective_rh(1.0, 1.0, 0.25, 1000.0);
+        let p = glam::Vec4::new(0.0, 40.0, -100.0, 1.0);
+        let up = proj * p;
+        let down = reflection_sky(proj) * p;
+        assert!(up.y / up.w > 0.0);
+        assert!((down.y / down.w + up.y / up.w).abs() < 1e-6);
+        assert!((down.x - up.x).abs() < 1e-6 && (down.w - up.w).abs() < 1e-6);
+    }
 
     fn atlanta_midnight_clear() -> Params {
         // tune/hdr/atlanta_midnight_clear_hdrparam0.mcfbglowparams.

@@ -992,7 +992,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
         the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
         draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
-        slot 0, the blend slots' failing texels keep it). Not modelled: draws whose colour mask leaves the frame alpha
+        slot 0, the blend slots' failing texels keep it; since 2026-12-13 phase 4's alpha sprite, glow.md "Phase 4":
+        alpha ≥ 0x80 takes the mirrored reflection sky's, and the additive slot writes none). Phase 4's target holds
+        only the clear and the mirrored sky: what the phase's own renderers draw into it (the additive slot, the props,
+        the car renderer, the pack renderers with bit 4) is not drawn there, as the target's depth (+0x2C, cleared by
+        FUN_0052A3F8(1.0, 3, …)) and the camera's viewport inside the 256 × 256 target (library vt+0x18) are not
+        traced; the target is taken to hold the whole view, as the sprite stretches 0..256 over the frame. The
+        phase's colour sprite (Cs·Ad + Cd) is R-16's. Not modelled: draws whose colour mask leaves the frame alpha
         (`colorwrite rgb`: carpaint and the car materials after it, `doublesided`, water passes 2 / 3, `city_specular`
         pass 1, `colorwrite a` passes) still write theirs, and the cars, trains, pedestrians, particles and the other
         layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
@@ -3349,6 +3355,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       is written per the traced sources (clear 0, `city_window`'s base alpha, `city_road`'s grain, decal 0, AFAIL
       RGB); interims GU-128 (the cars', trains', particles' and colour-masked passes' alpha, off-PS2 resolutions).
       All 8 goldens re-stored for it (every golden is one view; the bloom, and the frame alpha it reads).
+      Phase 4's alpha sprite (FUN_00561F18: alpha only, destination alpha test 0xC000) puts the mirrored reflection
+      sky's alpha over every frame alpha ≥ 0x80, which removed the walls' blowout; goldens re-stored again for it.
       Starfield: never drawn (F-25, glow.md "Starfield"). Left: the sun (FUN_0024FFB0, glow.md "Sun": its
       occlusion test FUN_0024F198 / FUN_0024E230 down-samples the frame alpha, not traced in detail).
       Older leads: the class-2

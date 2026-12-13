@@ -116,7 +116,7 @@ sprite's coordinate at its pixel's integer position, bilinear, byte arithmetic: 
 The GS writes the source alpha As (texture alpha × vertex alpha × base-colour alpha, 1 = 0x80) to the frame's
 alpha wherever the colour mask (render state 0x84, FUN_002AD1D8: FBMSK bytes cleared per bit) includes A; blending
 does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alpha kept).
-- City slots (FUN_00256268 leaves 0x84 at the defaults after the reset): opaque and additive write As; decal writes
+- City slots (FUN_00256268 leaves 0x84 at the defaults after the reset): opaque writes As (the additive slot writes As into phase 4's target, below); decal writes
   0 (its base colour 0x00FFFFFF has alpha 0); blend writes As for texels that pass the alpha test and keeps the
   old alpha for failing ones (AFAIL RGB only).
 - Material overrides: `colorwrite rgb` (e.g. `doublesided`, water passes 2 / 3, city_specular) keeps the old
@@ -127,6 +127,8 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
 - Sky hat (FUN_0025C1E8): colour mask 0xF and constant colour 0x98 = the caller's colour (the main view passes
   (1, 1, 1, 1): alpha (255 + 1) >> 1 = 0x80), so the sky writes its texture alpha.
 - Props (begin FUN_0038BE98): 0x84 is not set, so the defaults' 0xF stands and props write As.
+- **Phase 4 rewrites it** (below): after the city's phase 2 every frame alpha ≥ 0x80 becomes the reflection
+  target's alpha, so the walls (texel alpha 0x80) carry the mirrored sky's alpha, not 0x80.
 - Two-pass city materials: `city_window` pass 1 (`alphablend off`, no colorwrite: the slot's 0xF) writes the base
   texture's As (its alpha masks the panes: walls 0, panes 0x80) and pass 2 is `colorwrite rgb`; `city_road` pass 2
   (the detail grain, no colorwrite) writes the grain's As (0..30). The city's vertex alpha is the colour-table
@@ -134,6 +136,32 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
 - The HUD draws after the glow (it is not in its source). Cars, trains, pedestrians and particles write per their
   materials' colour masks (the car templates: 40 non-city templates `colorwrite rgba`, 35 `rgb`, 8 `a`, 26 the
   default), which the port does not model per pass (GU-128).
+
+## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
+
+The scene loop FUN_0024A810 starts with FUN_0024ABC0 (colour mask 7) and resets the state to the defaults table
+DAT_00615D10 (0x70000084 = 0xF) before slots 0, 2..6 and 8. Phase 4 runs only when the session's +0x108 (network) is
+set or +0x4C (local players) is 1, and is bracketed: FUN_00562318 copies the main camera into the environment
+manager's camera and binds its 256 × 256 colour / depth targets (+0x28 / +0x2C), FUN_00561A50 clears them (colour
++0x28E0..+0x28EC = 0, so alpha 0) and draws the sky hat's **second mesh mirrored** (FUN_0025C1E8(sky, 0x70000030, (1,
+1, 1, 1), 1, 0): mesh +0x38, the matrix's y row and the offset negated, cull 1; colour mask 0xF, so its texture
+alpha), then the phase's renderers draw into it (the additive slot of the city, the props' and the car renderer's
+phase-4 work, the pack renderers with bit 4). After them FUN_00562420 restores the frame and FUN_00561F18 draws the
+target over the whole frame twice with FUN_002AE670 (UVs 0..256 over 0..W × 0..H, Z 0xFF000000, RGBAQ 0x80FFFFFF →
+0x80808080):
+1. colour mask 7, `ALPHA_1` 0x58 (Cs·Ad + Cd), alpha test GREATER (AREF state 0x40) with AFAIL 3, no z write: the target added
+   to the frame weighted by the frame's alpha (the wet-road reflection, R-16);
+2. colour mask 8 (alpha only), alpha test ALWAYS, state 0x88 = 2 → TEST bits DAT_00615E28[2] = 0xC000 (DATE 1,
+   DATM 1): only pixels whose frame alpha has bit 7 (≥ 0x80) pass, and get the target texel's alpha.
+
+So the frame alpha the glow reads is, for every surface drawn before phase 4 with alpha ≥ 0x80 (the city's opaque
+walls: 2,368 of Detroit midnight's 3,065 city textures have alpha 0x80), the mirrored sky's alpha at that screen
+position (0 above the reflection dome's horizon, the dome texture's alpha below it: 9..49 for Detroit midnight), and
+what phases 8 and later write over it (decals 0, the blend slot, the props, the cars). Port: `Renderer::draw_reflect`
+draws the mirrored second mesh into a 256 × 256 target (`fbglow::reflection_sky`), and at the additive step the scene
+pass ends, `fs_glow_phase4` applies the rule (`fbglow::phase4_alpha`, bilinear with repeat at u = x / 2,
+v = y · 256 / 448) into a scene-sized texture and `fs_glow_alpha` writes it back (alpha only); the additive slot's
+pipelines write no frame alpha. Interims: GU-128.
 
 ## Sun (FUN_0024FFB0, traced in outline 2026-12-13; not drawn)
 
