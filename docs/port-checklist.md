@@ -2104,7 +2104,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (simulation, streaked draw through `exhaust::billboards`, the struck traffic car's burst; tests); the
       other spark call sites are the prop effects' (W-04, city.md); the
       traffic window glass is ported (the `.mcambientwindow` panes, FUN_00229018 → FUN_001F49A8; `GlassBurst`,
-      `Emitter::spawn_rotated`); open: the body bits (DAT_00615838), impact voice, part drops and the other contacts)
+      `Emitter::spawn_rotated`); open: the body bits (DAT_00615838; traced
+      except the car's light values +0x1F4..+0x220 that scale their colour, traffic.md), impact voice, part drops and the other contacts)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
       camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the

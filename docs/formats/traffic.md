@@ -649,7 +649,13 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   struck by Agro, which first makes it physical (FUN_0021DC08: level state 2 → FUN_00229C78). Upside down (up.y < 0)
   FUN_00228730. j = |the pair's summed impulse| (FUN_004A3B30): past 10000 N·s 25 body chunks (FUN_001BF9F8, particles.md "Body chunks"; ported) and the
   body-bit emitter DAT_00615838 (`tune/vehicle/ambientBodyChunk`, texture `fx_ambient_body_chunk`) in the body colour (pool +0x1FC + 0xC · +0x178, or +0x310 with +0x304 set) at the
-  contact. Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
+  contact (traced 2026-12-13, FUN_00227FC8 0x228454..): the colour is `BodyColorTune`[+0x178] with alpha 1, or with
+  the `.mcambientwindow`'s `m_forceChunkColor` (pool +0x2F0 + 0x14 = +0x304) its `m_chunkColor` (+0x310..+0x31C);
+  each channel × clamp01(0.75 · (car +0x1F4 + +0x200 + +0x20C) + +0x218) for r (g: +0x1F8 / +0x204 / +0x210 + +0x21C;
+  b: +0x1FC / +0x208 / +0x214 + +0x220: three light colours and an ambient); it becomes the ptx's ColorBirth and
+  ColorDeath (+0xB0 / +0xC0), the emitter goes to the contact point (FUN_004A3168) and 25 spawn (vt+0x18, unrotated).
+  Open: who writes car +0x1F4..+0x220 (no direct store found; the pool's own +0x1F4 is `SoundSkidVolumeMax`).
+  Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
   attached part comes off, FUN_00228B90, and a knocked car with its parts on loses them all, FUN_00228E00) the
   impact voice (FUN_00216AD8: one of six 3-D slots DAT_006157C0 bound to the car, FUN_00214F48 → the pool's
   audImpact +0x6B0, vtable 0x632A80, hit(3 · j)) and the damage bits FUN_00229310(car, bits): 0x80 struck, else
