@@ -1025,7 +1025,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         instance, +0x00 = π/8 clamped to 0.349..π (DAT_0061984C / 50), then FUN_00464298 alerts the pedestrians round it.
         FUN_00464540: the record whose car is nearest the ped (from DAT_006674E0, index 0 when none is nearer).
         FUN_0045F938: true when the ped's (x, z) is outside its walk-mesh polygon (FUN_00466A68), so a stopped car's
-        kind 4 needs the ped inside it. Next: the state handlers (FUN_00461A98 and the handler table +0x28..+0x2C). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        kind 4 needs the ped inside it. The reaction state object (ped +0x168: +0x00 the ped, +0x04 → a clip slot per
+        state (count u16 +0x08; 0x18 = none), +0x0C state, +0x10 a done flag, +0x14 the wanted state, +0x18 a vec3, +0x24 /
+        +0x25 flags; FUN_00461760 resets: state and wanted 5, every slot 0x18, +0x10 = 1). Entering a state
+        (FUN_00461B28): 0..3 skip forward past slots of 0x18 and play the slot (FUN_00461BC0); 4 / 5 play nothing. Each
+        update (FUN_00461A98): 0 → 1 once FUN_0045FE90 (walker FUN_00467A80) passes or the walker is off a temporary
+        target; 1 → 2 once the clip finishes (FUN_0045FEB0 → FUN_004637B0), snapping the facing to +0x18 first when +0x24
+        is set (FUN_00467A28); 2 → 3 once +0x10 is set; 3 → 4 once the clip finishes; 4 → 5: +0x25 = 0, wanted 5, and
+        FUN_00461698 (the walk again, FUN_0045FD20(ped, 0, 0), unless +0x192, which it clears; the walker resumes,
+        FUN_00467F20). Next: FUN_00461BC0, FUN_004637B0, FUN_00467A80, FUN_00467F20, and the handler table (+0x28..+0x2C:
+        who fills the slots from the stimulus). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
