@@ -223,6 +223,38 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// Multiplies the material colour of every primitive drawn by an instance in `pass` by `k` (meshes and
+    /// materials shared with other passes are copied first, so only that pass changes).
+    pub fn scale_pass_colors(&mut self, pass: Pass, k: [f32; 4]) {
+        if k == [1.0; 4] {
+            return;
+        }
+        let mut mesh_map = std::collections::HashMap::new();
+        let mut material_map = std::collections::HashMap::new();
+        for i in 0..self.instances.len() {
+            if self.instances[i].pass != pass {
+                continue;
+            }
+            let m = self.instances[i].mesh;
+            let copy = *mesh_map.entry(m).or_insert_with(|| {
+                let mut mesh = self.meshes[m].clone();
+                for p in &mut mesh.primitives {
+                    p.material = *material_map.entry(p.material).or_insert_with(|| {
+                        let mut mat = self.materials[p.material].clone();
+                        for (c, s) in mat.base_color.iter_mut().zip(k) {
+                            *c *= s;
+                        }
+                        self.materials.push(mat);
+                        self.materials.len() - 1
+                    });
+                }
+                self.meshes.push(mesh);
+                self.meshes.len() - 1
+            });
+            self.instances[i].mesh = copy;
+        }
+    }
+
     /// A scene holding only `instances` (indexing this scene's meshes) and the meshes, materials and textures they
     /// use, re-indexed.
     pub fn subset(&self, instances: Vec<Instance>) -> Scene {
@@ -565,6 +597,20 @@ fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
 #[cfg(test)]
 mod data_tests {
     use super::*;
+
+    #[test]
+    fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
+        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None };
+        let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
+        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![] };
+        let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
+        s.scale_pass_colors(Pass::Additive, [0.5, 0.5, 0.5, 1.0]);
+        assert_eq!(s.instances[0].mesh, 0);
+        assert_eq!(s.instances[1].mesh, s.instances[2].mesh);
+        let m = s.meshes[s.instances[1].mesh].primitives[0].material;
+        assert_eq!(s.materials[m].base_color, [0.5, 0.25, 0.5, 1.0]);
+        assert_eq!(s.materials[0].base_color, [1.0, 0.5, 1.0, 1.0]);
+    }
 
     fn engine_dir() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine")

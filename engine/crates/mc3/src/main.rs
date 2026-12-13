@@ -656,6 +656,20 @@ fn color_filter(dir: &std::path::Path, stem: &str) -> [f32; 4] {
     [byte("color_r", 255) as f32 / 255.0, byte("color_g", 255) as f32 / 255.0, byte("color_b", 255) as f32 / 255.0, ((a as u32 + 1) >> 1) as f32 / 128.0]
 }
 
+/// The city's additive slot colour (F-35): the instance / placement draws' pass 4 (FUN_0024B2B0 0x24B520, the
+/// placement twin 0x2564D8) set the base colour to `m_reflectedObjectColorMod` (parFileIO +0x110) as GS bytes,
+/// rgb (int)(c · 255) and alpha ((int)(a · 255) + 1) >> 1, against the default 0x80 (= 1.0): the factor is byte / 128.
+fn additive_slot_color(tune_dir: Option<&str>, stem: &str) -> [f32; 4] {
+    let dir = std::path::PathBuf::from(tune_dir.unwrap_or("../out/assets/tune"));
+    let Ok(par) = Tune::load(dir.join(format!("{stem}.parfileio"))) else { return [1.0; 4] };
+    let v: Vec<f32> = par.get("m_reflectedObjectColorMod").map(|v| v.iter().filter_map(|s| s.parse().ok()).collect()).unwrap_or_default();
+    if v.len() < 4 {
+        return [1.0; 4];
+    }
+    let byte = |c: f32| ((c * 255.0) as i32 & 0xFF) as f32;
+    [byte(v[0]) / 128.0, byte(v[1]) / 128.0, byte(v[2]) / 128.0, ((byte(v[3]) as i32 + 1) >> 1) as f32 / 128.0]
+}
+
 impl Environment {
     /// `stem` is the city variant name, e.g. "atlanta_midnight_clear". The tune folder defaults to the
     /// extracted assets (../out/assets/tune) when it exists.
@@ -1737,6 +1751,9 @@ impl Game {
     fn load(args: &Args) -> Result<Game> {
         let t = Instant::now();
         let mut city = Scene::load(&args.scene)?;
+        if let Some(stem) = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()) {
+            city.scale_pass_colors(mc3_assets::Pass::Additive, additive_slot_color(args.tune.as_deref(), stem));
+        }
         if args.garage {
             garage_props(&mut city, &args.scene);
         }
@@ -3659,6 +3676,7 @@ impl Game {
         }
         let t = Instant::now();
         self.city = Scene::load(&path)?;
+        self.city.scale_pass_colors(mc3_assets::Pass::Additive, additive_slot_color(self.tune_dir.as_deref(), &stem));
         if let Some(id) = self.city_model {
             renderer.replace_model(device, queue, id, &self.city);
         }
