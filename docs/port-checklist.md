@@ -1658,7 +1658,16 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109; mudflaps and louvers are inside
       the one-shot kits and grills; closed 2026-12-13 with GU-108..110 open and the garage's live changes under C-05)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
-      novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md)
+      novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md; traced 2026-12-13: the rider model. FUN_002E53E8 (the rider object's setup) takes rider record
+      [profile +0x1214] of the list at `decal.pck`'s root +0x40 (70 records of 0xC0 bytes: +0x00 → a pair of stream
+      records { vtable 0x7AA718 / 0x7AA6C8, loaded pointer, block offset, handle 0x3000000 + slot } for pack 6 =
+      `rider.ppf`, then colour floats), streams it (FUN_003B2248) and reads the loaded block's model at +0x20
+      (vtable 0x7AA728; +0x68 → the 34-bone skeleton, FUN_0058DEC8 / FUN_0058E470 build the pose). A `rider.ppf`
+      slot (70, one per record) is a chain of 0x90-headed blocks: the textures (0x4500 bytes on slot 0, with named
+      entries; slot base 0x6829310), then the model block (header +0 → itself + 0x20). Its meshes are skinned and not
+      in the compiled-mesh layout (`PckMesh.FindEmbedded` finds none); the same open format as the pedestrians
+      (peds.md). Open: the skinned mesh layout (model vtable 0x7AA728, VU program 9 `skinned_fresnel` /
+      `cpv_distort_vtx_dc`), the rider pose on the bike (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
