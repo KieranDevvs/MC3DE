@@ -1828,8 +1828,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
       not `.anim` files: slot 0's three blocks are `cjrider_cloth_slow` / `_med` / `_fast` (object tag 0x7AF350,
       +0x04 u16 frames 16 / 10 / 8, +0x06 u16 105 channels, name at block +0x50), the cloth flap per speed; slot 6
-      lays its blocks out differently (not read yet). Open: the clip table at rider +0xA0 (likely `decal.pck`'s
-      resident rider clips), the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
+      lays its blocks out differently (not read yet). Rider +0xA0 is FUN_002E53E8's second argument, passed by its two
+      callers (0x416B94 and 0x50C49C, after a 0x1D0-byte allocation and FUN_002E4AE0) as ((s2 +0x4C) +0x4C), an
+      object of the vehicle, so the clip table at its +0x48 belongs to the bike, not to `decal.pck`. Open: which
+      object that is (likely the bike's model / pack, so the clips sit in the `vp_*` bike packs), the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
