@@ -1849,7 +1849,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `addiu` immediate reaches 0x649ED3.. (`rider/%s` onward) and no data word holds their addresses, checked
       2026-12-13; the nearest code references stop at 0x649ED8 / 0x649EDB, unrelated data; so the loop that fills the
       +0x48 table, and with it the state numbers, needs another route: the readers of (bike object) +0x48 + 4 · n, or a
-      live PINE read of a rider's +0xA0 table). FUN_002E5898 (from the rider setup) only builds the crash ragdoll
+      live PINE read of a rider's +0xA0 table). The Ducati pack stores its 42 clips in that same order (frames): steer_stop 5, slow / med /
+      fast / duck / brake / wheelie / burnout 6, lookright 6 ×2, reverse 11, forward 6, right 6 ×2, standup /
+      _forward / _backward 6, reverse 27, idle_sit 60, garageidle1..4 140 / 145 / 70 / 70, reset 18, impact_armright
+      15 ×2, impact_legflail 5, eject_over / front / back / right / left 3, then the airborne `rider_fly_over` /
+      `_front` / `_back` / `_right` ×3 (24) and `rider_loop_front` / `_back` / `_right` ×2 (23–24); the doubled
+      `…right` entries stand where a left variant would be (mirrored, bone +0x3C partners). Since the random idle
+      states 2..5 must be the garage idles, the +0x48 table is not this order from 0 (open).
+      FUN_002E5898 (from the rider setup) only builds the crash ragdoll
       (`tune/rider`, FUN_00445780) posed from `rider_stand`. Open: the table-filling loop, the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
