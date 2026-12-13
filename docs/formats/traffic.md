@@ -600,7 +600,10 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   vt+0x1C − 0x30; a physical o (+0x148) whose vehicle state +0x260 is neither 0 nor 2 → 0; o off the graph (+0x38 =
   −1) → 0; the pair object 0x6B7C20 is set from (car + 0x30, o's vt+0x1C) by FUN_004DC6F0 and FUN_004DD178(pair, 1)
   must report contact, else 0; when o is not physical the car whose +0x30 vt+0x90 is smaller is activated
-  (FUN_00229C78; the braking car first clears its +0x15B), a failed activation → 0; then FUN_004DC840(pair, o's
+  (FUN_00229C78; the braking car first clears its +0x15B), a failed activation → 0. The +0x30 sub-object's vtable
+  is 0x624E80 (set by the car constructors at 0x2234E4 / 0x22D9E8, beside 0x624F48 at +0x0C and 0x624F20 at
+  +0x20), whose vt+0x90 is 0x4DFD68, returning 0.0: between two traffic cars the test is never true, so the
+  obstacle o is the one made physical; then FUN_004DC840(pair, o's
   vehicle +0x148, o + 0x30) and the physics world's vt+0x1C (DAT_0070E518 +0x30) takes the pair; → 1 (the caller then
   skips the braking). FUN_00214900 does the same for objects of type 6 around another object (FUN_00213CE0, 10 m grid query).
 - **Set-up FUN_00217BC8(vehicle, car):** +0x90 = the car; FUN_002293F8(car, 0); the rigid body at +0xA0
