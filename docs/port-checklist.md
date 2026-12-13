@@ -1003,8 +1003,24 @@ values below are interim placeholders that keep the engine runnable; each must b
         0) for type-4 members (pedestrians). The threat records (0x3C bytes, ped root list built by FUN_00464040 per
         player of DAT_0061B1E0 +0x28): speed +0x04 (the car's +0xB0), +0x38 / +0x39 / +0x3A (two-wheeler, FUN_002C31D8) /
         +0x3B flags, the car +0x0C, its velocity +0x14..; FUN_0046A1A0 ranges from DAT_00619854.. lerped by (mph − 50) /
-        80. So pedestrians react to the players' cars only. Next: FUN_00464040's tail, FUN_0046A1A0's tail, the state
-        handlers (FUN_00461A98 and the table), the DAT_006198xx constants. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        80. So pedestrians react to the players' cars only. FUN_0046A1A0(threat, ped, out) (traced): out = {+0x00 / +0x04 time
+        to reach, +0x08 time, +0x0C escape vector, +0x18 −offset, +0x24 kind, +0x28 side}; offset = ped − car on x / z
+        only; widths w = 0.6 / 0.2 (DAT_00619864 / 68, the latter for two-wheelers +0x3A), w' = 1.2 / 0.5 (6C / 70); with
+        k = clamp((speed · 2.2369 − 50) / 80, 0, 1) (+0x3B clear; else k's start values) the ranges R = 25 → 70
+        (54 / 5C), r1 = 10 → 70 (58 / 60), r2 = 7 → 12 (7C / 80); beyond R → none. side = (offset.z · dir.x − offset.x ·
+        dir.z ≥ 0). A car slower than 0.001: within 8 m (74) and FUN_0045F938(ped) clear → kind 4 (escape = −offset),
+        else none. Else along = offset · dir must be ≥ 0; lateral = offset − along · dir; time = |offset| / speed; escape
+        = lateral (or, under 1 mm, dir turned ∓π/2 by side, FUN_00244950); +0x00 = +0x04 = |lateral| / speed; when
+        |lateral| ≥ w + (3.5 · w − w) · +0x08 (DAT_00619878) or |offset| ≥ R: none if acos(along / |offset|) ≥ +0x00, or
+        |offset| ≥ R; kind 3 (escape −offset) when |offset| ≥ r2, else kind 2. Otherwise kind 3 (escape −offset) when
+        |offset| ≥ r1, else 0 when |lateral| < w' + (3.5 · w' − w') · +0x08, else 1; kind 3 returns, a +0x39 threat
+        returns, and a turning threat (+0x10 = 1 / 2) flips the escape by side and +0x38. FUN_00464040 (partly): one
+        record per player with a car (+0x14) faster than 0.5 (+0xB0): +0x3A two-wheeler, +0x3B (player +0x11C = 0 and
+        +0x118 = 3), +0x10 turn = 1 when +0x6C > 0.2 and +0xB0 ≥ 11, 2 when < −0.2 and ≥ 11, else 0; +0x39 from the
+        player table +0x5BC; +0x38 = (car +4 → +0x14 → +0x14 = 0); the body velocity +0x40.. Clips (DAT_00619810..3C,
+        anim slots): kind 0 → 13, 1 → 13, 2 → 16 / 14, 3 → 22, 4 → 20 / 21 / 18 / 19; DAT_00619808 = 8.5 m (calm-down
+        range). Next: FUN_00464040's tail (+0x00, +0x08, +0x14 dir), FUN_00464540, FUN_0045F938, the state handlers
+        (FUN_00461A98 and the table). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
