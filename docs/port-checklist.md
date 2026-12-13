@@ -984,6 +984,23 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-123 Loading-screen interims (`loadscreen.rs`, `Loading`, `App::begin_loading` / `draw_loading`, E-05;
+      opened 2026-12-13): the screen types, the garage's screen, the clip, the pass pacing and the kept city are
+      ported (loading.md "Ported"), with these interim choices:
+      - Clip volume: the game reads the clip's base volume once, when the clip is made (the Music group's level,
+        including any mix event's factor at that moment, × the Music option). The port plays the clip in the Music
+        group, so mix events and option changes during the load still move it.
+      - Clip stream: the stream voice's set-up (FUN_003A15C0's 0 / 0 arguments) is not traced; the port plays the
+        clip once.
+      - Pass rate: the port runs one pass per 2 vblanks of 50 Hz (1 in the garage once loaded), as the frame start
+        FUN_005295E8 allows. Whether the loading thread (priority 2, beside the loading main thread) keeps that rate
+        is hardware timing for a PCSX2 check. The port runs at most 8 passes a frame.
+      - Career cruise: its request path is not traced, so the port loads it as a city load (type 3: the generic
+        screen, no clip). The game may load it as a race (type 2, the career filler pack).
+      - Kept city: the port keeps game state 0's city scene and its uploaded model. The game also keeps states 1 and
+        2 when they are loaded (FUN_001A6050). The port reloads everything else (collision, props, traffic, cars)
+        with the race. Garage props are part of the port's city scene, so a load that changes the garage flag
+        reloads the city.
 - [ ] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
       opened 2026-12-13): the recorder, the stream, the playback, its controls, menus and ends are ported
       (replay.md "Ported"), with these interim choices:
@@ -997,7 +1014,8 @@ values below are interim placeholders that keep the engine runnable; each must b
           are pad-only.
       - Seeds and reload:
         - The game restores only the recorded simulation seed (+0x08) and reloads the race world with
-          FUN_001A6798(app, 0). The port reloads the whole game (`Game::load`) behind the restart loading screen.
+          FUN_001A6798(app, 0). The port reloads the game (`Game::load`, the city kept, E-05) behind that load's
+          race loading screen (type 2).
           Because the engine's load draws on both seeds, the reload first restores the simulation and `rand()`
           seeds (DAT_006D5550 / DAT_006D5558) that the recorded load started from (`replay::Seeds`). It then puts
           back the recorded seed after its own seed step.
@@ -2865,18 +2883,30 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] E-04 Fixed-timestep simulation loop (30/60 Hz sim, decoupled render, interpolation): 60 Hz physics
       accumulator; rendering blends the chassis pose (lerp/slerp) and the chase camera between the last two steps
       by accumulator / step
-- [ ] E-05 Asset streaming / background loading (threads), loading screens
+- [x] E-05 Asset streaming / background loading (threads), loading screens
       (findings: the game's loading screens are Flash packs `flash/loading_generic_<city letter>.pck` etc. chosen by
-      FUN_001AB138, so showing them waits on the Flash front end (X-15); the `.ipu` city stills are unreferenced;
-      2026-12-06: the engine loads the game on a worker thread behind the city's loading movie (`Loading`:
-      `loading_generic_<letter>` from the city table 0x66A458, `showMenus` / `system` / `lang` set as FUN_001AB138 /
-      FUN_00320AE8 do, then the transition handshake FUN_001AC1E8 / FUN_001AAB40: `StartOfTransitionOut` = 1 once
-      loaded, the game starting when the movie sets `EndOfTransitionOut` = 1; tested on `loading_generic_a`). Open:
-      the career values those screens show (they need the front end and career; the arcade race values are set
-      since 2026-12-07, U-08), the other loading-screen types (garage, career, tournament), and city streaming (W-02))
-      (Restart / Next Race, frontend.md "Pause": the game tears down game states 0..2 and reloads only 3 and 6 behind
-      the loading screen, keeping the streamed city; the port reloads the whole `Game`, holds the old race still and
-      keeps its sounds until the swap; not yet exercised in a window, GU-68)
+      FUN_001AB138; the `.ipu` city stills are unreferenced; 2026-12-06: the engine loads the game on a worker thread
+      behind the city's loading movie (`Loading`: `loading_generic_<letter>` from the city table 0x66A458,
+      `showMenus` / `system` / `lang` set as FUN_001AB138 / FUN_00320AE8 do, then the transition handshake
+      FUN_001AC1E8 / FUN_001AAB40); the arcade (2026-12-07) and career (2026-12-08) screens, U-08.
+      Closed 2026-12-13 (loading.md, sections 3 and 4):
+      - Streaming: not emulated (decided 2026-12-13). The texture-level streamer is PS2 memory management; the port
+        loads every level up front and GU-111's thumbnail rule is ported (W-02). P-07 is the user's decision.
+      - The garage's screen `loadscreen_garage_<letter>`, mode 0, `NameOfGarage` by city (FUN_001AB138 case 1).
+      - The load-screen clip on every offline restart, garage and race load (types 0..2; never 3 / 4 / 5), at the
+        traced base volume (the Music group's level × the Music option, FUN_00208678), faded over 1.0 s once loaded
+        (FUN_001AADD8; the destructor's 0.5 s fade replaces only an unstepped one) and stopped; the screen ends when
+        the fade is done and the movie's transition out has ended (FUN_001AAC20).
+      - The movie's fixed 1/30 s per loading-thread pass, one pass per DAT_0061C31C vblanks at the PAL disc's 50 Hz
+        (FUN_005295E8, FUN_001A7000: 2, the garage 1 once loaded).
+      - The game's partial reload: a load in the same world keeps the city (game state 0; FUN_001A6050 / FUN_001A6798
+        / FUN_001A6470), its scene and uploaded model (`Game::take_city`); Restart, Next Race, the replay, career
+        and arcade races and the garage all load through `App::begin_loading`.
+      - The replay's reload is a race load (type 2, FUN_001A5918 → FUN_001A6798).
+      - Tips live in each movie's own script and play as the movie plays them.
+      - Port-only: the free-roam variant hotkeys load on a worker thread (`App::start_switch`).
+      - The front end's own loads (types 3 / 5, `transition.pck`) wait on U-03, whose front end loads nothing yet.
+      - Interims: GU-123.)
 - [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
       the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
       package format yet: P-07)
@@ -3361,7 +3391,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Fixed defect (found by T-05): Tokyo dawn/dusk rendered 3,071 materials untextured because the export used
       their own 5.9 MB `.ppf` packs; Level_Load (0x1A8E70) always streams `<city>_midnight_<weather>.ppf` as
       pack 123 (FUN_0042E8D8 → FUN_0042CC80), and the export now does too (6,962 textured / 30 untextured)
-- [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
+- [x] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`) (closed
+      2026-12-13, loading.md "Streaming in the game": the city has no streamed sections, only texture levels stream,
+      through a generic pager that exists for the PS2's 32 MB and the DVD. Decided not to emulate it: the port keeps
+      the whole city resident with every texture level, and the designed distance rule, the thumbnail switch, is
+      ported (GU-111); the pager's pop-in is a hardware latency, not a rule. P-07 is the user's decision.)
 - [x] W-03 Day/night cycle or per-race fixed time; weather states (closed 2026-12-07: per-race fixed time. The world
       is one `<city>_<time>_<weather>` pack set (overview.md): the time and weather live in the session's race set-up
       (+0x04 / +0x08, from the `.rinf` reader FUN_004BE178 or the `.locinf` record FUN_004BE370), and changing them is
@@ -3725,7 +3759,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
       play no appear / disappear sounds: their lists show and hide instantly, and only network / stats screens call
-      the appear / disappear virtuals, frontend.md "Menu sounds")
+      the appear / disappear virtuals, frontend.md "Menu sounds"); the front end's own loading screens (E-05,
+      loading.md "Loading screens"): entering the front end (app state 7, FUN_001A5B08) shows `loading_generic_<letter>`
+      (type 3) when game state 2 is not loaded, else `transition.pck` (type 5), and app state 4 (FUN_001A5A28) shows
+      `transition.pck` too, neither with a clip; the port's front end (`App::front_end`) loads nothing, so they come
+      with its loads (a `Loading` of type 3 / 5 over them))
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
@@ -3756,9 +3794,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       while the game loads, E-05; 2026-12-07: a `--race` load plays one of the city's arcade movies
       `loadscreen_arcade_<letter><rand() % 5 + 1>` with FUN_001AB138's `_global` values (City, Mode, ModeID, Game,
       GameID, Racetype, RacetypeID, NameOfRace and the career fields' constructor defaults; `loadscreen.rs`,
-      frontend.md "Loading screens"); Restart / Next Race keep the generic one (type 0). Open: the career, garage
-      and network screens (`loadscreen_career_*`, `loadscreen_garage_*`, `loading_network_*`), which wait on the
-      front end / career (U-03, X-13))
+      frontend.md "Loading screens"); Restart / Next Race keep the generic one (type 0). The career screens
+      (`loadscreen_career_*`) are ported (2026-12-08, frontend.md "Loading screens", GU-95), and the garage's
+      (`loadscreen_garage_*`, `NameOfGarage`, 2026-12-13, E-05); the tips are each movie's own script, played as
+      the movie plays them (E-05). Open: the network screens (`loading_network_*`, M-03), and the front end's own
+      loads (types 3 / 5, U-03))
 - [x] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
       - Mouse in menus: ported (2026-12-08; `mouse_menu`, `PauseMenu::row_at`; frontend.md "PC keyboard and mouse").
         Hover selects, a left click is cross, a right click triangle; a hover-picked row pins the

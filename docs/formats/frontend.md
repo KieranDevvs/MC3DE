@@ -966,8 +966,10 @@ It then sets these `_global` values, in order (all strings unless noted):
 Laps come from the `.loc` entry's `NumLaps` (+0x10). DAT_00619D84 overrides them when it is non-zero. The loading
 state loads `mcloadstrings` alongside the usual tables. Its 600 ids shared with them read the same.
 
-The engine (`loadscreen.rs`, `Loading::start`) plays the arcade movie for a `--race` load and the generic one for
-Restart / Next Race. It sets every value above. `MyMoney` is a new profile's money for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
+The engine (`loadscreen.rs`, `Loading::start`) plays the arcade movie for a `--race` load, the generic one for
+Restart / Next Race and the garage's for a `--garage` load (`NameOfGarage` by city, 2026-12-13). It sets every value
+above. The load-screen clip, the pass pacing and the kept city are loading.md's. `MyMoney` is a new profile's money
+for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
 
 ## Pause
 

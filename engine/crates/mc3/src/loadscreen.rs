@@ -5,6 +5,8 @@ use crate::strings::Strings;
 
 /// The mode names (table 0x6390C8, indexed by the builder's +0x17): `ModeID`, and `ls_<mode>` for `Mode`.
 pub const MODES: [&str; 6] = ["garage", "career", "arcade", "network", "generic", "challenge"];
+/// Mode +0x17 of the garage's loading screen (type 1).
+pub const GARAGE: usize = 0;
 /// Mode +0x17 of an offline race from the front end outside career mode.
 pub const ARCADE: usize = 2;
 /// Mode +0x17 of a restart / a city load (type 0 / 3).
@@ -12,6 +14,107 @@ pub const GENERIC: usize = 4;
 /// Modes 1 / 5: a career race (`career`), in Tokyo the challenge (`challenge`).
 pub const CAREER: usize = 1;
 pub const CHALLENGE: usize = 5;
+
+/// The loader types FUN_001AA9E8 is passed (FUN_001AB138's switch; docs/formats/loading.md "Loading screens").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadType {
+    /// Restart / Next Race (app state 6, FUN_001A6050): `loading_generic_<letter>`.
+    Restart = 0,
+    /// The garage (app state 5, FUN_001A6470): `loadscreen_garage_<letter>`.
+    Garage = 1,
+    /// A race (FUN_001A6798): the arcade or career pack.
+    Race = 2,
+    /// The front end's city load (FUN_001A5B08): `loading_generic_<letter>`.
+    City = 3,
+    /// The boot / intro replay: `legal_<lang>`.
+    Legal = 4,
+}
+
+impl LoadType {
+    /// FUN_001AAE98: the load-screen clip is made for every type but 3, 4 and 5, and only offline (FUN_004B7218 = 0;
+    /// the port has no network session).
+    pub fn has_clip(self) -> bool {
+        !matches!(self, LoadType::City | LoadType::Legal)
+    }
+}
+
+/// `NameOfGarage` (+0x128, FUN_001AB138 case 1): a literal English name by the session's city index (the strings at
+/// 0x6392DB / 0x6392C1 / 0x6392D3 / 0x6392F0, not looked up), else the empty string 0x638EA6.
+pub fn garage_name(city: usize) -> &'static str {
+    match city {
+        0 => "Six-One-Nine Customs",
+        1 => "Apone Team Racing",
+        2 => "Vince's",
+        3 => "Speedway",
+        _ => "",
+    }
+}
+
+/// The loading-screen thread's pass (FUN_001AAB40: FUN_001AAC20, then FUN_001AACD8) steps the movie by a fixed
+/// 1/30 s (FUN_001AC250 → FUN_00320AE8(0x3D08882F)).
+pub const PASS_STEP: f32 = 1.0 / 30.0;
+/// The display refresh on the PAL disc (DAT_0061C4A8 = 50, set by FUN_0052D4C0 when the boot path names `SLES`).
+pub const REFRESH_HZ: f32 = 50.0;
+/// The vblanks per pass (DAT_0061C31C, the app's step mode +0x58 through FUN_001A7000): 2 in the race and front-end
+/// modes (FUN_001A7288, FUN_001A71F0) that every load starts in; the garage's mode FUN_001A7150 (1) is set by
+/// FUN_001A6470 once its states are loaded, before the screen ends. The frame start FUN_005295E8 waits for that many
+/// vblanks since the last (the vblank handler 0x5280B0 counts DAT_006F48B0 down).
+pub const LOADING_VBLANKS: u32 = 2;
+pub const GARAGE_VBLANKS: u32 = 1;
+
+/// The load-screen clip's fade (the clip object +0x08 length, +0x0C elapsed, +0x14 done).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClipFade {
+    pub length: f32,
+    pub elapsed: f32,
+    pub done: bool,
+}
+
+impl ClipFade {
+    /// The fade FUN_001AADD8 starts once the race state is loaded (FUN_001AAE00 → FUN_001AC3A8(1.0)).
+    pub const LOADED: f32 = 1.0;
+    /// The fade FUN_001AAC20 asks for while the loader's destructor waits (+0x4010, FUN_001AC3A8(0.5)). It replaces
+    /// only a fade not yet stepped; the port's loads all start FUN_001AADD8's 1.0 s fade (the race state's load end
+    /// 0x1AA134, the garage state's enter 0x1BE440, both before the destructor), so the port does not use it.
+    #[allow(dead_code)]
+    pub const DESTROY: f32 = 0.5;
+
+    /// FUN_001AC3A8: starts a fade of `length` s unless one has already stepped.
+    pub fn start(&mut self, length: f32) {
+        if self.elapsed <= 0.0 {
+            self.elapsed = 0.0;
+            self.length = length;
+        }
+    }
+
+    /// FUN_001AC590's fade, once per pass: 0.033 s more (not the movie's 1/30), done at the length; the clip's volume
+    /// is the base × the returned factor (1 − t / T), 1 before a fade starts.
+    pub fn pass(&mut self) -> f32 {
+        if self.length <= 0.0 {
+            return 1.0;
+        }
+        self.elapsed += 0.033;
+        if self.length <= self.elapsed {
+            self.done = true;
+            self.elapsed = self.length;
+        }
+        1.0 - self.elapsed / self.length
+    }
+}
+
+/// Whole loading-thread passes due after `dt` s of wall time at `vblanks` vblanks per pass, from the carried
+/// remainder `acc`; at most `max` (the rest is dropped, as a stalled window would otherwise run a burst).
+pub fn passes_due(acc: &mut f32, dt: f32, vblanks: u32, max: u32) -> u32 {
+    let interval = vblanks.max(1) as f32 / REFRESH_HZ;
+    *acc += dt.max(0.0);
+    let n = (*acc / interval).floor() as u32;
+    *acc -= n as f32 * interval;
+    if max < n {
+        *acc = 0.0;
+        return max;
+    }
+    n
+}
 
 /// +0x18's names (0x639080), `Game` / `GameID`.
 pub const GAMES: [&str; 5] = ["filler", "hookman", "tournament", "classrace", "worldchamp"];
@@ -149,11 +252,12 @@ pub struct RaceInfo<'a> {
 }
 
 /// The string `_global` values FUN_001AB138 sets for mode `mode` in city `city` (the city record's +0 name), after
-/// `showMenus` 1 and before `system` / `lang` (set by the caller), in its order. The career values (`NameOfGarage`,
-/// `RewardType` …, `ClassClubName`) are the constructor's: empty, `RewardType` `none`, `CurrentEvent` /
+/// `showMenus` 1 and before `system` / `lang` (set by the caller), in its order. `garage` is `NameOfGarage`
+/// ([`garage_name`] on the garage's screen, else empty). The career values (`RewardType` …, `ClassClubName`) are the
+/// constructor's: empty, `RewardType` `none`, `CurrentEvent` /
 /// `NumberOfEvent` 1. `MyMoney` is the profile's money +0xAC0 (FUN_003240B0's `$1,234,567`): the engine has no saved
 /// profile yet (S-01), so it is a new profile's, `start_money` (`career_start_money`).
-pub fn globals(strings: &Strings, mode: usize, game: usize, city: &str, race: Option<&RaceInfo>, career: Option<&CareerTexts>, start_money: i32) -> Vec<(&'static str, Global)> {
+pub fn globals(strings: &Strings, mode: usize, game: usize, city: &str, race: Option<&RaceInfo>, career: Option<&CareerTexts>, garage: &str, start_money: i32) -> Vec<(&'static str, Global)> {
     let text = |id: &str, size| Global::Str(field(strings.lookup(id).unwrap_or(""), size));
     let mut out = vec![
         ("City", text(city, 0x14)),
@@ -178,7 +282,7 @@ pub fn globals(strings: &Strings, mode: usize, game: usize, city: &str, race: Op
         out.push(("RacetypeID", Global::Str(id.into())));
     }
     out.push(("NameOfRace", name));
-    out.push(("NameOfGarage", Global::Str(String::new())));
+    out.push(("NameOfGarage", Global::Str(field(garage, 0x40))));
     let d = CareerTexts { event: 1, events: 1, ..Default::default() };
     let c = career.unwrap_or(&d);
     // A missing string-table key leaves the field empty.
@@ -294,10 +398,55 @@ mod tests {
     }
 
     #[test]
+    fn garage_screen_names_the_city_garage() {
+        assert_eq!(garage_name(0), "Six-One-Nine Customs");
+        assert_eq!(garage_name(3), "Speedway");
+        assert_eq!(garage_name(4), "");
+        let g = globals(&Strings::default(), GARAGE, 0, "sd", None, None, garage_name(1), 0);
+        let get = |k: &str| g.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
+        assert_eq!(get("ModeID"), Some(Global::Str("garage".into())));
+        assert_eq!(get("NameOfGarage"), Some(Global::Str("Apone Team Racing".into())));
+        assert!(LoadType::Garage.has_clip() && LoadType::Restart.has_clip() && LoadType::Race.has_clip());
+        assert!(!LoadType::City.has_clip() && !LoadType::Legal.has_clip());
+    }
+
+    #[test]
+    fn clip_fade_steps_0_033_per_pass() {
+        let mut f = ClipFade::default();
+        assert_eq!(f.pass(), 1.0);
+        f.start(ClipFade::LOADED);
+        let mut n = 0;
+        let mut last = 1.0;
+        while !f.done {
+            last = f.pass();
+            n += 1;
+        }
+        // 30 × 0.033 = 0.99 < 1.0: the 31st pass ends it, at volume 0.
+        assert_eq!((n, last), (31, 0.0));
+        // A fade that has stepped is not replaced (the destructor's 0.5 s).
+        let mut g = ClipFade::default();
+        g.start(ClipFade::LOADED);
+        g.pass();
+        g.start(ClipFade::DESTROY);
+        assert_eq!(g.length, 1.0);
+    }
+
+    #[test]
+    fn passes_follow_the_vblank_count() {
+        let mut acc = 0.0;
+        // 2 vblanks at 50 Hz: a pass per 0.04 s.
+        assert_eq!(passes_due(&mut acc, 0.1, LOADING_VBLANKS, 8), 2);
+        assert_eq!(passes_due(&mut acc, 0.03, LOADING_VBLANKS, 8), 1);
+        assert_eq!(passes_due(&mut acc, 0.045, GARAGE_VBLANKS, 8), 2);
+        assert_eq!(passes_due(&mut acc, 10.0, LOADING_VBLANKS, 8), 8);
+        assert_eq!(acc, 0.0);
+    }
+
+    #[test]
     fn career_texts_go_to_their_globals() {
         let strings = Strings::default();
         let t = CareerTexts { reward: 1, prize: Some(1500.0), event: 2, events: 3, class: "muscle".into(), ..Default::default() };
-        let g = globals(&strings, CAREER, 1, "sd", None, Some(&t), 0);
+        let g = globals(&strings, CAREER, 1, "sd", None, Some(&t), "", 0);
         let get = |k: &str| g.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
         assert_eq!(get("ModeID"), Some(Global::Str("career".into())));
         assert_eq!(get("GameID"), Some(Global::Str("hookman".into())));
@@ -305,7 +454,7 @@ mod tests {
         assert_eq!(get("RewardValue"), Some(Global::Str("$1,500".into())));
         assert_eq!((get("CurrentEvent"), get("NumberOfEvent")), (Some(Global::Int(2)), Some(Global::Int(3))));
         assert_eq!(get("Class"), Some(Global::Str("muscle".into())));
-        let d = globals(&strings, ARCADE, 0, "sd", None, None, 0);
+        let d = globals(&strings, ARCADE, 0, "sd", None, None, "", 0);
         assert_eq!(d.iter().find(|(n, _)| *n == "RewardValue").map(|(_, v)| v.clone()), Some(Global::Str(String::new())));
     }
 }

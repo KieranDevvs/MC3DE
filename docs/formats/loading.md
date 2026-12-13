@@ -1,6 +1,7 @@
 # Streaming and loading screens (E-05 scope, traced 2026-12-13)
 
-Read-only scoping, 2026-12-13. Decompiles in `ghidra/out/e05_*.c` (stream, mgr, lvl, pool, ls, ls2, ls3, ab138).
+Scoped 2026-12-13; ported the same day (section 4). Decompiles in `ghidra/out/e05_*.c` (stream, mgr, lvl, pool, ls,
+ls2, ls3, ab138, pace, rate, reload).
 
 ## 1. Streaming in the game
 
@@ -53,10 +54,10 @@ FUN_001AC3D0.
 
 | Load path | Engine behaviour |
 |---|---|
-| Game start / race / career / garage | `Loading::start` (main.rs:9844) shows the Flash loading movie and runs `Game::load` on `std::thread::spawn` (main.rs:9911, mpsc). `draw_loading` (main.rs:12481) polls it, sets `StartOfTransitionOut` = 1 and finishes on `EndOfTransitionOut` = 1. |
+| Game start / race / career / garage | `Loading::start` shows the Flash loading movie and runs `Game::load_keeping` on `std::thread::spawn` (mpsc). `draw_loading` polls it and runs the loading thread's passes (section 4). |
 | What loads | `Game::load_scene` loads the whole city glTF (all texture levels and thumbnails), collision, props and the rest; W-01 measures ~1.2 s. Nothing streams. |
-| Restart / Next Race / replay / career race / garage | Each runs `Loading::start(…, restart = true)` and reloads the **whole** `Game`. The game tears down states 0..2 and reloads only 3 and 6, keeping the city and its stream pool. |
-| Free-roam variant hotkeys | Synchronous reload, a ~1.2 s stall. This is dev-only: the game has no runtime time or weather switch (W-03). |
+| Restart / Next Race / replay / career race / garage | `App::begin_loading` reloads the `Game` behind the screen, keeping the city scene and its uploaded model when the load is in the same world, as the game keeps state 0 (section 4). |
+| Free-roam variant hotkeys | The scene loads on a worker thread (`App::start_switch` / `poll_switch`) and is applied when it arrives; a city change still loads its collision on the main thread. Dev-only: the game has no runtime time or weather switch (W-03). |
 | Audio | Music and speech RSTMs are loaded on threads. There is no rayon. |
 | Thumbnail rule | GU-111 is ported (PS2 look only): the distance thumbnail switch is the same as the game's. |
 
@@ -84,12 +85,26 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 - **Thread loop.** Until FUN_001AAC20 is true, the thread calls FUN_001AACD8 each pass. That function steps the
   movie by a **fixed 1/30 s** (FUN_001AC250 → FUN_00320AE8(0.0333…)) and draws it (FUN_0052EC98(1)).
 - **End of load.** Two calls end the load:
-  - FUN_001AADD8 (from 0x1A9C38 at 0x1AA134, and from 0x1BE2B0) sets +0x4004 (so FUN_001AC1E8 sets
-    `StartOfTransitionOut` = 1) and starts a **1.0 s** clip fade (FUN_001AC3A8(1.0)).
-  - FUN_001AAE30 (from 0x1AA968) does the same with a **0.5 s** fade (FUN_001AB028 → FUN_001AC3A8(0.5)), then
-    blocks on both semaphores.
+  - FUN_001AADD8 (from the race state's load FUN_001A9C38 at 0x1AA134, and from the garage state's enter 0x1BE2B0)
+    sets +0x4004 (so FUN_001AC1E8 sets `StartOfTransitionOut` = 1) and starts a **1.0 s** clip fade
+    (FUN_001AC3A8(1.0)). A restart reloads the race state too, so it also takes this path.
+  - FUN_001AAE30, from the loader's destructor FUN_001AA968 (FUN_001AAAB8 at the end of FUN_001A6050 / FUN_001A6470
+    and in the next states' enters), sets +0x4010 and waits: the thread asks for a **0.5 s** fade
+    (FUN_001AC3A8(0.5), which replaces only a fade not yet stepped), stops the clip once the fade is done and
+    signals; the destructor then frees the clip and waits for the thread to end (the movie's transition out).
 - **Fade.** FUN_001AC590 adds 0.033 to the fade's elapsed time each pass and sets the volume to
-  base × (1 − t / T). The base volume is the sound manager's vt+0x28, untraced.
+  base × (1 − t / T); a 1.0 s fade takes 31 passes (30 × 0.033 < 1). The base volume (traced 2026-12-13) is read
+  once when the clip is made: the sound manager DAT_00619318's group 0 (+0x10, `Music`), vtable 0x624778, vt+0x28 =
+  FUN_00208678: the group's level +0x10 (FUN_0044DD28; the tune's `Volume`, `volumegroup.mix` `Music.Volume`, or 0
+  while muted on pause, +0x23 / +0x20) × the option copy at 0x6F2CC0 for the group's category +0x30 (2, Music).
+- **Pass rate** (traced 2026-12-13). Each pass draws through the frame start FUN_005295E8, which waits on
+  DAT_006F48A4 until DAT_0061C31C vblanks have passed since the previous frame start (the vblank handler 0x5280B0
+  counts DAT_006F48B0 down and signals). DAT_0061C31C is the app's step mode +0x58, set by FUN_001A7000: 2 in the
+  race mode FUN_001A7288 (app vt+0x1C; FUN_001A6798 sets it before its loader, states 1 and 7 on entry) and in
+  FUN_001A71F0 (state 4), 1 in the garage's FUN_001A7150 (FUN_001A6470, after its states load). The refresh is
+  DAT_0061C4A8: 50 on the PAL disc (FUN_0052D4C0: the boot path names `SLES`, so DAT_0061C4A4 = 1), else 60. So a
+  load runs 25 passes a second (the garage 50 after its states load) and the movie plays at 25 × 1/30 = 0.83 × its
+  own speed, provided a pass's work fits in its two vblanks.
 - **Minimum display time.** The screen ends only when the clip has faded out **and** the movie has set
   `EndOfTransitionOut` = 1. There is no fixed minimum time; the minimum is the fade plus the movie's
   transition-out length after loading ends.
@@ -121,35 +136,63 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 | Arcade race (`--race`) | `loadscreen_arcade_<l><n>` with all globals |
 | Career race | `loadscreen_career_*` (`career_pack`, `CareerTexts`, `App::career_load_screen`) |
 | Restart / Next Race / replay | generic |
-| Garage | generic (**should be `loadscreen_garage_<l>` + NameOfGarage, mode 0**) |
+| Garage | `loadscreen_garage_<l>`, mode 0, `NameOfGarage` (ported 2026-12-13) |
 | Boot after `--intro` | legal |
-| Load-screen clip | played only on the first start when no movies are played (main.rs:15683, `game_audio(…, true)`), at full volume, never faded or stopped. Restart, garage and race reloads play none. |
-| Movie step | wall-clock dt, not the game's fixed 1/30 s per thread pass |
+| Load-screen clip | every type 0 / 1 / 2 load (ported 2026-12-13, section 4) |
+| Movie step | 1/30 s per pass at the PAL pass rate (ported 2026-12-13) |
 
-Note: U-08's text still lists the career screens as open, but frontend.md and GU-95 say they are ported. U-08
-needs its note refreshed.
+U-08's note was refreshed 2026-12-13: the career screens are ported (frontend.md "Loading screens", GU-95).
 
 ## 3. Gaps (port tasks)
 
 | # | Task | Status | Start from |
 |---|---|---|---|
-| 1 | Garage loading screen: `loadscreen_garage_<l>`, mode 0, `NameOfGarage` by city | traced | FUN_001AB138 case 1, FUN_001A6470 |
-| 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s linear fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | traced (base volume vt+0x28 untraced) | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
-| 3 | Movie step: fixed 1/30 s per loading-thread pass; the pass rate (FUN_0052EC98(1), vsync?) is untraced; PCSX2 timing check | partly traced | FUN_001AACD8, FUN_001AC250, FUN_0052EC98 |
-| 4 | Restart reload scope (keep the city, reload states 3 and 6 only): a PC load-time optimisation, not visible beyond the screen's length | traced (frontend.md "Pause") | FUN_001A6050, FUN_001A9780 / FUN_001A97D8 |
-| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | traced (pick); waits on U-03 | FUN_001A5B08, FUN_001A5A28 |
-| 6 | Tips visibility (the `TipsList` script) checked in PCSX2 | untraced (behaviour lives in the movie) | `loading_generic_a.pck` ActionScript |
-| 7 | Network loading screens `loading_network_<l><NN>` | traced (pick); out of scope while network is hidden | FUN_001AB138 case 2 |
-| 8 | Free-roam variant switch through the background loader (no stall) | port-only nicety | main.rs W-01 hotkeys |
-| 9 | Texture streaming latency / LRU pop-in emulation | traced (above); **recommend not porting** | FUN_0042CA40, FUN_0042B178, FUN_0042B818, FUN_001A9400 |
+| 1 | Garage loading screen: `loadscreen_garage_<l>`, mode 0, `NameOfGarage` by city | ported | FUN_001AB138 case 1, FUN_001A6470 |
+| 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported (GU-123) | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
+| 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (a pass's work fitting its vblanks: PCSX2 check, GU-123) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
+| 4 | Restart reload scope (keep the city, reload states 3 and 6 only) | ported for the city (GU-123) | FUN_001A6050, FUN_001A6798, FUN_001A6470 |
+| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | traced (pick); the port's front end loads nothing, noted under U-03 | FUN_001A5B08, FUN_001A5A28 |
+| 6 | Tips visibility (the `TipsList` script) | left to the movie's own script, as the game does | `loading_generic_a.pck` ActionScript |
+| 7 | Network loading screens `loading_network_<l><NN>` | traced (pick); out of scope while network is hidden (M-03) | FUN_001AB138 case 2 |
+| 8 | Free-roam variant switch through the background loader (no stall) | ported (port-only) | main.rs W-01 hotkeys |
+| 9 | Texture streaming latency / LRU pop-in emulation | traced (above); **not ported** (decided 2026-12-13) | FUN_0042CA40, FUN_0042B178, FUN_0042B818, FUN_001A9400 |
 | 10 | Who sets the request weight / priority globals DAT_00618D1C / D18; the untraced streamer callers (0x2A61A0.., 0x481428, 0x483E00) | untraced; only needed for task 9 | the FUN_0042CC30 callers listed above |
 
-### Decisions for the user
+### Decisions (2026-12-13)
 
-- **Emulate streaming pop-in (task 9)?** Recommended no. Treat W-02 as satisfied by the resident load plus the
-  GU-111 distance rule, and close P-07 as "no package format needed".
-- **Restart reload scope (task 4)?** Keep the whole-`Game` reload (simpler; loads take ~1 s) or match the game's
-  partial reload.
-- **Tips (task 6).** If PCSX2 shows tips, they are English-only on the PAL disc. Port them as is, or localise them?
-- **Movie pacing (task 3).** Use the PS2's fixed 1/30 s per pass (the animation speed depends on the refresh rate)
-  or wall time?
+- **Streaming pop-in (task 9): not emulated.** The texture-level streamer is PS2 memory management; the port loads
+  every level up front and the designed distance rule (GU-111) is ported. W-02 is satisfied by that. P-07 (an asset
+  container for streaming) stays the user's decision.
+- **Restart reload scope (task 4): the game's partial reload**, for the city (section 4).
+- **Tips (task 6):** they live in each movie's own script and play as the movie plays them.
+- **Movie pacing (task 3):** the game's fixed 1/30 s per pass at the traced pass rate.
+
+## 4. Ported (2026-12-13)
+
+- **Types** (`loadscreen::LoadType`, `Loading::start`): legal 4; a pause Restart / Next Race 0; a `--garage` load 1;
+  a load with a race 2 (arcade or career pack; the Instant Replay's reload too, FUN_001A5918 → FUN_001A6798(app, 0));
+  otherwise 3 (a boot without `--race`, and the career cruise: GU-123).
+- **Garage screen:** `loadscreen_garage_<letter>` (the generic pack when missing, the mode kept), mode 0 `garage`,
+  `NameOfGarage` = `loadscreen::garage_name` by the city's index (`career::CITIES`). Checked with `mc3
+  out/engine/atlanta_midnight_clear.glb --flash loadscreen_garage_a --flash-frames 120 --flash-global
+  "NameOfGarage=Apone Team Racing" --shot x.png --mute`: the name shows under the city line. A windowed `--garage`
+  load logs `loading screen loadscreen_garage_s`.
+- **Clip** (`GameAudio::play_loadscreen`, `Loading::clip`): made for types 0..2 on the running audio. It is picked
+  with the shared `rand()` before the movie's pick (FUN_001AAE98's order; the boot keeps a clock seed) and plays in
+  the Music group at 1.0, whose level is `Music.Volume` × the Music option, the traced base. Once loaded, `ClipFade`
+  runs FUN_001AC590's 1.0 s fade (0.033 a pass); the pass that finds it done stops the clip (FUN_001AC368).
+- **Passes** (`draw_loading`, `loadscreen::passes_due`): wall time is spent in whole passes of
+  `LOADING_VBLANKS` / 50 s (`GARAGE_VBLANKS` once a garage load has loaded), at most 8 a frame. Each pass is
+  FUN_001AAC20 (the clip test and fade step, then `StartOfTransitionOut` once loaded and the `EndOfTransitionOut`
+  test) and FUN_001AACD8's movie step of `PASS_STEP` (1/30 s). The screen ends on the first pass that finds the
+  game loaded, the clip stopped and the transition out done.
+- **City kept** (`Game::take_city`, `load_keeping`, `city_key`, `city_kept`): FUN_001A6050, FUN_001A6798 and
+  FUN_001A6470 keep game state 0 when the set-up's city, time and weather are unchanged. A load from the running game
+  (`App::begin_loading`) whose scene file and garage flag match the loaded city moves the city scene into the load;
+  the old game is neither drawn nor updated behind the screen. The new game takes over the uploaded model (`upload`
+  resets its instances to the scene's, or to the hidden break parts). A windowed `--race` Restart logs
+  `atlanta_dawn_clear.glb (kept) … (0.0s)`. This also stops each restart from adding another city model to the
+  renderer. A variant switch clears the key.
+- **Variant hotkeys:** `App::start_switch` loads the scene on a worker thread; `poll_switch` applies it
+  (`Game::switch_to`). The console's `city` / `time` / `weather` still switch at once. Neither runs while a load is
+  in progress.
