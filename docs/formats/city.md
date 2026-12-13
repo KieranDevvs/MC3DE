@@ -877,7 +877,9 @@ without a file draws nothing.
 Draw (FUN_001DD9E0, render layer 12): only when `m_drawFilter` and `color_a > 5`. One untextured full-screen sprite
 (0,0 to the frame size) with colour `r | g<<8 | b<<16 | ((a + 1) >> 1) << 24`, i.e. GS alpha 0..128; `ALPHA_1` mode 0
 = 0x44, `(Cs - Cd) * As + Cd`; Z write off (`ZBUF.ZMSK`); frame alpha masked (FUN_0052EF40(1, 0)), restored after.
-The engine draws it after the city passes (`fs_color_filter`).
+Its renderer mask is 0x80 (slot 12), so it draws in the scene loop's pass 0x80, after the city and the traffic and before the
+cars' pass 0x100 (glow.md "Sense of speed"); the engine draws it (`fs_color_filter`) just before the car bodies' step
+(since 2026-12-13, R-16; before that after every step).
 
 ## Texture names `none` / `nonresident`
 

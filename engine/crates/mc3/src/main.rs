@@ -24,6 +24,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod senseofspeed;
 mod rewards_screen;
 mod career;
 mod cheats;
@@ -1761,6 +1762,9 @@ struct Game {
     hud_arrow_matrix: Option<glam::Mat4>,
     /// The in-race pause menu is up (DAT_00619958 +9): the HUD manager draw then skips the arrow and elements.
     pub hud_paused: bool,
+    /// The sense-of-speed object (DAT_00614714) with the glow object's blur fields (R-16, `senseofspeed`): the Agro
+    /// blend advances in the tick, the rest runs in the view's frame.
+    sense_of_speed: Box<std::cell::RefCell<senseofspeed::SenseOfSpeed>>,
     /// The player car's neon underglow (R-12) and its two textures (`fx_car_neon_glow`, `vp_shadow`) and layers.
     neon: Option<neon::Neon>,
     neon_textures: Vec<(u32, u32, Vec<u8>)>,
@@ -2215,6 +2219,7 @@ impl Game {
             car_rig: lightrig::CarRig::default(),
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
+            sense_of_speed: Box::new(std::cell::RefCell::new(senseofspeed::SenseOfSpeed::load(Some(std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune")))))),
             time_scale: 1.0,
             replay: None,
             replaying: false,
@@ -7083,6 +7088,9 @@ impl Game {
                 c.fov_offset = g.fov_offset;
             }
         }
+        // FUN_001DC108's Agro blend (once a frame on the world step).
+        let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
+        self.sense_of_speed.get_mut().advance_agro(agro, dt);
         // Agro's strike mode (FUN_005110E0 states 3 / 0): the damage object's mode 4 (no collision damage) and the
         // camFX `Rumble` block, continuous at 1 while active.
         if let Some(on) = self.ability.as_mut().and_then(|g| g.agro_mode.take()) {
@@ -8268,6 +8276,27 @@ impl Game {
         best
     }
 
+    /// FUN_001DC108 (the `mcSenseOfSpeed` draw, slot 14): nothing in the garage (DAT_00619B00 = 5), with more than one
+    /// local player or without a car; in the pause (app state 3) only when FUN_00514A30(player +0x6C) holds (GU-130:
+    /// not traced, so not drawn while paused or in the replay).
+    fn sense_of_speed_draw(&self, view_proj: glam::Mat4) -> Option<mc3_render::sos::SosDraw> {
+        let (Some(world), Some(car)) = (&self.world, &self.car) else { return None };
+        if self.garage || !self.local_controls.is_empty() || self.hud_paused || self.replaying {
+            return None;
+        }
+        let gauge = self.ability.as_ref();
+        let inputs = senseofspeed::Inputs {
+            speed: car.speed(world),
+            // FUN_004B2030 holds exactly for the Zone classes (the gauge's kind, `ability::Kind::for_class`).
+            zone_blend: gauge.filter(|g| g.kind == ability::Kind::Zone).map(|g| g.blend),
+            slipstream: car.slipstream.as_ref().filter(|s| s.firing).map(|s| s.charge),
+            position: car.pose(world).w_axis.truncate(),
+            velocity: world.physics.bodies[car.chassis].linvel(),
+            paused: self.hud_paused,
+        };
+        Some(self.sense_of_speed.borrow_mut().update(&inputs, &view_proj))
+    }
+
     fn frame(&self, aspect: f32) -> mc3_render::Frame {
         self.frame_from(aspect, self.camera_matrices(aspect))
     }
@@ -8300,6 +8329,7 @@ impl Game {
             };
             frame.env_map = Some(self.env_map(subject, view, eye));
         }
+        frame.sense_of_speed = self.sense_of_speed_draw(proj * view);
         frame.time = self.clock;
         if self.hud_arrow_matrix.is_some() {
             frame.overlay_view_proj = Some(camera::perspective_rh(hud::ARROW_FOV.to_radians(), aspect, hud::ARROW_NEAR, hud::ARROW_FAR) * view);

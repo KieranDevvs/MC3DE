@@ -5,7 +5,9 @@
 use glam::{Mat4, Vec3};
 use mc3_assets::fogpack::{FogPack, FogVolume};
 
-/// One sprite to draw: centre, radius (`m_particleSize`) and RGBA bytes (alpha 0..127, PS2 scale).
+/// One sprite to draw: centre, radius (`m_particleSize`) and the GS colour bytes (alpha 0..127, PS2 scale): the
+/// particle's packed colour with VU1 program 21's halving of the RGB (`muli.xyz vf28, vf28` with I = 0.5, then
+/// `ftoi0`, vu1.md "Program 21"), the alpha as the update leaves it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FogSprite {
     pub position: Vec3,
@@ -29,6 +31,12 @@ pub fn particle_alpha(v: &FogVolume, max: f32, d: f32) -> Option<f32> {
     (a >= 0.006).then_some(a)
 }
 
+/// Program 21's colour (MSCAL 0x0C through FUN_0052D098, vu1.md): the RGB × 0.5 truncated, the alpha as given.
+pub fn sprite_color(rgba: [u8; 4], alpha: u8) -> [u8; 4] {
+    let half = |v: u8| (v as f32 * 0.5) as u8;
+    [half(rgba[0]), half(rgba[1]), half(rgba[2]), alpha]
+}
+
 /// The sprites of every visible volume, grouped by volume (normal / additive), each list nearest first.
 /// `view` maps world to view space (depth = |z|); `visible(min, max)` is the box frustum test (FUN_0039C400).
 /// `occluded(centre, radius)` is the occluder test FUN_0039E8E0: a volume is skipped when its sphere (centre +0x64,
@@ -50,8 +58,7 @@ pub fn sprites(pack: &FogPack, camera: Vec3, view: &Mat4, visible: impl Fn(Vec3,
                 if occluded(p.position, v.particle_size) {
                     return None;
                 }
-                let mut rgba = p.rgba;
-                rgba[3] = (a * 127.0) as i32 as u8;
+                let rgba = sprite_color(p.rgba, (a * 127.0) as i32 as u8);
                 Some((d, FogSprite { position: p.position, radius: v.particle_size, rgba }))
             })
             .collect();
@@ -101,6 +108,11 @@ mod tests {
     }
 
     #[test]
+    fn program_21_halves_rgb_and_truncates() {
+        assert_eq!(sprite_color([255, 128, 1, 0x80], 63), [127, 64, 0, 63]);
+    }
+
+    #[test]
     fn sprites_are_sorted_nearest_first() {
         let pack = FogPack { max_distance: 500.0, texture_count: 1, volumes: vec![volume()] };
         let s = sprites(&pack, Vec3::ZERO, &Mat4::IDENTITY, |_, _| true, |_, _| false);
@@ -108,7 +120,8 @@ mod tests {
         let list = &s[0].1;
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].position.z, -45.0);
-        assert_eq!(list[0].rgba, [10, 20, 30, 31]);
+        // Program 21 halves the RGB: (10, 20, 30) → (5, 10, 15).
+        assert_eq!(list[0].rgba, [5, 10, 15, 31]);
         assert_eq!(list[1].rgba[3], 63);
     }
 }

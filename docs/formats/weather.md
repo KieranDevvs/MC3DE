@@ -160,6 +160,9 @@ The tune folders exist on the disc (all 36 variants) but are empty. The particle
   above. `m_fogTint`, `m_emissive` and `m_litFog` are not read by the update or the draw. FUN_0052D098 only uploads the sprite
   arrays (positions / radii, rotation / tile, colours) to VU1 and runs the microprogram at 0x0C; its first argument
   is the tile grid (1 × 1 here, UV table DAT_0061C450[n]).
+  That microprogram is sprite program 21 (vu1.md): 0x0051 `loi 0.5` / 0x0052 `muli.xyz vf28, vf28` halve the
+  colour's RGB (not its alpha) before `ftoi0`, so the GS gets each RGB byte halved, truncated (checked 2026-12-13,
+  R-16; `particlefog::sprite_color`).
 - texture: the pack's one texture object (file 0x1200 in San Diego: a GS upload chain, TEX0_1 0x2000000599304000 =
   PSMT8 64 × 64 with a CT32 CLUT) carries the name `fx_particlefog_particle` (file 0x16B0) and is bound by name
   through the texture dictionary (FUN_0052C838), i.e. it is `texture/fx_particlefog_particle.tex` (64 × 64 PA8).

@@ -273,31 +273,38 @@ far, bilinear, bytes), resumes with the disc's alpha and colour and the billboar
 `set_after_sun` (the pickups) and the pickup model. The reflection joins the car lights' list (`reflection_layer`).
 Interims: GU-128.
 
-## Sense of speed (FUN_001DC108 → FUN_001CA438; traced 2026-12-13, not ported)
+## Sense of speed (FUN_001DC108 → FUN_001CA438; traced and ported 2026-12-13, `mc3::senseofspeed`, `mc3_render::sos`)
 
 The per-view blur FUN_001DD580 is dead (R-16's note). The live effect is the `mcSenseOfSpeed` object (DAT_00614714,
 0x90 bytes, constructor FUN_001DBEC0 from FUN_001DC030, tune `tune/vehicle/default.mcsenseofspeed`, small-tunes.md;
-registered by FUN_0024A770 with +0x20 = 0xE; its draw method at 0x5B97D8 calls FUN_001DC108; where that slot runs
-in the frame is not traced). Its state lives in the glow object DAT_0061462C: +0xD4 path flag, +0x320 / +0x32C two
+registered by FUN_0024A770 with +0x20 = 0xE; its draw method at 0x5B97D8 calls FUN_001DC108). **Frame order:** the
+constructor sets the renderer mask +0 = 0x80 and slot 14; the colour filter (FUN_001DD868) is mask 0x80, slot 12.
+So both draw in FUN_0024A810's pass 0x80 (slot 10 the car renderer's +0x308 list, 12 the colour filter, 14 the
+sense of speed), after the traffic (pass 0x20) and the city, and before pass 0x100 (car bodies and wheels), 0x200
+(prop light glows) and 0x400 (glass, drop shadows, neon): the player's and the opponents' cars are not blurred. Its state lives in the glow object DAT_0061462C: +0xD4 path flag, +0x320 / +0x32C two
 RGB colours, +0x338 / +0x33C the blur centre (screen −1..1), +0x340 layer count, +0x344 layer step, +0x348 alpha.
 
 **Defaults.** mcSenseOfSpeed (FUN_001DBEC0; the file sets the four tune fields and the two fade globals): +0x30
 `m_sstBlurScale` 0.04 (file 0.09), +0x34 `m_sstBlurAlpha` 0.5 (file 0.8625), +0x38 / +0x3C the speed range 20 / 120
-mph, +0x44 0.66, +0x48 0.02, +0x4C 0.03, +0x50 0.2695, +0x54 0.02, +0x58 0.2695, +0x5C / +0x60 0.5 (Agro ease in / out,
+mph, +0x44 0.66, +0x48 0.02, +0x4C 0.03, +0x50 0.269 (0x3E89BA5E), +0x54 0.02, +0x58 0.269, +0x5C / +0x60 0.5 (Agro ease in / out,
 seconds), +0x64 0 (the Agro blend), +0x68 0.01, +0x6C 0.35, +0x70 `m_agroColor` (1, 0.596, 0.596), +0x7C
-`m_zoneColor` (0.596, 0.596, 1). Glow object (constructor at 0x1C8B14..): +0x320 = 0.62 ×3, +0x32C = 0.55 ×3, +0x338 /
+`m_zoneColor` (0.596, 0.596, 1). The fade globals' data values are 0.007 / 0.019 (the file: 0.006998 / 0.018998).
+Glow object (constructor at 0x1C8B14..): +0x320 = 0.62 ×3, +0x32C = 0.55 ×3, +0x338 /
 +0x33C = 0, +0x340 = 5, +0x344 = 0.014, +0x348 = 0.3, +0x34C = 0.221; bytes +0xC7, +0xC8, +0xC9 and +0xD4 = 1
 (0x1C8EA4..0x1C8EB0).
 
 **FUN_001DC108 (per frame).**
 - App state (DAT_00619958 +4) 7: +0xD4 = 0, +0x348 = 0.5, +0x344 = 0.04, +0x32C = 0.55, +0x320 = 0.62, centre 0, then
-  FUN_001CA438(FUN_003225A0(DAT_00617980), the same, 0.1); FUN_003225A0 is not traced.
+  FUN_001CA438(FUN_003225A0(DAT_00617980), the same, 0.1). FUN_003225A0(o): 0 when o +0x6AC = −1, else with r =
+  DAT_00617988 / DAT_00617990 the trapezoid 4r (r < 0.25), 1 (r ≤ 0.75), 4 (1 − r) (a front-end transition weight).
 - Otherwise nothing when DAT_00619B00 = 5 or the session has more than one local player (+0x50 ≠ 1), or the current
   player (FUN_0051A050(DAT_0061B1E0, +4)) has no car (+0x14).
 - Zone: the ability kind +0x11C = 0 with state +0x118 = 3; Agro: kind 1 with state 3; slipstream: the vehicle's
   +0x184 record exists and its byte +0x28 is set.
-- z (the Zone weight): 0 unless FUN_004B2030(the car's class record DAT_006E0170 + class · 0x1C) (not traced);
-  then clamp(2 · (player +0x114 − 0.5), 0, 1) (both branches of the Zone test give this).
+- z (the Zone weight): 0 unless FUN_004B2030(the car's class record DAT_006E0170 + class · 0x1C): with DAT_00619ACC ≠
+  −1 its result is (that = 0), else the record's ForceITZ +0xE or class ∈ {0, 2, 6}: exactly the classes whose
+  ability is Zone (abilities.md). Then clamp(2 · (player +0x114 − 0.5), 0, 1) (both branches of the Zone test give
+  this); player +0x114 is the ability component's (+0xEC) active blend +0x28 (`ability::Gauge::blend`).
 - The Agro blend +0x64 += frame time / +0x5C while Agro, else −= frame time / +0x60; clamped to [0, 1].
 - s (speed weight) = clamp((vehicle +0xB0 · 2.237 − +0x38) / (+0x3C − +0x38), 0, 1) (m/s → mph).
 - k = 1; then the first that applies:
@@ -310,19 +317,41 @@ seconds), +0x64 0 (the Agro blend), +0x68 0.01, +0x6C 0.35, +0x70 `m_agroColor` 
     position (car +0x18 → +0x34) + 200 m along its normalised body velocity (vehicle +0x68 → +0x0C → +0x40),
     projected by the view-projection (scratchpad 0x700006D0.., after FUN_0052E0C8(0x6BBB70)): (x / w, −y / w);
     +0x32C = 0.55, +0x320 = 0.62.
-- w = max(s, a, z); f = +0x44 when byte DAT_00619958 +9 is set, else 1. FUN_001CA438(w · k, k · f, 0, glow) when
-  FUN_00514A30(player +0x6C) or the app state is not 3.
+- w = max(s, a, z); f = +0x44 when byte DAT_00619958 +9 (the pause menu) is set, else 1. FUN_001CA438(w · k, k · f,
+  0, glow) when the app state is not 3 (the pause) or FUN_00514A30(player +0x6C): that object's +0x44 exists, the
+  game state DAT_006199F0 +4 is 3, its +0xFC is set and FUN_0051EDC8 (its +0x1E0 test FUN_005208D8 and +0x30 → +0x98
+  ∈ {4, 5}) holds (not traced further, GU-130).
 
 **FUN_001CA438(w, f, fade, glow).** Nothing unless +0x348 · w ≥ 0.001 and byte +0xC8. Render state: target +0x350,
 FUN_0052ECB8(0xE, 0x80), ZTST FUN_0052EC98(1), z write and fog off, FUN_0052EEC0(1). Then:
 - +0xD4 clear: viewport 256 × 256 on +0x350, texture +0x18, render target +0x24, a sprite copy of the frame (W × H)
   into it at 256 × 256 (FUN_0052AFB0), then FUN_001C9928(fade): a 6-vertex fan with texture DAT_006F4864, colour
   0x7F7F7F and alpha ((fade · 255) + 1) >> 1 (0 in a race, 0.1 in app state 7).
-- +0xD4 set (plain speed): FUN_001DF1A0(+0x50, +0x38) fills a 256-entry CLUT (R-16's note: entry j → clamp((v / 255 −
-  `g_motionBlurFadeStart`) / (`End` − `Start`), 0, 1) · 255) and a hand-built GS packet (registers 0x356, 0x350, 0x45,
-  0x46, 0x3F, 0x19, 0x4F, 0x41, 7, 0x15, 0x48, 9, 0x4D, 9 and FUN_001E08E8 on the +0x34 buffer) reads the depth
-  buffer through that CLUT; then copies among +0x2C, +0x34, +0x30 (512 × 448) and +0x24 (256 × 256), and FUN_001C9C78
-  when byte +0xC9. **Not decoded:** which buffer ends up in +0x24 and how depth weights it.
+  The fan: centre (0, 0), rim (±1, ±1) with alpha 0x80, FBMSK RGB (alpha only written), Gouraud (PRMODE IIP from
+  DAT_00715CAB, set by the immediate-mode defaults FUN_0052F678 → FUN_0052EDE0(1)): +0x24's alpha = fade + (0x80 −
+  fade) · max(|x|, |y|), larger towards the edges. The copy's RGBAQ is 0x80FFFFFF halved by FUN_0052AFB0 (texel ×
+  0x7F >> 7, alpha × 0x80 >> 7 kept), bilinear.
+- +0xD4 set (plain speed): FUN_001DF1A0(+0x38 CLUT, shift +0x54 = 0) fills the CLUT: entry j = clamp((j / 255 −
+  `g_motionBlurFadeStart`) / (`End` − `Start`), 0, 1) · 255 truncated; with the file's values j = 0, 1 → 0, 2 → 17,
+  3 → 101, 4 → 184, ≥ 5 → 255. The packet: PRIM 0x356, DTHE 0, COLCLAMP 1, XYOFFSET_2 0, ZBUF_2 (the Z buffer +0x80,
+  PSM 0x3A Z16S, ZMSK), SCISSOR, TEX0_2 the frame (CT32, TCC, DECAL), TEX1 bilinear, TEST off, FRAME_2 = +0x30. Then
+  FUN_001E08E8(TBP of +0x34 + DAT_00614630, glow +0x6C, CLUT +0x38, CBP +0x3C): the CLUT upload; FUN_001DE458 pass 0
+  (ALPHA 0x2A = Cs, TEX1 nearest, RGBAQ 0x80808080, TEX0 = the Z buffer's pages read as **PSMT8H** (the high byte of
+  each 32-bit word: Z16's upper byte for one pixel of each pair) through the CLUT, CLD 1, 7 × 8 pages into +0x30);
+  FUN_001DF3D0 copies Z as CT16 into the +0x34 area shifted 8 pixels in 16-pixel columns (ATST NEVER, AFAIL FB_ONLY)
+  and pass 1 reads that copy, so the other pixel of each pair is remapped too (packets 0x69FC00 / 0x6A3C00 from
+  FUN_001DDC70 / FUN_001DE358 are block-swizzle sprite lists, taken per pixel: GU-130). Net: **+0x30 = CLUT[Z16 >> 8]
+  in all four bytes per pixel**. Then three FUN_0052AFB0 copies (RGBAQ 0x80FFFFFF halved, flags 0 / 0, bilinear,
+  1:1 copies at integer coordinates so each texel averages its 2 × 2 neighbours up and left): the frame (+0x2C, the
+  draw buffer) into +0x34's RGB (FBMSK(1, 0)), +0x30 into +0x34's alpha (FBMSK(0, 1)), +0x34 (512 × 448) into +0x24
+  (256 × 256, RGBA). So +0x24's alpha is the depth weight: GS Z = 65535 · (1 − depth) for the engine's
+  perspective (DAT_0070E5C0 = 65535 for the 16-bit buffer, the viewport's +0x78 / +0x88 = ∓32767.5 from
+  FUN_00530F30, offset DAT_00715C90 = 0), so with the chase camera's near / far 1 / 1600 the weight is 255 up to about
+  49.6 m and 0 beyond about 118.6 m: near surfaces are blurred, the far city and the sky are not. Last,
+  FUN_001C9C78 when byte +0xC9 (set): the cars FUN_0022AEC8 (the traffic draw) listed (DAT_006157DC / E0, at most 8,
+  speed above 10 mph, weight clamp((|Δv| · 2.237 − 20) / 100) in (0, 0.98), 0x540 bytes of bone matrices) and the
+  trains (FUN_00213DD0, list DAT_006157B4) drawn into +0x24 with the scene camera and base colour (0, f, 1 − f, f / 2);
+  the lists are then reset (not drawn by the port, GU-130).
 - Both: viewport 512 × 448, texture +0x24, normal blend FUN_0052ECB8(0, 0x80), the zoom layers. For i = 1..+0x340:
   d = i · +0x344 · f; for each screen corner c of (−1, −1), (−1, 1), (1, −1), (1, 1), u = normalise(centre − c), the
   outer set c + u · d and the inner set c − u · d; colour = +0x32C + (+0x320 − +0x32C) · (1 − w) in RGB (× 255 bytes),
@@ -330,12 +359,18 @@ FUN_0052ECB8(0xE, 0x80), ZTST FUN_0052EC98(1), z write and fog off, FUN_0052EEC0
   (FUN_00530200(4, 4), UVs 0..1); **with +0xC7 set (the constructor's value)** α_i = +0x348 · w · (1 − {0.2, 0.4,
   0.6, 0.8, 1.0}[i − 1]) (table 0x63C978) and each set is a GS sprite between its corners 0 and 3, mapped to
   (x + 1) / 2 · 512 and (y + 1) / 2 · 448 plus the frame offset, UV 0.5..255.5, sent as 32 scissored 16-pixel columns;
-  a layer is drawn when α_i > 0.01, its alpha byte ((α_i · 255) + 1) >> 1. So the fifth layer never draws.
+  a layer is drawn when α_i > 0.01, its alpha byte ((α_i · 255) + 1) >> 1. So the fifth layer never draws. The
+  sprites: texture +0x24 with TCC 1 (FUN_0052BDD0 sets bit 34 unless the format is 2), MODULATE, RGBAQ RGB bytes
+  (int)(colour · 255) & 0xFF (not halved), FBMSK(1, 0) (the frame's alpha kept), ZTST ALWAYS, Z 65535. As = texel
+  alpha × vertex alpha >> 7 stays below 0x80.
 - Then fog on, the camera +0x354 restored.
 
-Next: the +0xD4-set packet (its registers and the FUN_001E08E8 depth read), FUN_001C9C78, the frame order of the
-0x5B97D8 slot, FUN_003225A0 / FUN_004B2030 / player +0x114; then the port (a 256 × 256 frame copy and the layered
-sprites fit `mc3_render::fbglow`'s targets).
+**Port.** `mc3::senseofspeed` runs FUN_001DC108 (the tune, the glow fields that persist between frames, the Agro
+blend advanced in the tick on the world step) from the gauge (Zone kind and `blend`, Agro active), the car's
+slipstream (`firing`, `charge`), speed, position and body velocity and the view's camera; `mc3_render::sos` draws it
+for one view covering the frame (`Frame::sense_of_speed`): the scene pass ends before the car bodies' step (where the
+colour filter, slot 12, now also draws), a source pass builds +0x24 (256 × 256) from the frame so far and the depth
+buffer as above, and the resumed scene pass draws the layer sprites (normal blend, RGB only). Interims: GU-130.
 
 ## Starfield (`.mcstarfield`)
 

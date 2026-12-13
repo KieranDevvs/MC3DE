@@ -17,6 +17,7 @@ const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub mod envmap;
 pub mod fbglow;
 pub mod lighting;
+pub mod sos;
 pub mod sun;
 pub mod ui;
 
@@ -61,6 +62,10 @@ pub struct Frame {
     /// marked `set_after_sun`: only with one view (the call is behind the same player-count test as the glow) and
     /// once `set_sun_texture` gave `fx_hlight_glow`. None: not drawn.
     pub sun: Option<sun::SunDraw>,
+    /// The sense-of-speed effect (`sos`, R-16): the `mcSenseOfSpeed` renderer's draw (slot 14, pass 0x80, after the
+    /// colour filter and before the cars' pass 0x100): only with one view covering the frame (FUN_001DC108 returns
+    /// with more than one local player). None: not drawn.
+    pub sense_of_speed: Option<sos::SosDraw>,
     /// The sky hat's base colour (render state 0x80, mem 42) as a factor on its RGB: [`sky_base_scale`]. Applied to
     /// every draw of the sky hat (the main view, phase 4's mirrored sky and the car environment map), which all go
     /// through FUN_0025C1E8.
@@ -81,7 +86,7 @@ pub fn sky_base_scale(weather: u32, flash: f32) -> f32 {
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sky_base: 1.0 }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None, sense_of_speed: None, sky_base: 1.0 }
     }
 }
 
@@ -527,6 +532,7 @@ pub struct Renderer {
     reflect: ReflectTarget,
     glow: GlowPipelines,
     sun: SunPipelines,
+    sos: sos::SosPipelines,
     /// `fx_hlight_glow` as the sun's group 1 (`set_sun_texture`).
     sun_glow: Option<wgpu::BindGroup>,
 }
@@ -942,6 +948,7 @@ pub struct Targets {
     cloak: CloakTargets,
     glow: GlowTargets,
     sun: SunTargets,
+    sos: sos::SosTargets,
 }
 
 /// Stealth's cloak (abilities.md): the 256 × 256 render texture the view is copied into, its source and the cloaked
@@ -1412,9 +1419,11 @@ impl Renderer {
         });
         let glow = GlowPipelines::new(device, color_format, samples);
         let sun = SunPipelines::new(device, color_format, samples);
+        let sos = sos::SosPipelines::new(device, color_format, samples);
         Self {
             glow,
             sun,
+            sos,
             sun_glow: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
@@ -2030,7 +2039,11 @@ impl Renderer {
         let cloak = CloakTargets { texture, resolve, grab_group, rect, draw_group };
         let glow = self.glow.targets(device, &scene.as_ref().expect("the scene target").0, &self.reflect.view, (width, height));
         let sun = self.sun.targets(device, &scene.as_ref().expect("the scene target").0, (width, height));
-        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene, size: (width, height), cloak, glow, sun }
+        let depth = create_depth(device, width, height, self.samples);
+        let scene_view = &scene.as_ref().expect("the scene target").0;
+        let frames: Vec<&wgpu::TextureView> = std::iter::once(scene_view).chain(cloak.resolve.as_ref()).collect();
+        let sos = self.sos.targets(device, &frames, &depth, (width, height));
+        Targets { depth, msaa, scene, size: (width, height), cloak, glow, sun, sos }
     }
 
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
@@ -2122,6 +2135,8 @@ impl Renderer {
         let glow = frame.fb_glow.filter(|g| single && viewport.is_none() && g.tap_count > 0);
         // The sun: one view covering the frame (0x511D48 is behind the same player-count test), with its texture.
         let sun = frame.sun.filter(|_| single && viewport.is_none()).zip(self.sun_glow.as_ref());
+        // The sense of speed: one view covering the frame (FUN_001DC108 returns with more than one local player).
+        let sos_draw = frame.sense_of_speed.filter(|s| single && viewport.is_none() && s.draws());
         // Phase 4 (FUN_0024A810, bit 4) runs only with a network session or one local player, its renderers included
         // (the test at its top skips the whole phase); with the city manager's +0x1D0 (the car environment map's
         // manager, `env_map`) its draws go into the manager's 256 × 256 target and reach the frame through
@@ -2278,6 +2293,9 @@ impl Renderer {
         // Phase 4 starts with FUN_00562318 binding the target and ends with FUN_00561F18's sprites over the frame,
         // drawn where the additive slot's step was.
         let phase4_at = additive_at.unwrap_or(split).min(split);
+        // Pass 0x80 (slots 12 and 14, before the car renderer's pass 0x100): where the colour filter and the sense of
+        // speed draw.
+        let pass_0x80 = steps.iter().position(|s| s.0 == Draws::CarBody);
         // Frustum culling (R-06): a batch whose instances' world box is outside the view is skipped. The sky hat
         // is drawn with its own matrix and never culled.
         let planes = frustum_planes(&frame.view_proj);
@@ -2460,7 +2478,7 @@ impl Renderer {
                     load: if first { wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 0.0 }) } else { wgpu::LoadOp::Load },
                     // The multisampled buffer is only needed until it is resolved (or the overlay pass or the
                     // next view loads it).
-                    store: if cloaked || phase4 || glow.is_some() { wgpu::StoreOp::Store } else { scene_store },
+                    store: if cloaked || phase4 || glow.is_some() || sos_draw.is_some() { wgpu::StoreOp::Store } else { scene_store },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -2480,6 +2498,51 @@ impl Renderer {
             pass.draw(0..3, 0..1);
         }
         pass.set_bind_group(0, &self.camera_group, &[]);
+        // The steps a..b, with pass 0x80 where it falls among them: the colour filter (slot 12, FUN_001DD9E0; city.md
+        // "mccolorfilter") and the sense of speed (slot 14): the pass ends so its source can read the frame and the
+        // depth, and resumes (resolving where the part before it did) for the layers.
+        macro_rules! steps_with_pass_0x80 {
+            ($a:expr, $b:expr, $resolve:expr, $store:expr) => {{
+                let (a, b) = ($a, $b);
+                match pass_0x80.filter(|&i| a <= i && i < b) {
+                    Some(i) => {
+                        draw_steps(&mut pass, &steps[a..i], &mut drawn);
+                        if frame.color_filter[3] > 0.0 {
+                            pass.set_pipeline(&p.color_filter);
+                            pass.draw(0..3, 0..1);
+                        }
+                        if let Some(s) = &sos_draw {
+                            drop(pass);
+                            // With MSAA the frame so far is in the part's resolve target (the cloak's when a cloaked
+                            // car redirects it), else in the scene target itself.
+                            let source = usize::from(targets.msaa.is_some() && cloaked && !phase4 && targets.cloak.resolve.is_some());
+                            self.sos.run(queue, &mut encoder, &targets.sos, s, source);
+                            pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                                label: Some("scene (after the sense of speed's source)"),
+                                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                    view: color,
+                                    depth_slice: None,
+                                    resolve_target: $resolve,
+                                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: $store },
+                                })],
+                                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                                    view: depth,
+                                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                                    stencil_ops: None,
+                                }),
+                                timestamp_writes: None,
+                                occlusion_query_set: None,
+                                multiview_mask: None,
+                            });
+                            self.sos.layers(&mut pass, &targets.sos, sos::SosUniform::new(s, targets.size).count[0]);
+                            pass.set_bind_group(0, &self.camera_group, &[]);
+                        }
+                        draw_steps(&mut pass, &steps[i..b], &mut drawn);
+                    }
+                    None => draw_steps(&mut pass, &steps[a..b], &mut drawn),
+                }
+            }};
+        }
         if phase4 {
             draw_steps(&mut pass, &steps[..phase4_at], &mut drawn);
             drop(pass);
@@ -2505,9 +2568,10 @@ impl Renderer {
             pass.set_bind_group(0, &targets.glow.groups[4], &[]);
             pass.draw(0..3, 0..1);
             pass.set_bind_group(0, &self.camera_group, &[]);
-            draw_steps(&mut pass, &steps[phase4_at..split], &mut drawn);
+            steps_with_pass_0x80!(phase4_at, split, if cloaked { targets.cloak.resolve.as_ref() } else { resolve_target }, wgpu::StoreOp::Store);
         } else {
-            draw_steps(&mut pass, &steps[..split], &mut drawn);
+            let store = if cloaked || glow.is_some() { wgpu::StoreOp::Store } else { scene_store };
+            steps_with_pass_0x80!(0, split, if cloaked { targets.cloak.resolve.as_ref() } else { resolve_target }, store);
         }
         if cloaked {
             drop(pass);
@@ -2570,11 +2634,6 @@ impl Renderer {
             draw_steps(&mut pass, &steps[split..], &mut drawn);
         }
         draw_layers(&mut pass, 0);
-        // The colour filter is render layer 12, inside the scene loop (city.md "mccolorfilter").
-        if frame.color_filter[3] > 0.0 {
-            pass.set_pipeline(&p.color_filter);
-            pass.draw(0..3, 0..1);
-        }
         if let Some(g) = &glow {
             // The chain reads the resolved frame: end the scene pass, run steps 1..5, then resume with the composite.
             drop(pass);
@@ -2886,7 +2945,8 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32, samples: u32) ->
             sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            // The sense of speed's plain path reads it (`sos`, FUN_001E08E8's depth remap).
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&Default::default())

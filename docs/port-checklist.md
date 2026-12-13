@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 314 / 383 items checked (82%)**
+**Progress: 314 / 384 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,23 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-130 Sense-of-speed interims (R-16; opened 2026-12-13): the effect is ported as glow.md "Sense of speed"
+      traces it (`mc3::senseofspeed`, `mc3_render::sos`), with these interim choices:
+      - The depth remap's block-swizzle sprite lists (0x69FC00 / 0x6A3C00, FUN_001DDC70 / FUN_001DE358) and the
+        PSMT8H / CT16 column trick are taken as their net result per pixel, +0x30 = CLUT[Z16 >> 8] (not decoded
+        bit-exact); the engine's Depth32Float depth stands for the GS Z16 (Z = 65535 · (1 − depth), the traced viewport
+        mapping); with MSAA the depth's sample 0 is read.
+      - Off the PS2 frame size the source pass reads the PS2 frame's pixels as the mean of the scene pixels they cover
+        (as GU-128's glow) and the depth at the pixel centre; the layer sprites are mapped to the scene by the same
+        PS2-pixel convention.
+      - FUN_001C9C78 (the traffic cars and trains that FUN_0022AEC8 / FUN_00213DD0 list, drawn into +0x24 with base
+        colour (0, f, 1 − f, f / 2)) is not drawn.
+      - The front end's branch (app state 7, FUN_003225A0's weight, fade 0.1) is not ported: the port has no 3D front
+        end.
+      - In the pause (app state 3) the game draws only when FUN_00514A30(player +0x6C) holds (its +0x44 object's
+        +0xFC, FUN_0051EDC8: not traced further); the port draws nothing while paused or in the replay, so the
+        pause factor +0x44 (0.66) is never applied.
+      - The cloak's view copy: with MSAA and a cloaked car the source reads the cloak's resolve (the frame so far).
 - [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes, the falling rain / snow and the loop sound are
       ported as weather.md "Rain" and "Snow" trace them (`mc3::rain`, `mc3::snow`), with these interim choices:
       - The world probe (DAT_00619EEC +0x18 vt+0x60, arguments 0, −1, −1, 1) is the static collision only
@@ -3480,9 +3497,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Agro / plain-speed branches (FUN_001C96D0 projects the car + 200 m along its velocity as the plain blur's centre),
       and FUN_001CA438's frame copy into the 256 × 256 +0x24 and its zoom layers (outer / inner corner sets stepped
       i · +0x344 · f towards / away from the centre, colour lerp(+0x32C, +0x320, 1 − w), alpha +0x348 · w · (1 −
-      {0.2 .. 1.0}[i − 1]) as GS sprites with +0xC7 set). Left: the +0xD4 (plain speed) packet's depth weighting
-      (registers, FUN_001E08E8, FUN_001C9C78), the frame order of the 0x5B97D8 draw slot, FUN_003225A0 / FUN_004B2030 /
-      player +0x114, then the renderer port. Also left: the props' `reflect` meshes and road reflections
+      {0.2 .. 1.0}[i − 1]) as GS sprites with +0xC7 set). **Sense of speed ported 2026-12-13** (`mc3::senseofspeed`,
+      `mc3_render::sos`, glow.md "Sense of speed", interims GU-130): the plain-speed packet remaps the Z16 buffer's
+      high byte through the fade CLUT (PSMT8H pages, FUN_001E08E8 / FUN_001DE458 / FUN_001DF3D0) into +0x30, which
+      becomes +0x24's alpha through +0x34 (frame RGB, depth alpha) and a 256 × 256 copy, so near surfaces (to about
+      50 m with the chase camera) blur and the far city and sky do not; the other paths' alpha is FUN_001C9928's
+      Gouraud fan (edge-weighted). The slot (mask 0x80, slot 14) draws after the colour filter (slot 12) and before
+      the cars' pass 0x100, so the player's and opponents' cars stay sharp; the engine now draws the colour filter
+      there too. FUN_004B2030 is the Zone class test, player +0x114 the gauge's active blend, FUN_003225A0 a front-end
+      transition weight. Particle fog checked: program 21 halves the sprite RGB, now applied
+      (`particlefog::sprite_color`). Golden atlanta_drive_4s re-stored (the blur at 75 mph). Still left for R-16: the props' `reflect` meshes and road reflections
       (FUN_0025A1A8 → FUN_00255EE0, not traced) and the car renderer's phase-4 work; interims GU-128.)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
