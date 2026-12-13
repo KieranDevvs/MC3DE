@@ -1771,7 +1771,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the bones are 0x44-byte records from +0x4614 (as the pedestrians', anim.md), each with its name inline
       (`root`, `spine_01..03`, `neck`, `head`, …, from +0x4ED8). Pointers sit only in +0x4F00..+0x5F00 and the
       slot's last 0x1100 bytes; the first VIF code is at +0x54D4 (`STCYCL 1,1`, `UNPACK V3-8` ×40 at VU 0x9A), the
-      region between being the packed vertex data. Open: the skinned mesh layout
+      region between being the packed vertex data. Caution: walked as a plain VIF chain it misaligns at once (the
+      words after that unpack are not 8-bit triplets), and +0x5460.. are 0x20-byte rows opening with 0.5 and small
+      words (0x00000005, 0x00300005, …), so the codes are likely embedded in per-batch records; find the reader (the
+      model class's draw, vtable 0x7AA728 at runtime) before decoding. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
