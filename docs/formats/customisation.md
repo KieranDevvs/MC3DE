@@ -301,8 +301,11 @@ string names a part, so the choice is by index, not by name.
   `vroot_body_*` lodgroups, none on the 350Z). FUN_00302478 does not mask it; instead the car draw FUN_002FD818 passes
   car +0x11E0 to the parts draw FUN_00304278 (0x2FEE2C, stack argument 15), whose body loop (per pass 0..4) draws
   the lodgroup with the node mask (vt+0x20) and, at LOD levels 0 and 1, toggles the selected body node's mask bit
-  (table[BodyIdx]) off, draws that node alone (FUN_003B1DF0) and toggles it back. Open: what hides the unselected
-  body nodes (their mask bits), and FUN_003B1DF0's draw.
+  (table[BodyIdx]) off, draws that node alone (FUN_003B1DF0) and toggles it back. The body table has only three
+  readers (FUN_00302CC0's catalogue, this draw, FUN_002F94C8's zones at 0x2FA098). The draw-mask list FUN_00302478
+  builds (the car setup 0x2F6D20) is kept at render object +0x320 (count +0x31C) and handed at 0x2FD28C to the
+  object at +0x284 (vt+0x14(count, list)); it keeps every body node. Open: what hides the unselected body nodes
+  (the +0x284 object's use of the list, or the lodgroup draw's own mask), and FUN_003B1DF0's draw.
 
 ## Switch shaders (the carbon hood and taillight casing; ported 2026-12-13)
 
