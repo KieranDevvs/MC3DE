@@ -940,7 +940,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       thumbnail index. So in a settled frame a 3-level texture draws its 16 × 16 thumbnail once L ≥ 4, i.e. x ≥ 24 m
       past the object's bounding sphere (2-level from 12 m, 1-level from 6 m), with no streaming involved. The thumbnails decode
       cleanly (city.md "+0x228 layout"; a grid of Atlanta's first 64 shows walls, signs and windows). They share the
-      exported level-0 images' row order (400 Atlanta textures against their level 0 box-filtered to 16 × 16: 388
+      exported level-0 images' row order (396 Atlanta textures with a thumbnail against their level 0 box-filtered to 16 × 16: 388
       closer unflipped, median mean difference 6 / 255 against 23 flipped). Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
       instance's textures to the thumbnails by that distance), and checking the result against PCSX2 where it can
       be reached.
