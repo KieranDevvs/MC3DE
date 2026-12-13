@@ -2202,7 +2202,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (audio sync: none, no shipped cutscene has an `AUDIOSTREAM` event, cutscenes.md "Audio"); ported: `mc3_assets::cutscene` parses every `cast.cs` / `events.cs`, `mc3::cutscene` plays the scene
       clock, events (startup, timed, the parked `ENDSCENE`, `GENERIC` strings) and the camera (cast.ian frames or the
       quantized ANI1 curves, nearest frame, placement), `--cutscene NAME --cutscene-at p,d`, and the race intro
-      (`--race`); actors' skeleton poses open; the camera's clip planes and FOV scale, GU-43)
+      (`--race`); actors' skeleton poses open (2026-12-13: the only animated scenes' one actor is the race starter
+      `DETstarter02_m` (`cast.cs`: `ref ENTITY DETstarter02_m`, `ANIM DETstarter02_m/DETstarter02_m`), and its 105
+      `cast.ian` values per frame match the riders' 105-channel layout, 3 root + 34 bones × 3 Euler, `PackClip.Pose`;
+      to do: find the starter's model and skeleton, and draw it once the engine has a skinned path, F-19); the camera's clip planes and FOV scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`
