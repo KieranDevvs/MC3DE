@@ -1368,6 +1368,8 @@ impl Car {
     /// Picks the body parts the car's `.carcfg` selects (`value(key)`, 0 without one): FUN_00302478 draws a part's node
     /// only when its index in every slot table on its path is the car's (customisation.md "Body parts").
     pub fn select_parts(&mut self, value: impl Fn(&str) -> i32) {
+        // The side exhaust also needs `UseSideExhaust` (FUN_002F94C8 tests car +0x11EC with +0x11E8).
+        let value = |k: &str| if k == "ExhaustSide" && value("UseSideExhaust") == 0 { -1 } else { value(k) };
         self.hidden = self.parts.iter().map(|p| hide_part(p, &value)).collect();
     }
 

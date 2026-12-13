@@ -269,6 +269,8 @@ public static class CarDefinition
         // The body variants (8 entries): FUN_002F94C8 sets car +0x24 (the parts draw's selected set) for
         // table[BodyIdx] and clears the rest, as for the other slots; FUN_00302478 leaves them out of its list.
         (0x2FB4, "BodyIdx", 1),
+        // The one-shot kits (FUN_002F94C8, car +0x11A4).
+        (0x3094, "OneShotKitIdx", 1),
     ];
 
     /// <summary>

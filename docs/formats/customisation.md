@@ -293,7 +293,7 @@ string names a part, so the choice is by index, not by name.
   (`extras.mc3.opaque`), which the carbon wing needed.
 - **Open:** the blowers (`BlowerIdx` − 1 over a table with an entry per LOD: index 1..5 lv0, 6..10 lv1, 11..15 lv2 on
   the Bel Air; the `mscp_*` engine kits), `BodyIdx` (the `vroot_body_*` chopped-top variants, not in the mask),
-  `OneShotKitIdx` (`oneshotkits`), the mudflaps, the pop-up headlights (`hl_rotate`), the louvers, and the
+  the mudflaps, the pop-up headlights (`hl_rotate`), the louvers, and the
   garage changing parts at runtime. Those files keep the old rule (drawn when stock by name; the export lists them
   as warnings, 257 files across the 94 cars).
 
@@ -305,6 +305,11 @@ string names a part, so the choice is by index, not by name.
   draw and the node drawn alone (FUN_003B1DF0), then set back. So a body variant masks like any part: ported as the
   `BodyIdx` slot (`CarDefinition.PartSlots`). Its LOD levels are separate files (GU-108). Checked: the Bel Air's
   `vp_belair_57_11` (a chopped top) against its stock config.
+
+- **One-shot kits and the side exhaust (ported 2026-12-13).** FUN_002F94C8 masks two more slots the same way: the
+  one-shot kits, table +0x3094 by car +0x11A4 (`OneShotKitIdx`), and the side exhaust (+0x2F54 by car +0x11E8,
+  `ExhaustSide`) only when car +0x11EC (`UseSideExhaust`) is set, else every side exhaust is hidden
+  (`Car::select_parts`).
 
 ## Switch shaders (the carbon hood and taillight casing; ported 2026-12-13)
 
