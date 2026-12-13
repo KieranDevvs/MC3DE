@@ -38,11 +38,14 @@ pub struct EngineSmoke {
     /// Effect +0x6C (starts at 3.0) and the spawn carry +0x64.
     pub timer: f32,
     pub carry: f32,
+    /// The engine fire's (+0x1C, library +0x4C = `engineFire`) RadiusBirth.x: FUN_002EFD98 reads that emitter's
+    /// params vt+0x38 for the smoke's count (0x2EFFE8).
+    pub fire_radius: f32,
 }
 
 impl EngineSmoke {
-    pub fn new(ptx: Ptx, positions: [Vec3; 2]) -> EngineSmoke {
-        EngineSmoke { emitter: Emitter::new(ptx, 512), positions, second: false, timer: 3.0, carry: 0.0 }
+    pub fn new(ptx: Ptx, fire_radius: f32, positions: [Vec3; 2]) -> EngineSmoke {
+        EngineSmoke { emitter: Emitter::new(ptx, 512), positions, second: false, timer: 3.0, carry: 0.0, fire_radius }
     }
 
     /// The bone the smoke spawns at (FUN_002EFD98 at 0x2F0484: +0x94 ≠ 0 → +0x3158, else +0x3154).
@@ -66,7 +69,7 @@ impl EngineSmoke {
         }
         if on {
             let step = body_velocity * dt;
-            let r = self.emitter.ptx.radius_birth.x.max(0.05);
+            let r = self.fire_radius.max(0.05);
             let f = (speed * dt / r).max(1.0);
             let mut n = f as i32;
             self.carry += f - n as f32;
@@ -326,6 +329,18 @@ mod tests {
         Tune::load(p).ok().map(|t| Ptx::from_tune(&t))
     }
 
+    /// FUN_002EFD98: the damaged engine's smoke count is speed · dt over the engine fire's RadiusBirth.x (0.18 on
+    /// the disc), not the smoke's own (0.09).
+    #[test]
+    fn engine_smoke_counts_by_the_fire_radius() {
+        let (Some(smoke), Some(fire)) = (ptx("enginesmoke.ptx"), ptx("enginefire.ptx")) else { return };
+        assert!((fire.radius_birth.x - 0.18).abs() < 1e-3 && (smoke.radius_birth.x - 0.09).abs() < 1e-3);
+        let mut e = EngineSmoke::new(smoke, fire.radius_birth.x, [Vec3::ZERO; 2]);
+        // 30 m/s for 1/60 s: 0.5 / 0.18 = 2.78 → 2 now, the 0.78 carried.
+        e.update(Mat4::IDENTITY, Vec3::ZERO, 30.0, 0.9, 1.0 / 60.0, &mut GameRand::new(1));
+        assert!((e.carry - (0.5 / fire.radius_birth.x - 2.0)).abs() < 1e-4, "{}", e.carry);
+    }
+
     #[test]
     fn exhaust_emitters_follow_the_traced_rules() {
         let (Some(s), Some(f), Some(n), Some(p)) = (ptx("exhaustsmoke.ptx"), ptx("exhaustbackfire.ptx"), ptx("exhaustnitro.ptx"), ptx("exhaustnitropuff.ptx")) else { return };
@@ -380,7 +395,7 @@ mod tests {
         assert!(fx.nitro.particles.iter().all(|q| q.velocity.z > 0.0));
         // FUN_002ED0B8: everything freed and the flags cleared; the smoke carry stays; one LCG draw picks the
         // engine-smoke bone (bit 0 clear → +0x3158).
-        fx.engine_smoke = Some(EngineSmoke::new(fx.smoke.ptx.clone(), [Vec3::X, Vec3::Y]));
+        fx.engine_smoke = Some(EngineSmoke::new(fx.smoke.ptx.clone(), fx.smoke.ptx.radius_birth.x, [Vec3::X, Vec3::Y]));
         fx.smoke_carry = 0.5;
         let mut probe = GameRand::new(7);
         let draw = probe.next();

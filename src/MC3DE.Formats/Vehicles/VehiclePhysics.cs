@@ -26,6 +26,10 @@ public static class VehiclePhysics
         ("MaxDamage", 0x0C, 1), ("MedDamage", 0x10, 1), ("ImpactThreshold", 0x14, 1), ("WipeoutThreshold", 0x18, 1),
         ("WeightxferThreshold", 0x1C, 1), ("ExplodeThreshold", 0x20, 1), ("JoltThreshold", 0x24, 1), ("FatalBlow", 0x28, 1),
         ("WipeoutDelay", 0x2C, 1), ("DamageOutDelay", 0x30, 1), ("ExplosionDelay", 0x34, 1), ("ExplodeImpulse", 0x3C, 1),
+        // The contact sparks (FUN_002D2CC8 → FUN_001D5410, particles.md "Car contact sparks"): field types 9 (vec4) /
+        // 8 (vec3) / 6 (float) in the registration.
+        ("SparkStartColor", 0x40, 4), ("SparkEndColor", 0x50, 4), ("SparkVelVar", 0x60, 3), ("RoofSparkVelVar", 0x6C, 3),
+        ("SparkLifeTime", 0x78, 1), ("SparkEmitMod", 0x7C, 1), ("SparkSize", 0x80, 1),
     ];
 
     private static readonly (string Name, int Offset, int Count)[] Driver =

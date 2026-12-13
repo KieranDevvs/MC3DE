@@ -296,6 +296,42 @@ pub struct CarPose {
     pub speed: f32,
 }
 
+/// One contact pair of a traffic car, as FUN_001D4628 reads it ([`TrafficBodies::spark_pairs`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SparkPair {
+    pub slot: usize,
+    pub points: Vec<Vec3>,
+    pub normal: Vec3,
+    pub v_self: Vec3,
+    pub v_other_point: Vec3,
+    pub v_other: Vec3,
+    pub has_other: bool,
+    pub up_y: f32,
+}
+
+/// FUN_001D4628(−100000, pair, …) from the traffic contact callback FUN_00227FC8 (0x2286EC, every pair but the
+/// trailer's hitch, which the port lacks): nothing when the first contact point is over 300 m from the eye
+/// (DAT_70000640); the roof sparks with the car's up row y below 0.3; the scrape sparks when the graph velocity
+/// (FUN_0022AAE0, less the other body's velocity when there is one) scrapes along the normal
+/// ([`crate::sparks::scraping`]). Constants [`crate::sparks::TRAFFIC_CONTACT`].
+pub fn contact_sparks(p: &SparkPair, graph_velocity: Vec3, eye: Vec3, rng: &mut crate::sound::GameRand) -> Vec<crate::sparks::Scatter> {
+    let Some(&first) = p.points.first() else { return Vec::new() };
+    if 300.0 < eye.distance(first) {
+        return Vec::new();
+    }
+    let rule = crate::sparks::TRAFFIC_CONTACT;
+    let dt = crate::carsim::wheel::DT;
+    let mut out = Vec::new();
+    if p.up_y < 0.3 {
+        out.extend(rule.roof(&p.points, p.v_self, dt));
+    }
+    let rel = if p.has_other { graph_velocity - p.v_other } else { graph_velocity };
+    if crate::sparks::scraping(rel, p.normal) {
+        out.extend(rule.scrape(&p.points, p.v_self, p.v_other_point, dt, rng));
+    }
+    out
+}
+
 /// What a physical car's tick reports back to the traffic (FUN_00226FD8).
 pub struct Report {
     pub slot: usize,
@@ -487,6 +523,51 @@ impl TrafficBodies {
         out
     }
 
+    /// FUN_001D4628's input for every contact pair of every car (after the solve, as [`Self::contacts`]): the slot, the
+    /// contact points on the car's side (contact +0x20, world), the contacts' normal (summed, normalised, pointing from
+    /// the car to the other), the car body's velocity at the first point (its vt+0x40) and the other body's there,
+    /// the other body's velocity (its entity +0x40; 0 without one) and the car matrix's up row y (+0x50).
+    pub fn spark_pairs(&self, world: &World) -> Vec<SparkPair> {
+        let mut out = Vec::new();
+        for (&slot, b) in &self.bodies {
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let up_y = (*body.rotation() * Vec3::Y).y;
+            for &col in body.colliders() {
+                for pair in world.physics.narrow_phase.contact_pairs_with(col) {
+                    if !pair.has_any_active_contact() {
+                        continue;
+                    }
+                    let first = pair.collider1 == col;
+                    let other = if first { pair.collider2 } else { pair.collider1 };
+                    let (Some(co), Some(oc)) = (world.physics.colliders.get(col), world.physics.colliders.get(other)) else { continue };
+                    let mut points = Vec::new();
+                    let mut normal = Vec3::ZERO;
+                    for m in pair.manifolds() {
+                        normal += if first { m.data.normal } else { -m.data.normal };
+                        for p in &m.points {
+                            points.push(co.position().transform_point(if first { p.local_p1 } else { p.local_p2 }));
+                        }
+                    }
+                    if points.is_empty() {
+                        continue;
+                    }
+                    let other_body = oc.parent();
+                    out.push(SparkPair {
+                        slot,
+                        normal: normal.normalize_or_zero(),
+                        v_self: world.point_velocity_before(b.handle, points[0]),
+                        v_other_point: other_body.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, points[0])),
+                        v_other: other_body.map_or(Vec3::ZERO, |h| world.linvel_before(h)),
+                        has_other: other_body.is_some(),
+                        up_y,
+                        points,
+                    });
+                }
+            }
+        }
+        out
+    }
+
     /// Makes the car in `slot` physical whatever the impulse (FUN_0021DC08 → FUN_00229C78, an Agro strike); false
     /// when it has no body or is physical already.
     pub fn force(&mut self, world: &mut World, car: &CarPose) -> bool {
@@ -584,6 +665,37 @@ fn apply_sleep(world: &mut World, h: RigidBodyHandle, held: &mut Option<Pose>, a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FUN_001D4628: out of range beyond 300 m; roof sparks only on a car lying over; scrape sparks from the graph
+    /// velocity against the other body's.
+    #[test]
+    fn traffic_contact_sparks() {
+        let pair = SparkPair {
+            slot: 0,
+            points: vec![Vec3::new(0.0, 0.5, 0.0)],
+            normal: Vec3::X,
+            v_self: Vec3::new(0.0, 0.0, 10.0),
+            v_other_point: Vec3::ZERO,
+            v_other: Vec3::ZERO,
+            has_other: false,
+            up_y: 1.0,
+        };
+        let mut rng = crate::sound::GameRand::new(9);
+        let along = Vec3::new(0.0, 0.0, 10.0);
+        let s = contact_sparks(&pair, along, Vec3::ZERO, &mut rng);
+        assert_eq!(s.len(), 1, "upright: only the scrape");
+        assert_eq!(s[0].count, 6);
+        assert!(contact_sparks(&pair, along, Vec3::new(400.0, 0.0, 0.0), &mut rng).is_empty());
+        assert!(contact_sparks(&pair, Vec3::new(10.0, 0.0, 0.0), Vec3::ZERO, &mut rng).is_empty(), "head on");
+        // Another body moving with the car: no relative speed, no scrape.
+        let with = SparkPair { has_other: true, v_other: along, ..pair.clone() };
+        assert!(contact_sparks(&with, along, Vec3::ZERO, &mut rng).is_empty());
+        // Lying over: the roof sparks too.
+        let over = SparkPair { up_y: 0.2, ..pair };
+        let s = contact_sparks(&over, along, Vec3::ZERO, &mut rng);
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].count, s[0].velocity), (10, Vec3::new(0.0, 3.0, 10.0)));
+    }
 
     fn civic() -> PoolPhysics {
         let load: f32 = 17583.236 / 4.0;

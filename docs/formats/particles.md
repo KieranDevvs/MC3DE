@@ -153,8 +153,14 @@ constructor (FUN_002ECDE8) does not write +0x94. The render reset runs from the 
 lost hookman car, race.md). Ported: `ExhaustFx::reset` (GU-132: the shared library emitters are per car in the
 port).
 
-The rest of FUN_002ED6C8 (FUN_002EF7C0 / FUN_002EEED0 when DAT_00614704 is set, FUN_002EE8B8, FUN_002EFD98,
-FUN_002F0880) is not traced. The effect is built (FUN_002ECDE8) by the car setup FUN_002F6BF8 (0x2F6DC4), whose callers are the player
+The rest of FUN_002ED6C8: with the particle library's frame flag (DAT_00614704 byte +0) FUN_002EF7C0 and FUN_002EEED0,
+then FUN_002EE8B8 (all three "Water" below), FUN_002EFD98 ("Damaged-engine smoke"), then +0x96 → +0x97 = 0xFF and,
+while +0x97 is set, FUN_002F0880(effect, car +0xA0, model +0x315C): the window glass of +0x28 (the library's +0x48)
+per window of the car's list (+0xC, 0x60-byte records, count +0x14) exactly as the traffic's (traffic.md, the count
+clamp(int(w · h · +0x97 / 255 · 0.8 · 46), 1, 50), at the window's world centre less one step of the body velocity,
+Velocity = (body velocity + (0, 1, 0)) turned into the window's frame), +0x97 then falling by 50 · 30 · dt (clamped
+0..255). No store in the exe sets +0x96 (the constructor 0x2ECFB8, the reset 0x2ED214 and this update 0x2ED784 all
+write 0; nothing else stores to +0x96 / +0x97 but 0x2F0BD4, the decay), so FUN_002F0880 never runs; not ported. The effect is built (FUN_002ECDE8) by the car setup FUN_002F6BF8 (0x2F6DC4), whose callers are the player
 setup (0x50C13C) and the AI racer setup (0x416838), and updated by each car's update FUN_002FC880 → FUN_002F8280: so the
 player, every local player and every AI racer / cop have one, traffic none. Ported (`build_exhaust`, `OpponentCar::exhaust`,
 each by its own carcfg); an AI car's flame trigger fires its vehAudio +0x16 (its backfire pop, audio.md). Every car-effect emitter uses `fx_carparticles_4x4` (4 × 4 tiles; FUN_002ED250 →
@@ -175,13 +181,29 @@ DAT_006162C0): +0x2C exhaust smoke, +0x30 backfire (library +0x58), +0x34 nitro,
 (library +0x4C), +0x20 engine smoke (+0x50), +0x24 engine sparks (+0x54), +0x28 (+0x48). Engine smoke: on while the
 damage object's +0x24 is above 0.6363636 × MaxDamage (the 0.8181818 branch only calls FUN_00263588, the
 "in fluid" getter car +0x0C & 1, and drops its result) and its +0x46 is clear; then the timer +0x6C (3.0 from DAT_006162C4) falls by dt, wraps from below −3.5 (DAT_006162C8) back
-to 3.0, and smoke only spawns while it is ≥ 0 (3 s on, 3.5 s off). Count per frame: f = max(speed·dt / max(the tune's
-RadiusBirth.x, 0.05), 1), ⌊f⌋ plus a carried fraction (+0x64); below 5, the tune's Life is scaled by (5 − f); the
+to 3.0, and smoke only spawns while it is ≥ 0 (3 s on, 3.5 s off). Count per frame: f = max(speed·dt / max(the engine fire's
+RadiusBirth.x, 0.05), 1) (effect +0x1C's params vt+0x38 at 0x2EFFE8: `engineFire`'s 0.18, not the smoke's 0.09),
+⌊f⌋ plus a carried fraction (+0x64); below 5, the tune's Life is scaled by (5 − f); the
 tune's Velocity gets the body velocity added; the particles spawn at the engine bone `engine_smk_<k>` (model table
 +0x3154 / +0x3158, `engine_smk_0` / `_1`, the second when effect byte +0x94 is non-zero (0x2F0484); −1 → car +0xC4
 + (0, 2, 0); every exported car has both bones), stepped back along the frame's motion.
-The fire / sparks branch (car +0x18 = 2, the wreck) also drives an engine light (library instance +0x160..+0x178).
-Ported: the smoke (`exhaust::EngineSmoke`, both bones, +0x94 set by the reset); not the fire, sparks or light.
+**Fire branch** (traced 2026-12-13): on when the `trythisathome` flag DAT_00619D64 is set (read for an offline local
+player (owner +0x5E clear) or the player numbered DAT_00619D5C +0x10; otherwise FUN_004BD938 on the player's
+record, DAT_00619B10 + 0x114 + 0x2C · index: online its byte +0x24, offline the flag again) and the
+car-sim's wheel count (+0x18) is 2: a two-wheeler. It forces the smoke on and, with FUN_002D1C28(owner +0xC, on)
+(the cheat's audio loop, audio.md), spawns the fire (+0x1C, `engineFire`): int(max(speed · dt · 15, 1)) plus the
+carry +0x68, its Life (+0x50) = (1 − clamp(speed · dt / 2, 0, 1)) · 0.5 + 0.039 for the frame, and one spark
+(+0x24, `engineSparks`) when speed · dt > 1; all three emitters' Velocity get the body velocity. Their point is the
+rider's (owner +0x20, FUN_002E9058: its +0xE0 frame) translation + 0.15 × its first row, less one step of the body
+velocity, when the rider's +0xD8 is set, else the origin. The smoke emitter's light (params +0x160 position = that
+point + one step + (0, 0.43, 0), +0x16C colour (c, 0.398 c, 0.211 c) with c = 1 − clamp((⌊f⌋ − 1) / 4, 0, 1) while
+the fire is on, else 0, +0x178 = 0.75; the library writes (1, 0.399, 0.212) at FUN_002ED250) is therefore dark for
+every car. Bikes are not run in the port (V-09), so the branch has nothing to drive. The library's names
+(FUN_002ED250): +0x14 `waterTrail`, +0x18 `rainParticle` (class FUN_001F0C08), +0x1C `mistParticle`, +0x20
+`shallowWaterParticle`, +0x24 `deepWaterParticle`, +0x28 `engineSmoke`, +0x2C `engineFire`, +0x30 `engineSparks`,
++0x34..+0x40 the exhaust's four; instances +0x48 (of DAT_006145F8 +4 → +0x10, 0x60), +0x4C fire (0x20), +0x50 smoke
+(vtable 0x624078, 0x60), +0x54 sparks (0x20), +0x58 backfire (0x40).
+Ported: the smoke (`exhaust::EngineSmoke`, both bones, +0x94 set by the reset, the count by the fire's radius).
 
 ## Particle library (DAT_00614704; traced 2026-12-13)
 
@@ -212,8 +234,10 @@ glass on a normal-blend layer.
 
 ## Water (car effect +0x95; traced 2026-12-13, not ported)
 
-The effect's water parts run only with +0x95 set (FUN_002ECDE8's fourth argument, from the car setup's t2 at
-0x2F6DBC; not traced further), which also builds the wakes +4 / +8 (two 0x1F0-byte FUN_001DA1E8(library +0x14)
+The effect's water parts run only with +0x95 set (FUN_002ECDE8's fourth argument: the car setup FUN_002F6BF8's
+seventh, t2 → s0, passed at 0x2F6DBC). The AI racer set-up (0x41683C) passes 0; the player set-up (0x50C140) passes 1
+when FUN_004B7248() equals the player's index (+0x5D) or the game is offline (FUN_004B7218() = 0): so every local
+player's car offline, which also builds the wakes +4 / +8 (two 0x1F0-byte FUN_001DA1E8(library +0x14)
 objects) and the emitters +0x18 (library +0x18, 0x80), +0x0C (+0x20, 0x100) and +0x10 (+0x24, 0x80); +0x14
 (+0x1C, 0x80) is built always. FUN_002EE800 then fills 128 (x, y) pairs at the +0x18 params +0x160: x = 0.86 i/128,
 y = 0.6 (5 (t³ − 2t² + t) − 5 (t³ − t²)), t = i / 128.
@@ -350,10 +374,54 @@ between a frame's update and its draw is dropped). Record k (f = k / count) as F
 velocity · f · s, with velocity + (2r − 1) · spread (draws x, y, z), +0x00 = 1 and the screen cache +0x28..+0x30
 left. Callers: the R* logo's collection FUN_00397D58 (life 2, floor = the logo matrix's translation y (vt+0x24 →
 +0x28), size 0.25, 500, from the translation (+0x24), velocity (0, 5, 0), spread (15, 2, 15), colours (0.8, 0.8,
-1, 1) → (0.8, 0.5, 0.5, 0); then its sound, race.md); the car damage contact (0x2D3788 / 0x2D3B28, damage.md), the
-Shield's deflection (0x2F4060 / 0x2F5724, abilities.md), 0x2F17EC, the explosions (0x1C1AAC / 0x1C1C1C),
-0x1D4B94 / 0x1D4E68 and the props' fragments (0x389310, city.md), not yet read. Ported: `Sparks::scatter` with the
-flag (`Sparks::updated`), emitted for the R* logo where the race props report it (GU-132).
+1, 1) → (0.8, 0.5, 0.5, 0); then its sound, race.md); the contact sparks below (the car's contact callback
+0x2D3788 / 0x2D3B28, the traffic's FUN_001D4628 0x1D4B94 / 0x1D4E68); the Shield's per-frame glow FUN_002F3E80
+(0x2F4060: life 3, floor −100000, size 0.25, 100 sparks at the damage object's contact point +0x38.. through the car
+matrix, moving at (0, 5, 0) (the body velocity × 0), spread (5, 5, 5), (0.2, 0.2, 1, 1) → (0.2, 0.2, 1, 0), when
+min(damage +0x34 / 10000, 1) ≥ 0.9) and its deflection rings' draw FUN_002F50B8 (0x2F5724: each live ring of the 8
+draws a lightning bolt FUN_001D2CD8, and a deflection's (+0xE0 set) at age fraction t also throws int(15 k²) sparks,
+k = clamp(0.5 − t, 0, 1), life 1, floor −100000, size 0.25), abilities.md;
+the powerup shot's draw FUN_002F1868 → FUN_002F1360 (0x2F17EC: with the target not in Shield (holder +0x80 type ≠ 6),
+int((1 − 5 t) · 50 · 30 · dt) sparks, life 1, floor −10000, size 0.25, at the shot's end, moving at the target's
+velocity + 7 up, spread (7, 5, 7), the bolt's colours); the explosion's FUN_001C1938 (0x1C1AAC / 0x1C1C1C: while
+its +0x44 is below 0.5, two calls of int(dt · 1500) sparks of life 2 + rand, floor −1000, size = its +0x38, at its
++0x24 + (0, 3 · +0x44, 0), moving at (0, 20, 0) with spread (30, 20, 30), the second call both × +0x38, white (1, 1,
+1, 1) → (1, 1, 1, 0), each with 64 body chunks FUN_001BF9F8(3, 0, 0, …, mask 7)); and the props' fragments (FUN_00388FB0
+0x389310, city.md "Prop effects"). Ported: `Sparks::scatter` with the flag (`Sparks::updated`), emitted for the R*
+logo where the race props report it (GU-132) and for the contact sparks. The Shield's, the shot's and the explosion's
+owners are not ported (their draws and the explosion pool: G-10, F-17), nor are the props' effects objects (W-04).
+
+## Contact sparks (FUN_002D2CC8 / FUN_001D4628; traced and ported 2026-12-13)
+
+Two contact callbacks scatter sparks (FUN_001D5410) at each contact point of a pair (contact +0x20, stride 0x80; the
+count split by integer division over the pair's contacts, *n*), with v the own body's velocity at the first
+contact's own point (its vt+0x40) and v′ the other body's there (0 without one):
+
+- **Roof sparks**: min(int |v|, 25) / n per point, floor = point y − 2 v.y · dt (dt = DAT_00618E20), moving at v +
+  (0, 3, 0).
+- **Scrape sparks**, when the relative velocity scrapes (over 5 m/s, its cosine with the contacts' summed normal
+  inside ±0.6, ±0.7 for a normal with y > 0.5): one LCG draw (a multiple of 10 doubles the spread), then min(int(|
+  |v|² − |v′|² | · k / 100), 50) / n per point from point − 2 · 0.8 v · dt, moving at 0.8 v.
+
+The car's (FUN_002D2CC8, every racer; 0x2D35D4..0x2D3B28) come before the `ontheroad` return and only above 30 N·s
+(|summed impulse|); the callback's head returns once the damage +0x24 reaches MaxDamage. The roof sparks need the car
+matrix's up row y below 0.1. The relative velocity is the two bodies' entity +0x40 velocities. The vehDamage tune
+(registration 0x2D4FA8) gives SparkStartColor +0x40 / SparkEndColor +0x50 (colours A / B), SparkVelVar +0x60 (the
+scrape spread), RoofSparkVelVar +0x6C (the roof spread), SparkLifeTime +0x78, SparkEmitMod +0x7C (k), SparkSize +0x80
+(and BottomOutCap +0x84, an int no reader of this path uses); every car has (0.8, 0.7, 0.5, 1) → (0.8, 0.7, 0.5, 0),
+(1, 6, 1), (2, 0, 2), 1, 1, 0.205. The scrape floor is the first wheel of the car's list (+0x1C) on the ground
+(+0x171): its centre's y (+0xE8), else −100000; the roof floor as above. A contact is skipped while the holder's shot
+(owner +0x44, FUN_002DB480: +0x78 → its type) is a Shield (6), which the shipped tune never fires as a shot (`Shootable
+0`).
+
+The traffic's (FUN_001D4628(−100000, pair, …), the end of FUN_00227FC8 at 0x2286EC, for every pair but the one
+with the car's trailer hitch +0xF8 → +0xC0): nothing when the first contact's point is over 300 m from the eye
+(DAT_70000640); the roof sparks when the car matrix's up row y (+0x50) is below 0.3; the relative velocity is the
+graph velocity (FUN_0022AAE0) less the other body's; constants life 1, size 0.2, (0.8, 0.7, 0.5, 1) → (0.8, 0.7, 0.5,
+0), roof spread (2, 2, 2), scrape spread (1, 6, 1), k = 6, scrape floor −100000.
+
+Ported: `sparks::ContactRule` (`roof`, `scrape`, `scraping`, `TRAFFIC_CONTACT`), `Car::collide` (the racers'),
+`traffic_body::contact_sparks` with `TrafficBodies::spark_pairs` (GU-132).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
@@ -507,7 +575,10 @@ city's shared particle sheet `<c>_shared_particle` (sd / atlanta / detroit / tok
 0x3927A0), cut into 32 × 32-pixel tiles. The name `ptx_wheel` (0x63E58B, FUN_001F5E50) is only the fallback when no
 texture is passed (it is not on the disc and would resolve to the renderer's fallback DAT_006F4864, FUN_00529118:
 8 × 8 texels of (255, 255, 255, 0x80)). The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex`
-−1 / −1 and `ptxthreshold` 0.25 / 0.5. Ported (`wheel_fx.rs`; GU-53 for the sprite shape, rotation as rotation /
+−1 / −1 and `ptxthreshold` 0.25 / 0.5. The AI racer set-up builds one per racer the same way (0x416AA4, same
+sheet). The owner's re-apply FUN_002C2FF0 resets it (owner +0x40 vt+0x18 FUN_001F5E10 at 0x2C3108, after FUN_0059AE78,
+the render object's and the audio's resets and the skid trails'), run for the lost hookman car.
+Ported (`wheel_fx.rs`, one per racer: `OpponentCar::wheel_fx`, reset in `Outcome::Lost`; GU-53 for the sprite shape, rotation as rotation /
 256 of a turn).
 
 **Draw** (FUN_00451E50): skipped when the system has a culling sphere (centre +0x40, radius +0x3C > 0.0001) that

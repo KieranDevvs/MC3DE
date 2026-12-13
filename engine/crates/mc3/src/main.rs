@@ -1159,8 +1159,9 @@ fn build_exhaust(scene: &Scene, cfg: Option<&Tune>, tune_dir: &std::path::Path, 
     // both, so the table's −1 fallback, car +0xC4 + (0, 2, 0), is not reached).
     let bone = |name: &str| scene.exhaust.iter().find(|(n, _)| n == name).map(|(_, m)| Vec3::new(m[9], m[10], m[11]));
     if let Some(first) = bone("engine_smk_0") {
-        if let Ok(t) = Tune::load(tune_dir.join("vehicle").join("enginesmoke.ptx")) {
-            fx.engine_smoke = Some(exhaust::EngineSmoke::new(particles::Ptx::from_tune(&t), [first, bone("engine_smk_1").unwrap_or(first)]));
+        // The smoke's count divides by the engine fire's RadiusBirth.x (FUN_002EFD98 reads effect +0x1C's params).
+        if let (Ok(t), Ok(fire)) = (Tune::load(tune_dir.join("vehicle").join("enginesmoke.ptx")), ptx("enginefire.ptx")) {
+            fx.engine_smoke = Some(exhaust::EngineSmoke::new(particles::Ptx::from_tune(&t), fire.radius_birth.x, [first, bone("engine_smk_1").unwrap_or(first)]));
         }
     }
     // The nitrous colour (0x2C70EC..0x2C7164 → car +0x304 +0x1340): `NitrousColor` −1 / 255 → the colour wheel at
@@ -3274,7 +3275,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust, car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust, wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -3325,7 +3326,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -5393,6 +5394,11 @@ impl Game {
                 fx.update(&sim.wheels, dt, self.particle_flag.set, &mut self.debris_rand);
             }
         }
+        for o in &mut self.opponents {
+            if let (Some(fx), Some(sim)) = (&mut o.wheel_fx, &o.car.sim) {
+                fx.update(&sim.wheels, dt, self.particle_flag.set, &mut self.debris_rand);
+            }
+        }
         // The exhaust effect (FUN_002ED6C8 per frame): the nitro's calls on it (FUN_002ED7D0 / 7F0 / 800: +0x92 the
         // flame, +0x91 the puff) are applied before its frame.
         for o in &mut self.opponents {
@@ -6036,6 +6042,8 @@ impl Game {
             d.update(dt, player, &cars, |c, r| vp.is_none_or(|m| sphere_in_frustum(&m, c, r)) && !occ.occluded(c, r), &mut self.debris_rand);
         }
         lap(0, &mut self.profile);
+        // The eye (DAT_70000640) for the traffic contact sparks' range test (FUN_001D4628).
+        let eye = self.camera_matrices(1.0).2;
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         // The fixed-step physics (E-04) takes the step before the 1/65535 quantisation, so a 60 Hz frame (1092/65535 s
         // quantised, a hair under the step) still gives one physics step.
@@ -6832,6 +6840,12 @@ impl Game {
                         self.traffic_hits.push((slot, j));
                     }
                 }
+                // The contact sparks (FUN_001D4628 at the callback's end, 0x2286EC).
+                for p in b.spark_pairs(world) {
+                    let Some(v) = t.graph_velocity(p.slot) else { continue };
+                    let calls = traffic_body::contact_sparks(&p, v, eye, &mut sound::GameRand::shared());
+                    self.sparks.scatter_all(&mut sound::GameRand::shared(), &calls, 1.0 / 60.0);
+                }
                 b.hold(world);
                 for r in b.reports(world) {
                     if t.physical_tick(&r, PHYSICS_DT) {
@@ -6901,16 +6915,20 @@ impl Game {
             // The racers' cars for the wipeout branch (archetype type flags 8: the player's set-up 0x50C06C; 4: the
             // vehicle record set-up 0x416798 that builds every opponent here).
             let racers: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect();
-            for (o, v) in self.opponents.iter_mut().zip(opp_before) {
+            // The holders' shot types (FUN_002DB480 on owner +0x44; racer 0 the player).
+            let shot = |i: usize| self.holders.get(i).map_or(pickups::NONE, |h| h.shot_kind());
+            for (k, (o, v)) in self.opponents.iter_mut().zip(opp_before).enumerate() {
                 let hits = o.car.impacts(world, v);
                 o.impacts.extend(hits);
                 // Every racer's contact callback runs FUN_002D2CC8 (the AI's damage class 0x631658 through
                 // FUN_0041C420): its damage response and zones, as the player's (M-01).
                 {
-                    o.car.collide(world, v, &racers, o.local.is_some());
+                    o.car.collide(world, v, &racers, o.local.is_some(), shot(k + 1));
                 }
+                self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut o.car.sparks), 1.0 / 60.0);
             }
-            car.collide(world, v_before, &racers, true);
+            car.collide(world, v_before, &racers, true, shot(0));
+            self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut car.sparks), 1.0 / 60.0);
             // The jolt (FUN_002D2CC8 0x2D3134..): every racer's contact with a player's car shakes that player's camera.
             let players: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis)).collect();
             let mut jolts = car.jolts(world, &players);
@@ -8020,7 +8038,15 @@ impl Game {
         if let (Some(fx), Some(layer)) = (&self.wheel_fx, self.wheel_fx_layer) {
             let inv = view.inverse();
             let sheet = self.debris_texture.as_ref().map_or((256, 256), |(w, h, _)| (*w, *h));
-            renderer.set_dynamic_triangles(device, layer, &fx.triangles(inv.x_axis.truncate(), inv.y_axis.truncate(), sheet));
+            let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+            let mut tris = fx.triangles(right, up, sheet);
+            // The racers' own systems (each owner draws its +0x40), after the player's.
+            for o in &self.opponents {
+                if let Some(w) = &o.wheel_fx {
+                    tris.extend(w.triangles(right, up, sheet));
+                }
+            }
+            renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The slipstream trails (FUN_00566EC8 from the car draw): the local player's car's, and the one of the car the
         // player drafts (its +0x44 the player and the player's +0x48 that car).
@@ -11440,6 +11466,11 @@ impl App {
                 // reset FUN_002ED0B8 (car +0x214).
                 if let Some(fx) = &mut self.game.opponents[i].exhaust {
                     fx.reset(&mut sound::GameRand::shared());
+                }
+                // Then (FUN_002C2FF0 at 0x2C3108, after the audio's and the skid trails' resets): owner +0x40 vt+0x18,
+                // the tyre surface particles' reset FUN_001F5E10.
+                if let Some(w) = &mut self.game.opponents[i].wheel_fx {
+                    w.reset();
                 }
                 self.game.hookmen.latch = true;
                 // FUN_00281578: the map waypoint DAT_00615C1C = −1 (the port has none) and the race start block
@@ -15643,6 +15674,8 @@ struct OpponentCar {
     audio_levels: engine_sound::AudioLevels,
     /// Its exhaust effect (car +0x214, FUN_002ECDE8 from the car setup FUN_002F6BF8).
     exhaust: Option<exhaust::ExhaustFx>,
+    /// Its tyre surface particles (owner +0x40, built by the AI set-up at 0x416AA4 and the player set-up at 0x50C8CC).
+    wheel_fx: Option<wheel_fx::WheelFx>,
     car: Car,
     /// The racer's start time +0x7C (the record's `UseEarlyStart`; cop records keep 0).
     start_time: f32,

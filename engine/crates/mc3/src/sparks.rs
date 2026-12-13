@@ -52,6 +52,121 @@ impl Default for Sparks {
     }
 }
 
+/// One FUN_001D5410 call's arguments (life, floor, size, count, from, velocity, spread, colour A, colour B).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scatter {
+    pub life: f32,
+    pub floor: f32,
+    pub size: f32,
+    pub count: usize,
+    pub from: Vec3,
+    pub velocity: Vec3,
+    pub spread: Vec3,
+    pub a: [f32; 4],
+    pub b: [f32; 4],
+}
+
+/// The contact sparks of a contact pair (particles.md "Contact sparks"): the car's contact callback FUN_002D2CC8
+/// (0x2D3788 / 0x2D3B28, from its vehDamage tune) and the traffic contact callback's FUN_001D4628 (0x1D4B94 /
+/// 0x1D4E68, constants). Both emit per contact point (count split by integer division over the pair's contacts).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContactRule {
+    pub life: f32,
+    pub size: f32,
+    pub a: [f32; 4],
+    pub b: [f32; 4],
+    /// The roof sparks' spread.
+    pub roof_spread: Vec3,
+    /// The scrape sparks' spread (doubled one time in ten), count scale (per 100 of |Δ(v²)|) and floor.
+    pub scrape_spread: Vec3,
+    pub scrape_mod: f32,
+    pub scrape_floor: f32,
+}
+
+/// FUN_001D4628's constants: life 1, size 0.2, (0.8, 0.7, 0.5, 1) → (0.8, 0.7, 0.5, 0), roof spread (2, 2, 2), scrape
+/// spread (1, 6, 1) and scale 6, its floor the caller's −100000 (FUN_00227FC8 at 0x2286D8).
+pub const TRAFFIC_CONTACT: ContactRule = ContactRule {
+    life: 1.0,
+    size: 0.2,
+    a: [0.8, 0.7, 0.5, 1.0],
+    b: [0.8, 0.7, 0.5, 0.0],
+    roof_spread: Vec3::splat(2.0),
+    scrape_spread: Vec3::new(1.0, 6.0, 1.0),
+    scrape_mod: 6.0,
+    scrape_floor: -100000.0,
+};
+
+impl ContactRule {
+    /// FUN_002D2CC8's: the car's vehDamage SparkLifeTime (+0x78), SparkSize (+0x80), SparkStartColor / SparkEndColor
+    /// (+0x40 / +0x50), RoofSparkVelVar (+0x6C), SparkVelVar (+0x60) and SparkEmitMod (+0x7C); the scrape floor is
+    /// the first wheel (car +0x1C list) on the ground's centre y (+0xE8), else −100000.
+    pub fn car(t: &crate::carsim::tune::DamageTune, scrape_floor: f32) -> ContactRule {
+        ContactRule {
+            life: t.spark_life_time,
+            size: t.spark_size,
+            a: t.spark_start_color,
+            b: t.spark_end_color,
+            roof_spread: Vec3::from(t.roof_spark_vel_var),
+            scrape_spread: Vec3::from(t.spark_vel_var),
+            scrape_mod: t.spark_emit_mod,
+            scrape_floor,
+        }
+    }
+
+    /// The roof sparks (a car lying over, up row y below 0.1 for a racer, 0.3 for traffic): at each contact point p,
+    /// min(int |v|, 25) / n sparks with the floor p.y − 2 v.y · `dt`, moving at v + (0, 3, 0); v is the car's velocity
+    /// at the first contact's point (its body vt+0x40).
+    pub fn roof(&self, points: &[Vec3], v: Vec3, dt: f32) -> Vec<Scatter> {
+        let n = points.len().max(1);
+        let count = (v.length() as i32).min(25) as usize / n;
+        points
+            .iter()
+            .filter(|_| 0 < count)
+            .map(|&p| Scatter {
+                life: self.life,
+                floor: p.y - (v.y * dt + v.y * dt),
+                size: self.size,
+                count,
+                from: p,
+                velocity: v + Vec3::new(0.0, 3.0, 0.0),
+                spread: self.roof_spread,
+                a: self.a,
+                b: self.b,
+            })
+            .collect()
+    }
+
+    /// The scrape sparks: one LCG draw (a multiple of 10 doubles the spread), then at each contact point p,
+    /// min(int(|(|v|² − |v_other|²)| · mod / 100), 50) / n sparks from p − 2 · 0.8 v · `dt`, moving at 0.8 v; v and
+    /// v_other are the two bodies' velocities at the first contact's point (0 without another body).
+    pub fn scrape(&self, points: &[Vec3], v: Vec3, v_other: Vec3, dt: f32, rng: &mut GameRand) -> Vec<Scatter> {
+        let d = (v.length_squared() - v_other.length_squared()).abs();
+        let double = rng.next() % 10 == 0;
+        let v = v * 0.8;
+        let spread = if double { self.scrape_spread * 2.0 } else { self.scrape_spread };
+        let n = points.len().max(1);
+        let count = (((d * self.scrape_mod) / 100.0) as i32).min(50) as usize / n;
+        let step = v * dt;
+        points
+            .iter()
+            .filter(|_| 0 < count)
+            .map(|&p| Scatter { life: self.life, floor: self.scrape_floor, size: self.size, count, from: p - (step + step), velocity: v, spread, a: self.a, b: self.b })
+            .collect()
+    }
+}
+
+/// The scrape test of the contact callbacks (FUN_002D2CC8 0x2D3884.., FUN_001D4628 0x1D4BC4..): the relative velocity
+/// `rel` above 5 m/s and its cosine with the contact normal `n` inside ±0.6 (±0.7 when n.y > 0.5).
+pub fn scraping(rel: Vec3, n: Vec3) -> bool {
+    let s = rel.length();
+    if s <= 5.0 {
+        return false;
+    }
+    let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
+    let c = rel.dot(n) / s;
+    c < thr && -thr < c
+}
+
 fn pack(c: [f32; 4]) -> u32 {
     let b = |x: f32| ((x * 255.0) as i32 as u32) & 0xFF;
     b(c[0]) | b(c[1]) << 8 | b(c[2]) << 16 | ((c[3] * 255.0) as i32 as u32) << 24
@@ -107,6 +222,13 @@ impl Sparks {
                 colour_b: pack(b),
             };
             self.next = (self.next + 1) % RING;
+        }
+    }
+
+    /// [`Self::scatter`] for each call in turn.
+    pub fn scatter_all(&mut self, rng: &mut GameRand, calls: &[Scatter], step: f32) {
+        for c in calls {
+            self.scatter(rng, c.life, c.floor, c.size, c.count, c.from, c.velocity, c.spread, c.a, c.b, step);
         }
     }
 
@@ -261,6 +383,71 @@ mod tests {
         s.sprites(&list, Mat4::IDENTITY, false);
         s.scatter(&mut rng, 2.0, 1.0, 0.25, 4, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, [1.0; 4], [1.0; 4], step);
         assert_eq!(s.next, 8);
+    }
+
+    /// FUN_002D2CC8 / FUN_001D4628: the roof sparks split min(int |v|, 25) over the contacts; the scrape's count is
+    /// |Δ(v²)| · mod / 100 (at most 50), from one 0.8 v step back twice.
+    #[test]
+    fn contact_sparks_split_over_the_contacts() {
+        let points = [Vec3::new(0.0, 1.0, 0.0), Vec3::new(1.0, 1.0, 0.0)];
+        let dt = 1.0 / 60.0;
+        let roof = TRAFFIC_CONTACT.roof(&points, Vec3::new(0.0, -6.0, 40.0), dt);
+        assert_eq!(roof.len(), 2);
+        assert_eq!(roof[1].count, 12, "min(40, 25) / 2");
+        assert!((roof[0].floor - (1.0 + 12.0 * dt)).abs() < 1e-6);
+        assert_eq!(roof[0].velocity, Vec3::new(0.0, -3.0, 40.0));
+        assert_eq!(roof[0].spread, Vec3::splat(2.0));
+        // One contact at 3 m/s: 3 sparks; none below 1 m/s.
+        assert_eq!(TRAFFIC_CONTACT.roof(&points[..1], Vec3::new(3.0, 0.0, 0.0), dt)[0].count, 3);
+        assert!(TRAFFIC_CONTACT.roof(&points, Vec3::new(1.5, 0.0, 0.0), dt).is_empty(), "1 / 2 = 0");
+        // Scrape at 10 m/s against a still wall: |Δ(v²)| = 100, × 6 / 100 = 6, 3 per contact.
+        let mut rng = GameRand::new(5);
+        let mut probe = GameRand::new(5);
+        let doubled = probe.next() % 10 == 0;
+        let s = TRAFFIC_CONTACT.scrape(&points, Vec3::new(10.0, 0.0, 0.0), Vec3::ZERO, dt, &mut rng);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].count, 3);
+        assert_eq!(s[0].velocity, Vec3::new(8.0, 0.0, 0.0));
+        assert!((s[0].from.x - (0.0 - 2.0 * 8.0 * dt)).abs() < 1e-6);
+        assert_eq!(s[0].floor, -100000.0);
+        assert_eq!(s[0].spread, if doubled { Vec3::new(2.0, 12.0, 2.0) } else { Vec3::new(1.0, 6.0, 1.0) });
+        // Capped at 50.
+        let fast = TRAFFIC_CONTACT.scrape(&points[..1], Vec3::new(100.0, 0.0, 0.0), Vec3::ZERO, dt, &mut rng);
+        assert_eq!(fast[0].count, 50);
+    }
+
+    /// A car's rule is its vehDamage tune's sparks (every car: (0.8, 0.7, 0.5, 1) → (0.8, 0.7, 0.5, 0), spread
+    /// (1, 6, 1), roof (2, 0, 2), life 1, mod 1, size 0.205).
+    #[test]
+    fn a_car_rule_is_its_tune() {
+        let t = crate::carsim::tune::DamageTune {
+            spark_start_color: [0.8, 0.7, 0.5, 1.0],
+            spark_end_color: [0.8, 0.7, 0.5, 0.0],
+            spark_vel_var: [1.0, 6.0, 1.0],
+            roof_spark_vel_var: [2.0, 0.0, 2.0],
+            spark_life_time: 1.0,
+            spark_emit_mod: 1.0,
+            spark_size: 0.205,
+            ..Default::default()
+        };
+        let r = ContactRule::car(&t, 0.3);
+        assert_eq!((r.roof_spread, r.scrape_spread, r.scrape_mod, r.scrape_floor, r.size), (Vec3::new(2.0, 0.0, 2.0), Vec3::new(1.0, 6.0, 1.0), 1.0, 0.3, 0.205));
+        let s = r.scrape(&[Vec3::ZERO], Vec3::new(30.0, 0.0, 0.0), Vec3::ZERO, 1.0 / 60.0, &mut GameRand::new(1));
+        assert_eq!(s[0].count, 9, "900 × 1 / 100");
+    }
+
+    /// The scrape test: over 5 m/s and within ±0.6 of the normal (±0.7 for an upward normal).
+    #[test]
+    fn scraping_needs_speed_along_the_surface() {
+        let wall = Vec3::X;
+        assert!(scraping(Vec3::new(0.0, 0.0, 10.0), wall));
+        assert!(!scraping(Vec3::new(10.0, 0.0, 0.0), wall), "head on");
+        assert!(!scraping(Vec3::new(0.0, 0.0, 5.0), wall), "too slow");
+        let c = 0.65f32;
+        let v = Vec3::new(c, 0.0, (1.0 - c * c).sqrt()) * 10.0;
+        assert!(!scraping(v, wall));
+        let up = Vec3::new(0.0, 1.0, 0.0);
+        assert!(scraping(Vec3::new(0.0, c, (1.0 - c * c).sqrt()) * 10.0, up));
     }
 
     #[test]

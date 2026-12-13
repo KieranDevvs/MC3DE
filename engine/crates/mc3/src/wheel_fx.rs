@@ -28,11 +28,16 @@ impl WheelFx {
         WheelFx { rules, system: BirthSystem::new(128), carry: [0.0; 2] }
     }
 
+    /// Another owner's system with the same rules (the AI set-up 0x416AA4 builds one per racer, as the player set-up
+    /// 0x50C8CC, both on the same sheet).
+    pub fn fresh(&self) -> WheelFx {
+        WheelFx { rules: self.rules.clone(), system: BirthSystem::new(128), carry: [0.0; 2] }
+    }
+
     /// Vt+0x18 FUN_001F5E10 (the owner reset FUN_0059AE78 on owner +0x40): the carries +0x8C / +0x90 zeroed and
     /// FUN_00451498 on the system (+8): no live particles, the clock +0x50 = 0, the matrix +0x38 = none and the draw
-    /// countdown +0x4C = 30 (the port keeps neither of the last two). The port's only system is the player's, whose
-    /// owner reset has no caller in the port yet (GU-132).
-    #[allow(dead_code)] // the owner reset FUN_0059AE78 runs for the player's car through no ported path
+    /// countdown +0x4C = 30 (the port keeps neither of the last two). The owner's re-apply FUN_002C2FF0 calls it
+    /// (0x2C3108, after FUN_0059AE78 and the render object's reset), run for the lost hookman car.
     pub fn reset(&mut self) {
         self.carry = [0.0; 2];
         self.system.particles.clear();
@@ -158,5 +163,10 @@ mod tests {
         fx.system.time = 3.0;
         fx.reset();
         assert!(fx.system.particles.is_empty() && fx.carry == [0.0; 2] && fx.system.time == 0.0);
+        // A racer's own system: the same rules, nothing alive.
+        fx.update(std::slice::from_ref(&w), 1.0 / 60.0, true, &mut rand);
+        let other = fx.fresh();
+        assert_eq!(other.rules, fx.rules);
+        assert!(other.system.particles.is_empty() && other.carry == [0.0; 2]);
     }
 }

@@ -404,6 +404,8 @@ pub struct Car {
     /// Pad vibration effects this car's events asked for since the last take (bit = `rumble` effect id): the pad
     /// branch of the force-feedback calls in the damage response, the wreck and the boosts (rumble.rs).
     pub rumble: u16,
+    /// The contact callback's sparks since the last take (FUN_002D2CC8 → FUN_001D5410; [`Car::collide`]).
+    pub sparks: Vec<crate::sparks::Scatter>,
     /// A camera shake the slipstream fire asked for (duration, scale), taken by the camera update.
     pub shake: Option<(f32, f32)>,
 }
@@ -735,7 +737,8 @@ impl Car {
                 hyd_held: false,
                 boost_fired: None,
                 locks: 0,
-            rumble: 0,
+                rumble: 0,
+                sparks: Vec::new(),
                 shake: None,
                 zones: None,
                 vinyl: None,
@@ -821,6 +824,7 @@ impl Car {
             boost_fired: None,
             locks: 0,
             rumble: 0,
+            sparks: Vec::new(),
             shake: None,
         })
     }
@@ -1893,10 +1897,11 @@ impl Car {
     /// s_other²| / 10000 of the contact point speeds in the scrape case (relative speed > 5 m/s and |cos(v_rel, n)|
     /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8). `racers` are the
     /// racers' chassis (archetype type flags 8 / 4), for the wipeout branch. Only local players' cars call this (owner
-    /// +0x5E clear).
+    /// +0x5E clear). The pair's contact sparks go to [`Self::sparks`]; `shot_kind` is the holder's shot type
+    /// (FUN_002DB480: `pickups::NONE` without one).
     ///
     /// [`Health::respond`]: crate::carsim::damage::Health::respond
-    pub fn collide(&mut self, world: &World, v_car: Vec3, racers: &[RigidBodyHandle], player: bool) {
+    pub fn collide(&mut self, world: &World, v_car: Vec3, racers: &[RigidBodyHandle], player: bool, shot_kind: u32) {
         let two_wheeler = self.wheels.len() == 2;
         let mut wiped = None;
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
@@ -1942,6 +1947,29 @@ impl Car {
                         // The scrape branch's pad call (the vt+0x24 call at 0x2D3C94, offline and for a local car, without a force
                         // feedback wheel): effect 2.
                         self.rumble |= 1 << crate::rumble::SCRAPE;
+                    }
+                }
+                // The contact sparks (0x2D35D4..0x2D3B28), above 30 N·s, before the `ontheroad` return; none once the
+                // damage is at MaxDamage (the callback's head returns). The roof sparks with the car lying over (up
+                // row y below 0.1), then the scrape's (its LCG draw made whatever the holder); none while the
+                // holder's shot (FUN_002DB480, owner +0x44) is a Shield.
+                if 30.0 < f && health.damage < health.tune.max_damage {
+                    let world_points: Vec<Vec3> = points.iter().map(|&p| pose.transform_point(p)).collect();
+                    let v_self = world.point_velocity_before(self.chassis, world_points[0]);
+                    // The first wheel on the ground (+0x171): its centre's y (+0xE8).
+                    let floor = self.sim.as_ref().and_then(|s| s.wheels.iter().find(|w| w.on_ground)).map_or(-100000.0, |w| w.centre.y);
+                    let rule = crate::sparks::ContactRule::car(&health.tune, floor);
+                    let dt = crate::carsim::wheel::DT;
+                    let mut calls = Vec::new();
+                    if up.y < 0.1 {
+                        calls.extend(rule.roof(&world_points, v_self, dt));
+                    }
+                    if crate::sparks::scraping(rel, j / f) {
+                        let v_other = other_handle.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, world_points[0]));
+                        calls.extend(rule.scrape(&world_points, v_self, v_other, dt, &mut crate::sound::GameRand::shared()));
+                    }
+                    if shot_kind != crate::powerups::SHIELD {
+                        self.sparks.extend(calls);
                     }
                 }
                 // The `ontheroad` cheat (DAT_0061624D): the contact callback FUN_002D2CC8 returns after the scrape

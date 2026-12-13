@@ -111,6 +111,11 @@ impl Holder {
     pub fn active_kind(&self) -> u32 {
         self.active.map_or(NONE, |a| a.kind)
     }
+
+    /// FUN_002DB480: the shot's type (+0x78 → +0), [`NONE`] without one.
+    pub fn shot_kind(&self) -> u32 {
+        self.shot.map_or(NONE, |s| s.kind)
+    }
 }
 
 /// What the holders ask of the game.

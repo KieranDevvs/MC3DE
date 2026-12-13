@@ -258,6 +258,18 @@ pub struct DamageTune {
     pub wipeout_delay: f32,
     /// +0x30: how long a wrecked car is held (FUN_002D49D8 → damage +0x2C), in real seconds.
     pub damage_out_delay: f32,
+    /// +0x40 / +0x50: the contact sparks' colours A / B (FUN_002D2CC8 → FUN_001D5410; particles.md "Car contact
+    /// sparks").
+    pub spark_start_color: [f32; 4],
+    pub spark_end_color: [f32; 4],
+    /// +0x60: the scrape sparks' spread (doubled one time in ten).
+    pub spark_vel_var: [f32; 3],
+    /// +0x6C: the roof sparks' spread.
+    pub roof_spark_vel_var: [f32; 3],
+    /// +0x78 / +0x7C / +0x80: the sparks' life, the scrape count's scale (per 100 of |Δv²|) and size.
+    pub spark_life_time: f32,
+    pub spark_emit_mod: f32,
+    pub spark_size: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]

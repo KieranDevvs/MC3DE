@@ -987,8 +987,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
-- [ ] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset and the
-      R* logo's scatter are ported as particles.md "Car exhaust effect" / "Sparks" trace them, with these interims:
+- [ ] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the
+      R* logo's scatter and the contact sparks are ported as particles.md "Car exhaust effect" / "Sparks" / "Contact
+      sparks" trace them, with these interims:
       - The nitro's calls on the effect (FUN_002DA940 / FUN_002DA8B8 / FUN_002DA900) are made only when the owner's
         render object +0x9C is set; that field is not identified, so the port makes them for every car with an effect.
       - The effect's engine-smoke byte +0x94 is not written by the constructor FUN_002ECDE8 (the allocator
@@ -997,9 +998,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         car-effects library's shared instances (FUN_002ECDE8 copies the library's +0x58 / +0x4C / +0x50 / +0x54 /
         +0x48), so one car's reset FUN_002ED0B8 frees every car's particles in them; the port gives each car its own,
         and a reset frees only that car's.
-      - The owner reset's wheel surface particles (owner +0x40 vt+0x18 FUN_001F5E10, `WheelFx::reset`) have no
-        caller: the port builds that system for the player only (the hookman cars' owners, built by the same set-up
-        builders, have one in the game), and no ported path runs the player's owner reset.
+      - The contact sparks (2026-12-13): each contact's point is taken on the car's own side (the game's contact
+        +0x20 is the pair's first instance's point, a few centimetres apart); the racers' scrape test uses the pair's
+        summed impulse direction as `Car::collide`'s scratch does, the traffic's the manifolds' summed normals from the
+        car to the other, for the contacts' summed normal (+0x38); the traffic's range test takes the eye of the
+        camera the step is taken with (`Game::camera_matrices`) for DAT_70000640.
       - The R* logo's scatter starts at the logo body's position when it activates (the prop's matrix translation,
         vt+0x24 → +0x24, in the game).
       - The particle library's frame flag uses k = 2: the ×3 for player 0's Zone-class car needs its first word's
@@ -2291,7 +2294,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the player's and the racers' vehicle setups, forced on with the cop flags: bikes and cops never draw damage
       into their vinyl, and the engine loads no bikes yet, F-19), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (2026-12-13: it needs a blast, argument 7, and blasts come only from the
       Pulse powerup's pool FUN_002BF9F0, itself open under the powerups item with the solver's use of a force contact;
-      so it waits for Pulse) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
+      so it waits for Pulse; from R-18 2026-12-13: the explosion pool's per-frame FUN_001C1938 (from 0x1C2850) throws
+      sparks and 64 body chunks twice a frame while its +0x44 is below 0.5, particles.md "Sparks", to port with the
+      pool) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
       hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per
       car model); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [x] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
@@ -3613,11 +3618,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       library's frame flag (FUN_001D97E0, `particles::LibraryFlag`), which now gates the wheel surface particles'
       triggers (every 2nd frame, as the owner update runs them); the traffic tyre smoke (DAT_00615830
       `ambientTireSmoke`, the physical tick 0x227538..0x2276C4, `TrafficBodies::tyre_smoke`); interims GU-132).
-      Left: the other FUN_001D5410 callers (the car
-      damage contact 0x2D3788 / 0x2D3B28, the Shield 0x2F4060 / 0x2F5724, 0x2F17EC, the explosions 0x1C1AAC /
-      0x1C1C1C, 0x1D4B94 / 0x1D4E68, the props' fragments 0x389310) and FUN_001D4ED0's other call sites; the
-      effect's water and wet-road parts (FUN_002EE8B8 the wakes, FUN_002EF7C0 the wheel splashes, FUN_002EEED0 the
-      spray, particles.md "Water"), the engine fire / sparks / light (FUN_002EFD98's wreck branch) and FUN_002F0880.
+      2026-12-13 (second sitting): the contact sparks (particles.md "Contact sparks": the racers' contact callback
+      FUN_002D2CC8 at 0x2D3788 / 0x2D3B28 with the vehDamage tune's Spark fields, now exported, `Car::collide`; the
+      traffic's FUN_001D4628 at 0x1D4B94 / 0x1D4E68, `traffic_body::contact_sparks`); the other FUN_001D5410 callers
+      read and re-homed to their unported owners (the Shield's 0x2F4060 / 0x2F5724 and the shot draw's 0x2F17EC → G-10,
+      the explosion pool's 0x1C1AAC / 0x1C1C1C → F-17, the props' fragments 0x389310 and FUN_001D4ED0's 0x38B184 /
+      0x38E924 / 0x391588 → W-04); FUN_002EFD98's fire branch is the `trythisathome` two-wheeler fire (→ V-09), its
+      light dark for every car, and the smoke's count now divides by `engineFire`'s RadiusBirth (0.18) as the game
+      reads it; FUN_002F0880 (the car's window glass) never runs (nothing sets effect +0x96); the effect's +0x95 is
+      the player set-up's (offline local players); the wheel surface particles are built for every racer and reset by
+      the lost hookman's owner re-apply (FUN_002C2FF0 0x2C3108, `OpponentCar::wheel_fx`).
+      Left: the effect's water and wet-road parts (FUN_002EE8B8 the wakes, FUN_002EF7C0 the wheel splashes,
+      FUN_002EEED0 the spray, particles.md "Water").
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")
@@ -3869,7 +3881,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with the `biketires` tyre (GU-33 for the size). Blocked: what keeps a two-wheeler upright on the ground is not
       found (car-definition.md "Bikes" lists what was ruled out), so bikes are not run in the engine yet; the
       conservative choice is to leave them on the "car has 0 tyres" error rather than invent a balance controller at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export) (wreck recovery, GU-64: the rider's vt+0x0C reset and owner +0x48's
-      FUN_002E1A88, which zeroes its +4 / +8)
+      FUN_002E1A88, which zeroes its +4 / +8) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
+      FUN_002EFD98's fire branch, particles.md "Damaged-engine smoke": its fire / sparks / smoke at the rider's frame
+      (owner +0x20 → FUN_002E9058) wait for bikes and their rider)
 - [x] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (2026-12-08: a carcfg
       whose blend level +0xDD stays −1 (the player's; every shipped opponent sets `ModValue`) is tuned per part by
       FUN_002E2300: the pack's `vehMods` rows (root +0xC8, now exported as `Mods`) turn the levels +0x52..+0x5E into
@@ -3934,7 +3948,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         (FUN_003911F0) do nothing on the disc, since no such instance's type has an effects object (+0x5C; city.md
         "Prop effects"); open: the effects objects of the class 9 / 10 types (152 library types, the race flares and
         snowman) at activation (FUN_00388FB0: camera shake, fragments FUN_001D5410, the slot-3 voice, the lit spray,
-        the entries' FUN_0038A0B8), which wait for the fragment / particle drawing (R-18), and the class 1 / 2 users
+        the entries' FUN_0038A0B8), which wait for the fragment / particle drawing (R-18; 2026-12-13: the fragments are
+        `Sparks::scatter` / `Sparks::emit`, drawable now: FUN_00388FB0's at 0x389310 and FUN_001D4ED0's at 0x38B184 /
+        0x38E924 / 0x391588 need only the effects objects loaded), and the class 1 / 2 users
         (FUN_0038D9C0 / FUN_0038E050, not traced); resolved: the R* logos (kind 13) are disabled outside career (FUN_00397CB8, race.md "R* logos"); the engine
         places them in career and collects them (G-05, GU-105);
         resolved: class 15 has no bodies (its vt+0x5C, like 1 / 2 / 16's, is FUN_0038D8C0, which only clears the
@@ -4151,7 +4167,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_004A1E78 +0x48, and the car bound's test; the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
       transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
       the Disruptor's screen overlay and the draws (the Shield's bubble FUN_002F4788 with its deflection rings
-      FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the vehicle model object's `distort.shadert` (+0x386C, VU1 `distort_dc`, its texgen traced in vu1.md) and the rider's `rider_stealth.shadert` (+0x3870); its passes and mem 51 (−0.045, DAT_00616320) traced; the pass registers change only the texture (class 0x3D FUN_003C3A60): the screen copy `__metalflake__` (DAT_00616220, 256 × 256), the pack's inline texture, `__envmap__`; the copy is a render into that texture (vt+0x70 / +0x74) and the cloak's mem 53 is (0.4, 0, 0.2, 1); texture 1 is the pack's `noalpha` (alpha 0: its pass changes nothing); ported (`Renderer::set_cloak`, the flicker in `powerup_step`, Last Man Out's ghost cloaked too; GU-103 for its interim parts); the shot and effect draws); the
+      FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the vehicle model object's `distort.shadert` (+0x386C, VU1 `distort_dc`, its texgen traced in vu1.md) and the rider's `rider_stealth.shadert` (+0x3870); its passes and mem 51 (−0.045, DAT_00616320) traced; the pass registers change only the texture (class 0x3D FUN_003C3A60): the screen copy `__metalflake__` (DAT_00616220, 256 × 256), the pack's inline texture, `__envmap__`; the copy is a render into that texture (vt+0x70 / +0x74) and the cloak's mem 53 is (0.4, 0, 0.2, 1); texture 1 is the pack's `noalpha` (alpha 0: its pass changes nothing); ported (`Renderer::set_cloak`, the flicker in `powerup_step`, Last Man Out's ghost cloaked too; GU-103 for its interim parts); the shot and effect draws; from R-18 2026-12-13: their sparks (FUN_001D5410, `Sparks::scatter` ported): the Shield glow's spray at a ≥ 0.9 impact (0x2F4060), the deflection rings' (0x2F5724) and the shot draw FUN_002F1868 → FUN_002F1360's at the target (0x2F17EC), particles.md "Sparks"); the
       held powerup's restart on the finishing grid (from GU-98) is a no-op, closed 2026-12-08: that reset
       (FUN_0051B790) never reaches the holder reset FUN_002DADE8 (its only callers are the owner update's wreck
       recovery 0x2C3814, the set-up wrapper FUN_002DADB8 and Last Man Out's 0x3F8EB4), so FUN_002DB538(holder, +0x3C,

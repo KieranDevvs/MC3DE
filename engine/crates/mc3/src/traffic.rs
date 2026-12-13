@@ -2720,6 +2720,11 @@ impl CityTraffic {
         std::mem::take(&mut self.glass)
     }
 
+    /// FUN_0022AAE0 for the car in `slot`: heading +0xE0 × speed +0xEC.
+    pub fn graph_velocity(&self, slot: usize) -> Option<Vec3> {
+        self.car_at(slot).map(|c| c.heading * c.speed)
+    }
+
     /// The velocity a hit's body chunks start from (FUN_0022AAE0: heading +0xE0 × speed +0xEC), for a car the contact
     /// callback handles (active, and physical or struck by Agro); None otherwise.
     pub fn hit_velocity(&self, slot: usize, agro: bool) -> Option<Vec3> {

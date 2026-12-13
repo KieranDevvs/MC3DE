@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn collision_response() {
-        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, jolt_threshold: 6000.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, jolt_threshold: 6000.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0, ..Default::default() };
         let mut h = Health::new(tune);
         let car = Blow::default();
         let r = |h: &mut Health, j: Vec3, up: Vec3, lean: bool| h.respond(j, up, 1.0, lean, car);
@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn wipeout_branch() {
-        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, jolt_threshold: 6000.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, jolt_threshold: 6000.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0, ..Default::default() };
         let bike = Blow { two_wheeler: true, player: true, ..Default::default() };
         // 7000 against the world: wiped out.
         let mut h = Health::new(tune.clone());
