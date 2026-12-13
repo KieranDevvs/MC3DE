@@ -2449,9 +2449,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_002FC880 tests view 0's camera position in car space against each (FUN_00308030), and the draw
       FUN_002FD818 (0x2FE5A0..) hides a bound node whose volume holds the camera. Only FUN_002F94C8 binds (six calls,
       no other caller or pointer); kind 0 is never read. The draw reads kinds 18..21 itself (FUN_00308178 at
-      0x2FE69C.., flag byte 0 into sp+424 / 428 / 432 / 436, likely one per wheel), passed as arguments 9..12 (t2, t3, sp+0, sp+8 at 0x2FEE74..) to the parts draw
+      0x2FE69C.., flag byte 0 into sp+424 / 428 / 432 / 436, not per wheel), passed as arguments 9..12 (t2, t3, sp+0, sp+8 at 0x2FEE74..) to the parts draw
       FUN_00304278, and zeroed at 0x2FE96C.. when DAT_00619B00 matches the value loaded just before and car byte
-      +0x168 is set. Open: what FUN_00304278 does with the four flags,
+      +0x168 is set. In FUN_00304278 they pick render paths:
+      kind 21 (arg 12) switches the first shader bound from model +0xC4 to +0xD0 and adds a FUN_003B23C8 pass with
+      +0xD0 for draws not of type 3; kind 20 (arg 11) turns a draw type 1 into 3 and skips the GS state change at
+      DAT_70000060 / DAT_7000010C bit 0; kinds 18 / 19 (args 9 / 10) gate the passes of the +0x3844 loop. Open: the
+      meaning of those shaders and passes (likely the in-car view),
       the export of the volumes, and the engine side.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
