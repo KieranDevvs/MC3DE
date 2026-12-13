@@ -928,9 +928,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:
       round(log2(x · DAT_00615FE8 = 1)), a vt slot of three draw classes at 0x6271D8 / 0x62E568 / 0x635C90) or, with
-      DAT_006BE588 set (a byte of the drawn city object, set around FUN_0024A810), whenever it has one. Open: the
-      argument the draws pass to FUN_002B6FF0 and what +0x86 indexes, to see whether the thumbnail shows in a settled
-      frame (stream latency is a hardware matter and not ported).
+      DAT_006BE588 set (a byte of the drawn city object, set around FUN_0024A810), whenever it has one. Traced
+      2026-12-13: FUN_002B6FF0 is slot +0x20 of the texture dictionary class (vtable 0x6271B8, two header words; also
+      0x62E548 / 0x635C70 share it), called on DAT_0070E56C by the two city draws: FUN_0024BDA8 (the 0x79FF88
+      instances, 0x24BE74) and FUN_00256E30 (placements, 0x256F10) pass x = max(0, |centre · M| − radius), M the matrix
+      at 0x70000650 (the view: so the distance from the camera to the bounding sphere), and FUN_0024BA50 / FUN_00256A08
+      reset it with 0 (0x24BA6C / 0x256A24). FUN_002B6508 makes the level L = max(0, ⌊log2 x⌋ − 1 + [mantissa ≥ 1.5]).
+      +0x86 is the file's level count (the runtime builder FUN_002B7448 writes it only for car / customisation
+      textures). Atlanta midnight: 3,061 texture objects, 2,832 with 3 levels, 30 with 2, 199 with 1; 3,043 have a
+      thumbnail index. So in a settled frame a 3-level texture draws its 16 × 16 thumbnail once L ≥ 4, i.e. x ≥ 24 m
+      past the object's bounding sphere (2-level from 12 m, 1-level from 6 m), with no streaming involved. Open:
+      porting it (export the +0x228 thumbnails per texture with the level count, and in the engine switch a city
+      instance's textures to the thumbnails by that distance), and checking the result against PCSX2 where it can
+      be reached.
 - [x] GU-110 Car part files with no model node (F-18; opened and closed 2026-12-13): the game draws meshes through
       the LOD descriptors, each mesh on a bone (a model node), and the draw mask hides a node with its slot; so a part
       file belongs to the table nodes on its mesh's bone chain. `lonsht1_dub_300c` / `_m` hang on `body_chpd_300c`
