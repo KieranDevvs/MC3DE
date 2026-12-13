@@ -993,7 +993,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         every pass.
       - The clip frames come from the `ped/anim` ANI1 files named by the `.cal` rows (the pack's compiled clips match
         them in frames and channels) as floats, not through the pack clips' quantisation.
-      - The size scale +0x15C only sets the clock's rate; whether the draw also scales the body is not traced.
+      - (Resolved, exact.) The "size scale" +0x15C is a playback rate: every read of it (0x45F664, 0x45FD54, 0x45FD6C)
+        passes it to FUN_004633C8, the clip controller's rates, and the draw does not scale the body.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants

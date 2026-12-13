@@ -140,7 +140,7 @@ Each update (FUN_00469700, when the pool exists):
    its radius + 4 m (DAT_00667380 = 2.0 plus the argument 2.0). Then the type, look and instance as below.
 **The new pedestrian** (FUN_0045F990 / FUN_0045F708 / FUN_0045F538): its matrix +0xF0..+0x11C is the identity
 at the point (+0x114), the velocity +0x120 and its copies +0x12C / +0x138 are zero / the point, and its home and
-current polygon ((+0xD4) +0x18 / +0x1A) is the candidate. The start draws the scale +0x15C (below), sets state
+current polygon ((+0xD4) +0x18 / +0x1A) is the candidate. The start draws the rate +0x15C (below; every read of it feeds the clip controller FUN_004633C8, so it is a playback rate, not a body scale), sets state
 +0xB8 = 2 and starts the animation slot chosen by the spawner: index 4 with chance 41/101 (rand % 101 < 41), else
 index 0. The type's +0x40 → its **animation group** in root +0x88 (FUN_00463268: { → 16-byte slots, u16 count,
 …, name `mped01` / `fped01` }, two groups, one per creatureanimgroup entry); a slot is { → clip, u32 index, u8
