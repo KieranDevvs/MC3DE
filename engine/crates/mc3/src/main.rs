@@ -6168,9 +6168,10 @@ impl Game {
         for id in self.stale_ped_models.drain(..) {
             renderer.set_visible(id, false);
         }
+        let camera_eye = self.camera_matrices(aspect).2;
         if let (Some(p), Some(a)) = (&self.peds, &mut self.ped_assets) {
             let mut used = vec![0usize; a.bodies.len()];
-            for ped in &p.peds {
+            for ped in p.peds.iter().filter(|q| peds::lod(camera_eye, q.position) <= 2) {
                 let group = p.pack.types.get(ped.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
                 let Some(clip) = a.clips.get(group).and_then(|g| g.get(usize::from(ped.slot == peds::IDLE))).and_then(|c| c.as_ref()) else { continue };
                 let Some(body) = a.bodies.get_mut(ped.kind) else { continue };

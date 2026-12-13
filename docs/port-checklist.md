@@ -981,8 +981,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Walkers stay at their spawn point and face the identity (the start's matrix): the steering that sets the
         velocity +0x120 and moves the instance by the clip's root motion (FUN_00460AF8 → FUN_00468140, X-11) is not
         ported, so a walking clip plays in place.
-      - Every pedestrian draws look 0 at LOD 0: only `<city>_<body>_lodN.glb` in look 0 is exported, and the draw's
-        LOD (+0xBC) is not traced.
+      - Every pedestrian draws look 0 with the LOD 0 meshes: only look 0 is exported, and how the LOD group maps the
+        draw's LOD to a detail level (FUN_002A7DC0) is not traced. The LOD itself is ported (FUN_004608C8, `peds::lod`:
+        0 within 14 m of the camera on x / z, 2 to 80 m, 3 beyond, not drawn; 1 never).
       - The spawn point's object-grid clearance (FUN_00469D60: no object nearer than its radius + 4 m) is not checked.
       - A polygon's spawn count (the 3-byte record's first byte) is never raised: the spawner only reads it, and no
         writer is known, so a polygon with cap > 0 can take a pedestrian on every pass.

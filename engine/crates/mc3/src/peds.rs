@@ -56,6 +56,15 @@ impl Zone {
     }
 }
 
+/// FUN_004608C8: the draw's LOD +0xBC from the squared x / z distance to the camera (scratchpad 0x70000610 +0x30 /
+/// +0x38) against DAT_006D9110 / 6D910C / 6D9108, set statically at 0x461F78 to 6400, 196 and 196: 3 beyond 80 m, 2
+/// beyond 14 m, else 0 (1 is never chosen, its threshold equalling 2's). FUN_00460350 draws nothing past LOD 2.
+pub fn lod(camera: Vec3, position: Vec3) -> u32 {
+    const LOD_D2: [f32; 3] = [196.0, 196.0, 6400.0];
+    let d2 = (camera.x - position.x) * (camera.x - position.x) + (camera.z - position.z) * (camera.z - position.z);
+    LOD_D2.iter().rev().position(|&t| t < d2).map_or(0, |k| 3 - k as u32)
+}
+
 /// A spawned pedestrian (a 0x1A0-byte instance).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ped {
@@ -281,6 +290,13 @@ mod tests {
             candidate_step: 20,
             look_counters: vec![13, 7, 0, 8],
         }
+    }
+
+    #[test]
+    fn lod_by_camera_distance() {
+        assert_eq!(lod(Vec3::ZERO, Vec3::new(10.0, 50.0, 0.0)), 0);
+        assert_eq!(lod(Vec3::ZERO, Vec3::new(14.5, 0.0, 0.0)), 2);
+        assert_eq!(lod(Vec3::ZERO, Vec3::new(60.0, 0.0, 60.0)), 3);
     }
 
     #[test]

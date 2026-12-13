@@ -169,7 +169,9 @@ FUN_00502D98 from 0x511FBC (d = car speed, else 50) and other callers; it is not
 seed DAT_006D5550 (`engine_sound::Lcg`), with one view zone per player: the car's instance matrix, or the fly camera
 without a car. Each pedestrian is skinned on the CPU from its slot's clip frame (the `.cal` row's ANI1 file) with a
 Transformed clip's root x / z set to 0, which is what FUN_00460350's offset (FUN_00463460) amounts to, and drawn at its
-position. Interims: GU-118.
+position, unless its LOD (FUN_004608C8: the squared x / z distance to the camera against DAT_006D9110 / 6D910C /
+6D9108 = 6400 / 196 / 196, set at 0x461F78; 3 beyond 80 m, 2 beyond 14 m, else 0, so 1 never) is 3, which
+FUN_00460350 does not draw. Interims: GU-118.
 
 Sub-objects traced so far:
 
