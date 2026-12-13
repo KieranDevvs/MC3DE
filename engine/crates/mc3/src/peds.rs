@@ -447,6 +447,23 @@ impl Range {
         self.start = self.end + 1;
         self.end = if self.total <= end { self.total - 1 } else { end };
     }
+    /// FUN_00464A48's per-entry test: entry `i` is in the window (start ≤ i ≤ end; the start moves past it).
+    fn take(&mut self, i: usize) -> bool {
+        if self.end < self.start || (i as i32) < self.start {
+            return false;
+        }
+        self.start += 1;
+        true
+    }
+    /// FUN_00464A48's end: the window moves on (FUN_00590EA8) until the start passes the total, then starts again
+    /// (FUN_00590E38).
+    fn next(&mut self) {
+        if self.start < self.total {
+            self.advance();
+        } else {
+            self.reset();
+        }
+    }
 }
 
 pub struct Peds {
@@ -456,6 +473,8 @@ pub struct Peds {
     walk_end: usize,
     candidates: Vec<u16>,
     range: Range,
+    /// The active list's update window (root +0x98 +0x04 list's range): which list entries get +0x19A each update.
+    slices: Range,
     /// Spawner +0x28 / +0x34 / +0x2C / +0x30.
     type_rr: usize,
     counters: Vec<u8>,
@@ -480,11 +499,15 @@ impl Peds {
         let limit = if views < 2 { 1000 } else { 10 }.min(LIMIT_CAP);
         let mut range = Range { total: 0, step: pack.candidate_step as i32, ..Default::default() };
         range.reset();
+        // FUN_00464D18 → FUN_004648C0: the active list emptied and its window reset, the stored total kept.
+        let mut slices = Range { total: pack.slice_total as i32, step: pack.slice_step as i32, ..Default::default() };
+        slices.reset();
         Peds {
             cursor: 0,
             walk_end: pack.polygons.len(),
             candidates: Vec::new(),
             range,
+            slices,
             type_rr: 0,
             counters: pack.look_counters.clone(),
             spawned: 0,
@@ -851,14 +874,20 @@ impl Peds {
         // FUN_00469A90: outside circle 2 of every view.
         let before = self.peds.len();
         // FUN_0045F720 on the way out: the behaviour's vt+0x14 leaves the current polygon (FUN_00467388).
-        let counts = &mut self.counts;
-        self.peds.retain(|p| {
-            let keep = !zones.iter().all(|z| z.outside(2, (p.position.x, p.position.z)));
-            if !keep {
-                Self::leave(counts, p);
+        // The active list's removal FUN_004649D0: the last entry takes the freed place (and is tested next), then the
+        // window's total becomes the count (FUN_00590EE0) and its end is recomputed (FUN_00590F10).
+        let mut i = 0;
+        while i < self.peds.len() {
+            let p = &self.peds[i];
+            if zones.iter().all(|z| z.outside(2, (p.position.x, p.position.z))) {
+                let p = self.peds.swap_remove(i);
+                Self::leave(&mut self.counts, &p);
+                self.slices.set_total(self.peds.len() as i32);
+                self.slices.window();
+            } else {
+                i += 1;
             }
-            keep
-        });
+        }
         self.spawned = self.spawned.saturating_sub((before - self.peds.len()) as u32);
         // FUN_00469750.
         if !self.candidates.is_empty() && (self.peds.len() as u32) < self.pack.active_capacity {
@@ -952,6 +981,8 @@ impl Peds {
         // walk-mesh behaviour (vtable 0x632D28) and no walker flags.
         for i in 0..self.peds.len() {
             let mut p = self.peds[i].clone();
+            // FUN_00464A48: the entries in the window get +0x19A (the window's start advancing per entry).
+            let slice = self.slices.take(i);
             // FUN_004607E8 before the move: the LOD the avoidance's gate reads.
             let level = lod(camera, p.position);
             let near = level < 2;
@@ -1076,9 +1107,9 @@ impl Peds {
             let [xr, _, zr] = rows(p.facing);
             let step = xr * delta.x + zr * delta.z;
             p.velocity = step;
-            // The avoidance runs at LOD < 2 in reaction state 5 with a step over 1 mm (DAT_006194AC and +0x19A are 1),
-            // counted in DAT_006194A8.
-            let avoiding = near && p.react.state == 5 && 0.001 < step.length();
+            // The avoidance runs at LOD < 2 in reaction state 5 with a step over 1 mm, DAT_006194AC (1) and the update
+            // slice +0x19A set, counted in DAT_006194A8.
+            let avoiding = near && p.react.state == 5 && 0.001 < step.length() && slice;
             if avoiding {
                 self.avoiders += 1;
             }
@@ -1136,6 +1167,8 @@ impl Peds {
             }
             self.peds[i] = p;
         }
+        // The window moves on (FUN_00590EA8) until it passes the total, then starts again (FUN_00590E38).
+        self.slices.next();
     }
 }
 
@@ -1184,6 +1217,8 @@ mod tests {
             candidate_capacity: 100,
             candidate_step: 20,
             look_counters: vec![13, 7, 0, 8],
+            slice_total: 50,
+            slice_step: 10,
         }
     }
 
@@ -1415,5 +1450,23 @@ mod tests {
         // A view 1 km away: everyone is beyond circle 2 and despawns.
         peds.update(1.0 / 60.0, &[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.is_empty());
+    }
+
+    #[test]
+    fn the_update_window_gives_each_list_entry_one_update_in_five() {
+        // 50 entries, step 10 (every pack): windows 0..10, 11..20, 21..30, 31..40, 41..49, then 0..10 again.
+        let mut r = Range { total: 50, step: 10, ..Default::default() };
+        r.reset();
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            seen.push((0..50).filter(|&i| r.take(i)).collect::<Vec<_>>());
+            r.next();
+        }
+        let span = |a: usize, b: usize| (a..=b).collect::<Vec<_>>();
+        assert_eq!(seen, vec![span(0, 10), span(11, 20), span(21, 30), span(31, 40), span(41, 49), span(0, 10)]);
+        // A removal leaves 7 entries: the total follows the count (FUN_00590EE0 resets a start past it).
+        r.set_total(7);
+        r.window();
+        assert_eq!((0..7).filter(|&i| r.take(i)).count(), 7);
     }
 }

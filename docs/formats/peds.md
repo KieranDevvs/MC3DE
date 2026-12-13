@@ -244,7 +244,11 @@ entry), else 0; afterwards the window advances (FUN_00590EA8) while start < tota
 (FUN_00590E38). FUN_00460988 skips an instance with +0x154 bit 4, else stores the flag at +0x19A, then runs the
 reaction FUN_00460F20, the move FUN_00460AF8 (whose avoidance needs +0x19A), the clock and the LOD. So with 50 entries
 and step 10 the windows are 0..10, 11..20, 21..30, 31..40, 41..49: each walker's avoidance runs one update in five.
-Not ported (GU-118): the engine has no pool slots or list order, so its avoidance runs every update.
+The list is emptied by the reset (FUN_00464D18 → FUN_004648C0: count 0, the window reset, the stored total 50
+kept), a spawn appends (FUN_00464E58 → FUN_004648F0) and the despawn removes through FUN_004649D0: the last entry
+takes the freed place (and is tested next), then total = the count (FUN_00590EE0, resetting a start past it) and
+the end is recomputed (FUN_00590F10). Ported (`Peds::slices`, `Range::take` / `next`; the engine's pedestrian list
+keeps the game's order).
 
 ### Avoidance (traced 2026-12-13, X-11; ported, `Peds::avoid`)
 

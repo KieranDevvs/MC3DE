@@ -981,9 +981,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
         walk-mesh behaviour. (The reactions are ported, below.) Still interim there: a spawn starts from the stored instance state (timer mode 1) where the
         game reuses one of its 50 pool instances, keeping a despawned idler's timer mode; the walker's avoidance FUN_004683F0
-        is ported (`Peds::avoid`, peds.md "Avoidance") with these interims: it runs every update, where the game runs
-        it only for the instances in the active list's update window (+0x19A, peds.md "Update slices": one update in
-        five with 50 entries and step 10; the list's run-time order follows the pool, not modelled); the obstacle table takes the props in the
+        is ported (`Peds::avoid`, peds.md "Avoidance") (resolved 2026-12-13: only for the active list's update window,
+        +0x19A, peds.md "Update slices", with the list's append / swap-remove order) with these interims: the obstacle table takes the props in the
         engine's index order (the game keeps the level query's cell-and-list order, FUN_004E6608); a member's "lower
         address" test (member ≤ own + 4, which skips the facing test for moving members) counts a pedestrian updated
         earlier as lower and the cars, traffic and trains as higher (heap and pool addresses not modelled); a broken
@@ -2187,7 +2186,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       motion cancelled (FUN_00460350), opaque (`ped.shadert`); walking along the mesh (X-11's default walk, 2026-12-13);
       interims in GU-118; the reactions are ported (X-11); root +0xE4 is the threat records' holder (FUN_00464750; its
       update FUN_00464018 runs FUN_00464040 while +8 is set, ported), +0x98 the instance lists with their update
-      slices (peds.md "Update slices", GU-118). Open: creatures (`tune/creature`))
+      slices (peds.md "Update slices", ported). Open: creatures (`tune/creature`))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).

@@ -49,6 +49,10 @@ pub struct PedPack {
     pub candidate_step: u32,
     /// The per-type look counters' initial bytes (spawner +0x34 →).
     pub look_counters: Vec<u8>,
+    /// The active list's update window (root +0x98 +0x04 list, range +0x08): total and step (50 / 10 in every file;
+    /// the reset keeps the total until the first removal sets it to the count).
+    pub slice_total: u32,
+    pub slice_step: u32,
 }
 
 impl PedPack {
@@ -108,6 +112,8 @@ impl PedPack {
             candidate_capacity: u16_at(ptr(zone + 0x14)? + 6)? as u32,
             candidate_step: u32_at(spawner + 0x1C)?,
             look_counters: d[counters..counters + types.len()].to_vec(),
+            slice_total: u32_at(ROOT + 0xA4)?,
+            slice_step: u32_at(ROOT + 0xA8)?,
             types,
             polygons,
             edges,
@@ -131,6 +137,7 @@ mod tests {
         assert_eq!((p.limit, p.pool, p.active_capacity, p.zone_step, p.candidate_step), (50, 50, 50, 10, 20));
         assert_eq!(p.candidate_capacity, 100);
         assert_eq!(p.look_counters, vec![13, 7, 0, 8]);
+        assert_eq!((p.slice_total, p.slice_step), (50, 10));
         let names: Vec<_> = p.types.iter().map(|t| (t.name.as_str(), t.group.as_str())).collect();
         assert_eq!(names, vec![("SANmped01", "mped01"), ("SANmped02", "mped01"), ("SANfped01", "fped01"), ("SANfped02", "fped01")]);
         assert!(p.polygons.iter().all(|q| (3..=8).contains(&q.vertices.len()) && q.enabled == 1));
