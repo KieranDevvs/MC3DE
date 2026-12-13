@@ -1253,6 +1253,8 @@ pub mod speech_event {
     pub const BARRICADE: u8 = 0x2B;
     /// FUN_001BA000: the pre-race chatter (argument bit 0: a chopper among the cars, bit 1: a muscle car).
     pub const PRERACE: u8 = 0x07;
+    /// FUN_001BA4D0: a hookman's pre-race line, the argument city | hookman << 8 (`GameAudio::hookman_speech`).
+    pub const HOOKMAN: u8 = 0x34;
 }
 
 /// The speech manager's cop part (FUN_001B89B0 object): the cop pools, the silence timers +0xF8 / +0xFC (0 at the
@@ -1263,6 +1265,8 @@ struct Speech {
     pools: Vec<Playlist>,
     /// FUN_001B8790: `prerace/chopper`, `prerace/muscle`, `prerace/generic` at +0xE8 / +0xEC / +0xF0.
     prerace: [Playlist; 3],
+    /// FUN_001B91F8: the hookmen's pre-race pools (+0x10, count +0x0C, 12-byte {city, hookman, pool}).
+    hookmen: Vec<(i32, i32, Playlist)>,
     rand: GameRand,
     timers: [f32; 2],
     busy: bool,
@@ -1288,7 +1292,7 @@ impl Speech {
         log::info!("speech: {} cop lines ({})", pools.iter().take(9).map(|p| p.songs.len()).sum::<usize>(), dir.display());
         let pre = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(root.join("tune").join("playlist").join("prerace").join(format!("{n}.play"))).unwrap_or_default());
         let prerace = [pre("chopper"), pre("muscle"), pre("generic")];
-        Speech { root: root.to_path_buf(), pools, prerace, rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
+        Speech { root: root.to_path_buf(), pools, prerace, hookmen: Vec::new(), rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
     }
 
     /// FUN_001BABF8(gap, priority, manager, pool, channel, index −1): nothing while busy (+0x100) or before the
@@ -1300,6 +1304,10 @@ impl Speech {
         }
         let list = match pool {
             100..=102 => &mut self.prerace[pool - 100],
+            200.. => match self.hookmen.get_mut(pool - 200) {
+                Some(h) => &mut h.2,
+                None => return false,
+            },
             _ => match self.pools.get_mut(pool) {
                 Some(l) => l,
                 None => return false,
@@ -2192,10 +2200,37 @@ impl GameAudio {
         }
     }
 
+    /// FUN_001B91F8 (from the speech set-up FUN_001B9778 in career, offline, when the race type is 1 `find_hook`):
+    /// for each open race in the session's city and each put-aside race of purpose 2 with a hookman (`hookmen`:
+    /// (city, hookman, name) with the name from the city's hookman list), the pool `narrator/prerace_<name>`; a pool
+    /// that does not load is dropped.
+    pub fn load_hookman_speech(&mut self, hookmen: &[(i32, i32, String)]) {
+        let dir = self.speech.root.join("tune").join("playlist").join("narrator");
+        self.speech.hookmen = hookmen
+            .iter()
+            .filter_map(|(city, hookman, name)| {
+                let text = mc3_assets::overlay::read_to_string(dir.join(format!("prerace_{}.play", name.to_lowercase()))).ok()?;
+                Some((*city, *hookman, Playlist::parse(&text)))
+            })
+            .collect();
+        log::info!("speech: {} hookman pre-race pools", self.speech.hookmen.len());
+    }
+
+    /// Event 0x34 (FUN_001BA4D0, city and hookman): the first matching hookman pool; when the speech volume (manager
+    /// +0x14 → +0x0C) is not 0, the `Speech` mix event (FUN_00206880(manager, 7)) and FUN_001BABF8(1.0, 0.5, …,
+    /// channel 0).
+    pub fn hookman_speech(&mut self, city: i32, hookman: i32) {
+        let Some(k) = self.speech.hookmen.iter().position(|(c, h, _)| (*c, *h) == (city, hookman)) else { return };
+        if option_voice() == 0.0 {
+            return;
+        }
+        self.speech_mix_start();
+        self.speech.play(1.0, 200 + k, 0);
+    }
+
     /// The `Speech` mix event's start (FUN_00206880(manager, 7)), which the narrator (0x35, FUN_001B8938), garage
     /// (0x1F, 0x2F..0x31, 0x33), pre-race (0x34) and race-result (0x32, a win) speech handlers run before their line
     /// when the speech volume (manager +0x14 → +0x0C) is not 0; the cop lines and the pre-race chatter do not.
-    #[allow(dead_code, reason = "the career speech handlers come with A-07")]
     pub fn speech_mix_start(&mut self) {
         if let Some(e) = self.mix_events.get_mut(7) {
             e.start();
@@ -2485,6 +2520,10 @@ impl GameAudio {
 
     /// A speech event from the game (FUN_001A4660 → FUN_001A4C18; `speech_event`), `heli` its last argument.
     pub fn speech_event(&mut self, id: u8, arg: u32) {
+        if id == speech_event::HOOKMAN {
+            self.hookman_speech((arg & 0xFF) as i8 as i32, ((arg >> 8) & 0xFF) as i8 as i32);
+            return;
+        }
         self.speech.event(id, arg);
     }
 
@@ -2790,7 +2829,15 @@ mod tests {
         let one = |line: &str| Playlist::parse(&format!("num_songs: 1
 {line}
 "));
-        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), prerace: [one("a"), one("b"), one("c")], rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
+        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), prerace: [one("a"), one("b"), one("c")], hookmen: vec![(0, 1, one("speech/narrator/h"))], rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
+        // A hookman pool (FUN_001BA4D0's gap 1.0): refused before 1 s of silence, played after.
+        assert!(!sp.play(1.0, 200, 0) && !sp.busy);
+        sp.timers = [1.5; 2];
+        assert!(sp.play(1.0, 200, 0) && sp.busy);
+        assert!(!sp.play(1.0, 201, 0), "no such pool");
+        sp.busy = false;
+        sp.loading = None;
+        sp.timers = [0.0; 2];
         // Silence shorter than the 4 s gap: the warning is refused, the backup call kept for later.
         sp.event(speech_event::WARNING, 0);
         assert!(!sp.busy);

@@ -309,6 +309,8 @@ struct Args {
     cruise_base: Option<String>,
     /// The career cruise's hookman cars (`cruise::hookman_cars`) and the career order the hookmen mediator keys on.
     hookman_cars: Option<(u8, Vec<cruise::HookmanCar>)>,
+    /// FUN_001B91F8's hookman speech pools (city, hookman, name) for the career cruise.
+    hookman_speech: Option<Vec<(i32, i32, String)>>,
     /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
     /// FUN_004CD2B0 clears the session mask's bits N..M, so the `.rac` `Opponent` blocks N..M do not spawn.
     opponents: Option<(i32, i32)>,
@@ -426,6 +428,7 @@ fn parse_args() -> Result<Args> {
         career_cruise: false,
         cruise_base: None,
         hookman_cars: None,
+        hookman_speech: None,
         opponents: None,
         race_setup: None,
         career_difficulty: None,
@@ -1417,6 +1420,8 @@ struct Game {
     hud_sound_events: Vec<(&'static str, bool)>,
     /// Speech events the game raised since the sound last took them (FUN_001A4660: id, heli flag).
     speech_events: Vec<(u8, u32)>,
+    /// FUN_001B91F8's hookman pools to load into the speech manager (city, hookman, name), set at a career cruise load.
+    hookman_speech: Option<Vec<(i32, i32, String)>>,
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
     /// step; rendering blends them with the current state by accumulator / step.
     prev_pose: Option<(Vec3, glam::Quat)>,
@@ -1853,6 +1858,7 @@ impl Game {
             pending_shift: (false, false),
             impacts: Vec::new(),
             speech_events: Vec::new(),
+            hookman_speech: None,
             hud_sound_events: Vec::new(),
             prev_pose: None,
             prev_cam: None,
@@ -2002,6 +2008,7 @@ impl Game {
             let t = mc3_assets::tune::Tune::load(tune_root.join("race").join("careercruise.race")).map(|t| cruise::Tune::load(&t)).unwrap_or_default();
             game.cruise = Some(cruise::Cruise::new(t));
             game.hookmen = hookman::Hookmen::default();
+            game.hookman_speech = args.hookman_speech.clone();
         }
         // FUN_003E81F8 → FUN_003E83C8 / FUN_003E5620: each hookman car is the first opponent of its hookman-cruise
         // `.rac` (when that race has exactly one), with the follow race loaded too when it has one (a failed load drops
@@ -8744,12 +8751,15 @@ impl App {
         }
         if let Some(i) = activation {
             let o = c.kb.open[i];
-            let strings = &self.game.strings;
             // FUN_003E6980: a race without a hookman → `CC_new_race_available`; a hookman's (event 0x34 with its city
             // and hookman) → `CC_looking_for_a_challenger` with the hookman's name (city record +0x2C), after
             // `<city>_colon` and a line break (the format "%s\n%s" at 0x660CFA) for another city. Splash 28
             // `splash_race_announcement` (FUN_003E6BF8; its extra argument from 0x660D24 and the HUD +0x38 is not
             // ported, nor the race's `CM_<name>` line +0x13BC).
+            if o.r.hookman != -1 {
+                self.game.speech_events.push((sound::speech_event::HOOKMAN, (o.r.city as u8 as u32) | (o.r.hookman as u8 as u32) << 8));
+            }
+            let strings = &self.game.strings;
             let text = if o.r.hookman == -1 {
                 strings.get("CC_new_race_available").to_owned()
             } else {
@@ -8905,6 +8915,8 @@ impl App {
             }
             hookman::Outcome::Follow(_) | hookman::Outcome::RaceToStart(_) => {
                 reopen(self);
+                // FUN_003E7770 / FUN_003E7860: event 0x34 with the session's city and the hookman.
+                self.game.speech_events.push((sound::speech_event::HOOKMAN, (city as u8 as u32) | (hookman as u8 as u32) << 8));
                 let id = if matches!(out, hookman::Outcome::Follow(_)) { "hud_follow" } else { "hud_race_to_race_start" };
                 let t = text(self, id);
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
@@ -10650,6 +10662,9 @@ impl App {
             for (car, voice, name, at) in std::mem::take(&mut self.game.powerup_car_sounds) {
                 sound.play_car_powerup(car, voice, &name, at, &listeners);
             }
+            if let Some(list) = self.game.hookman_speech.take() {
+                sound.load_hookman_speech(&list);
+            }
             for (id, arg) in std::mem::take(&mut self.game.speech_events) {
                 sound.speech_event(id, arg);
             }
@@ -11573,6 +11588,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.career_cruise = false;
         self.args.garage = false;
         self.args.hookman_cars = None;
+        self.args.hookman_speech = None;
         self.args.hookman_difficulty = None;
         self.args.autocross_cars = (s.race_type == 21).then(|| (0..s.racers.clamp(0, 8) as usize).map(|j| s.slots.get(j).and_then(|x| x.as_ref()).map_or(-1, |x| x.car)).collect());
         self.args.opponents = None;
@@ -11622,6 +11638,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             c.kb.open.iter().chain(c.kb.put_aside.iter().map(|p| &p.o)).filter(|o| o.cruise_name != -1).count()
         );
         self.args.hookman_cars = Some((c.kb.p.career_order, cars));
+        // FUN_001B91F8: the open races in the session's city (record +4 = `CurrentCareerCity` +0x50) and the put-aside
+        // ones of purpose 2 (FUN_004CA648; any city), each with a hookman (+5 ≠ −1), name from the city's list.
+        let open = c.kb.open.iter().filter(|o| o.r.city as i32 == c.kb.city);
+        let put = c.kb.put_aside.iter().filter(|p| p.purpose == 2).map(|p| &p.o);
+        self.args.hookman_speech = Some(
+            open.chain(put)
+                .filter(|o| o.r.hookman != -1)
+                .filter_map(|o| c.t.hookmen.get(o.r.city as usize)?.get(o.r.hookman as usize).map(|n| (o.r.city as i32, o.r.hookman as i32, n.clone())))
+                .collect(),
+        );
         let ratio = c.career_difficulty((city == 3) as i32) / c.order_difficulty(c.kb.p.career_order as i32);
         let fade = c.kb.current_index().map(|i| (c.kb.open[i].r.retry_score, c.kb.open[i].r.target_retry_score));
         self.args.hookman_difficulty = Some((ratio, fade));
