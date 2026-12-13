@@ -947,7 +947,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       its layers under `BakeCityLayers`; GPU mip selection follows screen derivatives, not the game's object distance,
       so the export needs per material a second, thumbnail-based texture (the base's thumbnail, baked with the same
       layers) and the base's level count, and the renderer a per-instance switch to that variant by the instance's
-      bounding-sphere distance (L ≥ count + 1). Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
+      bounding-sphere distance (L ≥ count + 1). The export has no per-instance sphere yet (`ModelPart` carries none):
+      it must write the game's, placement +0x08 radius / +0x40 world centre and the 0x79FF88 instances' (FUN_0024BDA8
+      reads the radius by vt+0x14 and the centre by vt+0xC), not one derived from the meshes. Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
       instance's textures to the thumbnails by that distance), and checking the result against PCSX2 where it can
       be reached.
 - [x] GU-110 Car part files with no model node (F-18; opened and closed 2026-12-13): the game draws meshes through
