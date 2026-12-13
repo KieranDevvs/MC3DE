@@ -2066,7 +2066,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       words from +0x1D8, resolved through DAT_00618938 +0x10 vt+0x24) are 5 texture objects (tag 0x7A2320); and
       the batch decoder loses no block: of the Atlanta pack's VU batches 10,850 carry V3-16 positions at header +0x62
       (decoded), only 26 V3-8, one V3-32 and 16 none, far too few for whole blocks. Open as above)
-- [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
+- [x] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
       (traced 2026-12-13: city.md "City root", every field City_Fixup touches with its fixup and role; +0x1C is the
       city's PVS, +0x20 its switch, +0x24 the 150 m draw radius without it; the zone record's +0x00 is its district name (resolved
       2026-12-13, city.md; the records are the districts, e.g. Tokyo's `asakusa` … `wharf`); open:
@@ -2076,7 +2076,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       outside City_Fixup / the destructor has the city root as its base, 2026-12-13, so a reader would index the
       array or copy the pointer), and +0x22C / +0x230 /
       +0x234, for which no reader was found (the manager's own vtable methods scanned too; identical in all 36
-      variants, +0x234 a zero byte and packer padding))
+      variants, +0x234 a zero byte and packer padding)). Closed 2026-12-13: these four have no reader in the game —
+      beyond the scans above, the only `addiu …, 0x1D4` in the city code (0x240000..0x262000) is City_Fixup's own
+      (0x2591B4), and following the register after each of the 172 loads of the city manager DAT_00615B40 (60
+      instructions, moves tracked) finds no +0x1D4 load or base and no +0x22C / +0x230 / +0x234 access; the port
+      ignores them (city.md))
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
       the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided, 7 double_sided_hdr_object,
       8 doublesided_prop); `hdr_object`'s `basecolor %1..%4` tint is exported as the material colour factor
