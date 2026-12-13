@@ -91,9 +91,13 @@ a = asin(min(0.9, HillMin·g)) downhill or asin(min(0.9, HillMax·g)) uphill (FU
 
 **FUN_00593168 (approach rates, when AppAppOn):** u = clamp01((speed − MinSpeed)/(MaxSpeed − MinSpeed));
 target XZ rate = MaxAppXZPos + (MinAppXZPos − MaxAppXZPos)·u (MinAppXZPos when following is broken), the
-MaxAppXZPos value while the reverse yaw is non-zero, ×aero scale (car +8 → +4) below 1, MinAppXZPos+0x188 in
-reverse; +0xC0 moves toward it at AppInc/s (rising) or AppDec/s (falling); +0xBC (Y rate) = MinAppYPos +
-(MaxAppYPos − MinAppYPos)·u.
+MaxAppXZPos value while the goal yaw +0x1DC → +0x14 is non-zero, ×aero scale (car +8 → +4) below 1, and with
+ReverseOn 0 in reverse gear (trans +0x14 == 0) RevAppXZPos +0x188 over all of these (camTrack constructor
+FUN_005917F8: 20; no chase tune sets it); +0xC0 moves toward it at AppInc/s (rising) or AppDec/s (falling); +0xBC
+(Y rate) = MinAppYPos + (MaxAppYPos − MinAppYPos)·u. The no-follow / snap flags +0x1EC / +0x1F0 never set with the
+shipped tunes (TrackBreak 0 everywhere; +0x1F0 is only written with +0x1EC, 0x592874..0x5928A8). Ported (2026-12-13):
+the yaw and reverse rules (`ChaseCamera::update`, `ChaseTune::rev_app_xz`; the cinematic views copy RevAppXZPos, the
+wipeout camera's is 1).
 
 **Smoothing FUN_005A1780 → FUN_005A1840 (ApproachOn and +0xD4 == 0; otherwise the goal is copied):**
 - Position x, z approach the goal at rate +0xC0, y at +0xBC (FUN_005A2370(goal, AppPosMin, 0, k·rate, …,

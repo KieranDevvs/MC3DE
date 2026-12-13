@@ -33,7 +33,7 @@ pub struct ViewRecord {
     pub track_to: Vec3,   // +0x08 TrackTo → camera +0xA0
     pub offset: Vec3,     // +0x14 Offset → +0x164
     pub app_x_rot: f32,   // +0x20 AppXRot → +0xB8
-    pub rev_app_xz: f32,  // +0x24 RevAppXZPos → +0x188 (the reverse approach rate; the port's tracker has no reverse path)
+    pub rev_app_xz: f32,  // +0x24 RevAppXZPos → +0x188 (the XZ approach rate in reverse gear)
     pub min_app_xz: f32,  // +0x28 MinAppXZPos → +0x18C
     pub max_app_xz: f32,  // +0x2C MaxAppXZPos → +0x190
     pub min_app_y: f32,   // +0x30 MinAppYPos → +0x194
@@ -202,6 +202,7 @@ impl Cinematic {
         t.dist_min = dist_min;
         t.dist_max = dist_max;
         t.app_x_rot = r.app_x_rot;
+        t.rev_app_xz = r.rev_app_xz;
         t.min_app_xz = r.min_app_xz;
         t.max_app_xz = r.max_app_xz;
         t.min_app_y = r.min_app_y;

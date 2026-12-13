@@ -78,6 +78,7 @@ pub struct ChaseTune {
     pub collide_type: i32, // CollideType +0x170 (1: pull the rendered camera in front of geometry)
     pub collide_min_dist: f32, // CollideMinDist +0x17C
     pub collide_fudge: f32, // CollideFudge +0x174 (camTrack constructor FUN_005917F8: 0.1)
+    pub rev_app_xz: f32,   // RevAppXZPos +0x188 (camTrack constructor FUN_005917F8: 20; the XZ rate in reverse gear)
     pub min_app_xz: f32,   // MinAppXZPos +0x18C
     pub max_app_xz: f32,   // MaxAppXZPos +0x190
     pub min_app_y: f32,    // MinAppYPos +0x194
@@ -122,6 +123,7 @@ impl ChaseTune {
             collide_type: t.f32("CollideType", 1.0) as i32,
             collide_fudge: t.f32("CollideFudge", 0.1),
             collide_min_dist: t.f32("CollideMinDist", 0.5),
+            rev_app_xz: t.f32("RevAppXZPos", 20.0),
             min_app_xz: t.f32("MinAppXZPos", 2.4),
             max_app_xz: t.f32("MaxAppXZPos", 7.0),
             min_app_y: t.f32("MinAppYPos", 5.0),
@@ -612,9 +614,21 @@ impl ChaseCamera {
             } else {
                 (car.speed - t.min_speed) / (t.max_speed - t.min_speed)
             };
+            // The no-follow / snap flags +0x1EC / +0x1F0 (MinAppXZPos) are never set with the shipped tunes: +0x1EC
+            // needs speed² > 2.25e6 or TrackBreak ≠ 0 (0 in all of them), and +0x1F0 is only set together with it
+            // (0x592874..0x5928A8).
             let mut want = if 0.0 < t.min_app_xz { t.max_app_xz + (t.min_app_xz - t.max_app_xz) * u } else { t.max_app_xz };
+            // A goal yaw (+0x1DC → +0x14) ≠ 0 takes MaxAppXZPos.
+            if self.manual_yaw != 0.0 {
+                want = t.max_app_xz;
+            }
             if car.aero_scale < 1.0 {
                 want *= car.aero_scale;
+            }
+            // ReverseOn 0 (+0x144; the port's turned camera is ReverseOn −1) in reverse gear (trans +0x14 == 0):
+            // RevAppXZPos +0x188, over the aero scale.
+            if !self.turned && car.reverse {
+                want = t.rev_app_xz;
             }
             if want < self.rate_xz {
                 self.rate_xz = (self.rate_xz - t.app_dec * dt).max(want);
@@ -776,6 +790,23 @@ mod tests {
         assert!((cam.position - cam.target).length() <= tune.dist_max + 1e-3);
         assert_eq!(cam.fov, tune.fov_min);
         assert!(cam.forward().z < 0.0);
+    }
+
+    #[test]
+    fn the_xz_approach_rate_takes_rev_app_xz_in_reverse_and_max_with_a_goal_yaw() {
+        let tune = ChaseTune { app_inc: 1.0e6, app_dec: 1.0e6, ..ChaseTune::default() };
+        assert_eq!(tune.rev_app_xz, 20.0);
+        let mut cam = ChaseCamera::new(tune.clone(), 0.0);
+        let fwd = CameraInput { pose: Mat4::IDENTITY, aero_scale: 1.0, model_offset_y: 0.605, ..Default::default() };
+        cam.update(&fwd, 1.0 / 60.0);
+        assert_eq!(cam.rate_xz, tune.max_app_xz); // speed 0: u = 0
+        let back = CameraInput { reverse: true, ..fwd.clone() };
+        cam.update(&back, 1.0 / 60.0);
+        assert_eq!(cam.rate_xz, 20.0);
+        // ReverseOn −1 (turned) keeps the yaw rule: MaxAppXZPos.
+        cam.turned = true;
+        cam.update(&back, 1.0 / 60.0);
+        assert_eq!(cam.rate_xz, tune.max_app_xz);
     }
 
     #[test]
