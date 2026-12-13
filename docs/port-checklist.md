@@ -3078,7 +3078,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       0x3D55F0, 0x3DFBAC), so points 1+ are unused data that only the engine's debug teleports visit. Console: backquote opens a command
       line in the overlay font (console.rs): `city <name> [time] [weather]`, `time`, `weather`, `tp x y z [heading]`,
       `reset n`, `music next|toggle`, `overlay`, `help`; keys go to the line while it is open)
-- [ ] E-10 Linux build and test; macOS optional (partial, 2026-12-02: from Windows, `cargo check --release --target
+- [ ] E-10 Linux build and test; macOS optional (deferred, 2026-12-13: the user's call — Windows is the MVP and
+      cross-platform comes later, so this waits until they pick it up again; partial, 2026-12-02: from Windows, `cargo check --release --target
       x86_64-unknown-linux-gnu -p mc3-assets -p mc3-render` passes; `mc3` / `mc3-audio` stop in `alsa-sys`'s build
       script (cpal's ALSA backend needs the ALSA development package / a Linux sysroot), so the full build and the
       tests need a Linux machine (`libasound2-dev` / `alsa-lib-devel`, plus Vulkan for wgpu). The code has no
@@ -4232,6 +4233,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       need a network session and are not built; the engine makes no DNAS or GameSpy calls; frontend.md "Main
       menu")
 - [ ] M-04 (After the port) Networking revisited: LAN/online lobby, sync model, race and powerup modes
+      (deferred, 2026-12-13: the user's call — networking will be modernised later along with other new features, so
+      it waits until they pick it up again)
 
 ## 17. Localisation (`L`)
 
