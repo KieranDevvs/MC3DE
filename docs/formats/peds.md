@@ -47,7 +47,8 @@ Textures (`PedModel.ReadTextures`): each body has eight, `<CTY><body>a1..a4.tex`
 They are city texture objects (CityTextures layout, resident levels) whose type word is 0x793638 (0x7A1C20 in
 Tokyo) and whose +0x78 points at the name. The pack also holds 96 texture bindings (24 per body) { type 0x7933F8 in
 `sd_peds`, 0x1CD02, → name, → texture object } that name the `a` and `b` textures in alternating order (e.g. file
-0x5A800). Each mesh has two batches (batch shader table 0 / 1). By the bones they weight (anim.md's order), batch 0 is the
+0x5A800). Each mesh has two batches (batch shader table 0 / 1). The `a` textures are faces and the `b` ones clothing sheets (shirt and trousers; viewed for San Diego mped01
+a1..b4). By the bones they weight (anim.md's order), batch 0 is the
 head and bare arms (San Diego mesh 0: 212 of 326 vertices on `head` (4), the rest on the neck, elbows, wrists and
 index bones) and batch 1 the clothed body (root, spine, clavicles, shoulders, pelvis and legs). In `sd_peds`
 mped01's 24 bindings are each referenced (at node + 0x1C) by a 0xC0-byte node that also points (+0x08) at one of
@@ -55,9 +56,9 @@ the 0x1A0-byte objects of type 0x7A0258 (file 0x45E60 + 0x1A0·k, k = 12, 14, 16
 order a1, a1, a1, b1, (a2 b2), (a2 b3), (a2 b4), b1, (a3 b2), (a3 b3), (a3 b4), b1, (a4 b2), (a4 b3), (a4 b4) —
 consistent with a 4 × 4 grid of a / b variants, though that is not proven; mped02's bindings are referenced from
 differently laid-out structures (e.g. file 0x546F8). So the 0x1A0 objects may be per-variant materials rather than
-pedestrians (the "instance" reading of +0x60 below is unconfirmed). That they take one `a` and one `b` texture, which
-batch takes which, and who picks the variant are still to trace (the game code: the destructors FUN_00465730 / FUN_0045F250 hold no
-draw logic; no texture-name format string exists, so variants are picked by index).
+pedestrians (the "instance" reading of +0x60 below is unconfirmed). By content batch 0 takes an `a` (face) texture and
+batch 1 a `b` (clothing) one; the variant is picked by index (no texture-name format string exists), by the look
+counter below (GU-116 for the mapping).
 
 Spawning and the look (2026-12-13). The spawner FUN_00469750 walks its spawn points and for each one that may
 spawn: picks the type round-robin with FUN_00469EB8 (spawner +0x28 cycles over the type list's u16 count at
@@ -70,7 +71,9 @@ scale +0x15C is 1.1 + 0.35 · rand / 32768, else 1.0, passed to FUN_004633C8 wit
 FUN_00460350 draws through FUN_0046ACE0(type, +0xBC, +0x199): with type +0x2C set it loads the type's light block
 (+0x30, into DAT_006D4C70..) and calls vfunc +0x28 of (type +0x2C) +4 + 0x20 three times (i = 0..2) with
 (…, type +0x38, i, LOD +0xBC, look +0x199), else vfunc +0x28 of type +0x34 once. So the look index 0..15 reaches
-the model draw; that it is the a × b texture pick (16 = 4 × 4) fits the bindings but is not yet read from that vfunc.
+the model draw; that it is the a × b texture pick (16 = 4 × 4) fits the bindings but is not yet read from that vfunc
+(GU-116). The type records (kind 1, next at +0x0C) are skipped by the +0xE0 list walker FUN_0024AE08, and their
++0x2C is 0 in the file, so the draw takes the +0x34 LOD group (type word 0x792FD0) whose class is still to find.
 
 Sub-objects traced so far:
 
