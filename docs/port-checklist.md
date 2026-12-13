@@ -2418,7 +2418,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traffic window glass is ported (the `.mcambientwindow` panes, FUN_00229018 → FUN_001F49A8; `GlassBurst`,
       `Emitter::spawn_rotated`); open: the body bits (DAT_00615838; traced:
       the light scale is the car's object rig, the colour index the start's rand % 256 (ported, car `colour`), traffic.md;
-      ported, with the draw's rig (GU-113)), impact voice, part drops and the other contacts)
+      ported, with the draw's rig (GU-113)), impact voice and the other contacts; no part drops: MC3 has no
+      detachable parts, F-17)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
       camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the
