@@ -988,7 +988,23 @@ values below are interim placeholders that keep the engine runnable; each must b
         address" test (member ≤ own + 4, which skips the facing test for moving members) counts a pedestrian updated
         earlier as lower and the cars, traffic and trains as higher (heap and pool addresses not modelled); a broken
         prop leaves the stale table (the game keeps the pointer until the next refill); and a walker idled by a failed
-        detour stays idle (timer mode 1), as nothing ported restarts it (+0x191 / the reaction states). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        detour stays idle (timer mode 1), as nothing ported restarts it (+0x191 / the reaction states). Reactions, traced
+        2026-12-13 (not yet ported): FUN_00460F20 skips an instance with +0x154 bit 0, runs the timer object's perception
+        FUN_004638C8 (ped +0xE0: +0x00 idle mode, +0x04 perception, +0x08 the ped, +0x0C time, +0x10 the last pick) into a
+        stimulus {+0x00 clip slot or −1, +0x04 "none" flag, +0x08 vec3, +0x14 vec3, +0x20 fired, +0x21 timed out, +0x24
+        wanted state (5), +0x28 flag, +0x29 cleared}, then picks the reaction state +0x17C and calls the state's handler
+        through the instance's handler table (+0x28 / +0x2A / +0x2C). Perception: 2 (alert) becomes 3; 3 evaluates the
+        threat list (FUN_00464438 → FUN_00464540 picks a record, FUN_0046A1A0 tests it): no threat → 4; a threat sets the
+        wanted state and a clip by its kind (0 → DAT_00619820, 1 → DAT_00619818, 2 → DAT_00619810[rand % 2], 3 →
+        DAT_00619828, 4 → DAT_00619830[rand % 4, not the last pick] while its time runs, each drawing the seed once); 4
+        waits until no threat is within DAT_00619808 (FUN_004644A0), then clears and returns to 1 with a new time. Alert
+        (FUN_00463DD0: mode 2 unless 3) comes only from FUN_00460330 ← FUN_004643A0 (FUN_0046A1A0 passes for that ped) ←
+        FUN_00464298, which walks the 3 × 3 grid cells round a threat (FUN_004FF5B0 along its velocity when its speed +4 >
+        0) for type-4 members (pedestrians). The threat records (0x3C bytes, ped root list built by FUN_00464040 per
+        player of DAT_0061B1E0 +0x28): speed +0x04 (the car's +0xB0), +0x38 / +0x39 / +0x3A (two-wheeler, FUN_002C31D8) /
+        +0x3B flags, the car +0x0C, its velocity +0x14..; FUN_0046A1A0 ranges from DAT_00619854.. lerped by (mph − 50) /
+        80. So pedestrians react to the players' cars only. Next: FUN_00464040's tail, FUN_0046A1A0's tail, the state
+        handlers (FUN_00461A98 and the table), the DAT_006198xx constants. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
