@@ -1856,6 +1856,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       B(0x78) > 0 ∧ ((bike +0x14) +0x14) ≠ 0 → 7 (2.0); then case 2's s1 & 1 block (15 / 16 / 4 / 6 / 5); V > 0.25 →
       14 (2.0); f20 > 20 ∧ B(0x70) > 0 ∧ B(0x74) = 0 → 3 (2.0); f20 ≤ 5 → 1 (2.0). Released: f20 > 20 ∧ B(0x70) > 0 ∧
       B(0x74) = 0 → 3 (5.0), else 1 if f20 ≤ 5 else 2 (5.0, via 0x2E7374).
+      Case 10 (steer_reverse, 0x2E7164): ((bike +0x14) +0x14) ≠ 0 → 0 (3.0); +0x1A0 = 5.0. Cases 11..13 (forward,
+      right pair, 0x2E7198): f20 > 20 ∧ B(0x70) > 0 ∧ B(0x74) = 0 → 3 (2.0); else 2 if f20 > 5 else 1 (2.0). Case 14
+      (standup, 0x2E7330): V ≤ 0 → 4 if f20 > 5 else 1 (5.0); else s1 & 1 ∧ ¬B14C ∧ V > 0.25: f22 < −0.5 → 15, f22 >
+      0.5 → 16 (1.0). Cases 15 / 16 (standup leans, 0x2E7220): ¬(s1 & 1) or V ≤ 0 → [f20 > 20 ∧ B(0x70) > 0 ∧ B(0x74) =
+      0 → 4 (5.0); else 2 if f20 > 5 else 1 (5.0)]; else case 14's 15 / 16 tests (1.0). Cases 8..16 exit with +0x1A0 =
+      2.5 (0x2E7460) unless noted. All 17 request cases are now transcribed; what the bike fields (B +0x70 / +0x74 /
+      +0x78 / +0xCC / +0x150, vfunc +0x38, rider input +0x18..+0x28, rider +0x50 / +0x19C) mean is still to name.
       Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly; check reused registers by hand).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
@@ -1925,8 +1932,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       channel counts are 105 except e.g. eldiablo_r's impact_legflail (102). Posing: PackClip.Pose (FUN_00458C88 / FUN_00240040, anim.md); the one 102-channel
       clip (eldiablo_r impact_legflail) is sampled only over its own channels (FUN_004591D0 loops to the clip's count)
       while the pose reads 105, so toe_r keeps the previous clip's values (PackClip.SampleInto). Setup exports the 70 riders (`mc3de setup` step `riders` →
-      out/engine/riders/rider_NN.glb). Open: the rider pose on the bike (FUN_002E5BC0's remaining states, the
-      request cases 2..16), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
+      out/engine/riders/rider_NN.glb). Open: the rider pose on the bike (FUN_002E5BC0's remaining states and the
+      meaning of the request cases' bike / input fields), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
       `skinned_fresnel`), the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
