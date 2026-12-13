@@ -289,7 +289,8 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
 (+0x7C) the rendered +0x40 matrix was computed before the effects.
 
 **Who drives the blocks:**
-- `DrivingRumble`: every frame the player update (0x516460..0x516564) calls FUN_00519488(camfx, 2, k) (state 2,
+- `DrivingRumble`: every frame the player update (0x516460..0x516564, inside FUN_00515C80, skipped while car +0x15C
+  has bit 2 or 8) calls FUN_00519488(camfx, 2, k) (state 2,
   timer 1, rates 1) with, when player +0x51 is set (options +0x288 = 1 or 3; the reset sets 1),
   u = clamp01(speed / (Trans `High` mph · 0.44704)) and the car's rumble values (scale, low, high) from its pack
   (owner +0x4C is the pack root, 0x50BC2C; root +0x30 is the pack's `vehCamShake` object: `MagnitudeMultiplier`
@@ -313,7 +314,8 @@ are exported as `extras.mc3.drivingRumble` (`CarDefinition.ReadDrivingRumble`).
 
 Called with the player and the LOOKBACK (action 10) state. Player fields: +0x08 the camera manager, +0x24.. the
 camera slots (+0x24 + 4·i = slot 9 + i: POV, chase1..4), +0x38 the reverse camera (`%s_reverse`, slot 14), +0x48 the
-camera index. It returns at once while slot 16 (+0x40) or the cinematic camera (+0x4C) shows a view ≥ 8 (+0x2A0),
+camera index. It returns at once while slot 16 (+0x40) is current or in a transition (FUN_0031F308 ≠ 0) or the cinematic
+camera (+0x4C) shows a view ≥ 8 (+0x2A0),
 or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is current (−1 inside a transition).
 - **Held:** index 0 (POV): POV +0x144 = −1 and +0xD4 = 1 (look back with ReverseOffset, yaw π, snap). Otherwise,
   unless the reverse camera is already current: when player +0x50 == 1 and the car's vt+0x38 (airtime) > 0 the
@@ -440,11 +442,49 @@ in a transition). Interims and gaps (Wheelie's V +0x10, the bike views, the prob
 
 ## Wipeout camera (slot 16, player +0x40)
 
-`%s_wipeout` (none ship). The path at 0x515E3C: car +0x15C bit 8 or 2, unless +0x40 is current or paused; target the
-rider (owner +0x20 +0x40) for a bike with its rider on, else the body +0x60; activated, +0x144 = 0; a cut (and car
-model +0x13C = 1) at index 0 or with owner +0x10 +0x46 ≠ 0, else a 0.5 s blend; with +0x46 ≠ 0 the second time
-warper FUN_0051C190(player +0x2C8) (offline, one local player), +0x144 = −1 and the shake FUN_005145E8(JoltDuration
-+0x14C, JoltAmplitude +0x148, player +0x6C).
+**Object** (traced 2026-12-13): a plain base tracker, not camTrackCS: the player set-up allocates 0x270 bytes and
+runs FUN_005917F8 (vtable 0x635A18: +0x14 registration FUN_00594B40, +0x18 post-load FUN_00591B30, +0x2C activation
+FUN_00591B50, +0x30 update FUN_00591C30, +0x3C the jolt FUN_00591060), so there is no sense-of-speed slot: the FOV
++0x88 and the far / near distances +0xD8 / +0xDC stay as set. The set-up (0x514E44..0x514F10) then writes +0x264
+(collision mask) = 0x300, byte +0x98 = 1, FOV 40, TrackTo (0, 0.65, 0), Offset (0, 3, 7.5), far / near 8 / 7,
++0x188 = 10, MinAppXZPos 0, MaxAppXZPos 5, MinSpeed 5, MaxSpeed 10, JoltAmplitude +0x148 0.6, JoltDuration +0x14C 0.5.
+FUN_00514668 loads `<class>_wipeout` with the vehicle class name (table 0x619A40: culture, suv, performance, luxury,
+muscle, chopper, sportbike, dirtbike), which ships for no class; the post-load FUN_00591B30 sets CameraNear +0x8C = 0.5
+and seeds the approach rates +0xBC / +0xC0 from MaxAppYPos / MaxAppXZPos (5 / 5); then FUN_00514668 overrides +0x188 = 1,
+MaxAppXZPos = 1, MinAppYPos = 1, MaxAppYPos = 2, CollideHeight 0.2, CollideMinDist 0.5. The rest are FUN_005917F8's:
+BlendTime 1.2, AppRot 60, AppXRot 10, AppApp 0.7, AppRotMin 0.01, AppPosMin 0.25, LookAt 1, CollideType 1,
+CollideFudge 0.1, AppInc 5, AppDec 10, HillMin / HillMax / HillLerp −0.8 / 1.25 / 0.1, ReverseOn 0.
+
+**Switch** (FUN_00515C80, 0x515CA0..0x515E78, before everything else in the handler): with car +0x15C bit 8 (wipeout)
+or bit 2 (wreck), unless FUN_0031F308(manager, +0x40) ≠ 0 (current or in a transition) or paused (DAT_00619958 +4 =
+3): the target +0x70 is the rider's matrix (owner +0x20 +0x40) for a two-wheeler (FUN_002C31D8) with a rider (owner
++0x20), not damaged out (owner +0x10 +0x46 = 0) and not in fluid (FUN_00263588), else the body's (car +0x68 → +0xC,
++0x60: its rotation rows and the centre of mass +0x84, not the model matrix the chase cameras track); vt+0x2C
+activates it; ReverseOn +0x144 = 0; a cut (FUN_0031F088) and car model +0x13C = 1 at camera index 0 or with +0x46 set,
+else FUN_0031F0D8(0.5, …, mode 3). With +0x46 set: FUN_0051C190(player +0x2C8) offline (FUN_004B7218 = 0) with one local
+player (DAT_00619B10 +0x50 = 1), +0x144 = −1 and FUN_005145E8(JoltDuration, JoltAmplitude, owner +0x6C) → FUN_005194C8 on
+the player's camFX (+0x10), with no CamShake test. The handler then skips to FUN_00517808, so while either mode is set
+the LOOKBACK pans, the DrivingRumble update (0x516460) and the hill-camera writes (+0x1B0 / +0x1B4) do not run; with the
+camera current (or in a transition) FUN_00517808 returns at its camera test, FUN_00515900 (LOOKBACK, run every frame
+by FUN_00517638 with the button's state) returns at once and CAM_UP is ignored.
+**ReverseOn −1** (the damaged-out case): FUN_00591E68 sets +0x22C = 1 every update, so FUN_00592158 negates the slope,
+FUN_00592320 negates TrackTo.x / z, sets the yaw +0x1DC → +0x14 = π and the pitch +0x18 + h − 2h = +0x18 − h: the
+camera looks at the car from the front. ReverseOn 0 leaves the yaw as it is.
+**End:** with both modes clear and the manager's current camera +0x30 = +0x40 (0x515CE8): the camera of slot 9 + index
+is activated and cut to, car model +0x13C = (index ≠ 0) and FUN_0051C208(player +0x284). Usually the wreck recovery's
+FUN_005173C0 has already cut back (its FUN_00517490(−1, …, 4)); the race end's POV → chase2 cut (FUN_00517808) also
+replaces it.
+**Explosion slow motion** (player +0x2C8, FUN_0051C4A0(…, "vehicle\explosion") at 0x5114BC, `explosion.timewarper`:
+2.5 s at 0.151, rise 3, fall 5): FUN_0051C190 rises to the warp, the player update FUN_00511FC0 steps it and DAT_00614434
+takes the smallest of the three warps; held past its duration it falls back by itself; FUN_00517808 stops it at the
+race end; its state drives the `Explosion` mix event (0x5166A4, audio.md).
+**Ported 2026-12-13** (`wipeout.rs`, `ChaseCamera::plain` / `turned`, `Game::wipeout_update` / `local_wipeout_update`):
+the tune (constructor, set-up, post-load and FUN_00514668 values), the trigger on the wreck / wipeout modes, the cut /
+0.5 s blend, the body target (Rapier centre of mass), the end cut with the look-back warper eased out, the gates
+(LOOKBACK, CAM_UP, the cinematic triggers, the DrivingRumble update), +0x13C (the calipers), the damaged-out branch
+(ReverseOn −1, the jolt shake, the explosion warper with the time scale and the `Explosion` mix event), for the player
+and the other local players. Owner +0x46 needs a blast (F-17), so the damaged-out branch does not run yet; the rider
+target needs bikes (F-19). Interims: GU-121.
 
 ## Camera director (player +0x44)
 

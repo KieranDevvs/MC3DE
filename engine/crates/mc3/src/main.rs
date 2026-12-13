@@ -43,6 +43,7 @@ mod corridor;
 mod audio_mix;
 mod camera;
 mod cinematic;
+mod wipeout;
 mod camfx;
 mod cutscene;
 mod markers;
@@ -1297,6 +1298,10 @@ struct Game {
     /// Player +0x284: the look-back slow motion (`tune/vehicle/lookback.timewarper`, FUN_0051C100), started while
     /// looking back in a jump (FUN_00515C80) and stopped on landing or release.
     lookback_warp: Option<(ability::TimeWarper, ability::WarpTune)>,
+    /// Player +0x2C8: the explosion slow motion (`tune/vehicle/explosion.timewarper`, FUN_0051C4A0 at 0x5114BC),
+    /// started by the wipeout camera's switch with the car damaged out (FUN_0051C190, 0x515E50) and stopped at the race
+    /// end (FUN_00517808).
+    explosion_warp: Option<(ability::TimeWarper, ability::WarpTune)>,
     /// The opponent the player drafted last step (its slipstream +0x48), for the trails' visibility.
     player_leader: Option<usize>,
     /// The slipstream trails' layer (`fx_ssttrail_smoke`, additive) and texture.
@@ -1876,6 +1881,7 @@ impl Game {
             pov_tune: None,
             reverse_tune: None,
             lookback_warp: None,
+            explosion_warp: None,
             player_leader: None,
             trail_layer: None,
             trail_texture: None,
@@ -2762,6 +2768,10 @@ impl Game {
             }
             // Player +0x284 (FUN_0051C100 → FUN_0051C430): the look-back slow motion's tune.
             game.lookback_warp = Tune::load(tune_dir.join("vehicle").join("lookback.timewarper"))
+                .ok()
+                .map(|t| (ability::TimeWarper::new(args.players == 1), ability::WarpTune::from_tune(&t)));
+            // Player +0x2C8 (FUN_0051C4A0 with "vehicle\\explosion", 0x5114BC): the explosion slow motion's tune.
+            game.explosion_warp = Tune::load(tune_dir.join("vehicle").join("explosion.timewarper"))
                 .ok()
                 .map(|t| (ability::TimeWarper::new(args.players == 1), ability::WarpTune::from_tune(&t)));
             // The light groups (FUN_0030EF58) with the carcfg's part kits (0 without one).
@@ -4031,8 +4041,8 @@ impl Game {
     /// (0 = POV, 1..4 = chase1..4), blended over the new camera's BlendTime (FUN_0031F0D8). A camera whose tune
     /// file is missing is skipped.
     fn next_camera(&mut self) {
-        // FUN_00517638: no switch while the cinematic camera is the view or in a transition.
-        if self.cinematic_current() != 0 {
+        // FUN_00517638: no switch while the cinematic or the wipeout camera is the view or in a transition.
+        if self.cinematic_current() != 0 || self.wipeout_current() != 0 {
             return;
         }
         let (Some(world), Some(car), Some(chase)) = (&self.world, &self.car, &mut self.chase) else { return };
@@ -4067,6 +4077,9 @@ impl Game {
     /// CAM_UP for local player `slot` (1..3): the same order, skipping and transition (FUN_0031F0D8: a cut with no
     /// BlendTime, else a blend from the old camera) as [`Game::next_camera`], over the same car's tunes.
     fn next_local_camera(&mut self, slot: usize) {
+        if self.local_wipeout_current(slot) != 0 {
+            return;
+        }
         let Some(world) = &self.world else { return };
         let Some(o) = self.opponents.iter().find(|o| o.local == Some(slot)) else { return };
         let (Some(chase), Some(current)) = (self.local_chase.get_mut(slot - 1), self.local_cam_index.get_mut(slot - 1)) else { return };
@@ -4100,6 +4113,9 @@ impl Game {
     /// camera cuts to the reverse camera (with the airborne random yaw; options +0x288 is 1 for every player) and
     /// back. The look-back time warper is the player's alone (one local player), so it is not involved.
     fn local_look_back(&mut self, slot: usize, held: bool) {
+        if self.local_wipeout_current(slot) != 0 {
+            return;
+        }
         let Some(world) = &self.world else { return };
         let Some(o) = self.opponents.iter().find(|o| o.local == Some(slot)) else { return };
         let (Some(chase), Some(state)) = (self.local_chase.get_mut(slot - 1), self.local_looking.get_mut(slot - 1)) else { return };
@@ -4141,6 +4157,10 @@ impl Game {
     fn look_back(&mut self, held: bool) {
         // FUN_00515900 returns at once while the cinematic camera shows a view ≥ 8 (Hydraulics, AirRide, the race end).
         if self.cinematic.as_ref().is_some_and(|c| 8 <= c.view) {
+            return;
+        }
+        // It also returns while the wipeout camera (+0x40) is the view or in a transition (FUN_0031F308 ≠ 0).
+        if self.wipeout_current() != 0 {
             return;
         }
         // Released, the view cuts back to slot 9 + index, not to the cinematic camera it may have replaced.
@@ -4348,10 +4368,9 @@ impl Game {
         }
         let (state, finished) = self.race.as_ref().map_or((-1, false), |(p, c)| (c.state as i32, p.racer.finished.is_some()));
         // States 5 / 6 with the player's racer finished (race +0x98 + slot · 0xA4, its +0): both time warpers stopped
-        // (FUN_0051C208 on +0x284 / +0x2C8; the second is not ported), the view ended, LOOKBACK released and the POV
-        // replaced by chase2 (a cut).
+        // (FUN_0051C208 on +0x284 / +0x2C8), the view ended, LOOKBACK released and the POV replaced by chase2 (a cut).
         if matches!(state, 5 | 6) && self.cinematic_view() < cinematic::FINISH && finished {
-            if let Some((w, t)) = &mut self.lookback_warp {
+            for (w, t) in self.lookback_warp.iter_mut().chain(self.explosion_warp.iter_mut()) {
                 w.stop(t);
             }
             self.cinematic_end();
@@ -4363,9 +4382,9 @@ impl Game {
                 self.cut_to_chosen();
             }
         }
-        // (States ≥ 9 cut to player +0x20 when set; the port has none, GU-120.) With the reverse camera (+0x38) the
-        // view, nothing more (the wipeout camera +0x40 and +0x3C are not ported).
-        if self.looking_back && self.saved_chase.is_some() {
+        // (States ≥ 9 cut to player +0x20 when set; the port has none, GU-120.) With the wipeout camera (+0x40) or
+        // the reverse camera (+0x38) the view or in a transition, nothing more (+0x3C is not ported).
+        if (self.looking_back && self.saved_chase.is_some()) || self.wipeout_current() != 0 {
             return;
         }
         let Some(input) = self.cinematic_input(controls) else { return };
@@ -4436,6 +4455,145 @@ impl Game {
         }
     }
 
+    /// FUN_0031F308(manager, player +0x40): 1 when the wipeout camera is the view, −1 inside a transition from or to
+    /// it, else 0.
+    fn wipeout_current(&self) -> i32 {
+        match (&self.chase, &self.cam_blend) {
+            (Some(c), None) if c.wipeout => 1,
+            (Some(c), Some((old, _, _))) if c.wipeout || old.wipeout => -1,
+            _ => 0,
+        }
+    }
+
+    /// FUN_0031F308 for local player `slot`'s wipeout camera.
+    fn local_wipeout_current(&self, slot: usize) -> i32 {
+        match (self.local_chase.get(slot - 1), self.local_blend.get(slot - 1)) {
+            (Some(c), Some(None)) if c.wipeout => 1,
+            (Some(c), Some(Some((old, _, _)))) if c.wipeout || old.wipeout => -1,
+            _ => 0,
+        }
+    }
+
+    /// A new wipeout camera (player +0x40) on `car`, activated and stepped once; `turned` with the car damaged out
+    /// (ReverseOn −1).
+    fn wipeout_camera(car: &Car, world: &World, aspect: f32, turned: bool) -> ChaseCamera {
+        let mut cam = ChaseCamera::plain(wipeout::tune(), wipeout::START_RATES);
+        cam.wipeout = true;
+        cam.turned = turned;
+        cam.aspect = aspect;
+        step_camera(&mut cam, car, world);
+        cam
+    }
+
+    /// The wipeout camera's part of the look-back handler FUN_00515C80 (`wipeout.rs`), once a frame before the
+    /// look-back slow motion and the cinematic triggers: while the car is wrecked (car +0x15C bit 2) or wiped out
+    /// (bit 8) the view switches to it (a cut from the POV or with the car damaged out, else a 0.5 s blend), and
+    /// once the modes clear with it the view, a cut back to slot 9 + index and the look-back slow motion eased out.
+    /// The wreck recovery's camera reset (`wreck_camera_reset`) cuts back first in the usual case.
+    fn wipeout_update(&mut self) {
+        let (Some(world), Some(car)) = (&self.world, &self.car) else { return };
+        let state = wipeout::State {
+            mode: car.wreck.is_some() || car.wipeout.is_some(),
+            current: self.wipeout_current(),
+            index: self.cam_index,
+            // Owner +0x10 +0x46 is set by an explosion (FUN_002D49D8), which needs a blast object (the explosion
+            // pool, F-17); the port spawns none, so it is clear.
+            exploded: false,
+        };
+        match wipeout::action(&state) {
+            wipeout::Action::None => {}
+            wipeout::Action::Start { cut, exploded } => {
+                // The target is the rider (owner +0x20 +0x40) for a two-wheeler with its rider on, not damaged out and
+                // not in fluid; bikes do not load (F-19), so it is the car body.
+                let aspect = self.chase.as_ref().map_or(4.0 / 3.0, |c| c.aspect);
+                let cam = Self::wipeout_camera(car, world, aspect, exploded);
+                let old = self.chase.replace(cam);
+                self.cam_blend = if cut { None } else { old.map(|o| (o, wipeout::BLEND_TIME, wipeout::BLEND_TIME)) };
+                self.prev_cam = None;
+                // The reverse camera, if it was the view, is gone: LOOKBACK (FUN_00515900, run each frame with the
+                // button's state) does nothing while this camera is up and cuts to the reverse camera again after it.
+                self.looking_back = false;
+                self.saved_chase = None;
+                if exploded {
+                    // FUN_0051C190(player +0x2C8) offline with one local player (the warper's enabled flag), and the
+                    // shake FUN_005145E8(JoltDuration, JoltAmplitude) on the player's camFX.
+                    if let Some((w, t)) = &mut self.explosion_warp
+                        && w.enabled
+                    {
+                        w.start(t);
+                    }
+                    if let Some(fx) = &mut self.camfx {
+                        fx.blocks[camfx::SHAKE].start_timed(wipeout::JOLT.0, wipeout::JOLT.1);
+                    }
+                }
+                log::info!("camera: wipeout ({})", if cut { "cut" } else { "blend" });
+            }
+            wipeout::Action::End => {
+                self.cut_to_chosen();
+                if let Some((w, t)) = &mut self.lookback_warp {
+                    w.stop(t);
+                }
+                log::info!("camera: wipeout view ended");
+            }
+        }
+    }
+
+    /// The camera of slot 9 + index for local player `slot` (its POV or chase1..4 over the car's tunes), stepped once.
+    fn local_chosen_camera(&self, slot: usize) -> Option<ChaseCamera> {
+        let world = self.world.as_ref()?;
+        let o = self.opponents.iter().find(|o| o.local == Some(slot))?;
+        let index = *self.local_cam_index.get(slot - 1)?;
+        let mut cam = if index == 0 {
+            self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
+        } else {
+            self.chase_tunes.get(index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, o.car.heading(world)))
+        }?;
+        if let Some(c) = self.local_chase.get(slot - 1) {
+            cam.aspect = c.aspect;
+        }
+        step_camera(&mut cam, &o.car, world);
+        Some(cam)
+    }
+
+    /// [`Game::wipeout_update`] for local player `slot` (1..3), on its own cameras. Its explosion slow motion is off
+    /// with more than one local player (DAT_00619B10 +0x50 ≠ 1).
+    fn local_wipeout_update(&mut self, slot: usize) {
+        let i = slot - 1;
+        let Some(world) = &self.world else { return };
+        let Some(o) = self.opponents.iter().find(|o| o.local == Some(slot)) else { return };
+        let (Some(chase), Some(&index)) = (self.local_chase.get(i), self.local_cam_index.get(i)) else { return };
+        let state = wipeout::State {
+            mode: o.car.wreck.is_some() || o.car.wipeout.is_some(),
+            current: self.local_wipeout_current(slot),
+            index,
+            exploded: false,
+        };
+        match wipeout::action(&state) {
+            wipeout::Action::None => {}
+            wipeout::Action::Start { cut, exploded } => {
+                let cam = Self::wipeout_camera(&o.car, world, chase.aspect, exploded);
+                let old = std::mem::replace(&mut self.local_chase[i], cam);
+                if let Some(b) = self.local_blend.get_mut(i) {
+                    *b = (!cut).then_some((old, wipeout::BLEND_TIME, wipeout::BLEND_TIME));
+                }
+                if let Some(l) = self.local_looking.get_mut(i) {
+                    *l = (false, None);
+                }
+                if exploded && let Some(Some(fx)) = self.local_camfx.get_mut(i) {
+                    fx.blocks[camfx::SHAKE].start_timed(wipeout::JOLT.0, wipeout::JOLT.1);
+                }
+            }
+            wipeout::Action::End => {
+                if let Some(next) = self.local_chosen_camera(slot) {
+                    self.local_chase[i] = next;
+                }
+                if let Some(b) = self.local_blend.get_mut(i) {
+                    *b = None;
+                }
+            }
+        }
+    }
+
     /// FUN_005173C0 on player +0x6C, when the car is righted after a wreck (GU-64): the cinematic view ended
     /// (FUN_005157A8(…, 0, −1)), LOOKBACK released (FUN_00515900(…, 0)), a cut back to slot 9 + index
     /// (FUN_00517490(−1, …, 4)), the camFX's three effect blocks switched off (FUN_00518B58: each block's state
@@ -4464,8 +4622,13 @@ impl Game {
         if self.local_looking.get(slot - 1).is_some_and(|l| l.0) {
             self.local_look_back(slot, false);
         }
+        // The cut to slot 9 + index (FUN_00517490(−1, …, 4)): the chosen camera again when the wipeout camera is up.
+        let chosen = if self.local_chase.get(slot - 1).is_some_and(|c| c.wipeout) { self.local_chosen_camera(slot) } else { None };
         if let Some(c) = self.local_chase.get_mut(slot - 1) {
-            c.activate();
+            match chosen {
+                Some(next) => *c = next,
+                None => c.activate(),
+            }
         }
         if let Some(b) = self.local_blend.get_mut(slot - 1) {
             *b = None;
@@ -5337,8 +5500,9 @@ impl Game {
         let mut step_controls = Controls { shift_up: self.pending_shift.0, shift_down: self.pending_shift.1, ..controls };
         // The controller's hydraulics switch (FUN_0050CDB0 / FUN_0050E3F8, once a frame).
         car.hydraulics_controls(controls.hydraulics);
-        // The calipers show on the player's car outside the POV camera (index 0 clears car +0x13C).
-        car.show_brakes = self.cam_index != 0;
+        // The calipers show on the player's car outside the POV camera (index 0 clears car +0x13C; the wipeout
+        // camera's cut sets it).
+        car.show_brakes = self.cam_index != 0 || self.chase.as_ref().is_some_and(|c| c.wipeout);
         if self.accumulator >= PHYSICS_DT {
             self.pending_shift = (false, false);
         }
@@ -6308,8 +6472,11 @@ impl Game {
             if let (true, Some(chase), Some(fx), Some(sim), Some(rumble)) =
                 (self.cam_shake, &mut self.chase, &mut self.camfx, car.sim.as_ref(), self.car_scene.as_ref().and_then(|s| s.driving_rumble))
             {
-                let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
-                fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                // FUN_00515C80 skips the DrivingRumble update (0x516460) in the wreck / wipeout modes (car +0x15C & 0xA).
+                if car.wreck.is_none() && car.wipeout.is_none() {
+                    let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
+                    fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                }
                 // The slipstream turbo's fire shakes the local player's camera (FUN_005145E8, the `Shake` block).
                 if let Some((d, k)) = car.shake.take() {
                     fx.blocks[camfx::SHAKE].start_timed(d, k);
@@ -6339,8 +6506,10 @@ impl Game {
                     continue;
                 }
                 let (Some(chase), Some(Some(fx)), Some(sim), Some(rumble)) = (self.local_chase.get_mut(i), self.local_camfx.get_mut(i), o.car.sim.as_ref(), rumble) else { continue };
-                let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
-                fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                if o.car.wreck.is_none() && o.car.wipeout.is_none() {
+                    let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
+                    fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                }
                 if let Some((d, k)) = o.car.shake.take() {
                     fx.blocks[camfx::SHAKE].start_timed(d, k);
                 }
@@ -6422,6 +6591,11 @@ impl Game {
             body.add_torque(r0 * (g.tune.player_accel * ix), true);
             log::info!("roar: pitch push {}", g.tune.player_accel);
         }
+        // The wipeout camera (FUN_00515C80's first part), for the player and then the other local players.
+        self.wipeout_update();
+        for slot in 1..=self.local_chase.len() {
+            self.local_wipeout_update(slot);
+        }
         // The look-back slow motion (FUN_00515C80, the reverse camera current, one local player): airborne over 0.25 s
         // with the reverse camera's yaw (+0x1DC → +0x14) or pitch (+0x18, from CAM_PAN_UP / DOWN; not bound on the
         // keyboard, 0) set starts it (FUN_0051C190); on the ground (airtime ≤ 0) it stops (FUN_0051C208). The player
@@ -6438,6 +6612,12 @@ impl Game {
                     w.stop(t);
                 }
             }
+            w.update(t, real_dt);
+            self.time_scale = self.time_scale.min(w.scale);
+        }
+        // The explosion slow motion (player +0x2C8), stepped by the same player update; the time scale takes the
+        // smallest warp (DAT_00614434 = min(+0x134, +0x298, +0x2DC)).
+        if let Some((w, t)) = &mut self.explosion_warp {
             w.update(t, real_dt);
             self.time_scale = self.time_scale.min(w.scale);
         }
@@ -11817,6 +11997,10 @@ impl App {
             if std::mem::take(&mut self.game.hud_reset) {
                 sound.hud_reset();
             }
+            // The `Explosion` mix event from the explosion slow motion's state (0x5166A4).
+            if let Some((w, _)) = &self.game.explosion_warp {
+                sound.explosion_warp(w.state);
+            }
             if std::mem::take(&mut self.game.death_sound) {
                 sound.play_hud("Impacts_2:SPLASH");
             }
@@ -15132,7 +15316,16 @@ mod frustum_tests {
 /// One camera step after a physics step: the camera's update, the POV sphere push-out (FUN_00591408) and the chase
 /// collision (FUN_00593620).
 fn step_camera(cam: &mut ChaseCamera, car: &Car, world: &World) {
-    cam.update(&car.camera_input(world), PHYSICS_DT);
+    let mut input = car.camera_input(world);
+    if cam.wipeout {
+        // The wipeout camera's target matrix +0x70 is the body's (car +0x68 → +0xC, +0x60: its rotation, position the
+        // centre of mass +0x84; 0x515D5C), and the player update's hill camera terms (+0x1B0 / +0x1B4) go to the
+        // camera of slot 9 + index only (its activation FUN_00591B50 zeroes its own).
+        let body = &world.physics.bodies[car.chassis];
+        input.pose = glam::Mat4::from_rotation_translation(*body.rotation(), body.center_of_mass());
+        input.hill = None;
+    }
+    cam.update(&input, PHYSICS_DT);
     cam.push_out(&|c, r| world.sphere_contact(c, r, car.chassis));
     cam.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
 }

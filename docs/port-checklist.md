@@ -984,6 +984,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened
+      2026-12-13): the wipeout camera (player +0x40, slot 16) is ported (camera.md "Wipeout camera"), with these
+      interim choices:
+      - Each switch builds a fresh tracker with the post-load approach rates (5 / 5) and yaw 0; the game reuses its one
+        object, so its rates, smoothing state and the yaw a damaged-out switch left at π (ReverseOn 0 leaves the yaw
+        as it is) carry over to the next switch.
+      - A switch while another transition runs starts a new blend from the current camera, as the port's other
+        switches do (FUN_0031F0D8's pending / reverse logic, FUN_00320050, is not modelled).
+      - The collision sweep tests every collider but the car's own body, as for the chase cameras (the camera's mask
+        +0x264 = 0x300 is not mapped), and the CollideHeight (0.2) goal probe of FUN_00592320 is not ported for any
+        camera; byte +0x98 = 1 has no traced reader.
+      - The hill-camera writes (+0x1B0 / +0x1B4 on slot 9 + index) that FUN_00515C80 skips while the car is wrecked
+        are still computed each step for the camera blended from (`CameraInput::hill`).
 - [ ] GU-120 Cinematic camera and wreck camera reset interims (`cinematic.rs`, `Game::cinematic_update`,
       `Game::wreck_camera_reset`, X-17; opened 2026-12-13): the views, their set-up FUN_005213A8 and the triggers
       FUN_00517808 are ported (camera.md "Cinematic camera"), with these interim choices:
@@ -2723,7 +2736,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the random-race generator FUN_003167B0; hud.md, race.md); the HUD drawing is U-05's (closed 2026-12-07 with every in-race element drawn and every HUD
       manager element identified; the ones left belong to their modes: the powerup G-10, the flags of types 10 / 11 /
       15, chat and network M-03, the career indicator and maps X-13) and U-06's split-screen variants (closed))
-- [ ] X-17 Cameras: chase/POV/replay/cutscene camera code (wreck recovery, GU-64: the player's camera reset FUN_005173C0 on player +0x6C when
+- [x] X-17 Cameras: chase/POV/replay/cutscene camera code (wreck recovery, GU-64: the player's camera reset FUN_005173C0 on player +0x6C when
       the car was righted, and FUN_001C6C08 on player +0x90) (2026-12-13: chase / POV are K-01, cutscenes F-51,
       replays K-05; FUN_005173C0 and its callees are traced, camera.md "Wreck camera reset": a cut back to the chosen
       camera, the lookback released, the camFX slots cleared, and the cinematic camera (+0x4C) reset; the cinematic
@@ -2731,8 +2744,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       K-05) are traced, camera.md; 2026-12-13: the cinematic camera (`cinematic.rs`: the `<car>_cinematic` load,
       constructor values for the 79 cars without the file, the 13 view records, the set-up FUN_005213A8, the triggers
       and ends FUN_00517808 for cars, the race-end Finish / Results / Over views) and the wreck reset FUN_005173C0
-      (`Game::wreck_camera_reset`) are ported, interims GU-120; open: the wipeout camera (slot 16, not ported), the
-      camera director (+0x44, K-05) and FUN_001C6C08 (player +0x90))
+      (`Game::wreck_camera_reset`) are ported, interims GU-120; 2026-12-13: the wipeout camera (slot 16, `wipeout.rs`:
+      the plain tracker with its set-up values, the switch on the wreck / wipeout modes, the cut / 0.5 s blend, the body
+      target, the end cut, the damaged-out branch with ReverseOn −1, the jolt shake and the explosion slow motion
+      player +0x2C8) is ported, interims GU-121; left elsewhere: the camera director (+0x44, K-05) and FUN_001C6C08
+      (player +0x90, GU-120))
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking (the parts are tracked as A-01 backend
       and 3D sound (done), A-02 / A-03 playback (done), A-04 engine sound (done), A-06 music (done), and A-05 effects,
       A-07 speech, A-08 mixing / ducking (open))

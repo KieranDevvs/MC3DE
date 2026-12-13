@@ -304,6 +304,16 @@ pub struct ChaseCamera {
     pub far: f32,
     /// The player's cinematic camera (player +0x4C) rather than one of slots 9..14.
     pub cinematic: bool,
+    /// The player's wipeout camera (player +0x40, slot 16; `wipeout.rs`): it tracks the car body's matrix.
+    pub wipeout: bool,
+    /// A plain base tracker (vtable 0x635A18, update FUN_00591C30) rather than camTrackCS: no sense-of-speed slot
+    /// FUN_0051C7D0, so the FOV +0x88 (`fov_min`) and the far / near distances +0xD8 / +0xDC (`dist_max` /
+    /// `dist_min`) stay as set and the nitro / slipstream terms are not added.
+    pub plain: bool,
+    /// ReverseOn (+0x144) = −1: FUN_00591E68 sets +0x22C = 1 every update (turned round), so FUN_00592158 negates
+    /// the slope, FUN_00592320 negates TrackTo.x / z, sets the yaw +0x1DC → +0x14 = π and takes the hill pitch
+    /// negated (+0x18 + h + (−2h)·|π|/π).
+    pub turned: bool,
 }
 
 /// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
@@ -342,7 +352,19 @@ impl ChaseCamera {
             manual_yaw: 0.0,
             far: 0.0,
             cinematic: false,
+            wipeout: false,
+            plain: false,
+            turned: false,
         }
+    }
+
+    /// A plain base tracker (`plain`) whose approach rates +0xC0 / +0xBC start at `rates` (the post-load FUN_00591B30
+    /// copies MaxAppXZPos / MaxAppYPos into them).
+    pub fn plain(tune: ChaseTune, rates: (f32, f32)) -> Self {
+        let mut c = ChaseCamera::new(tune, 0.0);
+        c.plain = true;
+        (c.rate_xz, c.rate_y) = rates;
+        c
     }
 
     /// Activation on a cut (FUN_0031F2A8 → vt+0x2C; base FUN_00591B50): +0xD4 = 1 so the next update copies the goal
@@ -507,7 +529,7 @@ impl ChaseCamera {
         }
         self.speed = t.filter * v + (1.0 - t.filter) * self.speed;
         let mut k = 0.0;
-        if t.speed_min < t.speed_max {
+        if !self.plain && t.speed_min < t.speed_max {
             let u = if self.speed <= t.speed_min { 0.0 } else if t.speed_max <= self.speed { 1.0 } else { (self.speed - t.speed_min) / (t.speed_max - t.speed_min) };
             let c = if u <= 0.0 { 1.0 } else if u < 1.0 { (u * std::f32::consts::PI).cos() } else { -1.0 };
             k = (1.0 - c) * 0.5;
@@ -515,13 +537,16 @@ impl ChaseCamera {
         let d = ((t.dist_scale - 1.0) * k + 1.0) * if car.slip_dist == 0.0 { 1.0 } else { car.slip_dist };
         // FOV offset +0x154 = 0 and distance scale +0x158 = 1 (base reset 0x591048; no other writers).
         self.fov = t.fov_min + (t.fov_max - t.fov_min) * k + car.slip_fov + car.nitro_fov;
-        let (far, near) = (t.dist_max * d, t.dist_min * d);
+        let (mut far, mut near) = (t.dist_max * d, t.dist_min * d);
+        if self.plain {
+            (self.fov, far, near) = (t.fov_min, t.dist_max, t.dist_min);
+        }
         self.far = far;
 
         // Hill pitch (FUN_00592158).
         if 0.0 < t.hill_lerp && t.hill_min < t.hill_max {
             let mut g = if car.wheel_slopes.is_empty() { 0.0 } else { car.wheel_slopes.iter().sum::<f32>() / car.wheel_slopes.len() as f32 };
-            if t.offset.z < 0.0 {
+            if self.turned || t.offset.z < 0.0 {
                 g = -g;
             }
             let l = t.hill_lerp;
@@ -535,7 +560,8 @@ impl ChaseCamera {
         // Goal (FUN_00592320): look-at and position behind the car.
         let m = car.pose;
         let up = Vec3::Y;
-        let look = m.transform_point3(Vec3::new(t.track_to.x, car.model_offset_y, t.track_to.z))
+        let side = if self.turned { -1.0 } else { 1.0 };
+        let look = m.transform_point3(Vec3::new(t.track_to.x * side, car.model_offset_y, t.track_to.z * side))
             + up * (t.track_to.y - car.model_offset_y + car.hill.map_or(t.vert_offset, |h| h.0));
         // After more than 0.5 s airborne at over 10 m/s the camera lines up with the velocity instead.
         let f = if 0.5 < car.airtime && 10.0 < car.speed {
@@ -548,14 +574,17 @@ impl ChaseCamera {
         // The goal is turned about the look-at by −(hill pitch + +0x1B4) about up × the goal matrix's z axis
         // (FUN_0023F510, right-handed); +0x1B4 is the hill camera's pitch (the player update), the other term
         // (+0x1DC → +0x18) is 0.
-        let pitch = self.hill + car.hill.map_or(0.0, |h| h.1);
+        let pitch = self.hill * side + car.hill.map_or(0.0, |h| h.1);
         if pitch != 0.0 {
             let axis = up.cross((goal - look).normalize_or_zero()).normalize_or_zero();
             if axis != Vec3::ZERO {
                 goal = look + glam::Quat::from_axis_angle(axis, -pitch) * (goal - look);
             }
         }
-        // Then by the yaw +0x1DC → +0x14 about up (FUN_0023F510 with DAT_006BBC40 = (0, 1, 0)).
+        // Then by the yaw +0x1DC → +0x14 about up (FUN_0023F510 with DAT_006BBC40 = (0, 1, 0)); π when turned.
+        if self.turned {
+            self.manual_yaw = std::f32::consts::PI;
+        }
         if self.manual_yaw != 0.0 {
             goal = look + glam::Quat::from_rotation_y(self.manual_yaw) * (goal - look);
         }
@@ -901,5 +930,26 @@ mod blend_tests {
         cam.update(&car, 1.0 / 60.0);
         let turned = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * rel;
         assert!((cam.position - cam.target - turned).length() < 1e-3, "{:?} vs {:?}", cam.position - cam.target, turned);
+    }
+
+    #[test]
+    fn plain_tracker_keeps_its_fov_and_distances_and_turned_faces_the_front() {
+        let car = |speed| CameraInput { pose: Mat4::IDENTITY, speed, nitro_fov: 5.0, ..Default::default() };
+        let mut cam = ChaseCamera::plain(crate::wipeout::tune(), crate::wipeout::START_RATES);
+        cam.update(&car(0.0), 1.0 / 60.0);
+        // No sense of speed: FOV 40 with no nitro term, at any speed.
+        assert_eq!(cam.fov, 40.0);
+        cam.update(&car(60.0), 1.0 / 60.0);
+        assert_eq!((cam.fov, cam.far), (40.0, 8.0));
+        // Snapped to the goal behind the car (+z), within the far distance 8 of the look-at (0, 0.65, 0).
+        let mut cam = ChaseCamera::plain(crate::wipeout::tune(), crate::wipeout::START_RATES);
+        cam.update(&car(0.0), 1.0 / 60.0);
+        assert!(0.0 < cam.position.z && (cam.position - Vec3::new(0.0, 0.65, 0.0)).length() <= 8.0 + 1e-4, "{:?}", cam.position);
+        // ReverseOn −1: the goal turned by π about the look-at, in front of the car (−z).
+        let mut cam = ChaseCamera::plain(crate::wipeout::tune(), crate::wipeout::START_RATES);
+        cam.turned = true;
+        cam.update(&car(0.0), 1.0 / 60.0);
+        assert!(cam.position.z < 0.0, "{:?}", cam.position);
+        assert_eq!(cam.manual_yaw, std::f32::consts::PI);
     }
 }

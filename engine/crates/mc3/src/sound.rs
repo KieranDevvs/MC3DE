@@ -2264,7 +2264,6 @@ impl GameAudio {
     /// The `Explosion` mix event (8) after the look-back update FUN_00515C80 (0x5166A4): with sound on, the
     /// player's second slow-motion warper (+0x2C8, started by the special cameras' path, FUN_0051C190) in state 0
     /// (rising) starts it unless it runs (FUN_00206940: state 0 / 1), in state 1 (falling) a running one ramps out.
-    #[allow(dead_code, reason = "the player's +0x2C8 warper comes with the blasts (F-17)")]
     pub fn explosion_warp(&mut self, warper_state: u8) {
         let Some(e) = self.mix_events.get_mut(8) else { return };
         match warper_state {

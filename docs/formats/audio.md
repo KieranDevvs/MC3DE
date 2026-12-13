@@ -620,7 +620,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   `Speech::update`), the start for the handlers when they come (`speech_mix_start`, A-07). `Explosion` (8): after the
   look-back update FUN_00515C80 (0x5166A4), with sound on, the player's second slow-motion warper (+0x2C8, started by
   the special cameras' path FUN_0051C190, not the look-back's +0x284) in state 0 (rising) starts it unless it runs
-  (FUN_00206940: state 0 or 1) and in state 1 (falling) stops a running one (`explosion_warp`, for that warper). Its
+  (FUN_00206940: state 0 or 1) and in state 1 (falling) stops a running one (`explosion_warp`, called each frame with
+  `Game::explosion_warp`'s state; the wipeout camera starts that warper, camera.md). Its
   groups are 0 and 9.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
