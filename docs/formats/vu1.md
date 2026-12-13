@@ -513,9 +513,13 @@ scale, header +0.x) is the position and +86.w the first bone index; the bone mat
 × (1, 1, 1, 1) (vf19) × mem 42. Who uploads the bone matrices (VU 768..) for car parts, and the remaining passes,
 are not traced yet. Note (2026-12-02): the shader classes' draw setups (FUN_003B7AE8, FUN_003B86D8, FUN_003BEAF0, …)
 upload a runtime-sized block of `UNPACK` 0x6Cnn4300 quads to VU 0x300 = 768, the per-pass GS registers as for
-carpaint, so the "bone" quads at 768 + index are that block unless the index (+86.w, which the `V3-16` position
-unpack does not set explicitly) points past it; the exported car parts are placed rigidly and match the game's
-layout, so the skinning is left open.
+carpaint, so the "bone" quads at 768 + index are that block unless the index points past it. Checked 2026-12-13
+(car packs' streams): the position unpack is `UNPACK` 0x69 (V3-16, no mask bit) at +86 with STMOD 0 and CL/WL 1/1,
+so +86.w is the VIF's W fill, which PCSX2 (V3 unpacked with the V4 logic) makes the stream's next element: the next
+vertex's X, zero under its quadword-alignment rule. +128 is the row register for all vertices (STROW (0x7F, 0x7F,
+0x7F, 0 or 1), mask 0x55555555): w0 = 127 / 128, second bone 127. The first bone is then VU (768 + X) mod 1024, a
+data-dependent address whose contents are runtime VU1 memory (a PCSX2 read at a car-part draw, which needs pad
+input); the exported car parts are placed rigidly and match the game's layout, so the skinning is left open.
 
 Programs 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …), 7 (`noise_cn_pointlight_dc`:
 `colored_glass`, `licenseplate`, the coplight passes, …) and 8 (`noise_pointlight_dc`) have the identical vertex loop

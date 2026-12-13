@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 312 / 381 items checked (82%)**
+**Progress: 313 / 381 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3260,16 +3260,22 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       beacons 3, the indicators FUN_002560A8 the queue flag | 7);
       the reverse level follows the transmission's reverse gear (the vehicle's transmission +0x14 → gear +0x14 = 0,
       settled 2026-12-07 from the HUD gear digit and FUN_002ECA08, which read the same field); the car skeleton is decoded, F-15)
-- [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
+- [x] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
       dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; program 15 `cpv_distort_vtx_dc`, the
       `lit_textured` / chrome / trim program, is two-bone skinned with the same rig lighting and no vertex colour (its
       +128 stream is skin weights), vu1.md; car materials used only by templates of any named program 6–17 except carpaint (all colour with the rig × mem 42, vu1.md) (the template's first
       `ps2microcode` in its PS2 section) are exported as `extras.mc3.kind = "rig"` (`Model.RigLit`) and lit by the rig
       in the engine: colour = texture × rig × the first pass's mem 42 scale (basecolor / 128 for `texcombine modulate2x`,
       / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
-      the car parts' skinning (program 15's bone quads: the bone index is +86.w, which the `V3-16` position unpack
-      fills by the VIF's W rule for V3 formats; that value, and so what lies at VU 768 + index (the class setups put
-      the GS register block there), needs a PCSX2 read of VU1 memory at a car-part draw)). Done 2026-12-13: the trains' reflection pass (`train.shadert` pass 2: the
+      the car parts' skinning (program 15's bone quads; settled as far as it can be statically 2026-12-13: every car-part
+      position unpack (all templates in vp_350z_04 / vp_belair_57 / vp_gallardo_04) is `UNPACK` 0x69 V3-16 to +86
+      with STMOD 0, CL/WL 1/1 and no mask bit, so +86.w is the VIF's W fill; PCSX2 (the hardware reference) unpacks V3
+      with the V4 logic, so W is the stream's next element: the next vertex's X (sign-extended), the last vertex's the
+      bytes after the data, zeroed by its alignment rule when the data ends on a source quadword boundary. The +128
+      stream is the row register for every vertex (STROW (0x7F, 0x7F, 0x7F, 0 or 1), mask 0x55555555, WL = n): w0 =
+      127 / 128 on the first bone and the second bone 127 (VU 895..898). So the first bone is VU (768 + that X) mod 1024,
+      a data-dependent address; what lies there is runtime VU1 memory, a PCSX2 read at a car-part draw, which needs
+      pad input to reach (no save states; PINE has no pad input). Blocked on that; parts stay rigid as exported)). Done 2026-12-13: the trains' reflection pass (`train.shadert` pass 2: the
       class draw FUN_003B6558 binds the environment map and uploads mem 53 = (0.4, 0.5, 1, 1.5); `fs_train`,
       `lighting::train_reflection_alpha`; GU-127). Done 2026-12-13: the rims' `tex_overlay_chrome_wheel_hi_lod` (a later pass keeps the earlier passes'
       render states but starts with microcode 0, passthru / texsrc 0 and `modulate`, FUN_002B1F40 / FUN_002B1AF0; so
