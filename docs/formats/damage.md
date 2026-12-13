@@ -55,7 +55,8 @@ The wreck recovery skips the righting while in fluid (above). FUN_001BBB20 also 
 holds the front-end manager's screen object (DAT_00617ADC +0xC → +0xC; vt+0x0C 0x5E82D8 adds to its reference
 count +4, vt+0x14 0x4260C8 releases it), sets its +0xE9 (race over) and releases it. The damage object's vt+0x18 is FUN_002D2B48 (offline: FUN_002D49D8 with a flagless result
 whose damage is +0x28 + value · +0x10, at most MaxDamage − 1). The in-fluid recovery's player branch (0x2C3898..)
-also needs DAT_00619958 +9 clear: it sets the pause object's +0xE9, calls DAT_00619958 vt+0x0C(1) and
+also needs DAT_00619958 +9 clear: it sets the pause object's +0xE9, calls DAT_00619958 vt+0x0C(1) (FUN_001A5278:
+app state 1 queued, the race step, FUN_001A56D0) and
 FUN_003460A0(front end, player), which opens the pause (as Race Over). Ported (`Car::fluid_contacts`,
 `Car::update_wreck`, `Game::race_lost`) for the player and the local players.
 
