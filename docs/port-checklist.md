@@ -918,7 +918,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-106 The career cruise's hookman cars (G-04; opened 2026-12-08): ported from the trace (race.md "Career
+- [x] GU-106 The career cruise's hookman cars (G-04; opened 2026-12-08): ported from the trace (race.md "Career
       cruise: the hookman cars"): loaded from the open and purpose-2 put-aside races with a cruise race name (at
       most 3, the follow race required with flag bit 0, exactly one opponent), with the hookman record's car,
       config and upgrade; the driver's update, flash test, states 1..6 and behaviours 4 / 5 / 1, and the class's
@@ -975,8 +975,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       vt+0x20, +0x44 = −1, +0x18 / +0x1C / +0x28 / +0x2C = 0, +0x30 = 2, +0x15 / +0x17 = 0), not traced further;
       +0x30 the trailer hitch (FUN_002644F8, traffic.md); +0x40 the wheel surface particles (FUN_001F5BF0, vtable
       0x624490, built at 0x50C8A8; vt+0x18 FUN_001F5E10 zeroes +0x8C / +0x90 and runs FUN_00451498(+8)) → R-18;
-      +0x3C the 0x54-byte suspension records (FUN_004528C8 zeroes +4, +8, +0x18, +0x50). Next: the render and audio
-      resets against the port's opponent car, and the suspension records' fields) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
+      +0x3C the 0x54-byte suspension records (FUN_004528C8 zeroes +4, +8, +0x18, +0x50). The 0x54-byte records +0x3C
+      are the wheels' skid trails (one per wheel, built at 0x50C628 with FUN_00452600 into the trail manager
+      DAT_006193E8, fed each frame by FUN_002C34B0 → FUN_004528A0 / FUN_004528E0; traffic.md), not in the port.
+      Closed 2026-12-13: what remains acts on objects the port does not have, now noted with their items: the render
+      object's reset FUN_002F7530 → R-18, the audio reset FUN_002D0508 → A-05, the skid trails → R-08, the surface
+      particles → R-18, the hitch (traffic trailers) → V-08 with the owner's other resets) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
       situations FUN_001A4AD8, whose table 0x6382B0 gives all eight the shared no-op 0x1A4C0C, and the speech switch
       FUN_001A4C18 has no case for them, so on the disc they do nothing; 0x34 (city, hookman) is FUN_001BA4D0: the
       speech manager's 12-byte list +0x10 (count +0x0C) of {city, hookman, pool} picks the hookman's pool, played by
@@ -2161,7 +2165,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the city draw with the occluders, the occluder primitives and the dynamic dataset, LOD selection)
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
-- [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting; the trains'
+- [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting (from GU-106:
+      the cars' skid trails, owner +0x3C, one per wheel in the manager DAT_006193E8, FUN_004528A0 / FUN_004528E0 per
+      frame and FUN_004528C8 on reset, not ported); the trains'
       `train_inside` / `train_people` (alpharef 5, failalpha depthonly), `train_ads` and `train_shadow` meshes (GU-22)
       (partial: **city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
       AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, and the city class-2
@@ -2297,7 +2303,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opaque red shadow; the base renderer's colour (R-13) or the node binding must differ: a live GS read decides,
       shadows.md. The quad stays hidden meanwhile.) The neon underglow (FUN_002FFD08) is traced separately (R-12).
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
-- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (from GU-106: the lost follower's
+- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (from GU-106: the lost hookman car's
+      owner reset runs its render object's vt+0x0C FUN_002F7530 (+0x30C / +0x310 / +0x124 / +0x128 and +0x1AC..+0x1BC
+      zeroed, the skid object +0x29C FUN_0030EF50, the trail +0x284 FUN_00566EB8, FUN_002FA600, the effects +0x214
+      FUN_002ED0B8) and the wheel surface particles' vt+0x18 FUN_001F5E10 (owner +0x40); the lost follower's
       FUN_003E7B08 calls FUN_002ED800 on the player's car's particle object (car +8 → +0x214), which clears the nitro
       emitter's +0x92 (set by FUN_002ED7D0), to port with the nitro flames; from GU-80: a traffic car's
       contact glass DAT_00615838 in its body colour, its damage smoke FUN_00229018 → emitter DAT_00615834 and the strike
@@ -2372,7 +2381,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       blower/turbo sound) ported. `EngineRevSound` and `RevTimeMin/Max` have no reader; vehAudio +0x48 / +0x4C are the
       special-ability voices (A-05) and the +0x40 sequence never starts (audio.md "Unused vehAudio parts"). The upgrade
       tiers follow the carcfg's level bytes since 2026-12-08 (`engine_sound::AudioLevels`, audio.md "Data"))
-- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (partial: tyre skids, chirps
+- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (from GU-106:
+      the lost hookman car's owner reset runs its vehAudio's vt+0x0C FUN_002D0508, every voice reset, GU-106's notes) (partial: tyre skids, chirps
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
       surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed),
       horn (audHorn hold/release; only the four cop packs name a sample, audio.md "Horn"); siren (cop packs: the horn press
@@ -2509,7 +2519,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       trailers, the contact callback's parts / effects / sounds (its damage byte is ported), the player's type-6
       contact paths, GU-80) (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
       FUN_0025FA30(car, 1, 1), car +0xC0 |= 1)
-- [ ] V-08 Damage (visual and handling where applicable), resets (wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
+- [ ] V-08 Damage (visual and handling where applicable), resets (from GU-106: the owner reset FUN_0059AE78's trailer
+      hitch +0x30 FUN_002644F8 and position watch +0x24 vt+0x14; wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
       FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported)
 - [ ] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
       along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
