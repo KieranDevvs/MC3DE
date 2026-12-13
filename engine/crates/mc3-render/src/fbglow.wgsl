@@ -1,0 +1,122 @@
+// The frame-buffer glow's GS sprite chain (fbglow.rs, glow.md "Pass chain"). Every pass is a full-target triangle; the
+// fragment works out the GS sprite's texture coordinate at its pixel's integer position, samples bilinearly (the work
+// textures' TEX1 0x120, CLAMP 5) and applies the GS modulate / blend in bytes.
+
+struct Glow {
+    scene: vec4<f32>,
+    params: vec4<u32>,
+    min_levels: vec4<f32>,
+    taps: array<vec4<f32>, 32>,
+};
+
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> glow: Glow;
+
+@vertex
+fn vs_glow(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// Bytes of a bilinear sample at the GS coordinate `uv` (texels) of a `size` texture.
+fn texel(uv: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
+    return floor(textureSampleLevel(src, samp, uv / size, 0.0) * 255.0 + 0.5);
+}
+
+// One PS2 frame pixel (i, j) of the scene: the scene itself when it is the PS2 frame's size, else the mean of the
+// scene pixels it covers (GU-128).
+fn frame_pixel(i: i32, j: i32) -> vec4<f32> {
+    let ps2 = vec2<f32>(512.0, 448.0);
+    let q = vec2<f32>(clamp(vec2<i32>(i, j), vec2<i32>(0), vec2<i32>(511, 447)));
+    let scale = glow.scene.xy / ps2;
+    let n = vec2<i32>(clamp(ceil(scale), vec2<f32>(1.0), vec2<f32>(8.0)));
+    var sum = vec4<f32>(0.0);
+    for (var a = 0; a < n.x; a++) {
+        for (var b = 0; b < n.y; b++) {
+            let s = (q + (vec2<f32>(f32(a), f32(b)) + 0.5) / vec2<f32>(n)) * scale;
+            sum += textureSampleLevel(src, samp, s / glow.scene.xy, 0.0);
+        }
+    }
+    return sum / f32(n.x * n.y);
+}
+
+// Step 1 (packet 0x68BD40): the frame into the 256 × 256 copy, u = 2x, v = 1.75y, texel × 0x7F >> 7, alpha kept.
+@fragment
+fn fs_glow_copy(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = floor(pos.xy);
+    let uv = vec2<f32>(2.0 * p.x, 1.75 * p.y);
+    var t: vec4<f32>;
+    if (all(glow.scene.xy == vec2<f32>(512.0, 448.0))) {
+        t = texel(uv, glow.scene.xy);
+    } else {
+        // Bilinear between the four PS2 frame pixels around (u − ½, v − ½).
+        let g = uv - 0.5;
+        let b = vec2<i32>(floor(g));
+        let f = g - floor(g);
+        let top = mix(frame_pixel(b.x, b.y), frame_pixel(b.x + 1, b.y), f.x);
+        let bottom = mix(frame_pixel(b.x, b.y + 1), frame_pixel(b.x + 1, b.y + 1), f.x);
+        t = floor(mix(top, bottom, f.y) * 255.0 + 0.5);
+    }
+    return vec4<f32>(floor(t.rgb * 127.0 / 128.0), t.a) / 255.0;
+}
+
+// Steps 2..4 (packet 0x68BAC0, then the two threshold sprites): the 256 copy into 128 × 128, × 0x7F >> 7, Cs·As >> 7
+// with `m_useFbAlpha` (the frame alpha, 1.0 = 0x80), max(B − m, 0), then B + (B · 127 >> 7) clamped.
+@fragment
+fn fs_glow_down(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = floor(pos.xy);
+    let t = texel(2.0 * p, vec2<f32>(256.0));
+    var c = floor(t.rgb * 127.0 / 128.0);
+    if (glow.params.x != 0u) {
+        let a = floor(t.a * 128.0 / 255.0 + 0.5);
+        c = floor(c * a / 128.0);
+    }
+    c = max(c - glow.min_levels.rgb, vec3<f32>(0.0));
+    c = min(c + floor(c * 127.0 / 128.0), vec3<f32>(255.0));
+    return vec4<f32>(c / 255.0, 1.0);
+}
+
+// Step 5: the kept taps, each the source shifted by its offset where the shifted sprite covers the pixel, × (c >> 1)
+// >> 7, summed with the GS clamp (all terms are positive, so one clamp at the end is the same).
+fn blur(p: f32, q: f32, horizontal: bool) -> vec4<f32> {
+    var acc = vec3<f32>(0.0);
+    for (var k = 0u; k < glow.params.y; k++) {
+        let off = glow.taps[k].x;
+        if (p < off || p >= 128.0 + off) {
+            continue;
+        }
+        var uv = vec2<f32>(p - off, q);
+        if (!horizontal) {
+            uv = vec2<f32>(q, p - off);
+        }
+        let t = texel(uv, vec2<f32>(128.0));
+        acc += floor(t.rgb * floor(glow.taps[k].y / 2.0) / 128.0);
+    }
+    return vec4<f32>(min(acc, vec3<f32>(255.0)) / 255.0, 1.0);
+}
+
+@fragment
+fn fs_glow_blur_h(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = floor(pos.xy);
+    return blur(p.x, p.y, true);
+}
+
+@fragment
+fn fs_glow_blur_v(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = floor(pos.xy);
+    return blur(p.y, p.x, false);
+}
+
+// Step 6 (packet 0x68BFC0): texels (3, 3)..(128, 128) over the PS2 frame's (0, 0)..(509, 445), × 0xFF >> 7, added by
+// the pipeline (Cs + Cd). A scene of another size maps its pixel centres onto the PS2 frame's.
+@fragment
+fn fs_glow_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = (floor(pos.xy) + 0.5) * vec2<f32>(512.0, 448.0) / glow.scene.xy - 0.5;
+    if (p.x >= 509.0 || p.y >= 445.0) {
+        discard;
+    }
+    let uv = vec2<f32>(3.0) + max(p, vec2<f32>(0.0)) * vec2<f32>(125.0 / 509.0, 125.0 / 445.0);
+    let t = texel(uv, vec2<f32>(128.0));
+    return vec4<f32>(floor(t.rgb * 255.0 / 128.0) / 255.0, 0.0);
+}

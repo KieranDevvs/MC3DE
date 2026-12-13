@@ -1,0 +1,225 @@
+//! The frame-buffer glow (glow.md "Pass chain", R-15): `tune/hdr/<variant>_hdrparam0.mcfbglowparams` drives a chain
+//! of GS sprites that FUN_001CD4E8 runs over the finished frame of a one-player view (the view draw FUN_005116C0 calls
+//! it at 0x511C18 only while the session's local player count +0x50 is 1), after the scene loop and the race's marker
+//! draw and before the glow lists (FUN_00252520), the sun and the HUD:
+//!
+//! 1. the frame (512 × 448) into the top-left 256 × 256 of +8 (packet 0x68BD40, FUN_001C88E0: u = 2x, v = 1.75y),
+//!    vertex colour 0x80FFFFFF halved: texel × 0x7F >> 7, alpha kept;
+//! 2. that into the 128 × 128 +0x1C (packet 0x68BAC0: u = 2x, v = 2y), again × 0x7F >> 7, with `ALPHA_1` 0x88
+//!    (Cs·As >> 7) when `m_useFbAlpha`, else 0x0A (Cs);
+//! 3. an untextured sprite of colour int(`m_minLevels`.rgb · 255) with 0x81: B = max(B − m, 0);
+//! 4. one with 0x7F00000069: B = min(B + (B · 127 >> 7), 255);
+//! 5. +0x20 cleared to black (the 8 × 8 white texture DAT_006F4864 × colour 0x80000000), then the horizontal blur
+//!    (packet 0x690080, FUN_001C8318) into it and the vertical one (0x68CE00, FUN_001C8608) back into +0x1C: per kept
+//!    tap a sprite shifted by int(x · 16) / 16 texels, colour c = int(w · `m_horizAlpha` · 255) & 0xFF halved by
+//!    FUN_001C8000, the first a copy (0xA8) and the rest added (0x68), each clamped at 255;
+//! 6. the composite (packet 0x68BFC0, FUN_001C81E8): +0x1C's texels (3, 3)..(128, 128) stretched over the frame's
+//!    (0, 0)..(509, 445) with colour 0x80FFFFFF not halved (texel × 255 >> 7), added (mode 7, Cs + Cd).
+//!
+//! The work textures are made by FUN_0052C008 with the default flags +0x8C = 0x70001, which FUN_0052BDD0 turns into
+//! CLAMP 5 (clamp both ways) and TEX1 0x120 (bilinear). GS sprites sample at the pixel's integer coordinate and bilinear
+//! takes the texels around (u − ½, v − ½), which is a GPU's texel-centre convention at the normalised (u, v) / size.
+
+use bytemuck::{Pod, Zeroable};
+
+/// Most taps a `.mcfbglowparams` keeps (`m_blurRadius` is 19 or 20 in every shipped file).
+pub const MAX_TAPS: usize = 32;
+/// The first copy's target size (+8's top-left 256 × 256).
+pub const COPY_SIZE: u32 = 256;
+/// The blur buffers' size (glow object +0xD8 = 0x80, set by the constructor FUN_001C8AB8).
+pub const WORK_SIZE: u32 = 128;
+/// The PS2 frame (DAT_0070E510 × DAT_0070E514) the chain's packets are built for.
+pub const PS2_FRAME: (f32, f32) = (512.0, 448.0);
+
+/// The fields of an `mcFbGlowParams` (registration FUN_001CDD50) the chain reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Params {
+    /// `m_minLevels` (+0x10).
+    pub min_levels: [f32; 4],
+    /// `m_useFbAlpha` (+0x30).
+    pub use_fb_alpha: bool,
+    /// `m_horizAlpha` (+0x34): both blur packets' tap colours (nothing reads `m_vertAlpha` +0x38).
+    pub horiz_alpha: f32,
+    /// `m_blurRadius` (+0x44).
+    pub blur_radius: i32,
+    /// (`radius_scaleN`, `ampN`) for N < `m_numGaussians` (+0x48).
+    pub gaussians: Vec<(f32, f32)>,
+}
+
+/// The glow as the renderer draws it: everything the chain needs, already in GS integers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FbGlow {
+    pub use_fb_alpha: bool,
+    /// The threshold sprite's colour bytes.
+    pub min_levels: [u8; 3],
+    /// Per kept tap: the offset in 1 / 16 texels (int(x · 16), truncated) and the sprite colour byte c.
+    pub taps: [(i32, u8); MAX_TAPS],
+    pub tap_count: usize,
+}
+
+/// FUN_001CDF00: with h = (R − 1) / 2, tap i in 0..R sits at x = i − h with weight Σ amp_g · exp(−rs_g · x² / h²); taps
+/// with weight above 0.01 are kept as (x, w), in order.
+pub fn kernel(radius: i32, gaussians: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let h = (radius as f32 - 1.0) * 0.5;
+    let h2 = h * h;
+    (0..radius.max(0))
+        .filter_map(|i| {
+            let x = i as f32 - h;
+            let q = x * x / h2;
+            let w: f32 = gaussians.iter().map(|&(rs, amp)| 1.0 / (q * rs).exp() * amp).sum();
+            (w > 0.01).then_some((x, w))
+        })
+        .collect()
+}
+
+impl FbGlow {
+    /// The chain's values from the tune: the taps' offsets int(x · 16) and colours int(w · `m_horizAlpha` · 255) &
+    /// 0xFF (FUN_001C8318 at 0x1C8430..0x1C8498, cvt.w.s truncating), the threshold colour int(c · 255).
+    pub fn from_params(p: &Params) -> FbGlow {
+        let mut taps = [(0, 0); MAX_TAPS];
+        let kept = kernel(p.blur_radius, &p.gaussians);
+        let tap_count = kept.len().min(MAX_TAPS);
+        for (t, &(x, w)) in taps.iter_mut().zip(&kept) {
+            *t = ((x * 16.0) as i32, ((w * p.horiz_alpha * 255.0) as i32 & 0xFF) as u8);
+        }
+        let byte = |c: f32| ((c * 255.0) as i32 & 0xFF) as u8;
+        FbGlow { use_fb_alpha: p.use_fb_alpha, min_levels: [byte(p.min_levels[0]), byte(p.min_levels[1]), byte(p.min_levels[2])], taps, tap_count }
+    }
+}
+
+/// GS modulate: (texel × vertex colour) >> 7.
+pub fn modulate(texel: u32, color: u32) -> u32 {
+    (texel * color) >> 7
+}
+
+/// Steps 1 and 2 for one channel of a frame texel: two copies with the halved colour 0x7F, then Cs·As >> 7 when the
+/// frame's alpha is used (`alpha`: the frame alpha byte, 0x80 = 1).
+pub fn source(texel: u32, alpha: u32, use_fb_alpha: bool) -> u32 {
+    let c = modulate(modulate(texel, 0x7F), 0x7F);
+    if use_fb_alpha { (c * alpha) >> 7 } else { c }
+}
+
+/// Steps 3 and 4: (Cd − Cs)·0x80 >> 7 clamped at 0, then Cd·0x7F >> 7 + Cd clamped at 255.
+pub fn threshold(b: u32, min_level: u32) -> u32 {
+    let b = b.saturating_sub(min_level);
+    (b + ((b * 127) >> 7)).min(255)
+}
+
+/// One tap's contribution: the texel × (c >> 1) >> 7 (FUN_001C8000 halves the colour's RGB).
+pub fn tap(texel: u32, c: u8) -> u32 {
+    modulate(texel, (c >> 1) as u32)
+}
+
+/// The composite's addition: texel × 0xFF >> 7 added to the frame, clamped.
+pub fn composite(frame: u32, texel: u32) -> u32 {
+    (frame + modulate(texel, 0xFF)).min(255)
+}
+
+/// The uniform the glow shader reads.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct GlowUniform {
+    /// The scene target's size.
+    pub scene: [f32; 4],
+    /// x: 1 with `m_useFbAlpha`, y: the tap count.
+    pub params: [u32; 4],
+    /// The threshold bytes.
+    pub min_levels: [f32; 4],
+    /// Per tap: the offset in texels (int(x · 16) / 16) and the colour byte.
+    pub taps: [[f32; 4]; MAX_TAPS],
+}
+
+impl GlowUniform {
+    pub fn new(g: &FbGlow, scene: (u32, u32)) -> GlowUniform {
+        let mut taps = [[0.0; 4]; MAX_TAPS];
+        for (t, &(off, c)) in taps.iter_mut().zip(&g.taps[..g.tap_count]) {
+            *t = [off as f32 / 16.0, c as f32, 0.0, 0.0];
+        }
+        GlowUniform {
+            scene: [scene.0 as f32, scene.1 as f32, 0.0, 0.0],
+            params: [g.use_fb_alpha as u32, g.tap_count as u32, 0, 0],
+            min_levels: [g.min_levels[0] as f32, g.min_levels[1] as f32, g.min_levels[2] as f32, 0.0],
+            taps,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn atlanta_midnight_clear() -> Params {
+        // tune/hdr/atlanta_midnight_clear_hdrparam0.mcfbglowparams.
+        Params { min_levels: [0.465780, 0.465780, 0.465780, 0.0], use_fb_alpha: true, horiz_alpha: 0.1, blur_radius: 20, gaussians: vec![(0.179999, 0.239998), (4.5, 0.409998)] }
+    }
+
+    #[test]
+    fn kernel_spans_the_radius_with_half_integer_offsets() {
+        let k = kernel(20, &[(0.18, 0.24), (4.5, 0.41)]);
+        // h = 9.5: x = −9.5 .. 9.5; at the ends q = 1: 0.24 e^−0.18 + 0.41 e^−4.5 = 0.2050, kept.
+        assert_eq!(k.len(), 20);
+        assert_eq!(k[0].0, -9.5);
+        assert_eq!(k[19].0, 9.5);
+        assert!((k[0].1 - (0.24 * (-0.18f32).exp() + 0.41 * (-4.5f32).exp())).abs() < 1e-6);
+        // Symmetric, largest at the centre pair (x = ±0.5).
+        assert!((k[9].1 - k[10].1).abs() < 1e-6 && k[9].1 > k[0].1);
+        // Weights at or below 0.01 are dropped: one narrow gaussian keeps only the middle taps.
+        let narrow = kernel(20, &[(50.0, 1.0)]);
+        assert!(narrow.len() < 20 && narrow.iter().all(|&(_, w)| w > 0.01));
+        // An odd radius has a tap at 0.
+        assert_eq!(kernel(19, &[(0.18, 0.24)])[9].0, 0.0);
+    }
+
+    #[test]
+    fn taps_are_sixteenths_and_colour_bytes() {
+        let g = FbGlow::from_params(&atlanta_midnight_clear());
+        assert_eq!(g.tap_count, 20);
+        // x = −9.5 → int(−152.0) = −152; x = 0.5 → 8.
+        assert_eq!(g.taps[0].0, -152);
+        assert_eq!(g.taps[10].0, 8);
+        // Centre weight 0.24·e^(−0.18·0.25/90.25) + 0.41·e^(−4.5·0.25/90.25) = 0.64478; × 0.1 × 255 → 16.
+        assert_eq!(g.taps[10].1, 16);
+        // m_minLevels 0.46578 · 255 = 118.77 → 118.
+        assert_eq!(g.min_levels, [118, 118, 118]);
+        assert!(g.use_fb_alpha);
+    }
+
+    #[test]
+    fn source_copies_halve_and_weight_by_the_frame_alpha() {
+        // 255 → 253 → 251 through the two 0x7F copies.
+        assert_eq!(source(255, 0x80, false), 251);
+        assert_eq!(source(255, 0x80, true), 251);
+        // Frame alpha 0x40 halves it; alpha 0 removes it.
+        assert_eq!(source(255, 0x40, true), 125);
+        assert_eq!(source(255, 0, true), 0);
+        assert_eq!(source(255, 0, false), 251);
+    }
+
+    #[test]
+    fn threshold_subtracts_then_nearly_doubles() {
+        assert_eq!(threshold(100, 118), 0);
+        // 200 − 118 = 82; 82 + (82·127 >> 7) = 82 + 81 = 163.
+        assert_eq!(threshold(200, 118), 163);
+        assert_eq!(threshold(255, 0), 255, "clamped");
+    }
+
+    #[test]
+    fn taps_and_composite_modulate_as_the_gs() {
+        // c = 16 → 8: 255 · 8 >> 7 = 15.
+        assert_eq!(tap(255, 16), 15);
+        assert_eq!(tap(255, 1), 0, "an odd colour's low bit is lost");
+        // texel 100 → 100·255 >> 7 = 199 added.
+        assert_eq!(composite(10, 100), 209);
+        assert_eq!(composite(200, 100), 255);
+    }
+
+    #[test]
+    fn uniform_carries_texel_offsets() {
+        let g = FbGlow::from_params(&atlanta_midnight_clear());
+        let u = GlowUniform::new(&g, (512, 448));
+        assert_eq!(u.taps[0][0], -9.5);
+        assert_eq!(u.taps[10], [0.5, 16.0, 0.0, 0.0]);
+        assert_eq!(u.params[..2], [1, 20]);
+        assert_eq!(u.scene[..2], [512.0, 448.0]);
+    }
+}

@@ -15,6 +15,7 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub mod envmap;
+pub mod fbglow;
 pub mod lighting;
 pub mod ui;
 
@@ -52,11 +53,14 @@ pub struct Frame {
     /// The car environment map this view draws before its scene (`envmap`, vu1.md "The environment map"); the cars'
     /// `__envmap__` passes sample it. None: not drawn, and those passes are skipped.
     pub env_map: Option<envmap::EnvMap>,
+    /// The frame-buffer glow (`fbglow`, R-15) run over this view after its scene: only with one view (the view
+    /// draw FUN_005116C0 calls FUN_001CD4B0 only while the session's local player count is 1). None: not drawn.
+    pub fb_glow: Option<fbglow::FbGlow>,
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None }
     }
 }
 
@@ -307,6 +311,8 @@ struct Pipelines {
     /// The city blend pass (0x40) uses its own reference, DAT_00615B3C.
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
+    /// The city's decal slot (pass 0x8): the opaque draw with the slot's base colour alpha 0 written as the frame alpha.
+    decal: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
     overwrite: wgpu::RenderPipeline,
     template_blend_z: wgpu::RenderPipeline,
@@ -429,6 +435,8 @@ struct DynLayer {
     vertices: Option<wgpu::Buffer>,
     indices: Option<wgpu::Buffer>,
     index_count: u32,
+    /// Drawn after the frame-buffer glow (`Renderer::set_after_glow`).
+    after_glow: bool,
 }
 
 /// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier, the dent table (slot + 1, 0: no morph; a car
@@ -484,6 +492,145 @@ pub struct Renderer {
     grab_layout: wgpu::BindGroupLayout,
     dynamic: Vec<DynLayer>,
     env: EnvTarget,
+    glow: GlowPipelines,
+}
+
+/// The frame-buffer glow's passes (`fbglow`, fbglow.wgsl): four into the work textures, the composite into the scene.
+struct GlowPipelines {
+    layout: wgpu::BindGroupLayout,
+    /// The work textures' sampling: bilinear, clamped (TEX1 0x120, CLAMP 5).
+    sampler: wgpu::Sampler,
+    copy: wgpu::RenderPipeline,
+    down: wgpu::RenderPipeline,
+    blur_h: wgpu::RenderPipeline,
+    blur_v: wgpu::RenderPipeline,
+    composite: wgpu::RenderPipeline,
+}
+
+impl GlowPipelines {
+    fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat, samples: u32) -> GlowPipelines {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("fbglow.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("fbglow.wgsl").into()) });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fbglow"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("fbglow"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let make = |label: &str, entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>, write_mask: wgpu::ColorWrites, scene: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_glow"), compilation_options: Default::default(), buffers: &[] },
+                primitive: Default::default(),
+                // The composite draws in the scene's pass (its depth attachment, its samples), untested.
+                depth_stencil: scene.then(|| wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState { count: if scene { samples } else { 1 }, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let work = wgpu::TextureFormat::Rgba8Unorm;
+        // Mode 7: Cs + Cd (ALPHA 0x68, FIX 0x80), the colour only.
+        let add = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add }, alpha: wgpu::BlendComponent::REPLACE };
+        GlowPipelines {
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
+            copy: make("fbglow-copy", "fs_glow_copy", work, None, wgpu::ColorWrites::ALL, false),
+            down: make("fbglow-down", "fs_glow_down", work, None, wgpu::ColorWrites::ALL, false),
+            blur_h: make("fbglow-blur-h", "fs_glow_blur_h", work, None, wgpu::ColorWrites::ALL, false),
+            blur_v: make("fbglow-blur-v", "fs_glow_blur_v", work, None, wgpu::ColorWrites::ALL, false),
+            composite: make("fbglow-composite", "fs_glow_composite", color_format, Some(add), wgpu::ColorWrites::COLOR, true),
+            layout,
+        }
+    }
+
+    /// The work textures and bind groups for a scene target.
+    fn targets(&self, device: &wgpu::Device, scene: &wgpu::TextureView, size: (u32, u32)) -> GlowTargets {
+        let work = |label: &str, n: u32| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        let copy = work("fbglow +8", fbglow::COPY_SIZE);
+        let b = work("fbglow +0x1C", fbglow::WORK_SIZE);
+        let c = work("fbglow +0x20", fbglow::WORK_SIZE);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("fbglow"), size: std::mem::size_of::<fbglow::GlowUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let group = |src: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fbglow"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    wgpu::BindGroupEntry { binding: 2, resource: buffer.as_entire_binding() },
+                ],
+            })
+        };
+        let groups = [group(scene), group(&copy), group(&b), group(&c)];
+        GlowTargets { size, buffer, copy, b, c, groups }
+    }
+
+    /// Steps 1..5 into the work textures (the composite is drawn in the scene pass after them).
+    fn run(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, t: &GlowTargets, g: &fbglow::FbGlow) {
+        queue.write_buffer(&t.buffer, 0, bytemuck::bytes_of(&fbglow::GlowUniform::new(g, t.size)));
+        for (target, pipeline, group) in [(&t.copy, &self.copy, 0), (&t.b, &self.down, 1), (&t.c, &self.blur_h, 2), (&t.b, &self.blur_v, 3)] {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fbglow"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &t.groups[group], &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+}
+
+/// The glow's work textures for one scene target: the 256 × 256 copy (+8), the two 128 × 128 buffers (+0x1C, +0x20),
+/// the uniform and the groups reading the scene, the copy, +0x1C and +0x20.
+struct GlowTargets {
+    size: (u32, u32),
+    buffer: wgpu::Buffer,
+    copy: wgpu::TextureView,
+    b: wgpu::TextureView,
+    c: wgpu::TextureView,
+    groups: [wgpu::BindGroup; 4],
 }
 
 /// The car environment map (`envmap`): its target, the frame uniform and group 0 of its own pass (a white texture in
@@ -511,6 +658,7 @@ pub struct Targets {
     /// The scene target's size.
     size: (u32, u32),
     cloak: CloakTargets,
+    glow: GlowTargets,
 }
 
 /// Stealth's cloak (abilities.md): the 256 × 256 render texture the view is copied into, its source and the cloaked
@@ -706,7 +854,9 @@ impl Renderer {
             // train.shadert: pass 3 writes Cs where its alpha passes, else pass 1 blends normally (both write depth).
             train_pass: make("train-pass", "fs_train", Some(normal), true),
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
-            city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
+            // AFAIL RGB only: a failing texel keeps the frame alpha.
+            city_blend_fail: make_full("city-blend-fail", "vs_main", "fs_city_blend_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
+            decal: make("decal", "fs_decal", None, true),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
             // City road reflectors: overwrite (no blend), alpha ignored, no z write (the additive slot's).
             overwrite: make("overwrite", "fs_opaque", None, false),
@@ -715,7 +865,7 @@ impl Renderer {
             template_blend_noz: make("template-blend-noz", "fs_template_pass", Some(normal), false),
             template_test_z: make("template-test-z", "fs_template_pass", None, true),
             // Blend slot: failing texels still write colour (AFAIL RGB only), not depth.
-            template_fail: make("template-fail", "fs_template_fail", Some(normal), false),
+            template_fail: make_full("template-fail", "vs_main", "fs_template_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
             // city_window_cutout: (Cd − Cs)·As + Cs = Cs·(1 − As) + Cd·As.
             cutout_pass: make("cutout-pass", "fs_cutout_pass", Some(inverse), true),
             cutout_fail: make("cutout-fail", "fs_cutout_fail", Some(inverse), false),
@@ -955,7 +1105,9 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let glow = GlowPipelines::new(device, color_format, samples);
         Self {
+            glow,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
         }
@@ -1009,8 +1161,17 @@ impl Renderer {
             contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0)),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0 });
+        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0, after_glow: false });
         DynLayerId(self.dynamic.len() - 1)
+    }
+
+    /// Draws a layer after the frame-buffer glow (the view draw's calls after FUN_001CD4B0, 0x511C18: the glow lists,
+    /// the sparks, the particle fog, the race's vt+0xA8 draw), whether or not the glow runs; the others are drawn
+    /// before it, after the models.
+    pub fn set_after_glow(&mut self, layer: DynLayerId, on: bool) {
+        if let Some(l) = self.dynamic.get_mut(layer.0) {
+            l.after_glow = on;
+        }
     }
 
     /// Replaces this frame's quads of a dynamic layer.
@@ -1437,9 +1598,8 @@ impl Renderer {
             Some((w, h)) => (w.max(1), h.max(1)),
             None => (((width.max(1) as f32) * scale).round().max(1.0) as u32, ((height.max(1) as f32) * scale).round().max(1.0) as u32),
         };
-        // The cloak's copy reads the frame: without MSAA it needs the scene target.
-        let post = post || self.samples <= 1;
-        let scene = post.then(|| {
+        // The cloak's copy and the frame-buffer glow read the frame, so the scene target always exists.
+        let scene = Some({
             let view = device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some("scene colour"),
@@ -1528,7 +1688,8 @@ impl Renderer {
             ],
         });
         let cloak = CloakTargets { texture, resolve, grab_group, rect, draw_group };
-        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene, size: (width, height), cloak }
+        let glow = self.glow.targets(device, &scene.as_ref().expect("the scene target").0, (width, height));
+        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene, size: (width, height), cloak, glow }
     }
 
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
@@ -1569,7 +1730,7 @@ impl Renderer {
                 let (tw, th) = (targets.size.0 as f32, targets.size.1 as f32);
                 [x * tw, y * th, w * tw, h * th]
             });
-            drawn += self.draw_view(device, queue, scene_out, targets, frame, viewport, i, i + 1 == views.len());
+            drawn += self.draw_view(device, queue, scene_out, targets, frame, viewport, i, i + 1 == views.len(), views.len() == 1);
         }
         self.drawn.set(drawn);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("post") });
@@ -1613,8 +1774,11 @@ impl Renderer {
         viewport: Option<[f32; 4]>,
         view: usize,
         last: bool,
+        single: bool,
     ) -> usize {
         let first = view == 0;
+        // The frame-buffer glow: one view covering the frame only.
+        let glow = frame.fb_glow.filter(|g| single && viewport.is_none() && g.tap_count > 0);
         let (color, resolve_target) = match &targets.msaa {
             Some(m) => (m, Some(scene_out)),
             None => (scene_out, None),
@@ -1720,7 +1884,7 @@ impl Renderer {
                 (Pass::TemplateAdditive, vec![&p.template_blend_noz]),
             ]),
             main(vec![
-                (Pass::Decal, vec![&p.opaque]),
+                (Pass::Decal, vec![&p.decal]),
                 (Pass::TemplateDecal, vec![&p.template_test_z]),
                 (Pass::TemplateDecalBlend, vec![&p.template_blend_z]),
                 (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),
@@ -1747,12 +1911,12 @@ impl Renderer {
                 (Pass::MarkerAdd, vec![&p.marker_add]),
                 (Pass::MarkerStripe, vec![&p.marker_stripe]),
             ]),
-            // The race's draw (vt+0xA8 from the player draw): the pickups' model.
-            main(one(Pass::Unfogged, &[&p.unfogged])),
             // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).
             main(one(Pass::Icon, &[&p.icon])),
             main(one(Pass::IconAlways, &[&p.icon_always])),
         ];
+        // After the frame-buffer glow (0x511C18): the race's draw (vt+0xA8 at 0x511D68): the pickups' model.
+        let post_steps: Vec<(Draws, Vec<(Pass, Vec<&wgpu::RenderPipeline>)>)> = vec![main(one(Pass::Unfogged, &[&p.unfogged]))];
         // Stealth's cloak: a cloaked car copies the view so far in its pass-0x100 draw (FUN_002FD818's FUN_0052AFB0
         // sprite into `__metalflake__`), so the scene pass ends after the cars' body step and resumes after the copy.
         let cloaked = self.models.iter().any(|m| m.visible && !m.overlay && m.cloak);
@@ -1843,6 +2007,8 @@ impl Renderer {
             }
         };
         let final_store = if resolve_target.is_some() && overlay.is_none() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+        // With the glow the scene pass ends before it and a second pass resumes the multisampled buffer.
+        let scene_store = if glow.is_some() { wgpu::StoreOp::Store } else { final_store };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1852,10 +2018,12 @@ impl Renderer {
                 // second part's resolve).
                 resolve_target: if cloaked { targets.cloak.resolve.as_ref() } else { resolve_target },
                 ops: wgpu::Operations {
-                    load: if first { wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 1.0 }) } else { wgpu::LoadOp::Load },
+                    // FUN_0052A3F8 at 0x511890 clears to `m_clearColor` with alpha 0 (no alpha byte packed; glow.md
+                    // "Frame alpha").
+                    load: if first { wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 0.0 }) } else { wgpu::LoadOp::Load },
                     // The multisampled buffer is only needed until it is resolved (or the overlay pass or the
                     // next view loads it).
-                    store: if cloaked { wgpu::StoreOp::Store } else { final_store },
+                    store: if cloaked { wgpu::StoreOp::Store } else { scene_store },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -1906,7 +2074,7 @@ impl Renderer {
                     view: color,
                     depth_slice: None,
                     resolve_target,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: final_store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: scene_store },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
@@ -1936,9 +2104,8 @@ impl Renderer {
             }
             draw_steps(&mut pass, &steps[split..], &mut drawn);
         }
-        let total = drawn;
-        {
-            for layer in &self.dynamic {
+        let draw_layers = |pass: &mut wgpu::RenderPass<'_>, after: bool| {
+            for layer in self.dynamic.iter().filter(|l| l.after_glow == after) {
                 let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { continue };
                 if layer.index_count == 0 {
                     continue;
@@ -1964,11 +2131,42 @@ impl Renderer {
                     }
                 }
             }
-            if frame.color_filter[3] > 0.0 {
-                pass.set_pipeline(&p.color_filter);
-                pass.draw(0..3, 0..1);
-            }
+        };
+        draw_layers(&mut pass, false);
+        // The colour filter is render layer 12, inside the scene loop (city.md "mccolorfilter").
+        if frame.color_filter[3] > 0.0 {
+            pass.set_pipeline(&p.color_filter);
+            pass.draw(0..3, 0..1);
         }
+        if let Some(g) = &glow {
+            // The chain reads the resolved frame: end the scene pass, run steps 1..5, then resume with the composite.
+            drop(pass);
+            self.glow.run(queue, &mut encoder, &targets.glow, g);
+            pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene (after the frame-buffer glow)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: final_store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.glow.composite);
+            pass.set_bind_group(0, &targets.glow.groups[2], &[]);
+            pass.draw(0..3, 0..1);
+            pass.set_bind_group(0, &self.camera_group, &[]);
+        }
+        draw_layers(&mut pass, true);
+        draw_steps(&mut pass, &post_steps, &mut drawn);
+        let total = drawn;
         drop(pass);
         if overlay.is_some() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

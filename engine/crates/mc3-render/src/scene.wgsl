@@ -195,8 +195,29 @@ fn fogged(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
-    // Pass 0x2 / 0x8: ALPHA = Cs (or ABE off), alpha test ALWAYS.
-    return fogged(in, vec4<f32>(shade(in).rgb, 1.0));
+    // Pass 0x2: ALPHA = Cs (or ABE off), alpha test ALWAYS. The frame alpha is As (colour mask 0xF; glow.md "Frame
+    // alpha"): the sky hat's texture alpha, the city's texel × vertex alpha.
+    let c = shade(in);
+    return fogged(in, vec4<f32>(c.rgb, frame_alpha(in, c.a)));
+}
+
+// The frame alpha a two-pass city material leaves (glow.md "Frame alpha"): `city_window` pass 1 writes the base
+// texture's As (alphablend off, the slot's colour mask 0xF) and pass 2 is `colorwrite rgb`; `city_road` pass 2 (the
+// detail grain, no colorwrite of its own) writes the grain's As. Other kinds: the shaded alpha.
+fn frame_alpha(in: VertexOut, a: f32) -> f32 {
+    if (material.kind == 1u) {
+        return clamp(gs_sample(base_tex, in.uv0, in.depth).a * in.color.a, 0.0, 1.0);
+    }
+    if (material.kind == 2u) {
+        return clamp(gs_sample(layer_tex, in.uv0 * material.scale, in.depth).a * in.color.a, 0.0, 1.0);
+    }
+    return clamp(a, 0.0, 1.0);
+}
+
+@fragment
+fn fs_decal(in: VertexOut) -> @location(0) vec4<f32> {
+    // Pass 0x8: as pass 0x2, but the slot's base colour 0x00FFFFFF has alpha 0, so As = 0 is written.
+    return fogged(in, vec4<f32>(shade(in).rgb, 0.0));
 }
 
 @fragment

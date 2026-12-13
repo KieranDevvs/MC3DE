@@ -698,6 +698,8 @@ struct Environment {
     road: (f32, f32, f32),
     /// The car-light values of the variant's `.mcglow`.
     lamps: Option<glow::LampTune>,
+    /// The frame-buffer glow (`hdr/<stem>_hdrparam0.mcfbglowparams`, R-15).
+    fb_glow: Option<mc3_render::fbglow::FbGlow>,
 }
 
 /// FUN_0024D778 / FUN_00250870: the variant's `<stem>.mcglow` gives `sm_currentFoggyVal` / `sm_currentBrightVal`; the
@@ -802,6 +804,10 @@ impl Environment {
             glow: glow_condition(&dir, stem),
             road: (par.f32("m_roadShiniess", 0.0), par.f32("m_reflectionWidthMod", 0.0), par.f32("m_reflectionHeightMod", 0.0)),
             lamps: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().map(|t| glow::LampTune::from_tune(&t)),
+            fb_glow: Tune::load(dir.join("hdr").join(format!("{stem}_hdrparam0.mcfbglowparams")))
+                .ok()
+                .and_then(|t| glow::fb_glow_params(&t))
+                .map(|p| mc3_render::fbglow::FbGlow::from_params(&p)),
         })
     }
 }
@@ -7414,6 +7420,19 @@ impl Game {
             if !self.pickup_textures.is_empty() {
                 self.pickup_layers.push(Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255])));
             }
+            // The view draw's calls after the frame-buffer glow (FUN_001CD4B0 at 0x511C18): the particle fog
+            // (FUN_001D38B0 → FUN_001D3FC8, 0x511C30), the glow lists (FUN_00252520, 0x511C38), the sparks
+            // (FUN_001D5B08, 0x511CE8) and the race's vt+0xA8 (0x511D68: the pickups).
+            let after: Vec<mc3_render::DynLayerId> = [self.fog_layers.map(|(a, b)| [a, b]), self.prop_glow_layers.map(|(a, b)| [a, b]), self.glow_layers.map(|(a, b)| [a, b])]
+                .into_iter()
+                .flatten()
+                .flatten()
+                .chain(self.spark_layer)
+                .chain(self.pickup_layers.iter().flatten().copied())
+                .collect();
+            for l in after {
+                renderer.set_after_glow(l, true);
+            }
             self.layers_dirty = false;
         }
         // FUN_001F2A90: one strip per paper, UVs of its tile in the 8 × 8 sheet, colour in the PS2 scale.
@@ -8102,6 +8121,8 @@ impl Game {
             frame.fog_max = env.fog_max;
             frame.clear_color = env.clear_color;
             frame.color_filter = env.color_filter;
+            // Drawn by the renderer only for a single view (FUN_001CD4B0 runs while the session has one local player).
+            frame.fb_glow = env.fb_glow;
             // Pass 8 rebuilds the car environment map for every view of a city or the garage (FUN_0024A80C with the
             // manager DAT_00615B40 +0x1D0, built with the city at 0x257990).
             let subject = match (&self.world, &self.car) {

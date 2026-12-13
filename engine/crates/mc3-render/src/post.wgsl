@@ -60,7 +60,8 @@ fn fs_post(in: VOut) -> @location(0) vec4<f32> {
         let bottom = mix(ps2_texel(b + vec2<i32>(0, 1), size), ps2_texel(b + vec2<i32>(1, 1), size), w.x);
         return vec4<f32>(mix(top, bottom, w.y), 1.0);
     }
-    let centre = textureSampleLevel(src, samp, in.uv, 0.0);
+    // The scene's alpha is the frame alpha (the glow's source weight), not coverage: the output is opaque.
+    let centre = vec4<f32>(textureSampleLevel(src, samp, in.uv, 0.0).rgb, 1.0);
     if (post.fxaa == 0u) {
         return centre;
     }

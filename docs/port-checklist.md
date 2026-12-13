@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 313 / 381 items checked (82%)**
+**Progress: 313 / 382 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
+      chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these interim choices:
+      - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
+        the GS writes As (blending never touches it; the clear writes 0, the sky hat and single-texture city / prop
+        draws their texel × vertex alpha, `city_window` its base texture's alpha, `city_road` its grain's, the decal
+        slot 0, the blend slots' failing texels keep it). Not modelled: draws whose colour mask leaves the frame alpha
+        (`colorwrite rgb`: carpaint and the car materials after it, `doublesided`, water passes 2 / 3, `city_specular`
+        pass 1, `colorwrite a` passes) still write theirs, and the cars, trains, pedestrians, particles and the other
+        layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
+        clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
+      - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is
+        the mean of the scene pixels it covers, and the composite maps the scene's pixel centres onto the PS2 frame's.
+      - The GS's bilinear weights (4-bit fractions) and its per-step byte rounding are approximated in float with
+        the result floored to a byte at each step.
+      - Draw order around the glow: the glow lists, sparks, particle fog and the race's vt+0xA8 draw (the pickups)
+        are traced to the view draw after 0x511C18 and drawn after it; the tyre particles, traffic glass and body bits
+        (drawn through FUN_001F5470 / FUN_001F1A58, whose callers were not followed) are drawn before it with the
+        scene loop's renderers.
 - [ ] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
       "`light_texgen_dc`" traces them (program 17's texgen, the class draw's lift and colour, the carcfg's
       `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these interim choices:
@@ -3324,14 +3342,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       mcColorFilter is drawn (F-40); the `.gma` ramps are never read by the PS2 executable (no `gma` string).
       Moved: the ambient / directional / skylight parameters to R-13; `Brightness` (+0x134) has no reader on the
       lighting object (FUN_00255068's +0x174 read, from the car-light code at 0x3107AC, is on a glow object; R-15))
-- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (frame-buffer glow:
-      the whole GS chain and the frame-alpha sources of the city, sky and props are traced (glow.md); it reads the
-      frame's alpha, which cars write per material template (40 non-city templates write rgba, 35 rgb, 8 a only, 26
-      the default), so the glow port waits on the car shaders (R-11 / GU-12) and the train / particle / HUD alpha;
-      lead: the class-2
+- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (2026-12-13: the
+      frame-buffer glow is ported (`mc3_render::fbglow`, fbglow.wgsl, glow.md "Pass chain"): `hdrparam0` only
+      (FUN_001C9120), 128 × 128 work buffers (+0xD8 = 0x80), drawn for one view only (0x511C18 tests the player count)
+      after the colour filter and before the particle fog, glow lists, sparks and pickups; the frame alpha it reads
+      is written per the traced sources (clear 0, `city_window`'s base alpha, `city_road`'s grain, decal 0, AFAIL
+      RGB); interims GU-128 (the cars', trains', particles' and colour-masked passes' alpha, off-PS2 resolutions).
+      All 8 goldens re-stored for it (every golden is one view; the bloom, and the frame alpha it reads).
+      Starfield: never drawn (F-25, glow.md "Starfield"). Left: the sun (FUN_0024FFB0, glow.md "Sun": its
+      occlusion test FUN_0024F198 / FUN_0024E230 down-samples the frame alpha, not traced in detail).
+      Older leads: the class-2
       `hdr_object` materials write framebuffer alpha (colorwrite rgba) and now draw normal-blended with alpha test
-      GREATER 22 (R-08), so low-alpha light quads (e.g. Tokyo's canopy lights) are discarded in the base pass; whether
-      a later glow pass draws them from destination alpha is not traced; lead: FUN_00255068,
+      GREATER 22 (R-08), so low-alpha light quads (e.g. Tokyo's canopy lights) are discarded in the base pass and
+      feed the frame-buffer glow through their alpha; lead: FUN_00255068,
       called from the car-light code at 0x3107AC / 0x31089C / 0x31098C, lerps glow-object fields +0x170 / +0x174 /
       +0x180 / +0x184 and draws through FUN_002541B0 / FUN_00251AA8; the checkpoint markers' "smoke" is the same glow draw,
       through FUN_00255458, race.md "Marker draw"; the glow record, queue (FUN_00251AA8), the frame's glowCondition
@@ -3340,7 +3363,6 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00253F48, program 4) are ported for the fog / brake / side groups with the carcfg kits (`glow::CarLights`,
       2026-12-06) but sit below the road and stay hidden until the reflective road pass is ported; headlights wait on
       the lights colour +0xC0)
-      (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
       (2026-12-07: the prop light glows are ported, `mc3::propglow`, glow.md "Prop light glows": the prop
       collection's fade and culling, FUN_00259FA0 / FUN_00252300 per light with flashing, and passes 3 (`fx_glowstar`)
       and 4 (`fx_glowcone`); GU-77 closed; their road reflections (FUN_0025A1A8) wait with the car lights' on R-16)

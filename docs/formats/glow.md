@@ -1,6 +1,7 @@
 # Frame-buffer glow (`tune/hdr/*.mcfbglowparams`)
 
-Status: **chain traced** (below); not drawn by the engine yet: it needs the frame-alpha writes of every pass (R-15).
+Status: **chain traced and ported** (below; `mc3_render::fbglow`, fbglow.wgsl, 2026-12-13), with the frame-alpha
+interims of GU-128. The sun (FUN_0024FFB0) is traced in outline ("Sun" below) and not drawn yet.
 
 ## File
 
@@ -30,16 +31,30 @@ w = sum over g < m_numGaussians of amp_g * exp(-radius_scale_g * x^2 / h^2)
 ```
 
 (FUN_0041CE18 is `expf`, by range reduction on ln 2 and a Taylor series.) Taps with `w > 0.01` are kept as
-`{x, 0, w}` (12 bytes each) from +0x60, with the count at +0x4C.
+`{x, 0, w}` (12 bytes each) from +0x60, with the count at +0x4C. The loader FUN_001C9120 (from 0x1BE1A4, with the
+city name FUN_004B7168 and the session's time +4 / weather +8 names) runs its loop for N = 0 only, so only
+`hdrparam0` is read (every shipped file is `hdrparam0`), and builds the blur packets from it (FUN_001C8888).
 
 ## Pass chain (FUN_001CD4E8, when glow object +0xC6 is set)
 
 GS `ALPHA_1` values decode as A | B << 2 | C << 4 | D << 6 | FIX << 32 (A / B / D: 0 Cs, 1 Cd, 2 zero; C: 0 As,
 1 Ad, 2 FIX). Sprites are drawn with FUN_0052AFB0 (texture rectangle → target rectangle); the per-viewport state
 keeps parameter blocks at +0xE0 + index·0x240 (current index +0xDC; block +0x30 = `m_useFbAlpha`, +0x4C tap count,
-+0x60 taps), the work-buffer size (256) at +0xD8 and textures at +0x18 / +0x1C / +0x20 and DAT_006F4864.
++0x60 taps), the work-buffer size at +0xD8 (**0x80**, the constructor FUN_001C8AB8) and textures (FUN_0052C008):
++8 (frame size, the first copy's target, its top-left 256 × 256 used), +0x18 (frame size), +0x1C and +0x20 (128 ×
+128) and DAT_006F4864 (an 8 × 8 white texture, alpha 0x80, built at 0x529130). FUN_0052C008 leaves +0x8C = 0x70001,
+which FUN_0052BDD0 turns into CLAMP 5 (clamp in both directions) and TEX1 0x120 (bilinear). FUN_001CD4B0 runs
+FUN_001CD4E8 because the constructor sets +0xC5 (FUN_001CCFE8 otherwise); the only other writes to the object
+through DAT_0061462C store +0xD4.
 
-1. **Copy** (FUN_001C9398): the frame into the 256 × 256 work buffer with `ALPHA_1` 0x0A = Cs, or **0x88 = Cs·As
+**When it runs.** The view draw FUN_005116C0 calls FUN_001CD4B0 at 0x511C18 only while the session's local player
+count (DAT_00619B10 +0x50) is 1, after the scene loop, the particle chunks (FUN_001BF960, 0x511BB8), FUN_001C2FC0
+and the race's marker draw (vt+0x118, 0x511BF4), and before the particle fog (FUN_001D38B0 → FUN_001D3FC8, 0x511C30,
+also one player only), the glow lists (FUN_00252520, 0x511C38), the sparks (FUN_001D5B08, 0x511CE8), the sun
+(FUN_0024FFB0, 0x511D48) and the race's vt+0xA8 draw (0x511D68: the pickups); the HUD comes after. The colour filter
+(render layer 12) is inside the scene loop, before it.
+
+1. **Copy** (FUN_001C9398): the frame into the work buffer with `ALPHA_1` 0x0A = Cs, or **0x88 = Cs·As
    when `m_useFbAlpha`** is set: the glow source is the frame colour times the frame's alpha, which the materials
    that write alpha set (e.g. the city's class-2 `hdr_object`, colorwrite rgba; city.md "Class-2 templates").
 2. **Threshold**: an 8 × 8-texel sprite of the texture DAT_006F4864 over the buffer with 0x81 = (Cd − Cs)·As
@@ -69,19 +84,32 @@ Nothing in the glow code reads parameter block +0x38, so `m_vertAlpha` appears u
 
 The copy, threshold and composite sprites pass their colour as FUN_0052AFB0 / FUN_001C8000's 9th argument (the
 callers' decompiles drop it), with an 11th "no halving" flag; without it the RGB is halved (0x7F7F7F).
-1. Frame → work buffer +8 (256 × 256), copy (mode 0xE), colour 0x80FFFFFF halved: ≈ the frame, alpha kept
-   (FUN_0052EF40(1, 1) writes alpha). Packet 0x68BD40 (FUN_001C88E0, which halves the same way).
-2. +8 → +0x1C with `ALPHA_1` 0x88 (Cs·As) when `m_useFbAlpha`: B = colour · 127 / 128 · frame alpha. Packet 0x68BAC0.
+1. Frame → the top-left 256 × 256 of +8, copy (mode 0xE), colour 0x80FFFFFF halved: texel × 0x7F >> 7, alpha kept
+   (FUN_0052EF40(1, 1) writes alpha). Packet 0x68BD40 = FUN_001C88E0(16, …, 256, 256, W, H): 16-pixel strips whose
+   UVs step by int(16 · W / 256 · 16) / 16, so u = 2x and v = 1.75y on the 512 × 448 frame.
+2. +8 → +0x1C (128 × 128, packet 0x68BAC0 = FUN_001C88E0(16, …, 128, 128, 256, 256): u = 2x, v = 2y), again × 0x7F >>
+   7, with `ALPHA_1` 0x88 (Cs·As >> 7) when `m_useFbAlpha`, else 0x0A (Cs): B = colour · frame alpha.
 3. Threshold (0x1C95D0..0x1C9658): an untextured full-buffer sprite (FUN_0052EFC0(0)) of colour
    (int(m_minLevels.rgb · 255), alpha 0x80, not halved) with 0x81 = (Cd − Cs)·As: B = max(B − m_minLevels, 0).
 4. Untextured sprite with 0x7F00000069 = Cd·127 / 128 + Cd: B = min(B · (1 + 127 / 128), 1).
-5. Horizontal blur into +0x20, then vertical into +0x1C (packets above): Σ over kept taps of B(p + x_tap), x in
-   1 / 16 px, each × (int(w · m_horizAlpha · 255) / 2) / 128, the first a copy and the rest added (clamped).
-6. Composite (packet 0x68BFC0, FUN_001C81E8): colour 0x80FFFFFF **not** halved, so the buffer × 255 / 128 (≈ 2),
-   added to the frame (Cs + Cd), stretched from the buffer's (3, 3) inset to the screen.
-`m_baseAtten`, `m_addSmooth` and `m_vertAlpha` are not read on this path. Porting depends on the frame's alpha:
-which draws write it (colorwrite rgba, e.g. the class-2 `hdr_object`) and its clear value, which are not traced
-across all passes yet.
+5. +0x20 is first filled black (DAT_006F4864 under the colour 0x80000000, mode 0xE, 0x1CD64C). Horizontal blur into
+   +0x20, then vertical into +0x1C (packets above): per kept tap a sprite whose destination starts at max(x_tap, 0)
+   and ends at 128 + min(x_tap, 0) with the source from max(−x_tap, 0), i.e. dest(p) = B(p − x_tap) where that lies
+   in the buffer, x in 1 / 16 px; each × ((int(w · m_horizAlpha · 255) & 0xFF) >> 1) >> 7, the first a copy (0xA8)
+   and the rest added (0x68), clamped. The vertical packet's eight strips are 16-pixel columns.
+6. Composite (packet 0x68BFC0, FUN_001C81E8: 32 scissored 16-pixel strips): one sprite over the frame's (0, 0) ..
+   (509, 445) (0x1FD0 / 0x1BD0 in 1/16) from +0x1C's texels (3, 3) .. (128, 128), colour 0x80FFFFFF **not** halved
+   (texel × 0xFF >> 7, ≈ 2), added to the frame (Cs + Cd); the last three columns and rows of the frame get none.
+`m_baseAtten`, `m_addSmooth` and `m_vertAlpha` are not read on this path. The gain of a large flat area is
+(Σ (c_k >> 1) / 128)² · 255 / 128 times the thresholded B: about 2.35 for Atlanta / Detroit midnight clear (R 19,
+`m_horizAlpha` 0.135), 0.94 for the R 20, 0.1 files, so a bright surface whose frame alpha is 0x80 saturates.
+
+**Port** (`mc3_render::fbglow`, `Frame::fb_glow`, `mc3::glow::fb_glow_params`): the variant's `hdrparam0` gives the
+taps (int(x · 16), colour byte) and threshold bytes; the renderer ends the view's scene pass after the colour filter,
+runs steps 1..5 into 256 × 256 / 128 × 128 work textures (each pass a full-target triangle computing the GS
+sprite's coordinate at its pixel's integer position, bilinear, byte arithmetic: `fbglow::source`, `threshold`,
+`tap`, `composite`), and resumes with the composite (additive, colour only) and then the draws traced after
+0x511C18 (`Renderer::set_after_glow`, the pickup model's step). Only for a single view. Interims: GU-128.
 
 ### Frame alpha (what the glow's step 2 reads)
 
@@ -99,8 +127,33 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
 - Sky hat (FUN_0025C1E8): colour mask 0xF and constant colour 0x98 = the caller's colour (the main view passes
   (1, 1, 1, 1): alpha (255 + 1) >> 1 = 0x80), so the sky writes its texture alpha.
 - Props (begin FUN_0038BE98): 0x84 is not set, so the defaults' 0xF stands and props write As.
-- Not traced yet: trains, cars (the car shaders' colorwrite), particles and the HUD (whether it draws before or after
-  the glow), so the engine does not draw the glow yet.
+- Two-pass city materials: `city_window` pass 1 (`alphablend off`, no colorwrite: the slot's 0xF) writes the base
+  texture's As (its alpha masks the panes: walls 0, panes 0x80) and pass 2 is `colorwrite rgb`; `city_road` pass 2
+  (the detail grain, no colorwrite) writes the grain's As (0..30). The city's vertex alpha is the colour-table
+  entry's (city.md "Colour table"; the entries the meshes use have alpha 1).
+- The HUD draws after the glow (it is not in its source). Cars, trains, pedestrians and particles write per their
+  materials' colour masks (the car templates: 40 non-city templates `colorwrite rgba`, 35 `rgb`, 8 `a`, 26 the
+  default), which the port does not model per pass (GU-128).
+
+## Sun (FUN_0024FFB0, traced in outline 2026-12-13; not drawn)
+
+The view draw calls FUN_0024FFB0(mcGlow) at 0x511D48, after the frame-buffer glow and the glow lists. It draws only
+when |`m_sunColor1`.rgb| > 0.05 and `m_sunColor1`.a > 0.05 (most variants; the midnight cloudy / rainy files and
+several others are 0): the direction (1, 0, 0) is turned by `m_sunElevation` (FUN_00244F90) and `m_sunRot`
+(FUN_00244F20) and placed at the camera position + direction × (camera +0x140 − 20). FUN_0024F198(`m_sunSize1`, 5,
+…, `m_sunColor1`, `fx_hlight_glow`, `m_numDownSamples`) then measures the sun's visibility: FUN_0024E230 draws an
+untextured quad around the sun into the frame alpha and reduces that region by down-sampling into a small texture
+(mcGlow +0x2BC / +0xA4), which the next quad reads (the sun disc of `m_sunSize1` × the distance factor, colour
+0x807F7F7F) before `m_sunColor1` is added through the frame alpha (`ALPHA_1` 0x58, Cs·Ad + Cd). Then the second
+billboard: `m_sunSize2` along the camera's right / up rows, `fx_hlight_glow`, colour `m_sunColor2` (bytes halved,
+alpha (a · 255 + 1) >> 1), additive (FUN_0052ECB8(2)), and a glow record (FUN_00250770; colour 0 = `m_sunColor2`,
+sizes 160 / 400, flags 0x10) queued through FUN_00251AA8. The occlusion reduction (FUN_0024E230's passes and
+mcGlow +0x2C0's extra copy) is not traced in detail, so the sun is not drawn (R-15).
+
+## Starfield (`.mcstarfield`)
+
+Never drawn (F-25): the sky hat's starfield object (+0x94, vtable 0x6252A8) has no draw method and no other reader
+of sky +0x94 or of its `m_sizeMod` / `m_colorMod` (+0x17C4 / +0x17D0) exists; the files are read and nothing more.
 
 ## Sun and car-light glows: `tune/effects/<city>_<time>_<weather>.mcglow`
 

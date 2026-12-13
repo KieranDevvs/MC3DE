@@ -296,8 +296,41 @@ pub fn cone(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> Vec<D
     out
 }
 
+/// `tune/hdr/<variant>_hdrparam<N>.mcfbglowparams` (name `"%s_%s_%s_hdrparam%d"`, FUN_001C9120 from 0x1BE1A4 with the
+/// city, time and weather; its loop loads N = 0 only), as the frame-buffer glow's parameters. Every shipped file sets
+/// every field the chain reads; one that lacks any is not drawn.
+pub fn fb_glow_params(t: &Tune) -> Option<mc3_render::fbglow::Params> {
+    let f = |k: &str| t.get(k).and_then(|v| v.first()).and_then(|s| s.parse::<f32>().ok());
+    let min: Vec<f32> = t.get("m_minLevels")?.iter().filter_map(|s| s.parse().ok()).collect();
+    let n = f("m_numGaussians")? as usize;
+    let gaussians: Vec<(f32, f32)> = (0..n.min(2)).map(|g| Some((f(&format!("radius_scale{g}"))?, f(&format!("amp{g}"))?))).collect::<Option<_>>()?;
+    Some(mc3_render::fbglow::Params {
+        min_levels: [*min.first()?, *min.get(1)?, *min.get(2)?, min.get(3).copied().unwrap_or(0.0)],
+        use_fb_alpha: f("m_useFbAlpha")? != 0.0,
+        horiz_alpha: f("m_horizAlpha")?,
+        blur_radius: f("m_blurRadius")? as i32,
+        gaussians,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fb_glow_params_read_the_chain_fields() {
+        let t = Tune::parse("type: a\nmcFbGlowParams {\n  m_minLevels 0.227495\t0.228441\t0.227496\t0.000000 \n  m_addSmooth 1 \n  m_blurRadius 19 \n  m_numGaussians 2 \n  radius_scale0 0.309993 \n  amp0 0.269992 \n  radius_scale1 4.500000 \n  amp1 0.530000 \n  m_baseAtten 1.000000 \n  m_horizAlpha 0.134992 \n  m_vertAlpha 0.200000 \n  m_useFbAlpha 1 \n}\n");
+        let p = fb_glow_params(&t).unwrap();
+        assert_eq!(p.blur_radius, 19);
+        assert!(p.use_fb_alpha);
+        assert_eq!(p.horiz_alpha, 0.134992, "m_horizAlpha, not m_vertAlpha");
+        assert_eq!(p.gaussians, vec![(0.309993, 0.269992), (4.5, 0.53)]);
+        assert_eq!(p.min_levels[1], 0.228441);
+        // R = 19: h = 9, taps at −9..9.
+        let g = mc3_render::fbglow::FbGlow::from_params(&p);
+        assert_eq!((g.taps[0].0, g.taps[9].0), (-144, 0));
+        assert_eq!(g.min_levels, [58, 58, 58]);
+        assert!(fb_glow_params(&Tune::parse("type: a\nmcFbGlowParams {\n  m_blurRadius 19 \n}\n")).is_none());
+    }
+
     use super::*;
 
     fn rec(d: f32) -> Record {
