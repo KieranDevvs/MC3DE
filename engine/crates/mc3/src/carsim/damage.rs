@@ -37,6 +37,41 @@ pub const GROUPS: [&[usize]; 6] = [&[0, 1], &[1, 3, 5, 8], &[0, 2, 4, 6], &[6, 7
 pub const WINDOW_ZONES: [&[usize]; 6] = [&[0, 1, 9, 10], &[1, 3, 5, 10, 12, 15], &[0, 2, 4, 9, 11, 13], &[13, 14, 15, 6, 7, 8], &[], &[]];
 const WINDOW_SUM: f32 = 3.0;
 
+/// The damage object's byte +0x44: set to 1 by the base constructor (0x2D29FC) and written nowhere else found. While
+/// set, an impact from a racer's car (the other archetype's type flags +0x10 & 0xC: 8 the player's set-up, 4 the AI's)
+/// does not take FUN_002D41E8's wipeout branch, unless the 1.8× rule for a local player's two-wheeler applies.
+const RACER_HITS_NO_WIPEOUT: bool = true;
+
+/// What the other side of a collision is, for FUN_002D41E8's wipeout branch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Blow {
+    /// Argument 7: the other instance is a blast object (type 11), or the death surface's forced call.
+    pub blast: bool,
+    /// The car has two wheels (FUN_002C31D8).
+    pub two_wheeler: bool,
+    /// A local player's vehicle (owner +0x5E clear).
+    pub player: bool,
+    /// The other instance is a racer's car (archetype type flags & 0xC).
+    pub racer: bool,
+}
+
+/// FUN_002D41E8's result.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Response {
+    /// +0: the impact (0 at or below ImpactThreshold).
+    pub impact: f32,
+    /// The upside-down case (impact > 500 with up.y < −0.7: tripled, FUN_002C7620(zones, 4)).
+    pub flipped: bool,
+    /// An impact above WeightxferThreshold while leaning: the lean state goes to 99.
+    pub end_lean: bool,
+    /// +9: the wreck.
+    pub wreck: bool,
+    /// +8: the wipeout (two-wheelers only).
+    pub wipeout: bool,
+    /// The wipeout branch ran: car +8 → +4 (the drag scale) = the car tune's +0xD0 (WD0).
+    pub drag_reset: bool,
+}
+
 /// The collision damage accumulator (the damage object +0x28 against its vehDamage tune; FUN_002D41E8).
 #[derive(Clone, Debug, Default)]
 pub struct Health {
@@ -101,8 +136,11 @@ impl Health {
     /// FatalBlow leaves the damage at MaxDamage − 1, a larger one wrecks the car (result byte +9; FUN_002D49D8 sets
     /// the damage to MaxDamage). Returns the impact
     /// (0 when below the threshold), whether it was the upside-down case (which also calls FUN_002C7620(zones, 4)),
-    /// whether the lean is to end and whether the car is wrecked.
-    pub fn respond(&mut self, impulse: Vec3, up: Vec3, scale: f32, leaning: bool) -> (f32, bool, bool, bool) {
+    /// whether the lean is to end and whether the car is wrecked. Then the wipeout branch: an impact above
+    /// WipeoutThreshold (+0x18) with the new damage below MaxDamage, unless the other is a racer's car (+0x44, see
+    /// [`RACER_HITS_NO_WIPEOUT`]) and not a local player's two-wheeler hit above 1.8 × WipeoutThreshold: a
+    /// two-wheeler is wiped out (result +8 = not a blast) and the drag scale is reset (any vehicle).
+    pub fn respond(&mut self, impulse: Vec3, up: Vec3, scale: f32, leaning: bool, blow: Blow) -> Response {
         let mut s = impulse.length();
         let lift = impulse.dot(up);
         if !leaning && 0.0 < lift {
@@ -114,7 +152,7 @@ impl Health {
             s *= 3.0;
         }
         if s <= self.tune.impact_threshold {
-            return (0.0, flipped, false, false);
+            return Response { flipped, ..Default::default() };
         }
         self.damage += s;
         let end_lean = leaning && self.tune.weightxfer_threshold < s;
@@ -125,10 +163,23 @@ impl Health {
             } else {
                 // FUN_002D49D8 then sets damage +0x24 / +0x28 = MaxDamage (tune +0x0C).
                 wreck = true;
-                self.damage = self.tune.max_damage;
             }
         }
-        (s, flipped, end_lean, wreck)
+        let (mut wipeout, mut drag_reset) = (false, false);
+        if self.tune.wipeout_threshold < s && self.damage < self.tune.max_damage {
+            let mut go = !(RACER_HITS_NO_WIPEOUT && blow.racer);
+            if blow.player && blow.two_wheeler && self.tune.wipeout_threshold * 1.8 < s {
+                go = true;
+            }
+            if go {
+                wipeout = blow.two_wheeler && !blow.blast;
+                drag_reset = true;
+            }
+        }
+        if wreck {
+            self.damage = self.tune.max_damage;
+        }
+        Response { impact: s, flipped, end_lean, wreck, wipeout, drag_reset }
     }
 
     /// The damage part of the reset FUN_002D2A68 (damage +0x24 / +0x28 = 0).
@@ -317,31 +368,55 @@ mod tests {
 
     #[test]
     fn collision_response() {
-        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, weightxfer_threshold: 300.0, fatal_blow: 10000.0, damage_out_delay: 3.0 };
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
         let mut h = Health::new(tune);
+        let car = Blow::default();
+        let r = |h: &mut Health, j: Vec3, up: Vec3, lean: bool| h.respond(j, up, 1.0, lean, car);
         // 3000 N·s sideways: 1000 ≤ ImpactThreshold, nothing added.
-        assert_eq!(h.respond(Vec3::new(3000.0, 0.0, 0.0), Vec3::Y, 1.0, false), (0.0, false, false, false));
+        assert_eq!(r(&mut h, Vec3::new(3000.0, 0.0, 0.0), Vec3::Y, false), Response::default());
         // The upward part of the impulse does not count: (5000 − 4000)·(1/3)·… stays below the threshold.
-        assert_eq!(h.respond(Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, 1.0, false).0, 0.0);
+        assert_eq!(r(&mut h, Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, false).impact, 0.0);
         // While leaning it counts, but 5000 / 3 is still below ImpactThreshold: no damage, the lean goes on.
-        assert_eq!(h.respond(Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, 1.0, true), (0.0, false, false, false));
+        assert_eq!(r(&mut h, Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, true), Response::default());
         // A straight-up 9000 counts only while leaning, and above both thresholds it ends the lean.
-        assert_eq!(h.respond(Vec3::new(0.0, 9000.0, 0.0), Vec3::Y, 1.0, false).0, 0.0);
-        let (s, _, end, _) = h.respond(Vec3::new(0.0, 9000.0, 0.0), Vec3::Y, 1.0, true);
-        assert!((s - 2999.97).abs() < 0.1 && end, "{s}");
+        assert_eq!(r(&mut h, Vec3::new(0.0, 9000.0, 0.0), Vec3::Y, false).impact, 0.0);
+        let o = r(&mut h, Vec3::new(0.0, 9000.0, 0.0), Vec3::Y, true);
+        assert!((o.impact - 2999.97).abs() < 0.1 && o.end_lean, "{o:?}");
         h.damage = 0.0;
-        let (s, _, end, _) = h.respond(Vec3::new(30000.0, 0.0, 0.0), Vec3::Y, 1.0, false);
-        assert!((s - 9999.9).abs() < 0.1 && (h.fraction() - s / 250000.0).abs() < 1e-6 && !end);
+        let o = r(&mut h, Vec3::new(30000.0, 0.0, 0.0), Vec3::Y, false);
+        assert!((o.impact - 9999.9).abs() < 0.1 && (h.fraction() - o.impact / 250000.0).abs() < 1e-6 && !o.end_lean);
+        // Above WipeoutThreshold: the drag scale is reset, but a car is not wiped out.
+        assert!(o.drag_reset && !o.wipeout);
         // Upside down: tripled; a blow at or below FatalBlow stops one short of MaxDamage.
         h.damage = 249000.0;
-        let (s, flipped, _, _) = h.respond(Vec3::new(9000.0, 0.0, 0.0), -Vec3::Y, 1.0, false);
-        assert!(flipped && (s - 8999.91).abs() < 0.1);
+        let o = r(&mut h, Vec3::new(9000.0, 0.0, 0.0), -Vec3::Y, false);
+        assert!(o.flipped && (o.impact - 8999.91).abs() < 0.1);
         assert_eq!(h.damage, 249999.0);
-        // Past FatalBlow at MaxDamage the car is wrecked; the reset repairs it.
-        let (_, _, _, wreck) = h.respond(Vec3::new(36000.0, 0.0, 0.0), Vec3::Y, 1.0, false);
-        assert!(wreck && h.damage == 250000.0);
+        // Past FatalBlow at MaxDamage the car is wrecked (and not wiped out); the reset repairs it.
+        let o = r(&mut h, Vec3::new(36000.0, 0.0, 0.0), Vec3::Y, false);
+        assert!(o.wreck && !o.wipeout && !o.drag_reset && h.damage == 250000.0);
         h.reset();
         assert_eq!(h.fraction(), 0.0);
+    }
+
+    #[test]
+    fn wipeout_branch() {
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, wipeout_threshold: 6000.0, weightxfer_threshold: 300.0, fatal_blow: 10000.0, wipeout_delay: 2.0, damage_out_delay: 3.0 };
+        let bike = Blow { two_wheeler: true, player: true, ..Default::default() };
+        // 7000 against the world: wiped out.
+        let mut h = Health::new(tune.clone());
+        assert!(h.respond(Vec3::new(21000.0, 0.0, 0.0), Vec3::Y, 1.0, false, bike).wipeout);
+        // Against a racer's car only above 1.8 × WipeoutThreshold (10800) for a local player's bike.
+        let racer = Blow { racer: true, ..bike };
+        let mut h = Health::new(tune.clone());
+        let o = h.respond(Vec3::new(21000.0, 0.0, 0.0), Vec3::Y, 1.0, false, racer);
+        assert!(!o.wipeout && !o.drag_reset);
+        let mut h = Health::new(tune.clone());
+        assert!(h.respond(Vec3::new(36000.0, 0.0, 0.0), Vec3::Y, 1.0, false, racer).wipeout);
+        // A blast never wipes out, but still resets the drag scale.
+        let mut h = Health::new(tune);
+        let o = h.respond(Vec3::new(21000.0, 0.0, 0.0), Vec3::Y, 1.0, false, Blow { blast: true, ..bike });
+        assert!(!o.wipeout && o.drag_reset);
     }
 
     fn z350() -> Option<DamageState> {

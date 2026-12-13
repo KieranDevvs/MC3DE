@@ -3233,7 +3233,7 @@ impl Game {
         }
         let mut fx = std::mem::take(&mut self.pending_powerup_fx);
         if controls.in_zone {
-            let free = self.car.as_ref().is_some_and(|c| c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none());
+            let free = self.car.as_ref().is_some_and(|c| c.free());
             if let (Some(held), Some(h)) = (self.held.get_mut(0), self.holders.get_mut(0)) {
                 let kind = *held;
                 if powerups::fire(0, held, h, controls.lookback, free, &self.powerup_tunes, &mut fx) {
@@ -3311,7 +3311,7 @@ impl Game {
             if action != 0 {
                 timer = 0.0;
                 let car = &opponents[i].car;
-                let free = car.start_line.is_none() && car.finish_steer.is_none() && car.wreck.is_none();
+                let free = car.free();
                 let backward = 0 < action;
                 if powerups::fire(slot, &mut held_types[slot], &mut holders[slot], backward, free, &tunes, &mut fx) {
                     log::info!("powerup: opponent {i} fires type {held}{} (t {clock:.1})", if backward { " backwards" } else { "" });
@@ -4088,7 +4088,7 @@ impl Game {
             // The brake level from the brake input (+0x74), the reverse level while in reverse (gear 0), the high
             // beams while HEADLIGHTS is held outside the wreck / finish / wipeout modes (car +0x15C & 0xE).
             let reversing = car.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
-            let hibeam = controls.headlights && car.finish_steer.is_none() && car.wreck.is_none();
+            let hibeam = controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none();
             l.update(car.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, hibeam, dt);
             // FUN_002F7608: a press (held now, not before) toggles the cop lights (FUN_002F75E0 → FUN_0030FBD0).
             if hibeam && !self.headlights_held {
@@ -4684,7 +4684,7 @@ impl Game {
             // are ported, so nobody is in Stealth.
             // The car's vt+0x34 (0x5BE2E0): car +0x15C == 0, no car mode (start line, finish, wreck). The watch takes
             // only such cars, and the pursuit helpers FUN_004014A0 / FUN_00400F98 / FUN_00412BC0 count only cops in it.
-            let free = |c: &Car| c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
+            let free = |c: &Car| c.free();
             let cop_cars: Vec<cop::Candidate> = {
                 let cand = |id: cop::TargetId, c: &Car| {
                     let m = c.pose(world);
@@ -4709,7 +4709,7 @@ impl Game {
                 pos: player_pos,
                 held: car.wreck.is_some(),
                 done: self.player_won,
-                headlights: controls.headlights && car.finish_steer.is_none() && car.wreck.is_none(),
+                headlights: controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none(),
             };
             // FUN_003FDDD8's contact test walks the cop list (0x7141E8, count DAT_00618B50): the cop cars' positions.
             let hook_cops: Vec<Vec3> = self.opponents.iter().filter(|o| o.cop_ai.is_some()).map(|o| o.car.pose(world).w_axis.truncate()).collect();
@@ -5374,16 +5374,19 @@ impl Game {
             }
             let ghosted = std::mem::take(hooks.ghosted.get_mut().unwrap());
             self.impacts.extend(car.impacts(world, v_before));
+            // The racers' cars for the wipeout branch (archetype type flags 8: the player's set-up 0x50C06C; 4: the
+            // vehicle record set-up 0x416798 that builds every opponent here).
+            let racers: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect();
             for (o, v) in self.opponents.iter_mut().zip(opp_before) {
                 let hits = o.car.impacts(world, v);
                 o.impacts.extend(hits);
                 // A local player's contact callback (FUN_002D2CC8, owner +0x5E clear): its damage response and
                 // zones, as the player's (M-01).
                 if o.local.is_some() {
-                    o.car.collide(world, v);
+                    o.car.collide(world, v, &racers);
                 }
             }
-            car.collide(world, v_before);
+            car.collide(world, v_before, &racers);
             // The car's contact callback FUN_002C4720 (local player only: owner +0x5E clear) per touching object: props
             // are type 4, opponents 8 (ambient traffic and peds have no bodies here). Zone loses value on props, Agro
             // strikes (ability.rs `Gauge::contact`).
@@ -5665,11 +5668,29 @@ impl Game {
                         o.car.reset_in_place(world);
                         self.stats.count("gDIP");
                     }
+                } else {
+                    // Outside the wreck: the wipeout (mode 8) and the tip-over check.
+                    o.car.update_wipeout(world, real_dt);
                 }
             }
         }
         for i in recovered {
             self.reset_holder(i);
+        }
+        // Outside the wreck, the wipeout (mode 8) and the tip-over check; its recovery re-initialises the player's
+        // look-back warper (FUN_0051C150) and resets the ability component (FUN_00510200) keeping its charges (+0xF4).
+        if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
+            && car.wreck.is_none()
+            && car.update_wipeout(world, real_dt)
+        {
+            if let Some((w, _)) = &mut self.lookback_warp {
+                *w = ability::TimeWarper::new(w.enabled);
+            }
+            if let Some(g) = &mut self.ability {
+                let charges = g.charges;
+                g.reset();
+                g.charges = charges;
+            }
         }
         if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
             && car.update_wreck(world, real_dt)
@@ -8844,7 +8865,7 @@ impl App {
             log::info!("career cruise: {} races offered in city {city} (nearest {nearest:.0} m)", offers.len());
         }
         // Car +0x13E: HEADLIGHTS held, written outside the wreck / finish modes (FUN_002F7608).
-        let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none();
+        let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none();
         let picked = cr.update(&offers, at, flashing);
         // The raced hookman car's marker entered (FUN_003DC3A8): FUN_003E7D40(uid, won = the hookman's race to the
         // start not done): car mode 4, event 0x1C (not posted), racer +0 / +0x5D / +0xC, the race picked,
@@ -13710,7 +13731,7 @@ impl OpponentCar {
         // is at least 26.8224 m/s, the road ahead at least 1 long, the car's heading within acos(0.98) of it
         // (−z · road direction > 0.98) and the road's length plus, when the goal's +0x20 is not negative, |+0x24| / 10
         // over 200. FUN_004032A8 hands it to the driver (+0x119) and clears it.
-        let free = self.car.start_line.is_none() && self.car.finish_steer.is_none() && self.car.wreck.is_none();
+        let free = self.car.free();
         if let Some(s) = &self.car.slipstream
             && !acted
             && !self.cop
@@ -13824,7 +13845,7 @@ fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
     let burnout = c.arcade.as_ref().map_or(0.0, |a| a.burnout);
     match &c.slipstream {
         Some(t) if burnout == 0.0 => {
-            let free = c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
+            let free = c.free();
             hud::TurboHud { value: t.charge, burnout: false, ready: t.can_fire(c.locks & vehicle::locks::SST != 0, free) }
         }
         _ => hud::TurboHud { value: if 0 < c.burn_state { burnout } else { 0.0 }, burnout: burnout != 0.0, ready: false },

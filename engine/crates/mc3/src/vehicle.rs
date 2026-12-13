@@ -321,6 +321,10 @@ pub struct Car {
     /// The wreck (car mode bit 2, FUN_002DD890(car, 2) from FUN_002D49D8): set by a wrecking impact, holds the car
     /// braking until its delay runs out, then [`Car::update_wreck`] repairs and rights it.
     pub wreck: Option<Wreck>,
+    /// The wipeout (car mode bit 8, FUN_002DD890(car, 8)): a two-wheeler knocked down by an impact above
+    /// WipeoutThreshold (FUN_002D49D8) or found lying on its side (FUN_002C35F8); held braking until its delay runs
+    /// out, then [`Car::update_wipeout`] sets it upright.
+    pub wipeout: Option<Wipeout>,
     /// The buoyancy component's fluid flag (car +0x0C bit 0, FUN_00263588): set by the world's contact handler
     /// FUN_001BB508 when the car touches a surface with `depth` ≥ 1 (FUN_001BBB20: only `death.physicst`), through
     /// vt+0x18 with the level = the contacts' mean point; cleared by vt+0x10 in the wreck recovery (FUN_002C35F8,
@@ -380,7 +384,36 @@ pub struct Wreck {
     pub delay: f32,
 }
 
+/// Car mode 8 (the wipeout) and the damage object's delay +0x2C.
+#[derive(Clone, Copy, Debug)]
+pub struct Wipeout {
+    /// Car +0x160 (FUN_002DD890 for mode 8): the body velocity normalised when its length is over 1, else the
+    /// negated velocity.
+    pub dir: Vec3,
+    /// Damage +0x2C = WipeoutDelay, counted down by the real frame time (FUN_002D4E40).
+    pub delay: f32,
+}
+
 impl Car {
+    /// Car vt+0x34 (0x5BE2E0): no car mode (car +0x15C == 0: not on the start line, finished, wrecked or wiped out).
+    pub fn free(&self) -> bool {
+        self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none() && self.wipeout.is_none()
+    }
+
+    /// FUN_002DD890(car, 8): enter the wipeout with the delay `delay`. With the wreck's bit 2 already set the mode-2
+    /// rule recomputes +0x17C and +0x160 instead, and the shared delay +0x2C becomes `delay`.
+    fn enter_wipeout(&mut self, v: Vec3, fwd: Vec3, delay: f32) {
+        if let Some(w) = &mut self.wreck {
+            let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+            w.steer = if steer < 0.0 { -1.0 } else { 1.0 };
+            w.dir = if 1.0 < v.length() { v.normalize() } else { fwd };
+            w.delay = delay;
+            return;
+        }
+        let dir = if 1.0 < v.length() { v.normalize() } else { -v };
+        self.wipeout = Some(Wipeout { dir, delay });
+    }
+
     /// FUN_002DDBD8's start-line mode (car +0x15C bit 0; vehicle-arcade.md "Start-line mode"), after the controller
     /// wrote the inputs: with throttle and handbrake on and the clock above −3, first gear (FUN_002674A8) and full
     /// handbrake; otherwise neutral (FUN_00267488) and full brake when the burnout (+0x150) is 0, the handbrake off
@@ -642,6 +675,7 @@ impl Car {
                 ghost: false,
                 cloaked: false,
                 wreck: None,
+                wipeout: None,
                 in_fluid: false,
                 fluid_recovery: false,
                 burn_state: 0,
@@ -722,6 +756,7 @@ impl Car {
             ghost: false,
             cloaked: false,
             wreck: None,
+            wipeout: None,
             in_fluid: false,
             fluid_recovery: false,
             burn_state: 0,
@@ -980,22 +1015,36 @@ impl Car {
         // Mode 2 (the wreck): full brake, no throttle or handbrake, steering = +0x17C.
         if let Some(w) = self.wreck {
             sim.inputs = Inputs { steer: w.steer, throttle: 0.0, brake: 1.0, handbrake: 0.0 };
+        } else if self.wipeout.is_some() {
+            // Mode 8 (the wipeout, 0x2DDFA4..0x2DE044): no throttle or handbrake, brake 0.5, and the steering eased
+            // at 5 per second (the game step DAT_00618E20) towards the body's angular velocity +0x54 (world z),
+            // clamped to ±1.
+            let t = world.physics.bodies[chassis].angvel().z.clamp(-1.0, 1.0);
+            let s = sim.inputs.steer;
+            let step = 5.0 * crate::carsim::wheel::DT;
+            let steer = if s < t { (s + step).min(t) } else if t < s { (s - step).max(t) } else { s };
+            sim.inputs = Inputs { steer, throttle: 0.0, brake: 0.5, handbrake: 0.0 };
+        }
+        // 0x2DEED8..0x2DEF1C: in mode 2 or 8 the drag scale (car +8 → +4) is the car tune's +0xD0 when that is
+        // below 1 (WD0; 1 in every exported car).
+        if (self.wreck.is_some() || self.wipeout.is_some()) && sim.tune.wd0 < 1.0 {
+            sim.aero_scale = sim.tune.wd0;
         }
         // FUN_002DDBD8 0x2DEF24..0x2DEF94 → FUN_002DF958: every wheel's grip scale +0x16C = car +0x140 (1.5, the
         // constructor FUN_002DBF10) with the aero scale below 1 or in mode 8 (wipeout) or 2 (wreck), else 10 with the
         // override bit 0x80 (the Ice powerup), else car +0x144 (1.0).
-        let k = if sim.aero_scale < 1.0 || self.wreck.is_some() { 1.5 } else if self.input_override & 0x80 != 0 { 10.0 } else { 1.0 };
+        let k = if sim.aero_scale < 1.0 || self.wreck.is_some() || self.wipeout.is_some() { 1.5 } else if self.input_override & 0x80 != 0 { 10.0 } else { 1.0 };
         for w in &mut sim.wheels {
             w.grip_scale = k;
         }
         // In a mode other than the start line (car vt+0x34 false, +0x15C bit 0 clear): +0x150 = +0x14E = +0x14F = 0.
-        if self.start_line.is_none() && (self.finish_steer.is_some() || self.wreck.is_some()) {
+        if self.start_line.is_none() && !self.free() {
             if let Some(a) = &mut self.arcade {
                 a.burnout = 0.0;
             }
             self.burn_state = 0;
         }
-        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let free = self.free();
         let race_clock = self.start_line;
         // 0x2DE5xx: with the arcade controller idle (none, or +0x10 = +0x12 = 0) and no burnout held (+0x150 ≤ 0 or no
         // handbrake), the centre of mass z goes back to the tune's (+0x20) and the wheels' static loads are redone.
@@ -1460,7 +1509,7 @@ impl Car {
     /// the owner update's end: the hydraulics' offsets into the wheels while they are active (FUN_002D9B78), else the
     /// air suspension's whenever it is usable (FUN_002CF200).
     pub fn hydraulics_step(&mut self, dt: f32) {
-        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let free = self.free();
         let Some(sim) = &mut self.sim else { return };
         let base = [sim.tune.wheel_front.suspension_offset, sim.tune.wheel_back.suspension_offset];
         let hyd_busy = self.hydraulics.as_ref().is_some_and(|h| h.on || h.moving.iter().any(|&m| m));
@@ -1500,7 +1549,7 @@ impl Car {
         let down = sim.wheels.iter().filter(|w| w.on_ground).count() as f32;
         let ratio = down / sim.wheels.len().max(1) as f32;
         // Car vt+0x34: free driving (car +0x15C == 0).
-        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let free = self.free();
         let mut slip_fired = false;
         let mut drafted = None;
         if let Some(s) = &mut self.slipstream {
@@ -1564,7 +1613,7 @@ impl Car {
         if self.locks & locks::NITRO != 0 || self.nitro.as_ref().is_none_or(|n| n.charges <= 0) {
             return false;
         }
-        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let free = self.free();
         let (Some(sim), Some(n)) = (self.sim.as_ref(), self.nitro.as_mut()) else { return false };
         let Some(body) = world.physics.bodies.get(self.chassis) else { return false };
         let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
@@ -1583,7 +1632,7 @@ impl Car {
     /// below 0).
     pub fn force_nitro(&mut self, world: &World) {
         self.input_override = 9;
-        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let free = self.free();
         let (Some(sim), Some(n)) = (self.sim.as_ref(), self.nitro.as_mut()) else { return };
         let Some(body) = world.physics.bodies.get(self.chassis) else { return };
         let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
@@ -1645,7 +1694,13 @@ impl Car {
             // FUN_002D2B48(1e7): new damage = damage + 1e7 · +0x10, at most MaxDamage − 1.
             h.damage = (h.damage + 1.0e7 * h.static_scale).min(h.tune.max_damage - 1.0);
             // FUN_002D41E8 against the death surface (a static object: scale +0x10), argument 7 set.
-            let (_, flipped, end_lean, wreck) = h.respond(Vec3::new(0.0, 1.0e8, 0.0), up, h.static_scale, true);
+            let two_wheeler = self.wheels.len() == 2;
+            let blow = crate::carsim::damage::Blow { blast: true, two_wheeler, player: true, racer: false };
+            let r = h.respond(Vec3::new(0.0, 1.0e8, 0.0), up, h.static_scale, true, blow);
+            let (flipped, end_lean, wreck) = (r.flipped, r.end_lean, r.wreck);
+            if r.drag_reset && let Some(sim) = self.sim.as_mut() {
+                sim.aero_scale = sim.tune.wd0;
+            }
             let leaning = self.arcade.as_ref().is_some_and(|a| a.lean_state != 0);
             if end_lean && leaning && let Some(a) = self.arcade.as_mut() {
                 a.lean_state = 99;
@@ -1668,10 +1723,14 @@ impl Car {
     /// FUN_002D41E8 ([`Health::respond`]) with the pair's summed impulse, then the zone selection (0x2D3F38..0x2D4190)
     /// with the pair's contact points in car space, the damage fraction before and after, and the scratch: |s_car² −
     /// s_other²| / 10000 of the contact point speeds in the scrape case (relative speed > 5 m/s and |cos(v_rel, n)|
-    /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8).
+    /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8). `racers` are the
+    /// racers' chassis (archetype type flags 8 / 4), for the wipeout branch. Only local players' cars call this (owner
+    /// +0x5E clear).
     ///
     /// [`Health::respond`]: crate::carsim::damage::Health::respond
-    pub fn collide(&mut self, world: &World, v_car: Vec3) {
+    pub fn collide(&mut self, world: &World, v_car: Vec3, racers: &[RigidBodyHandle]) {
+        let two_wheeler = self.wheels.len() == 2;
+        let mut wiped = None;
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
         let bodies = &world.physics.bodies;
         let Some(body) = bodies.get(self.chassis) else { return };
@@ -1724,7 +1783,19 @@ impl Car {
                 }
                 let before = health.fraction();
                 let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
-                let (impact, flipped, end_lean, wreck) = health.respond(j, up, scale, lean != 0);
+                let blow = crate::carsim::damage::Blow { blast: false, two_wheeler, player: true, racer: other_handle.is_some_and(|h| racers.contains(&h)) };
+                let r = health.respond(j, up, scale, lean != 0, blow);
+                let (impact, flipped, end_lean, wreck) = (r.impact, r.flipped, r.end_lean, r.wreck);
+                // The wipeout branch: car +8 → +4 = the car tune's +0xD0 (WD0).
+                if r.drag_reset && let Some(sim) = self.sim.as_mut() {
+                    sim.aero_scale = sim.tune.wd0;
+                }
+                // FUN_002D49D8: a wipeout (not a wreck, not in the finish mode) enters mode 8 (FUN_002DD890) with the
+                // delay WipeoutDelay; the rider throw (owner +0x20 vt+0x18) has no port (V-09) and the stats `gWIP` /
+                // `nWIP` wait for X-13.
+                if r.wipeout && !wreck && self.finish_steer.is_none() {
+                    wiped = Some(health.tune.wipeout_delay);
+                }
                 // FUN_002D49D8: a wreck (not in the finish mode, car +0x15C bit 4) enters mode 2 (FUN_002DD890) and
                 // sets the delay to DamageOutDelay.
                 if wreck && self.finish_steer.is_none() {
@@ -1750,6 +1821,12 @@ impl Car {
                 zones.contact(&points, before, health.fraction(), scratch);
                 zones.check_windows();
             }
+        }
+        if let Some(delay) = wiped {
+            let body = &world.physics.bodies[self.chassis];
+            let (v, fwd) = (body.linvel(), *body.rotation() * -Vec3::Z);
+            log::info!("damage: wiped out, held {delay:.1} s");
+            self.enter_wipeout(v, fwd, delay);
         }
     }
 
@@ -1786,6 +1863,8 @@ impl Car {
         }
         let dir = w.dir;
         self.wreck = None;
+        // FUN_002DD860(car, 10): modes 2 and 8.
+        self.wipeout = None;
         // FUN_00263588 is read before the buoyancy reset below: in fluid the car is not righted, and the caller runs
         // FUN_003460A0 (the player's Race Over pause) or FUN_0025D978 (reset in place).
         self.fluid_recovery = self.in_fluid;
@@ -1836,6 +1915,53 @@ impl Car {
             h.reset();
         }
         true
+    }
+
+    /// The wipeout's per-frame part of the vehicle update FUN_002C35F8, outside the wreck (mode 2 comes first):
+    /// - in mode 8, FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has run out the mode
+    ///   is cleared (FUN_002DD860(car, 8)), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360) and the bike set
+    ///   upright where it is, x = unit(+0x160 × up), z = x × up, placed on the ground (FUN_002DD6E8; no fluid check,
+    ///   no repair), and the drag scale (car +8 → +4) = 1. The rider reset (owner +0x20 vt+0x0C), the position watch
+    ///   (+0x24 vt+0x14) and owner +0x48 (FUN_002E1A88) have no port (V-09, V-08). Returns true then; for the player the
+    ///   caller re-initialises the look-back warper and resets the ability keeping its charges (+0xF4).
+    /// - outside every mode (car vt+0x34), a two-wheeler (FUN_002C31D8) with damage +0x24 below MaxDamage, lying over
+    ///   (owner +0x18 up y < 0.1) and on the ground (car vt+0x38, the airtime, ≤ 0), not finished (+0x15C bit 4):
+    ///   FUN_002DD890(car, 8), the rider thrown (owner +0x20 vt+0x18(0), V-09) and the delay = WipeoutDelay.
+    pub fn update_wipeout(&mut self, world: &mut World, real_dt: f32) -> bool {
+        if self.wreck.is_some() {
+            return false;
+        }
+        if let Some(w) = &mut self.wipeout {
+            w.delay -= real_dt;
+            if 0.0 < w.delay {
+                return false;
+            }
+            let dir = w.dir;
+            self.wipeout = None;
+            if let Some(a) = &mut self.arcade {
+                a.reset();
+            }
+            let x = dir.cross(Vec3::Y).normalize_or_zero();
+            let fwd = -x.cross(Vec3::Y);
+            let heading = if fwd == Vec3::ZERO { 0.0 } else { (-fwd.x).atan2(-fwd.z) };
+            let at = world.physics.bodies[self.chassis].center_of_mass();
+            log::info!("damage: wipeout over, set upright");
+            self.place_on_ground(world, at, heading);
+            if let Some(sim) = &mut self.sim {
+                sim.aero_scale = 1.0;
+            }
+            return true;
+        }
+        let Some(h) = &self.health else { return false };
+        let Some(sim) = &self.sim else { return false };
+        let body = &world.physics.bodies[self.chassis];
+        let up = *body.rotation() * Vec3::Y;
+        if self.free() && self.wheels.len() == 2 && h.damage < h.tune.max_damage && up.y < 0.1 && sim.airtime <= 0.0 {
+            let (v, fwd, delay) = (body.linvel(), *body.rotation() * -Vec3::Z, h.tune.wipeout_delay);
+            log::info!("damage: lying over, wiped out for {delay:.1} s");
+            self.enter_wipeout(v, fwd, delay);
+        }
+        false
     }
 
     /// The zone dents for the carpaint deformation (FUN_002C7730 per zone, 0 without zones).
@@ -2063,6 +2189,32 @@ mod wreck_tests {
         // No carsim here, so no ModelOffset: the body origin lands on the ground below that point.
         let p = body.translation();
         assert!((p.x - at.x).abs() < 1e-3 && (p.z - at.z).abs() < 1e-3 && p.y.abs() < 1e-3, "{p:?} {at:?}");
+    }
+
+    /// A wiped-out bike is held until its delay runs out, then set upright facing its recorded direction, without the
+    /// wreck's repair (FUN_002C35F8's mode-8 branch).
+    #[test]
+    fn a_wipeout_recovers_upright_after_its_delay() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
+        let Ok(scene) = Scene::load(root.join("vp_350z_04.glb")) else { return };
+        let mut world = World::flat();
+        let mut car = Car::new(&mut world, &scene, Vec3::new(5.0, 2.0, 7.0), 0.0, None, None).unwrap();
+        world.physics.bodies[car.chassis].set_rotation(Quat::from_rotation_z(1.5), true);
+        let dir = Vec3::new(0.0, 0.0, 1.0);
+        car.wipeout = Some(Wipeout { dir, delay: 2.0 });
+        assert!(!car.free());
+        assert!(!car.update_wipeout(&mut world, 1.5));
+        assert!(car.update_wipeout(&mut world, 0.5));
+        assert!(car.wipeout.is_none() && car.free());
+        let body = &world.physics.bodies[car.chassis];
+        assert!((*body.rotation() * Vec3::Y).distance(Vec3::Y) < 1e-4);
+        assert!((*body.rotation() * -Vec3::Z).distance(dir) < 1e-4);
+        // A wreck takes precedence: mode 2's recovery clears mode 8 too (FUN_002DD860(car, 10)).
+        car.wipeout = Some(Wipeout { dir, delay: 5.0 });
+        car.wreck = Some(Wreck { steer: 1.0, dir, delay: 0.5 });
+        assert!(!car.update_wipeout(&mut world, 1.0));
+        assert!(car.update_wreck(&mut world, 1.0));
+        assert!(car.wipeout.is_none());
     }
 
     /// In fluid the recovery leaves the car where it is, not righted (FUN_00263588 before the buoyancy reset), and

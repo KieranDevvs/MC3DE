@@ -398,8 +398,7 @@ The wheel constructor (0x2679E8) sets k = 1. Every frame the car's FUN_002DDBD8 
 every wheel through FUN_002DF958: car +0x140 (1.5, the wrapper constructor FUN_002DBF10) when the aero scale (car +8 →
 +4) is below 1 or the car is in mode 8 (wipeout) or 2 (wreck), else 10.0 when the override flags +0x16C have bit
 0x80 (the Ice powerup, FUN_002F2E58), else car +0x144 (1.0). So a landing or a wreck costs a third of the grip and Ice
-nine tenths. Ported (`Wheel::grip_scale` / `scale_grip`, `Car` in vehicle.rs; mode 8 has no port, so only the aero
-scale and the wreck raise it).
+nine tenths. Ported (`Wheel::grip_scale` / `scale_grip`, `Car` in vehicle.rs, with the wreck and the wipeout).
 
 ### Tyre forces (FUN_00269E48, per wheel per frame)
 

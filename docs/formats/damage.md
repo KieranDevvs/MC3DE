@@ -81,8 +81,8 @@ ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add
 impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The
 window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40, called once a frame after the physics steps by the owner update FUN_002C35F8 from the vehicle manager's last loop (FUN_0051A100 tail → FUN_002DA1C0 → FUN_0059BE80, after the pad vibration list). Ported: `carsim::damage::Health`,
 `Car::collide` (exported as `Damage` in the car's physics JSON); the wreck as below (`Car::wreck`,
-`Car::update_wreck`, without its stat records, siren flag and rumble); the wipeout, jolt and
-explosion paths are not.
+`Car::update_wreck`, without its stat records, siren flag and rumble); the wipeout as below ("Wipeout"); the jolt
+and explosion paths are not.
 
 **Result flags and their handling (traced 2026-12-06).** FUN_002D41E8 fills a result record: +0 the impact, +4 the
 new damage, byte +8 *wipeout*, +9 *wreck*, +10 *explode*. Wreck: damage at MaxDamage with an impact above FatalBlow
@@ -102,6 +102,29 @@ either: the event does nothing in this build. An *explode* result then damages e
 1 (the "damaged out" state the explosion warper and FUN_002D4E40 read), the delay = ExplosionDelay (+0x34) and the
 impact object's (vehAudio +0x60) byte +0x2A (FUN_002D1A68); it needs a blast (argument 7), which only the explosion
 pool spawns. A wipeout records `gWIP` / `nWIP`, sets mode bit 8 and the delay = WipeoutDelay (+0x2C).
+
+**Wipeout (traced 2026-12-13).** FUN_002D41E8's wipeout branch: an impact above WipeoutThreshold (+0x18) with the
+new damage below MaxDamage runs it unless the damage object's byte +0x44 is set and the other instance (argument 5,
+→ phInst +4 → archetype +0x10) carries type flag 4 or 8 (a racer's car: 8 the player's set-up 0x50C06C, 4 the
+vehicle record set-up 0x416798; traffic sets 0x1000 at 0x22FE90); +0x44 is 1 from the base constructor (0x2D29FC)
+and no other store to it was found, so racers' hits are excluded, except that a local player's (+0x5E clear)
+two-wheeler hit above 1.8 × WipeoutThreshold always runs it. It sets the result's +8 (wipeout) = not a blast for a
+two-wheeler (FUN_002C31D8) and, for any vehicle, the drag scale car +8 → +4 = the car tune's +0xD0 (FUN_002DCE90;
+WD0, 1 in every car, which cancels a landing's WCC). FUN_002D49D8 then (no wreck, not in the finish mode bit 4)
+records `gWIP` / `nWIP` (0x648D9F / 0x648DA4) for a local player, FUN_002DD890(car, 8), throws the rider (owner
++0x20 vt+0x18 at the contact point, y ≥ 0) and sets the delay +0x2C = WipeoutDelay (+0x2C). FUN_002DD890 for mode 8
+stores +0x160 = the body velocity normalised when its length is over 1, else the negated velocity (0x2DDA30..);
+with bit 2 already set the mode-2 rule runs instead. The vehicle update FUN_002C35F8 also enters mode 8 outside
+every mode (car vt+0x34 = 0x5BE2E0: +0x15C == 0) for a two-wheeler with damage +0x24 below MaxDamage, lying over
+(owner +0x18 up y < 0.1) and on the ground (car vt+0x38 = 0x5BE2F0, the airtime +0x154, ≤ 0): the rider thrown
+(vt+0x18(0)) and the delay = WipeoutDelay. In mode 8 (not 2), once the delay has run out: FUN_002DD860(car, 8), the
+rider reset (vt+0x0C), the position watch (+0x24 vt+0x14), the arcade reset (+0x28 vt+0x10), owner +0x5C = 1,
+owner +0x48 FUN_002E1A88, for the player the look-back warper (FUN_0051C150) and the ability reset keeping its
+charges (+0xF4) and the camera calls (+0x6C FUN_005173C0, +0x90 FUN_001C6C08), then the body rebuilt upright from
++0x160 and placed on the ground (FUN_002DD6E8; no fluid check, no repair, no engine or car reset) and the drag
+scale = 1. The inputs in mode 8: vehicle-arcade.md. Ported (`Health::respond`'s `Blow` / `Response`,
+`Car::collide`, `Car::update_wipeout`, `Car::wipeout`), without the rider (V-09), the position watch (V-08) and
+the stats (X-13); bikes do not load in the port yet, so it is exercised by tests only.
 
 The `g…` / `n…` keys are game statistics: the recorder DAT_00619DF8 (4 bytes, vtable 0x623880, built by 0x1A7D08 /
 FUN_001A7D80) takes a record from FUN_004BF040(record, key, mode, value 1); its add method (vt+0x24, FUN_001A8190)

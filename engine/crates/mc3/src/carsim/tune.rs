@@ -246,10 +246,14 @@ pub struct DamageTune {
     pub max_damage: f32,
     /// +0x14: impacts at or below this add nothing.
     pub impact_threshold: f32,
+    /// +0x18: an impact above this below MaxDamage wipes a two-wheeler out (mode 8) and resets the drag scale.
+    pub wipeout_threshold: f32,
     /// +0x1C: an impact above this (and above ImpactThreshold) ends a two-wheel lean (V +0x12 = 99).
     pub weightxfer_threshold: f32,
     /// +0x28: an impact above this may take the car past MaxDamage.
     pub fatal_blow: f32,
+    /// +0x2C: how long a wiped-out two-wheeler is held (FUN_002D49D8 / FUN_002C35F8 → damage +0x2C), real seconds.
+    pub wipeout_delay: f32,
     /// +0x30: how long a wrecked car is held (FUN_002D49D8 → damage +0x2C), in real seconds.
     pub damage_out_delay: f32,
 }

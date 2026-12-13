@@ -651,8 +651,10 @@ schema and is not read.)
   (`Car::finish_steer`).
 - **Wreck / wipeout modes (car +0x15C values 2 / 8)**, set by the damage response FUN_002D49D8 (damage.md): mode 2
   forces brake 1, throttle 0, handbrake 0, steer = +0x17C; mode 8 throttle 0, brake 0.5, handbrake 0, steer eased at
-  5/s towards a clamped value through +0x68 → +0xC +0x54 (FUN_002DDBD8, 0x2DDF74..). Not ported (the exit path is not
-  traced).
+  5/s (the game step DAT_00618E20 · 5) from the controller's steer towards the body's angular velocity +0x54 (world z)
+  clamped to ±1 (FUN_002DDBD8, 0x2DDF74..0x2DE044); in either mode the drag scale car +8 → +4 = the car tune's +0xD0
+  when that is below 1 (0x2DEED8; WD0 is 1 in every car). Ported (`Car::wreck` / `Car::wipeout`; damage.md
+  "Wipeout").
 - **Start-line mode (car +0x15C bit 0)**, set by the race's pre-race / countdown (FUN_0051A7A8 → FUN_002DD890(car,
   1)) and cleared at "go": after the controller has written +0x6C..+0x78, and unless car vt+0x34 is non-zero,
   FUN_002DDBD8 overrides them (decompile lines for 0x2DDD2C..0x2DDF74): without the +0x14C bit 2, when +0x70 > 0,
