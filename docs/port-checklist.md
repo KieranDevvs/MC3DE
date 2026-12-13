@@ -1994,8 +1994,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0xD4 of the list at (DAT_006160CC +0x3C) → +0 when +0xD4 ≠ −1 and +0x1B6 is set; the rider draw FUN_002E97A8
       then (+0xD4 ≠ −1, +0xD0 loaded) draws the head resource's model ((+0xD0) +4) +0x20 through its vt+0x20(model,
       rider +0x114, rider +0xE0, pass 0..6, rider +0x17C, 0, 0); the snowman (+0xD4 = 3) first advances a clock +0x180
-      by the frame time and calls FUN_002F4410(min(clock / 60, 1)). Open: what +0xE0 holds (the head bone's matrix?),
-      whether the rider's own head batches are hidden, and FUN_002F4410.)
+      by the frame time and calls FUN_002F4410(min(clock / 60, 1)). +0xE0 (traced): the `head` bone's world matrix —
+      FUN_002E53E8 sets +0xD8 = the skeleton's bone named `head` (FUN_0058DEC8, string 0x649E51), and the rider update
+      FUN_002E5BC0 copies that bone's 0x30-byte matrix ((+0xB0) +8, index bone +0x38) to +0xE0..+0x10C, calling
+      FUN_002E9060 first when a novelty head is set. Open: FUN_002E9060 (whether it hides the rider's own head) and
+      FUN_002F4410 (the snowman's clock).)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
