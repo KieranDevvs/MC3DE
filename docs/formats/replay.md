@@ -204,3 +204,46 @@ FUN_0051D708, FUN_00516980 / FUN_005169F0 open).
 - Race editor: present (checklist G-07): `mcMenuRaceEditor`, `MenuEditorRaceOptions`, `EditorPause`,
   `LoadRaceEditor` (app request name), `raceeditor\editor`, memory card `SaveRaceEditorData` /
   `LoadRaceEditorData`, `PM_AreYouSureExitToEditor`. The pause menu hides View Replay when racing from the editor.
+
+## 6. Ported (2026-12-13)
+
+`engine/crates/mc3/src/replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update` / `end_replay`; interims
+GU-122.
+
+- Recording (§2): every race records from its load (`Recorder::start_recording` after the seed step
+  `engine_sound::replay_reseed`, FUN_001BED30). `Game::run_frame` writes the frame's u16 warp and step, then
+  the player's and each local player's 11 control bytes. The car drives on the dequantised values while recording
+  as well, so the recorded and the replayed race see the same inputs. Frames under the pause are not recorded. The
+  stream is the mode-1 coder: the `RPY1` magic, the change mask with its repeat count, and the 0x20000 cap with
+  its silent drop. Every 30 frames it writes, and on playback compares exactly, the player chassis's centre of
+  mass.
+- Determinism: `mc3 --replay-check N` and `tests/replay.rs` record N frames of a headless race (variable dt,
+  throttle, steering, handbrake, nitro), reload it with the recorded seeds and replay the stream. The 30-frame
+  checks match and every racer ends at the recorded position. This was checked for 6000 frames of
+  `atl_circuit_easy_cityloop_race01` and for Detroit circuit / blitz / autocross races (2000..3000 frames).
+  Getting there needed two fixes:
+  - The traffic bodies are kept in key order (`TrafficBodies::bodies`, a BTreeMap).
+  - The reload starts from the simulation and `rand()` seeds that the recorded load started from (GU-122).
+  `MC3_REPLAY_TRACE=1` adds a per-frame comparison of the seeds and every Rapier body.
+- Playback (§3), as traced:
+  - Instant Replay's yes or Restart Replay is request 0xE: the race reloads behind the restart loading screen
+    with the recorded seed, then the stream opens for reading.
+  - Each frame reads the warp, the step and the controls in place of the pads.
+  - The pad controls: Cross pauses / resumes, Circle advances one frame, Square toggles the help text, Triangle
+    sets the director's +0x28. Start opens the `Replay` menu (FUN_0035A9C0's items, `replay::menu_items`).
+  - The `REPLAY_*` help lines are drawn at the traced place, scale and colour, hidden while the song title
+    (splash 0x18) shows. The HUD draws no elements and channel 2 splashes only.
+  - FUN_003F4D10 in state 3 skips the result splash and race state 6.
+  - The three ends: race state 6 + 3.1 s, the stream end, and a desync. Each opens the ended menu (no
+    ContinueReplay). That menu restarts the replay after 20 s without input.
+  - ContinueReplay and RestartReplay are wired. The front end discards the recording.
+  - A replay adds no statistics and no play time, and the career root is not reset by its reload.
+- Director (§4), partly ported (`replay::Director`):
+  - The deck FUN_005206C8 / FUN_005207F0 / FUN_00520570 / FUN_00520638 / FUN_00520670.
+  - The orbit chance FUN_0051E888.
+  - The first-shot rule and the type → mode map of FUN_0051E1C0, with the +0x8C draw.
+  - The shot times FUN_0051E118, the timers FUN_0051ECC0 and the cut test FUN_0051E5F8.
+  - Triangle's chase cut.
+  - It runs on the shared `rand()` each replay frame. The view stays the chase camera, because how a shot camera
+    becomes the view is not traced. The shots' placement, the finish shot and the orbit are not ported (GU-122).
+- Photo mode does not exist (§5). The race editor is G-07.

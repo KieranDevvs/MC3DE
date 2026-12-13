@@ -460,6 +460,16 @@ pub fn replay_reseed() -> u32 {
     s
 }
 
+/// The simulation seed DAT_006D5550 now.
+pub fn sim_seed() -> u32 {
+    SIM_SEED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// FUN_001BECA0: the replay's start puts the recorded seed back.
+pub fn set_sim_seed(s: u32) {
+    SIM_SEED.store(s, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The game's LCG (MSVC rand formula) on the simulation/sound seed DAT_006D5550: warble jitter, engine vibration,
 /// wheel surface bumps. `sound::GameRand` is the same formula on the `rand()` seed DAT_006D5558 (overview.md).
 /// The default draws from the shared seed; [`Lcg::new`] keeps a private one (tests).

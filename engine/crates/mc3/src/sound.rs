@@ -1592,6 +1592,14 @@ pub fn vp_name(car: &str) -> String {
 /// draws from one sequence.
 static SHARED_SEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
+/// The shared `rand()` seed DAT_006D5558 now, and a store (the replay's interim restore, GU-122).
+pub fn shared_seed() -> u32 {
+    SHARED_SEED.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub fn set_shared_seed(s: u32) {
+    SHARED_SEED.store(s, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The game's `rand()` (MSVC-style LCG, seed at 0x6D5558): seed = seed·0x343FD + 0x269EC3, value = (seed >> 16) & 0x7FFF.
 /// [`GameRand::shared`] draws from the game's one global seed; [`GameRand::new`] keeps a private seed (tests, and
 /// the load-screen pick, see `play_loadscreen`).

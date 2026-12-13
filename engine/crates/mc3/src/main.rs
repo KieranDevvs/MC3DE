@@ -55,6 +55,7 @@ mod glow;
 mod wheel_fx;
 mod prerace;
 mod recovery;
+mod replay;
 mod race;
 mod racestats;
 mod cruise;
@@ -150,6 +151,16 @@ fn game_step(frame: f32, warp: f32) -> (f32, f32) {
     (real, (real * warp).clamp(MIN, MAX))
 }
 
+/// What a frame through the replay recorder ends with (`Game::run_frame`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReplayFrame {
+    Continue,
+    /// The stream ran out (FUN_004308B8 → 0).
+    Exhausted,
+    /// The last position check failed (FUN_001BEE40 → false).
+    Desync,
+}
+
 #[derive(Clone)]
 struct Args {
     scene: String,
@@ -168,6 +179,9 @@ struct Args {
     shot: Option<String>,
     size: (u32, u32),
     simulate: u32,
+    /// `--replay-check N`: record N frames of a headless drive through the replay recorder, reload the race and
+    /// replay them, reporting the position checks (X-22, `replay_check`).
+    replay_check: u32,
     /// Extra spawn height for physics tests (m).
     drop: f32,
     /// Scripted controls for --simulate: "seconds:throttle:steer[:flags]" segments separated by ";" (flags: h =
@@ -336,6 +350,10 @@ struct Args {
     career_logos: Option<(usize, u32)>,
     /// A career race's current record for its loading screen (FUN_001AB138 in career).
     career_load: Option<(loadscreen::CareerRace, loadscreen::CareerTexts)>,
+    /// The replay's reload (pause-manager state 3, FUN_001A5918 → FUN_001BB0B8): the recorded simulation seed put
+    /// back where the play state's enter would step it (X-22), and (interim, GU-122) the simulation and `rand()`
+    /// seeds the recorded race's load started from.
+    replay_seed: Option<replay::Seeds>,
 }
 
 /// The arcade race's set-up block as the race load reads it.
@@ -350,7 +368,10 @@ fn floats(s: &str) -> Result<Vec<f32>> {
 }
 
 fn parse_args() -> Result<Args> {
-    let mut args = std::env::args().skip(1);
+    parse_args_from(std::env::args().skip(1))
+}
+
+fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     let settings = settings::Settings::load();
     let mut out = Args {
         bench: 0,
@@ -367,6 +388,7 @@ fn parse_args() -> Result<Args> {
         shot: None,
         size: (settings.width, settings.height),
         simulate: 0,
+        replay_check: 0,
         drop: 0.0,
     script: None,
         throttle: 0.0,
@@ -439,6 +461,7 @@ fn parse_args() -> Result<Args> {
         career_difficulty: None,
         hookman_difficulty: None,
         career_logos: None,
+        replay_seed: None,
         career_load: None,
     };
     while let Some(a) = args.next() {
@@ -538,6 +561,7 @@ fn parse_args() -> Result<Args> {
             "--split" => out.split = value()?.parse()?,
             "--players" => out.players = value()?.parse::<usize>()?.clamp(1, 4),
             "--simulate" => out.simulate = value()?.parse()?,
+            "--replay-check" => out.replay_check = value()?.parse()?,
             "--drop" => out.drop = value()?.parse()?,
             "--script" => out.script = Some(value()?),
             "--throttle" => out.throttle = value()?.parse()?,
@@ -1596,6 +1620,20 @@ struct Game {
     hud_color: [f32; 4],
     /// DAT_00614434, the time warp applied to the next frame's step.
     time_scale: f32,
+    /// The replay object DAT_00614514 (X-22, replay.rs): its recorder, made by every race load (FUN_001BAE50) and
+    /// recording from the play state's enter. None in the headless `--shot` runs.
+    replay: Option<Box<replay::Recorder>>,
+    /// Pause-manager state 3: the replay plays this race.
+    replaying: bool,
+    /// R+0x38: the replay ended (FUN_001BAEC8).
+    replay_ended: bool,
+    /// The race reached state 6 and 3.1 s passed in the replay (FUN_003ECB40 case 6, state 3).
+    replay_race_end: bool,
+    /// The (time warp, frame step) of this frame as recorded or replayed (App_UpdateWorld / FUN_00433440).
+    replay_step: Option<(f32, f32)>,
+    /// The replay director's selector (player +0x44 → +0xFC). The game keeps it across replays (its orbit bit
+    /// toggles); the port's replay reloads the game, so each replay starts a new one.
+    replay_director: Option<replay::Director>,
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
@@ -1844,6 +1882,21 @@ impl Game {
     }
 
     fn load(args: &Args) -> Result<Game> {
+        // The replay's reload starts from the seeds the recorded load started from (GU-122: the engine's load draws
+        // what the game's state-3 reload FUN_001A6798(app, 0) keeps), so its draws repeat.
+        if let Some(r) = &args.replay_seed {
+            engine_sound::set_sim_seed(r.load_sim);
+            sound::set_shared_seed(r.load_shared);
+        }
+        let load_seeds = (engine_sound::sim_seed(), sound::shared_seed());
+        let mut game = Self::load_scene(args)?;
+        if let Some(r) = &mut game.replay {
+            (r.seeds.load_sim, r.seeds.load_shared) = load_seeds;
+        }
+        Ok(game)
+    }
+
+    fn load_scene(args: &Args) -> Result<Game> {
         let t = Instant::now();
         let mut city = Scene::load(&args.scene)?;
         if let Some(stem) = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()) {
@@ -2037,6 +2090,12 @@ impl Game {
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
             time_scale: 1.0,
+            replay: None,
+            replaying: false,
+            replay_ended: false,
+            replay_race_end: false,
+            replay_step: None,
+            replay_director: None,
             hud_color: [1.0; 4],
             car_paint: None,
             cutscene: None,
@@ -2481,8 +2540,22 @@ impl Game {
             game.load_debris(&city, &time, &weather);
         }
         // The play state's enter FUN_001A5700 first starts the replay recorder, which reseeds the simulation stream
-        // (`engine_sound::replay_reseed`); the race parse's draws (the registration picks) came before it.
-        engine_sound::replay_reseed();
+        // (`engine_sound::replay_reseed`); the race parse's draws (the registration picks) came before it. The replay's
+        // reload puts the recorded seed back at the same point (FUN_001BB0B8 → FUN_001BECA0, before the session start
+        // FUN_001A3AA8); its stream is attached after the load (`App::replay_loaded`).
+        let seed = match &args.replay_seed {
+            Some(r) => {
+                if engine_sound::replay_reseed() != r.seed {
+                    log::warn!("replay: the reload's seed differs from the recorded {}", r.seed);
+                }
+                engine_sound::set_sim_seed(r.seed);
+                r.seed
+            }
+            None => engine_sound::replay_reseed(),
+        };
+        let mut recorder = Box::new(replay::Recorder::new());
+        recorder.start_recording(args.players, seed);
+        game.replay = Some(recorder);
         // The session start FUN_001A3AA8 resets the traffic (trains back at their `.train` positions, claims cleared;
         // here the freshly loaded trains), then FUN_001A3E70 runs the race's vt+0x34 → vt+0x9C reset below.
         // The race reset (race vt+0x9C FUN_003DEEE8 → FUN_005A5960): every trigger is prepared and the timer
@@ -4790,6 +4863,101 @@ impl Game {
     }
 
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
+    /// One frame through the replay recorder (X-22, replay.rs). Recording (app state 2): the frame start
+    /// (FUN_001BEE40), the time warp and the quantised frame step (App_UpdateWorld, FUN_00433440), each human car's
+    /// quantised controls (FUN_0050F2C8), which the cars then drive on, the frame (`tick`), and the frame end
+    /// (FUN_001BEE80: every 30th frame the player's position). Playing (state 3) the same values are read in their
+    /// place (FUN_0050F098) and the position compared. Without a recorder (the headless runs) just the frame.
+    fn run_frame(&mut self, controls: Controls, dt: f32) -> ReplayFrame {
+        let Some(r) = self.replay.as_mut().filter(|r| r.coder.recording() || r.coder.playing()) else {
+            self.tick(controls, dt);
+            return ReplayFrame::Continue;
+        };
+        if !r.frame_start() {
+            return ReplayFrame::Desync;
+        }
+        let playing = r.coder.playing();
+        let (warp, step) = if playing {
+            (r.coder.read_u16(), r.coder.read_u16())
+        } else {
+            let (w, s) = (replay::quantise_warp(self.time_scale), replay::quantise_step(dt.clamp(1e-4, 1.0 / 25.0)));
+            r.coder.write_u16(w);
+            r.coder.write_u16(s);
+            (w, s)
+        };
+        // The engine-only inputs (camera, music, the debug reset) are not recorded; live they pass through.
+        let keep = |q: Controls, c: &Controls| Controls { cam_up: c.cam_up, cam_up_held: c.cam_up_held, cam_pan: c.cam_pan, music_up: c.music_up, music_down: c.music_down, reset: c.reset, ai: c.ai, ..q };
+        let controls = if playing { replay::read_controls(&mut r.coder, controls.sensitivity) } else { keep(replay::write_controls(&mut r.coder, &controls), &controls) };
+        for c in &mut self.local_controls {
+            *c = if playing { replay::read_controls(&mut r.coder, c.sensitivity) } else { keep(replay::write_controls(&mut r.coder, c), c) };
+        }
+        self.replay_step = Some((warp as f32 / 65535.0, step as f32 / 65535.0));
+        self.tick(controls, dt);
+        let position = match (&self.world, &self.car) {
+            (Some(w), Some(c)) => {
+                let p = w.physics.bodies[c.chassis].center_of_mass();
+                Vec3::new(p.x, p.y, p.z)
+            }
+            _ => Vec3::ZERO,
+        };
+        let Some(r) = self.replay.as_mut() else { return ReplayFrame::Continue };
+        let desync = r.desync;
+        let end = r.frame_end(position);
+        if !desync && r.desync {
+            if let Some((frame, rec, now)) = r.desync_at {
+                log::warn!("replay: desync at frame {frame}: recorded {rec:?}, replayed {now:?}");
+            }
+        }
+        match end {
+            replay::FrameEnd::Exhausted => ReplayFrame::Exhausted,
+            replay::FrameEnd::Continue => ReplayFrame::Continue,
+        }
+    }
+
+    /// The end of state 3's enter: FUN_001BB0B8 (R+0x38 cleared; FUN_001BECA0: the counters cleared, the stream
+    /// opened for reading (FUN_00430470), the help text shown, not paused) on the reloaded race; the director reset
+    /// (FUN_0051BBF8). The race's result is not reported in the replay.
+    fn replay_loaded(&mut self, mut rec: Box<replay::Recorder>) -> bool {
+        if !rec.start_playback() {
+            log::warn!("replay: the stream has no RPY1 magic");
+            return false;
+        }
+        log::info!("replay: playing {} frames", rec.coder.frames);
+        self.replay = Some(rec);
+        self.replaying = true;
+        self.replay_ended = false;
+        self.race_reported = true;
+        // The director's reset FUN_0051BBF8 → FUN_0051E888 (one selector: player 0's; DAT_0061B1F0's setter is not
+        // found, so it stays clear).
+        let mut d = replay::Director::default();
+        let mut rand = sound::GameRand::shared();
+        d.reset(1, false, &mut || rand.next());
+        self.replay_director = Some(d);
+        true
+    }
+
+    /// Triangle in the replay (FUN_0051D780 / FUN_0051D7D8): selector +0x28 = 1.
+    fn replay_director_triangle(&mut self) {
+        if let Some(d) = &mut self.replay_director {
+            d.triangle = true;
+        }
+    }
+
+    /// The replay's director each frame (FUN_0051D608; `paused`: the world did not step): its timers and cut rules
+    /// on the shared `rand()`. The view stays the chase camera (GU-122), so the shot camera's distance is the chase
+    /// camera's.
+    fn replay_camera_update(&mut self, dt: f32, paused: bool) {
+        let (Some(d), Some(w), Some(car), Some(chase)) = (&mut self.replay_director, &self.world, &self.car, &self.chase) else { return };
+        let speed = car.speed(w);
+        let step = if paused { 0.0 } else { dt };
+        d.timers(step, step, replay::SHOT_TIME_SPEED < speed && 0.0 < step);
+        let to_car = (chase.render_position - w.physics.bodies[car.chassis].translation()).length_squared();
+        let mut rand = sound::GameRand::shared();
+        if !paused && d.update(to_car, &mut || rand.next()) {
+            log::debug!("replay director: shot {} mode {} ({:.2} / {:.2} s)", d.shots, d.mode, d.min, d.max);
+        }
+    }
+
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
         if std::mem::take(&mut self.save_point) {
@@ -4799,9 +4967,20 @@ impl Game {
         // in 1/65535 steps, the time warp the player update left last frame (FUN_00511FC0); the game clock, the
         // per-frame logic and the simulation run on the scaled step (DAT_00618E20, `game_step`), so a frame longer
         // than 1/25 s runs slow as in the game.
-        let warp = (self.time_scale.clamp(0.0, 1.0) * 65535.0) as u32 as f32 / 65535.0;
-        let physics_dt = (dt.clamp(1e-4, 1.0 / 25.0) * warp).clamp(1e-4, 1.0 / 25.0);
-        let (real_dt, dt) = game_step(dt, warp);
+        // Through the replay recorder (`run_frame`) the frame's warp and quantised step are the recorded ones, and the
+        // fixed physics steps follow that quantised world step, so a replay meets the same steps.
+        let (real_dt, dt, physics_dt) = match self.replay_step.take() {
+            Some((warp, real)) => {
+                let world = (real * warp).clamp(1e-4, 1.0 / 25.0);
+                (real, world, world)
+            }
+            None => {
+                let warp = (self.time_scale.clamp(0.0, 1.0) * 65535.0) as u32 as f32 / 65535.0;
+                let physics_dt = (dt.clamp(1e-4, 1.0 / 25.0) * warp).clamp(1e-4, 1.0 / 25.0);
+                let (real_dt, dt) = game_step(dt, warp);
+                (real_dt, dt, physics_dt)
+            }
+        };
         self.step = dt;
         self.clock += dt;
         // The players' trip meters (the car update FUN_002C35F8 → FUN_0059F9E0, on the game step DAT_00618E20).
@@ -4967,6 +5146,13 @@ impl Game {
         if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &mut self.car) {
             let (before, state) = (clock.time, clock.state);
             let go = clock.update(dt);
+            // In the replay (pause-manager state 3) FUN_003ECB40 case 6 ends the replay at 3.1 s (FUN_001BAEC8)
+            // instead of moving the race on.
+            if self.replaying && state == 6 && clock.state != 6 {
+                clock.state = 6;
+                clock.timer = replay::RACE_END_WAIT;
+                self.replay_race_end = true;
+            }
             if state != 10 && clock.state == 10 {
                 self.save_point = true;
             }
@@ -5174,7 +5360,8 @@ impl Game {
                     timed_out = true;
                 }
             }
-            if timed_out && clock.state < 6 && progress.racer.finished.is_some() && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some()) {
+            // FUN_003F4D10 returns before the race state in the replay (state 3).
+            if timed_out && !self.replaying && clock.state < 6 && progress.racer.finished.is_some() && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some()) {
                 clock.finish();
             }
             // The marker states: the racer's next checkpoint fades in while laps remain (FUN_003CB6E8), a passed one
@@ -5247,13 +5434,15 @@ impl Game {
                     // the place splashes (the time-up, elimination and arrested ones cannot occur there).
                     self.player_won = won;
                     let (index, text) = finish_splash(&self.strings, progress, won, matches!(e, race::Event::TimeOut), self.places.first().copied().unwrap_or(1));
-                    if index != 0 {
+                    // In the replay (pause-manager state 3) FUN_003F4D10 returns after the racer's mark, the finish
+                    // camera and the ability reset: no result message and no race state.
+                    if index != 0 && !self.replaying {
                         self.splashes.push(hud::SplashEvent { index, at: self.clock, text });
                     }
                     let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     // State 6 once every local player is done (M-01: the others are `local` racers).
-                    if self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some() || o.progress.racer.timed_out) {
+                    if !self.replaying && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some() || o.progress.racer.timed_out) {
                         clock.finish();
                     }
                     // …and resets the player's ability component (player +0xEC, FUN_00510200).
@@ -6014,6 +6203,7 @@ impl Game {
             Self::ai_powerups(world, Some(&*car), &mut self.opponents, &mut self.held, &mut self.holders, &self.powerup_tunes, &mut self.pending_powerup_fx, time, PHYSICS_DT);
             // A local player finishing last ends the race (state 6) when the player has finished too.
             if local_done
+                && !self.replaying
                 && let Some((p, clock)) = &mut self.race
                 && clock.state < 6
                 && (p.racer.finished.is_some() || p.racer.timed_out)
@@ -7705,6 +7895,112 @@ async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> 
     Ok((adapter, device, queue))
 }
 
+/// The result of [`replay_check`].
+struct ReplayCheck {
+    frames: usize,
+    checks: usize,
+    bytes: usize,
+    /// The first failed position check: (frame, recorded, replayed).
+    desync: Option<(u32, Vec3, Vec3)>,
+    /// Whether the replay ran to the stream's end on the last frame.
+    exhausted: bool,
+    /// Per car (the player, then the opponents), the largest distance between the recorded and the replayed
+    /// position at the 30-frame marks.
+    drift: Vec<f32>,
+}
+
+impl std::fmt::Display for ReplayCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "replay check: {} frames, {} position checks, {} bytes, ", self.frames, self.checks, self.bytes)?;
+        match self.desync {
+            None => write!(f, "no desync")?,
+            Some((n, a, b)) => write!(f, "desync at frame {n} (recorded {a:?}, replayed {b:?})")?,
+        }
+        write!(f, ", stream end {}, car drift {:?}", self.exhausted, self.drift)
+    }
+}
+
+/// The replay's determinism check (X-22): load the race, drive `frames` frames of varying length with scripted
+/// controls through the recorder (`Game::run_frame`), then reload it with the recorded seed and replay the stream,
+/// as the Instant Replay does.
+fn replay_check(args: &Args, frames: u32) -> Result<ReplayCheck> {
+    let mut a = args.clone();
+    a.replay_seed = None;
+    let mut game = Game::load(&a)?;
+    if game.replay.is_none() {
+        anyhow::bail!("no replay recorder");
+    }
+    let marks = |g: &Game| -> Vec<Vec3> {
+        let Some(w) = &g.world else { return Vec::new() };
+        g.car.iter().chain(g.opponents.iter().map(|o| &o.car)).map(|c| w.physics.bodies[c.chassis].center_of_mass()).map(|p| Vec3::new(p.x, p.y, p.z)).collect()
+    };
+    let mut recorded = Vec::new();
+    // `MC3_REPLAY_TRACE`: every frame's seeds and Rapier bodies, compared while replaying to find the first
+    // difference (a determinism aid).
+    let tracing = std::env::var_os("MC3_REPLAY_TRACE").is_some();
+    let snapshot = |g: &Game| -> (u32, u32, Vec<(u32, Vec3, Vec3)>) {
+        let bodies = g.world.as_ref().map(|w| w.physics.bodies.iter().map(|(h, b)| (h.into_raw_parts().0, b.translation(), b.linvel())).collect()).unwrap_or_default();
+        (engine_sound::sim_seed(), sound::shared_seed(), bodies)
+    };
+    let mut trace = Vec::new();
+    for i in 0..frames {
+        let t = i as f32;
+        // Frame times between about 1/90 and 1/30 s; full throttle with a weave, a handbrake tap and nitro.
+        let dt = (1.0 / 60.0) * (1.0 + 0.5 * (t * 0.37).sin());
+        let controls = Controls { throttle: 1.0, steer: 0.6 * (t * 0.013).sin(), handbrake: i % 400 > 380, nitro: i % 500 > 450, ..Default::default() };
+        game.run_frame(controls, dt);
+        if tracing {
+            trace.push(snapshot(&game));
+        }
+        if i % 30 == 29 {
+            recorded.push(marks(&game));
+        }
+    }
+    let mut rec = game.replay.take().expect("recorder");
+    let bytes = rec.coder.stream.len();
+    a.replay_seed = Some(rec.seeds);
+    drop(game);
+    let mut game = Game::load(&a)?;
+    if !rec.start_playback() {
+        anyhow::bail!("the stream has no RPY1 magic");
+    }
+    game.replay = Some(rec);
+    game.replaying = true;
+    let mut drift = Vec::new();
+    let mut exhausted = false;
+    let mut n = 0;
+    for i in 0..frames {
+        let end = game.run_frame(Controls::default(), 1.0 / 60.0);
+        if let Some(was) = trace.get(i as usize) {
+            let now = snapshot(&game);
+            if *was != now {
+                let k = was.2.iter().zip(&now.2).position(|(a, b)| a != b);
+                println!("trace: frame {i} differs: seeds {:?} / {:?}, {} / {} bodies, first {:?} / {:?}", (was.0, was.1), (now.0, now.1), was.2.len(), now.2.len(), k.map(|k| was.2[k]), k.map(|k| now.2[k]));
+                trace.clear();
+            }
+        }
+        if i % 30 == 29 {
+            for (k, (p, q)) in marks(&game).iter().zip(&recorded[n]).enumerate() {
+                if drift.len() <= k {
+                    drift.push(0.0);
+                }
+                drift[k] = f32::max(drift[k], p.distance(*q));
+            }
+            n += 1;
+        }
+        match end {
+            ReplayFrame::Continue => {}
+            ReplayFrame::Exhausted => {
+                exhausted = i + 1 == frames;
+                break;
+            }
+            ReplayFrame::Desync => break,
+        }
+    }
+    let r = game.replay.as_ref().expect("recorder");
+    Ok(ReplayCheck { frames: frames as usize, checks: (frames / 30) as usize, bytes, desync: r.desync_at, exhausted, drift })
+}
+
 fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
@@ -8342,6 +8638,11 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     // MenuHud's `CM_Hud_Off` (FUN_00272A28) hides every element too; the splashes, maps and chat stay.
     input.elements_hidden = !game.hud_on || game.hud_paused || matches!(state, 1 | 2 | 7..=11);
     input.splashes_hidden = game.hud_paused || matches!(state, 7..=11);
+    // Pause-manager state 3 (the replay): FUN_002721E8 draws no element and the splash manager channel 2 only.
+    if game.replaying {
+        input.elements_hidden = true;
+        input.splashes.retain(|e| hud::splash_channel(e.index) == 2);
+    }
     // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by
     // FUN_004BC790) is 1, and with 2 only when +0x51 is set: one player, opponents, and the session's race type not
     // 0 or 1 (FUN_00292CA0); 0 shows it always (`rear_mirror` setting). The cars are the AI racers (DAT_00618B68),
@@ -8836,6 +9137,34 @@ fn keyboard_sprites(
         hf.layout_box(t, hx - 4.0, hy - 5.0, 1.0, [0.0, 0.0, 0.0, 0.22], font::Align::Left, Some(&mut out));
         hf.layout_box(t, hx, hy, 1.0, [0.55, 0.41, 0.22, 1.0], font::Align::Left, Some(&mut out));
     }
+    let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
+    for s in &mut out {
+        s.dst[0] = x0 + s.dst[0] * fx;
+        s.dst[2] *= fx;
+        s.dst[1] = y0 + s.dst[1] * fy;
+        s.dst[3] *= fy;
+    }
+    out
+}
+
+/// The replay's help text (FUN_001BB1E0, Game_Loop 0x1A2D34): with the recorder's +4 set, the race state above 3 and
+/// the player HUD's splash 0x18 (the song title) not showing, the four `REPLAY_*` lines stacked from (18, display
+/// height − 106) in steps of 17, `smallspace` at 0.6 in 0x80F5E6BF, in the 512 x 448 frame mapped to `rect`. Front end
+/// +0xD8 (1 = the race's screen up) is taken as no menu over the race.
+fn replay_help_sprites(game: &Game, hud: Option<&hud::Hud>, font: &font::Font, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
+    let mut out = Vec::new();
+    let state = game.race.as_ref().map_or(0, |(_, c)| c.state);
+    let shown = game.replaying && game.replay.as_ref().is_some_and(|r| r.show_text) && 3 < state;
+    let song = hud.is_some_and(|h| h.splash_showing(&game.splashes, 0x18, game.clock));
+    if !shown || song {
+        return out;
+    }
+    let mut y = hud::FRAME_H - replay::HELP_FROM_BOTTOM;
+    for id in replay::HELP_LINES {
+        font.layout_box(game.strings.get(id), replay::HELP_X, y, replay::HELP_SCALE, replay::HELP_COLOUR, font::Align::Left, Some(&mut out));
+        y += replay::HELP_STEP;
+    }
+    let (x0, y0, w, h) = rect;
     let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
     for s in &mut out {
         s.dst[0] = x0 + s.dst[0] * fx;
@@ -10551,6 +10880,7 @@ impl App {
 
     /// App state 0x16: the front end over the frozen race, the audio started afresh, at the main menu.
     fn front_end(&mut self) {
+        self.discard_replay();
         self.input.set_motors([0, 0]);
         if self.sound.is_some() {
             self.sound = Some(game_audio(&self.args, false));
@@ -10564,6 +10894,9 @@ impl App {
         let Some(p) = &self.pause else { return };
         match p.menu.action() {
             Some(pause::Action::Continue) => self.close_pause(),
+            // FUN_00357F68: back to the replay as it was paused (DAT_00614540) or running.
+            Some(pause::Action::ContinueReplay) => self.close_pause(),
+            Some(pause::Action::RestartReplay) => self.start_replay(),
             Some(pause::Action::Accept) => {
                 if let Some(player) = self.pause.as_mut().and_then(|p| p.player.as_mut()) {
                     player.set_global("transition", flash::Value::Int(1));
@@ -10673,15 +11006,110 @@ impl App {
     /// (FUN_004BFD60, not through FUN_003DDBB8: no statistics and race +0x0D untouched; the race's score object as
     /// for any event), the pause object's +0x21C cleared, then FUN_00357E70: the pause hooks (DAT_00619318 vt+0x10),
     /// FUN_00207CE0, race vt+0xD8(1) and the pause manager's request 0xE (FUN_001A5278 queues it, FUN_001A5340 →
-    /// FUN_001A7868 → state 3, the replay). The replay is X-22: here the pause closes and the race goes on.
+    /// FUN_001A7868 → state 3, the replay). The replay is `start_replay` (X-22).
     fn pause_replay(&mut self) {
         if self.game.career_session && self.career.is_some() {
             let score = self.race_score(3);
             log::info!("pause: replay (career event 3)");
             self.career_call(|c| c.event(3, score));
         }
-        log::info!("pause: the replay (pause manager state 3) is not ported (X-22)");
+        self.start_replay();
+    }
+
+    /// Request 0xE (`StartReplay`; FUN_00357E70 from Instant Replay's yes, FUN_00357FF8 from Restart Replay and the
+    /// `EndReplay` menu's idle restart) → FUN_001A7868 → state 3's enter FUN_001A5918: the race world reloaded
+    /// (FUN_001A6798(app, 0)) with the recorded seed (FUN_001BB0B8 → FUN_001BECA0, `Args::replay_seed`), the stream
+    /// opened for reading after the load (`replay_loaded`). Here the reload is a whole `Game::load` behind the
+    /// restart's loading screen (GU-122).
+    fn start_replay(&mut self) {
         self.pause = None;
+        let Some(rec) = self.game.replay.take().filter(|r| 0 < r.coder.frames) else {
+            log::warn!("replay: no recording");
+            return;
+        };
+        log::info!("replay: request 0xE, {} frames ({} bytes) from seed {}", rec.coder.frames, rec.coder.stream.len(), rec.seeds.seed);
+        let mut a = self.args.clone();
+        a.replay_seed = Some(rec.seeds);
+        self.replay_pending = Some(rec);
+        let mut l = Loading::start(&a, false, true);
+        l.restart = true;
+        self.loading = Some(l);
+    }
+
+    /// One frame of the replay (app state 3): the replay pad controls (FUN_001BF200, from FUN_001BAFA8 while the race
+    /// state is below 7 and no menu is up), then unless paused the frame through the recorder (`Game::run_frame`),
+    /// its end conditions (FUN_001BAFA8 / FUN_001BB040 / FUN_003ECB40) and the frame advance's pause
+    /// (FUN_001BEE80 → FUN_001BF128).
+    fn replay_update(&mut self, pressed: u32, dt: f32) {
+        let state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+        let live = self.game.replay.as_ref().is_some_and(|r| r.coder.playing() && !r.desync);
+        let keys = std::mem::take(&mut self.replay_keys);
+        if live && 3 < state && state < 7 && !self.game.replay_ended {
+            let a = replay::pad_actions(pressed | keys);
+            if a.advance {
+                // FUN_001BF0A0: DAT_00614541 = 1; paused, FUN_001BF170(1, 0) resumes for the one frame.
+                self.replay_advance = true;
+                self.replay_paused = false;
+            }
+            if a.toggle_pause {
+                // FUN_001BF0E8: FUN_001BF128 (pause) or FUN_001BF170(0, 0) (resume, no advance).
+                if self.replay_paused {
+                    self.replay_paused = false;
+                    self.replay_advance = false;
+                } else {
+                    self.replay_paused = true;
+                }
+            }
+            if a.toggle_text
+                && let Some(r) = &mut self.game.replay
+            {
+                r.show_text = !r.show_text;
+            }
+            if a.change_camera {
+                self.game.replay_director_triangle();
+            }
+        }
+        self.input.set_motors([0, 0]);
+        if self.replay_paused || self.game.replay_ended {
+            self.game.replay_camera_update(dt, true);
+            return;
+        }
+        let sensitivity = self.last_controls.sensitivity;
+        let end = self.game.run_frame(Controls { sensitivity, ..Default::default() }, dt);
+        self.game.replay_camera_update(dt, false);
+        let ended = match end {
+            ReplayFrame::Exhausted => {
+                log::info!("replay: the stream ended");
+                true
+            }
+            ReplayFrame::Desync => true,
+            ReplayFrame::Continue => std::mem::take(&mut self.game.replay_race_end),
+        };
+        if ended {
+            self.end_replay();
+        } else if self.replay_advance {
+            self.replay_paused = true;
+        }
+    }
+
+    /// FUN_001BAEC8: R+0x38 set, the `EndReplay` menu opened (FUN_003465D0), request 0xF (`EndReplay` → request 1,
+    /// the pause), and the cars' controller bytes given back (the engine's cars keep their input).
+    fn end_replay(&mut self) {
+        self.game.replay_ended = true;
+        self.replay_paused = true;
+        self.replay_idle = 0.0;
+        self.open_pause();
+    }
+
+    /// Leaving for the front end (FUN_001A5B08 → FUN_001BB1B0 → the next App_PostDraw's FUN_001BF068): the buffer goes
+    /// back to the streamer and the recording is gone.
+    fn discard_replay(&mut self) {
+        self.game.replay = None;
+        self.game.replaying = false;
+        self.game.replay_ended = false;
+        self.replay_pending = None;
+        self.replay_paused = false;
+        self.replay_advance = false;
     }
 
     /// FUN_0033BAF0's career answers: 0x14 → FUN_00357D68 (the event 4, back to cruising), 0x0C → FUN_00353F38 (the
@@ -10759,6 +11187,19 @@ impl App {
             None => &mut p.menu,
         });
         pressed |= mouse_menu(list, cursor, moved, clicked) & if boxed { 0xA050 } else { 0x40 };
+        // The `EndReplay` menu (FUN_0035A8F8): an ended replay restarts after 20 s on the menu without input.
+        let on_list = self.pause.as_ref().is_some_and(|p| p.confirm.is_none() && p.back.is_empty() && p.rewards.is_none()) && self.race_ctrl.is_none();
+        if self.game.replaying && self.game.replay_ended && on_list && pressed == 0 && !moved {
+            self.replay_idle += dt;
+            if replay::IDLE_RESTART < self.replay_idle {
+                self.replay_idle = 0.0;
+                log::info!("replay: idle on EndReplay, restarting");
+                self.start_replay();
+                return;
+            }
+        } else {
+            self.replay_idle = 0.0;
+        }
         if self.race_ctrl.is_some() {
             self.race_ctrl_press(pressed, dt);
         } else {
@@ -10835,7 +11276,13 @@ impl Paused {
             None => (0, 0, game.race_lost),
         };
         let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..Default::default() }, ..Default::default() };
-        let menu = pause::PauseMenu::new(style, pause::items(&context));
+        // In the replay (pause-manager state 3) the menu is FUN_0035A9C0's `Replay` list (FUN_0035A6A0).
+        let items = if game.replaying {
+            replay::menu_items(&replay::MenuContext { ended: game.replay_ended, career: game.career_session, flags: context.flags, ..Default::default() })
+        } else {
+            pause::items(&context)
+        };
+        let menu = pause::PauseMenu::new(style, items);
         let path = tune.parent().unwrap_or(&tune).join("flash").join("pause.pck");
         let player = mc3_assets::overlay::read(&path)
             .map_err(|e| log::warn!("pause {}: {e}", path.display()))
@@ -10848,7 +11295,14 @@ impl Paused {
                 p.set_global("highlightOff", flash::Value::Int(0));
                 p
             });
-        let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
+        let heading = game.strings.get(if game.replaying {
+            "Replay"
+        } else if race_over {
+            "RaceOverScreen"
+        } else {
+            "PauseScreen"
+        })
+        .to_string();
         Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new(), tuner: None, rewards: None })
     }
 
@@ -11567,6 +12021,14 @@ struct App {
     career_movie: bool,
     /// The next load is the career's (`Game::career_session`).
     career_session: bool,
+    /// The replay (X-22): DAT_00614540 (paused by Cross, frame advance or its end) and DAT_00614541 (a frame advance
+    /// pending), the recording waiting for the replay's reload, the `EndReplay` menu's idle time (front end +0x140)
+    /// and the keyboard's replay presses (as pad bits) since the last frame.
+    replay_paused: bool,
+    replay_advance: bool,
+    replay_pending: Option<Box<replay::Recorder>>,
+    replay_idle: f32,
+    replay_keys: u32,
 }
 
 /// The pause menu on screen: the item list and the `pause.swf` background.
@@ -11786,8 +12248,10 @@ impl App {
                 s.previous_track();
             }
         }
-        if self.game.use_chase {
-            self.game.tick(controls, dt);
+        if self.game.replaying {
+            self.replay_update(pressed, dt);
+        } else if self.game.use_chase {
+            self.game.run_frame(controls, dt);
             // Race state 6's enter FUN_003EE308 (every local player done): with the pause manager outside the replay
             // (state 3), FUN_003DD8A8, then the result to the career (FUN_003DDBB8: 0 when the player's racer +0x5D
             // won is set, else 1).
@@ -11810,7 +12274,7 @@ impl App {
             self.input.set_motors(self.game.rumble.motors());
         } else {
             self.input.set_motors([0, 0]);
-            self.game.tick(Controls::default(), dt);
+            self.game.run_frame(Controls::default(), dt);
             let cam = &mut self.game.fly;
             let speed = if self.keys.contains(&KeyCode::ShiftLeft) { 400.0 } else { 60.0 } * dt;
             let forward = cam.forward();
@@ -13309,6 +13773,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         if !repeat && self.loading.is_none() && self.title.is_none() {
                             if self.input.bound("PAUSE", code) {
                                 self.toggle_pause();
+                            } else if self.game.replaying && self.pause.is_none() {
+                                // The replay's pad controls from the keyboard's menu keys (GU-122): POPUP_SELECT as
+                                // cross (start / stop), POPUP_BACK as triangle (camera).
+                                let bits = [("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10)];
+                                self.replay_keys |= bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
                             } else if self.pause.is_some() {
                                 let bits = [("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000)];
                                 let bit = bits.iter().filter(|(a, _)| self.input.bound(a, code)).fold(0, |w, (_, b)| w | b);
@@ -13931,12 +14400,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 let Some(g) = &mut self.gfx else { return };
                 if let Some((game, legal)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal))) {
                     log::info!("loading screen done: game starts");
-                    // The statistics and the play time are the career's (+0xAC8, DAT_00614438), not the race's.
+                    // The statistics and the play time are the career's (+0xAC8, DAT_00614438), not the race's. A
+                    // replay's re-simulated race adds to neither.
                     let mut game = game;
-                    self.game.flush_trips();
+                    let replay = self.replay_pending.take();
+                    if !self.game.replaying {
+                        self.game.flush_trips();
+                    }
                     // FUN_001A9780: each game state torn down for the load resets the career root (FUN_004C0898: its
-                    // state cleared, the holds released).
-                    if let Some(c) = &mut self.career {
+                    // state cleared, the holds released). The replay's state-3 enter is not such a load.
+                    if let Some(c) = self.career.as_mut().filter(|_| replay.is_none()) {
                         c.teardown();
                         // The new race's set-up (FUN_003DEAB8, outside the replay) snapshots the rewards.
                         c.snapshot_rewards();
@@ -13956,6 +14429,13 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     game.career_session = self.career_session;
                     game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
                     self.game = game;
+                    if let Some(rec) = replay
+                        && self.game.replay_loaded(rec)
+                    {
+                        self.replay_paused = false;
+                        self.replay_advance = false;
+                        self.replay_keys = 0;
+                    }
                     if legal {
                         self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
                     }
@@ -14013,11 +14493,19 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         // 16-bit copy as on the PS2 (R-23); the debug overlay and console stay over the window.
         let ps2_frame = self.args.settings.fixed_scene_size().filter(|_| self.args.settings.ps2_look);
         let (lw, lh) = ps2_frame.unwrap_or((g.config.width, g.config.height));
-        let hud: Vec<_> = g.huds.iter().flat_map(|hud| hud_sprites(hud, &self.game, lw, lh, &self.args.settings)).collect();
+        let mut hud: Vec<_> = g.huds.iter().flat_map(|hud| hud_sprites(hud, &self.game, lw, lh, &self.args.settings)).collect();
         let rect = match ps2_frame {
             Some((w, h)) => (0.0, 0.0, w as f32, h as f32),
             None => ui_rect(&self.args.settings, lw as f32, lh as f32),
         };
+        if self.pause.is_none() {
+            if let Some(f) = &self.pause_font {
+                hud.extend(replay_help_sprites(&self.game, g.huds.first(), f, rect));
+            } else if self.game.replaying && self.game.replay.as_ref().is_some_and(|r| r.show_text) {
+                let fonts = self.game.scene_dir.join("strings").join("fonts");
+                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("replay font: {e:#}")).ok();
+            }
+        }
         let (pause_triangles, pause_rows) = match (&mut self.pause, &mut self.pause_closing) {
             (Some(p), _) => pause_layers(&mut g.ui, &g.device, &g.queue, p, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some((p, _))) => pause_layers(&mut g.ui, &g.device, &g.queue, p, None, &self.game.strings, rect, false),
@@ -15175,11 +15663,8 @@ backtrace:
     }));
 }
 
-fn main() -> Result<()> {
-    BOOT.get_or_init(Instant::now);
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
-    install_panic_hook();
-    let mut args = parse_args()?;
+/// The arguments' derived values: the split layout and the race's own world scene.
+fn prepare_args(mut args: Args) -> Args {
     // The players' layout (session +0x54) when --split does not pick one: two players stacked (layout 2), three or
     // four in quarters (3), as the HUD's per-player tunes place them (hud.md "Frame and placement").
     if args.split == 0 {
@@ -15189,6 +15674,14 @@ fn main() -> Result<()> {
         log::info!("race world: {scene} (the race's .rinf)");
         args.scene = scene;
     }
+    args
+}
+
+fn main() -> Result<()> {
+    BOOT.get_or_init(Instant::now);
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
+    install_panic_hook();
+    let args = prepare_args(parse_args()?);
     if let Some(dir) = &args.import_ps2 {
         return import_ps2_save(&args, std::path::Path::new(dir));
     }
@@ -15200,8 +15693,15 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         return sound::GameAudio::sound_check(&root, args.car.as_deref().unwrap_or("vp_350z_04"), std::path::Path::new(out));
     }
+    if args.replay_check > 0 {
+        let r = replay_check(&args, args.replay_check)?;
+        println!("{r}");
+        return if r.desync.is_none() { Ok(()) } else { Err(anyhow::anyhow!("replay desync")) };
+    }
     if args.shot.is_some() {
-        let game = Game::load(&args)?;
+        let mut game = Game::load(&args)?;
+        // The headless runs keep the plain frame (no replay recorder).
+        game.replay = None;
         return screenshot(&args, game);
     }
     // Audio first, so a load-screen clip plays while the city loads (loader at 0x1AC3D0). The game's rand() seed
@@ -15243,7 +15743,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, career_tokyo: false, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

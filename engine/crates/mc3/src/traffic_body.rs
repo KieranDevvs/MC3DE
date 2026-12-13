@@ -297,7 +297,9 @@ pub struct Report {
 /// The traffic cars' bodies, per pool its physics constants and colliders.
 pub struct TrafficBodies {
     pools: Vec<Option<(PoolPhysics, Bound)>>,
-    bodies: HashMap<usize, Body>,
+    /// By slot, in slot order: the removals, the contact and report lists and so Rapier's handles and solver order
+    /// follow the slots, not a hash order, which a replay must meet again (X-22).
+    bodies: std::collections::BTreeMap<usize, Body>,
 }
 
 fn kinematic_groups() -> InteractionGroups {
@@ -306,11 +308,11 @@ fn kinematic_groups() -> InteractionGroups {
 
 impl TrafficBodies {
     pub fn new(pools: Vec<Option<(PoolPhysics, Bound)>>) -> TrafficBodies {
-        TrafficBodies { pools, bodies: HashMap::new() }
+        TrafficBodies { pools, bodies: std::collections::BTreeMap::new() }
     }
 
     pub fn remove_all(&mut self, world: &mut World) {
-        for (_, b) in self.bodies.drain() {
+        for (_, b) in std::mem::take(&mut self.bodies) {
             world.physics.remove_body(b.handle);
         }
     }

@@ -2142,6 +2142,11 @@ impl Hud {
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
     /// called at 0x272560..0x2725E4): tachometer +0x2C, gear +0x34, speedometer +0x28, then the local map +0x18.
+    /// Whether splash `index` is showing at `now` (its span in `splash_spans` holds it).
+    pub fn splash_showing(&self, events: &[SplashEvent], index: u8, now: f32) -> bool {
+        splash_spans(events, &self.splashes.anims).into_iter().any(|(i, start, end)| events[i].index == index && start <= now && now < end)
+    }
+
     pub fn sprites(&self, width: f32, height: f32, car: HudInput) -> Vec<Sprite> {
         let mut out = Vec::new();
         let (ox, oy, fw, fh) = frame_rect(width, height, self.stretch);

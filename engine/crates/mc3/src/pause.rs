@@ -30,6 +30,10 @@ pub enum Action {
     NextRace,
     /// FUN_0033B480(0x15).
     Replay,
+    /// The replay menu's `ContinueReplay` (FUN_00357F68).
+    ContinueReplay,
+    /// The replay menu's `RestartReplay` (FUN_00357FF8).
+    RestartReplay,
     /// FUN_0033B480(0x14).
     LookForRacers,
     /// FUN_00339D58(7), the options screen.

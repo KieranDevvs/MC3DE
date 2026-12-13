@@ -984,6 +984,45 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
+      opened 2026-12-13): the recorder, the stream, the playback, its controls, menus and ends are ported
+      (replay.md "Ported"), with these interim choices:
+      - Inputs:
+        - The controls are quantised from the engine's `Controls` (`replay::write_controls`). Stick X is written as 0,
+          because the port's steering is the stick and is written as the steer byte. Nitro held is bit 0x8 and
+          hydraulics held is bit 0x8000.
+        - The engine-only inputs pass through live while recording and are not in the stream: camera, music, reset
+          and the AI driver. A reset used while recording is therefore not replayed and will desync.
+        - The keyboard drives the replay with POPUP_SELECT as Cross and POPUP_BACK as Triangle. Circle and Square
+          are pad-only.
+      - Seeds and reload:
+        - The game restores only the recorded simulation seed (+0x08) and reloads the race world with
+          FUN_001A6798(app, 0). The port reloads the whole game (`Game::load`) behind the restart loading screen.
+          Because the engine's load draws on both seeds, the reload first restores the simulation and `rand()`
+          seeds (DAT_006D5550 / DAT_006D5558) that the recorded load started from (`replay::Seeds`). It then puts
+          back the recorded seed after its own seed step.
+        - The reload builds the race from the career's current state, so props that changed since the recording
+          (an R* logo collected) can differ from the recorded run.
+      - Audio: the determinism checks run muted. The engine sounds' draws on DAT_006D5550 while unmuted are not
+        checked for an effect on the simulation.
+      - Frame rate: the engine records one packet per rendered frame, so above 60 Hz the 128 KiB stream fills sooner
+        than on the PS2 (the cap still drops silently).
+      - Race end: FUN_003ECB40 case 6 is modelled by holding the port's race clock in state 6 at 3.1 s.
+      - Menu:
+        - The ended menu keeps the `Replay` heading. FUN_00339020 sets `EndReplay`, but that key has no string in
+          the language tables.
+        - The help text's front end +0xD8 == 1 test is taken as "no pause screen up". It uses the pause list's
+          `smallspace` font (R+0x3C is not mapped).
+      - Director:
+        - The selector is rebuilt for each replay (DAT_0061B1EC = 1, DAT_0061B1F0 clear, because its setter was not
+          found). The game keeps its selector, so the orbit bit toggles across replays.
+        - Shot placement (FUN_0051F2F8, FUN_0051FCA8, FUN_0051FEB0, FUN_0051E748 with the run-time presets
+          DAT_006F43B0) is not ported. Each pick is taken as placed. The visibility test FUN_0051E838 is not
+          ported; the car is taken as visible.
+        - The finish shot FUN_0051DD38 and the frozen-time orbit FUN_0051DB50 are not ported.
+        - Where +0x28 (Triangle) is cleared is not traced. The port clears it after the cut.
+        - How the shot camera becomes the view (FUN_00509008, FUN_0051D708, FUN_00516980 / FUN_005169F0) is not
+          traced, so the view stays the chase camera and the shot camera's distance is the chase camera's.
 - [ ] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened
       2026-12-13): the wipeout camera (player +0x40, slot 16) is ported (camera.md "Wipeout camera"), with these
       interim choices:
@@ -2784,10 +2823,26 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       pc-save.md "PS2 export"; the region holds 94 configurations and car records (one per `vehicle.lst` entry), not
       69 (the old-save import's count). Loading an export in PCSX2 is not checked: the menus cannot be driven there
       (as S-02).)
-- [ ] X-22 Replays and photo mode (if present), race editor (Instant Replay's yes, FUN_00357E70, queues the pause
-      manager's request 0xE (FUN_001A5278; FUN_001A5340 → FUN_001A7868) for state 3, the replay; the port closes the
-      pause there and the race goes on, race.md "Career results"; the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
-      FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
+- [ ] X-22 Replays and photo mode (if present), race editor (traced, replay.md). 2026-12-13: the Instant Replay
+      is ported (replay.md "Ported").
+      - What is ported:
+        - The input recorder with the mode-1 stream (`RPY1`, the mask / repeat coder, the 0x20000 cap).
+        - Re-simulation from the recorded seed, with the 30-frame position check and the desync end. The cars
+          drive on the quantised inputs live.
+        - Request 0xE from Instant Replay's yes and from Restart Replay.
+        - The Cross / Circle / Square / Triangle / Start controls and the `REPLAY_*` help text.
+        - The HUD's state-3 rules (no elements, splash channel 2 only; hud.md "Splashes", GU-61).
+        - FUN_003F4D10's state-3 return.
+        - The three ends, the `Replay` menu (ContinueReplay / RestartReplay) and the 20 s idle restart.
+        - The recording discarded on leaving for the front end.
+        - The director's deck, shot times and cut rules.
+      - Determinism: `tests/replay.rs` (`mc3 --replay-check`) records and replays a headless race with zero drift.
+      - Interims: GU-122.
+      - Left:
+        - The director's shot placement, finish shot and orbit (replay.md §4).
+        - The shot camera as the view, whose activation is not traced; the chase camera is used meanwhile.
+      - Photo mode is not present in the game (replay.md §5).
+      - The race editor is G-07.
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
       (0x6D5550 simulation/sound, 0x6D5558 rand()), reset to 1 at 0x41D5A4, random races seeded from the frame
