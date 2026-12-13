@@ -1780,7 +1780,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       0x44-byte bones from +0x4614 with inline names `root`, `spine_01..03`, `neck`, `head`, …). The mesh container's
       +0x10 = { tag 0x7A22A0, 0x122, 7 batches, → +0x5A58 (a u16 table), → +0x5A80 } and +0x5A80 is 7 × { → batch,
       u16 1, u16 n } (n = 116, 116, 80, 1124, 2364, 1124, 80; batches at +0x5AD0, +0xAE00, +0xCBA0, +0xF440, +0xF5D0,
-      +0x11360, +0x115F0). A batch is { → batch + 0x10, u16 ×4 } then a VIF chain at +0x10: `UNPACK V4-32` ×2 to VU
+      +0x11360, +0x115F0). Caution: the container's +0x0C points at that batch object, which is not always at +0x10
+      (slot 32: +0x18). A batch is { → batch + 0x10, u16 qword count of the chain, u16 ×3 } then a VIF chain at +0x10: `UNPACK V4-32` ×2 to VU
       0x98 (a header: 0x38800000, three floats, the vertex count), then the vertex streams. Batch 0 (+0x5AE0..+0xAE00) is a plain VIF
       chain of packets double-buffered at VU 0x98 / 0x1C5, each { `UNPACK V4-32` ×2 to base (header: 2⁻¹⁴ =
       0x38800000, three floats, then { n, 0, float, n }), `V4-16` ×n to base + 0x56, `V4-16` ×n to base + 0x2C,
@@ -1794,7 +1795,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (34 bones). Topology: triangle strips with the ADC bit in bit 0 of the normal's
       x (as the car packs, PckMesh.cs; vu1.md programs 13 / 15 read the same +2 / +44 / +86 / +128 layout); every
       packet opens with two ADC vertices, giving 1,790 triangles (edges median 0.05, max 0.28) that render as a
-      standing figure in bind pose (checked 2026-12-13 with a software raster of slot 0). The first `rider_skin`
+      standing figure in bind pose (checked 2026-12-13 with a software raster of slot 0). All 70 slots decode
+      the same way (model block at +0x4500, slots 6..8 +0x4680; 2..9 batches; 118,953 vertices, 100,567 triangles;
+      every packet opens with two ADC vertices; bone addresses ≤ 132); only slots 24..26 have a vertex (a foot)
+      0.023 outside the stored sphere (r 1.045). Each slot also has two or three 0x7AA6C8 stream records near its end
+      (slot 0: +0x11F00, +0x123E0, +0x12890), not read yet. The first `rider_skin`
       pass names no `ps2microcode` (the base renderer); the second is `skinned_fresnel` (program 9). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
