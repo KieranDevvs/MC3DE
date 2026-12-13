@@ -2692,11 +2692,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       menu set's screens, and the rest (Reset_Confirmation, MenuIGTune, MenuModeSelect, MenuVehicle, MenuVideo,
       MenuSaveMessage, MenuRaceOver, MenuResults, MenuRacename, MenuRaceEditor, MenuGenRandom, MenuConfirm and the
       network screens) belong to U-01 / U-03 / U-04 / U-08)
-- [ ] X-16 HUD drawing and mini-map/GPS route planning (started: the road-graph route planner FUN_00505B48 is traced
+- [x] X-16 HUD drawing and mini-map/GPS route planning (done 2026-12-13; started: the road-graph route planner FUN_00505B48 is traced
       and ported (`RoadGraph::plan_route`, roadgraph.md "Route planning"), but its callers are the AI (opponent
       routes, a player-chasing route) and the world load, not the HUD; the PS2 HUD draws no GPS route at all, only
       the race's checkpoint markers on the local map (FUN_0027EAC0 over the checkpoint list DAT_006C2D20, filled by
-      the random-race generator FUN_003167B0; hud.md, race.md); open: the rest of the HUD drawing)
+      the random-race generator FUN_003167B0; hud.md, race.md); the HUD drawing is U-05's (closed 2026-12-07 with every in-race element drawn and every HUD
+      manager element identified; the ones left belong to their modes: the powerup G-10, the flags of types 10 / 11 /
+      15, chat and network M-03, the career indicator and maps X-13) and U-06's split-screen variants (closed))
 - [ ] X-17 Cameras: chase/POV/replay/cutscene camera code (wreck recovery, GU-64: the player's camera reset FUN_005173C0 on player +0x6C when
       the car was righted, and FUN_001C6C08 on player +0x90)
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
