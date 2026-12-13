@@ -179,6 +179,34 @@ FUN_00460350 does not draw. The drawn LODs 0 and 2 both reach the LOD group as l
 FUN_002A7DC0 draws when resident (else the nearest resident level below, then above): the most detailed mesh.
 Interims: GU-118.
 
+### Walking (traced 2026-12-13, X-11)
+
+Each instance's update FUN_00460988 (unless +0x154 & 0x10) runs the LOD FUN_004607E8, the reaction state machine
+FUN_00460F20 (the sub-object +0x168: FUN_00461760 resets it to states +0x174 = +0x17C = 5, the default; 0..4 are
+reactions dispatched by FUN_00461A98), then FUN_00460AF8: the clip clock FUN_004634F8 returns the root delta (a
+Transformed clip's root at int(new frame) − at int(old frame), or − at frame 0 after a loop; zero otherwise), turned
+into the world by the matrix FUN_002410D8(m, −facing) builds from the facing +0x120 (z row = the facing normalised,
+x row = (z.z, 0, −z.x) normalised, y = z × x): step = dx · x row + dz · z row. The walker (+0xD0; set up by
+FUN_00467850 from FUN_0045F538 with → position +0x114 and → facing +0x120, arrival radius² +0x4C = 0.35, then the
+behaviour's first steering and facing = normalise(target − position)) then runs FUN_00468140: within the arrival
+radius of its target it takes the target's height and arrives (FUN_00469350: radius² 0.35 again, and with no flags
+the behaviour's vt+0x10), else it moves by the step; in states 5 / 5 a nonzero step bends the facing toward the
+target's direction by π/2 per second per component (FUN_002447F8). Last, the instance's matrix is rebuilt from the
+facing and the instance re-enters the object grid (FUN_004FF8F0).
+
+The walk-mesh behaviour (+0xD4, vtable 0x632D28; its siblings 0x632D08 follows a point list, 0x632D48 is the base)
+keeps the current and next polygons (+0x18 / +0x1A). Its vt+0x10 FUN_00466B10(behaviour, first): unless first, the
+current polygon's count goes down (FUN_00467388, not below 0); a disabled next polygon only rolls FUN_0045FB80 (the
+stop: rand % 101 ≤ 15 (DAT_006194A4) in state 5 → the idle clip) and ends; kind 2 rolls it too; kind 1 sets +0x191.
+Then the next polygon becomes current, and the target is picked on a portal edge: a random edge (rand % edge count)
+whose polygon across is not the one just left, not of kind 3 / 4 (FUN_005A0C78) and enabled, else the first such edge
+in order; the target = vertex a + (b − a) · (0.1 + 0.8 · rand / 32768) and the next polygon is the one across; with
+no such edge, a random point in the current polygon (FUN_005A0710) and the next polygon unchanged. The new current
+polygon's count goes up (FUN_00467348). Its vt+0x14 FUN_00466A18 leaves the current polygon (a despawn, through
+FUN_0045F720 → FUN_00468110).
+
+Ported (`mc3::peds`, the default walk); interims (the reactions, the stop, the avoidance, the ground ray) in GU-118.
+
 Sub-objects traced so far:
 
 - +0x60 (FUN_004663A0): two arrays of **0x1A0-byte pedestrian instances** (pointer +0x00 / count u16 +0x04 and

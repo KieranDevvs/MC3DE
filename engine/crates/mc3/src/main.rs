@@ -4899,8 +4899,14 @@ impl Game {
                 objects.extend(tr.grid_objects().into_iter().map(|(t, _)| (t.position, t.radius)));
             }
             let grid = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
+            // A Transformed slot's root position (channels 0..2) at a frame, for the root motion (FUN_004634F8).
+            let root = |group: usize, slot: usize, f: usize| {
+                let c = assets.and_then(|a| a.clip(group, slot)).filter(|c| c.transformed)?;
+                let v = c.frames.get(f)?;
+                (3 <= v.len()).then(|| Vec3::new(v[0], v[1], v[2]))
+            };
             if let Some(p) = &mut self.peds {
-                p.update(&zones, grid, &objects, &mut rand, &frames);
+                p.update(dt, &zones, grid, &objects, &mut rand, &frames, &root);
             }
         }
         if let Some(d) = &mut self.debris {
@@ -6191,7 +6197,8 @@ impl Game {
             renderer.set_instances(queue, id, &vec![world; actor.scene.instances.len()]);
         }
         // The pedestrians (FUN_00460350): posed at the clip's frame (int) +0x0C (FUN_005B6090) with a Transformed slot's
-        // root x / z cancelled (FUN_00463460's offset, taken off the position), at the instance's identity matrix.
+        // root x / z cancelled (FUN_00463460's offset, taken off the position), at the instance's matrix (its facing,
+        // FUN_002410D8).
         for id in self.stale_ped_models.drain(..) {
             renderer.set_visible(id, false);
         }
@@ -6226,7 +6233,9 @@ impl Game {
                         }
                     }
                 }
-                renderer.set_instances(queue, id, &vec![glam::Mat4::from_translation(ped.position); body.scene.instances.len()]);
+                let [x, y, z] = peds::rows(ped.facing);
+                let world = glam::Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), ped.position.extend(1.0));
+                renderer.set_instances(queue, id, &vec![world; body.scene.instances.len()]);
             }
             for (k, looks) in a.bodies.iter().enumerate() {
                 for (l, body) in looks.iter().enumerate() {

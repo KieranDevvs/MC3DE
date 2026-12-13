@@ -978,9 +978,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       `--cutscene NAME` viewer (a dev aid for the unused data, not game behaviour).
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
-      - Walkers stay at their spawn point and face the identity (the start's matrix): the steering that sets the
-        velocity +0x120 and moves the instance by the clip's root motion (FUN_00460AF8 → FUN_00468140, X-11) is not
-        ported, so a walking clip plays in place.
+      - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
+        walk-mesh behaviour. Still interim there: the reactions (the +0x168 state machine FUN_00461A98, states 0..4,
+        entered through FUN_00460F20's handlers) are not ported, so nobody reacts to cars or the player; on a kind 2
+        polygon FUN_0045FB80's rand is drawn but its switch to the idle clip (FUN_0045FD20(ped, 4, 1) →
+        FUN_00463420, 16 in 101) is not applied, and the idle clip is never left; the walker's avoidance
+        FUN_004683F0 (LOD < 2, DAT_006194AC, flag +0x19A) and the ground ray (+0x18D, FUN_0045F0A0) are not run, so
+        a walker keeps its height between targets (taking each target's height on arrival).
       - (Resolved, exact.) Looks: `mc3de peds` also exports detail level 0 in each of the 16 looks
         (`<city>_<body>_look<k>.glb`) and the engine draws look min(look, count − 1). The detail level is exact: the LOD
         (FUN_004608C8, `peds::lod`: 0 within 14 m of the camera on x / z, 2 to 80 m, 3 beyond and not drawn, 1 never)
@@ -992,11 +996,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         bound's radius, 1 without one), traffic cars (0x22E8F0 / 0x2240E4 / 0x224934; 0x5BB228: pool +0x270), train
         segments (FUN_00213538; their half length) and pedestrians (FUN_0045F538 / FUN_00460988; vtable 0x632C80,
         type 4, 0.5 = DAT_00667384).
-      - A polygon's spawn count (the 3-byte record's first byte) is never raised in the engine. In the game it counts
-        the pedestrians on the polygon: the walker steering FUN_00466B10 (X-11) lowers the old polygon's (FUN_00467388,
-        not below 0) and raises the new one's (FUN_00467348, from 0x467100) as a walker moves on, and the manager reset
-        FUN_0045E7C8 zeroes every count; it waits on that steering, so a polygon with cap > 0 can take a pedestrian on
-        every pass.
+      - (Resolved, exact.) A polygon's spawn count counts the pedestrians on it (`Peds::counts`): the steering
+        FUN_00466B10 lowers the old polygon's (FUN_00467388, not below 0) and raises the new one's (FUN_00467348), a
+        despawn leaves its polygon (FUN_0045F720 → behaviour vt+0x14), and the reset FUN_0045E7C8 zeroes them.
       - The clip frames come from the `ped/anim` ANI1 files named by the `.cal` rows (the pack's compiled clips match
         them in frames and channels) as floats, not through the pack clips' quantisation.
       - (Resolved, exact.) The "size scale" +0x15C is a playback rate: every read of it (0x45F664, 0x45FD54, 0x45FD6C)
@@ -2045,8 +2047,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       car's frame, r 60 at the car and r 150 / 206.25 about 56.25 m ahead). The start is traced (identity facing at the point, idle 41 % / walk
       otherwise, from the type's animation group in root +0x88). Ported 2026-12-13 (`mc3::peds`, `mc3_assets::peds`, `load_peds`):
       the spawner on the 60 Hz step with one view zone per player, the clocks, and the skinned draw with the root
-      motion cancelled (FUN_00460350), opaque (`ped.shadert`); interims in GU-118. Open: walking along the mesh (the
-      steering, X-11), and the pack's other sub-objects (+0x98, +0xE4))
+      motion cancelled (FUN_00460350), opaque (`ped.shadert`); walking along the mesh (X-11's default walk, 2026-12-13);
+      interims in GU-118. Open: the reactions (X-11), and the pack's other sub-objects (+0x98, +0xE4))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).
@@ -2464,7 +2466,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `carsim::slipstream`), hydraulics and air ride (`carsim::hydraulics` / `airride`), burnouts and two-wheel
       driving (the arcade controller's lean; vehicle-arcade.md). Re-homed: the nitro's charges from powerup pickups
       (FUN_002DB538 type 0) → G-10)
-- [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
+- [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds (peds: the default
+      walk along the walk mesh is traced and ported 2026-12-13, peds.md "Walking"; their reactions are open, GU-118)
 - [x] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
       checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"); every
       shipped `.rac` is read by `mc3_assets::race` (block tree, header, player start, checkpoints, opponents, cutscene

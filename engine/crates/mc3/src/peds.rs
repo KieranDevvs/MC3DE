@@ -1,7 +1,8 @@
 //! Pedestrians (F-21; docs/formats/peds.md "Walk mesh" and "Spawning"): the spawner FUN_00469700 inline at the peds
 //! pack's root +0x24, run once per 60 Hz game step by the ped manager's update FUN_0045E880, and each instance's
-//! animation clock (the controller +0xD8, FUN_004634F8). Walking along the mesh (the steering that sets the velocity
-//! +0x120, FUN_00460AF8 → FUN_00468140) is X-11's and not ported: walkers keep their spawn point (GU-118).
+//! animation clock (the controller +0xD8, FUN_004634F8), and the default walk along the mesh (X-11, peds.md "Walking"):
+//! the walker FUN_00468140 moving the instance by its clip's root motion towards a target that the walk-mesh steering
+//! FUN_00466B10 picks on a portal edge of the next polygon.
 
 use glam::Vec3;
 use mc3_assets::peds::PedPack;
@@ -18,6 +19,20 @@ pub const WALK: usize = 0;
 pub const IDLE: usize = 4;
 /// A pedestrian's grid radius (vtable 0x632C80 vt+0x18 → DAT_00667384).
 pub const PED_RADIUS: f32 = 0.5;
+/// The walker's arrival radius² (walker +0x4C: 0.35 at FUN_00467780 and again at each arrival, FUN_00469350).
+pub const ARRIVE2: f32 = 0.35;
+/// The facing's approach rate (FUN_002447F8's first argument, 0x3FC90FDB = π/2 per second per component).
+pub const TURN_RATE: f32 = std::f32::consts::FRAC_PI_2;
+/// FUN_0045FB80's stop chance on a kind 2 polygon: rand % 101 ≤ DAT_006194A4 (15, never written).
+pub const STOP_CHANCE: u32 = 15;
+
+/// FUN_002410D8(m, −facing): the instance's rows from its facing: z = the facing normalised, x = (z.z, 0, −z.x)
+/// normalised (−z.y on x when z is vertical), y = z × x.
+pub fn rows(facing: Vec3) -> [Vec3; 3] {
+    let z = facing.normalize_or_zero();
+    let x = if z.x == 0.0 && z.z == 0.0 { Vec3::new(-z.y, 0.0, 0.0) } else { Vec3::new(z.z, 0.0, -z.x).normalize_or_zero() };
+    [x, z.cross(x), z]
+}
 
 /// One view's circles in the world (FUN_00501080 with the car instance's matrix, FUN_0051B808): x' = x·m0 + z·m6 + m9,
 /// z' = x·m2 + z·m8 + m11, so circles 1 and 2 sit 56.25 m along −z (the car's forward) from the position.
@@ -67,6 +82,17 @@ pub fn lod(camera: Vec3, position: Vec3) -> u32 {
     LOD_D2.iter().rev().position(|&t| t < d2).map_or(0, |k| 3 - k as u32)
 }
 
+/// FUN_005A0710: vertex 0, then for each further vertex a lerp towards it by rand / 32768.
+fn point(pack: &PedPack, polygon: usize, rand: &mut impl FnMut() -> u32) -> Vec3 {
+    let p = &pack.polygons[polygon];
+    let mut at = pack.vertices[p.vertices[0] as usize];
+    for &v in &p.vertices[1..] {
+        let t = rand() as f32 * 3.0517578e-05;
+        at += (pack.vertices[v as usize] - at) * t;
+    }
+    at
+}
+
 /// A spawned pedestrian (a 0x1A0-byte instance).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ped {
@@ -80,8 +106,14 @@ pub struct Ped {
     pub frame: f32,
     /// The controller's rate +0x10 = the size scale +0x15C (FUN_004633C8): 1, or 1.1..1.45 with chance 0.4.
     pub scale: f32,
-    /// The home / current polygon ((+0xD4) +0x18 / +0x1A).
+    /// The walk-mesh behaviour's current and next polygons ((+0xD4) +0x18 / +0x1A; both the home polygon at spawn,
+    /// FUN_0045F708).
     pub polygon: u16,
+    pub next: u16,
+    /// The walker's (+0xD0) target point (+0x14..) and the instance's facing +0x120 (the matrix's z row).
+    pub target: Vec3,
+    pub facing: Vec3,
+    pub arrive2: f32,
 }
 
 /// The spawner's range cursor over the candidates (spawner +0x18: FUN_00590E38 / EA8 / EE0 / F10).
@@ -130,6 +162,8 @@ pub struct Peds {
     spawned: u32,
     pub limit: u32,
     pub peds: Vec<Ped>,
+    /// The polygons' pedestrian counts (the 3-byte records' first byte; zeroed by the reset FUN_0045E7C8).
+    pub counts: Vec<u8>,
 }
 
 impl Peds {
@@ -148,6 +182,7 @@ impl Peds {
             spawned: 0,
             limit,
             peds: Vec::new(),
+            counts: vec![0; pack.polygons.len()],
             pack,
         }
     }
@@ -167,13 +202,61 @@ impl Peds {
 
     /// FUN_005A0710: vertex 0, then for each further vertex a lerp towards it by rand / 32768.
     fn point(&self, polygon: usize, rand: &mut impl FnMut() -> u32) -> Vec3 {
-        let p = &self.pack.polygons[polygon];
-        let mut at = self.pack.vertices[p.vertices[0] as usize];
-        for &v in &p.vertices[1..] {
-            let t = rand() as f32 * 3.0517578e-05;
-            at += (self.pack.vertices[v as usize] - at) * t;
+        point(&self.pack, polygon, rand)
+    }
+
+    /// The walk-mesh behaviour's vt+0x14 FUN_00466A18 → FUN_00467388: the current polygon's count down, not below 0.
+    fn leave(counts: &mut [u8], ped: &Ped) {
+        if let Some(c) = counts.get_mut(ped.polygon as usize) {
+            *c = c.saturating_sub(1);
         }
-        at
+    }
+
+    /// The walk-mesh behaviour's vt+0x10 FUN_00466B10(behaviour, first): move on to the next polygon and pick the
+    /// walker's next target on one of its portal edges (`first` at the walker's start, FUN_00467850, skips leaving).
+    fn steer(pack: &PedPack, counts: &mut [u8], ped: &mut Ped, first: bool, rand: &mut impl FnMut() -> u32) {
+        if ped.next == u16::MAX {
+            return;
+        }
+        if !first {
+            Self::leave(counts, ped);
+        }
+        let Some(poly) = pack.polygons.get(ped.next as usize) else { return };
+        // FUN_0045FB80: on a disabled or kind 2 polygon a walker may stop (the rand is drawn; the switch to idle,
+        // FUN_0045FD20(ped, 4, 1), is GU-118); a disabled one ends the steering here.
+        if poly.enabled == 0 || poly.kind == 2 {
+            let _stop = rand() % 101 <= STOP_CHANCE;
+            if poly.enabled == 0 {
+                return;
+            }
+        }
+        let old = ped.polygon;
+        ped.polygon = ped.next;
+        // FUN_005A0C78: kinds 3 and 4 are closed to walkers.
+        let open = |e: u16| -> Option<[u16; 3]> {
+            let edge = *pack.edges.get(e as usize)?;
+            let q = pack.polygons.get(edge[2] as usize)?;
+            (edge[2] != old && !(3..=4).contains(&q.kind) && q.enabled != 0).then_some(edge)
+        };
+        let chosen = if poly.edges.is_empty() {
+            None
+        } else {
+            let r = rand() as usize % poly.edges.len();
+            open(poly.edges[r]).or_else(|| poly.edges.iter().find_map(|&e| open(e)))
+        };
+        match chosen {
+            Some(edge) => {
+                ped.next = edge[2];
+                let t = rand() as f32 * 3.0517578e-05 * 0.79999995 + 0.1;
+                let (a, b) = (pack.vertices[edge[0] as usize], pack.vertices[edge[1] as usize]);
+                ped.target = a + (b - a) * t;
+            }
+            None => ped.target = point(pack, ped.polygon as usize, rand),
+        }
+        // FUN_00467348: the (new) current polygon's count up.
+        if let Some(c) = counts.get_mut(ped.polygon as usize) {
+            *c = c.saturating_add(1);
+        }
     }
 
     /// FUN_00469D60's grid test: no member of the point's own 20 m cell (FUN_004FEE28 / FUN_004FEF10) within its
@@ -189,7 +272,9 @@ impl Peds {
     /// flags by group and index. `grid` is the object grid's origin (`avoid::grid_origin`) and `objects` its other
     /// members' positions and vt+0x18 radii (the cars' bound radius, the traffic cars' +0x270, the train segments'
     /// half length); the pedestrians add themselves (0.5, DAT_00667384).
-    pub fn update(&mut self, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32)], rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>) {
+    /// `root` is a Transformed slot's root position (channels 0..2) at a frame (None for other slots: no root motion).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(&mut self, dt: f32, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32)], rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>, root: &impl Fn(usize, usize, usize) -> Option<Vec3>) {
         if self.pack.pool == 0 {
             return;
         }
@@ -212,7 +297,15 @@ impl Peds {
         }
         // FUN_00469A90: outside circle 2 of every view.
         let before = self.peds.len();
-        self.peds.retain(|p| !zones.iter().all(|z| z.outside(2, (p.position.x, p.position.z))));
+        // FUN_0045F720 on the way out: the behaviour's vt+0x14 leaves the current polygon (FUN_00467388).
+        let counts = &mut self.counts;
+        self.peds.retain(|p| {
+            let keep = !zones.iter().all(|z| z.outside(2, (p.position.x, p.position.z)));
+            if !keep {
+                Self::leave(counts, p);
+            }
+            keep
+        });
         self.spawned = self.spawned.saturating_sub((before - self.peds.len()) as u32);
         // FUN_00469750.
         if !self.candidates.is_empty() && (self.peds.len() as u32) < self.pack.active_capacity {
@@ -222,7 +315,7 @@ impl Peds {
             while cursor <= self.range.end && (self.peds.len() as u32) < self.pack.pool {
                 let polygon = self.candidates[cursor as usize] as usize;
                 let p = &self.pack.polygons[polygon];
-                if self.spawned < self.limit && p.enabled != 0 && !(1..=3).contains(&p.kind) && p.count < p.cap {
+                if self.spawned < self.limit && p.enabled != 0 && !(1..=3).contains(&p.kind) && self.counts[polygon] < p.cap {
                     // FUN_00469CB0: four tries at a point the view zones accept and clear of the objects in its grid
                     // cell (FUN_00469D60).
                     let at = (0..4).map(|_| self.point(polygon, rand)).find(|at| zones.iter().any(|z| z.accepts((at.x, at.z))) && self.clear(*at, grid, objects));
@@ -240,9 +333,15 @@ impl Peds {
                             }
                         }
                         let slot = if rand() % 101 < 41 { IDLE } else { WALK };
-                        // FUN_0045F538: the size scale.
-                        let scale = if rand() as f32 * 3.0517578e-05 <= 0.4 { rand() as f32 * 3.0517578e-05 * 0.35000002 + 1.1 } else { 1.0 };
-                        self.peds.push(Ped { position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale, polygon: polygon as u16 });
+                        // FUN_0045F990 / FUN_0045F708: at the point, facing nothing, home polygon both current and next.
+                        let mut ped = Ped { position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2 };
+                        // FUN_0045F538 → the walker's start FUN_00467850: target = the position, the first steering,
+                        // then the facing towards the target.
+                        Self::steer(&self.pack, &mut self.counts, &mut ped, true, rand);
+                        ped.facing = (ped.target - ped.position).normalize_or_zero();
+                        // FUN_0045F538: the size scale (the clock's rate).
+                        ped.scale = if rand() as f32 * 3.0517578e-05 <= 0.4 { rand() as f32 * 3.0517578e-05 * 0.35000002 + 1.1 } else { 1.0 };
+                        self.peds.push(ped);
                         self.spawned += 1;
                     }
                 }
@@ -261,12 +360,47 @@ impl Peds {
             self.candidates.clear();
             self.range.reset();
         }
-        // FUN_004634F8: frame += rate; past the end, a looping slot restarts at the rate, else holds the last frame.
-        for p in &mut self.peds {
+        // Each instance (FUN_00460988 → FUN_00460AF8) in the default reaction state 5 (FUN_00461760) with the
+        // walk-mesh behaviour (vtable 0x632D28) and no walker flags.
+        for i in 0..self.peds.len() {
+            let mut p = self.peds[i].clone();
             let group = self.pack.types.get(p.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
-            let Some((n, looping)) = frames(group, p.slot) else { continue };
-            let next = p.frame + p.scale;
-            p.frame = if (n as f32) <= next { if looping { p.scale } else { n as f32 - 1.0 } } else { next };
+            // FUN_004634F8: frame += rate; past the end, a looping slot restarts at the rate, else holds the last frame.
+            // The root delta (Transformed slots) is the root at int(new) − at int(old), or − at 0 after a wrap.
+            let mut delta = Vec3::ZERO;
+            if let Some((n, looping)) = frames(group, p.slot) {
+                let old = p.frame;
+                let next = old + p.scale;
+                let wrapped = (n as f32) <= next;
+                p.frame = if wrapped { if looping { p.scale } else { n as f32 - 1.0 } } else { next };
+                if 1 < n || !wrapped {
+                    let from = if wrapped { 0 } else { old as usize };
+                    if let (Some(a), Some(b)) = (root(group, p.slot, p.frame as usize), root(group, p.slot, from)) {
+                        delta = a - b;
+                    }
+                }
+            }
+            // The delta in the instance's frame (FUN_002410D8(m, −facing)): x along the x row, z along the z row.
+            let [xr, _, zr] = rows(p.facing);
+            let step = xr * delta.x + zr * delta.z;
+            // FUN_00468140: at the target (within √arrive2) take its height and steer on (FUN_00469350 → vt+0x10);
+            // else move by the step.
+            if (p.target - p.position).length_squared() <= p.arrive2 {
+                p.position.y = p.target.y;
+                p.arrive2 = ARRIVE2;
+                Self::steer(&self.pack, &mut self.counts, &mut p, false, rand);
+            } else {
+                p.position += step;
+            }
+            // Moving: the facing approaches the direction to the target (FUN_002447F8, π/2 per second per component).
+            if step != Vec3::ZERO {
+                let want = (p.target - p.position).normalize_or_zero();
+                for k in 0..3 {
+                    let (f, w) = (p.facing[k], want[k]);
+                    p.facing[k] = if f < w { (f + TURN_RATE * dt).min(w) } else if w < f { (f - TURN_RATE * dt).max(w) } else { f };
+                }
+            }
+            self.peds[i] = p;
         }
     }
 }
@@ -288,12 +422,26 @@ mod tests {
         for z in 0..4u16 {
             for x in 0..4u16 {
                 let v = z * 5 + x;
-                polygons.push(Polygon { vertices: vec![v, v + 1, v + 6, v + 5], kind: 0, enabled: 1, count: 0, cap: 1 });
+                polygons.push(Polygon { vertices: vec![v, v + 1, v + 6, v + 5], edges: Vec::new(), kind: 0, enabled: 1, count: 0, cap: 1 });
+            }
+        }
+        // Portal edges between neighbours, one record per side (the polygon across).
+        let mut edges = Vec::new();
+        for z in 0..4u16 {
+            for x in 0..4u16 {
+                let (i, v) = (z * 4 + x, z * 5 + x);
+                for (ok, a, b, across) in [(x < 3, v + 1, v + 6, i + 1), (0 < x, v, v + 5, i.wrapping_sub(1)), (z < 3, v + 5, v + 6, i + 4), (0 < z, v, v + 1, i.wrapping_sub(4))] {
+                    if ok {
+                        polygons[i as usize].edges.push(edges.len() as u16);
+                        edges.push([a, b, across]);
+                    }
+                }
             }
         }
         PedPack {
             vertices,
             polygons,
+            edges,
             types: ["m1", "m2", "f1", "f2"].iter().map(|n| mc3_assets::peds::BodyType { name: n.to_string(), group: if n.starts_with('f') { "fped01" } else { "mped01" }.into() }).collect(),
             limit: 50,
             pool: 50,
@@ -303,6 +451,44 @@ mod tests {
             candidate_step: 20,
             look_counters: vec![13, 7, 0, 8],
         }
+    }
+
+    #[test]
+    fn walkers_cross_portals_towards_their_targets() {
+        let mut peds = Peds::new(pack(), 1);
+        let mut lcg = crate::engine_sound::Lcg::new(7);
+        let mut rand = || lcg.next();
+        let frames = |_: usize, slot: usize| Some(if slot == IDLE { (65, true) } else { (49, true) });
+        // A walk clip moving 0.05 m along its z per frame (the root at frame f is (0, 0, 0.05 f)).
+        let root = |_: usize, slot: usize, f: usize| (slot == WALK).then(|| Vec3::new(0.0, 0.0, 0.05 * f as f32));
+        let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &root);
+        assert!(!peds.peds.is_empty());
+        // Each spawn steered once: its target lies on a portal edge of its home polygon (10..90 % along it), its
+        // next polygon is across that edge, and its home polygon counts it.
+        for p in &peds.peds {
+            let home = &peds.pack.polygons[p.polygon as usize];
+            assert!(home.edges.iter().any(|&e| peds.pack.edges[e as usize][2] == p.next), "next is a neighbour");
+            assert!((p.facing.length() - 1.0).abs() < 1e-4);
+        }
+        let total: u32 = peds.counts.iter().map(|&c| c as u32).sum();
+        assert_eq!(total as usize, peds.peds.len());
+        // Walkers move towards their targets; idlers (no root motion) stay put.
+        let walker = peds.peds.iter().position(|p| p.slot == WALK).expect("a walker");
+        let (start, target) = (peds.peds[walker].position, peds.peds[walker].target);
+        for _ in 0..30 {
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &root);
+        }
+        let p = &peds.peds[walker];
+        assert!(p.position.distance(start) > 0.5, "the walker moved");
+        assert!(p.position.distance(target) < start.distance(target) || p.target != target, "towards its target");
+        assert!(peds.peds.iter().filter(|p| p.slot == IDLE).all(|p| p.facing.length() > 0.0));
+    }
+
+    #[test]
+    fn rows_face_along_the_facing() {
+        let [x, y, z] = rows(Vec3::new(0.0, 0.0, 2.0));
+        assert_eq!((x, y, z), (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)));
     }
 
     #[test]
@@ -342,7 +528,7 @@ mod tests {
         // The view at the origin facing +x (z row −x): circles 1 / 2 at (56.25, 0), so the grid 100..140 m out lies in the ring.
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
         for _ in 0..4 {
-            peds.update(&zones, (0.0, 0.0), &[], &mut rand, &frames);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
         }
         assert!(!peds.peds.is_empty(), "nobody spawned");
         assert!(peds.peds.iter().all(|p| zones[0].accepts((p.position.x, p.position.z))));
@@ -353,10 +539,10 @@ mod tests {
         assert!(peds.peds.len() as u32 <= peds.limit);
         // Clocks advance by the scale.
         let before: Vec<f32> = peds.peds.iter().map(|p| p.frame).collect();
-        peds.update(&zones, (0.0, 0.0), &[], &mut rand, &frames);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.iter().zip(&before).all(|(p, b)| (p.frame - b - p.scale).abs() < 1e-4 || p.frame == p.scale));
         // A view 1 km away: everyone is beyond circle 2 and despawns.
-        peds.update(&[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], &mut rand, &frames);
+        peds.update(1.0 / 60.0, &[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.is_empty());
     }
 }

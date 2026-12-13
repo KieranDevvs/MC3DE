@@ -9,6 +9,8 @@ use glam::Vec3;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Polygon {
     pub vertices: Vec<u16>,
+    /// Indices into the pack's portal edges (+0x10, count +0x21; FUN_005A0A48).
+    pub edges: Vec<u16>,
     pub kind: u8,
     pub enabled: u8,
     pub count: u8,
@@ -27,6 +29,8 @@ pub struct BodyType {
 pub struct PedPack {
     pub vertices: Vec<Vec3>,
     pub polygons: Vec<Polygon>,
+    /// The portal edges (root +0x10, count u16 +0x14; 6 bytes): vertices a and b and the polygon across.
+    pub edges: Vec<[u16; 3]>,
     pub types: Vec<BodyType>,
     /// The spawned limit (root +0x54 = spawner +0x30; FUN_0045E3B0 replaces it with min(n, 50) at setup).
     pub limit: u32,
@@ -69,8 +73,10 @@ impl PedPack {
             .map(|i| {
                 let p = po + 0x28 * i;
                 let n = *d.get(p + 0x20).context("peds pack: polygon past end")? as usize;
+                let ne = d[p + 0x21] as usize;
                 Ok(Polygon {
                     vertices: (0..n.min(8)).map(|k| u16_at(p + 2 * k).map(|v| v as u16)).collect::<Result<_>>()?,
+                    edges: (0..ne.min(8)).map(|k| u16_at(p + 0x10 + 2 * k).map(|v| v as u16)).collect::<Result<_>>()?,
                     kind: d[p + 0x22],
                     enabled: d[p + 0x23],
                     count: d[to + 3 * i],
@@ -78,6 +84,8 @@ impl PedPack {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        let eo = ptr(ROOT + 0x10)?;
+        let edges = (0..u16_at(ROOT + 0x14)?).map(|i| Ok([u16_at(eo + 6 * i)? as u16, u16_at(eo + 6 * i + 2)? as u16, u16_at(eo + 6 * i + 4)? as u16])).collect::<Result<Vec<_>>>()?;
         let spawner = ROOT + 0x24;
         let zone = ptr(spawner + 4)?;
         let table = ptr(ROOT + 0x60 + 0x18)?;
@@ -100,6 +108,7 @@ impl PedPack {
             look_counters: d[counters..counters + types.len()].to_vec(),
             types,
             polygons,
+            edges,
         })
     }
 }
@@ -113,7 +122,10 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city/sd_peds.pck");
         let Ok(bytes) = std::fs::read(&path) else { return };
         let p = PedPack::parse(&bytes).unwrap();
-        assert_eq!((p.vertices.len(), p.polygons.len()), (2293, 1178));
+        assert_eq!((p.vertices.len(), p.polygons.len(), p.edges.len()), (2293, 1178, 2166));
+        // Every portal edge joins two valid vertices into a valid polygon, and each polygon lists its own edges.
+        assert!(p.edges.iter().all(|e| (e[0] as usize) < p.vertices.len() && (e[1] as usize) < p.vertices.len() && (e[2] as usize) < p.polygons.len()));
+        assert!(p.polygons.iter().all(|q| q.edges.iter().all(|&e| (e as usize) < p.edges.len())));
         assert_eq!((p.limit, p.pool, p.active_capacity, p.zone_step, p.candidate_step), (50, 50, 50, 10, 20));
         assert_eq!(p.candidate_capacity, 100);
         assert_eq!(p.look_counters, vec![13, 7, 0, 8]);
