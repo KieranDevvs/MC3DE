@@ -2447,8 +2447,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the model's +0x3888 list of convex volumes (94 cars) and FUN_002F94C8's bindings (front bumper 14, rear bumper
       15, side skirt 16, hood 17, taillights 13, pop-up headlights 12, each to the selected node); the car update
       FUN_002FC880 tests view 0's camera position in car space against each (FUN_00308030), and the draw
-      FUN_002FD818 (0x2FE5A0..) hides a bound node whose volume holds the camera. Open: the export of the volumes,
-      who binds kinds 18..21 (in 79 cars) and 0, and the engine side.
+      FUN_002FD818 (0x2FE5A0..) hides a bound node whose volume holds the camera. Only FUN_002F94C8 binds (six calls,
+      no other caller or pointer); kind 0 is never read. The draw reads kinds 18..21 itself (FUN_00308178 at
+      0x2FE69C.., flag byte 0 into sp+424 / 428 / 432 / 436, likely one per wheel). Open: what those four flags gate,
+      the export of the volumes, and the engine side.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
       submission; open: a run on a mid-range GPU and the memory budget)
