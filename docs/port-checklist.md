@@ -1853,7 +1853,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the first 350), and two airborne names are stored cut short as `y_over` / `y_back` (from `rider_fly_…`).
       42 entries give request slots 0..16 and state slots 0..24 only, while FUN_002E5BC0 sets states up to 0x28,
       so states 0x19..0x28 (all reached from request / state translations) index past the pack's list: what T
-      holds there is still open. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
+      holds there is still open. The translations at decompile lines ~680..950 act on the current state (+0xBA), not a
+      request, and only once the playing clip reaches its last frame (+0xC4 = frames − 1) with a ragdoll (+0x11C)
+      present: states 0x0D..0x11 → 0x15..0x19 (mode 1), 0x15..0x19 → 0x24..0x28 (mode 2, at the last frame), and
+      0x1A..0x1E → 0x1F..0x23 (mode 1, once the ragdoll's +0x40 / +0x4C vectors are below √5). So the state enum
+      holds groups of five, an entry clip followed by a held one, matching the five-direction eject (over, front,
+      back, right, left) → `rider_fly_…` → `rider_loop_…` chain; the pack stores only over / front / back / right
+      for fly and loop (left reusing right), so T is not the pack's list read straight, and the slot each name
+      fills is still to trace (GU candidate if it can't be found: the exe pattern order). FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
       clip through FUN_002E5A98 (clip +0xC0, frame +0xC4 = 0, or the last frame when mode 3 (backwards), mode +0xC8):
       states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
