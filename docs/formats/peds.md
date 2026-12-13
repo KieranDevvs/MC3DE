@@ -59,7 +59,7 @@ order a1, a1, a1, b1, (a2 b2), (a2 b3), (a2 b4), b1, (a3 b2), (a3 b3), (a3 b4), 
 consistent with a 4 × 4 grid of a / b variants, though that is not proven; mped02's bindings are referenced from
 differently laid-out structures (e.g. file 0x546F8). So the 0x1A0 objects may be per-variant materials rather than
 pedestrians (the "instance" reading of +0x60 below is unconfirmed). The textures per batch come from the body's LOD group (type
-+0x34): +0x04 u8 16 sets, +0x08 → 16 × { type 0x7932D0, → slot list, u16 2, u16 2 }, each slot { type 0x793210, 0,
++0x34): +0x04 u8 16 sets, +0x08 → 16 × 16-byte { type 0x7932D0, → slot list, u16 2, u16 2, … }, each slot { type 0x793210, 0,
 → texture object or binding }, one per shader: set k = (`a`(k/4+1), `b`(k%4+1)), or `b` first in Atlanta mped02
 and Detroit fped02, whose head batch is shader 1; the head batch always takes `a` (`PedBody.Looks`). Extra small
 batches of bare skin (Detroit mped01's hands, San Diego fped01's legs) take `a` too; the variant is picked by index (no texture-name format string exists), by the look
@@ -76,9 +76,13 @@ scale +0x15C is 1.1 + 0.35 · rand / 32768, else 1.0, passed to FUN_004633C8 wit
 FUN_00460350 draws through FUN_0046ACE0(type, +0xBC, +0x199): with type +0x2C set it loads the type's light block
 (+0x30, into DAT_006D4C70..) and calls vfunc +0x28 of (type +0x2C) +4 + 0x20 three times (i = 0..2) with
 (…, type +0x38, i, LOD +0xBC, look +0x199), else vfunc +0x28 of type +0x34 once. So the look index 0..15 reaches
-the model draw; that it is the a × b texture pick (16 = 4 × 4) fits the bindings but is not yet read from that vfunc
-(GU-116). The type records (kind 1, next at +0x0C) are skipped by the +0xE0 list walker FUN_0024AE08, and their
-+0x2C is 0 in the file, so the draw takes the +0x34 LOD group (type word 0x792FD0) whose class is still to find.
+the model draw; it picks material set k (below). The type records (kind 1, next at +0x0C) are skipped by the +0xE0 list walker FUN_0024AE08, and their
++0x2C is 0 in the file, so the draw takes the +0x34 LOD group (type word 0x792FD0). The body entries are fixed by
+FUN_0046AF38 (each entry of the pool's +0x18 list, FUN_0046B710; vtable 0x632D68 at entry +0x28, skeleton +0x38 by
+FUN_0058ED60), which gives the LOD group vtable 0x626C60 (FUN_002A6760: relocates the 16-byte sets, marks +6 |=
+0x8000). Its slot +0x28, FUN_002A64D8 (group, 0, skeleton, 0, LOD, look), picks the LOD (FUN_002A7DC0, with set
+min(LOD >> 2, count − 1)), uploads the skinning matrices (FUN_0058EBC0) and draws set **min(look, count − 1)**
+through FUN_002A7EF8: look k draws material set k (GU-116, closed).
 
 Sub-objects traced so far:
 

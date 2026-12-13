@@ -956,13 +956,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       Ported: `ambient_body` primitives of opaque nodes draw in `Pass::BaseColor` right after the opaque step
       (pipeline `inverse` = (Cd − Cs)·As + Cs, z write, `fs_base_color`), with As = the texture alpha × the instance
       alpha (no vertex alpha: program 15 takes none); main.rs gives each car ((int)(f·255) + 1) >> 1 / 128.
-- [ ] GU-116 Pedestrian look → textures (F-21; opened 2026-12-13): the spawner gives each pedestrian a look
+- [x] GU-116 Pedestrian look → textures (F-21; opened 2026-12-13): the spawner gives each pedestrian a look
       0..15 (a per-type counter, peds.md) that reaches the model draw (vfunc +0x28 of the type's +0x34 LOD group,
       class not yet found), and each body has four face textures `a1..a4` (batch 0, head and arms) and four clothing
       sheets `b1..b4` (the clothed body; checked by eye on San Diego mped01). The LOD group holds 16 material sets
       (+0x04 count, +0x08 → { type, → slots, u16 2, u16 2 }), set k = (a(k/4+1), b(k%4+1)) per shader (or b-first,
-      Atlanta mped02 / Detroit fped02, whose head batch is shader 1), read by `PedBody.Looks`. Interim: look k
-      draws set k (16 = 16); close by reading that vfunc's set pick.
+      Atlanta mped02 / Detroit fped02, whose head batch is shader 1), read by `PedBody.Looks`. Closed 2026-12-13:
+      look k draws set k. The body entries are fixed by FUN_0046AF38 (via the pool's +0x18 list, FUN_0046B710),
+      which gives the +0x34 LOD group vtable 0x626C60 (FUN_002A6760); its slot +0x28 FUN_002A64D8 is called as
+      (group, 0, skeleton, 0, LOD, look) and draws set min(look, count − 1) (16-byte set records, `look << 4` into
+      +0x08) through FUN_002A7EF8, so with 16 sets look k is set k, as `PedBody.Looks` / `ToRiderModel` use.
 - [x] GU-117 Cutscenes without `cast.ian` (F-51; opened 2026-12-13): the game loads a cutscene's animation only
       from `cast.ian` (the per-actor `.anim` path is unreachable, cutscenes.md), which only the two
       `racestart_13l_puffy` scenes ship; for every other scene the load fails (the +0x0C1C ok byte cleared). What
