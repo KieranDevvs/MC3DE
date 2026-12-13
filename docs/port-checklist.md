@@ -1060,8 +1060,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         plays its slot through FUN_00461BC0 = FUN_0045FD20(ped, slot, 0); a clip is finished (FUN_004637B0) when its
         frame count ≤ frame + rate. FUN_00467F20 (the walker resumes): arrive² 0.35, flags 1 (0x21 with bit 5, the
         target +0x38), bit 7 kept, the target pointer back to the main target and the direction and facing snapped to
-        it. Next: FUN_00460168's point-list path, FUN_0045EF30 (the ray), FUN_0045FE68, the +0x18C / +0x180 use (the
-        dive's motion), the sound id 0x24's bank. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        it. FUN_0045EF30(0.1, out, from, to, DAT_006194BC = 0x100, DAT_006194C0 = 0x0B): the
+        level's swept probe (DAT_00619EEC +0x18 vt+0x6C, radius 0.1, type mask 0x100, list byte 0x0B) from → to; a hit
+        counts unless the hit object's +0x2C ≤ 0.01 with the contact's +0x14 ≥ 0.001 (FUN_004DEFE8); out = the hit
+        point, else the end. FUN_0045FE68(ped, point, 1) = FUN_00467AE8(walker, point, 1, 0): FUN_004679E8 (keeps the
+        current target, flag 4) and a temporary target without the 0x40 keep-facing flag. Next: FUN_00460168's
+        point-list path, FUN_004679E8, the +0x18C / +0x180 use (the dive's motion), the sound id 0x24's bank. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
