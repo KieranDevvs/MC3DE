@@ -1764,8 +1764,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       slot (70, one per record) is a chain of 0x90-headed blocks: the textures (0x4500 bytes on slot 0, with named
       entries; slot base 0x6829310), then the model block (header +0 → itself + 0x20). Its meshes are skinned and not
       in the compiled-mesh layout (`PckMesh.FindEmbedded` finds none); the same open format as the pedestrians
-      (peds.md). Open: the skinned mesh layout (model vtable 0x7AA728, VU program 9 `skinned_fresnel` /
-      `cpv_distort_vtx_dc`), the rider pose on the bike (FUN_002E5BC0 samples the animations), the head swap.)
+      (peds.md). Slot 0 read 2026-12-13 (entry 0x2600020: 0x13000 bytes at 0x10000): block 0 is the 0x90-byte
+      header (+0x0C size 0x4500, +0x14 = 0xE) and the texture data; block 1 at +0x4590 holds the model with absolute
+      pointers (slot base 0x6829310 = slot offset 0): header +0x04 0x2D8C0, +0x14 → +0x45C0, +0x1C → +0x4760; at
+      +0x45B0 the words 0x00030022 / 0x00010066 and → +0x45D0 / +0x4770; +0x45C0 = { 34, → +0x47F0, → +0x46F8 };
+      the bones are 0x44-byte records from +0x4614 (as the pedestrians', anim.md). Open: the skinned mesh layout
+      (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
+      (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
