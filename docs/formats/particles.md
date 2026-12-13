@@ -260,7 +260,9 @@ The blends: each byte b of A and B becomes the float 1 + b / 256 (b in mantissa 
 A + t · (B − A), and the result's mantissa bits 15..22 are the byte again (floor of 256 · (x − 1)); FUN_001D43F0 also
 takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte × b, FUN_001D4518 leaves it. The
 simulation is ported (`mc3::sparks`). The draw is sprite program 4, the quad `exhaust::billboards` already draws
-(GU-53), so it needs no new renderer. Open: drawing them through it and hooking up the emitters.
+(GU-53), so it needs no new renderer. Open: the output space of the draw's matrix (scratchpad
+0x700006D0..0x7000070C: NDC or GS pixels, which sets the units of Δscreen and so of L and the brightness), then
+drawing them through `exhaust::billboards` (`particles::Sprite`, colours byte / 255) and hooking up the emitters.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
