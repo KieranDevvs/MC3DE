@@ -2746,7 +2746,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); the particle drawing and the effect
       triggers are tracked as R-18 (smoke, sparks, glass, nitrous, backfire, water) and R-16 (rain, snow, fog, sense of
       speed), both open)
-- [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
+- [ ] X-20 Time of day, weather, lighting/HDR/glow post effects (the parts are tracked as F-35 / F-40 / F-42 data,
+      W-01 / W-03 per-race time and weather, R-14 sky, fog and colour grading (done), and R-13 dynamic lighting, R-15
+      glow / flares / starfield, R-16 rain / snow / fog (open))
 - [x] X-21 Save data layout (memory card) and options (from X-13: `Career::save` / `load_save` give the career stream as typed
       fields in order; X-21 encodes them with the writers' sizes) (started: the memory-card job queue, CreateSavegame / SaveCareerData
       submissions, the libmc calls, the save directory names (`BESLES-53717<name>`), the files (`<dir>` = the
