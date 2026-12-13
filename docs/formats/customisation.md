@@ -304,7 +304,11 @@ string names a part, so the choice is by index, not by name.
   (table[BodyIdx]) off, draws that node alone (FUN_003B1DF0) and toggles it back. The body table has only three
   readers (FUN_00302CC0's catalogue, this draw, FUN_002F94C8's zones at 0x2FA098). The draw-mask list FUN_00302478
   builds (the car setup 0x2F6D20) is kept at render object +0x320 (count +0x31C) and handed at 0x2FD28C to the
-  object at +0x284 (vt+0x14(count, list)); it keeps every body node. Open: what hides the unselected body nodes
+  object at +0x284 (vt+0x14(count, list)); it keeps every body node. The parts draw's two masks are car bitsets
+  (one bit per model node, count model +0x328): param 13 = car +0x1C (words +0x20, nodes +0x22) for the first
+  lodgroup draw, param 14 = car +0x24 (+0x28, +0x2A) for the second draw and the body toggle (passed by the car draw
+  at 0x2FDFF4 / 0x2FDFF8); the car setup FUN_002F6BF8 allocates both zeroed. Open: their writers (which bits mean
+  hidden: zeroed masks draw everything, so a set bit likely hides), what hides the unselected body nodes
   (the +0x284 object's use of the list, or the lodgroup draw's own mask), and FUN_003B1DF0's draw.
 
 ## Switch shaders (the carbon hood and taillight casing; ported 2026-12-13)
