@@ -1019,8 +1019,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         +0x118 = 3), +0x10 turn = 1 when +0x6C > 0.2 and +0xB0 ≥ 11, 2 when < −0.2 and ≥ 11, else 0; +0x39 from the
         player table +0x5BC; +0x38 = (car +4 → +0x14 → +0x14 = 0); the body velocity +0x40.. Clips (DAT_00619810..3C,
         anim slots): kind 0 → 13, 1 → 13, 2 → 16 / 14, 3 → 22, 4 → 20 / 21 / 18 / 19; DAT_00619808 = 8.5 m (calm-down
-        range). Next: FUN_00464040's tail (+0x00, +0x08, +0x14 dir), FUN_00464540, FUN_0045F938, the state handlers
-        (FUN_00461A98 and the table). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        range). FUN_00464040's tail: FUN_0046A088(π/8 (DAT_00619840), record, the car instance
+        (FUN_0051B808), the body velocity, turn) sets +0x10 = turn, +0x14 = the velocity's x / z unit direction (y = 0),
+        +0x04 = its x / z speed, +0x08 = 1 − min(|dir · the instance's z row (+0x18..+0x20)|, 1) (the slide), +0x0C the
+        instance, +0x00 = π/8 clamped to 0.349..π (DAT_0061984C / 50), then FUN_00464298 alerts the pedestrians round it.
+        FUN_00464540: the record whose car is nearest the ped (from DAT_006674E0, index 0 when none is nearer).
+        FUN_0045F938: true when the ped's (x, z) is outside its walk-mesh polygon (FUN_00466A68), so a stopped car's
+        kind 4 needs the ped inside it. Next: the state handlers (FUN_00461A98 and the handler table +0x28..+0x2C). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
