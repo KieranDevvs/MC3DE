@@ -1794,8 +1794,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       modifier, `mAmbientLight`, the directional rotation / elevation / colour, `light_glow_size`, `flare_size`,
       road shine and reflection width / height, `m_globalLightMod`; the export applies Hue / Saturation / Value.
       `fog_threshold` and the `indoor_*` set have no effect (FUN_00257D78 uses threshold 0 and lerps to indoor with
-      weight 0); `Brightness` has no reader. Still to trace (root +0x40 + field, readers not yet found; a scan of
-      DAT_00615B40 loads gives only false positives): `lightfog_scale` (FUN_00257D78's second fog mode: who sets the
+      weight 0); `Brightness` has no reader. The eight sites that take the parFileIO's address (DAT_00615B40 + 0x40:
+      0x1DB4FC, 0x251BD8, 0x25245C, 0x25779C, 0x2FB790 → FUN_0025D1E0 the light direction, 0x38A3D0, 0x38E2AC,
+      0x390D84) read only ported fields (+0xA0 ambient, +0xC0 / +0xC4 direction, +0x88 flare size, +0x48 / +0x4C the
+      ambient tweak, +0x120 reflection width, +0x138 Hue). Still to trace (root +0x40 + field; direct root-offset
+      loads found none): `lightfog_scale` (FUN_00257D78's second fog mode: who sets the
       flag), `refl_bk_color`, `refl_dist`, `light_glow_intensity`, `flare_on` / `flare_intensiry` / `flare_distance`,
       the skylight set (`m_skylightRot` / `Elevation` / `Color`, `m_drawSkylightPos`, `m_useSkylight`),
       `m_staticLightYOffset` / `m_staticLightColor`, `m_ambientScale`, `m_reflectedObjectColorMod`,
