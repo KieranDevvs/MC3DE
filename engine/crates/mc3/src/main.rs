@@ -4883,21 +4883,32 @@ impl Game {
             let frames = |group: usize, slot: usize| assets.and_then(|a| a.clip(group, slot)).map(|c| (c.frames.len(), c.looping));
             let mut lcg = engine_sound::Lcg::default();
             let mut rand = || lcg.next();
-            // The object grid's other members (DAT_0061B164) by position and vt+0x18 radius: the player and the
-            // opponents (0x51B860: the car bound's radius, 1 without one), the traffic cars (pool +0x270) and the train
-            // segments (their half length).
-            let mut objects: Vec<(Vec3, f32)> = Vec::new();
+            // The object grid's other members (DAT_0061B164) by position, vt+0x18 radius and vt+0x10 velocity: the player
+            // and the opponents (0x51B860: the car bound's radius, 1 without one; 0x51B848: the body's velocity), the
+            // traffic cars (pool +0x270; 0x22AB50: the body's velocity) and the train segments (their half length).
+            let mut objects: Vec<(Vec3, f32, Vec3)> = Vec::new();
+            let mut player = None;
             if let Some(w) = &self.world {
                 for c in self.car.iter().chain(self.opponents.iter().map(|o| &o.car)) {
-                    objects.push((w.physics.bodies[c.chassis].translation(), c.bound_extents().map_or(1.0, |e| e.2)));
+                    let b = &w.physics.bodies[c.chassis];
+                    objects.push((b.translation(), c.bound_extents().map_or(1.0, |e| e.2), b.linvel()));
                 }
+                player = self.car.as_ref().map(|c| w.physics.bodies[c.chassis].translation());
             }
             if let Some(t) = &self.traffic {
-                objects.extend(t.grid_objects().into_iter().map(|(t, _)| (t.position, t.radius)));
+                objects.extend(t.grid_objects().into_iter().map(|(t, v)| (t.position, t.radius, v)));
             }
             if let Some(tr) = &self.trains {
-                objects.extend(tr.grid_objects().into_iter().map(|(t, _)| (t.position, t.radius)));
+                objects.extend(tr.grid_objects().into_iter().map(|(t, v)| (t.position, t.radius, v)));
             }
+            // The level's prop objects for the walkers' obstacle table: the city's, then the race's.
+            let mut props: Vec<Option<(Vec3, f32)>> = Vec::new();
+            if let Some(w) = &self.world {
+                for set in [&self.props, &self.race_props].into_iter().flatten() {
+                    props.extend(set.ped_obstacles(w));
+                }
+            }
+            let camera = self.camera_matrices(1.0).2;
             let grid = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
             // A Transformed slot's root position (channels 0..2) at a frame, for the root motion (FUN_004634F8).
             let root = |group: usize, slot: usize, f: usize| {
@@ -4906,7 +4917,7 @@ impl Game {
                 (3 <= v.len()).then(|| Vec3::new(v[0], v[1], v[2]))
             };
             if let Some(p) = &mut self.peds {
-                p.update(dt, &zones, grid, &objects, &mut rand, &frames, &root);
+                p.update(dt, &zones, grid, &objects, camera, player, &props, &mut rand, &frames, &root);
             }
         }
         if let Some(d) = &mut self.debris {

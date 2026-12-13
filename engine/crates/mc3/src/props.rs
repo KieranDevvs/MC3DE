@@ -68,6 +68,11 @@ struct Archetype {
     /// Kind 2 / 3 archetypes' damping (`PropPhysics.ReadDamping`), when a term is present.
     #[serde(default)]
     damping: Option<Damping>,
+    /// The bound's AABB in the prop frame (bound +0x08 min, +0x14 max; `PropArchetype.BoundMin` / `BoundMax`).
+    #[serde(default)]
+    bound_min: [f32; 3],
+    #[serde(default)]
+    bound_max: [f32; 3],
 }
 
 /// A damping archetype's terms (+0x40..+0x7C, each present by its flag +0x88..+0x8D; city.md "Prop damping").
@@ -224,6 +229,9 @@ struct Body {
     parts: Vec<(PartDef, Vec<usize>)>,
     /// Broken into its parts: out of the world, not drawn.
     broken: bool,
+    /// In the level's static table (state 0: classes 5 / 6 / 19 / 20 and the race props' `stays`, vt+0x5C
+    /// FUN_00390A08), which the pedestrians' obstacle query (mask 0x0E) skips.
+    level_static: bool,
     /// A break part made from a parent (keyed as the parent; no glows follow it).
     part: bool,
     /// An R* logo's bit.
@@ -768,6 +776,7 @@ impl Props {
                 parts,
                 broken: false,
                 part: false,
+                level_static: matches!(b.class, 5 | 6 | 19 | 20) || b.stays,
                 // The logo spins from the start (FUN_003980C0), so it is drawn at its body.
                 logo: b.logo,
                 near_check: matches!(b.kind.unwrap_or(b.class), 9..=13 | 23..=26) && !arch.type_frame,
@@ -787,6 +796,24 @@ impl Props {
             dirty,
             logos: Vec::new(),
         }
+    }
+
+    /// The pedestrians' obstacles by body index (peds.rs `Peds::update`; GU-118): the type-4 objects the level's
+    /// query FUN_00464E78 can return (mask 0x0E: the active, inactive and state-3 tables, not the static one), each
+    /// at its instance position (+0x34, the body's origin) with the walker avoidance's size, the bound box's larger x
+    /// / z extent (FUN_00468D60: (+4 → archetype) +0x0C → bound +0x08..+0x1C). None for a broken or level-static body.
+    pub fn ped_obstacles(&self, world: &World) -> Vec<Option<(Vec3, f32)>> {
+        self.bodies
+            .iter()
+            .map(|b| {
+                if b.broken || b.level_static {
+                    return None;
+                }
+                let a = self.archetypes.get(b.ty)?;
+                let size = (a.bound_max[0] - a.bound_min[0]).max(a.bound_max[2] - a.bound_min[2]);
+                Some((world.physics.bodies.get(b.handle)?.translation(), size))
+            })
+            .collect()
     }
 
     /// Removes the bodies (and their colliders) from `world`.
@@ -1102,6 +1129,7 @@ impl Props {
                     parts: Vec::new(),
                     broken: false,
                     part: true,
+                    level_static: false,
                     logo: None,
                     near_check: false,
                 });

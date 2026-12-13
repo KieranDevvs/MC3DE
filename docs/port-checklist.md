@@ -982,51 +982,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         walk-mesh behaviour. Still interim there: the reactions (the +0x168 state machine FUN_00461A98, states 0..4,
         entered through FUN_00460F20's handlers, and the timer object's perception states 2..4) are not ported, so
         nobody reacts to cars or the player; a spawn starts from the stored instance state (timer mode 1) where the
-        game reuses one of its 50 pool instances, keeping a despawned idler's timer mode; the walker's avoidance
-        FUN_004683F0 is not run (gated by LOD < 2, i.e. within 14 m of the camera, state 5, a nonzero step, the
-        update's flag +0x19A and DAT_006194AC = 1, never written; +0x19A is FUN_00460988's sixth argument, 1 at its
-        one call 0x464AE4, so it does run). Traced 2026-12-13: FUN_004683F0 = FUN_00468ED0 (the 3 × 3 grid cells
-        around the instance's cell (FUN_004FEF40); for each other member less than 3 m above it, gap = distance² −
-        (own vt+0x18 radius + its radius)²: the smallest gap whose FUN_00469198 test passes is the nearest blocker
-        (gap → √, its position kept), and members with gap < 0.05 are listed (up to 8)), FUN_00468D60 (20 static
-        records at walker +? (stride 8: → object with a box +0x08..+0x1C and a position +0x34): gap = distance² −
-        (the box's larger x / z extent)², nearest below 36 passing FUN_00469198), then FUN_00468808: the nearer of
-        the two by surface distance (the box's larger extent, or the member's radius; each side's clearance
-        max(2 · size, 6)) is avoided through FUN_004684C8 (a detour); a moving member ahead (its vt+0x10 velocity ·
-        own facing ≥ 0, within 0.75 m) makes the walker idle then walk (FUN_0045FD20(ped, 4, 0), (ped, 0, 1)); a
-        failed detour or one under 0.75 m switches to idle, clears +0x191 and calls FUN_0045F868(ped, 2, 0) (clears
-        +0x154 bit 1, the walker's skip bit). FUN_00469198(walker, ped, p, size, out): t = (p − position) · facing;
-        in the path when 0 ≤ t ≤ 6 and the lateral distance |t · facing − (p − position)| < 1.1 · the ped's vt+0x18
-        radius + size (out = that lateral vector, negated). FUN_004684C8 (the detour): angle = ±π/8 ·
-        clamp(1 − distance / clearance, 0, 1), the sign by the cross product facing × lateral (FUN_0023F7B8, a turn
-        about y); detour point = position + 2 · the turned facing; a walk-mesh behaviour (+0x10 = 1) checks it with
-        FUN_00466A68, other behaviours ray-test 1.5 m up (FUN_00466860, 0.25); then while the target is farther than
-        √arrive² from the blocker FUN_00467AE8(walker, detour, 0, 1, 0) inserts it as a temporary target, else the
-        walker arrives (FUN_00469350). FUN_00466A68 = the detour point (x, z) inside the behaviour's current polygon
-        (FUN_005A09E8 its vertices, FUN_0023CA40 a 2-D point-in-polygon test). FUN_00467AE8(walker, p, 0, 1, 0): flags
-        +0x44 &= ~5, |= 2 (a temporary target) and |= 0x40; the target pointer +0x10 → the temporary point +0x2C; the
-        direction +0x20 and the facing snap to normalise(p − position). On reaching it FUN_00469350 (bit 1 set, bit 5
-        clear) → FUN_00467D20: the target pointer back to the main target +0x14, flags &= ~2, |= 1, the direction to
-        it; with 0x40 set the facing is not snapped (it turns back at π/2 per second). Bit 0 only matters with bit 7
-        (FUN_00468140's idle switch), which only +0xC0 = 1 instances set. FUN_0023F7B8(a, m): rows (cos a, 0, −sin a),
-        (0, 1, 0), (sin a, 0, cos a) (FUN_0041C790 cos, FUN_0041C8B0 sin), so the turned facing is (fx cos a + fz sin a,
-        fy, −fx sin a + fz cos a), with a = −k · π/8 when fz · lx − fx · lz ≥ 0 (l the lateral vector FUN_00469198
-        returned for the blocker), else +k · π/8. The static records: FUN_00468D60's list is FUN_00460988's fifth
-        argument, from FUN_00464A48's a3 = (s0 +0x44) at 0x4650CC / 0x4650E4 inside FUN_00465060, whose s0 is root
-        +0x98 (the call at 0x45E8D0 passes root +0x98), so the list is → root +0xDC (file 0x1E0 in every pack): 20
-        records {→ object, f32 distance} stored empty (0, 100000.0), a nearest-objects table filled at runtime,
-        apparently by FUN_00464E78 (called first in FUN_00465060 when its gate DAT_006194AD / DAT_006194A8 allows).
-        FUN_00464E78 (traced): clears the 20 records (0, 100000.0), takes player 0's instance position (FUN_0051A050 →
-        FUN_0051B808 +0x24..+0x2C) and queries the world object set DAT_00619EEC with a sphere there (query +0x64 = 1,
-        +0x68 mask 0x0E, centre +0x6C, radius +0x78 = √DAT_006D9100 = 80 m; iterate vt+0xC8 / vt+0xCC), keeping the
-        first 20 hits whose vt+0x0C type is 4 and whose position (+0x34..+0x3C) lies within 80 m, with their squared
-        distance (in query order, not sorted). Type 4 (a vt+0x0C returning 4, FUN_005C2B98) is the prop instances'
-        collision sub-object (city.md "Collision callbacks": vtables 0x62CAE8 / 0x62C9D8 / 0x62C6A8 / 0x62C8C8 /
-        0x62C7B8 and the other prop classes' 0x62C300 / 0x62C438 / 0x62C570 / 0x62D5A0 / 0x62D6B0 / 0x62D7C0 /
-        0x62DD48), so the table holds the props within 80 m of player 0. The box at (+4) +0xC is an AABB (min x / y / z
-        +0x08..+0x10, max +0x14..+0x1C; FUN_00468D60 / FUN_00468808 use max(x extent, z extent), the full extent, as
-        the size). Open: which AABB that is (world or local, the bound's or the instance's) against the engine's
-        `props` bodies (props.rs, `<variant>_props_physics.json`); then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        game reuses one of its 50 pool instances, keeping a despawned idler's timer mode; the walker's avoidance FUN_004683F0
+        is ported (`Peds::avoid`, peds.md "Avoidance") with these interims: the obstacle table takes the props in the
+        engine's index order (the game keeps the level query's cell-and-list order, FUN_004E6608); a member's "lower
+        address" test (member ≤ own + 4, which skips the facing test for moving members) counts a pedestrian updated
+        earlier as lower and the cars, traffic and trains as higher (heap and pool addresses not modelled); a broken
+        prop leaves the stale table (the game keeps the pointer until the next refill); and a walker idled by a failed
+        detour stays idle (timer mode 1), as nothing ported restarts it (+0x191 / the reaction states). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.

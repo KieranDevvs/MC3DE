@@ -232,3 +232,38 @@ Sub-objects traced so far:
 - +0x24 (FUN_00469F20): six pointers and +0x04 → FUN_00500CB0 (vtable 0x634958 object).
 - +0x88 (FUN_00463268): two arrays of 0x28-byte records (FUN_004631E8).
 - +0x98 (FUN_004651B8): 0x1C-byte records (FUN_00465148).
+
+### Avoidance (traced 2026-12-13, X-11; ported, `Peds::avoid`)
+
+The move FUN_00460AF8 stores the step as the instance's velocity +0x144 (vtable 0x632C80 vt+0x10) and runs the
+walker's avoidance FUN_004683F0 before the step when the LOD is below 2 (within 14 m of the camera), the reaction
+state is 5, the step is longer than 1 mm and DAT_006194AC / +0x19A are set (both 1); each such walker raises
+DAT_006194A8.
+
+- **Obstacle table** (root +0xDC → 20 × {object, f32 distance²}, stored empty as (0, 100000.0)): FUN_00465060 refills it
+  (FUN_00464E78) only when DAT_006194A8 is positive (DAT_006194AD = 1), then zeroes the count (FUN_0045FA40) before the
+  instances update. The refill queries the level (DAT_00619EEC, vtable 0x6274B8 vt+0xC8 / vt+0xCC) with a sphere of
+  √DAT_006D9100 = 80 m at player 0's car and mask 0x0E (bit 1 the active records +0x40, bit 2 the inactive +0x50, bit
+  3 the state-3 table; not bit 0, the static table +0x34), keeping the first 20 type-4 objects (vt+0x0C FUN_005C2B98:
+  the prop instances) whose position +0x34 lies within 80 m.
+- **Members** (FUN_00468ED0): the object grid's 3 × 3 cells round the walker; each member less than 3 m above it with
+  gap = distance² − (0.5 + radius)² (vt+0x18) below the best so far (from FLT_MAX) and in the path (FUN_00469198 with
+  its radius) is the blocker. Velocities (vt+0x10): cars and traffic their body's +0x40 (0x51B848, 0x22AB50), train
+  segments 1.2 × speed along −z, pedestrians +0x144.
+- **Props** (FUN_00468D60): each table object with gap = distance² − size² below 36 (then the best so far) and in the
+  path, size = the larger x / z extent of its bound's box (instance +4 → archetype +0x0C → bound +0x08..+0x1C).
+- **In the path** (FUN_00469198): 0 ≤ t = (p − position) · facing ≤ 6 and |(p − position) − t · facing| < 1.1 · 0.5 +
+  size; the lateral vector is kept for the detour's side.
+- **Choice** (FUN_00468808): the nearer surface (distance − size or radius, 10000 when absent). A prop: detour with
+  clearance max(2 · size, 6). A member: when it is at a lower address than the walker or ahead (velocity · facing > 0)
+  and moving (|velocity| > 0.01), the walker only stops behind one ahead within 0.75 m (FUN_0045FD20(ped, 4, 0): idle
+  now; (ped, 0, 1): the walk queued at the scale); otherwise detour with clearance max(2 · radius, 6). A distance of
+  1 mm or less does nothing; a failed detour or a blocker nearer than 0.75 m idles the walker (FUN_0045FD20(ped, 4, 0),
+  +0x191 = 0, +0x154 bit 1 cleared).
+- **Detour** (FUN_004684C8): turn the facing about y by a = ∓π/8 · clamp(1 − distance / clearance, 0, 1) (FUN_0023F7B8
+  rows (cos a, 0, −sin a), (0, 1, 0), (sin a, 0, cos a); minus when facing.z · lateral.x − facing.x · lateral.z ≥ 0);
+  the point 2 m along it must lie in the current polygon (FUN_00466A68 → FUN_0023CA40, crossings on the +z ray). Then
+  while the current target is farther than √arrive² from the blocker it becomes the temporary target (FUN_00467AE8:
+  +0x44 |= 2 | 0x40, the facing snapped to it), else the walker arrives (FUN_00469350).
+- **Back** (FUN_00467D20): reaching the temporary target restores the main one without snapping the facing (0x40); the
+  walker turns only while on the main target (+0x44 bit 1 clear, FUN_00468140).
