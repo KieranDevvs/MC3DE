@@ -1997,8 +1997,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       by the frame time and calls FUN_002F4410(min(clock / 60, 1)). +0xE0 (traced): the `head` bone's world matrix —
       FUN_002E53E8 sets +0xD8 = the skeleton's bone named `head` (FUN_0058DEC8, string 0x649E51), and the rider update
       FUN_002E5BC0 copies that bone's 0x30-byte matrix ((+0xB0) +8, index bone +0x38) to +0xE0..+0x10C, calling
-      FUN_002E9060 first when a novelty head is set. Open: FUN_002E9060 (whether it hides the rider's own head) and
-      FUN_002F4410 (the snowman's clock).)
+      FUN_002E9060 first when a novelty head is set. FUN_002E9060 = the byte [+0xD4] of the table 0x649EB4 (1, 1, 0, 1, 1): when set, FUN_002E5BC0
+      collapses the rider's own head — FUN_002408F8(0, matrix) on the `head` bone and every bone under it (child
+      +0x18, sibling +0x14), each moved to the head's position — so the happy face, pumpkin and snowman replace the
+      head and the bunny ears (2) sit on it. FUN_002F4410(t) uploads VU1 mem 0x34 = (0, 1, 0, 0) and the 16-entry
+      morph table at 0x318 (mem 792, damage.md "Deformation") = (0, 0, 1, t / 255) each: the snowman draws through
+      the morph stage with every zone's weight rising over 60 s (its melt). Not ported (the riders wait on the bikes).)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
