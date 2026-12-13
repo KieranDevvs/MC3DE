@@ -206,6 +206,16 @@ impl Emitter {
         }
     }
 
+    /// FUN_001F49A8 (vt+0x1C): `PositionVar`, `Velocity` and `VelocityVar` turned by the 3 × 3 `rows` (v' = Σ vᵢ ·
+    /// rowᵢ), then [`Self::spawn`], then restored.
+    pub fn spawn_rotated(&mut self, count: usize, rows: [Vec3; 3], rand: &mut GameRand) {
+        let turn = |v: Vec3| rows[0] * v.x + rows[1] * v.y + rows[2] * v.z;
+        let saved = (self.ptx.position_var, self.ptx.velocity, self.ptx.velocity_var);
+        (self.ptx.position_var, self.ptx.velocity, self.ptx.velocity_var) = (turn(saved.0), turn(saved.1), turn(saved.2));
+        self.spawn(count, rand);
+        (self.ptx.position_var, self.ptx.velocity, self.ptx.velocity_var) = saved;
+    }
+
     /// FUN_001F50C8.
     pub fn update(&mut self, dt: f32, rand: &mut GameRand) {
         if self.ptx.rate != 0.0 {
@@ -744,6 +754,18 @@ impl PaperSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rotated_spawn_turns_the_spread_and_velocity_then_restores_them() {
+        let ptx = Ptx { position_var: Vec3::new(1.0, 0.0, 0.0), velocity: Vec3::new(0.0, 0.0, 2.0), velocity_var: Vec3::ZERO, num_initial_particles: 64, life: 1.0, ..Ptx::default() };
+        let mut e = Emitter::new(ptx, 64);
+        // A quarter turn: x → z, z → −x.
+        let rows = [Vec3::Z, Vec3::Y, -Vec3::X];
+        e.spawn_rotated(32, rows, &mut GameRand::new(7));
+        assert!(e.particles.iter().all(|p| p.position.x == 0.0 && p.position.z.abs() <= 1.0 && p.velocity.abs_diff_eq(Vec3::new(-2.0, 0.0, 0.0), 1e-6)));
+        assert!(e.particles.iter().any(|p| p.position.z.abs() > 0.1));
+        assert_eq!((e.ptx.position_var, e.ptx.velocity), (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 2.0)));
+    }
 
     #[test]
     fn paper_spawns_flutters_and_expires() {

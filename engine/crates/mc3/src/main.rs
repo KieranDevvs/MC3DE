@@ -1507,6 +1507,11 @@ struct Game {
     spark_texture: Option<(u32, u32, Vec<u8>)>,
     spark_layer: Option<mc3_render::DynLayerId>,
     spark_streaks: bool,
+    /// The traffic window glass (emitter DAT_00615834: `tune/vehicle/ambientWindowGlass`, 256 particles,
+    /// `fx_ambient_glass`, BlendSet 0) and its layer.
+    glass: Option<particles::Emitter>,
+    glass_texture: Option<(u32, u32, Vec<u8>)>,
+    glass_layer: Option<mc3_render::DynLayerId>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -1950,6 +1955,9 @@ impl Game {
             spark_texture: None,
             spark_layer: None,
             spark_streaks: args.players < 2,
+            glass: None,
+            glass_texture: None,
+            glass_layer: None,
             reflectors: None,
             debris: None,
             light_grid: None,
@@ -2630,6 +2638,19 @@ impl Game {
                     game.spark_texture = Some((img.width(), img.height(), img.into_raw()));
                 }
                 Err(e) => log::warn!("spark texture: {e}"),
+            }
+            // The traffic window glass (0x22D334: FUN_001D9980(`tune/vehicle/ambientWindowGlass`, 256), texture
+            // `fx_ambient_glass`).
+            match Tune::load(tune_dir.join("vehicle").join("ambientwindowglass.ptx")) {
+                Ok(t) => game.glass = Some(particles::Emitter::new(particles::Ptx::from_tune(&t), 256)),
+                Err(e) => log::warn!("window glass ptx: {e}"),
+            }
+            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_ambient_glass.png")).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.glass_texture = Some((img.width(), img.height(), img.into_raw()));
+                }
+                Err(e) => log::warn!("window glass texture: {e}"),
             }
             game.wheel_fx = Some(wheel_fx::WheelFx::load(&assets.join("tune").join("effects")));
             game.layers_dirty = true;
@@ -3757,6 +3778,9 @@ impl Game {
         self.chunks.reset();
         self.sparks = sparks::Sparks::default();
         self.spark_list.clear();
+        if let Some(g) = &mut self.glass {
+            g.particles.clear();
+        }
         self.traffic = self.load_traffic(city, time);
         if let (Some(d), Some(t)) = (self.road_density, &mut self.traffic) {
             t.road_density = d;
@@ -5486,6 +5510,16 @@ impl Game {
                         1.0 / 60.0,
                     );
                 }
+                // The window glass (FUN_00229018): the ptx's PositionVar is the window's (w, h, 0) and its Velocity
+                // the world velocity taken into the window's frame, so FUN_001F49A8's turn gives it back.
+                for g in t.take_glass() {
+                    if let Some(e) = &mut self.glass {
+                        e.position = g.position;
+                        e.ptx.position_var = Vec3::new(g.size.x, g.size.y, 0.0);
+                        e.ptx.velocity = Vec3::new(g.rows[0].dot(g.velocity), g.rows[1].dot(g.velocity), g.rows[2].dot(g.velocity));
+                        e.spawn_rotated(g.count, g.rows, &mut sound::GameRand::shared());
+                    }
+                }
             }
             // The props' contact sounds (FUN_003889D0, after the solve), not against the cars (TypeFlags 8 / 4).
             let cars: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect();
@@ -5877,6 +5911,9 @@ impl Game {
         while 1.0 / 60.0 <= self.spark_carry {
             self.spark_carry -= 1.0 / 60.0;
             self.spark_list = self.sparks.update(&mut sound::GameRand::shared(), 1.0 / 60.0, 1.0 / 60.0);
+            if let Some(g) = &mut self.glass {
+                g.update(1.0 / 60.0, &mut sound::GameRand::shared());
+            }
         }
         // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
         // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
@@ -5943,6 +5980,8 @@ impl Game {
             });
             // FUN_00566EC8: FUN_0052ECB8(2, 0x80), Cs·As + Cd, no depth write.
             self.trail_layer = self.trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
+            // BlendSet 0: (Cs − Cd)·As + Cd.
+            self.glass_layer = self.glass_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             // FUN_001D5B08: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
             self.spark_layer = self.spark_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
@@ -6335,6 +6374,13 @@ impl Game {
             let sprites = self.sparks.sprites(&self.spark_list, proj * view, self.spark_streaks);
             let mut tris = Vec::new();
             exhaust::billboards(&sprites, inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            renderer.set_dynamic_triangles(device, layer, &tris);
+        }
+        // The traffic window glass (FUN_001F5770 sprites).
+        if let (Some(layer), Some(g)) = (self.glass_layer, &self.glass) {
+            let inv = view.inverse();
+            let mut tris = Vec::new();
+            exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The exhaust nitro sprites, facing the camera (the view's right / up rows).

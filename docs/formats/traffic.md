@@ -60,14 +60,18 @@ Every one of the 41 files sets every field, except `va_mailtruck_sh`, which has 
 (0x21ECC0) zeroes +0x1F8. `SoundMusicChance` is written inside the `SoundMusic` block. Read by
 `mc3_assets::traffic::VehicleTune` (test: all 41 parse).
 
-## Lit windows: `tune/traffic/<va>.mcambientwindow` (fields FUN_00220F90)
+## Window panes and chunks: `tune/traffic/<va>.mcambientwindow` (fields FUN_00220F90)
 
 `m_numWindows` (int) +0x34, `m_numChunks` (int) +0x38, `m_forceChunkColor` (bool) +0x14, `m_chunkColor` (vec4)
 +0x20; four windows (0x60 bytes each in the array at +0x0C): `m_windows_<i>_pos` vec3 +0x40, `_width` +0x00,
 `_height` +0x04, `_rot` vec3 +0x4C; four chunks (0x50 bytes each, array +0x10): `m_chunks_<i>_mdlidx` int +0x48,
 `_pos` vec3 +0x30, `_rot` vec3 +0x3C. The constructor (0x220DD0) sets no windows or chunks, `m_forceChunkColor` 0,
 `m_chunkColor` (1, 1, 1, 1), each window 1 × 1 at the origin and each chunk model 0 at the origin; 2 of the 16 files
-have no chunk fields and 3 no chunk colour. Read by `mc3_assets::traffic::AmbientWindows`.
+have no chunk fields and 3 no chunk colour. Read by `mc3_assets::traffic::AmbientWindows`. The object is the traffic
+model's +0x2F0 (constructor 0x220DD0, vtable 0x624E50, loaded by the model's name in the set-up FUN_0021F98C);
+FUN_00221248 builds each window's matrix at +0x10 (FUN_00240040 rows of `_rot`, translation `_pos`) and each chunk's
+at +0x00. The windows are the panes the damage glass sprays from (FUN_00229018, below); FUN_002213C0 is a debug
+draw of the panes (w × h grey quads) and chunks (models DAT_00615840[mdlidx]) behind the object's +0x30 flag.
 
 ## Pedestrian animation lists (`tune/ped/<city>/`)
 
@@ -660,14 +664,14 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
     then lowers +0x156 by 25;
   - FUN_00228758 (+0x155 ≠ 0) throws int(+0x155 / 255 · 12.5) body chunks (particles.md "Body chunks") and as many
     sparks (FUN_001D4ED0), then lowers +0x155 by 7.
-  Ported: the bytes, the decay, the chunk burst and the sparks (particles.md "Sparks"); not the glass emitter. The traffic emitters (built at 0x22D2F4..0x22D3B4, FUN_001D9980 with 256 particles):
+  Ported: the bytes, the decay, the chunk burst and the sparks (particles.md "Sparks"); the window glass too. The traffic emitters (built at 0x22D2F4..0x22D3B4, FUN_001D9980 with 256 particles):
   DAT_00615830 `ambientTireSmoke`, DAT_00615834 `ambientWindowGlass` / `fx_ambient_glass`, DAT_00615838
-  `ambientBodyChunk` / `fx_ambient_body_chunk`. Open for the glass: where the model's (+0x144) point pool +0x2FC /
-  count +0x324 comes from. Each record (0x60) gives +0 · +4 (a size; the count factor) and a matrix at +0x10 (with
-  the car's +0x40 through FUN_0023E2B8, the emit matrix; the ptx velocity is the graph velocity + 1 up through it).
-  No code stores +0x2FC / +0x324 directly and the traffic model set-up FUN_0021F98C (bones `whl_l%d`, `drop_shadow`,
-  `glow_*%d`, `ambientBodyColor*`) does not build it; the only wide stores at that offset are the block copies at
-  0x1DDF7C / 0x1DE214 (an object copy, not yet read). Then
+  `ambientBodyChunk` / `fx_ambient_body_chunk`. The glass's points are the model's `.mcambientwindow` panes (the model +0x144 → tune +0x2F0: +0x2FC = its window
+  array +0x0C, +0x324 = `m_numWindows` +0x34). Per window: the world matrix window × car (FUN_0023E2B8), the ptx's
+  PositionVar = (w, h, 0) and Velocity = the inverse-turned (graph velocity + 1 up), then FUN_001F49A8 (emitter
+  vt+0x1C) turns PositionVar / Velocity / VelocityVar by the 3 × 3 and spawns at the window centre: clamp(int(w · h ·
+  46 · 0.4 · +0x156 / 255), 1, 50) particles (DAT_00615858 / DAT_0061585C are constants). Ported: `GlassBurst`,
+  `particles::Emitter::spawn_rotated`, drawn with `fx_ambient_glass` (BlendSet 0). Then
   FUN_001D4628 (−100000, the pair, …). A car at +0x157 ≥ 0x7F no longer drives (FUN_0022E8F0) nor rejoins the graph
   (FUN_0022A278); one rejoining with any damage does so at speed 0 (FUN_0022A338).
 - **Lamps.** The physical tick keeps a lane change's indicator bit (+0x158 2 / 3 → +0x152 bit 1 / 2), toggles bit 0

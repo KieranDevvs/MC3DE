@@ -74,7 +74,8 @@ pool.
   +0x90 and sets +0x8C = 30.0; no tune key (the FUN_001EFD40 registrations) and no other ptx code writes either, so
   spawns always pick a random tile and +0x8C is a fixed 30 tiles per second. The live count is capped by
   `NumInitialParticles` (+0x110) and the pool size; params +0x4D (no tune key sets it) would recycle the oldest.
-  FUN_001F49A8 spawns with `PositionVar`, `Velocity` and `VelocityVar` first rotated by a 3 × 3 matrix.
+  FUN_001F49A8 (emitter vt+0x1C) spawns with `PositionVar`, `Velocity` and `VelocityVar` first rotated by a 3 × 3
+  matrix (v' = Σ vᵢ · rowᵢ), restoring them after (`Emitter::spawn_rotated`).
 - **Update** (FUN_001F50C8, per frame dt): if `Rate` ≠ 0, carry += `Rate` × dt and ⌊carry⌋ particles spawn (the
   fraction is kept). Per particle: age += dt / life; freed when age > 1; otherwise v += (0, `Gravity`, 0) · dt,
   v *= (1 − `VelocityDamping` · dt) per axis, p += v · dt.

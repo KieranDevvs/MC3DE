@@ -3,7 +3,7 @@
 //! the executable does not give yet are listed under GU-38 in docs/port-checklist.md.
 
 use crate::engine_sound::Lcg;
-use glam::{Mat4, Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use mc3_assets::roadgraph::RoadGraph;
 use mc3_assets::traffic::{Density, VehicleTune};
 use std::path::Path;
@@ -137,6 +137,9 @@ pub struct PlayerObstacle {
 
 pub struct TrafficModel {
     pub name: String,
+    /// The window panes of `tune/traffic/<name>.mcambientwindow` (the model's tune +0x2F0, FUN_00220F90; none
+    /// without a file, the constructor's count).
+    pub windows: Vec<mc3_assets::traffic::AmbientWindowQuad>,
     pub scene: mc3_assets::Scene,
     base: Vec<Mat4>,
     pub id: Option<mc3_render::ModelId>,
@@ -441,9 +444,9 @@ struct Car {
     /// by impulse band, 0x80 an Agro strike; 0x10 is added from 0x10 up (FUN_00228730). From 0x7F the car is
     /// wrecked: it no longer drives or rejoins the graph.
     damage: u8,
-    /// +0x156, the smoke level (0xFF when the damage first reaches 0x10, FUN_00228730; −25 a tick in FUN_00229018,
+    /// +0x156, the window-glass level (0xFF when the damage first reaches 0x10, FUN_00228730; −25 a tick in FUN_00229018,
     /// whose emitter DAT_00615834 is not ported).
-    smoke: u8,
+    glass: u8,
     /// +0x155, the burst level (0xFF on an Agro strike, FUN_00229310 bits 0x80; −7 a tick in FUN_00228758). Like
     /// +0x156 it is cleared only by the constructor and the manager reset (FUN_002235C0), not by a car start.
     burst: u8,
@@ -453,6 +456,17 @@ struct Car {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Burst {
     pub position: Vec3,
+    pub velocity: Vec3,
+    pub count: usize,
+}
+
+/// One window's glass spray (FUN_00229018 → FUN_001F49A8): the window's world rotation rows and centre, its width /
+/// height (the rotated PositionVar), the world velocity and the particle count.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassBurst {
+    pub rows: [Vec3; 3],
+    pub position: Vec3,
+    pub size: Vec2,
     pub velocity: Vec3,
     pub count: usize,
 }
@@ -536,6 +550,7 @@ impl Controller {
 pub struct CityTraffic {
     /// The chunk bursts of this tick (`take_bursts`).
     bursts: Vec<Burst>,
+    glass: Vec<GlassBurst>,
     /// Every road's +0x20 (cars per metre; FUN_005041F0 → FUN_00504288 recomputes its capacity +0x28): 0.08 at load,
     /// set by a race's density apply (race vt+0xC4 FUN_003D8678: race +0x66C, e.g. frenzy's 0.015 + 0.01 per lap).
     pub road_density: f32,
@@ -643,7 +658,12 @@ impl TrafficModel {
             }
             _ => None,
         };
-        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        let windows = mc3_assets::overlay::read(assets.join("tune").join("traffic").join(format!("{name}.mcambientwindow")))
+            .ok()
+            .and_then(|t| mc3_assets::traffic::AmbientWindows::parse(&String::from_utf8_lossy(&t)).ok())
+            .map(|w| w.windows)
+            .unwrap_or_default();
+        Ok(Some(TrafficModel { windows, name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -693,7 +713,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { bursts: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -2148,9 +2168,24 @@ impl CityTraffic {
         let z = r.rotation * Vec3::Z;
         let angle = (base + (c.heading.z * z.x - c.heading.x * z.z) * 0.75).clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
         c.steer = ((angle * 20.371832) as i32 as u16) & 0x7F;
-        // +0x156 → FUN_00229018: the smoke (emitter DAT_00615834, not ported) falls by int(DAT_00618E20 · 50 · 30) = 25.
-        if c.smoke != 0 {
-            c.smoke = c.smoke.saturating_sub(25);
+        // +0x156 → FUN_00229018: each window of the model's `.mcambientwindow` sprays glass (emitter DAT_00615834,
+        // `ambientWindowGlass`) through FUN_001F49A8 with the window's world matrix (window × car, FUN_0023E2B8):
+        // clamp(int(w · h · DAT_00615858 (46) · DAT_0061585C (0.4) · +0x156 / 255), 1, 50) particles, PositionVar
+        // (w, h, 0) and the ptx Velocity set so that it is the graph velocity + 1 up in the world; then the level
+        // falls by int(DAT_00618E20 · 50 · 30) = 25.
+        if c.glass != 0 {
+            let k = 46.0f32 * 0.4 * (f32::from(c.glass) / 255.0);
+            for w in &self.models[c.pool].windows {
+                let local = crate::camfx::euler_rows(w.rot);
+                self.glass.push(GlassBurst {
+                    rows: local.map(|row| r.rotation * row),
+                    position: r.origin + r.rotation * w.pos,
+                    size: Vec2::new(w.width, w.height),
+                    velocity: c.heading * c.speed + Vec3::Y,
+                    count: ((w.width * w.height * k) as i32).clamp(1, 50) as usize,
+                });
+            }
+            c.glass = c.glass.saturating_sub(25);
         }
         // +0x155 → FUN_00228758: int(+0x155 / 255 · 25 · DAT_00618E20 · 30) chunks (mask 7, life 1.5) from the
         // matrix position + up × 0.75 at the graph velocity (FUN_0022AAE0) × 1.5 + 6 up, spread (8, 6, 8), and as
@@ -2259,7 +2294,7 @@ impl CityTraffic {
             c.damage = damage_bits(c.damage, bits);
             // FUN_00228730: the first time bit 0x10 is set, the smoke starts.
             if before & 0x10 == 0 && c.damage & 0x10 != 0 {
-                c.smoke = 0xFF;
+                c.glass = 0xFF;
             }
             // An Agro strike (bits exactly 0x80): the parts drop (not ported) and the burst starts.
             if bits == 0x80 {
@@ -2287,6 +2322,11 @@ impl CityTraffic {
     /// The bursts the struck cars threw this tick (FUN_00228758), for the body chunks.
     pub fn take_bursts(&mut self) -> Vec<Burst> {
         std::mem::take(&mut self.bursts)
+    }
+
+    /// The window-glass sprays queued by the physical ticks (FUN_00229018).
+    pub fn take_glass(&mut self) -> Vec<GlassBurst> {
+        std::mem::take(&mut self.glass)
     }
 
     /// The velocity a hit's body chunks start from (FUN_0022AAE0: heading +0xE0 × speed +0xEC), for a car the contact
@@ -2665,7 +2705,7 @@ va_odessey_sh	5	1").unwrap();
     }
 
     #[test]
-    fn an_agro_strike_starts_the_burst_once_and_the_smoke() {
+    fn an_agro_strike_starts_the_burst_once_and_the_glass() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { return };
         let c = &mut t.cars[0];
@@ -2674,19 +2714,27 @@ va_odessey_sh	5	1").unwrap();
         c.pool = 0;
         assert!(t.strikable(0));
         assert!(t.contact(0, 0.0, true));
-        // 0x80 | 0x10 (FUN_00228730): no longer strikable; burst and smoke at 0xFF.
-        assert_eq!((t.cars[0].damage, t.cars[0].burst, t.cars[0].smoke), (0x90, 0xFF, 0xFF));
+        // 0x80 | 0x10 (FUN_00228730): no longer strikable; burst and glass at 0xFF.
+        assert_eq!((t.cars[0].damage, t.cars[0].burst, t.cars[0].glass), (0x90, 0xFF, 0xFF));
         assert!(!t.strikable(0));
         // A later contact with the Agro player is an ordinary hit: no new burst.
         t.cars[0].burst = 3;
         t.contact(0, 500.0, true);
         assert_eq!(t.cars[0].burst, 3);
         t.cars[0].burst = 0xFF;
+        t.cars[0].speed = 0.0;
+        t.models[0].windows = vec![mc3_assets::traffic::AmbientWindowQuad { pos: Vec3::new(0.0, 1.0, 0.0), width: 0.5, height: 0.4, rot: Vec3::ZERO }];
         let r = crate::traffic_body::Report { slot: 0, rotation: Quat::IDENTITY, origin: Vec3::new(1.0, 2.0, 3.0), velocity: Vec3::ZERO, asleep: false, still: false, time: 0.0 };
         assert!(!t.physical_tick(&r, STEP));
         let b = t.take_bursts();
         assert_eq!(b, vec![Burst { position: Vec3::new(1.0, 2.75, 3.0), velocity: Vec3::new(0.0, 6.0, 0.0), count: 12 }]);
-        assert_eq!((t.cars[0].burst, t.cars[0].smoke), (0xF8, 0xE6));
+        assert_eq!((t.cars[0].burst, t.cars[0].glass), (0xF8, 0xE6));
+        // One spray per window: int(0.5 · 0.4 · 46 · 0.4 · 255 / 255) = 3 particles at the window's world centre,
+        // moving at the graph velocity + 1 up.
+        let g = t.take_glass();
+        assert_eq!(g.len(), 1);
+        assert_eq!((g[0].position, g[0].size, g[0].velocity, g[0].count), (Vec3::new(1.0, 3.0, 3.0), Vec2::new(0.5, 0.4), Vec3::Y, 3));
+        assert!(g[0].rows[0].abs_diff_eq(Vec3::X, 1e-6) && g[0].rows[2].abs_diff_eq(Vec3::Z, 1e-6));
     }
 
     #[test]
