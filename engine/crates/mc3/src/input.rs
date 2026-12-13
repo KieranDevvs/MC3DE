@@ -28,6 +28,7 @@ pub struct Input {
     /// SHIFT_UP / SHIFT_DOWN held last frame, for the press edges.
     shift_held: (bool, bool),
     cam_held: bool,
+    pan_held: bool,
     /// CAM_UP held last frame on each extra player's pad (slots 1..3).
     pad_cam_held: [bool; 4],
     zone_held: bool,
@@ -74,7 +75,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], script_pad: None }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], script_pad: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -236,6 +237,8 @@ impl Input {
             shift_up: false,
             shift_down: false,
             cam_up: false,
+            cam_up_held: false,
+            cam_pan: false,
             lookback: action("LOOKBACK", &[]),
             horn: action("HORN", &[]),
             headlights: action("HEADLIGHTS", &[]),
@@ -254,6 +257,8 @@ impl Input {
         // CAM_UP press edge (FUN_0050B3A8(…, 11)): the PC map's CAM_UP key or the pad map's (psx2 maps: button 16,
         // triangle), edge taken below.
         let mut cam = action("CAM_UP", &[]);
+        // CAM_PAN_LEFT / RIGHT (the PC keyboard map binds neither; the pad maps' D-pad left / right).
+        let mut pan = action("CAM_PAN_LEFT", &[]) || action("CAM_PAN_RIGHT", &[]);
         // IN_ZONE press edge (keyboard map key 44 = Z; pad map below).
         let mut zone = action("IN_ZONE", &[]);
         let (mut mu, mut md) = (action("MUSIC_UP", &[]), action("MUSIC_DOWN", &[]));
@@ -297,9 +302,13 @@ impl Input {
             c.nitro |= a("NITRO") != 0.0;
             c.hydraulics |= a("HYDRAULICS") != 0.0;
             cam |= a("CAM_UP") != 0.0;
+            pan |= a("CAM_PAN_LEFT") != 0.0 || a("CAM_PAN_RIGHT") != 0.0;
         }
         c.cam_up = cam && !self.cam_held;
+        c.cam_up_held = cam;
         self.cam_held = cam;
+        c.cam_pan = pan && !self.pan_held;
+        self.pan_held = pan;
         // MUSIC_UP / MUSIC_DOWN press edges (keyboard map keys 13 / 12, pad 8192 / 32768).
         c.music_up = mu && !self.music_held.0;
         c.music_down = md && !self.music_held.1;

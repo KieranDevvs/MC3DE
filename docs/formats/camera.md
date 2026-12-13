@@ -366,7 +366,11 @@ in use), then:
 - **FUN_00518B58(player +0x10):** the camFX's three effect slots' +0x214 − 0xA8 · i words = 0 (i = 0..2).
 - the camera manager's (+8) vt+0x28, and FUN_005213A8(1.0, +0x4C, −1) again.
 **FUN_001C6C08 (player +0x90):** +0 = DAT_0070E524, +0x0C = 1, then its +0x10 object's vt+0x10.
-**FUN_005213A8(scale, special, k)** (k = −1 resets; k ≥ 0 needs +0x6B4 + k clear, sets it and builds view k from the
+Ported 2026-12-13 (`Game::wreck_camera_reset`, called where `Car::update_wreck` rights the player's car): the
+cinematic view ended, LOOKBACK released, the cut to slot 9 + index, the camFX blocks' state +0xA4 = 0 and the view
+reset; the local players get the release, the cut and the camFX part. Not ported (GU-120): the player bytes, the
+manager's vt+0x28, the director's FUN_005175F0 (K-05) and FUN_001C6C08.
+**FUN_005213A8(scale, special, k)** (k = −1 resets; k ≥ 0 needs +0x6B4 + k set, sets it again and builds view k from the
 0x50-byte record +0x2A4 + 0x50 k, scaling its offsets by `scale` for k = 0 / 1 / 6, …) is the cinematic camera's view set-up (below).
 
 ## Cinematic camera (player +0x4C, traced 2026-12-13)
@@ -375,8 +379,10 @@ A camTrackCS subclass (FUN_00520C10 at 0x514F0C: FUN_0051C580, then vtable 0x634
 +0x2C activation FUN_00521330 = FUN_0051C770 and the 13 enable bytes +0x6B4.. = 1, +0x30 update FUN_00521388 = the
 plain camTrackCS update FUN_0051C7D0, +0x3C the jolt FUN_00591060). FUN_00514668 loads `<car>_cinematic.camtrackcs`
 (15 cars ship one: aprilia_mille_04, cuevito_99, d_chingon_04, d_duc_smart_05, d_lux_05, delegance_03, ducati_999r_04,
-ducati_ss1000_04, kwz_cop_98, monster_sr4_04, ninja_03, skully_01, wcc_cfl_03, wcc_eldiablo_r_03, wcc_eldiablo_st_00;
-the others' missing-file path, FUN_00590FD0, is not traced). Constructor values: BlendTime +0x80 0.7, MinAppXZPos 3.5,
+ducati_ss1000_04, kwz_cop_98, monster_sr4_04, ninja_03, skully_01, wcc_cfl_03, wcc_eldiablo_r_03, wcc_eldiablo_st_00).
+Missing file (traced 2026-12-13): FUN_00590FD0 sets the target (+0x140, +0x70) and the name, then FUN_0055F3D8 runs
+the registration (vt+0x14), FUN_0055F9F8 (which reads nothing when the stream DAT_006D557C vt+0x30 fails to open) and
+the post-load vt+0x18 (FUN_0051C710 for this class too, vtable 0x634D08 +0x18), so the constructor's values stand. Constructor values: BlendTime +0x80 0.7, MinAppXZPos 3.5,
 MaxAppXZPos 9.5, MinSpeed 10, MaxSpeed 25, SSFov 40 / 60, SSDistScale 0.8, SSDistMin / Max 2 / 5, view +0x2A0 = −1.
 **Views** (FUN_005216A8 names; 0x50-byte records +0x2A4 + 0x50 k, defaults FUN_00520920, record vtable 0x634D50):
 0 Tuck, 1 Wheelie, 2 Nosie, 3 Side, 4 Burnout, 5 Air, 6 Turn, 7 Reverse, 8 Hydraulics, 9 AirRide, 10 Finish, 11 Results,
@@ -389,7 +395,7 @@ Max): 0 (0, 1.1, 0); (0, 0.1, 0.5); 0.5 / 0.7 — 1 (0, 1.2, 0); (0, 0.16, 0.5);
 6 / 7, XZ 6 / 8 — 3 (0, 1, 0); (0, 3, 7.3); 4 / 9 — 4 (0, 1, 0); (2.5, 1.5, 8.15); |Offset| ∓ 1, XZ 0 — 5 (0, 1, 0);
 (3, 5, 5); 6 / 8 — 6 (−0, 1, 0); (−0.27, 0.2, 0.9); 0.8 / 1.0 — 7 (0, 1, 0); (0, 2.5, 8); |Offset| ∓ 1, XZ 0 — 8 (0, 1,
 0); (0, 1.5, 7); 6 / 8, Y 1 / 10 — 9 (0, 1.1, 0.5); (3.5, −0.5, 5); 4 / 6, AppXRot 0.01, Y 0 / 5 — 10 (0, 1, 0); (0,
-2.5, 8); |Offset| ∓ 1, blend 0.2 — 11 (0, 1.2, 0); (0, 0.4, 5); |Offset| ∓ 1, blend 0 — 12 (0, 1.5, 0); (0, 1, 6);
+2.5, 8); |Offset| ∓ 1, XZ 0, blend 0.2 — 11 (0, 1.2, 0); (0, 0.4, 5); |Offset| ∓ 1, XZ 0, blend 0 — 12 (0, 1.5, 0); (0, 1, 6);
 |Offset| ∓ 1, blend 0.
 **FUN_005213A8(scale, cam, k):** 0 when k = +0x2A0 or (k ≥ 0 and enable byte +0x6B4 + k is 0); k = −1 sets +0x2A0 = −1
 and returns 1; otherwise copies the record, +0xD4 = 1 (snap), MinSpeed / MaxSpeed +0x19C / +0x1A0 = 2 / 10 for k = 8
@@ -415,7 +421,22 @@ or action 11 is held, which clears +0x6BD), 3 Side (not a bike, arcade s16 +0x12
 (0, 2.5, 0)) both clear; ends when the 1 s segment hits past 0.5 s airborne, or on landing), 7 Reverse (bike, on the
 ground, gear 0, car +0x78 ≠ 0, > 10; ends below 0.01). Views 10–12 never end on their own; the end is FUN_005157A8(…,
 0, −1). While current, CAM_PAN 22 / 23 turn view 8's yaw by ∓2 / 60 (view 9's only while LOOKBACK is held).
-Unresolved: aero +0x14 / +0x20, FUN_002CED70, FUN_0031EE10, the missing-file path.
+Resolved 2026-12-13: FUN_002C31D8 = the owner's pack type (+0x4C → +8 → +0x3814) is 2 (a two-wheeler); FUN_002CED70 =
+the air suspension's +0x0C (usable); FUN_0031EE10(manager +0x38) = the transition camera is the manager's current
+camera (a transition running). Unresolved: aero +0x14 / +0x20 (bikes only).
+Precise ends (FUN_00517808's switch): Tuck ends unless aero +0x14 = +0x20 and C +0x10 = 0; Turn holds while |C +0x24|
+≥ 0.75, |C +0x20| ≤ 0.75, car +0x150 ≤ 0.5 and not tucked; Air holds until the segment centre → centre + v − (0, 1, 0)
+hits, then ends when the airtime is over 0.5 or ≤ 0; AirRide ends when the suspension is off (+0x0D) or CAM_UP is held,
+the latter also clearing its enable byte (+0x6BD), which the tail sets again whenever the suspension is off. The racing
+triggers take the first view whose condition holds even when the set-up then refuses it (no fall-through).
+**Ported 2026-12-13** (`cinematic.rs`, `Game::cinematic_update` / `cinematic_start` / `cinematic_end`): the load with
+the constructor's values, the records (FUN_00520920 / FUN_00520C10 / FUN_00520A20), the set-up (record copy, snap,
+MinSpeed / MaxSpeed, the mirroring, the k = 0 / 1 / 6 scaling, the Burnout TrackTo.z, the enable bytes), the racing
+triggers and ends for cars (Burnout, Hydraulics on a CAM_PAN press, AirRide, Side from the lean state V +0x12, Air
+with Rapier probes), the race-end views by `RaceClock` state (Finish at 5 / 6 with the racer finished, Results at 7
+with the relative yaw + π, Over with the CamRotRate orbit at 8 / 10 / 11), the mode-3 blend in over +0x80 and the end
+blend back, the LOOKBACK gate (views ≥ 8) and the CAM_UP gate (FUN_00517638 ignores CAM_UP while +0x4C is current or
+in a transition). Interims and gaps (Wheelie's V +0x10, the bike views, the probe mask, the free look) are GU-120.
 
 ## Wipeout camera (slot 16, player +0x40)
 

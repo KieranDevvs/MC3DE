@@ -984,6 +984,30 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-120 Cinematic camera and wreck camera reset interims (`cinematic.rs`, `Game::cinematic_update`,
+      `Game::wreck_camera_reset`, X-17; opened 2026-12-13): the views, their set-up FUN_005213A8 and the triggers
+      FUN_00517808 are ported (camera.md "Cinematic camera"), with these interim choices:
+      - Wheelie (1) reads the arcade controller's s16 +0x10, which no ported arcade code writes (vehicle-arcade.md §3),
+        so it is 0 and the view never starts; the bike views (Tuck, Nosie, Turn, Reverse) sit behind the two-wheeler
+        test FUN_002C31D8, false while bikes do not load (F-19), with the bike-only inputs (aero +0x14 / +0x20, the
+        controller's stick +0x20 / +0x24) passed as 0.
+      - Air (5)'s probes (collision vt+0x68 sphere, vt+0x60 segment) take the query object FUN_003A2F50 builds,
+        whose mask is not traced: the port tests every collider but the car's own body (Rapier), any overlap or
+        segment hit counting.
+      - Each start builds a fresh tracker from the cinematic tune, as the port's chase switches do (`next_camera`);
+        the game reuses its one object, so its approach rates (+0xBC / +0xC0) and smoothing velocities carry over.
+      - Results (11) takes the yaw of the camera's matrix relative to the car; when the cinematic camera has never
+        been the view the port uses the current camera's matrix (the game's object keeps its constructed one).
+      - Not modelled: the cut to player +0x20 in race states ≥ 9 (no writer traced; taken as none), the free look
+        and pause camera (player +0x60 / +0x64: FUN_00516C18 in Results, FUN_00516980, FUN_005169F0, the yaw copies
+        to it), the CAM_PAN yaw turns of the Hydraulics / AirRide views while current, the second time warper +0x2C8,
+        and the triggers while the pre-race camera is the view or blends out (the port's pre-race camera is not a
+        manager camera; FUN_0031EE10 holds them during the blend).
+      - Local players 2..4 have no cinematic camera (the game builds one per player); their wreck reset releases
+        LOOKBACK, cuts back to their camera and switches their camFX blocks off.
+      - The wreck reset FUN_005173C0 leaves out the player bytes +0x5C / +0x64 / +0x6C and +0x78 = 5.0 (unmapped),
+        the camera manager's vt+0x28 and the replay director's reset (player +0x44, K-05); FUN_001C6C08 (player
+        +0x90) is not mapped.
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
@@ -2704,7 +2728,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       replays K-05; FUN_005173C0 and its callees are traced, camera.md "Wreck camera reset": a cut back to the chosen
       camera, the lookback released, the camFX slots cleared, and the cinematic camera (+0x4C) reset; the cinematic
       camera (13 trick / finish views, `<car>_cinematic`), the wipeout camera (slot 16) and the camera director (+0x44,
-      K-05) are traced, camera.md; open: their port, then the reset's)
+      K-05) are traced, camera.md; 2026-12-13: the cinematic camera (`cinematic.rs`: the `<car>_cinematic` load,
+      constructor values for the 79 cars without the file, the 13 view records, the set-up FUN_005213A8, the triggers
+      and ends FUN_00517808 for cars, the race-end Finish / Results / Over views) and the wreck reset FUN_005173C0
+      (`Game::wreck_camera_reset`) are ported, interims GU-120; open: the wipeout camera (slot 16, not ported), the
+      camera director (+0x44, K-05) and FUN_001C6C08 (player +0x90))
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking (the parts are tracked as A-01 backend
       and 3D sound (done), A-02 / A-03 playback (done), A-04 engine sound (done), A-06 music (done), and A-05 effects,
       A-07 speech, A-08 mixing / ducking (open))

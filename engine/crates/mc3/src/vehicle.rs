@@ -34,6 +34,11 @@ pub struct Controls {
     pub ai: Option<crate::ai_driver::Output>,
     /// CAM_UP (action 11) press edge: the next camera (FUN_00517638).
     pub cam_up: bool,
+    /// CAM_UP held (FUN_0050B2A0(…, 11)): ends the cinematic AirRide view (FUN_00517808).
+    pub cam_up_held: bool,
+    /// A CAM_PAN_LEFT / CAM_PAN_RIGHT (actions 22 / 23) press edge (FUN_0050B3A8): starts the cinematic Hydraulics
+    /// view (FUN_00517808). The keyboard map binds neither; the PS2 pad maps do.
+    pub cam_pan: bool,
     /// LOOKBACK (action 10) held: the reverse camera / the POV looking back (FUN_00515900).
     pub lookback: bool,
     /// HORN (action 17) held: FUN_002D1A78 on the vehicle audio (controls.md §3, bit 0x40).
@@ -184,6 +189,19 @@ impl World {
         let ball = rapier3d::parry::shape::Ball::new(radius);
         let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: true, ..Default::default() };
         self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| hit.time_of_impact)
+    }
+
+    /// Whether a sphere overlaps anything but `skip` (the cinematic Air view's probe, collision vt+0x68).
+    pub fn sphere_hit(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> bool {
+        let filter = QueryFilter::default().exclude_rigid_body(skip);
+        let ball = rapier3d::parry::shape::Ball::new(radius);
+        self.physics.intersect_shape(Pose::from_translation(centre), &ball, filter).next().is_some()
+    }
+
+    /// Whether the segment `from` → `to` hits anything but `skip` (the cinematic Air view's probes, collision vt+0x60).
+    pub fn segment_hit(&self, from: Vec3, to: Vec3, skip: RigidBodyHandle) -> bool {
+        let filter = QueryFilter::default().exclude_rigid_body(skip);
+        self.physics.cast_ray(&Ray::new(from, to - from), 1.0, true, filter).is_some()
     }
 
     /// The deepest overlap of a sphere with the static world (the camera's sphere test, collision vt+0x68):

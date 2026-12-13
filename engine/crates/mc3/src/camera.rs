@@ -300,6 +300,10 @@ pub struct ChaseCamera {
     /// +0x1DC → +0x14: an extra yaw of the goal about the look-at (FUN_00592320, with ReverseOn 0 it is used as set);
     /// LOOKBACK gives the reverse camera a random one while airborne.
     pub manual_yaw: f32,
+    /// +0xD8: the far follow distance this step (SSDistMax · d), which FUN_005157A8 passes to the cinematic set-up.
+    pub far: f32,
+    /// The player's cinematic camera (player +0x4C) rather than one of slots 9..14.
+    pub cinematic: bool,
 }
 
 /// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
@@ -336,6 +340,8 @@ impl ChaseCamera {
             pov_frame: (-Vec3::Z, Vec3::Y),
             look_back: false,
             manual_yaw: 0.0,
+            far: 0.0,
+            cinematic: false,
         }
     }
 
@@ -510,6 +516,7 @@ impl ChaseCamera {
         // FOV offset +0x154 = 0 and distance scale +0x158 = 1 (base reset 0x591048; no other writers).
         self.fov = t.fov_min + (t.fov_max - t.fov_min) * k + car.slip_fov + car.nitro_fov;
         let (far, near) = (t.dist_max * d, t.dist_min * d);
+        self.far = far;
 
         // Hill pitch (FUN_00592158).
         if 0.0 < t.hill_lerp && t.hill_min < t.hill_max {

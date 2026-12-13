@@ -42,6 +42,7 @@ mod autocross;
 mod corridor;
 mod audio_mix;
 mod camera;
+mod cinematic;
 mod camfx;
 mod cutscene;
 mod markers;
@@ -1290,6 +1291,9 @@ struct Game {
     /// The car's reverse camera (`<vp>_reverse.camtrackcs`, slot 14) and, while LOOKBACK cuts to it, the chase
     /// camera it replaced (the game keeps its camera objects).
     reverse_tune: Option<ChaseTune>,
+    /// The player's cinematic camera (player +0x4C, `<vp>_cinematic.camtrackcs`; `cinematic.rs`): its set-up state.
+    /// While it is the view, `chase` is a camera built from its tune (`ChaseCamera::cinematic`).
+    cinematic: Option<cinematic::Cinematic>,
     /// Player +0x284: the look-back slow motion (`tune/vehicle/lookback.timewarper`, FUN_0051C100), started while
     /// looking back in a jump (FUN_00515C80) and stopped on landing or release.
     lookback_warp: Option<(ability::TimeWarper, ability::WarpTune)>,
@@ -1896,6 +1900,7 @@ impl Game {
             cinematic_cam: args.settings.cinematic_camera,
             hill_cam: [0.0; 4],
             cam_blend: None,
+            cinematic: None,
             blend_view: None,
             use_chase: false,
             car_model: None,
@@ -2568,6 +2573,14 @@ impl Game {
                 let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
                 let p = root.join("tune").join("camera").join(format!("{}_reverse.camtrackcs", sound::vp_name(car_path)));
                 Tune::load(&p).ok().map(|t| ChaseTune::from_tune(&t))
+            };
+            // The cinematic camera (FUN_00514668: `%s_cinematic`, player +0x4C); 15 cars ship the file, the others keep
+            // the constructor's values (FUN_00590FD0 reads nothing).
+            game.cinematic = {
+                let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+                let p = root.join("tune").join("camera").join(format!("{}_cinematic.camtrackcs", sound::vp_name(car_path)));
+                Some(cinematic::Cinematic::from_tune(Tune::load(&p).ok().as_ref()))
             };
             game.camfx = {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -4018,6 +4031,10 @@ impl Game {
     /// (0 = POV, 1..4 = chase1..4), blended over the new camera's BlendTime (FUN_0031F0D8). A camera whose tune
     /// file is missing is skipped.
     fn next_camera(&mut self) {
+        // FUN_00517638: no switch while the cinematic camera is the view or in a transition.
+        if self.cinematic_current() != 0 {
+            return;
+        }
         let (Some(world), Some(car), Some(chase)) = (&self.world, &self.car, &mut self.chase) else { return };
         let step = |i: usize| if i == 0 { 4 } else { (i - 1).min(4) };
         let mut index = self.cam_index;
@@ -4122,6 +4139,12 @@ impl Game {
     /// ±(22.5° + 45°·r) from two `rand()` draws. Player +0x50 = (options +0x288[player] − 1) < 2 (0x515094), and
     /// the options reset FUN_004BC790 sets +0x288 = 1, so it is on.
     fn look_back(&mut self, held: bool) {
+        // FUN_00515900 returns at once while the cinematic camera shows a view ≥ 8 (Hydraulics, AirRide, the race end).
+        if self.cinematic.as_ref().is_some_and(|c| 8 <= c.view) {
+            return;
+        }
+        // Released, the view cuts back to slot 9 + index, not to the cinematic camera it may have replaced.
+        let chosen = if held && self.chase.as_ref().is_some_and(|c| c.cinematic) { self.chosen_camera() } else { None };
         self.looking_back = held;
         let Some(chase) = &mut self.chase else { return };
         if chase.pov.is_some() {
@@ -4146,7 +4169,8 @@ impl Game {
             if let (Some(world), Some(car)) = (&self.world, &self.car) {
                 step_camera(&mut rev, car, world);
             }
-            self.saved_chase = Some(std::mem::replace(chase, rev));
+            let prev = std::mem::replace(chase, rev);
+            self.saved_chase = Some(chosen.unwrap_or(prev));
         } else if let Some(mut saved) = self.saved_chase.take() {
             // Released: FUN_0051C208(player +0x284) (one local player, no network session).
             if let Some((w, t)) = &mut self.lookback_warp {
@@ -4161,6 +4185,296 @@ impl Game {
         }
         self.cam_blend = None;
         self.prev_cam = None;
+    }
+
+    /// The camera of slot 9 + index (FUN_00517490's target: the POV or chase1..4), built from the car's tunes and
+    /// stepped once.
+    fn chosen_camera(&self) -> Option<ChaseCamera> {
+        let (world, car) = (self.world.as_ref()?, self.car.as_ref()?);
+        let mut cam = if self.cam_index == 0 {
+            self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
+        } else {
+            self.chase_tunes.get(self.cam_index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, car.heading(world)))
+        }?;
+        if let Some(c) = &self.chase {
+            cam.aspect = c.aspect;
+        }
+        step_camera(&mut cam, car, world);
+        Some(cam)
+    }
+
+    /// FUN_0031F308(manager, player +0x4C): 1 when the cinematic camera is the view, −1 inside a transition from or
+    /// to it, else 0.
+    fn cinematic_current(&self) -> i32 {
+        match (&self.chase, &self.cam_blend) {
+            (Some(c), None) if c.cinematic => 1,
+            (Some(c), Some((old, _, _))) if c.cinematic || old.cinematic => -1,
+            _ => 0,
+        }
+    }
+
+    fn cinematic_view(&self) -> i32 {
+        self.cinematic.as_ref().map_or(-1, |c| c.view)
+    }
+
+    /// FUN_005157A8(player, 1, k): unless the cinematic camera is the view or in a transition (views 11 / 12 go
+    /// ahead), FUN_005213A8 sets view k up (with the current camera's +0xD8 as the scale); then views 11 / 12 cut to
+    /// the camera (FUN_0031F088), the others zero its yaw (+0x1DC → +0x10..+0x1C) and blend to it over its BlendTime
+    /// (+0x80, mode 3). Either way the camera is activated (FUN_00521330: every enable byte set) and snaps (+0xD4).
+    fn cinematic_start(&mut self, k: i32) {
+        if self.cinematic_current() != 0 && k != cinematic::RESULTS && k != cinematic::OVER {
+            return;
+        }
+        let scale = self.chase.as_ref().map_or(0.0, |c| c.far);
+        let (Some(world), Some(car), Some(cine)) = (&self.world, &self.car, &mut self.cinematic) else { return };
+        let setup = match &car.sim {
+            Some(sim) => cinematic::SetupInput {
+                yaw_rate: world.physics.bodies[car.chassis].angvel().y,
+                steer: sim.inputs.steer,
+                free_wheel_z: sim.free.as_ref().and_then(|a| a.wheels.first()).and_then(|&i| sim.wheels.get(i)).map(|w| w.mount.z),
+            },
+            None => cinematic::SetupInput::default(),
+        };
+        if !cine.set_view(scale, k, &setup) {
+            return;
+        }
+        let cut = k == cinematic::RESULTS || k == cinematic::OVER;
+        if !cut {
+            cine.yaw = 0.0;
+        }
+        cine.activate();
+        let mut cam = ChaseCamera::new(cine.tune.clone(), 0.0);
+        cam.cinematic = true;
+        cam.manual_yaw = cine.yaw;
+        if let Some(c) = &self.chase {
+            cam.aspect = c.aspect;
+        }
+        step_camera(&mut cam, car, world);
+        let time = cam.tune.blend_time;
+        let old = self.chase.replace(cam);
+        self.cam_blend = if cut || time <= 0.0 { None } else { old.map(|o| (o, time, time)) };
+        self.prev_cam = None;
+        log::info!("camera: cinematic {}", cinematic::VIEW_NAMES[k as usize]);
+    }
+
+    /// FUN_005157A8(player, 0, −1): with the cinematic camera the view (the manager's current camera), blend back to
+    /// slot 9 + index over its BlendTime (+0x80, mode 3) and end its view (FUN_005213A8(1.0, +0x4C, −1)).
+    fn cinematic_end(&mut self) {
+        if self.cinematic_current() != 1 {
+            return;
+        }
+        let Some(next) = self.chosen_camera() else { return };
+        let old = self.chase.replace(next);
+        let time = old.as_ref().map_or(0.0, |o| o.tune.blend_time);
+        self.cam_blend = if 0.0 < time { old.map(|o| (o, time, time)) } else { None };
+        self.prev_cam = None;
+        if let Some(c) = &mut self.cinematic {
+            c.view = -1;
+        }
+        log::info!("camera: cinematic view ended");
+    }
+
+    /// FUN_00517490(−1, player, 4): a cut (mode 4) to the camera of slot 9 + index, activated (a snap).
+    fn cut_to_chosen(&mut self) {
+        if let Some(next) = self.chosen_camera() {
+            self.chase = Some(next);
+        }
+        self.cam_blend = None;
+        self.prev_cam = None;
+    }
+
+    /// What FUN_00517808 reads from the player's controller and car (`cinematic::TriggerInput`).
+    fn cinematic_input(&self, controls: &Controls) -> Option<cinematic::TriggerInput> {
+        let (world, car) = (self.world.as_ref()?, self.car.as_ref()?);
+        let sim = car.sim.as_ref()?;
+        let pose = car.pose(world);
+        let pos = pose.w_axis.truncate();
+        // The car matrix (car +4 → +0x18): its position +0x34 and the centre half its y row above it.
+        let centre = pos + pose.y_axis.truncate() * 0.5;
+        let v = world.physics.bodies[car.chassis].linvel();
+        let air_clear = 0.1 < sim.airtime
+            && !world.sphere_hit(pos, 2.0, car.chassis)
+            && !world.segment_hit(centre, centre + (v - Vec3::new(0.0, 2.5, 0.0)) * 2.0, car.chassis);
+        let air_end_hit = self.cinematic_view() == cinematic::AIR && world.segment_hit(centre, centre + v - Vec3::Y, car.chassis);
+        let arcade = car.arcade.as_ref();
+        Some(cinematic::TriggerInput {
+            bike: false,
+            speed: sim.speed,
+            tuck: false,
+            brake: sim.inputs.brake,
+            handbrake: sim.inputs.handbrake,
+            stick_y: 0.0,
+            stick_x: 0.0,
+            // V +0x10 is never written by the ported arcade code (GU-120).
+            v10: 0,
+            lean: arcade.map_or(0, |a| a.lean_state),
+            // W0 (car +0xD8) is wheel 0, W1 (+0xDC) wheel 2 (carsim/arcade.rs).
+            w0_down: sim.wheels.first().is_some_and(|w| w.on_ground),
+            w1_down: sim.wheels.get(2).is_some_and(|w| w.on_ground),
+            burnout: arcade.map_or(0.0, |a| a.burnout),
+            hydraulics: car.hydraulics.as_ref().map(|h| h.on),
+            air_ride: car.air_ride.as_ref().map(|a| (a.usable, a.on)),
+            pan_press: controls.cam_pan,
+            cam_up_press: controls.cam_up,
+            cam_up_held: controls.cam_up_held,
+            airtime: sim.airtime,
+            air_clear,
+            air_end_hit,
+            reverse_gear: sim.trans.gear == 0,
+            car_handbrake: sim.inputs.handbrake,
+        })
+    }
+
+    /// The cinematic camera's yaw relative to the car (FUN_00517808 before Results: Euler "zxy" index 1 of its matrix
+    /// +0x10 times the inverse of the target matrix +0x70). The camera's last matrix when it is not the view (GU-120).
+    fn cinematic_relative_yaw(&self) -> f32 {
+        let (Some(world), Some(car)) = (&self.world, &self.car) else { return 0.0 };
+        let live = match (&self.chase, &self.cam_blend) {
+            (Some(c), _) if c.cinematic => Some(c.frame().z),
+            (_, Some((old, _, _))) if old.cinematic => Some(old.frame().z),
+            _ => None,
+        };
+        let z = live.or(self.cinematic.as_ref().and_then(|c| c.last_z)).or(self.chase.as_ref().map(|c| c.frame().z)).unwrap_or(Vec3::Z);
+        let m = car.pose(world);
+        let (x, zc) = (m.x_axis.truncate().normalize_or_zero(), m.z_axis.truncate().normalize_or_zero());
+        z.dot(x).atan2(z.dot(zc))
+    }
+
+    /// FUN_00517808, once a frame at the end of the look-back handler FUN_00515C80: the race-end views by the race
+    /// state (DAT_00619DB8 +4) and, while racing, the cinematic triggers and the current view's end (`cinematic.rs`).
+    fn cinematic_update(&mut self, controls: &Controls, dt: f32) {
+        if self.cinematic.is_none() || self.car.is_none() {
+            return;
+        }
+        let (state, finished) = self.race.as_ref().map_or((-1, false), |(p, c)| (c.state as i32, p.racer.finished.is_some()));
+        // States 5 / 6 with the player's racer finished (race +0x98 + slot · 0xA4, its +0): both time warpers stopped
+        // (FUN_0051C208 on +0x284 / +0x2C8; the second is not ported), the view ended, LOOKBACK released and the POV
+        // replaced by chase2 (a cut).
+        if matches!(state, 5 | 6) && self.cinematic_view() < cinematic::FINISH && finished {
+            if let Some((w, t)) = &mut self.lookback_warp {
+                w.stop(t);
+            }
+            self.cinematic_end();
+            if self.looking_back {
+                self.look_back(false);
+            }
+            if self.cam_index == 0 {
+                self.cam_index = 2;
+                self.cut_to_chosen();
+            }
+        }
+        // (States ≥ 9 cut to player +0x20 when set; the port has none, GU-120.) With the reverse camera (+0x38) the
+        // view, nothing more (the wipeout camera +0x40 and +0x3C are not ported).
+        if self.looking_back && self.saved_chase.is_some() {
+            return;
+        }
+        let Some(input) = self.cinematic_input(controls) else { return };
+        let view = self.cinematic_view();
+        if matches!(state, 5 | 6) && view < cinematic::RESULTS {
+            if view != cinematic::FINISH && finished {
+                if self.cam_index == 0 {
+                    self.cam_index = 2;
+                    self.cut_to_chosen();
+                }
+                self.cinematic_start(cinematic::FINISH);
+            }
+        } else if matches!(state, 5..=7) && view <= cinematic::RESULTS {
+            // View 11 runs the free look FUN_00516C18 (the pause camera +0x60, not ported).
+            if view != cinematic::RESULTS {
+                let yaw = self.cinematic_relative_yaw();
+                self.cinematic_start(cinematic::RESULTS);
+                if let Some(c) = &mut self.cinematic {
+                    c.yaw = yaw + std::f32::consts::PI;
+                }
+            }
+        } else if matches!(state, 5..=8 | 10 | 11) {
+            // The orbit: yaw −= CamRotRate · step; then Over (the pause camera +0x64 is never on in the port).
+            let rate = self.camfx.as_ref().map_or(0.3, |f| f.rot_rate);
+            if let Some(c) = &mut self.cinematic {
+                c.yaw -= rate * dt;
+            }
+            if view != cinematic::OVER {
+                self.cinematic_start(cinematic::OVER);
+            }
+        } else if self.cinematic_current() == 0
+            && self.cinematic_cam
+            && self.cam_blend.is_none()
+            && self.pre_race_view.is_none()
+            && self.pre_race_blend.is_none()
+            && self.cam_index != 0
+        {
+            // Racing: player +0x50 (the cinematic option), no transition (FUN_0031EE10; the pre-race camera's view
+            // and blend count as the manager's), not the POV.
+            if let Some(k) = cinematic::race_trigger(&input) {
+                self.cinematic_start(k);
+            }
+        }
+        let (end, disable) = cinematic::view_end(self.cinematic_view(), &input);
+        if end {
+            self.cinematic_end();
+        }
+        if let Some(c) = &mut self.cinematic {
+            if disable {
+                c.enabled[cinematic::AIR_RIDE as usize] = false;
+            }
+            // The tail: AirRide's enable byte set again unless the air suspension is on.
+            if !input.air_ride.is_some_and(|(_, on)| on) {
+                c.enabled[cinematic::AIR_RIDE as usize] = true;
+            }
+            // The camera's +0x1DC → +0x14 is the cinematic object's own yaw.
+            let yaw = c.yaw;
+            let mut live = None;
+            for cam in self.chase.iter_mut().chain(self.cam_blend.iter_mut().map(|b| &mut b.0)) {
+                if cam.cinematic {
+                    cam.manual_yaw = yaw;
+                    live = Some(cam.frame().z);
+                }
+            }
+            if live.is_some() {
+                c.last_z = live;
+            }
+        }
+    }
+
+    /// FUN_005173C0 on player +0x6C, when the car is righted after a wreck (GU-64): the cinematic view ended
+    /// (FUN_005157A8(…, 0, −1)), LOOKBACK released (FUN_00515900(…, 0)), a cut back to slot 9 + index
+    /// (FUN_00517490(−1, …, 4)), the camFX's three effect blocks switched off (FUN_00518B58: each block's state
+    /// +0xA4 = 0) and the cinematic view reset (FUN_005213A8(1.0, +0x4C, −1)). Not ported: the replay director's
+    /// reset (FUN_005175F0 → FUN_0051BBF8, player +0x44, K-05), the camera manager's vt+0x28 and the player bytes
+    /// +0x5C / +0x64 / +0x6C / +0x78 (GU-120); the camera index it re-reads from the profile slot is the one in use.
+    fn wreck_camera_reset(&mut self) {
+        self.cinematic_end();
+        if self.looking_back {
+            self.look_back(false);
+        }
+        self.cut_to_chosen();
+        if let Some(fx) = &mut self.camfx {
+            for b in &mut fx.blocks {
+                b.state = 0;
+            }
+        }
+        if let Some(c) = &mut self.cinematic {
+            c.view = -1;
+        }
+    }
+
+    /// FUN_005173C0 for local player `slot` (1..3; they have no cinematic camera in the port): LOOKBACK released, a
+    /// cut back to their camera and their camFX blocks off.
+    fn local_wreck_camera_reset(&mut self, slot: usize) {
+        if self.local_looking.get(slot - 1).is_some_and(|l| l.0) {
+            self.local_look_back(slot, false);
+        }
+        if let Some(c) = self.local_chase.get_mut(slot - 1) {
+            c.activate();
+        }
+        if let Some(b) = self.local_blend.get_mut(slot - 1) {
+            *b = None;
+        }
+        if let Some(Some(fx)) = self.local_camfx.get_mut(slot - 1) {
+            for b in &mut fx.blocks {
+                b.state = 0;
+            }
+        }
     }
 
     /// The current city's `.reset` points.
@@ -6127,6 +6441,8 @@ impl Game {
             w.update(t, real_dt);
             self.time_scale = self.time_scale.min(w.scale);
         }
+        // The cinematic camera's views (FUN_00517808, the end of FUN_00515C80).
+        self.cinematic_update(&controls, dt);
         // Pad vibration (rumble.rs): once a frame after the physics steps, as the game's App_UpdateWorld runs it
         // (0x1A3900 FUN_0051A100, after the world step 0x1A38C8 → object manager FUN_00560D80 vt+0x18 FUN_002DA1C0 →
         // FUN_0059BE80's list +0x6C → vt+0x2C FUN_005A10F0; PCSX2 call stack, GU-71): the frame's events from the
@@ -6179,6 +6495,10 @@ impl Game {
         }
         for i in recovered {
             self.reset_holder(i);
+            // The local players' camera reset (FUN_005173C0).
+            if let Some(slot) = self.opponents.get(i - 1).and_then(|o| o.local) {
+                self.local_wreck_camera_reset(slot);
+            }
         }
         // Outside the wreck, the wipeout (mode 8) and the tip-over check; its recovery re-initialises the player's
         // look-back warper (FUN_0051C150) and resets the ability component (FUN_00510200) keeping its charges (+0xF4).
@@ -6214,6 +6534,8 @@ impl Game {
                 }
             }
             self.reset_holder(0);
+            // The player's camera reset (FUN_005173C0 on player +0x6C).
+            self.wreck_camera_reset();
             // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
             // ability component (+0xEC) reset (FUN_00510200).
             if let Some((w, _)) = &mut self.lookback_warp {
