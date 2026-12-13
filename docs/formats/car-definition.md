@@ -299,7 +299,11 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   FUN_002E5BC0 (samples animation frames, FUN_00457BE0 ×20: the rider's pose), FUN_002EA4C0 (spawns the rider
   ragdoll: a down ray, copies the bike matrix to a new body at +0x190, FUN_00444410, an orthonormalised frame) and
   FUN_002F4788 (render states, FUN_0052E…; draw code). None of them balances the bike. The vehicle-model side caller (0x2F81FC in FUN_002F7F80) only adds 0.0025 (bike) or 0.05 (car) to a draw value
-  at +0x108, nothing physical.
+  at +0x108, nothing physical. Completed 2026-12-13: every caller of FUN_002C31D8 is classified (0x1B9E04 /
+  0x1BBE38 / 0x2933EC / 0x293658 the HUD and map icons' bike / car kinds, 0x2E3C08 the carcfg wheel set-up (only cars
+  get FUN_002DFCD8's hull lowering), the rest front end, audio and AI), and so is every inline two-wheel test in
+  0x250000..0x320000 (a car +0x18 or M+0x3814 load compared with 2): 0x2DCB38 (FUN_002DC910: points the first ragdoll's
+  +0xFC direction), 0x2DDE20 (the start line, ported), 0x2F0310 (FUN_002EFD98: effects). None balances a bike.
 - Pack root objects (tags): +0x30 vehCamShake (0x7A1CA8), +0x34 / +0x38 the stock / max car-sim tunes (0x7A1BB8),
   +0x3C / +0x40 the stock / max arcade tunes (0x7A1AF0), +0x44 the driver tune (0x7A1C78), +0x48 (0x7A2590); bikes
   also have +0x4C (0x7A1CD8), all zero in the file (runtime state).
