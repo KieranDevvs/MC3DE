@@ -254,6 +254,29 @@ grant a car through FUN_0032EDE8 → FUN_0032EE98: `<name>.carcfg` on a default 
 full garage (30) pays the reward's value instead, else the next slot takes it and the record's spent money becomes
 the value. The car classes are `vehicle.lst`'s `Class` (`hud::vehicle_classes`, the name table 0x619A40).
 
+## Body parts (F-18, traced 2026-12-13)
+
+A car package holds every aftermarket part as its own node in the car model (`vroot_bmpf_bone_bumf11_…`,
+`vroot_hood_hd7_…`, `vroot_ss_bone_ss3_…`, `vroot_tail_lights_tl10_…`, plus the stock `*_stk_<car>` ones); no exe
+string names a part, so the choice is by index, not by name.
+
+- **Selection.** The car object keeps the selected index per slot from the `.carcfg` part record (FUN_002C6678
+  0x2C6A08..: record +0x20 → +0x1184 `FrontBumperIdx`, then +0x118C, +0x1194, +0x11E0, +0x11F0, +0x11F8, +0x1200,
+  +0x119C, +0x11A0, +0x11A8, +0x11E8, +0x12BC, 8 bytes apart in record order).
+- **Per-slot node tables.** The render object holds, per slot, a list of model node indices, one per part index
+  (24 slots of 4 bytes each): +0x2AFC front bumpers (count +0x3174), +0x2B5C rear bumpers (+0x3178), +0x2BBC
+  (+0x317C), +0x2C1C (+0x3180), +0x2C7C (+0x3184), +0x2CDC (+0x3188), +0x2DD4 (+0x318C), +0x2E34 taillights (+0x3190),
+  +0x2E94, +0x2F54 (+0x3198), +0x2FB4 (+0x31A0), +0x2FD4 (+0x31A4), +0x3034 (+0x31A8), +0x3094 (+0x31AC), +0x30F4
+  (+0x31B0). Entry −1 or 0: no part at that index. FUN_00302CC0 registers each list's node names (node record 0x44
+  bytes, name at +0xC, model +0xDC → +8) with the garage catalogue DAT_00619AD0 (FUN_004B60C8.. one per slot type),
+  plus the fixed names `normal_hood`, `carbon_hood`, `mscp_stk`, `normal_taillights`, `carbon_taillights`,
+  `chrome_taillights`.
+- **The draw mask.** FUN_00302478(render object, out, car) lists every node of the model (count model +0x328)
+  except the unselected parts: for part index i (0..23) and each slot, the slot's node at i is hidden unless i is
+  the car's selected index for that slot. The car draws only the listed nodes.
+- **Open:** who fills the per-slot tables (+0x2AFC.., the model load: likely from the node names' slot prefix and
+  number, or from the car definition) and the mapping of the remaining slot offsets to `.carcfg` keys.
+
 ## Not customisation
 
 `tune/audio/city/<city>.colors` (`ColorTable { NumColors n RGB r g b … }`) sits with `.walladata` /
