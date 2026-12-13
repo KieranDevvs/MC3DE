@@ -2102,7 +2102,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       under V-07 and V-08; 2026-12-13: the impact sparks (`fx_spark`, FUN_001D4ED0) traced: emit, update
       FUN_001D5878 and draw FUN_001D5B08, particles.md "Sparks"; their colour blends too; ported, `mc3::sparks`
       (simulation, streaked draw through `exhaust::billboards`, the struck traffic car's burst; tests); the
-      other spark call sites are the prop effects' (W-04, city.md); open: the smoke, glass, impact voice, part drops and the other contacts)
+      other spark call sites are the prop effects' (W-04, city.md); open: the window glass (its point pool's source, traffic.md), the
+      body bits, impact voice, part drops and the other contacts)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
       camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the

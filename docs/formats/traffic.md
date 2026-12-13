@@ -662,7 +662,12 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
     sparks (FUN_001D4ED0), then lowers +0x155 by 7.
   Ported: the bytes, the decay, the chunk burst and the sparks (particles.md "Sparks"); not the glass emitter. The traffic emitters (built at 0x22D2F4..0x22D3B4, FUN_001D9980 with 256 particles):
   DAT_00615830 `ambientTireSmoke`, DAT_00615834 `ambientWindowGlass` / `fx_ambient_glass`, DAT_00615838
-  `ambientBodyChunk` / `fx_ambient_body_chunk`. Then
+  `ambientBodyChunk` / `fx_ambient_body_chunk`. Open for the glass: where the model's (+0x144) point pool +0x2FC /
+  count +0x324 comes from. Each record (0x60) gives +0 · +4 (a size; the count factor) and a matrix at +0x10 (with
+  the car's +0x40 through FUN_0023E2B8, the emit matrix; the ptx velocity is the graph velocity + 1 up through it).
+  No code stores +0x2FC / +0x324 directly and the traffic model set-up FUN_0021F98C (bones `whl_l%d`, `drop_shadow`,
+  `glow_*%d`, `ambientBodyColor*`) does not build it; the only wide stores at that offset are the block copies at
+  0x1DDF7C / 0x1DE214 (an object copy, not yet read). Then
   FUN_001D4628 (−100000, the pair, …). A car at +0x157 ≥ 0x7F no longer drives (FUN_0022E8F0) nor rejoins the graph
   (FUN_0022A278); one rejoining with any damage does so at speed 0 (FUN_0022A338).
 - **Lamps.** The physical tick keeps a lane change's indicator bit (+0x158 2 / 3 → +0x152 bit 1 / 2), toggles bit 0
