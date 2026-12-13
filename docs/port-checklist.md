@@ -1040,8 +1040,19 @@ values below are interim placeholders that keep the engine runnable; each must b
         stimulus): a fired stimulus (+0x20) while the reaction state is 5 sets the wanted state +0x17C = the stimulus's
         +0x24 and runs FUN_00461260 (kinds 0..2), FUN_004615A0 (3) or FUN_00461630 (4, with dt); then a cleared stimulus
         (+0x29, perception back to 1) calls FUN_00461CA0(+0x168) and sets +0xC4 = 8 (from 3, DAT_006194A0 −1, not below
-        0). Next: FUN_00461260, FUN_004615A0, FUN_00461630, FUN_00461CA0, FUN_00461BC0, FUN_004637B0, FUN_00467A80,
-        FUN_00467F20. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        0). Per kind (traced): FUN_00461CA0 sets the done flag +0x10. Kind 4 (FUN_00461630):
+        +0x154 bit 1 set (the walker skipped), the facing to the stimulus's +0x08 (FUN_00467A28, no snap flag), slots
+        (clip, 4) from state 1 (FUN_00461A30). Kind 3 (FUN_004615A0): with +0x191 and the walker's +0x44 bit 0, +0x192 = 1
+        and slots (1, 1) with flag 1; else the facing to +0x08 and slots (clip, 0x18). Kinds 0..2 (FUN_00461260), unless
+        the clip is already playing: a sound (FUN_001A4660(DAT_0061443C, 0x24, FUN_004B7248(), 0, female = type +0x48 =
+        1)); FUN_00460168 (a point-list escape through the behaviour, FUN_00467138 / FUN_004601E8) may take over; else
+        FUN_0045FED0 ray-tests (FUN_0045EF30, 0.1, DAT_006194BC / C0) from 1.5 m up along the escape and then its
+        reverse for the clip's +4 length + 5 m: both blocked → FUN_00460118 (slots 11 / 12 / 12 via FUN_004619A0 at the
+        point) and stop; otherwise the escape normalised, and by the clip's +10 flag either the facing to it (+0x18C =
+        0) or +0x18C = 1, +0x180 = the escape, the facing to the stimulus's +0x14 and, without its +0x28 side flag, the
+        next clip (+1); then +0x18D = 1 (the ground ray on) and slots (clip, 0x18) with flag 2. Next: FUN_004617E0 (the
+        slot write), FUN_004619A0, FUN_00460168's path, FUN_0045EF30, FUN_00461BC0, FUN_004637B0, FUN_00467A80,
+        FUN_00467F20, the +0x18C / +0x180 use (the dive's motion), the sound id 0x24's bank. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
