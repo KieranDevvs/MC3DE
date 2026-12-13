@@ -1023,8 +1023,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         distance (in query order, not sorted). Type 4 (a vt+0x0C returning 4, FUN_005C2B98) is the prop instances'
         collision sub-object (city.md "Collision callbacks": vtables 0x62CAE8 / 0x62C9D8 / 0x62C6A8 / 0x62C8C8 /
         0x62C7B8 and the other prop classes' 0x62C300 / 0x62C438 / 0x62C570 / 0x62D5A0 / 0x62D6B0 / 0x62D7C0 /
-        0x62DD48), so the table holds the props within 80 m of player 0. Open: the box at (+4) +0xC +0x08..+0x1C
-        (likely the prop's physics bound) and the engine's prop list to feed it; then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        0x62DD48), so the table holds the props within 80 m of player 0. The box at (+4) +0xC is an AABB (min x / y / z
+        +0x08..+0x10, max +0x14..+0x1C; FUN_00468D60 / FUN_00468808 use max(x extent, z extent), the full extent, as
+        the size). Open: which AABB that is (world or local, the bound's or the instance's) against the engine's
+        `props` bodies (props.rs, `<variant>_props_physics.json`); then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
