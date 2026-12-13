@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 316 / 385 items checked (82%)**
+**Progress: 316 / 386 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,26 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset and the
+      R* logo's scatter are ported as particles.md "Car exhaust effect" / "Sparks" trace them, with these interims:
+      - The nitro's calls on the effect (FUN_002DA940 / FUN_002DA8B8 / FUN_002DA900) are made only when the owner's
+        render object +0x9C is set; that field is not identified, so the port makes them for every car with an effect.
+      - The effect's engine-smoke byte +0x94 is not written by the constructor FUN_002ECDE8 (the allocator
+        FUN_003B1480's fill is not traced): the port starts with 0 (`engine_smk_0`) until the first reset.
+      - The game's backfire (+0x30), engine fire / smoke / sparks (+0x1C / +0x20 / +0x24) and +0x28 emitters are the
+        car-effects library's shared instances (FUN_002ECDE8 copies the library's +0x58 / +0x4C / +0x50 / +0x54 /
+        +0x48), so one car's reset FUN_002ED0B8 frees every car's particles in them; the port gives each car its own,
+        and a reset frees only that car's.
+      - The owner reset's wheel surface particles (owner +0x40 vt+0x18 FUN_001F5E10, `WheelFx::reset`) have no
+        caller: the port builds that system for the player only (the hookman cars' owners, built by the same set-up
+        builders, have one in the game), and no ported path runs the player's owner reset.
+      - The R* logo's scatter starts at the logo body's position when it activates (the prop's matrix translation,
+        vt+0x24 → +0x24, in the game).
+      - The particle library's frame flag uses k = 2: the ×3 for player 0's Zone-class car needs its first word's
+        +0x28 bit 0x1000, which is not identified.
+      - The traffic tyre smoke takes the car's matrix (+0x40..) as the body's pose and FUN_004DB650 as the body's
+        point velocity (linvel + ω × (p − com)); FUN_0055F3D8, which the set-up runs on the smoke's and the glass's
+        params, is not traced.
 - [ ] GU-131 Drop-shadow interims (R-17; opened 2026-12-13): the traffic cars' drop shadow is ported as shadows.md
       "Traffic drop shadow" traces it (`traffic::ShadowProbe`, `drop_shadow_matrix`, `CityTraffic::drop_shadows`), and
       the player cars' and bikes' drop shadow is traced (shadows.md "Car drop shadow") but not drawn, with these interims:
@@ -3577,19 +3597,27 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `CityTraffic::drop_shadows`; `ambient_shadow` with the black `vp_shadow_ambient`). The `.em` hulls stay undrawn
       (no code draws them); no pedestrian or prop has a drop shadow (no other model names a shadow template; the
       trains' `train_shadow` is part of their port))
-- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (from GU-106: the lost hookman car's
-      owner reset runs its render object's vt+0x0C FUN_002F7530 (+0x30C / +0x310 / +0x124 / +0x128 and +0x1AC..+0x1BC
-      zeroed, the skid object +0x29C FUN_0030EF50, the trail +0x284 FUN_00566EB8, FUN_002FA600, the effects +0x214
-      FUN_002ED0B8) and the wheel surface particles' vt+0x18 FUN_001F5E10 (owner +0x40); the lost follower's
-      FUN_003E7B08 calls FUN_002ED800 on the player's car's particle object (car +8 → +0x214), which clears the nitro
-      emitter's +0x92 (set by FUN_002ED7D0), to port with the nitro flames; from GU-80: a traffic car's
-      contact body bits DAT_00615838 (`ambientBodyChunk`) in its body colour, its window glass FUN_00229018 → emitter
-      DAT_00615834 (`ambientWindowGlass`) and the strike burst's sparks FUN_001D4ED0 (ported, `mc3::sparks`), traffic.md "Contact callback") (started: the body chunks thrown by traffic hits are ported, particles.md "Body chunks", `chunks.rs`; the car exhaust effect is traced, particles.md
-      "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
-      exported from the bone tags, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) are
-      ported and drawn on the city's shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at the
-      `engine_smk_0` bone is ported, particles.md "Damaged-engine smoke") (from GU-105: the R* logo's collection
-      effect FUN_001D5410 from FUN_00397D58)
+- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the body chunks thrown
+      by traffic hits, `chunks.rs`; the car exhaust effect's smoke, backfire-flame, nitro and nitro-puff emitters at
+      the exhaust outlets, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) on the city's
+      shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at `engine_smk_0/1`; the sparks, `mc3::sparks`;
+      the traffic window glass (FUN_00229018 → DAT_00615834 `ambientWindowGlass`, `GlassBurst`) and contact body
+      bits (DAT_00615838 `ambientBodyChunk`), traffic.md "Contact callback". 2026-12-13: the nitro flames' flags as
+      the game sets them (FUN_002DA940 → FUN_002ED7D0, the burn's end FUN_002DA8B8 → FUN_002ED800 + FUN_002ED7F0,
+      FUN_002DA900 alone every frame out of free driving with the slipstream turbo's FUN_002E12D8, the reset
+      FUN_002DA428 leaving the effect alone, FUN_003E7B08's FUN_002ED800 on the player's car; `Nitro::fx`,
+      `ExhaustFx::apply`) and the nitro's full throttle (0x2DE08C); the effect's reset FUN_002ED0B8 (from the render
+      object's reset FUN_002F7530, run for the lost hookman car; `ExhaustFx::reset`, with the engine-smoke bone's LCG
+      draw +0x94); the wheel surface particles' reset FUN_001F5E10 (`WheelFx::reset`, no caller yet); the R* logo's
+      scatter FUN_001D5410 from FUN_00397D58 (`Sparks::scatter`, 500 sparks; particles.md "Sparks"); the particle
+      library's frame flag (FUN_001D97E0, `particles::LibraryFlag`), which now gates the wheel surface particles'
+      triggers (every 2nd frame, as the owner update runs them); the traffic tyre smoke (DAT_00615830
+      `ambientTireSmoke`, the physical tick 0x227538..0x2276C4, `TrafficBodies::tyre_smoke`); interims GU-132).
+      Left: the other FUN_001D5410 callers (the car
+      damage contact 0x2D3788 / 0x2D3B28, the Shield 0x2F4060 / 0x2F5724, 0x2F17EC, the explosions 0x1C1AAC /
+      0x1C1C1C, 0x1D4B94 / 0x1D4E68, the props' fragments 0x389310) and FUN_001D4ED0's other call sites; the
+      effect's water and wet-road parts (FUN_002EE8B8 the wakes, FUN_002EF7C0 the wheel splashes, FUN_002EEED0 the
+      spray, particles.md "Water"), the engine fire / sparks / light (FUN_002EFD98's wreck branch) and FUN_002F0880.
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")

@@ -149,7 +149,7 @@ impl Slipstream {
     }
 
     /// FUN_002E12D8: everything off.
-    fn stop(&mut self) {
+    pub fn stop(&mut self) {
         self.hold = 0.0;
         self.firing = false;
         self.charge = 0.0;

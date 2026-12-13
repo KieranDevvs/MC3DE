@@ -158,6 +158,27 @@ fn spread(rand: &mut GameRand, v: f32) -> f32 {
     rand.next() as f32 * (1.0 / 32768.0) * (v - -v) + -v
 }
 
+/// The particle library's frame flag (DAT_00614704 byte +0, FUN_001D97E0 once a game step): set when the step counter
+/// DAT_00614708 is a multiple of k = (60 when 1 / step > 45, else 30) / 30 = 2 at the game's 60 Hz. (Offline, with
+/// player 0's car of a Zone class and an unidentified flag 0x1000 set, k is 3 times that; GU-132 leaves it at 2.)
+/// It gates the wheel surface particles' triggers, the traffic tyre smoke and the effect's wet-road parts.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LibraryFlag {
+    /// DAT_00614708.
+    pub counter: u32,
+    pub set: bool,
+}
+
+impl LibraryFlag {
+    pub const K: u32 = 2;
+
+    /// FUN_001D97E0's flag part, one game step.
+    pub fn step(&mut self) {
+        self.counter = self.counter.wrapping_add(1);
+        self.set = self.counter % Self::K == 0;
+    }
+}
+
 #[derive(Clone)]
 pub struct Emitter {
     pub ptx: Ptx,
@@ -754,6 +775,17 @@ impl PaperSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FUN_001D97E0 at 60 Hz: every second step.
+    #[test]
+    fn the_library_flag_is_set_every_second_step() {
+        let mut f = LibraryFlag::default();
+        let seq: Vec<bool> = (0..4).map(|_| {
+            f.step();
+            f.set
+        }).collect();
+        assert_eq!(seq, vec![false, true, false, true]);
+    }
 
     #[test]
     fn a_rotated_spawn_turns_the_spread_and_velocity_then_restores_them() {

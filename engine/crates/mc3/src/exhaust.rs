@@ -30,16 +30,24 @@ pub struct Outlet {
 #[derive(Clone)]
 pub struct EngineSmoke {
     pub emitter: Emitter,
-    /// The bone position in car space (model table +0x3154; effect byte +0x94 picks entry 0 / 1, taken as 0).
-    pub position: Vec3,
+    /// The bone positions in car space (model table +0x3154 / +0x3158: `engine_smk_0` / `engine_smk_1`).
+    pub positions: [Vec3; 2],
+    /// Effect byte +0x94: non-zero picks +0x3158 (0x2F0484). The constructor FUN_002ECDE8 does not write it (GU-132:
+    /// taken as 0 until the first reset); the reset FUN_002ED0B8 sets it from one draw of the game's LCG.
+    pub second: bool,
     /// Effect +0x6C (starts at 3.0) and the spawn carry +0x64.
     pub timer: f32,
     pub carry: f32,
 }
 
 impl EngineSmoke {
-    pub fn new(ptx: Ptx, position: Vec3) -> EngineSmoke {
-        EngineSmoke { emitter: Emitter::new(ptx, 512), position, timer: 3.0, carry: 0.0 }
+    pub fn new(ptx: Ptx, positions: [Vec3; 2]) -> EngineSmoke {
+        EngineSmoke { emitter: Emitter::new(ptx, 512), positions, second: false, timer: 3.0, carry: 0.0 }
+    }
+
+    /// The bone the smoke spawns at (FUN_002EFD98 at 0x2F0484: +0x94 ≠ 0 → +0x3158, else +0x3154).
+    pub fn position(&self) -> Vec3 {
+        self.positions[self.second as usize]
     }
 
     /// One frame. `damage`: damage object +0x24 / MaxDamage; `speed`: car +0xB0.
@@ -72,7 +80,7 @@ impl EngineSmoke {
                 self.emitter.ptx.life = life * (5.0 - f);
             }
             self.emitter.ptx.velocity = vel + body_velocity;
-            let p = car.transform_point3(self.position);
+            let p = car.transform_point3(self.position());
             for i in 0..n {
                 self.emitter.position = p - step * (i as f32 / n as f32);
                 self.emitter.spawn(1, rand);
@@ -109,6 +117,38 @@ pub struct ExhaustFx {
 }
 
 impl ExhaustFx {
+    /// The nitro's calls on the effect since its last frame (`carsim::nitro::NitroFx`): FUN_002ED7D0 / FUN_002ED800
+    /// write +0x92, FUN_002ED7D0 / FUN_002ED7F0 set +0x91.
+    pub fn apply(&mut self, fx: crate::carsim::nitro::NitroFx) {
+        if let Some(f) = fx.firing {
+            self.firing = f;
+        }
+        if fx.edge {
+            self.edge = true;
+        }
+    }
+
+    /// FUN_002ED0B8, the effect's reset (the car render object's reset FUN_002F7530, its vt+0x0C): every emitter
+    /// instance's vt+0x14 (FUN_001F4F88: all live particles freed; the spawn carry +0x18 kept), one draw of the game's
+    /// LCG for the engine-smoke bone (+0x94 = the draw's bit 0 clear), and +0x96 / +0x93 / +0x92 / +0x91 / +0x90 /
+    /// +0x97 cleared with the nitro intensity +0x88, the puff +0x8C, the lift-off meter +0x7C and the flame timer
+    /// +0x78. The smoke carry +0x74 and the engine smoke's timer +0x6C and carry +0x64 are left.
+    pub fn reset(&mut self, rand: &mut GameRand) {
+        for e in [&mut self.smoke, &mut self.flames, &mut self.nitro, &mut self.puff] {
+            e.particles.clear();
+        }
+        let r = rand.next();
+        if let Some(e) = &mut self.engine_smoke {
+            e.emitter.particles.clear();
+            e.second = r & 1 == 0;
+        }
+        self.firing = false;
+        self.edge = false;
+        self.intensity = 0.0;
+        self.puff_amount = 0.0;
+        self.trigger = Default::default();
+    }
+
     /// The nitrous colour written into the nitro emitter's `ColorBirth` (+0xB0..+0xB8) before its spawns.
     pub fn set_nitro_color(&mut self, rgb: [f32; 3]) {
         let c = &mut self.nitro.ptx.color_birth;
@@ -331,13 +371,26 @@ mod tests {
         assert!(fx.fired && fx.trigger.meter == 0.0);
         (fx.torque_ratio, fx.flame_chance) = (0.0, 0.0);
         // Nitro: ⌊5·(1/60)·30⌋ = 2 per outlet, and a puff of 15 per outlet on the edge.
-        fx.firing = true;
-        fx.edge = true;
+        fx.apply(crate::carsim::nitro::NitroFx { firing: Some(true), edge: true });
         fx.update(Mat4::IDENTITY, Vec3::ZERO, 1.0 / 60.0, &mut rand);
         assert_eq!(fx.nitro.particles.len(), 4);
         // (Particles whose random life is very short are freed in the same update.)
         assert!((20..=30).contains(&fx.puff.particles.len()), "{}", fx.puff.particles.len());
         // The outlet turned π about y sends the tune's −z velocity backwards (+z).
         assert!(fx.nitro.particles.iter().all(|q| q.velocity.z > 0.0));
+        // FUN_002ED0B8: everything freed and the flags cleared; the smoke carry stays; one LCG draw picks the
+        // engine-smoke bone (bit 0 clear → +0x3158).
+        fx.engine_smoke = Some(EngineSmoke::new(fx.smoke.ptx.clone(), [Vec3::X, Vec3::Y]));
+        fx.smoke_carry = 0.5;
+        let mut probe = GameRand::new(7);
+        let draw = probe.next();
+        let mut seeded = GameRand::new(7);
+        fx.reset(&mut seeded);
+        assert!(fx.smoke.particles.is_empty() && fx.flames.particles.is_empty() && fx.nitro.particles.is_empty() && fx.puff.particles.is_empty());
+        assert!(!fx.firing && !fx.edge && fx.intensity == 0.0 && fx.puff_amount == 0.0 && fx.trigger.meter == 0.0 && fx.trigger.flame == 0.0);
+        assert_eq!(fx.smoke_carry, 0.5);
+        let e = fx.engine_smoke.as_ref().unwrap();
+        assert_eq!(e.second, draw & 1 == 0);
+        assert_eq!(e.position(), if draw & 1 == 0 { Vec3::Y } else { Vec3::X });
     }
 }

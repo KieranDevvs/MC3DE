@@ -1,5 +1,5 @@
 //! Impact sparks (docs/formats/particles.md "Sparks"): the `fx_spark` ring of 512 records DAT_00694E58, emitted by
-//! FUN_001D4ED0, stepped by FUN_001D5878 and drawn by FUN_001D5B08 (streaked sprites with one local player)
+//! FUN_001D4ED0 and FUN_001D5410 (the scatter, e.g. the R* logo's), stepped by FUN_001D5878 and drawn by FUN_001D5B08 (streaked sprites with one local player)
 //! through sprite program 4 (`exhaust::billboards`), see [`Sparks::sprites`].
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
@@ -42,11 +42,13 @@ pub struct Sparks {
     pub ring: Vec<Spark>,
     /// DAT_006146A8: the next slot.
     pub next: usize,
+    /// DAT_00614698: set by the update, cleared by the draw; FUN_001D5410 emits nothing while it is set.
+    pub updated: bool,
 }
 
 impl Default for Sparks {
     fn default() -> Self {
-        Sparks { ring: vec![Spark { age: 1.0, life: 1.0, ..Default::default() }; RING], next: 0 }
+        Sparks { ring: vec![Spark { age: 1.0, life: 1.0, ..Default::default() }; RING], next: 0, updated: false }
     }
 }
 
@@ -79,10 +81,40 @@ impl Sparks {
         }
     }
 
+    /// FUN_001D5410(life, floor, size, count, from, velocity, spread, colour A, colour B), skipped while the last
+    /// update has not been drawn (DAT_00614698): record k (f = k / count) at from + velocity · f · `step`, moving at
+    /// velocity + (2r − 1) · spread per axis (three LCG draws, x, y, z), the screen cache left as it was (the record's
+    /// +0 = 1 makes the next draw cache it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn scatter(&mut self, rng: &mut GameRand, life: f32, floor: f32, size: f32, count: usize, from: Vec3, velocity: Vec3, spread: Vec3, a: [f32; 4], b: [f32; 4], step: f32) {
+        if self.updated {
+            return;
+        }
+        for k in 0..count {
+            let f = k as f32 / count as f32;
+            let r = [unit(rng) - 0.5, unit(rng) - 0.5, unit(rng) - 0.5];
+            let s = &mut self.ring[self.next];
+            *s = Spark {
+                fresh: true,
+                screen: s.screen,
+                age: 0.0,
+                life,
+                floor,
+                position: from + velocity * f * step,
+                velocity: velocity + Vec3::new(2.0 * r[0], 2.0 * r[1], 2.0 * r[2]) * spread,
+                size,
+                colour_a: pack(a),
+                colour_b: pack(b),
+            };
+            self.next = (self.next + 1) % RING;
+        }
+    }
+
     /// FUN_001D5878: every record ages; the living fall, damp 3 %, move and bounce on their floor. Returns the
     /// draw list (indices). `dt` is DAT_00618E20 (the bounce's 30 · dt), `step` as for [`Self::emit`].
     pub fn update(&mut self, rng: &mut GameRand, dt: f32, step: f32) -> Vec<usize> {
         let mut list = Vec::new();
+        self.updated = true;
         for (i, s) in self.ring.iter_mut().enumerate() {
             s.age += step;
             if s.age >= s.life {
@@ -111,6 +143,7 @@ impl Sparks {
     /// 0.5) up to w = 1) as the alpha's scale, radii (size / 2 + size · L, size / 2). Otherwise a square of radius
     /// size, unrotated. The colours are the blends by age / life, bytes / 255 (the sprite program's colour).
     pub fn sprites(&mut self, list: &[usize], view_proj: Mat4, streaks: bool) -> Vec<Sprite> {
+        self.updated = false;
         let mut out = Vec::with_capacity(list.len());
         for &i in list {
             let s = &mut self.ring[i];
@@ -210,6 +243,24 @@ mod tests {
         // Split-screen: squares of the full size.
         s.ring[0].position.z = -10.0;
         assert_eq!(s.sprites(&[0], vp, false)[0].radius, Vec2::splat(0.1));
+    }
+
+    /// FUN_001D5410: spread along one step of the velocity, dropped between the update and the draw.
+    #[test]
+    fn scatter_spreads_along_one_step_until_the_update() {
+        let (mut s, mut rng) = (Sparks::default(), GameRand::new(3));
+        let step = 1.0 / 60.0;
+        s.scatter(&mut rng, 2.0, 1.0, 0.25, 4, Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, [0.8, 0.8, 1.0, 1.0], [0.8, 0.5, 0.5, 0.0], step);
+        assert_eq!(s.next, 4);
+        assert!((s.ring[2].position.y - (1.0 + 5.0 * 0.5 * step)).abs() < 1e-6);
+        assert_eq!(s.ring[3].velocity, Vec3::new(0.0, 5.0, 0.0));
+        assert_eq!((s.ring[0].colour_a, s.ring[0].colour_b), (0xFFFF_CCCC, 0x007F_7FCC));
+        let list = s.update(&mut rng, step, step);
+        s.scatter(&mut rng, 2.0, 1.0, 0.25, 4, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, [1.0; 4], [1.0; 4], step);
+        assert_eq!(s.next, 4, "after the update, before the draw: nothing");
+        s.sprites(&list, Mat4::IDENTITY, false);
+        s.scatter(&mut rng, 2.0, 1.0, 0.25, 4, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, [1.0; 4], [1.0; 4], step);
+        assert_eq!(s.next, 8);
     }
 
     #[test]

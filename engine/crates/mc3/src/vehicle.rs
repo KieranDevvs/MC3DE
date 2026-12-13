@@ -1084,12 +1084,29 @@ impl Car {
         for w in &mut sim.wheels {
             w.grip_scale = k;
         }
+        // Out of free driving (car vt+0x34 false), after the mode's inputs (0x2DE048..0x2DE06C): the nitro's
+        // FUN_002DA900 (firing off, the exhaust flame's +0x92 cleared) and the slipstream turbo's FUN_002E12D8, every
+        // frame.
+        if !self.free() {
+            if let Some(n) = &mut self.nitro {
+                n.halt();
+            }
+            if let Some(s) = &mut self.slipstream {
+                s.stop();
+            }
+        }
         // In a mode other than the start line (car vt+0x34 false, +0x15C bit 0 clear): +0x150 = +0x14E = +0x14F = 0.
         if self.start_line.is_none() && !self.free() {
             if let Some(a) = &mut self.arcade {
                 a.burnout = 0.0;
             }
             self.burn_state = 0;
+        }
+        // 0x2DE08C..0x2DE0A4: while the nitro fires (+0x180 → +0x20), throttle +0x70 = 1.
+        if let Some(sim) = self.sim.as_mut()
+            && self.nitro.as_ref().is_some_and(|n| n.active)
+        {
+            sim.inputs.throttle = 1.0;
         }
         let free = self.free();
         let race_clock = self.start_line;

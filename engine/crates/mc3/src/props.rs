@@ -605,8 +605,9 @@ pub struct Props {
     hidden: std::collections::HashSet<usize>,
     /// The instance transforms need uploading (parts hidden, a prop broke).
     dirty: bool,
-    /// The R* logo bits collected since the caller last took them (`take_logos`).
-    logos: Vec<u32>,
+    /// The R* logo bits collected since the caller last took them (`take_logos`), with the logo's position (its
+    /// matrix's translation, vt+0x24 → +0x24).
+    logos: Vec<(u32, Vec3)>,
 }
 
 /// A tooling matrix (row vectors, row-major) as a glam matrix.
@@ -951,10 +952,10 @@ impl Props {
             // An R* logo's vt+0x74 FUN_00397EC8 collects it before the base activation FUN_00388FB0, on every
             // activation: a logo its sleep object put back (state 2) and hit again plays the effect, the sound and the
             // splash again, while FUN_004C9468 leaves a set bit (and its statistics) alone (`KnowledgeBase::collect`).
-            if let Some(bit) = b.logo {
-                self.logos.push(bit);
-            }
             let p = body.translation();
+            if let Some(bit) = b.logo {
+                self.logos.push((bit, p));
+            }
             if b.near_check && !players.iter().any(|q| (q.x - p.x).powi(2) + (q.z - p.z).powi(2) < ACTIVATION_RANGE2) {
                 log::debug!("prop {:?} disabled: no player within 150 m", b.handle);
                 world.physics.remove_body(b.handle);
@@ -1008,8 +1009,8 @@ impl Props {
         }
     }
 
-    /// The R* logo bits collected since the last call.
-    pub fn take_logos(&mut self) -> Vec<u32> {
+    /// The R* logo bits collected since the last call, with their positions.
+    pub fn take_logos(&mut self) -> Vec<(u32, Vec3)> {
         std::mem::take(&mut self.logos)
     }
 
@@ -1310,7 +1311,10 @@ mod tests {
             activated |= props.activate(&mut world, &[Vec3::ZERO]);
         }
         assert!(activated, "the post-solve hand-back skips class 13, so +0x92 does not hold it");
-        assert_eq!(props.take_logos(), vec![7]);
+        let taken = props.take_logos();
+        assert_eq!(taken.iter().map(|l| l.0).collect::<Vec<_>>(), vec![7]);
+        // Collected where the body was when it activated (near its placement at x = 10).
+        assert!((taken[0].1.x - 10.0).abs() < 2.0, "{:?}", taken[0].1);
         // Put back by its sleep object (fixed where it stopped) and hit again.
         let h = props.bodies[0].handle;
         let at = world.physics.bodies[h].translation();
@@ -1324,7 +1328,7 @@ mod tests {
             world.physics.step();
             props.activate(&mut world, &[Vec3::ZERO]);
         }
-        assert_eq!(props.take_logos(), vec![7], "a logo put back and hit again runs its collection again");
+        assert_eq!(props.take_logos().iter().map(|l| l.0).collect::<Vec<_>>(), vec![7], "a logo put back and hit again runs its collection again");
     }
 
     #[test]
@@ -1346,7 +1350,7 @@ mod tests {
             }
             assert!(activated);
             let b = &props.bodies[0];
-            (b.broken, world.physics.bodies.get(b.handle).is_some(), props.take_sounds().len(), props.take_logos())
+            (b.broken, world.physics.bodies.get(b.handle).is_some(), props.take_sounds().len(), props.take_logos().into_iter().map(|l| l.0).collect::<Vec<_>>())
         };
         // A player 140 m away (x / z): the prop activates, with its sound.
         assert_eq!(run(false, None, Vec3::new(150.0, 0.0, 0.0)), (false, true, 1, vec![]));

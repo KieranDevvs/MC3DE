@@ -84,6 +84,21 @@ pub fn wheel_point(frame: &Frame, wheel: [f32; 3]) -> Vec3 {
     frame.right * wheel[0] + frame.back * wheel[2] + frame.origin
 }
 
+/// The tyre smoke's points and system velocities (`TrafficBodies::tyre_smoke`): the first four wheels with the skid
+/// flag, at the model wheel position (all three axes) through the car's frame, 0.3 × the body's velocity there.
+pub fn tyre_smoke(frame: &Frame, com: Vec3, linvel: Vec3, angvel: Vec3, wheels: &[Wheel], positions: &[[f32; 3]]) -> Vec<(Vec3, Vec3)> {
+    wheels
+        .iter()
+        .zip(positions)
+        .take(4)
+        .filter(|(w, _)| w.skid)
+        .map(|(_, p)| {
+            let at = frame.right * p[0] + frame.up * p[1] + frame.back * p[2] + frame.origin;
+            (at, (linvel + angvel.cross(at - com)) * 0.3)
+        })
+        .collect()
+}
+
 /// The wheel ray (FUN_002188B0): from p + up · 0.5 to p − up · (travel + 0.05).
 pub fn wheel_ray(frame: &Frame, p: Vec3, travel: f32) -> (Vec3, Vec3) {
     (p + frame.up * 0.5, p - frame.up * (travel + 0.05))
@@ -511,6 +526,18 @@ impl TrafficBodies {
         Some(if wheels.iter().any(|w| w.skid) { body.linvel().length() } else { 0.0 })
     }
 
+    /// The tyre smoke's emitter settings (FUN_00226FD8 at 0x227580..0x2276B4) for the car in `slot`: for each of the
+    /// first four wheels whose skid flag (+0x10) is set, the model wheel position (+0x36C + 0xC·i) through the car's
+    /// matrix (+0x40.., the body's pose) and 0.3 × the body's velocity at that point (FUN_004DB650).
+    pub fn tyre_smoke(&self, world: &World, slot: usize) -> Vec<(Vec3, Vec3)> {
+        let Some(b) = self.bodies.get(&slot) else { return Vec::new() };
+        let (Some((wheels, _)), Some(Some((phys, _))), Some(body)) = (&b.physical, self.pools.get(b.pool), world.physics.bodies.get(b.handle)) else {
+            return Vec::new();
+        };
+        let frame = Frame::of(*body.rotation(), body.translation());
+        tyre_smoke(&frame, body.center_of_mass(), body.linvel(), body.angvel(), wheels, &phys.wheels)
+    }
+
     /// FUN_00229FC8's release: the vehicle back to the pool, the car a static object again at its pose.
     pub fn release(&mut self, world: &mut World, slot: usize) {
         let Some(b) = self.bodies.get_mut(&slot) else { return };
@@ -669,6 +696,22 @@ mod tests {
         let mut w = Wheel { compression: 0.05, ..Wheel::default() };
         wheel(&mut w, &input(&p, 0, None), &mut Accum::default());
         assert!((w.compression - (0.05 - 1.0 / 60.0)).abs() < 1e-6);
+    }
+
+    /// 0x227580..0x2276B4: only skidding wheels among the first four smoke, at the full wheel position, with 0.3 ×
+    /// the point velocity.
+    #[test]
+    fn skidding_wheels_smoke_at_their_positions() {
+        let p = civic();
+        let mut wheels = vec![Wheel::default(); 4];
+        wheels[1].skid = true;
+        wheels[3].skid = true;
+        let frame = Frame { origin: Vec3::new(10.0, 0.0, 0.0), ..level() };
+        let pts = tyre_smoke(&frame, Vec3::new(10.0, 0.787, 0.0), Vec3::new(0.0, 0.0, -10.0), Vec3::new(0.0, 1.0, 0.0), &wheels, &p.wheels);
+        assert_eq!(pts.len(), 2);
+        assert!((pts[0].0 - Vec3::new(10.726, 0.307, -1.362)).length() < 1e-5);
+        // ω × r = (0, 1, 0) × (0.726, −0.48, −1.362) = (−1.362, 0, −0.726).
+        assert!((pts[0].1 - Vec3::new(-1.362, 0.0, -10.726) * 0.3).length() < 1e-4, "{:?}", pts[0].1);
     }
 
     #[test]

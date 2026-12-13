@@ -125,11 +125,33 @@ its velocity (+0x70) into the outlet's frame, calls the emitter's spawn vt+0x18(
   meter, sets the timer to 1 and sets vehAudio +0x16 (the backfire pop, audio.md). Then, while the timer is not 0,
   ⌊timer·30·dt·30⌋ particles per outlet, the timer losing 9·dt per outlet, in the same frame
   (`engine_sound::FlameTrigger`, `ExhaustFx::update`).
-- **Nitro** (+0x34): while +0x92 (set by the nitro's FUN_002ED7D0, cleared by FUN_002ED800) or +0x93, the intensity
-  +0x88 = 1; while it is > 0, ⌊(intensity·5)·dt·30⌋ particles per outlet with the emitter colour (+0xB0) = the
-  effect's colour argument (param 2 of FUN_002ED6C8: the nitrous colour), then intensity −= 4.5·dt (clamped 0..1).
-- **Nitro puff** (+0x38): +0x91 (set by FUN_002ED7D0 / FUN_002ED7F0 at the nitro's start and end) sets the puff
-  +0x8C = 1 and clears; while it is > 0, ⌊(puff·30)·dt·30⌋ particles per outlet, then puff −= 9·dt.
+- **Nitro** (+0x34): while +0x92 or +0x93, the intensity +0x88 = 1; while it is > 0, ⌊(intensity·5)·dt·30⌋
+  particles per outlet with the emitter colour (+0xB0) = the effect's colour argument (param 2 of FUN_002ED6C8: the
+  nitrous colour), then intensity −= 4.5·dt (clamped 0..1). +0x93 is the garage's preview (0x331414 sets it while
+  menu item 58 is up, 0x331438 clears it).
+- **Nitro puff** (+0x38): +0x91 sets the puff +0x8C = 1 and clears; while it is > 0, ⌊(puff·30)·dt·30⌋ particles
+  per outlet, then puff −= 9·dt.
+
+The nitro (car +0x180, abilities.md) drives +0x92 / +0x91 through its owner (nitro +8 → +8 the render object, whose
++0x9C must be set (not identified) → +0x214): FUN_002ED7D0 (+0x92 = 1, then FUN_002ED7F0: +0x91 = 1) from the
+fire FUN_002DA940(obj, 1) (every in-race fire, FUN_002DABC0; the garage's call at 0x337EC4 passes 0 and skips it);
+FUN_002ED800 (+0x92 = 0) from FUN_002DA900, which the burn's end FUN_002DA8B8 follows with FUN_002ED7F0 (the end
+puff) and which the vehicle update FUN_002DDBD8 runs alone every frame the car is out of free driving (0x2DE054,
+with the slipstream turbo's FUN_002E12D8; then, at 0x2DE08C, a firing nitro forces throttle +0x70 = 1). The
+nitro's reset FUN_002DA428 does not touch the effect; the lost hookman follow FUN_003E7B08 resets the player's
+nitro and calls FUN_002ED800 itself. Ported: `carsim::nitro::NitroFx` (the calls since the last frame) applied by
+`ExhaustFx::apply`.
+
+**Reset** (FUN_002ED0B8; the car render object's vt+0x0C FUN_002F7530 calls it last, after +0x30C / +0x310 = 0, the
+skid object +0x29C FUN_0030EF50, the trail +0x284 FUN_00566EB8, +0x124 / +0x128 = 0, FUN_002FA600 and +0x1AC..
++0x1BC = 0): vt+0x14 on +0x14 (and, with +0x95, +0x0C / +0x18 / +0x10), +0x1C, +0x20, +0x24, +0x2C, +0x30, +0x34,
++0x38, +0x28 — FUN_001F4F88 for the emitter instances (vtable 0x624428): every live particle freed (y + 1000), the
+live count +0x14 and +8 zeroed, the spawn carry +0x18 kept. Then one draw of the LCG DAT_006D5558: +0x94 = (bit 16
+of the seed clear), the engine-smoke bone choice below; +0x96 / +0x93 / +0x92 / +0x91 / +0x90 / +0x97 = 0, +0x88 /
++0x8C / +0x7C / +0x78 = 0. The smoke carry +0x74, the engine smoke's timer +0x6C and carry +0x64 stay. The
+constructor (FUN_002ECDE8) does not write +0x94. The render reset runs from the owner reset FUN_0059AE78 (the
+lost hookman car, race.md). Ported: `ExhaustFx::reset` (GU-132: the shared library emitters are per car in the
+port).
 
 The rest of FUN_002ED6C8 (FUN_002EF7C0 / FUN_002EEED0 when DAT_00614704 is set, FUN_002EE8B8, FUN_002EFD98,
 FUN_002F0880) is not traced. The effect is built (FUN_002ECDE8) by the car setup FUN_002F6BF8 (0x2F6DC4), whose callers are the player
@@ -156,9 +178,61 @@ damage object's +0x24 is above 0.6363636 × MaxDamage (the 0.8181818 branch only
 to 3.0, and smoke only spawns while it is ≥ 0 (3 s on, 3.5 s off). Count per frame: f = max(speed·dt / max(the tune's
 RadiusBirth.x, 0.05), 1), ⌊f⌋ plus a carried fraction (+0x64); below 5, the tune's Life is scaled by (5 − f); the
 tune's Velocity gets the body velocity added; the particles spawn at the engine bone `engine_smk_<k>` (model table
-+0x3154 / +0x3158 picked by effect byte +0x94; −1 → car +0xC4 + (0, 2, 0)), stepped back along the frame's motion.
++0x3154 / +0x3158, `engine_smk_0` / `_1`, the second when effect byte +0x94 is non-zero (0x2F0484); −1 → car +0xC4
++ (0, 2, 0); every exported car has both bones), stepped back along the frame's motion.
 The fire / sparks branch (car +0x18 = 2, the wreck) also drives an engine light (library instance +0x160..+0x178).
-Ported: the smoke (`exhaust::EngineSmoke`); not the fire, sparks or light.
+Ported: the smoke (`exhaust::EngineSmoke`, both bones, +0x94 set by the reset); not the fire, sparks or light.
+
+## Particle library (DAT_00614704; traced 2026-12-13)
+
+A 0x408-byte object (FUN_001D9480 at load, 0x1C7D74; freed by FUN_001D94B0): byte +0 a frame flag, +4 up to 256
+emitter instances, +0x404 their count. FUN_001D9980 / FUN_001D9A20 (name, pool size) each build one instance
+(FUN_001F2D70, vtable 0x624428) and list it; the traffic emitters (0x22D2F4..0x22D3B4) and the car-effects library
+(DAT_006162C0) come from it. The update FUN_001D97E0 (App_Update 0x1A39C8, just before the sparks' FUN_001D5878):
+k = (60 when DAT_00618E28 = 1 / step > 45, else 30) / 30, × 3 offline (FUN_004B7218 = 0) when player 0's car's
+vehicle class passes FUN_004B2030 (the Zone predicate, abilities.md) and its first word's +0x28 has bit 0x1000 (not
+identified); the frame counter DAT_00614708 += 1, DAT_0061470C = counter mod k and the flag = (that is 0); then
+every listed instance's vt+0x10. So at 60 Hz the flag is set every 2nd frame (every 6th under the Zone condition).
+Ported: `particles::LibraryFlag`, stepped once per 1/60 s game step before the sparks (GU-132: k = 2 always).
+It gates the traffic tyre smoke and the car effect's FUN_002EF7C0 / FUN_002EEED0 below, and the wheel surface
+particles' owner +0x40 vt+0x14 in the owner update (vehicle-physics.md); traffic.md's "debug wheel lines" at the
+same test are the traffic tyre smoke.
+
+## Traffic tyre smoke (DAT_00615830 `ambientTireSmoke`; traced and ported 2026-12-13)
+
+In the traffic physical tick FUN_00226FD8 after the glass and the strike burst (0x227538..0x2276C4): the emitter's
+params +0x104 (`m_fadeInTime`) = 0.1, then, with the library's frame flag set, for each of the first four wheels
+whose wheel object's skid flag (+0x10, body +0x94 + 0x14·i; traffic.md "One wheel") is set: the emitter position
+(+0x1C) = the model's wheel position (+0x144 → +0x36C + 0xC·i) through the car's matrix (+0x40.., rows +0x40 /
++0x4C / +0x58, translation +0x64), its system velocity (+0x28) = 0.3 × the body's velocity at that point
+(FUN_004DB650), and one particle (vt+0x18). The emitter is built with 256 particles (0x22D2F4, FUN_001D9980) on
+`fx_smoke_particle` as a single tile (FUN_001EFAB8(.., 1, 1)); the tune's `BlendSet` is 0. Ported:
+`TrafficBodies::tyre_smoke` (the frame as the body's pose, the point velocity linvel + ω × (p − com)), drawn like the
+glass on a normal-blend layer.
+
+## Water (car effect +0x95; traced 2026-12-13, not ported)
+
+The effect's water parts run only with +0x95 set (FUN_002ECDE8's fourth argument, from the car setup's t2 at
+0x2F6DBC; not traced further), which also builds the wakes +4 / +8 (two 0x1F0-byte FUN_001DA1E8(library +0x14)
+objects) and the emitters +0x18 (library +0x18, 0x80), +0x0C (+0x20, 0x100) and +0x10 (+0x24, 0x80); +0x14
+(+0x1C, 0x80) is built always. FUN_002EE800 then fills 128 (x, y) pairs at the +0x18 params +0x160: x = 0.86 i/128,
+y = 0.6 (5 (t³ − 2t² + t) − 5 (t³ − t²)), t = i / 128.
+
+- **Wakes** (FUN_002EE8B8, every frame): k = clamp((speed +0xB0 − 3) / 10, 0, 1); the left and right wake (+4 /
+  +8) get vt(+0x1E8)+0x10(k, the car frame with x negated for the left, wet) and vt+0x0C, wet = a wheel (+0xD8, or
+  +0xE0) on the ground (+0x171) on a `ptxindex` 6 surface and the library flag. With +0x10 and the car in fluid
+  (FUN_00263588) or a rear wheel on a splash surface: n = (|v.y| · 1.05 − 0.5) · 3 (≥ 0) plus the carry
+  DAT_006162CC, at most 10, particles of +0x10 with Velocity (1.05 vx, 4, 1.05 vz) at the car's position.
+- **Wheel splashes** (FUN_002EF7C0, with the library flag): per wheel (the four wheel pointers +0xD8..+0xE4, the
+  rear pair falling back to the front), wet when on the ground and DAT_00623088 (written at 0x5649C0 / 0x564CA0,
+  not identified) or the surface's `ptxindex` is 6, not on a surface whose +0x50 is 2 or 3 unless splash; with
+  a = speed / 75: above 10 m/s b = a / 4, else a = b = 1 while the wheel slips over 0.2 (else 0); b (at most 10)
+  into the per-wheel carry +0x44.. for +0x18 and 0.75 a into +0x54.. for +0x14, each divided by the local player
+  count; +0x18 spawns (with +0x95) with Velocity = +0x40 (0.8) × the body velocity + +0x3C (1.0) × the wheel's,
+  +0x14 with 0.5 × the body velocity, stepped back along one frame's motion.
+- **Spray** (FUN_002EEED0, with the library flag and +0x95): +0x0C, k = clamp((speed − 10) / 25, 0, 1), n = ⌊k⌋
+  plus the carry DAT_006162D0 (at most 10), at each wheel on a splash surface, the velocity from the car's rows
+  scaled by 4k.
 
 ## Body chunks (manager DAT_0061458C; traced 2026-12-07)
 
@@ -268,7 +342,18 @@ takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte 
 (`fx_spark`), and emitted by a struck traffic car's burst (FUN_00228758: life 2, floor −100000, size 0.1, count =
 the chunk count, from the burst point to one 1/15 s step of the graph velocity × 1.5, moving at it + 3.5 up, spread
 (2.5, 3, 2.5), colours (1, 1, 0.7, 1) → (1, 0.3, 0.1, 1)). The other emitters are the prop contact callback
-(FUN_003911F0, never active on the disc) and the call sites 0x38B184 / 0x38E924 (not yet read).
+(FUN_003911F0, never active on the disc) and the call sites 0x38B184 / 0x38E924 (city.md).
+
+**Scatter** (FUN_001D5410(life, floor, size, count, from, velocity, spread, colour A, colour B)): nothing while
+DAT_00614698 is set (the update FUN_001D5878 sets it, the draw FUN_001D5B08 clears it at 0x1D5C64, so an emit
+between a frame's update and its draw is dropped). Record k (f = k / count) as FUN_001D4ED0's but at from +
+velocity · f · s, with velocity + (2r − 1) · spread (draws x, y, z), +0x00 = 1 and the screen cache +0x28..+0x30
+left. Callers: the R* logo's collection FUN_00397D58 (life 2, floor = the logo matrix's translation y (vt+0x24 →
++0x28), size 0.25, 500, from the translation (+0x24), velocity (0, 5, 0), spread (15, 2, 15), colours (0.8, 0.8,
+1, 1) → (0.8, 0.5, 0.5, 0); then its sound, race.md); the car damage contact (0x2D3788 / 0x2D3B28, damage.md), the
+Shield's deflection (0x2F4060 / 0x2F5724, abilities.md), 0x2F17EC, the explosions (0x1C1AAC / 0x1C1C1C),
+0x1D4B94 / 0x1D4E68 and the props' fragments (0x389310, city.md), not yet read. Ported: `Sparks::scatter` with the
+flag (`Sparks::updated`), emitted for the R* logo where the race props report it (GU-132).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
@@ -355,7 +440,9 @@ FUN_001F5C80 into DAT_00614A28 from `tune/effects/<name>.asbirthrule` (both call
 Index 6 is never emitted here: water uses the splash path in FUN_002EE8B8 (vehicle-physics.md). Indices ≥ 8 are
 ignored.
 
-**Trigger** (FUN_001F6128, per wheel): slot `a` emits when the wheel's slip (+0x168) ≥ `ptxthreshold.x`; slot `b`
+**Trigger** (FUN_001F6128, per wheel, from the system's vt+0x14 FUN_001F6070, which also sets the culling sphere:
+radius 20 at the car's position; the owner update runs it only while the particle library's frame flag is set, so
+every 2nd frame at 60 Hz): slot `a` emits when the wheel's slip (+0x168) ≥ `ptxthreshold.x`; slot `b`
 emits when slip > 0 and the suspension travel clamped to [−TravelExtent, TravelLimit] (FUN_002683F0), divided by
 SuspensionLimit (0 when the travel is negative), is ≥ `ptxthreshold.y`.
 

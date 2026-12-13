@@ -2,8 +2,11 @@
 //! (reset FUN_002DA428), the NITRO action's activation (FUN_002DA558 can-fire, FUN_002DA940), the per-frame update
 //! FUN_002DA5C0 (the push along the car and the camera FOV value) and its end (FUN_002DA8B8 / FUN_002DA900).
 //!
-//! Not ported: the speech / sound events and the exhaust flames (owner +8 → +0x214, FUN_002ED7D0 / 7F0 / 800), the
-//! race checkpoints' top-up FUN_002DA470 and the unlimited-nitro flag DAT_0061624E.
+//! The exhaust flames (owner +8 → +0x214, the effect object; particles.md "Car exhaust effect") are driven by the calls
+//! the nitro makes on it, kept in [`Nitro::fx`] for the effect to take ([`crate::exhaust::ExhaustFx::apply`]).
+//!
+//! Not ported: the speech / sound events, the race checkpoints' top-up FUN_002DA470 and the unlimited-nitro flag
+//! DAT_0061624E.
 
 use super::tune::NitroTune;
 use glam::Vec3;
@@ -22,16 +25,28 @@ pub struct Nitro {
     /// +0x1C: the burn left (1 → 0); +0x20: firing.
     pub timer: f32,
     pub active: bool,
+    /// The exhaust effect calls since the effect last took them: the last value written to its +0x92 (FUN_002ED7D0
+    /// sets it, FUN_002ED800 clears it) and whether +0x91 was set (FUN_002ED7D0 / FUN_002ED7F0, the puff).
+    pub fx: NitroFx,
+}
+
+/// The nitro's writes to the exhaust effect (owner +8 → +0x214), applied in the effect's next frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NitroFx {
+    pub firing: Option<bool>,
+    pub edge: bool,
 }
 
 impl Nitro {
     pub fn new(tune: NitroTune) -> Nitro {
-        let mut n = Nitro { tune, max_held: 0, cap: 100, charges: 0, fov_rest: 0.0, fov: 0.0, timer: 0.0, active: false };
+        let mut n = Nitro { tune, max_held: 0, cap: 100, charges: 0, fov_rest: 0.0, fov: 0.0, timer: 0.0, active: false, fx: NitroFx::default() };
         n.reset();
         n
     }
 
-    /// FUN_002DA428 (the car reset FUN_002DC090, the race setup 0x3E7B40): charges = min(cap, NitrosMax).
+    /// FUN_002DA428 (the car reset FUN_002DC090, the race setup 0x3E7B40): charges = min(cap, NitrosMax), the
+    /// FOV value, the burn and the firing flag cleared. It does not touch the exhaust effect, so a flame left on
+    /// (+0x92) burns on until something clears it (FUN_002ED800, or the effect's reset FUN_002ED0B8).
     pub fn reset(&mut self) {
         let c = self.cap.min(self.tune.nitros_max);
         self.max_held = self.max_held.max(c);
@@ -46,17 +61,34 @@ impl Nitro {
         0 < self.charges && !stuck && !self.active
     }
 
-    /// FUN_002DA940(obj, 1): firing, burn 1, one charge spent.
+    /// FUN_002DA940(obj, 1): firing, burn 1, one charge spent; with the second argument set (every in-race caller:
+    /// FUN_002DABC0 at 0x2DABDC) and the owner's render object +0x9C set, FUN_002ED7D0 on the effect: +0x92 = 1
+    /// and +0x91 = 1 (the start's puff). (The garage's call at 0x337EC4 passes 0 and leaves the effect alone.)
     pub fn fire(&mut self) {
         self.active = true;
         self.timer = 1.0;
         self.charges -= 1;
+        self.fx.firing = Some(true);
+        self.fx.edge = true;
     }
 
-    /// FUN_002DA900: stop firing.
-    fn stop(&mut self) {
+    /// FUN_002DA900: stop firing (+0x20 / +0x1C cleared) and FUN_002ED800 on the effect (+0x92 = 0, no puff). The
+    /// vehicle update FUN_002DDBD8 calls it every frame the car is not in free driving (0x2DE054).
+    pub fn halt(&mut self) {
         self.active = false;
         self.timer = 0.0;
+        self.fx.firing = Some(false);
+    }
+
+    /// FUN_002DA8B8, the burn's end: [`Self::halt`], then FUN_002ED7F0 on the effect (+0x91 = 1, the end's puff).
+    fn stop(&mut self) {
+        self.halt();
+        self.fx.edge = true;
+    }
+
+    /// The effect's share: the calls since the last take.
+    pub fn take_fx(&mut self) -> NitroFx {
+        std::mem::take(&mut self.fx)
     }
 
     /// FUN_002DA5C0 once a frame (`dt` = DAT_00618E20). Returns the force for the body (FUN_0057AFB0): while firing,
@@ -124,5 +156,32 @@ mod tests {
         assert!(n.fov < 30.0);
         n.reset();
         assert_eq!((n.charges, n.fov), (1, 0.0));
+    }
+
+    /// FUN_002DA940 / FUN_002DA8B8 / FUN_002DA900 / FUN_002DA428 and the effect's +0x92 / +0x91.
+    #[test]
+    fn nitro_drives_the_exhaust_flags() {
+        let mut n = Nitro::new(z350());
+        n.fire();
+        assert_eq!(n.take_fx(), NitroFx { firing: Some(true), edge: true });
+        assert_eq!(n.take_fx(), NitroFx::default());
+        // The burn's end clears +0x92 and sets +0x91 (FUN_002ED800, FUN_002ED7F0).
+        for _ in 0..200 {
+            n.update(1.0 / 60.0, Vec3::Z, 1420.0, 1.0, 1.0, false);
+        }
+        assert_eq!(n.take_fx(), NitroFx { firing: Some(false), edge: true });
+        // FUN_002DA900 alone: +0x92 cleared, no puff.
+        n.reset();
+        n.fire();
+        n.take_fx();
+        n.halt();
+        assert!(!n.active);
+        assert_eq!(n.take_fx(), NitroFx { firing: Some(false), edge: false });
+        // The reset leaves the effect alone.
+        n.fire();
+        n.take_fx();
+        n.reset();
+        assert!(!n.active);
+        assert_eq!(n.take_fx(), NitroFx::default());
     }
 }

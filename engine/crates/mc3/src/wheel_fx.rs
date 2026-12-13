@@ -28,9 +28,21 @@ impl WheelFx {
         WheelFx { rules, system: BirthSystem::new(128), carry: [0.0; 2] }
     }
 
-    /// One frame: the trigger per wheel and slot, then the system update.
-    pub fn update(&mut self, wheels: &[Wheel], dt: f32, rand: &mut GameRand) {
-        for w in wheels {
+    /// Vt+0x18 FUN_001F5E10 (the owner reset FUN_0059AE78 on owner +0x40): the carries +0x8C / +0x90 zeroed and
+    /// FUN_00451498 on the system (+8): no live particles, the clock +0x50 = 0, the matrix +0x38 = none and the draw
+    /// countdown +0x4C = 30 (the port keeps neither of the last two). The port's only system is the player's, whose
+    /// owner reset has no caller in the port yet (GU-132).
+    #[allow(dead_code)] // the owner reset FUN_0059AE78 runs for the player's car through no ported path
+    pub fn reset(&mut self) {
+        self.carry = [0.0; 2];
+        self.system.particles.clear();
+        self.system.time = 0.0;
+    }
+
+    /// One frame: the trigger per wheel and slot (owner +0x40 vt+0x14 FUN_001F6070, which the owner update
+    /// FUN_002C35F8 runs only while the particle library's frame flag is set: `emit`), then the system update.
+    pub fn update(&mut self, wheels: &[Wheel], dt: f32, emit: bool, rand: &mut GameRand) {
+        for w in wheels.iter().filter(|_| emit) {
             if !w.on_ground {
                 continue;
             }
@@ -125,17 +137,26 @@ mod tests {
         let mut rand = GameRand::new(1);
         // Below the threshold: nothing.
         w.skid = 0.4;
-        fx.update(std::slice::from_ref(&w), 1.0 / 60.0, &mut rand);
+        fx.update(std::slice::from_ref(&w), 1.0 / 60.0, true, &mut rand);
         assert!(fx.system.particles.is_empty());
         // Skidding: 0.375 · 64 (smoke `InitialBlast`) = 24 particles a second.
         w.skid = 1.0;
         for _ in 0..60 {
-            fx.update(std::slice::from_ref(&w), 1.0 / 60.0, &mut rand);
+            fx.update(std::slice::from_ref(&w), 1.0 / 60.0, true, &mut rand);
         }
         let n = fx.system.particles.len();
         assert!((22..=25).contains(&n), "{n}");
         // The smoke colour bytes (0x63B4D7B4: r 0xB4, g 0xD7, b 0xB4, a 0x63) → / 128.
         let t = fx.triangles(Vec3::X, Vec3::Y, (256, 256));
         assert_eq!(t.len(), n * 2);
+        // Without the library's frame flag no wheel triggers.
+        let carry = fx.carry;
+        fx.update(std::slice::from_ref(&w), 1.0 / 60.0, false, &mut rand);
+        assert_eq!(fx.carry, carry);
+        // FUN_001F5E10: no particles, the carries and the clock zeroed.
+        fx.carry = [0.5, 0.25];
+        fx.system.time = 3.0;
+        fx.reset();
+        assert!(fx.system.particles.is_empty() && fx.carry == [0.0; 2] && fx.system.time == 0.0);
     }
 }

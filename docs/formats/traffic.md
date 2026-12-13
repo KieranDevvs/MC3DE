@@ -641,7 +641,8 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   (x − 0.75) · 0.43625); with the Agro side +0xBA set, × that side and nothing more, else negated when the road
   graph's flags (DAT_0061B170 +0x24, chunk 0x4108) have bit 0 (Atlanta, Detroit, San Diego; not Tokyo) and
   then plus 0.75 · the turn from +0xE0 to the body's −z (0x227434..0x2274AC); clamped ±π/4, × 20.37 mod 128; the trailer hitch (FUN_002646B8); +0x156 → FUN_00229018,
-  +0x155 → FUN_00228758; with DAT_00614704 set, the debug wheel lines.
+  +0x155 → FUN_00228758; with the particle library's frame flag (*DAT_00614704) set, the tyre smoke (particles.md
+  "Traffic tyre smoke").
 - **Wheels (FUN_002188B0, the vehicle's secondary vt+0x10 at +0x8C, once per physics step).** Only while the car's
   up.y (+0x50) > 0 (or with a trailer). For each wheel i < n (model +0x334) whose wheel object's +0x11 is clear: the
   point p = x·right + z·back + position from the model's wheel position (+0x36C + 0xC·i; its y is ignored); a ray from

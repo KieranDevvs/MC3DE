@@ -645,7 +645,7 @@ Base vehSim (vtable 0x634F38):
    +0x1C is the owner's own vtable word (vtable 0x6276A0, stored by the constructor at 0x2C2DEC), and slot +0x10
    is the **owner update FUN_002C35F8**:
    - FUN_002C34B0 for each 0x54-byte record of the list owner +0x3C (count +0x38); owner +0x40 vt+0x14 when
-     DAT_00614704 is set;
+     the particle library's frame flag (*DAT_00614704, particles.md "Particle library") is set;
    - the extra AirGravity force (below; inactive for cars);
    - owner +0x44 → FUN_0059F9E0, owner +0x48 → FUN_002DAEC8 / FUN_002E1A98 when present;
    - a rider state machine on the car's mode flags (car +0x15C, bits 2 and 8; FUN_002DD890 sets, FUN_002DD860
