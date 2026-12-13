@@ -55,7 +55,9 @@ this branch (`lighting dir`, `texgen passthru`, `texsrc 0`): the rims' `wheel_in
 `single_pass_wheel` (classes 0x62EC30 / 0x62EBD0: draw FUN_003BD628 = the spin-blur texture pick FUN_003BD5F8, then
 the template), `davin_speed_reflector_insert` (draw FUN_003BD7E0: `basecolor` = (`rim_insert_color_r`, `_g`, `_b`) ×
 255, alpha ((a · 255) + 1) >> 1, defaults (1, 0.1, 0.1, 1), resolved per car into render object +0xA4..+0xAA by
-FUN_003027E4) and the car packs' `wheel_inner`; `sprocket`'s first pass writes only the frame alpha (`colorwrite a`).
+FUN_003027F0; the car update FUN_002FC880 writes car +0x1330 there every frame through FUN_002F7D90, which the colour
+apply FUN_002C6678 fills from the carcfg's `RimInsertColor` (`wheelinserts`, root +0x80) or the colour wheel at
+(`RimInsertCustomX`, `Y`, 1) with alpha `RimInsertCustomA` / 100) and the car packs' `wheel_inner`; `sprocket`'s first pass writes only the frame alpha (`colorwrite a`).
 Every rim vertex of the three wheel templates has +128 = (255, 255, 255, 255), so there the factor is 1.
 
 Entry 8 (MSCAL 8 → 0x9E..0x136; the riders' and pedestrians' skinned chains) does not test mem 34.x's lighting bit:
@@ -445,7 +447,9 @@ FUN_002CC3E0; entry 0 `chrome` = (1, 1, 1, 0.2), the class default), or −1 tak
 (`RimCustomX`, `RimCustomY`, −1) with alpha `RimCustomA` / 150 (`vinyl::rim_chrome_color`).
 
 Ported: the export keys the hi_lod chrome (`colour:<template>#<map>`, texgen (0.8, 0.5, 0.5, lift 0.2), rig-lit at
-255 / 128) and `more_chrome_wheel` over `__envmap__` (masked, the rim's own %0 texture), tagged `extras.mc3.rim`; the
+255 / 128) and `more_chrome_wheel` over `__envmap__` or `__specular__` (masked, the rim's own %0 texture; the latter
+`extras.mc3.maskedMap`), tagged `extras.mc3.rim`, and `davin_speed_reflector_insert` with its class defaults
+(`extras.mc3.rimInsert`, replaced by the car's insert colour, `Material::set_rim_insert`); the
 engine writes the carcfg's colour into them (`Material::set_rim_chrome`: (int)(c · 255) & 0xFF / 128 and the lift).
 Interims: GU-127.
 

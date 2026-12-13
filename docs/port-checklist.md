@@ -989,10 +989,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these interim choices:
       - `more_chrome_wheel`'s spin-blur pick (FUN_003BD4E8: the `_m_b1` / `_m_b2` texture above π / 8 / π / 2 of
         `rimSpeed`) is not modelled: pass 1's mask is always the `_m` texture (GU-112).
-      - `more_chrome_wheel` instances whose second layer binds `__specular__` (144), `tex_overlay_chrome_wheel_hi_lod`
-        (both passes), `davin_speed_reflector_insert`, `wheel_floating_poly`, `default_shiny_rim(_no_alpha)`,
-        `wheel_inner` and `single_pass_wheel` stay on the base path with their %0 texture (their classes are not
-        traced); `more_chrome_wheel` pass 1's vertex alpha is taken as 0x80, as masked_chrome's.
+      - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
+        `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
+        from the carcfg's `RimInsertColor`, below), `wheel_inner` / `wheel_floating_poly` / `single_pass_wheel`
+        (program 1; `wheel_floating_poly` and `single_pass_wheel` are one pass). Still on the base path with their %0
+        texture, with the missing facts: `tex_overlay_chrome_wheel_hi_lod` (class 0x1B draws through FUN_003BDC50 as
+        hi_lod, so pass 1 is program 17's chrome of %1; pass 2 is %0 on the base renderer with `lighting none` and no
+        `texgen` / `texsrc` line, and which texgen / texsrc state it inherits from pass 1 decides program 1's branch:
+        the state inheritance between passes of FUN_002B2158 is not traced); `default_shiny_rim(_no_alpha)` (class
+        0x62F3C0, draw vt+0x28 = FUN_003BB378 not traced; both passes run program 11 `texgen_fresnel_dc`, whose texgen
+        branch and mem 53 at that draw are not traced); `sprocket` (a bike template: pass 1 writes only the frame alpha,
+        pass 2 program 6's texgen of %1 by it; its class and draw are not traced). `more_chrome_wheel` pass 1's vertex
+        alpha is taken as 0x80, as masked_chrome's.
       - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
       - Only the rim's LOD-0 mesh is drawn (the slot's three meshes are not switched), and the rims take the player
         car's rig, as every car's materials do.
@@ -1002,11 +1010,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
         reads from `_DENT`.w (every rim vertex of those templates holds 255, test
         `Base_renderer_rim_templates_are_lit_by_program_1`); the car path multiplies in floats and does not model
-        `ftoi0`'s dropped step (I = 0x3B807FED: 128 → 127 for a white vertex), which the trains' `fs_train` does. Not on it yet:
-        `davin_speed_reflector_insert` (its draw FUN_003BD7E0 takes `basecolor` from `rim_insert_color_*`, render
-        object +0xA4..+0xAA; the writer of those slots, presumably from the carcfg's `RimInsertCustom*`, is not found)
-        and `sprocket` (pass 1 writes only the frame alpha, pass 2 lays the map by it through program 6; the class is
-        not traced); both keep the base path (texture × vertex colour).
+        `ftoi0`'s dropped step (I = 0x3B807FED: 128 → 127 for a white vertex), which the trains' `fs_train` does.
+        `davin_speed_reflector_insert` (2026-12-13): the car update FUN_002FC880 writes car +0x1330 (FUN_002C6640)
+        through FUN_002F7D90 into the rim's `rim_insert_color_r..a` (indices resolved at render object +0xA4..+0xAA by
+        FUN_003027F0); the colour apply FUN_002C6678 (0x2C7070..0x2C70E8) fills +0x1330 from `RimInsertColor` into
+        `wheelinserts` (root +0x80, FUN_002CC410) or, for −1, the colour wheel at (`RimInsertCustomX`, `Y`, 1) with
+        alpha `RimInsertCustomA` / 100 (`vinyl::rim_insert_color`, `Material::set_rim_insert`). No shipped carcfg's
+        rim uses the template, so no exported car carries it yet.
       - The pedestrians (program 1's skinned entry, ported 2026-12-13: their own rig, FUN_0045FC40, baked into the
         skinned vertex colour): the rig is sampled at the pedestrian's position, not less the clip's turned root offset
         (FUN_00463460, the translation FUN_00460350 subtracts unless flag +0x154 bit 6); it is recomputed every frame,
@@ -3251,7 +3261,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `ps2microcode` in its PS2 section) are exported as `extras.mc3.kind = "rig"` (`Model.RigLit`) and lit by the rig
       in the engine: colour = texture × rig × the first pass's mem 42 scale (basecolor / 128 for `texcombine modulate2x`,
       / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
-      the car parts' skinning (program 15's bone quads) and the untraced rim classes' extra passes (GU-127)); the
+      the car parts' skinning (program 15's bone quads: the bone index is +86.w, which the `V3-16` position unpack
+      fills by the VIF's W rule for V3 formats; that value, and so what lies at VU 768 + index (the class setups put
+      the GS register block there), needs a PCSX2 read of VU1 memory at a car-part draw) and the rim classes
+      `tex_overlay_chrome_wheel_hi_lod`, `default_shiny_rim(_no_alpha)` and `sprocket` (GU-127)); the
       trains' reflection pass (`train.shadert` pass 2: program 7's F reads a mem 53
       the train draw never uploads, GU-127). Done 2026-12-13: the trains are lit per car (FUN_00213DD0's own
       FUN_00258750(1.0, …, 3) rig as an instance rig index, `Renderer::set_object_rigs` / `set_instances_rigged`;
@@ -3263,7 +3276,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       bike rider's is the car's uploaded rig with slot 1 × 0.75 and the ambient × 5 clamped (FUN_002FD818 at
       0x2FEF48, `lightrig::rider_rig`; no bike rider is drawn yet), a `cast.ian` actor's is the pedestrians'
       FUN_0045FC40 (it is a pedestrian instance), baked into its skinned colour × each template's first-pass mem 42
-      (`cutscene::first_pass_lit_scale`; vu1.md "Program 1"; GU-127). Done 2026-12-13: the point-light paths (program 1 0x524,
+      (`cutscene::first_pass_lit_scale`; vu1.md "Program 1"; GU-127). Done 2026-12-13: the rims' `more_chrome_wheel`
+      over `__specular__` (its second layer, `extras.mc3.maskedMap`) and `davin_speed_reflector_insert` (program 1
+      lit, `basecolor` from the carcfg's `RimInsertColor` via FUN_002C6678 / FUN_002F7D90, `vinyl::rim_insert_color`,
+      `extras.mc3.rimInsert`; GU-127). Done 2026-12-13: the point-light paths (program 1 0x524,
       6 0x4AF, 17 0x35A) are never selected (no `lighting point` in any `.shadert`; state 1 is only ever set to
       min(·, DAT_00615D04 = 1)) and `headlights_on` has no runtime writer, so night lighting is the rig's alone
       (vu1.md "The point-light branch is never selected"); the skylight (FUN_002583C8) only runs with car +0x280,

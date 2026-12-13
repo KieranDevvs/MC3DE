@@ -1286,6 +1286,13 @@ fn apply_car_paint(
                 m.set_rim_chrome(c);
             }
         }
+        // The rims' insert colour (`davin_speed_reflector_insert`): the carcfg's `RimInsertColor` (car +0x1330), written
+        // into the rim model's `rim_insert_color_r..a` every frame (FUN_002F7D90), the class draw's `basecolor`.
+        if let Some(c) = vinyl::rim_insert_color(cfg, &packs.color_list(vinyl::WHEEL_INSERTS)?) {
+            for m in &mut scene.materials {
+                m.set_rim_insert(c);
+            }
+        }
         paint_out = Some((job, map, t));
         // The licence plate (`__licenseplate__`): the carcfg's `LicenseBG` style and letters (mc3_assets::plate).
         let styles = mc3_assets::plate::parse_styles(&mc3_assets::overlay::read_to_string(assets.join("tune/vehicle/customdata/customplates.txt"))?);

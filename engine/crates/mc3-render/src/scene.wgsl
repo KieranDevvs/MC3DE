@@ -546,7 +546,12 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // colour, tint.rgb) with ALPHA 0x54, (Cs − Cd)·Ad + Cd: drawn as a normal blend with As = Ad. Program 7's texgen
     // colour (flags bit 16, masked_chrome) is (1, 1, 1, F) × mem 42, no rig; program 17's (the rims) the lifted rig.
     if ((material.flags & 16384u) != 0u && camera.time.z > 0.5) {
-        let e = textureSampleLevel(env_tex, env_sampler, material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z, 0.0);
+        let muv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        var e = textureSampleLevel(env_tex, env_sampler, muv, 0.0);
+        // Flags bit 17: the rims' `more_chrome_wheel` whose second layer binds `__specular__`.
+        if ((material.flags & 131072u) != 0u) {
+            e = textureSampleLevel(specular_tex, env_sampler, muv, 0.0);
+        }
         var lit = rig_lit(in);
         if ((material.flags & 65536u) != 0u) {
             lit = vec3<f32>(1.0);

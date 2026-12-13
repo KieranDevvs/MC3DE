@@ -1115,7 +1115,8 @@ impl Renderer {
                     // Bit 14: masked_chrome's pass 2, the map by the texture's alpha (texgen = its class setup's).
                     // Bit 15: VU program 1's lit branch, the rig × the vertex colour / 255 (`RigPasses::VertexColour`).
                     // Bit 16: masked_chrome's pass 2 runs program 7, whose texgen colour is (1, 1, 1, F) × mem 42 (no
-                    // rig); the rims' `more_chrome_wheel` (`rim`) runs program 17, rig-lit.
+                    // rig); the rims' `more_chrome_wheel` (`rim`) runs program 17, rig-lit. Bit 17: that pass lays
+                    // `__specular__` instead of `__envmap__`.
                     Layer::Rig { texgen, tinted, opaque, extra, .. } => (
                         m.base,
                         8 | (texgen.is_some() as u32) << 5
@@ -1127,7 +1128,8 @@ impl Renderer {
                             | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
                             | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
                             | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15
-                            | ((matches!(extra, mc3_assets::RigPasses::Masked { .. }) && !m.rim) as u32) << 16,
+                            | ((matches!(extra, mc3_assets::RigPasses::Masked { .. }) && !m.rim) as u32) << 16
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. }) as u32) << 17,
                     ),
                     _ => (m.base, 0),
                 };
@@ -1149,7 +1151,7 @@ impl Renderer {
                     Layer::Rig { texgen: Some(t), .. } => t,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
-                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen }, .. } => texgen,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
                     _ => [0.0; 4],
                 } };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

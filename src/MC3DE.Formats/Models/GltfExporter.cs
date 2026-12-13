@@ -178,10 +178,16 @@ public static class GltfExporter
                 cfMc3["carbon"] = new JsonArray(cuv.X, cuv.Y);
             // masked_chrome's pass 2: the environment map over texture %0's alpha (CarDefinition.SecondLayerTextures).
             if (key is not null && model.MaskedChrome.TryGetValue(key, out var mk) && mat["extras"]?["mc3"] is JsonObject mkMc3)
+            {
                 mkMc3["masked"] = new JsonArray(mk.X, mk.Y, mk.Z, mk.W);
+                if (model.MaskedSpecular.Contains(key)) mkMc3["maskedMap"] = "__specular__";
+            }
             // The rims' chrome: the engine puts the car's `RimChromecolor` in for the class defaults (Model.RimChrome).
             if (key is not null && model.RimChrome.Contains(key) && mat["extras"]?["mc3"] is JsonObject rimMc3)
                 rimMc3["rim"] = true;
+            // The rims' inserts: the engine puts the car's `RimInsertColor` in for the class defaults (Model.RimInsert).
+            if (key is not null && model.RimInsert.Contains(key) && mat["extras"]?["mc3"] is JsonObject insMc3)
+                insMc3["rimInsert"] = true;
             // `ambient_body` (shader class 0x2E): the engine sets the base colour per instance (the traffic paint).
             if (key is not null && model.BaseColor.Contains(key))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "basecolor" } };

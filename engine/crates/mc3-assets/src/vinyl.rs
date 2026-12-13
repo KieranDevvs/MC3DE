@@ -368,6 +368,18 @@ pub fn rim_chrome_color(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f3
     chrome_color(list, int("RimChromecolor")? as i8, int("RimCustomX").unwrap_or(0) as u8, int("RimCustomY").unwrap_or(0) as u8, int("RimCustomA").unwrap_or(0) as u8)
 }
 
+/// Root field of the wheel insert colours (`wheelinserts`, FUN_002CC410).
+pub const WHEEL_INSERTS: usize = 0x80;
+
+/// The rims' insert colour from a `.carcfg` (FUN_002C6678 at 0x2C7070..0x2C70E8: `RimInsertColor` +0xA8 indexes
+/// `wheelinserts` (root +0x80), or for −1 the colour wheel at (`RimInsertCustomX`, `Y`) with value 1 and alpha
+/// `RimInsertCustomA` / 100; car +0x1330), which the car update FUN_002FC880 writes every frame through FUN_002F7D90
+/// into the rim model's `rim_insert_color_r..a` slots (FUN_003027F0: render object +0xA4..+0xAA).
+pub fn rim_insert_color(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f32; 4]> {
+    let int = |k: &str| cfg.get(k).and_then(|v| v.first()).and_then(|s| s.parse::<i32>().ok());
+    vinyl_color(list, int("RimInsertColor")? as i8, int("RimInsertCustomX").unwrap_or(0) as u8, int("RimInsertCustomY").unwrap_or(0) as u8, int("RimInsertCustomA").unwrap_or(0) as u8)
+}
+
 /// A car's vinyl choice from its `.carcfg` (car-definition.md: `Vinyl` +0x90, the vinyl colour block +0x9C..+0xB1);
 /// `Vinyl` is the decal.pck index (FUN_002C7518), and vinyl 0 is fully transparent (no vinyl).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -542,6 +554,18 @@ CarCfg {
         // 255 (−1): the colour wheel with value −1 (× 0.65) and alpha / 150.
         let w = color_wheel(64.0, 64.0, -1.0, false);
         assert_eq!(rim_chrome_color(&cfg(255), &list), Some([w[0], w[1], w[2], 0.5]));
+    }
+
+    #[test]
+    fn rim_insert_colour_follows_the_carcfg() {
+        let cfg = |idx: i32| crate::tune::Tune::parse(&format!("RimInsertColor {idx}\nRimInsertCustomX 128\nRimInsertCustomY 64\nRimInsertCustomA 50\n"));
+        let Some(p) = packs() else { return };
+        let list = p.color_list(WHEEL_INSERTS).unwrap();
+        assert_eq!(list.name, "wheelinserts");
+        assert_eq!(rim_insert_color(&cfg(0), &list), Some(list.colors[0].0));
+        // 255 (−1): the colour wheel with value 1 and alpha / 100.
+        let w = color_wheel(128.0, 64.0, 1.0, false);
+        assert_eq!(rim_insert_color(&cfg(255), &list), Some([w[0], w[1], w[2], 0.5]));
     }
 
     #[test]

@@ -76,6 +76,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// the ambient lift; <see cref="CarDefinition.ChromeSetup"/>): pass 1 writes texture %0's alpha only, pass 2 lays the
     /// lit map × the chrome colour over the frame by it (vu1.md "`masked_chrome`"). Exported as `extras.mc3.masked`.</summary>
     public IReadOnlyDictionary<string, Vector4> MaskedChrome { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Cars: the <see cref="MaskedChrome"/> keys whose second pass lays `__specular__` (the map's 64 × 64 copy)
+    /// instead of `__envmap__` (`rim.ppf`'s `more_chrome_wheel` instances whose second layer binds it, R-13),
+    /// `extras.mc3.maskedMap`.</summary>
+    public IReadOnlySet<string> MaskedSpecular { get; init; } = new HashSet<string>();
     /// <summary>Cars: per material key, the render states of its shader instances' first pass (the pack's compiled
     /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
     /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
@@ -91,6 +95,11 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// FUN_002FC880 writes the carcfg's `RimChromecolor` (car +0x1310) there every frame (FUN_002F7D10), so the engine
     /// replaces the exported class defaults (1, 1, 1, 0.2) with it. Exported as `extras.mc3.rim` (R-13).</summary>
     public IReadOnlySet<string> RimChrome { get; init; } = new HashSet<string>();
+    /// <summary>Cars: the rims' `davin_speed_reflector_insert` keys, whose `basecolor` the class draw FUN_003BD7E0 sets from
+    /// `rim_insert_color_r..a` (class defaults (1, 0.1, 0.1, 1), exported): the car update FUN_002FC880 writes the
+    /// carcfg's `RimInsertColor` (car +0x1330) there every frame (FUN_002F7D90), so the engine replaces them. Exported
+    /// as `extras.mc3.rimInsert` (R-13).</summary>
+    public IReadOnlySet<string> RimInsert { get; init; } = new HashSet<string>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -590,6 +599,7 @@ public sealed class ModelLoader
         var windowKeys = new Dictionary<string, Vector4>();
         var carbonKeys = new Dictionary<string, Vector2>();
         var maskedKeys = new Dictionary<string, Vector4>();
+        var maskedSpecular = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -727,11 +737,12 @@ public sealed class ModelLoader
         // own shader table (tag delta +0x1308; ReadShaderBindings on the rebased slot). The chrome classes (vu1.md
         // "`light_texgen_dc`"): `more_chrome_wheel_hi_lod` / `_aa` (classes 0x19 / 0x1A, one pass of VU program 17 with
         // texture %0 = `__envmap__` or `__specular__`) and `more_chrome_wheel` (0x18: pass 1 writes %0's alpha, pass 2 lays
-        // `__envmap__` through program 17 by it, as masked_chrome) draw the map at 0.5 · (0.8 · clip.xy + n.xy) + 0.5 ×
+        // its second layer, `__envmap__` or `__specular__`, through program 17 by it, as masked_chrome) draw the map at 0.5 · (0.8 · clip.xy + n.xy) + 0.5 ×
         // the rig lifted by `rim_chrome_color_a` × `rim_chrome_color` (FUN_003BDC50 / FUN_003BE4D0); the class defaults
         // (1, 1, 1, 0.2) go out and the engine puts the car's `RimChromecolor` in (Model.RimChrome). The other templates
         // keep the base path with their own %0 texture by name (the slot's first texture when none matches).
         var rimKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rimInsertKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         ModelPart? RimPart(int slot)
         {
             if (LoadSlot(RimPath, slot).Parts.FirstOrDefault() is not { } part) return null;
@@ -779,11 +790,15 @@ public sealed class ModelLoader
                     return key;
                 }
                 string? own = names is [var first, ..] ? Named(first) : null;
-                if (template == "more_chrome_wheel" && own is not null && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is ["__envmap__", ..])
+                if (template == "more_chrome_wheel" && own is not null && CarDefinition.SecondLayerTextures(sdata, m.ShaderIndex) is [var map, ..]
+                    && map is "__envmap__" or "__specular__")
                 {
-                    string key = own + "@more_chrome_wheel";
+                    // The class draw FUN_003BE4D0 binds the second layer as pass 2's texture %1: the map or its reduced
+                    // copy, through the same program-17 texgen.
+                    string key = own + "@more_chrome_wheel" + (map == "__specular__" ? "#__specular__" : "");
                     _slotTextures[key] = _slotTextures[own];
                     maskedKeys[key] = new Vector4(0.8f, 0.5f, 0.5f, 0.2f);
+                    if (map == "__specular__") maskedSpecular.Add(key);
                     // Pass 1 (the base renderer, `colorwrite a`) writes %0's alpha; pass 2 (normal over ALWAYS, rgba)
                     // lays the lit map by it: the masked draw's states, as masked_chrome's.
                     Register(key, template, "3=0,4=1,9=15");
@@ -792,10 +807,15 @@ public sealed class ModelLoader
                 // The base renderer's lit templates (`wheel_inner`; `wheel_floating_poly` / `single_pass_wheel`, whose
                 // class draw FUN_003BD628 only picks the spin-blur texture before the template draw): VU program 1's lit
                 // branch, min(rig, 1) × the vertex colour / 255 × mem 42 (vu1.md "Program 1"). `davin_speed_reflector_insert`'s
-                // draw FUN_003BD7E0 sets `basecolor` from `rim_insert_color_*` (GU-127) and stays on the base path.
-                if (own is not null && template != "davin_speed_reflector_insert" && TemplateFirstPass(template) is { Program: BuiltinDir } bp)
+                // draw FUN_003BD7E0 (then FUN_003BD628) sets `basecolor` (state 8) = (int)(c · 255) & 0xFF per channel, alpha
+                // ((int)(a · 255) + 1) >> 1, from `rim_insert_color_r..a` (class defaults (1, 0.1, 0.1, 1)), which the car
+                // update writes from the carcfg every frame: the defaults go out and the engine puts the car's colour in.
+                bool insert = template == "davin_speed_reflector_insert";
+                if (own is not null && TemplateFirstPass(template) is { Program: BuiltinDir } bp)
                 {
-                    if (rstates.TryGetValue(m.ShaderIndex, out var bst) && bst.TryGetValue(8, out uint bbc))
+                    if (insert)
+                        (bp.R, bp.G, bp.B, bp.A) = (255, (int)(0.1f * 255) & 0xFF, (int)(0.1f * 255) & 0xFF, (((int)(1f * 255) + 1) >> 1) * 2);
+                    else if (rstates.TryGetValue(m.ShaderIndex, out var bst) && bst.TryGetValue(8, out uint bbc))
                         (bp.R, bp.G, bp.B, bp.A) = ((int)(bbc & 0xFF), (int)(bbc >> 8 & 0xFF), (int)(bbc >> 16 & 0xFF), (int)(bbc >> 24) * 2);
                     string key = $"{own}@{template}~{bp.R},{bp.G},{bp.B},{bp.A}";
                     _slotTextures[key] = _slotTextures[own];
@@ -805,6 +825,7 @@ public sealed class ModelLoader
                     ts.Add(template);
                     if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
                     ks.Add(TemplateStatesOf(template) is { MultiPass: false } ? StatesOf(m.ShaderIndex) : null);
+                    if (insert) rimInsertKeys.Add(key);
                     return key;
                 }
                 return own ?? part.MaterialTextures[k];
@@ -1074,7 +1095,9 @@ public sealed class ModelLoader
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,
             MaskedChrome = maskedKeys,
+            MaskedSpecular = maskedSpecular,
             RimChrome = rimKeys,
+            RimInsert = rimInsertKeys,
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
                 .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))
                     .ToDictionary(e => int.Parse(e[0]), e => (int)uint.Parse(e[1])), StringComparer.OrdinalIgnoreCase),
