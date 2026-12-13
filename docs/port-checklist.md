@@ -983,8 +983,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         entered through FUN_00460F20's handlers, and the timer object's perception states 2..4) are not ported, so
         nobody reacts to cars or the player; a spawn starts from the stored instance state (timer mode 1) where the
         game reuses one of its 50 pool instances, keeping a despawned idler's timer mode; the walker's avoidance
-        FUN_004683F0 (LOD < 2, DAT_006194AC, flag +0x19A) and the ground ray (+0x18D, FUN_0045F0A0) are not run, so
-        a walker keeps its height between targets (taking each target's height on arrival).
+        FUN_004683F0 is not run (gated by LOD < 2, i.e. within 14 m of the camera, state 5, a nonzero step, the
+        update's flag +0x19A and DAT_006194AC = 1, never written). (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
+        store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
+        each target's height on arrival, as ported.
       - (Resolved, exact.) Looks: `mc3de peds` also exports detail level 0 in each of the 16 looks
         (`<city>_<body>_look<k>.glb`) and the engine draws look min(look, count − 1). The detail level is exact: the LOD
         (FUN_004608C8, `peds::lod`: 0 within 14 m of the camera on x / z, 2 to 80 m, 3 beyond and not drawn, 1 never)
