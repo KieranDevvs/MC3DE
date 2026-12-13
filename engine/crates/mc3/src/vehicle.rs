@@ -242,6 +242,13 @@ impl World {
         self.physics.cast_ray_and_get_normal(&ray, 2000.0, true, QueryFilter::default()).map(|(_, hit)| (from_y - hit.time_of_impact, hit.normal))
     }
 
+    /// The first static surface on the segment `from` → `to` (the rain's probes, collision vt+0x60): its point and
+    /// normal. Cars and other dynamic bodies are not tested (GU-129).
+    pub fn segment_probe(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
+        let ray = Ray::new(from, to - from);
+        self.physics.cast_ray_and_get_normal(&ray, 1.0, true, QueryFilter::exclude_dynamic()).map(|(_, hit)| (ray.point_at(hit.time_of_impact), hit.normal))
+    }
+
     pub fn ground_height(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
         let ray = Ray::new(Vec3::new(x, from_y, z), -Vec3::Y);
         self.physics.cast_ray(&ray, 2000.0, true, QueryFilter::default()).map(|(_, toi)| from_y - toi)

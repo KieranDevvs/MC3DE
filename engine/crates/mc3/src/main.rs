@@ -106,6 +106,7 @@ mod movie;
 mod pause;
 mod sound;
 mod particlefog;
+mod rain;
 mod particles;
 mod peds;
 mod pickups;
@@ -1788,6 +1789,10 @@ struct Game {
     /// Renderer dynamic layers (debris; fog normal / additive), rebuilt when `layers_dirty`.
     debris_layer: Option<mc3_render::DynLayerId>,
     fog_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// The view's rain (R-16, `tune/effects/<variant>.mcrain`, rainy variants), its texture `fx_splash` and layer.
+    rain: Option<rain::Rain>,
+    rain_texture: Option<(u32, u32, Vec<u8>)>,
+    rain_layer: Option<mc3_render::DynLayerId>,
     /// The checkpoint markers' ground discs (untextured, normal blend).
     marker_layer: Option<mc3_render::DynLayerId>,
     /// The pickups' draw (abilities.md "Draw", FUN_00553618): the 15 type tunes, the textures (glow, bubble, the 15
@@ -2258,6 +2263,9 @@ impl Game {
             fog_texture: None,
             debris_layer: None,
             fog_layers: None,
+            rain: None,
+            rain_texture: None,
+            rain_layer: None,
             marker_layer: None,
             pickup_tunes: Vec::new(),
             pickup_start_sounds: Vec::new(),
@@ -3951,6 +3959,7 @@ impl Game {
         self.debris_texture = None;
         self.layers_dirty = true;
         self.load_fog(city, time, weather);
+        self.load_rain(city, time, weather);
         self.load_peds(city);
         self.load_occluders(city);
         self.load_city_vis(city, time, weather);
@@ -4150,6 +4159,29 @@ impl Game {
                 self.ped_assets = Some(a);
             }
             Err(e) => log::info!("pedestrians not loaded ({e:#})"),
+        }
+    }
+
+    /// The view's rain object (FUN_00564960, built for every view by FUN_00511258): `m_active` only in the `rainy`
+    /// weather, the tune `tune/effects/<city>_<time>_<weather>.mcrain` and the texture `fx_splash`.
+    fn load_rain(&mut self, city: &str, time: &str, weather: &str) {
+        self.rain = None;
+        self.rain_texture = None;
+        if weather != "rainy" {
+            return;
+        }
+        let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
+        let tune = mc3_assets::tune::Tune::load(assets.join("tune").join("effects").join(format!("{city}_{time}_{weather}.mcrain")))
+            .map(|t| rain::RainTune::from_tune(&t, true))
+            .unwrap_or_else(|_| rain::RainTune::defaults(true));
+        let png = assets.parent().map(|o| o.join("png").join("texture").join("fx_splash.png"));
+        match png.as_ref().map(|p| image::open(mc3_assets::overlay::resolve(p))) {
+            Some(Ok(img)) => {
+                let img = img.to_rgba8();
+                self.rain_texture = Some((img.width(), img.height(), img.into_raw()));
+                self.rain = Some(rain::Rain::new(tune));
+            }
+            _ => log::warn!("{city}: no fx_splash texture; no rain"),
         }
     }
 
@@ -7417,6 +7449,8 @@ impl Game {
                 let a = l(&self.glow_textures[0]);
                 (a, l(&self.glow_textures[1]))
             });
+            // FUN_00564DF0: FUN_0052ECB8(0, 0x80) normal blend, ZTST GEQUAL, no z write.
+            self.rain_layer = self.rain_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             // The pickups: the glow FUN_0052ECB8(2) additive; the icon, the bubble and the fan after FUN_00553D70's
             // FUN_0052ECB8(0) normal blend.
             self.pickup_layers = self
@@ -7433,11 +7467,13 @@ impl Game {
             }
             // The view draw's calls after the frame-buffer glow (FUN_001CD4B0 at 0x511C18): the particle fog
             // (FUN_001D38B0 → FUN_001D3FC8, 0x511C30), the glow lists (FUN_00252520, 0x511C38), the sparks
-            // (FUN_001D5B08, 0x511CE8) and the race's vt+0xA8 (0x511D68: the pickups).
+            // (FUN_001D5B08, 0x511CE8) and the race's vt+0xA8 (0x511D68: the pickups); the rain (FUN_00564DF0, 0x511C9C)
+            // comes between the glow lists and the sparks.
             let after: Vec<mc3_render::DynLayerId> = [self.fog_layers.map(|(a, b)| [a, b]), self.prop_glow_layers.map(|(a, b)| [a, b]), self.glow_layers.map(|(a, b)| [a, b])]
                 .into_iter()
                 .flatten()
                 .flatten()
+                .chain(self.rain_layer)
                 .chain(self.spark_layer)
                 .chain(self.pickup_layers.iter().flatten().copied())
                 .collect();
@@ -7506,6 +7542,53 @@ impl Game {
             }
             renderer.set_dynamic_quads(device, normal, &by_kind[0]);
             renderer.set_dynamic_quads(device, additive, &by_kind[1]);
+        }
+        // The rain (FUN_00512600 → FUN_00564F30, then FUN_00564DF0 → FUN_00565DE8 at 0x511C9C): the view's ground
+        // frame is the target car's (its draw object +0xE0, FUN_002F7F80: `neon::ground_frame`) with its speed +0xB0,
+        // or, without a car, the frame of a probe from the camera + 0.5 to − 30 with speed 0.
+        if let (Some(layer), true) = (self.rain_layer, self.rain.is_some()) {
+            let (_, view, eye) = self.camera_matrices(aspect);
+            let back = view.inverse().z_axis.truncate();
+            let world = self.world.as_ref();
+            let probe = |a: Vec3, b: Vec3| world.and_then(|w| w.segment_probe(a, b));
+            let (frame_z, speed) = match (&self.car, world) {
+                (Some(car), Some(w)) => {
+                    let body = &w.physics.bodies[car.chassis];
+                    let rot = glam::Mat3::from_quat(*body.rotation());
+                    let from = body.translation() + Vec3::new(0.0, 0.5, 0.0);
+                    let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
+                    let hit = w
+                        .physics
+                        .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 3.5, true, filter)
+                        .map(|(_, h)| (from - Vec3::Y * h.time_of_impact, h.normal, h.time_of_impact / 3.5));
+                    (neon::ground_frame(rot, hit).map_or(rot.z_axis, |(f, _, _)| f.z_axis), car.speed(w))
+                }
+                _ => {
+                    let hit = probe(eye + Vec3::new(0.0, 0.5, 0.0), eye - Vec3::new(0.0, 30.0, 0.0));
+                    (hit.map_or(back, |(_, n)| n.cross(back).cross(n)), 0.0)
+                }
+            };
+            let players = 1 + self.local_controls.len() as i32;
+            let dt = self.frame_dt;
+            let mut wind = rain::WIND.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(r) = &mut self.rain {
+                r.update(dt, rain::CameraRows { back, position: eye }, frame_z, speed, players, probe, &mut sound::GameRand::shared(), &mut wind);
+                let inv = view.inverse();
+                let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+                let quads: Vec<mc3_render::DynQuad> = r
+                    .sprites()
+                    .into_iter()
+                    .map(|(p, rx, ry, c)| {
+                        let (r, u) = (right * rx, up * ry);
+                        mc3_render::DynQuad {
+                            corners: [p - r + u, p + r + u, p - r - u, p + r - u],
+                            uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+                            color: [c[0] as f32 / 128.0, c[1] as f32 / 128.0, c[2] as f32 / 128.0, c[3] as f32 / 128.0],
+                        }
+                    })
+                    .collect();
+                renderer.set_dynamic_quads(device, layer, &quads);
+            }
         }
         if let Some((field, scene, Some(id))) = &self.reflectors {
             let (proj, view, eye) = self.camera_matrices(aspect);

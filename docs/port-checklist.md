@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 314 / 382 items checked (82%)**
+**Progress: 314 / 383 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes are ported as weather.md "Rain" traces them
+      (`mc3::rain`), with these interim choices:
+      - The world probe (DAT_00619EEC +0x18 vt+0x60, arguments 0, −1, −1, 1) is the static collision only
+        (`World::segment_probe`: cars and other dynamic bodies are not tested), and every hit counts as a polygon hit
+        (the game also needs the hit object to yield a polygon, bound types 0x0B / 0x10, before it builds the frame).
+      - The target car's ground frame on a miss: FUN_002F7F80 leaves its rows as they were (only the position drops);
+        the port uses the car's own z row.
+      - One view: only the main view's rain object is updated and drawn (each view has its own, FUN_00511258).
+      - Program 4's fog term (mem 32, the vertex fog word) is not applied: the dynamic layers draw unfogged.
+      - Fly mode has no collision world, so its probes miss and nothing is emitted.
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these interim choices:
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where
@@ -3423,25 +3433,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       variants every link is neutral, so Atlanta dawn's white lower storeys stay as the traced result pending a PCSX2
       capture. Particle fog: already ported under F-35 / GU-27 (`mc3::particlefog`); since 2026-12-13 it is
       drawn only with one local player, as the view draw calls FUN_001D38B0 (0x511C30) behind the +0x50 = 1 test.
-      Leads for the rest (2026-12-13, not yet ported): **rain** is drawn by the view draw (FUN_005116C0, view +0x84,
-      not in the garage, DAT_00619B00 ≠ 5) through FUN_00564DF0: FUN_00564D18 (the update), then with `m_active`
-      (+0x14CC) blend 0, the 8 × 8 white texture DAT_006F4864, fog off, ZTST GEQUAL, no z write, the identity world
-      matrix, and FUN_00565DE8 (the draw). Traced further 2026-12-13: FUN_00564D18 only sets +0x1470 = 1, or the
-      factor (+0x10) of the last of the DAT_00623080 spheres at DAT_00705840 (x, y, z, radius, factor; 20 bytes)
-      holding the camera (DAT_70000640). FUN_00565DE8 draws, when +0x1480 (and with +0x1481 the texture +0x14C4),
-      the **255 splash records** at +0x38 (20 bytes: x, y, z, size, alpha; filled round-robin at +0x149C by
-      FUN_00566240 with `m_splashStartSize` / `m_splashStartAlpha` and grown towards `m_splashEndSize` by
-      `m_splashSizeRate`) in batches of 32 through a separate VU1 microprogram (FUN_0031E898: code 0x5F1390, mem
-      0x3FE = DAT_00617964, 1 / (DAT_00617960 − DAT_00617964), DAT_00617968 and the screen scales; FUN_0031E7D8(1): the
-      1 × 1 UV table DAT_00617130 at 0xE4; FUN_0031EA20(n): n × 2 qwords at 0x226 = x, y + size · `m_splashYScale`,
-      z, 0, colour `m_color` rgb with the record's alpha, size, size · `m_splashYScale`, 0). The update FUN_00564F30
-      (called from the view draw at 0x512654 / 0x51288C) needs the camera (FUN_00514528(+0x14C8)), casts four
-      collision probes (DAT_00619EEC vt+0x60) to set the under-cover byte +0x14C0 (which also stops snow), moves a
-      sound (+0x1424, volume +0x1428 · 0.15 + 0.1), turns the wind (`m_windDir` + gusts every `m_gustRate` frames
-      of DAT_006D5558, DAT_00705830 / 38) and calls FUN_00566240 (splash emission `m_splashRate` / local players ·
-      30 per second, through FUN_00566070's probe hits). Still to trace: the falling drops' own draw (the shared
-      statics `m_maxParticles` .. `m_dropAlphaRate` at 0x623044.. are only registered, FUN_00564790; nothing in the
-      disassembly reads them by address) and the VU program at 0x5F1390. **Snow** (view +0x88) by FUN_00568BF0, only when the rain object's byte
+      **Rain splashes ported 2026-12-13** (`mc3::rain`, weather.md "Rain", interims GU-129): the shipped rain is only
+      the 255 splash records. The falling drops' fields (`m_emitRate`, `m_emitSpeed`, `m_randVel`, `m_emitRand`,
+      `m_length`, the shared statics `m_maxParticles` ..) are written and never read, the suppression spheres
+      (FUN_00564D18) only set +0x1470, which nothing reads (and DAT_00623080 is 0 with no writer), and the four corner
+      probes only feed FUN_00566070, whose results are dropped. The update FUN_00564F30 (from FUN_00512600: the target
+      car's speed +0xB0 into +0x14A4 and its draw object's ground frame +0xE0, else a frame probed under the camera)
+      places the centre, the cover test, the wind and FUN_00566240's emission; the draw is sprite program 4's MSCAL 2
+      quad (vu1.md), normal blend, `fx_splash`, after the glow lists and before the sparks. tokyo_dusk_rainy_fly (no
+      collision world in fly mode) is unchanged; a rainy drive shows the splashes on the road. Not ported: the rain
+      loop sound (+0x1424, bank `rain`, `rain:rain`, volume +0x1428 · 0.15 + 0.1 easing by the frame time to 1 in the
+      open and 0 under cover). **Snow** (view +0x88) by FUN_00568BF0, only when the rain object's byte
       +0x14C0 is 0. **Sense of speed / motion blur**: `g_motionBlurFadeStart` / `End` (0x614840 / 0x614844) are read
       only by FUN_001DF1A0(clut, shift), which fills a 256-entry CLUT (FUN_0052FC50, uploaded by FUN_0052FF80): entry j
       takes v = (j << shift) & 0xFF where (−2 · shift) & 0xFF & j is 0, else 255, and stores clamp((v / 255 − start) /
