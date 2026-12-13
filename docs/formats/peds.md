@@ -65,7 +65,7 @@ and Detroit fped02, whose head batch is shader 1; the head batch always takes `a
 batches of bare skin (Detroit mped01's hands, San Diego fped01's legs) take `a` too; the variant is picked by index (no texture-name format string exists), by the look
 counter below (GU-116 for the mapping).
 
-Spawning and the look (2026-12-13). The spawner FUN_00469750 walks its spawn points and for each one that may
+Spawning and the look (2026-12-13). The spawner FUN_00469750 walks its candidate polygons (below, "Spawning") and for each one that may
 spawn: picks the type round-robin with FUN_00469EB8 (spawner +0x28 cycles over the type list's u16 count at
 (pool +0x18) +4) and bumps that type's byte counter (spawner +0x34)[type], which wraps after 15, so each type
 steps through 16 looks in turn; takes a free instance from the pool (FUN_00465AF8: the stack +0x10 / u16 count
@@ -103,16 +103,53 @@ Detroit 2671 / 1436 / 2840, Tokyo 2015 / 1084 / 2064. Polygons have 3 to 8 verti
 (y −7 .. 14), and kinds 0 and 2 dominate (San Diego 832 / 272, with 5 of kind 3 and 69 of kind 4; Tokyo only 0 and
 2). In the 3-byte table the first byte is 0 in the file and the cap is 0..3 (Detroit has 13 records { 0, 1, 255 }).
 
-The spawner FUN_00469750 (+0x04 → the candidate list: (+0x0C) → u16 polygon indices, walked from +0x20 to +0x24;
-+0x08 → this mesh; +0x0C → the instance pool, which must have a free instance; +0x10 → the active list, not full;
-+0x2C / +0x30 the spawned count and its limit) takes a candidate polygon when its +0x23 is set, its kind is 0 or
-≥ 4 (FUN_00469CA0: kind − 1 > 2) and its count < cap. FUN_00469CB0 tries up to four points: FUN_005A0710 starts at
-the polygon's vertex 0 and for each further vertex lerps towards it by rand / 32768 (the pedestrian seed
-DAT_006D5550); FUN_00469D60 accepts the point when it lies inside one of the zones of the spawner's +0x04 object
-(+0x20 → { → 12-byte shapes, u16 count }, each shape's vt+0x24 an x / z containment test, FUN_00500BF0; whether this is
-the pack's +0x24 → +0x04 object, vtable 0x634958, is not established) and no object in its object-grid
-cell (FUN_004FEE28 / FUN_004FEF10 on DAT_0061B164) is nearer than its radius + 2 + 2 m (DAT_00667380 = 2.0, and the
-second argument 0x40000000 = 2.0). Then the type, look and instance as below.
+### Spawning (2026-12-13)
+
+The ped manager's update FUN_0045E880 runs only while root +0xFC and +0xFD are both set (1 in every file): the
+spawner FUN_00469700 (inline at root +0x24), then FUN_00464018 (root +0xE4) and FUN_00465060 (root +0x98, +0xE4,
++0x88). The spawner (fixed by FUN_00469F20):
+
+| Field | Meaning |
+|---|---|
+| +0x04 → | the zone object (vtable 0x634958, fixed by FUN_00500CB0): +0x04 / +0x06 u16 polygon cursor / end, +0x08 → the walk mesh, +0x0C → the candidate list { → u16 polygon indices, u16 count, u16 capacity (grows by 8, FUN_00500A30) }, +0x1C polygons tested per update (10), +0x20 → root +0xF0 (the view zones) |
+| +0x08 → | the walk mesh (the root) |
+| +0x0C → | root +0x60, the instance pool |
+| +0x10 → | root +0x98, the active list |
+| +0x14 → | root +0x88 |
+| +0x18 | a range cursor over the candidate list { total, step +0x1C = 20, start +0x20, end +0x24 } (FUN_00590EE0 / FUN_00590F10 / FUN_00590EA8) |
+| +0x28 | the type round robin (FUN_00469EB8) |
+| +0x2C / +0x30 | spawned count / limit (root +0x54: FUN_0045E3B0 stores min(n, 50): 50 with one view, 10 when DAT_00619B10 +0x50 ≥ 2) |
+| +0x34 → | per-type look counters |
+
+Each update (FUN_00469700, when the pool exists):
+
+1. **Zones** (FUN_00500930): up to 10 polygons from the cursor; a polygon whose bounding circle (FUN_005A0A68: the
+   centre of its vertices' bounding box, radius half the box's diagonal) touches circle 1 of any view zone
+   (vt+0x10 FUN_00501160) joins the candidate list.
+2. **Despawn** (FUN_00469A90): each active pedestrian not driven by a cutscene (FUN_0045F918) whose x / z (+0x114 /
+   +0x11C) lies outside circle 2 of every view zone (vt+0x20 FUN_005012B8) is freed (FUN_0045F720, back to the pool
+   by FUN_00465BE8); a spawned one (its +0xD4 → +0x18 ≠ −1) lowers the spawned count.
+3. **Spawn** (FUN_00469750): over the window of candidates, while the count is below the limit, the pool has a free
+   instance and the active list has room: a candidate polygon with +0x23 set, kind 0 or ≥ 4 (FUN_00469CA0:
+   kind − 1 > 2) and count < cap gets up to four tries (FUN_00469CB0) at a point: FUN_005A0710 starts at vertex 0
+   and for each further vertex lerps towards it by rand / 32768 (the pedestrian seed DAT_006D5550). FUN_00469D60
+   accepts it when it lies inside circle 1 and outside circle 0 of some view zone (vt+0x24 FUN_00501310, through
+   FUN_00500BF0) and no object in its object-grid cell (FUN_004FEE28 / FUN_004FEF10 on DAT_0061B164) is nearer than
+   its radius + 4 m (DAT_00667380 = 2.0 plus the argument 2.0). Then the type, look and instance as below.
+4. **Restart** (FUN_00469A30): once the polygon walk has ended and the candidate window has caught up, the
+   candidate list is cleared and the walk starts again (FUN_005008F0).
+
+**View zones** (root +0xF0 → 12-byte circle sets { vtable 0x634968, → three circles { x, z, r }, f32 }, count u16
++0xF4; empty in the file). FUN_0045E548 (from the game setup, 0x1AA0D4) makes one per view (FUN_00500D78). Each
+frame, 0x1A3670 calls FUN_0045E938(manager, view, matrix, speed) for each player, with the car's speed (car +0xB0)
+or 0 when it has none and the matrix of FUN_0051B808 (the car instance's, else the camera's). FUN_00501018 resets
+the set to fixed circles (FUN_00500F18; the speed is stored at +8 but not used): circle 0 (0, 0) r 60, circle 1
+(0, −56.25) r 150, circle 2 (0, −56.25) r 206.25. FUN_00501080 then moves each into the world: x' = x·m0 + z·m6 + m9,
+z' = x·m2 + z·m8 + m11. Forward is −z (vehicle-arcade.md), so circles 1 and 2 centre 56.25 m ahead of the car. So
+pedestrians appear between 60 m from the car and 150 m from the point ahead, and vanish beyond 206.25 m from it.
+(DAT_0061B170, vtable 0x6349A0, keeps a separate family of these sets: FUN_004FFB80 at its +0x5C, radii 175 / 275 /
+350 (FUN_00500E50), circles 1 / 2 placed 1.5 · d behind the view's origin along −z by FUN_00500EA8, updated by
+FUN_00502D98 from 0x511FBC (d = car speed, else 50) and other callers; it is not the pedestrians'.)
 
 Sub-objects traced so far:
 

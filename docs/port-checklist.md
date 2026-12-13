@@ -2015,9 +2015,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       GU-116), the skeleton is read (`PedBody.Bones`, 22 bones), and `mc3de peds` (also in setup) exports every body ×
       LOD as skinned glTF in look 0 (out/engine/peds/<city>_<body>_lodN.glb). The pack root is the walk mesh (2026-12-13, `PedWalkMesh`, peds.md "Walk mesh":
       vertices, 3..8-sided polygons with kind / cap, portal edges naming the polygon across), and the spawner's
-      point pick on it is traced (FUN_00469750 → FUN_00469CB0 / FUN_005A0710 / FUN_00469D60). Open: the spawner's
-      +0x04 object (its zones, FUN_00500BF0, and candidate list) and who builds the spawner, the pack's other sub-objects, and
-      drawing them (the engine's skinned path exists, F-19; walking them is X-11))
+      spawning is traced (peds.md "Spawning": the spawner inline at root +0x24, candidate polygons by circle against
+      the view zones, the point pick, despawn, the 50 / 10 limit; the view zones are three circles per player in the
+      car's frame, r 60 at the car and r 150 / 206.25 about 56.25 m ahead). Open: the instance start and its update
+      (FUN_0045F538 / FUN_00460350: walking on the mesh, X-11), the pack's other sub-objects (+0x60 pool, +0x88, +0x98,
+      +0xE4), and porting spawn + draw to the engine (the skinned path exists, F-19))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).
