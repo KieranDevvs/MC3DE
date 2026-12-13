@@ -61,6 +61,7 @@ mod console;
 mod carsim;
 mod data;
 mod chunks;
+mod sparks;
 mod debris;
 mod settings;
 mod spline;

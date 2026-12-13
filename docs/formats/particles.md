@@ -257,9 +257,9 @@ clamp(5 · |Δscreen| · w, −200, 200), angle atan2(Δy, Δx) folded to [0, π
 with colour FUN_001D4518(t, colour A, colour B), t = age / life in both modes (f12 at 0x1D5EEC).
 The blends: each byte b of A and B becomes the float 1 + b / 256 (b in mantissa bits 15..22), the channel is
 A + t · (B − A), and the result's mantissa bits 15..22 are the byte again (floor of 256 · (x − 1)); FUN_001D43F0 also
-takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte × b, FUN_001D4518 leaves it. Open: the
-sprite batch format (FUN_0031E7D8 / FUN_0031EA20) and the port (the simulation can go into `mc3::particles`; the
-draw waits for a particle renderer, R-18).
+takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte × b, FUN_001D4518 leaves it. The
+simulation is ported (`mc3::sparks`). Open: the sprite batch format (FUN_0031E7D8 / FUN_0031EA20) and the draw,
+which waits for a particle renderer (R-18).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
