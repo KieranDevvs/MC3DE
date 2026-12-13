@@ -3312,9 +3312,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       within 75 m of view depth; the lane change's step takes the trailing heading too). lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open: signals' reaction
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
       (2026-12-07: the races' controlled ambients (16,660 scripted traffic cars: parked, wrecked with hazards, on fire,
-      or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; open:
-      spawning them through the traffic pools and their slot state machine FUN_00230330; the standing ones are placed,
-      GU-72)
+      or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; their
+      placement, triggers, slot state machine FUN_00230330 / FUN_00230610, path drive and hand-over to the road traffic
+      are ported, GU-72, closed; 2026-12-13: their look-ahead towards the path cursor's node, traffic.md)
 - [x] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty (closed 2026-12-07;
       the career and custom-race parts of the difficulty key are re-homed to X-13 and G-06)
       (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models and are
