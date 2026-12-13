@@ -935,7 +935,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       player's car +0x15C bit 1 is the wreck (resolved 2026-12-13: FUN_002DD890(car, 2) is called only by the damage
       response FUN_002D49D8, so the hookman ignores a wrecked player, not one in the start-line or finish mode); FUN_002DF9A0 on the flashing / lost player's car is ported (2026-12-13: the car's ability locks recomputed
       with the loaded race's type, `HookmanAi::relock`); the
-      lost player's car resets FUN_002ED800 (it only clears the nitro particle emitter's +0x92, particles.md: R-18),
+      lost player's car reset FUN_002ED800 (it only clears the nitro particle emitter's +0x92, particles.md; re-homed
+      to R-18 2026-12-13),
       (the HUD reset FUN_00272690 is ported 2026-12-13: the local map's vt+0x34
       FUN_00286840 sets its zoom +0x44 to the shared tune's value for the map zoom mode (+0x10 `MapZoomClose`, +0x14
       `MapMedium`, +0x18 `MapZoomFar`, +0x1C `MapZoomAutoClose`; the port's auto mode: `HudInput::map_zoom_reset`); the
@@ -2269,7 +2270,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opaque red shadow; the base renderer's colour (R-13) or the node binding must differ: a live GS read decides,
       shadows.md. The quad stays hidden meanwhile.) The neon underglow (FUN_002FFD08) is traced separately (R-12).
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
-- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (from GU-80: a traffic car's
+- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (from GU-106: the lost follower's
+      FUN_003E7B08 calls FUN_002ED800 on the player's car's particle object (car +8 → +0x214), which clears the nitro
+      emitter's +0x92 (set by FUN_002ED7D0), to port with the nitro flames; from GU-80: a traffic car's
       contact glass DAT_00615838 in its body colour, its damage smoke FUN_00229018 → emitter DAT_00615834 and the strike
       burst's fragments FUN_001D4ED0, traffic.md "Contact callback") (started: the body chunks thrown by traffic hits are ported, particles.md "Body chunks", `chunks.rs`; the car exhaust effect is traced, particles.md
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
