@@ -989,8 +989,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       untextured and lit, the rig's sum × mem 42 (`Layer::Rig { tinted }`), with the car's object rig as the rig in
       effect at the race draw (FUN_003DB608 sets none of its own). Replace with PCSX2's look of the icons (their
       colour over a racer ahead at night and by day). Blocked until PCSX2 can be driven into a race (the computer-use grant cannot name the
-      portable PCSX2; PINE has no pad input); the static question is which shader class `default.shadert` maps to
-      and the rig its begin uploads (the class begins 0x3B73B8.. re-upload the rig colours, FUN_002AE1D0).
+      portable PCSX2; PINE has no pad input). Static side answered 2026-12-13: the template-name factory FUN_003B3800
+      tests `default.shadert` first and builds a 12-byte class-0 shader (FUN_002AFAA0: FUN_002AEA00(obj, 0), vtable
+      0x626E70), the city single-texture class, not the named class 1. Its begin vt+0x3C FUN_002AFDF0 replays the
+      render states (FUN_002AD1D8 → mem 42) and uploads only the per-model light directions (FUN_002ADC28); it never
+      calls FUN_002AE1D0 or FUN_002AE2F8, so the colours are the last rig uploaded, as the port assumes (the car's
+      object rig). `none` is the white 8 × 8 texture and every TEX0 is MODULATE (customisation.md), so `texcombine
+      decal` does not make the GS ignore the lit colour: it is only shader byte +18 (vu1.md), whose effect is GU-42's
+      open question. What is left is the look itself.
 - [x] GU-95 The career's dynamic difficulty at the race set-up (`difficulty::career_preset`, G-04; opened
       2026-12-08): the checkpoint mediator's vt+0x34 FUN_003F6D60 sets the current race record's difficulty
       (+0x10 / +0x14 ratio through FUN_003F65B8, once, +0x07) and FUN_003F68F8 writes the throttle scale +0x3C
