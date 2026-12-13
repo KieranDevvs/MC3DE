@@ -1080,7 +1080,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         else DAT_006194A0 += 1 and slots 8 / 9 / 10; kind 4 → the walker's arrive² = DAT_0061949C (0) and slots 5 / 6 /
         7; both through FUN_00461808: the point on the edge a → b nearest the ped (FUN_00239DE8; a itself for a degenerate
         edge) must lie ahead along the escape (dot > 0) and within √DAT_006D9114 = 14 m (196, set at 0x461F78), then
-        FUN_004619A0 walks there and plays the three slots. Next: FUN_0023A648 and the speech table's content. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        FUN_004619A0 walks there and plays the three slots. FUN_0023A648(a, ab, p) = the squared distance from p (the behaviour's +0x0C, the ped's
+        position) to its nearest point on the segment a → a + ab (FUN_00239DE8), so FUN_00467138 takes the closed-kind
+        portal edge nearest the pedestrian. Next: the speech table's content (event manager +0x38..+0x5C), then the
+        port of the reactions. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
