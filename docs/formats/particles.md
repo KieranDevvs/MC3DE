@@ -261,7 +261,9 @@ A + t · (B − A), and the result's mantissa bits 15..22 are the byte again (fl
 takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte × b, FUN_001D4518 leaves it. The
 simulation is ported (`mc3::sparks`). The draw is sprite program 4, the quad `exhaust::billboards` already draws
 (GU-53), so it needs no new renderer. Open: the output space of the draw's matrix (scratchpad
-0x700006D0..0x7000070C: NDC or GS pixels, which sets the units of Δscreen and so of L and the brightness), then
+0x700006D0..0x7000070C: NDC or GS pixels, which sets the units of Δscreen and so of L and the brightness; no direct store to +0x6D0
+exists, so it is written by the camera upload the draw calls first, FUN_0052E0C8(0x6BBB70) and, with DAT_70000758
+set, FUN_0052E4E0: read those next), then
 drawing them through `exhaust::billboards` (`particles::Sprite`, colours byte / 255) and hooking up the emitters.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
