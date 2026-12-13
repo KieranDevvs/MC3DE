@@ -936,8 +936,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       response FUN_002D49D8, so the hookman ignores a wrecked player, not one in the start-line or finish mode); FUN_002DF9A0 on the flashing / lost player's car is ported (2026-12-13: the car's ability locks recomputed
       with the loaded race's type, `HookmanAi::relock`); the
       lost player's car resets FUN_002ED800 (it only clears the nitro particle emitter's +0x92, particles.md: R-18),
-      the HUD reset FUN_00272690's map elements (the global map's
-      vt+0x40(0) and the local map's FUN_00286840, not traced) (the rest of it is ported 2026-12-13: the splash flush
+      (the HUD reset FUN_00272690 is ported 2026-12-13: the local map's vt+0x34
+      FUN_00286840 sets its zoom +0x44 to the shared tune's value for the map zoom mode (+0x10 `MapZoomClose`, +0x14
+      `MapMedium`, +0x18 `MapZoomFar`, +0x1C `MapZoomAutoClose`; the port's auto mode: `HudInput::map_zoom_reset`); the
+      global map's (0x5BC3D8 → vt+0x40(0) = FUN_002790D0, its shown byte +0x28 = 0) hides an overlay the port lacks; the splash flush
       FUN_00296610, every channel's ring released and the 30 splashes reset before `hud_you_lost`; the gauges' vt+0x34,
       by the vtables the constructors store: the ability bar 0x626A18 → FUN_00299F80 and the slipstream bar →
       FUN_0028C528 stop their two loops (`GameAudio::hud_reset`), the speedometer, tachometer, gear, indicator, damage

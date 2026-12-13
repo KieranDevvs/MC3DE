@@ -1424,6 +1424,8 @@ struct Game {
     hookman_speech: Option<Vec<(i32, i32, String)>>,
     /// The HUD reset FUN_00272690 ran this step (the lost follower): its sound part on the next audio update.
     hud_reset: bool,
+    /// The same reset's local map part (FUN_00286840), taken by player 0's next HUD input.
+    map_zoom_reset: std::cell::Cell<bool>,
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
     /// step; rendering blends them with the current state by accumulator / step.
     prev_pose: Option<(Vec3, glam::Quat)>,
@@ -1862,6 +1864,7 @@ impl Game {
             speech_events: Vec::new(),
             hookman_speech: None,
             hud_reset: false,
+            map_zoom_reset: std::cell::Cell::new(false),
             hud_sound_events: Vec::new(),
             prev_pose: None,
             prev_cam: None,
@@ -6959,6 +6962,9 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
     let vehicle = game.car_path.as_deref().and_then(|c| std::path::Path::new(c).file_stem()?.to_str().map(str::to_string)).unwrap_or_default();
     let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.frame_dt, city_bounds: game.city.city_bounds, north_up: !settings.minimap_rotation, ..Default::default() };
+    if player == 0 {
+        input.map_zoom_reset = game.map_zoom_reset.replace(false);
+    }
     // FUN_0027F208: racers whose vehicle has +0x139 set (`NonCompetitorAI` absent) and whose path +0x18 < 0. A cop
     // record (+0x84 = 3) is drawn only while its path vt+0x30 (0x412510: the pursuit target +0x218 in states 4..7)
     // is set, as FUN_00283148's bare triangle in CopColor2; a watching cop draws none.
@@ -8947,6 +8953,7 @@ impl App {
                 // the others are no-ops (0x5BC0E8 and the like) or belong to elements the port draws from game state
                 // (the lap counter, not shown in the cruise) or lacks (the powerup element, the maps' vt+0x40 / FUN_00286840).
                 self.game.hud_reset = true;
+                self.game.map_zoom_reset.set(true);
                 let t = text(self, "hud_you_lost");
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
                 if let Some(h) = &mut self.game.opponents[i].hook {

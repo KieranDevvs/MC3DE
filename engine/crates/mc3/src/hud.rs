@@ -1837,6 +1837,9 @@ impl LocalMap {
         // The game applies zoom = target·(1 − s) + zoom·s once per 1/60 s draw; s^(60·dt) gives the same
         // convergence at any frame rate (and exactly that at 60 fps) (PC-02).
         let s = if 0.0 < car.dt { self.smoothing.powf(car.dt * 60.0) } else { self.smoothing };
+        if car.map_zoom_reset {
+            self.zoom.set(self.zoom_auto.0);
+        }
         let zoom = target * (1.0 - s) + self.zoom.get() * s;
         self.zoom.set(zoom);
         // The view's heading (FUN_002868C8): the car's forward, or (0, 1) with the rotation option off.
@@ -2032,6 +2035,10 @@ pub struct HudInput {
     /// (paused, or race state 1, 2, 7..11); `splashes_hidden` is FUN_00296390's draw flag clear (paused, states 7..11).
     pub elements_hidden: bool,
     pub splashes_hidden: bool,
+    /// The HUD reset FUN_00272690 ran (the lost follower): the local map's vt+0x34 FUN_00286840 sets the zoom +0x44
+    /// to the shared tune's value for the map zoom mode (+0x10 `MapZoomClose`, +0x14 `MapMedium`, +0x18
+    /// `MapZoomFar`, +0x1C `MapZoomAutoClose`), so for the port's auto mode `MapZoomAutoClose`.
+    pub map_zoom_reset: bool,
     /// car +0xB0 (m/s).
     pub speed: f32,
     /// The transmission's High design speed (mph): picks the speedometer dial.
