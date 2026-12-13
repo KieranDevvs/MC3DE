@@ -954,7 +954,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       cfg +0xDD = −1, FUN_002E2300(o +0x4C, o); FUN_002E01F8(o +0x50, cfg, (o +8) +0x304); FUN_002C31F0(o, (o +8)
       +0x304); FUN_0059AE78(o); vt+0x0C on o +8 and o +0x0C; FUN_004528C8 on each of the o +0x38 0x54-byte records at
       o +0x3C; o +0x40 vt+0x18; FUN_0059F9B8 / FUN_002DADB8 / FUN_002E1A88 for o +0x2C / +0x44 / +0x48 when present;
-      FUN_002E3C08(o +0x4C, o) around FUN_0025D978(o +4); o +0x5C = 0. Next: map each call to the port's car parts) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
+      FUN_002E3C08(o +0x4C, o) around FUN_0025D978(o +4); o +0x5C = 0. Mapped 2026-12-13: the tune / wheel / centre-of-mass
+      part (FUN_002E2290, FUN_002E01F8, FUN_002E3C08, with the config's hydraulics bit 0x80 cleared) is the port's
+      `Car::hydraulics_reapply(false)` (carsim/car.rs); FUN_0025D978 is the car reset (vehicle-physics.md vt+0x0C:
+      inputs, speed and velocity cleared); FUN_0059F9B8 clears the meter; FUN_002E1A88 zeroes owner +0x48's +4 / +8.
+      Next: FUN_002C31F0, FUN_0059AE78, the o +8 / +0x0C vt+0x0C, FUN_004528C8, o +0x40 vt+0x18 and FUN_002DADB8) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
       situations FUN_001A4AD8, whose table 0x6382B0 gives all eight the shared no-op 0x1A4C0C, and the speech switch
       FUN_001A4C18 has no case for them, so on the disc they do nothing; 0x34 (city, hookman) is FUN_001BA4D0: the
       speech manager's 12-byte list +0x10 (count +0x0C) of {city, hookman, pool} picks the hookman's pool, played by
