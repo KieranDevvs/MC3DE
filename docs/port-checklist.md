@@ -1825,8 +1825,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0xB4 / +0xB6 are the other modes. FUN_002E5BC0's calls to FUN_002E5AC8: state 0 (mode 2) when the bike stops,
       the random 2..5 idles, −1 (none), and a translation of the vehicle's animation request (+0xB4 / +0xB6) into
       rider states, e.g. requests 0x0D / 0x0E / 0x0F / 0x10 → 0x15 / 0x16 / 0x17 / 0x18 and 0x1B / 0x1C / 0x1D →
-      0x20 / 0x21 / 0x22 (decompile lines ~680..950; the full table is still to read), plus 1 and 9 in the
-      stopped / moving branch near line 200. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
+      0x20 / 0x21 / 0x22 (decompile lines ~680..950; also 0x10 → 0x18, else 0x19; 0x1D → 0x22, else 0x23;
+      and from states 0x15 / 0x16 / 0x17 / 0x18 / 0x19 → 0x24 / 0x25 / 0x26 / 0x27 / 0x28 with mode 2), plus 1 and 9 in
+      the stopped / moving branch near line 200. When no second request is pending (+0xB6 = −1), request +0xB4 below
+      0x11 dispatches through the jump table at 0x649E70 (0x2E6214, 0x2E62D4, 0x2E63B0, 0x2E66B8, 0x2E6968, 0x2E6B40,
+      0x2E6BE4, 0x2E6C4C, 8 / 9 0x2E6CF0, 10 0x2E7164, 11..13 0x2E7198, 14 0x2E7330, 15 / 16 0x2E7220), which Ghidra
+      does not follow: next, read those cases from the disassembly. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
       clip through FUN_002E5A98 (clip +0xC0, frame +0xC4 = 0, or the last frame when mode 3 (backwards), mode +0xC8):
       states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
