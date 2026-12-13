@@ -3444,18 +3444,34 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       collision world in fly mode) is unchanged; a rainy drive shows the splashes on the road. Not ported: the rain
       loop sound (+0x1424, bank `rain`, `rain:rain`, volume +0x1428 · 0.15 + 0.1 easing by the frame time to 1 in the
       open and 0 under cover). **Snow** (view +0x88) by FUN_00568BF0, only when the rain object's byte
-      +0x14C0 is 0. **Sense of speed / motion blur**: `g_motionBlurFadeStart` / `End` (0x614840 / 0x614844) are read
-      only by FUN_001DF1A0(clut, shift), which fills a 256-entry CLUT (FUN_0052FC50, uploaded by FUN_0052FF80): entry j
-      takes v = (j << shift) & 0xFF where (−2 · shift) & 0xFF & j is 0, else 255, and stores clamp((v / 255 − start) /
-      (end − start), 0, 1) · 255 in all four bytes: a ramp from an 8-bit value (likely depth) to a weight. The blur's buffers come from FUN_001DC9A8(view count):
-      DAT_00614720 (frame width × 448 or 512, flags 0x14000002 / 4), DAT_0061471C (frame size, 0x0C000008: the draw
-      buffer itself), DAT_0061474C (frame size), a per-view record table DAT_00614738 (16 bytes: FUN_001DCCF8(w, view)
-      = (0.5, 0.5, 0.5, w); the view draw sets w = 1.0 at its start); FUN_001DD580 runs FUN_001DCD90 per view (a
-      jittered copy with a random 10..20-pixel inset and cos(4 t), cos(3.85 t), cos(2.66 t) terms, then 32-pixel
-      strips). The view draw also computes clamp((v − 26.8224) · 0.037282273, 0, 1) (60 to 120 mph in m/s) from the
-      float +0xB0 of (view +0x6C → +0 → +0x14 → +4) into the float +0x38 + 4 · (FUN_004B7148(view +0x74) +0x14) of
-      city manager +0x1C's object. Their callers, the sst blur fields'
-      readers and the draw state are the next trace. Left: these, the props' `reflect` meshes and road reflections
+      +0x14C0 is 0. Traced 2026-12-13: FUN_00511258 builds both the snow object (FUN_00568640 + FUN_00569B50, when
+      FUN_00569AB8 finds `tune/weather/snow/<city>_<time>.snow`, which all 12 do) and the rain object only when the
+      session weather (+8) is 2, in every city; FUN_00512600 copies the rain centre +0x1474 into the snow's +0xA4 and
+      runs its update FUN_005688E0; the draw recentres the cube grid on it (FUN_00569690 / 0x7A0 / 0x898 / 0x9A8 shift
+      rows and columns past `ThresholdX` / `ThresholdZ`), then per cube passes a sphere test (FUN_00531710, radius
+      cube +0x24 + 5) and draws its particles either as quads (`Size` along the camera's right / up rows, UVs 0..1,
+      colour +0xF0, `SkewScaler` (+0xF8) shifting the top corners by −(particle +0x0C, +0x10) · it in x / y) or, with byte +0 set, through
+      the sprite drawer FUN_0052D098 (radius `Size`, 110 per batch), texture +0x110 (`snowflake`), normal blend, fog
+      off. Next: the update FUN_005688E0 / FUN_00568118, where `On=` (+0x148) is read, and whether the Detroit-only
+      snow label (FUN_0034B900) is reflected in the data (every city's file has `On= 1`; Amount 500 in Detroit, 28
+      elsewhere). **Sense of speed / motion blur** (traced 2026-12-13): `g_motionBlurFadeStart` / `End` (0x614840 /
+      0x614844) are read only by FUN_001DF1A0(clut, shift), which fills a 256-entry CLUT (FUN_0052FC50, uploaded by
+      FUN_0052FF80): entry j takes v = (j << shift) & 0xFF where (−2 · shift) & 0xFF & j is 0, else 255, and stores
+      clamp((v / 255 − start) / (end − start), 0, 1) · 255 in all four bytes. **The per-view blur of FUN_001DD580 is
+      dead**: it is the frame's post hook (FUN_00528B78, set in the state enters at 0x1A5894 / 0x1A5A04 / 0x1A6734
+      while DAT_00614440 is set), but FUN_001DCD90 returns at once for every view because FUN_001DC9A8 sets
+      DAT_00614758 and zeroes the per-view camera table DAT_00614750, whose setter FUN_001DCCE0 has no caller; its
+      jittered copy also needs a bit of DAT_00614759, which is only ever cleared (0x1DCB50). The live effect is
+      **FUN_001DC108** (from 0x5B97E0; the `mcSenseOfSpeed` object, fields FUN_001DC8A0): one local player, not in
+      the garage; the target car's speed +0xB0 · 2.237 (mph) against +0x38 / +0x3C as a clamped weight, raised to the
+      Agro / Zone blends (+0x64 eased by 1 / +0x5C or 1 / +0x60 per second; `m_agroColor` / `m_zoneColor` mixed from
+      0.55 into the glow object's +0x320 / +0x32C) and the slipstream weight (+0x184 +0x24: `m_sstBlurScale` ·
+      shaped, `m_sstBlurAlpha`); it sets the glow object's (DAT_0061462C) +0x344 / +0x348 and +0xD4 and calls
+      FUN_001CA438(weight, alpha, 0, glow). FUN_001CA438 (drawn when +0x348 · weight ≥ 0.001 and +0xC8): with +0xD4
+      clear a 256 × 256 copy and FUN_001C9230 / FUN_001C92E0 / FUN_001C9928; with +0xD4 set the CLUT ramp
+      FUN_001DF1A0(+0x50, +0x38) and a hand-built GS packet (FUN_00526BE8 / FUN_00526C70 registers 0x356, 0x350,
+      0x45, 0x46, 0x3F ..) that reads the depth buffer through the CLUT. Next: FUN_001CA438's GS packets, the
+      FUN_001C9xxx helpers and the speed weight's limits +0x38 / +0x3C (not tune fields). Left: these, the props' `reflect` meshes and road reflections
       (FUN_0025A1A8 → FUN_00255EE0, not traced) and the car renderer's phase-4 work; interims GU-128.)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
