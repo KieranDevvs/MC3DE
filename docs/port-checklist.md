@@ -2181,9 +2181,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       animate: pedestrians X-11, rider F-19, cutscenes F-51
 - [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?) (partial: the
       `cast.cs` / `events.cs` structure and the loader's keywords are documented, cutscenes.md; the 465 `.anim` files are ANI1
-      channel animations parsed by `mc3_assets::anim1`; the 21 `.sanim` (`aniD`) duplicates are unused; open: the channels' meaning,
-      whether any caller reaches the per-actor `.anim` path (the one traced caller, FUN_003DF450 → FUN_0026CC48, passes
-      0 and loads `cast.ian`, decoded by `parse_ian`), the engine's
+      channel animations parsed by `mc3_assets::anim1`; the 21 `.sanim` (`aniD`) duplicates are unused; the per-actor `.anim`
+      path is never reached (2026-12-13: FUN_0026CC48's only callers are FUN_003DF450's two calls, 0x3DF488 intro
+      race +0x6B4 / 0x3DF4AC outro +0x6F4, no data reference to it, and it always passes the constant 0 to the scene
+      loader, vfunc +0x10 of object +0x10C20, which then loads `cast.ian`, decoded by `parse_ian`); open: the channels' meaning,
+      the engine's
       playback (the camera, actor, event and skeleton-pose logic is traced, cutscenes.md; the scene placement: race
       object +0x6B4 / +0x6C0 (intro) or +0x6F4 / +0x700 (outro) via FUN_0026CD48, filled from the `.rac`
       `CutSceneList`: the entry for the race's racer count, at `Pos` facing `EndPos`),
