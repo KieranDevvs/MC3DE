@@ -1764,6 +1764,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the batch decoder loses no block: of the Atlanta pack's VU batches 10,850 carry V3-16 positions at header +0x62
       (decoded), only 26 V3-8, one V3-32 and 16 none, far too few for whole blocks. Open as above)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
+      (traced 2026-12-13: city.md "City root", every field City_Fixup touches with its fixup and role; open: the
+      readers of +0x20 / +0x24 (150.0) / +0x22C / +0x230 (−999) / +0x234, the zone record's +0x00 pointer, and the
+      roles of the 21 texture references +0x1D4..+0x224)
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
       the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided, 7 double_sided_hdr_object,
       8 doublesided_prop); `hdr_object`'s `basecolor %1..%4` tint is exported as the material colour factor

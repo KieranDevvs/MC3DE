@@ -39,6 +39,33 @@ City instance objects, vtable `0x0079FF88`:
   sliver triangles: Atlanta 123,676 -> 91,818 triangles; triangles > 6x the batch's median vertex spacing
   12,994 -> ~1,000 (mostly genuine long road/wall spans).
 
+## City root (`City_Fixup`, traced 2026-12-13)
+
+The resident city `.pck` root (file 0x80) is the city manager itself: `City_Fixup` (FUN_00259110) sets its vtable
+0x625228 and fixes each field in place; the destructor is FUN_00257268, the per-frame update FUN_00257668. Values
+are Atlanta dawn clear's.
+
+| Offset | Field | Fixup / reader |
+|---|---|---|
+| +0x00 | vtable (file: root tag 0x7A0138) | set to 0x625228 |
+| +0x04 | byte: loaded (1) | set by the fixup |
+| +0x08 / +0x0C | count (18) / the 18 material variant tables (0x10 each, tag 0x7A1FB8) | TexDict_Fixup each; published as DAT_0070FA44 ("Textures and materials") |
+| +0x10 | the sky hat's material table (12 entries) | TexDict_Fixup |
+| +0x14 / +0x18 | count (7) / the zone records (0x14 bytes, FUN_0025D4A0): +0x00 a pointer (+4 of its target is a 0x7A2320 texture object), +0x04 / +0x08 count / array of 0x1C-byte instance grid records (FUN_0024C548), +0x0C / +0x10 count / array of 0x60-byte placements (FUN_002571D0). Atlanta: 651 instances and 3,608 placements over the 7 | "Placed instances" |
+| +0x1C | the instance lists (FUN_0025B988): +0x00 instance count (651), +0x04 placement count (3,608), +0x08 / +0x0C pointer arrays to every instance / placement, +0x10 / +0x14 (zero-filled arrays), +0x18 byte 1 | the variant swap FUN_0025A460 when set (FUN_002575F0) |
+| +0x20 / +0x24 / +0x28 | byte 1 / f32 150.0 / byte: 0, set to 1 in game mode 5 (FUN_002575F0) | readers of +0x20 / +0x24 open |
+| +0x2C / +0x30 | the destination / source colour tables (256 vec4 each) | FUN_00257720 recolours; DAT_0070FA40 ("Colour table") |
+| +0x40..+0x18F | the embedded lighting parFileIO (vtable 0x6252D8, FUN_0025D320 → FUN_0055F268; `fog_*`, `m_globalLightMod` +0x128, …) | "Fog", "Lighting" |
+| +0x190 | the sky hat / lightning object (DAT_00625224) | FUN_0025C948; updated by FUN_0025BD50 each frame |
+| +0x194 | the instance grid owner (tag 0x79FFE8, 4,260 cells; DAT_00625094, refcounted at +0x1C by each grid record) | FUN_0024C4D8 |
+| +0x198 | the placement grid owner (tag 0x7A00F0; DAT_0062518C) | FUN_00257160 |
+| +0x19C | runtime: the camera's block (`+0x24..` the block bounds) | "Light grid" |
+| +0x1CC / +0x1D0 | runtime objects (+0x1CC: a list of 0x18-byte entries updated by FUN_0058C7D8 each frame, FUN_0058C760 on unload) | — |
+| +0x1D4..+0x224 | 21 texture references fixed through the texture dictionary class (DAT_0070E56C vt+0x24); Atlanta fills 5 (four 0x7A2320 texture objects, one 0x7A20E0 binding); released by refcount (+6) | roles open |
+| +0x228 | the streamed texture table (FUN_002BA660: +0x00 count pair 838 / 838, four pointer arrays; DAT_0070FA48): FUN_002B88FC looks a streamed level up in it by the texture's 11-bit index (+0x88 bits 21..31) | "Textures" |
+| +0x22C / +0x230 / +0x234 | i32 −999 / −999 / byte 0 | readers open |
+| +0x238 / +0x244 | the city bounds min / max (x, y, z) | FUN_002580B0 |
+
 ## Placed instances (shared buildings, roads, trees)
 
 Besides the `0x79FF88` instances (world-space bounding centre, LOD meshes at `+0x14..+0x24`), most of the city is
