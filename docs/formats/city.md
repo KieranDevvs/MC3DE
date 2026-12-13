@@ -699,6 +699,13 @@ definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its va
   entry's fragments (FUN_001D5410) and the slot-3 voice, bit 4 a spray lit by the object light rig (FUN_00258750 →
   FUN_001F1780 with pool DAT_00614638 +0x38), then each entry through FUN_0038A0B8. Porting them needs the fragment
   and particle drawing (R-18); W-04 tracks it.
+- **The main entry's sparks** (FUN_0038AD98 at 0x38B184; FUN_0038E720 at 0x38E924 likewise; traced 2026-12-13):
+  FUN_001D4ED0(life = entry +0x50, floor = the prop matrix's translation y (vt+0x24 → +0x28), size = entry vt+0x48's
+  output, count FUN_00397250(int(+0x188 · h)), from = the entry's local position +0x178 through the prop's matrix
+  (the body's, +0x14 → +8 → +0x30.., when it has one), to = from − the body's velocity at that point (vt+0x20 /
+  FUN_004DB650, else DAT_006BBC20..28) × DAT_00618E20, velocity +0x64, spread +0x70, colours (1, 1, 1, 1) → (1, 1, 1,
+  0)). So the effects' sparks are `mc3::sparks` (particles.md "Sparks"), drawable now; the sprays (FUN_00390AE8,
+  FUN_001F1780) are what W-04 still needs a renderer for.
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0
