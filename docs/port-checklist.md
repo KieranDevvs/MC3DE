@@ -1822,7 +1822,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       FUN_002E5BC0 (1,198 lines) is the rider's per-frame state machine: it streams the model (FUN_003B2248), keeps an
       idle timer at +0x198 (+= DAT_00618E20 while the bike is stopped, speed +0xB0 below 4.47, cleared otherwise) and
       after 10 s picks a random idle state 2..5 (the LCG DAT_006D5558, FUN_002E5AC8(rider, state, …)); states 10 /
-      +0xB4 / +0xB6 are the other modes. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
+      +0xB4 / +0xB6 are the other modes. FUN_002E5BC0's calls to FUN_002E5AC8: state 0 (mode 2) when the bike stops,
+      the random 2..5 idles, −1 (none), and a translation of the vehicle's animation request (+0xB4 / +0xB6) into
+      rider states, e.g. requests 0x0D / 0x0E / 0x0F / 0x10 → 0x15 / 0x16 / 0x17 / 0x18 and 0x1B / 0x1C / 0x1D →
+      0x20 / 0x21 / 0x22 (decompile lines ~680..950; the full table is still to read), plus 1 and 9 in the
+      stopped / moving branch near line 200. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
       clip through FUN_002E5A98 (clip +0xC0, frame +0xC4 = 0, or the last frame when mode 3 (backwards), mode +0xC8):
       states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
