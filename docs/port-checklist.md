@@ -1822,8 +1822,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       FUN_002E5BC0 (1,198 lines) is the rider's per-frame state machine: it streams the model (FUN_003B2248), keeps an
       idle timer at +0x198 (+= DAT_00618E20 while the bike is stopped, speed +0xB0 below 4.47, cleared otherwise) and
       after 10 s picks a random idle state 2..5 (the LCG DAT_006D5558, FUN_002E5AC8(rider, state, …)); states 10 /
-      +0xB4 / +0xB6 are the other modes. Open: the rider pose on the bike (FUN_002E5BC0's remaining states and how
-      the pose is built with only `rider_stand` as a clip), the skinned draw in the engine and
+      +0xB4 / +0xB6 are the other modes. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
+      clip through FUN_002E5A98 (clip +0xC0, frame +0xC4 = 0, or the last frame when mode 3 (backwards), mode +0xC8):
+      states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
+      any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
+      not `.anim` files: slot 0's three blocks are `cjrider_cloth_slow` / `_med` / `_fast` (object tag 0x7AF350,
+      +0x04 u16 frames 16 / 10 / 8, +0x06 u16 105 channels, name at block +0x50), the cloth flap per speed; slot 6
+      lays its blocks out differently (not read yet). Open: the clip table at rider +0xA0 (likely `decal.pck`'s
+      resident rider clips), the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
