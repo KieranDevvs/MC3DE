@@ -15,7 +15,7 @@ struct Camera {
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
     time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
-    car_dent: array<vec4<f32>, 4>, // the player car's 16 damage zone scales (VU mem 792..807 .w)
+    car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
 };
 
 struct MaterialParams {
@@ -50,7 +50,7 @@ struct VertexIn {
     @location(8) m3: vec4<f32>,
     @location(9) tint: vec4<f32>,
     @location(10) dent: vec4<f32>,  // carpaint only: dent vector − 127.5, zone + 1 (0 = none)
-    @location(11) dented: f32,      // per instance: 1 for the player car (the dent table is its own)
+    @location(11) dented: f32,      // per instance: the car's dent table + 1 (0 = none)
 };
 
 struct VertexOut {
@@ -87,7 +87,8 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     var position = v.position;
     if (v.dent.w > 0.5 && v.dented > 0.5) {
         let zone = u32(v.dent.w - 0.5) & 15u;
-        position += v.dent.xyz * camera.car_dent[zone / 4u][zone % 4u];
+        let base = (u32(v.dented - 0.5) & 15u) * 4u;
+        position += v.dent.xyz * camera.car_dent[base + zone / 4u][zone % 4u];
     }
     out.clip = camera.view_proj * model * vec4<f32>(position, 1.0);
     out.depth = out.clip.w;

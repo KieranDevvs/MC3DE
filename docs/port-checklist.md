@@ -1625,8 +1625,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       is FUN_001A5278, which queues app state 1 in the manager's 10-entry request ring (+0x0C.., head +0x2C, count
       +0x30; not while state 8 is queued), whose enter FUN_001A56D0 selects the race step (FUN_001A71C8) and sets +4 =
       1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (needs R-11), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
-      hit on a player's car shakes that player's camera), dents for cars other than the player's (only the player car's model takes the dent
-      table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
+      hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per
+      car model); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
       (the brake calipers are ported: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of `BrakeMdlIdx`, carcfg
       +0x1F; the `brakes` list maps like the rims, by index among the non-empty slots: cars 1 / 3 / 5 / 7) per wheel at

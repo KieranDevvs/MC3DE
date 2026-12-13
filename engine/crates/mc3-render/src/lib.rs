@@ -35,9 +35,10 @@ pub struct Frame {
     /// The player car's object light rig (vu1.md "Lighting"): three directions (light → object), three colours and
     /// the ambient, for the carpaint passes. None: the carpaint keeps the vertex colour.
     pub car_rig: Option<([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3])>,
-    /// The player car's damage zone table (VU mem 792..807 `.w`, FUN_002FD2E8): min(dent_k · 1.25, 1) / 255 for zone
-    /// k. Scales each carpaint vertex's dent vector (damage.md "Deformation"). Zeros: no deformation.
-    pub car_dent: [f32; 16],
+    /// The cars' damage zone tables (VU mem 792..807 `.w`, uploaded by every car's draw FUN_002FD2E8): table `s` is
+    /// the car of the models marked with dent slot `s` (`Renderer::set_model_dent`), min(dent_k · 1.25, 1) / 255 for
+    /// zone k. Scales each carpaint vertex's dent vector (damage.md "Deformation"). Zeros: no deformation.
+    pub car_dent: [[f32; 16]; DENT_TABLES],
     /// The overlay models' projection × view (a HUD element drawn over the frame with its own viewport, e.g. the
     /// 3D arrow, hud.md "3D arrow"): drawn after the scene into a cleared depth buffer. None: not drawn.
     pub overlay_view_proj: Option<Mat4>,
@@ -48,7 +49,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [0.0; 16], overlay_view_proj: None, overlay_rig: None }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None }
     }
 }
 
@@ -64,9 +65,12 @@ struct FrameUniform {
     time: [f32; 4],
     /// 0..2 directions, 3..5 colours, 6 ambient, 7.x = 1 when set.
     car_rig: [[f32; 4]; 8],
-    /// The 16 zone dent scales, four per vec4.
-    car_dent: [[f32; 4]; 4],
+    /// The cars' 16 zone dent scales, four per vec4, four vec4 per car.
+    car_dent: [[f32; 4]; DENT_TABLES * 4],
 }
+
+/// How many cars' dent tables a frame holds (the player and the opponents' models, by slot).
+pub const DENT_TABLES: usize = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -170,8 +174,8 @@ struct GpuModel {
     order: Vec<usize>,
     batches: Vec<Batch>,
     visible: bool,
-    /// The player car: instances take the frame dent table.
-    dent: bool,
+    /// A car: its instances take the frame's dent table of this slot.
+    dent: Option<u8>,
     /// Drawn in the overlay pass with `Frame::overlay_view_proj`, not with the scene.
     overlay: bool,
     /// Stealth's cloak (car +0x281): every batch is drawn through `Pipelines::cloak` over a copy of the view.
@@ -184,7 +188,7 @@ impl GpuModel {
         for b in &self.batches {
             let slots = &self.order[b.instances.start as usize..b.instances.end as usize];
             let mut bounds = world_bounds(self.primitives[b.primitive].bounds, slots.iter().map(|&i| &transforms[i]));
-            if self.dent {
+            if self.dent.is_some() {
                 // The carpaint morph moves a vertex by at most 127.5 / 255 per axis (dent table ≤ 1 / 255).
                 bounds = (bounds.0 - Vec3::splat(0.5), bounds.1 + Vec3::splat(0.5));
             }
@@ -281,15 +285,15 @@ struct DynLayer {
     index_count: u32,
 }
 
-/// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier and the dent flag (1: the carpaint morph uses the
-/// frame's car dent table; only the player car's model sets it, `Renderer::set_model_dent`).
+/// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier and the dent table (slot + 1, 0: no morph; a car
+/// model's, `Renderer::set_model_dent`).
 const INSTANCE_STRIDE: u64 = 84;
 
-fn instance_data(transform: &Mat4, color: [f32; 4], dent: bool) -> [f32; 21] {
+fn instance_data(transform: &Mat4, color: [f32; 4], dent: Option<u8>) -> [f32; 21] {
     let mut d = [0.0; 21];
     d[..16].copy_from_slice(&transform.to_cols_array());
     d[16..20].copy_from_slice(&color);
-    d[20] = dent as u32 as f32;
+    d[20] = dent.map_or(0.0, |s| s as f32 + 1.0);
     d
 }
 
@@ -688,7 +692,7 @@ impl Renderer {
         });
         let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-instance"),
-            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], false)),
+            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None)),
             usage: wgpu::BufferUsages::VERTEX,
         });
         self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0 });
@@ -866,20 +870,20 @@ impl Renderer {
             }
             i = j;
         }
-        let matrices: Vec<[f32; 21]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], false)).collect();
+        let matrices: Vec<[f32; 21]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None)).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
             contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
-        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true, dent: false, overlay: false, cloak: false });
+        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true, dent: None, overlay: false, cloak: false });
         ModelId(self.models.len() - 1)
     }
 
-    /// Marks `model` as the player car: its instances take the frame's car dent table (applied at the next
-    /// `set_instances`).
-    pub fn set_model_dent(&mut self, model: ModelId, on: bool) {
-        self.models[model.0].dent = on;
+    /// Marks `model` as a car whose instances take the frame's dent table `slot` (< `DENT_TABLES`; applied at the
+    /// next `set_instances`), or none.
+    pub fn set_model_dent(&mut self, model: ModelId, slot: Option<u8>) {
+        self.models[model.0].dent = slot.filter(|&s| (s as usize) < DENT_TABLES);
     }
 
     /// Replaces a model's instance transforms (indexed like the scene's `instances`).
@@ -1160,7 +1164,11 @@ impl Renderer {
             color_filter: frame.color_filter,
             time: [frame.time, self.ps2_mips as u32 as f32, 0.0, 0.0],
             car_rig: rig_rows(frame.car_rig),
-            car_dent: [0, 1, 2, 3].map(|r| [frame.car_dent[r * 4], frame.car_dent[r * 4 + 1], frame.car_dent[r * 4 + 2], frame.car_dent[r * 4 + 3]]),
+            car_dent: std::array::from_fn(|r| {
+                let t = &frame.car_dent[r / 4];
+                let k = (r % 4) * 4;
+                [t[k], t[k + 1], t[k + 2], t[k + 3]]
+            }),
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
         let overlay = frame.overlay_view_proj.filter(|_| self.models.iter().any(|m| m.visible && m.overlay));

@@ -2970,12 +2970,16 @@ impl Game {
             renderer.set_instances(queue, city, &transforms);
         }
         self.city_model = Some(city);
+        // Every car's draw uploads its own dent table (FUN_002FD818 → FUN_002FD4A8 → FUN_002FD2E8): the player's is
+        // slot 0, an opponent's its id + 1 (`dent_slot`).
         for o in &mut self.opponents {
-            o.model = Some(renderer.add_model(device, queue, &o.scene));
+            let id = renderer.add_model(device, queue, &o.scene);
+            renderer.set_model_dent(id, dent_slot(o.id));
+            o.model = Some(id);
         }
         if let Some(car) = &self.car_scene {
             let id = renderer.add_model(device, queue, car);
-            renderer.set_model_dent(id, true);
+            renderer.set_model_dent(id, Some(0));
             self.car_model = Some(id);
         }
         self.upload_trains(renderer, device, queue);
@@ -6401,7 +6405,12 @@ impl Game {
             (Some(car), d) if d == [0.0; 16] => car.zone_dents(),
             (_, d) => d,
         };
-        frame.car_dent = dents.map(|d| (d * 1.25).min(1.0) / 255.0);
+        frame.car_dent[0] = dents.map(|d| (d * 1.25).min(1.0) / 255.0);
+        for o in &self.opponents {
+            if let Some(s) = dent_slot(o.id) {
+                frame.car_dent[s as usize] = o.car.zone_dents().map(|d| (d * 1.25).min(1.0) / 255.0);
+            }
+        }
         frame
     }
 
@@ -13066,6 +13075,11 @@ fn car_zones(tune_dir: Option<&str>, car_path: &str) -> Option<crate::carsim::da
             None
         }
     }
+}
+
+/// The dent table an opponent's model takes (`Frame::car_dent`): its id + 1, while it fits.
+fn dent_slot(id: usize) -> Option<u8> {
+    (id + 1 < mc3_render::DENT_TABLES).then_some((id + 1) as u8)
 }
 
 /// A race opponent: its car, model and AI driver (`ai_driver.rs`), and the checkpoint it heads for.
