@@ -931,8 +931,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       DAT_006BE588 set (a byte of the drawn city object, set around FUN_0024A810), whenever it has one. Traced
       2026-12-13: FUN_002B6FF0 is slot +0x20 of the texture dictionary class (vtable 0x6271B8, two header words; also
       0x62E548 / 0x635C70 share it), called on DAT_0070E56C by the two city draws: FUN_0024BDA8 (the 0x79FF88
-      instances, 0x24BE74) and FUN_00256E30 (placements, 0x256F10) pass x = max(0, |centre · M| − radius), M the matrix
-      at 0x70000650 (the view: so the distance from the camera to the bounding sphere), and FUN_0024BA50 / FUN_00256A08
+      instances, 0x24BE74) and FUN_00256E30 (placements, 0x256F10) pass x = max(0, |centre · M| − radius), M the view matrix
+      at 0x70000650 (car-definition.md, reflectors.md; FUN_00243470 multiplies the centre with w = 1 on VU0), so x is
+      the distance from the camera to the bounding sphere, and FUN_0024BA50 / FUN_00256A08
       reset it with 0 (0x24BA6C / 0x256A24). FUN_002B6508 makes the level L = max(0, ⌊log2 x⌋ − 1 + [mantissa ≥ 1.5]).
       +0x86 is the file's level count (the runtime builder FUN_002B7448 writes it only for car / customisation
       textures). Atlanta midnight: 3,061 texture objects, 2,832 with 3 levels, 30 with 2, 199 with 1; 3,043 have a
