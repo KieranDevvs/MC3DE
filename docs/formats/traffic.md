@@ -655,7 +655,7 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   audImpact +0x6B0, vtable 0x632A80, hit(3 · j)) and the damage bits FUN_00229310(car, bits): 0x80 struck, else
   0x7F past 40000, 0x40 past 30000, 0x20 past 20000, 0x10 past 10000, 8 past 5000, 2 past 3000, else 4; at or
   below 1000 N·s only bit 0. FUN_00229310 ors them in, holds the byte at 0x80 when the sum passes it and from 0x10 up
-  sets 0x10 with +0x156 = 0xFF (FUN_00228730, the smoke); 0x80 also drops every part and sets +0x155 = 0xFF.
+  sets 0x10 with +0x156 = 0xFF (FUN_00228730, the window glass); 0x80 also drops every part and sets +0x155 = 0xFF.
   (Its first test, byte < 0x10 and > 0x7E, can never pass.) The strike flag needs +0x157 not negative, so a car is
   struck once (it is left at 0x90). Only the constructor and the manager reset (FUN_00219D38 → FUN_00223810 →
   FUN_002235C0) clear +0x155 / +0x156, not a car start. In the physical tick:
