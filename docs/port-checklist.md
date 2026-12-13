@@ -943,8 +943,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       `ambientBodyColorR` / `G` / `B` / `A`. Only the packed `<city>_traffic.pck` carries those names (beside the
       `ambient_body.shadert` instances; not in the `.type` or the shader text). So the traffic bodies are painted per
       car (the engine does not tint them at all) and A fades them (ambient_body's ps2blend (Cd − Cs)·As + Cs).
-      Next: how the model draw (pool +0x2A4 vt+0x20 with the values +0x2AC) feeds a parameter to the shader (its
-      material colour?), then port the paint, the cull and the fade, with the scripted cars' D (GU-113).
+      The consumer: `ambient_body` is shader class 0x2E (vtable 0x62F788; setup vt+0x24 FUN_003B8A98 registers the
+      four with defaults R 1, G 0, B 0, A 1 and keeps their slots in +0x30..+0x33), whose draw setup vt+0x3C
+      FUN_003B8BD8 writes the GS base colour (state 8, 0x70000080) = (R·255, G·255, B·255, ((int)(A·255) + 1) >> 1)
+      and flags 0x7000010C bit 8 when it differs from 0x700000D8. So each traffic body's base colour is its
+      `BodyColorTune` colour (× 255 / 128 through mem 42, vu1.md) and its alpha the fade, As → the ps2blend
+      (Cd − Cs)·As + Cs. The exported `.glb` merges `ambient_body` with `ambient_emissive_brakelight` (one
+      material per texture), so the port needs the exporter to keep the shader per material. Next: that, then port
+      the paint, the cull and the fade, with the scripted cars' D (GU-113).
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
