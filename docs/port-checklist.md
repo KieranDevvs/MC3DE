@@ -997,8 +997,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         4"): its camera (512 / 448 wider in x), depth (its own, cleared) and colour sprite are traced and ported; it
         holds the clear, the mirrored sky, the city's additive slot (writing As) and the road reflection list. Not
         drawn into it: the props' pass-4 work (meshes of `reflect` types, FUN_00396DA8; the export keeps no prop lod
-        flags, GU-125), the car renderer's phase-4 work and the pack-loaded renderers with bit 4 (unresolved). Not
-        modelled: draws whose colour mask leaves the frame alpha
+        flags, GU-125), the car renderer's phase-4 work and the pack-loaded renderers with bit 4. Checked 2026-12-13:
+        of the 702 prop libraries only the garage ones hold a `reflect` type (one instance each; none in the city
+        libraries), and the pack renderer records (+0x00 mask, +0x20 index) give the sky hat 0x2 and the city's
+        instance renderer 0x4E (Atlanta 0xFA9F0), so no mirrored city is drawn into the target: below the horizon it
+        holds the mirrored sky. The walls' frame alpha 0x80 is confirmed: program 0 (0x12F..0x13D) stores the
+        colour-table entry × mem 42 in all four channels, mem 42.w is the base colour's alpha unscaled (0x80), every
+        Atlanta opaque vertex has table alpha 1.0, and all 3,059 Atlanta / 3,229 Detroit city textures are PSMT8 / PSMT4
+        with TCC 1, TFX modulate and a CT32 CLUT (no TEXA). Not modelled: draws whose colour mask leaves the frame alpha
         (`colorwrite rgb`: carpaint and the car materials after it, `doublesided`, water passes 2 / 3, `city_specular`
         pass 1, `colorwrite a` passes) still write theirs, and the cars, trains, pedestrians, particles and the other
         layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
