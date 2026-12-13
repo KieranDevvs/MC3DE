@@ -312,7 +312,9 @@ string names a part, so the choice is by index, not by name.
   words). On the 350Z the hood (17) and front bumper (14) volumes cover the low front of the car (y below ≈ 0.9,
   inside the sides), where a bumper camera sits. The export writes them as `extras.mc3.cameraVolumes` ([kind, n.x,
   n.y, n.z, d, …]) with `popupBound` (the last +0x2DD4 entry not −1, which stays bound to kind 12), and the engine
-  hides the six bound slots' parts while the eye is inside (`Car::hide_inside`, R-27).
+  hides the six bound slots' parts while the eye is inside (`Car::hide_inside`, R-27). Kinds 18..21 gate the
+  wheels `whl_l0`, `whl_l1`, `whl_r0`, `whl_r1` (model +0x3824 / +0x3828 / +0x3844 / +0x3848, FUN_00304278's
+  arguments 7..10); the export writes their bone positions as `volumeWheels`.
 - **Mudflaps and louvers** are not slots of their own: their meshes sit under the one-shot kits and front grills
   (tagged `OneShotKitIdx` / `FrontGrillIdx`); `MudFlaps` / `Louvers` in the exe are garage menu names.
 - **Files without a table node in their name (GU-110, 2026-12-13).** Each mesh sits in a LOD descriptor on a bone

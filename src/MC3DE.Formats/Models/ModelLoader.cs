@@ -76,6 +76,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// (CarDefinition.ReadCameraVolumes, R-27).</summary>
     public IReadOnlyList<(int Kind, float[] Planes)>? CameraVolumes { get; init; }
     public int? PopupBound { get; init; }
+    /// <summary>Cars: the wheel bone positions gated by the camera volume kinds 18..21 (CarDefinition.ReadVolumeWheels).</summary>
+    public Vector3?[]? VolumeWheels { get; init; }
 
     /// <summary>City bounds from the resident city root (+0x238 min, +0x244 max, x/y/z), cities only: FUN_002580B0
     /// returns them for city index 3 (Tokyo) as the HUD map rectangle; the other cities use built-in tables.</summary>
@@ -819,6 +821,7 @@ public sealed class ModelLoader
             ExhaustRule = exhaustTables is { } er ? [er.Variants, er.SideFlag, .. er.SideCounts] : null,
             CameraVolumes = cameraVolumes.Volumes,
             PopupBound = cameraVolumes.PopupBound,
+            VolumeWheels = CarDefinition.ReadVolumeWheels(data),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),

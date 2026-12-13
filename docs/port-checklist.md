@@ -2443,39 +2443,39 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       rectangles, as FUN_002BC8A0's two passes. Monospace mode (cell = widest w + b, glyphs centred) and the
       blank/backspace rules ported. Open: vector shapes / Flash front end (X-15))
 - [x] R-25 Video playback surface (F-110): `UiLayer::add_dynamic_texture` / `update_texture`; frames drawn 4:3 on black
-- [ ] R-27 Car parts hidden while the camera is inside them (opened 2026-12-13, customisation.md "Camera volumes"):
-      the model's +0x3888 list of convex volumes (94 cars) and FUN_002F94C8's bindings (front bumper 14, rear bumper
-      15, side skirt 16, hood 17, taillights 13, pop-up headlights 12, each to the selected node); the car update
-      FUN_002FC880 tests view 0's camera position in car space against each (FUN_00308030), and the draw
-      FUN_002FD818 (0x2FE5A0..) hides a bound node whose volume holds the camera. Only FUN_002F94C8 binds (six calls,
-      no other caller or pointer); kind 0 is never read. The draw reads kinds 18..21 itself (FUN_00308178 at
-      0x2FE69C.., flag byte 0 into sp+424 / 428 / 432 / 436, not per wheel), passed as arguments 9..12 (t2, t3, sp+0, sp+8 at 0x2FEE74..) to the parts draw
-      FUN_00304278, and zeroed at 0x2FE96C.. when DAT_00619B00 matches the value loaded just before and car byte
-      +0x168 is set. In FUN_00304278 they pick render paths:
-      they gate the wheel parts (car-definition.md: model +0xC4 / +0xC8 the tyre, +0xCC
-      the rim, +0xD0 the brake), the same four flags for every wheel: kind 21 (arg 12, set = the camera outside the
-      volume) binds the brake +0xD0 and draws it (FUN_003B23C8) for draws not of type 3, else the tyre +0xC4; kind 20 (arg 11) turns a draw type 1 into 3 and skips the GS state change at
-      DAT_70000060 / DAT_7000010C bit 0; kinds 18 / 19 (args 9 / 10) gate the wheel loop's two sides (vehicle-setup.md: model +0x3824 the
-      left wheel records, +0x3844 the right). Side 0's wheel records (+0x3844 + 4 · side) draw only when kind 18's
-      flag is set (the camera outside that volume), side 1's only when kind 19's is. A wheel's rim type (FUN_00304278 ~0x305100..0x3052FC): the
-      render object's joint record (+0x134, 0x10 bytes by bone) +0xC holds the spin per frame ω · dt · 0.9 (wheel
-      +0x188, DAT_00618E20; FUN_002F8580 0x2F8BCC / 0x2F9164), also written to the wheel shaders' constants
-      (FUN_003033A0, slots +0x78 / +0x7A). Type 0 when |spin| ≤ π/8 and the camera is within 7 + 7 · (D − 0.305) /
-      0.406 m of the wheel (D = rim diameter from vehicle +0x12D8 × FUN_002CA708's ratio), else 1 (the code's type 2
-      needs a distance both ≤ and > that, so never). The type goes as the 5th argument to the rim mesh's virtual draw
-      (FUN_003B23C8 → resource +0x20, vt +0x20). Then the facing test: (wheel centre + an axle-row offset − camera),
-      normalised, dotted with that row below −0.05 forces type 1, or 3 with kind 20's flag; type 3 skips the rim and
-      the brake. Kind 20's flag also sets DAT_70000060 to 2 (else 0) for the wheel passes. Ported 2026-12-13 for the six
-      bound kinds: the export writes `extras.mc3.cameraVolumes` / `popupBound` (CarDefinition.ReadCameraVolumes; the
-      pop-up loop binds every +0x2DD4 entry that is not −1 to the one kind-12 record, so the last stays bound: the
-      Corvette 68's `hlbone_0`, entry 1) and tags the pop-up files with their entry, and `Car::hide_inside` leaves out
-      the parts of each bound slot (with the nodes under it: all 43 rear-bumper exhaust nodes sit under their bumper
-      node) while the eye, in car space, is inside the volume, for the player and opponents (traffic cars are drawn
-      by another path, not yet). Checked by unit test only; no camera view of the port enters a volume in the
-      goldens. Open: the wheel kinds 18..21 (their planes pair 18 with 20 and 19 with 21 as mirror images, which the
-      traced use above does not explain, so they need re-reading), what the mesh draw does with types 0 / 1
-      (resource class unknown statically),
-      the export of the volumes, and the engine side.
+- [x] R-27 Car parts hidden while the camera is inside them (opened and closed 2026-12-13, customisation.md "Camera
+      volumes"): the model's +0x3888 list of convex volumes (94 cars). FUN_002F94C8 binds six kinds to the selected
+      node of a slot (front bumper 14, rear bumper 15, side skirt 16, hood 17, taillights 13, pop-up headlights 12: it
+      binds every +0x2DD4 entry not −1 to the one kind-12 record, so the last stays bound); no other code binds, and
+      kind 0 is never read. Each car update (FUN_002FC880 0x2FD22C) tests view 0's camera position in car space
+      against each volume (FUN_00308030; outside when n · p − d < 0 for any plane), and the draw FUN_002FD818
+      (0x2FE5A0..) leaves out a bound node, with the nodes under it, while its volume holds the camera. The draw also
+      reads kinds 18..21 (FUN_00308178 at 0x2FE69C..) and passes them as FUN_00304278's arguments 7..10 (t2, t3, sp+0,
+      sp+8 at 0x2FEE74; arguments 11 and 12 are the constant 1 at sp+440 and the brake flag): the first wheel loop
+      walks model +0x3824 / +0x3828 (`whl_l0` / `whl_l1`) and draws entry k only when kind 18 + k's flag is set (the
+      camera outside), the second +0x3844 / +0x3848 (`whl_r0` / `whl_r1`) with kinds 20 / 21. In the garage
+      (DAT_00619B00 = 5) the four flags are cleared while the rim is not resident yet (render object +0x168, set by
+      FUN_002C6678 and cleared once FUN_003027F0 finds model +0xCC streamed); the port loads it up front. The volumes
+      are where a part cannot be seen from (the 350Z's hood volume lies below hood level, the rear bumper's ahead of
+      the rear end, each wheel's on the far side of the car above 0.55 m), so ordinary views are unchanged. Ported:
+      the export writes `extras.mc3.cameraVolumes`, `popupBound` and `volumeWheels` (CarDefinition.ReadCameraVolumes
+      / ReadVolumeWheels) and tags the pop-up files with their entry; `Car::hide_inside` hides the bound slots' parts
+      (all 43 rear-bumper exhaust nodes sit under their bumper node) and the gated wheels (tyre, rim, brake) for the
+      player and opponents. Checked with the eye placed inside the 350Z (the five slot volumes holding a point in the
+      body, the four wheel kinds landing on their wheels); goldens unchanged.
+- [ ] R-28 The wheel rim draw (opened 2026-12-13 from R-27): FUN_00304278's rim type, traced. The render object's
+      joint record (+0x134, 0x10 bytes by bone) +0xC holds the spin per frame ω · dt · 0.9 (wheel +0x188,
+      DAT_00618E20; FUN_002F8580 0x2F8BCC / 0x2F9164), also written to the wheel shaders' constants (FUN_003033A0,
+      slots +0x78 / +0x7A). Type 0 when |spin| ≤ π/8 and the camera is within 7 + 7 · (D − 0.305) / 0.406 m of the
+      wheel (D = vehicle +0x12D8 × FUN_002CA708's ratio), else 1 (the code's type 2 needs a distance both ≤ and >
+      that, so never). Then a facing test: (wheel centre (matrix position) + axis · k − camera), normalised, dotted
+      with the axis below −0.05 gives type 3 (argument 11 is always 1); the axis is row1 × row2 of the wheel matrix
+      with k = DAT_00616348 for loop entry 0, row 0 with k = fVar35 for entry 1. Type 3 skips the rim (+0xCC) and the
+      brake (+0xD0); otherwise the type is the 5th argument of the rim mesh's virtual draw (FUN_003B23C8 → resource
+      +0x20, vt +0x20). DAT_70000060 = 2 for the wheel passes (argument 11). Open: k for entry 1 (fVar35 at that
+      point), what the mesh draw does with types 0 / 1 (resource class unknown statically; the spin shader constants
+      may be the motion blur), and porting; also whether traffic cars take camera volumes (the port draws them by
+      another path).
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
       submission; open: a run on a mid-range GPU and the memory budget)

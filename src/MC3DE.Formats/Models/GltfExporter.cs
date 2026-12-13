@@ -265,6 +265,9 @@ public static class GltfExporter
             if (model.CameraVolumes is { Count: > 0 } cv)
                 mc3["cameraVolumes"] = new JsonArray(cv.Select(v => (JsonNode)new JsonArray(v.Planes.Select(f => (JsonNode)f).Prepend(v.Kind).ToArray())).ToArray());
             if (model.PopupBound is int pb) mc3["popupBound"] = pb;
+            // The wheels kinds 18..21 gate (left front / rear, right front / rear bone positions; null when missing).
+            if (model.CameraVolumes is { Count: > 0 } && model.VolumeWheels is { } vw)
+                mc3["volumeWheels"] = new JsonArray(vw.Select(w => w is { } p ? (JsonNode)new JsonArray(p.X, p.Y, p.Z) : null).ToArray());
             ((JsonObject)root["extras"]!)["mc3"] = mc3;
         }
         if (model.CityBounds is { } b)

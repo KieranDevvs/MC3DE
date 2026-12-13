@@ -357,6 +357,36 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The wheel records the parts draw's wheel loops walk (FUN_00304278): model +0x3824 / +0x3828 (the left array,
+    /// `whl_l0`, `whl_l1`) and +0x3844 / +0x3848 (the right, `whl_r0`, `whl_r1`; vehicle-setup.md 2.7), each record's
+    /// bone position (+0x10), in the order of the camera volume kinds 18..21 that gate them (R-27). Null for a missing
+    /// record.
+    /// </summary>
+    public static System.Numerics.Vector3?[] ReadVolumeWheels(byte[] data)
+    {
+        var result = new System.Numerics.Vector3?[4];
+        if (data.Length < 0x90) return result;
+        uint baseAddr = U32(data, 0);
+        int Ptr(long at)
+        {
+            if (at < 0 || at + 4 > data.Length) return -1;
+            uint p = U32(data, (int)at);
+            long o = (long)p - baseAddr + 0x80;
+            return p == 0 || o < 0x80 || o >= data.Length ? -1 : (int)o;
+        }
+        int m = Ptr(0x88);
+        if (m < 0 || m + 0x384C > data.Length) return result;
+        int[] offsets = [0x3824, 0x3828, 0x3844, 0x3848];
+        for (int i = 0; i < 4; i++)
+        {
+            int r = Ptr(m + offsets[i]);
+            if (r < 0 || r + 0x1C > data.Length) continue;
+            result[i] = new(BitConverter.ToSingle(data, r + 0x10), BitConverter.ToSingle(data, r + 0x14), BitConverter.ToSingle(data, r + 0x18));
+        }
+        return result;
+    }
+
+    /// <summary>
     /// The exhaust outlet tables of the vehicle model object (pack root +0x08; particles.md "Car exhaust effect", GU-34),
     /// as FUN_002ED808 reads them: the variant count +0x3194, the side-exhaust flag +0x3198, the side list counts
     /// +0x1710 (16 ints), the side lists +0x2970 (16 × 4 bone indices, −1 empty), the plain pair +0x1590 and the

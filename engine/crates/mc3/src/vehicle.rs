@@ -289,6 +289,7 @@ pub struct Car {
     /// The camera volumes (Scene::camera_volumes) and the pop-up headlight entry bound to kind 12 (R-27).
     volumes: Vec<(u32, Vec<[f32; 4]>)>,
     popup_bound: Option<u8>,
+    volume_wheels: Vec<Option<[f32; 3]>>,
     spawn: (Vec3, Quat),
     pub steer_angle: f32,
     /// The ported game simulation, and for each of its wheels the visual wheel index.
@@ -671,6 +672,7 @@ impl Car {
                 hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
                 volumes: scene.camera_volumes.clone(),
                 popup_bound: scene.popup_bound,
+                volume_wheels: scene.volume_wheels.clone(),
                 spawn: (position, rotation),
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
@@ -754,6 +756,7 @@ impl Car {
             hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
             volumes: scene.camera_volumes.clone(),
             popup_bound: scene.popup_bound,
+            volume_wheels: scene.volume_wheels.clone(),
             spawn: (position, rotation),
             steer_angle: 0.0,
             sim: None,
@@ -1391,12 +1394,31 @@ impl Car {
     /// view 0's camera position into car space and FUN_00308030 tests it against the model's volumes; the draw
     /// (FUN_002FD818 0x2FE5A0..) then leaves out, for that draw, the node bound to each volume holding it, with the
     /// nodes under it (the bound node of the front / rear bumper, side skirt, hood and taillight slots, and the last
-    /// pop-up headlight entry). The wheel kinds 18..21 are not ported (R-27).
+    /// pop-up headlight entry). Kinds 18..21 gate the parts draw's wheel loops (FUN_00304278 arguments 7..10): the
+    /// wheel of `whl_l0`, `whl_l1`, `whl_r0`, `whl_r1` (tyre, rim and brake) is left out while the eye is inside.
     pub fn hide_inside(&self, transforms: &mut [Mat4], chassis: Mat4, eye: Vec3) {
         if self.volumes.is_empty() {
             return;
         }
         let p = chassis.inverse().transform_point3(eye);
+        for (kind, planes) in &self.volumes {
+            let Some(Some(bone)) = kind.checked_sub(18).and_then(|k| self.volume_wheels.get(k as usize)) else { continue };
+            if !volume_holds(planes, p) {
+                continue;
+            }
+            // The visual wheel on that bone (the wheel visuals sit at the axle bones).
+            let bone = Vec3::from(*bone);
+            let Some(w) = self.wheels.iter().filter(|w| w.centre.distance(bone) < 0.5).min_by(|a, b| {
+                a.centre.distance(bone).total_cmp(&b.centre.distance(bone))
+            }) else {
+                continue;
+            };
+            for &i in w.parts.iter().chain(&w.brakes) {
+                if let Some(t) = transforms.get_mut(i) {
+                    *t = Mat4::ZERO;
+                }
+            }
+        }
         let inside: Vec<(&str, Option<u8>)> = self
             .volumes
             .iter()

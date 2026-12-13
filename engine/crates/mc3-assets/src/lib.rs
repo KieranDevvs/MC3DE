@@ -225,6 +225,9 @@ pub struct Scene {
     /// customisation.md "Camera volumes").
     pub camera_volumes: Vec<(u32, Vec<[f32; 4]>)>,
     pub popup_bound: Option<u8>,
+    /// Cars: the wheel bone positions the volume kinds 18..21 gate (`extras.mc3.volumeWheels`: `whl_l0`, `whl_l1`,
+    /// `whl_r0`, `whl_r1`, model +0x3824 / +0x3828 / +0x3844 / +0x3848).
+    pub volume_wheels: Vec<Option<[f32; 3]>>,
 }
 
 impl Scene {
@@ -473,6 +476,17 @@ impl Scene {
             })
             .unwrap_or_default();
         let popup_bound = mc3["popupBound"].as_u64().map(|v| v as u8);
+        let volume_wheels = mc3["volumeWheels"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|v| {
+                        let f = v.as_array().filter(|f| f.len() == 3)?;
+                        Some(std::array::from_fn(|i| f[i].as_f64().unwrap_or(0.0) as f32))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut scene = Scene {
             meshes,
             materials,
@@ -487,6 +501,7 @@ impl Scene {
             exhaust_rule,
             camera_volumes,
             popup_bound,
+            volume_wheels,
         };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
