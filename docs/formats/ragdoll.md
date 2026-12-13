@@ -42,3 +42,7 @@ Related data: the body mass and damping in `tune/phys/ped_ragdoll.phys` (`mass: 
 angularC angularV angularV2 }`), the contact surface `physicslib/ragdoll.physicst` (friction 0.4, elasticity 0),
 and the rider's `tune/rider/rider_ragdoll.phys` / `.bnd`. The articulated-body simulation itself (FUN_0057D100..)
 belongs to the collision / AI work (X-09, X-11).
+
+Use (2026-12-13): only the rider's ragdoll is ever loaded. FUN_00446958's only call chain is FUN_004464B0 ←
+FUN_00445650 ← FUN_00445780 ← the rider setup FUN_002E5898 (`tune/rider`), and no string in the exe holds `creature`
+or `ped_ragdoll`, so the four `tune/creature` files and `tune/phys/ped_ragdoll.phys` are unused on the disc.

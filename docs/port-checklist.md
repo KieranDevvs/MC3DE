@@ -2171,7 +2171,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
       absent fields traced, traffic.md). Their use (spawner AI-02) and the ambient shaders' lit, deforming draw
       (R-13 / R-20) are separate items; Tokyo's `va_bus_t` has no tune (traffic.md "Open")
-- [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`) (partial: data map in
+- [x] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`) (done 2026-12-13; data map in
       peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians. The bodies are decoded (`PedModel`: the riders' skinned
       MSCAL 8 packets in 0x116 containers, 12 meshes per city = 4 bodies × 3 LODs). Bodies named by pointer (mped01, mped02, fped01, fped02 × 3 LODs, `ReadBodies`). Textures read (8 per body, `ReadTextures`). The 16 looks per body are material sets (face `a` × clothing `b`, `PedBody.Looks`; look → set
@@ -2186,7 +2186,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       motion cancelled (FUN_00460350), opaque (`ped.shadert`); walking along the mesh (X-11's default walk, 2026-12-13);
       interims in GU-118; the reactions are ported (X-11); root +0xE4 is the threat records' holder (FUN_00464750; its
       update FUN_00464018 runs FUN_00464040 while +8 is set, ported), +0x98 the instance lists with their update
-      slices (peds.md "Update slices", ported). Open: creatures (`tune/creature`))
+      slices (peds.md "Update slices", ported). Creatures (resolved 2026-12-13): `tune/creature/*.rag` and
+      `tune/phys/ped_ragdoll.phys` are never loaded: no string in the exe holds `creature` or `ped_ragdoll`, and the
+      ragdoll loader FUN_00446958's only chain (FUN_004464B0 ← FUN_00445650 ← FUN_00445780) starts at the rider setup
+      FUN_002E5898 (`tune/rider`, F-19), so the pedestrians never ragdoll; their remaining interims are GU-118)
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).
