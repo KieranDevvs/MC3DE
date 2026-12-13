@@ -662,7 +662,7 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   from the simulation LCG DAT_006D5550 as rand % 256 (s6 = 256 at 0x21BAA8), after the position search FUN_0021BC88,
   and passes it through FUN_0021C6B0 (t0) to FUN_00224748 (a2). Ported: the draw and car `colour`; the body bits
   (`TrafficModel::bit_colours` from the packed pool's +0x1FC / +0x304 / +0x310, `CityTraffic::bit_colour`, the
-  emitter in main.rs; the rig is computed at the contact, GU-113).
+  emitter in main.rs; the rig as the draw left it, `CityTraffic::set_rig_scale`, GU-113 for the draw's cull).
   Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
   attached part comes off, FUN_00228B90, and a knocked car with its parts on loses them all, FUN_00228E00) the
   impact voice (FUN_00216AD8: one of six 3-D slots DAT_006157C0 bound to the car, FUN_00214F48 → the pool's

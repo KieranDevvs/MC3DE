@@ -918,26 +918,26 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the body bits (DAT_00615838, `ambientBodyChunk`), the window glass (FUN_00229018 →
       DAT_00615834, `ambientWindowGlass`) and the strike burst's sparks (FUN_001D4ED0, ported) → R-18.
-- [ ] GU-113 The traffic body bits' light scale (X-09; opened 2026-12-13): the game reads the car's object rig
-      (+0x1A0) as its last draw FUN_0022AEC8 left it (a car it has not drawn keeps an older rig, or the cleared one:
-      directions (0, −1, 0), colours 0, ambient 0.25); the port computes the rig at the contact, at the car's current
-      position (main.rs, the traffic contact). Close by keeping a per-car rig updated where the traffic draw runs.
-      Traced 2026-12-13: FUN_0022AEC8 computes it (0x22B7D8) when any of the four view slots (fp array, −1 unused)
-      has the car's visibility byte set (table 0x6B9F30 + view · 0x60 + car index, written by the per-view cull loop
-      0x22B590..0x22B770). The loop per view: the clear (0x22B640), the camera's plane rows (+0x790, the 0x555 / 0xAAA
-      flags as reflectors.md; s0 = 0 with any "+" flag, 1 all inside, else 2 / 3 by 0x800), FUN_00229C00(manager,
-      car) compared with sp+0x118 (below it the byte is set at once), then with s0 ≠ 0 the occluder test
-      FUN_0039E8E0(2.0, DAT_00617A74, sp+0x54) (occlusion.md), its result deciding the byte. Settled: the byte means culled (1). Culled when the draw distance
-      FUN_00229C00(car, view) is under sp+0x118, or outside the frustum (s0 = 0), or occluded (FUN_0039E8E0 ≠ 0);
-      the rig runs when some active view has the byte 0 (sltiu / movz at 0x22B7A0..). FUN_00229C00 = DAT_006B7BC4
-      (run-time, BSS) when car +0xB4 is 0 or FUN_00230268 is set, else pool `DrawDistance` (+0x1F8) + DAT_006B7BC4
-      + byte car +0xBB + view. DAT_006B7BC4 is copied from DAT_006157D0 (initialised 200.0) at 0x229A40 and 0x22DB80; FUN_001BE628
-      saves it into DAT_0061453C and doubles it (0x1BE970: 400 m, with a flag at s5 +4), and 0x1BEB24 restores it
-      (0x274368 is another variable, base 0x620000). FUN_001BE628 is the front end's entry (state vtable 0x623EC0; leave
-      FUN_001BE9A0), so the base is 400 m behind the menus and 200 m in play. Next: sp+0x118 (its address is kept at sp+0x124 from 0x22B56C and stored through
-      at 0x22B6B4: VU0 multiplies the car centre (sp+0x20) by the view's plane rows (+0x790: two blocks of four),
-      qmfc2 vf12 and two PEXTUW keep its w lane, so the value is the fourth plane's signed distance to the centre,
-      likely the view depth; confirm that plane's meaning in camera.md +0x790), then mirror the cull with a per-car rig.
+- [x] GU-113 The traffic body bits' light scale (X-09; opened and closed 2026-12-13): the bits read the car's object
+      rig (+0x1A0) as the draw FUN_0022AEC8 last left it. Pass 1 per car and view: FUN_0039C5C0 tests the car's sphere
+      (+0x64, pool radius +0x270) against the frustum and returns its view depth (the plane set's w row, −z; |·| kept
+      at car +0x160); the byte car +0x15C + view is 1 (not drawn) when FUN_00229C00 < that depth or the sphere is
+      outside, else the occluders FUN_0039E8E0 decide. FUN_00229C00 = DAT_006B7BC4 (copied from DAT_006157D0 = 200 at
+      0x229A40 / 0x22DB80; the front end's entry FUN_001BE628 doubles it, saved in DAT_0061453C, its leave restores
+      it at 0x1BEB24) for a car without a scripted slot (+0xB4) or one that stays still (FUN_00230268); a scripted
+      car adds the pool's `DrawDistance` (+0x1F8) and the byte +0xBB + view, which FUN_00229420 sets each draw to
+      min(255, (1 − |n · tangent +0xE0|) · (DrawDistance + base)), n the unit vector from the road point +0xD4 to the
+      camera (0x70000054). The rig (0x22B7E8) runs when the car's byte is 0 in some active view, or any of its four
+      dropped parts (+0x168, records 0x6B9EE0 + 0x60·k written by the part drops FUN_00228B90 / FUN_00228E00; flag
+      +0x52, matrix +0x10..+0x3C) passes the same test with radius 2 (the depth through VU0 at 0x22B658..0x22B6B4).
+      Ported: the car's rig scale (`CityTraffic::set_rig_scale` / `bit_colour`, refreshed in `sync` for pooled cars,
+      which have no scripted slot, at 200 m; the reset rig's 0.25 until a car is first drawn). The parts' half
+      waits on the part drops (X-09).
+- [ ] GU-114 Traffic bodies past their draw distance (found 2026-12-13 with GU-113): FUN_0022AEC8 draws a traffic car
+      only while its byte (GU-113) is 0 in some view, and sets the fade byte car +0xBF + view: 0xFF up to 0.75·D,
+      (D − depth) · 255 / (0.25·D) between, 0 beyond or when occluded. The engine draws every active car at full
+      opacity. Next: find what reads +0xBF (the body's alpha in the model draw) and port the cull and fade, with the
+      scripted cars' D (GU-113).
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
@@ -2126,7 +2126,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traffic window glass is ported (the `.mcambientwindow` panes, FUN_00229018 → FUN_001F49A8; `GlassBurst`,
       `Emitter::spawn_rotated`); open: the body bits (DAT_00615838; traced:
       the light scale is the car's object rig, the colour index the start's rand % 256 (ported, car `colour`), traffic.md;
-      ported, GU-113), impact voice, part drops and the other contacts)
+      ported, with the draw's rig (GU-113)), impact voice, part drops and the other contacts)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
       camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the

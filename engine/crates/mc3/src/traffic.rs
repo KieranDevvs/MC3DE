@@ -452,6 +452,11 @@ struct Car {
     glass: u8,
     /// +0x178: the body colour index (the start's random byte % 8; `BodyColorTune`).
     pub colour: u8,
+    /// The object light rig +0x1A0 as the body bits read it (FUN_00227FC8): each channel clamp01(0.75 · (the three
+    /// colours) + ambient). The draw FUN_0022AEC8 refreshes it only for a car it draws (`set_rig_scale`); a car start
+    /// keeps the slot's last one, and until the first draw it is the reset rig's (FUN_002A69E0: colours 0, ambient
+    /// 0.25), so None here means 0.25.
+    rig_scale: Option<Vec3>,
     /// +0x155, the burst level (0xFF on an Agro strike, FUN_00229310 bits 0x80; −7 a tick in FUN_00228758). Like
     /// +0x156 it is cleared only by the constructor and the manager reset (FUN_002235C0), not by a car start.
     burst: u8,
@@ -2336,10 +2341,24 @@ impl CityTraffic {
         std::mem::take(&mut self.bursts)
     }
 
-    /// A car's contact body-bit colour (FUN_00227FC8, before the light rig) and its position (+0x64).
+    /// A car's contact body-bit colour (FUN_00227FC8): the body or forced chunk colour, each channel × the car's
+    /// rig scale (`rig_scale`).
     pub fn bit_colour(&self, slot: usize) -> Option<Vec4> {
         let c = self.cars.get(slot)?;
-        self.models[c.pool].bit_colours.map(|b| b[c.colour as usize % 8])
+        let colour = self.models[c.pool].bit_colours.map(|b| b[c.colour as usize % 8])?;
+        Some((colour.truncate() * c.rig_scale.unwrap_or(Vec3::splat(0.25))).extend(colour.w))
+    }
+
+    /// The pooled cars the draw FUN_0022AEC8 culls for the rig: (slot, position +0x64, the pool's radius +0x270).
+    pub fn rig_cars(&self) -> Vec<(usize, Vec3, f32)> {
+        self.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(i, c)| (i, c.position, self.models[c.pool].radius)).collect()
+    }
+
+    /// The draw's rig refresh (0x22B7E8) for a car it drew.
+    pub fn set_rig_scale(&mut self, slot: usize, scale: Vec3) {
+        if let Some(c) = self.cars.get_mut(slot) {
+            c.rig_scale = Some(scale);
+        }
     }
 
     /// The window-glass sprays queued by the physical ticks (FUN_00229018).

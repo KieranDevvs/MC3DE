@@ -5500,20 +5500,9 @@ impl Game {
                         && let Some(v) = t.hit_velocity(slot, agro)
                     {
                         self.chunks.traffic_hit(point, v, &mut sound::GameRand::shared());
-                        // And 25 body bits at the contact (0x228454..): the body colour (or the forced chunk colour),
-                        // each channel × clamp01(0.75 · (the three rig colours) + ambient) of the car's object rig
-                        // (+0x1A0, FUN_00258750(mAmbientVehicleModifier, …, n = 3) in the traffic draw; the tweak
-                        // constant / radius 0.1 / 20 after the first player update), as ColorBirth and ColorDeath.
-                        if let (Some(e), Some(colour), Some(c)) = (&mut self.body_bits, t.bit_colour(slot), traffic_cars.iter().find(|c| c.slot == slot)) {
-                            let scale = match (&self.light_grid, &self.rig_params) {
-                                (Some(grid), Some((params, intensity))) => {
-                                    let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
-                                    let rig = grid.rig(&q, c.matrix.w_axis.truncate(), *intensity, 3);
-                                    ((rig.colors[0] + rig.colors[1] + rig.colors[2]) * 0.75 + rig.ambient).clamp(Vec3::ZERO, Vec3::ONE)
-                                }
-                                _ => Vec3::ONE,
-                            };
-                            let lit = (colour.truncate() * scale).extend(colour.w);
+                        // And 25 body bits at the contact (0x228454..): the body colour (or the forced chunk colour)
+                        // lit by the car's object rig as its last draw left it, as ColorBirth and ColorDeath.
+                        if let (Some(e), Some(lit)) = (&mut self.body_bits, t.bit_colour(slot)) {
                             (e.ptx.color_birth, e.ptx.color_death) = (lit, lit);
                             e.position = point;
                             e.spawn(25, &mut sound::GameRand::shared());
@@ -6307,6 +6296,21 @@ impl Game {
                 base.iter().map(move |x| t * *x)
             }).collect();
             renderer.set_instances_colored(queue, *id, &m, &vec![chunks::COLOR; m.len()]);
+        }
+        // The traffic draw's rig (FUN_0022AEC8 pass 1, per car and view): a car is drawn unless its sphere (position
+        // +0x64, pool radius +0x270) is outside the frustum (FUN_0039C5C0 = 0), its view depth |z| is beyond the draw
+        // distance FUN_00229C00 (a pooled car: DAT_006B7BC4 = DAT_006157D0, 200 m in play; doubled behind the front end)
+        // or the occluders hide it (FUN_0039E8E0); a drawn car's rig is refreshed (FUN_00258750(mAmbientVehicleModifier,
+        // rig +0x1A0, +0x64, n = 3); the tweak constant / radius 0.1 / 20 after the first player update).
+        if let (Some(t), Some(grid), Some((params, intensity))) = (&mut self.traffic, &self.light_grid, &self.rig_params) {
+            let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
+            for (slot, p, r) in t.rig_cars() {
+                let depth = (view * p.extend(1.0)).z.abs();
+                if depth <= 200.0 && sphere_in_frustum(&(proj * view), p, r) && !self.occluder_view.occluded(p, r) {
+                    let rig = grid.rig(&q, p, *intensity, 3);
+                    t.set_rig_scale(slot, ((rig.colors[0] + rig.colors[1] + rig.colors[2]) * 0.75 + rig.ambient).clamp(Vec3::ZERO, Vec3::ONE));
+                }
+            }
         }
         // The traffic cars' lamps (FUN_0022AEC8, pass 1 of the traffic renderer, slot 6, within 500 m, unless the car's sphere (position, pool +0x270) is
         // occluded; the frustum half of the gate, FUN_0039C5C0, only drops lamps that are off screen anyway).
