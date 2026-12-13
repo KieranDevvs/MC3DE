@@ -52,6 +52,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// `texgen reflect` (mem 53.x, scale, slide, ambient lift; CarDefinition.MetalflakeTexgen); exported as
     /// `extras.mc3.texgen`.</summary>
     public IReadOnlyDictionary<string, Vector4> Texgen { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Material keys drawn by the `ambient_body` shader class (0x2E), whose base colour is the instance's
+    /// `ambientBodyColor` parameters (the traffic cars' paint and fade); exported as `extras.mc3.kind` = basecolor.</summary>
+    public IReadOnlySet<string> BaseColor { get; init; } = new HashSet<string>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -185,6 +188,7 @@ public sealed class ModelLoader
                     ?? type.Lods.FirstOrDefault(l => l.Parts.Count > 0);
         var parts = new List<ModelPart>();
         if (level is null) return new Model(typePath, type, lod, parts, ["No LOD level with meshes."]);
+        var baseColor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var part in level.Parts)
         {
@@ -202,6 +206,19 @@ public sealed class ModelLoader
                 .Select(m => m.ShaderIndex < type.Shaders.Count ? type.Shaders[m.ShaderIndex].MainTexture : null)
                 .Select(t => t is null ? null : ResolveTexture(dir, t, warnings))
                 .ToList();
+            // `ambient_body` (shader class 0x2E, vtable 0x62F788): its draw setup FUN_003B8BD8 makes the GS base colour
+            // from the instance's `ambientBodyColorR/G/B/A` parameters, which the traffic draw sets per car (traffic.md,
+            // GU-114). Such materials get their own key (aliasing the texture) so the engine can colour them alone.
+            for (int k = 0; k < mesh.Materials.Count; k++)
+            {
+                int si = mesh.Materials[k].ShaderIndex;
+                if (si >= type.Shaders.Count || textures[k] is not { } tex) continue;
+                if (!Path.GetFileNameWithoutExtension(type.Shaders[si].Shader).Equals("ambient_body", StringComparison.OrdinalIgnoreCase)) continue;
+                string key = tex + "#ambient_body";
+                if (!_slotTextures.ContainsKey(key) && LoadTexture(tex) is { } t) _slotTextures[key] = t;
+                textures[k] = key;
+                baseColor.Add(key);
+            }
             // Materials whose template draws opaquely (TemplateStates.IsOpaque) get their own Opaque part; the rest
             // keep the default pass.
             var passes = mesh.Materials.Select(m => m.ShaderIndex < type.Shaders.Count && TemplateOpaque(type.Shaders[m.ShaderIndex].Shader, mesh, m) ? CityPass.Opaque : (CityPass?)null).ToList();
@@ -227,7 +244,7 @@ public sealed class ModelLoader
                 if (name.Length >= 2 && name[^2] == '_' && char.IsLetter(name[^1])) glows[tag + name[^2..]] = m;
             }
         }
-        return new Model(typePath, type, level.Name, parts, warnings) { Exhausts = glows };
+        return new Model(typePath, type, level.Name, parts, warnings) { Exhausts = glows, BaseColor = baseColor };
     }
 
     private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);

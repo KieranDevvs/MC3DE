@@ -6510,9 +6510,30 @@ impl Game {
             }
         }
         if let Some(t) = &self.traffic {
+            // FUN_0022AEC8 pass 1 draws a car only when its view depth |z| is within the draw distance FUN_00229C00,
+            // its sphere is in the frustum (FUN_0039C5C0) and the occluders leave it (FUN_0039E8E0) (traffic.md, GU-113 /
+            // GU-114; the fade byte +0xBF's last 6 % is GU-115), and paints its `ambient_body` materials with the car's
+            // base colour (FUN_0021F8E8 → FUN_003B8BD8).
+            let eye = view.inverse().w_axis.truncate();
+            let view_proj = proj * view;
             for (i, m) in t.models.iter().enumerate() {
                 if let Some(id) = m.id {
-                    renderer.set_instances(queue, id, &t.instance_transforms(i, &view));
+                    let mut transforms = t.instance_transforms(i, &view);
+                    let per = t.nodes_per_car(i);
+                    let mut colors = vec![[1.0; 4]; transforms.len()];
+                    for (k, (active, p, r, d, paint)) in t.instance_cars(i, eye, 200.0).into_iter().enumerate() {
+                        let range = k * per..(k + 1) * per;
+                        if !active || range.end > transforms.len() {
+                            continue;
+                        }
+                        let depth = (view * p.extend(1.0)).z.abs();
+                        if d < depth || !sphere_in_frustum(&view_proj, p, r) || self.occluder_view.occluded(p, r) {
+                            transforms[range].fill(glam::Mat4::ZERO);
+                        } else if let Some(c) = paint {
+                            colors[range].fill([c.x, c.y, c.z, 1.0]);
+                        }
+                    }
+                    renderer.set_instances_colored(queue, id, &transforms, &colors);
                 }
             }
         }

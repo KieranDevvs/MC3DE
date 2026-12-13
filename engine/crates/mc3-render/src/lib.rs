@@ -419,7 +419,8 @@ impl Renderer {
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("material"),
             entries: &[
-                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+                // The vertex stage reads the flags (bit 9: the instance colour unused).
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 texture_entry(1),
                 texture_entry(2),
                 wgpu::BindGroupLayoutEntry {
@@ -812,6 +813,7 @@ impl Renderer {
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
                     Layer::Rig { scale, .. } => (0, None, scale, [1.0; 2]),
+                    Layer::BaseColor => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::CarPaint { vinyl, params, .. } => (5, vinyl, params, [1.0; 2]),
                 };
@@ -824,7 +826,15 @@ impl Renderer {
                     _ => (m.base, 0),
                 };
                 // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
-                let flags = base.is_some() as u32 | paint_flags | (m.slide_sine.is_some() as u32) << 4;
+                // Bit 8: the instance colour is the base colour (`ambient_body`); bit 9: a material of a model that has
+                // such materials, which ignores the instance colour.
+                let base_colored = scene.materials.iter().any(|x| x.layer == Layer::BaseColor);
+                let instance_flags = match m.layer {
+                    Layer::BaseColor => 1 << 8,
+                    _ if base_colored => 1 << 9,
+                    _ => 0,
+                };
+                let flags = base.is_some() as u32 | paint_flags | (m.slide_sine.is_some() as u32) << 4 | instance_flags;
                 let (uv_scroll, pad) = match m.slide_sine {
                     Some([a, f, c]) => ([f, 0.0], [a, c, 0.0, 0.0]),
                     None => (m.uv_scroll, [0.0; 4]),

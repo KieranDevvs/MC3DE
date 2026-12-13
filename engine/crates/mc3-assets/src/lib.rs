@@ -93,6 +93,9 @@ pub enum Layer {
     /// `opaque`: the template's blend writes Cs whatever the alpha (`ps2blend 0 0 As Cs 0`, `extras.mc3.opaque`), so
     /// the texture and basecolor alpha are unused.
     Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]>, tinted: bool, opaque: bool },
+    /// `ambient_body` (shader class 0x2E, `extras.mc3.kind` = basecolor): the base colour is the instance's
+    /// `ambientBodyColor` parameters (FUN_003B8BD8), i.e. the instance colour; the model's other materials ignore it.
+    BaseColor,
 }
 
 #[derive(Clone, Debug)]
@@ -620,6 +623,8 @@ fn material(m: gltf::Material) -> Result<Material> {
             let t: Vec<f32> = mc3["texgen"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             let texgen = (t.len() == 4).then(|| [t[0], t[1], t[2], t[3]]);
             layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen, tinted: false, opaque: mc3["opaque"].as_bool().unwrap_or(false) };
+        } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "basecolor") {
+            layer = Layer::BaseColor;
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "slot") {
             // Only a runtime slot (`slot`), drawn with its preview colour unless the engine binds the car's image.
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {

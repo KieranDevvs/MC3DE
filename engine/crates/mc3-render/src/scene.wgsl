@@ -92,7 +92,9 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     }
     out.clip = camera.view_proj * model * vec4<f32>(position, 1.0);
     out.depth = out.clip.w;
-    out.color = v.color * v.tint;
+    // The instance colour multiplies the vertex colour, except for the other materials of a model whose `ambient_body`
+    // materials take it as their GS base colour (flags bit 9; the traffic paint, FUN_003B8BD8).
+    out.color = v.color * select(v.tint, vec4<f32>(1.0), (material.flags & 512u) != 0u);
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;

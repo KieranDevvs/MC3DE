@@ -933,24 +933,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       Ported: the car's rig scale (`CityTraffic::set_rig_scale` / `bit_colour`, refreshed in `sync` for pooled cars,
       which have no scripted slot, at 200 m; the reset rig's 0.25 until a car is first drawn). The parts' half
       waits on the part drops (X-09).
-- [ ] GU-114 Traffic bodies past their draw distance (found 2026-12-13 with GU-113): FUN_0022AEC8 draws a traffic car
-      only while its byte (GU-113) is 0 in some view, and sets the fade byte car +0xBF + view: 0xFF up to 0.75·D,
-      (D − depth) · 255 / (0.25·D) between, 0 beyond or when occluded. The engine draws every active car at full
-      opacity. Traced: after posing, the draw calls FUN_0021F8E8(f, pool, car +0x178) with f = (255 − 4·b)/255 for
-      b = +0xBF + view below 0x40, else 0; it writes `BodyColorTune`[+0x178] (pool +0x1FC + 0xC·i) and f into the
-      model's parameter values (pool +0x2AC) at the indices pool +0x2D2 / +0x2D4 / +0x2D6 / +0x2D8, which the pool
-      set-up (0x22098C..0x220A2C) looks up by name with FUN_002B31E8 (the model's named-parameter list, +0xC):
-      `ambientBodyColorR` / `G` / `B` / `A`. Only the packed `<city>_traffic.pck` carries those names (beside the
-      `ambient_body.shadert` instances; not in the `.type` or the shader text). So the traffic bodies are painted per
-      car (the engine does not tint them at all) and A fades them (ambient_body's ps2blend (Cd − Cs)·As + Cs).
-      The consumer: `ambient_body` is shader class 0x2E (vtable 0x62F788; setup vt+0x24 FUN_003B8A98 registers the
-      four with defaults R 1, G 0, B 0, A 1 and keeps their slots in +0x30..+0x33), whose draw setup vt+0x3C
-      FUN_003B8BD8 writes the GS base colour (state 8, 0x70000080) = (R·255, G·255, B·255, ((int)(A·255) + 1) >> 1)
-      and flags 0x7000010C bit 8 when it differs from 0x700000D8. So each traffic body's base colour is its
-      `BodyColorTune` colour (× 255 / 128 through mem 42, vu1.md) and its alpha the fade, As → the ps2blend
-      (Cd − Cs)·As + Cs. The exported `.glb` merges `ambient_body` with `ambient_emissive_brakelight` (one
-      material per texture), so the port needs the exporter to keep the shader per material. Next: that, then port
-      the paint, the cull and the fade, with the scripted cars' D (GU-113).
+- [x] GU-114 Traffic bodies' paint and draw distance (found and closed 2026-12-13 with GU-113): FUN_0022AEC8 draws a
+      traffic car only while its byte (GU-113) is 0 in some view; after posing it calls FUN_0021F8E8(f, pool, car
+      +0x178), which writes `BodyColorTune`[+0x178] and f into the model's parameter values (pool +0x2AC) at the slots
+      the pool set-up (0x22098C..0x220A2C) found by name with FUN_002B31E8: `ambientBodyColorR` / `G` / `B` / `A`.
+      Those belong to `ambient_body`, shader class 0x2E (vtable 0x62F788; setup FUN_003B8A98 registers them with
+      defaults 1, 0, 0, 1), whose draw setup FUN_003B8BD8 makes the GS base colour (state 8) = (R·255, G·255, B·255,
+      ((int)(A·255) + 1) >> 1). Scripted cars draw their index in the slot reset FUN_00223F08 (rand % 8 on the
+      traffic LCG, 0x224170..0x2241BC). Ported: the exporter gives `ambient_body` materials their own key
+      (`extras.mc3.kind` = basecolor); the renderer takes the instance colour there only (flags bit 8; the model's
+      other materials ignore it, bit 9); `CityTraffic::instance_cars` gives each car's gate (draw distance with
+      the scripted byte FUN_00229420) and base colour; main.rs hides cars past the draw distance, outside the
+      frustum or occluded and paints the rest; `Scripted::place` draws the index. The fade's band is GU-115.
+- [ ] GU-115 The traffic bodies' fade (GU-114; opened 2026-12-13): FUN_0022AEC8 sets the byte car +0xBF + view to
+      0xFF up to 0.75·D, (D − depth) · 255 / (0.25·D) beyond (0 when culled or occluded), and FUN_0021F8E8 gets f =
+      (255 − 4·b) / 255 for b < 0x40, else 0: the `ambientBodyColorA`, so As = f × the texture alpha and
+      `ambient_body`'s (Cd − Cs)·As + Cs fades the body out over the last 1/16 of D (187.5..200 m in play). The
+      engine draws `ambient_body` opaque (Pass::Opaque) until the cull. Close by drawing those materials blended
+      while f > 0.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants

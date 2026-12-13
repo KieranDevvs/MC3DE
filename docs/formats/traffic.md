@@ -96,6 +96,18 @@ deformation ("deform by cpv info"), so drawing them faithfully needs the lit, de
 `ps2blend Cd Cs 0 As 0` parses (operands fall back to Cs / As when unmatched, FUN_002AFFE0) to (Cd − Cs)·As + Cs,
 and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08).
 
+**Paint and draw distance (traced 2026-12-13, GU-113 / GU-114).** `ambient_body` is shader class 0x2E: its
+parameters `ambientBodyColorR/G/B/A` become the GS base colour (FUN_003B8BD8: R·255, G·255, B·255, ((int)(A·255) +
+1) >> 1). The traffic draw FUN_0022AEC8 (pass 1, per car and view) writes them each draw (FUN_0021F8E8): the pool's
+`BodyColorTune`[car +0x178] and the fade f. The index is the car start's random byte % 8 (pool cars, 0x21BBBC) or
+rand % 8 in the scripted slot reset FUN_00223F08, both on the traffic LCG DAT_006D5550. The car is drawn only when
+its sphere (+0x64, pool radius +0x270) is in the frustum (FUN_0039C5C0, which also gives the view depth |z|), within
+the draw distance FUN_00229C00 (DAT_006B7BC4 = DAT_006157D0, 200 m in play, doubled behind the front end; a moving
+scripted car adds `DrawDistance` +0x1F8 and min(255, (1 − |n · heading|) · (`DrawDistance` + 200)), FUN_00229420)
+and not occluded (FUN_0039E8E0); otherwise nothing of it is drawn (its lamps are queued earlier, gated on their own).
+The fade byte +0xBF is 0xFF to 0.75·D and falls to 0 at D; below 0x40 it gives f = (255 − 4·b) / 255 (GU-115).
+Ported (`CityTraffic::instance_cars`, the renderer's base-colour materials, main.rs).
+
 ## Lamps (traced 2026-12-06)
 
 The pool set-up FUN_0021F98C looks the model's tags up (FUN_0021F888: the tag hash table at model +0x2A4 → +0x80, as

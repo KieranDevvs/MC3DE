@@ -143,6 +143,9 @@ pub struct TrafficModel {
     /// The contact's body-bit colour per body-colour index (FUN_00227FC8): the packed pool's `m_chunkColor` when its
     /// `m_forceChunkColor` is set, else `BodyColorTune`[i] with alpha 1; None without a packed pool.
     pub bit_colours: Option<[Vec4; 8]>,
+    /// The packed pool's `BodyColorTune` (+0x1FC) and `DrawDistance` (+0x1F8).
+    paint: Option<[Vec3; 8]>,
+    draw_distance: f32,
     pub scene: mc3_assets::Scene,
     base: Vec<Mat4>,
     pub id: Option<mc3_render::ModelId>,
@@ -275,8 +278,9 @@ impl Scripted {
     }
 
     /// FUN_00230440 → FUN_00223F08: the car at the record's point and direction (+0xD4, +0xE0), speed DAT_006B9EBC × 4,
-    /// +0x100 = 1 / |heading|, then state 1; `Wrecked` disables it (FUN_0022A838: speed 0).
-    fn place(&mut self, axle: f32) {
+    /// +0x100 = 1 / |heading|, then state 1; `Wrecked` disables it (FUN_0022A838: speed 0). Its last step
+    /// (0x224170..0x2241BC) draws the body colour index +0x178 = rand % 8 from the traffic LCG DAT_006D5550.
+    fn place(&mut self, axle: f32, rand: &mut Lcg) {
         let heading = self.rec.direction.try_normalize().unwrap_or(Vec3::Z);
         self.point = self.rec.position;
         self.car.heading = heading;
@@ -292,6 +296,7 @@ impl Scripted {
         if self.wrecked {
             self.car.speed = 0.0;
         }
+        self.car.colour = (rand.next() % 8) as u8;
     }
 
     /// FUN_00226AA8(value): the cursor reset (current 0, next 1), +0xFC = 0, the cubic from the point along the
@@ -676,7 +681,8 @@ impl TrafficModel {
         let bit_colours = packed_pool.map(|p| {
             std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
         });
-        Ok(Some(TrafficModel { windows, bit_colours, name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        let (paint, draw_distance) = packed_pool.map_or((None, 0.0), |p| (Some(p.body_colours), p.draw_distance));
+        Ok(Some(TrafficModel { windows, bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -827,7 +833,7 @@ impl CityTraffic {
                 road: false,
                 refused: false,
             };
-            sc.place(axle);
+            sc.place(axle, &mut self.rand);
             self.scripted.push(sc);
         }
         if !ambients.is_empty() {
@@ -852,7 +858,7 @@ impl CityTraffic {
             Action::Place(i) => {
                 if let Some(k) = slot(i) {
                     let axle = self.models[self.scripted[k].car.pool].axle;
-                    self.scripted[k].place(axle);
+                    self.scripted[k].place(axle, &mut self.rand);
                 }
             }
             Action::Start(i, by, value) => {
@@ -2043,6 +2049,35 @@ impl CityTraffic {
         self.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(i, c)| (i, c.position)).collect()
     }
 
+    /// The traffic draw's per-car gate and paint (FUN_0022AEC8 pass 1), for `model`'s cars in `instance_transforms`'
+    /// order: (active, position +0x64, the pool's radius +0x270, the draw distance FUN_00229C00 for a camera at `eye`,
+    /// the GS base colour FUN_003B8BD8 makes of `BodyColorTune`[+0x178] (R, G, B as (int)(c · 255) / 128, the PS2 unit
+    /// 0x80 = 1) or None without a packed pool). FUN_00229C00 = `base` (DAT_006B7BC4) for a pool car or a scripted
+    /// one that stays still (FUN_00230268); else `base` + `DrawDistance` + the byte +0xBB + view, which FUN_00229420
+    /// sets just before: min(255, (1 − |n · heading +0xE0|) · (`DrawDistance` + `base`)), n the unit vector from the
+    /// road point +0xD4 to the camera.
+    pub fn instance_cars(&self, model: usize, eye: Vec3, base: f32) -> Vec<(bool, Vec3, f32, f32, Option<Vec3>)> {
+        let m = &self.models[model];
+        let paint = |c: &Car| m.paint.map(|p| (p[c.colour as usize % 8] * 255.0).floor() / 128.0);
+        let pooled = (m.first_slot..m.first_slot + m.size).map(|i| &self.cars[i]).map(|c| (c.active, c.position, m.radius, base, paint(c)));
+        let scripted = m.scripted.iter().map(|&k| &self.scripted[k]).map(|s| {
+            let d = if s.rec.stays_still() {
+                base
+            } else {
+                let n = (eye - s.point).try_normalize().unwrap_or(Vec3::ZERO);
+                let byte = ((1.0 - n.dot(s.car.heading).abs()) * (m.draw_distance + base)).min(255.0) as u8 as f32;
+                base + m.draw_distance + byte
+            };
+            (s.car.active, s.car.position, m.radius, d, paint(&s.car))
+        });
+        pooled.chain(scripted).collect()
+    }
+
+    /// The nodes each car of `model` draws (its instances per car in `instance_transforms`).
+    pub fn nodes_per_car(&self, model: usize) -> usize {
+        self.models[model].base.len()
+    }
+
     /// The cars' instance transforms (inactive slots collapse to zero), posed as FUN_0022AEC8's draw does when the
     /// car's view depth (+0x160, |z| in `view`) is below 75 m (DAT_006157D4): the body leans by l = speed ·
     /// sin(+0x150) clamped to ±3, i = (int)(1.25 l) & 0x7F, rows (C, −S, 0), (S, C, 0), (0, 0, 1) with S = 0.4 sin i
@@ -2616,7 +2651,7 @@ mod tests {
             ..Default::default()
         };
         let mut s = Scripted { car: Car::default(), rec, wrecked: false, parked: false, point: Vec3::ZERO, rate: 1.0, t: 0.0, curve: None, driving: false, stopped: false, path_car: true, state: 0, cur: 0, next: 1, back: false, done: false, value: 0.0, road: false, refused: false };
-        s.place(2.0);
+        s.place(2.0, &mut Lcg::new(0));
         s
     }
 

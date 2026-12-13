@@ -327,6 +327,8 @@ pub struct PackedPool {
     pub name: String,
     /// +0x1FC: `BodyColorTune`, eight colours.
     pub body_colours: [Vec3; 8],
+    /// +0x1F8: `DrawDistance` (FUN_00229C00 adds it for a scripted car).
+    pub draw_distance: f32,
     /// +0x304 / +0x310: the window object's `m_forceChunkColor` and `m_chunkColor`.
     pub force_chunk_colour: bool,
     pub chunk_colour: [f32; 4],
@@ -560,7 +562,7 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
         // The `.mcambientwindow` object at +0x2F0: +0x14 m_forceChunkColor (byte), +0x20 m_chunkColor.
         let force_chunk_colour = u32_at(p + 0x304)? & 0xFF != 0;
         let chunk_colour = [f(0x310)?, f(0x314)?, f(0x318)?, f(0x31C)?];
-        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics, sounds, body_colours, force_chunk_colour, chunk_colour });
+        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics, sounds, body_colours, draw_distance: f(0x1F8)?, force_chunk_colour, chunk_colour });
     }
     Ok(out)
 }
