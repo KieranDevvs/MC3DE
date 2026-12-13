@@ -832,7 +832,8 @@ impl CityTraffic {
                 }
             };
             let m = &mut self.models[pool];
-            let car = Car { active: true, added: list_stamp(), pool, offset, scripted: true, ..Default::default() };
+            let stamp = list_stamp();
+            let car = Car { active: true, added: stamp, stamp, pool, offset, scripted: true, ..Default::default() };
             m.scripted.push(self.scripted.len());
             let copy = m.template.clone();
             m.scene.instances.extend(copy);
@@ -1059,6 +1060,18 @@ impl CityTraffic {
         let clock = self.clock;
         let dt = (clock - self.scripted[k].car.last).max(STEP);
         self.scripted[k].car.last = clock;
+        // FUN_0022E8F0: a car with a vehicle (+0x148) runs only its physical tick (`physical_tick`, from the physics
+        // step), then FUN_0022EA50's removal (never for a path car, +0xD0 = 1) and the level.
+        if self.scripted[k].car.body.is_some() {
+            let s = &self.scripted[k];
+            let r = if s.refused { SPAWN_RADIUS } else { DESPAWN_RADIUS };
+            if !s.path_car && self.outside_every(s.car.position, r) {
+                self.scripted[k].car.active = false;
+            }
+            let level = self.level_at(self.scripted[k].car.position);
+            self.scripted[k].car.level = level;
+            return;
+        }
         let hazards = |s: &mut Scripted| {
             s.car.signal |= 6;
             let b = s.car.blink as i32 + (dt * 750.0) as i32;
@@ -1883,7 +1896,8 @@ impl CityTraffic {
         // The other traffic cars, pooled and scripted (both are type-2 grid objects).
         let pooled = self.cars.iter().enumerate().filter(|&(j, c)| c.active && (me.0 || j != me.1));
         let scripted = self.scripted.iter().enumerate().filter(|&(j, s)| s.car.active && (!me.0 || j != me.1));
-        for (slot, c) in pooled.map(|(j, c)| (Some(j), c)).chain(scripted.map(|(_, s)| (None, &s.car))) {
+        let n = self.pool_slots();
+        for (slot, c) in pooled.map(|(j, c)| (Some(j), c)).chain(scripted.map(|(k, s)| (Some(n + k), &s.car))) {
             if (c.position.y - pos.y).abs() >= 5.0 {
                 continue;
             }
@@ -1930,7 +1944,7 @@ impl CityTraffic {
     /// Some(None) when it is physical already (frozen or asleep); the pair then goes to the physics world's contacts
     /// (DAT_0070E518 +0x30 vt+0x1C), which the engine's solver finds itself between the two bodies.
     fn traffic_touch(&self, me: &Car, j: usize) -> Option<Option<usize>> {
-        let o = &self.cars[j];
+        let o = self.car_at(j)?;
         if o.body.is_some() && o.awake {
             return None;
         }
@@ -1976,7 +1990,13 @@ impl CityTraffic {
             };
             (c.pool, m, c.signal, c.tint, true, c.added)
         });
-        let scripted = self.scripted.iter().filter(|s| s.car.active).map(|s| (s.car.pool, basis(s.car.heading, s.car.position), s.car.signal, s.car.tint, !s.parked, s.car.added));
+        let scripted = self.scripted.iter().filter(|s| s.car.active).map(|s| {
+            let m = match s.car.body {
+                Some(r) => Mat4::from_rotation_translation(r, s.car.position),
+                None => basis(s.car.heading, s.car.position),
+            };
+            (s.car.pool, m, s.car.signal, s.car.tint, !s.parked, s.car.added)
+        });
         let mut cars: Vec<_> = pooled.chain(scripted).collect();
         cars.sort_by_key(|&(_, _, _, _, _, added)| std::cmp::Reverse(added));
         cars.into_iter().map(|(p, m, s, t, l, _)| (p, m, s, t, l)).collect()
@@ -2241,6 +2261,22 @@ impl CityTraffic {
                 steer: c.steer,
                 speed: c.speed,
             })
+            .chain(self.scripted.iter().enumerate().filter(|(_, s)| s.car.active && self.models[s.car.pool].physics.is_some()).map(|(k, s)| {
+                let c = &s.car;
+                crate::traffic_body::CarPose {
+                    slot: self.pool_slots() + k,
+                    stamp: c.stamp,
+                    pool: c.pool,
+                    matrix: match c.body {
+                        Some(r) => Mat4::from_rotation_translation(r, c.position),
+                        None => basis(c.heading, c.position),
+                    },
+                    velocity: c.heading * c.speed,
+                    physical: c.body.is_some(),
+                    steer: c.steer,
+                    speed: c.speed,
+                }
+            }))
             .collect()
     }
 
@@ -2249,9 +2285,27 @@ impl CityTraffic {
         self.models.iter().map(|m| m.physics.clone()).collect()
     }
 
+    /// The car in a body slot: the pool cars by slot, then the race's scripted cars (`cars.len() + k`, as
+    /// `sound_cars` keys them).
+    /// The pool's slot count (each model's `size`), which the body slots of the scripted cars follow; `cars.len()`
+    /// grows by one while a handed-over scripted car borrows a slot.
+    fn pool_slots(&self) -> usize {
+        self.models.iter().map(|m| m.size).sum()
+    }
+
+    fn car_at(&self, slot: usize) -> Option<&Car> {
+        let n = self.pool_slots();
+        if slot < n { self.cars.get(slot) } else { self.scripted.get(slot - n).map(|s| &s.car) }
+    }
+
+    fn car_at_mut(&mut self, slot: usize) -> Option<&mut Car> {
+        let n = self.pool_slots();
+        if slot < n { self.cars.get_mut(slot) } else { self.scripted.get_mut(slot - n).map(|s| &mut s.car) }
+    }
+
     /// FUN_00229C78 took a vehicle for the car in `slot`: it is physical from now on.
     pub fn set_physical(&mut self, slot: usize, rotation: Quat) {
-        if let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) {
+        if let Some(c) = self.car_at_mut(slot).filter(|c| c.active) {
             c.body = Some(rotation);
             c.awake = true;
         }
@@ -2267,7 +2321,7 @@ impl CityTraffic {
     /// (vehicle +0x2B0). Returns true when the car went back to the graph (FUN_00229FC8): the caller releases the
     /// body.
     pub fn physical_tick(&mut self, r: &crate::traffic_body::Report, dt: f32) -> bool {
-        if !self.cars.get(r.slot).is_some_and(|c| c.active && c.body.is_some()) {
+        if !self.car_at(r.slot).is_some_and(|c| c.active && c.body.is_some()) {
             return false;
         }
         let up_y = (r.rotation * Vec3::Y).y;
@@ -2275,7 +2329,7 @@ impl CityTraffic {
         // toggles bit 0 when it wraps (FUN_0021DBC8), and a frozen or asleep car upright that cannot drive (+0x15A,
         // or +0x157 ≥ 0x7F) shows its hazards (|= 6).
         {
-            let c = &mut self.cars[r.slot];
+            let c = self.car_at_mut(r.slot).unwrap();
             if let Some(l) = c.lane.filter(|l| l.changing) {
                 c.signal |= if l.left { 2 } else { 4 };
             }
@@ -2290,10 +2344,16 @@ impl CityTraffic {
         }
         // Asleep and upright: back to the graph.
         if r.asleep && 0.7 < up_y {
-            self.return_to_graph(r.slot, r.rotation, r.origin);
+            let n = self.pool_slots();
+            if r.slot < n {
+                self.return_to_graph(r.slot, r.rotation, r.origin);
+            } else {
+                self.return_scripted(r.slot - n, r.rotation, r.origin);
+            }
             return true;
         }
-        let c = &mut self.cars[r.slot];
+        let n = self.pool_slots();
+        let c = if r.slot < n { &mut self.cars[r.slot] } else { &mut self.scripted[r.slot - n].car };
         c.body = Some(r.rotation);
         c.awake = !r.still;
         c.position = r.origin;
@@ -2371,6 +2431,42 @@ impl CityTraffic {
     /// (FUN_005053A0 = FUN_005051A0, radius DAT_00615824 = 6, height tolerance 1), joined by FUN_0022A338 as a
     /// handed-over scripted car is (`hand_over`): off the old edge, onto the new one with a transition to its end
     /// vertex at the edge's speed; no edge, or no next edge, and it cannot drive.
+    /// FUN_00229FC8 for a race's scripted car. One handed over to the road (+0xD0 = 0) returns as a pool car does
+    /// (`return_to_graph`, in a borrowed slot past the pool cars as its road tick borrows one). A path car (+0xD0 = 1)
+    /// takes the same pose (speed 0, heading −z, the curve point the origin + heading · pool +0x298); moved more than
+    /// 6.5 m from its old curve point, or turned round, it is refused (FUN_0022A828: +0xEC = 0, +0x15A = 1), which its
+    /// path drive ignores (FUN_0022E8F0 drives a +0xD0 = 1 car either way) until the hand-over decides afresh; it does
+    /// not run FUN_0022A278.
+    fn return_scripted(&mut self, k: usize, rotation: Quat, origin: Vec3) {
+        let axle = self.models[self.scripted[k].car.pool].axle;
+        if self.scripted[k].road {
+            let mut car = self.scripted[k].car.clone();
+            self.scripted[k].car.active = false;
+            car.active = true;
+            self.cars.push(car);
+            let i = self.cars.len() - 1;
+            self.return_to_graph(i, rotation, origin);
+            let car = self.cars.pop().unwrap();
+            let s = &mut self.scripted[k];
+            s.refused |= car.stuck;
+            s.point = car.position + car.heading * axle;
+            s.car = car;
+            return;
+        }
+        let s = &mut self.scripted[k];
+        let old = s.car.heading;
+        let heading = -(rotation * Vec3::Z);
+        let moved = (origin - s.point).length_squared();
+        s.car.body = None;
+        s.car.speed = 0.0;
+        s.car.heading = heading;
+        s.car.position = origin;
+        s.point = origin + heading * axle;
+        if 42.25 < moved || 0.45 < (rotation * Vec3::Z).dot(old) {
+            s.refused = true;
+        }
+    }
+
     fn return_to_graph(&mut self, slot: usize, rotation: Quat, origin: Vec3) {
         let pool = self.cars[slot].pool;
         let axle = self.models[pool].axle;
@@ -2445,7 +2541,7 @@ impl CityTraffic {
     /// Returns true when the hit reached the impact voice and the damage bands (past 1000 N·s or struck), which bind
     /// the car to a sound slot (FUN_00216AD8 / FUN_00216BE0).
     pub fn contact(&mut self, slot: usize, j: f32, agro: bool) -> bool {
-        let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) else { return false };
+        let Some(c) = self.car_at_mut(slot).filter(|c| c.active) else { return false };
         let agro = agro && c.damage < 0x80;
         if c.body.is_none() && !agro {
             return false;
@@ -2472,13 +2568,13 @@ impl CityTraffic {
     /// Whether an Agro player's contact strikes the car in `slot`: FUN_00227FC8 sets the strike flag only while the
     /// damage byte +0x157 is not negative (an earlier strike leaves it at 0x90).
     pub fn strikable(&self, slot: usize) -> bool {
-        self.cars.get(slot).is_some_and(|c| c.active && c.damage < 0x80)
+        self.car_at(slot).is_some_and(|c| c.active && c.damage < 0x80)
     }
 
     /// Whether the car in `slot` is undamaged (+0x157 == 0): FUN_00227FC8 counts the statistic `gHTR` for a local
     /// player's contact with such a car (0x228110).
     pub fn untouched(&self, slot: usize) -> bool {
-        self.cars.get(slot).is_some_and(|c| c.active && c.damage == 0)
+        self.car_at(slot).is_some_and(|c| c.active && c.damage == 0)
     }
 
     /// The bursts the struck cars threw this tick (FUN_00228758), for the body chunks.
@@ -2489,7 +2585,7 @@ impl CityTraffic {
     /// A car's contact body-bit colour (FUN_00227FC8): the body or forced chunk colour, each channel × the car's
     /// rig scale (`rig_scale`).
     pub fn bit_colour(&self, slot: usize) -> Option<Vec4> {
-        let c = self.cars.get(slot)?;
+        let c = self.car_at(slot)?;
         let colour = self.models[c.pool].bit_colours.map(|b| b[c.colour as usize % 8])?;
         Some((colour.truncate() * c.rig_scale.unwrap_or(Vec3::splat(0.25))).extend(colour.w))
     }
@@ -2514,7 +2610,7 @@ impl CityTraffic {
     /// The velocity a hit's body chunks start from (FUN_0022AAE0: heading +0xE0 × speed +0xEC), for a car the contact
     /// callback handles (active, and physical or struck by Agro); None otherwise.
     pub fn hit_velocity(&self, slot: usize, agro: bool) -> Option<Vec3> {
-        let c = self.cars.get(slot).filter(|c| c.active)?;
+        let c = self.car_at(slot).filter(|c| c.active)?;
         (c.body.is_some() || agro).then(|| c.heading * c.speed)
     }
 
@@ -2789,6 +2885,34 @@ mod tests {
         assert!(s.car.heading.dot(z) > 0.999 && s.state == 8 && !s.path_car);
         s.cruise(STEP, false);
         assert_eq!(s.car.speed, 0.0);
+    }
+
+    #[test]
+    fn a_scripted_car_has_a_body_and_comes_back_from_physical() {
+        use mc3_assets::race::MotionPath;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
+        let Some(pool) = t.models.iter().position(|m| m.physics.is_some()) else { panic!("no physical pool") };
+        let z = Vec3::new(0.0, 0.0, -1.0);
+        let nodes = [(Vec3::ZERO, z, 10.0), (Vec3::new(0.0, 0.0, -20.0), z, 10.0)];
+        let mut s = scripted(&nodes, false, MotionPath::StartToEnd);
+        s.car.pool = pool;
+        s.car.active = true;
+        s.car.stamp = list_stamp();
+        t.scripted.push(s);
+        let k = t.scripted.len() - 1;
+        let slot = t.pool_slots() + k;
+        // Its body slot follows the pool's, as the sound slots key it.
+        assert!(t.body_cars().iter().any(|c| c.slot == slot && !c.physical));
+        t.set_physical(slot, Quat::IDENTITY);
+        assert!(t.scripted[k].car.body.is_some() && t.strikable(slot));
+        // Asleep and upright 10 m from its curve point: back off the vehicle, speed 0, refused (moved > 6.5 m).
+        let origin = t.scripted[k].point + Vec3::new(10.0, 0.0, 0.0);
+        let r = crate::traffic_body::Report { slot, rotation: Quat::IDENTITY, origin, velocity: Vec3::ZERO, asleep: true, still: true, time: 0.0 };
+        assert!(t.physical_tick(&r, STEP));
+        let s = &t.scripted[k];
+        assert!(s.car.body.is_none() && s.refused && s.car.speed == 0.0 && s.car.position == origin);
+        assert!((s.car.heading - z).length() < 1e-6);
     }
 
     #[test]

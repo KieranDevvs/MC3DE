@@ -622,7 +622,9 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   obstacle o is the one made physical; then FUN_004DC840(pair, o's
   vehicle +0x148, o + 0x30) and the physics world's vt+0x1C (DAT_0070E518 +0x30) takes the pair; → 1 (the caller then
   skips the braking). Ported 2026-12-13 (`CityTraffic::traffic_touch`, `traffic_body::bounds_touch`, the
-  activation in the physics block before the step) for pool-car obstacles. FUN_00214900 does the same for objects of type 6 around another object (FUN_00213CE0, 10 m grid query).
+  activation in the physics block before the step) for pool-car and controlled-ambient obstacles (GU-119: the
+  scripted cars have bodies too, slot = the pool's slot count + k; a path car's return FUN_00229FC8 takes the body's
+  pose, and FUN_0022A828 (+0xEC = 0, +0x15A = 1) when it moved over 6.5 m or turned round; it never runs FUN_0022A278). FUN_00214900 does the same for objects of type 6 around another object (FUN_00213CE0, 10 m grid query).
 - **Set-up FUN_00217BC8(vehicle, car):** +0x90 = the car; FUN_002293F8(car, 0); the rigid body at +0xA0
   (FUN_00578AA0) with mass and inertia from the car model's physics interface (+0x34 → +4: vt+0x24 / +0x28 / +0x2C
   / +0x30, FUN_00579208); its pose from the car (FUN_00217A88 → FUN_0057C108); +0x260 the vehicle state object

@@ -976,11 +976,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       intro loads with `Cutscene::load(dir, false)` (main.rs, the FUN_003DF450 path), which fails without
       `cast.ian` and logs "not played", keeping the race camera; the `.anim` curve path is used only by the
       `--cutscene NAME` viewer (a dev aid for the unused data, not game behaviour).
-- [ ] GU-119 Traffic against a controlled ambient (`traffic.rs` `obstacle_brake`, AI-02; opened 2026-12-13): the
-      game's FUN_002297B8 treats a race's controlled ambient like any traffic car (type 2, the same vehicle activation
-      FUN_00229C78), but the engine's scripted cars have no physics body, so a car braking behind one keeps braking
-      instead of making it physical. Closing it needs the scripted cars' bodies in `traffic_body` (their slots past
-      the pool cars) and their physical tick.
+- [x] GU-119 Traffic against a controlled ambient (`traffic.rs`, AI-02; opened and closed 2026-12-13): the game's
+      FUN_002297B8 treats a race's controlled ambient like any traffic car (type 2, its render handle +0x38 set by the
+      per-car update both arrays share, the same vehicle activation FUN_00229C78). The engine's scripted cars now have
+      their bodies (`body_cars`: slot = the pool's slot count + k, as `sound_cars` keys them), so they collide, are
+      made physical by impulse, Agro or a touching braking car, run the physical tick (FUN_0022E8F0 runs only that for
+      a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
+      handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
+      moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
