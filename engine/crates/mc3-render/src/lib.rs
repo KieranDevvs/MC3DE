@@ -116,6 +116,11 @@ struct GpuPrimitive {
 struct Batch {
     primitive: usize,
     pass: Pass,
+    /// Back faces culled (a car material drawn by a sweep: `Material::cull`): the pass's culled pipelines.
+    cull: bool,
+    /// The car model draw sweep of its material (`Material::sweep`): 0..4 the body (game pass 0x100), 5 / 6 the glass
+    /// (pass 0x400).
+    sweep: Option<u8>,
     instances: std::ops::Range<u32>,
     /// World bounding box of the batch's instances (min, max), for frustum culling (R-06); updated by
     /// `set_instances`.
@@ -123,6 +128,18 @@ struct Batch {
 }
 
 /// The model-space box (min, max) of `vertices` (min > max when empty).
+/// A batch's place in its model's draw order: for a car, the sweep first (FUN_00304278 draws the wheel models, whose
+/// materials carry no sweep, before the body sweeps 0..4, each sweep a walk of the whole lodgroup in mesh and
+/// material order, FUN_002A7EF8 → FUN_002A98C8), then the primitive; other models in primitive order.
+fn draw_order(sweep: Option<u8>) -> u16 {
+    sweep.map_or(0, |s| s as u16 + 1)
+}
+
+/// The glass sweeps (5, 6) draw in pass 0x400 (FUN_002FD818 → FUN_002FD4A8 → FUN_003033E8), the rest in pass 0x100.
+fn glass_sweep(sweep: Option<u8>) -> bool {
+    sweep.is_some_and(|s| 5 <= s)
+}
+
 fn vertex_bounds(vertices: &[mc3_assets::Vertex]) -> (Vec3, Vec3) {
     vertices.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), v| {
         let q = Vec3::from(v.position);
@@ -223,6 +240,9 @@ struct GpuModel {
     /// Drawn in the game's pass 0x20 at this renderer slot (the traffic 5, the trains 6), after the city's additive
     /// and decal slots, instead of with the other non-city models.
     pass_0x20: Option<u8>,
+    /// A car (its materials carry draw sweeps): drawn by the car renderer (slot 10) in the game's passes 0x100 (the
+    /// body sweeps 0..4, FUN_00304278) and 0x400 (the glass sweeps 5 / 6, FUN_003033E8), after the city's blend slot.
+    car: bool,
     /// Per view (the index in `render_views`): which buffer slots are drawn (R-06: the city's visibility lists); None
     /// or a missing view = every slot.
     masks: Vec<Option<Vec<bool>>>,
@@ -309,6 +329,42 @@ struct Pipelines {
     sprite_blend: wgpu::RenderPipeline,
     sprite_additive: wgpu::RenderPipeline,
     color_filter: wgpu::RenderPipeline,
+    /// The non-city models' passes with back faces culled (the car sweeps' cull 2, `Batch::cull`).
+    culled: CulledPipelines,
+}
+
+struct CulledPipelines {
+    blend_pass: wgpu::RenderPipeline,
+    opaque: wgpu::RenderPipeline,
+    translucent: wgpu::RenderPipeline,
+    card_pass: wgpu::RenderPipeline,
+    type_blend_always: wgpu::RenderPipeline,
+    type_blend_always_noz: wgpu::RenderPipeline,
+    type_source: wgpu::RenderPipeline,
+    type_gequal_pass: wgpu::RenderPipeline,
+    type_gequal_fail: wgpu::RenderPipeline,
+}
+
+impl Pipelines {
+    /// `pipeline` with back faces culled: its culled twin, or itself when it culls already or has none.
+    fn culled<'a>(&'a self, pipeline: &'a wgpu::RenderPipeline) -> &'a wgpu::RenderPipeline {
+        let c = &self.culled;
+        [
+            (&self.blend_pass, &c.blend_pass),
+            (&self.opaque, &c.opaque),
+            (&self.translucent, &c.translucent),
+            (&self.card_pass, &c.card_pass),
+            (&self.type_blend_always, &c.type_blend_always),
+            (&self.type_blend_always_noz, &c.type_blend_always_noz),
+            (&self.type_cutout, &self.type_cutout_culled),
+            (&self.type_source, &c.type_source),
+            (&self.type_gequal_pass, &c.type_gequal_pass),
+            (&self.type_gequal_fail, &c.type_gequal_fail),
+        ]
+        .into_iter()
+        .find(|(p, _)| std::ptr::eq(*p, pipeline))
+        .map_or(pipeline, |(_, c)| c)
+    }
 }
 
 /// One textured, vertex-coloured quad drawn as the strip 0-1-2-3 (corners in the PS2 strip order).
@@ -625,6 +681,20 @@ impl Renderer {
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
             color_filter,
+            culled: {
+                let back = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_full(label, "vs_main", entry, blend, depth_write, Some(wgpu::Face::Back), wgpu::ColorWrites::ALL);
+                CulledPipelines {
+                    blend_pass: back("blend-pass-culled", "fs_blend_pass", Some(normal), true),
+                    opaque: back("opaque-culled", "fs_opaque", None, true),
+                    translucent: back("translucent-culled", "fs_translucent", Some(normal), true),
+                    card_pass: back("card-pass-culled", "fs_translucent", Some(normal), false),
+                    type_blend_always: back("type-blend-always-culled", "fs_blend_always", Some(normal), true),
+                    type_blend_always_noz: back("type-blend-always-noz-culled", "fs_blend_always", Some(normal), false),
+                    type_source: back("type-source-culled", "fs_type_source", None, true),
+                    type_gequal_pass: back("type-gequal-pass-culled", "fs_type_gequal_pass", Some(normal), true),
+                    type_gequal_fail: back("type-gequal-fail-culled", "fs_type_gequal_fail", Some(normal), false),
+                }
+            },
         };
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -995,12 +1065,15 @@ impl Renderer {
                     Pass::Default => scene.materials.get(primitives[primitive].material).and_then(|m| m.pass).unwrap_or(Pass::Default),
                     p => p,
                 };
-                batches.push(Batch { primitive, pass, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
+                let material = scene.materials.get(primitives[primitive].material);
+                let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
+                batches.push(Batch { primitive, pass, cull, sweep, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
         }
+        let car = scene.materials.iter().any(|m| m.sweep.is_some());
         let mut ordered: Vec<usize> = (0..batches.len()).collect();
-        ordered.sort_by_key(|&b| (batches[b].primitive, batches[b].instances.start));
+        ordered.sort_by_key(|&b| (draw_order(batches[b].sweep), batches[b].primitive, batches[b].instances.start));
         let matrices: Vec<[f32; 21]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None)).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
@@ -1025,6 +1098,7 @@ impl Renderer {
             overlay: false,
             cloak: false,
             pass_0x20: None,
+            car,
             masks: Vec::new(),
         });
         ModelId(self.models.len() - 1)
@@ -1396,72 +1470,97 @@ impl Renderer {
                 (Pass::TypeBlendGequal, vec![&p.type_gequal_pass, &p.type_gequal_fail]),
             ]
         };
-        let steps: Vec<Vec<(Pass, Vec<&wgpu::RenderPipeline>)>> = vec![
-            one(Pass::Sky, &[&p.sky]),
+        // Which models a step draws: the main models (city, props, the non-city models drawn after the opaque slot),
+        // the pass-0x20 models (traffic, trains), or the cars' batches of pass 0x100 / 0x400.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Draws {
+            Main,
+            Pass0x20,
+            CarBody,
+            CarGlass,
+        }
+        type Group<'p> = Vec<(Pass, Vec<&'p wgpu::RenderPipeline>)>;
+        fn main(groups: Group<'_>) -> (Draws, Group<'_>) {
+            (Draws::Main, groups)
+        }
+        let steps: Vec<(Draws, Vec<(Pass, Vec<&wgpu::RenderPipeline>)>)> = vec![
+            main(one(Pass::Sky, &[&p.sky])),
             // The city's opaque slot: class-2 template materials and city_window_cutout among the slot's meshes.
-            vec![
+            main(vec![
                 (Pass::Opaque, vec![&p.opaque]),
                 (Pass::TemplateOpaque, vec![&p.template_blend_z]),
                 (Pass::TemplateCutout, vec![&p.cutout_pass, &p.cutout_fail]),
-            ],
-            one(Pass::BaseColor, &[&p.base_color]),
+            ]),
+            main(one(Pass::BaseColor, &[&p.base_color])),
             // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
-            one(Pass::Water, &[&p.prop_default]),
-            // The non-city models' materials: the default pass and the `.type` / car materials by their resolved
-            // states (mc3_assets::gs), in model order.
-            models_group(),
-            // Game pass 0x20 (flagless props) before 0x40 (props with `alpha`).
-            one(Pass::PropDefault, &[&p.prop_default]),
-            one(Pass::Prop, &[&p.prop_pass]),
-            one(Pass::Card, &[&p.card_pass]),
+            main(one(Pass::Water, &[&p.prop_default])),
+            // The non-city models' materials: the default pass and the `.type` materials by their resolved states
+            // (mc3_assets::gs), in model order.
+            main(models_group()),
+            // Flare cards (GU-125: drawn here whatever their prop type's flags).
+            main(one(Pass::Card, &[&p.card_pass])),
             // The additive slot (0x4): road reflectors overwrite, the rest add.
-            vec![
+            main(vec![
                 (Pass::Overwrite, vec![&p.overwrite]),
                 (Pass::Additive, vec![&p.additive]),
                 (Pass::AdditiveCulled, vec![&p.additive_culled]),
                 (Pass::TemplateAdditive, vec![&p.template_blend_noz]),
-            ],
-            vec![
+            ]),
+            main(vec![
                 (Pass::Decal, vec![&p.opaque]),
                 (Pass::TemplateDecal, vec![&p.template_test_z]),
                 (Pass::TemplateDecalBlend, vec![&p.template_blend_z]),
                 (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),
-            ],
-            // Pass 0x20 (FUN_0024A810's order: slot 5 the traffic, slot 6 the trains), before 0x40.
-            [models_group(), one(Pass::Train, &[&p.train_pass])].concat(),
-            vec![
+            ]),
+            // Pass 0x20 (FUN_0024A810's slot order): slot 4 the props without lod flags, slot 5 the traffic, slot 6
+            // the trains.
+            main(one(Pass::PropDefault, &[&p.prop_default])),
+            (Draws::Pass0x20, [models_group(), one(Pass::Train, &[&p.train_pass])].concat()),
+            // Pass 0x40: the city's blend slot (slots 2, 3), then the props with `alpha` (slot 4, FUN_00396DA8).
+            main(vec![
                 (Pass::Blend, vec![&p.city_blend_pass, &p.city_blend_fail]),
                 (Pass::TemplateBlend, vec![&p.template_blend_z, &p.template_fail]),
                 (Pass::TemplateCutoutBlend, vec![&p.cutout_pass, &p.cutout_fail]),
-            ],
-            one(Pass::Translucent, &[&p.translucent]),
+            ]),
+            main(one(Pass::Prop, &[&p.prop_pass])),
+            main(one(Pass::Translucent, &[&p.translucent])),
+            // The car renderer (slot 10): pass 0x100 the wheels and body sweeps 0..4 (FUN_00304278), pass 0x400 the
+            // glass sweeps 5 / 6 (FUN_003033E8), car by car in each.
+            (Draws::CarBody, models_group()),
+            (Draws::CarGlass, models_group()),
             // The race's marker draw (FUN_003CB6E8), after the scene loop.
-            vec![
+            main(vec![
                 (Pass::MarkerFlare, vec![&p.marker_flare]),
                 (Pass::MarkerAdd, vec![&p.marker_add]),
                 (Pass::MarkerStripe, vec![&p.marker_stripe]),
-            ],
+            ]),
             // The race's draw (vt+0xA8 from the player draw): the pickups' model.
-            one(Pass::Unfogged, &[&p.unfogged]),
+            main(one(Pass::Unfogged, &[&p.unfogged])),
             // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).
-            one(Pass::Icon, &[&p.icon]),
-            one(Pass::IconAlways, &[&p.icon_always]),
+            main(one(Pass::Icon, &[&p.icon])),
+            main(one(Pass::IconAlways, &[&p.icon_always])),
         ];
-        // Stealth's cloak: the cars are drawn after the non-city models' step; a cloaked car copies the view so far
-        // (FUN_002FD818's FUN_0052AFB0 sprite into `__metalflake__`), so the scene pass ends there and resumes after
-        // the copy.
+        // Stealth's cloak: a cloaked car copies the view so far in its pass-0x100 draw (FUN_002FD818's FUN_0052AFB0
+        // sprite into `__metalflake__`), so the scene pass ends after the cars' body step and resumes after the copy.
         let cloaked = self.models.iter().any(|m| m.visible && !m.overlay && m.cloak);
-        let split = if cloaked { steps.iter().position(|s| s.iter().any(|g| g.0 == Pass::Default)).map_or(steps.len(), |i| i + 1) } else { steps.len() };
+        let split = if cloaked { steps.iter().position(|s| s.0 == Draws::CarBody).map_or(steps.len(), |i| i + 1) } else { steps.len() };
         // Frustum culling (R-06): a batch whose instances' world box is outside the view is skipped. The sky hat
         // is drawn with its own matrix and never culled.
         let planes = frustum_planes(&frame.view_proj);
         let mut drawn = 0;
-        let draw_steps = |pass: &mut wgpu::RenderPass<'_>, steps: &[Vec<(Pass, Vec<&wgpu::RenderPipeline>)>], drawn: &mut usize| {
+        let draw_steps = |pass: &mut wgpu::RenderPass<'_>, steps: &[(Draws, Vec<(Pass, Vec<&wgpu::RenderPipeline>)>)], drawn: &mut usize| {
             let mut current: Option<*const wgpu::RenderPipeline> = None;
-            for group in steps {
-                // The pass-0x20 group is the one holding Pass::Train; its models draw only there.
-                let late = group.iter().any(|g| g.0 == Pass::Train);
-                let mut models: Vec<&GpuModel> = self.models.iter().filter(|m| m.visible && !m.overlay && !m.cloak && m.pass_0x20.is_some() == late).collect();
+            for (draws, group) in steps {
+                let mut models: Vec<&GpuModel> = self
+                    .models
+                    .iter()
+                    .filter(|m| m.visible && !m.overlay && !m.cloak)
+                    .filter(|m| match draws {
+                        Draws::Main => m.pass_0x20.is_none() && !m.car,
+                        Draws::Pass0x20 => m.pass_0x20.is_some(),
+                        Draws::CarBody | Draws::CarGlass => m.car,
+                    })
+                    .collect();
                 models.sort_by_key(|m| m.pass_0x20);
                 for model in models {
                     // R-06: the view's draw mask (the city's visibility lists).
@@ -1470,6 +1569,9 @@ impl Renderer {
                     let mut bound = false;
                     for &bi in &model.ordered {
                         let batch = &model.batches[bi];
+                        if matches!(draws, Draws::CarBody | Draws::CarGlass) && glass_sweep(batch.sweep) != (*draws == Draws::CarGlass) {
+                            continue;
+                        }
                         let Some((step, pipelines)) = group.iter().find(|g| g.0 == batch.pass) else { continue };
                         if *step != Pass::Sky && !box_in_frustum(&planes, batch.bounds.get()) {
                             continue;
@@ -1486,6 +1588,7 @@ impl Renderer {
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
                         let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref());
                         for &pipeline in pipelines {
+                            let pipeline = if batch.cull { p.culled(pipeline) } else { pipeline };
                             *drawn += 1;
                             if current != Some(pipeline as *const _) {
                                 pass.set_pipeline(pipeline);
@@ -1792,6 +1895,16 @@ mod cull_tests {
 
 #[cfg(test)]
 mod mip_tests {
+    #[test]
+    fn a_car_draws_wheels_then_body_sweeps_then_glass() {
+        // FUN_00304278: the wheel models (no sweep), then the body sweeps 0..4 in pass 0x100; FUN_003033E8 the glass
+        // sweeps 5 / 6 in pass 0x400.
+        let mut order: Vec<Option<u8>> = vec![Some(5), Some(1), None, Some(6), Some(0), Some(4)];
+        order.sort_by_key(|&s| crate::draw_order(s));
+        assert_eq!(order, vec![None, Some(0), Some(1), Some(4), Some(5), Some(6)]);
+        assert_eq!(order.iter().map(|&s| crate::glass_sweep(s)).collect::<Vec<_>>(), vec![false, false, false, false, true, true]);
+    }
+
     #[test]
     fn mip_chain_halves_down_to_one_pixel() {
         let img: Vec<u8> = [[0u8, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255], [0, 0, 0, 255], [10, 10, 10, 10], [20, 20, 20, 20]]

@@ -97,6 +97,38 @@ public class CarTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// R-08: each shader's draw bucket (instance +4 bits 7..11), the model draw sweep that draws it (FUN_002A98C8):
+    /// the body sweeps 0..4 in pass 0x100 (FUN_00304278), the glass sweeps 5 / 6 in pass 0x400 (FUN_003033E8).
+    /// </summary>
+    [GameFact]
+    public void Shader_buckets_place_the_window_in_the_glass_sweep()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var pkg = loader.Package("vp_350z_04.dat");
+        var data = pkg.Read(pkg.Entries.First(e => e.Name.EndsWith("/vp_350z_04.pck")));
+        var templates = CarDefinition.ReadShaderTable(data)!;
+        var buckets = CarDefinition.ReadShaderBuckets(data);
+        var expected = new Dictionary<string, int>
+        {
+            ["carpaint"] = 0, ["chrome"] = 0, ["lit_textured"] = 1, ["licenseplate"] = 1, ["rubber"] = 2, ["aa_trim"] = 3,
+            ["colored_glass"] = 4, ["car_window"] = 5,
+        };
+        int seen = 0;
+        // The table entries that are shader instances themselves (a template at +0x28).
+        foreach (int i in CarDefinition.ReadShaderStates(data).Keys)
+            if (i < templates.Count && expected.TryGetValue(templates[i], out int b))
+            {
+                Assert.True(b == buckets[i], $"{i} {templates[i]}: bucket {buckets[i]}");
+                seen++;
+            }
+        // Entry 4 is a class-5 switch (+0x30 → car_decal / car_decal_chrome, both bucket 4) whose own bucket is 6: the
+        // table entry gates the draw, so the decal draws in the last sweep, after the window.
+        Assert.Equal(("car_decal", 6), (templates[4], buckets[4]));
+        Assert.True(seen >= 9, $"{seen} instances checked");
+    }
+
+    /// <summary>
     /// GU-12: `colored_glass` instances (shader class 0x0E) carry their own colour at +0x50..+0x5C, written as
     /// `basecolor` by the class's draw setup FUN_003B73B8: the 350Z's taillight lens is translucent red, its other
     /// glass dark.

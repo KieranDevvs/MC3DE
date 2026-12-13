@@ -829,6 +829,43 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// Each shader's draw bucket (R-08; models.md "Car draw sweeps"): instance +4 bits 7..11 (bits 0..6 are the shader
+    /// class). The material draw FUN_002A98C8 draws a material only when its table shader's bucket equals the sweep
+    /// the model draw was called with; a class constructor sets its default (`car_window` FUN_003B7820: 5) and a
+    /// template's `drawbucket` keyword (FUN_002B0AC0, a number or a registered name) overrides it (`car_decal`: 4). By
+    /// shader-table index as <see cref="ShaderTableObjects"/> numbers them; a switch shader's own bucket stands for all
+    /// its sub-shaders (FUN_002A98C8 reads the table's entry, the switch).
+    /// </summary>
+    public static IReadOnlyDictionary<int, int> ReadShaderBuckets(byte[] data)
+    {
+        var result = new Dictionary<int, int>();
+        if (ShaderTableObjects(data) is not { } table) return result;
+        for (int i = 0; i < table.Objects.Count; i++)
+            if (table.Objects[i] is int obj && obj + 8 <= data.Length) result[i] = (int)(U32(data, obj + 4) >> 7 & 0x1F);
+        foreach (var (index, _, subs) in table.Switches)
+            if (SwitchObject(data, index) is int sw)
+                foreach (int s in subs) result[s] = (int)(U32(data, sw + 4) >> 7 & 0x1F);
+        return result;
+    }
+
+    /// <summary>The shader table's entry <paramref name="index"/> itself (a switch shader's own object).</summary>
+    private static int? SwitchObject(byte[] data, int index)
+    {
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
+        {
+            if (!Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, o) == ShaderTableVtable + dl) || !Valid(U32(data, o + 4))) continue;
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
+            int table = (int)(U32(data, o + 4) - baseAddr + 0x80);
+            if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
+            if (index >= count || !Valid(U32(data, table + index * 4))) return null;
+            return (int)(U32(data, table + index * 4) - baseAddr + 0x80);
+        }
+        return null;
+    }
+
+    /// <summary>
     /// The shader table's objects (file offsets, null where the pointer is invalid) by shader index, with the switch
     /// shaders resolved (customisation.md "Switch shaders"): a switch (class 0x22 the hood, FUN_003B6158; 0x23 the
     /// taillight casing, FUN_003B6318) keeps its sub-shaders at +0x30 (count +0x38) and draws sub-shader

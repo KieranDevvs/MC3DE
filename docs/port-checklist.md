@@ -324,7 +324,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       cross, and other mapped keys are plain pad changes (`Input::movie_key`). Volume is 1.0 (FUN_003A0630).
 - [x] GU-29 City props (F-22): the prop renderer's begin FUN_0038BE98 is traced.
       - Passes 2 / 4 / 0x40: blend set 0 (normal), ATST GREATER, AREF 0x2D (22/128), fog on. The engine draws props
-        in its own `Pass::Prop` (`fs_prop_pass`) after the opaque pass.
+        in its own `Pass::Prop` (`fs_prop_pass`) after the city's blend slot (pass 0x40, R-08).
       - Pass 8: raw ALPHA 0x01, ATST ALWAYS, AREF 0.
       - The pass of each prop's mesh is traced (FUN_00396DA8, the per-prop draw): the template parser FUN_00395410
         stores the lod flags `alpha` +0x94, `reflect` +0x95 and `ground` +0x96 in the prop type, and the mesh draws
@@ -995,17 +995,20 @@ values below are interim placeholders that keep the engine runnable; each must b
         (another cutout reference, culled blends, AFAIL FB_ONLY, `add` / `sub` sets) keep the model's default pass
         (normal blend, alpha test GREATER 0x37).
       - Frame alpha (`colorwrite` a, AFAIL FB_ONLY's alpha write) is not modelled; nothing reads it until R-15.
-      - Order: the traffic (slot 5) and trains (slot 6) draw in the game's pass 0x20, after the city's additive and
-        decal slots and before the blend slot (`Renderer::set_pass_0x20`); the flagless props (slot 4, also pass
-        0x20) still draw before the city's additive slot with the flagged props, and the cars (renderer slot 10,
-        mask 0x594: passes 4, 0x10, …) with the other models after the opaque slot. Within a step a model's materials draw in its
-        primitive order (mesh, then material), with instances of one mesh batched together rather than in the city
-        draw lists' object order.
-      - Cars: FUN_003033E8 sets cull back before the model's two draw sweeps (vt+0x20 with 5 and 6); the sweeps'
-        contents are untraced and the port neither culls nor splits them: it draws in primitive order, which puts
-        the 350Z's rear window (`car_window`, depth written) before its cabin, so the road shows through it in the
-        garage-street goldens (stored as they are). Next: find the model class at the draw object's +0xD8 and its
-        vt+0x20 to read the sweep rule.
+      - Order: the scene's passes as FUN_0024A810 runs them: pass 0x20 (after the city's additive and decal slots)
+        the flagless props (slot 4), the traffic (slot 5) and the trains (slot 6) (`Renderer::set_pass_0x20`); pass
+        0x40 the city's blend slot, then the props with `alpha` (slot 4); the cars' passes 0x100 and 0x400 (slot 10,
+        models.md "Car draw sweeps") after them. Interim: the flare cards (`Pass::Card`) still draw before the
+        additive slot (the export does not keep a card prop's lod flags, which decide 0x20 or 0x40); the non-city
+        models other than the cars, traffic and trains (pickups' fx, peds, riders, chunks, …) draw after the opaque
+        slot; the cars' passes 4 / 0x80 draws (lights, FUN_001D7888) and the other renderers' slots in passes 0x100 /
+        0x400 are not placed. Within a step a model's materials draw in its primitive order (mesh, then material;
+        a car by sweep first), with instances of one mesh batched together rather than in the city draw lists'
+        object order, and every car's glass after every car's body.
+      - Cars: the wheel models (tyre, rim, caliper: no sweep) draw unculled and batched by mesh before the body,
+        not wheel by wheel through the sweeps with FUN_00304278's cull 2 / 0 (by its eleventh argument, untraced);
+        the model +0xD4 (FUN_00302A64's `chrome_color` names; drawn first) is not identified. A multi-pass template (no exported states)
+        draws culled in the default pass whatever its passes' own `cull` (only `sprocket`, a bike template, sets one).
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps
         the default pass; carpaint (and its states' effect on the materials after it, none on any resolved pass) is
         R-11's.
@@ -3020,12 +3023,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       midnight 581 of 9,468 batches, frame 2.48 ms; Tokyo midnight 1,179 of 13,155, 2.39 ms
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
-- [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting (from GU-106:
+- [x] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting (from GU-106:
       the cars' skid trails, owner +0x3C, one per wheel in the manager DAT_006193E8, FUN_004528A0 / FUN_004528E0 per
       frame and FUN_004528C8 on reset, not ported); the trains'
       `train_inside` / `train_people` (alpharef 5, failalpha depthonly), `train_ads` and `train_shadow` meshes (GU-22)
-      (partial: **city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
-      AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, and the city class-2
+      (**city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
+      AFAIL RGB) applied per mesh slot in the game's pass order. Then: the car / prop / fx shader states and the city class-2
       templates' own states (from F-34: `hdr_object` alphablend 1 / alpharef 45 GREATER / colorwrite rgba,
       `doublesided` cull none / colorwrite rgb / alpharef 45 GREATER), blend-pass AREF `DAT_00615B3C` traced). Class-2
       scope (export warning "class-2 template materials by slot"): every city has hundreds to thousands of parts, e.g.
@@ -3060,7 +3063,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       The fx models' own draws: the markers (FUN_003CB6E8: defaults, fog off; flares blend every texel without
       depth, the arrow's passes add with depth: Pass::MarkerFlare / MarkerAdd / MarkerStripe), the reflector studs
       (FUN_001DBD08: defaults, unfogged: Pass::Unfogged), the world icons and pickups (already traced, GU-94 /
-      GU-101); `ctf_flag` is not drawn by the port (no capture-the-flag mode yet). Interims GU-125.)
+      GU-101); `ctf_flag` is not drawn by the port (no capture-the-flag mode yet). **Car draw sweeps traced and
+      ported (models.md "Car draw sweeps")**: the body lodgroup's material draw FUN_002A98C8 draws a material only in
+      the sweep of its shader's draw bucket (instance +4 bits 7..11; `drawbucket`); FUN_00304278 draws the wheels and
+      the body sweeps 0..4 in pass 0x100, FUN_003033E8 the glass sweeps 5 / 6 (`car_window`, the decal switch) in
+      pass 0x400, all with cull back. Exported as `extras.mc3.sweep`; the engine draws the cars after the city's
+      blend slot, by sweep, glass last, with back-culled pipelines (`RenderState::CARS` cull 2, `pass_and_cull`); the
+      strip winding follows the batch's vertex parity as the mesh programs' cull does (`PckMesh.StripTriangles`), so
+      the culled 350Z is whole and its rear window shows the cabin (garage-street goldens re-stored). The flagless
+      props draw in pass 0x20 before the traffic, the props with `alpha` after the city's blend slot. Interims GU-125.)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
       GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported

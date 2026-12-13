@@ -378,8 +378,11 @@ public sealed class PckMesh
 
     /// <summary>
     /// Triangle indices for a batch, as the GS draws it: a strip where a vertex with the ADC flag does not
-    /// complete a triangle. Each strip starts with two ADC vertices; winding alternates from the strip start.
-    /// Degenerate triangles (repeated positions used to turn strips) are skipped.
+    /// complete a triangle. Each strip starts with two ADC vertices. Degenerate triangles (repeated positions used to
+    /// turn strips) are skipped. Winding (R-08): the mesh programs' back-face cull keeps the triangle ending at batch
+    /// vertex i when it is counter-clockwise on screen for even i and clockwise for odd i (vu1.md "Back-face cull":
+    /// the parity runs from the batch start, not the strip's), so odd triangles are emitted swapped and every front
+    /// face is counter-clockwise (glTF): a strip that starts at an odd vertex keeps the game's faces.
     /// </summary>
     public static IEnumerable<(int A, int B, int C)> StripTriangles(PckBatch batch)
     {
@@ -394,7 +397,7 @@ public sealed class PckMesh
                 continue;
             }
             if (i - start < 2) continue;
-            var (a, b, c) = ((i - start) & 1) == 0 ? (i - 2, i - 1, i) : (i - 1, i - 2, i);
+            var (a, b, c) = (i & 1) == 0 ? (i - 2, i - 1, i) : (i - 1, i - 2, i);
             if (p[a] == p[b] || p[b] == p[c] || p[a] == p[c]) continue;
             yield return (a, b, c);
         }

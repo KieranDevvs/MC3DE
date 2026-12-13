@@ -179,6 +179,12 @@ public static class GltfExporter
                 if (mat["extras"]?["mc3"] is not JsonObject stMc3) mat["extras"] = new JsonObject { ["mc3"] = stMc3 = new JsonObject() };
                 stMc3["states"] = new JsonArray(mst.OrderBy(e => e.Key).Select(e => (JsonNode)new JsonArray(e.Key, (uint)e.Value)).ToArray());
             }
+            // Cars: the model draw sweep that draws the material (its shader's draw bucket, R-08).
+            if (key is not null && model.MaterialSweeps.TryGetValue(key, out int sweep))
+            {
+                if (mat["extras"]?["mc3"] is not JsonObject swMc3) mat["extras"] = new JsonObject { ["mc3"] = swMc3 = new JsonObject() };
+                swMc3["sweep"] = sweep;
+            }
             materials.Add(mat);
             return materialIndex[k] = materials.Count - 1;
         }

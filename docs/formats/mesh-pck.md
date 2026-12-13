@@ -45,7 +45,10 @@ Batches of up to ~42 vertices, double-buffered in VU1 memory (addresses 0x98 / 0
 
 Each batch holds several triangle strips. **The lowest bit of each vertex's 8-bit normal X is the GS ADC
 ("don't draw") flag**: a vertex with it set does not complete a triangle. Every strip starts with two
-ADC vertices; winding alternates from the strip start; `i == i-2` duplicates turn a strip.
+ADC vertices; `i == i-2` duplicates turn a strip. Winding alternates by the vertex's index in the **batch**, not
+the strip (the mesh programs' back-face cull, vu1.md "Back-face cull"): the triangle ending at an odd batch vertex is
+emitted swapped, so a strip starting at an odd vertex keeps the game's front faces (`PckMesh.StripTriangles`; the
+350Z's bumper and tail-light strips, R-08).
 
 Found by disassembling the VU1 microprogram (`tools/vu/vudis.py`). The mesh renderers are programs
 1, 6-13 and 15-17 (they all read the batch at offsets +2 normals, +0x2C UVs, +0x56 positions,

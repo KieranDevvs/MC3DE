@@ -121,6 +121,13 @@ pub struct Material {
     /// The pass its states resolve to over the drawing renderer's (`Scene::resolve_material_states`); the renderer
     /// draws the material's primitives of a `Pass::Default` instance there.
     pub pass: Option<Pass>,
+    /// Cars: the model draw sweep that draws it (`extras.mc3.sweep`: its shader's draw bucket, instance +4 bits 7..11;
+    /// FUN_002A98C8 draws a material only in the sweep of its bucket). Body sweeps 0..4 draw in the game's pass 0x100
+    /// (FUN_00304278), the glass sweeps 5 / 6 in pass 0x400 (FUN_003033E8); models.md "Car draw sweeps".
+    pub sweep: Option<u8>,
+    /// Back faces culled: a swept material whose resolved state has cull 2 (the sweeps' cull back,
+    /// `gs::RenderState::CARS`; `Scene::resolve_material_states`).
+    pub cull: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -576,7 +583,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -613,7 +620,10 @@ impl Scene {
     /// `pass` (R-08).
     pub fn resolve_material_states(&mut self, base: gs::RenderState) {
         for m in &mut self.materials {
-            m.pass = (!m.states.is_empty()).then(|| base.with(&m.states).pass()).flatten();
+            let (pass, cull) = base.with(&m.states).pass_and_cull();
+            m.pass = pass.filter(|_| !m.states.is_empty());
+            // The cull of a material drawn by a sweep (the car's own materials; the wheel models' draws are separate).
+            m.cull = cull && m.sweep.is_some();
         }
     }
 }
@@ -683,9 +693,11 @@ fn material(m: gltf::Material) -> Result<Material> {
     let mut uv_scroll = [0.0; 2];
     let mut slot = None;
     let mut states = Vec::new();
+    let mut sweep = None;
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         slot = v["mc3"]["slot"].as_str().map(str::to_owned);
+        sweep = v["mc3"]["sweep"].as_u64().map(|s| s as u8);
         states = v["mc3"]["states"].as_array().map(|a| a.iter().filter_map(|p| Some((p[0].as_u64()? as u8, p[1].as_u64()? as u32))).collect()).unwrap_or_default();
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
@@ -730,7 +742,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             };
         }
     }
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot, states, pass: None })
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot, states, pass: None, sweep, cull: false })
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
@@ -753,7 +765,7 @@ mod data_tests {
 
     #[test]
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
-        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None };
+        let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
         let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None, states: vec![] };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
@@ -763,6 +775,21 @@ mod data_tests {
         let m = s.meshes[s.instances[1].mesh].primitives[0].material;
         assert_eq!(s.materials[m].base_color, [0.5, 0.25, 0.5, 1.0]);
         assert_eq!(s.materials[0].base_color, [1.0, 0.5, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn only_swept_materials_take_the_sweeps_cull() {
+        let mat = |states: Vec<(u8, u32)>, sweep| Material { name: "m".into(), base: None, base_color: [1.0; 4], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states, pass: None, sweep, cull: false };
+        let window = vec![(3, 0), (4, 1), (9, 15)];
+        let mut s = Scene { materials: vec![mat(window.clone(), Some(5)), mat(Vec::new(), Some(0)), mat(Vec::new(), None)], ..Default::default() };
+        s.resolve_material_states(gs::RenderState::CARS);
+        let got: Vec<_> = s.materials.iter().map(|m| (m.pass, m.cull)).collect();
+        // car_window blends culled; carpaint (no states) keeps the default pass, culled; a wheel (no sweep) is not culled.
+        assert_eq!(got, vec![(Some(Pass::TypeBlendAlways), true), (None, true), (None, false)]);
+        // The traffic's materials cull nothing.
+        let mut t = Scene { materials: vec![mat(window, None)], ..Default::default() };
+        t.resolve_material_states(gs::RenderState::TRAFFIC);
+        assert!(!t.materials[0].cull);
     }
 
     fn engine_dir() -> std::path::PathBuf {

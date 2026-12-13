@@ -123,8 +123,8 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   Each material is a pack shader instance whose first-pass list (instance +8, `CarDefinition.ReadShaderStates`) is
   its template's compiled stream; the exporter writes it per material (`Model.MaterialStates`, the material's
   `extras.mc3.states`, ids 0, 3, 4, 5, 7, 9, 11, 12) when every instance behind the material key has the same list
-  and a single-pass template, and the engine resolves it over `RenderState::CARS` (the defaults;
-  `Scene::resolve_material_states`). Carpaint (R-11) replays `01 01 03 00 09 07` (lighting dir, blend set 0,
+  and a single-pass template, and the engine resolves it over `RenderState::CARS` (the defaults
+  with the sweeps' cull back, "Car draw sweeps"; `Scene::resolve_material_states`). Carpaint (R-11) replays `01 01 03 00 09 07` (lighting dir, blend set 0,
   colorwrite rgb) without restoring them; over the defaults that changes no resolved pass (blend set 0 is the
   defaults', frame alpha is not drawn), so the materials after it resolve the same (`carpaint_leftovers_change_no_pass`).
   The 350Z: `lit_textured` (normal, GEQUAL 32 → AREF 16, failalpha rgbaonly) blends with depth where As ≥ 16 / 128
@@ -135,17 +135,49 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
 - **Car model draw** (FUN_003033E8, traced 2026-12-13): after the defaults it sets cull 2 (back), depthwrite 1,
   alphablend 1 and lighting (1, or DAT_00615D04 when below 1), marking each dirty only when it differs from the
   flushed copy, then draws the model through its vt+0x20 in two sweeps, 5 and 6 (each twice when its level argument
-  is below 2, the second with the other matrix argument). Which meshes / materials each sweep draws is not traced, so
-  the port draws a car's materials in primitive order and without the back-face cull (GU-125). The 350Z's rear
-  window (`trunk` mesh: `car_window`, normal blend ALWAYS with depth, base alpha 0.5, over `colored_glass`) draws
-  before the cabin meshes in that order, so its depth hides them and the road drawn earlier shows through it (the
-  garage-street goldens); if sweep 6 holds the glass, the game draws the cabin first.
+  is below 2, the second with the other node mask). See "Car draw sweeps" below.
 - **Pass 0x20**: the traffic (slot 5) and the trains (slot 6) draw in the scene loop's pass 0x20, after the city's
   additive (4) and decal (8) slots and before its blend slot (0x40); the engine draws those models there
   (`Renderer::set_pass_0x20`, lower slot first).
 - **Order**: each material draws where its model draws it, among the model's other materials (the renderer's pass
   groups: a model's batches of every pass of the group in primitive order, each with its own pipeline), not in a
   separate pass after them.
+
+### Car draw sweeps (traced 2026-12-13, R-08)
+
+The model at the car's +0xD8 (car record +0x14 → +0xD8) is the body lodgroup (the on-demand `.type` subclass,
+vtable 0x62E4C0); its vt+0x20 FUN_003B1D88 calls FUN_002A7EF8(lodgroup, registry, parameter array, pose, **sweep**,
+level, node mask): the level's mesh (FUN_002A7DC0) is walked sub-mesh by sub-mesh (bone matrix per sub-mesh, masked
+by the node bitset), and each sub-mesh's materials go to FUN_002A98C8, which draws a material only when its table
+shader's **draw bucket**, instance +4 bits 7..11 (bits 0..6 are the shader class), equals the sweep. A class
+constructor sets the default bucket (`car_window` FUN_003B7820: class 0x0D, bucket 5) and a template's `drawbucket`
+keyword (FUN_002B0AC0: a number, or a name from the 32-entry table 0x70FAE0) overrides it (`car_decal`:
+`drawbucket 4`); the packs hold the result (`CarDefinition.ReadShaderBuckets`). Every template keeps one bucket in
+all 94 cars: 0 carpaint, chrome, the emissive lights, black_matte, carbon_fiber, drop_shadow; 1 lit_textured,
+masked_chrome, default_shiny, licenseplate; 2 rubber; 3 aa_trim, aa_chrome, sprocket; 4 colored_glass, car_decal(_chrome),
+bike forks; 5 car_window. A switch's own bucket gates its sub-shaders: the 350Z's table entry 4 (class 5, +0x30 →
+car_decal / car_decal_chrome) is bucket 6.
+
+The car renderer (slot 10, FUN_002FD818 per car, scene passes ascending):
+- **Pass 0x100**: the parts draw FUN_00304278 draws the model +0xD4 (sweeps 0..4), then per wheel the tyre (+0xC4 /
+  +0xC8), rim (+0xCC) and caliper (+0xD0) through sweeps 0..4 (cull 2, or 0 by its eleventh argument), then the body:
+  for sweep 0..4 it sets cull 2, depthwrite 1, alphablend 1 and the lighting and draws the lodgroup (vt+0x20) with
+  the car's node mask (+0x1C), the selected body variant alone (FUN_003B1DF0), then the part mask (+0x24) at level 0.
+  A cloaked car copies the view here, before its body.
+- **Pass 0x400**: FUN_002FD4A8 → FUN_003033E8 draws the sweeps 5 and 6 (the window, the decal switch), then the
+  drop shadow (FUN_003035D0: sweep 0 with the shadow node mask).
+- Pass 4: the lights (FUN_00310BE8) and the neon; pass 0x80: FUN_001D7888 (car +0x308). Pass 0x10, in the
+  renderer's mask 0x594, draws nothing (FUN_002FD818 returns).
+
+So the window draws after the whole body and after the city's blend slot (0x40), and the cabin shows through it.
+Ported: the exporter writes each car material's bucket as `extras.mc3.sweep` (`Model.MaterialSweeps`, keys whose
+instances agree); a model with swept materials is drawn by the engine's car steps after the city's blend slot and
+the props with `alpha` (`Renderer`, `Draws::CarBody` / `CarGlass`), its batches ordered by (sweep, primitive) with the
+wheel models (no sweep) first, sweeps 5 / 6 in the second step. The cull: `gs::RenderState::CARS` is the defaults
+with cull 2, and a swept material resolves to its unculled pass drawn through the renderer's back-culled pipelines
+(`RenderState::pass_and_cull`, `Material::cull`; a template's own `cull none` wins). The cull keeps the faces the
+mesh programs keep (vu1.md "Back-face cull"): the strip triangles are wound by the batch's vertex parity, not the
+strip's (`PckMesh.StripTriangles`, mesh-pck.md).
 
 ## Tools
 

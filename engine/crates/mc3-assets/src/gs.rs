@@ -53,14 +53,17 @@ impl RenderState {
     /// colour 0x00FFFFFF).
     pub const TRAFFIC: RenderState = RenderState { blend: 0x10001, atst: ALWAYS, aref: 0, alphablend: true, ..RenderState::DEFAULTS };
 
-    /// A car (FUN_002FD4A8): the defaults, copied per car right before its model draw (FUN_003033E8).
-    pub const CARS: RenderState = RenderState::DEFAULTS;
+    /// A car's own materials: the defaults (FUN_002A4EF0, copied per car by FUN_002FD4A8 and per pass by the scene
+    /// loop), then the model draw's sweep states (FUN_00304278 before each body sweep 0..4 in pass 0x100,
+    /// FUN_003033E8 before the glass sweeps 5 / 6 in pass 0x400): cull 2 (back), depthwrite 1, alphablend 1 and the
+    /// lighting.
+    pub const CARS: RenderState = RenderState { cull: 2, zwrite: true, alphablend: true, ..RenderState::DEFAULTS };
 
     /// A car material drawn after the car's carpaint: carpaint's draw (FUN_003B6DC8) replays its list `01 01 03 00
     /// 09 07` (lighting dir, blend set 0, colorwrite rgb) and restores nothing, so those carry over to the materials
     /// after it. Blend set 0 is the defaults' and frame alpha is not modelled, so every pass resolves as over `CARS`
     /// (`carpaint_leftovers_change_no_pass`).
-    pub const CARS_AFTER_CARPAINT: RenderState = RenderState { blend: 0, colorwrite: 7, ..RenderState::DEFAULTS };
+    pub const CARS_AFTER_CARPAINT: RenderState = RenderState { blend: 0, colorwrite: 7, ..RenderState::CARS };
 
     /// The trains (slot 6, FUN_0022FF80, pass mask 0x20): the loop's defaults; the begin FUN_0022FFD8 and the car
     /// draw FUN_00213DD0 set only the lighting.
@@ -107,6 +110,19 @@ impl RenderState {
     /// True for (Cs − Cd)·As + Cd.
     pub fn normal_blend(&self) -> bool {
         self.alphablend && self.alpha() == (0, 1, 0, 1, 0)
+    }
+
+    /// The engine pass and whether back faces are culled: `pass` for a state without cull, or whose pass culls itself
+    /// (`TypeCutoutDepth`); with cull 2 (back) otherwise the unculled state's pass drawn with back faces culled (the
+    /// renderer's culled pipelines; None: the model's default pass, culled). Cull 1 (front) has no engine pass.
+    pub fn pass_and_cull(&self) -> (Option<Pass>, bool) {
+        match self.cull {
+            2 => match self.pass() {
+                Some(p) => (Some(p), false),
+                None => (RenderState { cull: 0, ..*self }.pass(), true),
+            },
+            _ => (self.pass(), false),
+        }
     }
 
     /// The engine pass that draws texels as this state does, when it has one (None: the model keeps its pass).
@@ -212,15 +228,27 @@ mod tests {
     const LICENSEPLATE: &[(u8, u32)] = &[(3, 0), (9, 7)];
 
     #[test]
-    fn car_materials_resolve_over_the_per_car_defaults() {
-        let t = |s| RenderState::CARS.with(s).pass();
-        assert_eq!(t(LIT_TEXTURED), Some(Pass::TypeBlendGequal));
-        assert_eq!(t(BLACK_MATTE), Some(Pass::TypeOpaque));
-        assert_eq!(t(AA_TRIM), Some(Pass::TypeSource), "ABE off over NOTEQUAL 0");
-        assert_eq!(t(AA_CHROME), Some(Pass::TypeSource));
-        assert_eq!(t(CAR_WINDOW), Some(Pass::TypeBlendAlways));
-        assert_eq!(t(EMISSIVE_HEADLIGHT), Some(Pass::TypeBlendAlways));
-        assert_eq!(t(LICENSEPLATE), Some(Pass::TypeBlend));
+    fn car_materials_resolve_over_the_sweep_states_culled() {
+        let t = |s| RenderState::CARS.with(s).pass_and_cull();
+        assert_eq!(t(LIT_TEXTURED), (Some(Pass::TypeBlendGequal), true));
+        assert_eq!(t(BLACK_MATTE), (Some(Pass::TypeOpaque), true));
+        assert_eq!(t(AA_TRIM), (Some(Pass::TypeSource), true), "ABE off over NOTEQUAL 0");
+        assert_eq!(t(AA_CHROME), (Some(Pass::TypeSource), true));
+        assert_eq!(t(CAR_WINDOW), (Some(Pass::TypeBlendAlways), true));
+        assert_eq!(t(EMISSIVE_HEADLIGHT), (Some(Pass::TypeBlendAlways), true));
+        assert_eq!(t(LICENSEPLATE), (Some(Pass::TypeBlend), true));
+        // A template's `cull none` (lit_textured_bike_forks) draws both faces.
+        assert_eq!(RenderState::CARS.with(&[(0, 0), (3, 0), (4, 5), (5, 32), (9, 7), (12, 1)]).pass_and_cull(), (Some(Pass::TypeBlendGequal), false));
+        // No pass of its own: the default pass, culled.
+        assert_eq!(RenderState::CARS.with(&[(3, 1)]).pass_and_cull(), (None, true));
+    }
+
+    #[test]
+    fn unculled_renderers_resolve_as_before() {
+        // The traffic and trains keep their passes; train_inside's culled cutout is a pass of its own.
+        assert_eq!(RenderState::TRAFFIC.with(AMBIENT_WHEEL).pass_and_cull(), (Some(Pass::TypeBlend), false));
+        assert_eq!(RenderState::TRAINS.with(TRAIN_INSIDE).pass_and_cull(), (Some(Pass::TypeCutoutDepth), false));
+        assert_eq!(RenderState::TRAINS.with(&[(0, 1)]).pass_and_cull(), (None, false), "cull front");
     }
 
     #[test]
@@ -234,7 +262,7 @@ mod tests {
     #[test]
     fn carpaint_leftovers_change_no_pass() {
         for s in [LIT_TEXTURED, BLACK_MATTE, AA_TRIM, AA_CHROME, CAR_WINDOW, LICENSEPLATE, EMISSIVE_HEADLIGHT, &[][..]] {
-            assert_eq!(RenderState::CARS.with(s).pass(), RenderState::CARS_AFTER_CARPAINT.with(s).pass());
+            assert_eq!(RenderState::CARS.with(s).pass_and_cull(), RenderState::CARS_AFTER_CARPAINT.with(s).pass_and_cull());
         }
     }
 

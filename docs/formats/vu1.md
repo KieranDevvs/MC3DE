@@ -327,7 +327,9 @@ forms for each vertex the cross product e1.x·e2.y − e2.x·e1.y of the triangl
 e2 = v2 − v0; the sign flag via `fsand 0x2`) and writes the ADC bit (w bit 15) as (S·2 + p) & 0x8000, where p
 starts at 0x7FFE with bit 0x40 set (else 0xFFFE) and gains 0x8000 per vertex (16-bit). So the parity runs from the
 batch start, not each strip's, and with `back` (0xC0) the batch's even triangles survive when the cross product is
-negative, i.e. counter-clockwise on screen (GS y down), the odd ones when it is positive; `front` (0x80) the reverse.
+negative, i.e. counter-clockwise on screen (GS y down), the odd ones when it is positive; `front` (0x80) the reverse. The
+exporter winds the strip triangles by this batch parity (`PckMesh.StripTriangles`), so the engine's back-face cull
+(counter-clockwise front faces) keeps what the program keeps (R-08: the car sweeps' cull back).
 
 ## Program 21: sprites (MSCAL 0x0C, the drawers FUN_0052D098 / FUN_0052CD60)
 

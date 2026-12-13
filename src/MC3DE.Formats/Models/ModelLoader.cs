@@ -58,6 +58,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// list, <see cref="CarDefinition.ReadShaderStates"/>, ids 0, 3, 4, 5, 7, 9, 11, 12) for keys whose instances all
     /// run a single-pass template and agree; exported as the material's `extras.mc3.states` (R-08).</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<int, int>> MaterialStates { get; init; } = new Dictionary<string, IReadOnlyDictionary<int, int>>();
+    /// <summary>Cars: per material key, its shader instances' draw bucket (<see cref="CarDefinition.ReadShaderBuckets"/>),
+    /// the model draw sweep that draws it, for keys whose instances agree; exported as `extras.mc3.sweep` (R-08).</summary>
+    public IReadOnlyDictionary<string, int> MaterialSweeps { get; init; } = new Dictionary<string, int>();
     /// <summary>Material keys drawn by the `ambient_body` shader class (0x2E), whose base colour is the instance's
     /// `ambientBodyColor` parameters (the traffic cars' paint and fade); exported as `extras.mc3.kind` = basecolor.</summary>
     public IReadOnlySet<string> BaseColor { get; init; } = new HashSet<string>();
@@ -542,6 +545,8 @@ public sealed class ModelLoader
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
         var states = CarDefinition.ReadShaderStates(data);
+        var buckets = CarDefinition.ReadShaderBuckets(data);
+        var keyBuckets = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
         // A shader's named texture: the texture library's (the shared car textures such as taillights, grilles, fog
         // lights, carbon fibre: plain .tex files on the disc), else the car pack's own (`vp_<car>_trim`; FUN_002B6DC0),
         // else the template's preview colour: bindings naming `none`, only runtime slots, or the pack's flat white
@@ -562,6 +567,9 @@ public sealed class ModelLoader
             ks.Add(template != "carpaint" && TemplateStatesOf(template) is { MultiPass: false } && states.TryGetValue(mat.ShaderIndex, out var ps)
                 ? string.Join(",", ps.Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}"))
                 : null);
+            // The draw sweep that draws it (instance +4 bits 7..11, FUN_002A98C8); -1 when the table has no object.
+            if (!keyBuckets.TryGetValue(key, out var kb)) keyBuckets[key] = kb = [];
+            kb.Add(buckets.TryGetValue(mat.ShaderIndex, out int bucket) ? bucket : -1);
             var first = TemplateFirstPass(template);
             // The instance's own `basecolor` (state 8, its template arguments substituted: black_matte's `tint`).
             if (states.TryGetValue(mat.ShaderIndex, out var st) && st.TryGetValue(8, out uint bc))
@@ -884,6 +892,8 @@ public sealed class ModelLoader
             MaterialStates = keyStates.Where(kv => kv.Value.Count == 1 && kv.Value.First() is { Length: > 0 })
                 .ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<int, int>)kv.Value.First()!.Split(',').Select(e => e.Split('='))
                     .ToDictionary(e => int.Parse(e[0]), e => (int)uint.Parse(e[1])), StringComparer.OrdinalIgnoreCase),
+            MaterialSweeps = keyBuckets.Where(kv => kv.Value.Count == 1 && kv.Value.First() >= 0)
+                .ToDictionary(kv => kv.Key, kv => kv.Value.First(), StringComparer.OrdinalIgnoreCase),
             RigLit = keyPasses
                 .Where(kv => kv.Value.Count == 1 && RigPrograms.Contains(kv.Value.First().Program ?? ""))
                 .ToDictionary(kv => kv.Key, kv =>
