@@ -1861,8 +1861,15 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (standup, 0x2E7330): V ≤ 0 → 4 if f20 > 5 else 1 (5.0); else s1 & 1 ∧ ¬B14C ∧ V > 0.25: f22 < −0.5 → 15, f22 >
       0.5 → 16 (1.0). Cases 15 / 16 (standup leans, 0x2E7220): ¬(s1 & 1) or V ≤ 0 → [f20 > 20 ∧ B(0x70) > 0 ∧ B(0x74) =
       0 → 4 (5.0); else 2 if f20 > 5 else 1 (5.0)]; else case 14's 15 / 16 tests (1.0). Cases 8..16 exit with +0x1A0 =
-      2.5 (0x2E7460) unless noted. All 17 request cases are now transcribed; what the bike fields (B +0x70 / +0x74 /
-      +0x78 / +0xCC / +0x150, vfunc +0x38, rider input +0x18..+0x28, rider +0x50 / +0x19C) mean is still to name.
+      2.5 (0x2E7460) unless noted. All 17 request cases are now transcribed. Names: B = the car sim (vehicle-physics.md
+      / vehicle-setup.md): +0x70 throttle, +0x74 brake, +0x78 handbrake, +0x150 burnout, +0xCC the hold brake, +0x14C
+      flags, (+0x14) +0x14 the transmission's gear (0 → the reverse requests), V = vt+0x38 the airtime; the rider's
+      input (+0xAC, FUN_00416B00's v +0) has the driver controller's layout (controls.md §1 / §3): f24 = +0x18 steer,
+      f22 = +0x20 stick Y, f23 = +0x24 stick X, s1 = +0x28 action flags (0x1 WEIGHT_XFER, the lean button; 0x20
+      LOOKBACK). So e.g. lean + stick Y < −0.5 / > 0.5 in the air (V > 0.25) → standup_forward / _backward, lean +
+      stick Y > 0.5 with throttle → wheelie, look-back → lookright 8 / 9 by the steer sign (stick directions not
+      checked against the pad). Still unnamed: rider +0x50 (case 4)
+      and +0x19C (cases 8 / 9).
       Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly; check reused registers by hand).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
@@ -1932,8 +1939,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       channel counts are 105 except e.g. eldiablo_r's impact_legflail (102). Posing: PackClip.Pose (FUN_00458C88 / FUN_00240040, anim.md); the one 102-channel
       clip (eldiablo_r impact_legflail) is sampled only over its own channels (FUN_004591D0 loops to the clip's count)
       while the pose reads 105, so toe_r keeps the previous clip's values (PackClip.SampleInto). Setup exports the 70 riders (`mc3de setup` step `riders` →
-      out/engine/riders/rider_NN.glb). Open: the rider pose on the bike (FUN_002E5BC0's remaining states and the
-      meaning of the request cases' bike / input fields), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
+      out/engine/riders/rider_NN.glb). Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
       `skinned_fresnel`), the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
