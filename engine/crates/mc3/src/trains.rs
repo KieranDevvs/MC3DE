@@ -602,14 +602,20 @@ impl CityTrains {
     /// Instance transforms per model (indexed like `models[m].scene.instances`).
     pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
         let base = &self.models[model].base;
+        self.car_matrices(model).into_iter().flat_map(|car| base.iter().map(move |b| car * *b)).collect()
+    }
+
+    /// The draw matrices of the cars of train type `model`, in `instance_transforms`' order (each car's
+    /// `nodes_per_car` instances follow one another).
+    pub fn car_matrices(&self, model: usize) -> Vec<Mat4> {
         // Render interpolation (E-04): the fraction of the next 60 Hz step already elapsed.
         let alpha = (self.accumulator / STEP).clamp(0.0, 1.0);
-        self.trains
-            .iter()
-            .flat_map(|t| t.draw_matrices_at(alpha))
-            .filter(|(m, _)| *m == model)
-            .flat_map(|(_, car)| base.iter().map(move |b| car * *b))
-            .collect()
+        self.trains.iter().flat_map(|t| t.draw_matrices_at(alpha)).filter(|(m, _)| *m == model).map(|(_, car)| car).collect()
+    }
+
+    /// How many model instances (nodes) one car of train type `model` draws.
+    pub fn nodes_per_car(&self, model: usize) -> usize {
+        self.models[model].base.len()
     }
 }
 

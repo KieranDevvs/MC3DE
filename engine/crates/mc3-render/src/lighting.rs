@@ -1,7 +1,7 @@
 //! The VU programs' `lighting dir` colour (vu1.md "Lighting", "Program 1"), as scene.wgsl computes it per vertex. The
 //! rig's three directions (mem 24..26, model space / 128) and colours / ambient (mem 28..31) give
 //! S = Σ_k max(0, −d_k · n) · c_k + ambient, clamped ≤ 1 (`miniw`), and the colour multiplies it by mem 42.
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 
 /// The rig sum before the clamp: ambient + Σ_k max(0, −d_k · n) · c_k (`maxx` 0 per light, then `maddw` the ambient).
 pub fn rig_sum(directions: [Vec3; 3], colors: [Vec3; 3], ambient: Vec3, n: Vec3) -> Vec3 {
@@ -27,6 +27,62 @@ pub fn builtin_lit(sum: Vec3, vcol: Vec3, scale: Vec3) -> Vec3 {
 /// entry does not test the lighting bit) and no vertex colour (+128 holds the weights and bone indices).
 pub fn skinned_lit(sum: Vec3, scale: Vec3) -> Vec3 {
     rig_colour(sum, scale)
+}
+
+/// VU program 1's byte factor I (`loi` 0x3B807FED at 0x25D, vu1.md "Program 1"): a hair under 1 / 255, so a 255
+/// byte gives 0.99998 and `ftoi0` drops the last step (64 → 63, 128 → 127).
+pub const VU_BYTE: f32 = f32::from_bits(0x3B80_7FED);
+
+/// A `.mesh` Cpv channel as the mesh compiler FUN_002AB0C0 packs it (FUN_002A9F20): ⌊min(c · 255 + 0.5, 255)⌋.
+pub fn cpv_byte(c: f32) -> u8 {
+    (c * 255.0 + 0.5).min(255.0) as u8
+}
+
+/// Mem 42 as the state replay FUN_002AD1D8 builds it (vu1.md "Lighting"): rgb = basecolor · instance >> 8, × 1 for
+/// `texcombine modulate2x` (state 0x2D = 2) else × 128 / 255; alpha = the stored basecolor alpha ((a + 1) >> 1) ·
+/// the instance alpha >> 7. The neutral instance colour is 0x80FFFFFF.
+pub fn mem42(basecolor: [u8; 4], instance: [u8; 4], modulate2x: bool) -> Vec4 {
+    let k = if modulate2x { 1.0 } else { 128.0 / 255.0 };
+    let c = |i: usize| ((basecolor[i] as u32 * instance[i] as u32) >> 8) as f32 * k;
+    let a = ((((basecolor[3] as u32 + 1) >> 1) * instance[3] as u32) >> 7) as f32;
+    Vec4::new(c(0), c(1), c(2), a)
+}
+
+/// VU program 1's lit branch in bytes (0x25C..0x2AE): ftoi0(min(S, 1) × (+128 byte · I) × mem 42), S.w = 1 (the rig's
+/// ambient quad carries w = 1, mem 31).
+pub fn builtin_lit_bytes(sum: Vec3, vertex: [u8; 4], mem42: Vec4) -> [u32; 4] {
+    let s = sum.min(Vec3::ONE).extend(1.0);
+    let v = Vec4::from_array(vertex.map(|b| b as f32 * VU_BYTE));
+    (s * v * mem42).to_array().map(|x| x.max(0.0) as u32)
+}
+
+/// The GS's MODULATE (TFX 0): (T · C) >> 7 per channel, clamped to 255 (texel alpha 0x80 = 1).
+pub fn gs_modulate(texel: [u32; 4], colour: [u32; 4]) -> [u32; 4] {
+    std::array::from_fn(|i| ((texel[i] * colour[i]) >> 7).min(255))
+}
+
+/// Program 7's texgen colour (`noise_cn_pointlight_dc`, 0x160..0x1B4, vu1.md "Program 7's texgen"): (1, 1, 1, F) ×
+/// mem 42 whatever the `lighting` state, F = min(max((n_c.w + 1) · mem 53.w, mem 53.y), mem 53.z) (`addz.w`,
+/// `mulw.w`, `maxy.w`, `miniz.w`); no rig.
+pub fn texgen7_colour(n_c_w: f32, mem53: Vec4, mem42: Vec4) -> Vec4 {
+    let f = ((n_c_w + 1.0) * mem53.w).max(mem53.y).min(mem53.z);
+    Vec4::new(1.0, 1.0, 1.0, f) * mem42
+}
+
+/// One `train.shadert` texel as the segment draw FUN_00213DD0 leaves it (scene.wgsl `fs_train`): pass 3 (the diffuse,
+/// basecolor 255, `lighting dir`) where its alpha passes AREF 2, the opaque Cs; else pass 1 (the white `none` texture,
+/// basecolor 22 / 127) with its blend alpha. Returns (rgb bytes, alpha of 0x80, pass 3 drawn). `sum` is the car's own
+/// rig sum, `cpv` the mesh's vertex colour, `texel` the diffuse (alpha 0x80 = 1). Pass 2 is not modelled (GU-127).
+pub fn train_body(sum: Vec3, cpv: Vec4, texel: [u8; 4]) -> ([u32; 3], u32, bool) {
+    const NEUTRAL: [u8; 4] = [0xFF, 0xFF, 0xFF, 0x80];
+    let v = cpv.to_array().map(cpv_byte);
+    let t = texel.map(|b| b as u32);
+    let c3 = gs_modulate(t, builtin_lit_bytes(sum, v, mem42([255, 255, 255, 255], NEUTRAL, false)));
+    if c3[3] > 2 {
+        return ([c3[0], c3[1], c3[2]], 128, true);
+    }
+    let c1 = gs_modulate([255, 255, 255, 128], builtin_lit_bytes(sum, v, mem42([22, 22, 22, 127], NEUTRAL, false)));
+    ([c1[0], c1[1], c1[2]], c1[3], false)
 }
 
 #[cfg(test)]
@@ -58,5 +114,66 @@ mod tests {
     #[test]
     fn skinned_lit_has_no_vertex_colour() {
         assert_eq!(skinned_lit(Vec3::splat(2.0), Vec3::splat(128.0 / 255.0)), Vec3::splat(128.0 / 255.0));
+    }
+
+    #[test]
+    fn mem42_halves_rgb_unless_modulate2x_and_halves_the_stored_alpha() {
+        let neutral = [0xFF, 0xFF, 0xFF, 0x80];
+        // train.shadert pass 1: 22 · 255 >> 8 = 21, × 128 / 255; alpha (127 + 1) >> 1 = 64.
+        let m = mem42([22, 22, 22, 127], neutral, false);
+        assert!((m.x - 21.0 * 128.0 / 255.0).abs() < 1e-5 && m.w == 64.0);
+        // basecolor 255 under modulate2x: 254; alpha (255 + 1) >> 1 = 128.
+        assert_eq!(mem42([255, 255, 255, 255], neutral, true), Vec4::new(254.0, 254.0, 254.0, 128.0));
+    }
+
+    #[test]
+    fn program_1_byte_factor_drops_the_last_step() {
+        assert!(VU_BYTE < 1.0 / 255.0);
+        // A white vertex under alpha 64: 63, which fails `alpharef 127` (AREF 63, GREATER).
+        let m = mem42([22, 22, 22, 127], [0xFF, 0xFF, 0xFF, 0x80], false);
+        assert_eq!(builtin_lit_bytes(Vec3::ONE, [255; 4], m)[3], 63);
+        // Lit to the clamp under basecolor 255 (modulate): 127.
+        let m = mem42([255; 4], [0xFF, 0xFF, 0xFF, 0x80], false);
+        assert_eq!(builtin_lit_bytes(Vec3::splat(3.0), [255; 4], m), [127, 127, 127, 127]);
+        // A dark rig scales it: 0.5 → 63.
+        assert_eq!(builtin_lit_bytes(Vec3::splat(0.5), [255; 4], m)[0], 63);
+    }
+
+    #[test]
+    fn cpv_bytes_round_and_clamp() {
+        assert_eq!(cpv_byte(1.0), 255);
+        assert_eq!(cpv_byte(0.6), 153);
+        assert_eq!(cpv_byte(0.5), 128);
+        assert_eq!(cpv_byte(2.0), 255);
+    }
+
+    #[test]
+    fn program_7_texgen_colour_is_the_fresnel_term_without_the_rig() {
+        // masked_chrome's class mem 53 (0.8, 1, 1, 1): F = 1, so the colour is mem 42.
+        let m = Vec4::new(128.0, 64.0, 32.0, 64.0);
+        assert_eq!(texgen7_colour(-0.4, Vec4::new(0.8, 1.0, 1.0, 1.0), m), m);
+        // carpaint_novinyl's defaults (0, 0.2, 0.9, 0.99): clamped to [0.2, 0.9].
+        let p = Vec4::new(0.0, 0.2, 0.9, 0.99);
+        assert_eq!(texgen7_colour(-1.0, p, m).w, 0.2 * 64.0);
+        assert_eq!(texgen7_colour(1.0, p, m).w, 0.9 * 64.0);
+        assert!((texgen7_colour(-0.5, p, m).w - 0.495 * 64.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn train_body_takes_the_diffuse_where_it_passes_else_the_lit_base() {
+        // Pass 3, a full-alpha texel lit to the clamp: T · 127 >> 7.
+        let (c, a, p3) = train_body(Vec3::ONE, Vec4::ONE, [200, 100, 50, 128]);
+        assert!(p3 && a == 128);
+        assert_eq!(c, [198, 99, 49]);
+        // Half lit with a 0.6 grey vertex (153): ftoi0(0.5 · 0.59999 · 127.498) = 38 → T · 38 >> 7.
+        let (c, _, _) = train_body(Vec3::splat(0.5), Vec4::new(0.6, 0.6, 0.6, 1.0), [200, 100, 50, 128]);
+        assert_eq!(c, [59, 29, 14]);
+        // A window texel (alpha 2 of 0x80): pass 1, white × ftoi0(min(S, 1) · 0.99998 · 10.54) = 10 → 10 · 255 >> 7 = 19,
+        // alpha 63.
+        let (c, a, p3) = train_body(Vec3::splat(2.0), Vec4::ONE, [255, 255, 255, 2]);
+        assert!(!p3);
+        assert_eq!((c, a), ([19, 19, 19], 63));
+        // Unlit (S = 0): black at the same alpha.
+        assert_eq!(train_body(Vec3::ZERO, Vec4::ONE, [0, 0, 0, 0]), ([0, 0, 0], 63, false));
     }
 }

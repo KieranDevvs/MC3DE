@@ -999,9 +999,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read; the carcfg's colour replaces the
         class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
-        `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the export does not
-        carry (COLOR_0.a is 1); every rim vertex of those templates holds 255 (test
-        `Base_renderer_rim_templates_are_lit_by_program_1`), so the alpha is texel × mem 42.w. Not on it yet:
+        `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the renderer now
+        reads from `_DENT`.w (every rim vertex of those templates holds 255, test
+        `Base_renderer_rim_templates_are_lit_by_program_1`); the car path multiplies in floats and does not model
+        `ftoi0`'s dropped step (I = 0x3B807FED: 128 → 127 for a white vertex), which the trains' `fs_train` does. Not on it yet:
         `davin_speed_reflector_insert` (its draw FUN_003BD7E0 takes `basecolor` from `rim_insert_color_*`, render
         object +0xA4..+0xAA; the writer of those slots, presumably from the carcfg's `RimInsertCustom*`, is not found)
         and `sprocket` (pass 1 writes only the frame alpha, pass 2 lays the map by it through program 6; the class is
@@ -1013,16 +1014,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         setters not traced), so a pedestrian beyond 14 m keeps its last rig there. The riders (`rider_*` pass 1, the
         same entry) and the cutscene actors keep texture × vertex colour: the rig a rider or actor draws with is not
         traced.
-      - The trains' passes 1 / 2 are not lit (the engine keeps the opaque 22/255 base, GU-22). Traced: the segment
-        draw FUN_00213DD0 sets state 1 = 1 (`dir`) before every car (0x214344), selects program 1 (FUN_002A4DE0(0, 0)),
-        resets the rig (FUN_002A68F0) and fills it with FUN_00258750(1.0, manager, rig, the car's position, 3) and
-        FUN_001D7B18 (no change), uploads it through the hook DAT_00615D08 and draws the model (vt+0x20, indices 0 and
-        1); with +0x71 it first draws the lamps' glows (FUN_002546B8, colour (1, 0.9, 0.8, 1)). So pass 1 is program
-        1's lit branch (min(rig, 1) × vertex colour / 255 × 22 · 128 / 255, white `none` texture, alpha 64 of 128
-        passing AREF 63, normal blend), pass 2 program 7's texgen branch (`texgen reflect`, basecolor 255, alpha 64,
-        Cs Cd As Cd), pass 3 the diffuse on program 1's lit branch. Missing to port it: a rig per drawn object (the
-        renderer has one frame rig, the player car's; traffic uses a scale interim), the base renderer's vertex alpha
-        byte (not exported), and program 7's texgen colour under `lighting none`.
+      - The trains (ported 2026-12-13, vu1.md "The trains": each car lit by its own FUN_00258750(1.0, …, 3) rig as an
+        instance rig, `Renderer::set_object_rigs`; passes 3 and 1 on program 1's lit branch in one normal-blended
+        fragment, `fs_train` / `lighting::train_body`). Pass 2 (program 7's texgen: white `none` at alpha 64 · F,
+        `ps2blend Cs Cd As Cd`) is not drawn: F = min(max((n_c.w + 1) · mem 53.w, mem 53.y), mem 53.z) reads mem 53,
+        which nothing on the train path uploads; only the car shader classes write it (0x3B603C..0x3C34A4), so at the
+        train draw it holds what the frame's last such class draw left. Missing fact: mem 53.y..w at the slot-6
+        draw (a runtime VU1 memory value). The instance colour (state 0x0E) is the defaults table 0x615D10's
+        0x80FFFFFF (reset once before slot 6); the lamps' glows (FUN_002546B8, drawn first when +0x71) are not
+        checked for a state 0x0E write.
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
@@ -3248,9 +3248,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       in the engine: colour = texture × rig × the first pass's mem 42 scale (basecolor / 128 for `texcombine modulate2x`,
       / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
       the riders' and cutscene actors' rig, the car parts' skinning (program 15's bone quads) and the untraced rim
-      classes' extra passes (GU-127)); the trains' lit base and
-      reflection passes (`train.shadert` passes 1 / 2 with white `none` textures, GU-22; the draw is traced, GU-127:
-      the engine has no per-object rig to draw them with). Done 2026-12-13: the point-light paths (program 1 0x524,
+      classes' extra passes (GU-127)); the trains' reflection pass (`train.shadert` pass 2: program 7's F reads a mem 53
+      the train draw never uploads, GU-127). Done 2026-12-13: the trains are lit per car (FUN_00213DD0's own
+      FUN_00258750(1.0, …, 3) rig as an instance rig index, `Renderer::set_object_rigs` / `set_instances_rigged`;
+      passes 3 and 1 on program 1's lit branch with its traced byte steps: I = 0x3B807FED, so a white vertex gives
+      alpha 63 / colour 127, `fs_train`, `lighting::train_body`, vu1.md "The trains"); the `cpv` materials take the
+      +128 alpha byte (`_DENT`.w); program 7's texgen colour is (1, 1, 1, F) × mem 42 with no rig (vu1.md "Program 7's
+      texgen", `lighting::texgen7_colour`), so `masked_chrome`'s pass 2 no longer multiplies by the lifted rig (scene.wgsl
+      flags bit 16; the rims' program-17 pass keeps it). Done 2026-12-13: the point-light paths (program 1 0x524,
       6 0x4AF, 17 0x35A) are never selected (no `lighting point` in any `.shadert`; state 1 is only ever set to
       min(·, DAT_00615D04 = 1)) and `headlights_on` has no runtime writer, so night lighting is the rig's alone
       (vu1.md "The point-light branch is never selected"); the skylight (FUN_002583C8) only runs with car +0x280,

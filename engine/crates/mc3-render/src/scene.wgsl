@@ -17,6 +17,7 @@ struct Camera {
                                  // the environment map (in the map's own pass: z = backdrop scroll, w = intensity)
     car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
     car_dent: array<vec4<f32>, 64>, // 16 cars' 16 damage zone scales (VU mem 792..807 .w), four vec4 per car
+    object_rigs: array<vec4<f32>, 512>, // 64 objects' own rigs in car_rig's rows (instance rig k > 0: entry k − 1)
 };
 
 struct MaterialParams {
@@ -57,6 +58,7 @@ struct VertexIn {
     @location(9) tint: vec4<f32>,
     @location(10) dent: vec4<f32>,  // carpaint only: dent vector − 127.5, zone + 1 (0 = none)
     @location(11) dented: f32,      // per instance: the car's dent table + 1 (0 = none)
+    @location(12) rig: f32,         // per instance: 0 the frame's car rig, k the object rig k − 1 (R-13)
 };
 
 struct VertexOut {
@@ -79,6 +81,8 @@ struct VertexOut {
     // carpaint_3pass_dc's per-vertex Fresnel term (+44.w): clamp((n_c.w + 1) · FresnelScale, FresnelMin, FresnelMax)
     // (`addz.w`, `mulw.w`, `maxy.w`, `miniz.w`), × the mem 792 entry's `.z` (1 from every car's FUN_002FD2E8).
     @location(10) fresnel: f32,
+    // The instance's rig ambient (rgb) and w = 1 when that rig is set (the car rig or the object's own).
+    @location(11) rig_ambient: vec4<f32>,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -87,6 +91,14 @@ var<private> unfogged_add: vec3<f32>;
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
     return scene_vertex(v);
+}
+
+// Row j of rig r (0: the frame's car rig, k > 0: object rig k − 1; car_rig's layout).
+fn rig_row(r: u32, j: u32) -> vec4<f32> {
+    if (r == 0u || 64u < r) {
+        return camera.car_rig[j];
+    }
+    return camera.object_rigs[(r - 1u) * 8u + j];
 }
 
 fn scene_vertex(v: VertexIn) -> VertexOut {
@@ -134,11 +146,15 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
         out.fresnel = floor(128.0 * clamp((clip_n.w + 1.0) * 1.0, 0.1, 0.8)) / 128.0;
     }
     let n = normalize(out.normal + vec3<f32>(0.0, 1e-6, 0.0));
-    var lit = camera.car_rig[6].rgb;
-    for (var k = 0; k < 3; k++) {
-        lit += max(-dot(camera.car_rig[k].xyz, n), 0.0) * camera.car_rig[3 + k].rgb;
+    // The instance's rig: the frame's car rig, or its own (an object drawn with its own FUN_00258750 rig uploaded
+    // through the hook DAT_00615D08 before its draw, e.g. a train car, FUN_00213DD0).
+    let r = u32(max(v.rig, 0.0) + 0.5);
+    var lit = rig_row(r, 6u).rgb;
+    for (var k = 0u; k < 3u; k++) {
+        lit += max(-dot(rig_row(r, k).xyz, n), 0.0) * rig_row(r, 3u + k).rgb;
     }
     out.rig_color = lit;
+    out.rig_ambient = vec4<f32>(rig_row(r, 6u).rgb, rig_row(r, 7u).x);
     // FUN_002AE4F8 / VU: F = clamp((d - end) * 255 / (start - end), (1 - fog_clamp) * 255, 255), fog = 1 - F / 255:
     // linear from start to end, capped at fog_clamp. d is the view depth: the city programs 0 / 14 take each
     // vertex's clip-space w (stored at VU mem 109+, 0x23D) through mem 32 (vu1.md "City fog").
@@ -191,16 +207,37 @@ fn fs_base_color(in: VertexOut) -> @location(0) vec4<f32> {
     return fogged(in, vec4<f32>(c.rgb, clamp(c.a, 0.0, 1.0)));
 }
 
+// VU program 1's byte factor I (`loi` 0x3B807FED at 0x25D), a hair under 1 / 255: a 255 byte gives 0.99998.
+const VU_BYTE: f32 = 0.0039214999;
+
 @fragment
 fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
-    // train.shadert (PS2): pass 1 draws basecolor 22,22,22 (raw bytes, 0x2B17D4: 22/255) (no input texture, rgb only); pass 3 draws the diffuse
-    // with ps2blend 0 0 As Cs 0 (= Cs), alpharef 5 GREATER (AREF (5 + (5 >> 7)) >> 1 = 2 of 128) and failalpha
-    // depthonly, so texels at alpha <= 2 of 128 keep the base colour. The reflection pass (texture %2, not supplied) is not drawn (GU-22).
-    let c = shade(in);
-    if (c.a > TYPE_CUTOUT_REF) {
-        return fogged(in, vec4<f32>(c.rgb, 1.0));
+    // train.shadert (PS2), drawn by the segment draw FUN_00213DD0 with state 1 = `dir` and program 1 (FUN_002A4DE0(0,
+    // 0)) under the car's own rig (FUN_00258750(1.0, …, the car's position, 3), instance rig; vu1.md "Program 1"):
+    // every lit pass is ftoi0(min(rig, 1) × (vertex byte · I) × mem 42), GS-modulated by its texel ((T · C) >> 7). The
+    // vertex bytes are the mesh's Cpv through FUN_002A9F20 (⌊min(c · 255 + 0.5, 255)⌋); mem 42 = basecolor · 0xFF >> 8
+    // × 128 / 255 (`modulate`), alpha ((a + 1) >> 1) · 0x80 >> 7.
+    var s = vec3<f32>(1.0);
+    if (in.rig_ambient.w > 0.0) {
+        s = min(in.rig_color, vec3<f32>(1.0));
     }
-    return fogged(in, vec4<f32>(vec3<f32>(22.0 / 255.0), 1.0));
+    let q = floor(min(in.color * 255.0 + 0.5, vec4<f32>(255.0))) * VU_BYTE;
+    // Pass 3: the diffuse (%0), basecolor 255 → mem 42 = (254 · 128 / 255, 128); ps2blend 0 0 As Cs (= Cs), alpharef 5
+    // GREATER (AREF 2), failalpha depthonly.
+    let t = gs_sample(base_tex, in.uv0, in.depth);
+    let tb = floor(t * vec4<f32>(255.0, 255.0, 255.0, 128.0) + 0.5);
+    let cv3 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(254.0 * 128.0 / 255.0), 128.0));
+    let c3 = min(floor(tb * cv3 / 128.0), vec4<f32>(255.0));
+    if (c3.a > 2.0) {
+        return fogged(in, vec4<f32>(c3.rgb / 255.0, 1.0));
+    }
+    // Where pass 3 fails (depth only): pass 1, texture %1 = `none` (white, 0x80), basecolor 22 → mem 42 = (21 · 128 /
+    // 255, 64), normal blend over the frame: As = 63 of 128 for a 255 vertex (64 · 0.99998), which fails `alpharef 127`
+    // (AREF 63) but `failalpha rgbonly` still blends the colour. Pass 2 (program 7's texgen, `none` white at alpha
+    // 64 · F) is not drawn: F takes mem 53, which the train draw does not upload (GU-127).
+    let cv1 = floor(vec4<f32>(s, 1.0) * q * vec4<f32>(vec3<f32>(21.0 * 128.0 / 255.0), 64.0));
+    let c1 = min(floor(cv1 * vec4<f32>(255.0, 255.0, 255.0, 128.0) / 128.0), vec4<f32>(255.0));
+    return fogged(in, vec4<f32>(c1.rgb / 255.0, c1.a / 128.0));
 }
 
 // `.type` materials (mc3_assets::gs, R-08). `alpharef 5` → AREF (5 + (5 >> 7)) >> 1 = 2 of 128.
@@ -427,7 +464,7 @@ fn rig_lit(in: VertexOut) -> vec3<f32> {
     if ((material.flags & (32u | 16384u)) != 0u) {
         lift = material.texgen.w;
     }
-    return min(in.rig_color + (vec3<f32>(1.0) - camera.car_rig[6].rgb) * lift, vec3<f32>(1.0));
+    return min(in.rig_color + (vec3<f32>(1.0) - in.rig_ambient.rgb) * lift, vec3<f32>(1.0));
 }
 
 fn shade(in: VertexOut) -> vec4<f32> {
@@ -480,7 +517,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     // Car parts of the lit programs 1 (its lit branch) and 6–17 (flags bit 3): colour = clamp(rig) × mem 42, mem 42 =
     // the first pass's basecolor × (1 for `texcombine modulate2x`, 128 / 255 otherwise, `decal` included: TEX0 is
     // always MODULATE); tint = (rgb scale, alpha). tint.x < 0 (the texture alone) only in exports before 2026-12-13.
-    if ((material.flags & 8u) != 0u && camera.car_rig[7].x > 0.0) {
+    if ((material.flags & 8u) != 0u && in.rig_ambient.w > 0.0) {
         if (material.tint.x < 0.0) {
             rgb = base.rgb;
         } else {
@@ -496,19 +533,25 @@ fn shade(in: VertexOut) -> vec4<f32> {
             alpha = in.color.a;
         }
         // VU program 1's lit branch (flags bit 15; vu1.md "Program 1", 0x25C..0x2AE): min(rig, 1) × (+128 bytes / 255)
-        // × mem 42. The vertex colour is exported as bytes / 128, so × 128 / 255. Its alpha byte is not exported (255 on
-        // every rim vertex, GU-127), so the alpha keeps texel × mem 42.w.
+        // × mem 42, the alpha byte included (the renderer puts `_DENT`.w's raw byte in the vertex alpha). The vertex
+        // colour is exported as bytes / 128, so × 128 / 255.
         if ((material.flags & 32768u) != 0u && material.tint.x >= 0.0) {
             rgb = rgb * in.color.rgb * (128.0 / 255.0);
+            alpha = alpha * in.color.a * (128.0 / 255.0);
         }
     }
     // masked_chrome (flags bit 14; vu1.md "`masked_chrome`"), when the view drew the map: pass 1 (`colorwrite a`)
-    // writes texture %0's alpha As1 = texel alpha × 0x80 / 128 to the frame, pass 2 draws `__envmap__` at program 7's
-    // texgen (texgen.y · (texgen.x · clip.xy + n_c.xy) + texgen.z) × the lifted rig × the class's basecolor (`texcombine
-    // modulate`: the chrome colour, tint.rgb) with ALPHA 0x54, (Cs − Cd)·Ad + Cd: drawn as a normal blend with As = Ad.
+    // writes texture %0's alpha As1 = texel alpha × 0x80 / 128 to the frame, pass 2 draws `__envmap__` at the texgen
+    // (texgen.y · (texgen.x · clip.xy + n_c.xy) + texgen.z) × the class's basecolor (`texcombine modulate`: the chrome
+    // colour, tint.rgb) with ALPHA 0x54, (Cs − Cd)·Ad + Cd: drawn as a normal blend with As = Ad. Program 7's texgen
+    // colour (flags bit 16, masked_chrome) is (1, 1, 1, F) × mem 42, no rig; program 17's (the rims) the lifted rig.
     if ((material.flags & 16384u) != 0u && camera.time.z > 0.5) {
         let e = textureSampleLevel(env_tex, env_sampler, material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z, 0.0);
-        rgb = e.rgb * rig_lit(in) * material.tint.rgb;
+        var lit = rig_lit(in);
+        if ((material.flags & 65536u) != 0u) {
+            lit = vec3<f32>(1.0);
+        }
+        rgb = e.rgb * lit * material.tint.rgb;
         alpha = clamp(base.a * material.tint.w, 0.0, 1.0);
     }
     // `car_window`'s second pass (flags bit 12; VU program 10 0x39A..0x3E9, vu1.md "specular2_dc"), when the view drew
@@ -553,7 +596,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // The lit colour: with the car rig set, the rig × mem 42 (basecolor × instance colour, neutral, × 1.0 for
         // `texcombine modulate2x`: 0xFF = 255 / 128 in PS2 units); else the old stand-in (vertex colour × 2, GU-42).
         var lit = in.color.rgb * 2.0;
-        if (camera.car_rig[7].x > 0.0) {
+        if (in.rig_ambient.w > 0.0) {
             lit = min(in.rig_color, vec3<f32>(1.0)) * (255.0 / 128.0);
         }
         if ((material.flags & 2u) != 0u) {

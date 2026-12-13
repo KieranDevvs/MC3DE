@@ -7842,11 +7842,24 @@ impl Game {
             }
         }
         if let Some(t) = &self.trains {
+            // The segment draw FUN_00213DD0 lights each car with its own rig: FUN_00258750(1.0, manager, rig, the car's
+            // position, 3) (the tweak constant / radius 0.1 / 20 after the first player update), uploaded through the
+            // hook DAT_00615D08 before the car's model draw (train.shadert, `fs_train`). No light grid: unset (unlit).
+            let q = self.rig_params.as_ref().map(|(params, _)| lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params });
+            let mut rigs = Vec::new();
             for (i, m) in t.models.iter().enumerate() {
                 if let Some(id) = m.id {
-                    renderer.set_instances(queue, id, &t.instance_transforms(i));
+                    let per = t.nodes_per_car(i);
+                    let mut index = Vec::new();
+                    for car in t.car_matrices(i) {
+                        let rig = self.light_grid.as_ref().zip(q.as_ref()).map(|(grid, q)| grid.rig(q, car.w_axis.truncate(), 1.0, 3));
+                        rigs.push(rig.map(|r| (r.directions.map(|d| d.to_array()), r.colors.map(|c| c.to_array()), r.ambient.to_array())));
+                        index.extend(std::iter::repeat_n(rigs.len() as u32, per));
+                    }
+                    renderer.set_instances_rigged(queue, id, &t.instance_transforms(i), &index);
                 }
             }
+            renderer.set_object_rigs(&rigs);
         }
         if let Some(t) = &self.traffic {
             // FUN_0022AEC8 pass 1 draws a car only when its view depth |z| is within the draw distance FUN_00229C00,

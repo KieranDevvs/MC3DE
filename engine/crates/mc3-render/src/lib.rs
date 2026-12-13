@@ -74,7 +74,16 @@ struct FrameUniform {
     car_rig: [[f32; 4]; 8],
     /// The cars' 16 zone dent scales, four per vec4, four vec4 per car.
     car_dent: [[f32; 4]; DENT_TABLES * 4],
+    /// The objects' own light rigs (`Renderer::set_object_rigs`), `car_rig`'s rows each: an instance with rig index
+    /// k > 0 is lit by entry k − 1.
+    object_rigs: [[[f32; 4]; 8]; OBJECT_RIGS],
 }
+
+/// How many objects' own light rigs a frame holds (the train cars, FUN_00213DD0; R-13).
+pub const OBJECT_RIGS: usize = 64;
+
+/// A light rig as the renderer takes it: three directions (light → object), three colours and the ambient.
+pub type RigTuple = ([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3]);
 
 /// How many cars' dent tables a frame holds (the player and the opponents' models, by slot).
 pub const DENT_TABLES: usize = 16;
@@ -422,15 +431,17 @@ struct DynLayer {
     index_count: u32,
 }
 
-/// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier and the dent table (slot + 1, 0: no morph; a car
-/// model's, `Renderer::set_model_dent`).
-const INSTANCE_STRIDE: u64 = 84;
+/// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier, the dent table (slot + 1, 0: no morph; a car
+/// model's, `Renderer::set_model_dent`) and the light rig (0: the frame's car rig, k: object rig k − 1,
+/// `Renderer::set_object_rigs`).
+const INSTANCE_STRIDE: u64 = 88;
 
-fn instance_data(transform: &Mat4, color: [f32; 4], dent: Option<u8>) -> [f32; 21] {
-    let mut d = [0.0; 21];
+fn instance_data(transform: &Mat4, color: [f32; 4], dent: Option<u8>, rig: u32) -> [f32; 22] {
+    let mut d = [0.0; 22];
     d[..16].copy_from_slice(&transform.to_cols_array());
     d[16..20].copy_from_slice(&color);
     d[20] = dent.map_or(0.0, |s| s as f32 + 1.0);
+    d[21] = rig as f32;
     d
 }
 
@@ -447,6 +458,8 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     /// The PS2 look's textures use the PS2's own stored mip levels where a texture has them (F-05, R-23).
     ps2_mips: bool,
+    /// The objects' own light rigs (`set_object_rigs`), as the frame uniform's rows.
+    object_rigs: [[[f32; 4]; 8]; OBJECT_RIGS],
     white: wgpu::TextureView,
     models: Vec<GpuModel>,
     pub color_format: wgpu::TextureFormat,
@@ -580,8 +593,8 @@ impl Renderer {
         const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 10 => Float32x4];
         // Instance: model matrix columns, then a colour multiplier (PS2 scale, 1 = neutral).
-        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 6] =
-            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 11 => Float32];
+        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 7] =
+            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 11 => Float32, 12 => Float32];
         // One pipeline per GS render state (city passes from FUN_00256268): fragment entry point (alpha test),
         // blend equation and depth write.
         let normal = wgpu::BlendState {
@@ -690,7 +703,8 @@ impl Renderer {
             prop_pass: make("prop-pass", "fs_prop_pass", Some(normal), true),
             prop_default: make("prop-default", "fs_prop_default", Some(normal), true),
             card_pass: make("card-pass", "fs_translucent", Some(normal), false),
-            train_pass: make("train-pass", "fs_train", None, true),
+            // train.shadert: pass 3 writes Cs where its alpha passes, else pass 1 blends normally (both write depth).
+            train_pass: make("train-pass", "fs_train", Some(normal), true),
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
@@ -942,7 +956,7 @@ impl Renderer {
             cache: None,
         });
         Self {
-            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, white, models: Vec::new(), color_format, samples,
+            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
         }
     }
@@ -992,7 +1006,7 @@ impl Renderer {
         });
         let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-instance"),
-            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None)),
+            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0)),
             usage: wgpu::BufferUsages::VERTEX,
         });
         self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0 });
@@ -1100,6 +1114,8 @@ impl Renderer {
                     // Bit 13: carbon fibre's passes 2 and 3 (texgen.xy = pass 1's mem 52 UV scale and offset).
                     // Bit 14: masked_chrome's pass 2, the map by the texture's alpha (texgen = its class setup's).
                     // Bit 15: VU program 1's lit branch, the rig × the vertex colour / 255 (`RigPasses::VertexColour`).
+                    // Bit 16: masked_chrome's pass 2 runs program 7, whose texgen colour is (1, 1, 1, F) × mem 42 (no
+                    // rig); the rims' `more_chrome_wheel` (`rim`) runs program 17, rig-lit.
                     Layer::Rig { texgen, tinted, opaque, extra, .. } => (
                         m.base,
                         8 | (texgen.is_some() as u32) << 5
@@ -1110,7 +1126,8 @@ impl Renderer {
                             | (matches!(extra, mc3_assets::RigPasses::Window { .. }) as u32) << 12
                             | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
                             | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
-                            | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15,
+                            | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15
+                            | ((matches!(extra, mc3_assets::RigPasses::Masked { .. }) && !m.rim) as u32) << 16,
                     ),
                     _ => (m.base, 0),
                 };
@@ -1176,13 +1193,16 @@ impl Renderer {
                 // The morph stage runs in programs 13 (carpaint) and 10 (`specular2_dc`); program 15 reads +128 as
                 // skin weights.
                 let morph = matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::CarPaint { .. } | Layer::Rig { morph: true, .. }));
+                // VU program 1's lit branch reads the +128 alpha byte too (vu1.md "Program 1"): a packed car mesh
+                // exports it as `_DENT`.w (the raw fourth byte + 1), COLOR_0.a being forced to 0x80.
+                let cpv = matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::Rig { extra: mc3_assets::RigPasses::VertexColour, .. }));
                 let vertices: Vec<GpuVertex> = p
                     .vertices
                     .iter()
                     .map(|v| GpuVertex {
                         position: v.position,
                         normal: v.normal,
-                        color: v.color,
+                        color: if cpv && 0.5 < v.dent[3] { [v.color[0], v.color[1], v.color[2], (v.dent[3] - 1.0) / 128.0] } else { v.color },
                         uv0: v.uv0,
                         uv1: v.uv1,
                         dent: if morph && 0.5 < v.dent[3] { [v.dent[0] - 127.5, v.dent[1] - 127.5, v.dent[2] - 127.5, v.dent[3]] } else { [0.0; 4] },
@@ -1236,7 +1256,7 @@ impl Renderer {
         let car = scene.materials.iter().any(|m| m.sweep.is_some());
         let mut ordered: Vec<usize> = (0..batches.len()).collect();
         ordered.sort_by_key(|&b| (draw_order(batches[b].sweep), batches[b].primitive, batches[b].instances.start));
-        let matrices: Vec<[f32; 21]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None)).collect();
+        let matrices: Vec<[f32; 22]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None, 0)).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
             contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
@@ -1275,7 +1295,7 @@ impl Renderer {
     /// Replaces a model's instance transforms (indexed like the scene's `instances`).
     pub fn set_instances(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 21]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4], m.dent)).collect();
+        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4], m.dent, 0)).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
@@ -1285,11 +1305,29 @@ impl Renderer {
     /// Replaces a model's instance transforms and colour multipliers (indexed like the scene's `instances`).
     pub fn set_instances_colored(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], colors: &[[f32; 4]]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 21]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i], m.dent)).collect();
+        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i], m.dent, 0)).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
         m.update_bounds(transforms);
+    }
+
+    /// Replaces a model's instance transforms and their light rigs (indexed like the scene's `instances`): 0 the
+    /// frame's car rig, k > 0 the object rig k − 1 of `set_object_rigs` (an object drawn with its own rig, e.g. a
+    /// train car, FUN_00213DD0).
+    pub fn set_instances_rigged(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], rigs: &[u32]) {
+        let m = &self.models[model.0];
+        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4], m.dent, rigs.get(i).copied().unwrap_or(0))).collect();
+        if !data.is_empty() {
+            queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
+        }
+        m.update_bounds(transforms);
+    }
+
+    /// The objects' own light rigs for the next frames (at most `OBJECT_RIGS`; the rest are dropped): instance rig
+    /// index k > 0 (`set_instances_rigged`) takes `rigs[k − 1]`; None: no rig (unlit).
+    pub fn set_object_rigs(&mut self, rigs: &[Option<RigTuple>]) {
+        self.object_rigs = std::array::from_fn(|k| rig_rows(rigs.get(k).copied().flatten()));
     }
 
     /// Rewrites the vertices of primitive `primitive` of scene mesh `mesh` (same count as loaded; positions, normals,
@@ -1584,6 +1622,7 @@ impl Renderer {
             // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
             time: [frame.time, self.ps2_mips as u32 as f32, frame.env_map.is_some() as u32 as f32, 0.0],
             car_rig: rig_rows(frame.car_rig),
+            object_rigs: self.object_rigs,
             car_dent: std::array::from_fn(|r| {
                 let t = &frame.car_dent[r / 4];
                 let k = (r % 4) * 4;
@@ -2182,7 +2221,7 @@ pub type UiLayers<'a> = (&'a [ui::Sprite], &'a [ui::UiTriangles], &'a [ui::Sprit
 /// viewport's aspect is the display's scaled by its width / height (FUN_00530F30: DAT_0061C318 · w / h), so the
 /// vertical FOV is kept.
 /// A light rig as the frame uniform's rows: directions 0..2, colours 3..5, ambient 6, row 7.x = 1 when set.
-fn rig_rows(rig: Option<([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3])>) -> [[f32; 4]; 8] {
+fn rig_rows(rig: Option<RigTuple>) -> [[f32; 4]; 8] {
     match rig {
         Some((d, c, a)) => {
             let v = |x: [f32; 3]| [x[0], x[1], x[2], 0.0];

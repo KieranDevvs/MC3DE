@@ -44,8 +44,9 @@ FUN_002AFFE0 at 0x2B0E90) << 1 | state 2 << 3 | the cull table byte (state 0) | 
   the texture matrix, colour = the +128 bytes · 1/255 × mem 42, unlit;
 - else bit value 2 (`lighting dir`) → 0x257: with bit value 1 clear **0x25C..0x2AE**, per vertex n = the +2 bytes
   (`itof0`; mem 24..26 hold the directions / 128), S = Σ_k max(n · mem 24+k column, 0) · mem 28+k + mem 31, colour =
-  min(S, 1) (`miniw`) × the +128 bytes · 1/255 (`muly` I = 1/255) × mem 42, `ftoi0`; UVs +44 `itof12` through the
-  texture matrix. With bit value 1 set, 0x2AF: the second UV set (+44.zw) and +128 / +129;
+  min(S, 1) (`miniw`) × the +128 bytes · I (`muly`; the `loi` at 0x25D is 0x3B807FED, a hair under 1/255, so a 255
+  byte gives 0.99998 and `ftoi0` drops the last step: 64 → 63, 128 → 127) × mem 42, `ftoi0`; S.w = 1 (mem 31.w); UVs
+  +44 `itof12` through the texture matrix. With bit value 1 set, 0x2AF: the second UV set (+44.zw) and +128 / +129;
 - else bit value 4 (`lighting point`) → 0x524 (mem 28..31, the point-light path; never selected, below);
 - else bit value 1 → 0x20A; else 0x1B6: the +128 colour × 1/255 × mem 42, unlit.
 
@@ -69,7 +70,32 @@ frame) turned by its rows, unless flag +0x154 bit 6. `ped.shadert` (basecolor 25
 the pedestrian is texel × min(S, 1) (`lightrig::ped_rig`, `Skin::skin_lit`; GU-127 interims).
 
 Ported (`ModelLoader.TemplateFirstPass` reports the branch as `builtin:dir`, `Model.VertexColour`, `extras.mc3.cpv`,
-scene.wgsl flags bit 15, `mc3_render::lighting`; the pedestrians' colour baked into their CPU-skinned vertices).
+scene.wgsl flags bit 15, `mc3_render::lighting`; the pedestrians' colour baked into their CPU-skinned vertices). The
+alpha byte: a packed car mesh's +128 stream is exported as COLOR_0 (bytes / 128, alpha forced to 0x80) and `_DENT`
+(the raw bytes, w = the fourth byte + 1); the renderer takes `_DENT`.w as the vertex alpha of the `cpv` materials, so
+their alpha is texel × mem 42.w × byte / 255 (every rim vertex holds 255). A `.mesh` Cpv channel is packed by the mesh
+compiler FUN_002AB0C0 through FUN_002A9F20: ⌊min(c · 255 + 0.5, 255)⌋ per channel (`UNPACK` V4-8), so for `.type`
+models the factor is that byte · I (`lighting::cpv_byte`).
+
+**The trains (traced 2026-12-13, R-13).** The segment draw FUN_00213DD0 sets state 1 = 1 (`dir`, min(1,
+DAT_00615D04 = 1)) before every car (0x214344), selects program 1 (FUN_002A4DE0(0, 0)), resets the rig
+(FUN_002A68F0), fills it with FUN_00258750(1.0, manager, rig, the car matrix's translation, 3) and FUN_001D7B18 (no
+change), uploads it through the hook DAT_00615D08 and draws the model (vt+0x20, indices 0 and 1: `bodyint.mesh`
+then `body.mesh`). `train.shadert`'s passes, with the neutral instance colour 0x80FFFFFF:
+
+1. `texture %1` (`none`: white, alpha 0x80), no `lighting` line (keeps `dir`), basecolor 22 / 127: mem 42 = (21 ·
+   128 / 255, 64); colour ftoi0(min(S, 1) × byte · I × mem 42), ≤ 10 → GS (10 · 255) >> 7 = 19; alpha 63 for a 255
+   vertex, which fails `alpharef 127` (AREF 63), but `failalpha rgbonly` still blends the colour (normal, As = 63 /
+   128) without writing depth.
+2. Program 7's texgen (below): `texture %2` (`none`), `lighting none`, basecolor 255 / 127: white at alpha 64 · F,
+   `ps2blend Cs Cd As Cd`. F takes mem 53.y..w, which no part of the train draw uploads: only the car shader classes
+   write mem 53 (`UNPACK` 0x6C014035 / 0x6C024034 at 0x3B603C..0x3C34A4), so it holds whatever the last such class
+   draw left (GU-127).
+3. `texture %0`, `lighting dir`, basecolor 255: mem 42 = (254 · 128 / 255, 128), the diffuse × ftoi0(min(S, 1) × byte
+   · I × mem 42) >> 7, `ps2blend 0 0 As Cs` (= Cs) where the alpha passes AREF 2, else depth only.
+
+Ported (`Renderer::set_object_rigs` / `set_instances_rigged`: each car's own rig as an instance rig index; scene.wgsl
+`fs_train`, `lighting::train_body`): passes 3 and 1 in one normal-blended fragment; pass 2 is not drawn (GU-127).
 
 ## `carpaint_3pass_dc` (program 13)
 
@@ -332,22 +358,26 @@ the exporter's `CityPass.SkyReflect`), the backdrop; carpaint's pass 3 and the c
 ## `masked_chrome`: the map through texture %0's alpha (traced 2026-12-13, R-11)
 
 Class 0x12 (vtable 0x62F260, constructor FUN_003BCBE8, setup FUN_003BCE08; the chrome table above), bucket 1. The
-template draws two passes with program 7 (whose vertex loop and texgen loop 0x160.. are program 6's: (u, v) = mem 53.x
-· clip.xy + n_c.xy through the texture matrix, × Q):
+template draws two passes with program 7 (whose vertex loop is program 6's and whose texgen loop 0x160.. lays the UVs
+as program 6's: (u, v) = mem 53.x · clip.xy + n_c.xy through the texture matrix, × Q; but its colour is not the rig,
+"Program 7's texgen" below):
 
 1. `texture %0` (the trim atlas or `__logo__`), `texgen passthru`, `texcombine modulate2x`, `blendset normal`,
    `colorwrite a` and the sweep's alpha test (NOTEQUAL 0): only the frame alpha is written, Ad = texel alpha × the
    vertex alpha 0x80 / 128.
 2. `texture %1`, `texgen reflect` (scale 0.5, slide 0.5), `texcombine modulate`, `ps2blend Cs Cd Ad Cd` (ALPHA
-   0x54), `alphafunc always`, `colorwrite rgba`: the texel × the rig (ambient lifted by `chrome_color_a`, or the
-   instance's own) × the basecolor the setup writes (the chrome colour × 255, alpha 0x80), laid over the frame by Ad.
+   0x54), `alphafunc always`, `colorwrite rgba`: the texel × program 7's texgen colour (1, 1, 1, F) × mem 42, the
+   basecolor the setup writes (the chrome colour × 255, alpha 0x80), with mem 53 = (0.8, 1, 1, 1) so F = 1; the
+   setup's ambient lift (`chrome_color_a`) reaches no vertex of this pass. Laid over the frame by Ad. (Corrected
+   2026-12-13, R-13: the R-11 port multiplied by the lifted rig.)
 
 What %1 binds needs no runtime lookup: every instance's second pass layer (instance +0x24 → layer; texture array +8,
 count byte +0x18, next layer +0x1C) holds `__envmap__` as the pack compiled it, though most instances' first layer
 lists only %0 (172 instances in the 94 packs; test `Masked_chrome_keys_carry_the_envmap_pass`). Two instances carry
 their own arguments ((0.65, 0, 0, lift 0.2) and (1, 1, 1, 0.2)). Ported: the export tags the keys (`extras.mc3.masked`
 = the setup's texgen, states normal blend / ALWAYS / rgba, `CarDefinition.SecondLayerTextures`), and scene.wgsl
-flags bit 14 draws pass 2's colour with As = Ad, normal-blended (`envmap::masked_pass`).
+flags bit 14 draws pass 2's colour with As = Ad, normal-blended (`envmap::masked_pass`); flags bit 16 (masked_chrome,
+not the rims' program-17 `more_chrome_wheel`) leaves the rig out.
 
 ## `light_texgen_dc` (program 17): the rims' chrome (traced 2026-12-13, R-13)
 
@@ -431,7 +461,7 @@ layout, so the skinning is left open.
 Programs 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …), 7 (`noise_cn_pointlight_dc`:
 `colored_glass`, `licenseplate`, the coplight passes, …) and 8 (`noise_pointlight_dc`) have the identical vertex loop
 (0x9F..0x127; 6 and 7 differ only in the branch to the pass section, 0x316 / 0x32A vs 0x30B), so the same skinning and
-rig lighting; their pass sections differ (texgen, point lights). Programs 9–12, 16 and 17 have different loops. Program 10
+rig lighting; their pass sections differ (texgen, point lights), and so does program 7's texgen colour (below). Programs 9–12, 16 and 17 have different loops. Program 10
 (`specular2_dc`: `car_window`, the emissive lights) is laid out like program 13 (morph stage, unskinned position,
 texgen with mem 53) and colours the same way: clamp(Σ dots · mem 28..30 + mem 31, ≤ 1) × mem 42, no vertex colour. So do
 9 (`skinned_fresnel`), 11 (`texgen_fresnel_dc`), 12 (`carbon_fiber_dc`), 16 (`distort_dc`) and 17 (`light_texgen_dc`):
@@ -461,6 +491,14 @@ uploads (`UNPACK` 0x6C014035):
 Every car pack keeps the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale` 0), so `aa_trim` is the paint map ×
 255 / 128 unlit (the lift makes the rig 1) at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first
 pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
+
+**Program 7's texgen (0x160..0x1B4, traced 2026-12-13, R-13).** Program 7 (`noise_cn_pointlight_dc`) tests the
+`texgen` bits 0x30 first (0x15B), as program 6 does, so whatever the `lighting` state the loop runs: the UVs as program
+6's, but the colour is vf13 = (1, 1, 1, F) (`maxw.xyz vf13, vf0, vf0w`) × mem 42 (`mul vf16, vf16, vf11`), F = min(max((n_c.w
++ 1) · mem 53.w, mem 53.y), mem 53.z) (`addz.w`, `mulw.w`, `maxy.w`, `miniz.w`; n_c.w the normal through the clip
+matrix's w row). No rig term. The `lighting none` texgen passes that use it: `carpaint_novinyl`, `colored_glass`,
+`default_shiny`, `rubber`, the coplight / third-brakelight passes and `train.shadert` pass 2; `masked_chrome`'s pass
+2 (`lighting dir`) too. `lighting::texgen7_colour`.
 
 The chrome classes (R-11, traced 2026-12-13; the template factory FUN_003B3A10.. maps each `.shadert` name to its
 class vtable): each class draw restores the ambient (FUN_002AE1D0 with the saved +0x44) and basecolor 0x80FFFFFF

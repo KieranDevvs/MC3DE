@@ -131,9 +131,11 @@ pub fn carbon_passes(c1: Vec3, a1: f32, specular: Vec3, env: Vec3, a3: f32) -> V
 }
 
 /// `masked_chrome`'s two passes as one fragment (vu1.md "`masked_chrome`"): pass 1 writes only the frame alpha Ad =
-/// texture %0's alpha (`colorwrite a`, vertex alpha 0x80); pass 2 draws the map's texel × the lifted rig × the chrome
-/// colour (`texcombine modulate`, basecolor = colour × 255) and ALPHA 0x54 lays it over the frame by Ad: returns
-/// (pass 2's colour, Ad), which a normal blend over the frame turns into (Cs − Cd)·Ad + Cd. scene.wgsl does the same.
+/// texture %0's alpha (`colorwrite a`, vertex alpha 0x80); pass 2 draws the map's texel × `rig` × the chrome colour
+/// (`texcombine modulate`, basecolor = colour × 255) and ALPHA 0x54 lays it over the frame by Ad: returns (pass 2's
+/// colour, Ad), which a normal blend over the frame turns into (Cs − Cd)·Ad + Cd. `rig` is 1 for masked_chrome itself
+/// (program 7's texgen colour has no rig, `lighting::texgen7_colour`) and the lifted rig for the rims'
+/// `more_chrome_wheel` (program 17). scene.wgsl does the same.
 pub fn masked_pass(env: Vec3, rig: Vec3, colour: Vec3, texel_alpha: f32) -> (Vec3, f32) {
     (env * rig.min(Vec3::ONE) * colour, texel_alpha.clamp(0.0, 1.0))
 }
