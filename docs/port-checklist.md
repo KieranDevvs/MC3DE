@@ -2607,8 +2607,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `carsim::slipstream`), hydraulics and air ride (`carsim::hydraulics` / `airride`), burnouts and two-wheel
       driving (the arcade controller's lean; vehicle-arcade.md). Re-homed: the nitro's charges from powerup pickups
       (FUN_002DB538 type 0) → G-10)
-- [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds (peds: the default
-      walk along the walk mesh is traced and ported 2026-12-13, peds.md "Walking"; their reactions are open, GU-118)
+- [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds (the parts are tracked
+      as AI-02 traffic (open), AI-03 opponents (done), AI-04 cops (done) and AI-05 peds (done 2026-12-13, interims GU-118))
 - [x] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
       checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"); every
       shipped `.rac` is read by `mc3_assets::race` (block tree, header, player start, checkpoints, opponents, cutscene
@@ -3337,7 +3337,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00411520 (with `loses_player` beyond 300 m), ported, and the `lose_the_cops` race type (16) has no shipped
       `.rac` file (the shipped types: cp_ordered 426, hookman_cruise 113, tag 91, paint 72, capture_the_flag 71,
       follow 40, cp_unordered 40, frenzy 36, ordered_track 12, autocross 12, roam 9, bomb_tag 3))
-- [ ] AI-05 Peds: walking, dodging cars
+- [x] AI-05 Peds: walking, dodging cars (done 2026-12-13: the walk along the walk mesh, the avoidance with its update
+      slices, and the reactions to the players' cars (alerts, dives, fences, alcoves, pancakes, the stopped-car look,
+      the dive's speech) are traced and ported, peds.md "Walking" / "Avoidance" / "Update slices" / "Reactions";
+      `mc3::peds`; the remaining modelling interims are GU-118)
 - [x] AI-06 GPS/route finder for the HUD map and in-world arrows: the PS2 game has no GPS route (hud.md "No GPS
       route"); the road-graph route planner (FUN_00505B48, ported as `RoadGraph::plan_route`) is reached only from the
       opponent AI (0x40EE0C / 0x40EE40 / 0x412E6C) and the network random-race set-up FUN_003D3A68 (session +0x108,
