@@ -447,6 +447,8 @@ struct Car {
     /// +0x156, the window-glass level (0xFF when the damage first reaches 0x10, FUN_00228730; −25 a tick in FUN_00229018,
     /// whose emitter DAT_00615834 is not ported).
     glass: u8,
+    /// +0x178: the body colour index (the start's random byte % 8; `BodyColorTune`).
+    pub colour: u8,
     /// +0x155, the burst level (0xFF on an Agro strike, FUN_00229310 bits 0x80; −7 a tick in FUN_00228758). Like
     /// +0x156 it is cleared only by the constructor and the manager reset (FUN_002235C0), not by a car start.
     burst: u8,
@@ -1565,7 +1567,9 @@ impl CityTraffic {
                 if blocked {
                     continue;
                 }
-                return self.start(pool, edge, t);
+                // FUN_0021C6B0's random byte (0x21BBBC: rand % 256 on DAT_006D5550), the start's +0x178 source.
+                let byte = (self.rand.next() % 256) as u8;
+                return self.start(pool, edge, t, byte);
             }
         }
         false
@@ -1601,7 +1605,7 @@ impl CityTraffic {
     }
 
     /// FUN_00224748: a free car of the pool onto the edge at t; refused when the edge has no next edge.
-    fn start(&mut self, pool: usize, edge: u16, t: f32) -> bool {
+    fn start(&mut self, pool: usize, edge: u16, t: f32, byte: u8) -> bool {
         let m = &self.models[pool];
         let Some(slot) = (m.first_slot..m.first_slot + m.size).find(|&i| !self.cars[i].active) else { return false };
         let Some(next) = self.next_edge(edge, false) else { return false };
@@ -1616,6 +1620,8 @@ impl CityTraffic {
         c.stuck = false;
         c.damage = 0;
         c.tint = tint;
+        // +0x178: the byte % 8, one of the pool's eight `BodyColorTune` colours.
+        c.colour = byte % 8;
         c.brake_frames = 0;
         c.signal = 0;
         c.edge = edge;
