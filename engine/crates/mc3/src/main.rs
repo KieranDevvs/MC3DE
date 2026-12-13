@@ -4938,17 +4938,23 @@ impl Game {
                     threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, zone, c.sim.as_ref().is_some_and(|s| s.trans.gear == 0), finished));
                 }
             }
-            // FUN_0045EF30's level probe: a 0.1 m sphere swept from → to against the static world (GU-118: the type mask
-            // 0x100, the list 0x0B and the hit filter FUN_004DEFE8 are not applied); the hit is the sphere's centre there.
+            // FUN_0045EF30's level probe: a 0.1 m sphere swept from → to through the object lists 0x0B (FUN_004E03B8: list
+            // i is bit i, so 0 static, 1 active and 3 the state-3 records, not 2 the inactive): here the fixed bodies and
+            // the awake ones (GU-118: inactive read as asleep; the type mask 0x100 and the hit filter FUN_004DEFE8 not
+            // applied); the hit is the sphere's centre there.
             let physics = self.world.as_ref().map(|w| &w.physics);
             let ray = |from: Vec3, to: Vec3| -> Option<Vec3> {
                 let motion = to - from;
                 let ball = rapier3d::parry::shape::Ball::new(0.1);
                 let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: true, ..Default::default() };
-                let (_, hit) = physics?.cast_shape(&rapier3d::prelude::Pose::from_translation(from), motion, &ball, options, rapier3d::prelude::QueryFilter::exclude_dynamic())?;
+                let ph = physics?;
+                let awake = |_: rapier3d::prelude::ColliderHandle, c: &rapier3d::prelude::Collider| c.parent().and_then(|b| ph.bodies.get(b)).is_none_or(|b| !b.is_sleeping());
+                let filter = rapier3d::prelude::QueryFilter { predicate: Some(&awake), ..Default::default() };
+                let (_, hit) = ph.cast_shape(&rapier3d::prelude::Pose::from_translation(from), motion, &ball, options, filter)?;
                 Some(from + motion * hit.time_of_impact)
             };
-            // FUN_0045F0A0, the world ray query (vt+0x60, type mask 0x100, list mask 1; GU-118: the masks not applied).
+            // FUN_0045F0A0, the world ray query (vt+0x60, list mask 1: the static list only; GU-118: the type mask 0x100
+            // not applied).
             let ground = |from: Vec3, to: Vec3| -> Option<Vec3> {
                 let d = to - from;
                 let len = d.length();
