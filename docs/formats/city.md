@@ -298,7 +298,11 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   3) when not loaded and marked used when it is, and a request that fails also falls back to the thumbnail (or no
   texture). Mode 0 only falls back, never requests. The +0x228 table (FUN_002BA660 relocates its four arrays) holds
   per texture 0x80 bytes of 4-bit texels (16 × 16) and a 0x40-byte CLUT (16 colours), which FUN_002BA1F0 uploads once
-  per frame (stamped with the frame counter DAT_700005C0) through GIF packets.
+  per frame (stamped with the frame counter DAT_700005C0) through GIF packets. Layout (decoded 2026-12-13): root +0x228 → { +0x00 u16 count, u16
+  count (838 / 838 in Atlanta midnight), +0x04 → texels (0x80 bytes each: 16 rows of 16 4-bit indices, low nibble
+  first), +0x08 → CLUTs (0x40 bytes each: 16 RGBA colours, alpha 0..128), +0x0C → per-entry frame stamps, +0x10 →
+  per-entry u16 upload addresses }. A texture's index (+0x88 bits 21..31) is 1-based (FUN_002BA1F0 subtracts 1; 0 =
+  none); Atlanta's 3,061 texture objects use 822 distinct indices (18 none).
 - Tokyo (added in Remix) was packed by a later tool build: every type tag is 0x488 higher (city root 0x007A05C0,
   textures 0x007A27A8 as in the vehicle packs). `CityTags.Delta` derives the offset from the root tag.
 ### Fog (FUN_00257D78 → FUN_002AE4F8)
