@@ -1778,8 +1778,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       build (vehicle-setup.md, car-definition.md), so the class comes from the rider stream's fixup: FUN_003B2248,
       on the first load, runs FUN_003B2AD0(block + 0x20, context { block + 0x20, delta = that − block +0, size +0x0C })
       with DAT_0070E570 pointing at the context, then sets block +0 = block + 0x20 and +0x18 = FUN_003B2B98 (the
-      release); afterwards FUN_002A61A0(owner, block + 0x20, +0x28 (− 0x10 unless +0x24), 0). Next: FUN_003B2AD0's
-      tag dispatch. Open: the skinned mesh layout
+      release); afterwards FUN_002A61A0(owner, block + 0x20, +0x28 (− 0x10 unless +0x24), 0). FUN_003B2AD0 → FUN_003B2B18: the base
+      fixup FUN_002A6760, then vtable 0x62E4C0 for the object at block + 0x20, its +0x78 relocated and fixed by
+      FUN_0046CB28 and its +0x80 by FUN_003B2BF0. Next: those two and the class 0x62E4C0's draw. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
