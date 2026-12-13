@@ -1841,7 +1841,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       ≤ 0.5 ∧ f22 > 0.5 → 6 (3.0)]; [B(0x74) > 0 ∧ |f23| ≤ 0.5 ∧ f22 < 0.5 → 5 (5.0)]; then V > 0.25 → 14 (2.0); f20 >
       20 ∧ B(0x70) > 0 ∧ B(0x74) = 0 → 3 (2.0); f20 ≤ 5 → 1 (2.0); s1 & 0x20 → 8 if f24 > 0.1 else 9 (4.0). The value
       in brackets goes to rider +0x1A8 at 0x2E745C, and these cases set +0x1A0 = 2.5 (cases 0 / 1: 5.0 at 0x2E7188).
-      Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly).
+      Case 3 (0x2E66B8): if s1 & 1: the same 15 / 16 tests, then [B(0x74) > 0 ∧ |f23| ≤ 0.5 ∧ f22 < 0.5 → 5 (5.0)],
+      [B(0x70) > 0 ∧ |f23| ≤ 0.5 ∧ f22 > 0.5 → 6 (3.0)], [B(0x70) > 0 ∧ |f23| ≤ 0.5 ∧ f22 < −0.5 ∧ f20 > 20 → 4 (3.0)];
+      then V > 0.25 → 14 (2.0); B(0x70) = 0 ∧ B(0x74) > 0 → 2 (0); f20 ≤ 15 → 2 (2.0).
+      Case 4 (0x2E6968; exit sets +0x1A0 = 2.0): rider +0x50 < 0.5 → no change; (s1 & 0x21) = 0x20 → 8 if f24 > 0.1
+      else 9 (4.0); s1 & 1: the 15 / 16 tests (2.0); V > 0.25 → 14 (2.0); unless s1 & 1 ∧ V ≤ 0.25 ∧ f22 ≤ −0.5 ∧ f20 >
+      20, → 3 (2.0).
+      Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly; check reused registers by hand).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
       first 17 clips in stored order (0 steer_stop, 1 slow, 2 med, 3 fast, 4 duck, 5 brake, 6 wheelie, 7 burnout,
