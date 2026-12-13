@@ -3309,8 +3309,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       speed (6 / −4 mph/s, 100 mph cap), stops at held vertices, braking −v² / 2g with the 3 m margin, edge advance;
       the signal cycle (FUN_005073F8) holds the stop vertices; the car pose (2026-12-07, traffic.md "Car pose": the
       wheel phase +0x14C, the steer index +0x150 from the drive steps, the body lean and the wheel spin / steer
-      within 75 m of view depth; the lane change's step takes the trailing heading too). lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open: signals' reaction
-      details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
+      within 75 m of view depth; the lane change's step takes the trailing heading too). lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open (2026-12-13): traffic
+      against traffic, FUN_002297B8 from the braking step (traffic.md "Traffic against traffic": the pair bound test
+      FUN_004DC6F0 / FUN_004DD178 and the hand-over of the touching pair to the physics world; not ported, the engine's
+      traffic cars never become physical from each other), and the update levels; FUN_002251B0 (the obstacle test) is
+      ported in `obstacle_brake`, and GU-38 is closed)
       (2026-12-07: the races' controlled ambients (16,660 scripted traffic cars: parked, wrecked with hazards, on fire,
       or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; their
       placement, triggers, slot state machine FUN_00230330 / FUN_00230610, path drive and hand-over to the road traffic
