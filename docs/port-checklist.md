@@ -1826,8 +1826,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
       (traced 2026-12-13: city.md "City root", every field City_Fixup touches with its fixup and role; +0x1C is the
       city's PVS, +0x20 its switch, +0x24 the 150 m draw radius without it; open: the zone record's +0x00 pointer,
-      the roles of the 21 texture references +0x1D4..+0x224 (2026-12-13: their contents per city and their sharing
-      through 0x7A20E0 bindings recorded in city.md; the binding owners' shader kinds are next), and +0x22C / +0x230 /
+      the roles of the 21 texture references +0x1D4..+0x224 (2026-12-13: resolved for 1..21 in city.md, the city's
+      shared textures (detail grains, the `hdr_object` colour strip, shared bases) and `none`; open: entry 0, a
+      skyline-over-glow image no binding references, whose run-time reader is not found), and +0x22C / +0x230 /
       +0x234, for which no reader was found (the manager's own vtable methods scanned too; identical in all 36
       variants, +0x234 a zero byte and packer padding))
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
