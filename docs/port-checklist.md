@@ -1773,8 +1773,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       slot's last 0x1100 bytes; the first VIF code is at +0x54D4 (`STCYCL 1,1`, `UNPACK V3-8` ×40 at VU 0x9A), the
       region between being the packed vertex data. Caution: walked as a plain VIF chain it misaligns at once (the
       words after that unpack are not 8-bit triplets), and +0x5460.. are 0x20-byte rows opening with 0.5 and small
-      words (0x00000005, 0x00300005, …), so the codes are likely embedded in per-batch records; find the reader (the
-      model class's draw, vtable 0x7AA728 at runtime) before decoding. Open: the skinned mesh layout
+      words (0x00000005, 0x00300005, …), so the codes are likely embedded in per-batch records; find the reader before
+      decoding. 0x7AA728 / 0x7AA718 / 0x7AA6C8 have no code references: they are pack type tags shifted by the packer
+      build (vehicle-setup.md, car-definition.md), so the class comes from the rider stream's fixup after
+      FUN_003B2248 (the tag set it matches against). Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
