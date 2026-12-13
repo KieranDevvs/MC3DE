@@ -1012,10 +1012,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         (0, 1, 0), (sin a, 0, cos a) (FUN_0041C790 cos, FUN_0041C8B0 sin), so the turned facing is (fx cos a + fz sin a,
         fy, −fx sin a + fz cos a), with a = −k · π/8 when fz · lx − fx · lz ≥ 0 (l the lateral vector FUN_00469198
         returned for the blocker), else +k · π/8. The static records: FUN_00468D60's list is FUN_00460988's fifth
-        argument, from FUN_00464A48's a3 = (s0 +0x44) at 0x4650CC / 0x4650E4, where s0 + 4 is the active list (root
-        +0x98, so s0 = root +0x94 and the list pointer is root +0xD8). In the file root +0xD8 holds the tag 0x7A01F0
-        followed by 0x6800160 / 0x6800200, i.e. an embedded object there, not a plain pointer: open (its fixup and
-        what fills the 20 × 8-byte records at runtime); then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        argument, from FUN_00464A48's a3 = (s0 +0x44) at 0x4650CC / 0x4650E4 inside FUN_00465060, whose s0 is root
+        +0x98 (the call at 0x45E8D0 passes root +0x98), so the list is → root +0xDC (file 0x1E0 in every pack): 20
+        records {→ object, f32 distance} stored empty (0, 100000.0), a nearest-objects table filled at runtime,
+        apparently by FUN_00464E78 (called first in FUN_00465060 when its gate DAT_006194AD / DAT_006194A8 allows).
+        Open: FUN_00464E78 (what objects it collects, the box +0x08..+0x1C and position +0x34 layout); then the port. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
