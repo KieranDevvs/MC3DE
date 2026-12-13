@@ -1977,8 +1977,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       channel counts are 105 except e.g. eldiablo_r's impact_legflail (102). Posing: PackClip.Pose (FUN_00458C88 / FUN_00240040, anim.md); the one 102-channel
       clip (eldiablo_r impact_legflail) is sampled only over its own channels (FUN_004591D0 loops to the clip's count)
       while the pose reads 105, so toe_r keeps the previous clip's values (PackClip.SampleInto). Setup exports the 70 riders (`mc3de setup` step `riders` →
-      out/engine/riders/rider_NN.glb). The engine has no skinned path yet (no JOINTS_0 / skin handling in mc3-render or
-      the glTF loader, checked 2026-12-13), and the rider draw needs a bike to sit on, so it waits on the two-wheel
+      out/engine/riders/rider_NN.glb). The engine's skinned path (2026-12-13): `mc3_assets::skin` reads a glb's skin
+      (joints, offsets, inverse binds, JOINTS_0 / WEIGHTS_0), poses it from channels as FUN_00458C88's fast path
+      (`PackClip.Pose`: root position + FUN_00240040 Euler per bone) and skins on the CPU; `Renderer::update_vertices`
+      rewrites a primitive's vertices (test: the San Diego mped01's rest channels give back the bind pose, a walk frame
+      stands upright). Nothing draws a character with it yet; the rider draw needs a bike to sit on, so it waits on the two-wheel
       vehicles. Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
       `skinned_fresnel`), the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
@@ -1991,7 +1994,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians. The bodies are decoded (`PedModel`: the riders' skinned
       MSCAL 8 packets in 0x116 containers, 12 meshes per city = 4 bodies × 3 LODs). Bodies named by pointer (mped01, mped02, fped01, fped02 × 3 LODs, `ReadBodies`). Textures read (8 per body, `ReadTextures`). The 16 looks per body are material sets (face `a` × clothing `b`, `PedBody.Looks`; look → set
       GU-116), the skeleton is read (`PedBody.Bones`, 22 bones), and `mc3de peds` (also in setup) exports every body ×
-      LOD as skinned glTF in look 0 (out/engine/peds/<city>_<body>_lodN.glb). Open: the pack's other sub-objects, and drawing them (no skinned path in the engine yet))
+      LOD as skinned glTF in look 0 (out/engine/peds/<city>_<body>_lodN.glb). Open: the pack's other sub-objects, and drawing them (the engine's skinned path exists, F-19; spawning and walking them is X-11))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).
@@ -2211,7 +2214,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the starter is rider slot 62 of `rider.ppf` (its name is in that slot only; `customriders.txt` lists the 70
       slots' riders in order, counts 3 + 6 + 9 × 3 + 5 × 4 + 14 × 1, the 14 `<CTY>starter..` last), so its model,
       34-bone skeleton and pose are `RiderModel` / `PackClip.Pose` and it exports as `rider_62.glb`; to do: draw it
-      once the engine has a skinned path, F-19); the camera's clip planes and FOV scale, GU-43)
+      with the engine's skinned path (F-19), after tracing the actor's placement (FUN_00314060 / FUN_00314560)); the camera's clip planes and FOV scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [x] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`

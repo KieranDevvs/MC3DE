@@ -28,6 +28,7 @@ pub mod reset;
 pub mod rubberbanding;
 pub mod roadgraph;
 pub mod sidewalk;
+pub mod skin;
 pub mod traffic;
 pub mod train;
 pub mod tune;
@@ -637,7 +638,8 @@ fn material(m: gltf::Material) -> Result<Material> {
         } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "card") {
             let s: Vec<f32> = mc3["uvScroll"].as_array().context("uvScroll")?.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             uv_scroll = [*s.first().context("uvScroll")?, *s.get(1).context("uvScroll")?];
-        } else if let Some(mc3) = v.get("mc3") {
+        } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3.get("layerTexture").is_some()) {
+            // (Other `mc3` extras, e.g. the skinned characters' `shader` / `texture` names, add no layer.)
             let texture = mc3["layerTexture"].as_u64().context("layerTexture")? as usize;
             let floats = |key: &str| -> Vec<f32> {
                 mc3[key].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default()

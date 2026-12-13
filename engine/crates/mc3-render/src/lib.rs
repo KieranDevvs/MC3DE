@@ -108,8 +108,8 @@ struct GpuPrimitive {
     indices: wgpu::Buffer,
     index_count: u32,
     material: usize,
-    /// Model-space bounding box (min, max) of the vertices.
-    bounds: (Vec3, Vec3),
+    /// Model-space bounding box (min, max) of the vertices (updated by [`Renderer::update_vertices`]).
+    bounds: std::cell::Cell<(Vec3, Vec3)>,
 }
 
 /// Draw call: one primitive for a run of instances (instances of a mesh are contiguous in the instance buffer).
@@ -120,6 +120,14 @@ struct Batch {
     /// World bounding box of the batch's instances (min, max), for frustum culling (R-06); updated by
     /// `set_instances`.
     bounds: std::cell::Cell<(Vec3, Vec3)>,
+}
+
+/// The model-space box (min, max) of `vertices` (min > max when empty).
+fn vertex_bounds(vertices: &[mc3_assets::Vertex]) -> (Vec3, Vec3) {
+    vertices.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), v| {
+        let q = Vec3::from(v.position);
+        (lo.min(q), hi.max(q))
+    })
 }
 
 /// The world box around `local` placed by each of `transforms` (min > max when empty).
@@ -196,6 +204,8 @@ struct GpuModel {
     /// The scene's textures (indexed like `Scene::textures`), for [`Renderer::update_texture`].
     textures: Vec<wgpu::Texture>,
     primitives: Vec<GpuPrimitive>,
+    /// Per scene mesh: its range in `primitives`.
+    mesh_primitives: Vec<std::ops::Range<usize>>,
     instance_buffer: wgpu::Buffer,
     /// Buffer slot -> scene instance index (instances are sorted by mesh for batching).
     order: Vec<usize>,
@@ -214,7 +224,7 @@ impl GpuModel {
     fn update_bounds(&self, transforms: &[Mat4]) {
         for b in &self.batches {
             let slots = &self.order[b.instances.start as usize..b.instances.end as usize];
-            let mut bounds = world_bounds(self.primitives[b.primitive].bounds, slots.iter().map(|&i| &transforms[i]));
+            let mut bounds = world_bounds(self.primitives[b.primitive].bounds.get(), slots.iter().map(|&i| &transforms[i]));
             if self.dent.is_some() {
                 // The carpaint morph moves a vertex by at most 127.5 / 255 per axis (dent table ≤ 1 / 255).
                 bounds = (bounds.0 - Vec3::splat(0.5), bounds.1 + Vec3::splat(0.5));
@@ -903,7 +913,8 @@ impl Renderer {
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: None,
                         contents: bytemuck::cast_slice(&vertices),
-                        usage: wgpu::BufferUsages::VERTEX,
+                        // COPY_DST: skinned characters rewrite their vertices each frame (`update_vertices`).
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     }),
                     indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: None,
@@ -912,10 +923,7 @@ impl Renderer {
                     }),
                     index_count: p.indices.len() as u32,
                     material: p.material,
-                    bounds: p.vertices.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), v| {
-                        let q = Vec3::from(v.position);
-                        (lo.min(q), hi.max(q))
-                    }),
+                    bounds: std::cell::Cell::new(vertex_bounds(&p.vertices)),
                 });
             }
             mesh_primitives.push(start..primitives.len());
@@ -932,7 +940,7 @@ impl Renderer {
                 j += 1;
             }
             for primitive in mesh_primitives[mesh].clone() {
-                let bounds = world_bounds(primitives[primitive].bounds, order[i..j].iter().map(|&k| &scene.instances[k].transform));
+                let bounds = world_bounds(primitives[primitive].bounds.get(), order[i..j].iter().map(|&k| &scene.instances[k].transform));
                 // `ambient_body` (Layer::BaseColor) in an opaque node blends by its base colour's alpha (GU-115).
                 let pass = match pass {
                     Pass::Opaque if scene.materials.get(primitives[primitive].material).is_some_and(|m| m.layer == Layer::BaseColor) => Pass::BaseColor,
@@ -956,6 +964,7 @@ impl Renderer {
             _thumb_textures: thumb_textures,
             textures,
             primitives,
+            mesh_primitives,
             instance_buffer,
             order,
             batches,
@@ -991,6 +1000,22 @@ impl Renderer {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
         m.update_bounds(transforms);
+    }
+
+    /// Rewrites the vertices of primitive `primitive` of scene mesh `mesh` (same count as loaded; positions, normals,
+    /// colours, UVs; no morph data), e.g. a skinned character's posed vertices (`mc3_assets::skin`). Call
+    /// `set_instances` afterwards to refresh the culling bounds.
+    pub fn update_vertices(&self, queue: &wgpu::Queue, model: ModelId, mesh: usize, primitive: usize, vertices: &[mc3_assets::Vertex]) {
+        let m = &self.models[model.0];
+        let Some(p) = m.mesh_primitives.get(mesh).and_then(|r| m.primitives.get(r.start + primitive).filter(|_| primitive < r.len())) else {
+            return;
+        };
+        let data: Vec<GpuVertex> =
+            vertices.iter().map(|v| GpuVertex { position: v.position, normal: v.normal, color: v.color, uv0: v.uv0, uv1: v.uv1, dent: [0.0; 4] }).collect();
+        if !data.is_empty() {
+            queue.write_buffer(&p.vertices, 0, bytemuck::cast_slice(&data));
+            p.bounds.set(vertex_bounds(vertices));
+        }
     }
 
     /// Replaces a model's contents with another scene (e.g. switching city variant), keeping its id.
