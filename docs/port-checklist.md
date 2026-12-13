@@ -2705,7 +2705,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       camera, the lookback released, the camFX slots cleared, and the special camera (+0x4C) reset; open: the
       special cameras themselves (FUN_005213A8's views from the 0x50-byte records +0x2A4, the crash / event views),
       which the reset and the lookback test lean on, then the reset's port)
-- [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
+- [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking (the parts are tracked as A-01 backend
+      and 3D sound (done), A-02 / A-03 playback (done), A-04 engine sound (done), A-06 music (done), and A-05 effects,
+      A-07 speech, A-08 mixing / ducking (open))
 - [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
       traced (particles.md); the roadside debris system (`<city>_trash.ait` rails, paper quads: spawn, wind /
       torque update, draw) traced (particles.md) and the rail width / density bytes read (mc3-assets reflector.rs);
