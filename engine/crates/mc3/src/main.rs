@@ -2211,7 +2211,7 @@ impl Game {
                 // Untextured, `lighting dir`: the object rig's sum × mem 42 (the icon colour), GU-94.
                 for m in &mut scene.materials {
                     m.base = None;
-                    m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: true };
+                    m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: true, opaque: false };
                 }
                 game.icon_model = Some((scene, None));
             }
@@ -2233,7 +2233,7 @@ impl Game {
                         // Lit by the HUD's lights through program 18 (hud::arrow_rig), × mem 42 = the default
                         // material FUN_00527960 (1, 1, 1, 1): the `.mod`'s own ambient / diffuse are read and dropped.
                         for m in &mut scene.materials {
-                            m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false };
+                            m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: false, opaque: false };
                         }
                         game.hud_arrow = Some((t, scene, None));
                     }
@@ -2468,6 +2468,8 @@ impl Game {
             // The vinyl: `--vinyl N` in its default colours, else the car's stock `.carcfg` choice.
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path))))).ok();
+            // The body parts its carcfg selects (customisation.md "Body parts").
+            car.select_parts(|k| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32));
             let choice = match args.vinyl {
                 Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
                 None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
@@ -2769,6 +2771,8 @@ impl Game {
                         Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, tune) {
                             Ok(mut c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
+                                // The body parts its carcfg selects (stock without one).
+                                c.select_parts(|k| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32));
                                 // The export sized the tyres for the stock `<vp>.carcfg`; with the default carcfg the
                                 // game draws the default's sizes.
                                 if cfg.is_none() {
@@ -2850,6 +2854,7 @@ impl Game {
                     }
                 };
                 c.zones = car.zones.clone();
+                c.keep_parts(&car);
                 let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
                 let lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
                 if let Some(player_chase) = &game.chase {
@@ -3692,6 +3697,9 @@ impl Game {
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1))?;
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             car.hill_cam = Some(self.hill_cam);
+            if let Some(old) = &self.car {
+                car.keep_parts(old);
+            }
             car.zones = self.car_path.as_deref().and_then(|p| car_zones(self.tune_dir.as_deref(), p));
             if let Some(chase) = &mut self.chase {
                 *chase = match chase.pov.clone() {

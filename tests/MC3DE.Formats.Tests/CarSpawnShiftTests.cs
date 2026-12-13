@@ -40,4 +40,33 @@ public class CarSpawnShiftTests
         BitConverter.GetBytes(0.8f).CopyTo(d, 0x100 + 0x24);
         Assert.Equal([0.4f, 0.2f, 0.8f, 0.4f], CarDefinition.ReadImpactShake(d)!);
     }
+
+    [Fact]
+    public void Parts_read_each_slot_table_by_part_index()
+    {
+        // Model object at root +0x08 (file 0x88 → 0x100); node records model +0xDC → +8 (0x44 bytes, name +0xC); node
+        // count +0x328; front bumpers +0x2AFC, rear-bumper pairs +0x2E94 (customisation.md "Body parts").
+        const uint B = 0x0680_0000;
+        var d = new byte[0x4000];
+        uint Va(int file) => B + (uint)file - 0x80;
+        BitConverter.GetBytes(B).CopyTo(d, 0);
+        int m = 0x100, dc = 0x3400, nodes = 0x3500, names = 0x3900;
+        BitConverter.GetBytes(Va(m)).CopyTo(d, 0x88);
+        BitConverter.GetBytes(Va(dc)).CopyTo(d, m + 0xDC);
+        BitConverter.GetBytes(Va(nodes)).CopyTo(d, dc + 8);
+        BitConverter.GetBytes(8).CopyTo(d, m + 0x328);
+        string[] n = ["", "bumpf_stk", "bumf1_kam", "exst0", "exst1"];
+        for (int k = 1; k < n.Length; k++)
+        {
+            System.Text.Encoding.ASCII.GetBytes(n[k]).CopyTo(d, names + 0x20 * k);
+            BitConverter.GetBytes(Va(names + 0x20 * k)).CopyTo(d, nodes + k * 0x44 + 0xC);
+        }
+        BitConverter.GetBytes(1).CopyTo(d, m + 0x2AFC);
+        BitConverter.GetBytes(-1).CopyTo(d, m + 0x2AFC + 4);
+        BitConverter.GetBytes(2).CopyTo(d, m + 0x2AFC + 8);
+        BitConverter.GetBytes(3).CopyTo(d, m + 0x2E94);
+        BitConverter.GetBytes(4).CopyTo(d, m + 0x2E94 + 4);
+        var parts = CarDefinition.ReadParts(d);
+        Assert.Equal([("FrontBumperIdx", 0, "bumpf_stk"), ("FrontBumperIdx", 2, "bumf1_kam"), ("RearBumperIdx", 0, "exst0"), ("RearBumperIdx", 0, "exst1")], parts);
+    }
 }

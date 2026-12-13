@@ -261,10 +261,14 @@ A car package holds every aftermarket part as its own node in the car model (`vr
 string names a part, so the choice is by index, not by name.
 
 - **Selection.** The car object keeps the selected index per slot from the `.carcfg` part record (FUN_002C6678
-  0x2C6A08..: record +0x20 → +0x1184 `FrontBumperIdx`, then +0x118C, +0x1194, +0x11E0, +0x11F0, +0x11F8, +0x1200,
-  +0x119C, +0x11A0, +0x11A8, +0x11E8, +0x12BC, 8 bytes apart in record order).
-- **Per-slot node tables.** The render object holds, per slot, a list of model node indices, one per part index
-  (24 slots of 4 bytes each): +0x2AFC front bumpers (count +0x3174), +0x2B5C rear bumpers (+0x3178), +0x2BBC
+  0x2C6A08..): +0x20 `FrontBumperIdx` → +0x1184, +0x21 `RearBumperIdx` → +0x118C, +0x22 `SideSkirtIdx` → +0x1194,
+  +0x23 `BodyIdx` → +0x11E0, +0x24 `SpoilerIdx` → +0x11F0, +0x25 `HoodIdx` → +0x11F8, +0x26 `CarbonFiberHood` → byte
+  +0x11FC, +0x27 `BlowerIdx` − 1 → +0x1200, +0x28 `WheelieBarIdx` → +0x11A8, +0x29 `OneShotKitIdx` → +0x11A4, +0x2A
+  `BrushGuardIdx` → +0x119C, +0x2B `FrontGrillIdx` → +0x11A0, +0x2C `TaillightGeomIdx` → +0x12BC, +0x2E
+  `TaillightMaterialIdx` → +0x1210, +0x2F `ExhaustRear` → +0x11E4, +0x30 `UseSideExhaust` → byte +0x11EC, +0x31
+  `ExhaustSide` → +0x11E8.
+- **Per-slot node tables.** They are file data: the render object is the vehicle model object (pack root +0x08 of
+  `vp_<car>.pck`), which holds, per slot, 24 model node indices, one per part index: +0x2AFC front bumpers (count +0x3174), +0x2B5C rear bumpers (+0x3178), +0x2BBC
   (+0x317C), +0x2C1C (+0x3180), +0x2C7C (+0x3184), +0x2CDC (+0x3188), +0x2DD4 (+0x318C), +0x2E34 taillights (+0x3190),
   +0x2E94, +0x2F54 (+0x3198), +0x2FB4 (+0x31A0), +0x2FD4 (+0x31A4), +0x3034 (+0x31A8), +0x3094 (+0x31AC), +0x30F4
   (+0x31B0). Entry −1 or 0: no part at that index. FUN_00302CC0 registers each list's node names (node record 0x44
@@ -273,9 +277,26 @@ string names a part, so the choice is by index, not by name.
   `chrome_taillights`.
 - **The draw mask.** FUN_00302478(render object, out, car) lists every node of the model (count model +0x328)
   except the unselected parts: for part index i (0..23) and each slot, the slot's node at i is hidden unless i is
-  the car's selected index for that slot. The car draws only the listed nodes.
-- **Open:** who fills the per-slot tables (+0x2AFC.., the model load: likely from the node names' slot prefix and
-  number, or from the car definition) and the mapping of the remaining slot offsets to `.carcfg` keys.
+  the car's selected index for that slot. The car draws only the listed nodes. Its slot order and car fields:
+  +0x2AFC front bumper (+0x1184), +0x2B5C rear bumper (+0x118C), +0x2BBC side skirt (+0x1194), +0x2C7C hood
+  (+0x11F8), +0x2C1C spoiler (+0x11F0), +0x2CDC blower (+0x1200), +0x2E34 taillights (+0x12BC), +0x2FD4 brush guard
+  (+0x119C), +0x3034 front grill (+0x11A0), +0x30F4 wheelie bar (+0x11A8), +0x2F54 side exhaust (+0x11E8), and
+  +0x2E94 two entries per rear bumper (its exhaust tags `bumr<n>_ext0/1`, no meshes). Index 0 is the stock part
+  (`*_stk_<car>`). The 350Z: 21 front / rear bumpers, skirts and spoilers, 11 hoods and taillights.
+- **Ported (2026-12-13).** `CarDefinition.ReadParts` reads the tables; the exporter writes every part mesh whose file
+  name (its node path, `vroot_<bone>_<node>_<node>_geo…`) holds a table node as whole `_` words, tagged with each such
+  node's key and index (`extras.mc3.parts`: a part nested in another, e.g. a grill under the stock hood, carries
+  both); the engine hides a part unless the car's `.carcfg` selects every tag (`Car::select_parts`), for the player,
+  the opponents and the split-screen players. Checked with the 350Z's `vp_350z_04_1` / `_7` configs (lip and
+  full-carbon spoilers, rear bumpers, taillights). The rig materials whose blend writes Cs whatever the alpha
+  (`black_matte`, `carbon_fiber`: `ps2blend 0 0 As Cs 0`, alphafunc always) now draw opaque
+  (`extras.mc3.opaque`), which the carbon wing needed.
+- **Open:** the blowers (`BlowerIdx` − 1 over a table with an entry per LOD: index 1..5 lv0, 6..10 lv1, 11..15 lv2 on
+  the Bel Air; the `mscp_*` engine kits), `BodyIdx` (the `vroot_body_*` chopped-top variants, not in the mask),
+  `OneShotKitIdx` (`oneshotkits`), the mudflaps, the pop-up headlights (`hl_rotate`), the louvers, the
+  `normal_hood` / `carbon_hood` and taillight material names (`CarbonFiberHood`, `TaillightMaterialIdx`), and the
+  garage changing parts at runtime. Those files keep the old rule (drawn when stock by name; the export lists them
+  as warnings, 257 files across the 94 cars).
 
 ## Not customisation
 

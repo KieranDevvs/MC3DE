@@ -1638,9 +1638,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the caliper colour vehicle +0x1350 (0x2C72A0: `CaliperColor` ≥ 0 → `calipercolors` [it], 255 → the colour wheel
       (CaliperCustomX, CaliperCustomY, 1, 0) with alpha CaliperCustomA / 100; FUN_002F7A98 writes it into the brake
       shader's caliperR/G/B/A indices that FUN_00302960 found); export `ModelLoader.LoadBrake`, engine
-      `Car::show_brakes` and the caliper material colour; body parts traced 2026-12-13, customisation.md "Body
-      parts": per-slot node tables on the render object and the draw mask FUN_00302478 that hides unselected parts;
-      open: who fills the tables, then export every part node and mask by the carcfg's indices)
+      `Car::show_brakes` and the caliper material colour; body parts ported 2026-12-13, customisation.md "Body parts": the model object's per-slot node tables
+      and the draw mask FUN_00302478, by each car's carcfg (bumpers, skirts, spoilers, hoods, taillights, grills,
+      brush guards, wheelie bars, side exhausts); open: blowers / engine kits, body variants, one-shot kits,
+      mudflaps, pop-up headlights, louvers, the carbon hood and taillight materials, runtime garage changes)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
       novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:

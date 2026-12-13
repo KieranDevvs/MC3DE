@@ -282,6 +282,10 @@ pub struct Car {
     /// Each instance's LOD level (None: every level) and the car's LOD rule (Scene::lod_rule).
     lods: Vec<Option<u8>>,
     lod_rule: Option<[f32; 8]>,
+    /// Each instance's body-part slots (Instance::parts) and whether the car's config leaves it out
+    /// (`select_parts`; customisation.md "Body parts").
+    parts: Vec<Vec<(String, u8)>>,
+    hidden: Vec<bool>,
     spawn: (Vec3, Quat),
     pub steer_angle: f32,
     /// The ported game simulation, and for each of its wheels the visual wheel index.
@@ -660,6 +664,8 @@ impl Car {
                 rest: scene.instances.iter().map(|i| i.transform).collect(),
                 lods: scene.instances.iter().map(|i| i.lod).collect(),
                 lod_rule: scene.lod_rule,
+                parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
+                hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
                 spawn: (position, rotation),
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
@@ -739,6 +745,8 @@ impl Car {
             rest: scene.instances.iter().map(|i| i.transform).collect(),
             lods: scene.instances.iter().map(|i| i.lod).collect(),
             lod_rule: scene.lod_rule,
+            parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
+            hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
             spawn: (position, rotation),
             steer_angle: 0.0,
             sim: None,
@@ -1357,7 +1365,30 @@ impl Car {
     /// World transforms for every instance of the car scene: body parts follow the chassis; wheels also follow
     /// their suspension, steering and spin.
     /// With the chassis at `chassis` (the current pose or one interpolated between physics steps).
-    pub fn instance_transforms_with(&self, _world: &World, chassis: Mat4) -> Vec<Mat4> {
+    /// Picks the body parts the car's `.carcfg` selects (`value(key)`, 0 without one): FUN_00302478 draws a part's node
+    /// only when its index in every slot table on its path is the car's (customisation.md "Body parts").
+    pub fn select_parts(&mut self, value: impl Fn(&str) -> i32) {
+        self.hidden = self.parts.iter().map(|p| hide_part(p, &value)).collect();
+    }
+
+    /// Keeps another car's part choice (the same scene respawned, e.g. in a new city).
+    pub fn keep_parts(&mut self, other: &Car) {
+        if other.hidden.len() == self.hidden.len() {
+            self.hidden = other.hidden.clone();
+        }
+    }
+
+    pub fn instance_transforms_with(&self, world: &World, chassis: Mat4) -> Vec<Mat4> {
+        let mut out = self.instance_transforms_all(world, chassis);
+        for (t, &h) in out.iter_mut().zip(&self.hidden) {
+            if h {
+                *t = Mat4::ZERO;
+            }
+        }
+        out
+    }
+
+    fn instance_transforms_all(&self, _world: &World, chassis: Mat4) -> Vec<Mat4> {
         let mut out: Vec<Mat4> = self.rest.iter().map(|t| chassis * *t).collect();
         if let Some(sim) = &self.sim {
             for (i, w) in sim.wheels.iter().enumerate() {
@@ -2052,6 +2083,12 @@ impl Car {
     }
 }
 
+/// Whether a part with these slots is left out under the `.carcfg` values: the car field of each slot is the key's
+/// value (FUN_002C6678), and the part shows only where every slot's field equals its index (FUN_00302478).
+fn hide_part(parts: &[(String, u8)], value: impl Fn(&str) -> i32) -> bool {
+    parts.iter().any(|(key, index)| value(key) != *index as i32)
+}
+
 /// The car LOD level for a rule (Car::lod_level).
 pub fn lod_level(r: &[f32; 8], chassis: Mat4, view: Mat4, eye: Vec3, slope_x: f32) -> u8 {
     let f = if slope_x < 0.4 { 0.4 / slope_x } else { 1.0 };
@@ -2168,6 +2205,21 @@ mod lod_tests {
 
     /// The 350Z rule: 30 / 50 / 100 / 110 m, centre (0, 0, −0.058), radius 3. Seen end-on (k = 1) at a normal FOV the
     /// car switches at 33, 53 and 103 m of view depth to the centre; side-on (k = 3) the later switches move out.
+    #[test]
+    fn a_part_shows_only_when_every_slot_on_its_path_is_selected() {
+        // FUN_00302478: a node shows only at the car's index for its slot; a grill under the stock hood needs both.
+        let cfg = |k: &str| match k {
+            "HoodIdx" => 0,
+            "FrontGrillIdx" => 2,
+            _ => 0,
+        };
+        assert!(!hide_part(&[], cfg));
+        assert!(!hide_part(&[("HoodIdx".into(), 0)], cfg));
+        assert!(hide_part(&[("HoodIdx".into(), 3)], cfg));
+        assert!(!hide_part(&[("HoodIdx".into(), 0), ("FrontGrillIdx".into(), 2)], cfg));
+        assert!(hide_part(&[("HoodIdx".into(), 0), ("FrontGrillIdx".into(), 1)], cfg));
+    }
+
     #[test]
     fn lod_level_follows_the_traced_rule() {
         let rule = [30.0, 50.0, 100.0, 110.0, 0.0, 0.0, -0.058, 3.0];

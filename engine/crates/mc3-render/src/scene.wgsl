@@ -378,6 +378,10 @@ fn shade(in: VertexOut) -> vec4<f32> {
             rgb = base.rgb * rig_lit(in) * material.tint.rgb;
         }
         alpha = base.a * material.tint.w;
+        // flags bit 7: the blend writes Cs whatever the alpha (`ps2blend 0 0 As Cs 0`): opaque.
+        if ((material.flags & 128u) != 0u) {
+            alpha = 1.0;
+        }
         if ((material.flags & 64u) != 0u) {
             rgb = rig_lit(in) * in.color.rgb;
             alpha = in.color.a;

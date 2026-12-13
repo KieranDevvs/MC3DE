@@ -256,6 +256,55 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The body-part slots of the vehicle model object (pack root +0x08; customisation.md "Body parts") in the order
+    /// the draw mask FUN_00302478 tests them: the table offset, the `.carcfg` key whose car field selects it, and the
+    /// entries per part index (2 for the rear-bumper pairs). Each table holds 24 part indices of node indices (−1 or 0:
+    /// none).
+    /// </summary>
+    public static readonly (int Table, string Key, int PerIndex)[] PartSlots =
+    [
+        (0x2AFC, "FrontBumperIdx", 1), (0x2B5C, "RearBumperIdx", 1), (0x2BBC, "SideSkirtIdx", 1), (0x2C7C, "HoodIdx", 1),
+        (0x2C1C, "SpoilerIdx", 1), (0x2CDC, "BlowerIdx", 1), (0x2E34, "TaillightGeomIdx", 1), (0x2FD4, "BrushGuardIdx", 1),
+        (0x3034, "FrontGrillIdx", 1), (0x30F4, "WheelieBarIdx", 1), (0x2F54, "ExhaustSide", 1), (0x2E94, "RearBumperIdx", 2),
+    ];
+
+    /// <summary>
+    /// Every body part of the car: (`.carcfg` key, part index, node name) for each non-empty entry of the
+    /// <see cref="PartSlots"/> tables (node records model +0xDC → +8, 0x44 bytes, name at +0xC). Empty when the model
+    /// object is missing.
+    /// </summary>
+    public static List<(string Key, int Index, string Node)> ReadParts(byte[] data)
+    {
+        var result = new List<(string, int, string)>();
+        if (data.Length < 0x90) return result;
+        uint baseAddr = U32(data, 0);
+        int Ptr(long at)
+        {
+            if (at < 0 || at + 4 > data.Length) return -1;
+            uint p = U32(data, (int)at);
+            long o = (long)p - baseAddr + 0x80;
+            return p == 0 || o < 0x80 || o >= data.Length ? -1 : (int)o;
+        }
+        int m = Ptr(0x88);
+        if (m < 0 || m + 0x31B4 > data.Length) return result;
+        int dc = Ptr(m + 0xDC), nodes = dc < 0 ? -1 : Ptr(dc + 8);
+        int count = BitConverter.ToInt32(data, m + 0x328);
+        if (nodes < 0) return result;
+        foreach (var (table, key, per) in PartSlots)
+            for (int j = 0; j < 24 * per; j++)
+            {
+                int node = BitConverter.ToInt32(data, m + table + 4 * j);
+                if (node <= 0 || node >= count) continue;
+                int name = Ptr(nodes + node * 0x44 + 0xC);
+                if (name < 0) continue;
+                int end = Array.IndexOf(data, (byte)0, name);
+                if (end < 0) continue;
+                result.Add((key, j / per, System.Text.Encoding.ASCII.GetString(data, name, end - name)));
+            }
+        return result;
+    }
+
+    /// <summary>
     /// The exhaust outlet tables of the vehicle model object (pack root +0x08; particles.md "Car exhaust effect", GU-34),
     /// as FUN_002ED808 reads them: the variant count +0x3194, the side-exhaust flag +0x3198, the side list counts
     /// +0x1710 (16 ints), the side lists +0x2970 (16 × 4 bone indices, −1 empty), the plain pair +0x1590 and the

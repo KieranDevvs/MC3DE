@@ -85,7 +85,9 @@ pub enum Layer {
     /// + the normal's clip xy) + slide, lit by the rig with its ambient raised to amb + (1 − amb) · lift.
     /// `tinted`: the instance colour is mem 42 (the draw's basecolor DAT_70000080 × the neutral instance colour), the
     /// rig's sum times it with its alpha (the racers' world icons, untextured `default.shadert` with `lighting dir`).
-    Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]>, tinted: bool },
+    /// `opaque`: the template's blend writes Cs whatever the alpha (`ps2blend 0 0 As Cs 0`, `extras.mc3.opaque`), so
+    /// the texture and basecolor alpha are unused.
+    Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]>, tinted: bool, opaque: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -187,6 +189,9 @@ pub struct Instance {
     pub name: String,
     /// Cars: the LOD level of the part (`extras.mc3.lod`: 0 high, 1 med, 2 low); None = every level (wheels).
     pub lod: Option<u8>,
+    /// Cars: the body-part slots on the part's node path (`extras.mc3.parts`: `.carcfg` key, part index); drawn only
+    /// when the car's config selects every one (customisation.md "Body parts"). Empty: always drawn.
+    pub parts: Vec<(String, u8)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -475,13 +480,16 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 _ => Pass::Default,
             })
             .unwrap_or_default();
-        let lod = node
-            .extras()
+        let extras = node.extras().as_ref().and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok());
+        let lod = extras.as_ref().and_then(|v| v["mc3"]["lod"].as_u64()).map(|l| l as u8);
+        let parts = extras
             .as_ref()
-            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
-            .and_then(|v| v["mc3"]["lod"].as_u64())
-            .map(|l| l as u8);
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod });
+            .and_then(|v| v["mc3"]["parts"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| Some((p[0].as_str()?.to_owned(), p[1].as_u64()? as u8)))
+            .collect();
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);
@@ -506,7 +514,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             // `morph`: program 10 (`specular2_dc`) runs the carpaint morph stage (vu1.md).
             let t: Vec<f32> = mc3["texgen"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             let texgen = (t.len() == 4).then(|| [t[0], t[1], t[2], t[3]]);
-            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen, tinted: false };
+            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen, tinted: false, opaque: mc3["opaque"].as_bool().unwrap_or(false) };
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "slot") {
             // Only a runtime slot (`slot`), drawn with its preview colour unless the engine binds the car's image.
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {

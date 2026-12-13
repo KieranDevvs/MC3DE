@@ -8,7 +8,7 @@ namespace MC3DE.Formats.Models;
 /// <summary>A mesh part placed in model space, with each material's resolved texture path.</summary>
 /// <param name="Pass">City render pass (GS state) for the part, or null for the default (see <see cref="CityPass"/>).</param>
 /// <param name="Lod">Cars: the LOD level the part belongs to (0 high, 1 med, 2 low); null = drawn at every level (wheels).</param>
-public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null);
+public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null);
 
 /// <summary>
 /// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
@@ -41,6 +41,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Rig-lit material keys drawn by VU program 10 (<c>specular2_dc</c>), which runs the carpaint morph stage
     /// (vu1.md): their vertices deform with the damage zones like the carpaint's.</summary>
     public IReadOnlySet<string> Morph { get; init; } = new HashSet<string>();
+    /// <summary>Rig-lit material keys whose templates' single pass writes Cs whatever the alpha (`ps2blend 0 0 As Cs 0`,
+    /// alphafunc always: `black_matte`, `carbon_fiber`): drawn opaque, the texture and basecolor alpha unused.</summary>
+    public IReadOnlySet<string> Opaque { get; init; } = new HashSet<string>();
     /// <summary>Cars: preview-colour material keys whose template binds only runtime texture slots (`__logo__`,
     /// `__licenseplate__`, `__envmap__`, …: resolved per car by FUN_003B5C50, GU-12), with those slot names in
     /// binding order; exported as `extras.mc3.slot` (the first) so the engine can bind the car's own image.</summary>
@@ -250,6 +253,18 @@ public sealed class ModelLoader
             }
         }
         return _templatePasses[name] = pass;
+    }
+
+    /// <summary>True when `shaderlib/<template>`'s single pass writes Cs whatever the source alpha.</summary>
+    private bool TemplateOpaqueAnyAlpha(string template)
+    {
+        if (!template.EndsWith(".shadert", StringComparison.OrdinalIgnoreCase)) template += ".shadert";
+        if (!_templateStates.TryGetValue(template, out var states))
+        {
+            string path = "shaderlib/" + template;
+            states = _templateStates[template] = Exists(path) ? TemplateStates.Parse(System.Text.Encoding.Latin1.GetString(ReadFile(path))) : null;
+        }
+        return states?.IsOpaque(false) ?? false;
     }
 
     /// <summary>True when `shaderlib/<template>` draws this material opaquely (see <see cref="TemplateStates.IsOpaque"/>).</summary>
@@ -482,11 +497,14 @@ public sealed class ModelLoader
         // 8 × 8 masks `window` / `noalpha` outside `colored_glass` (whose instance colour tints the mask; GU-12).
         // Material key → the first passes of the templates that use it (RigLit).
         var keyPasses = new Dictionary<string, HashSet<(string? Program, string TexCombine, int R, int G, int B, int A)>>(StringComparer.OrdinalIgnoreCase);
+        var keyTemplates = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         string? Note(string? key, MeshMaterial mat)
         {
             if (key is null) return null;
             string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
             if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
+            if (!keyTemplates.TryGetValue(key, out var ts)) keyTemplates[key] = ts = [];
+            ts.Add(template);
             var first = TemplateFirstPass(template);
             // The instance's own `basecolor` (state 8, its template arguments substituted: black_matte's `tint`).
             if (states.TryGetValue(mat.ShaderIndex, out var st) && st.TryGetValue(8, out uint bc))
@@ -595,13 +613,28 @@ public sealed class ModelLoader
                     parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, at, Colours(mesh), Lod: level));
                 }
 
+        // Body parts (customisation.md "Body parts"): every part of the model's slot tables, tagged with its `.carcfg`
+        // key and index; the engine draws the one the car's config selects (FUN_00302478 hides the rest). A part file
+        // is named by its node path (`vroot_<bone>_<node>_<node>_geo…`, `<node>_geo`), so it belongs to the table node
+        // its name holds as whole `_`-separated words. The blowers (`BlowerIdx`, engine kits with a table entry per
+        // LOD) are not drawn yet, as before.
+        var slotParts = CarDefinition.ReadParts(data).Where(p => p.Key != "BlowerIdx").ToList();
         foreach (var e in pkg.Entries.DistinctBy(e => e.Name).Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase)))
         {
             string file = Path.GetFileName(e.Name);
-            if (file.StartsWith("mscp_", StringComparison.OrdinalIgnoreCase)) continue; // engine kits
-            if (!file.Contains("_stk_", StringComparison.OrdinalIgnoreCase) && !file.Contains("stock", StringComparison.OrdinalIgnoreCase)) continue;
+            if (file.StartsWith("mscp_", StringComparison.OrdinalIgnoreCase) || file.StartsWith("vroot_blowers_", StringComparison.OrdinalIgnoreCase)) continue; // engine kits
+            string stem = "_" + file[..^".mesh.pck".Length] + "_";
+            var owners = slotParts.Where(p => stem.Contains($"_{p.Node}_", StringComparison.OrdinalIgnoreCase)).ToList();
+            // Every table node on the file's path (a part nested in another, e.g. a grill under the stock hood, hides
+            // with either: FUN_00302478 drops each unselected node).
+            var slots = owners.Count > 0 ? owners.Select(o => (o.Key, o.Index)).ToList() : null;
+            if (owners.Count == 0)
+            {
+                if (slotParts.Count > 0) warnings.Add($"{file}: no slot node; drawn only if stock by name");
+                if (!file.Contains("_stk_", StringComparison.OrdinalIgnoreCase) && !file.Contains("stock", StringComparison.OrdinalIgnoreCase)) continue;
+            }
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
-            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : 0));
+            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : 0, Slots: slots));
         }
         // Wheels: tyre and rim from the shared tire.ppf/rim.ppf, chosen and sized by the car's stock .carcfg
         // (rim diameter, tyre model/profile/width per axle), placed at each axle and mirrored for the right side.
@@ -732,6 +765,9 @@ public sealed class ModelLoader
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
             Slots = slotKeys,
+            // A blend that writes Cs whatever the alpha (`black_matte`'s `ps2blend 0 0 As Cs 0`: (0 − 0)·As + Cs,
+            // alphafunc always) draws opaque even with basecolor alpha 0 (the 350Z's full-carbon wing).
+            Opaque = keyTemplates.Where(kv => kv.Value.All(TemplateOpaqueAnyAlpha)).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
             Texgen = texgenKeys,
             RigLit = keyPasses
                 .Where(kv => kv.Value.Count == 1 && RigPrograms.Contains(kv.Value.First().Program ?? ""))

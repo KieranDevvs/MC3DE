@@ -779,7 +779,7 @@ impl Renderer {
                     Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
                     // Bit 3: lit by the car rig; bit 5: the base texture through `texgen reflect`.
                     // Bit 6: the instance colour multiplies the rig's sum and gives the alpha (`tinted`).
-                    Layer::Rig { texgen, tinted, .. } => (m.base, 8 | (texgen.is_some() as u32) << 5 | (tinted as u32) << 6),
+                    Layer::Rig { texgen, tinted, opaque, .. } => (m.base, 8 | (texgen.is_some() as u32) << 5 | (tinted as u32) << 6 | (opaque as u32) << 7),
                     _ => (m.base, 0),
                 };
                 // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
