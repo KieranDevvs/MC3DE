@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 313 / 382 items checked (82%)**
+**Progress: 314 / 382 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1006,11 +1006,22 @@ values below are interim placeholders that keep the engine runnable; each must b
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is
         the mean of the scene pixels it covers, and the composite maps the scene's pixel centres onto the PS2 frame's.
       - The GS's bilinear weights (4-bit fractions) and its per-step byte rounding are approximated in float with
-        the result floored to a byte at each step.
+        the result floored to a byte at each step (the sun's chain likewise).
       - Draw order around the glow: the glow lists, sparks, particle fog and the race's vt+0xA8 draw (the pickups)
         are traced to the view draw after 0x511C18 and drawn after it; the tyre particles, traffic glass and body bits
         (drawn through FUN_001F5470 / FUN_001F1A58, whose callers were not followed) are drawn before it with the
         scene loop's renderers.
+      - The sun (since 2026-12-13, glow.md "Sun", `mc3_render::sun`): the immediate renderer's alpha test state its
+        draws inherit is not traced (ATE / ATST / AREF / AFAIL as the draws before 0x511D48 leave them; FUN_001D0878,
+        run by FUN_001D0420 at 0x511D08, turns ATE on without restoring it, with ATST as the last FUN_0052EEC0 left
+        it): the port draws them untested. Its depth tests take the port's depth buffer as the GS's: the sky hat
+        writes no depth there (the main view's FUN_0025C1E8 z-write state is not traced; with the dome's ~100 m
+        depth written, the sun at far − 20 would always fail GEQUAL). The rectangle is the port's view-projection
+        mapped onto (0, 0, 512, 448), and the copy reads PS2 frame pixels as the glow's copy does (the mean of the
+        scene pixels each covers), with rows past 447 (+0x2BC is 512 × 512 to the GS: TH = log2 ⌈448⌉) read as the
+        last row. The far plane is the projection's (the camera's far × the PC draw-distance setting, which moves
+        and so resizes the sun). The road reflection joins the list of the frame it is made in (the game's lands in
+        the next frame's, FUN_00253F48 having drawn and emptied the list in pass 4).
 - [ ] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
       "`light_texgen_dc`" traces them (program 17's texgen, the class draw's lift and colour, the carcfg's
       `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these interim choices:
@@ -3348,7 +3359,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       mcColorFilter is drawn (F-40); the `.gma` ramps are never read by the PS2 executable (no `gma` string).
       Moved: the ambient / directional / skylight parameters to R-13; `Brightness` (+0x134) has no reader on the
       lighting object (FUN_00255068's +0x174 read, from the car-light code at 0x3107AC, is on a glow object; R-15))
-- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (2026-12-13: the
+- [x] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (2026-12-13: the
       frame-buffer glow is ported (`mc3_render::fbglow`, fbglow.wgsl, glow.md "Pass chain"): `hdrparam0` only
       (FUN_001C9120), 128 × 128 work buffers (+0xD8 = 0x80), drawn for one view only (0x511C18 tests the player count)
       after the colour filter and before the particle fog, glow lists, sparks and pickups; the frame alpha it reads
@@ -3357,8 +3368,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       All 8 goldens re-stored for it (every golden is one view; the bloom, and the frame alpha it reads).
       Phase 4's alpha sprite (FUN_00561F18: alpha only, destination alpha test 0xC000) puts the mirrored reflection
       sky's alpha over every frame alpha ≥ 0x80, which removed the walls' blowout; goldens re-stored again for it.
-      Starfield: never drawn (F-25, glow.md "Starfield"). Left: the sun (FUN_0024FFB0, glow.md "Sun": its
-      occlusion test FUN_0024F198 / FUN_0024E230 down-samples the frame alpha, not traced in detail).
+      Starfield: never drawn (F-25, glow.md "Starfield"). The sun (FUN_0024FFB0 at 0x511D48, one view only; glow.md
+      "Sun") is ported (`mc3_render::sun`, sun.wgsl): position from `m_sunElevation` / `m_sunRot` at the far plane − 20,
+      the occlusion quads into the frame alpha, FUN_0024DEC8's copy and `m_numDownSamples` halvings in mcGlow +0xA4,
+      the halo (`m_sunSize1` · f, Cs·Ad + Cd) and the billboard (`m_sunSize2`, additive, depth-tested), drawn after the
+      sparks and before the pickups; its road reflection joins the car lights' list (hidden until R-16). Interims in
+      GU-128 (the inherited alpha test, the sky's depth, the far plane). Goldens: only tokyo_dusk_rainy_fly changed
+      (its halo over the street, within tolerance), re-stored.
       Older leads: the class-2
       `hdr_object` materials write framebuffer alpha (colorwrite rgba) and now draw normal-blended with alpha test
       GREATER 22 (R-08), so low-alpha light quads (e.g. Tokyo's canopy lights) are discarded in the base pass and

@@ -17,6 +17,7 @@ const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub mod envmap;
 pub mod fbglow;
 pub mod lighting;
+pub mod sun;
 pub mod ui;
 
 /// Per-frame parameters: cameras, fog and the clear colour (city variant from its .parfileio / skyhat tune).
@@ -56,11 +57,15 @@ pub struct Frame {
     /// The frame-buffer glow (`fbglow`, R-15) run over this view after its scene: only with one view (the view
     /// draw FUN_005116C0 calls FUN_001CD4B0 only while the session's local player count is 1). None: not drawn.
     pub fb_glow: Option<fbglow::FbGlow>,
+    /// The sun (`sun`, FUN_0024FFB0 at 0x511D48, R-15), drawn after the glow lists and the sparks and before the layers
+    /// marked `set_after_sun`: only with one view (the call is behind the same player-count test as the glow) and
+    /// once `set_sun_texture` gave `fx_hlight_glow`. None: not drawn.
+    pub sun: Option<sun::SunDraw>,
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [[0.0; 16]; DENT_TABLES], overlay_view_proj: None, overlay_rig: None, env_map: None, fb_glow: None, sun: None }
     }
 }
 
@@ -437,6 +442,8 @@ struct DynLayer {
     index_count: u32,
     /// Drawn after the frame-buffer glow (`Renderer::set_after_glow`).
     after_glow: bool,
+    /// Drawn after the sun (`Renderer::set_after_sun`).
+    after_sun: bool,
 }
 
 /// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier, the dent table (slot + 1, 0: no morph; a car
@@ -494,6 +501,9 @@ pub struct Renderer {
     env: EnvTarget,
     reflect: ReflectTarget,
     glow: GlowPipelines,
+    sun: SunPipelines,
+    /// `fx_hlight_glow` as the sun's group 1 (`set_sun_texture`).
+    sun_glow: Option<wgpu::BindGroup>,
 }
 
 /// The frame-buffer glow's passes (`fbglow`, fbglow.wgsl): four into the work textures, the composite into the scene.
@@ -682,6 +692,184 @@ struct GlowTargets {
     groups: [wgpu::BindGroup; 5],
 }
 
+/// The sun's passes (`sun`, sun.wgsl): the occlusion quads, the disc and the billboard in the scene pass, the chain's
+/// sprites into the work texture.
+struct SunPipelines {
+    layout: wgpu::BindGroupLayout,
+    glow_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    clear: wgpu::RenderPipeline,
+    mark: wgpu::RenderPipeline,
+    disc_alpha: wgpu::RenderPipeline,
+    disc: wgpu::RenderPipeline,
+    billboard: wgpu::RenderPipeline,
+    copy: wgpu::RenderPipeline,
+    down: wgpu::RenderPipeline,
+}
+
+impl SunPipelines {
+    fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat, samples: u32) -> SunPipelines {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sun.wgsl"), source: wgpu::ShaderSource::Wgsl(include_str!("sun.wgsl").into()) });
+        let tex = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+            count: None,
+        };
+        let samp = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sun"), entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT), tex(1), samp(2)] });
+        let glow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("sun glow"), entries: &[tex(0), samp(1)] });
+        let scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sun"), bind_group_layouts: &[Some(&layout), Some(&glow_layout)], immediate_size: 0 });
+        let work_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("sun work"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        // In the scene pass: no z write (FUN_0052EE80(0)); ZTST ALWAYS or GEQUAL (the port's LessEqual).
+        let scene = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, write_mask: wgpu::ColorWrites, compare: wgpu::CompareFunction| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&scene_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_sun"), compilation_options: Default::default(), buffers: &[] },
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: color_format, blend, write_mask })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let work = |label: &str, entry: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&work_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_work"), compilation_options: Default::default(), buffers: &[] },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    // FBMSK alpha only (FUN_0052EF40(0, 1) while mcGlow +0x2C0 is clear, its only value).
+                    targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALPHA })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        use wgpu::{BlendComponent, BlendFactor, BlendOperation, BlendState, ColorWrites, CompareFunction};
+        // ALPHA_1 0x58: Cs·Ad + Cd (the frame alpha 1.0 = 0x80); the alpha written is As.
+        let dest_alpha = BlendState { color: BlendComponent { src_factor: BlendFactor::DstAlpha, dst_factor: BlendFactor::One, operation: BlendOperation::Add }, alpha: BlendComponent::REPLACE };
+        // FUN_0052ECB8(2): 0x48, Cs·As + Cd.
+        let additive = BlendState { color: BlendComponent { src_factor: BlendFactor::SrcAlpha, dst_factor: BlendFactor::One, operation: BlendOperation::Add }, alpha: BlendComponent::REPLACE };
+        SunPipelines {
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
+            clear: scene("sun-clear", "fs_sun_clear", None, ColorWrites::ALPHA, CompareFunction::Always),
+            mark: scene("sun-mark", "fs_sun_mark", None, ColorWrites::ALPHA, CompareFunction::LessEqual),
+            disc_alpha: scene("sun-disc-alpha", "fs_sun_disc_alpha", None, ColorWrites::ALPHA, CompareFunction::Always),
+            disc: scene("sun-disc", "fs_sun_disc", Some(dest_alpha), ColorWrites::ALL, CompareFunction::Always),
+            billboard: scene("sun-billboard", "fs_sun_billboard", Some(additive), ColorWrites::ALL, CompareFunction::LessEqual),
+            copy: work("sun-copy", "fs_sun_copy"),
+            down: work("sun-down", "fs_sun_down"),
+            layout,
+            glow_layout,
+        }
+    }
+
+    /// The work texture (+0xA4), its scratch copy (the halvings read the last level from it), the uniform and the groups
+    /// reading the scene, the scratch copy and the work texture.
+    fn targets(&self, device: &wgpu::Device, scene: &wgpu::TextureView, size: (u32, u32)) -> SunTargets {
+        let make = |label: &str, usage: wgpu::TextureUsages| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: sun::WORK_SIZE, height: sun::WORK_SIZE, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+        let work = make("sun +0xA4", wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        let scratch = make("sun +0xA4 copy", wgpu::TextureUsages::COPY_DST);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("sun"), size: std::mem::size_of::<sun::SunUniform>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let work_view = work.create_view(&Default::default());
+        let scratch_view = scratch.create_view(&Default::default());
+        let group = |src: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("sun"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(src) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            })
+        };
+        let groups = [group(scene), group(&scratch_view), group(&work_view)];
+        SunTargets { size, buffer, work, scratch, work_view, groups }
+    }
+
+    /// FUN_0024DEC8 (or the off-screen branch's clear): +0xA4 cleared to alpha 0, the frame copy, then each halving
+    /// from a copy of the texture so far.
+    fn run(&self, encoder: &mut wgpu::CommandEncoder, t: &SunTargets, s: &sun::SunDraw) {
+        for k in 0..s.sprite_count.max(1) {
+            if 0 < k {
+                encoder.copy_texture_to_texture(
+                    t.work.as_image_copy(),
+                    t.scratch.as_image_copy(),
+                    wgpu::Extent3d { width: sun::WORK_SIZE, height: sun::WORK_SIZE, depth_or_array_layers: 1 },
+                );
+            }
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sun chain"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &t.work_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: if k == 0 { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if s.sprite_count == 0 {
+                continue;
+            }
+            let [x0, y0, x1, y1] = s.sprites[k].dest.map(|v| v.clamp(0, sun::WORK_SIZE as i32) as u32);
+            if x1 <= x0 || y1 <= y0 {
+                continue;
+            }
+            pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+            pass.set_pipeline(if k == 0 { &self.copy } else { &self.down });
+            pass.set_bind_group(0, &t.groups[if k == 0 { 0 } else { 1 }], &[]);
+            let k = k as u32;
+            pass.draw(0..3, k..k + 1);
+        }
+    }
+}
+
+/// The sun's work texture for one scene target.
+struct SunTargets {
+    size: (u32, u32),
+    buffer: wgpu::Buffer,
+    work: wgpu::Texture,
+    scratch: wgpu::Texture,
+    work_view: wgpu::TextureView,
+    /// Group 0 with the scene, the scratch copy and the work texture as `src`.
+    groups: [wgpu::BindGroup; 3],
+}
+
 /// The car environment map (`envmap`): its target, the frame uniform and group 0 of its own pass (a white texture in
 /// place of the map), its pipelines and the backdrop's material group.
 struct EnvTarget {
@@ -716,6 +904,7 @@ pub struct Targets {
     size: (u32, u32),
     cloak: CloakTargets,
     glow: GlowTargets,
+    sun: SunTargets,
 }
 
 /// Stealth's cloak (abilities.md): the 256 × 256 render texture the view is copied into, its source and the cloaked
@@ -1179,8 +1368,11 @@ impl Renderer {
             cache: None,
         });
         let glow = GlowPipelines::new(device, color_format, samples);
+        let sun = SunPipelines::new(device, color_format, samples);
         Self {
             glow,
+            sun,
+            sun_glow: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
             reflect,
@@ -1235,7 +1427,7 @@ impl Renderer {
             contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0)),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0, after_glow: false });
+        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false });
         DynLayerId(self.dynamic.len() - 1)
     }
 
@@ -1246,6 +1438,28 @@ impl Renderer {
         if let Some(l) = self.dynamic.get_mut(layer.0) {
             l.after_glow = on;
         }
+    }
+
+    /// Draws a layer after the sun (the view draw's calls after FUN_0024FFB0 at 0x511D48: the race's vt+0xA8 draw, the
+    /// pickups); such a layer is also drawn after the frame-buffer glow.
+    pub fn set_after_sun(&mut self, layer: DynLayerId, on: bool) {
+        if let Some(l) = self.dynamic.get_mut(layer.0) {
+            l.after_sun = on;
+            l.after_glow |= on;
+        }
+    }
+
+    /// The sun's texture (`fx_hlight_glow`, mcGlow +0x128), RGBA8; the sun is drawn only once it is set.
+    pub fn set_sun_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
+        let view = texture(device, queue, width, height, rgba).1;
+        self.sun_glow = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sun glow"),
+            layout: &self.sun.glow_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        }));
     }
 
     /// Replaces this frame's quads of a dynamic layer.
@@ -1763,7 +1977,8 @@ impl Renderer {
         });
         let cloak = CloakTargets { texture, resolve, grab_group, rect, draw_group };
         let glow = self.glow.targets(device, &scene.as_ref().expect("the scene target").0, &self.reflect.view, (width, height));
-        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene, size: (width, height), cloak, glow }
+        let sun = self.sun.targets(device, &scene.as_ref().expect("the scene target").0, (width, height));
+        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene, size: (width, height), cloak, glow, sun }
     }
 
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
@@ -1853,6 +2068,8 @@ impl Renderer {
         let first = view == 0;
         // The frame-buffer glow: one view covering the frame only.
         let glow = frame.fb_glow.filter(|g| single && viewport.is_none() && g.tap_count > 0);
+        // The sun: one view covering the frame (0x511D48 is behind the same player-count test), with its texture.
+        let sun = frame.sun.filter(|_| single && viewport.is_none()).zip(self.sun_glow.as_ref());
         let (color, resolve_target) = match &targets.msaa {
             Some(m) => (m, Some(scene_out)),
             None => (scene_out, None),
@@ -2088,7 +2305,9 @@ impl Renderer {
                 }
             }
         };
-        let final_store = if resolve_target.is_some() && overlay.is_none() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+        let end_store = if resolve_target.is_some() && overlay.is_none() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
+        // With the sun the pass ends before its chain reads the frame and a last pass resumes it.
+        let final_store = if sun.is_some() { wgpu::StoreOp::Store } else { end_store };
         // With the glow the scene pass ends before it and a second pass resumes the multisampled buffer.
         let scene_store = if glow.is_some() { wgpu::StoreOp::Store } else { final_store };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2214,8 +2433,9 @@ impl Renderer {
             }
             draw_steps(&mut pass, &steps[split..], &mut drawn);
         }
-        let draw_layers = |pass: &mut wgpu::RenderPass<'_>, after: bool| {
-            for layer in self.dynamic.iter().filter(|l| l.after_glow == after) {
+        // Stage 0: before the frame-buffer glow; 1: after it, before the sun; 2: after the sun.
+        let draw_layers = |pass: &mut wgpu::RenderPass<'_>, stage: u8| {
+            for layer in self.dynamic.iter().filter(|l| (l.after_glow as u8 + l.after_sun as u8) == stage) {
                 let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { continue };
                 if layer.index_count == 0 {
                     continue;
@@ -2242,7 +2462,7 @@ impl Renderer {
                 }
             }
         };
-        draw_layers(&mut pass, false);
+        draw_layers(&mut pass, 0);
         // The colour filter is render layer 12, inside the scene loop (city.md "mccolorfilter").
         if frame.color_filter[3] > 0.0 {
             pass.set_pipeline(&p.color_filter);
@@ -2274,7 +2494,47 @@ impl Renderer {
             pass.draw(0..3, 0..1);
             pass.set_bind_group(0, &self.camera_group, &[]);
         }
-        draw_layers(&mut pass, true);
+        draw_layers(&mut pass, 1);
+        if let Some((s, glow_group)) = &sun {
+            // FUN_0024E230's occlusion quads into the frame alpha, then the pass ends so FUN_0024DEC8's chain can read
+            // the frame, and a last pass draws the disc and the billboard (sun.rs).
+            queue.write_buffer(&targets.sun.buffer, 0, bytemuck::bytes_of(&sun::SunUniform::new(s, frame.view_proj, targets.sun.size)));
+            pass.set_bind_group(0, &targets.sun.groups[2], &[]);
+            pass.set_bind_group(1, *glow_group, &[]);
+            pass.set_pipeline(&self.sun.clear);
+            pass.draw(0..6, 0..1);
+            pass.set_pipeline(&self.sun.mark);
+            pass.draw(0..6, 0..1);
+            drop(pass);
+            self.sun.run(&mut encoder, &targets.sun, s);
+            pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene (after the sun's chain)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: end_store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &targets.sun.groups[2], &[]);
+            pass.set_bind_group(1, *glow_group, &[]);
+            pass.set_pipeline(&self.sun.disc_alpha);
+            pass.draw(0..6, 1..2);
+            pass.set_pipeline(&self.sun.disc);
+            pass.draw(0..6, 1..2);
+            pass.set_pipeline(&self.sun.billboard);
+            pass.draw(0..6, 2..3);
+            pass.set_bind_group(0, &self.camera_group, &[]);
+        }
+        draw_layers(&mut pass, 2);
         draw_steps(&mut pass, &post_steps, &mut drawn);
         let total = drawn;
         drop(pass);

@@ -700,6 +700,8 @@ struct Environment {
     lamps: Option<glow::LampTune>,
     /// The frame-buffer glow (`hdr/<stem>_hdrparam0.mcfbglowparams`, R-15).
     fb_glow: Option<mc3_render::fbglow::FbGlow>,
+    /// The sun's fields of the variant's `.mcglow` (FUN_0024FFB0, R-15).
+    sun: Option<mc3_render::sun::Params>,
 }
 
 /// FUN_0024D778 / FUN_00250870: the variant's `<stem>.mcglow` gives `sm_currentFoggyVal` / `sm_currentBrightVal`; the
@@ -804,6 +806,7 @@ impl Environment {
             glow: glow_condition(&dir, stem),
             road: (par.f32("m_roadShiniess", 0.0), par.f32("m_reflectionWidthMod", 0.0), par.f32("m_reflectionHeightMod", 0.0)),
             lamps: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().map(|t| glow::LampTune::from_tune(&t)),
+            sun: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().and_then(|t| glow::sun_params(&t)),
             fb_glow: Tune::load(dir.join("hdr").join(format!("{stem}_hdrparam0.mcfbglowparams")))
                 .ok()
                 .and_then(|t| glow::fb_glow_params(&t))
@@ -7433,6 +7436,14 @@ impl Game {
             for l in after {
                 renderer.set_after_glow(l, true);
             }
+            // The sun (FUN_0024FFB0, 0x511D48) comes between the sparks and the pickups; its texture is the glow
+            // manager's `fx_hlight_glow` (+0x128).
+            for l in self.pickup_layers.iter().flatten() {
+                renderer.set_after_sun(*l, true);
+            }
+            if let Some((w, h, rgba)) = self.glow_textures.first() {
+                renderer.set_sun_texture(device, queue, *w, *h, rgba);
+            }
             self.layers_dirty = false;
         }
         // FUN_001F2A90: one strip per paper, UVs of its tile in the 8 × 8 sheet, colour in the PS2 scale.
@@ -7853,7 +7864,12 @@ impl Game {
             let inv = view.inverse();
             let eye = inv.w_axis.truncate();
             let road = self.env.map_or((0.0, 0.0, 0.0), |e| e.road);
-            let sprites = l.reflections(car.pose(world), ground_y, eye, inv.z_axis.y, road);
+            let mut sprites = l.reflections(car.pose(world), ground_y, eye, inv.z_axis.y, road);
+            // The sun's record joins the same list (FUN_0024FFB0 → FUN_00251AA8 flag 0x10).
+            if let Some(p) = self.env.as_ref().and_then(|e| e.sun.as_ref()).filter(|p| p.drawn()) {
+                let far = mc3_render::sun::far_plane(proj);
+                sprites.push(glow::sun_reflection(mc3_render::sun::position(p, eye, far), eye, inv.z_axis.y, glam::Vec4::from(p.color2), road));
+            }
             let mut tris = Vec::new();
             exhaust::billboards(&sprites, inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
@@ -8123,6 +8139,12 @@ impl Game {
             frame.color_filter = env.color_filter;
             // Drawn by the renderer only for a single view (FUN_001CD4B0 runs while the session has one local player).
             frame.fb_glow = env.fb_glow;
+            // FUN_0024FFB0 at 0x511D48 (the renderer draws it for a single view): the camera's x / y rows and its far
+            // plane (+0x140).
+            if let Some(p) = &env.sun {
+                let inv = view.inverse();
+                frame.sun = mc3_render::sun::SunDraw::new(p, proj * view, eye, inv.x_axis.truncate(), inv.y_axis.truncate(), mc3_render::sun::far_plane(proj));
+            }
             // Pass 8 rebuilds the car environment map for every view of a city or the garage (FUN_0024A80C with the
             // manager DAT_00615B40 +0x1D0, built with the city at 0x257990).
             let subject = match (&self.world, &self.car) {

@@ -313,8 +313,67 @@ pub fn fb_glow_params(t: &Tune) -> Option<mc3_render::fbglow::Params> {
     })
 }
 
+/// The sun's fields of `tune/effects/<variant>.mcglow` (glow.md "Sun"); every shipped file sets them all, and one that
+/// lacks any draws no sun.
+pub fn sun_params(t: &Tune) -> Option<mc3_render::sun::Params> {
+    let f = |k: &str| t.get(k).and_then(|v| v.first()).and_then(|s| s.parse::<f32>().ok());
+    let v4 = |k: &str| -> Option<[f32; 4]> {
+        let v: Vec<f32> = t.get(k)?.iter().filter_map(|s| s.parse().ok()).collect();
+        Some([*v.first()?, *v.get(1)?, *v.get(2)?, *v.get(3)?])
+    };
+    Some(mc3_render::sun::Params {
+        color1: v4("m_sunColor1")?,
+        color2: v4("m_sunColor2")?,
+        size1: f("m_sunSize1")?,
+        size2: f("m_sunSize2")?,
+        elevation: f("m_sunElevation")?,
+        rot: f("m_sunRot")?,
+        num_down_samples: f("m_numDownSamples")? as i32,
+        dist_mod: f("sm_distMod")?,
+    })
+}
+
+/// The sun's road reflection: FUN_0024FFB0's glow record (FUN_00250770, then colour 3 = `m_sunColor2`, the identity
+/// axes, the position at the sun, +0x80 / +0x84 = 160 / 400, +0x88 = the camera's y − 2, intensity +0x9C = 1,
+/// +0xA0 = 1, +0xA4..+0xA6 = 0, flags +0xA7 = 0x10) through FUN_00251AA8(mcGlow, record, 0x80, 1), whose flag-0x10 path
+/// only adds an entry to the reflection list drawn by FUN_00253F48 (as `CarLights::reflections`: w = 160 ·
+/// `m_reflectionWidthMod`, s = lerp(400 · `m_reflectionHeightMod`, w, |z row y|), centred s below +0x88, turned −π/2;
+/// alpha = colour 3's without +0xA4's intensity). `road`: (`m_roadShiniess`, width mod, height mod), the first unused.
+/// The list is drawn and emptied in pass 4 (FUN_00253F48 zeroes +0x64), before 0x511D48, so the game draws this
+/// entry with the next frame's list.
+pub fn sun_reflection(sun: Vec3, eye: Vec3, eye_z_y: f32, color2: Vec4, road: (f32, f32, f32)) -> crate::particles::Sprite {
+    let y = eye.y - 2.0;
+    let w = 160.0 * road.1;
+    let h = 400.0 * road.2;
+    let s = h + (w - h) * eye_z_y.abs();
+    crate::particles::Sprite { position: Vec3::new(sun.x, y - s, sun.z), tile: 0, radius: glam::Vec2::new(s, w), angle: -std::f32::consts::FRAC_PI_2, color: color2 }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sun_params_read_the_mcglow() {
+        let t = Tune::parse("type: a\nmcGlow {\n  sm_distMod 0.399997 \n  m_sunColor1 0.160143\t0.148425\t0.144531\t0.058581 \n  m_sunColor2 1.000000\t1.000000\t1.000000\t0.468750 \n  m_sunSize1 52.000000 \n  m_sunSize2 110.000000 \n  m_sunElevation 0.308975 \n  m_sunRot 5.558937 \n  m_numDownSamples 4 \n}\n");
+        let p = sun_params(&t).unwrap();
+        assert_eq!(p.color1, [0.160143, 0.148425, 0.144531, 0.058581]);
+        assert_eq!((p.size1, p.size2, p.num_down_samples), (52.0, 110.0, 4));
+        assert_eq!((p.elevation, p.rot, p.dist_mod), (0.308975, 5.558937, 0.399997));
+        assert!(p.drawn());
+        let missing = Tune::parse("type: a\nmcGlow {\n  m_sunSize1 52.000000 \n}\n");
+        assert!(sun_params(&missing).is_none());
+    }
+
+    #[test]
+    fn sun_reflection_hangs_below_the_camera() {
+        // Width mod 3.6, height mod 0.48: w = 576, h = 192; looking level (z row y 0): s = h.
+        let s = sun_reflection(Vec3::new(500.0, 150.0, -200.0), Vec3::new(0.0, 3.0, 0.0), 0.0, Vec4::new(1.0, 1.0, 1.0, 0.46875), (0.6, 3.6, 0.48));
+        assert_eq!(s.radius, glam::Vec2::new(192.0, 576.0));
+        assert_eq!(s.position, Vec3::new(500.0, 1.0 - 192.0, -200.0));
+        assert_eq!(s.angle, -std::f32::consts::FRAC_PI_2);
+        // Looking straight down: s = w.
+        assert_eq!(sun_reflection(Vec3::ZERO, Vec3::ZERO, -1.0, Vec4::ONE, (0.6, 3.6, 0.48)).radius.x, 576.0);
+    }
+
     #[test]
     fn fb_glow_params_read_the_chain_fields() {
         let t = Tune::parse("type: a\nmcFbGlowParams {\n  m_minLevels 0.227495\t0.228441\t0.227496\t0.000000 \n  m_addSmooth 1 \n  m_blurRadius 19 \n  m_numGaussians 2 \n  radius_scale0 0.309993 \n  amp0 0.269992 \n  radius_scale1 4.500000 \n  amp1 0.530000 \n  m_baseAtten 1.000000 \n  m_horizAlpha 0.134992 \n  m_vertAlpha 0.200000 \n  m_useFbAlpha 1 \n}\n");

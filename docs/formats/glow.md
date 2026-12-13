@@ -1,7 +1,7 @@
 # Frame-buffer glow (`tune/hdr/*.mcfbglowparams`)
 
 Status: **chain traced and ported** (below; `mc3_render::fbglow`, fbglow.wgsl, 2026-12-13), with the frame-alpha
-interims of GU-128. The sun (FUN_0024FFB0) is traced in outline ("Sun" below) and not drawn yet.
+interims of GU-128. The sun (FUN_0024FFB0, "Sun" below) is traced and ported (`mc3_render::sun`, sun.wgsl, 2026-12-13).
 
 ## File
 
@@ -163,20 +163,80 @@ pass ends, `fs_glow_phase4` applies the rule (`fbglow::phase4_alpha`, bilinear w
 v = y · 256 / 448) into a scene-sized texture and `fs_glow_alpha` writes it back (alpha only); the additive slot's
 pipelines write no frame alpha. Interims: GU-128.
 
-## Sun (FUN_0024FFB0, traced in outline 2026-12-13; not drawn)
+## Sun (FUN_0024FFB0, traced 2026-12-13; ported as `mc3_render::sun`)
 
-The view draw calls FUN_0024FFB0(mcGlow) at 0x511D48, after the frame-buffer glow and the glow lists. It draws only
-when |`m_sunColor1`.rgb| > 0.05 and `m_sunColor1`.a > 0.05 (most variants; the midnight cloudy / rainy files and
-several others are 0): the direction (1, 0, 0) is turned by `m_sunElevation` (FUN_00244F90) and `m_sunRot`
-(FUN_00244F20) and placed at the camera position + direction × (camera +0x140 − 20). FUN_0024F198(`m_sunSize1`, 5,
-…, `m_sunColor1`, `fx_hlight_glow`, `m_numDownSamples`) then measures the sun's visibility: FUN_0024E230 draws an
-untextured quad around the sun into the frame alpha and reduces that region by down-sampling into a small texture
-(mcGlow +0x2BC / +0xA4), which the next quad reads (the sun disc of `m_sunSize1` × the distance factor, colour
-0x807F7F7F) before `m_sunColor1` is added through the frame alpha (`ALPHA_1` 0x58, Cs·Ad + Cd). Then the second
-billboard: `m_sunSize2` along the camera's right / up rows, `fx_hlight_glow`, colour `m_sunColor2` (bytes halved,
-alpha (a · 255 + 1) >> 1), additive (FUN_0052ECB8(2)), and a glow record (FUN_00250770; colour 0 = `m_sunColor2`,
-sizes 160 / 400, flags 0x10) queued through FUN_00251AA8. The occlusion reduction (FUN_0024E230's passes and
-mcGlow +0x2C0's extra copy) is not traced in detail, so the sun is not drawn (R-15).
+The view draw calls FUN_0024FFB0(mcGlow) at 0x511D48 only while the session's local player count (DAT_00619B10
++0x50) is 1 (the test at 0x511D14), after the frame-buffer glow, the particle fog, the glow lists, the sparks and
+FUN_001D0420 (0x511D08), and before the race's vt+0xA8 draw (0x511D68, the pickups). It draws only when
+|`m_sunColor1`.rgb| > 0.05 and `m_sunColor1`.a > 0.05: 30 of the 54 files, every dawn and dusk variant of the four
+cities plus Atlanta and Detroit midnight clear (the moon); not the other midnight ones (Detroit midnight rainy's alpha
+is 0.047) nor the `pal` / `test2` files but their dawn / dusk clear. It sets fog off
+(FUN_0052EE00(0)), ZTST GEQUAL (FUN_0052EC98(2)), z write off (FUN_0052EE80(0)), additive blend and the identity
+world matrix 0x6BBB70.
+
+**Position.** (1, 0, 0) turned by `m_sunElevation` about z (FUN_00244F90: x' = x c − y s, y' = x s + y c) and by
+`m_sunRot` about y (FUN_00244F20: x' = x c + z s, z' = z c − x s), i.e. (cos e cos r, sin e, −cos e sin r), times the
+render camera's far plane (DAT_0070E50C +0x140) − 20, plus the camera position (scratchpad 0x70000640).
+FUN_0024F198(`m_sunSize1`, 5.0, mcGlow, {mcGlow +0xB0..+0xD0 (the camera's rows, FUN_00255C08), the position},
+`m_sunColor1`, `fx_hlight_glow` (+0x128), `m_numDownSamples`) runs only with mcGlow +0x120 set (1 from the constructor,
+0x24D1F0) and takes the distance factor f = clamp(|sun − mcGlow +0xD4 (the eye)| · `sm_distMod` (+0x2B8) · 0.05,
+1, 10⁶).
+
+**Occlusion (FUN_0024E230(5 f, 5 f, mcGlow, the block, &result, `m_numDownSamples`)).** It ORs 0x60000 into the +0x8C
+flags of mcGlow +0x2BC and +0xA4 (FUN_0052C758 → FUN_0052BDD0: TEX1 0x120, bilinear; both keep CLAMP), sets ZTST
+ALWAYS, z write off and, with mcGlow +0x2C0 clear (its only value: the constructor's store at 0x24D4AC is the one
+writer), FBMSK alpha only (FUN_0052EF40(0, 1)). With the white 8 × 8 texture DAT_006F4864 it draws a quad of
+half-size 5 f along the camera's x / y rows (scratchpad 0x70000610 / 0x70000620) with vertex colour 0 (As = 0), then
+under ZTST GEQUAL the same quad along the block's rows (the same camera rows) with 0x807F7F7F (As = 0x80): the frame
+alpha over the quad is 0x80 where the sun lies in front of the scene and 0 elsewhere. ZTST back to ALWAYS, it
+projects the corners centre − x − y and centre + x + y through 0x700006D0 (the view-projection; FUN_0052E4E0 rebuilds
+it when DAT_70000758 is set) to x = (ndc.x / 2 + ½) · W + X, y = (1 − (ndc.y / 2 + ½)) · H + Y with the camera's
+viewport +0x16C..+0x178 (unsigned). If either corner lies outside [X, X + W] × [Y, Y + H], +0xA4 is bound as the
+target, cleared (FUN_0052A6B8(0, 0, 0, 256, 256, 0xFF): RGBA 0x000000FF, so alpha 0) and the result is {+0xA4, 0, 0,
+2, 2}. Otherwise FUN_0024DEC8(mcGlow, (int) x₀, (int) y₀, (int) x₁, (int) y₁, &result, n) (cvt.w.s truncates; corner
+0 is bottom-left, so y₀ > y₁):
+- copies 0x700006D0 to mcGlow +0xE0..+0x11C, switches to the 2D camera (FUN_00527B48(DAT_0070E508)), binds +0xA4 as
+  the target and clears it the same way;
+- one sprite (FUN_0052AFB0, colour 0x80FFFFFF halved: alpha × 0x80 >> 7, kept) from +0x2BC's texels (x₀ + 1, y₀ + 1)
+  .. (x₁ − 1, y₁ − 1) into (5, 5)..(69, 69), so the copy is flipped vertically. +0x2BC is FUN_0052C008(frame width,
+  frame height, 0x0C000004, 0) (0x24D688): flag 0x04000000 gives it the frame's buffer width and 0x08000000 makes
+  FUN_0052C200 set its TBP to the current draw buffer (FUN_00528C10(1)), so it is the frame being drawn (PSMCT32);
+- binds +0xA4 (FUN_0052C008(256, 256, 0x80000004, 0), 0x24D6A4) as the texture and halves the last level while the
+  count is below n and the next size is at least 2, each after a TEXFLUSH (FUN_0024DE38): from (5, 74) down, 5 texels
+  apart, a new column 69 texels right when the next would pass the texture's height (+0x8A); n = 4 in every shipped
+  file, so 64 → 32 (5, 74), 16 (5, 111), 8 (5, 132), 4 (5, 145);
+- restores the target and camera, ZTST ALWAYS, and returns {+0xA4, x + 1, y + 1, s − 1, s − 1} for the last level at
+  (x, y) of size s: (6, 146, 3, 3).
+
+A GS sprite samples at its pixels' integer positions, so a halving reads texels (2k − 1, 2k) of the level and the
+first column and row of each level mix in the cleared border; the result rectangle reaches one texel past the 4 × 4
+level (alpha 0) on its far sides.
+
+**Disc (FUN_0024F198, after FUN_0024E230).** FBMSK alpha only, the result texture, ZTST ALWAYS, z write off, blend 0;
+a strip of half-size `m_sunSize1` · f along the camera rows with colour 0x807F7F7F and UVs (x, y) / size at −x−y,
+(x, y + h) at −x+y, (x + w, y) at +x−y, (x + w, y + h) at +x+y: the frame alpha over the disc becomes the visibility.
+Then FBMSK RGBA, `fx_hlight_glow`, `ALPHA_1` 0x58 (Cs·Ad + Cd, FUN_0052F238(0x42, 0x58)), the same strip with UVs
+0..1 and the colour `m_sunColor1` packed as ((r | g << 8 | b << 16) & 0xFEFEFE) >> 1 | ((a + 1) >> 1) << 24 (bytes
+(int)(c · 255) & 0xFF): a halo `m_sunSize1` · f wide over everything, scaled by the visibility, still ZTST ALWAYS.
+(With +0x2C0 set it would also draw the result texture over the frame, FUN_0052AFB0(0, 0, 512, 448, 0, 0, 256, 256).)
+
+**Billboard.** Blend 0, ZTST GEQUAL, `fx_hlight_glow`, then FUN_0052ECB8(2, 0x80) (Cs·As + Cd): a strip of half-size
+`m_sunSize2` (no distance factor) along the camera rows, UVs 0..1, colour `m_sunColor2` packed the same way.
+
+**Road reflection.** A glow record (FUN_00250770): colour 3 (+0x30) = `m_sunColor2`, axes identity, position the sun,
++0x80 / +0x84 = 160 / 400, +0x88 = the camera's y − 2, +0x9C = 1, +0xA0 = 1, +0xA4..+0xA6 = 0, flags +0xA7 = 0x10,
+queued by FUN_00251AA8(mcGlow, record, 0x80, 1): only the reflection list's entry (as FUN_00255CD8's, "Car light flares"
+below: w = 160 · `m_reflectionWidthMod`, s = lerp(400 · `m_reflectionHeightMod`, w, |mcGlow +0xCC|), centred s below
++0x88). The list is drawn and emptied by FUN_00253F48 in pass 4 (it zeroes +0x64 at 0x254110), before 0x511D48, so
+the game draws the sun's entry with the next frame's list.
+
+**Port** (`mc3_render::sun`, sun.wgsl, `glow::sun_params`, `glow::sun_reflection`): `SunDraw::new` builds the three
+quads, the projected rectangle (viewport (0, 0, 512, 448), the port's view-projection) and the chain's sprites; the
+renderer draws the two occlusion quads (alpha only) after the after-glow layers, ends the scene pass, runs the chain
+into a 256 × 256 texture (the copy reads the frame alpha as PS2 pixels, each halving reads a copy of the texture so
+far, bilinear, bytes), resumes with the disc's alpha and colour and the billboard, then the layers marked
+`set_after_sun` (the pickups) and the pickup model. The reflection joins the car lights' list (`reflection_layer`).
+Interims: GU-128.
 
 ## Starfield (`.mcstarfield`)
 
