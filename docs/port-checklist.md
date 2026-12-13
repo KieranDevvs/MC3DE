@@ -1787,8 +1787,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       unsigned `V4-8` ×n to base + 0x80, `V3-8` ×n to base + 2, `ITOP base`, `MSCAL 8` } with n ≤ 42 (some packets
       fill a stream with `STROW` + `STMOD 2` instead). Read from the data only (VU program 8 not disassembled yet):
       base + 0x56 = position xyz in 2⁻¹⁴ units with w = the first bone's matrix address (bone × 4: 72, 76, …);
-      base + 0x2C = UV in 1/4096 units; base + 0x80 = two weights summing to 128 with z = the second bone's matrix
-      address; base + 2 = the normal × 127. Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
+      base + 0x2C = UV in 1/4096 units (z / w 0 except on some `STROW`-filled packets); base + 0x80 = { w1, w2, bone 2
+      × 4, bone 3 × 4 } with the third weight the remainder of 128 (w = 0 when that is ≈ 0); base + 2 = the normal ×
+      127. Checked on rider slot 0: 7 batches, 56 packets, 2,014 vertices, all within the bounding sphere (farthest
+      0.9377 against r 0.936, so no offset is applied to positions), y from −1.088 to 0.778, bone addresses ≤ 132
+      (34 bones). Open here: the triangle topology (strip order and restarts are not in any stream read so far; VU
+      program 8's code decides). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
