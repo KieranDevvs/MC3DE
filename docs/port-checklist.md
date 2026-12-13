@@ -1791,8 +1791,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       × 4, bone 3 × 4 } with the third weight the remainder of 128 (w = 0 when that is ≈ 0); base + 2 = the normal ×
       127. Checked on rider slot 0: 7 batches, 56 packets, 2,014 vertices, all within the bounding sphere (farthest
       0.9377 against r 0.936, so no offset is applied to positions), y from −1.088 to 0.778, bone addresses ≤ 132
-      (34 bones). Open here: the triangle topology (strip order and restarts are not in any stream read so far; VU
-      program 8's code decides). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
+      (34 bones). Topology: triangle strips with the ADC bit in bit 0 of the normal's
+      x (as the car packs, PckMesh.cs; vu1.md programs 13 / 15 read the same +2 / +44 / +86 / +128 layout); every
+      packet opens with two ADC vertices, giving 1,790 triangles (edges median 0.05, max 0.28) that render as a
+      standing figure in bind pose (checked 2026-12-13 with a software raster of slot 0). The first `rider_skin`
+      pass names no `ps2microcode` (the base renderer); the second is `skinned_fresnel` (program 9). Earlier notes reading the skeleton as the model and a VIF code at +0x54D4 were wrong. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
