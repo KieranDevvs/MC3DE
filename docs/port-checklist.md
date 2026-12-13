@@ -927,8 +927,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x22B590..0x22B770). The loop per view: the clear (0x22B640), the camera's plane rows (+0x790, the 0x555 / 0xAAA
       flags as reflectors.md; s0 = 0 with any "+" flag, 1 all inside, else 2 / 3 by 0x800), FUN_00229C00(manager,
       car) compared with sp+0x118 (below it the byte is set at once), then with s0 ≠ 0 the occluder test
-      FUN_0039E8E0(2.0, DAT_00617A74, sp+0x54) (occlusion.md), its result deciding the byte; next: settle the
-      branch senses (the s0 = 0 path also reaches the store at 0x22B73C) and FUN_00229C00, then mirror it.
+      FUN_0039E8E0(2.0, DAT_00617A74, sp+0x54) (occlusion.md), its result deciding the byte. Settled: the byte means culled (1). Culled when the draw distance
+      FUN_00229C00(car, view) is under sp+0x118, or outside the frustum (s0 = 0), or occluded (FUN_0039E8E0 ≠ 0);
+      the rig runs when some active view has the byte 0 (sltiu / movz at 0x22B7A0..). FUN_00229C00 = DAT_006B7BC4
+      (run-time, BSS) when car +0xB4 is 0 or FUN_00230268 is set, else pool `DrawDistance` (+0x1F8) + DAT_006B7BC4
+      + byte car +0xBB + view. Next: sp+0x118 (a lane of a vector store, likely the view depth) and DAT_006B7BC4's
+      writer, then mirror the cull with a per-car rig.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
