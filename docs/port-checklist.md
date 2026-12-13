@@ -1899,7 +1899,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (FUN_00458198, none in the packs); data = { u16 channels, u8 tracks, → u8 map[channels] (0xFF constant),
       → f32 base[], → f32 scale[], → u16 frames × tracks }, value = base + scale · data[frame · tracks + map]; all 504
       clips decode, every track used by exactly one channel, values finite (|v| < 8.5, root translation largest);
-      channel counts are 105 except e.g. eldiablo_r's impact_legflail (102). Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
+      channel counts are 105 except e.g. eldiablo_r's impact_legflail (102). Posing: PackClip.Pose (FUN_00458C88 / FUN_00240040, anim.md); the 102-channel
+      clips (e.g. eldiablo_r impact_legflail) fall short of the fast path's 105 and are still to explain. Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:

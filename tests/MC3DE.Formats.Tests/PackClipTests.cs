@@ -1,5 +1,7 @@
 using MC3DE.Formats.Animation;
+using System.Numerics;
 using MC3DE.Formats.Archives;
+using MC3DE.Formats.Models;
 
 namespace MC3DE.Formats.Tests;
 
@@ -45,6 +47,19 @@ public class PackClipTests
         var f30 = sit.Sample(30);
         Assert.Equal([0f, 0.983f, 0.249f, -0.7728f], f30.Take(4).Select(v => MathF.Round(v, 4)));
 
+        // Posed on rider slot 0's skeleton, steer_med is the crouched riding pose (forward is −z): knees bent ahead
+        // of the hips, hands ahead of the head.
+        var rider = RiderModel.Read(new PpfPack(assets.Read(assets.Entries.First(e => e.Name == "resources/vehicle/rider.ppf"))).Slot(0),
+            RiderModel.ModelBlocks(assets.Read(assets.Entries.First(e => e.Name == "resources/vehicle/decal.pck")))[0]);
+        var bones = rider.Bones.Select(b => (b.Parent, b.Offset)).ToList();
+        var pose = PackClip.Pose(ducati[2].Sample(3), bones);
+        Vector3 At(string name) => pose[rider.Bones.First(b => b.Name == name).Index].Translation;
+        AssertNear(new(0.1575f, 0.9973f, 0.336f), At("root"));
+        AssertNear(new(0.1179f, 1.2831f, -0.151f), At("head"));
+        AssertNear(new(-0.1783f, 0.8801f, 0.1031f), At("knee_l"));
+        AssertNear(new(0.267f, 0.8797f, -0.3657f), At("wrist_r"));
+        Assert.Equal(Matrix4x4.Identity, PackClip.EulerMatrix(Vector3.Zero));
+
         foreach (var clip in packs.SelectMany(p => p.Clips))
         {
             // Every track is used by exactly one channel, and all channels are root translation + 3 rotations per bone.
@@ -54,4 +69,7 @@ public class PackClipTests
                 Assert.All(clip.Sample(f), v => Assert.True(float.IsFinite(v) && MathF.Abs(v) < 10));
         }
     }
+
+    static void AssertNear(Vector3 expected, Vector3 actual) =>
+        Assert.True(Vector3.Distance(expected, actual) < 1e-3f, $"{expected} vs {actual}");
 }

@@ -44,6 +44,22 @@ Root motion (FUN_00456E60): channels 0–2 are the root position; when the heade
 (+0x0C / +0x14) is at least 0.01 the x / z motion is extracted per frame into a delta table (anim +0x20) instead of
 moving the root.
 
+## Compiled clips in packs (tag 0x7AE048; `MC3DE.Formats.Animation.PackClip`)
+
+The bike packs (`vp_<bike>_g.pck`, 12 of them) carry the rider's 42 clips as sampled objects; pointers are stored
+addresses (file = stored − word 0 + 0x80). Clip: +0x04 u16 frames, +0x06 u16 channels, +0x08 u16 flags (bit 12: a
+curve clip, evaluated per channel by FUN_00458198; none ship), +0x18 → sampled data, +0x24 → name. Sampled data
+(FUN_004591D0, via FUN_00457BE0): u16 channels, u8 tracks, → u8 map[channels] (0xFF = constant), → f32 base[],
+→ f32 scale[], → u16 data[frames][tracks]; value = base + scale · data[frame · tracks + map]. The pack root (file
+0x80) +0x4C → the clip table (tag 0x7A1CD8): 17 request clips then 41 state clips (F-19, port-checklist).
+
+Posing (FUN_00458C88, fast path when the skeleton has 3 translation channels and 3 rotations on every bone): bone
+i's Euler angles are channels 3 + 3i.., the root's position channels 0..2 (bone instances are 0x40 bytes: 3 × 3
+rotation, translation +0x24, Euler +0x30). FUN_00240040 builds the rotation from cos / sin (FUN_0041C688, VU0) as
+rows (cy·cz, cy·sz, −sy), (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·cy), (cx·sy·cz + sx·sz, cx·sy·sz − sx·cz, cx·cy),
+for row vectors; model = local · parent. Checked visually: `steer_med` on the rider skeleton is the crouched riding
+pose (forward −z). Otherwise each bone reads its present translation then rotation channels in flag order.
+
 ## `.sanim` (21 files, `cutscene/*/cscamera.sanim`)
 
 The cutscene script's `CAMERA` command (0x3125D0 → FUN_00312B88, extension `sanim`) streams the camera through

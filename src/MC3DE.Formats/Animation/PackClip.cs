@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Text;
 
 namespace MC3DE.Formats.Animation;
@@ -95,6 +96,42 @@ public sealed record PackClip(string Name, int Offset, int Frames, int Channels,
         for (int c = 0; c < Channels; c++)
             values[c] = Map[c] == 0xFF ? Base[c] : Base[c] + Scale[c] * Data[frame * Tracks + Map[c]];
         return values;
+    }
+
+    /// <summary>
+    /// Bone matrices (model space, row vectors as System.Numerics) for one frame's channels on a skeleton whose every
+    /// bone has three rotations (the fast path of FUN_00458C88): channels 0..2 are the root position, then each bone's
+    /// Euler angles in skeleton order. A bone's local rotation is <see cref="EulerMatrix"/> (FUN_00240040), its
+    /// translation the bone offset (the root's: channels 0..2), and model = local · parent.
+    /// </summary>
+    public static Matrix4x4[] Pose(float[] channels, IReadOnlyList<(int Parent, Vector3 Offset)> bones)
+    {
+        if (channels.Length < 3 + 3 * bones.Count)
+            throw new ArgumentException($"{channels.Length} channels for {bones.Count} bones");
+        var model = new Matrix4x4[bones.Count];
+        for (int i = 0; i < bones.Count; i++)
+        {
+            var local = EulerMatrix(new Vector3(channels[3 + 3 * i], channels[4 + 3 * i], channels[5 + 3 * i]));
+            local.Translation = i == 0 ? new Vector3(channels[0], channels[1], channels[2]) : bones[i].Offset;
+            int parent = bones[i].Parent;
+            model[i] = parent < 0 ? local : local * model[parent];
+        }
+        return model;
+    }
+
+    /// <summary>
+    /// The rotation FUN_00240040 builds from Euler angles (cosines and sines from FUN_0041C688), rows:
+    /// (cy·cz, cy·sz, −sy), (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·cy), (cx·sy·cz + sx·sz, cx·sy·sz − sx·cz, cx·cy).
+    /// </summary>
+    public static Matrix4x4 EulerMatrix(Vector3 e)
+    {
+        float cx = MathF.Cos(e.X), cy = MathF.Cos(e.Y), cz = MathF.Cos(e.Z);
+        float sx = MathF.Sin(e.X), sy = MathF.Sin(e.Y), sz = MathF.Sin(e.Z);
+        return new Matrix4x4(
+            cy * cz, cy * sz, -sy, 0,
+            sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, 0,
+            cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy, 0,
+            0, 0, 0, 1);
     }
 
     // A tag match whose data and name pointers lie in the file (the word also occurs as plain data).
