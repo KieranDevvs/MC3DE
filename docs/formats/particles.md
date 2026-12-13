@@ -234,6 +234,10 @@ glass on a normal-blend layer.
 
 ## Water (car effect +0x95; traced 2026-12-13, not ported)
 
+Not ported: the splashes and the spray emit through the `rainParticle` params (FUN_001F0C08: the ptx params base
+FUN_001EF7F0 with the getter vtable 0x624378, whose +0x28..+0x38 and +0x44..+0x50 slots differ from 0x6243D0's;
+not traced), and the wakes are ribbons (FUN_001DA1E8; not traced).
+
 The effect's water parts run only with +0x95 set (FUN_002ECDE8's fourth argument: the car setup FUN_002F6BF8's
 seventh, t2 → s0, passed at 0x2F6DBC). The AI racer set-up (0x41683C) passes 0; the player set-up (0x50C140) passes 1
 when FUN_004B7248() equals the player's index (+0x5D) or the game is offline (FUN_004B7218() = 0): so every local

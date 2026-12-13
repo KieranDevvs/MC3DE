@@ -3629,7 +3629,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the player set-up's (offline local players); the wheel surface particles are built for every racer and reset by
       the lost hookman's owner re-apply (FUN_002C2FF0 0x2C3108, `OpponentCar::wheel_fx`).
       Left: the effect's water and wet-road parts (FUN_002EE8B8 the wakes, FUN_002EF7C0 the wheel splashes,
-      FUN_002EEED0 the spray, particles.md "Water").
+      FUN_002EEED0 the spray, particles.md "Water"), for the local players' cars. Their logic is traced; what they
+      drive is not: the `rainParticle` params class (FUN_001F0C08, its own getter vtable 0x624378 in place of
+      0x6243D0, with the 128-pair table FUN_002EE800 fills at +0x160), which the splashes and the spray emit through,
+      and the wake ribbons (FUN_001DA1E8, 0x1F0 bytes, vt +0x0C / +0x10). The `mistParticle` / `shallowWaterParticle`
+      / `deepWaterParticle` emitters are plain ptx emitters (`particles::Emitter`).
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")
