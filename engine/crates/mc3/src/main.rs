@@ -4943,11 +4943,12 @@ impl Game {
                 let hit = physics?.cast_ray(&rapier3d::prelude::Ray::new(from, d / len), len, true, rapier3d::prelude::QueryFilter::exclude_dynamic())?;
                 Some(from + d / len * hit.1)
             };
-            // A slot's clip record: the lateral flag (+10) and the length (+4; GU-118: the root's x / z travel).
+            // A slot's clip record: the lateral flag (+10) and the clip's +4 length, the root's 3-D travel first → last
+            // frame (0 for an untransformed clip; matches every packed clip's value).
             let clip = |group: usize, slot: usize| -> (bool, f32) {
                 let Some(c) = assets.and_then(|a| a.clip(group, slot)) else { return (false, 0.0) };
                 let travel = match (c.frames.first(), c.frames.last()) {
-                    (Some(a), Some(b)) if c.transformed && 3 <= a.len() && 3 <= b.len() => Vec3::new(b[0] - a[0], 0.0, b[2] - a[2]).length(),
+                    (Some(a), Some(b)) if c.transformed && 3 <= a.len() && 3 <= b.len() => Vec3::new(b[0] - a[0], b[1] - a[1], b[2] - a[2]).length(),
                     _ => 0.0,
                 };
                 (c.lateral, travel)

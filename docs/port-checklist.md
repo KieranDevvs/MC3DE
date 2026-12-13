@@ -1089,8 +1089,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         of +0x38..+0x5C instead), then port it. Interims of the port: the
         speech line (event 0x24) is not played; the threat's +0x38 / +0x39 / +0x3B are false and a local opponent's steer
         is 0; the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); the probes (FUN_0045EF30's swept
-        0.1 m sphere, mask 0x100, list 0x0B; FUN_0045F0A0's ground probe) are rays against the static physics world; a
-        clip record's +4 length is the root's x / z travel; (resolved: FUN_0045FED0 probes the escape, then only when clear its
+        0.1 m sphere, mask 0x100, list 0x0B; FUN_0045F0A0's ground probe) are rays against the static physics world; (resolved:
+        the clip object's +4 float, read by FUN_0045FED0, is the root's 3-D travel first → last frame, 0 for untransformed
+        clips: atlanta's packed values 1.785 / 2.949 / 3.458 / 4.271 / 0.753 / 0.415 … equal the ANI1 roots'); (resolved: FUN_0045FED0 probes the escape, then only when clear its
         reverse, and FUN_00460118 runs on a hit of either, at that hit; the clip slots are loaded at the packs' slot
         indices, `peds::SLOT_INDEX`, not the `.cal` row order); the kind 3 +0x191 case and
         the kind 4 timed-out flag (+0x21) are not handled; +0x154 bit 1 clears at state 4 → 5; the avoidance detours do
