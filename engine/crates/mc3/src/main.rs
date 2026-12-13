@@ -670,7 +670,7 @@ struct PedAssets {
     /// Per type, per look.
     bodies: Vec<Vec<PedBodyAsset>>,
     /// Group 0 `mped01`, 1 `fped01`; per group the slots [walk, idle].
-    clips: [[Option<PedClip>; 2]; 2],
+    clips: Vec<Vec<Option<PedClip>>>,
 }
 
 struct PedBodyAsset {
@@ -684,11 +684,13 @@ struct PedClip {
     frames: Vec<Vec<f32>>,
     looping: bool,
     transformed: bool,
+    /// The `.cal` row's Lateral column (the clip record's +10 byte, FUN_00461260's side-dependent dives).
+    lateral: bool,
 }
 
 impl PedAssets {
     fn clip(&self, group: usize, slot: usize) -> Option<&PedClip> {
-        self.clips.get(group)?.get(match slot { peds::IDLE => 1, _ => 0 })?.as_ref()
+        self.clips.get(group)?.get(slot)?.as_ref()
     }
 }
 
@@ -3813,15 +3815,17 @@ impl Game {
                 anyhow::ensure!(!looks.is_empty(), "no looks exported for {city}_{body} (mc3de peds)");
                 bodies.push(looks);
             }
-            let mut clips: [[Option<PedClip>; 2]; 2] = Default::default();
+            let mut clips: Vec<Vec<Option<PedClip>>> = vec![Vec::new(), Vec::new()];
             for (g, group) in ["mped01", "fped01"].iter().enumerate() {
                 let cal = mc3_assets::overlay::read_to_string(assets.join("tune").join("ped").join(city).join(format!("{group}.cal")))?;
                 let rows: Vec<Vec<&str>> = cal.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|w| w.len() >= 5).collect();
-                for (k, row) in [peds::WALK, peds::IDLE].iter().enumerate() {
-                    let Some(w) = rows.get(*row) else { continue };
-                    let anim = mc3_assets::anim1::parse(&mc3_assets::overlay::read(assets.join("ped").join("anim").join(format!("{}.anim", w[1].to_ascii_lowercase())))?)?;
-                    clips[g][k] = Some(PedClip { frames: anim.frames, transformed: w[2] != "no", looping: w[3] != "no" });
+                // Every row, by its slot index (FUN_00462C30): the walk and idle and the reactions' clips (GU-118).
+                for w in &rows {
+                    let file = assets.join("ped").join("anim").join(format!("{}.anim", w[1].to_ascii_lowercase()));
+                    let clip = mc3_assets::overlay::read(&file).ok().and_then(|b| mc3_assets::anim1::parse(&b).ok());
+                    clips[g].push(clip.map(|anim| PedClip { frames: anim.frames, transformed: w[2] != "no", looping: w[3] != "no", lateral: w[4] == "yes" }));
                 }
+                anyhow::ensure!(clips[g].get(peds::WALK).is_some_and(|c| c.is_some()) && clips[g].get(peds::IDLE).is_some_and(|c| c.is_some()), "{group}: no walk / idle clip");
             }
             Ok((peds::Peds::new(pack, 1 + self.local_chase.len()), PedAssets { bodies, clips }))
         })();
@@ -4916,8 +4920,38 @@ impl Game {
                 let v = c.frames.get(f)?;
                 (3 <= v.len()).then(|| Vec3::new(v[0], v[1], v[2]))
             };
+            // The threat records (FUN_00464040): the players' cars (the car and the local split-screen opponents) by the
+            // instance position, the body velocity, the z row, the speed (+0xB0) and the steer (+0x6C; the local
+            // opponents' steer is GU-118, 0).
+            let mut threats = Vec::new();
+            if let Some(w) = &self.world {
+                let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0.0));
+                for (c, steer) in self.car.iter().map(|c| (c, controls.steer)).chain(locals) {
+                    let b = &w.physics.bodies[c.chassis];
+                    threats.extend(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2));
+                }
+            }
+            // FUN_0045EF30's level probe (radius 0.1, mask 0x100, list 0x0B) as a ray against the static world (GU-118).
+            let physics = self.world.as_ref().map(|w| &w.physics);
+            let ray = |from: Vec3, to: Vec3| -> Option<Vec3> {
+                let d = to - from;
+                let len = d.length();
+                (0.0 < len).then_some(())?;
+                let hit = physics?.cast_ray(&rapier3d::prelude::Ray::new(from, d / len), len, true, rapier3d::prelude::QueryFilter::exclude_dynamic())?;
+                Some(from + d / len * hit.1)
+            };
+            // A slot's clip record: the lateral flag (+10) and the length (+4; GU-118: the root's x / z travel).
+            let clip = |group: usize, slot: usize| -> (bool, f32) {
+                let Some(c) = assets.and_then(|a| a.clip(group, slot)) else { return (false, 0.0) };
+                let travel = match (c.frames.first(), c.frames.last()) {
+                    (Some(a), Some(b)) if c.transformed && 3 <= a.len() && 3 <= b.len() => Vec3::new(b[0] - a[0], 0.0, b[2] - a[2]).length(),
+                    _ => 0.0,
+                };
+                (c.lateral, travel)
+            };
+            let senses = peds::Senses { threats: &threats, ray: &ray, clip: &clip };
             if let Some(p) = &mut self.peds {
-                p.update(dt, &zones, grid, &objects, camera, player, &props, &mut rand, &frames, &root);
+                p.update(dt, &zones, grid, &objects, camera, player, &props, &senses, &mut rand, &frames, &root);
             }
         }
         if let Some(d) = &mut self.debris {
@@ -6218,7 +6252,7 @@ impl Game {
             let mut used: Vec<Vec<usize>> = a.bodies.iter().map(|l| vec![0; l.len()]).collect();
             for ped in p.peds.iter().filter(|q| peds::lod(camera_eye, q.position) <= 2) {
                 let group = p.pack.types.get(ped.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
-                let Some(clip) = a.clips.get(group).and_then(|g| g.get(usize::from(ped.slot == peds::IDLE))).and_then(|c| c.as_ref()) else { continue };
+                let Some(clip) = a.clips.get(group).and_then(|g| g.get(ped.slot)).and_then(|c| c.as_ref()) else { continue };
                 let Some(looks) = a.bodies.get_mut(ped.kind) else { continue };
                 let look = (ped.look as usize).min(looks.len() - 1);
                 let body = &mut looks[look];

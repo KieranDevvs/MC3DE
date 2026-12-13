@@ -28,6 +28,152 @@ pub const STOP_CHANCE: u32 = 15;
 /// FUN_00464E78: the obstacle table's 20 records and its query radius² (DAT_006D9100 = 900, set with the LOD thresholds at 0x461F78: 30 m).
 pub const TABLE_LEN: usize = 20;
 pub const TABLE_D2: f32 = 900.0;
+/// The reaction state object's empty slot (FUN_00461B28 skips it).
+pub const NONE: usize = 0x18;
+/// FUN_004644A0's calm-down range (DAT_00619808 = 8.5 m).
+pub const CALM: f32 = 8.5;
+/// FUN_00467A80's arrival at a reaction's walk target on x / z (DAT_006194C4).
+pub const REACH: f32 = 0.55;
+/// FUN_00461808's reach to a closed edge, squared (DAT_006D9114 = 196, set at 0x461F78).
+pub const EDGE_D2: f32 = 196.0;
+
+/// A threat record (0x3C bytes, FUN_00464040 → FUN_0046A088): one per player car whose speed (+0xB0) is over 0.5.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Threat {
+    /// The car instance's position (+0x0C → +0x24).
+    pub position: Vec3,
+    /// +0x14: the body velocity's x / z unit direction (y 0) and +0x04 its x / z speed.
+    pub dir: Vec3,
+    pub speed: f32,
+    /// +0x08: 1 − min(|dir · the instance's z row|, 1).
+    pub slide: f32,
+    /// +0x00: π/8 (DAT_00619840) clamped to 0.349..π.
+    pub cone: f32,
+    /// +0x10: 1 when the steer (+0x6C) > 0.2 at +0xB0 ≥ 11, 2 when < −0.2, else 0.
+    pub turn: u8,
+    /// +0x3A two-wheeler (FUN_002C31D8), +0x3B (player +0x11C = 0 and +0x118 = 3), +0x38 and +0x39 (GU-118: false).
+    pub two_wheeler: bool,
+    pub start: bool,
+    pub flip: bool,
+    pub stop: bool,
+}
+
+impl Threat {
+    /// FUN_00464040 / FUN_0046A088 for a player car: None at +0xB0 ≤ 0.5.
+    pub fn new(position: Vec3, velocity: Vec3, z_row: Vec3, speed: f32, steer: f32, two_wheeler: bool) -> Option<Threat> {
+        if speed <= 0.5 {
+            return None;
+        }
+        let flat = Vec3::new(velocity.x, 0.0, velocity.z);
+        let dir = flat.normalize_or_zero();
+        let turn = if 11.0 <= speed && 0.2 < steer { 1 } else if 11.0 <= speed && steer < -0.2 { 2 } else { 0 };
+        let cone = std::f32::consts::FRAC_PI_8.clamp(0.349, std::f32::consts::PI);
+        Some(Threat { position, dir, speed: flat.length(), slide: 1.0 - dir.dot(z_row).abs().min(1.0), cone, turn, two_wheeler, start: false, flip: false, stop: false })
+    }
+
+    /// FUN_0046A1A0(threat, ped): the reaction kind (0 run, 1 run, 2 dive, 3 alert, 4 a stopped car), the escape, the
+    /// direction to the car (+0x18) and the side (+0x28); `inside` is FUN_0045F938's ped-in-its-polygon test.
+    pub fn assess(&self, ped: Vec3, inside: bool) -> Option<Stimulus> {
+        let off = Vec3::new(ped.x - self.position.x, 0.0, ped.z - self.position.z);
+        // The widths: w (DAT_00619864 / 68) splits kinds 0 and 1, w2 (DAT_0061986C / 70) the path test.
+        let (w, w2) = if self.two_wheeler { (0.2, 0.5) } else { (0.6, 1.2) };
+        let k = if self.start { 0.0 } else { ((self.speed * 2.2369 - 50.0) / 80.0).clamp(0.0, 1.0) };
+        let (big, r1, r2) = (25.0 + 45.0 * k, 10.0 + 60.0 * k, 7.0 + 5.0 * k);
+        let d = off.length();
+        if big < d {
+            return None;
+        }
+        let side = 0.0 <= off.z * self.dir.x - off.x * self.dir.z;
+        let toward = -off;
+        if self.speed < 0.001 {
+            return (d < 8.0 && inside).then_some(Stimulus { kind: 4, escape: toward, toward, side });
+        }
+        let along = off.dot(self.dir);
+        if along < 0.0 {
+            return None;
+        }
+        let lateral = off - self.dir * along;
+        let lat = lateral.length();
+        let escape = if lat < 0.001 {
+            // FUN_00244950: the direction turned ∓π/2 by the side.
+            let a = if side { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::FRAC_PI_2 };
+            Vec3::new(self.dir.z * a.sin() + self.dir.x * a.cos(), 0.0, self.dir.z * a.cos() - self.dir.x * a.sin())
+        } else {
+            lateral
+        };
+        let (kind, mut escape) = if w2 + (3.5 * w2 - w2) * self.slide <= lat || big <= d {
+            if self.cone <= (along / d).clamp(-1.0, 1.0).acos() || big <= d {
+                return None;
+            }
+            if r2 <= d { (3, toward) } else { (2, escape) }
+        } else if r1 <= d {
+            (3, toward)
+        } else if lat < w + (3.5 * w - w) * self.slide {
+            (0, escape)
+        } else {
+            (1, escape)
+        };
+        // Kind 3 and a +0x39 threat return; a turning one flips the escape (turn 1: side ≠ +0x38, turn 2: side = +0x38).
+        if kind != 3 && !self.stop && ((self.turn == 1 && side != self.flip) || (self.turn == 2 && side == self.flip)) {
+            escape = -escape;
+        }
+        Some(Stimulus { kind, escape, toward, side })
+    }
+}
+
+/// FUN_0046A1A0's output as the perception passes it on (the stimulus +0x08 escape, +0x14 the direction to the car,
+/// +0x24 the kind, +0x28 the side).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stimulus {
+    pub kind: u8,
+    pub escape: Vec3,
+    pub toward: Vec3,
+    pub side: bool,
+}
+
+/// What the reactions read outside the pack: the threats, the level's swept probe (FUN_0045EF30: the hit point from →
+/// to, None when clear) and a slot's clip record (its +10 lateral flag and its +4 length).
+pub struct Senses<'a> {
+    pub threats: &'a [Threat],
+    pub ray: &'a dyn Fn(Vec3, Vec3) -> Option<Vec3>,
+    pub clip: &'a dyn Fn(usize, usize) -> (bool, f32),
+}
+
+#[cfg(test)]
+impl Senses<'static> {
+    pub fn none() -> Senses<'static> {
+        Senses { threats: &[], ray: &|_, _| None, clip: &|_, _| (false, 0.0) }
+    }
+}
+
+/// The perception (the timer object ped +0xE0: +0x04 mode, +0x10 the last pick) and the reaction state object
+/// (ped +0x168: the state +0x0C, the four slots, the done flag +0x10) with the walker bits the reactions set.
+#[derive(Clone, Debug, PartialEq)]
+pub struct React {
+    /// 1 nothing, 2 alerted, 3 evaluating, 4 waiting to calm down (FUN_004638C8).
+    pub alert: u8,
+    pub pick: u8,
+    /// 0 walking to the point, 1..3 playing slots, 4 ending, 5 none (FUN_00461A98).
+    pub state: u8,
+    pub slots: [usize; 4],
+    pub done: bool,
+    /// +0x154 bit 1: the walker skipped (a stopped car's reaction).
+    pub frozen: bool,
+    /// The walker's direction set by FUN_00467A28 (the facing snapped to it; the turning approaches it, not the target).
+    pub heading: Option<Vec3>,
+    /// FUN_004679E8's return point (+0x38, +0x44 bit 5).
+    pub back: Option<Vec3>,
+    /// Counted in DAT_006194A0 (a fence reaction).
+    pub fence: bool,
+    /// +0x18D: the ground ray (FUN_0045F0A0) on, set by a dive.
+    pub ground: bool,
+}
+
+impl Default for React {
+    fn default() -> React {
+        React { alert: 1, pick: 0, state: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false }
+    }
+}
 
 /// FUN_00469198(walker, ped, p, size): the point `p` lies in the walker's path when its distance t along the facing is
 /// 0..6 and its distance from the path is below 1.1 · the ped's radius (vt+0x18, 0.5) + `size`; returns the lateral
@@ -167,6 +313,7 @@ pub struct Ped {
     /// The walker's temporary target (+0x2C, flagged by +0x44 bit 1): a detour point from the avoidance (FUN_00467AE8),
     /// walked to before the main `target` again.
     pub detour: Option<Vec3>,
+    pub react: React,
 }
 
 /// FUN_0045FD20(ped, slot, queue): the rates (the walk without `queue` at the scale, a queued walk starting at the
@@ -189,6 +336,61 @@ fn switch(p: &mut Ped, slot: usize, queue: bool) {
         p.frame = 0.0;
         p.pending = None;
     }
+}
+
+/// FUN_00461B28: enter a state, skipping empty slots in 0..3, and play its slot (FUN_00461BC0 = FUN_0045FD20(ped,
+/// slot, 0)); 4 and 5 play nothing.
+fn enter(p: &mut Ped, mut state: u8) {
+    while state <= 3 && p.react.slots[state as usize] == NONE {
+        state += 1;
+    }
+    p.react.state = state;
+    if state <= 3 {
+        switch(p, p.react.slots[state as usize], false);
+    }
+}
+
+/// FUN_00461A30(sm, a, b, c), only in state 5: the done flag cleared, the slots (2, a, b, c), then state 1.
+fn play(p: &mut Ped, a: usize, b: usize, c: usize) -> bool {
+    if p.react.state != 5 {
+        return false;
+    }
+    p.react.done = false;
+    p.react.slots = [2, a, b, c];
+    enter(p, 1);
+    true
+}
+
+/// FUN_004619A0(sm, point, a, b, c), only in state 5: FUN_0045FE68 makes the point the walker's temporary target
+/// (FUN_00467AE8: FUN_004679E8 saves the return point once, the facing snaps to it), the slots (2, a, b, c), then
+/// state 0 (the run to the point).
+fn walk_to(p: &mut Ped, point: Vec3, a: usize, b: usize, c: usize) -> bool {
+    if p.react.state != 5 {
+        return false;
+    }
+    if p.react.back.is_none() {
+        p.react.back = Some(p.position);
+    }
+    p.detour = Some(point);
+    p.facing = (point - p.position).normalize_or_zero();
+    p.react.done = false;
+    p.react.slots = [2, a, b, c];
+    enter(p, 0);
+    true
+}
+
+/// FUN_00467A28(walker, v, 1): the walker's direction and the facing snapped to it.
+fn face(p: &mut Ped, v: Vec3) {
+    let v = v.normalize_or_zero();
+    if v != Vec3::ZERO {
+        p.react.heading = Some(v);
+        p.facing = v;
+    }
+}
+
+/// FUN_00239DE8: the point of the segment a → a + ab nearest p.
+fn nearest_on(a: Vec3, ab: Vec3, p: Vec3) -> Vec3 {
+    a + ab * ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
 }
 
 /// FUN_00463DF0: a new idle time, 10 + 5 · rand / 32768 seconds.
@@ -248,6 +450,8 @@ pub struct Peds {
     /// walkers that ran the avoidance in the last update (DAT_006194A8), which gates the table's refill.
     pub table: Vec<usize>,
     avoiders: u32,
+    /// DAT_006194A0: the pedestrians in a fence reaction.
+    pub fences: u32,
 }
 
 impl Peds {
@@ -268,6 +472,7 @@ impl Peds {
             peds: Vec::new(),
             counts: vec![0; pack.polygons.len()],
             table: Vec::new(),
+            fences: 0,
             avoiders: 0,
             pack,
         }
@@ -364,6 +569,7 @@ impl Peds {
     /// FUN_00469350, the walker's arrival: from a temporary target FUN_00467D20 goes back to the main one (the facing
     /// kept, +0x44 bit 0x40, so it turns back at the walk's rate); else the behaviour's vt+0x10 steers on.
     fn arrive(pack: &PedPack, counts: &mut [u8], p: &mut Ped, rand: &mut impl FnMut() -> u32) {
+        p.react.heading = None;
         if p.detour.take().is_none() {
             p.arrive2 = ARRIVE2;
             Self::steer(pack, counts, p, false, rand);
@@ -481,8 +687,116 @@ impl Peds {
     /// The objects carry their vt+0x10 velocity too (the bodies' +0x40; trains 1.2 · speed along −z). `camera` sets
     /// the LOD the avoidance needs (< 2: within 14 m), `player` is player 0's car (FUN_0051A050 → FUN_0051B808) and
     /// `props` the level's prop objects by stable index (`Props::ped_obstacles`), for the obstacle table.
+    /// FUN_00466A68 / FUN_0045F938: the ped's (x, z) inside its current polygon.
+    fn on_polygon(pack: &PedPack, p: &Ped) -> bool {
+        pack.polygons.get(p.polygon as usize).is_some_and(|q| inside(p.position.x, p.position.z, &q.vertices.iter().filter_map(|&v| pack.vertices.get(v as usize).copied()).collect::<Vec<_>>()))
+    }
+
+    /// FUN_00467138: of the current polygon's portal edges whose polygon across is closed (FUN_00467328 =
+    /// FUN_005A0C68: kind 3 or 4), the one nearest the ped (FUN_0023A648, below DAT_006675D0 = FLT_MAX): its kind and
+    /// its ends.
+    fn closed_edge(pack: &PedPack, p: &Ped) -> Option<(u8, Vec3, Vec3)> {
+        let poly = pack.polygons.get(p.polygon as usize)?;
+        let mut best: Option<(f32, (u8, Vec3, Vec3))> = None;
+        for &e in &poly.edges {
+            let Some(edge) = pack.edges.get(e as usize) else { continue };
+            let Some(q) = pack.polygons.get(edge[2] as usize) else { continue };
+            if !(3..=4).contains(&q.kind) {
+                continue;
+            }
+            let (Some(&a), Some(&b)) = (pack.vertices.get(edge[0] as usize), pack.vertices.get(edge[1] as usize)) else { continue };
+            let d2 = nearest_on(a, b - a, p.position).distance_squared(p.position);
+            if best.is_none_or(|(d, _)| d2 < d) {
+                best = Some((d2, (q.kind, a, b)));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// FUN_004601E8(ped, escape, kind, a, b): a fence (kind 3: not when rand % 101 < 31 or more than 3 already are,
+    /// else counted in DAT_006194A0; slots 8 / 9 / 10) or an alcove (kind 4: the walker's arrive² = DAT_0061949C = 0;
+    /// slots 5 / 6 / 7), through FUN_00461808: the edge's point nearest the ped (b for a degenerate edge) must lie ahead
+    /// along the escape and within 14 m, then FUN_004619A0 runs there.
+    fn take_edge(&mut self, p: &mut Ped, escape: Vec3, kind: u8, a: Vec3, b: Vec3, rand: &mut impl FnMut() -> u32) -> bool {
+        let (s1, s2, s3) = if kind == 3 {
+            if rand() % 101 < 31 || 3 < self.fences {
+                return false;
+            }
+            self.fences += 1;
+            p.react.fence = true;
+            (8, 9, 10)
+        } else {
+            p.arrive2 = 0.0;
+            (5, 6, 7)
+        };
+        let ab = b - a;
+        let point = if 0.001 < ab.length_squared() { nearest_on(a, ab, p.position) } else { b };
+        let v = point - p.position;
+        if escape.dot(v) <= 0.0 || EDGE_D2 < v.length_squared() {
+            return false;
+        }
+        walk_to(p, point, s1, s2, s3)
+    }
+
+    /// FUN_004610B0 for a fired stimulus in state 5: FUN_00461260 (kinds 0..2), FUN_004615A0 (3) or FUN_00461630 (4).
+    fn respond(&mut self, p: &mut Ped, s: Stimulus, clip: usize, group: usize, senses: &Senses, rand: &mut impl FnMut() -> u32) {
+        match s.kind {
+            // FUN_00461630: the walker skipped (+0x154 bit 1), the facing to the escape, the clip then idle until the
+            // threat is gone, then the walk once.
+            4 => {
+                p.react.frozen = true;
+                face(p, s.escape);
+                play(p, clip, IDLE, WALK);
+            }
+            // FUN_004615A0 (the +0x191 case is GU-118: no stored instance sets it): the facing, the clip, the walk.
+            3 => {
+                face(p, s.escape);
+                play(p, clip, NONE, WALK);
+            }
+            _ => {
+                if p.slot == clip {
+                    return;
+                }
+                // The speech line (audio event 0x24) is GU-118: its table is open.
+                if let Some((kind, a, b)) = Self::closed_edge(&self.pack, p) {
+                    if self.take_edge(p, s.escape, kind, a, b, rand) {
+                        return;
+                    }
+                }
+                // FUN_0045FED0: the probe from 1.5 m up along the escape for the clip's +4 length + 5 m, then the
+                // reverse; both blocked → FUN_00460118 walks to the reverse probe's hit (at the ped's height) and plays
+                // the pancake (11, 12, 12).
+                let (lateral, length) = (senses.clip)(group, clip);
+                let from = p.position + Vec3::Y * 1.5;
+                let e = s.escape.normalize_or_zero();
+                let mut escape = s.escape;
+                if (senses.ray)(from, from + e * (length + 5.0)).is_some() {
+                    match (senses.ray)(from, from - e * (length + 5.0)) {
+                        Some(hit) => {
+                            walk_to(p, Vec3::new(hit.x, p.position.y, hit.z), 11, 12, 12);
+                            return;
+                        }
+                        None => escape = -escape,
+                    }
+                }
+                // A lateral clip (+10) faces the car and, off the side flag, plays the next slot; else the escape.
+                let mut clip = clip;
+                if lateral {
+                    face(p, s.toward);
+                    if !s.side {
+                        clip += 1;
+                    }
+                } else {
+                    face(p, escape);
+                }
+                p.react.ground = true;
+                play(p, clip, NONE, 2);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, dt: f32, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32, Vec3)], camera: Vec3, player: Option<Vec3>, props: &[Option<(Vec3, f32)>], rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>, root: &impl Fn(usize, usize, usize) -> Option<Vec3>) {
+    pub fn update(&mut self, dt: f32, zones: &[Zone], grid: (f32, f32), objects: &[(Vec3, f32, Vec3)], camera: Vec3, player: Option<Vec3>, props: &[Option<(Vec3, f32)>], senses: &Senses, rand: &mut impl FnMut() -> u32, frames: &impl Fn(usize, usize) -> Option<(usize, bool)>, root: &impl Fn(usize, usize, usize) -> Option<Vec3>) {
         if self.pack.pool == 0 {
             return;
         }
@@ -542,7 +856,7 @@ impl Peds {
                         }
                         let slot = if rand() % 101 < 41 { IDLE } else { WALK };
                         // FUN_0045F990 / FUN_0045F708: at the point, facing nothing, home polygon both current and next.
-                        let mut ped = Ped { position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None };
+                        let mut ped = Ped { position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default() };
                         // FUN_0045F538 → the walker's start FUN_00467850: target = the position, the first steering,
                         // then the facing towards the target.
                         Self::steer(&self.pack, &mut self.counts, &mut ped, true, rand);
@@ -586,13 +900,68 @@ impl Peds {
         }
         self.avoiders = 0;
         let table: Vec<(Vec3, f32)> = self.table.iter().filter_map(|&k| props.get(k).copied().flatten()).collect();
+        // FUN_00464040 → FUN_00464298 per threat: the pedestrians in the 3 × 3 grid cells (20 m) round it whose
+        // FUN_0046A1A0 passes are alerted (FUN_00463DD0: mode 2 unless 3). GU-118: the cell's advance along the
+        // velocity (FUN_004FF5B0) is not applied.
+        let cell = |v: Vec3| (((v.x - grid.0) / 20.0).floor() as i32, ((v.z - grid.1) / 20.0).floor() as i32);
+        for t in senses.threats {
+            let c = cell(t.position);
+            for k in 0..self.peds.len() {
+                let q = cell(self.peds[k].position);
+                if (q.0 - c.0).abs() <= 1 && (q.1 - c.1).abs() <= 1 && self.peds[k].react.alert != 3 && t.assess(self.peds[k].position, Self::on_polygon(&self.pack, &self.peds[k])).is_some() {
+                    self.peds[k].react.alert = 2;
+                }
+            }
+        }
         // Each instance (FUN_00460988 → FUN_00460AF8) in the default reaction state 5 (FUN_00461760) with the
         // walk-mesh behaviour (vtable 0x632D28) and no walker flags.
         for i in 0..self.peds.len() {
             let mut p = self.peds[i].clone();
             // FUN_004607E8 before the move: the LOD the avoidance's gate reads.
-            let near = lod(camera, p.position) < 2;
+            let level = lod(camera, p.position);
+            let near = level < 2;
             let group = self.pack.types.get(p.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
+            // FUN_004638C8's perception: 2 → 3; 3 assesses the nearest threat (FUN_00464540 → FUN_0046A1A0; none → 4)
+            // into a stimulus with a clip by its kind (DAT_00619810..3C, one seed draw each; kind 4 picks one of four,
+            // not the last, and runs the time down); 4 waits until no threat is within 8.5 m (FUN_004644A0), then the
+            // stimulus is cleared and the mode returns to 1 with a new time.
+            let mut stimulus = None;
+            let mut cleared = false;
+            if p.react.alert == 2 {
+                p.react.alert = 3;
+            }
+            if p.react.alert == 3 {
+                let here = p.position;
+                let nearest = senses.threats.iter().min_by(|a, b| a.position.distance_squared(here).total_cmp(&b.position.distance_squared(here)));
+                match nearest.and_then(|t| t.assess(here, Self::on_polygon(&self.pack, &p))) {
+                    None => p.react.alert = 4,
+                    Some(st) => {
+                        let r = rand();
+                        let clip = match st.kind {
+                            0 | 1 => 13,
+                            2 => [16, 14][(r % 2) as usize],
+                            3 => 22,
+                            _ => {
+                                let mut k = r % 4;
+                                if k == u32::from(p.react.pick) {
+                                    k = (k + 1) % 4;
+                                }
+                                p.react.pick = k as u8;
+                                p.timer -= dt;
+                                if p.timer <= 0.0 {
+                                    p.timer = idle_time(rand);
+                                }
+                                [20, 21, 18, 19][k as usize]
+                            }
+                        };
+                        stimulus = Some((st, clip));
+                    }
+                }
+            } else if p.react.alert == 4 && !senses.threats.iter().any(|t| t.position.distance(p.position) < CALM) {
+                cleared = true;
+                p.timer = idle_time(rand);
+                p.react.alert = 1;
+            }
             // FUN_00460F20 → FUN_004638C8: in idle mode the timer runs down; at 0 a new time is drawn and the walk starts
             // (FUN_0045FD20(ped, 0, 0): the rate back to the scale, the walk clip from frame 0 unless already playing,
             // the queue cleared), and the mode becomes 1.
@@ -608,8 +977,26 @@ impl Peds {
                     }
                     p.pending = None;
                     p.idle = false;
+                } else if stimulus.is_some() {
+                    p.timer = idle_time(rand);
+                    p.idle = false;
                 }
             }
+            // FUN_004610B0: a stimulus in state 5 starts the reaction; a cleared one sets the done flag (FUN_00461CA0)
+            // and leaves the fence count.
+            if let Some((st, clip)) = stimulus {
+                if p.react.state == 5 {
+                    self.respond(&mut p, st, clip, group, senses, rand);
+                }
+            }
+            if cleared {
+                p.react.done = true;
+                if p.react.fence {
+                    p.react.fence = false;
+                    self.fences = self.fences.saturating_sub(1);
+                }
+            }
+            let old = p.position;
             // FUN_004634F8: frame += rate; past the end, a looping slot restarts at the rate, else holds the last frame.
             // The root delta (Transformed slots) is the root at int(new) − at int(old), or − at 0 after a wrap.
             let mut delta = Vec3::ZERO;
@@ -635,14 +1022,16 @@ impl Peds {
             p.velocity = step;
             // The avoidance runs at LOD < 2 in reaction state 5 with a step over 1 mm (DAT_006194AC and +0x19A are 1),
             // counted in DAT_006194A8.
-            let avoiding = near && 0.001 < step.length();
+            let avoiding = near && p.react.state == 5 && 0.001 < step.length();
             if avoiding {
                 self.avoiders += 1;
             }
             // FUN_00468140: at the current target (within √arrive2) take its height and arrive (FUN_00469350); else
             // avoid, then move by the step.
+            // A stopped car's reaction skips the walker (+0x154 bit 1).
             let current = p.detour.unwrap_or(p.target);
-            if (current - p.position).length_squared() <= p.arrive2 {
+            if p.react.frozen {
+            } else if (current - p.position).length_squared() <= p.arrive2 {
                 p.position.y = current.y;
                 Self::arrive(&self.pack, &mut self.counts, &mut p, rand);
             } else {
@@ -653,12 +1042,40 @@ impl Peds {
             }
             // Moving towards the main target (+0x44 bit 1 clear): the facing approaches its direction (FUN_002447F8, π/2
             // per second per component).
-            if step != Vec3::ZERO && p.detour.is_none() {
-                let want = (p.target - p.position).normalize_or_zero();
+            if !p.react.frozen && step != Vec3::ZERO && p.detour.is_none() {
+                let want = p.react.heading.unwrap_or_else(|| (p.target - p.position).normalize_or_zero());
                 for k in 0..3 {
                     let (f, w) = (p.facing[k], want[k]);
                     p.facing[k] = if f < w { (f + TURN_RATE * dt).min(w) } else if w < f { (f - TURN_RATE * dt).max(w) } else { f };
                 }
+            }
+            // FUN_0045F0A0 for a dived ped at LOD 0: the ground probe from 1 m above the old position to 1 m below the new
+            // one sets the height (GU-118: through the level ray).
+            if p.react.ground && level == 0 {
+                if let Some(hit) = (senses.ray)(old + Vec3::Y, p.position - Vec3::Y) {
+                    p.position.y = hit.y;
+                }
+            }
+            // FUN_00461A98: 0 → 1 at the walk target (FUN_00467A80, 0.55 m on x / z) or once off it; 1 → 2 and 3 → 4
+            // when the clip is finished (FUN_004637B0: count ≤ frame + rate); 2 → 3 on the done flag; 4 → 5: the walk
+            // (FUN_00461698) and the walker resumes (FUN_00467F20: arrive² 0.35, back to the return point if saved,
+            // the facing snapped to the target).
+            let finished = frames(group, p.slot).is_some_and(|(n, _)| n as f32 <= p.frame + p.rate);
+            match p.react.state {
+                0 if p.detour.is_none_or(|d| Vec3::new(d.x - p.position.x, 0.0, d.z - p.position.z).length() < REACH) => enter(&mut p, 1),
+                1 if finished => enter(&mut p, 2),
+                2 if p.react.done => enter(&mut p, 3),
+                3 if finished => enter(&mut p, 4),
+                4 => {
+                    p.react.state = 5;
+                    switch(&mut p, WALK, false);
+                    p.react.frozen = false;
+                    p.react.heading = None;
+                    p.arrive2 = ARRIVE2;
+                    p.detour = p.react.back.take();
+                    p.facing = (p.detour.unwrap_or(p.target) - p.position).normalize_or_zero();
+                }
+                _ => {}
             }
             self.peds[i] = p;
         }
@@ -714,6 +1131,55 @@ mod tests {
     }
 
     #[test]
+    fn threats_sort_pedestrians_into_reaction_kinds() {
+        // A car at the origin heading +z at 20 m/s (45 mph: k = 0, so R 25, r1 10, r2 7), not sliding.
+        let t = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false).unwrap();
+        let k = |x: f32, z: f32| t.assess(Vec3::new(x, 0.0, z), true).map(|s| (s.kind, s.escape));
+        assert_eq!(k(0.3, 5.0), Some((0, Vec3::new(0.3, 0.0, 0.0))));
+        assert_eq!(k(1.0, 5.0).map(|s| s.0), Some(1));
+        assert_eq!(k(0.3, 15.0), Some((3, Vec3::new(-0.3, 0.0, -15.0))));
+        assert_eq!(k(1.5, 6.0), Some((2, Vec3::new(1.5, 0.0, 0.0))));
+        assert_eq!(k(3.0, 5.0), None);
+        assert_eq!(k(0.0, -5.0), None);
+        assert_eq!(k(0.0, 30.0), None);
+        assert!(Threat::new(Vec3::ZERO, Vec3::ZERO, Vec3::Z, 0.4, 0.0, false).is_none());
+        // Turning (steer > 0.2 at 11 m/s or more) flips the escape on the side the record's +0x38 does not match.
+        let left = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.5, false).unwrap();
+        assert_eq!(left.assess(Vec3::new(0.3, 0.0, 5.0), true).map(|s| s.escape), Some(Vec3::new(0.3, 0.0, 0.0)));
+        assert_eq!(left.assess(Vec3::new(-0.3, 0.0, 5.0), true).map(|s| s.escape), Some(Vec3::new(0.3, 0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_threatened_walker_runs_its_reaction_then_walks_on() {
+        let mut peds = Peds::new(pack(), 1);
+        peds.limit = 0;
+        peds.peds.push(walker(Vec3::new(105.0, 0.0, 5.0), Vec3::new(105.0, 0.0, 9.0)));
+        let zones = [Zone::new(Vec3::new(105.0, 0.0, 5.0), Vec3::Z)];
+        let mut seed = 7u32;
+        let mut rand = || {
+            seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
+            (seed >> 16) & 0x7FFF
+        };
+        let frames = |_: usize, _: usize| Some((10usize, true));
+        let threats = [Threat::new(Vec3::new(105.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false).unwrap()];
+        let senses = Senses { threats: &threats, ray: &|_, _| None, clip: &|_, _| (false, 0.0) };
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &senses, &mut rand, &frames, &|_, _, _| None);
+        // Head on within r1: kind 0, the avoidRun slot (13) facing the escape (on the line: the direction turned π/2).
+        let p = &peds.peds[0];
+        assert_eq!((p.react.alert, p.react.state, p.slot, p.react.slots), (3, 1, 13, [2, 13, NONE, 2]));
+        assert!(p.facing.z.abs() < 1.0e-5 && (p.facing.x.abs() - 1.0).abs() < 1.0e-5);
+        // The car gone: the clip, then the run once (state 3), then the walk again.
+        let mut states = Vec::new();
+        for _ in 0..30 {
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+            states.push(peds.peds[0].react.state);
+        }
+        let p = &peds.peds[0];
+        assert_eq!((p.react.alert, p.react.state, p.slot, p.react.done), (1, 5, WALK, true));
+        assert!(states.contains(&3) && states.contains(&4));
+    }
+
+    #[test]
     fn walkers_cross_portals_towards_their_targets() {
         let mut peds = Peds::new(pack(), 1);
         let mut lcg = crate::engine_sound::Lcg::new(7);
@@ -722,7 +1188,7 @@ mod tests {
         // A walk clip moving 0.05 m along its z per frame (the root at frame f is (0, 0, 0.05 f)).
         let root = |_: usize, slot: usize, f: usize| (slot == WALK).then(|| Vec3::new(0.0, 0.0, 0.05 * f as f32));
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &root);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &root);
         assert!(!peds.peds.is_empty());
         // Each spawn steered once: its target lies on a portal edge of its home polygon (10..90 % along it), its
         // next polygon is across that edge, and its home polygon counts it.
@@ -737,7 +1203,7 @@ mod tests {
         let walker = peds.peds.iter().position(|p| p.slot == WALK).expect("a walker");
         let (start, target) = (peds.peds[walker].position, peds.peds[walker].target);
         for _ in 0..30 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &root);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &root);
         }
         let p = &peds.peds[walker];
         assert!(p.position.distance(start) > 0.5, "the walker moved");
@@ -752,11 +1218,11 @@ mod tests {
         let mut rand = || lcg.next();
         let frames = |_: usize, slot: usize| Some(if slot == IDLE { (65, true) } else { (49, true) });
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         let i = peds.peds.iter().position(|p| p.slot == IDLE).expect("an idler");
         assert!(peds.peds[i].idle && (10.0..=15.0).contains(&peds.peds[i].timer));
         peds.peds[i].timer = 0.01;
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         let p = &peds.peds[i];
         assert!(p.slot == WALK && !p.idle && p.rate == p.scale && (10.0..=15.0).contains(&p.timer));
         // A queued idle plays only once the walk wraps, then at its queued rate.
@@ -765,14 +1231,14 @@ mod tests {
         p.rate = 1.0;
         p.next_rate = 1.0;
         p.frame = 47.5;
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert_eq!((peds.peds[i].slot, peds.peds[i].pending), (WALK, Some(IDLE)));
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert_eq!((peds.peds[i].slot, peds.peds[i].pending, peds.peds[i].rate), (IDLE, None, 1.0));
     }
 
     fn walker(position: Vec3, target: Vec3) -> Ped {
-        Ped { position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None }
+        Ped { position, kind: 0, look: 0, slot: WALK, frame: 3.0, scale: 1.2, polygon: 0, next: 1, target, facing: (target - position).normalize(), arrive2: ARRIVE2, rate: 1.2, next_rate: 1.0, pending: None, idle: false, timer: 0.0, velocity: Vec3::ZERO, detour: None, react: React::default() }
     }
 
     #[test]
@@ -872,7 +1338,7 @@ mod tests {
         // The view at the origin facing +x (z row −x): circles 1 / 2 at (56.25, 0), so the grid 100..140 m out lies in the ring.
         let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
         for _ in 0..4 {
-            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &|_, _, _| None);
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         }
         assert!(!peds.peds.is_empty(), "nobody spawned");
         assert!(peds.peds.iter().all(|p| zones[0].accepts((p.position.x, p.position.z))));
@@ -883,10 +1349,10 @@ mod tests {
         assert!(peds.peds.len() as u32 <= peds.limit);
         // Clocks advance by the rate (the scale).
         let before: Vec<f32> = peds.peds.iter().map(|p| p.frame).collect();
-        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.iter().zip(&before).all(|(p, b)| (p.frame - b - p.scale).abs() < 1e-4 || p.frame == p.scale));
         // A view 1 km away: everyone is beyond circle 2 and despawns.
-        peds.update(1.0 / 60.0, &[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &mut rand, &frames, &|_, _, _| None);
+        peds.update(1.0 / 60.0, &[Zone::new(Vec3::new(5000.0, 0.0, 0.0), Vec3::Z)], (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.is_empty());
     }
 }

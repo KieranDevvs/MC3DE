@@ -989,7 +989,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         earlier as lower and the cars, traffic and trains as higher (heap and pool addresses not modelled); a broken
         prop leaves the stale table (the game keeps the pointer until the next refill); and a walker idled by a failed
         detour stays idle (timer mode 1), as nothing ported restarts it (+0x191 / the reaction states). Reactions, traced
-        2026-12-13 (not yet ported): FUN_00460F20 skips an instance with +0x154 bit 0, runs the timer object's perception
+        and ported 2026-12-13 (`peds::Threat` / `React`, `Peds::respond`): FUN_00460F20 skips an instance with +0x154 bit 0, runs the timer object's perception
         FUN_004638C8 (ped +0xE0: +0x00 idle mode, +0x04 perception, +0x08 the ped, +0x0C time, +0x10 the last pick) into a
         stimulus {+0x00 clip slot or −1, +0x04 "none" flag, +0x08 vec3, +0x14 vec3, +0x20 fired, +0x21 timed out, +0x24
         wanted state (5), +0x28 flag, +0x29 cleared}, then picks the reaction state +0x17C and calls the state's handler
@@ -1011,9 +1011,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         dir.z ≥ 0). A car slower than 0.001: within 8 m (74) and FUN_0045F938(ped) clear → kind 4 (escape = −offset),
         else none. Else along = offset · dir must be ≥ 0; lateral = offset − along · dir; time = |offset| / speed; escape
         = lateral (or, under 1 mm, dir turned ∓π/2 by side, FUN_00244950); +0x00 = +0x04 = |lateral| / speed; when
-        |lateral| ≥ w + (3.5 · w − w) · +0x08 (DAT_00619878) or |offset| ≥ R: none if acos(along / |offset|) ≥ +0x00, or
+        |lateral| ≥ w' + (3.5 · w' − w') · +0x08 (DAT_00619878) or |offset| ≥ R: none if acos(along / |offset|) ≥ +0x00, or
         |offset| ≥ R; kind 3 (escape −offset) when |offset| ≥ r2, else kind 2. Otherwise kind 3 (escape −offset) when
-        |offset| ≥ r1, else 0 when |lateral| < w' + (3.5 · w' − w') · +0x08, else 1; kind 3 returns, a +0x39 threat
+        |offset| ≥ r1, else 0 when |lateral| < w + (3.5 · w − w) · +0x08, else 1 (w here, w' in the path test above:
+        corrected 2026-12-13 from the decompile); kind 3 returns, a +0x39 threat
         returns, and a turning threat (+0x10 = 1 / 2) flips the escape by side and +0x38. FUN_00464040 (partly): one
         record per player with a car (+0x14) faster than 0.5 (+0xB0): +0x3A two-wheeler, +0x3B (player +0x11C = 0 and
         +0x118 = 3), +0x10 turn = 1 when +0x6C > 0.2 and +0xB0 ≥ 11, 2 when < −0.2 and ≥ 11, else 0; +0x39 from the
@@ -1085,11 +1086,17 @@ values below are interim placeholders that keep the engine runnable; each must b
         portal edge nearest the pedestrian. Next: the speech table's content (event manager +0x10's +0x38..+0x5C: its
         constructor near 0x1BADCC sets only +0x3C = FUN_002BB830("smallspace", 0); the other slots are filled elsewhere: no
         other FUN_002BB830 string load sits in 0x1B0000..0x1C0000, so they come another way; next trace from the readers
-        of +0x38..+0x5C instead), then the port of the reactions. Interim for that port: the speech line (event 0x24) is
-        not played, as its table is not yet known. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
-        +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
-        store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
-        each target's height on arrival, as ported.
+        of +0x38..+0x5C instead), then port it. Interims of the port: the
+        speech line (event 0x24) is not played; the threat's +0x38 / +0x39 / +0x3B are false and a local opponent's steer
+        is 0; the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); the probes (FUN_0045EF30's swept
+        0.1 m sphere, mask 0x100, list 0x0B; FUN_0045F0A0's ground probe) are rays against the static physics world; a
+        clip record's +4 length is the root's x / z travel; the reverse probe's clear case reverses the escape and
+        FUN_00460118 walks to the reverse probe's hit (FUN_0045FED0's outputs not yet traced); the kind 3 +0x191 case and
+        the kind 4 timed-out flag (+0x21) are not handled; +0x154 bit 1 clears at state 4 → 5; the avoidance detours do
+        not save FUN_004679E8's return point. The ground ray FUN_0045F0A0 needs +0x18D: 0 in every stored instance and
+        set only by a dive (FUN_00461260; the store at 0x4AED1C is the save's car-record conversion), so a walker keeps
+        its height between targets and takes each target's height on arrival, and a dived one at LOD 0 follows the
+        ground.
       - (Resolved, exact.) Looks: `mc3de peds` also exports detail level 0 in each of the 16 looks
         (`<city>_<body>_look<k>.glb`) and the engine draws look min(look, count − 1). The detail level is exact: the LOD
         (FUN_004608C8, `peds::lod`: 0 within 14 m of the camera on x / z, 2 to 80 m, 3 beyond and not drawn, 1 never)

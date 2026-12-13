@@ -267,3 +267,29 @@ DAT_006194A8.
   +0x44 |= 2 | 0x40, the facing snapped to it), else the walker arrives (FUN_00469350).
 - **Back** (FUN_00467D20): reaching the temporary target restores the main one without snapping the facing (0x40); the
   walker turns only while on the main target (+0x44 bit 1 clear, FUN_00468140).
+
+### Reactions (traced 2026-12-13, X-11; ported, `peds::Threat` / `React`)
+
+Pedestrians react to the players' cars only. Each frame FUN_00464040 builds one threat record per player car faster
+than 0.5 m/s (+0xB0): position, x / z velocity direction and speed, the slide 1 − |dir · z row|, a π/8 cone and the
+turn (steer beyond ±0.2 at 11 m/s). FUN_00464298 alerts the pedestrians in the 3 × 3 grid cells round it that
+FUN_0046A1A0 accepts. FUN_0046A1A0 (offset = ped − car on x / z; k = clamp((mph − 50) / 80, 0, 1); R = 25 → 70,
+r1 = 10 → 70, r2 = 7 → 12; widths w = 0.6 and w' = 1.2, 0.2 and 0.5 for two-wheelers, each widened by 2.5 × the slide):
+
+| Case | Kind | Clip (`.cal` row) |
+| --- | --- | --- |
+| a stopped car within 8 m, ped on its polygon | 4 | look / yell / pointing / squat (20 / 21 / 18 / 19, not the last), then idle |
+| behind the car, or beyond R | none | |
+| off the path (lateral ≥ w'), outside the π/8 cone | none | |
+| off the path, inside the cone, beyond r2 | 3 | alert (22), facing the car |
+| off the path, inside the cone, within r2 | 2 | avoidLateralSpinLeft (16; the next row, 17, on the other side) or avoidHop (14) |
+| on the path beyond r1 | 3 | alert (22) |
+| on the path within r1, lateral < w | 0 | avoidRun (13) |
+| on the path within r1, lateral ≥ w | 1 | avoidRun (13) |
+
+The perception (ped +0xE0) goes 2 → 3 (assess the nearest car each frame) → 4 (none) → 1 once no car is within
+8.5 m. A reaction starts only from the idle reaction state 5: slots (2, a, b, c) played in states 0..3 (0x18 skipped),
+state 2 held until the threat is gone. Kinds 0..2 first try the nearest closed edge of the polygon (across kind 3, a
+fence: 8 / 9 / 10, at most 4 pedestrians and 69 % of the time; kind 4, an alcove: 5 / 6 / 7), run to its nearest point
+(ahead, within 14 m), else probe along the escape and its reverse (both blocked: run to the hit and play the pancake,
+11 / 12 / 12); a dive turns the ground ray on. Afterwards the walker walks back to where the reaction began.
