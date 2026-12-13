@@ -1868,8 +1868,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       f22 = +0x20 stick Y, f23 = +0x24 stick X, s1 = +0x28 action flags (0x1 WEIGHT_XFER, the lean button; 0x20
       LOOKBACK). So e.g. lean + stick Y < −0.5 / > 0.5 in the air (V > 0.25) → standup_forward / _backward, lean +
       stick Y > 0.5 with throttle → wheelie, look-back → lookright 8 / 9 by the steer sign (stick directions not
-      checked against the pad). Still unnamed: rider +0x50 (case 4)
-      and +0x19C (cases 8 / 9).
+      checked against the pad). Rider +0x19C (decompile lines ~294..356) is a value in
+      [−1, 1] moved each frame toward a target by at most +0x1A0 · DAT_00618E20 (so the cases' +0x1A0 = 2.0 / 2.5 /
+      5.0 is that approach rate); the target is 0.5 · (sign(x) + x) of an input x when f20 > 2, then corrected by
+      ((FUN_0025D910(bike) +0x28) +0x20) / (FUN_00308FC0(…) +0x9C) − 0.5 and clamped, and left alone when
+      DAT_00619B00 = 5; it is then used with the request clip (FUN_002E5B90 right after). Still unnamed: rider +0x50
+      (case 4), +0x1A8 (the per-request value) and the input x.
       Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly; check reused registers by hand).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
