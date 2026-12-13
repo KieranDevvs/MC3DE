@@ -1782,8 +1782,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       fixup FUN_002A6760, then vtable 0x62E4C0 for the object at block + 0x20, its +0x78 relocated and fixed by
       FUN_0046CB28 and its +0x80 by FUN_003B2BF0. FUN_003B2BF0: +0 and +4 are arrays relocated by FUN_0042E448
       with element fixups 0x3B2BB8 / 0x3B2BE8, +8 / +0xC / +0xE cleared (a runtime list), so likely the texture /
-      shader dictionaries. Next: FUN_0046CB28 (+0x78, likely the model and its batches) and class 0x62E4C0's draw.
-      Open: the skinned mesh layout
+      shader dictionaries. FUN_0046CB28 (+0x78) switches on the object's byte +4: 0 FUN_0049DC18, 1 FUN_0047AA98,
+      2 FUN_0046D808, 3 FUN_004789B8, 9 FUN_004812D8, 10 FUN_00494190, 11 FUN_00484558, 13 FUN_0049D9D0, 16
+      FUN_004785F8 (with DAT_00618884 = 1 around it). Caution: both fixups add the context delta (block + 0x20 −
+      block +0) to the stored words, so they are not plain absolute addresses with base 0x6829310 as read above
+      (that reading put +0x78 inside the bones, type byte 105); redo the pointer base from FUN_003B2248's context
+      before following them. Open: the skinned mesh layout
       (model vtable 0x7AA728, VU program 9 `skinned_fresnel` / `cpv_distort_vtx_dc`), the rider pose on the bike
       (FUN_002E5BC0 samples the animations), the head swap.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
