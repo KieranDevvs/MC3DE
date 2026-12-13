@@ -936,8 +936,15 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-114 Traffic bodies past their draw distance (found 2026-12-13 with GU-113): FUN_0022AEC8 draws a traffic car
       only while its byte (GU-113) is 0 in some view, and sets the fade byte car +0xBF + view: 0xFF up to 0.75·D,
       (D − depth) · 255 / (0.25·D) between, 0 beyond or when occluded. The engine draws every active car at full
-      opacity. Next: find what reads +0xBF (the body's alpha in the model draw) and port the cull and fade, with the
-      scripted cars' D (GU-113).
+      opacity. Traced: after posing, the draw calls FUN_0021F8E8(f, pool, car +0x178) with f = (255 − 4·b)/255 for
+      b = +0xBF + view below 0x40, else 0; it writes `BodyColorTune`[+0x178] (pool +0x1FC + 0xC·i) and f into the
+      model's parameter values (pool +0x2AC) at the indices pool +0x2D2 / +0x2D4 / +0x2D6 / +0x2D8, which the pool
+      set-up (0x22098C..0x220A2C) looks up by name with FUN_002B31E8 (the model's named-parameter list, +0xC):
+      `ambientBodyColorR` / `G` / `B` / `A`. Only the packed `<city>_traffic.pck` carries those names (beside the
+      `ambient_body.shadert` instances; not in the `.type` or the shader text). So the traffic bodies are painted per
+      car (the engine does not tint them at all) and A fades them (ambient_body's ps2blend (Cd − Cs)·As + Cs).
+      Next: how the model draw (pool +0x2A4 vt+0x20 with the values +0x2AC) feeds a parameter to the shader (its
+      material colour?), then port the paint, the cull and the fade, with the scripted cars' D (GU-113).
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
