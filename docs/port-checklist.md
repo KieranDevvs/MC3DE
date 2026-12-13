@@ -2100,8 +2100,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       carsim sets, the implicit damper solve FUN_00579E10 is carsim's; nitrous X-10 / V-05, damage F-17)
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage (open pieces are listed
       under V-07 and V-08; 2026-12-13: the impact sparks (`fx_spark`, FUN_001D4ED0) traced: emit, update
-      FUN_001D5878 and draw FUN_001D5B08, particles.md "Sparks"; open: their colour blends FUN_001D43F0 / FUN_001D4518
-      and the port)
+      FUN_001D5878 and draw FUN_001D5B08, particles.md "Sparks"; their colour blends too; open: the port, the
+      simulation now and the draw with R-18's particle renderer)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
       camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the
