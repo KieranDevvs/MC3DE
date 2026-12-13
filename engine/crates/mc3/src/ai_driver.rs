@@ -151,6 +151,12 @@ impl Driver {
         }
     }
 
+    /// The reset FUN_00416DC8 alone (driver vt+0x0C, run by the owner reset FUN_0059AE78): the fields of its table;
+    /// the target speed and goal are kept.
+    pub fn reset(&mut self) {
+        *self = Driver { target_speed: self.target_speed, goal: self.goal, ..Driver::new() };
+    }
+
     /// FUN_004032A8: the throttle cap +0x114 = the path's +0x28 when ≥ 0.
     pub fn set_cap(&mut self, cap: f32) {
         if 0.0 <= cap {

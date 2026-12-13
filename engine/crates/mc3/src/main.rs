@@ -8965,6 +8965,8 @@ impl App {
                 // FUN_0025D978: inputs and speed cleared, the car-sim parts reset, the body's velocities zero; run
                 // again at the end), damage reset (owner +0x10 vt+0x0C = FUN_002D2A68) and arcade reset (owner +0x28
                 // vt+0x10 = FUN_002D5360). The rest is noted in GU-106.
+                // FUN_0059AE78's owner +0 vt+0x0C: the AI driver's reset FUN_00416DC8.
+                self.game.opponents[i].driver.reset();
                 let o = &mut self.game.opponents[i].car;
                 if let Some(sim) = &mut o.sim {
                     sim.hydraulics_reapply(false);

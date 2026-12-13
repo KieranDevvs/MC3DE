@@ -965,9 +965,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       vt+0x10 = FUN_002D5360). FUN_0059AE78's others: owner +0 vt+0x0C, +0x24 vt+0x14 (the position watch's latch,
       V-08), +0x20 vt+0x0C (rider, V-09), +0x2C FUN_0059F9B8 (zeroes +0x08..+0x24), +0x30 FUN_002644F8, +0x34 = 0.
       FUN_002C31F0 rebuilds the axle factors from the model (unchanged values); FUN_002DADB8 (owner +0x44) is
-      FUN_002DADE8 plus +0x34 = 0 / +0x31 = 0 (G-10). Still to identify: owner +0, +8 (the render object with the
-      model +0x304 and effects +0x214) and +0x0C vt+0x0C, +0x30 (FUN_002644F8), +0x40 vt+0x18 and the 0x54-byte
-      records +0x3C (FUN_004528C8 zeroes +4, +8, +0x18, +0x50)) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
+      FUN_002DADE8 plus +0x34 = 0 / +0x31 = 0 (G-10). Identified 2026-12-13 from the set-up builders (0x50BD68..0x50C90C): owner +0 is the
+      driver, for the hookman the AI driver (vtable 0x631590), whose vt+0x0C FUN_00416DC8 is ported (`Driver::reset`);
+      +8 the car's render object (FUN_002F63C0, vtable 0x627F98; vt+0x0C FUN_002F7530: +0x30C / +0x310 = 0, the skid
+      object +0x29C FUN_0030EF50, +0x124 / +0x128 = 0, FUN_002FA600, +0x1AC..+0x1BC = 0, the effects +0x214
+      FUN_002ED0B8), not traced further; +0x0C the car's audio (FUN_002CF530 / setup FUN_002CFB40, vtable 0x6277A0;
+      vt+0x0C FUN_002D0508 resets its voices: +0x78 vt+0x14, +0x7C vt+0x20, +0x74 / +0x50 / +0x54 / +0x58 / +0x5C /
+      +0x64 vt+0x24, +0x60 vt+0x14, FUN_002EC800 / FUN_00308CD0 / FUN_00307D00 on +0x68 / +0x6C / +0x70, +0x48 / +0x4C
+      vt+0x20, +0x44 = −1, +0x18 / +0x1C / +0x28 / +0x2C = 0, +0x30 = 2, +0x15 / +0x17 = 0), not traced further;
+      +0x30 the trailer hitch (FUN_002644F8, traffic.md); +0x40 the wheel surface particles (FUN_001F5BF0, vtable
+      0x624490, built at 0x50C8A8; vt+0x18 FUN_001F5E10 zeroes +0x8C / +0x90 and runs FUN_00451498(+8)) → R-18;
+      +0x3C the 0x54-byte suspension records (FUN_004528C8 zeroes +4, +8, +0x18, +0x50). Next: the render and audio
+      resets against the port's opponent car, and the suspension records' fields) and the audio events are resolved (2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
       situations FUN_001A4AD8, whose table 0x6382B0 gives all eight the shared no-op 0x1A4C0C, and the speech switch
       FUN_001A4C18 has no case for them, so on the disc they do nothing; 0x34 (city, hookman) is FUN_001BA4D0: the
       speech manager's 12-byte list +0x10 (count +0x0C) of {city, hookman, pool} picks the hookman's pool, played by
