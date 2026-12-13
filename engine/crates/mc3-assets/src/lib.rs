@@ -47,7 +47,7 @@ pub struct Vertex {
     pub dent: [f32; 4],
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct TextureData {
     pub width: u32,
     pub height: u32,
@@ -56,6 +56,11 @@ pub struct TextureData {
     /// The PS2's own lower mip levels (level 1 first, each half the last), from the texture's `extras.mc3.mips`
     /// (F-05); empty when only level 0 was exported.
     pub mips: Vec<Vec<u8>>,
+    /// Cities: the 16 × 16 RGBA thumbnail the game draws instead once the object's draw level passes
+    /// `level_count` (`extras.mc3.thumb` / `levelCount`; GU-111, city.md "Streaming").
+    pub thumb: Option<Vec<u8>>,
+    /// Cities: the texture object's level count (+0x86) gating `thumb`.
+    pub level_count: u8,
 }
 
 /// How a material's optional second layer combines with the base (from shaderlib/city/*.shadert).
@@ -180,7 +185,7 @@ pub enum Pass {
     Unfogged,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Instance {
     pub pass: Pass,
     pub mesh: usize,
@@ -192,6 +197,9 @@ pub struct Instance {
     /// Cars: the body-part slots on the part's node path (`extras.mc3.parts`: `.carcfg` key, part index); drawn only
     /// when the car's config selects every one (customisation.md "Body parts"). Empty: always drawn.
     pub parts: Vec<(String, u8)>,
+    /// Cities: the game's draw bounding sphere (world centre, radius; `extras.mc3.sphere`, GU-111), from which the
+    /// draw level that picks texture thumbnails is measured.
+    pub sphere: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -343,6 +351,13 @@ impl Scene {
                             break;
                         }
                         data.mips.push(level.rgba);
+                    }
+                    if let Some(i) = v["mc3"]["thumb"].as_u64() {
+                        let thumb = to_rgba(images.get(i as usize).context("thumbnail image index")?)?;
+                        if (thumb.width, thumb.height) == (16, 16) {
+                            data.thumb = Some(thumb.rgba);
+                            data.level_count = v["mc3"]["levelCount"].as_u64().unwrap_or(0).min(255) as u8;
+                        }
                     }
                 }
                 Ok(data)
@@ -575,7 +590,11 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
             .iter()
             .filter_map(|p| Some((p[0].as_str()?.to_owned(), p[1].as_u64()? as u8)))
             .collect();
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts });
+        let sphere = extras.as_ref().and_then(|v| v["mc3"]["sphere"].as_array().cloned()).and_then(|a| {
+            let f: Vec<f32> = a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
+            (f.len() == 4).then(|| [f[0], f[1], f[2], f[3]])
+        });
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);
@@ -645,7 +664,7 @@ fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
         other => bail!("unsupported image format {other:?}"),
     };
     debug_assert_eq!(rgba.len(), px * 4);
-    Ok(TextureData { width: img.width, height: img.height, rgba, mips: Vec::new() })
+    Ok(TextureData { width: img.width, height: img.height, rgba, ..Default::default() })
 }
 
 #[cfg(test)]
@@ -656,7 +675,7 @@ mod data_tests {
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
         let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
-        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![] };
+        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
         s.scale_pass_colors(Pass::Additive, [0.5, 0.5, 0.5, 1.0]);
         assert_eq!(s.instances[0].mesh, 0);

@@ -164,8 +164,35 @@ fn box_in_frustum(planes: &[glam::Vec4; 6], (lo, hi): (Vec3, Vec3)) -> bool {
     })
 }
 
+/// A city material's distant variants (GU-111): the game draws a texture's 16 × 16 thumbnail once the object's
+/// draw level passes the texture's level count (FUN_002B8718 per texture; FUN_002B6FF0 sets the level per object).
+struct ThumbVariants {
+    /// Level counts of the base and layer textures; `u32::MAX` when that texture has no thumbnail.
+    levels: [u32; 2],
+    /// Bind groups with the thumbnail of the base (index 0), the layer (1) or both (2).
+    groups: [Option<wgpu::BindGroup>; 3],
+}
+
+/// The game's draw level for distance `x` (FUN_002B6508): ⌊log2 x⌋ − 1, plus one when the mantissa is ≥ 1.5, at
+/// least 0. `x` is the view distance to the bounding sphere's centre less its radius, clamped at 0.
+pub fn draw_level(x: f32) -> u32 {
+    if !(x > 0.0) || !x.is_finite() {
+        return 0;
+    }
+    let bits = x.to_bits();
+    let exponent = ((bits >> 23) & 0xFF) as i32 - 127;
+    let half = (bits & 0x7F_FFFF >= 0x40_0000) as i32;
+    (exponent - 1 + half).max(0) as u32
+}
+
 struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
+    /// Per material: its thumbnail variants (PS2 look only), or None.
+    thumbs: Vec<Option<ThumbVariants>>,
+    /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
+    spheres: Vec<Option<glam::Vec4>>,
+    /// The thumbnails' textures, kept alive with the model.
+    _thumb_textures: Vec<wgpu::Texture>,
     /// The scene's textures (indexed like `Scene::textures`), for [`Renderer::update_texture`].
     textures: Vec<wgpu::Texture>,
     primitives: Vec<GpuPrimitive>,
@@ -760,6 +787,20 @@ impl Renderer {
         let (textures, views): (Vec<wgpu::Texture>, Vec<wgpu::TextureView>) =
             scene.textures.iter().map(|t| texture_with_levels(device, queue, t.width, t.height, &t.rgba, if self.ps2_mips { &t.mips } else { &[] })).unzip();
 
+        // City thumbnails (GU-111): with the PS2 look, like the game's own mip levels.
+        let mut thumb_textures = Vec::new();
+        let thumb_views: Vec<Option<wgpu::TextureView>> = scene
+            .textures
+            .iter()
+            .map(|t| {
+                let th = t.thumb.as_ref().filter(|_| self.ps2_mips)?;
+                let (tex, _) = texture_with_levels(device, queue, 16, 16, th, &[]);
+                let view = tex.create_view(&wgpu::TextureViewDescriptor { mip_level_count: Some(1), ..Default::default() });
+                thumb_textures.push(tex);
+                Some(view)
+            })
+            .collect();
+        let mut thumbs = Vec::new();
         let material_groups = scene
             .materials
             .iter()
@@ -799,16 +840,29 @@ impl Renderer {
                 });
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: None,
-                    layout: &self.material_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(base_view) },
-                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(layer_view) },
-                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &self.material_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(base_view) },
+                            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(layer_view) },
+                            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                        ],
+                    })
+                };
+                let thumb_of = |t: Option<usize>| t.and_then(|i| Some((thumb_views.get(i)?.as_ref()?, scene.textures[i].level_count as u32)));
+                let (base_thumb, layer_thumb) = (thumb_of(base), thumb_of(layer));
+                thumbs.push((base_thumb.is_some() || layer_thumb.is_some()).then(|| ThumbVariants {
+                    levels: [base_thumb.map_or(u32::MAX, |t| t.1), layer_thumb.map_or(u32::MAX, |t| t.1)],
+                    groups: [
+                        base_thumb.map(|(b, _)| group(b, layer_view)),
+                        layer_thumb.map(|(l, _)| group(base_view, l)),
+                        base_thumb.zip(layer_thumb).map(|((b, _), (l, _))| group(b, l)),
                     ],
-                })
+                }));
+                group(base_view, layer_view)
             })
             .collect();
 
@@ -876,7 +930,22 @@ impl Renderer {
             contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
-        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true, dent: None, overlay: false, cloak: false });
+        let spheres = order.iter().map(|&i| scene.instances[i].sphere.map(glam::Vec4::from)).collect();
+        self.models.push(GpuModel {
+            material_groups,
+            thumbs,
+            spheres,
+            _thumb_textures: thumb_textures,
+            textures,
+            primitives,
+            instance_buffer,
+            order,
+            batches,
+            visible: true,
+            dent: None,
+            overlay: false,
+            cloak: false,
+        });
         ModelId(self.models.len() - 1)
     }
 
@@ -1242,10 +1311,33 @@ impl Renderer {
                     for batch in model.batches.iter().filter(|b| b.pass == step && (step == Pass::Sky || box_in_frustum(&planes, b.bounds.get()))) {
                         *drawn += 1;
                         let prim = &model.primitives[batch.primitive];
-                        pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
                         pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+                        let Some(Some(thumb)) = model.thumbs.get(prim.material) else {
+                            pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                            pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+                            continue;
+                        };
+                        // GU-111: per object, the draw level from its sphere picks each texture's thumbnail; runs of
+                        // instances in the same state share a draw.
+                        let state = |slot: u32| {
+                            let level = model.spheres.get(slot as usize).copied().flatten().map_or(0, |s| {
+                                draw_level((s.truncate() - frame.camera_pos).length() - s.w)
+                            });
+                            (thumb.levels[0] < level) as usize | ((thumb.levels[1] < level) as usize) << 1
+                        };
+                        let mut start = batch.instances.start;
+                        while start < batch.instances.end {
+                            let s = state(start);
+                            let mut end = start + 1;
+                            while end < batch.instances.end && state(end) == s {
+                                end += 1;
+                            }
+                            let group = if s == 0 { None } else { thumb.groups[s - 1].as_ref() };
+                            pass.set_bind_group(1, group.unwrap_or(&model.material_groups[prim.material]), &[]);
+                            pass.draw_indexed(0..prim.index_count, 0, start..end);
+                            start = end;
+                        }
                     }
                 }
             }
@@ -1720,5 +1812,25 @@ mod split_tests {
         assert_eq!(split_viewport(3, 2), Some([0.0, 0.5, 0.5, 0.5]));
         assert_eq!(split_viewport(3, 3), Some([0.5, 0.5, 0.5, 0.5]));
         assert_eq!(split_viewport(2, 2), None);
+    }
+}
+
+#[cfg(test)]
+mod draw_level_tests {
+    use super::draw_level;
+
+    /// A texture shows its thumbnail when its level count is below the level: from 24 m for 3 levels, 12 m for 2
+    /// and 6 m for 1 (GU-111).
+    #[test]
+    fn thresholds_match_the_level_counts() {
+        assert_eq!(draw_level(0.0), 0);
+        assert_eq!(draw_level(-5.0), 0);
+        assert_eq!(draw_level(23.9), 3);
+        assert_eq!(draw_level(24.0), 4);
+        assert_eq!(draw_level(11.9), 2);
+        assert_eq!(draw_level(12.0), 3);
+        assert_eq!(draw_level(5.9), 1);
+        assert_eq!(draw_level(6.0), 2);
+        assert_eq!(draw_level(1.0), 0);
     }
 }

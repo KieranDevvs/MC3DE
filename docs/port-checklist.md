@@ -924,7 +924,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       (FUN_003033A0). The port draws every rim the same way and ignores the constants. Open: what types 0 / 1 and
       the constants change; the class's vtable is filled at runtime (BSS 0x7Axxxx), so it needs a live read of the
       rim object at model +0xCC → +4 → +0x20 in a race (blocked: PCSX2 has no pad input here).
-- [ ] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
+- [x] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:
       round(log2(x · DAT_00615FE8 = 1)), a vt slot of three draw classes at 0x6271D8 / 0x62E568 / 0x635C90) or, with
@@ -959,8 +959,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       the rest are props and the sky). The switch is per texture (FUN_002B8718 checks each texture's own +0x86
       against the object's level), so each city glTF texture carries `extras.mc3.thumb` (the 16 × 16 image) and
       `levelCount` (Atlanta midnight: 658 of 736 textures; counts 3 / 2 / 1 = 607 / 5 / 46, always the mip count
-      + 1). Open: the engine reads neither yet; it must pick, per drawn object, the thumbnail of every texture whose
-      level count is below L(max(0, view distance to the sphere − radius)). Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
+      + 1). Ported 2026-12-13: mc3-assets reads `thumb` /
+      `levelCount` (TextureData) and `sphere` (Instance); mc3-render builds, per city material, bind groups with
+      the base's, the layer's or both thumbnails and, per drawn batch, splits the instances into runs by state, each
+      texture taking its thumbnail when its level count < `draw_level`(|sphere centre − camera| − radius), the
+      FUN_002B6508 rule (unit-tested: 24 / 12 / 6 m for 3 / 2 / 1 levels). Like the game's own mip levels (F-05) it
+      applies with the PS2 look only, so the default look and the goldens are unchanged; Atlanta midnight's golden
+      fly view with `--ps2-look` changes 10.6 % of pixels (distant facades and road). City .glb files exported
+      before this commit carry no thumbnails or spheres and draw as before. Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
       instance's textures to the thumbnails by that distance), and checking the result against PCSX2 where it can
       be reached.
 - [x] GU-110 Car part files with no model node (F-18; opened and closed 2026-12-13): the game draws meshes through
