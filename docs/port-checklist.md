@@ -1001,6 +1001,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         mask 0x594: passes 4, 0x10, …) with the other models after the opaque slot. Within a step a model's materials draw in its
         primitive order (mesh, then material), with instances of one mesh batched together rather than in the city
         draw lists' object order.
+      - Cars: FUN_003033E8 sets cull back before the model's two draw sweeps (vt+0x20 with 5 and 6); the sweeps'
+        contents are untraced and the port neither culls nor splits them: it draws in primitive order, which puts
+        the 350Z's rear window (`car_window`, depth written) before its cabin, so the road shows through it in the
+        garage-street goldens (stored as they are). Next: find the model class at the draw object's +0xD8 and its
+        vt+0x20 to read the sweep rule.
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps
         the default pass; carpaint (and its states' effect on the materials after it, none on any resolved pass) is
         R-11's.

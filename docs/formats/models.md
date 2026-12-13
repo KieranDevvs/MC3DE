@@ -132,6 +132,14 @@ write Cs. The exporter writes each single-pass template's first-pass stream as t
   `black_matte`, `chrome`, `carbon_fiber` (`ps2blend 0 0 As Cs`, ALWAYS) write Cs; `car_window`, `car_decal`,
   `emissive_*` blend every texel with depth; `licenseplate` blends and drops As = 0. Multi-pass templates
   (`colored_glass`, `masked_chrome`, `default_shiny`, …) keep the model's default pass.
+- **Car model draw** (FUN_003033E8, traced 2026-12-13): after the defaults it sets cull 2 (back), depthwrite 1,
+  alphablend 1 and lighting (1, or DAT_00615D04 when below 1), marking each dirty only when it differs from the
+  flushed copy, then draws the model through its vt+0x20 in two sweeps, 5 and 6 (each twice when its level argument
+  is below 2, the second with the other matrix argument). Which meshes / materials each sweep draws is not traced, so
+  the port draws a car's materials in primitive order and without the back-face cull (GU-125). The 350Z's rear
+  window (`trunk` mesh: `car_window`, normal blend ALWAYS with depth, base alpha 0.5, over `colored_glass`) draws
+  before the cabin meshes in that order, so its depth hides them and the road drawn earlier shows through it (the
+  garage-street goldens); if sweep 6 holds the glass, the game draws the cabin first.
 - **Pass 0x20**: the traffic (slot 5) and the trains (slot 6) draw in the scene loop's pass 0x20, after the city's
   additive (4) and decal (8) slots and before its blend slot (0x40); the engine draws those models there
   (`Renderer::set_pass_0x20`, lower slot first).
