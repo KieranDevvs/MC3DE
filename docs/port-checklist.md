@@ -922,6 +922,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (+0x1A0) as its last draw FUN_0022AEC8 left it (a car it has not drawn keeps an older rig, or the cleared one:
       directions (0, −1, 0), colours 0, ambient 0.25); the port computes the rig at the contact, at the car's current
       position (main.rs, the traffic contact). Close by keeping a per-car rig updated where the traffic draw runs.
+      Traced 2026-12-13: FUN_0022AEC8 computes it (0x22B7D8) when any of the four view slots (fp array, −1 unused)
+      has the car's visibility byte set (table 0x6B9F30 + view · 0x60 + car index, written by the per-view cull loop
+      0x22B590..0x22B770); next: read that cull and mirror it with a per-car rig in the engine.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
