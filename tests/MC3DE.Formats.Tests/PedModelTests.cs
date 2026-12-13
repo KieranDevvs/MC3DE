@@ -1,0 +1,40 @@
+using MC3DE.Formats.Archives;
+using MC3DE.Formats.Models;
+
+namespace MC3DE.Formats.Tests;
+
+public class PedModelTests
+{
+    [GameFact]
+    public void City_ped_packs_hold_four_bodies_at_three_detail_levels()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        byte[] Read(string name) => assets.Read(assets.Entries.First(e => e.Name == name));
+
+        var sd = PedModel.ReadAll(Read("resources/city/sd_peds.pck"));
+        Assert.Equal([611, 399, 229, 649, 367, 226, 634, 361, 224, 601, 360, 229], sd.Select(m => m.VertexCount));
+        Assert.Equal(0x5D840, sd[0].Offset);
+        Assert.Equal(132, sd.Sum(m => m.Batches.Sum(b => b.Count)));   // one per MSCAL 8 in the pack
+        Assert.Equal([0, 1], sd[0].BatchShaders);
+
+        foreach (var city in new[] { "atlanta", "detroit", "sd", "tokyo" })
+        {
+            var models = PedModel.ReadAll(Read($"resources/city/{city}_peds.pck"));
+            Assert.Equal(12, models.Count);
+            for (int body = 0; body < 4; body++)
+            {
+                var lods = models.Skip(body * 3).Take(3).Select(m => m.VertexCount).ToArray();
+                Assert.True(lods[0] > lods[1] && lods[1] > lods[2], $"{city} body {body}: {string.Join(",", lods)}");
+            }
+            foreach (var v in models.SelectMany(m => m.Batches).SelectMany(b => b).SelectMany(p => p.Vertices))
+            {
+                Assert.InRange(v.Bone0, 0, 21);                  // the 22-bone pedestrian skeleton (anim.md)
+                Assert.InRange(v.Bone1, 0, 21);
+                Assert.InRange(v.Bone2, 0, 21);
+                Assert.InRange(v.Weight0 + v.Weight1 + v.Weight2, 0.99f, 1.01f);
+                Assert.InRange(v.Position.Length(), 0f, 2f);
+            }
+            Assert.InRange(models.SelectMany(m => m.Batches).SelectMany(b => b).SelectMany(p => p.Vertices).Max(v => v.Position.Y), 1.6f, 2f);
+        }
+    }
+}

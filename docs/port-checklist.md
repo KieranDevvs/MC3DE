@@ -1968,7 +1968,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (R-13 / R-20) are separate items; Tokyo's `va_bus_t` has no tune (traffic.md "Open")
 - [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`) (partial: data map in
       peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
-      (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians; the pack's models and sub-objects open)
+      (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians. The bodies are decoded (`PedModel`: the riders' skinned
+      MSCAL 8 packets in 0x116 containers, 12 meshes per city = 4 bodies × 3 LODs). Open: the body names, materials and
+      skeleton binding, export, the pack's other sub-objects, and drawing them (no skinned path in the engine yet))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).

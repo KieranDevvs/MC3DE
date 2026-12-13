@@ -176,7 +176,11 @@ public sealed class RiderModel
         return Animation.PackClip.Read(slot, block + 0x20, (long)U32(slot, block) - (block + 0x20));
     }
 
-    private static List<RiderPacket> ReadChain(ReadOnlySpan<byte> s, int k, int end)
+    /// <summary>
+    /// Decodes a skinned VIF chain (the riders' and the pedestrians' MSCAL 8 packets). Each packet opens with two
+    /// 32-bit header words unpacked to its VU base: as V4-32 in the riders, as S-32 in the pedestrian packs.
+    /// </summary>
+    internal static List<RiderPacket> ReadChain(ReadOnlySpan<byte> s, int k, int end)
     {
         var packets = new List<RiderPacket>();
         int baseAddr = -1;
@@ -194,7 +198,7 @@ public sealed class RiderModel
                 int elem = vl switch { 0 => 4, 1 => 2, 2 => 1, _ => 2 } * (vn + 1);
                 var data = s.Slice(k, elem * n);
                 k += (elem * n + 3) & ~3;
-                if (vl == 0 && vn == 3 && n == 2)
+                if (vl == 0 && (vn == 3 || vn == 0) && n == 2)
                 {
                     Flush();
                     baseAddr = addr;

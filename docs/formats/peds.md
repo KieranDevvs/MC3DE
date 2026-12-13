@@ -24,13 +24,20 @@ and +0xE0 → FUN_00466798. It contains the pedestrian skeletons as 0x44-byte bo
 The sub-objects' roles (model set, spawner, sidewalk data, animation set) are the pedestrian system (X-11) and are
 not traced further yet.
 
-The pedestrian bodies are not in the standard compiled-mesh format: `PckMesh.FindEmbedded` finds only 12 tiny or
-empty meshes in `sd_peds.pck` (nothing drawable), so the skinned body meshes use another layout (sub-object +0x24
-FUN_00469F20 or +0x60 FUN_004663A0 are the likely owners). Not decoded yet. The VIF data is the riders' skinned
-packet stream all the same: `sd_peds.pck` holds 132 `MSCAL 8` codes (file 0x5DBCC..0xA32E4; rider slot 0: 56), the program the riders'
-+2 / +44 / +86 / +128 packets call (vu1.md, F-19 RiderModel), but no 0x7A22A0 batch object (the riders' container,
-{ tag, 0x122, count, … }) — and no pack pointer resolves into the 0x400 bytes before the first one, so the packets are reached
-through another container, still to find (2026-12-13).
+The pedestrian bodies are skinned meshes in the riders' format (`PedModel`, decoded 2026-12-13). Each mesh
+container is { type word, 0x116, u32 batch count, → u16 batch shader table, → list of { → batch, u16, u16 } }; the
+riders' container has 0x122 there, and the type word differs per pack (0x793130 in `sd_peds`, 0x7A1718 in
+`tokyo_peds`). A batch is { → batch + 0x10, u16 qword count, … } followed by the riders' `MSCAL 8` VIF chain
+(F-19 `RiderModel`): V4-16 positions × 2⁻¹⁴ at base + 0x56, V2-16 UVs at + 0x2C, V4-8 weights and bones at + 0x80,
+V3-8 normals with the ADC bit at + 2. The only difference is that each packet's two header words (flags 0x38800000,
+vertex count) are unpacked as S-32 rather than V4-32. Each container is owned by a 0xC0-byte record (+0x9C → it;
+the records run from file 0x4AFA0 in `sd_peds`, with float 1.761 / 0.35 and a radius at +0xAC).
+
+Every city ships 12 meshes, four bodies × three detail levels of falling vertex count (San Diego: 611 / 399 / 229,
+649 / 367 / 226, 634 / 361 / 224, 601 / 360 / 229), 132 packets in all for San Diego (one per `MSCAL 8`). Bones
+index the 22-bone pedestrian skeleton, weights sum to 1, and the bodies stand about 1.84 m tall. Which body is
+`mped01` / `mped02` / `fped01` / `fped02`, the materials (batch shader table → the pack's shaders and textures) and
+the skeleton binding are still to read.
 
 Sub-objects traced so far:
 
