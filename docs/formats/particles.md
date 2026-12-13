@@ -218,7 +218,7 @@ Ported (`chunks.rs`): emit, update (one 1/60 step per 1/60 s of real time, which
 reset, the traffic hit, the strike burst, and the draw. The draw shows `chunk0..2.glb` instances posed by `chunks::transform` at
 colour 0.5 with the vertex colours replaced by 1, untextured (white), as the game's (GU-81).
 
-## Fragments (ring DAT_00694E58; emit side traced 2026-12-13)
+## Sparks (`fx_spark`; ring DAT_00694E58; traced 2026-12-13)
 
 FUN_001D4ED0(a1, a2, a3, count, from, to, velocity, spread, colour A, colour B) writes `count` records into a ring
 of 512 0x40-byte records at DAT_00694E58 (next slot DAT_006146A8, wrapping at 0x200). Users: a damaged traffic
@@ -231,14 +231,31 @@ FUN_003911F0 (never active on the disc, city.md); four call sites in all. Record
 | +0x00 | 1 (active) |
 | +0x04 | 0: the age (the reset FUN_001D53C8 sets +0x04 and +0x08 of all 512 records to 1.0 and the slot to 0) |
 | +0x08 | a1: the lifetime |
-| +0x0C | a2 |
+| +0x0C | a2: the floor height (the update bounces below it) |
 | +0x10..+0x18 | position: from + (to − from) · f + velocity · f · s (spread along the segment and one step's travel) |
 | +0x1C..+0x24 | velocity + (2r − 1) · spread per axis, r = the LCG DAT_006D5558 (× 0x343FD + 0x269EC3, bits 16..30 / 32768) drawn three times |
-| +0x34 | a3 |
+| +0x28 / +0x2C / +0x30 | the draw's cached screen x / y, cleared |
+| +0x34 | a3: the sprite size |
 | +0x38 / +0x3C | colour A / B as packed RGBA (each float × 255) |
 
-FUN_001D53C0, called after each record, is empty. Open: the update and draw (the readers of the ring), and what
-+0x0C / +0x34 select.
+FUN_001D53C0, called after each record, is empty. The init (0x1D6360) loads the texture `fx_spark` (FUN_00521ED0 →
+DAT_00614694) and sets the gravity DAT_0069CE58..60 = (0, −9.8, 0) (also at 0x1D6444).
+
+**Update** (FUN_001D5878, per frame; s as above): each of the 512 records ages by s; while age < lifetime: v += g · s,
+v −= 0.03 · v, pos += v · s (with the new v), and the record joins the draw list DAT_0069CE68 (count DAT_006146A4).
+Below the floor (+0x0C) the y is set to floor + 0.001 and, when falling, it bounces: r = 0.4 + 0.4 · rand (the same
+LCG), vx, vz ×= r · 30 · DAT_00618E20 and vy = −vy · r · 30 · DAT_00618E20 (r / 2 at 60 Hz). Then DAT_00614698 = 1
+and the frame counter DAT_006146A0 += 1.
+
+**Draw** (FUN_001D5B08): `fx_spark` bound (blend preset 2, alpha 0x80), each listed record through the view matrix
+DAT_700006D0..; clip w ≤ 0.5 drops it (record +0 = 1), else it is kept (bit 1). In batches of 32 sprites
+(FUN_0031EA20), per spark: with the setting DAT_00619B10 +0x50 ≥ 2, a streak: the screen position (from pos − v ·
+s / DAT_00618E50) against the cached +0x28 / +0x2C (a first draw, +0 bit 0, takes no delta), length L =
+clamp(5 · |Δscreen| · w, −200, 200), angle atan2(Δy, Δx) folded to [0, π), brightness b = (max(0, 1 − 0.1 L) +
+0.15) · 0.85, × 2 (w − 0.5) when w ≤ 1; colour FUN_001D43F0(age / life, b, colour A, colour B); the sprite
+(position, colour, height = size / 2 + size · L, width size / 2, angle). Below 2: an unstretched sprite of the size
+with colour FUN_001D4518(colour A, colour B). Open: FUN_001D43F0 / FUN_001D4518 (the colour blends), the sprite
+batch format (FUN_0031E7D8 / FUN_0031EA20), and the port.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
