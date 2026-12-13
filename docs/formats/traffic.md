@@ -105,8 +105,9 @@ its sphere (+0x64, pool radius +0x270) is in the frustum (FUN_0039C5C0, which al
 the draw distance FUN_00229C00 (DAT_006B7BC4 = DAT_006157D0, 200 m in play, doubled behind the front end; a moving
 scripted car adds `DrawDistance` +0x1F8 and min(255, (1 − |n · heading|) · (`DrawDistance` + 200)), FUN_00229420)
 and not occluded (FUN_0039E8E0); otherwise nothing of it is drawn (its lamps are queued earlier, gated on their own).
-The fade byte +0xBF is 0xFF to 0.75·D and falls to 0 at D; below 0x40 it gives f = (255 − 4·b) / 255 (GU-115).
-Ported (`CityTraffic::instance_cars`, the renderer's base-colour materials, main.rs).
+The fade byte +0xBF is 0xFF to 0.75·D and falls to 0 at D; below 0x40 it gives f = (255 − 4·b) / 255, so the body
+fades out over the last 1/16 of D. Ported (`CityTraffic::instance_cars`, the renderer's base-colour materials and
+`Pass::BaseColor`, main.rs).
 
 ## Lamps (traced 2026-12-06)
 

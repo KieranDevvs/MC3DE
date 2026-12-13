@@ -154,6 +154,10 @@ pub enum Pass {
     Card,
     /// Train cars (`train.shadert`): the diffuse where its alpha passes GREATER 5, the 22,22,22 base pass elsewhere.
     Train,
+    /// `ambient_body` primitives of opaque nodes (`Layer::BaseColor`; the renderer moves them here): alpha test
+    /// always, (Cd − Cs)·As + Cs with As = the texture alpha × the base colour's alpha (the traffic fade, GU-115),
+    /// z write; drawn right after the opaque step.
+    BaseColor,
     /// City props without lod flags (game pass 0x20): the render-state defaults (0x615D10: normal blend, alpha test
     /// NOTEQUAL 0 with failing texels discarded, z write) plus the prop begin's fogblend on (GU-29).
     PropDefault,

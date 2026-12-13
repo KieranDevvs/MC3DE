@@ -231,6 +231,8 @@ pub struct ModelId(usize);
 struct Pipelines {
     sky: wgpu::RenderPipeline,
     opaque: wgpu::RenderPipeline,
+    /// `ambient_body`: (Cd − Cs)·As + Cs, z write (Pass::BaseColor).
+    base_color: wgpu::RenderPipeline,
     additive: wgpu::RenderPipeline,
     additive_culled: wgpu::RenderPipeline,
     icon: wgpu::RenderPipeline,
@@ -531,6 +533,7 @@ impl Renderer {
         let pipelines = Pipelines {
             sky: make_with("sky", "vs_sky", "fs_opaque", None, false),
             opaque: make("opaque", "fs_opaque", None, true),
+            base_color: make("base-color", "fs_base_color", Some(inverse), true),
             additive: make("additive", "fs_additive", Some(additive), false),
             // `checkpoint_arrow.shadert` pass 2: Cs·As + Cd, `cull back`, `colorwrite rgb`, the default depth write.
             additive_culled: make_full("additive-culled", "vs_main", "fs_additive", Some(additive), true, Some(wgpu::Face::Back), wgpu::ColorWrites::COLOR),
@@ -930,6 +933,11 @@ impl Renderer {
             }
             for primitive in mesh_primitives[mesh].clone() {
                 let bounds = world_bounds(primitives[primitive].bounds, order[i..j].iter().map(|&k| &scene.instances[k].transform));
+                // `ambient_body` (Layer::BaseColor) in an opaque node blends by its base colour's alpha (GU-115).
+                let pass = match pass {
+                    Pass::Opaque if scene.materials.get(primitives[primitive].material).is_some_and(|m| m.layer == Layer::BaseColor) => Pass::BaseColor,
+                    p => p,
+                };
                 batches.push(Batch { primitive, pass, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
@@ -1270,9 +1278,10 @@ impl Renderer {
         let p = &self.pipelines;
         // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
         // models (default state) after the opaque pass.
-        let steps: [(Pass, &wgpu::RenderPipeline); 26] = [
+        let steps: [(Pass, &wgpu::RenderPipeline); 27] = [
             (Pass::Sky, &p.sky),
             (Pass::Opaque, &p.opaque),
+            (Pass::BaseColor, &p.base_color),
             // Class-2 template materials of the opaque slot (and city_window_cutout of the opaque / blend slots).
             (Pass::TemplateOpaque, &p.template_blend_z),
             (Pass::TemplateCutout, &p.cutout_pass),

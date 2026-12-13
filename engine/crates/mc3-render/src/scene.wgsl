@@ -95,6 +95,11 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     // The instance colour multiplies the vertex colour, except for the other materials of a model whose `ambient_body`
     // materials take it as their GS base colour (flags bit 9; the traffic paint, FUN_003B8BD8).
     out.color = v.color * select(v.tint, vec4<f32>(1.0), (material.flags & 512u) != 0u);
+    // `ambient_body` (bit 8): VU program 15 takes no vertex colour; its alpha is the base colour's alone (the shells'
+    // vertex alpha is 0 or 1/255).
+    if ((material.flags & 256u) != 0u) {
+        out.color.a = v.tint.a;
+    }
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
@@ -154,6 +159,14 @@ fn fogged(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
 fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0x2 / 0x8: ALPHA = Cs (or ABE off), alpha test ALWAYS.
     return fogged(in, vec4<f32>(shade(in).rgb, 1.0));
+}
+
+@fragment
+fn fs_base_color(in: VertexOut) -> @location(0) vec4<f32> {
+    // `ambient_body`: alpha test always, ps2blend Cd Cs 0 As 0 = (Cd − Cs)·As + Cs (pipeline `inverse`), As = the
+    // texture alpha × the instance's base-colour alpha (the traffic fade f, GU-115; 0 = opaque).
+    let c = shade(in);
+    return fogged(in, vec4<f32>(c.rgb, clamp(c.a, 0.0, 1.0)));
 }
 
 @fragment

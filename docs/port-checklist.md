@@ -945,7 +945,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       other materials ignore it, bit 9); `CityTraffic::instance_cars` gives each car's gate (draw distance with
       the scripted byte FUN_00229420) and base colour; main.rs hides cars past the draw distance, outside the
       frustum or occluded and paints the rest; `Scripted::place` draws the index. The fade's band is GU-115.
-- [ ] GU-115 The traffic bodies' fade (GU-114; opened 2026-12-13): FUN_0022AEC8 sets the byte car +0xBF + view to
+- [x] GU-115 The traffic bodies' fade (GU-114; opened and closed 2026-12-13): FUN_0022AEC8 sets the byte car +0xBF + view to
       0xFF up to 0.75·D, (D − depth) · 255 / (0.25·D) beyond (0 when culled or occluded), and FUN_0021F8E8 gets f =
       (255 − 4·b) / 255 for b < 0x40, else 0: the `ambientBodyColorA`, so As = f × the texture alpha and
       `ambient_body`'s (Cd − Cs)·As + Cs fades the body out over the last 1/16 of D (187.5..200 m in play). The
@@ -953,6 +953,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       while f > 0. Engine notes: the pass is per node, not per instance, so a fading car needs its body drawn in a
       blended pass (result Cs·(1 − As) + Cd·As, As = texture alpha × f: an inverted source alpha) while the
       others stay opaque, e.g. a second instance buffer for the fading cars, or the opaque pass skipping them.
+      Ported: `ambient_body` primitives of opaque nodes draw in `Pass::BaseColor` right after the opaque step
+      (pipeline `inverse` = (Cd − Cs)·As + Cs, z write, `fs_base_color`), with As = the texture alpha × the instance
+      alpha (no vertex alpha: program 15 takes none); main.rs gives each car ((int)(f·255) + 1) >> 1 / 128.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
