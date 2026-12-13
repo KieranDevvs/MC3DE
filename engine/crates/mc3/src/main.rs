@@ -4939,9 +4939,10 @@ impl Game {
                 }
             }
             // FUN_0045EF30's level probe: a 0.1 m sphere swept from → to through the object lists 0x0B (FUN_004E03B8: list
-            // i is bit i, so 0 static, 1 active and 3 the state-3 records, not 2 the inactive): here the fixed bodies and
-            // the awake ones (GU-118: inactive read as asleep; the type mask 0x100 not applied); the hit is the sphere's
-            // centre there. A hit on a surface whose material (FUN_004DEFE8) has elasticity (+0x2C) ≤ 0.01 with the
+            // i is bit i, so 0 static, 1 active and 3 the state-3 records) with type mask 0x100 (FUN_004E4ED0: the
+            // object definition's +0x10 type flags): props (0x402 / 0x2), cars (0xC) and traffic (0x281) lack it, and the
+            // level geometry carries it (the ground probe, mask 0x100 on the static list, finds the ground), so only the
+            // city collision mesh counts (GU-118: no other 0x100 object known). The hit is the sphere's centre there. A hit on a surface whose material (FUN_004DEFE8) has elasticity (+0x2C) ≤ 0.01 with the
             // contact normal's y (+0x14) ≥ 0.001 does not count: the collider's restitution is its material's
             // elasticity, and the pipeline casts the ball as shape 2, so normal1 is the surface's (world) normal.
             let physics = self.world.as_ref().map(|w| &w.physics);
@@ -4950,19 +4951,18 @@ impl Game {
                 let ball = rapier3d::parry::shape::Ball::new(0.1);
                 let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: true, ..Default::default() };
                 let ph = physics?;
-                let awake = |_: rapier3d::prelude::ColliderHandle, c: &rapier3d::prelude::Collider| c.parent().and_then(|b| ph.bodies.get(b)).is_none_or(|b| !b.is_sleeping());
-                let filter = rapier3d::prelude::QueryFilter { predicate: Some(&awake), ..Default::default() };
+                let filter = rapier3d::prelude::QueryFilter::default().groups(vehicle::groups(rapier3d::prelude::Group::ALL, vehicle::GROUP_CITY));
                 let (h, hit) = ph.cast_shape(&rapier3d::prelude::Pose::from_translation(from), motion, &ball, options, filter)?;
                 let soft = ph.colliders.get(h).is_some_and(|c| c.restitution() <= 0.01);
                 (!(soft && 0.001 <= hit.normal1.y)).then(|| from + motion * hit.time_of_impact)
             };
-            // FUN_0045F0A0, the world ray query (vt+0x60, list mask 1: the static list only; GU-118: the type mask 0x100
-            // not applied).
+            // FUN_0045F0A0, the world ray query (vt+0x60, list mask 1: the static list; type mask 0x100: the city mesh).
             let ground = |from: Vec3, to: Vec3| -> Option<Vec3> {
                 let d = to - from;
                 let len = d.length();
                 (0.0 < len).then_some(())?;
-                let hit = physics?.cast_ray(&rapier3d::prelude::Ray::new(from, d / len), len, true, rapier3d::prelude::QueryFilter::exclude_dynamic())?;
+                let city = rapier3d::prelude::QueryFilter::default().groups(vehicle::groups(rapier3d::prelude::Group::ALL, vehicle::GROUP_CITY));
+                let hit = physics?.cast_ray(&rapier3d::prelude::Ray::new(from, d / len), len, true, city)?;
                 Some(from + d / len * hit.1)
             };
             // A slot's clip record: the lateral flag (+10) and the clip's +4 length, the root's 3-D travel first → last
