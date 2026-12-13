@@ -2211,7 +2211,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       once the engine has a skinned path, F-19); the camera's clip planes and FOV scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
-- [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`
+- [x] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`
       grammar and the related phys / surface files traced, ragdoll.md. Rider animation sets: done under F-19 —
       `PackClip` reads each bike pack's 42 sampled clips (tag 0x7AE048), the 58-entry request / state table (17
       request + 41 state clips, identical in the 12 packs) and the three streamed cloth clips per rider slot
@@ -2219,7 +2219,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       animation sets: the `tune/ped/<city>/` `.cagl` groups and `.cal` lists (traffic.md), read by
       `PedAnimList`: per city `creatureanimgroup` → mped01 / fped01 (23 slots each, every clip a 69-channel
       `ped/anim` file) and `racestarter` / `racestarter_m` → 8 slots of 105-channel clips (the starters are rider
-      slots, F-51); 48 of the 114 `ped/anim` files are in no list. Open: a `.rag` / `.flex` parser)
+      slots, F-51); 48 of the 114 `ped/anim` files are in no list. Ragdolls: the five `.rag` files parsed by
+      `Ragdoll` (bound count from the creature object, anchors from `bones:` when no `anchorBone:`, ragdoll.md);
+      no `.flex` ships; `ped_ragdoll.phys` parses with `mc3_assets::phys` (F-60). The articulated simulation is
+      X-09 / X-11)
 
 ### Physics data
 - [x] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces): the

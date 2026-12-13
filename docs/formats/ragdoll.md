@@ -13,15 +13,23 @@ damping:   f
 [icsOffset: x y z]                → +0x54 (with an identity matrix at +0x30)
 numLinks:  n                      articulated links (FUN_0057D100)
 [numFixed: n  fixedBones: bone × n]   bones kept on the animation (+0x64 / +0x68)
-bound: i  type: none | ball | elbow   × (numLinks + 1); bound 0 is the root (type none)
+bound: i  type: none | ball | elbow   × the creature's bound count (below); `none` is a root bound
   none:   offset: x y z   initOrient: x y z
   ball:   link: i  [anchorBone: bone]  [numBones: n  bones: bone × n]  parent: i
+          (without anchorBone the first `bones:` name is the anchor, the other n − 1 the members)
           initOrient: x y z  centOrient: x y z  angleLimit: f  inertia: f  [flex: f]  [update: sim]
           → ball joint FUN_0057D2C0 (cone limit angleLimit about centOrient)
   elbow:  link: i  [anchorBone]  [numBones / bones]  parent: i  initAngle: f  centAngle: f  angleLimit: f
-          inertia: f  [flex: f]  [update: sim]  [offset: x y z]  [initOrient: x y z]
+          inertia: f  [flex: f]  [update: sim]
           → hinge joint FUN_0057D458
 ```
+
+Bound count (2026-12-13): the loop runs over u16 +0x4E of the ragdoll's +0 → +0x0C object (FUN_00446948), not
+`numLinks`, which only sizes the articulated body (FUN_0057D100); a `none` bound must have no `link:` (a non-ball /
+non-elbow type with a link makes the load return 0). The pedestrians' files have numLinks 4 and five bounds (the
+root `none` + 4 balls); the rider's has numLinks 12 and twelve bounds, no root bound, with the anchors taken from
+`bones:` (bound 0: anchor `root`, members `spine_01 pelvis`). Parsed by `MC3DE.Formats.Physics.Ragdoll`; no `.flex`
+file ships.
 
 The shipped files use 4 links (ball joints for both legs and both arms, anchored at the hips / shoulders, e.g.
 `anchorBone: hip_l`, `bones: knee_l ankle_l`, `angleLimit: 0.3`, `inertia: 0.3`) and fix the spine, pelvis,
