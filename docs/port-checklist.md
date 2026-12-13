@@ -2455,8 +2455,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       they gate the wheel parts (car-definition.md: model +0xC4 / +0xC8 the tyre, +0xCC
       the rim, +0xD0 the brake), the same four flags for every wheel: kind 21 (arg 12, set = the camera outside the
       volume) binds the brake +0xD0 and draws it (FUN_003B23C8) for draws not of type 3, else the tyre +0xC4; kind 20 (arg 11) turns a draw type 1 into 3 and skips the GS state change at
-      DAT_70000060 / DAT_7000010C bit 0; kinds 18 / 19 (args 9 / 10) gate the passes of the +0x3844 loop. Open: what draw types 1 / 3 and
-      the +0x3844 passes are,
+      DAT_70000060 / DAT_7000010C bit 0; kinds 18 / 19 (args 9 / 10) gate the wheel loop's two sides (vehicle-setup.md: model +0x3824 the
+      left wheel records, +0x3844 the right). Open: the exact per-side rule at 0x305378.. and what draw types 1 / 3
+      are,
       the export of the volumes, and the engine side.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
