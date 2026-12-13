@@ -994,8 +994,17 @@ values below are interim placeholders that keep the engine runnable; each must b
         the two by surface distance (the box's larger extent, or the member's radius; each side's clearance
         max(2 · size, 6)) is avoided through FUN_004684C8 (a detour); a moving member ahead (its vt+0x10 velocity ·
         own facing ≥ 0, within 0.75 m) makes the walker idle then walk (FUN_0045FD20(ped, 4, 0), (ped, 0, 1)); a
-        failed detour or one under 0.75 m switches to idle, clears +0x191 and calls FUN_0045F868(ped, 2, 0). Open:
-        FUN_00469198, FUN_004684C8, FUN_0045F868, the static records' source. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
+        failed detour or one under 0.75 m switches to idle, clears +0x191 and calls FUN_0045F868(ped, 2, 0) (clears
+        +0x154 bit 1, the walker's skip bit). FUN_00469198(walker, ped, p, size, out): t = (p − position) · facing;
+        in the path when 0 ≤ t ≤ 6 and the lateral distance |t · facing − (p − position)| < 1.1 · the ped's vt+0x18
+        radius + size (out = that lateral vector, negated). FUN_004684C8 (the detour): angle = ±π/8 ·
+        clamp(1 − distance / clearance, 0, 1), the sign by the cross product facing × lateral (FUN_0023F7B8, a turn
+        about y); detour point = position + 2 · the turned facing; a walk-mesh behaviour (+0x10 = 1) checks it with
+        FUN_00466A68, other behaviours ray-test 1.5 m up (FUN_00466860, 0.25); then while the target is farther than
+        √arrive² from the blocker FUN_00467AE8(walker, detour, 0, 1, 0) inserts it as a temporary target, else the
+        walker arrives (FUN_00469350). Open: FUN_00466A68, FUN_00467AE8 and the return from a temporary target
+        (FUN_00469350's bit 1 / 5 paths: FUN_00467D20 / FUN_00467F20), FUN_0023F7B8's sign convention, the static
+        records' source. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
         store, 0x4AED1C, is the save's car-record conversion), so a walker keeps its height between targets and takes
         each target's height on arrival, as ported.
