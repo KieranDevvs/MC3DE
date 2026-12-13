@@ -1846,8 +1846,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `_burnout`, `_lookright`, `_reverse`, `_forward`, `_right`, `_standup`, `_standup_forward`, `_standup_backward`,
       `%s_reverse`, `%s_idle_sit`, `%s_garageidle%d`, `%s_idle_leanback`, `_idle_turnright`, `_idle_flipoff`,
       `%s_reset`, `%s_impact_armright`, `_legflail`, `%s_eject_over`, `_front`, `_back`, `_right`, `_left` (no
-      direct `lui`/`addiu` or data pointer to them was found yet, so the loop that fills the +0x48 table, and with it
-      the state numbers, is still to trace). FUN_002E5898 (from the rider setup) only builds the crash ragdoll
+      `addiu` immediate reaches 0x649ED3.. (`rider/%s` onward) and no data word holds their addresses, checked
+      2026-12-13; the nearest code references stop at 0x649ED8 / 0x649EDB, unrelated data; so the loop that fills the
+      +0x48 table, and with it the state numbers, needs another route: the readers of (bike object) +0x48 + 4 · n, or a
+      live PINE read of a rider's +0xA0 table). FUN_002E5898 (from the rider setup) only builds the crash ragdoll
       (`tune/rider`, FUN_00445780) posed from `rider_stand`. Open: the table-filling loop, the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
