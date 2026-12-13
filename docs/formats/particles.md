@@ -426,3 +426,31 @@ texture is passed (it is not on the disc and would resolve to the renderer's fal
 **Draw** (FUN_00451E50): skipped when the system has a culling sphere (centre +0x40, radius +0x3C > 0.0001) that
 fails the camera test; alpha mode +0x54, the texture, then the VU sprite drawer FUN_0052CD60 with the position /
 radius, rotation / frame and colour arrays. +0x5C clear turns a GS state off around the draw (FUN_0052E8A0(0)).
+
+## Tyre tracks (skid trails; traced 2026-12-13, R-08, not ported)
+
+- **Manager** (FUN_004532E0, built at load by FUN_001C7CE8 with 0xBC entries): DAT_006193E8 → { +0 the trail
+  pointer array, +4 u16 capacity, +6 u16 count }; DAT_006193DC = 0x400, the most points one trail draws. Every
+  trail constructed (FUN_00452600) registers itself. Textures (FUN_004526A8): DAT_00715528[0] = DAT_006F4864,
+  [1] = `tire_track` (FUN_00521ED0).
+- **Per car** (FUN_0050C628): one 0x54-byte trail per wheel (vehicle +0x18 wheels, +0x1C the wheel list) at car
+  +0x3C, each initialised by FUN_00452780(wheel +0x110 width, trail, wheel + 0x10, 32): +0 ring mask 31, +4 head,
+  +8 tail, +0x0C half width 1.2 · w, +0x10 1 / w, +0x14 32 points of 0x20 bytes (left xyz, right xyz, texture,
+  v), +0x18 the current texture index, +0x1C.. the last position, +0x28 the last direction, +0x34 / +0x40 the
+  pending end pair, +0x4C the segment counter, +0x50 / +0x51 flags. FUN_004528C8 (reset) clears head, tail,
+  +0x18 and +0x50.
+- **Feed** (FUN_002C34B0 per wheel): on when wheel +0x168 > 0.51, the wheel's surface record +0x138 is set, its
+  +0x44 is not 6, its +0x40 is 0 and it is not the car's +0x58; bikes (wheel count +0x3814 = 2) use width · 0.33
+  and need +0x168 ≥ 0.9. The point is the contact +0xE4 / +0xE8 + 0.1 / +0xEC, the up vector the wheel's +0xCC.
+- **Update** (FUN_004528E0(trail, p, n, on)): off clears +0x18 and the flags. Otherwise a move under 0.33 m is
+  ignored; the direction d = Δ / |Δ| and the side s = d × n give the pair p ± 1.2 w · s. A new run pushes the
+  pending pair (v 0) and the first pair (v = |Δ| / w); a step within 2 m whose direction is within 0.99 (dot) of
+  the last, with the same texture, moves the head pair instead of adding; else a new pair is pushed (v = |Δ| / w).
+  After 35 pushed pairs the run restarts from the newest pair. The ring drops its oldest pair (and the run break
+  after it) when full.
+- **Draw** (FUN_00453440, called by the city draw at 0x257B78 right after the scene loop FUN_0024A810): states
+  FUN_0052EEE0(1), FUN_0052EBF0(1), blend preset 0 (FUN_0052ECB8: ALPHA 0x44, (Cs − Cd)·As + Cd), z method 2
+  (FUN_0052EC98), z write off (FUN_0052EE80(0): ZMSK 1), FUN_0052E8A0(0), matrix 0x6F61A0, FUN_0052EC30(1),
+  restored afterwards. Per trail (FUN_00452F10), the newest min(count, 0x400) pairs, split into strips (prim 4) at
+  pairs with v = 0, newest first: vertices (left, u 0) and (right, u 1) with v the pair's, colour white with alpha
+  (1 − f²) · 128, f running 0 → 1 over the trail in steps of 1 / (count − 1) (not reset per strip).
