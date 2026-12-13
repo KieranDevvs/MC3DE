@@ -903,15 +903,19 @@ impl Peds {
         }
         self.avoiders = 0;
         let table: Vec<(Vec3, f32)> = self.table.iter().filter_map(|&k| props.get(k).copied().flatten()).collect();
-        // FUN_00464040 → FUN_00464298 per threat: the pedestrians in the 3 × 3 grid cells (20 m) round it whose
-        // FUN_0046A1A0 passes are alerted (FUN_00463DD0: mode 2 unless 3). GU-118: the cell's advance along the
-        // velocity (FUN_004FF5B0) is not applied.
+        // FUN_00464040 → FUN_00464298 per threat: the pedestrians in a 3 × 3 block of grid cells (20 m) whose
+        // FUN_0046A1A0 passes are alerted (FUN_00463DD0: mode 2 unless 3). A moving car's block leans along its
+        // direction (FUN_004FF5B0: per axis c − 2..c below −0.5, c..c + 2 above 0.5, else c − 1..c + 1); a stopped
+        // one's is centred (FUN_004FEF40).
         let cell = |v: Vec3| (((v.x - grid.0) / 20.0).floor() as i32, ((v.z - grid.1) / 20.0).floor() as i32);
+        let span = |c: i32, d: f32, moving: bool| if moving && d < -0.5 { (c - 2, c) } else if moving && 0.5 < d { (c, c + 2) } else { (c - 1, c + 1) };
         for t in senses.threats {
             let c = cell(t.position);
+            let moving = 0.0 < t.speed;
+            let (xs, zs) = (span(c.0, t.dir.x, moving), span(c.1, t.dir.z, moving));
             for k in 0..self.peds.len() {
                 let q = cell(self.peds[k].position);
-                if (q.0 - c.0).abs() <= 1 && (q.1 - c.1).abs() <= 1 && self.peds[k].react.alert != 3 && t.assess(self.peds[k].position, Self::on_polygon(&self.pack, &self.peds[k])).is_some() {
+                if (xs.0..=xs.1).contains(&q.0) && (zs.0..=zs.1).contains(&q.1) && self.peds[k].react.alert != 3 && t.assess(self.peds[k].position, Self::on_polygon(&self.pack, &self.peds[k])).is_some() {
                     self.peds[k].react.alert = 2;
                 }
             }

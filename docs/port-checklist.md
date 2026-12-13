@@ -1090,7 +1090,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         speech line (event 0x24) is not played; a local opponent's Zone flag is false (no gauge for it here) and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
         for every player, its velocity zero at +0xB0 ≤ 0.5, so a stopped car is a kind 4 threat; +0x39 is the racer's +0x00
         finished flag through the race's +0x5BC list; +0x3B is the Zone ability active, player +0x11C = ability index 0 and
-        +0x118 = state 3, abilities.md; +0x38 is the gear 0, reverse: sim +4 → transmission +0x14 → gear +0x14); the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); FUN_0045EF30 is a 0.1 m sphere swept through the city
+        +0x118 = state 3, abilities.md; +0x38 is the gear 0, reverse: sim +4 → transmission +0x14 → gear +0x14); (resolved: the alert's 3 × 3 cell block leans along a moving car's direction, FUN_004FF5B0: per axis c − 2..c
+        below −0.5, c..c + 2 above 0.5, else centred; a stopped car's is centred, FUN_004FEF40); FUN_0045EF30 is a 0.1 m sphere swept through the city
         collision mesh (its list mask 0x0B: FUN_004E03B8 makes list i bit i, so lists 0 static, 1 active and 3 state-3;
         its type mask 0x100 is tested on the object definition's +0x10 type flags by FUN_004E4ED0, and props 0x402 / 0x2,
         cars 0xC and traffic 0x281 lack it while the level geometry has it, as the ground probe's mask 0x100 finds the
