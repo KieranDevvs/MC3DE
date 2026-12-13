@@ -414,6 +414,31 @@ gltf.SetAction(r =>
     foreach (var w in model.Warnings.Take(10)) Console.WriteLine($"  {w}");
 });
 
+// mc3de riders <archive> <outdir>: the 70 skinned rider models (rider.ppf) as rider_NN.glb, bind pose
+var ridersOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
+var riders = new Command("riders", "Export the rider models (resources/vehicle/rider.ppf) as skinned glTF (.glb).") { archiveArg, ridersOut };
+riders.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    byte[] Read(string name) => archive.Read(archive.Entries.First(e => e.Name == name));
+    var pack = new PpfPack(Read("resources/vehicle/rider.ppf"));
+    var blocks = RiderModel.ModelBlocks(Read("resources/vehicle/decal.pck"));
+    var dir = r.GetValue(ridersOut)!;
+    dir.Create();
+    foreach (var (slot, block) in blocks.OrderBy(b => b.Key))
+    {
+        var model = RiderModel.Read(pack.Slot(slot), block);
+        var slotTextures = pack.Textures(slot);
+        string path = Path.Combine(dir.FullName, $"rider_{slot:D2}.glb");
+        RiderGltf.Export(model, offset =>
+        {
+            var t = slotTextures.First(t => t.ObjectOffset == offset);
+            return (t.Tex0.Width, t.Tex0.Height, pack.DecodeRgba(t));
+        }, $"rider_{slot:D2}", path);
+        Console.WriteLine($"rider {slot:D2}: {model.VertexCount} vertices, {model.TriangleCount} triangles, {model.Batches.Count} batches, shaders {string.Join(" ", model.Shaders.Select(s => s.Replace(".shadert", "")))}");
+    }
+});
+
 // mc3de collision <archive> <city> <out.glb>   e.g. atlanta
 var cityNameArg = new Argument<string>("city") { Description = "City name: atlanta, detroit, sd, tokyo." };
 var collision = new Command("collision", "Export a city's collision mesh (<city>_bnd.pck) as glTF for the engine.") { archiveArg, cityNameArg, glbArg };
@@ -1019,7 +1044,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, collision, propPhysics, racePropPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, riders, collision, propPhysics, racePropPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 

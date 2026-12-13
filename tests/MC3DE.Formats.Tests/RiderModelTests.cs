@@ -34,6 +34,8 @@ public class RiderModelTests
             "rider_helmet_shiny.shadert"], first.Shaders);
         Assert.Equal([0, 1, 1, 2, 3, 2, 4], first.BatchShaders);
         // The shaders' %0 binding is the slot's own atlas, the texture object at +0x5120.
+        Assert.Equal([0x5120, 0x5120, null, 0x5120, 0x5120], first.ShaderTextures.Select(t => t.ObjectOffset));
+        Assert.Equal([null, "vp_cj_01_x", "__envmap__", "vp_cj_01_x", "vp_cj_01_x"], first.ShaderTextures.Select(t => t.Name));
         Assert.Contains(pack.Textures(0), t => t.ObjectOffset == 0x5120 && t.Name == "vp_cj_01_x");
         // 3 root translations + 3 rotations per bone = the rider animations' 105 channels (anim.md).
         Assert.Equal(105, 3 + 3 * first.BoneCount);
@@ -42,6 +44,8 @@ public class RiderModelTests
         for (int slot = 0; slot < 70; slot++)
         {
             var model = RiderModel.Read(pack.Slot(slot), blocks[slot]);
+            foreach (var r in model.ShaderTextures)
+                Assert.True(r.ObjectOffset is { } o ? pack.Textures(slot).Any(t => t.ObjectOffset == o) : r.Name is not null, $"slot {slot} {r}");
             Assert.All(model.BatchShaders, i => Assert.InRange(i, 0, model.Shaders.Count - 1));
             vertices += model.VertexCount;
             triangles += model.TriangleCount;

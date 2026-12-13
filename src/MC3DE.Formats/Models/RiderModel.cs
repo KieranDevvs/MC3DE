@@ -18,6 +18,9 @@ public readonly record struct RiderVertex(Vector3 Position, Vector2 Uv, Vector3 
 public sealed record RiderBone(int Index, string Name, int Parent, Vector3 BindPosition, Vector3 Offset, Vector3 Euler,
     ushort Flags, int Mirror);
 
+/// <summary>A shader's <c>%0</c> texture: the texture object's slot offset when it is in the slot, and the binding's name.</summary>
+public sealed record RiderTextureRef(int? ObjectOffset, string? Name);
+
 /// <summary>One VU packet: a triangle strip whose vertices with <see cref="Adc"/> set close no triangle.</summary>
 public sealed record RiderPacket(RiderVertex[] Vertices, bool[] Adc)
 {
@@ -55,6 +58,13 @@ public sealed class RiderModel
 
     /// <summary>The shader list's template names (object +0x08 → { tag, → instances, u16 count }; instance +0x28 → name).</summary>
     public required IReadOnlyList<string> Shaders { get; init; }
+
+    /// <summary>
+    /// Per shader, its <c>%0</c> texture: the first entry of the instance's texture list (+0x10), either a texture
+    /// object in the slot (tag <see cref="Archives.PpfPack.TextureVtable"/>, no name) or a binding { tag, u16, → name,
+    /// → texture } to one in the slot or to a shared runtime texture (`__envmap__`, `fx_rider_*`; ObjectOffset null).
+    /// </summary>
+    public required IReadOnlyList<RiderTextureRef> ShaderTextures { get; init; }
 
     /// <summary>Per batch, its index into <see cref="Shaders"/> (the u16 table at the batch object's +0x0C).</summary>
     public required IReadOnlyList<int> BatchShaders { get; init; }
@@ -95,6 +105,15 @@ public sealed class RiderModel
         int shaderList = Ptr(slot, obj + 0x08), instances = Ptr(slot, shaderList + 4);
         for (int i = 0, n = BinaryPrimitives.ReadUInt16LittleEndian(slot[(shaderList + 8)..]); i < n; i++)
             shaders.Add(CString(slot, Ptr(slot, Ptr(slot, instances + i * 4) + 0x28)));
+        var shaderTextures = new List<RiderTextureRef>();
+        for (int i = 0; i < shaders.Count; i++)
+        {
+            int entry = Ptr(slot, Ptr(slot, Ptr(slot, instances + i * 4) + 0x10));
+            if (U32(slot, entry) == Archives.PpfPack.TextureVtable) { shaderTextures.Add(new RiderTextureRef(entry, null)); continue; }
+            string bound = CString(slot, Ptr(slot, entry + 0x08));
+            long target = (long)U32(slot, entry + 0x0C) - stored + obj;
+            shaderTextures.Add(new RiderTextureRef(target >= 0 && target < slot.Length ? (int)target : null, bound));
+        }
         int table = Ptr(slot, batchObject + 0x0C);
         var batchShaders = new int[count];
         for (int i = 0; i < count; i++) batchShaders[i] = BinaryPrimitives.ReadUInt16LittleEndian(slot[(table + i * 2)..]);
@@ -105,7 +124,7 @@ public sealed class RiderModel
             int qwords = BinaryPrimitives.ReadUInt16LittleEndian(slot[(batch + 4)..]);
             batches.Add(ReadChain(slot, batch + 0x10, batch + 0x10 + qwords * 16));
         }
-        return new RiderModel { BoundingSphere = sphere, Bones = bones, Batches = batches, Shaders = shaders, BatchShaders = batchShaders };
+        return new RiderModel { BoundingSphere = sphere, Bones = bones, Batches = batches, Shaders = shaders, BatchShaders = batchShaders, ShaderTextures = shaderTextures };
     }
 
     /// <summary>

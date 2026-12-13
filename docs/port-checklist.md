@@ -1777,9 +1777,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       its object at +0x4520 (tag 0x7AA728): +0x04 1, +0x08 → +0x5080 the shader list { tag 0x7A2440, → 5 pointers,
       u16 5 / 5 } (instance +0x04 the class, +0x28 → the template name, +0x10 → its texture bindings: tag 0x7A2568
       { tag, u16, → name, → texture }; slot 0: `rider_skin`, `rider_cloth`, `rider_chrome`, `rider_leathers`,
-      `rider_helmet_shiny`; the batch object's +0x0C u16 table gives each batch's shader, 0 1 1 2 3 2 4; every `%0`
-      binding is the slot's own atlas (`vp_cj_01_x`, the texture object at +0x5120 that PpfPack.Textures finds), the
-      others shared runtime textures: `fx_rider_skin_specular`, `fx_rider_vinyl_dot`, `__envmap__`), +0x10 → +0x5A30 the mesh container, +0x20 four 9999.0, +0x40 the bounding
+      `rider_helmet_shiny`; the batch object's +0x0C u16 table gives each batch's shader, 0 1 1 2 3 2 4; each shader's
+      `%0` is the first entry of its texture list: a texture object in the slot (slot 0's skin: the atlas
+      `vp_cj_01_x` at +0x5120; slot 6's visor its own 8 × 8), a binding to one, or a binding to a shared runtime
+      texture (`__envmap__` for chrome / the astronaut visor; the other bindings name `fx_rider_skin_specular`,
+      `fx_rider_vinyl_dot`)), +0x10 → +0x5A30 the mesh container, +0x20 four 9999.0, +0x40 the bounding
       sphere (−0.0003, −0.157, −0.026, r 0.936), +0x68 → +0x45B0 the skeleton (+0x08 → the 34 bone records inline at
       +0x20, +0x10 the count): 0x44-byte run-time bones (anim.md) with +0x00 the model-space bind position, +0x14 next
       sibling, +0x18 first child, +0x1C parent; `root` (DOF 0x238E), `spine_01..03`, `neck`, `head`, `visor`,
@@ -1806,7 +1808,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       standing figure in bind pose (checked 2026-12-13 with a software raster of slot 0). All 70 slots decode
       the same way (model block at +0x4500, slots 6..8 +0x4680; 2..9 batches; 118,953 vertices, 100,567 triangles;
       every packet opens with two ADC vertices; bone addresses ≤ 132); only slots 24..26 have a vertex (a foot)
-      0.023 outside the stored sphere (r 1.045). Read by `RiderModel.cs` (RiderModelTests: all 70 slots; UVs also
+      0.023 outside the stored sphere (r 1.045). Read by `RiderModel.cs` (mesh, skeleton, per-batch shader and `%0` texture) and exported by
+      `mc3de riders <ASSETS.DAT> <dir>` (`RiderGltf.cs`: rider_NN.glb, skinned glTF in bind pose, joints = the bones,
+      one material per shader with extras mc3.shader / mc3.texture; not yet part of setup or drawn by the engine)
+      (RiderModelTests: all 70 slots; UVs also
       arrive as V2-16, single V4-32 quads (slot 12) and STROW + STMOD 2 byte deltas, and wrap past 1). Each slot also
       has two or three 0x7AA6C8 stream records near its end
       (slot 0: +0x11F00, +0x123E0, +0x12890), not read yet. The first `rider_skin`
