@@ -120,6 +120,24 @@ impl Skin {
             })
             .collect()
     }
+
+    /// `skin`, with each vertex's colour rgb set to `light(n)` for the normal turned by its first bone alone (VU program
+    /// 1's skinned entry, MSCAL 8: the normal goes through the bone of +86.w, the position through all three; vu1.md
+    /// "Program 1"), normalised, in model space.
+    pub fn skin_lit(&self, mesh: usize, primitive: usize, vertices: &[Vertex], pose: &[Mat4], light: impl Fn(Vec3) -> Vec3) -> Vec<Vertex> {
+        let w = &self.weights[mesh][primitive];
+        let skinning: Vec<Mat4> = pose.iter().zip(&self.joints).map(|(m, j)| *m * j.inverse_bind).collect();
+        self.skin(mesh, primitive, vertices, pose)
+            .into_iter()
+            .zip(vertices.iter().zip(w))
+            .map(|(mut out, (v, (ji, _)))| {
+                let n = skinning.get(ji[0] as usize).map_or(Vec3::from(v.normal), |m| m.transform_vector3(Vec3::from(v.normal))).normalize_or_zero();
+                let c = light(n);
+                out.color = [c.x, c.y, c.z, out.color[3]];
+                out
+            })
+            .collect()
+    }
 }
 
 /// FUN_00240040's rotation from Euler angles e as a column-vector matrix: its rows (the row-vector form, `PackClip`'s
@@ -142,6 +160,19 @@ mod tests {
 
     fn out() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out")
+    }
+
+    #[test]
+    fn skin_lit_turns_the_normal_by_the_first_bone_only() {
+        // Two joints: joint 1 posed a quarter turn about z. A vertex weighted 0.25 / 0.75 to joints 0 / 1 keeps its
+        // normal by joint 0 for the light (program 1's MSCAL 8 entry), whatever the blend does to the position.
+        let joint = |parent| Joint { name: String::new(), parent, offset: Vec3::ZERO, inverse_bind: Mat4::IDENTITY };
+        let skin = Skin { joints: vec![joint(-1), joint(0)], weights: vec![vec![vec![([0, 1, 0, 0], [0.25, 0.75, 0.0, 0.0])]]] };
+        let pose = [Mat4::IDENTITY, Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2)];
+        let v = Vertex { position: [1.0, 0.0, 0.0], normal: [1.0, 0.0, 0.0], color: [1.0, 1.0, 1.0, 0.5], uv0: [0.0; 2], uv1: [0.0; 2], dent: [0.0; 4] };
+        let out = skin.skin_lit(0, 0, &[v], &pose, |n| n);
+        assert_eq!(out[0].color, [1.0, 0.0, 0.0, 0.5]);
+        assert_eq!(out[0].position, skin.skin(0, 0, &[v], &pose)[0].position);
     }
 
     #[test]

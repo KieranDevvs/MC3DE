@@ -60,11 +60,16 @@ Every rim vertex of the three wheel templates has +128 = (255, 255, 255, 255), s
 Entry 8 (MSCAL 8 → 0x9E..0x136; the riders' and pedestrians' skinned chains) does not test mem 34.x's lighting bit:
 per vertex the position (+86, × the header scale) is blended through up to three bones (VU 768 + 4i, indices +86.w,
 +128.z / .w, weights +128.xy × 1/128, the third 1 − w0 − w1), the normal (+2 bytes) through the first bone's rotation
-only, and the colour is min(S, 1) × (1, 1, 1, 1) × mem 42 with no vertex colour. Who uploads mem 24..31 for a
-pedestrian draw is open (GU-127): FUN_0046ACE0 loads a light block only when the type's +0x2C is set, 0 in the packs.
+only, and the colour is min(S, 1) × (1, 1, 1, 1) × mem 42 with no vertex colour. A pedestrian's rig (instance +0x30)
+is uploaded by the update FUN_00460350 through the hook DAT_00615D08 = FUN_002AE2F8 (0x460640, every frame before the
+draw) and recomputed by FUN_0045FC40 when (+0x19A ≠ 0 and LOD +0xBC ≠ 2) or flag +0x154 bit 3 (then cleared):
+FUN_00258750(DAT_006194B0 = 0.399, manager, rig, p, 3 − LOD), the ambient × DAT_006194B4 = 0.999 clamped to [0, 1],
+FUN_001D7B18; p = the instance matrix's translation less the clip's root offset (FUN_00463460: x, 0, z of the current
+frame) turned by its rows, unless flag +0x154 bit 6. `ped.shadert` (basecolor 255, `modulate`) makes mem 42 = 128, so
+the pedestrian is texel × min(S, 1) (`lightrig::ped_rig`, `Skin::skin_lit`; GU-127 interims).
 
 Ported (`ModelLoader.TemplateFirstPass` reports the branch as `builtin:dir`, `Model.VertexColour`, `extras.mc3.cpv`,
-scene.wgsl flags bit 15, `mc3_render::lighting`).
+scene.wgsl flags bit 15, `mc3_render::lighting`; the pedestrians' colour baked into their CPU-skinned vertices).
 
 ## `carpaint_3pass_dc` (program 13)
 

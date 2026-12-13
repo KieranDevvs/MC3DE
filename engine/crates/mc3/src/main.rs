@@ -7264,16 +7264,34 @@ impl Game {
                 }
                 let id = body.models[n];
                 renderer.set_visible(id, true);
+                let [x, y, z] = peds::rows(ped.facing);
+                // The pedestrian's own rig (FUN_0045FC40 at its position, n = 3 − LOD; the manager's tweak constant /
+                // radius are 0.1 / 20 after the first player update) and VU program 1's skinned entry (MSCAL 8, vu1.md
+                // "Program 1"): min(rig, 1) × mem 42, `ped.shadert` basecolor 255 under `modulate` = 128 → × 1, the
+                // normal through the first bone. Baked into the skinned vertices' colour (texture × vertex colour).
+                let rig = match (&self.light_grid, &self.rig_params) {
+                    (Some(grid), Some((params, _))) => {
+                        let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
+                        Some(lightrig::ped_rig(grid, &q, ped.position, peds::lod(camera_eye, ped.position)))
+                    }
+                    _ => None,
+                };
                 if let Ok(pose) = body.skin.pose(&values) {
                     for (mi, mesh) in body.scene.meshes.iter().enumerate() {
                         for (pi, prim) in mesh.primitives.iter().enumerate() {
                             if body.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {
-                                renderer.update_vertices(queue, id, mi, pi, &body.skin.skin(mi, pi, &prim.vertices, &pose));
+                                let verts = match &rig {
+                                    Some(r) => body.skin.skin_lit(mi, pi, &prim.vertices, &pose, |n| {
+                                        let n = (x * n.x + y * n.y + z * n.z).normalize_or_zero();
+                                        mc3_render::lighting::skinned_lit(mc3_render::lighting::rig_sum(r.directions, r.colors, r.ambient, n), Vec3::ONE)
+                                    }),
+                                    None => body.skin.skin(mi, pi, &prim.vertices, &pose),
+                                };
+                                renderer.update_vertices(queue, id, mi, pi, &verts);
                             }
                         }
                     }
                 }
-                let [x, y, z] = peds::rows(ped.facing);
                 let world = glam::Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), ped.position.extend(1.0));
                 renderer.set_instances(queue, id, &vec![world; body.scene.instances.len()]);
             }

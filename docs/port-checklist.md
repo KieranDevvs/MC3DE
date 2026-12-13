@@ -1006,12 +1006,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         object +0xA4..+0xAA; the writer of those slots, presumably from the carcfg's `RimInsertCustom*`, is not found)
         and `sprocket` (pass 1 writes only the frame alpha, pass 2 lays the map by it through program 6; the class is
         not traced); both keep the base path (texture × vertex colour).
-      - The pedestrians and riders: program 1's skinned entry (MSCAL 8) colours them min(rig, 1) × mem 42 with no
-        vertex colour whatever their `lighting` (vu1.md "Program 1"), but the rig in VU mem 24..31 when a pedestrian
-        draws is not found: the ped draw FUN_0046ACE0 loads the type's light block (+0x30 → DAT_006D4C70..) only when
-        type +0x2C is set (0 in every pack), and no FUN_002AE2F8 / FUN_002ADC28 call lies in the pedestrian code
-        (0x45E000..0x46B000). Missing fact: the mem 24..31 contents at the pedestrian pass (PCSX2: a VU1 memory dump
-        at that draw). Pedestrians and riders keep texture × vertex colour.
+      - The pedestrians (program 1's skinned entry, ported 2026-12-13: their own rig, FUN_0045FC40, baked into the
+        skinned vertex colour): the rig is sampled at the pedestrian's position, not less the clip's turned root offset
+        (FUN_00463460, the translation FUN_00460350 subtracts unless flag +0x154 bit 6); it is recomputed every frame,
+        where the game refreshes it only when (+0x19A ≠ 0 and LOD ≠ 2) or flag +0x154 bit 3 (+0x19A and the flag's
+        setters not traced), so a pedestrian beyond 14 m keeps its last rig there. The riders (`rider_*` pass 1, the
+        same entry) and the cutscene actors keep texture × vertex colour: the rig a rider or actor draws with is not
+        traced.
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
@@ -3233,8 +3234,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       +128 stream is skin weights), vu1.md; car materials used only by templates of any named program 6–17 except carpaint (all colour with the rig × mem 42, vu1.md) (the template's first
       `ps2microcode` in its PS2 section) are exported as `extras.mc3.kind = "rig"` (`Model.RigLit`) and lit by the rig
       in the engine: colour = texture × rig × the first pass's mem 42 scale (basecolor / 128 for `texcombine modulate2x`,
-      / 255 otherwise; decal: texture alone), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
-      the base renderers' (`builtin`, programs 0–5) lighting, the skinning, the extra passes and peds); the trains' lit base and
+      / 255 otherwise, decal included), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); every player car re-exported; the template names now parse without stray prefix bytes (CarDefinition); still open:
+      the riders' and cutscene actors' rig, the car parts' skinning (program 15's bone quads) and the untraced rim
+      classes' extra passes (GU-127)); the trains' lit base and
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);
       the point-light path of program 17 (mem 34.x bit 4, 0x35A) and its night drivers; the variant's skylight
       parameters (the `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` ones are read by
@@ -3245,7 +3247,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       × the vertex colour / 255 × mem 42 and is drawn for the rims' `wheel_inner` / `wheel_floating_poly` /
       `single_pass_wheel` (`builtin:dir`, `extras.mc3.cpv`, flags bit 15, `mc3_render::lighting`); `texcombine` is only
       state 0x2D (the mem 42 scale; TEX0 is always MODULATE), so `decal` passes are lit as `modulate` (vu1.md "Program 1";
-      GU-127 interims; all 94 car glbs re-exported))
+      GU-127 interims; all 94 car glbs re-exported); the pedestrians are lit by their own rig (FUN_0045FC40:
+      FUN_00258750(0.399, …, 3 − LOD), ambient × 0.999) through program 1's skinned entry (MSCAL 8: min(rig, 1) ×
+      mem 42, the normal by the first bone), baked into their skinned vertex colour (`lightrig::ped_rig`,
+      `Skin::skin_lit`; GU-127))
 - [x] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (sky hat meshes drawn
       around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
       Fog is traced (GU-08: linear, capped at fog_clamp). Hue / Saturation / Value are not a screen filter: they

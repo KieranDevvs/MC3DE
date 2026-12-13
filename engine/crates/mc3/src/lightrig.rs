@@ -337,6 +337,20 @@ pub fn garage_rig(ambient: f32, light_color: f32, eye: Vec3, car: Vec3) -> Rig {
     }
 }
 
+/// The pedestrians' rig intensity (DAT_006194B0 = 0.399, initialised data with no writer).
+pub const PED_INTENSITY: f32 = 0.399;
+/// The pedestrians' ambient scale (DAT_006194B4 = 0.999, initialised data with no writer).
+pub const PED_AMBIENT_SCALE: f32 = 0.999;
+
+/// FUN_0045FC40 (the pedestrian update FUN_00460350, its rig at instance +0x30, uploaded by the hook DAT_00615D08 =
+/// FUN_002AE2F8 before the draw): FUN_00258750(0.399, manager, rig, p, 3 − LOD), then the ambient × 0.999 clamped to
+/// [0, 1] and FUN_001D7B18's lift by DAT_006146F8 = 0 (no change). The slot colours are not halved.
+pub fn ped_rig(grid: &LightGrid, q: &RigParams, p: Vec3, lod: u32) -> Rig {
+    let mut rig = grid.rig(q, p, PED_INTENSITY, 3usize.saturating_sub(lod as usize));
+    rig.ambient = (rig.ambient * PED_AMBIENT_SCALE).clamp(Vec3::ZERO, Vec3::ONE);
+    rig
+}
+
 /// FUN_001CEBE8's node colour for the roadside debris: 0.15 × (the three slot colours) + 0.4 × ambient.
 pub fn debris_node_color(rig: &Rig) -> Vec3 {
     (rig.colors[0] + rig.colors[1] + rig.colors[2]) * 0.15 + rig.ambient * 0.4
@@ -448,6 +462,22 @@ mod tests {
         let lit = r.with_static_light(Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0), 0.0, Vec3::splat(0.5), false);
         assert_eq!(lit.directions[1], Vec3::NEG_Z);
         assert_eq!(lit.colors[1], Vec3::splat(0.5));
+    }
+
+    #[test]
+    fn ped_rig_scales_the_ambient_and_takes_three_minus_lod_lights() {
+        let grid = LightGrid::new(vec![light(Vec3::new(5.0, 3.0, 0.0), 2.0), light(Vec3::new(-5.0, 3.0, 0.0), 1.0), light(Vec3::new(0.0, 3.0, 5.0), 3.0)]);
+        let q = RigParams { ambient: Vec3::splat(0.5), sun_color: Vec3::splat(0.4), sun_rot: 0.0, sun_elevation: 45.0, tweak_constant: 0.1, tweak_radius: 20.0, global_light_mod: 1.0 };
+        let p = Vec3::ZERO;
+        for lod in 0..3 {
+            let r = ped_rig(&grid, &q, p, lod);
+            let g = grid.rig(&q, p, PED_INTENSITY, 3 - lod as usize);
+            assert_eq!(r.directions, g.directions);
+            assert_eq!(r.colors, g.colors);
+            assert_eq!(r.ambient, (g.ambient * PED_AMBIENT_SCALE).clamp(Vec3::ZERO, Vec3::ONE));
+        }
+        // The sun slot at the pedestrians' intensity, not halved.
+        assert_eq!(ped_rig(&grid, &q, p, 0).colors[2], Vec3::splat(0.4 * PED_INTENSITY));
     }
 
     #[test]
