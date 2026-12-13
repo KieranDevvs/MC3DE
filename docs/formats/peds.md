@@ -231,13 +231,26 @@ Sub-objects traced so far:
   two constant pairs (0x66739C / 0x6673A4, likely male / female).
 - +0x24 (FUN_00469F20): six pointers and +0x04 → FUN_00500CB0 (vtable 0x634958 object).
 - +0x88 (FUN_00463268): two arrays of 0x28-byte records (FUN_004631E8).
-- +0x98 (FUN_004651B8): 0x1C-byte records (FUN_00465148).
+- +0x98 (FUN_004651B8): the instance lists (2026-12-13): +0x04 and +0x28 two lists { → instance pointers, u16 count,
+  a range cursor at +0x08 { total, step, start, end } (FUN_00590E38 / EA8 / EE0 / F10) }, +0x20 → 10 × 0x1C-byte lists
+  (FUN_00465148, vtable 0x632C40), +0x44 → the obstacle table (root +0xDC, 20 × 8 bytes). In every file the first list
+  has count / total 50, step 10, window 0..10, entries 0 (filled at run time); the second is empty.
+
+### Update slices (2026-12-13)
+
+FUN_00465060 (after the obstacle refill and FUN_0045FA40) updates both lists with FUN_00464A48: each entry i in list
+order gets FUN_00460988(…, flag), flag = 1 for i in the cursor's window (start ≤ i ≤ end, start advancing per flagged
+entry), else 0; afterwards the window advances (FUN_00590EA8) while start < total, else resets to 0..step
+(FUN_00590E38). FUN_00460988 skips an instance with +0x154 bit 4, else stores the flag at +0x19A, then runs the
+reaction FUN_00460F20, the move FUN_00460AF8 (whose avoidance needs +0x19A), the clock and the LOD. So with 50 entries
+and step 10 the windows are 0..10, 11..20, 21..30, 31..40, 41..49: each walker's avoidance runs one update in five.
+Not ported (GU-118): the engine has no pool slots or list order, so its avoidance runs every update.
 
 ### Avoidance (traced 2026-12-13, X-11; ported, `Peds::avoid`)
 
 The move FUN_00460AF8 stores the step as the instance's velocity +0x144 (vtable 0x632C80 vt+0x10) and runs the
 walker's avoidance FUN_004683F0 before the step when the LOD is below 2 (within 14 m of the camera), the reaction
-state is 5, the step is longer than 1 mm and DAT_006194AC / +0x19A are set (both 1); each such walker raises
+state is 5, the step is longer than 1 mm and DAT_006194AC (1) and +0x19A are set; +0x19A is the update slice flag (below, "Update slices"); each such walker raises
 DAT_006194A8.
 
 - **Obstacle table** (root +0xDC → 20 × {object, f32 distance²}, stored empty as (0, 100000.0)): FUN_00465060 refills it
