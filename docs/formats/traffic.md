@@ -654,7 +654,13 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   each channel × clamp01(0.75 · (car +0x1F4 + +0x200 + +0x20C) + +0x218) for r (g: +0x1F8 / +0x204 / +0x210 + +0x21C;
   b: +0x1FC / +0x208 / +0x214 + +0x220: three light colours and an ambient); it becomes the ptx's ColorBirth and
   ColorDeath (+0xB0 / +0xC0), the emitter goes to the contact point (FUN_004A3168) and 25 spawn (vt+0x18, unrotated).
-  Open: who writes car +0x1F4..+0x220 (no direct store found; the pool's own +0x1F4 is `SoundSkidVolumeMax`).
+  The car +0x1F4..+0x220 values are its object light rig at +0x1A0 (city.md "Object light rig": colours +0x54 /
+  +0x60 / +0x6C, ambient +0x78), filled by the traffic draw FUN_0022AEC8 (0x22B7E8, only for a car it draws):
+  FUN_00258750(manager DAT_00615B40, rig car +0x1A0, position car +0x64, n = 3, intensity manager +0x90 =
+  `mAmbientVehicleModifier`), with the tweak constant / radius 0.1 / 20 after the first player update (`lightrig`
+  `LightGrid::rig`). The colour index +0x178 is the car start's last argument % 8: the spawner at 0x21BBBC draws it
+  from the simulation LCG DAT_006D5550 as rand % s6 (s6 not yet read) and passes it through FUN_0021C6B0 (t0) to
+  FUN_00224748 (a2). Open: s6, and that draw's place in the engine's spawn order.
   Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
   attached part comes off, FUN_00228B90, and a knocked car with its parts on loses them all, FUN_00228E00) the
   impact voice (FUN_00216AD8: one of six 3-D slots DAT_006157C0 bound to the car, FUN_00214F48 → the pool's
