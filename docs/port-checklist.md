@@ -2418,7 +2418,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traffic window glass is ported (the `.mcambientwindow` panes, FUN_00229018 → FUN_001F49A8; `GlassBurst`,
       `Emitter::spawn_rotated`); open: the body bits (DAT_00615838; traced:
       the light scale is the car's object rig, the colour index the start's rand % 256 (ported, car `colour`), traffic.md;
-      ported, with the draw's rig (GU-113)), impact voice and the other contacts; no part drops: MC3 has no
+      ported, with the draw's rig (GU-113)), impact voice (= the traffic cars' collision sound: a hit
+      past 1000 N·s or a strike binds the car to a sound slot, FUN_00216AD8 / FUN_00216BE0 (`traffic::contact`
+      returns it); the slots' audImpact objects, vtable 0x632A80, are built by FUN_0044E0D8 from 0x220940 and
+      FUN_0044EE60 from 0x2175C0 / 0x223238, the player's by FUN_0044E0D8 from 0x2CF5E0; not ported) and the
+      other contacts; no part drops: MC3 has no
       detachable parts, F-17)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
