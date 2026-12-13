@@ -1957,7 +1957,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       channel counts are 105 except e.g. eldiablo_r's impact_legflail (102). Posing: PackClip.Pose (FUN_00458C88 / FUN_00240040, anim.md); the one 102-channel
       clip (eldiablo_r impact_legflail) is sampled only over its own channels (FUN_004591D0 loops to the clip's count)
       while the pose reads 105, so toe_r keeps the previous clip's values (PackClip.SampleInto). Setup exports the 70 riders (`mc3de setup` step `riders` →
-      out/engine/riders/rider_NN.glb). Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
+      out/engine/riders/rider_NN.glb). The engine has no skinned path yet (no JOINTS_0 / skin handling in mc3-render or
+      the glTF loader, checked 2026-12-13), and the rider draw needs a bike to sit on, so it waits on the two-wheel
+      vehicles. Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
       `skinned_fresnel`), the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
