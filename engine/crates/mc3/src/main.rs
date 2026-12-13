@@ -1371,6 +1371,11 @@ struct Game {
     cruise_clock: Option<race::RaceClock>,
     /// The cruise class's hookman fields (+0x12C8.., the flash latch DAT_00618B1C; `hookman::Hookmen`).
     hookmen: hookman::Hookmen,
+    /// The race type the player's car's ability locks were computed with (FUN_002DF9A0 reads the current race's
+    /// type, DAT_00619B10 +0x18), for the hookman's re-applies (`HookmanAi::relock`).
+    locks_race_kind: Option<usize>,
+    /// A hookman update ran FUN_002DF9A0 on the player's car this step: the locks are re-applied next step.
+    relock: bool,
     /// The game step of the last tick (DAT_00618E20, what the race state's step +0x10 takes).
     step: f32,
     /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
@@ -1823,6 +1828,8 @@ impl Game {
             cruise: None,
             cruise_clock: None,
             hookmen: hookman::Hookmen::default(),
+            locks_race_kind: None,
+            relock: false,
             step: 0.0,
             mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
@@ -2881,6 +2888,7 @@ impl Game {
             if let Some((_, u, p)) = &game.career {
                 car.locks = career::player_locks(u, p, race_kind);
             }
+            game.locks_race_kind = race_kind;
             // The race load's pickup set-up (FUN_003D49D0 → FUN_00550F00, offline): `SwapPosition` stays only with two
             // players, no opponents (race +0x18) and capture the flag (10 / 11); `+1 Nitro` only with reward 12
             // `NITRO` unlocked (FUN_004D4708, default unlocked). The grid is the city manager's (propglow::Grid).
@@ -4668,6 +4676,12 @@ impl Game {
             // The hookman cars' update (path vt+0x44 FUN_003FDDD8) sees the player (car +0x15C bit 1: the wreck, the
             // one FUN_002DD890(car, 2), from FUN_002D49D8; +0x13E the headlights as the light update writes them) and
             // FUN_003E97A0, kept current as each car updates.
+            // FUN_002DF9A0 from last step's hookman update (the flash, the follower lost): the ability locks again.
+            if std::mem::take(&mut self.relock) {
+                if let Some((_, u, p)) = &self.career {
+                    car.locks = career::player_locks(u, p, self.locks_race_kind);
+                }
+            }
             let hook_player = hookman::Player {
                 pos: player_pos,
                 held: car.wreck.is_some(),
@@ -4934,6 +4948,7 @@ impl Game {
                     if h.update(self.ai_graph.as_ref(), at, me.rot, &[hook_player], &hook_cops, hook_busy, &mut self.hookmen.latch, PHYSICS_DT) {
                         hook_busy = true;
                     }
+                    self.relock |= std::mem::take(&mut h.relock);
                     if (state, behaviour) != (h.state, h.behaviour) {
                         log::info!("hookman car {} t {time:.1}: state {state} -> {}, behaviour {behaviour} -> {}", o.id, h.state, h.behaviour);
                     }

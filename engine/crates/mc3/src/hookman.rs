@@ -103,6 +103,9 @@ impl PointChase {
 /// The hookman driver's state.
 #[derive(Clone, Debug)]
 pub struct HookmanAi {
+    /// Set when the update ran FUN_002DF9A0 on the player's car (the flash in state 0, the follower lost): the
+    /// caller re-applies the car's ability locks (`career::player_locks`) and clears it.
+    pub relock: bool,
     /// +0x1CC: 0 cruising (no target), 1..3 following, 4 / 5 racing to the start, 6 picked.
     pub state: u8,
     /// The current behaviour (+0x174): 0 stop, 1 the follow route, 4 the route walk, 5 the drive to a point.
@@ -149,6 +152,7 @@ impl HookmanAi {
             None => (FOLLOW_RANGE2, FOLLOW_COUNTDOWN),
         };
         let mut h = HookmanAi {
+            relock: false,
             state: 0,
             behaviour: 0,
             mode,
@@ -256,7 +260,8 @@ impl HookmanAi {
                 if !(near && p.headlights && *latch) {
                     continue;
                 }
-                // FUN_002DF9A0 on the player's car is not ported; the latch is cleared.
+                // FUN_002DF9A0 re-applies the player's car's ability locks (the caller, `relock`); the latch is cleared.
+                self.relock = true;
                 *latch = false;
                 if self.contact != 0.0 {
                     return false;
@@ -314,7 +319,8 @@ impl HookmanAi {
                 self.countdown -= dt;
                 if self.countdown < 0.0 {
                     self.lost = true;
-                    // The latch set again (with FUN_002DF9A0 on the target's car, not ported).
+                    // The latch set again, with FUN_002DF9A0 on the target's car (`relock`).
+                    self.relock = true;
                     *latch = true;
                 }
             } else {
@@ -556,6 +562,7 @@ mod tests {
         assert!(!h.update(None, Vec3::ZERO, rot, &[player(behind.pos, false)], &[], false, &mut latch, dt));
         assert!(h.update(None, Vec3::ZERO, rot, &[behind], &[], false, &mut latch, dt));
         assert_eq!((h.state, h.target, latch), (6, Some(0), false));
+        assert!(h.relock, "the flash runs FUN_002DF9A0 on the player's car");
         // A cop car ahead in the sweep's sight: the flash only clears the latch.
         let ahead = player(Vec3::new(0.0, 0.0, -30.0), true);
         let mut latch = true;
