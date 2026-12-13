@@ -956,7 +956,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       set at record +0x10 by FUN_002571D0) takes the same radius (its vt+0x14 is FUN_005BB8F0 too) around record +0x50,
       tag +0x40, the world centre), not one derived from the meshes. Exported since 2026-12-13: `ModelPart.Sphere` → node
       extras `mc3.sphere` [x, y, z, r] on every instance and placement part (Atlanta midnight: 5,508 of 15,711 nodes;
-      the rest are props and the sky); the engine does not read it yet. Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
+      the rest are props and the sky). The switch is per texture (FUN_002B8718 checks each texture's own +0x86
+      against the object's level), so each city glTF texture carries `extras.mc3.thumb` (the 16 × 16 image) and
+      `levelCount` (Atlanta midnight: 658 of 736 textures; counts 3 / 2 / 1 = 607 / 5 / 46, always the mip count
+      + 1). Open: the engine reads neither yet; it must pick, per drawn object, the thumbnail of every texture whose
+      level count is below L(max(0, view distance to the sphere − radius)). Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
       instance's textures to the thumbnails by that distance), and checking the result against PCSX2 where it can
       be reached.
 - [x] GU-110 Car part files with no model node (F-18; opened and closed 2026-12-13): the game draws meshes through

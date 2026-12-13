@@ -943,7 +943,15 @@ public sealed class ModelLoader
             if (Decode(obj) is not { } rgba) return null;
             var (tw, th) = obj == CityMaterials.NoneTexture ? (1, 1) : (cityTextures[obj].Tex0.Width, cityTextures[obj].Tex0.Height);
             var lower = obj == CityMaterials.NoneTexture ? [] : CityTextures.DecodeLowerLevels(data, cityLevels[obj], pack);
-            _slotTextures[key] = new Texture { Width = tw, Height = th, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba, RgbaLevels = lower };
+            // The 16 × 16 thumbnail (root +0x228) the game swaps in by object distance, with the level count that
+            // gates it (GU-111).
+            int thumb = obj == CityMaterials.NoneTexture ? 0 : CityThumbnails.Index(data, obj);
+            _slotTextures[key] = new Texture
+            {
+                Width = tw, Height = th, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba, RgbaLevels = lower,
+                Thumbnail = thumb > 0 ? CityThumbnails.Read(data, thumb) : null,
+                LevelCount = obj == CityMaterials.NoneTexture ? 0 : CityThumbnails.LevelCount(data, obj),
+            };
             return key;
         }
         // Materials are resolved in the record's variant table (CityMaterials); a variant entry that is table 0's

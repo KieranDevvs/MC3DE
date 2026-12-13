@@ -53,6 +53,13 @@ public sealed class Texture
     /// <summary>The PS2's own lower mip levels as RGBA8 (level 1 first), when decoded (city textures, F-05).</summary>
     public IReadOnlyList<byte[]>? RgbaLevels { get; init; }
 
+    /// <summary>City textures: the 16 × 16 RGBA thumbnail the game draws instead once the object's draw level
+    /// passes <see cref="LevelCount"/> (GU-111, CityThumbnails), or null.</summary>
+    public byte[]? Thumbnail { get; init; }
+
+    /// <summary>City textures: the texture object's level count (+0x86) that gates <see cref="Thumbnail"/>.</summary>
+    public int LevelCount { get; init; }
+
     public int BitsPerIndex => Format is TexFormat.P4 or TexFormat.PA4 ? 4 : 8;
     public bool HasAlpha => Format is TexFormat.PA8 or TexFormat.PA4;
 

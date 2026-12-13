@@ -78,6 +78,7 @@ public static class GltfExporter
             using (var sha = System.Security.Cryptography.SHA256.Create())
             {
                 foreach (var level in tex.RgbaLevels ?? []) sha.TransformBlock(level, 0, level.Length, null, 0);
+                if (tex.Thumbnail is { } th) sha.TransformBlock(th, 0, th.Length, null, 0);
                 sha.TransformFinalBlock(rgba, 0, rgba.Length);
                 string content = $"{tex.Width}x{tex.Height}:{Convert.ToHexString(sha.Hash!)}";
                 if (textureOfContent.TryGetValue(content, out var twin)) return textureIndex[key] = textureOf[tex] = twin;
@@ -101,6 +102,16 @@ public static class GltfExporter
                     mips.Add(images.Count - 1);
                 }
                 texture["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["mips"] = mips } };
+            }
+            // City textures: the 16 × 16 thumbnail drawn past the level count (GU-111), as `extras.mc3.thumb`.
+            if (tex.Thumbnail is { Length: 16 * 16 * 4 } thumbRgba)
+            {
+                using var tp = new MemoryStream();
+                PngWriter.Write(tp, 16, 16, thumbRgba);
+                images.Add(new JsonObject { ["bufferView"] = View(tp.ToArray()), ["mimeType"] = "image/png", ["name"] = $"{key}#thumb" });
+                if (texture["extras"]?["mc3"] is not JsonObject texMc3) texture["extras"] = new JsonObject { ["mc3"] = texMc3 = new JsonObject() };
+                texMc3["thumb"] = images.Count - 1;
+                texMc3["levelCount"] = tex.LevelCount;
             }
             textures.Add(texture);
             textureOfContent[contentKey] = textures.Count - 1;
