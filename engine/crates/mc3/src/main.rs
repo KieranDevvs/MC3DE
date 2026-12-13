@@ -182,7 +182,8 @@ struct Args {
     /// `--carcfg NAME`: the customisation preset (`tune/vehicle/customdata/NAME.carcfg`, e.g. `vp_350z_04_8`) the car's
     /// vinyl comes from; default the car's stock `<vp>.carcfg`.
     carcfg: Option<String>,
-    /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1).
+    /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1) and queued for
+    /// the vinyl's damage copy.
     dent: Option<f32>,
     settings: settings::Settings,
     overlay: bool,
@@ -1147,7 +1148,7 @@ fn apply_car_paint(
     assets: &std::path::Path,
     cfg: Option<&Tune>,
     choice: Option<&mc3_assets::vinyl::CarVinyl>,
-) -> Result<Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>> {
+) -> Result<(Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>, Option<carsim::damage::VinylTexture>)> {
     use mc3_assets::vinyl;
     let dir = assets.join("resources").join("vehicle");
     let packs = vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
@@ -1191,12 +1192,14 @@ fn apply_car_paint(
             }
         }
     }
-    let Some(choice) = choice else { return Ok(paint_out) };
+    let Some(choice) = choice else { return Ok((paint_out, None)) };
     let image = packs.clean(choice.index)?.context("no such vinyl")?;
     let info = packs.info(choice.index)?.context("no vinyl info")?;
     anyhow::ensure!(image.width > 0, "empty vinyl");
     let (a, b) = choice.colors(&packs, &info)?;
     let image = vinyl::VinylImage { palette: vinyl::recolour(&image.palette, info.keep_palette, a, b), ..image };
+    // The damaged variant (root +0x08) the zone copy reads, when it has the vinyl's size.
+    let damaged = packs.damaged(choice.index)?.filter(|d| (d.width, d.height) == (image.width, image.height)).map(|d| d.indices);
     scene.textures.push(mc3_assets::TextureData { width: image.width as u32, height: image.height as u32, rgba: image.rgba(), mips: Vec::new(), ..Default::default() });
     let t = scene.textures.len() - 1;
     let mut bound = 0;
@@ -1207,7 +1210,17 @@ fn apply_car_paint(
         }
     }
     anyhow::ensure!(bound > 0, "the car has no carpaint material (re-export it)");
-    Ok(paint_out)
+    let texture = carsim::damage::VinylTexture {
+        texture: t,
+        width: image.width,
+        height: image.height,
+        clean: image.indices.clone(),
+        indices: image.indices,
+        palette: image.palette,
+        damaged,
+        dirty: std::cell::Cell::new(false),
+    };
+    Ok((paint_out, Some(texture)))
 }
 
 /// Everything the game simulates and draws, independent of the window (used by both window and --shot runs).
@@ -2434,6 +2447,10 @@ impl Game {
                 sim.set_grip(g);
             }
             car.zones = car_zones(game.tune_dir.as_deref(), car_path);
+            // `--dent`: also every zone queued for the vinyl's damage copy (FUN_002C8858).
+            if let (Some(_), Some(z)) = (args.dent, &mut car.zones) {
+                z.pending.iter_mut().for_each(|p| *p = true);
+            }
             // The car's first chase camera (<audio>/tune/camera/<vp>_chase1.camtrackcs), unless --chase is given.
             let chase_path = args.chase.clone().map(std::path::PathBuf::from).or_else(|| {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -2499,7 +2516,10 @@ impl Game {
                 None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
             };
             match apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), choice.filter(|c| c.index > 0).as_ref()) {
-                Ok(paint) => game.car_paint = paint,
+                Ok((paint, vinyl)) => {
+                    game.car_paint = paint;
+                    car.vinyl = vinyl;
+                }
                 Err(e) => log::warn!("car paint: {e:#}"),
             }
             // The neon (0x2C71E4): the carcfg's choice from the `neoncolors` list (decal.pck root +0x90).
@@ -2777,12 +2797,14 @@ impl Game {
                     let wheels = cfg.as_ref().map_or_else(carsim::carcfg::WheelSettings::opponent_default, carsim::carcfg::WheelSettings::from_carcfg);
                     // Its sound records' upgrade levels (the default carcfg's are 0).
                     let audio_levels = cfg.as_ref().map(|c| engine_sound::AudioLevels::from_levels(&crate::garage::Upgrades::from_carcfg(c).state)).unwrap_or_default();
+                    let mut opponent_vinyl = None;
                     if let Some(cfg) = &cfg {
                         // Its paint job, plate and vinyl, as the player's (apply_car_paint).
                         let choice = mc3_assets::vinyl::CarVinyl::from_carcfg(cfg);
                         let assets = tune_root.parent().unwrap_or(&tune_root);
-                        if let Err(e) = apply_car_paint(&mut scene, assets, Some(cfg), Some(&choice).filter(|c| c.index > 0)) {
-                            log::warn!("opponent {vp} paint: {e:#}");
+                        match apply_car_paint(&mut scene, assets, Some(cfg), Some(&choice).filter(|c| c.index > 0)) {
+                            Ok((_, v)) => opponent_vinyl = v,
+                            Err(e) => log::warn!("opponent {vp} paint: {e:#}"),
                         }
                     }
                     // FUN_004ADD20: the career's re-levelled upgrade (+0xDD) replaces the slot's.
@@ -2797,6 +2819,7 @@ impl Game {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
                                 // The body parts its carcfg selects (stock without one).
                                 c.select_parts(|k| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32));
+                                c.vinyl = opponent_vinyl.take();
                                 // The export sized the tyres for the stock `<vp>.carcfg`; with the default carcfg the
                                 // game draws the default's sizes.
                                 if cfg.is_none() {
@@ -2878,6 +2901,7 @@ impl Game {
                     }
                 };
                 c.zones = car.zones.clone();
+                c.vinyl = car.vinyl.clone();
                 c.keep_parts(&car);
                 let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
                 let lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
@@ -6349,6 +6373,10 @@ impl Game {
                     let mut transforms = o.instance_transforms_with(world, m);
                     o.hide_inside(&mut transforms, m, self.camera_matrices(aspect).2);
                     renderer.set_instances(queue, *model, &transforms);
+                    // Damaged zones copied into its vinyl (FUN_002C8858).
+                    if let Some(v) = o.vinyl.as_ref().filter(|v| v.dirty.replace(false)) {
+                        renderer.update_texture(queue, *model, v.texture, &v.rgba());
+                    }
                 }
             }
         }
@@ -6369,6 +6397,10 @@ impl Game {
             // Parts whose camera volume holds the eye (R-27).
             car.hide_inside(&mut transforms, chassis, eye);
             renderer.set_instances(queue, model, &transforms);
+            // Damaged zones copied into the vinyl (FUN_002C8858).
+            if let Some(v) = car.vinyl.as_ref().filter(|v| v.dirty.replace(false)) {
+                renderer.update_texture(queue, model, v.texture, &v.rgba());
+            }
             // The paint map's reflected city lights (FUN_002CE570 → FUN_00258B90(manager, car position, list, 10, 0)
             // and FUN_002CDE70 per light), redrawn each frame from the car's position and the camera.
             if let (Some((job, base, index)), Some(grid)) = (&self.car_paint, &self.light_grid) {

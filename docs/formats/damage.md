@@ -213,6 +213,14 @@ groups at 0x616100 are {0 1}, {1 3 5 8}, {0 2 4 6}, {6 7 8 13 14 15}, {9 10 11 1
 sub-zone's UV rectangle (u0·W .. (u1 + 0.5/W)·W, likewise v) are copied from the **damaged vinyl** into the car's
 **vinyl texture** (+0x1808, locked through its vtable +0x60 / +0x64); a car without zones copies the whole texture.
 The zone is then marked drawn. When +0x1223 or +0x1224 is set the queued zones are marked drawn without copying.
+Exact rectangle (traced 2026-12-13): a zone record (0xAC bytes from +0x1834) is its sub-zone count and up to six
+7-word sub-zones (normal, then u0 v0 u1 v1 at record +0x10..+0x1C); per sub-zone the columns are (int)(W·u0) onward,
+(int)(W·(u1 + 0.5/W) − W·u0) of them, and the rows (int)(W·v0) onward (v0 is scaled by the width, not the height),
+(int)(H·(v1 + 0.5/H) − H·v0) of them, both images indexed with the locked row stride. Without a loaded damaged
+stream (FUN_003B2708 returns 0) the zone stays queued. The car update FUN_002C87E0 runs FUN_002CA498 (the clean
+vinyl, only while +0x3212 is set: the reset FUN_002C7570 sets it, so a repair restores the clean vinyl),
+FUN_002CA068, the logos, the plate and then this copy. Ported: `mc3_assets::vinyl::copy_damage`,
+`DamageState::draw_vinyl` from `Car::update`, the draw uploading the vinyl texture when it changed.
 
 The textures: DAT_006160CC is the root object of `$/resources/vehicle/decal.pck` (`decal_g.pck` in game mode 5),
 loaded by FUN_002CADB0 with the other shared vehicle packs (`exhaust`, `tire`, `brake`, `rim`, `rider`,

@@ -354,6 +354,8 @@ pub struct Car {
     /// The collision damage accumulator (FUN_002D41E8) and the body zones (`.damage`) it dents.
     pub health: Option<crate::carsim::damage::Health>,
     pub zones: Option<crate::carsim::damage::DamageState>,
+    /// The vinyl texture the damaged zones are copied into (FUN_002C8858), when the car has a vinyl.
+    pub vinyl: Option<crate::carsim::damage::VinylTexture>,
     /// The nitro (car +0x180, `vehZone`).
     pub nitro: Option<crate::carsim::nitro::Nitro>,
     /// The slipstream turbo (car +0x184): built for opponents (0x4166C4) and for the player except in frenzy and
@@ -711,6 +713,7 @@ impl Car {
             rumble: 0,
                 shake: None,
                 zones: None,
+                vinyl: None,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -782,6 +785,7 @@ impl Car {
             respawn: None,
             health: None,
             zones: None,
+            vinyl: None,
             nitro: None,
             slipstream: None,
             show_brakes: false,
@@ -1148,6 +1152,10 @@ impl Car {
     pub fn update(&mut self, world: &mut World, controls: Controls, dt: f32) {
         if controls.reset {
             self.reset(world);
+        }
+        // The car update's vinyl steps (FUN_002C87E0 → FUN_002C8858): damaged zones into the vinyl texture.
+        if let (Some(zones), Some(vinyl)) = (&mut self.zones, &mut self.vinyl) {
+            zones.draw_vinyl(vinyl);
         }
         if self.sim.is_some() {
             self.update_sim(world, controls);

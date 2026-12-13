@@ -227,6 +227,32 @@ pub struct DamageState {
     /// Car +0x31F4 + window: queued to break; +0x31E4 + window: broken.
     pub windows_pending: Vec<bool>,
     pub windows_broken: Vec<bool>,
+    /// Per zone, its sub-zones' UV rectangles (min, max), the regions FUN_002C8858 copies.
+    pub rects: Vec<Vec<([f32; 2], [f32; 2])>>,
+    /// Car +0x3212: set by the reset FUN_002C7570; the car update FUN_002C87E0 then rebuilds the clean vinyl
+    /// (FUN_002CA498) before the zone copy.
+    pub restore_vinyl: bool,
+}
+
+/// The car's vinyl texture (+0x1808, PSMT8) with its recoloured CLUT, its clean indices and the damaged variant's
+/// (decal.pck root +0x08), for FUN_002C8858's zone copy. `dirty` asks the draw to upload it.
+#[derive(Clone, Debug)]
+pub struct VinylTexture {
+    /// The texture's index in the car's scene.
+    pub texture: usize,
+    pub width: usize,
+    pub height: usize,
+    pub palette: Vec<[u8; 4]>,
+    pub clean: Vec<u8>,
+    pub damaged: Option<Vec<u8>>,
+    pub indices: Vec<u8>,
+    pub dirty: std::cell::Cell<bool>,
+}
+
+impl VinylTexture {
+    pub fn rgba(&self) -> Vec<u8> {
+        mc3_assets::vinyl::VinylImage { width: self.width, height: self.height, indices: self.indices.clone(), palette: self.palette.clone() }.rgba()
+    }
 }
 
 impl DamageState {
@@ -241,7 +267,16 @@ impl DamageState {
             .collect();
         let n = zones.len().max(1);
         let w = damage.window_zones.len();
-        DamageState { zones, pending: vec![false; n], applied: vec![false; n], windows_pending: vec![false; w], windows_broken: vec![false; w] }
+        let rects = damage.zones.iter().map(|z| z.subzones.iter().map(|s| (s.uv_min.to_array(), s.uv_max.to_array())).collect()).collect();
+        DamageState {
+            zones,
+            pending: vec![false; n],
+            applied: vec![false; n],
+            windows_pending: vec![false; w],
+            windows_broken: vec![false; w],
+            rects,
+            restore_vinyl: false,
+        }
     }
 
     /// FUN_002C7570 / FUN_002C7538 from the reset FUN_002D2A68: every zone's dent and scratch back to 0 and the
@@ -254,6 +289,29 @@ impl DamageState {
         for f in [&mut self.pending, &mut self.applied, &mut self.windows_pending, &mut self.windows_broken] {
             f.iter_mut().for_each(|b| *b = false);
         }
+        self.restore_vinyl = true;
+    }
+
+    /// The car update's vinyl steps (FUN_002C87E0): after a reset the clean vinyl again (FUN_002CA498), then
+    /// FUN_002C8858 copies each queued zone's rectangles from the damaged vinyl and marks it drawn (a car without
+    /// zones copies the whole image for its one entry). Without a damaged variant the game's stream lookup
+    /// (FUN_003B2708) fails and the zones stay queued.
+    pub fn draw_vinyl(&mut self, vinyl: &mut VinylTexture) {
+        if std::mem::take(&mut self.restore_vinyl) {
+            vinyl.indices.clone_from(&vinyl.clean);
+            vinyl.dirty.set(true);
+        }
+        let Some(damaged) = &vinyl.damaged else { return };
+        if !self.pending.iter().any(|&p| p) {
+            return;
+        }
+        for k in self.take_pending() {
+            let rects = if self.zones.is_empty() { &[][..] } else { self.rects.get(k).map_or(&[][..], Vec::as_slice) };
+            if self.zones.is_empty() || !rects.is_empty() {
+                mc3_assets::vinyl::copy_damage(&mut vinyl.indices, damaged, vinyl.width, vinyl.height, rects);
+            }
+        }
+        vinyl.dirty.set(true);
     }
 
     /// FUN_002C7730: a zone's dent amount (0 out of range).
@@ -449,6 +507,35 @@ mod tests {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage");
         let text = mc3_assets::overlay::read_to_string(p).ok()?;
         Some(DamageState::new(&mc3_assets::damage::parse(&text).unwrap()))
+    }
+
+    #[test]
+    fn drawn_zones_copy_the_damaged_vinyl_and_a_reset_restores_it() {
+        let Some(mut d) = z350() else { return };
+        let (w, h) = (64, 64);
+        let mut v = VinylTexture {
+            texture: 0,
+            width: w,
+            height: h,
+            palette: vec![[0; 4]; 256],
+            clean: vec![1; w * h],
+            damaged: Some(vec![2; w * h]),
+            indices: vec![1; w * h],
+            dirty: std::cell::Cell::new(false),
+        };
+        for _ in 0..3 {
+            d.hit(0, 1.0, 1.0);
+        }
+        d.draw_vinyl(&mut v);
+        assert!(v.dirty.replace(false) && d.applied[0] && !d.pending[0]);
+        // Zone 0's first rectangle's corner is now damaged; texels outside every zone 0 rectangle are not.
+        let (min, _) = d.rects[0][0];
+        let at = |u: f32, vv: f32| ((w as f32 * vv) as usize) * w + (w as f32 * u) as usize;
+        assert_eq!(v.indices[at(min[0], min[1])], 2);
+        assert!(v.indices.iter().any(|&i| i == 1));
+        d.reset();
+        d.draw_vinyl(&mut v);
+        assert!(v.dirty.get() && v.indices.iter().all(|&i| i == 1));
     }
 
     #[test]

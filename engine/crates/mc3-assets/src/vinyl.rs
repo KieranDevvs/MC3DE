@@ -373,6 +373,38 @@ impl CarVinyl {
     }
 }
 
+/// FUN_002C8858's zone copy: the damaged vinyl's indices inside each sub-zone UV rectangle `(min, max)` replace the
+/// car vinyl's (damage.md "Drawing"). Per rectangle, the columns from (int)(W·u0), (int)(W·(u1 + 0.5/W) − W·u0) of
+/// them, and the rows from (int)(W·v0) (the game scales v0 by the width too), (int)(H·(v1 + 0.5/H) − H·v0) of them;
+/// both images are indexed with the width as the row stride. Texels past the image are skipped (the game has no
+/// bounds check). No rectangles (a car without zones): the whole image.
+pub fn copy_damage(dst: &mut [u8], src: &[u8], width: usize, height: usize, rects: &[([f32; 2], [f32; 2])]) {
+    if rects.is_empty() {
+        let n = (width * height).min(dst.len()).min(src.len());
+        dst[..n].copy_from_slice(&src[..n]);
+        return;
+    }
+    let (w, h) = (width as f32, height as f32);
+    for &(min, max) in rects {
+        let x0f = w * min[0];
+        let cols = (w * (max[0] + 0.5 / w) - x0f) as i32;
+        let rows = (h * (max[1] + 0.5 / h) - h * min[1]) as i32;
+        let (x0, y0) = (x0f as i32, (w * min[1]) as i32);
+        for r in 0..rows {
+            for c in 0..cols {
+                let (x, y) = (x0 + c, y0 + r);
+                if x < 0 || y < 0 || x as usize >= width || y as usize >= height {
+                    continue;
+                }
+                let i = y as usize * width + x as usize;
+                if let (Some(d), Some(&s)) = (dst.get_mut(i), src.get(i)) {
+                    *d = s;
+                }
+            }
+        }
+    }
+}
+
 fn palette(res: &[u8], o: usize) -> Result<Vec<[u8; 4]>> {
     let p = res.get(o..o + 0x400).context("palette past the end")?;
     Ok(p.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect())
@@ -400,6 +432,19 @@ mod tests {
         let pck = crate::overlay::read(dir.join("decal.pck")).ok()?;
         let ppf = crate::overlay::read(dir.join("decal.ppf")).ok()?;
         Some(VinylPacks::new(pck, ppf).unwrap())
+    }
+
+    #[test]
+    fn damage_copy_follows_the_uv_rectangles() {
+        // 8 × 8: u 0.25..0.5 → columns 2.. for (int)(8 · 0.5625 − 2) = 2; v 0.5..0.75 → rows 4.. for 2.
+        let mut dst = vec![0u8; 64];
+        let src = vec![9u8; 64];
+        copy_damage(&mut dst, &src, 8, 8, &[([0.25, 0.5], [0.5, 0.75])]);
+        let set: Vec<usize> = (0..64).filter(|&i| dst[i] == 9).collect();
+        assert_eq!(set, vec![4 * 8 + 2, 4 * 8 + 3, 5 * 8 + 2, 5 * 8 + 3]);
+        let mut all = vec![0u8; 64];
+        copy_damage(&mut all, &src, 8, 8, &[]);
+        assert!(all.iter().all(|&b| b == 9));
     }
 
     #[test]
