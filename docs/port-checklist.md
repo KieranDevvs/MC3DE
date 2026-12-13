@@ -2212,7 +2212,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`
-      grammar and the related phys / surface files traced, ragdoll.md; animation sets and a parser open)
+      grammar and the related phys / surface files traced, ragdoll.md. Rider animation sets: done under F-19 —
+      `PackClip` reads each bike pack's 42 sampled clips (tag 0x7AE048), the 58-entry request / state table (17
+      request + 41 state clips, identical in the 12 packs) and the three streamed cloth clips per rider slot
+      (`RiderModel.ReadCloth`), with posing by `PackClip.Pose` (anim.md "Compiled clips in packs"). Open: the
+      pedestrian animation sets (`ped/anim`, 69 channels, anim.md) and a `.rag` / `.flex` parser)
 
 ### Physics data
 - [x] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces): the
