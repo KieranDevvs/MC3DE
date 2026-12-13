@@ -299,8 +299,11 @@ string names a part, so the choice is by index, not by name.
   set in the selected set by FUN_002F94C8, which also hands each to the car's animator (FUN_00308230 kind 0xC): the
   export draws their meshes untagged at the rest pose (GU-109; before, they were dropped as unmatched). Checked: the
   Bel Air's `_7` (blower scoop through the hood) and the Charger 69 (closed headlight doors).
-- **Open:** the mudflaps, the louvers, and the
-  garage changing parts at runtime. Those files keep the old rule (drawn when stock by name; the export lists them
+- **Mudflaps and louvers** are not slots of their own: their meshes sit under the one-shot kits and front grills
+  (tagged `OneShotKitIdx` / `FrontGrillIdx`); `MudFlaps` / `Louvers` in the exe are garage menu names.
+- **Open:** six part files whose node is not in their model (the 300C's `lonsht1_dub_300c` / `_m`, the Ducati
+  Smart's `ext_h` / `ext_m`, the Lux's `exhaust_h` / `exhaust_m`) stay undrawn (GU-110); the garage changing parts
+  at runtime is C-05. Those files keep the old rule (drawn when stock by name; the export lists them
   as warnings, 257 files across the 94 cars).
 
 - **Body variants (`BodyIdx`, ported 2026-12-13).** The body table is model +0x2FB4 (8 entries; the chopped-top

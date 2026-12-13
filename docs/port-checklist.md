@@ -918,6 +918,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-110 Car part files with no model node (F-18; opened 2026-12-13): `lonsht1_dub_300c` / `_m`
+      (vp_chrysler300c_05), `ext_h` / `ext_m` (vp_d_duc_smart_05), `exhaust_h` / `exhaust_m` (vp_d_lux_05) name no
+      node of their model (+0xDC → +8), so the export leaves them undrawn. Open: how the game binds a part file to
+      its node, to confirm it never draws them.
 - [ ] GU-109 The pop-up headlights' pose (F-18; opened 2026-12-13): FUN_002F94C8 hands each +0x2DD4 bone to the
       car's animator (FUN_00308230(car +0x74, …, 0xC, node)); the export draws the meshes at the rest pose. Open:
       what that animator does with kind 0xC (when the lights rise, and the angle) and porting it.
@@ -1636,7 +1640,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       so it waits for Pulse) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
       hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per
       car model); the `huddamage` damage meter is ported, hud.md "Damage meter")
-- [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
+- [x] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
       (the brake calipers are ported: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of `BrakeMdlIdx`, carcfg
       +0x1F; the `brakes` list maps like the rims, by index among the non-empty slots: cars 1 / 3 / 5 / 7) per wheel at
       the axle bone (steered, not spun), scaled uniformly by min(RimSize, cap) × 0.0254 with the cap by the brake model
@@ -1651,7 +1655,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       mudflaps, pop-up headlights, louvers, runtime garage changes; the carbon hood and taillight casing materials
       are ported, customisation.md "Switch shaders"; the body variants too, `BodyIdx` over table +0x2FB4, GU-108; the one-shot kits, `OneShotKitIdx` over table
       +0x3094; the side exhaust also needs `UseSideExhaust`, car +0x11EC; the blowers, `BlowerIdx` − 1 over table
-      +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109)
+      +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109; mudflaps and louvers are inside
+      the one-shot kits and grills; closed 2026-12-13 with GU-108..110 open and the garage's live changes under C-05)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
       novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
