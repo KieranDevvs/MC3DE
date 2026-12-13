@@ -941,7 +941,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       past the object's bounding sphere (2-level from 12 m, 1-level from 6 m), with no streaming involved. The thumbnails decode
       cleanly (city.md "+0x228 layout"; a grid of Atlanta's first 64 shows walls, signs and windows). They share the
       exported level-0 images' row order (396 Atlanta textures with a thumbnail against their level 0 box-filtered to 16 × 16: 388
-      closer unflipped, median mean difference 6 / 255 against 23 flipped). Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
+      closer unflipped, median mean difference 6 / 255 against 23 flipped). `CityThumbnails` (MC3DE.Formats) reads
+      them, a texture's index and its level count. Open: porting (export the thumbnails per texture with the level count, and in the engine switch a city
       instance's textures to the thumbnails by that distance), and checking the result against PCSX2 where it can
       be reached.
 - [x] GU-110 Car part files with no model node (F-18; opened and closed 2026-12-13): the game draws meshes through
