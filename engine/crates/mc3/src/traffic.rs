@@ -2900,6 +2900,9 @@ mod tests {
         use mc3_assets::race::MotionPath;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
+        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
+        // DAT_006D5550, which the tests on other threads step too.
+        t.rand = Lcg::new(1);
         let Some(pool) = t.models.iter().position(|m| m.physics.is_some()) else { panic!("no physical pool") };
         let z = Vec3::new(0.0, 0.0, -1.0);
         let nodes = [(Vec3::ZERO, z, 10.0), (Vec3::new(0.0, 0.0, -20.0), z, 10.0)];
@@ -3022,6 +3025,9 @@ va_odessey_sh	5	1").unwrap();
     fn an_agro_strike_starts_the_burst_once_and_the_glass() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { return };
+        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
+        // DAT_006D5550, which the tests on other threads step too.
+        t.rand = Lcg::new(1);
         let c = &mut t.cars[0];
         c.active = true;
         c.body = Some(Quat::IDENTITY);
@@ -3056,6 +3062,9 @@ va_odessey_sh	5	1").unwrap();
         use mc3_assets::roadgraph::signal_state::{GREEN, RED};
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
+        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
+        // DAT_006D5550, which the tests on other threads step too.
+        t.rand = Lcg::new(1);
         // A group controller (2..4 signals) forced to its third signal (position 2 → mode 2) and held (time −1).
         let k = t.graph.controllers.iter().position(|c| c.signals.len() == 4).expect("a 4-signal controller");
         let sig = t.graph.controllers[k].signals.clone();
@@ -3106,6 +3115,9 @@ va_odessey_sh	5	1").unwrap();
             panic!("{e:#}");
         }
         let Ok(Some(mut t)) = loaded else { return };
+        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
+        // DAT_006D5550, which the tests on other threads step too.
+        t.rand = Lcg::new(1);
         assert!(!t.models.is_empty());
         let focus = t.graph.edge_point(t.graph.roads.iter().find(|r| r.kind == 0 && !r.edges.is_empty()).unwrap().edges[0], 0.5);
         for _ in 0..3600 {
