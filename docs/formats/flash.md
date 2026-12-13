@@ -306,6 +306,7 @@ The movie draw (0x20B570) sets DAT_0070F1B0 / B4 to the current camera's viewpor
 (FUN_0020D3D0) and draws, then zeroes both. Every one of the 756 packs has the stage (0, 640, 0, 480), so the port's
 stage-to-target stretch (`main.rs`, `flash_triangles`) is the same scale.
 
-## Not yet traced
+## Per-screen values
 
-The engine's `_global` reads and writes per screen (frontend.md covers the pause menu and the loading screens).
+What each screen's game code writes to and reads from `_global` is screen logic, not the player's: frontend.md
+covers the screens traced so far, and the remaining screens are the checklist's U-01 / U-03 / U-04 / U-08.
