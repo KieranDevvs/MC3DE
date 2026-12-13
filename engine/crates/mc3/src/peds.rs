@@ -40,7 +40,8 @@ pub const REACH: f32 = 0.55;
 /// FUN_00461808's reach to a closed edge, squared (DAT_006D9114 = 196, set at 0x461F78).
 pub const EDGE_D2: f32 = 196.0;
 
-/// A threat record (0x3C bytes, FUN_00464040 → FUN_0046A088): one per player car whose speed (+0xB0) is over 0.5.
+/// A threat record (0x3C bytes, FUN_00464040 → FUN_0046A088): one per player car; at a speed (+0xB0) of 0.5 or less
+/// its velocity is zero (a stopped car: kind 4 for the pedestrians within 8 m).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Threat {
     /// The car instance's position (+0x0C → +0x24).
@@ -54,7 +55,8 @@ pub struct Threat {
     pub cone: f32,
     /// +0x10: 1 when the steer (+0x6C) > 0.2 at +0xB0 ≥ 11, 2 when < −0.2, else 0.
     pub turn: u8,
-    /// +0x3A two-wheeler (FUN_002C31D8), +0x3B (player +0x11C = 0 and +0x118 = 3), +0x38 and +0x39 (GU-118: false).
+    /// +0x3A two-wheeler (FUN_002C31D8), +0x3B (player +0x11C = 0 and +0x118 = 3; GU-118: false), +0x38 (car +4 →
+    /// +0x14 → +0x14 = 0; GU-118: false) and +0x39 (the racer's +0x00, its finished flag: race +0x5BC list).
     pub two_wheeler: bool,
     pub start: bool,
     pub flip: bool,
@@ -62,16 +64,16 @@ pub struct Threat {
 }
 
 impl Threat {
-    /// FUN_00464040 / FUN_0046A088 for a player car: None at +0xB0 ≤ 0.5.
-    pub fn new(position: Vec3, velocity: Vec3, z_row: Vec3, speed: f32, steer: f32, two_wheeler: bool) -> Option<Threat> {
-        if speed <= 0.5 {
-            return None;
-        }
+    /// FUN_00464040 / FUN_0046A088 for a player car (the flags +0x3A / +0x3B and the turn only above 0.5).
+    pub fn new(position: Vec3, velocity: Vec3, z_row: Vec3, speed: f32, steer: f32, two_wheeler: bool, finished: bool) -> Threat {
+        let moving = 0.5 < speed;
+        let velocity = if moving { velocity } else { Vec3::ZERO };
+        let (steer, two_wheeler) = if moving { (steer, two_wheeler) } else { (0.0, false) };
         let flat = Vec3::new(velocity.x, 0.0, velocity.z);
         let dir = flat.normalize_or_zero();
         let turn = if 11.0 <= speed && 0.2 < steer { 1 } else if 11.0 <= speed && steer < -0.2 { 2 } else { 0 };
         let cone = std::f32::consts::FRAC_PI_8.clamp(0.349, std::f32::consts::PI);
-        Some(Threat { position, dir, speed: flat.length(), slide: 1.0 - dir.dot(z_row).abs().min(1.0), cone, turn, two_wheeler, start: false, flip: false, stop: false })
+        Threat { position, dir, speed: flat.length(), slide: 1.0 - dir.dot(z_row).abs().min(1.0), cone, turn, two_wheeler, start: false, flip: false, stop: finished }
     }
 
     /// FUN_0046A1A0(threat, ped): the reaction kind (0 run, 1 run, 2 dive, 3 alert, 4 a stopped car), the escape, the
@@ -1131,7 +1133,7 @@ mod tests {
     #[test]
     fn threats_sort_pedestrians_into_reaction_kinds() {
         // A car at the origin heading +z at 20 m/s (45 mph: k = 0, so R 25, r1 10, r2 7), not sliding.
-        let t = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false).unwrap();
+        let t = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false);
         let k = |x: f32, z: f32| t.assess(Vec3::new(x, 0.0, z), true).map(|s| (s.kind, s.escape));
         assert_eq!(k(0.3, 5.0), Some((0, Vec3::new(0.3, 0.0, 0.0))));
         assert_eq!(k(1.0, 5.0).map(|s| s.0), Some(1));
@@ -1140,9 +1142,13 @@ mod tests {
         assert_eq!(k(3.0, 5.0), None);
         assert_eq!(k(0.0, -5.0), None);
         assert_eq!(k(0.0, 30.0), None);
-        assert!(Threat::new(Vec3::ZERO, Vec3::ZERO, Vec3::Z, 0.4, 0.0, false).is_none());
+        // A car at 0.5 m/s or less is a stopped one: kind 4 within 8 m for a ped on its polygon.
+        let stopped = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 0.4), Vec3::Z, 0.4, 0.0, false, false);
+        assert_eq!(stopped.assess(Vec3::new(3.0, 0.0, 3.0), true).map(|s| s.kind), Some(4));
+        assert_eq!(stopped.assess(Vec3::new(3.0, 0.0, 3.0), false), None);
+        assert_eq!(stopped.assess(Vec3::new(9.0, 0.0, 0.0), true), None);
         // Turning (steer > 0.2 at 11 m/s or more) flips the escape on the side the record's +0x38 does not match.
-        let left = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.5, false).unwrap();
+        let left = Threat::new(Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.5, false, false);
         assert_eq!(left.assess(Vec3::new(0.3, 0.0, 5.0), true).map(|s| s.escape), Some(Vec3::new(0.3, 0.0, 0.0)));
         assert_eq!(left.assess(Vec3::new(-0.3, 0.0, 5.0), true).map(|s| s.escape), Some(Vec3::new(0.3, 0.0, 0.0)));
     }
@@ -1159,7 +1165,7 @@ mod tests {
             (seed >> 16) & 0x7FFF
         };
         let frames = |_: usize, _: usize| Some((10usize, true));
-        let threats = [Threat::new(Vec3::new(105.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false).unwrap()];
+        let threats = [Threat::new(Vec3::new(105.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 20.0), Vec3::Z, 20.0, 0.0, false, false)];
         let senses = Senses { threats: &threats, ray: &|_, _| None, clip: &|_, _| (false, 0.0) };
         peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &senses, &mut rand, &frames, &|_, _, _| None);
         // Head on within r1: kind 0, the avoidRun slot (13) facing the escape (on the line: the direction turned π/2).

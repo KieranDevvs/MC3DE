@@ -4928,10 +4928,12 @@ impl Game {
             // opponents' steer is GU-118, 0).
             let mut threats = Vec::new();
             if let Some(w) = &self.world {
-                let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0.0));
-                for (c, steer) in self.car.iter().map(|c| (c, controls.steer)).chain(locals) {
+                // +0x39: the racer's finished flag.
+                let done = self.race.as_ref().is_some_and(|r| r.0.racer.finished.is_some());
+                let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0.0, o.progress.racer.finished.is_some()));
+                for (c, steer, finished) in self.car.iter().map(|c| (c, controls.steer, done)).chain(locals) {
                     let b = &w.physics.bodies[c.chassis];
-                    threats.extend(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2));
+                    threats.push(peds::Threat::new(b.translation(), b.linvel(), *b.rotation() * Vec3::Z, c.speed(w), steer, c.wheel_count() == 2, finished));
                 }
             }
             // FUN_0045EF30's level probe (radius 0.1, mask 0x100, list 0x0B) as a ray against the static world (GU-118).

@@ -1087,8 +1087,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         constructor near 0x1BADCC sets only +0x3C = FUN_002BB830("smallspace", 0); the other slots are filled elsewhere: no
         other FUN_002BB830 string load sits in 0x1B0000..0x1C0000, so they come another way; next trace from the readers
         of +0x38..+0x5C instead), then port it. Interims of the port: the
-        speech line (event 0x24) is not played; the threat's +0x38 / +0x39 / +0x3B are false and a local opponent's steer
-        is 0; the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); the probes (FUN_0045EF30's swept
+        speech line (event 0x24) is not played; the threat's +0x38 (car +4 → +0x14 → +0x14 = 0) and +0x3B are false, a
+        local opponent's steer is 0 and +0xB0 is the engine's signed forward speed (resolved: FUN_00464040 makes a record
+        for every player, its velocity zero at +0xB0 ≤ 0.5, so a stopped car is a kind 4 threat; +0x39 is the racer's +0x00
+        finished flag through the race's +0x5BC list); the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); the probes (FUN_0045EF30's swept
         0.1 m sphere, mask 0x100, list 0x0B; FUN_0045F0A0's ground probe) are rays against the static physics world; (resolved:
         the clip object's +4 float, read by FUN_0045FED0, is the root's 3-D travel first → last frame, 0 for untransformed
         clips: atlanta's packed values 1.785 / 2.949 / 3.458 / 4.271 / 0.753 / 0.415 … equal the ANI1 roots'); (resolved: FUN_0045FED0 probes the escape, then only when clear its
