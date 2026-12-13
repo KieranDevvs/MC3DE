@@ -1982,8 +1982,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (`PackClip.Pose`: root position + FUN_00240040 Euler per bone) and skins on the CPU; `Renderer::update_vertices`
       rewrites a primitive's vertices (test: the San Diego mped01's rest channels give back the bind pose, a walk frame
       stands upright). Nothing draws a character with it yet; the rider draw needs a bike to sit on, so it waits on the two-wheel
-      vehicles. Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine, the shaders' passes (`rider_skin` second pass
-      `skinned_fresnel`), the head swap, and the two-wheel vehicles themselves.)
+      vehicles. Open: the rider pose on the bike (FUN_002E5BC0's remaining states), the shaders' second passes (`skinned_fresnel`,
+      `texgen reflect`, (Cs − Cd)·As + Cd: the texture alpha weights it), the head swap, and the two-wheel vehicles
+      themselves. First passes (2026-12-13): every rider template but `rider_visor_normal` / `rider_stealth` /
+      the helmets, and `ped.shadert`, starts `ps2blend 0 0 As Cs 0` + `alphafunc always`, an opaque overwrite
+      (`cutscene::first_pass_opaque`); the engine draws such a character in `Pass::Opaque` (the starter's jacket
+      had shown see-through under the default blend).)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
@@ -2225,7 +2229,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       events, as the game places before starting), `cutscene::rider_slot`, and the engine loads `riders/rider_NN.glb`
       and poses / skins / places it each frame (`CutsceneActor`; checked by eye: `--cutscene racestart_13l_puffy_2c_1
       --cutscene-at 271.694,0,-720.654,-5,0,0` in Detroit shows the starter walking at the race spot). Its
-      `rider_cloth` batches draw without the cloth clips and shader passes (F-19)); the camera's clip planes and FOV
+      second shader passes are not drawn (F-19)); the camera's clip planes and FOV
       scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17

@@ -3159,8 +3159,15 @@ impl Game {
             };
             let glb = self.scene_dir.join("riders").join(format!("rider_{slot:02}.glb"));
             match (Scene::load(&glb), mc3_assets::skin::Skin::load(&glb)) {
-                (Ok(scene), Ok(skin)) if a.values.len() >= 3 + 3 * skin.joints.len() => {
-                    log::info!("cutscene actor {} = rider {slot}", a.name);
+                (Ok(mut scene), Ok(skin)) if a.values.len() >= 3 + 3 * skin.joints.len() => {
+                    // Every template's first pass an opaque overwrite (`cutscene::first_pass_opaque`): drawn opaque.
+                    let lib = tune_root.parent().unwrap_or(tune_root).join("shaderlib");
+                    let opaque = !scene.materials.is_empty()
+                        && scene.materials.iter().all(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).is_ok_and(|t| cutscene::first_pass_opaque(&t)));
+                    if opaque {
+                        scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
+                    }
+                    log::info!("cutscene actor {} = rider {slot}{}", a.name, if opaque { " (opaque)" } else { "" });
                     self.cutscene_actors.push(CutsceneActor { name: a.name.to_string(), scene, skin, model: None });
                 }
                 (Ok(_), Ok(skin)) => log::info!("cutscene actor {}: {} values for {} bones, not drawn", a.name, a.values.len(), skin.joints.len()),

@@ -117,6 +117,32 @@ pub fn rider_slot(customriders: &str, name: &str) -> Option<usize> {
     None
 }
 
+/// Whether a shader template's first PS2 pass overwrites with the texel colour whatever its alpha: `ps2blend 0 0 As Cs
+/// 0` ((0 − 0)·As + Cs) with `alphafunc always`, as every rider template except `rider_visor_normal` /
+/// `rider_stealth` and the helmets (default alpha test) and `ped.shadert` (shaderlib). Such a model draws opaque
+/// (`Pass::Opaque`); the texture alpha only weights a later pass (`rider_*`'s `skinned_fresnel`, not drawn).
+pub fn first_pass_opaque(template: &str) -> bool {
+    let mut ps2 = false;
+    let (mut blend, mut always) = (false, false);
+    for line in template.lines().map(|l| l.split(';').next().unwrap_or("").trim()) {
+        match line {
+            "#if PS2" => ps2 = true,
+            "nextpass" | "#else" | "#endif" if ps2 => break,
+            _ if ps2 => {
+                let w: Vec<&str> = line.split_whitespace().collect();
+                if w.first() == Some(&"ps2blend") {
+                    blend = w[1..] == ["0", "0", "As", "Cs", "0"];
+                }
+                if w.first() == Some(&"alphafunc") {
+                    always = w.get(1) == Some(&"always");
+                }
+            }
+            _ => {}
+        }
+    }
+    blend && always
+}
+
 /// FUN_0026CD48 → FUN_002410D8: the scene's rotation from a direction: z = −normalize(dir), x = normalize(z.z, 0,
 /// −z.x), y = z × x.
 pub fn placement(position: Vec3, direction: Vec3) -> ([Vec3; 3], Vec3) {
@@ -311,6 +337,19 @@ impl Cutscene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rider_templates_draw_their_first_pass_opaque() {
+        let cloth = "inputs\n0 TEXTURE color\nendinputs\n#if PS2\nlighting dir\nps2blend 0 0 As Cs 0\n;basecolor 1\nalphafunc always\n\nnextpass\nps2blend Cs Cd As Cd 0\n#else\nd3dblend one zero\n#endif\n";
+        assert!(first_pass_opaque(cloth));
+        assert!(!first_pass_opaque(&cloth.replace("alphafunc always", "")));
+        assert!(!first_pass_opaque(&cloth.replace("ps2blend 0 0 As Cs 0", "ps2blend Cs Cd As Cd 0")));
+        let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/shaderlib");
+        if let Ok(t) = std::fs::read_to_string(lib.join("rider_cloth.shadert")) {
+            assert!(first_pass_opaque(&t));
+            assert!(!first_pass_opaque(&std::fs::read_to_string(lib.join("rider_visor_normal.shadert")).unwrap()));
+        }
+    }
 
     #[test]
     fn rider_slots_follow_the_custom_rider_counts() {
