@@ -377,6 +377,46 @@ lights:
 `m_globalLightMod` +0x128, `mLightAttenuation` +0x12C, `mLightFalloff` +0x130, `Brightness` +0x134, `Hue` +0x138,
 `Saturation` +0x13C, `Value` +0x140 (all f32 unless noted).
 
+### Player car rig (FUN_002FB3B0, traced 2026-12-13)
+
+The player car is not lit by FUN_00258750 (that is the traffic cars' FUN_0022AEC8 and the debris). Its car update
+FUN_002FC880 (0x2FC86C / 0x2FC960) calls FUN_002FB3B0 each frame, or FUN_002FAFB8 in the garage (app state
+DAT_00619958 +4 = 5); the draw FUN_002FD818 adds the static light FUN_002FB1B8 (0x2FE578) unless DAT_00619B00 = 5.
+Ported: `lightrig::CarRig` (update on the game step), `CarRig::with_static_light` (the draw), `lightrig::garage_rig`.
+
+- **Reset** FUN_002A69E0: every slot direction (0, −1, 0), colour 0, ambient 0.25.
+- **Gather** FUN_00258608(1.0, manager, rig, &light, car +0xC4, 10): FUN_00258B90 lists the ten strongest point lights
+  (3 × 3 cells, the first two sorted; the first is returned); the manager's tweak constant / radius (+0x88 / +0x8C,
+  parFileIO +0x48 / +0x4C) are overwritten with 0.1 / 20, so after the first player update every rig, FUN_00258750's
+  too, uses those; FUN_00258200 sums clamp(1 − d² / 20², 0, 1) × 0.1 × colour over lights at or above the car, each
+  channel capped at 0.4 (no `intensity / 50` factor, unlike FUN_00258750), and `mAmbientLight` is added; FUN_00258A88(1.0)
+  puts the sun (FUN_0025D1E0's travel direction, `mDirectionalLightColor` clamped) in slot 2.
+- **Slot 0**: FUN_00259C68's light-to-car direction eased into car +0x2AC by FUN_002FAB58(0.25); colour FUN_00259D10
+  (the eased copy at +0x2B8 is overwritten with the raw colour). Nothing found leaves the slot reset.
+- **FUN_002FAB58(k, kept, target)**: |dot| < 0.001 → the target; else FUN_002FA9C8 rotates the kept direction by
+  −k · acos(dot) about target × kept (FUN_0023F578, right-handed; a zero axis is taken as z), i.e. a k-fraction turn
+  towards the target, normalised.
+- **Slot 2 by time** (DAT_00619B10 +4, the time names at 0x619B48: dawn, midnight, dusk): at midnight FUN_002FADA8
+  takes the strongest headlight on the car: the traffic cars (type 2) of the object grid DAT_0061B164 in the 5 × 5
+  cells around the car's (FUN_004FF070 reach 2) and the vehicle list DAT_0070E584's other cars; FUN_002FAC58 gives
+  the direction source → car and the strength (1 − clamp(d / 50, 0, 1)) × clamp(dot(direction, −source z row), 0, 1);
+  found: direction eased into +0x2E4 by 0.1, colour s² grey; none: +0x2E4 = −(car z row), colour 0. Otherwise the
+  world probe (DAT_00619EEC +0x18 vt+0x60, same arguments as the ground probe) from 0.5 m above the car to car − 75 ×
+  the sun's travel direction sets +0x1C8; +0x1CC eases towards 0 on a hit, 1 otherwise, by 3 · dt, and scales the
+  sun's colour.
+- **Finish**: FUN_001D7B18 lifts the ambient by DAT_006146F8 = 0 (no writer: no change); the three slot colours ×
+  0.5; ambient × `m_ambientScale` (root +0x144) × 0.5 (0.5 when car +0x280); cloaked (+0x281): slots black, ambient
+  0.5.
+- **Static light** FUN_002FB1B8 (not when +0x280 / +0x281): slot 1 direction −normalize(normalize(camera − car) +
+  (0, `m_staticLightYOffset`, 0)), colour `m_staticLightColor` (root +0x134 / +0x138), after the halving.
+- **Car +0x280** is only cleared (0x2F6778), so FUN_002583C8 (a second point light in slot 1) never runs. Setup
+  (0x2F647C..0x2F66C0): +0x2AC = (0, 1, 0), +0x2E4 = (0, 0, 1), +0x1CC = 1.
+- **Garage** FUN_002FAFB8 (front end DAT_006179B0; `garageShared` at +0x8C8): ambient `AmbientColor` (+0x954); slot
+  0 vector FUN_00338958 = camera (+0xC → +0x34) + (0, 2, 0) − the car (+0x714[+0x72C] → +4 → +0x80), colour
+  `LightColor` (+0x95C); slot 1 vector (0, 2, 0.6) (+0x93C), colour 0.5 grey (+0x948), both set by the constructor
+  FUN_00324DC8; slot 2 vector (1, 1, 1), black; FUN_002A6A80 makes each direction −normalize(vector); everything
+  × 0.5. `Light Intensity` (+0x958) has no reader here.
+
 ### Colour table (Hue / Saturation / Value)
 
 The city root's +0x30 points at 256 source colours (vec4) and +0x2C at 256 destination colours. City_Fixup and

@@ -167,11 +167,7 @@ impl LightGrid {
             let Some(l) = found.get(slot) else { continue };
             // FUN_00259E88: direction from the light to the object; colour FUN_00259D10 (horizontal distance).
             rig.directions[slot] = (p - l.position).normalize_or_zero();
-            let r = l.def.range;
-            let d = Vec3::new(p.x - l.position.x, 0.0, p.z - l.position.z).length().min(r);
-            let k = pow(1.0 - d / r, l.def.intensity);
-            let c = l.def.color.truncate() * k * q.global_light_mod;
-            rig.colors[slot] = c.clamp(Vec3::ZERO, Vec3::ONE);
+            rig.colors[slot] = point_color(l, p, q);
         }
         let mut ambient = q.ambient;
         for l in &found {
@@ -182,13 +178,162 @@ impl LightGrid {
         }
         rig.ambient = (ambient * intensity).min(Vec3::ONE);
         // FUN_00258A88 / FUN_0025D1E0: the sun.
-        let (se, ce) = q.sun_elevation.to_radians().sin_cos();
-        let (sr, cr) = q.sun_rot.to_radians().sin_cos();
-        let mut v = Vec3::new(ce, se, 0.0);
-        v = Vec3::new(v.z * sr + v.x * cr, v.y, v.z * cr - v.x * sr);
-        rig.directions[2] = -v;
+        rig.directions[2] = sun_direction(q);
         rig.colors[2] = (q.sun_color * intensity).clamp(Vec3::ZERO, Vec3::ONE);
         rig
+    }
+}
+
+/// FUN_00259D10: a point light's colour at `p` (horizontal distance, capped at the range), × `m_globalLightMod`,
+/// clamped to 0..1.
+fn point_color(l: &PlacedLight, p: Vec3, q: &RigParams) -> Vec3 {
+    let r = l.def.range;
+    let d = Vec3::new(p.x - l.position.x, 0.0, p.z - l.position.z).length().min(r);
+    (l.def.color.truncate() * pow(1.0 - d / r, l.def.intensity) * q.global_light_mod).clamp(Vec3::ZERO, Vec3::ONE)
+}
+
+/// FUN_0025D1E0: the sun's direction (the way its light travels).
+pub fn sun_direction(q: &RigParams) -> Vec3 {
+    let (se, ce) = q.sun_elevation.to_radians().sin_cos();
+    let (sr, cr) = q.sun_rot.to_radians().sin_cos();
+    let v = Vec3::new(ce, se, 0.0);
+    -Vec3::new(v.z * sr + v.x * cr, v.y, v.z * cr - v.x * sr)
+}
+
+/// FUN_002FAB58(k, kept, target): turns `kept` towards `target` by k of the angle between them (FUN_002FA9C8: the
+/// right-handed FUN_0023F578 rotation about target × kept by −k · acos(dot), i.e. about kept × target by k · acos;
+/// parallel vectors give the zero axis, which FUN_0023F578 takes as z), normalised; |dot| < 0.001 snaps to the target.
+pub fn ease_direction(kept: Vec3, target: Vec3, k: f32) -> Vec3 {
+    let d = kept.dot(target);
+    if d.abs() < 0.001 {
+        return target;
+    }
+    let angle = k * d.clamp(-1.0, 1.0).acos();
+    let axis = kept.cross(target);
+    let rot = if axis == Vec3::ZERO { glam::Quat::from_rotation_z(angle) } else { glam::Quat::from_axis_angle(axis.normalize(), angle) };
+    (rot * kept).normalize_or_zero()
+}
+
+/// FUN_002FAC58: a headlight's (direction to the car, strength) for the midnight slot: (1 − clamp(d / 50, 0, 1)) ×
+/// clamp(dot(direction, −z row), 0, 1), the source's z row being its back (cars face −z).
+pub fn headlight(car: Vec3, source: Vec3, source_z_row: Vec3) -> (Vec3, f32) {
+    let v = car - source;
+    let dir = v.normalize_or_zero();
+    let far = (v.length() / 50.0).clamp(0.0, 1.0);
+    (dir, (1.0 - far) * dir.dot(-source_z_row).clamp(0.0, 1.0))
+}
+
+/// What fills the player car rig's sun slot (FUN_002FB3B0 on DAT_00619B10 +4, the session's time index).
+#[derive(Clone, Copy, Debug)]
+pub enum SunSlot {
+    /// Midnight (index 1): FUN_002FADA8's strongest headlight on the car (direction from it, strength), if any; the
+    /// car's z row for the kept direction when there is none.
+    Headlight(Option<(Vec3, f32)>, Vec3),
+    /// Dawn / dusk: whether the world probe from 0.5 m above the car to 75 m up-sun hit something.
+    Blocked(bool),
+}
+
+/// The player car's light rig (FUN_002FB3B0, the car update FUN_002FC880 outside the garage; docs/formats/city.md
+/// "Player car rig"): its eased slot-0 and sun directions (car +0x2AC / +0x2E4, set up as (0, 1, 0) / (0, 0, 1) at
+/// 0x2F6488 / 0x2F647C) and the sun's visibility +0x1CC (1 at 0x2F66C0).
+#[derive(Clone, Copy, Debug)]
+pub struct CarRig {
+    point_dir: Vec3,
+    sun_dir: Vec3,
+    sun_vis: f32,
+    /// The rig as the update leaves it (slot 1 is the draw's static light, `with_static_light`).
+    pub rig: Rig,
+}
+
+impl Default for CarRig {
+    fn default() -> CarRig {
+        CarRig { point_dir: Vec3::Y, sun_dir: Vec3::Z, sun_vis: 1.0, rig: reset_rig() }
+    }
+}
+
+/// FUN_002A69E0: every slot (0, −1, 0) and black, ambient 0.25.
+fn reset_rig() -> Rig {
+    Rig { directions: [Vec3::NEG_Y; 3], colors: [Vec3::ZERO; 3], ambient: Vec3::splat(0.25) }
+}
+
+impl CarRig {
+    /// One car update at `p` (car +0xC4). `ambient_scale`: `m_ambientScale` (root +0x144); `dt`: the game step
+    /// (DAT_00618E20); `cloaked`: car +0x281.
+    pub fn update(&mut self, grid: &LightGrid, q: &RigParams, ambient_scale: f32, p: Vec3, sun: SunSlot, dt: f32, cloaked: bool) {
+        let mut rig = reset_rig();
+        // FUN_00258608(1.0, …, 10): FUN_00258B90 lists the ten strongest (the first two sorted); the manager's tweak
+        // constant / radius become 0.1 / 20; FUN_00258200 sums the tweak (lights at or above the car, clamp(1 − d² /
+        // 400, 0, 1) × 0.1 × colour, each channel capped at 0.4) and `mAmbientLight` is added; FUN_00258A88(1.0) puts
+        // the sun in slot 2.
+        let found = grid.strongest(p, 10);
+        let mut tweak = Vec3::ZERO;
+        for l in &found {
+            if p.y <= l.position.y {
+                let f = (1.0 - p.distance_squared(l.position) / (20.0 * 20.0)).clamp(0.0, 1.0);
+                tweak += l.def.color.truncate() * (f * 0.1);
+            }
+        }
+        rig.ambient = tweak.min(Vec3::splat(0.4)) + q.ambient;
+        rig.directions[2] = sun_direction(q);
+        rig.colors[2] = q.sun_color.clamp(Vec3::ZERO, Vec3::ONE);
+        // Slot 0: the direction eased by 0.25 (FUN_00259C68's light-to-car); the colour FUN_00259D10's as it is (the
+        // eased copy +0x2B8 is overwritten).
+        if let Some(l) = found.first() {
+            self.point_dir = ease_direction(self.point_dir, (p - l.position).normalize_or_zero(), 0.25);
+            rig.directions[0] = self.point_dir;
+            rig.colors[0] = point_color(l, p, q);
+        }
+        match sun {
+            SunSlot::Headlight(Some((dir, s)), _) => {
+                self.sun_dir = ease_direction(self.sun_dir, dir, 0.1);
+                rig.directions[2] = self.sun_dir;
+                rig.colors[2] = Vec3::splat(s * s);
+            }
+            SunSlot::Headlight(None, z_row) => {
+                self.sun_dir = -z_row;
+                rig.colors[2] = Vec3::ZERO;
+            }
+            SunSlot::Blocked(hit) => {
+                let v = self.sun_vis;
+                self.sun_vis = if hit { v - v * 3.0 * dt } else { v + (1.0 - v) * 3.0 * dt };
+                rig.colors[2] *= self.sun_vis;
+            }
+        }
+        // FUN_001D7B18 lifts the ambient by DAT_006146F8 = 0 (no change); the slots are halved and the ambient scaled.
+        for c in &mut rig.colors {
+            *c *= 0.5;
+        }
+        rig.ambient *= ambient_scale * 0.5;
+        if cloaked {
+            rig.colors = [Vec3::ZERO; 3];
+            rig.ambient = Vec3::splat(0.5);
+        }
+        self.rig = rig;
+    }
+
+    /// FUN_002FB1B8 (the car draw FUN_002FD818 at 0x2FE578, not in the garage, game mode 5, nor cloaked): slot 1 =
+    /// −normalize(normalize(eye − car) + (0, `m_staticLightYOffset`, 0)) with `m_staticLightColor` (root +0x134 /
+    /// +0x138), after the update's halving.
+    pub fn with_static_light(&self, p: Vec3, eye: Vec3, y_offset: f32, color: Vec3, cloaked: bool) -> Rig {
+        let mut rig = self.rig;
+        if !cloaked {
+            let d = (eye - p).normalize_or_zero() + Vec3::new(0.0, y_offset, 0.0);
+            rig.directions[1] = -d.normalize_or_zero();
+            rig.colors[1] = color;
+        }
+        rig
+    }
+}
+
+/// FUN_002FAFB8, the car rig in the garage (app state 5): ambient `AmbientColor` (front end +0x954), slot 0 from 2 m
+/// above the camera (FUN_00338958: camera +0x34 + (0, 2, 0) − the car's +0x80) in `LightColor` (+0x95C), slot 1 along
+/// −(0, 2, 0.6) in 0.5 grey (+0x93C / +0x948, constructor constants), slot 2 black; FUN_002A6A80 makes each
+/// direction −normalize(vector), then everything is halved. `Light Intensity` is not read.
+pub fn garage_rig(ambient: f32, light_color: f32, eye: Vec3, car: Vec3) -> Rig {
+    Rig {
+        directions: [-(eye + Vec3::new(0.0, 2.0, 0.0) - car).normalize_or_zero(), -Vec3::new(0.0, 2.0, 0.6).normalize(), -Vec3::ONE.normalize()],
+        colors: [Vec3::splat(light_color * 0.5), Vec3::splat(0.25), Vec3::ZERO],
+        ambient: Vec3::splat(ambient * 0.5),
     }
 }
 
@@ -262,6 +407,47 @@ mod tests {
         // Sun straight up from elevation 90: direction (0, −1, 0).
         assert!((rig.directions[2] - Vec3::new(0.0, -1.0, 0.0)).length() < 1e-6);
         assert_eq!(rig.colors[2], Vec3::new(0.8, 0.4, 0.2));
+    }
+
+    #[test]
+    fn ease_direction_turns_by_a_fraction_of_the_angle() {
+        // 60° apart, a quarter of the way: 15°.
+        let t = Vec3::new(60f32.to_radians().cos(), 60f32.to_radians().sin(), 0.0);
+        let d = ease_direction(Vec3::X, t, 0.25);
+        assert!((d - Vec3::new(15f32.to_radians().cos(), 15f32.to_radians().sin(), 0.0)).length() < 1e-5);
+        // Within 0.001 of perpendicular the target is taken as it is.
+        assert_eq!(ease_direction(Vec3::X, Vec3::new(0.0005, 1.0, 0.0), 0.25), Vec3::new(0.0005, 1.0, 0.0));
+    }
+
+    #[test]
+    fn headlight_strength_falls_with_distance_and_angle() {
+        // A car 25 m ahead (−z) facing the player: half strength.
+        let (d, s) = headlight(Vec3::new(0.0, 0.0, -25.0), Vec3::ZERO, Vec3::Z);
+        assert_eq!(d, Vec3::NEG_Z);
+        assert!((s - 0.5).abs() < 1e-6);
+        // Facing away: nothing.
+        assert_eq!(headlight(Vec3::new(0.0, 0.0, 25.0), Vec3::ZERO, Vec3::Z).1, 0.0);
+    }
+
+    #[test]
+    fn car_rig_halves_the_slots_and_scales_the_ambient() {
+        let grid = LightGrid::new(vec![light(Vec3::new(2.0, 5.0, 0.0), 1.0)]);
+        let q = RigParams { ambient: Vec3::splat(0.5), sun_color: Vec3::new(0.8, 0.4, 0.2), sun_rot: 0.0, sun_elevation: 90.0, tweak_constant: 0.0, tweak_radius: 1.0, global_light_mod: 1.0 };
+        let mut r = CarRig::default();
+        r.update(&grid, &q, 0.1, Vec3::ZERO, SunSlot::Blocked(false), 1.0 / 30.0, false);
+        // Slot 0: colour (1, 0.5, 0.25) × (1 − 2/20) halved.
+        assert!((r.rig.colors[0] - Vec3::new(1.0, 0.5, 0.25) * 0.9 * 0.5).length() < 1e-5);
+        // Ambient: (0.5 + the tweak 0.1 · (1 − 29/400) · colour, capped at 0.4) × 0.1 × 0.5.
+        let f = (1.0 - 29.0 / 400.0) * 0.1;
+        assert!((r.rig.ambient - (Vec3::splat(0.5) + Vec3::new(1.0, 0.5, 0.25) * f) * 0.05).length() < 1e-6);
+        // The sun stays fully visible on a clear probe; blocked it fades by 3 / s.
+        assert_eq!(r.rig.colors[2], Vec3::new(0.4, 0.2, 0.1));
+        r.update(&grid, &q, 0.1, Vec3::ZERO, SunSlot::Blocked(true), 0.1, false);
+        assert!((r.rig.colors[2] - Vec3::new(0.4, 0.2, 0.1) * 0.7).length() < 1e-6);
+        // The static light replaces slot 1 after the halving.
+        let lit = r.with_static_light(Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0), 0.0, Vec3::splat(0.5), false);
+        assert_eq!(lit.directions[1], Vec3::NEG_Z);
+        assert_eq!(lit.colors[1], Vec3::splat(0.5));
     }
 
     #[test]

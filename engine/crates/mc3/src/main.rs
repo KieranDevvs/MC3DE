@@ -1500,6 +1500,11 @@ struct Game {
     prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
     /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
     rig_params: Option<(lightrig::RigParams, f32)>,
+    /// The player car rig's own parFileIO values: `m_ambientScale` (root +0x144), `m_staticLightYOffset` (+0x134),
+    /// `m_staticLightColor` (+0x138).
+    car_rig_par: Option<(f32, f32, Vec3)>,
+    /// The player car's light rig (FUN_002FB3B0), updated each game step.
+    car_rig: lightrig::CarRig,
     /// The player car's zone dents (FUN_002C7730 per zone), for the carpaint deformation.
     car_dents: [f32; 16],
     /// The player's special-ability gauge (player +0xEC), by the car's vehicle class.
@@ -1922,6 +1927,8 @@ impl Game {
             light_grid: None,
             prop_glows: None,
             rig_params: None,
+            car_rig_par: None,
+            car_rig: lightrig::CarRig::default(),
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
             time_scale: 1.0,
@@ -3551,6 +3558,10 @@ impl Game {
                 par.f32("mAmbientVehicleModifier", 1.0),
             )
         });
+        self.car_rig_par = Tune::load(assets.join("tune").join(format!("{stem}.parfileio")))
+            .ok()
+            .map(|par| (par.f32("m_ambientScale", 1.0), par.f32("m_staticLightYOffset", 0.0), par.vec3("m_staticLightColor", Vec3::ZERO)));
+        self.car_rig = lightrig::CarRig::default();
         let load = || -> Result<(debris::RoadsideDebris, (u32, u32, Vec<u8>))> {
             let rails = mc3_assets::reflector::Reflectors::load(assets.join("city").join(city).join(format!("{city}_trash.ait")))?;
             let ptx = |kind: &str| -> Result<particles::Ptx> {
@@ -4096,6 +4107,23 @@ impl Game {
                     s.trail.update(dt, glam::Mat3::from_mat4(pose), pose.w_axis.truncate(), &mut rand);
                 }
             }
+        }
+        // The player car's light rig (the car update FUN_002FC880 → FUN_002FB3B0 on the game step; the garage's
+        // FUN_002FAFB8 is stateless, `frame_from`).
+        if let (false, Some(world), Some(car), Some(grid), Some((params, _)), Some((ambient_scale, _, _))) = (self.garage, &self.world, &self.car, &self.light_grid, &self.rig_params, self.car_rig_par) {
+            let pose = car.pose(world);
+            let p = pose.w_axis.truncate();
+            let sun = if self.variant.as_ref().is_some_and(|v| v.1 == "midnight") {
+                lightrig::SunSlot::Headlight(self.strongest_headlight(world, p), pose.z_axis.truncate())
+            } else {
+                // The world probe (DAT_00619EEC +0x18 vt+0x60) from 0.5 m above the car to 75 m up-sun, the car itself
+                // skipped as for the ground probe.
+                let from = p + Vec3::new(0.0, 0.5, 0.0);
+                let to = p - lightrig::sun_direction(params) * 75.0;
+                let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
+                lightrig::SunSlot::Blocked(world.physics.cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, to - from), 1.0, true, filter).is_some())
+            };
+            self.car_rig.update(grid, params, ambient_scale, p, sun, dt, car.cloaked);
         }
         // The tyre surface particles (FUN_001F6128 per wheel, then the system update).
         if let (Some(fx), Some(car)) = (&mut self.wheel_fx, &self.car) {
@@ -6402,6 +6430,35 @@ impl Game {
         self.frame_from(aspect, matrices)
     }
 
+    /// FUN_002FADA8: the strongest headlight on the player car at `p`: the traffic cars (type 2) in the object grid's
+    /// 5 × 5 cells around the car's (FUN_004FF070 with reach 2; positions below the grid's minimum are outside it),
+    /// then the vehicle list's other cars (DAT_0070E584: the local players and the competitor AI racers), each by
+    /// `lightrig::headlight`, the first strictly strongest (above 0) kept.
+    fn strongest_headlight(&self, world: &World, p: Vec3) -> Option<(Vec3, f32)> {
+        let mut best: Option<(Vec3, f32)> = None;
+        let mut consider = |source: Vec3, z_row: Vec3| {
+            let (d, s) = lightrig::headlight(p, source, z_row);
+            if best.map_or(0.0, |b| b.1) < s {
+                best = Some((d, s));
+            }
+        };
+        if let (Some(origin), Some(t)) = (self.city.city_bounds.map(avoid::grid_origin), &self.traffic) {
+            let cell = |q: Vec3| (origin.0 <= q.x && origin.1 <= q.z).then(|| (((q.x - origin.0) / 20.0) as i32, ((q.z - origin.1) / 20.0) as i32));
+            if let Some((cx, cz)) = cell(p) {
+                for (o, _) in t.grid_objects() {
+                    if cell(o.position).is_some_and(|(x, z)| (x - cx).abs() <= 2 && (z - cz).abs() <= 2) {
+                        consider(o.position, -o.forward);
+                    }
+                }
+            }
+        }
+        for o in self.opponents.iter().filter(|o| o.competitor) {
+            let m = o.car.pose(world);
+            consider(m.w_axis.truncate(), m.z_axis.truncate());
+        }
+        best
+    }
+
     fn frame(&self, aspect: f32) -> mc3_render::Frame {
         self.frame_from(aspect, self.camera_matrices(aspect))
     }
@@ -6423,12 +6480,18 @@ impl Game {
             frame.overlay_view_proj = Some(camera::perspective_rh(hud::ARROW_FOV.to_radians(), aspect, hud::ARROW_NEAR, hud::ARROW_FAR) * view);
             frame.overlay_rig = self.hud_arrow.as_ref().map(|(t, _, _)| hud::arrow_rig(t));
         }
-        // The player car's light rig (FUN_0022AEC8 → FUN_00258750(mAmbientVehicleModifier, manager, rig, car, 3)),
-        // uploaded for its `lighting dir` shaders (FUN_002AE2F8 / FUN_002ADC28).
-        if let (Some(world), Some(car), Some(grid), Some((params, modifier))) = (&self.world, &self.car, &self.light_grid, &self.rig_params) {
-            let p = world.physics.bodies[car.chassis].translation();
-            let rig = grid.rig(params, p, *modifier, 3);
-            frame.car_rig = Some((rig.directions.map(|d| d.to_array()), rig.colors.map(|c| c.to_array()), rig.ambient.to_array()));
+        // The player car's light rig, uploaded for its `lighting dir` shaders (FUN_002AE2F8 / FUN_002ADC28): in the
+        // garage FUN_002FAFB8's, elsewhere the update's (`car_rig`) with the draw's static light (FUN_002FB1B8).
+        if let (Some(world), Some(car)) = (&self.world, &self.car) {
+            let p = car.pose(world).w_axis.truncate();
+            let rig = match (&self.garage_cam, self.car_rig_par) {
+                (Some(g), _) if self.garage => Some(lightrig::garage_rig(g.shared.ambient, g.shared.light_color, eye, p)),
+                (_, Some((_, y_offset, color))) if !self.garage && self.light_grid.is_some() && self.rig_params.is_some() => Some(self.car_rig.with_static_light(p, eye, y_offset, color, car.cloaked)),
+                _ => None,
+            };
+            if let Some(rig) = rig {
+                frame.car_rig = Some((rig.directions.map(|d| d.to_array()), rig.colors.map(|c| c.to_array()), rig.ambient.to_array()));
+            }
         }
         // FUN_002FD2E8: VU mem 792 + k .w = min(dent_k · 1.25, 1) / 255.
         let dents = match (&self.car, self.car_dents) {
