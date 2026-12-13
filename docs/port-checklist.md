@@ -2410,20 +2410,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `mc3::carsim` with no open interim, GU-06 / GU-16 / GU-17 / V-02 closed; the body step's position and
       orientation update (x += dt·v, R rotated by dt·ω, FUN_0057A318) is Rapier's own integration of the velocities
       carsim sets, the implicit damper solve FUN_00579E10 is carsim's; nitrous X-10 / V-05, damage F-17)
-- [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage (open pieces are listed
-      under V-07 and V-08; 2026-12-13: the impact sparks (`fx_spark`, FUN_001D4ED0) traced: emit, update
-      FUN_001D5878 and draw FUN_001D5B08, particles.md "Sparks"; their colour blends too; ported, `mc3::sparks`
-      (simulation, streaked draw through `exhaust::billboards`, the struck traffic car's burst; tests); the
-      other spark call sites are the prop effects' (W-04, city.md); the
-      traffic window glass is ported (the `.mcambientwindow` panes, FUN_00229018 → FUN_001F49A8; `GlassBurst`,
-      `Emitter::spawn_rotated`); open: the body bits (DAT_00615838; traced:
-      the light scale is the car's object rig, the colour index the start's rand % 256 (ported, car `colour`), traffic.md;
-      ported, with the draw's rig (GU-113)), impact voice (= the traffic cars' collision sound: a hit
-      past 1000 N·s or a strike binds the car to a sound slot, FUN_00216AD8 / FUN_00216BE0 (`traffic::contact`
-      returns it); the slots' audImpact objects, vtable 0x632A80, are built by FUN_0044E0D8 from 0x220940 and
-      FUN_0044EE60 from 0x2175C0 / 0x223238, the player's by FUN_0044E0D8 from 0x2CF5E0; not ported) and the
-      other contacts; no part drops: MC3 has no
-      detachable parts, F-17)
+- [x] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage (closed 2026-12-13; the
+      collision work itself is tracked under V-07 (contacts) and V-08 (damage), where its remaining pieces live:
+      peds, cops, the controlled ambients, trailers, the contact callback's parts and the player's type-6 paths).
+      Done here: the impact sparks (`fx_spark`, FUN_001D4ED0; update FUN_001D5878, draw FUN_001D5B08, particles.md
+      "Sparks"; `mc3::sparks`, with the struck traffic car's burst; the other spark call sites are the prop effects',
+      W-04, city.md); the traffic window glass (the `.mcambientwindow` panes, FUN_00229018 → FUN_001F49A8;
+      `GlassBurst`, `Emitter::spawn_rotated`); the body bits (DAT_00615838: light scale from the car's object rig,
+      colour index the start's rand % 256, traffic.md; drawn with that rig, GU-113); the impact voice (a hit past
+      1000 N·s or a strike binds the car to a traffic sound slot, FUN_00216AD8 / FUN_00216BE0, and strikes the
+      pool's audImpact, vtable 0x632A80, built by FUN_0044EE60; ported under A-05, `traffic_sound::bind_contact`;
+      the player's own by FUN_0044E0D8 from 0x2CF5E0, `sound::CollisionSound`). No part drops: MC3 has no
+      detachable parts (F-17).)
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
       camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the
