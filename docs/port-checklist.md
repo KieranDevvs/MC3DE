@@ -979,16 +979,17 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
-        walk-mesh behaviour. Still interim there: the reactions (the +0x168 state machine FUN_00461A98, states 0..4,
-        entered through FUN_00460F20's handlers, and the timer object's perception states 2..4) are not ported, so
-        nobody reacts to cars or the player; a spawn starts from the stored instance state (timer mode 1) where the
+        walk-mesh behaviour. (The reactions are ported, below.) Still interim there: a spawn starts from the stored instance state (timer mode 1) where the
         game reuses one of its 50 pool instances, keeping a despawned idler's timer mode; the walker's avoidance FUN_004683F0
         is ported (`Peds::avoid`, peds.md "Avoidance") with these interims: the obstacle table takes the props in the
         engine's index order (the game keeps the level query's cell-and-list order, FUN_004E6608); a member's "lower
         address" test (member ≤ own + 4, which skips the facing test for moving members) counts a pedestrian updated
         earlier as lower and the cars, traffic and trains as higher (heap and pool addresses not modelled); a broken
-        prop leaves the stale table (the game keeps the pointer until the next refill); and a walker idled by a failed
-        detour stays idle (timer mode 1), as nothing ported restarts it (+0x191 / the reaction states). Reactions, traced
+        prop leaves the stale table (the game keeps the pointer until the next refill); (resolved: a walker idled by a failed
+        detour stays idle until a restart, as in the game: FUN_0045FD20 never changes the timer mode, and its only
+        walk-clip callers are the reaction slots FUN_00461BC0 (0x461BCC), the reaction end FUN_00461698 (0x4616B8, skipped
+        once after the hurry +0x192), the idle-mode timer (0x463D80, mode 0) and the avoidance's queued walk (0x468D20),
+        all ported). Reactions, traced
         and ported 2026-12-13 (`peds::Threat` / `React`, `Peds::respond`): FUN_00460F20 skips an instance with +0x154 bit 0, runs the timer object's perception
         FUN_004638C8 (ped +0xE0: +0x00 idle mode, +0x04 perception, +0x08 the ped, +0x0C time, +0x10 the last pick) into a
         stimulus {+0x00 clip slot or −1, +0x04 "none" flag, +0x08 vec3, +0x14 vec3, +0x20 fired, +0x21 timed out, +0x24
