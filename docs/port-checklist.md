@@ -1596,7 +1596,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       30 / 50 / 100 / 110 (all 94 cars), scaled by FOV and a view-angle factor 1..3, and level 3 (no `vlow`) hides
       the car (car-definition.md "LOD selection"); the med / low meshes are exported (`extras.mc3.lod`, rule in
       `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
-- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (from GU-80: a traffic
+- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`; MC3 has no detachable
+      parts, 2026-12-13: no exe string names one, and the 94 race-time car packages' meshes are only the shell, the
+      trunk / spoiler bones, the suspension arms and axles, and the bikes' forks, swing arms and handlebars) (from GU-80: a traffic
       18-wheeler's contact callback scales the pair's impulses by 0.45 against a type-11 (blast) object, traffic.md
       "Contact callback"; from GU-52: an explode result, damage object +0x46, starts the player's explosion
       time warper +0x2C8 and its mix event 8, 0x5166C8; it needs a blast from the explosion pool; from V-06: Roar's shockwave is an explosion-pool
@@ -1621,9 +1623,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       shared reference count's add 0x5E82D8 and release 0x4260C8, resolved 2026-12-13; the in-fluid recovery's DAT_00619958 vt+0x0C(1)
       is FUN_001A5278, which queues app state 1 in the manager's 10-entry request ring (+0x0C.., head +0x2C, count
       +0x30; not while state 8 is queued), whose enter FUN_001A56D0 selects the race step (FUN_001A71C8) and sets +4 =
-      1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (needs R-11), detachable
-      parts (2026-12-13: no exe string names one, no `detach` / `debris` / `fragment` / `hubcap`; the car's part names
-      are the aftermarket ones, F-18; still to check the car model's geometry groups), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
+      1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (needs R-11), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
       (the brake calipers are ported: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of `BrakeMdlIdx`, carcfg
