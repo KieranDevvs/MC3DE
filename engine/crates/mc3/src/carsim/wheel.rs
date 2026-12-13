@@ -69,6 +69,8 @@ pub struct Wheel {
     pub sound_fx: u8,
     /// The surface's `effect:` (+0x138 → +0x30; −1 without a surface), read by the pad vibration (rumble.rs).
     pub surface_effect: i16,
+    /// Whether the surface record (+0x138) lays tyre tracks (`tyre_tracks::surface_tracks`; kept out of contact).
+    pub surface_tracks: bool,
     /// The surface's `ptxindex` / `ptxthreshold` (+0x44.. of the material), for the wheel particles (FUN_001F6128).
     pub ptx_index: [i16; 2],
     pub ptx_threshold: [f32; 2],
@@ -139,6 +141,7 @@ impl Wheel {
             sound_id: -1,
             sound_fx: 0,
             surface_effect: -1,
+            surface_tracks: false,
             ptx_index: [-1, -1],
             ptx_threshold: [0.25, 0.5],
             bump_phase: 0.0,
@@ -285,6 +288,7 @@ impl Wheel {
     /// `rand` is the game's shared LCG (DAT_006D5550).
     pub fn update_surface(&mut self, surface: Option<&super::surface::Surface>, rand: &mut crate::engine_sound::Lcg) {
         self.surface_effect = surface.map_or(-1, |s| s.effect);
+        self.surface_tracks = surface.is_some_and(|s| crate::tyre_tracks::surface_tracks(s.depth, s.ptx_index[0], &s.name));
         let Some(sf) = surface else {
             self.bump = 0.0;
             self.bump_wavelength = 1.0;

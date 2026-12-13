@@ -427,7 +427,7 @@ texture is passed (it is not on the disc and would resolve to the renderer's fal
 fails the camera test; alpha mode +0x54, the texture, then the VU sprite drawer FUN_0052CD60 with the position /
 radius, rotation / frame and colour arrays. +0x5C clear turns a GS state off around the draw (FUN_0052E8A0(0)).
 
-## Tyre tracks (skid trails; traced 2026-12-13, R-08, not ported)
+## Tyre tracks (skid trails; traced and ported 2026-12-13, R-08)
 
 - **Manager** (FUN_004532E0, built at load by FUN_001C7CE8 with 0xBC entries): DAT_006193E8 → { +0 the trail
   pointer array, +4 u16 capacity, +6 u16 count }; DAT_006193DC = 0x400, the most points one trail draws. Every
@@ -454,3 +454,11 @@ radius, rotation / frame and colour arrays. +0x5C clear turns a GS state off aro
   restored afterwards. Per trail (FUN_00452F10), the newest min(count, 0x400) pairs, split into strips (prim 4) at
   pairs with v = 0, newest first: vertices (left, u 0) and (right, u 1) with v the pair's, colour white with alpha
   (1 − f²) · 128, f running 0 → 1 over the trail in steps of 1 / (count − 1) (not reset per strip).
+- The owner +0x58 the feed compares with is FUN_003A9600(`prop`) (stored at 0x2C2E78): wheels on the `prop`
+  material lay no track. The surface's +0x40 is `depth:` and +0x44 its first `ptxindex:` (6 = splash).
+- Ported (`tyre_tracks.rs`): `Track` is the record (ring, update, strips), `CarTracks` one per wheel in `CarSim`
+  (wheel +0x110 = `Wheel::half_width`, +0x168 `skid`, +0xE4 `centre`, +0xCC `normal`, the surface test
+  `Wheel::surface_tracks` set by FUN_002687B0's surface update and kept out of contact), fed after the arcade
+  controller each physics step (the owner update order) and cleared by the car reset; every racer car's tracks are
+  drawn as one normal-blend, no-depth-write dynamic layer with `tire_track`, the colour word's RGB 0xFF taken as
+  255 / 128.

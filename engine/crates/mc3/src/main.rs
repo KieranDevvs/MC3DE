@@ -54,6 +54,7 @@ mod occlusion;
 mod exhaust;
 mod glow;
 mod wheel_fx;
+mod tyre_tracks;
 mod prerace;
 mod recovery;
 mod replay;
@@ -1626,6 +1627,9 @@ struct Game {
     spark_carry: f32,
     spark_texture: Option<(u32, u32, Vec<u8>)>,
     spark_layer: Option<mc3_render::DynLayerId>,
+    /// The tyre tracks' texture (`tire_track`, DAT_00715528[1]) and layer.
+    track_texture: Option<(u32, u32, Vec<u8>)>,
+    track_layer: Option<mc3_render::DynLayerId>,
     spark_streaks: bool,
     /// The traffic window glass (emitter DAT_00615834: `tune/vehicle/ambientWindowGlass`, 256 particles,
     /// `fx_ambient_glass`, BlendSet 0) and its layer.
@@ -2151,6 +2155,8 @@ impl Game {
             spark_carry: 0.0,
             spark_texture: None,
             spark_layer: None,
+            track_texture: None,
+            track_layer: None,
             spark_streaks: args.players < 2,
             glass: None,
             glass_texture: None,
@@ -2869,6 +2875,14 @@ impl Game {
                 }
                 Some(Err(e)) => log::warn!("slipstream trail texture: {e}"),
                 None => {}
+            }
+            // The tyre tracks' texture (FUN_004526A8: `tire_track`).
+            match image::open(assets.parent().map(|p| p.join("png").join("texture").join(format!("{}.png", tyre_tracks::TEXTURE))).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.track_texture = Some((img.width(), img.height(), img.into_raw()));
+                }
+                Err(e) => log::warn!("tyre track texture: {e}"),
             }
             // The sparks' texture (FUN_001D6360: `fx_spark`).
             match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_spark.png")).unwrap_or_default()) {
@@ -7282,6 +7296,8 @@ impl Game {
             self.body_bit_layer = self.body_bit_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             self.glass_layer = self.glass_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             // FUN_001D5B08: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
+            // FUN_00453440: blend preset 0 ((Cs − Cd)·As + Cd), no depth write.
+            self.track_layer = self.track_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             self.spark_layer = self.spark_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
@@ -7687,6 +7703,14 @@ impl Game {
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The impact sparks (FUN_001D5B08), facing the camera like the exhaust's sprites (sprite program 4).
+        // The tyre tracks (FUN_00453440 after the scene loop): every racer car's trails.
+        if let Some(layer) = self.track_layer {
+            let mut tris = Vec::new();
+            for sim in self.car.iter().chain(self.opponents.iter().map(|o| &o.car)).filter_map(|c| c.sim.as_ref()) {
+                sim.tracks.triangles(&mut tris);
+            }
+            renderer.set_dynamic_triangles(device, layer, &tris);
+        }
         if let Some(layer) = self.spark_layer {
             let inv = view.inverse();
             let sprites = self.sparks.sprites(&self.spark_list, proj * view, self.spark_streaks);

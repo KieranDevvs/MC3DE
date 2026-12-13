@@ -1162,6 +1162,8 @@ impl Car {
                 arcade.air_control(sim, body);
             }
         }
+        // The owner update FUN_002C35F8: FUN_002C34B0 per wheel's tyre track.
+        sim.tracks.feed(&sim.wheels);
         // The body's own velocity step (implicit suspension damping, speed limits); Rapier then moves and collides.
         sim.integrate(body);
     }

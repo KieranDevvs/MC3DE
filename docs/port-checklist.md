@@ -3050,9 +3050,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       so these materials, and the city's class-2 template materials, draw among their model's / slot's other meshes;
       city_window_cutout gets its own blend-slot and decal-slot passes (the decal slot's ABE 0: Cs); template 8 and the
       sky slot are exact as the slot. The traffic and trains draw in pass 0x20 (slots 5, 6) after the city's
-      additive and decal slots. Skid trails traced (particles.md "Tyre tracks": the ring per wheel, the feed
-      FUN_002C34B0, the update FUN_004528E0, the draw FUN_00453440 after the scene loop), not yet ported. Interims
-      GU-125. Open: the fx models' draws and the skid trails' port)
+      additive and decal slots. Skid trails traced and ported (particles.md "Tyre tracks", `tyre_tracks.rs`: the ring
+      per wheel, the feed FUN_002C34B0, the update FUN_004528E0, the draw FUN_00453440 after the scene loop).
+      Interims GU-125. Open: the fx models' draws)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
       GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported

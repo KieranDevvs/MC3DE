@@ -31,6 +31,8 @@ pub struct Inputs {
 pub struct CarSim {
     pub tune: CarTune,
     pub wheels: Vec<Wheel>,
+    /// The tyre tracks (car +0x3C, one per wheel; FUN_0050C628), fed by the owner update (`Vehicle`).
+    pub tracks: crate::tyre_tracks::CarTracks,
     pub engine: Engine,
     pub trans: Transmission,
     pub driven: Axle,
@@ -239,7 +241,8 @@ impl CarSim {
             [tune.wheel_back.static_fric, tune.wheel_back.sliding_fric],
             [tune.aero.ang_c_damp[1], tune.aero.ang_vel2_damp[1]],
         ];
-        CarSim { grip_base, tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, idle_time: 0.0, aero_scale: 1.0, cg_offset }
+        let tracks = crate::tyre_tracks::CarTracks::new(&wheels);
+        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, idle_time: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -717,6 +720,8 @@ impl CarSim {
     }
 
     pub fn reset(&mut self) {
+        // The owner reset clears every track (FUN_004528C8 at 0x2C30F0).
+        self.tracks.reset();
         self.engine.reset();
         self.driven.reset();
         if let Some(f) = &mut self.free {
