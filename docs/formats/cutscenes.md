@@ -127,7 +127,13 @@ loop, FUN_00312408) and FUN_003115E8 releases the scene list (slot +8 with 3). F
 FUN_003DF450, which loads up to two names (its object +0x6CC and +0x70C, each when non-null) and then clears byte
 +0x1B of the scene. So, from these call sites, a cutscene without `cast.ian` fails its animation load (the +0x0C1C
 ok byte is cleared) and the per-actor `.anim` path (LoadCSAnimCurveData) is not reached; whether another, indirect
-caller passes non-zero is not ruled out.
+caller passes non-zero is not ruled out. Ruled out 2026-12-13: the loader FUN_00312478 sits only in the scene
+interface vtable 0x6282A0 (slots +8 FUN_00311E48, +0x0C FUN_00312408, +0x10 FUN_00312478; installed only by the
+scene constructor / destructor at 0x311D1C / 0x311E64), LoadCSAnimCurveData FUN_00312CA8 is called only from the
+loader (0x312598) and has no data reference, and FUN_0026CC48 has no other caller or reference. So none of the 465
+`.anim` files is loaded by the shipped game, and only the two `racestart_13l_puffy` scenes animate (GU-117). The
+camera update FUN_00313390 reads values 0..7 of a frame whatever the value count, so a 20-value camera's values
+8..19 (0, 0, −0.037, 0, 0, 0 and fill in `eor_02`) are never read.
 
 `ianD` (FUN_003138A8 → FUN_00313AA8; `mc3_assets::anim1::parse_ian`, which decodes the shipped files to their exact
 length): `"ianD"`, u32 actors (2), u32 frames (465), u32 values per frame (115), u32 fixed-point shift (18), one u32

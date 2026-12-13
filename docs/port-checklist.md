@@ -963,6 +963,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (+0x04 count, +0x08 → { type, → slots, u16 2, u16 2 }), set k = (a(k/4+1), b(k%4+1)) per shader (or b-first,
       Atlanta mped02 / Detroit fped02, whose head batch is shader 1), read by `PedBody.Looks`. Interim: look k
       draws set k (16 = 16); close by reading that vfunc's set pick.
+- [ ] GU-117 Cutscenes without `cast.ian` (F-51; opened 2026-12-13): the game loads a cutscene's animation only
+      from `cast.ian` (the per-actor `.anim` path is unreachable, cutscenes.md), which only the two
+      `racestart_13l_puffy` scenes ship; for every other scene the load fails (the +0x0C1C ok byte cleared). What
+      the game then shows (skipped scene, static camera) is not traced; interim: the engine plays the scene's
+      `cscamera.anim` curves as before. Close by tracing the failed-load path (FUN_0026CED8 / FUN_003DF450's use of
+      the ok byte) or watching a race intro in PCSX2.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
@@ -2182,7 +2188,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?) (partial: the
       `cast.cs` / `events.cs` structure and the loader's keywords are documented, cutscenes.md; the 465 `.anim` files are ANI1
       channel animations parsed by `mc3_assets::anim1`; the 21 `.sanim` (`aniD`) duplicates are unused; the per-actor `.anim`
-      path is never reached (2026-12-13: FUN_0026CC48's only callers are FUN_003DF450's two calls, 0x3DF488 intro
+      path is never reached, so no `.anim` is loaded and only the two scenes with `cast.ian` animate (GU-117; 2026-12-13: FUN_0026CC48's only callers are FUN_003DF450's two calls, 0x3DF488 intro
       race +0x6B4 / 0x3DF4AC outro +0x6F4, no data reference to it, and it always passes the constant 0 to the scene
       loader, vfunc +0x10 of object +0x10C20, which then loads `cast.ian`, decoded by `parse_ian`); open: the channels' meaning,
       the engine's
