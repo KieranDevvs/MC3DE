@@ -980,9 +980,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
         walk-mesh behaviour. Still interim there: the reactions (the +0x168 state machine FUN_00461A98, states 0..4,
-        entered through FUN_00460F20's handlers) are not ported, so nobody reacts to cars or the player; on a kind 2
-        polygon FUN_0045FB80's rand is drawn but its switch to the idle clip (FUN_0045FD20(ped, 4, 1) →
-        FUN_00463420, 16 in 101) is not applied, and the idle clip is never left; the walker's avoidance
+        entered through FUN_00460F20's handlers, and the timer object's perception states 2..4) are not ported, so
+        nobody reacts to cars or the player; a spawn starts from the stored instance state (timer mode 1) where the
+        game reuses one of its 50 pool instances, keeping a despawned idler's timer mode; the walker's avoidance
         FUN_004683F0 (LOD < 2, DAT_006194AC, flag +0x19A) and the ground ray (+0x18D, FUN_0045F0A0) are not run, so
         a walker keeps its height between targets (taking each target's height on arrival).
       - (Resolved, exact.) Looks: `mc3de peds` also exports detail level 0 in each of the 16 looks

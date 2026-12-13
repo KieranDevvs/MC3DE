@@ -205,7 +205,20 @@ no such edge, a random point in the current polygon (FUN_005A0710) and the next 
 polygon's count goes up (FUN_00467348). Its vt+0x14 FUN_00466A18 leaves the current polygon (a despawn, through
 FUN_0045F720 → FUN_00468110).
 
-Ported (`mc3::peds`, the default walk); interims (the reactions, the stop, the avoidance, the ground ray) in GU-118.
+**Stopping and idling.** The idle timer object (+0xE0; stored in the pack in mode 1, perception 1, a time drawn)
+has a mode [0], a perception state [1], the ped [2], a time [3]. FUN_004638A0(obj, 0) enters idle mode (time 0, then
+FUN_00463DF0: a new time 10 + 5 · rand / 32768 s); the spawn does so for an idle start of a walk-mesh instance
+(+0xC0 = 0, as every stored instance), and FUN_0045FB80 does so when its stop roll succeeds, after FUN_0045FD20(ped,
+4, 1): the clip controller's rates (+0x10, +0x14, +0x18) all 1 and the idle clip queued at +0x08 behind the playing
+clip (FUN_00463420), which the clock takes over at its wrap (FUN_004634F8 flags the end with a zero root delta,
+FUN_00463780 makes the queued clip current at rate +0x18). Each frame before moving, FUN_00460F20 → FUN_004638C8
+runs the timer in idle mode: at 0 a new time is drawn, FUN_0045FD20(ped, 0, 0) restarts the walk (rates +0x15C,
++0x15C, 1; the walk clip from frame 0 via FUN_004633B0 unless already playing, the queue cleared) and the mode
+becomes 1. So idlers walk off after 10–15 s, and a walker crossing a kind 2 polygon stops 16 times in 101 and idles
+for 10–15 s.
+
+Ported (`mc3::peds`, the default walk, the stop and the idle timer); interims (the reactions, pool reuse, the
+avoidance, the ground ray) in GU-118.
 
 Sub-objects traced so far:
 

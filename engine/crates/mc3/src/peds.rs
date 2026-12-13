@@ -114,6 +114,18 @@ pub struct Ped {
     pub target: Vec3,
     pub facing: Vec3,
     pub arrive2: f32,
+    /// The clip controller's rate +0x10, the rate a queued clip starts at (+0x18) and the queued slot (+0x08).
+    pub rate: f32,
+    pub next_rate: f32,
+    pub pending: Option<usize>,
+    /// The idle timer object (+0xE0): mode 0 (`idle`) counts `timer` down to the walk; mode 1 does nothing.
+    pub idle: bool,
+    pub timer: f32,
+}
+
+/// FUN_00463DF0: a new idle time, 10 + 5 · rand / 32768 seconds.
+fn idle_time(rand: &mut impl FnMut() -> u32) -> f32 {
+    rand() as f32 * 3.0517578e-05 * 5.0 + 10.0
 }
 
 /// The spawner's range cursor over the candidates (spawner +0x18: FUN_00590E38 / EA8 / EE0 / F10).
@@ -224,11 +236,19 @@ impl Peds {
         let Some(poly) = pack.polygons.get(ped.next as usize) else { return };
         // FUN_0045FB80: on a disabled or kind 2 polygon a walker may stop (the rand is drawn; the switch to idle,
         // FUN_0045FD20(ped, 4, 1), is GU-118); a disabled one ends the steering here.
-        if poly.enabled == 0 || poly.kind == 2 {
-            let _stop = rand() % 101 <= STOP_CHANCE;
-            if poly.enabled == 0 {
-                return;
+        if (poly.enabled == 0 || poly.kind == 2) && rand() % 101 <= STOP_CHANCE {
+            // FUN_0045FD20(ped, 4, 1): all rates 1, the idle clip queued behind a playing other clip (FUN_00463420);
+            // FUN_004638A0(+0xE0, 0): idle mode with a new time.
+            ped.rate = 1.0;
+            ped.next_rate = 1.0;
+            if ped.slot != IDLE {
+                ped.pending = Some(IDLE);
             }
+            ped.idle = true;
+            ped.timer = idle_time(rand);
+        }
+        if poly.enabled == 0 {
+            return;
         }
         let old = ped.polygon;
         ped.polygon = ped.next;
@@ -334,13 +354,20 @@ impl Peds {
                         }
                         let slot = if rand() % 101 < 41 { IDLE } else { WALK };
                         // FUN_0045F990 / FUN_0045F708: at the point, facing nothing, home polygon both current and next.
-                        let mut ped = Ped { position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2 };
+                        let mut ped = Ped { position, kind: k, look: self.counters.get(k).copied().unwrap_or(0), slot, frame: 0.0, scale: 1.0, polygon: polygon as u16, next: polygon as u16, target: position, facing: Vec3::ZERO, arrive2: ARRIVE2, rate: 1.0, next_rate: 1.0, pending: None, idle: false, timer: 0.0 };
                         // FUN_0045F538 → the walker's start FUN_00467850: target = the position, the first steering,
                         // then the facing towards the target.
                         Self::steer(&self.pack, &mut self.counts, &mut ped, true, rand);
                         ped.facing = (ped.target - ped.position).normalize_or_zero();
                         // FUN_0045F538: the size scale (the clock's rate).
                         ped.scale = if rand() as f32 * 3.0517578e-05 <= 0.4 { rand() as f32 * 3.0517578e-05 * 0.35000002 + 1.1 } else { 1.0 };
+                        // FUN_004633C8(scale, 1) then FUN_004633B0: the slot at the scale; an idle start (the walk-mesh
+                        // instances' +0xC0 = 0) sets the idle timer going (FUN_004638A0(+0xE0, 0)).
+                        ped.rate = ped.scale;
+                        if slot == IDLE {
+                            ped.idle = true;
+                            ped.timer = idle_time(rand);
+                        }
                         self.peds.push(ped);
                         self.spawned += 1;
                     }
@@ -365,15 +392,36 @@ impl Peds {
         for i in 0..self.peds.len() {
             let mut p = self.peds[i].clone();
             let group = self.pack.types.get(p.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
+            // FUN_00460F20 → FUN_004638C8: in idle mode the timer runs down; at 0 a new time is drawn and the walk starts
+            // (FUN_0045FD20(ped, 0, 0): the rate back to the scale, the walk clip from frame 0 unless already playing,
+            // the queue cleared), and the mode becomes 1.
+            if p.idle {
+                p.timer -= dt;
+                if p.timer <= 0.0 {
+                    p.timer = idle_time(rand);
+                    p.rate = p.scale;
+                    p.next_rate = 1.0;
+                    if p.slot != WALK {
+                        p.slot = WALK;
+                        p.frame = 0.0;
+                    }
+                    p.pending = None;
+                    p.idle = false;
+                }
+            }
             // FUN_004634F8: frame += rate; past the end, a looping slot restarts at the rate, else holds the last frame.
             // The root delta (Transformed slots) is the root at int(new) − at int(old), or − at 0 after a wrap.
             let mut delta = Vec3::ZERO;
             if let Some((n, looping)) = frames(group, p.slot) {
                 let old = p.frame;
-                let next = old + p.scale;
+                let next = old + p.rate;
                 let wrapped = (n as f32) <= next;
-                p.frame = if wrapped { if looping { p.scale } else { n as f32 - 1.0 } } else { next };
-                if 1 < n || !wrapped {
+                p.frame = if wrapped { if looping { p.rate } else { n as f32 - 1.0 } } else { next };
+                if wrapped && p.pending.is_some() {
+                    // A queued clip: no root delta this frame, and FUN_00463780 makes it current at the queued rate.
+                    p.slot = p.pending.take().unwrap_or(p.slot);
+                    p.rate = p.next_rate;
+                } else if 1 < n || !wrapped {
                     let from = if wrapped { 0 } else { old as usize };
                     if let (Some(a), Some(b)) = (root(group, p.slot, p.frame as usize), root(group, p.slot, from)) {
                         delta = a - b;
@@ -486,6 +534,32 @@ mod tests {
     }
 
     #[test]
+    fn idlers_walk_when_their_timer_runs_out_and_queued_clips_wait_for_the_wrap() {
+        let mut peds = Peds::new(pack(), 1);
+        let mut lcg = crate::engine_sound::Lcg::new(3);
+        let mut rand = || lcg.next();
+        let frames = |_: usize, slot: usize| Some(if slot == IDLE { (65, true) } else { (49, true) });
+        let zones = [Zone::new(Vec3::ZERO, Vec3::new(-1.0, 0.0, 0.0))];
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
+        let i = peds.peds.iter().position(|p| p.slot == IDLE).expect("an idler");
+        assert!(peds.peds[i].idle && (10.0..=15.0).contains(&peds.peds[i].timer));
+        peds.peds[i].timer = 0.01;
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
+        let p = &peds.peds[i];
+        assert!(p.slot == WALK && !p.idle && p.rate == p.scale && (10.0..=15.0).contains(&p.timer));
+        // A queued idle plays only once the walk wraps, then at its queued rate.
+        let p = &mut peds.peds[i];
+        p.pending = Some(IDLE);
+        p.rate = 1.0;
+        p.next_rate = 1.0;
+        p.frame = 47.5;
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
+        assert_eq!((peds.peds[i].slot, peds.peds[i].pending), (WALK, Some(IDLE)));
+        peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
+        assert_eq!((peds.peds[i].slot, peds.peds[i].pending, peds.peds[i].rate), (IDLE, None, 1.0));
+    }
+
+    #[test]
     fn rows_face_along_the_facing() {
         let [x, y, z] = rows(Vec3::new(0.0, 0.0, 2.0));
         assert_eq!((x, y, z), (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)));
@@ -537,7 +611,7 @@ mod tests {
         assert!(peds.peds.iter().all(|p| p.slot == WALK || p.slot == IDLE));
         // The spawner never raises a polygon's count, so each pass may spawn there again, up to the limit (GU-118).
         assert!(peds.peds.len() as u32 <= peds.limit);
-        // Clocks advance by the scale.
+        // Clocks advance by the rate (the scale).
         let before: Vec<f32> = peds.peds.iter().map(|p| p.frame).collect();
         peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], &mut rand, &frames, &|_, _, _| None);
         assert!(peds.peds.iter().zip(&before).all(|(p, b)| (p.frame - b - p.scale).abs() < 1e-4 || p.frame == p.scale));
