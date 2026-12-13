@@ -1839,8 +1839,16 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       states 2..5 after 10 s) and `reset` (`base`, `mods`, `trim` are not clips). FUN_00416B00 (the caller at 0x416B94)
       allocates the 0x1D0-byte rider (FUN_002E4AE0), gets the vehicle record v = FUN_005A14C0(x) = x +0x40, and calls
       FUN_002E53E8(rider, (v +0x4C) +0x4C, v +4, v +0, (arg +0x4C) +0x1C, (v +8) +0x304, arg, 0x6BBBA0), storing
-      the rider at v +0x20; the second argument is the clip owner (+0x48 table). Open: what v +0x4C is (by its
-      writer) and the table order behind the state numbers, the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
+      the rider at v +0x20; the second argument is the clip owner (+0x48 table). A bike's clips are objects tagged
+      0x7AE048 (`vp_ducati_999r_04_g.pck`: 42) = { tag, u16 frames, u16 105 channels, …, +0x18 / +0x24 pointers, name
+      inline at +0x30 }; nothing in the pack lists them, so the game looks them up by name: the exe's patterns at
+      0x649EDC.. are, in order, `%s_steer_stop`, `_steer_slow`, `_med`, `_fast`, `_duck`, `_brake`, `_wheelie`,
+      `_burnout`, `_lookright`, `_reverse`, `_forward`, `_right`, `_standup`, `_standup_forward`, `_standup_backward`,
+      `%s_reverse`, `%s_idle_sit`, `%s_garageidle%d`, `%s_idle_leanback`, `_idle_turnright`, `_idle_flipoff`,
+      `%s_reset`, `%s_impact_armright`, `_legflail`, `%s_eject_over`, `_front`, `_back`, `_right`, `_left` (no
+      direct `lui`/`addiu` or data pointer to them was found yet, so the loop that fills the +0x48 table, and with it
+      the state numbers, is still to trace). FUN_002E5898 (from the rider setup) only builds the crash ragdoll
+      (`tune/rider`, FUN_00445780) posed from `rider_stand`. Open: the table-filling loop, the compiled clip format, the rider pose on the bike (FUN_002E5BC0's remaining states), the skinned draw in the engine and
       exporting the riders in setup, the shaders' passes (`rider_skin` second pass `skinned_fresnel`), the 0x7AA6C8
       blocks, the head swap, and the two-wheel vehicles themselves.)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
