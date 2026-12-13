@@ -1813,7 +1813,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (returned for slot 0), the manager's ambient tweak constant / radius (+0x88 / +0x8C = parFileIO +0x48 / +0x4C)
       are overwritten with 0.1 / 20, FUN_00258200 sums the tweak ambient, plus `mAmbientLight` (manager +0xE0..),
       FUN_00258A88(1.0, manager, rig, 2) puts the sun in slot 2, and the sum goes to rig +0x78..; FUN_002FB3B0 then
-      eases slot 0 (FUN_00259C68 / FUN_00259D10 direction and colour, FUN_002FAB58 0.25 smoothing). `m_reflectedObjectColorMod` in the city draw: in the
+      eases slot 0 (FUN_00259C68 / FUN_00259D10 direction and colour, FUN_002FAB58 0.25 smoothing). FUN_002FAB58(k,
+      dir, target) turns the kept direction towards the target by k of the angle between them (acos of the dot,
+      clamped to ±1, FUN_002FA9C8 rotates; |dot| < 0.001 snaps to the target): 0.25 for the point light (car
+      +0x2AC), 0.25 for slot 1 (+0x2C8), 0.1 for the sun (+0x2E4). FUN_001D7B18 on the rig ambient lifts c(1 − k) + k
+      with k = DAT_006146F8 = 0 (no writer), i.e. no change. `m_reflectedObjectColorMod` in the city draw: in the
       instance / placement draws' pass 4 (the additive slot; FUN_0024B2B0 at 0x24B520, FUN_00256A60's twin at
       0x2564D8) the base colour (render block +0x38) is set to the mod's rgb × 255 with alpha (a · 255 + 1) >> 1,
       against the default 0x80 = 1.0, so every additive city mesh is scaled by mod × 255 / 128 (Atlanta midnight
