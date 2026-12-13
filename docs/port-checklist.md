@@ -2843,7 +2843,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         - The shot camera as the view, whose activation is not traced; the chase camera is used meanwhile.
       - Photo mode is not present in the game (replay.md §5).
       - The race editor is G-07.
-- [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)
+- [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60) (scoped
+      2026-12-13, multiplayer.md: the split-screen parts are tracked as M-01 (the front end's two-player choice,
+      player 2's own car, per-player controls, the 1/20 s step cap, per-view world icons, player 2's cinematic
+      camera, pause / results for player 2, split-screen autocross, two-player replays); the network parts
+      (DNAS / GameSpy / net2, input-based sync; GU-67's non-local finishes and GU-60's writer search) as M-04)
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
       (0x6D5550 simulation/sound, 0x6D5558 rand()), reset to 1 at 0x41D5A4, random races seeded from the frame
       counter; frame step FUN_00433440 capped at 1/60 s with replay record/playback (docs/engine/overview.md)
@@ -3903,8 +3907,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       nitro / slipstream), and a chase camera with the player's tune. Each view is drawn in the session's layout
       (two players stacked, layout 2; three or four in quarters), each with its slot's HUD, in the window and in
       `--shot`. The rear-view mirror is off with more than one player, as FUN_00292CA0's +0x51 requires one. The
-      layout's writer was not found in the executable; the 2-player choice follows the HUD's per-player tunes,
-      whose player 0 / 1 anchors are stacked. Each HUD shows its own player's car (speed, revs, gear, damage,
+      layout's writer is FUN_0034C870 (MenuCustom's GO, multiplayer.md): set-up +0x54 = 0 with one player, 2 with
+      two (stacked), and any other count asserts, so 3 or 4 players are not reachable from the disc; two players
+      cap the opponents at 3 and take controller index i. Each HUD shows its own player's car (speed, revs, gear, damage,
       nitro, map position) and race record (checkpoints, laps, place); the map shows the AI racers, then the other
       local players in player order (FUN_0027E7A8: the racers' icon and colour +0x40, moved onto the map's edge). Each local player's HUD has its own splash queue (FUN_003ED650
       queues the countdown on every local player's HUD +0x50; their time bonuses and result splashes go to their
