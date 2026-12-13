@@ -1835,9 +1835,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       → request 10 (3.0); else bike +0x150 > 0, +0x70 > 0.1, +0x78 > 0 and ((+0x14) +0x14) ≠ 0 → request 7 (2.0); else
       f20 > 2 → request 1 (+0x1A8 = 2.0). f20 = −(velocity · bike axis) (0x2E5DEC), f24 / f23 / f22 / s1 = rider
       +0xAC input +0x18 / +0x24 / +0x20 / +0x28 (s1 bits 0x01, 0x20 used). Case 1: as case 0's request 7 (3.0); f20 > 5
-      → 2 (2.0); f20 ≤ 1 → 0 (3.0, 0x2E7178); else s1 & 0x20 → 9 if f24 > 0.1 else 8 (3.0). Case 2 (from 0x2E63B0) tests
-      s1 & 1, bike +0x14C bit 0, bike vfunc +0x38 against 0.25, f22 against ±0.5, |f23| and bike +0x70 / +0x74 against
-      0.5, f20 against 20 and 5 → requests 15 / 16 / 4 / 6 / 5 / 14 / 3 / 1 / 8 / 9 (directions not yet transcribed).
+      → 2 (2.0); f20 ≤ 1 → 0 (3.0, 0x2E7178); else s1 & 0x20 → 8 if f24 > 0.1 else 9 (3.0). Case 2 (0x2E63B0; bike = rider +0xA4, B(x) = bike +x, V = bike
+      vfunc +0x38, B14C = u16 bike +0x14C bit 0): if s1 & 1: [¬B14C ∧ V > 0.25 ∧ f22 < −0.5 → 15 (2.0)]; [¬B14C ∧ V >
+      0.25 ∧ f22 > 0.5 → 16 (2.0)]; [B(0x70) > 0 ∧ |f23| ≤ 0.5 ∧ f22 < −0.5 ∧ f20 > 20 → 4 (2.0)]; [B(0x70) > 0 ∧ |f23|
+      ≤ 0.5 ∧ f22 > 0.5 → 6 (3.0)]; [B(0x74) > 0 ∧ |f23| ≤ 0.5 ∧ f22 < 0.5 → 5 (5.0)]; then V > 0.25 → 14 (2.0); f20 >
+      20 ∧ B(0x70) > 0 ∧ B(0x74) = 0 → 3 (2.0); f20 ≤ 5 → 1 (2.0); s1 & 0x20 → 8 if f24 > 0.1 else 9 (4.0). The value
+      in brackets goes to rider +0x1A8 at 0x2E745C, and these cases set +0x1A0 = 2.5 (cases 0 / 1: 5.0 at 0x2E7188).
+      Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
       first 17 clips in stored order (0 steer_stop, 1 slow, 2 med, 3 fast, 4 duck, 5 brake, 6 wheelie, 7 burnout,
