@@ -15,6 +15,7 @@ pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub mod envmap;
+pub mod lighting;
 pub mod ui;
 
 /// Per-frame parameters: cameras, fog and the clear colour (city variant from its .parfileio / skyhat tune).
@@ -1098,6 +1099,7 @@ impl Renderer {
                     // Bit 12: `car_window`'s second pass, the map over the glass (texgen = its mem 53 parameters).
                     // Bit 13: carbon fibre's passes 2 and 3 (texgen.xy = pass 1's mem 52 UV scale and offset).
                     // Bit 14: masked_chrome's pass 2, the map by the texture's alpha (texgen = its class setup's).
+                    // Bit 15: VU program 1's lit branch, the rig × the vertex colour / 255 (`RigPasses::VertexColour`).
                     Layer::Rig { texgen, tinted, opaque, extra, .. } => (
                         m.base,
                         8 | (texgen.is_some() as u32) << 5
@@ -1107,7 +1109,8 @@ impl Renderer {
                             | ((texgen.is_some() && m.slot.as_deref() == Some("__specular__")) as u32) << 11
                             | (matches!(extra, mc3_assets::RigPasses::Window { .. }) as u32) << 12
                             | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
-                            | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14,
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
+                            | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15,
                     ),
                     _ => (m.base, 0),
                 };

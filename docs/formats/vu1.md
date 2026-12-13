@@ -27,6 +27,45 @@ program's MPG header (vudis `va` − 0x14).
 Programs 0–5 and 18–21 have no registered name. They are the base renderers, started by MSCAL from the
 drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 0x0C (GU-27).
 
+## Program 1: the base renderer (traced 2026-12-13, R-13)
+
+A pass whose template names no registered program (none, or `ps2microcode builtin`: the registry FUN_002AEA70 holds no
+`builtin`, so the `ps2microcode` parser at 0x2B1724 leaves the pass's microcode index at 0) draws with the microcode
+table's entry 0 (0x70FA70), which FUN_002A4DE0(city, custom) sets: the custom descriptor if given, else program 0
+(0x5E9610, the city's colour-table renderer) when `city` ≠ 0, else **program 1** (0x5EC4F0). The car draws (0x2FDAA0,
+0x2FF9D4, 0x30342C, …), the train types (FUN_0022FC50) and the pedestrians (0x45EA10, 0x46659C) pass (0, 0).
+
+The state word at mem 34.x (FUN_002AD1D8: `UNPACK` 0x6C014022) is the layer byte +0x11 (state 0x2E, 0x70000118: the
+`texsrc` index in the low nibble, the `texgen` mode in bits 0x30) | `lighting` (state 1: none 0, dir 1, point 2,
+FUN_002AFFE0 at 0x2B0E90) << 1 | state 2 << 3 | the cull table byte (state 0) | states 0x12..0x14 << 11..13. Program 1's batch entry
+(MSCAL 6 → 0x137) tests it:
+
+- bits 0x30 (the `texgen` nibble) → 0x148: (u, v) = 0.2 · clip.xy + n.xy (I = 0.2, not divided by w) through
+  the texture matrix, colour = the +128 bytes · 1/255 × mem 42, unlit;
+- else bit value 2 (`lighting dir`) → 0x257: with bit value 1 clear **0x25C..0x2AE**, per vertex n = the +2 bytes
+  (`itof0`; mem 24..26 hold the directions / 128), S = Σ_k max(n · mem 24+k column, 0) · mem 28+k + mem 31, colour =
+  min(S, 1) (`miniw`) × the +128 bytes · 1/255 (`muly` I = 1/255) × mem 42, `ftoi0`; UVs +44 `itof12` through the
+  texture matrix. With bit value 1 set, 0x2AF: the second UV set (+44.zw) and +128 / +129;
+- else bit value 4 (`lighting point`) → 0x524 (mem 28..31, the point-light path; not traced);
+- else bit value 1 → 0x20A; else 0x1B6: the +128 colour × 1/255 × mem 42, unlit.
+
+So the lit colour is the named programs' rig × mem 42 (below) **times the vertex colour / 255**. The car templates on
+this branch (`lighting dir`, `texgen passthru`, `texsrc 0`): the rims' `wheel_inner`, `wheel_floating_poly` and
+`single_pass_wheel` (classes 0x62EC30 / 0x62EBD0: draw FUN_003BD628 = the spin-blur texture pick FUN_003BD5F8, then
+the template), `davin_speed_reflector_insert` (draw FUN_003BD7E0: `basecolor` = (`rim_insert_color_r`, `_g`, `_b`) ×
+255, alpha ((a · 255) + 1) >> 1, defaults (1, 0.1, 0.1, 1), resolved per car into render object +0xA4..+0xAA by
+FUN_003027E4) and the car packs' `wheel_inner`; `sprocket`'s first pass writes only the frame alpha (`colorwrite a`).
+Every rim vertex of the three wheel templates has +128 = (255, 255, 255, 255), so there the factor is 1.
+
+Entry 8 (MSCAL 8 → 0x9E..0x136; the riders' and pedestrians' skinned chains) does not test mem 34.x's lighting bit:
+per vertex the position (+86, × the header scale) is blended through up to three bones (VU 768 + 4i, indices +86.w,
++128.z / .w, weights +128.xy × 1/128, the third 1 − w0 − w1), the normal (+2 bytes) through the first bone's rotation
+only, and the colour is min(S, 1) × (1, 1, 1, 1) × mem 42 with no vertex colour. Who uploads mem 24..31 for a
+pedestrian draw is open (GU-127): FUN_0046ACE0 loads a light block only when the type's +0x2C is set, 0 in the packs.
+
+Ported (`ModelLoader.TemplateFirstPass` reports the branch as `builtin:dir`, `Model.VertexColour`, `extras.mc3.cpv`,
+scene.wgsl flags bit 15, `mc3_render::lighting`).
+
 ## `carpaint_3pass_dc` (program 13)
 
 - The entry table at 0x00..0x0B branches to 0x23, 0x2B, 0x25 and 0x0C.
@@ -94,8 +133,10 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   the product of state 8 (`basecolor`, 0x70000080) and state 0x0E (0x70000098, the instance colour; 0x80FFFFFF
   means neutral): rgb · rgb >> 8, alpha · alpha >> 7, each rgb × 1.0 when state 0x2D (0x70000114) is 2, else ×
   128 / 255 (so 0xFF → 128 = PS2 1.0). The `texcombine` keywords parse (FUN_002AFFE0 at 0x2B0C98) as decal 0,
-  modulate 1, modulate2x 2, add 3, window 4 into shader byte +18; whether that byte is state 0x2D, and its value
-  while carpaint draws (its state list 01 01 03 00 09 07 FF sets no 0x2D), is open (GU-42).
+  modulate 1, modulate2x 2, add 3, window 4 into shader byte +18, and the layer bind FUN_002B1BA0 (0x2B1EB0) copies
+  that byte to 0x70000114, i.e. **state 0x2D** (traced 2026-12-13), for every pass it binds. Every texture's TEX0 is
+  MODULATE (customisation.md), so `texcombine` only scales mem 42: modulate2x keeps it, decal / modulate / add /
+  window halve it (× 128 / 255).
 - **Parameter values:** every car pack's registry nodes ({next, name, value}, FUN_002B3290) hold the class defaults
   (EnvScale 0, FresnelMin 0.2, FresnelMax 0.9, FresnelScale 0.99), so pass 1's texgen is the clip-space normal
   alone, a sphere map.

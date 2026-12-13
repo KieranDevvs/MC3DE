@@ -115,6 +115,9 @@ pub enum RigPasses {
     /// (`WinFresnelEnvScale`, `WinFresnelMin`, `WinFresnelMax`, `WinFresnelScale`) unhalved (`extras.mc3.fresnel`);
     /// mem 53.y / .z are their halves.
     Window { params: [f32; 4] },
+    /// The base renderer's lit branch (VU program 1, 0x25C; vu1.md "Program 1", `extras.mc3.cpv`): the rig colour also
+    /// takes the vertex colour, min(rig, 1) × (+128 bytes / 255) × mem 42 (`wheel_inner`, `wheel_floating_poly`, …).
+    VertexColour,
     /// `carbon_fiber` (VU program 12, `carbon_fiber_dc`; vu1.md): pass 1 the texture at (UV · uv[0] − uv[1]) (mem 52,
     /// `extras.mc3.carbon`) writing Cs and its alpha; pass 2 `__specular__` at 0.5 · (0.2 · clip.xy + n_c.xy) + 0.5 ×
     /// (90, 90, 50) / 128 added by the frame alpha (Cs · Ad + Cd); pass 3 `__envmap__` at 0.5 · (0.8 · clip.xy + n_c.xy)
@@ -773,6 +776,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 RigPasses::Carbon { uv: [c[0], c[1]] }
             } else if m.len() == 4 {
                 RigPasses::Masked { texgen: [m[0], m[1], m[2], m[3]] }
+            } else if mc3["cpv"].as_bool().unwrap_or(false) {
+                RigPasses::VertexColour
             } else {
                 RigPasses::None
             };
@@ -845,6 +850,15 @@ mod data_tests {
         let mut n = Material { rim: false, ..m.clone() };
         n.set_rim_chrome([0.0; 4]);
         assert_eq!(n.layer, m.layer);
+    }
+
+    #[test]
+    fn cpv_rig_materials_take_the_vertex_colour() {
+        // VU program 1's lit branch (`extras.mc3.cpv`, the exporter's Model.VertexColour).
+        let gltf = r#"{"asset":{"version":"2.0"},"materials":[{"name":"w","extras":{"mc3":{"kind":"rig","litScale":[1.9921875,1.9921875,1.9921875,0.5],"cpv":true}}}]}"#;
+        let doc = gltf::Gltf::from_slice(gltf.as_bytes()).unwrap();
+        let m = material(doc.materials().next().unwrap()).unwrap();
+        assert!(matches!(m.layer, Layer::Rig { extra: RigPasses::VertexColour, scale: [_, _, _, 0.5], .. }));
     }
 
     #[test]

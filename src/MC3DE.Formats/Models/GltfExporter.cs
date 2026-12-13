@@ -158,6 +158,9 @@ public static class GltfExporter
             // Car parts drawn by VU program 15: lit by the car's light rig instead of a vertex colour.
             if (key is not null && model.RigLit.TryGetValue(key, out var lit))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig", ["litScale"] = new JsonArray(lit.X, lit.Y, lit.Z, lit.W), ["morph"] = model.Morph.Contains(key), ["opaque"] = model.Opaque.Contains(key) } };
+            // VU program 1's lit branch also takes the vertex colour (/ 255; Model.VertexColour).
+            if (key is not null && model.VertexColour.Contains(key) && mat["extras"]?["mc3"] is JsonObject cpvMc3)
+                cpvMc3["cpv"] = true;
             // A template binding only runtime slots (the per-car plate `__licenseplate__`, the logos `__logo__`, …;
             // GU-12): the engine binds the car's own image there in place of the preview colour (mc3_assets::plate).
             if (key is not null && model.Slots.TryGetValue(key, out var slots))

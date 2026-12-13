@@ -998,6 +998,20 @@ values below are interim placeholders that keep the engine runnable; each must b
         car's rig, as every car's materials do.
       - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read; the carcfg's colour replaces the
         class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
+      - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
+        `single_pass_wheel`): its lit colour takes the +128 alpha byte / 255 into the alpha, which the export does not
+        carry (COLOR_0.a is 1); every rim vertex of those templates holds 255 (test
+        `Base_renderer_rim_templates_are_lit_by_program_1`), so the alpha is texel × mem 42.w. Not on it yet:
+        `davin_speed_reflector_insert` (its draw FUN_003BD7E0 takes `basecolor` from `rim_insert_color_*`, render
+        object +0xA4..+0xAA; the writer of those slots, presumably from the carcfg's `RimInsertCustom*`, is not found)
+        and `sprocket` (pass 1 writes only the frame alpha, pass 2 lays the map by it through program 6; the class is
+        not traced); both keep the base path (texture × vertex colour).
+      - The pedestrians and riders: program 1's skinned entry (MSCAL 8) colours them min(rig, 1) × mem 42 with no
+        vertex colour whatever their `lighting` (vu1.md "Program 1"), but the rig in VU mem 24..31 when a pedestrian
+        draws is not found: the ped draw FUN_0046ACE0 loads the type's light block (+0x30 → DAT_006D4C70..) only when
+        type +0x2C is set (0 in every pack), and no FUN_002AE2F8 / FUN_002ADC28 call lies in the pedestrian code
+        (0x45E000..0x46B000). Missing fact: the mem 24..31 contents at the pedestrian pass (PCSX2: a VU1 memory dump
+        at that draw). Pedestrians and riders keep texture × vertex colour.
 - [ ] GU-126 Car environment map interims (`mc3_render::envmap`, `Renderer::draw_env_map`, R-11; opened 2026-12-13):
       the map is ported as vu1.md "The environment map" traces it (the camera from the view's car back at the eye,
       the intensity alpha, the sky hat's second mesh, the backdrop) and carpaint's pass 3 and the cloak's env pass
@@ -3226,7 +3240,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       parameters (the `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` ones are read by
       `lightrig::RigParams`). Done 2026-12-13: program 17 (`light_texgen_dc`) is traced and the rims' chrome is drawn
       with it, coloured by the carcfg's `RimChromecolor` as the car update FUN_002FC880 writes it (vu1.md
-      "`light_texgen_dc`"; GU-127 interims; all 94 car glbs re-exported))
+      "`light_texgen_dc`"; GU-127 interims; all 94 car glbs re-exported). Done 2026-12-13: the base renderer is VU program 1
+      (FUN_002A4DE0(0, 0) for the car, train and pedestrian draws); its `lighting dir` branch (0x25C) colours min(rig, 1)
+      × the vertex colour / 255 × mem 42 and is drawn for the rims' `wheel_inner` / `wheel_floating_poly` /
+      `single_pass_wheel` (`builtin:dir`, `extras.mc3.cpv`, flags bit 15, `mc3_render::lighting`); `texcombine` is only
+      state 0x2D (the mem 42 scale; TEX0 is always MODULATE), so `decal` passes are lit as `modulate` (vu1.md "Program 1";
+      GU-127 interims; all 94 car glbs re-exported))
 - [x] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (sky hat meshes drawn
       around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
       Fog is traced (GU-08: linear, capped at fog_clamp). Hue / Saturation / Value are not a screen filter: they

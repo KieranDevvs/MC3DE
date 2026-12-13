@@ -477,9 +477,9 @@ fn shade(in: VertexOut) -> vec4<f32> {
         alpha = base.a * in.color.a;
     }
     var rgb = base.rgb * in.color.rgb;
-    // Car parts of the lit programs 6 / 7 / 8 / 10 / 15 (flags bit 3): colour = clamp(rig) × mem 42, mem 42 = the
-    // first pass's basecolor × (1 for `texcombine modulate2x`, 128 / 255 otherwise); tint = (rgb scale, alpha),
-    // tint.x < 0 for `texcombine decal` (the texture alone).
+    // Car parts of the lit programs 1 (its lit branch) and 6–17 (flags bit 3): colour = clamp(rig) × mem 42, mem 42 =
+    // the first pass's basecolor × (1 for `texcombine modulate2x`, 128 / 255 otherwise, `decal` included: TEX0 is
+    // always MODULATE); tint = (rgb scale, alpha). tint.x < 0 (the texture alone) only in exports before 2026-12-13.
     if ((material.flags & 8u) != 0u && camera.car_rig[7].x > 0.0) {
         if (material.tint.x < 0.0) {
             rgb = base.rgb;
@@ -494,6 +494,12 @@ fn shade(in: VertexOut) -> vec4<f32> {
         if ((material.flags & 64u) != 0u) {
             rgb = rig_lit(in) * in.color.rgb;
             alpha = in.color.a;
+        }
+        // VU program 1's lit branch (flags bit 15; vu1.md "Program 1", 0x25C..0x2AE): min(rig, 1) × (+128 bytes / 255)
+        // × mem 42. The vertex colour is exported as bytes / 128, so × 128 / 255. Its alpha byte is not exported (255 on
+        // every rim vertex, GU-127), so the alpha keeps texel × mem 42.w.
+        if ((material.flags & 32768u) != 0u && material.tint.x >= 0.0) {
+            rgb = rgb * in.color.rgb * (128.0 / 255.0);
         }
     }
     // masked_chrome (flags bit 14; vu1.md "`masked_chrome`"), when the view drew the map: pass 1 (`colorwrite a`)

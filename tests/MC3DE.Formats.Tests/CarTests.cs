@@ -310,6 +310,41 @@ public class CarTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// R-13: the base renderer's lit templates (no registered `ps2microcode`, `lighting dir`, `texgen passthru`, `texsrc
+    /// 0`) run VU program 1's lit branch, min(rig, 1) × vertex colour / 255 × mem 42 (vu1.md "Program 1"). On the rims
+    /// (`wheel_inner`, `wheel_floating_poly`, `single_pass_wheel`) every vertex's +128 bytes are (255, 255, 255, 255),
+    /// so the vertex colour factor is 1 and the alpha byte (not exported) leaves the alpha alone.
+    /// </summary>
+    [GameFact]
+    public void Base_renderer_rim_templates_are_lit_by_program_1()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var pack = loader.Ppf("resources/vehicle/rim.ppf");
+        int vertices = 0;
+        for (int slot = 0; slot < pack.Slots.Count; slot++)
+        {
+            if (ModelLoader.RebasedSlot(pack, slot) is not { } data || CarDefinition.ReadShaderBindings(data) is not { } binds) continue;
+            foreach (var part in loader.LoadSlot("resources/vehicle/rim.ppf", slot).Parts)
+                foreach (var mat in part.Mesh.Materials)
+                {
+                    if (mat.ShaderIndex >= binds.Count || binds[mat.ShaderIndex].Template is not ("wheel_inner" or "wheel_floating_poly" or "single_pass_wheel")) continue;
+                    foreach (int i in mat.Triangles.Distinct())
+                    {
+                        Assert.Equal(new System.Numerics.Vector4(255, 255, 255, 255), part.Mesh.Vertices[i].Dent);
+                        vertices++;
+                    }
+                }
+        }
+        output.WriteLine($"{vertices} base-renderer rim vertices, all white");
+        Assert.True(vertices > 3000);
+        // The Bel Air's rim: wheel_floating_poly (basecolor 255 255 255 127, modulate2x), normal blend.
+        var model = loader.LoadCar("vp_belair_57.dat");
+        string key = model.VertexColour.Single(k => k.Contains("@wheel_floating_poly", StringComparison.Ordinal));
+        Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 64 / 128f), model.RigLit[key]);
+    }
+
+    /// <summary>
     /// GU-12: `aa_trim` and `carpaint_novinyl` bind only the paint map (`__metalflake__`) and draw it through VU program
     /// 6's texgen (CarDefinition.MetalflakeTexgen). Every pack keeps the class defaults: `trim_color` (1, 1, 1, 1) and
     /// `CarPaintEnvScale` 0; the export tags the slot key with the texgen and aa_trim's basecolor is the trim tint.

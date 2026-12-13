@@ -40,11 +40,17 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// not a vertex colour (vu1.md program 15).</summary>
     /// <remarks>Value: the lit colour's scale (x, y, z) and alpha (w) from the template's first pass: mem 42 = basecolor ×
     /// (1 for `texcombine modulate2x`, 128 / 255 otherwise) (vu1.md "Lighting"), so rgb scale = basecolor / 128 or
-    /// / 255, alpha = ((a + 1) >> 1) / 128; x &lt; 0 for `texcombine decal` (the texture alone).</remarks>
+    /// / 255, alpha = ((a + 1) >> 1) / 128. `texcombine` is only shader byte +0x12, which the bind FUN_002B1BA0 makes state
+    /// 0x2D (0x70000114): 2 (modulate2x) keeps mem 42, every other value (decal 0, modulate 1, …) scales it by 128 / 255;
+    /// every texture's TEX0 is MODULATE (customisation.md), so `decal` is lit like `modulate`.</remarks>
     public IReadOnlyDictionary<string, Vector4> RigLit { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Rig-lit material keys drawn by VU program 10 (<c>specular2_dc</c>), which runs the carpaint morph stage
     /// (vu1.md): their vertices deform with the damage zones like the carpaint's.</summary>
     public IReadOnlySet<string> Morph { get; init; } = new HashSet<string>();
+    /// <summary>Rig-lit material keys drawn by the base renderer's lit branch (VU program 1, 0x25C; vu1.md "Program 1"),
+    /// whose colour also takes the vertex colour: min(rig, 1) × (+128 bytes / 255) × mem 42. Exported as
+    /// `extras.mc3.cpv`.</summary>
+    public IReadOnlySet<string> VertexColour { get; init; } = new HashSet<string>();
     /// <summary>Rig-lit material keys whose templates' single pass writes Cs whatever the alpha (`ps2blend 0 0 As Cs 0`,
     /// alphafunc always: `black_matte`, `carbon_fiber`): drawn opaque, the texture and basecolor alpha unused.</summary>
     public IReadOnlySet<string> Opaque { get; init; } = new HashSet<string>();
@@ -285,6 +291,11 @@ public sealed class ModelLoader
 
     /// <summary>The first pass of `shaderlib/<template>.shadert` (its PS2 section, up to the first `nextpass`): its
     /// `ps2microcode` program, `texcombine` (default modulate) and `basecolor` (default 255 255 255 255).</summary>
+    /// <remarks>A pass without a registered program (none named, or `builtin`, which the registry FUN_002AEA70 does
+    /// not hold, so the pass keeps microcode index 0) runs the base renderer the draw selected: the car and pedestrian
+    /// draws call FUN_002A4DE0(0, 0), VU program 1. With `lighting dir` (state 1 = 1, sent as mem 34.x bit value 2),
+    /// `texgen passthru` and `texsrc 0` (layer byte +0x11 = 0) its batch entry takes the lit branch 0x25C (vu1.md
+    /// "Program 1"): the program is reported as <see cref="BuiltinDir"/>.</remarks>
     private (string? Program, string TexCombine, int R, int G, int B, int A) TemplateFirstPass(string template)
     {
         string name = template.EndsWith(".shadert", StringComparison.OrdinalIgnoreCase) ? template : template + ".shadert";
@@ -293,6 +304,7 @@ public sealed class ModelLoader
         if (Exists("shaderlib/" + name))
         {
             bool ps2 = false;
+            string? lighting = null, texgen = null, texsrc = null, colorwrite = null;
             foreach (var raw in System.Text.Encoding.Latin1.GetString(ReadFile("shaderlib/" + name)).Split((char)10))
             {
                 var line = raw.Trim();
@@ -302,11 +314,20 @@ public sealed class ModelLoader
                 else if (!ps2 || w.Length == 0 || line.StartsWith(';')) continue;
                 else if (w[0] == "nextpass") break;
                 else if (w[0] == "ps2microcode" && w.Length > 1 && pass.Program is null) pass.Program = w[1];
+                else if (w[0] == "lighting" && w.Length > 1) lighting = w[1];
+                else if (w[0] == "texgen" && w.Length > 1) texgen = w[1];
+                else if (w[0] == "texsrc" && w.Length > 1) texsrc = w[1];
+                else if (w[0] == "colorwrite" && w.Length > 1) colorwrite = w[1];
                 else if (w[0] == "texcombine" && w.Length > 1) pass.TexCombine = w[1];
                 else if (w[0] == "basecolor" && w.Length > 4 && int.TryParse(w[1], out int r) && int.TryParse(w[2], out int g)
                          && int.TryParse(w[3], out int b) && int.TryParse(w[4], out int a))
                     (pass.R, pass.G, pass.B, pass.A) = (r, g, b, a);
             }
+            // A first pass that writes only the frame alpha (`colorwrite a`: `sprocket`, whose pass 2 lays the map by it)
+            // shows no colour of its own; it keeps the base path (GU-127).
+            if (pass.Program is null or "builtin" && lighting == "dir" && texgen is null or "passthru" && texsrc is null or "0" && colorwrite != "a")
+                pass.Program = BuiltinDir;
+            else if (pass.Program == "builtin") pass.Program = null;
         }
         return _templatePasses[name] = pass;
     }
@@ -543,9 +564,13 @@ public sealed class ModelLoader
         };
     }
 
-    /// <summary>The named VU programs 6–17 that colour with the object rig × mem 42 (vu1.md; R-13).</summary>
+    /// <summary>The base renderer's lit pass (VU program 1, branch 0x25C; <see cref="TemplateFirstPass"/>).</summary>
+    public const string BuiltinDir = "builtin:dir";
+
+    /// <summary>The named VU programs 6–17 that colour with the object rig × mem 42 (vu1.md; R-13), and program 1's lit
+    /// branch, which also takes the vertex colour (<see cref="BuiltinDir"/>).</summary>
     private static readonly HashSet<string> RigPrograms = ["cpv_distort_vtx_dc", "noise_cn_lighttexgen_dc", "noise_cn_pointlight_dc",
-        "noise_pointlight_dc", "specular2_dc", "carbon_fiber_dc", "distort_dc", "skinned_fresnel", "texgen_fresnel_dc", "light_texgen_dc"];
+        "noise_pointlight_dc", "specular2_dc", "carbon_fiber_dc", "distort_dc", "skinned_fresnel", "texgen_fresnel_dc", "light_texgen_dc", BuiltinDir];
 
     public Model LoadCar(string packagePath)
     {
@@ -666,8 +691,8 @@ public sealed class ModelLoader
                 && PerTemplate(texPath, () => LoadTexture(texPath)) is { } sharedKey)
                 return sharedKey;
             // `none`: the library's texture of that name, built by FUN_002B7038 as an 8 × 8 PSMT4 image whose 16
-            // palette entries are (255, 255, 255, 0x80): opaque white. Bound for the rig-lit templates only (the base
-            // renderers' lighting is not ported, R-13), so the colour is the rig × the pass's basecolor.
+            // palette entries are (255, 255, 255, 0x80): opaque white. Bound for the rig-lit templates only (the named
+            // programs and the base renderer's lit branch, R-13), so the colour is the rig × the pass's basecolor.
             if (!envChrome && shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is "none"
                 && RigPrograms.Contains(TemplateFirstPass(template).Program ?? ""))
                 return PerTemplate("none", () => new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [255, 255, 255, 255] });
@@ -762,6 +787,24 @@ public sealed class ModelLoader
                     // Pass 1 (the base renderer, `colorwrite a`) writes %0's alpha; pass 2 (normal over ALWAYS, rgba)
                     // lays the lit map by it: the masked draw's states, as masked_chrome's.
                     Register(key, template, "3=0,4=1,9=15");
+                    return key;
+                }
+                // The base renderer's lit templates (`wheel_inner`; `wheel_floating_poly` / `single_pass_wheel`, whose
+                // class draw FUN_003BD628 only picks the spin-blur texture before the template draw): VU program 1's lit
+                // branch, min(rig, 1) × the vertex colour / 255 × mem 42 (vu1.md "Program 1"). `davin_speed_reflector_insert`'s
+                // draw FUN_003BD7E0 sets `basecolor` from `rim_insert_color_*` (GU-127) and stays on the base path.
+                if (own is not null && template != "davin_speed_reflector_insert" && TemplateFirstPass(template) is { Program: BuiltinDir } bp)
+                {
+                    if (rstates.TryGetValue(m.ShaderIndex, out var bst) && bst.TryGetValue(8, out uint bbc))
+                        (bp.R, bp.G, bp.B, bp.A) = ((int)(bbc & 0xFF), (int)(bbc >> 8 & 0xFF), (int)(bbc >> 16 & 0xFF), (int)(bbc >> 24) * 2);
+                    string key = $"{own}@{template}~{bp.R},{bp.G},{bp.B},{bp.A}";
+                    _slotTextures[key] = _slotTextures[own];
+                    if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
+                    set.Add(bp);
+                    if (!keyTemplates.TryGetValue(key, out var ts)) keyTemplates[key] = ts = [];
+                    ts.Add(template);
+                    if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
+                    ks.Add(TemplateStatesOf(template) is { MultiPass: false } ? StatesOf(m.ShaderIndex) : null);
                     return key;
                 }
                 return own ?? part.MaterialTextures[k];
@@ -1021,6 +1064,8 @@ public sealed class ModelLoader
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
+            VertexColour = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == BuiltinDir).Select(kv => kv.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
             Slots = slotKeys,
             // A blend that writes Cs whatever the alpha (`black_matte`'s `ps2blend 0 0 As Cs 0`: (0 − 0)·As + Cs,
             // alphafunc always) draws opaque even with basecolor alpha 0 (the 350Z's full-carbon wing).
@@ -1042,7 +1087,7 @@ public sealed class ModelLoader
                     var p = kv.Value.First();
                     float d = p.TexCombine == "modulate2x" ? 128f : 255f;
                     float alpha = ((p.A + 1) >> 1) / 128f;
-                    return p.TexCombine == "decal" ? new Vector4(-1, -1, -1, alpha) : new Vector4(p.R / d, p.G / d, p.B / d, alpha);
+                    return new Vector4(p.R / d, p.G / d, p.B / d, alpha);
                 }, StringComparer.OrdinalIgnoreCase),
         };
     }
