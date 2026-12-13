@@ -3426,7 +3426,22 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Leads for the rest (2026-12-13, not yet ported): **rain** is drawn by the view draw (FUN_005116C0, view +0x84,
       not in the garage, DAT_00619B00 ≠ 5) through FUN_00564DF0: FUN_00564D18 (the update), then with `m_active`
       (+0x14CC) blend 0, the 8 × 8 white texture DAT_006F4864, fog off, ZTST GEQUAL, no z write, the identity world
-      matrix, and FUN_00565DE8 (the draw); **snow** (view +0x88) by FUN_00568BF0, only when the rain object's byte
+      matrix, and FUN_00565DE8 (the draw). Traced further 2026-12-13: FUN_00564D18 only sets +0x1470 = 1, or the
+      factor (+0x10) of the last of the DAT_00623080 spheres at DAT_00705840 (x, y, z, radius, factor; 20 bytes)
+      holding the camera (DAT_70000640). FUN_00565DE8 draws, when +0x1480 (and with +0x1481 the texture +0x14C4),
+      the **255 splash records** at +0x38 (20 bytes: x, y, z, size, alpha; filled round-robin at +0x149C by
+      FUN_00566240 with `m_splashStartSize` / `m_splashStartAlpha` and grown towards `m_splashEndSize` by
+      `m_splashSizeRate`) in batches of 32 through a separate VU1 microprogram (FUN_0031E898: code 0x5F1390, mem
+      0x3FE = DAT_00617964, 1 / (DAT_00617960 − DAT_00617964), DAT_00617968 and the screen scales; FUN_0031E7D8(1): the
+      1 × 1 UV table DAT_00617130 at 0xE4; FUN_0031EA20(n): n × 2 qwords at 0x226 = x, y + size · `m_splashYScale`,
+      z, 0, colour `m_color` rgb with the record's alpha, size, size · `m_splashYScale`, 0). The update FUN_00564F30
+      (called from the view draw at 0x512654 / 0x51288C) needs the camera (FUN_00514528(+0x14C8)), casts four
+      collision probes (DAT_00619EEC vt+0x60) to set the under-cover byte +0x14C0 (which also stops snow), moves a
+      sound (+0x1424, volume +0x1428 · 0.15 + 0.1), turns the wind (`m_windDir` + gusts every `m_gustRate` frames
+      of DAT_006D5558, DAT_00705830 / 38) and calls FUN_00566240 (splash emission `m_splashRate` / local players ·
+      30 per second, through FUN_00566070's probe hits). Still to trace: the falling drops' own draw (the shared
+      statics `m_maxParticles` .. `m_dropAlphaRate` at 0x623044.. are only registered, FUN_00564790; nothing in the
+      disassembly reads them by address) and the VU program at 0x5F1390. **Snow** (view +0x88) by FUN_00568BF0, only when the rain object's byte
       +0x14C0 is 0. **Sense of speed / motion blur**: `g_motionBlurFadeStart` / `End` (0x614840 / 0x614844) are read
       only by FUN_001DF1A0(clut, shift), which fills a 256-entry CLUT (FUN_0052FC50, uploaded by FUN_0052FF80): entry j
       takes v = (j << shift) & 0xFF where (−2 · shift) & 0xFF & j is 0, else 255, and stores clamp((v / 255 − start) /
