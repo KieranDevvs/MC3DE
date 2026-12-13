@@ -163,6 +163,8 @@ pub struct React {
     pub pick: u8,
     /// 0 walking to the point, 1..3 playing slots, 4 ending, 5 none (FUN_00461A98).
     pub state: u8,
+    /// +0x17C: the kind of the reaction started last (5 before any).
+    pub kind: u8,
     pub slots: [usize; 4],
     pub done: bool,
     /// +0x154 bit 1: the walker skipped (a stopped car's reaction).
@@ -179,7 +181,7 @@ pub struct React {
 
 impl Default for React {
     fn default() -> React {
-        React { alert: 1, pick: 0, state: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false }
+        React { alert: 1, pick: 0, state: 5, kind: 5, slots: [NONE; 4], done: true, frozen: false, heading: None, back: None, fence: false, ground: false }
     }
 }
 
@@ -938,6 +940,7 @@ impl Peds {
             // stimulus is cleared and the mode returns to 1 with a new time.
             let mut stimulus = None;
             let mut cleared = false;
+            let mut timed_out = false;
             if p.react.alert == 2 {
                 p.react.alert = 3;
             }
@@ -960,6 +963,7 @@ impl Peds {
                                 p.react.pick = k as u8;
                                 p.timer -= dt;
                                 if p.timer <= 0.0 {
+                                    timed_out = true;
                                     p.timer = idle_time(rand);
                                 }
                                 [20, 21, 18, 19][k as usize]
@@ -993,18 +997,35 @@ impl Peds {
                     p.idle = false;
                 }
             }
-            // FUN_004610B0: a stimulus in state 5 starts the reaction; a cleared one sets the done flag (FUN_00461CA0)
-            // and leaves the fence count.
-            if let Some((st, clip)) = stimulus {
-                if p.react.state == 5 {
-                    self.respond(&mut p, st, clip, group, senses, rand);
+            // FUN_00460F20: a timed-out stimulus of the running kind, or one more urgent (lower kind) than a running
+            // kind 3 / 4 reaction, resets the reaction (FUN_00461760; a kind 4 one also ends the walker skip) without the
+            // handler. Else FUN_004610B0: a stimulus in state 5 starts the reaction (+0x17C = its kind); a cleared one
+            // sets the done flag (FUN_00461CA0) and leaves the fence count; a cleared kind 4 ends the walker skip.
+            let current = p.react.kind;
+            let interrupt = stimulus.is_some_and(|(st, _)| (timed_out && st.kind == current) || !(current <= st.kind || p.react.state == 5 || current < 3));
+            if interrupt {
+                if current == 4 {
+                    p.react.frozen = false;
                 }
-            }
-            if cleared {
+                p.react.state = 5;
+                p.react.slots = [NONE; 4];
                 p.react.done = true;
-                if p.react.fence {
-                    p.react.fence = false;
-                    self.fences = self.fences.saturating_sub(1);
+            } else {
+                if let Some((st, clip)) = stimulus {
+                    if p.react.state == 5 {
+                        p.react.kind = st.kind;
+                        self.respond(&mut p, st, clip, group, senses, rand);
+                    }
+                }
+                if cleared {
+                    p.react.done = true;
+                    if p.react.fence {
+                        p.react.fence = false;
+                        self.fences = self.fences.saturating_sub(1);
+                    }
+                    if p.react.kind == 4 {
+                        p.react.frozen = false;
+                    }
                 }
             }
             let old = p.position;
@@ -1080,7 +1101,6 @@ impl Peds {
                 4 => {
                     p.react.state = 5;
                     switch(&mut p, WALK, false);
-                    p.react.frozen = false;
                     p.react.heading = None;
                     p.arrive2 = ARRIVE2;
                     p.detour = p.react.back.take();
