@@ -1013,16 +1013,20 @@ values below are interim placeholders that keep the engine runnable; each must b
           the language tables.
         - The help text's front end +0xD8 == 1 test is taken as "no pause screen up". It uses the pause list's
           `smallspace` font (R+0x3C is not mapped).
-      - Director:
-        - The selector is rebuilt for each replay (DAT_0061B1EC = 1, DAT_0061B1F0 clear, because its setter was not
-          found). The game keeps its selector, so the orbit bit toggles across replays.
-        - Shot placement (FUN_0051F2F8, FUN_0051FCA8, FUN_0051FEB0, FUN_0051E748 with the run-time presets
-          DAT_006F43B0) is not ported. Each pick is taken as placed. The visibility test FUN_0051E838 is not
-          ported; the car is taken as visible.
-        - The finish shot FUN_0051DD38 and the frozen-time orbit FUN_0051DB50 are not ported.
-        - Where +0x28 (Triangle) is cleared is not traced. The port clears it after the cut.
-        - How the shot camera becomes the view (FUN_00509008, FUN_0051D708, FUN_00516980 / FUN_005169F0) is not
-          traced, so the view stays the chase camera and the shot camera's distance is the chase camera's.
+      - Director (replay.md §4):
+        - One selector (DAT_0061B1EC = 1) and DAT_0061B1F0 clear (its setter was not found), so the orbit bit
+          toggles off after an orbit-allowed replay. The selector lives in the recording: a new race starts a new
+          one, where the game keeps it for the session.
+        - Only the replay start resets the director. The game also resets it at the race reset, the wreck recovery
+          and the player reset (FUN_005173C0's callers), which the replay's reload does not run through.
+        - The level queries are Rapier's (`ReplayLevel`), the player chassis skipped where the game skips the car:
+          the game's object lists and type masks (0x110C, 0x500, 0x100) are not modelled, so traffic and opponent
+          bodies count in every test. A sphere hit's push-out uses the deepest contact.
+        - The world step DAT_00618E20 is taken as 0 while the replay is paused (the occluded time does not run).
+        - Signal state bit 0x20 has no setter found and is taken as clear. The camera's fly-to (+0x12C) is never set
+          in this path. The bike rider's target averaging (V+0x20), FUN_0050A970's side effects and the car model
+          +0x184 +0x4C flag are not ported.
+        - The shot camera is drawn with the engine's projection (vertical FOV, the root camera's 0.5 / 600 planes).
 - [ ] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened
       2026-12-13): the wipeout camera (player +0x40, slot 16) is ported (camera.md "Wipeout camera"), with these
       interim choices:
@@ -2823,7 +2827,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       pc-save.md "PS2 export"; the region holds 94 configurations and car records (one per `vehicle.lst` entry), not
       69 (the old-save import's count). Loading an export in PCSX2 is not checked: the menus cannot be driven there
       (as S-02).)
-- [ ] X-22 Replays and photo mode (if present), race editor (traced, replay.md). 2026-12-13: the Instant Replay
+- [x] X-22 Replays and photo mode (if present), race editor (traced, replay.md). 2026-12-13: the Instant Replay
       is ported (replay.md "Ported").
       - What is ported:
         - The input recorder with the mode-1 stream (`RPY1`, the mask / repeat coder, the 0x20000 cap).
@@ -2835,12 +2839,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         - FUN_003F4D10's state-3 return.
         - The three ends, the `Replay` menu (ContinueReplay / RestartReplay) and the 20 s idle restart.
         - The recording discarded on leaving for the front end.
-        - The director's deck, shot times and cut rules.
+        - The camera director: deck, cut rules, every shot placement, the finish shot, the frozen-time orbit and
+          the shot camera as the view (replay.md §4 / §6).
       - Determinism: `tests/replay.rs` (`mc3 --replay-check`) records and replays a headless race with zero drift.
       - Interims: GU-122.
-      - Left:
-        - The director's shot placement, finish shot and orbit (replay.md §4).
-        - The shot camera as the view, whose activation is not traced; the chase camera is used meanwhile.
       - Photo mode is not present in the game (replay.md §5).
       - The race editor is G-07.
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60) (scoped

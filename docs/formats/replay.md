@@ -138,8 +138,11 @@ front end; front-end enter FUN_001A5B08 → FUN_001BB1B0 → next App_PostDraw F
 
 ## 4. Camera director in the replay (player +0x44, selector +0xFC)
 
-FUN_00516730 (player camera update) → FUN_0051BD30: state 3 → FUN_0051BF28 → FUN_0051D5E8 → FUN_0051D608(dt, sel);
-else FUN_0051D2F8 + FUN_0051BDC0. Pause hook FUN_0051BD88 → FUN_0051D708 in state 3 (not decompiled).
+FUN_00516730 (player camera update) → FUN_0051BD30: state 3 → FUN_0051BF28 → FUN_0051D5E8 → FUN_0051D608(world
+step DAT_00618E20, sel); else FUN_0051D2F8 (the finish recorder) + FUN_0051BDC0. While the world is paused in state 3,
+the pause hook FUN_00516AD8 → FUN_0051BD88 → FUN_0051BF50 → FUN_0051D708 runs instead: when orbiting (+0x1A, or
++0x24, which is only ever cleared) FUN_0051D608(1/30) then FUN_0051ECA0(1/30) (the timers again, moving), else
+FUN_0051D608(0).
 
 Selector (FUN_0051D070, 0x200 bytes, vtable 0x634CF8), fields:
 - +0x04 orbit allowed this replay (0/1), +0x08 orbits done, +0x0C player index, +0x10 shots taken, +0x14 road
@@ -164,39 +167,123 @@ Deck (FUN_005206C8): 11 entries {type, uses}: types 0,1,2,3,4,5,6,6,6,6 and entr
 allocated; unverified for a reused deck). FUN_00520570 zeroes uses, swaps each entry with a rand()%11 one,
 starts at a rand()%11 cursor. FUN_00520638 steps the cursor (wraps). FUN_00520670 counts a use.
 
-Per frame FUN_0051D608: road node; FUN_0051ECC0 shot timers; FUN_0051E838 visibility (camera to car ≤ 100 m,
-two ray tests); FUN_0051D878:
-1. FUN_0051D780: Triangle → +0x28 = 1 (FUN_0051D7D8, pad bit 0x10 edge, front end +0xD8 == 1).
-2. Finish shot: if +0x19 and FUN_0051DCA8 (race type +0x10 ≠ 0x15; t = finish time − race clock
-   DAT_00619DB8 +0x0C; t < 2.5 and shot time ≥ min, or t < 2.0): FUN_0051DD38 places the camera by the finish gate
-   (+0x170 +0x110.. + 1 m, ray-tested) and, with p = 0.25 (rand < 0.25) and the two points ≥ √3 apart, a dolly
-   (mode 2) between them, else a fixed look-at (mode 1). Held until the car is occluded (FUN_0051E540).
-3. Else, orbit: when not orbiting and cooldown < 0.001: FUN_0051DB50 (if +8 < +4): probe clear height 12..47 m
-   (step 5) above the car (FUN_00520438), mode 7 orbit (FUN_005083F0, turn 0.0333/frame FUN_0050A770,
-   direction toggled each time), **pauses the replay** (FUN_0051E4D8 → FUN_001BF128): a frozen-time orbit. It ends
-   when shot time > max (FUN_0051E518): cooldown = +0x13C, resume (FUN_0051E4F8 → FUN_001BF170(0)).
-4. Else cut when FUN_0051E5F8: (camera within 3 m and mode not 4/5) or shot time ≥ min with the car out of the
-   shot camera's radius (FUN_005090D8: dist² < +0x24 = 18225 = 135² unless mode 4/5), or shot time > max, or
-   occluded > 0.3 s. Triangle (+0x28 == 1) or the car flag forces a chase cut: mode 1 at the camera position
-   (+30 m height when the flag is set).
-5. Next shot FUN_0051E1C0 (first shot of a replay must be type 0 or 3):
-   - 0/1/2 trackside FUN_0051F2F8: a road-segment dolly (FUN_0051F8D8 → FUN_0051F950, road types 1/5, random
-     pair of nodes) or a side position left/right of the car (FUN_0051F630, distance +0x158, back +0x15C, random
-     height 0..1 m), chosen by steering sign; mode 2.
-   - 3 chase FUN_0051FCA8: behind the car at +0x158 rotated ±(5..10)° (random sign p 0.5), +4 m up; mode 1.
-   - 4 crane FUN_0051FEB0: over a road node (FUN_0051FF18) or ahead of the car at 1..3 × (random) offset
-     (FUN_005200D8); mode 6.
-   - 5 car-mounted: mode 4 (FUN_0050A558: camera at the car matrix + offsets).
-   - 6 preset FUN_0051E748: car-relative offsets from DAT_006F43B0[+0x164] (8 × 0x18 bytes, BSS, filled at run
-     time: source not found), side flip p 0.5; mode 5 (FUN_00509450, FOV 60).
-   +0x8C = 1 + rand[0,1) (1.0 for mode 5). Shot min/max (FUN_0051E118): modes 0/3/5 2.3 / 2.65 s; 1/4 2.0 / 3.0 s;
-   others 2.5 / 3.0 s; after Triangle 3.3 / 7.0 s.
-Camera update FUN_00509AB0 (+0x98 mode): 0 probe above, 1 look-at with distance smoothing (rate 20.0),
-2 dolly (rate 7.5), 4 car-mounted, 5 preset, 6 crane, 7 orbit. Car-mounted modes set car model +0x13C = 0.
+Per frame FUN_0051D608(dt): +0x14 = the road (+0x10) of the edge FUN_005053A0 finds within 5 m of the car
+(FUN_005051A0, height tolerance DAT_0061B17C = 10; 0xFFFF none); the timers FUN_0051ECC0 (shot time += dt when
+the car's speed > 1.38 and dt > 1e-6; occluded time = 0 if visible, else += the world step); FUN_0051E838(dt): the
+shot camera's update FUN_00509AB0(dt, cam, +0x18), then +0x154 = FUN_0051EAB8(camera eye); then FUN_0051D878:
+1. With the front end's +0x21E clear, FUN_0051D780: in race state > 3, FUN_0051D7D8 sets +0x28 = 0, then 1 on a
+   Triangle (pad 0x10) press edge with front end +0xD8 == 1. +0x28 is cleared while orbiting.
+2. Finish shot: with +0x19 and +0x18 clear and FUN_0051DCA8 (race type +0x10 ≠ 0x15; t = finish time − race clock
+   DAT_00619DB8 +0x0C; t < 2.5 (+0x140) with shot time ≥ min, or t < 2.0 (+0x144)): +0x18 = 1, FUN_0051DD38,
+   FUN_0051E838(step). FUN_0051DD38, from the finish record: A = the car's finish position + 2 × its y row
+   (lean state, arcade +0x12, 0), else + 0.5 × y + (0, 1, 0); a 1 m sphere test (vt+0x68, car excluded) pushes A out
+   by the hit's normal × depth; B = a 1 m sphere swept from A to the last checkpoint (+0x110) + 1 m;
+   D = swept from B + 1 m down to B; E = swept from D to the finish position + (2, 0.3 × Arrow (+0x128), 2). With
+   rand < 0.25 and |D − E|² > 3, a dolly D → E (mode 2), else a look-at from B (mode 1); FUN_0051EA58.
+3. With the finish shot up, the cut is FUN_0051E540(sel, 0) (the camera embedded, car included): the finish
+   shot holds until then. Else:
+   - not orbiting: player 0's selector runs the cooldown DAT_0061B1E8 down by the step; the cut test FUN_0051E5F8;
+   - orbiting, past the shot's maximum (FUN_0051E518): cooldown = max, orbiting off, the replay resumed
+     (FUN_0051E4F8: +0x1B = 0, FUN_001BF170(0)), a cut back (below);
+   - then, not orbiting with cooldown < 0.001: FUN_0051DB50, the orbit (below).
+4. The car flag +0x1C = FUN_00263588 (car +0x0C bit 0, in a fluid) when the app is not paused. With +0x28 clear and
+   the flag clear, nothing more happens while orbiting or without a cut / embedded camera. Otherwise:
+   - the flag set, or the orbit just ended: a look-at cut (+0x40 = 0xFFFF, +0x160 = 3, zoom on, mode 1, factor 1)
+     from the camera's eye, or 30 m above the car with the flag (+0x121); FUN_0051EA58;
+   - else, the camera not embedded: the next shot FUN_0051E1C0;
+   - else mode 4 (car-mounted), FUN_0051EA58.
+   Then FUN_0051E838(step). Triangle therefore takes the next shot with the long times (3.3 / 7.0 s); it is not a
+   chase cut.
 
-Not traced: how the shot camera (+0x30, its +0x0C target camera) is made the active camera in state 3, and
-which of the director's +0xB8 free / +0xF8 `replay_chase1` / +0xF4 POV cameras it drives (FUN_00509008,
-FUN_0051D708, FUN_00516980 / FUN_005169F0 open).
+Cut test FUN_0051E5F8: embedded = FUN_0051E540(sel, 1); cut when the camera is within 3 m (+0x134 = 9.0) of the car
+and the shot is not mode 4 / 5; else from the minimum time when the car is outside the shot camera's radius
+(FUN_005090D8: |camera target − the manager's current camera position|² < cam +0x24; +0x24 is 135² (0x468E6200),
+0 for camera modes 4 / 5, so those cut at their minimum); and after the maximum. Result: occluded > 0.3 s or cut.
+FUN_0051E540(sel, skipCar): outside modes 4 and 2, a 0.25 m (DAT_0061B194) sphere at the camera (vt+0x68, mask
+0x110C, lists 0xB). Visibility FUN_0051EAB8(P): the car's position + half its bound's top within 100 m of P, and
+segments (vt+0x60, mask 0x500, lists 5, car excluded) both ways clear.
+
+Next shot FUN_0051E1C0: up to 11 tries, each the deck's next entry (a replay's first shot steps on to a type 0 or 3,
+at most 11 more steps), placed:
+- 0/1/2 trackside FUN_0051F2F8 into the dolly +0x50, mode 2. With the dolly over 100 m, FUN_00508B80 starts the
+  camera 0.5 (car's fraction 0.2..0.8) or 0.1 from the car's fraction, on the far side, sliding in at 6.7056 m/s.
+  - On a road of kind 1 or 5 (FUN_0051F8D8; kind 3 skipped first), FUN_0051F950: the road's signal controller (graph
+    +0x50, FUN_00503E70: each controller at the road whose centre (+0x08) is nearest its signals' mean, FUN_005070A8)
+    with 2+ signals gives a dolly between signal rand % n and the next, each end 1 m in, unless either signal has
+    state bit 0x20; otherwise FUN_0051FBC8: the road's longest edge (FUN_00504598) 4 m up. Kept if FUN_0051F068
+    passes.
+  - Else FUN_0051F630 on each side of the car's flattened x row: from the car + 0.3 m, 1 m spheres swept 60 m
+    (+0x158) out beside the car and beside the point 200 m (+0x15C) along −z (each with rand / 32768 m of height),
+    the far end a 0.25 m sphere swept from the near one. FUN_0051F068 checks each: not within 5 m of its start;
+    shrunk to 0.25 m sweeps from its middle; the camera level with the car (FUN_00508C48(0)) and raised by
+    FUN_00508D68 must see the car. |steer| (car +0x6C) > 0.05 drops the side it turns from (steer < 0 the +x side);
+    of two the longer wins (the second on a tie).
+- 3 chase FUN_0051FCC8: from the car + 1 m, its z row turned ±(5°..10°) about y (rand, then the sign at p 0.5,
+  FUN_00244F20), 60 m along −z (ahead of the car) and 4 m up, a 1 m sphere swept there; mode 1.
+- 4 crane FUN_0051FEB0, mode 6: FUN_0051FF18 over the road's centre at its longest edge's mean height + 4 m, the
+  radius the length of the edge nearest there (unbounded search) up to 20 m, the height what a 1 m sphere swept up
+  by the crane's current height reaches (so it only shrinks within a session; FUN_0051D070 starts it at 35 / 5);
+  else FUN_005200D8 from the car moved 1..3 m (rand) along its x row and 4 m up, a 1 m sphere swept 40 m along −z,
+  the crane at the middle (radius half the reach, at least 12 m).
+- 5 car-mounted: mode 4.
+- 6 preset FUN_0051E748: DAT_006F43B0[+0x164] (the cursor then steps, wrapping after 7), side flip at p 0.5;
+  mode 5. The table is filled by the static initialiser FUN_0051EE10 (car frame, side, forward, height in half
+  extents, yaw, pitch in degrees): 0: 0, 2.5, 1.45, 2.0, 25, −5; 1: 0, 0, −1.6, 3.3, 180, −20; 2: 0, 1.4, 1.45, 1.4,
+  9, 7; 3: 0, 1.4, −1.4, 1.6, 150, 0; 4: 1, 1.65, 0.1, 1.4, 9, 0; 5: 1, 1.75, −0.2, 1.0, 20, 0; 6: 0, 1.4, 1.3, 1.0,
+  15, 5; 7: 0, 1.1, 1.4, 4.4, 10, −25.
+A placed try starts the shot (FUN_0051EA58) and updates the camera (FUN_0051E838(0)); it is kept when the camera
+is car-mounted, or sees the car and is not embedded. After the tries: mode 5 gets factor 1 and no zoom, others zoom
+with factor 1 + rand / 32768. Kept: FUN_0051EA58 and the deck entry used; none kept: mode 4 only (the camera stays
+on its last try). Shots +0x10 counts up either way.
+FUN_0051EA58: the shot times FUN_0051E118 (modes 0/3/5 2.3 / 2.65 s; 1/4 2.0 / 3.0 s; others 2.5 / 3.0 s; after
+Triangle 3.3 / 7.0 s), the shot copied into the camera (FUN_00509160, skipped when both are mode 4: car model
++0x184 +0x4C = mode 4/5, mode 4 FOV 60, the camera moved to +0x44, the radius), the timers cleared.
+
+Orbit FUN_0051DB50: +0x1A = 1; if orbits (+8) < allowed (+4): FUN_00520438 tests spheres (vt+0x68, mask 0x100,
+lists 9) of radius 12, 17 .. 47 m round the car + 1 m; the radius is the last clear one before the first hit (none
+when 12 m hits: no orbit, +0x1A = 0). The orbit centre is the car + 1 m, the camera starts at + (r, 0, 0), its speed
+r·π / (2·r / v) (v the car's speed), direction +0x168 (toggled); mode 7, no zoom, FUN_0051EA58; the replay paused
+(+0x1B = 1, FUN_001BF128); orbits + 1; DAT_0061B1F0 = 0. While paused the pause hook steps it on 1/30 s, and the
+shot time gains 1/30 s from FUN_0051D608 (the car still has its speed) and 1/30 s from FUN_0051ECA0: the orbit ends
+past its 3.0 s maximum, after 46 frames.
+
+Reset FUN_0051E888 (above) also clears +0x18, +0x1C and resets the description (FUN_00508D98) and timers; the
+finish record (+0x19) and the crane's size are kept.
+
+Shot camera (selector +0x30, FUN_00508EA0) and the view. Every mode drives this one camera; its +0x0C is a root
+camera (FUN_005A2690 → FUN_0031EC58: near 0.5, far 600, FOV at +0x88). Its update FUN_00509AB0 cuts the camera
+manager to it (FUN_0031F088, no blend) whenever the manager's current camera is not it and FUN_005099E8 allows
+(race state ≥ 4, or neither the intro FUN_003DEFF0 nor a cutscene FUN_0026CC38 holds the view); FUN_00509008 (from
+FUN_0051D2A8) cuts once at player creation. It sets car model +0x13C = 0 (the body hidden) in mode 4. The
+director's +0xB8 free, +0xF8 `replay_chase1` and +0xF4 POV cameras are only constructed, destroyed and reset
+(FUN_0051BA88 / FUN_0051B9F0 / FUN_0051BBF8): no shot drives them. There is no hand-back while state 3 runs: the
+player camera reset FUN_005173C0 (from the race reset FUN_003DE5C8, FUN_003E1F88, the wreck recovery FUN_002C35F8
+and the player reset FUN_00513758) cuts back to the player camera (FUN_00517490(−1, p, 4)) and resets the director,
+so Restart Race's reload restores the player camera. FUN_00516980 / FUN_005169F0 (the pause / unpause) only clear
+or apply the player camera's pending switch.
+Modes (target = the car's position; T = target + 1.5 × the bound's height):
+- 1 look-at: P = the eye (30 m above T with +0x121); the distance to T is taken at the shot's first update (goal
+  20) and stepped by FUN_0050A4A8 each unpaused frame (inside the goal + 0.7 (1 − d/goal)², outside − 0.7 ((d −
+  goal)/(25 − goal))²); the finish shot holds P.
+- 2 dolly: the dolly tracks the car (FUN_00508C48: snapped, or sliding at its speed), its point raised by FUN_00508D68
+  (max(7 − horizontal distance, 2) inside 7 m, else 2), then as mode 1 with goal 7.5.
+- 4 car-mounted (FUN_0050A558): the car's position + 2 half heights up its y row − 0.4 half lengths along its z row,
+  the car's rows.
+- 5 preset (FUN_00509450): in the car's frame (+0x91) or its flattened heading, the offsets in half extents (side
+  sign flipped with +0x90), the rows turned by the yaw about y (sign flipped too), then the pitch about the turned
+  x; FOV 60.
+- 6 crane (FUN_00508718): the car's x-z offset from the centre (clamped to the radius) through the crane frame
+  (+0xF0, a turn by π about y), on a dome of the crane's height while inside the radius; a 1 m sphere swept from the
+  car + 0.5 y row + 1.5 m stops it, and a hit holds the camera there; it looks at T.
+- 7 orbit (FUN_0050A770): turned by 0.13 (DAT_0061B1A4) × speed × 1/30 / radius about the centre each update,
+  looking at the car.
+FOV FUN_0050A7E8: zooming, (0.05 d + 90 / (0.2345 d + 1) + 1.7 sin(d / 12) + 0.3 (105 − min(d, 120))) / factor,
+clamped 6..75 (d the distance to the car), else 60 / factor. Look FUN_005098D8: the eye nudged 0.001 off a level
+target on x and z, rows by FUN_002410D8 (z = −the direction, x = (z.z, 0, −z.x) normalised, y = z × x).
+
+Finish recorder FUN_0051D2F8 (outside state 3, unpaused frames): with the player's racer finished, not out or timed
+out, and its finish time ≥ 3 s, the first such frame (race with checkpoints) keeps the finish time (+0x174), the car
+matrix (+0x180..) and the last checkpoint (+0x170); otherwise +0x19 is cleared.
 
 ## 5. Photo mode / race editor
 
@@ -238,12 +325,19 @@ GU-122.
     ContinueReplay). That menu restarts the replay after 20 s without input.
   - ContinueReplay and RestartReplay are wired. The front end discards the recording.
   - A replay adds no statistics and no play time, and the career root is not reset by its reload.
-- Director (§4), partly ported (`replay::Director`):
-  - The deck FUN_005206C8 / FUN_005207F0 / FUN_00520570 / FUN_00520638 / FUN_00520670.
-  - The orbit chance FUN_0051E888.
-  - The first-shot rule and the type → mode map of FUN_0051E1C0, with the +0x8C draw.
-  - The shot times FUN_0051E118, the timers FUN_0051ECC0 and the cut test FUN_0051E5F8.
-  - Triangle's chase cut.
-  - It runs on the shared `rand()` each replay frame. The view stays the chase camera, because how a shot camera
-    becomes the view is not traced. The shots' placement, the finish shot and the orbit are not ported (GU-122).
+- Director (§4), ported (`replay::Director`, `replay::ShotCamera`; `Game::replay_camera_update` /
+  `replay_record_finish` / `camera_matrices`):
+  - The deck, the orbit chance and reset FUN_0051E888, the frame FUN_0051D608 with its road search, timers,
+    visibility and cut rules FUN_0051D878 / FUN_0051E5F8 / FUN_0051E540 / FUN_0051EAB8, and Triangle as traced
+    (the next shot on the long times).
+  - Every placement of FUN_0051E1C0 with its fail path: the trackside dollies (intersection signals, longest
+    edge, both sides), chase, crane (road and fallback), car-mounted and the eight presets (FUN_0051EE10).
+  - The shot camera's modes 1, 2, 4, 5, 6 and 7, its FOV and look-at; it is the replay's view (after the
+    pre-race camera and cutscenes, as FUN_005099E8), and mode 4 hides the car's body and exhaust.
+  - The finish recorder (each recorded race frame) and the finish shot; the frozen-time orbit, which pauses the
+    replay (`App::replay_orbit`) and runs on the pause hook's 1/30 s.
+  - The director lives in the `Recorder`, so it survives the replay's reload with its finish record, orbit bit,
+    preset cursor and crane, as the game's player objects do.
+  - `--replay-check` now runs the director each replayed frame: its `rand()` draws leave the re-simulation exact
+    (3000 frames, zero drift).
 - Photo mode does not exist (§5). The race editor is G-07.

@@ -498,11 +498,15 @@ pub struct Recorder {
     pub desync: bool,
     /// Where the position check last failed (frame, recorded, replayed), for the log.
     pub desync_at: Option<(u32, Vec3, Vec3)>,
+    /// The player's replay director (player +0x44 → +0xFC). It outlives the replay's reload, as the game's player
+    /// objects do (FUN_001A6798(app, 0) keeps them), so its finish record, orbit bit, preset cursor and crane carry
+    /// over; the engine keeps it with the recording.
+    pub director: Director,
 }
 
 impl Recorder {
     pub fn new() -> Recorder {
-        Recorder { coder: Coder::new(CAPACITY), show_text: true, seeds: Seeds::default(), check: 0, desync: false, desync_at: None }
+        Recorder { coder: Coder::new(CAPACITY), show_text: true, seeds: Seeds::default(), check: 0, desync: false, desync_at: None, director: Director::default() }
     }
 
     /// FUN_001BED30 (the play state's enter, through FUN_001BB188): the stream emptied and opened for writing in mode 1
@@ -720,103 +724,738 @@ pub fn shot_times(mode: u32, triangle: bool) -> (f32, f32) {
     }
 }
 
-/// The director's camera mode for a deck type (FUN_0051E1C0): 0..2 trackside dolly → 2, 3 chase → 1, 4 crane → 6,
-/// 5 car-mounted → 4, 6 preset → 5.
-pub fn shot_mode(kind: u32) -> u32 {
-    match kind {
-        0..=2 => 2,
-        3 => 1,
-        4 => 6,
-        5 => 4,
-        _ => 5,
-    }
-}
-
-/// The replay director's shot selector (FUN_0051D070, player +0x44 → +0xFC) as far as the port runs it: the orbit
-/// chance, the deck, the shot's mode and times, its timers and the cut test. The shots' placement (ray tests, road
-/// nodes, the presets DAT_006F43B0) and how a shot camera becomes the view are not ported (GU-122): the view stays
-/// the chase camera.
-#[derive(Clone, Debug, Default)]
-pub struct Director {
-    /// +0x04: an orbit allowed this replay.
-    pub orbit: bool,
-    /// +0x10: shots taken.
-    pub shots: u32,
-    /// +0x28: Triangle pressed (a forced chase cut, the long shot times).
-    pub triangle: bool,
-    /// +0xA8: the shot camera's mode; +0x8C its speed factor.
-    pub mode: u32,
-    pub factor: f32,
-    /// +0x138 / +0x13C: the shot's minimum and maximum time.
-    pub min: f32,
-    pub max: f32,
-    /// +0x14C occluded time, +0x150 shot time, +0x154 visible.
-    pub occluded: f32,
-    pub time: f32,
-    pub visible: bool,
-    /// +0x164: the preset cursor (0..7).
-    pub preset: u32,
-    pub deck: Deck,
-}
-
 /// +0x134: a cut when the shot camera comes within 3 m (9.0 = 3²) of the car.
 pub const CUT_NEAR_SQ: f32 = 9.0;
 /// +0x148: the longest the car may be hidden.
 pub const MAX_OCCLUDED: f32 = 0.3;
-/// The shot camera's +0x24 radius² (FUN_005090D8): 135².
+/// The shot camera's +0x24 radius² (FUN_00509160: 0x468E6200 = 135², 0 for modes 4 / 5; FUN_005090D8).
 pub const SHOT_RADIUS_SQ: f32 = 18225.0;
 /// FUN_0051D608: the shot time runs while the car's speed (+0xB0) is above this.
 pub const SHOT_TIME_SPEED: f32 = 1.38;
+/// +0x158 / +0x15C (FUN_0051ED10): the side shot's distance and the chase shot's, and the side dolly's reach ahead.
+pub const SHOT_DISTANCE: f32 = 60.0;
+pub const SHOT_AHEAD: f32 = 200.0;
+/// +0x140 / +0x144: the finish shot starts this long before the recorded finish (2.5 s once the shot's minimum time
+/// has run, 2.0 s in any case).
+pub const FINISH_LEAD: f32 = 2.5;
+pub const FINISH_LEAD_MIN: f32 = 2.0;
+/// FUN_0051D708: the director's step while the replay is paused for the orbit (0x3D088889 = 1/30 s).
+pub const ORBIT_STEP: f32 = f32::from_bits(0x3D088889);
+/// DAT_0061B194 / DAT_0061B198: the small and the large probe radius (0.25 m, 1.0 m).
+pub const PROBE_SMALL: f32 = 0.25;
+pub const PROBE_LARGE: f32 = 1.0;
+/// DAT_0061B1A4: the orbit's turn rate scale.
+pub const ORBIT_RATE: f32 = f32::from_bits(0x3E051EB8);
+/// DAT_0061B19C / DAT_0061B1A0: the zoom FOV's upper and lower bound (degrees).
+pub const FOV_MAX: f32 = 75.0;
+pub const FOV_MIN: f32 = 6.0;
+/// DAT_0061B17C (static 10.0): the road search's height tolerance outside the AI's lookups.
+pub const ROAD_TOLERANCE: f32 = 10.0;
+/// The shot camera's lens: a root camera (FUN_005A2690 → FUN_0031EC58: near 0.5, far 600); its FOV (+0x88) is set every
+/// update (FUN_0050A7E8).
+pub const SHOT_NEAR: f32 = 0.5;
+pub const SHOT_FAR: f32 = 600.0;
 
-impl Director {
-    /// FUN_0051E888 (from the director's reset FUN_0051BBF8): with fewer than 5 selectors built (DAT_0061B1EC), or
-    /// DAT_0061B1F0 clear, an orbit allowed last replay is not allowed this one, else one with rand() · 2⁻¹⁵ > 0.75;
-    /// otherwise always. The shots counted from 0, the deck reshuffled and the first shot picked.
-    pub fn reset(&mut self, selectors: u32, orbit_flag: bool, rand: &mut impl FnMut() -> u32) {
-        self.triangle = false;
-        // The visibility test FUN_0051E838 (two ray tests) is not ported: the car is taken as visible (GU-122).
-        self.visible = true;
-        self.orbit = if selectors < 5 || !orbit_flag {
-            !self.orbit && 0.75 < rand() as f32 * 3.0517578e-05
-        } else {
-            true
-        };
-        self.shots = 0;
-        self.deck.reset(rand);
-        self.next_shot(rand);
+/// The car-relative presets DAT_006F43B0 (8 × 0x18 bytes), filled by the static initialiser FUN_0051EE10: +0 side flip
+/// (overwritten by each pick), +1 the car's full frame (else its heading only), +4 / +8 / +0xC the side, forward and
+/// height offsets in half extents, +0x10 / +0x14 yaw and pitch in degrees.
+pub const PRESETS: [Preset; 8] = [
+    Preset { car_frame: false, offset: [2.5, f32::from_bits(0x3FB9999A), 2.0], yaw: 25.0, pitch: -5.0 },
+    Preset { car_frame: false, offset: [0.0, f32::from_bits(0xBFCCCCCD), f32::from_bits(0x40533333)], yaw: 180.0, pitch: -20.0 },
+    Preset { car_frame: false, offset: [f32::from_bits(0x3FB33333), f32::from_bits(0x3FB9999A), f32::from_bits(0x3FB33333)], yaw: 9.0, pitch: 7.0 },
+    Preset { car_frame: false, offset: [f32::from_bits(0x3FB33333), f32::from_bits(0xBFB33333), f32::from_bits(0x3FCCCCCD)], yaw: 150.0, pitch: 0.0 },
+    Preset { car_frame: true, offset: [f32::from_bits(0x3FD33333), f32::from_bits(0x3DCCCCCD), f32::from_bits(0x3FB33333)], yaw: 9.0, pitch: 0.0 },
+    Preset { car_frame: true, offset: [1.75, f32::from_bits(0xBE4CCCCD), 1.0], yaw: 20.0, pitch: 0.0 },
+    Preset { car_frame: false, offset: [f32::from_bits(0x3FB33333), f32::from_bits(0x3FA66666), 1.0], yaw: 15.0, pitch: 5.0 },
+    Preset { car_frame: false, offset: [f32::from_bits(0x3F8CCCCD), f32::from_bits(0x3FB33333), f32::from_bits(0x408CCCCD)], yaw: 10.0, pitch: -25.0 },
+];
+
+/// One preset entry (DAT_006F43B0 + 0x18·k).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Preset {
+    pub car_frame: bool,
+    pub offset: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+/// The car as the director reads it: the vehicle (selector +0x2C) matrix (+0x18 → rows +0x10 / +0x1C / +0x28,
+/// position +0x34), its car's speed (+4 → +0xB0) and steering (+4 → +0x6C), the fluid flag (+0x0C → +0x0C bit 0,
+/// FUN_00263588), the arcade controller's lean state (+0x28 → +0x12) and the bound's AABB (FUN_0025D950 +0x08 / +0x14).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CarView {
+    pub pos: Vec3,
+    pub rows: [Vec3; 3],
+    pub speed: f32,
+    pub steer: f32,
+    pub in_fluid: bool,
+    pub lean: bool,
+    pub bound_min: Vec3,
+    pub bound_max: Vec3,
+}
+
+impl CarView {
+    /// FUN_0046BFB0's half extents of the bound's AABB.
+    pub fn half(&self) -> Vec3 {
+        (self.bound_max - self.bound_min) * 0.5
+    }
+    /// The look-at lift (FUN_00509AB0: (AABB max y − min y) × 1.5).
+    pub fn lift(&self) -> f32 {
+        (self.bound_max.y - self.bound_min.y) * 1.5
+    }
+}
+
+/// The level's queries the director makes (DAT_00619EEC +0x18), the player car excluded where the game passes it.
+pub trait Scene {
+    /// vt+0x68: a sphere's deepest overlap (the normal out of the surface, the depth), if any.
+    fn sphere(&self, centre: Vec3, radius: f32, skip_car: bool) -> Option<(Vec3, f32)>;
+    /// vt+0x6C: a swept sphere from `from` to `to`; the fraction of the move at the first hit.
+    fn sweep(&self, radius: f32, from: Vec3, to: Vec3) -> Option<f32>;
+    /// vt+0x60: whether the segment hits anything.
+    fn segment(&self, from: Vec3, to: Vec3) -> bool;
+}
+
+/// One director call's inputs.
+pub struct Frame<'a> {
+    pub car: CarView,
+    pub scene: &'a dyn Scene,
+    pub graph: Option<&'a mc3_assets::roadgraph::RoadGraph>,
+    /// The world step DAT_00618E20.
+    pub step: f32,
+    /// App +9: the world is paused (the replay's pause).
+    pub paused: bool,
+    /// The race state (DAT_00619DB8 +4), its clock (+0x0C) and the race type (race +0x10).
+    pub race_state: i32,
+    pub clock: f32,
+    pub race_type: usize,
+}
+
+/// FUN_0050AA68 (FUN_0050A9F8 with DAT_0061B198, FUN_0050AA30 with DAT_0061B194): a sphere of `radius` swept from
+/// `from` to `to`; where it stops (the hit point + radius × the normal: the sphere's centre at the hit) or `to`.
+pub fn sweep_to(scene: &dyn Scene, radius: f32, from: Vec3, to: Vec3) -> (Vec3, bool) {
+    match scene.sweep(radius, from, to) {
+        Some(t) => (from + (to - from) * t, true),
+        None => (to, false),
+    }
+}
+
+/// FUN_0050A4A8(goal, d): the look-at distance's step toward `goal` (inside it up by 0.7 (1 − d/goal)², outside down by
+/// 0.7 ((d − goal) / (25 − goal))²).
+pub fn approach(goal: f32, d: f32) -> f32 {
+    let f = if d < goal {
+        let f = 1.0 - d / goal;
+        f * f * -0.7
+    } else {
+        let f = (d - goal) / (25.0 - goal);
+        f * f * 0.7
+    };
+    d - f
+}
+
+/// FUN_0050A7E8 with +0x9C set: the FOV by the distance d to the car, (0.05 d + (75 + 15) / (0.2345 d + 1) +
+/// 1.7 sin(d / 12) + 0.3 (105 − min(d, 120))) / the shot's factor (+0x7C), clamped to 6..75 degrees.
+pub fn zoom_fov(d: f32, factor: f32) -> f32 {
+    let f = (d * 0.05 + (FOV_MAX + 15.0) / (d * 0.2345 + 1.0) + (d / 12.0).sin() * 1.7 + (105.0 - d.min(120.0)) * 0.3) / factor;
+    let f = if f < FOV_MAX { f } else { FOV_MAX };
+    if FOV_MIN < f { f } else { FOV_MIN }
+}
+
+/// FUN_002410D8(M, d): the rows of a camera looking along `d` (z = −d normalised, x = normalise(z.z, 0, −z.x),
+/// y = z × x).
+pub fn look_rows(d: Vec3) -> [Vec3; 3] {
+    let z = -d.normalize_or_zero();
+    let x = Vec3::new(z.z, 0.0, -z.x).normalize_or_zero();
+    [x, z.cross(x), z]
+}
+
+/// The dolly (shot +0x10, FUN_005089D0 / FUN_00508A28 / FUN_00508B38): a segment the camera slides along to stay
+/// level with the car.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dolly {
+    /// +0x00 the unit direction, +0x0C its length.
+    pub dir: Vec3,
+    pub len: f32,
+    /// +0x10 the camera's fraction along it, +0x14 the car's.
+    pub p: f32,
+    pub goal: f32,
+    /// +0x18: the start's projection on the direction.
+    pub offset: f32,
+    /// +0x1C the height above the segment (2.0) and +0x24 the distance (7.0) inside which it grows (FUN_00508D68).
+    pub lift: f32,
+    pub near: f32,
+    /// +0x28 the camera is level with the car, +0x29 it slides to it (FUN_00508B80).
+    pub settled: bool,
+    pub sliding: bool,
+    /// +0x2C: the slide speed (6.7056 m/s).
+    pub speed: f32,
+    /// +0x30: the start.
+    pub start: Vec3,
+}
+
+impl Default for Dolly {
+    /// FUN_005089D0.
+    fn default() -> Dolly {
+        let mut d = Dolly { dir: Vec3::new(0.0, 0.0, 1.0), len: 1.0, p: 0.0, goal: 0.0, offset: 0.0, lift: 0.0, near: 0.0, settled: false, sliding: false, speed: 0.0, start: Vec3::ZERO };
+        d.defaults();
+        d
+    }
+}
+
+impl Dolly {
+    /// FUN_00508B38.
+    fn defaults(&mut self) {
+        self.lift = 2.0;
+        self.speed = f32::from_bits(0x40D69446);
+        self.near = 7.0;
+        self.p = 0.0;
+        self.goal = 0.0;
+        self.settled = false;
+        self.sliding = false;
     }
 
-    /// FUN_0051E1C0: the deck stepped (the replay's first shot skips to a type 0 or 3, at most 11 steps), the shot's
-    /// mode, its speed factor (+0x8C: 1 for a preset, else 1 + rand() · 2⁻¹⁵), the entry used and the times set.
-    /// Each shot's placement is taken as found (its tests are not ported, GU-122).
-    pub fn next_shot(&mut self, rand: &mut impl FnMut() -> u32) {
-        let n = self.deck.entries.len();
-        let mut kind = self.deck.step();
-        if self.shots == 0 {
-            let mut k = 0;
-            while kind != 3 && kind != 0 && k < n {
-                k += 1;
-                kind = self.deck.step();
+    /// FUN_00508A28: the segment from `a` to `b`, the camera at its start.
+    pub fn set(&mut self, a: Vec3, b: Vec3) {
+        self.start = a;
+        let v = b - a;
+        self.len = v.length();
+        // A zero length divides by zero (the PS2's FPU gives the largest float; the direction then stays 0).
+        let inv = if 0.0 < self.len { 1.0 / self.len } else { f32::MAX };
+        self.dir = Vec3::new(if v.x == 0.0 { 0.0 } else { v.x * inv }, if v.y == 0.0 { 0.0 } else { v.y * inv }, if v.z == 0.0 { 0.0 } else { v.z * inv });
+        self.offset = self.start.dot(self.dir);
+        self.defaults();
+    }
+
+    /// The car's projection onto the segment, 0..len.
+    fn project(&self, target: Vec3) -> f32 {
+        (target.dot(self.dir) - self.offset).clamp(0.0, self.len)
+    }
+
+    /// The car's fraction along the segment (0 for a zero-length one, which the game's 0 / 0 leaves undefined).
+    fn fraction(&self, target: Vec3) -> f32 {
+        if 0.0 < self.len { self.project(target) / self.len } else { 0.0 }
+    }
+
+    /// FUN_00508C48(dt, dolly, target): the car's fraction; the camera snaps to it, or while sliding moves toward it by
+    /// dt × speed / len until within that step (or 0.005).
+    pub fn track(&mut self, dt: f32, target: Vec3) {
+        let f = self.fraction(target);
+        if self.sliding && !self.settled {
+            self.goal = f;
+            let step = dt * self.speed / self.len;
+            let gap = (self.p - f).abs();
+            if step <= gap && 0.005 <= gap {
+                self.settled = false;
+                self.p = if f <= self.p { self.p - step } else { self.p + step };
+            } else {
+                self.p = f;
+                self.settled = true;
+            }
+            return;
+        }
+        self.settled = true;
+        self.p = f;
+        self.goal = f;
+    }
+
+    /// FUN_00508B80(k, dolly, target): the camera starts `k` from the car's fraction, on the side farther from it of
+    /// (min(f + k, 1), max(f − k, 0)), and slides in.
+    pub fn slide_from(&mut self, k: f32, target: Vec3) {
+        let f = self.fraction(target);
+        let hi = if f + k < 1.0 { f + k } else { 1.0 };
+        let lo = if 0.0 < f - k { f - k } else { 0.0 };
+        self.p = if (f - hi).abs() < (f - lo).abs() { lo } else { hi };
+        self.settled = false;
+        self.sliding = true;
+    }
+
+    /// FUN_00508D68(d): the height above the segment at horizontal distance d from the car: max(7 − d, 2) inside 7 m.
+    pub fn height(&self, d: f32) -> f32 {
+        if d < self.near {
+            let x = self.near - d;
+            if x < self.lift { self.lift } else { x }
+        } else {
+            self.lift
+        }
+    }
+
+    /// The point at the camera's fraction (clamped to 0..1).
+    pub fn point(&self) -> Vec3 {
+        self.start + self.dir * (self.len * self.p.clamp(0.0, 1.0))
+    }
+}
+
+/// The crane (shot +0x74): a dome of `radius` and `height` over `centre`; `hit` (+0x14) holds the camera where a probe
+/// stopped it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crane {
+    pub radius: f32,
+    pub height: f32,
+    pub centre: Vec3,
+    pub hit: bool,
+}
+
+/// The orbit (shot +0x8C, FUN_005083A8 / FUN_005083F0): a point turning about a centre in the horizontal plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Orbit {
+    pub centre: Vec3,
+    pub point: Vec3,
+    /// +0x18: the speed (m/s along the circle before the scale DAT_0061B1A4), +0x1C the radius, +0x20 clockwise.
+    pub speed: f32,
+    pub radius: f32,
+    pub reverse: bool,
+}
+
+impl Orbit {
+    /// FUN_00508590(dt): the point turned about the centre by DAT_0061B1A4 · speed · dt / radius (negated when
+    /// `reverse`), FUN_0023F7B8's rotation about y.
+    pub fn step(&mut self, dt: f32) {
+        let mut a = ORBIT_RATE * self.speed * dt / self.radius;
+        if self.reverse {
+            a = -a;
+        }
+        let (s, c) = a.sin_cos();
+        let d = self.point - self.centre;
+        self.point = self.centre + Vec3::new(d.x * c + d.z * s, d.y, -d.x * s + d.z * c);
+    }
+}
+
+/// The shot description (selector +0x40, 0xF0 bytes, reset by FUN_00508D98), copied into the shot camera at each shot
+/// (FUN_00509160: camera +0x30 = selector +0x40).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shot {
+    /// +0x04: the camera position.
+    pub pos: Vec3,
+    pub dolly: Dolly,
+    /// +0x4C: the FOV divisor (+0x8C in the selector; 1 + rand for a zooming shot).
+    pub factor: f32,
+    /// +0x50 / +0x51 / +0x54.. / +0x60 / +0x64: the preset's side flip, frame, offsets and angles.
+    pub flip: bool,
+    pub car_frame: bool,
+    pub offset: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// +0x68: the camera mode.
+    pub mode: u32,
+    /// +0x6C: the FOV follows the distance (FUN_0050A7E8).
+    pub zoom: bool,
+    pub crane: Crane,
+    pub orbit: Orbit,
+    /// +0xE1: the look-at camera sits 30 m above the car (the chase cut with the fluid flag).
+    pub high: bool,
+    /// +0xE8 the look-at distance (0: taken at the first update) and +0xEC its goal (FUN_0050A4A8).
+    pub dist: f32,
+    pub goal: f32,
+}
+
+impl Default for Shot {
+    /// The selector's constructor FUN_0051D070 (crane radius 35, height 5) and FUN_00508D98.
+    fn default() -> Shot {
+        let mut s = Shot {
+            pos: Vec3::ZERO,
+            dolly: Dolly::default(),
+            factor: 1.0,
+            flip: false,
+            car_frame: false,
+            offset: Vec3::splat(1.5),
+            yaw: 0.0,
+            pitch: 0.0,
+            mode: 1,
+            zoom: true,
+            crane: Crane { radius: 35.0, height: 5.0, centre: Vec3::ZERO, hit: false },
+            // FUN_005083A8 → FUN_00508450(1, 1, orbit, 0): the point 1 m along −z, speed 1.
+            orbit: Orbit { centre: Vec3::ZERO, point: Vec3::new(0.0, 0.0, -1.0), speed: 1.0, radius: 1.0, reverse: false },
+            high: false,
+            dist: 0.0,
+            goal: 0.0,
+        };
+        s.reset();
+        s
+    }
+}
+
+impl Shot {
+    /// FUN_00508D98 (the director's reset FUN_0051E888): everything but the crane's size and the orbit.
+    pub fn reset(&mut self) {
+        self.pos = Vec3::ZERO;
+        self.dolly.defaults();
+        self.factor = 1.0;
+        self.flip = false;
+        self.offset = Vec3::splat(1.5);
+        self.yaw = 0.0;
+        self.pitch = 0.0;
+        self.car_frame = false;
+        self.mode = 1;
+        self.zoom = true;
+        self.high = false;
+        self.dist = 0.0;
+        self.goal = f32::from_bits(0x40B00000);
+    }
+}
+
+/// The shot camera (selector +0x30, FUN_00508EA0, 0x150 bytes) and its view camera (+0x0C, a root camera the camera
+/// manager holds).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShotCamera {
+    /// +0x30..: its copy of the shot (+0x98 the mode).
+    pub shot: Shot,
+    /// The view camera's position (+0x0C → +0x34) and rows (+0x10..), looking down −z.
+    pub eye: Vec3,
+    pub rows: [Vec3; 3],
+    /// The view camera's FOV (+0x88, degrees, vertical).
+    pub fov: f32,
+    /// +0x18: the car's position; +0x24 the radius² the car may leave before a cut.
+    pub target: Vec3,
+    pub radius_sq: f32,
+}
+
+impl Default for ShotCamera {
+    fn default() -> ShotCamera {
+        ShotCamera { shot: Shot::default(), eye: Vec3::ZERO, rows: [Vec3::X, Vec3::Y, Vec3::Z], fov: 65.0, target: Vec3::ZERO, radius_sq: 0.0 }
+    }
+}
+
+impl ShotCamera {
+    /// FUN_00509160: the shot copied in; a car-mounted one sets its FOV 60 (FUN_0050A510); the camera moves to the
+    /// shot's position; the cut radius is 135 m except for modes 4 / 5.
+    pub fn set(&mut self, shot: &Shot) {
+        self.shot = *shot;
+        if self.shot.mode == 4 {
+            self.fov = 60.0;
+        }
+        self.eye = shot.pos;
+        self.radius_sq = if matches!(self.shot.mode, 4 | 5) { 0.0 } else { SHOT_RADIUS_SQ };
+    }
+
+    /// Whether the camera hides the car's body (+0x13C = 0: the car-mounted mode, FUN_00509AB0).
+    pub fn hides_car(&self) -> bool {
+        self.shot.mode == 4
+    }
+
+    /// FUN_005098D8(camera, eye, at): the camera at `eye` looking at `at` (nudged 0.001 on x / z when level with it).
+    fn look(&mut self, eye: Vec3, mut at: Vec3) {
+        if (eye.x - at.x).abs() < 0.001 {
+            at.x += 0.001;
+        }
+        if (eye.z - at.z).abs() < 0.001 {
+            at.z += 0.001;
+        }
+        self.eye = eye;
+        self.rows = look_rows(at - eye);
+    }
+
+    /// The look-at step toward `goal` (modes 1 and 2): the distance taken from `p` on the first update, then eased.
+    fn ease(&mut self, t: Vec3, p: Vec3, goal: f32, paused: bool) -> Vec3 {
+        let v = t - p;
+        if self.shot.dist == 0.0 {
+            self.shot.dist = v.length();
+            self.shot.goal = goal;
+        }
+        if !paused {
+            self.shot.dist = approach(self.shot.goal, self.shot.dist);
+        }
+        t - v.normalize_or_zero() * self.shot.dist
+    }
+
+    /// FUN_00509AB0(dt, camera, finish): the camera's update by its mode, then its FOV (FUN_0050A7E8). Mode 0 (a probe
+    /// above the camera) is never chosen by the director.
+    pub fn update(&mut self, dt: f32, car: &CarView, scene: &dyn Scene, paused: bool, finish: bool) {
+        self.target = car.pos;
+        let t = self.target + Vec3::new(0.0, car.lift(), 0.0);
+        match self.shot.mode {
+            2 => {
+                // The dolly: level with the car, raised by FUN_00508D68, eased to 7.5 m from the car.
+                self.shot.dolly.track(dt, self.target);
+                let mut q = self.shot.dolly.point();
+                let d = Vec3::new(q.x - t.x, 0.0, q.z - t.z).length();
+                q.y += self.shot.dolly.height(d);
+                let eye = self.ease(t, q, 7.5, paused);
+                self.look(eye, t);
+            }
+            4 => {
+                // FUN_0050A558: on the roof, 0.4 half-lengths forward, with the car's rows.
+                let h = car.half();
+                let [x, y, z] = car.rows;
+                self.eye = car.pos + y * (h.y + h.y) - z * (h.z * 0.4);
+                self.rows = [x, y, z];
+            }
+            5 => self.preset(car),
+            6 => {
+                let eye = if self.shot.crane.hit {
+                    self.eye
+                } else {
+                    let (eye, hit) = crane_eye(&self.shot.crane, car, scene);
+                    self.shot.crane.hit = hit;
+                    eye
+                };
+                self.look(eye, t);
+            }
+            7 => {
+                // FUN_0050A770: the orbit turns by 1/30 s at every update, looking at the car.
+                self.shot.orbit.step(ORBIT_STEP);
+                let p = self.shot.orbit.point;
+                self.look(p, self.target);
+            }
+            _ => {
+                let p = if self.shot.high { t + Vec3::new(0.0, 30.0, 0.0) } else { self.eye };
+                if finish {
+                    self.look(p, t);
+                } else {
+                    let eye = self.ease(t, p, 20.0, paused);
+                    self.look(eye, t);
+                }
             }
         }
-        self.mode = shot_mode(kind);
-        if kind == 6 {
-            self.preset = (self.preset + 1) % 8;
+        self.fov = if self.shot.zoom { zoom_fov((self.target - self.eye).length(), self.shot.factor) } else { 60.0 / self.shot.factor };
+    }
+
+    /// FUN_00509450: a preset placed in the car's frame (or its heading only), its rows turned by the yaw about the
+    /// frame's y and the pitch about the turned x; FOV 60.
+    fn preset(&mut self, car: &CarView) {
+        let s = &self.shot;
+        let rows = if s.car_frame {
+            car.rows
+        } else {
+            let z = Vec3::new(car.rows[2].x, 0.0, car.rows[2].z).normalize_or_zero();
+            let x = Vec3::new(z.z, 0.0, -z.x).normalize_or_zero();
+            [x, Vec3::Y, z]
+        };
+        let sign = if s.flip { -1.0 } else { 1.0 };
+        let h = car.half();
+        self.eye = car.pos + rows[1] * (h.y * s.offset.z) + rows[0] * (h.x * s.offset.x * sign) + rows[2] * (h.z * s.offset.y);
+        let turn = |rows: [Vec3; 3], axis: Vec3, a: f32| {
+            let q = glam::Quat::from_axis_angle(axis.normalize_or_zero(), a);
+            rows.map(|r| q * r)
+        };
+        let rows = turn(rows, rows[1], s.yaw * 0.017453292 * sign);
+        let rows = turn(rows, rows[0], s.pitch * 0.017453292);
+        self.rows = rows;
+        self.fov = 60.0;
+    }
+}
+
+/// FUN_00508718(crane, car, player, frame, out): the car's offset from the crane's centre (at most its radius) through
+/// the crane frame (selector +0xF0: FUN_00508D98's rotation by π about y, so the camera swings to the far side), on a
+/// dome of the crane's height while the car is inside the radius; a 1 m sphere swept there from 0.5 m up the car's y
+/// row + 1.5 m stops it (the hit holds the camera).
+pub fn crane_eye(c: &Crane, car: &CarView, scene: &dyn Scene) -> (Vec3, bool) {
+    let r2 = c.radius * c.radius;
+    let mut v = Vec3::new(car.pos.x - c.centre.x, 0.0, car.pos.z - c.centre.z);
+    let d2 = v.length_squared();
+    if r2 < d2 {
+        v = v * (1.0 / d2.sqrt()) * c.radius;
+    }
+    let (s, k) = std::f32::consts::PI.sin_cos();
+    let w = Vec3::new(v.x * k + v.z * s, 0.0, v.x * -s + v.z * k);
+    let mut y = 0.0;
+    if d2 <= r2 {
+        let f = (r2 - (w.x * w.x + w.z * w.z)).max(0.0);
+        y = c.height * (f / r2).sqrt();
+    }
+    let eye = Vec3::new(w.x + c.centre.x, c.centre.y + y, w.z + c.centre.z);
+    let from = car.pos + car.rows[1] * 0.5 + Vec3::new(0.0, 1.5, 0.0);
+    sweep_to(scene, PROBE_LARGE, from, eye)
+}
+
+/// The finish recorded during the race (FUN_0051D2F8: selector +0x19, the finish time +0x174, the last checkpoint
+/// +0x170 (its position +0x110 and `Arrow` value +0x128) and the car's matrix at the finish +0x180..).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Finish {
+    pub time: f32,
+    pub gate: Vec3,
+    pub arrow: f32,
+    pub pos: Vec3,
+    pub up: Vec3,
+}
+
+/// The road graph's road → signal controller table (graph +0x50, built by FUN_00503E70): 0xFF, then each controller
+/// k at the road whose centre (+0x08) is nearest its signals' mean x-z (FUN_005070A8 → FUN_005036A0).
+pub fn road_controllers(g: &mc3_assets::roadgraph::RoadGraph) -> Vec<u16> {
+    let mut t = vec![0xFF; g.roads.len()];
+    for (k, c) in g.controllers.iter().enumerate() {
+        if c.signals.is_empty() {
+            continue;
         }
-        self.factor = if self.mode == 5 { 1.0 } else { rand() as f32 * 3.0517578e-05 + 1.0 };
-        self.deck.use_current();
-        self.shots += 1;
-        self.start_shot();
+        let n = c.signals.len() as f32;
+        let (mut x, mut z) = (0.0, 0.0);
+        for &s in &c.signals {
+            let p = g.signals.get(s as usize).map_or(Vec3::ZERO, |s| s.position);
+            x += p.x;
+            z += p.z;
+        }
+        let (x, z) = (x / n, z / n);
+        let mut best = (None, f32::MAX);
+        for (r, road) in g.roads.iter().enumerate() {
+            let d = ((road.unknown_08[0] - x).powi(2) + (road.unknown_08[1] - z).powi(2)).sqrt();
+            if d < best.1 {
+                best = (Some(r), d);
+            }
+        }
+        if let Some(r) = best.0 {
+            t[r] = k as u16;
+        }
+    }
+    t
+}
+
+/// FUN_00504598: the road's longest edge (the first strictly longer, from 0), if any.
+pub fn longest_edge(g: &mc3_assets::roadgraph::RoadGraph, road: u16) -> Option<u16> {
+    let mut best = 0.0f32;
+    let mut found = None;
+    for &e in &g.roads.get(road as usize)?.edges {
+        let len = g.edges.get(e as usize)?.length_dm;
+        if ((best * 10.0) as i32 as i16) < len {
+            best = len as f32 * 0.1;
+            found = Some(e);
+        }
+    }
+    found
+}
+
+/// The replay director's shot selector (FUN_0051D070, player +0x44 → +0xFC; docs/formats/replay.md §4): it picks
+/// shots from the deck, places them (trackside dollies, chase, crane, car-mounted and the presets, each checked with
+/// ray tests), cuts on its rules, holds the finish shot from 2.0–2.5 s before the recorded finish and once a replay may
+/// pause it for an orbit. Its shot camera is the replay's view.
+#[derive(Clone, Debug)]
+pub struct Director {
+    /// +0x04: an orbit allowed this replay; +0x08 orbits done.
+    pub orbit: bool,
+    pub orbits: u32,
+    /// +0x10: shots taken.
+    pub shots: u32,
+    /// +0x14: the road of the edge within 5 m of the car (FUN_005053A0), if any.
+    pub road: Option<u16>,
+    /// +0x18: the finish shot is up; +0x19 the finish recorded (with its record).
+    pub finish_active: bool,
+    pub finish: Option<Finish>,
+    /// +0x1A: orbiting; +0x1B the director paused the replay; +0x1C the car's fluid flag.
+    pub orbiting: bool,
+    pub holding: bool,
+    pub car_flag: bool,
+    /// +0x28: Triangle pressed this frame (FUN_0051D7D8), and the press waiting for the director's next frame.
+    pub triangle: bool,
+    pub pad_triangle: bool,
+    /// +0x30 the shot camera, +0x40 the shot.
+    pub camera: ShotCamera,
+    pub shot: Shot,
+    /// +0x138 / +0x13C the shot's minimum and maximum time, +0x14C occluded time, +0x150 shot time, +0x154 visible.
+    pub min: f32,
+    pub max: f32,
+    pub occluded: f32,
+    pub time: f32,
+    pub visible: bool,
+    /// +0x164: the preset cursor (0..7); +0x168 the next orbit's direction.
+    pub preset: usize,
+    pub orbit_dir: bool,
+    /// DAT_0061B1E8: the orbit cooldown (s).
+    pub cooldown: f32,
+    pub deck: Deck,
+    /// A pause (true, FUN_0051E4D8 → FUN_001BF128) or resume (false, FUN_0051E4F8 → FUN_001BF170(0)) of the replay
+    /// for the caller.
+    pub request: Option<bool>,
+}
+
+impl Default for Director {
+    fn default() -> Director {
+        Director {
+            orbit: false,
+            orbits: 0,
+            shots: 0,
+            road: None,
+            finish_active: false,
+            finish: None,
+            orbiting: false,
+            holding: false,
+            car_flag: false,
+            triangle: false,
+            pad_triangle: false,
+            camera: ShotCamera::default(),
+            shot: Shot::default(),
+            // FUN_0051ED10.
+            min: f32::from_bits(0x40533333),
+            max: 7.0,
+            occluded: 0.0,
+            time: 0.0,
+            visible: true,
+            preset: 0,
+            orbit_dir: false,
+            cooldown: 0.0,
+            deck: Deck::new(),
+            request: None,
+        }
+    }
+}
+
+/// The game's `rand()` as a unit float (rand() · 2⁻¹⁵).
+fn unit(rand: &mut impl FnMut() -> u32) -> f32 {
+    (rand() & 0x7FFF) as f32 * 3.0517578e-05
+}
+
+impl Director {
+    /// FUN_0051D2F8 (each frame of the race, outside the replay): with the player's racer finished (+0), not out
+    /// (+1) or timed out (+2) and its finish time (+0x0C) at least 3 s, the first such frame keeps the time, the last
+    /// checkpoint and the car's matrix; otherwise the record is dropped.
+    pub fn record_finish(&mut self, time: Option<f32>, gate: Option<(Vec3, f32)>, car: &CarView) {
+        let done = time.is_some_and(|t| 3.0 <= t);
+        if !done {
+            self.finish = None;
+            return;
+        }
+        if self.finish.is_none()
+            && let (Some(t), Some((gate, arrow))) = (time, gate)
+        {
+            self.finish = Some(Finish { time: t, gate, arrow, pos: car.pos, up: car.rows[1] });
+        }
     }
 
-    /// A shot's timers cleared and its times set (FUN_0051EA58 → FUN_0051E118).
-    fn start_shot(&mut self) {
-        (self.min, self.max) = shot_times(self.mode, self.triangle);
-        self.time = 0.0;
-        self.occluded = 0.0;
+    /// FUN_005053A0(5, routing, car) → the edge's road (+0x10).
+    fn road_near(f: &Frame) -> Option<u16> {
+        let g = f.graph?;
+        let e = g.nearest_edge_in_cell(f.car.pos, 5.0, ROAD_TOLERANCE)?;
+        g.edges.get(e as usize).map(|e| e.road)
     }
 
-    /// FUN_0051ECC0: the shot time runs by `dt` while `moving`; the occluded time by the frame's step unless visible.
+    /// FUN_0051E888 (from the director's reset FUN_0051BBF8): the finish shot and the fluid flag cleared; with fewer
+    /// than 5 selectors built (DAT_0061B1EC), or DAT_0061B1F0 clear, an orbit allowed last time is not allowed now,
+    /// else one with rand() · 2⁻¹⁵ > 0.75; otherwise always. The orbits and shots counted from 0, the shot reset
+    /// (FUN_00508D98), the road found, the deck reshuffled and the first shot picked.
+    pub fn reset(&mut self, selectors: u32, orbit_flag: bool, f: &Frame, rand: &mut impl FnMut() -> u32) {
+        self.finish_active = false;
+        self.car_flag = false;
+        self.pad_triangle = false;
+        self.request = None;
+        self.orbit = if selectors < 5 || !orbit_flag { !self.orbit && 0.75 < unit(rand) } else { true };
+        self.orbits = 0;
+        self.shots = 0;
+        self.shot.reset();
+        self.road = Self::road_near(f);
+        self.deck.reset(rand);
+        self.next_shot(f, rand);
+        self.orbiting = false;
+    }
+
+    /// One frame of the director (FUN_0051BD30 → FUN_0051D5E8 in app state 3, or the pause hook FUN_0051BD88 →
+    /// FUN_0051D708 while the world is paused): live it runs on the world step; paused, an orbit runs on 1/30 s and
+    /// its shot time gains another 1/30 s (FUN_0051ECA0), else it runs on 0.
+    pub fn update(&mut self, f: &Frame, rand: &mut impl FnMut() -> u32) {
+        if !f.paused {
+            self.frame(f.step, f, rand);
+        } else if self.orbiting {
+            self.frame(ORBIT_STEP, f, rand);
+            self.timers(ORBIT_STEP, f.step, true);
+        } else {
+            self.frame(0.0, f, rand);
+        }
+    }
+
+    /// FUN_0051D608(dt): the road near the car, the timers, the camera and its visibility, then the cut rules.
+    pub fn frame(&mut self, dt: f32, f: &Frame, rand: &mut impl FnMut() -> u32) {
+        self.road = Self::road_near(f);
+        self.timers(dt, f.step, SHOT_TIME_SPEED < f.car.speed && 1e-6 < dt);
+        self.view(dt, f);
+        self.direct(f, rand);
+    }
+
+    /// FUN_0051ECC0: the shot time runs by `dt` while `moving`; the occluded time by the world step unless visible.
     pub fn timers(&mut self, dt: f32, step: f32, moving: bool) {
         if moving {
             self.time += dt;
@@ -828,35 +1467,470 @@ impl Director {
         }
     }
 
-    /// FUN_0051E5F8: cut when the camera is within 3 m of the car (not car-mounted / preset), or past the minimum
-    /// time with the car outside the shot's radius (not modes 4 / 5), or past the maximum, or hidden too long.
-    pub fn cut_due(&self, camera_to_car_sq: f32) -> bool {
-        let mounted = self.mode == 4 || self.mode == 5;
-        let mut cut = false;
-        if camera_to_car_sq < CUT_NEAR_SQ && !mounted {
-            cut = true;
-        } else if self.min <= self.time {
-            cut = !mounted && SHOT_RADIUS_SQ <= camera_to_car_sq;
-        }
-        cut || self.max < self.time || MAX_OCCLUDED < self.occluded
+    /// FUN_0051E838(dt): the shot camera's update (FUN_00509AB0, the finish shot unsmoothed), then whether the car is
+    /// seen from it.
+    fn view(&mut self, dt: f32, f: &Frame) {
+        self.camera.update(dt, &f.car, f.scene, f.paused, self.finish_active);
+        self.visible = self.visible_from(self.camera.eye, f);
     }
 
-    /// One frame of FUN_0051D878 without the finish shot and the orbit (GU-122): Triangle forces a chase cut (mode 1,
-    /// the long times), else a due cut picks the next shot. Returns whether the shot changed.
-    pub fn update(&mut self, camera_to_car_sq: f32, rand: &mut impl FnMut() -> u32) -> bool {
-        // FUN_0051E118 reads +0x28 for the times; where the game clears it is not traced (cleared here after use).
-        if self.triangle {
-            self.mode = 1;
-            self.start_shot();
+    /// FUN_0051EAB8(p): the car (its position + half the bound's top) is seen from `p` when within 100 m and the
+    /// segments both ways hit nothing.
+    pub fn visible_from(&self, p: Vec3, f: &Frame) -> bool {
+        let c = f.car.pos + Vec3::new(0.0, f.car.bound_max.y * 0.5, 0.0);
+        (c - p).length_squared() <= 10000.0 && !f.scene.segment(c, p) && !f.scene.segment(p, c)
+    }
+
+    /// FUN_0051E540(skip_car): outside modes 4 and 2, whether a 0.25 m sphere at the camera overlaps the level.
+    fn embedded(&self, f: &Frame, skip_car: bool) -> bool {
+        !matches!(self.shot.mode, 4 | 2) && f.scene.sphere(self.camera.eye, PROBE_SMALL, skip_car).is_some()
+    }
+
+    /// FUN_0051EA58: the shot's times (FUN_0051E118), the shot copied into the camera (unless both are car-mounted)
+    /// and its timers cleared (FUN_0051ED00).
+    fn start_shot(&mut self) {
+        (self.min, self.max) = shot_times(self.shot.mode, self.triangle);
+        if !(self.shot.mode == 4 && self.camera.shot.mode == 4) {
+            self.camera.set(&self.shot);
+        }
+        self.time = 0.0;
+        self.occluded = 0.0;
+    }
+
+    /// FUN_0051E5F8: (cut, embedded). Embedded: FUN_0051E540 with the car skipped. Cut when the camera is within 3 m
+    /// of the car (shot modes other than 4 / 5), or past the minimum time with the car outside the camera's radius
+    /// (FUN_005090D8; the radius is 0 for camera modes 4 / 5), or past the maximum, or the car hidden over 0.3 s.
+    pub fn cut_due(&self, f: &Frame) -> (bool, bool) {
+        let embedded = self.embedded(f, true);
+        let near = (self.camera.eye - f.car.pos).length_squared() < CUT_NEAR_SQ;
+        let mut cut = if near && !matches!(self.shot.mode, 4 | 5) {
+            true
+        } else if self.time < self.min {
+            false
+        } else {
+            self.camera.radius_sq <= (self.camera.target - self.camera.eye).length_squared()
+        };
+        if self.max < self.time {
+            cut = true;
+        }
+        (MAX_OCCLUDED < self.occluded || cut, embedded)
+    }
+
+    /// FUN_0051DCA8: the finish shot is due (not in race type 0x15) once the recorded finish is under 2.5 s away
+    /// with the shot's minimum time run, or under 2.0 s.
+    pub fn finish_due(&self, f: &Frame) -> bool {
+        let Some(fin) = &self.finish else { return false };
+        if f.race_type == 0x15 {
+            return false;
+        }
+        let t = fin.time - f.clock;
+        (t < FINISH_LEAD && self.min <= self.time) || t < FINISH_LEAD_MIN
+    }
+
+    /// FUN_0051DD38: the finish shot by the last checkpoint. From the car's finish matrix 2 up rows up (0.5 and 1 m up
+    /// while leaning), pushed out of the level (a 1 m sphere), a 1 m sphere swept toward the checkpoint (+1 m) gives
+    /// the camera point B; from 1 m above B down to it gives D, and from D toward the car's finish + (2, 0.3 · Arrow,
+    /// 2) gives E. With p = 0.25 and D, E more than √3 apart a dolly from D to E (mode 2), else a look-at from B
+    /// (mode 1).
+    pub fn finish_shot(&mut self, f: &Frame, rand: &mut impl FnMut() -> u32) {
+        let Some(fin) = self.finish else { return };
+        let mut a = if f.car.lean { fin.pos + fin.up * 0.5 + Vec3::new(0.0, 1.0, 0.0) } else { fin.pos + fin.up * 2.0 };
+        if let Some((n, depth)) = f.scene.sphere(a, 1.0, true) {
+            a += n * depth;
+        }
+        let gate = fin.gate + Vec3::new(0.0, 1.0, 0.0);
+        let (b, _) = sweep_to(f.scene, PROBE_LARGE, a, gate);
+        let c = Vec3::new(fin.pos.x + 2.0, fin.pos.y + fin.arrow * 0.3, fin.pos.z + 2.0);
+        let (d, _) = sweep_to(f.scene, PROBE_LARGE, b + Vec3::new(0.0, 1.0, 0.0), b);
+        let (e, _) = sweep_to(f.scene, PROBE_LARGE, d, c);
+        if unit(rand) < 0.25 && 3.0 < (d - e).length_squared() {
+            self.shot.mode = 2;
+            self.shot.dolly.set(d, e);
+        } else {
+            self.shot.pos = b;
+            self.shot.mode = 1;
+        }
+        self.start_shot();
+    }
+
+    /// FUN_0051DB50: when this replay still allows an orbit, the largest clear sphere (12..47 m in 5 m steps,
+    /// FUN_00520438) round the car + 1 m: the camera orbits at that radius, level with the car + 1 m, starting along
+    /// +x, at π/2 × the car's speed (FUN_005083F0), in alternating directions; mode 7, no zoom; the replay is paused
+    /// (frozen time). False (no orbit) when 12 m is not clear.
+    pub fn orbit_start(&mut self, f: &Frame) -> bool {
+        self.orbiting = true;
+        if self.orbits < self.orbit as u32 {
+            let c = f.car.pos + Vec3::new(0.0, 1.0, 0.0);
+            let mut r = None;
+            let mut k = 12;
+            while k < 0x33 {
+                if f.scene.sphere(c, k as f32, true).is_some() {
+                    break;
+                }
+                r = Some(k as f32);
+                k += 5;
+            }
+            if let Some(r) = r {
+                let t = r / f.car.speed;
+                let speed = r * std::f32::consts::PI / (t + t);
+                let point = c + Vec3::new(r, 0.0, 0.0);
+                self.shot.orbit = Orbit { centre: c, point, speed, radius: (point - c).length(), reverse: self.orbit_dir };
+                self.shot.mode = 7;
+                self.orbit_dir = !self.orbit_dir;
+                self.shot.pos = point;
+                self.shot.zoom = false;
+                self.start_shot();
+                self.holding = true;
+                self.request = Some(true);
+                self.orbits += 1;
+                return true;
+            }
+        }
+        self.orbiting = false;
+        false
+    }
+
+    /// FUN_0051D878: the cut rules. Triangle (+0x28) is read (and dropped while orbiting); the finish shot starts when
+    /// due and is then held until its camera is embedded; else an orbit past its maximum time ends (the cooldown = its
+    /// maximum, the replay resumed), the cooldown runs, the cut test runs and with the cooldown spent an orbit may
+    /// start. A cut, Triangle or the fluid flag then: with the flag or after an orbit a look-at from where the camera
+    /// is (30 m above the car with the flag), else an embedded camera falls back to car-mounted, else the next shot.
+    pub fn direct(&mut self, f: &Frame, rand: &mut impl FnMut() -> u32) {
+        if 3 < f.race_state {
+            self.triangle = std::mem::take(&mut self.pad_triangle);
+        }
+        if self.orbiting && self.triangle {
             self.triangle = false;
+        }
+        if self.finish.is_some() && !self.finish_active && self.finish_due(f) {
+            self.finish_active = true;
+            self.finish_shot(f, rand);
+            self.view(f.step, f);
+        }
+        let (mut cut, mut embedded, mut orbit_end) = (false, false, false);
+        if self.finish_active {
+            embedded = self.embedded(f, false);
+            cut = embedded;
+        } else {
+            if !self.orbiting {
+                if 0.0 < self.cooldown {
+                    self.cooldown -= f.step;
+                }
+                (cut, embedded) = self.cut_due(f);
+            } else if self.max < self.time {
+                self.cooldown = self.max;
+                orbit_end = true;
+                cut = true;
+                self.orbiting = false;
+                self.holding = false;
+                self.request = Some(false);
+            }
+            if !self.orbiting && self.cooldown < 0.001 {
+                self.orbit_start(f);
+            }
+        }
+        let fluid = f.car.in_fluid;
+        if !f.paused {
+            self.car_flag = fluid;
+        }
+        if !self.triangle && !fluid {
+            if self.orbiting || (!cut && !embedded) {
+                return;
+            }
+        }
+        if self.car_flag || orbit_end {
+            self.shot.mode = 1;
+            self.shot.zoom = true;
+            self.shot.pos = self.camera.eye;
+            self.shot.high = self.car_flag;
+            if self.car_flag {
+                self.shot.pos = f.car.pos + Vec3::new(0.0, 30.0, 0.0);
+            }
+            self.shot.factor = 1.0;
+            self.start_shot();
+        } else if !embedded {
+            self.next_shot(f, rand);
+        } else {
+            self.shot.mode = 4;
+            self.start_shot();
+        }
+        self.view(f.step, f);
+    }
+
+    /// FUN_0051E1C0: up to a deck's worth of tries, each the deck's next type (the replay's first shot skips to a
+    /// type 0 or 3) placed, the camera put there (FUN_0051E838(0)) and kept when car-mounted or when the car is seen
+    /// and the camera not embedded. Then the FOV factor (+0x8C: 1 for a preset, else 1 + rand) and, placed, the shot
+    /// started and the deck entry used; with no placement the shot is car-mounted (the camera keeps its last try).
+    pub fn next_shot(&mut self, f: &Frame, rand: &mut impl FnMut() -> u32) {
+        let n = self.deck.entries.len();
+        let road = self.road;
+        let mut ok = false;
+        let mut tries = 0;
+        while n != 0 {
+            tries += 1;
+            let mut kind = self.deck.step();
+            if self.shots == 0 {
+                let mut k = 0;
+                while kind != 3 && kind != 0 && k < n {
+                    k += 1;
+                    kind = self.deck.step();
+                }
+            }
+            ok = match kind {
+                0..=2 => {
+                    let ok = self.trackside(road, f, rand);
+                    if 100.0 < self.shot.dolly.len {
+                        let g = self.shot.dolly.goal;
+                        let k = if 0.2 < g && g < 0.8 { 0.5 } else { f32::from_bits(0x3DCCCCCD) };
+                        self.shot.dolly.slide_from(k, f.car.pos);
+                    }
+                    self.shot.mode = 2;
+                    ok
+                }
+                3 => {
+                    let ok = self.chase(f, rand);
+                    self.shot.mode = 1;
+                    ok
+                }
+                4 => {
+                    let ok = self.crane(road, f, rand);
+                    self.shot.mode = 6;
+                    ok
+                }
+                5 => {
+                    self.shot.mode = 4;
+                    true
+                }
+                _ => {
+                    self.place_preset(self.preset, rand);
+                    self.preset = if 7 < self.preset + 1 { 0 } else { self.preset + 1 };
+                    true
+                }
+            };
+            if ok {
+                self.start_shot();
+                self.view(0.0, f);
+                if self.camera.shot.mode != 4 {
+                    ok = self.visible_from(self.camera.eye, f) && !self.embedded(f, true);
+                }
+            }
+            if ok || n <= tries {
+                break;
+            }
+        }
+        if self.shot.mode == 5 {
+            self.shot.factor = 1.0;
+            self.shot.zoom = false;
+        } else {
+            self.shot.zoom = true;
+            self.shot.factor = unit(rand) + 1.0;
+        }
+        if ok {
+            self.start_shot();
+            self.deck.use_current();
+        } else {
+            self.shot.mode = 4;
+        }
+        self.shots += 1;
+    }
+
+    /// FUN_0051E748: preset k (mode 5) with a random side (p 0.5).
+    pub fn place_preset(&mut self, k: usize, rand: &mut impl FnMut() -> u32) {
+        let p = PRESETS[k];
+        self.shot.mode = 5;
+        self.shot.car_frame = p.car_frame;
+        self.shot.offset = Vec3::from(p.offset);
+        self.shot.yaw = p.yaw;
+        self.shot.pitch = p.pitch;
+        self.shot.flip = 0.5 < unit(rand);
+    }
+
+    /// FUN_0051F2F8: on a road (not a railway) an intersection's dolly (FUN_0051F8D8: road kinds 1 / 5) if it checks
+    /// out (FUN_0051F068); else, with the car's x row not vertical, a side dolly on each side (FUN_0051F630, each
+    /// checked), the one against the steering (|steer| > 0.05) dropped, the longer kept.
+    pub fn trackside(&mut self, road: Option<u16>, f: &Frame, rand: &mut impl FnMut() -> u32) -> bool {
+        if let (Some(r), Some(g)) = (road, f.graph)
+            && g.roads.get(r as usize).is_some_and(|x| matches!(x.kind, 1 | 5))
+        {
+            let mut d = self.shot.dolly;
+            let placed = intersection_dolly(g, r, &mut d, rand);
+            self.shot.dolly = d;
+            if placed && self.check_dolly(&mut d, f) {
+                self.shot.dolly = d;
+                return true;
+            }
+            self.shot.dolly = d;
+        }
+        let x = Vec3::new(f.car.rows[0].x, 0.0, f.car.rows[0].z);
+        if x.length() < 0.001 {
+            return false;
+        }
+        let n = x.normalize();
+        let mut a = Dolly::default();
+        self.side_dolly(n, &mut a, f, rand);
+        let mut ok_a = self.check_dolly(&mut a, f);
+        let mut b = Dolly::default();
+        self.side_dolly(-n, &mut b, f, rand);
+        let mut ok_b = self.check_dolly(&mut b, f);
+        if 0.05 < f.car.steer.abs() {
+            if f.car.steer < 0.0 {
+                ok_a = false;
+            } else {
+                ok_b = false;
+            }
+        }
+        if !ok_a && !ok_b {
+            return false;
+        }
+        self.shot.dolly = if ok_a && !(ok_b && a.len <= b.len) { a } else { b };
+        true
+    }
+
+    /// FUN_0051F630(side): a dolly from beside the car (60 m to `side`, 0.3 m + rand up) to beside the point 200 m
+    /// along −z (60 m to `side`, rand up), each a 1 m sphere swept out from the car's line, the far end a 0.25 m
+    /// sphere swept from the near one.
+    fn side_dolly(&self, side: Vec3, d: &mut Dolly, f: &Frame, rand: &mut impl FnMut() -> u32) {
+        let c = f.car.pos + Vec3::new(0.0, 0.3, 0.0);
+        let r1 = unit(rand);
+        let s = c + side * SHOT_DISTANCE + Vec3::new(0.0, r1, 0.0);
+        let (p1, _) = sweep_to(f.scene, PROBE_LARGE, c, s);
+        let r2 = unit(rand);
+        let back = c + f.car.rows[2] * -SHOT_AHEAD + Vec3::new(0.0, r2, 0.0);
+        let (p2, _) = sweep_to(f.scene, PROBE_LARGE, back, back + side * SHOT_DISTANCE);
+        let (p3, _) = sweep_to(f.scene, PROBE_SMALL, p1, p2);
+        d.set(p1, p3);
+    }
+
+    /// FUN_0051F068(dolly, car): false within 5 m of the start; else the dolly shrunk to what 0.25 m spheres swept
+    /// from its middle to each end reach, the camera level with the car (FUN_00508C48(0)) and raised (FUN_00508D68),
+    /// and true when the car is seen from there.
+    fn check_dolly(&self, d: &mut Dolly, f: &Frame) -> bool {
+        let s = d.start;
+        let e = s + d.dir * d.len;
+        if (f.car.pos - s).length_squared() < 25.0 {
+            return false;
+        }
+        let m = s + d.dir * (d.len * 0.5);
+        let (a, _) = sweep_to(f.scene, PROBE_SMALL, m, s);
+        let (b, _) = sweep_to(f.scene, PROBE_SMALL, m, e);
+        d.set(a, b);
+        d.track(0.0, f.car.pos);
+        let mut q = d.point();
+        let h = Vec3::new(q.x - f.car.pos.x, 0.0, q.z - f.car.pos.z).length();
+        q.y += d.height(h);
+        self.visible_from(q, f)
+    }
+
+    /// FUN_0051FCC8: the chase: from the car + 1 m, the car's z row turned ±(5..10)° about y (FUN_00244F20, the sign
+    /// p 0.5), 60 m along −z and 4 m up, a 1 m sphere swept there.
+    pub fn chase(&mut self, f: &Frame, rand: &mut impl FnMut() -> u32) -> bool {
+        let c = f.car.pos + Vec3::new(0.0, 1.0, 0.0);
+        let r1 = unit(rand);
+        let r2 = unit(rand);
+        let z = f.car.rows[2];
+        let deg5 = f32::from_bits(0x3DB2B8C2);
+        let mut a = r1 * deg5 + deg5;
+        if r2 < 0.5 {
+            a = -a;
+        }
+        let (s, k) = a.sin_cos();
+        let zt = Vec3::new(z.z * s + z.x * k, z.y, z.z * k - z.x * s);
+        let d = -SHOT_DISTANCE;
+        let t = Vec3::new(c.x + zt.x * d, c.y + zt.y * d + 4.0, c.z + zt.z * d);
+        self.shot.pos = sweep_to(f.scene, PROBE_LARGE, c, t).0;
+        true
+    }
+
+    /// FUN_0051FEB0: the crane over the road (FUN_0051FF18), else ahead of the car (FUN_005200D8).
+    pub fn crane(&mut self, road: Option<u16>, f: &Frame, rand: &mut impl FnMut() -> u32) -> bool {
+        self.shot.crane.hit = false;
+        if let (Some(r), Some(g)) = (road, f.graph)
+            && self.crane_road(g, r, f)
+        {
             return true;
         }
-        if self.cut_due(camera_to_car_sq) {
-            self.next_shot(rand);
-            return true;
+        self.crane_ahead(f, rand)
+    }
+
+    /// FUN_0051FF18: over the road's centre (+0x08, at its longest edge's mean height + 4 m): the radius the length of
+    /// the edge nearest there (FUN_005053A0, unbounded) up to 20 m, the height what a 1 m sphere swept up by the
+    /// crane's last height reaches.
+    fn crane_road(&mut self, g: &mc3_assets::roadgraph::RoadGraph, road: u16, f: &Frame) -> bool {
+        let Some(e) = longest_edge(g, road) else { return false };
+        let r = &g.roads[road as usize];
+        let edge = &g.edges[e as usize];
+        let y = (g.vertices[edge.from as usize].position.y + g.vertices[edge.to as usize].position.y) * 0.5;
+        let centre = Vec3::new(r.unknown_08[0], y, r.unknown_08[1]);
+        let Some(near) = g.nearest_edge_in_cell(centre, f32::MAX, ROAD_TOLERANCE) else { return false };
+        let y0 = centre.y + 4.0;
+        let base = Vec3::new(centre.x, y0, centre.z);
+        let len = g.edges[near as usize].length_dm as f32 * 0.1;
+        let radius = if len < 20.0 { len } else { 20.0 };
+        let (top, _) = sweep_to(f.scene, PROBE_LARGE, base, base + Vec3::new(0.0, self.shot.crane.height, 0.0));
+        if top.y < y0 {
+            return false;
+        }
+        self.shot.crane = Crane { radius, height: top.y - y0, centre: base, hit: false };
+        true
+    }
+
+    /// FUN_005200D8: from the car moved 1..3 m (rand) along its x row and 4 m up, a 1 m sphere swept 40 m along −z;
+    /// the crane at the middle with half that reach as its radius when it is at least 12 m, its height what a sphere
+    /// swept up by the last height reaches.
+    fn crane_ahead(&mut self, f: &Frame, rand: &mut impl FnMut() -> u32) -> bool {
+        let mut c = f.car.pos;
+        let x = f.car.rows[0];
+        if x.x != 0.0 || x.z != 0.0 {
+            let len2 = x.z * x.z + x.x * x.x;
+            let inv = if 0.0 < len2 { 1.0 / len2.sqrt() } else { 0.0 };
+            let r = unit(rand);
+            let s = r + r + 1.0;
+            c.x += x.x * inv * s;
+            c.z += x.z * inv * s;
+        }
+        c.y += 4.0;
+        let (p, _) = sweep_to(f.scene, PROBE_LARGE, c, c - f.car.rows[2] * 40.0);
+        let m = (c + p) * 0.5;
+        let h = (m - c).length();
+        if 12.0 <= h {
+            let (top, _) = sweep_to(f.scene, PROBE_LARGE, m, m + Vec3::new(0.0, self.shot.crane.height, 0.0));
+            if m.y <= top.y {
+                self.shot.crane = Crane { radius: h, height: top.y - m.y, centre: m, hit: false };
+                return true;
+            }
         }
         false
     }
+}
+
+/// FUN_0051F950: at an intersection with a signal controller (graph +0x50) of two or more signals, a dolly between a
+/// random signal and the next (each end 1 m in), unless either has state bit 0x20 (no setter found); otherwise along
+/// the road's longest edge 4 m up (FUN_0051FBC8).
+pub fn intersection_dolly(g: &mc3_assets::roadgraph::RoadGraph, road: u16, d: &mut Dolly, rand: &mut impl FnMut() -> u32) -> bool {
+    let table = road_controllers(g);
+    let ctrl = table.get(road as usize).copied().filter(|&c| c != 0xFF).and_then(|c| g.controllers.get(c as usize));
+    if let Some(c) = ctrl
+        && 1 < c.signals.len()
+    {
+        let n = c.signals.len();
+        let i = (rand() & 0x7FFF) as usize % n;
+        let j = (i + 1) % n;
+        let (a, b) = (g.signals.get(c.signals[i] as usize), g.signals.get(c.signals[j] as usize));
+        if let (Some(a), Some(b)) = (a, b)
+            && a.state & 0x20 == 0
+            && b.state & 0x20 == 0
+        {
+            let (p, q) = (a.position, b.position);
+            let u = PROBE_LARGE / (q - p).length();
+            d.set(p + (q - p) * u, p + (q - p) * (1.0 - u));
+            return true;
+        }
+    }
+    let Some(e) = longest_edge(g, road) else { return false };
+    let e = &g.edges[e as usize];
+    let up = Vec3::new(0.0, 4.0, 0.0);
+    d.set(g.vertices[e.from as usize].position + up, g.vertices[e.to as usize].position + up);
+    true
 }
 
 #[cfg(test)]
@@ -994,6 +2068,43 @@ mod tests {
         assert_eq!(labels(&c), ["RestartReplay", "RestartRace", "StartCruise", "CM_Options", "GE_EXIT_TO_MC3FE"]);
     }
 
+    /// A level with nothing in it but, optionally, a wall: spheres of `wall` radius or more and segments crossing
+    /// x = `wall` hit.
+    struct Level {
+        wall: f32,
+    }
+
+    impl Scene for Level {
+        fn sphere(&self, _: Vec3, radius: f32, _: bool) -> Option<(Vec3, f32)> {
+            (self.wall <= radius).then_some((Vec3::Y, radius - self.wall))
+        }
+        fn sweep(&self, _: f32, from: Vec3, to: Vec3) -> Option<f32> {
+            ((from.x - self.wall) * (to.x - self.wall) < 0.0).then(|| (self.wall - from.x) / (to.x - from.x))
+        }
+        fn segment(&self, from: Vec3, to: Vec3) -> bool {
+            (from.x - self.wall) * (to.x - self.wall) < 0.0
+        }
+    }
+
+    const OPEN: Level = Level { wall: f32::INFINITY };
+
+    fn car(speed: f32) -> CarView {
+        CarView { pos: Vec3::new(10.0, 2.0, -5.0), rows: [Vec3::X, Vec3::Y, Vec3::Z], speed, steer: 0.0, in_fluid: false, lean: false, bound_min: Vec3::new(-1.0, 0.25, -2.0), bound_max: Vec3::new(1.0, 1.25, 2.0) }
+    }
+
+    fn frame(scene: &dyn Scene, car: CarView) -> Frame<'_> {
+        Frame { car, scene, graph: None, step: 1.0 / 60.0, paused: false, race_state: 4, clock: 0.0, race_type: 7 }
+    }
+
+    /// A `rand()` that returns the given values in turn (then 0).
+    fn draws(v: &[u32]) -> impl FnMut() -> u32 + '_ {
+        let mut i = 0;
+        move || {
+            i += 1;
+            v.get(i - 1).copied().unwrap_or(0)
+        }
+    }
+
     #[test]
     fn director_deck_and_times() {
         let d = Deck::new();
@@ -1004,16 +2115,199 @@ mod tests {
         assert_eq!(shot_times(2, true), (3.3, 7.0));
         let mut r = crate::sound::GameRand::new(1);
         let mut rand = || r.next();
+        let f = frame(&OPEN, car(20.0));
         let mut dir = Director::default();
-        dir.reset(0, false, &mut rand);
-        assert!(dir.visible);
-        // The first shot is a trackside dolly (type 0) or a chase (type 3).
-        assert!(dir.mode == 2 || dir.mode == 1);
+        dir.reset(1, false, &f, &mut rand);
+        // The first shot is a trackside dolly (type 0) or a chase (type 3), placed in the open.
+        assert!(dir.shot.mode == 2 || dir.shot.mode == 1, "mode {}", dir.shot.mode);
+        assert_eq!(dir.camera.shot.mode, dir.shot.mode);
         assert_eq!(dir.shots, 1);
         assert_eq!(dir.deck.entries.iter().map(|e| e.1).sum::<u32>(), 1);
+        assert!(dir.visible);
+        // Past the maximum time a cut picks the next shot.
         dir.timers(dir.max + 0.1, 1.0 / 60.0, true);
-        assert!(dir.cut_due(100.0));
-        assert!(dir.update(100.0, &mut rand));
+        assert!(dir.cut_due(&f).0);
+        dir.cooldown = 10.0;
+        dir.direct(&f, &mut rand);
         assert_eq!(dir.shots, 2);
+    }
+
+    #[test]
+    fn chase_and_crane_placements() {
+        let f = frame(&OPEN, car(20.0));
+        let mut dir = Director::default();
+        // FUN_0051FCC8: r1 = 0x4000 (half): 7.5°; r2 = 0 (< 0.5): negated. 60 m along −z of the turned z row, 1 + 4 m up.
+        assert!(dir.chase(&f, &mut draws(&[0x4000, 0])));
+        let a = -(0.5 * 0.08726646f32 + 0.08726646);
+        let p = dir.shot.pos - f.car.pos;
+        assert!((p.y - 5.0).abs() < 1e-5);
+        assert!((p.x - (-60.0 * a.sin())).abs() < 1e-3 && (p.z - (-60.0 * a.cos())).abs() < 1e-3, "{p:?}");
+        // FUN_005200D8: 1 + 2·0.5 = 2 m along x, 4 m up; 40 m along −z reached, the crane at its middle (radius 20) with
+        // the last height (5).
+        assert!(dir.crane(None, &f, &mut draws(&[0x4000])));
+        let c = dir.shot.crane;
+        assert_eq!(c.radius, 20.0);
+        assert_eq!(c.height, 5.0);
+        assert!((c.centre - (f.car.pos + Vec3::new(2.0, 4.0, -20.0))).length() < 1e-5, "{c:?}");
+        // A wall 10 m along x stops the probe sideways only: the crane still goes ahead.
+        let wall = Level { wall: 0.0 };
+        let f2 = frame(&wall, car(20.0));
+        assert!(dir.crane(None, &f2, &mut draws(&[0])));
+        // The crane camera swings to the far side of the centre, on the dome.
+        let mut cam = ShotCamera::default();
+        cam.shot.mode = 6;
+        cam.shot.crane = Crane { radius: 20.0, height: 5.0, centre: f.car.pos + Vec3::new(0.0, 4.0, -10.0), hit: false };
+        cam.update(0.0, &f.car, &OPEN, false, false);
+        let e = cam.eye - cam.shot.crane.centre;
+        assert!((e.z - -10.0).abs() < 1e-4 && e.x.abs() < 1e-4, "{e:?}");
+        assert!((e.y - 5.0 * (300.0f32 / 400.0).sqrt()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn trackside_and_mounted_placements() {
+        let f = frame(&OPEN, car(20.0));
+        let mut dir = Director::default();
+        // FUN_0051F630 on each side: rand 0 / 0 then 0x4000 / 0x4000; both check out, equal lengths keep the second.
+        assert!(dir.trackside(None, &f, &mut draws(&[0, 0, 0x4000, 0x4000])));
+        let d = dir.shot.dolly;
+        let c = f.car.pos + Vec3::new(0.0, 0.3, 0.0);
+        assert!((d.start - (c + Vec3::new(-60.0, 0.5, 0.0))).length() < 1e-4, "{d:?}");
+        assert!((d.len - 200.0).abs() < 1e-3);
+        // The camera is level with the car (fraction 0) and sees it.
+        assert!(d.settled && d.p == 0.0);
+        // Steering left (positive) drops the −x side.
+        let mut f3 = frame(&OPEN, car(20.0));
+        f3.car.steer = 0.5;
+        assert!(dir.trackside(None, &f3, &mut draws(&[0, 0, 0, 0])));
+        assert!(0.0 < dir.shot.dolly.start.x - f.car.pos.x);
+        // A long dolly starts 0.1 off and slides in.
+        let mut d = Dolly::default();
+        d.set(Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 0.0, -200.0));
+        d.slide_from(0.1, Vec3::new(0.0, 0.0, -100.0));
+        assert!((d.p - 0.6).abs() < 1e-6 || (d.p - 0.4).abs() < 1e-6);
+        d.track(1.0, Vec3::new(0.0, 0.0, -100.0));
+        assert!((d.p - 0.5).abs() > 0.05 && !d.settled);
+        assert_eq!(d.height(3.0), 4.0);
+        assert_eq!(d.height(6.0), 2.0);
+        assert_eq!(d.height(9.0), 2.0);
+        // FUN_0050A558: on the roof (2 half heights up), 0.4 half lengths forward (−z).
+        let mut cam = ShotCamera::default();
+        cam.shot.mode = 4;
+        cam.update(0.0, &f.car, &OPEN, false, false);
+        assert!((cam.eye - (f.car.pos + Vec3::new(0.0, 1.0, -0.8))).length() < 1e-5);
+        assert!(cam.hides_car());
+        // Preset 1 (yaw 180°, pitch −20°): 1.6 half lengths ahead (the z row points back), 3.3 half heights up, turned to
+        // look back at the car and 20° down.
+        dir.place_preset(1, &mut draws(&[0]));
+        // FUN_0051E1C0 leaves a preset unzoomed with factor 1.
+        dir.shot.zoom = false;
+        let mut cam = ShotCamera::default();
+        cam.set(&dir.shot);
+        cam.update(0.0, &f.car, &OPEN, false, false);
+        let e = cam.eye - f.car.pos;
+        assert!((e - Vec3::new(0.0, 0.5 * f32::from_bits(0x40533333), 2.0 * f32::from_bits(0xBFCCCCCD))).length() < 1e-4, "{e:?}");
+        assert_eq!(cam.fov, 60.0);
+        assert!((cam.rows[2] - Vec3::new(0.0, 20f32.to_radians().sin(), -20f32.to_radians().cos())).length() < 1e-5, "{:?}", cam.rows);
+    }
+
+    #[test]
+    fn finish_shot_starts_before_the_recorded_finish() {
+        let mut f = frame(&OPEN, car(20.0));
+        let mut dir = Director::default();
+        dir.record_finish(Some(2.0), Some((Vec3::ZERO, 4.0)), &f.car);
+        assert!(dir.finish.is_none());
+        dir.record_finish(Some(40.0), Some((Vec3::new(0.0, 0.0, -30.0), 4.0)), &f.car);
+        assert_eq!(dir.finish.map(|x| x.time), Some(40.0));
+        // Under 2.0 s always; under 2.5 s once the shot's minimum has run.
+        dir.min = 2.0;
+        dir.time = 0.0;
+        f.clock = 37.9;
+        assert!(!dir.finish_due(&f));
+        f.clock = 37.6;
+        assert!(!dir.finish_due(&f));
+        dir.time = 2.0;
+        assert!(dir.finish_due(&f));
+        dir.time = 0.0;
+        f.clock = 38.1;
+        assert!(dir.finish_due(&f));
+        f.race_type = 0x15;
+        assert!(!dir.finish_due(&f));
+        f.race_type = 7;
+        // In the open the camera point is the checkpoint + 1 m; rand ≥ 0.25 holds a look-at there.
+        dir.finish_shot(&f, &mut draws(&[0x4000]));
+        assert_eq!(dir.shot.mode, 1);
+        assert_eq!(dir.camera.eye, Vec3::new(0.0, 1.0, -30.0));
+        // rand < 0.25: a dolly from there toward the finish + (2, 0.3 · Arrow, 2).
+        dir.finish_shot(&f, &mut draws(&[0]));
+        assert_eq!(dir.shot.mode, 2);
+        let d = dir.shot.dolly;
+        assert_eq!(d.start, Vec3::new(0.0, 1.0, -30.0));
+        let end = d.start + d.dir * d.len;
+        assert!((end - (f.car.pos + Vec3::new(2.0, 1.2, 2.0))).length() < 1e-3, "{end:?}");
+        // The finish shot is held while the camera is clear.
+        dir.finish_active = true;
+        dir.shots = 5;
+        let shots = dir.shots;
+        dir.timers(10.0, 1.0 / 60.0, true);
+        dir.direct(&f, &mut draws(&[]));
+        assert_eq!(dir.shots, shots);
+    }
+
+    #[test]
+    fn the_orbit_freezes_time_for_its_maximum() {
+        // The clearest sphere round the car: 47 m in the open, 27 m with a wall at 30 m.
+        let walled = Level { wall: 30.0 };
+        let f = frame(&walled, car(20.0));
+        let mut dir = Director { orbit: true, ..Default::default() };
+        assert!(dir.orbit_start(&f));
+        assert_eq!(dir.shot.orbit.radius, 27.0);
+        assert_eq!(dir.shot.mode, 7);
+        assert_eq!(dir.request, Some(true));
+        assert!(dir.orbiting && dir.holding);
+        // Speed π/2 · v; a 1/30 s step turns by 0.13 · speed / 30 / radius.
+        let o = dir.shot.orbit;
+        assert!((o.speed - std::f32::consts::FRAC_PI_2 * 20.0).abs() < 1e-3);
+        let mut o2 = o;
+        o2.step(ORBIT_STEP);
+        let a = (o2.point - o2.centre).z.atan2((o2.point - o2.centre).x).abs();
+        assert!((a - ORBIT_RATE * o.speed * ORBIT_STEP / 27.0).abs() < 1e-5);
+        // One orbit per replay.
+        let mut once = Director { orbit: true, orbits: 1, ..Default::default() };
+        assert!(!once.orbit_start(&f));
+        // Paused, each frame adds 1/30 s live (the car is moving) and 1/30 s more (FUN_0051ECA0): past 3 s on the 46th.
+        let f = Frame { paused: true, ..frame(&OPEN, car(20.0)) };
+        let mut dir = Director { orbit: true, ..Default::default() };
+        let mut rand = draws(&[]);
+        assert!(dir.orbit_start(&f));
+        dir.request = None;
+        let mut n = 0;
+        while dir.request.is_none() && n < 200 {
+            n += 1;
+            dir.update(&f, &mut rand);
+        }
+        assert_eq!(n, 46);
+        assert_eq!(dir.request, Some(false));
+        assert!(!dir.orbiting && !dir.holding);
+        assert_eq!(dir.cooldown, 3.0);
+        // After the orbit, a look-at from where the orbit stopped.
+        assert_eq!(dir.shot.mode, 1);
+        // The cooldown keeps the next orbit away (and this replay has had its one).
+        assert!(!dir.orbit_start(&frame(&OPEN, car(20.0))));
+    }
+
+    #[test]
+    fn shot_camera_fov_and_distance() {
+        assert_eq!(approach(20.0, 20.0), 20.0);
+        assert!((approach(20.0, 10.0) - (10.0 + 0.7 * 0.25)).abs() < 1e-6);
+        assert!((approach(7.5, 25.0) - (25.0 - 0.7)).abs() < 1e-5);
+        assert_eq!(zoom_fov(0.0, 1.0), 75.0);
+        assert_eq!(zoom_fov(400.0, 4.0), 6.0);
+        let d = 30.0f32;
+        let want = (d * 0.05 + 90.0 / (d * 0.2345 + 1.0) + (d / 12.0).sin() * 1.7 + (105.0 - d) * 0.3) / 1.5;
+        assert!((zoom_fov(d, 1.5) - want).abs() < 1e-5);
+        let r = look_rows(Vec3::new(0.0, 0.0, -1.0));
+        assert_eq!(r, [Vec3::X, Vec3::Y, Vec3::Z]);
+        assert_eq!(PRESETS[4].offset[0], 1.65);
+        assert!(PRESETS[5].car_frame && PRESETS[4].car_frame && !PRESETS[7].car_frame);
     }
 }

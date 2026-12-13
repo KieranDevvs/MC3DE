@@ -144,6 +144,44 @@ const PHYSICS_DT: f32 = 1.0 / 60.0;
 /// [DAT_00618E38, DAT_00618E34] = [1e−4, 1/25] (1/20 with two players, DAT_00619B14 +0x50 ≥ 2; read live at the front
 /// end over PINE: 0 / 0.04 / 1e−4) and quantised to 1/65535 s (the replay-recorded u16, DAT_00618E4D set), then the
 /// world step DAT_00618E20 = it × the time warp DAT_00618E50, clamped the same. Returns (real, world).
+/// The replay director's level queries (`replay::Scene`) on the port's physics world, the player's chassis skipped
+/// where the game skips the car (the game's object lists and type masks are not modelled: GU-122).
+struct ReplayLevel<'a> {
+    world: &'a World,
+    car: rapier3d::prelude::RigidBodyHandle,
+}
+
+impl replay::Scene for ReplayLevel<'_> {
+    fn sphere(&self, centre: Vec3, radius: f32, skip_car: bool) -> Option<(Vec3, f32)> {
+        let skip = if skip_car { self.car } else { rapier3d::prelude::RigidBodyHandle::invalid() };
+        self.world.sphere_hit(centre, radius, skip).then(|| self.world.sphere_contact(centre, radius, skip).unwrap_or((Vec3::Y, 0.0)))
+    }
+    fn sweep(&self, radius: f32, from: Vec3, to: Vec3) -> Option<f32> {
+        self.world.sweep_sphere(from, to - from, radius, self.car)
+    }
+    fn segment(&self, from: Vec3, to: Vec3) -> bool {
+        self.world.segment_hit(from, to, self.car)
+    }
+}
+
+/// The player car as the replay director reads it (`replay::CarView`).
+fn replay_car(w: &World, car: &Car) -> replay::CarView {
+    let m = car.pose(w);
+    let (lo, hi) = car.sim.as_ref().and_then(|s| s.tune.bound.as_ref()).map_or((Vec3::ZERO, Vec3::ZERO), |b| {
+        b.vertices.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))))
+    });
+    replay::CarView {
+        pos: m.w_axis.truncate(),
+        rows: [m.x_axis.truncate(), m.y_axis.truncate(), m.z_axis.truncate()],
+        speed: car.speed(w),
+        steer: car.sim.as_ref().map_or(0.0, |s| s.inputs.steer),
+        in_fluid: car.in_fluid,
+        lean: car.arcade.as_ref().is_some_and(|a| a.lean_state != 0),
+        bound_min: lo,
+        bound_max: hi,
+    }
+}
+
 fn game_step(frame: f32, warp: f32) -> (f32, f32) {
     const MIN: f32 = 1e-4;
     const MAX: f32 = 1.0 / 25.0;
@@ -1631,9 +1669,8 @@ struct Game {
     replay_race_end: bool,
     /// The (time warp, frame step) of this frame as recorded or replayed (App_UpdateWorld / FUN_00433440).
     replay_step: Option<(f32, f32)>,
-    /// The replay director's selector (player +0x44 → +0xFC). The game keeps it across replays (its orbit bit
-    /// toggles); the port's replay reloads the game, so each replay starts a new one.
-    replay_director: Option<replay::Director>,
+    /// The last checkpoint's `Arrow` value (race def; the replay's finish shot, FUN_0051DD38 +0x128).
+    finish_arrow: f32,
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
@@ -2095,7 +2132,7 @@ impl Game {
             replay_ended: false,
             replay_race_end: false,
             replay_step: None,
-            replay_director: None,
+            finish_arrow: 0.0,
             hud_color: [1.0; 4],
             car_paint: None,
             cutscene: None,
@@ -2460,6 +2497,7 @@ impl Game {
             }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
+        game.finish_arrow = race.as_ref().and_then(|r| r.checkpoint_arrow.last().copied()).unwrap_or(0.0);
         // FUN_003F7640: the target +0x13E4 = session +0x2C (byte +0x13EE clear).
         game.frenzy = game.race.as_ref().filter(|(p, _)| p.race_type == 18).map(|_| {
             let mut f = frenzy::Frenzy::new();
@@ -4900,6 +4938,9 @@ impl Game {
             }
             _ => Vec3::ZERO,
         };
+        if !self.replaying {
+            self.replay_record_finish();
+        }
         let Some(r) = self.replay.as_mut() else { return ReplayFrame::Continue };
         let desync = r.desync;
         let end = r.frame_end(position);
@@ -4927,35 +4968,63 @@ impl Game {
         self.replaying = true;
         self.replay_ended = false;
         self.race_reported = true;
-        // The director's reset FUN_0051BBF8 → FUN_0051E888 (one selector: player 0's; DAT_0061B1F0's setter is not
-        // found, so it stays clear).
-        let mut d = replay::Director::default();
-        let mut rand = sound::GameRand::shared();
-        d.reset(1, false, &mut || rand.next());
-        self.replay_director = Some(d);
+        // The director's reset (the race reset's FUN_005173C0 → FUN_005175F0 → FUN_0051BBF8 → FUN_0051E888; one
+        // selector: player 0's; DAT_0061B1F0's setter is not found, so it stays clear).
+        self.replay_director(false, |d, f, rand| d.reset(1, false, f, &mut || rand()));
         true
     }
 
-    /// Triangle in the replay (FUN_0051D780 / FUN_0051D7D8): selector +0x28 = 1.
+    /// Triangle in the replay (FUN_0051D780 / FUN_0051D7D8): selector +0x28 = 1 at the director's next frame.
     fn replay_director_triangle(&mut self) {
-        if let Some(d) = &mut self.replay_director {
-            d.triangle = true;
+        if let Some(r) = &mut self.replay {
+            r.director.pad_triangle = true;
         }
     }
 
-    /// The replay's director each frame (FUN_0051D608; `paused`: the world did not step): its timers and cut rules
-    /// on the shared `rand()`. The view stays the chase camera (GU-122), so the shot camera's distance is the chase
-    /// camera's.
-    fn replay_camera_update(&mut self, dt: f32, paused: bool) {
-        let (Some(d), Some(w), Some(car), Some(chase)) = (&mut self.replay_director, &self.world, &self.car, &self.chase) else { return };
-        let speed = car.speed(w);
-        let step = if paused { 0.0 } else { dt };
-        d.timers(step, step, replay::SHOT_TIME_SPEED < speed && 0.0 < step);
-        let to_car = (chase.render_position - w.physics.bodies[car.chassis].translation()).length_squared();
+    /// Runs `act` on the replay director with this frame's inputs (`replay::Frame`: the player car, the level's probes,
+    /// the road graph, the world step DAT_00618E20 (0 while paused), the race state, clock and type) and the shared
+    /// `rand()`.
+    fn replay_director(&mut self, paused: bool, act: impl FnOnce(&mut replay::Director, &replay::Frame, &mut dyn FnMut() -> u32)) {
+        let (Some(r), Some(w), Some(car)) = (self.replay.as_mut(), &self.world, &self.car) else { return };
+        let level = ReplayLevel { world: w, car: car.chassis };
+        let (race_state, clock, race_type) = self.race.as_ref().map_or((0, 0.0, 0), |(p, c)| (c.state as i32, c.time, p.race_type));
+        let f = replay::Frame { car: replay_car(w, car), scene: &level, graph: self.ai_graph.as_ref(), step: if paused { 0.0 } else { self.step }, paused, race_state, clock, race_type };
         let mut rand = sound::GameRand::shared();
-        if !paused && d.update(to_car, &mut || rand.next()) {
-            log::debug!("replay director: shot {} mode {} ({:.2} / {:.2} s)", d.shots, d.mode, d.min, d.max);
-        }
+        act(&mut r.director, &f, &mut || rand.next());
+    }
+
+    /// The replay's director each frame (FUN_0051BD30 → FUN_0051D5E8 live, the pause hook FUN_0051BD88 → FUN_0051D708
+    /// while `paused`): its shots, cuts, finish shot and orbit. Returns the orbit's pause (true) or resume (false).
+    fn replay_camera_update(&mut self, paused: bool) -> Option<bool> {
+        self.replay_director(paused, |d, f, rand| {
+            let shots = d.shots;
+            d.update(f, &mut || rand());
+            if d.shots != shots {
+                log::debug!("replay director: shot {} mode {} ({:.2} / {:.2} s)", d.shots, d.shot.mode, d.min, d.max);
+            }
+        });
+        self.replay.as_mut().and_then(|r| r.director.request.take())
+    }
+
+    /// FUN_0051D2F8 (the player camera's update outside the replay): the finish kept for the replay's finish shot.
+    fn replay_record_finish(&mut self) {
+        let gate = self.race.as_ref().and_then(|(p, _)| p.checkpoints.last().map(|c| (c.position, self.finish_arrow)));
+        let entry = self.race.as_ref().map(|(p, _)| race::RankEntry::of(p));
+        let time = entry.filter(|e| e.finished && !e.out && !e.timed_out).map(|e| e.finish_time);
+        let (Some(r), Some(w), Some(car)) = (self.replay.as_mut(), &self.world, &self.car) else { return };
+        r.director.record_finish(time, gate, &replay_car(w, car));
+    }
+
+    /// The replay's view: the director's shot camera, which its update cuts to (FUN_00509AB0 → FUN_0031F088) unless
+    /// the intro or a cutscene holds the view (FUN_005099E8).
+    fn replay_view(&self) -> Option<&replay::ShotCamera> {
+        self.replaying.then_some(())?;
+        self.replay.as_ref().map(|r| &r.director.camera)
+    }
+
+    /// The car's body is hidden: the POV camera, or the replay's car-mounted shot (car model +0x13C = 0).
+    fn car_body_hidden(&self) -> bool {
+        (self.use_chase && self.chase.as_ref().is_some_and(|c| c.pov.is_some())) || self.replay_view().is_some_and(|c| c.hides_car())
     }
 
     fn tick(&mut self, controls: Controls, dt: f32) {
@@ -5057,6 +5126,7 @@ impl Game {
             self.headlights_held = hibeam;
             l.update_cop(self.clock, dt);
         }
+        let body_hidden = self.car_body_hidden();
         if let (Some(fx), Some(world), Some(car)) = (&mut self.exhaust, &self.world, &self.car) {
             let firing = car.nitro.as_ref().is_some_and(|n| n.active);
             fx.firing = firing;
@@ -5070,8 +5140,7 @@ impl Game {
                 fx.flame_chance = d.backfire_chance;
             }
             // FUN_002ED6C8 skips the whole effect (FUN_002ED808) while the car's body is hidden in the POV view.
-            let pov = self.use_chase && self.chase.as_ref().is_some_and(|ch| ch.pov.is_some());
-            if !pov {
+            if !body_hidden {
                 fx.update(car.pose(world), v, dt, &mut self.debris_rand);
             }
             if let Some(e) = &mut fx.engine_smoke {
@@ -7602,7 +7671,7 @@ impl Game {
             }
         }
         if let Some(model) = self.car_model {
-            let pov = self.use_chase && self.chase.as_ref().is_some_and(|c| c.pov.is_some());
+            let pov = self.car_body_hidden();
             renderer.set_visible(model, !pov);
             renderer.set_cloak(model, self.car.as_ref().is_some_and(|c| c.cloaked));
         }
@@ -7791,6 +7860,15 @@ impl Game {
 
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
+        // The replay's shot camera (a root camera: near 0.5, far 600), which its update cuts to unless the intro or a
+        // cutscene holds the view (FUN_005099E8); it looks along its −z row.
+        if self.pre_race_view.is_none()
+            && self.cutscene.as_ref().is_none_or(|c| c.view.is_none())
+            && let Some(c) = self.replay_view()
+        {
+            let proj = camera::perspective_rh(c.fov.to_radians(), aspect, replay::SHOT_NEAR, replay::SHOT_FAR);
+            return (proj, camera::look_to_rh(c.eye, -c.rows[2], c.rows[1]), c.eye);
+        }
         // The blend back from the pre-race camera (manager transition, mode 3, BlendGoal 1): both views track the car.
         if let (Some((p, f, left)), Some(chase)) = (self.pre_race_blend, &self.chase) {
             let car = match (&self.world, &self.car) {
@@ -7956,21 +8034,23 @@ fn replay_check(args: &Args, frames: u32) -> Result<ReplayCheck> {
             recorded.push(marks(&game));
         }
     }
-    let mut rec = game.replay.take().expect("recorder");
+    let rec = game.replay.take().expect("recorder");
     let bytes = rec.coder.stream.len();
     a.replay_seed = Some(rec.seeds);
     drop(game);
     let mut game = Game::load(&a)?;
-    if !rec.start_playback() {
+    // As the app's state 3: the playback started and the director reset, then run each frame (its orbit's pause of
+    // the world is not taken here; the director's `rand()` draws must not disturb the re-simulation).
+    if !game.replay_loaded(rec) {
         anyhow::bail!("the stream has no RPY1 magic");
     }
-    game.replay = Some(rec);
-    game.replaying = true;
     let mut drift = Vec::new();
+    let shots;
     let mut exhausted = false;
     let mut n = 0;
     for i in 0..frames {
         let end = game.run_frame(Controls::default(), 1.0 / 60.0);
+        game.replay_camera_update(false);
         if let Some(was) = trace.get(i as usize) {
             let now = snapshot(&game);
             if *was != now {
@@ -7998,6 +8078,8 @@ fn replay_check(args: &Args, frames: u32) -> Result<ReplayCheck> {
         }
     }
     let r = game.replay.as_ref().expect("recorder");
+    shots = r.director.shots;
+    println!("replay director: {shots} shots, {} orbits, last mode {}", r.director.orbits, r.director.shot.mode);
     Ok(ReplayCheck { frames: frames as usize, checks: (frames / 30) as usize, bytes, desync: r.desync_at, exhausted, drift })
 }
 
@@ -11071,12 +11153,16 @@ impl App {
         }
         self.input.set_motors([0, 0]);
         if self.replay_paused || self.game.replay_ended {
-            self.game.replay_camera_update(dt, true);
+            if let Some(pause) = self.game.replay_camera_update(true) {
+                self.replay_orbit(pause);
+            }
             return;
         }
         let sensitivity = self.last_controls.sensitivity;
         let end = self.game.run_frame(Controls { sensitivity, ..Default::default() }, dt);
-        self.game.replay_camera_update(dt, false);
+        if let Some(pause) = self.game.replay_camera_update(false) {
+            self.replay_orbit(pause);
+        }
         let ended = match end {
             ReplayFrame::Exhausted => {
                 log::info!("replay: the stream ended");
@@ -11090,6 +11176,13 @@ impl App {
         } else if self.replay_advance {
             self.replay_paused = true;
         }
+    }
+
+    /// The director's orbit pausing the replay (FUN_0051E4D8 → FUN_001BF128) or resuming it (FUN_0051E4F8 →
+    /// FUN_001BF170(0, 0)).
+    fn replay_orbit(&mut self, pause: bool) {
+        self.replay_paused = pause;
+        self.replay_advance = false;
     }
 
     /// FUN_001BAEC8: R+0x38 set, the `EndReplay` menu opened (FUN_003465D0), request 0xF (`EndReplay` → request 1,

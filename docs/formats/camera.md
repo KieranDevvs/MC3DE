@@ -497,7 +497,9 @@ FUN_0051B938 (0x100 bytes, vtable 0x634C30, set up by FUN_0051BA88): +0xB8 a fre
 selector (FUN_0051D070), +0x9C / +0xA0 = 30 / 50. Each frame (FUN_00516730 → FUN_0051BD30) state 3 advances the shots
 (FUN_0051D5E8), else it samples the car every +0x14 s (FUN_0051D2F8). FUN_0051BBF8 resets it (fields zeroed, +0x50 =
 +0x5C = −9999, +0x14 = 2, +0x28 = 1, +0xB4 = *DAT_00618B68, +0xB8 FOV 60, the three cameras activated, +0x48 / +0x49
-= 1, FUN_0051E888 re-picks the selector's mode with p = 0.25 on DAT_006D5558). What its shots drive is K-05.
+= 1, FUN_0051E888 re-picks the selector's mode with p = 0.25 on DAT_006D5558). The shots drive only the selector's
+shot camera (+0xFC +0x30), whose update cuts the camera manager to it (FUN_0031F088, no blend); the +0xB8 / +0xF8 /
++0xF4 cameras are not used by the replay. The player camera reset FUN_005173C0 cuts back (replay.md §4, K-05).
 
 ## Camera switching and transitions (K-01)
 
