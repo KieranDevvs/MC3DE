@@ -596,7 +596,13 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   body state +0x260 of 0 / 2, on the graph (+0x38 ≠ −1); the two cars' bounds are tested as a pair (FUN_004DC6F0 /
   FUN_004DD178 into 0x6B7C20); when they touch, the car whose vt+0x90 value is smaller (or the obstacle) is made
   physical (FUN_00229C78), the pair is given to the physics world (DAT_0070E518 +0x30 vt+0x1C) and the braking is
-  skipped. FUN_00214900 does the same for objects of type 6 around another object (FUN_00213CE0, 10 m grid query).
+  skipped. Decompiled (2026-12-13), FUN_002297B8(car, obstacle): obstacle vt+0x20 must be 2; its car o =
+  vt+0x1C − 0x30; a physical o (+0x148) whose vehicle state +0x260 is neither 0 nor 2 → 0; o off the graph (+0x38 =
+  −1) → 0; the pair object 0x6B7C20 is set from (car + 0x30, o's vt+0x1C) by FUN_004DC6F0 and FUN_004DD178(pair, 1)
+  must report contact, else 0; when o is not physical the car whose +0x30 vt+0x90 is smaller is activated
+  (FUN_00229C78; the braking car first clears its +0x15B), a failed activation → 0; then FUN_004DC840(pair, o's
+  vehicle +0x148, o + 0x30) and the physics world's vt+0x1C (DAT_0070E518 +0x30) takes the pair; → 1 (the caller then
+  skips the braking). FUN_00214900 does the same for objects of type 6 around another object (FUN_00213CE0, 10 m grid query).
 - **Set-up FUN_00217BC8(vehicle, car):** +0x90 = the car; FUN_002293F8(car, 0); the rigid body at +0xA0
   (FUN_00578AA0) with mass and inertia from the car model's physics interface (+0x34 → +4: vt+0x24 / +0x28 / +0x2C
   / +0x30, FUN_00579208); its pose from the car (FUN_00217A88 → FUN_0057C108); +0x260 the vehicle state object
