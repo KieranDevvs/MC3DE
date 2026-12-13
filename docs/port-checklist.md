@@ -935,7 +935,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       player's car +0x15C bit 1 is the wreck (resolved 2026-12-13: FUN_002DD890(car, 2) is called only by the damage
       response FUN_002D49D8, so the hookman ignores a wrecked player, not one in the start-line or finish mode); FUN_002DF9A0 on the flashing / lost player's car is ported (2026-12-13: the car's ability locks recomputed
       with the loaded race's type, `HookmanAi::relock`); the
-      lost player's car resets (FUN_002DA428, FUN_002ED800, FUN_002DC110, FUN_00272690, FUN_00281578), the lost
+      lost player's car resets FUN_002ED800 (it only clears the nitro particle emitter's +0x92, particles.md: R-18),
+      FUN_002DC110 (the owner's +0x10 vt+0x0C, not traced) and the HUD's FUN_00272690 (the nitro refill FUN_002DA428
+      and FUN_00281578, the map waypoint −1 and the start block cleared then named "" in the session's city, ported
+      2026-12-13), the lost
       hookman car's own reset FUN_003FE500 (its vehicle record's (FUN_003FC520: racer +0x24, FUN_002C2DC8) embedded +0x1C vt+0xC, the owner re-apply FUN_002C2FF0: the tunes re-blended by carcfg +0xDD, the car's parts reset; resolved 2026-12-08, not ported) and the audio events 0x17..0x1E / 0x34 are not ported; behaviour 1
       takes the follow race's own shortcuts. Checked live 2026-12-08 (the ctest profile through `--input-script`:
       Continue, the garage left, CareerStart's race won with `win`, the results and rewards, then Look For Other
