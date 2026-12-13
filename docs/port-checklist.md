@@ -1072,8 +1072,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00467138 finds the current polygon's portal edge nearest (FUN_0023A648, below DAT_006675D0) the escape
         whose polygon across has a kind FUN_00467328 accepts, then FUN_004601E8(ped, escape, kind, a, b) may take over the
         dive. The sound: audio event 0x24 (FUN_001A4660 → FUN_001A4C18 → FUN_001BA158 on the event manager's +0x10):
-        when player 0's car speed (+0xB0) lies between DAT_00614504 and DAT_00614508 mph (× 0.44704), a speech line
-        from the table at +0x38 (+4 above DAT_0061450C mph, +0x20 for a female pedestrian) through FUN_001BABF8 (not
+        when player 0's car speed (+0xB0) lies between DAT_00614504 = 10 and DAT_00614508 = 125 mph (× 0.44704), a speech line
+        from the table at +0x38 (+4 above DAT_0061450C = 85 mph, +0x20 for a female pedestrian) through FUN_001BABF8 (not
         while +8 / +9 / +0x100, and only once the cooldown +0xF8 has passed 2.0; then reset). Next: FUN_00467328,
         FUN_004601E8, FUN_0023A648, the speech table's content and DAT_006675D0. (Resolved, exact:) the ground ray FUN_0045F0A0 needs
         +0x18D, which is 0 in every stored instance of the four packs and never written for a pedestrian (its one
