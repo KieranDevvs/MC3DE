@@ -1829,7 +1829,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       2026-12-13, city.md; the records are the districts, e.g. Tokyo's `asakusa` … `wharf`); open:
       the roles of the 21 texture references +0x1D4..+0x224 (2026-12-13: resolved for 1..21 in city.md, the city's
       shared textures (detail grains, the `hdr_object` colour strip, shared bases) and `none`; open: entry 0, a
-      skyline-over-glow image no binding references, whose run-time reader is not found), and +0x22C / +0x230 /
+      skyline-over-glow image no binding references, whose run-time reader is not found: no `lw …, 0x1D4` in the exe
+      outside City_Fixup / the destructor has the city root as its base, 2026-12-13, so a reader would index the
+      array or copy the pointer), and +0x22C / +0x230 /
       +0x234, for which no reader was found (the manager's own vtable methods scanned too; identical in all 36
       variants, +0x234 a zero byte and packer padding))
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
