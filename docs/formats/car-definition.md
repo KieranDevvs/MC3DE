@@ -303,7 +303,14 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   0x1BBE38 / 0x2933EC / 0x293658 the HUD and map icons' bike / car kinds, 0x2E3C08 the carcfg wheel set-up (only cars
   get FUN_002DFCD8's hull lowering), the rest front end, audio and AI), and so is every inline two-wheel test in
   0x250000..0x320000 (a car +0x18 or M+0x3814 load compared with 2): 0x2DCB38 (FUN_002DC910: points the first ragdoll's
-  +0xFC direction), 0x2DDE20 (the start line, ported), 0x2F0310 (FUN_002EFD98: effects). None balances a bike.
+  +0xFC direction), 0x2DDE20 (the start line, ported), 0x2F0310 (FUN_002EFD98: effects). None balances a bike. Also ruled out (2026-12-13): the bound hull (the
+  Ducati's 11 vertices span x ±0.284 with its two lowest at x ≈ 0, y 0.300, on the centreline, so it cannot prop
+  the bike; the 350Z-sized `Size` box, 2.05 m wide, feeds only the inertia ratio), the wheels (tyre centres at x = 0,
+  y 0.30, z −0.73 / +0.67), the inertia (`InertiaBox` 2.61 × 2.75 × 4.42, an ordinary box; no zero store to the
+  body's inverse-inertia diagonal +0x14..+0x1C in the vehicle setup ranges 0x2C0000..0x2E8000, 0x416000..0x418000,
+  0x50A000..0x50E000, 0x578000..0x57D000), and the owner update FUN_002C35F8's three bike tests (the fall, the
+  arcade steering-limit write skipped for bikes, its +0x64 flag). The engine refuses a two-tyre scene (`Car::new`).
+  Next lead: observe a bike's roll live (PCSX2, a bike race) to tell whether the body rolls at all.
 - Pack root objects (tags): +0x30 vehCamShake (0x7A1CA8), +0x34 / +0x38 the stock / max car-sim tunes (0x7A1BB8),
   +0x3C / +0x40 the stock / max arcade tunes (0x7A1AF0), +0x44 the driver tune (0x7A1C78), +0x48 (0x7A2590); bikes
   also have +0x4C (0x7A1CD8), all zero in the file (runtime state).
