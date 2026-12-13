@@ -941,7 +941,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       is ported 2026-12-13, as are FUN_002DC110, the damage object's reset owner +0x10 vt+0x0C = FUN_002D2A68
       (damage 0, every zone like new), the nitro refill FUN_002DA428
       and FUN_00281578, the map waypoint −1 and the start block cleared then named "" in the session's city), the lost
-      hookman car's own reset FUN_003FE500 (its vehicle record's (FUN_003FC520: racer +0x24, FUN_002C2DC8) embedded +0x1C vt+0xC, the owner re-apply FUN_002C2FF0: the tunes re-blended by carcfg +0xDD, the car's parts reset; resolved 2026-12-08, not ported) and the audio events 0x17..0x1E / 0x34 are not ported; behaviour 1
+      hookman car's own reset FUN_003FE500 (its vehicle record's (FUN_003FC520: racer +0x24, FUN_002C2DC8) embedded +0x1C vt+0xC, the owner re-apply FUN_002C2FF0: the tunes re-blended by carcfg +0xDD, the car's parts reset; resolved 2026-12-08, not ported) and the audio event 0x34 is not ported (traced 2026-12-13: FUN_001A4660 sends 0x17..0x1E to the music
+      situations FUN_001A4AD8, whose table 0x6382B0 gives all eight the shared no-op 0x1A4C0C, and the speech switch
+      FUN_001A4C18 has no case for them, so on the disc they do nothing; 0x34 (city, hookman) is FUN_001BA4D0: the
+      speech manager's 12-byte list +0x10 (count +0x0C) of {city, hookman, pool} picks the hookman's pool, played by
+      FUN_001BABF8(1.0, 0.5) after the mix event FUN_00206880(7) unless the speech volume (DAT_00619318 +0x14 → +0x0C)
+      is 0; the list's loader is not traced); behaviour 1
       takes the follow race's own shortcuts. Checked live 2026-12-08 (the ctest profile through `--input-script`:
       Continue, the garage left, CareerStart's race won with `win`, the results and rewards, then Look For Other
       Races: `Tnavsys` and the San Diego cruise): three hookman cars load (two put-aside, one open race) with their
