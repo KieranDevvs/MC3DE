@@ -146,7 +146,7 @@ Transformed, u8 Loop, u8 Lateral, type 0x7A0350 }, and FUN_00462C30 takes the fi
 0). The 23 slots follow the `.cal` rows in order (their flag bytes match the Transformed / Loop / Lateral columns
 row for row, e.g. `idle` and the five standing clips have Transformed 0, the two lateral spins Lateral 1), with
 indices 0..14 for rows 0..14 and then 16, 17, 15, 20, 21, 18, 19, 22, so index 0 is `walk` and index 4 `idle`: a
-spawned pedestrian stands idle 41 % of the time and otherwise walks. Kind 0 male (+0xC0 = 0) idlers also call
+spawned pedestrian stands idle 41 % of the time and otherwise walks. An instance with +0xC0 = 0 that starts idle also calls
 FUN_004638A0(+0xE0, 0); a +0xC0 = 1 instance sets (+0xD0) +0x44 |= 0x80.
 
 4. **Restart** (FUN_00469A30): once the polygon walk has ended and the candidate window has caught up, the
