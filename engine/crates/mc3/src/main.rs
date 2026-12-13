@@ -10625,9 +10625,14 @@ impl Loading {
         });
         let (tx, rx) = std::sync::mpsc::channel();
         let a = args.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(Game::load_keeping(&a, kept));
-        });
+        // The load's by-value `Game` hops need more than a spawned thread's default 2 MiB as fields grow (build.rs).
+        std::thread::Builder::new()
+            .name("game load".into())
+            .stack_size(GAME_STACK)
+            .spawn(move || {
+                let _ = tx.send(Game::load_keeping(&a, kept));
+            })
+            .expect("spawn the game load thread");
         Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now(), restart: false, legal, ty, clip, fade: Default::default(), pass_acc: 0.0 }
     }
 }
@@ -16451,6 +16456,9 @@ fn prepare_args(mut args: Args) -> Args {
     }
     args
 }
+
+/// The stack of a thread that loads or runs the game: the size build.rs reserves for the main thread.
+const GAME_STACK: usize = 32 * 1024 * 1024;
 
 fn main() -> Result<()> {
     BOOT.get_or_init(Instant::now);
