@@ -2001,7 +2001,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       registered field and offset (car-definition.md); note `CustomWindowFontFront/Rear` share one byte
 
 ### UI and text
-- [ ] F-90 Front-end packs (`flash/*.pck`: `bg_*`, `garage`, `legal_*`, `toplevel`, `transition`, rewards,
+- [x] F-90 Front-end packs (`flash/*.pck`: `bg_*`, `garage`, `legal_*`, `toplevel`, `transition`, rewards,
       per-car `ds_/ms_/ps_/vs_` cards) — format identified (Flash/SWF-like?) and rendered
       (finding: each pack is a serialised object-graph image (same layout as other `.pck`, stage 640x480 in the root)
       of a converted Flash movie (`bg_main.swf`, `pause.swf`, … named in the executable) with ActionScript names and
@@ -2024,7 +2024,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       player, `mc3::flash`: the timeline step, the VM and the draw of shapes, text, buttons and edit text as triangle
       batches for the 2D layer, `UiLayer::draw_triangles`; the top-level helpers Math / Array / Color / Sound
       traced and provided, FUN_0020DA88; Sound's start / stop drive the game's single front-end voice, ported).
-      Open: the engine-side `_global` values, and the front end itself (U-01))
+      Closed 2026-12-13: the format is identified, decoded and rendered in both the tooling and the engine; the
+      engine-side `_global` values each screen reads and writes are the front end's work, moved to U-01)
 - [x] F-91 `.ui` (1,116) screen definitions (2026-12-07, frontend.md "`.ui` files"): all are `type: a` layout tunes
       (root `ui`, 169 key names), read by the menu container `raceMenuBase` from `tune/ui[/ingame]/<lang>/<name>.ui`
       with an English fallback (FUN_0041E240); the front end ships English layouts only, the in-race folders six
@@ -3031,7 +3032,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 - [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation (partial,
       2026-12-06: the Flash packs play and draw in the engine, mc3::flash; the menu framework's classes are mapped,
-      docs/formats/frontend.md, FUN_00341DA8; the menus themselves are not ported)
+      docs/formats/frontend.md, FUN_00341DA8; the menus themselves are not ported; from F-90: the game-side `_global`
+      values each screen reads and writes, 1,003 members over the 767 packs, flash.md)
 - [x] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (closed 2026-12-07: the legal screens are Flash packs `flash/legal_<lang>[_x].pck` (FUN_001AB138,
       `legal_%s`), so they wait for the Flash UI runtime U-01 / X-15; `--intro` plays
       ROCKSTAR, SDLOGO, MC3INTRO in the boot order; 2026-12-06: the engine's Flash player draws them, `mc3 <scene>
