@@ -932,9 +932,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       `exhaust_h` / `exhaust_m` on `exhaust_bone` (side-exhaust table +0x2F54 index 0). The export falls back to the
       bone chain when a file's name holds no table node (`CarDefinition.MeshLodBones`, which also gives the LOD
       level); after a re-export of the 94 cars no file is left without an owner (257 before).
-- [ ] GU-109 The pop-up headlights' pose (F-18; opened 2026-12-13): FUN_002F94C8 hands each +0x2DD4 bone to the
-      car's animator (FUN_00308230(car +0x74, …, 0xC, node)); the export draws the meshes at the rest pose. Open:
-      what that animator does with kind 0xC (when the lights rise, and the angle) and porting it.
+- [x] GU-109 The pop-up headlights' pose (F-18; opened and closed 2026-12-13): FUN_00308230 is no animator. It binds
+      a node to the record of a given kind in the model's camera volumes (model +0x3888), and the car draw hides the
+      node while the camera is inside that volume (R-27). Nothing moves the headlight bones, so the rest pose the
+      export draws is the game's (closed doors, checked on the Charger 69).
 - [x] GU-108 A car part file's LOD level from its node name (F-18; opened and closed 2026-12-13): the level is
       that of the LOD descriptor listing the file's mesh (`CarDefinition.MeshLodBones`: descriptors 0 / 1 / 2 of
       `FindLodDescriptors`); the name rule (`_mlod_` / `_llod_`) stays only for a file no descriptor lists. The
@@ -2442,6 +2443,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       rectangles, as FUN_002BC8A0's two passes. Monospace mode (cell = widest w + b, glyphs centred) and the
       blank/backspace rules ported. Open: vector shapes / Flash front end (X-15))
 - [x] R-25 Video playback surface (F-110): `UiLayer::add_dynamic_texture` / `update_texture`; frames drawn 4:3 on black
+- [ ] R-27 Car parts hidden while the camera is inside them (opened 2026-12-13, customisation.md "Camera volumes"):
+      the model's +0x3888 list of convex volumes (94 cars) and FUN_002F94C8's bindings (front bumper 14, rear bumper
+      15, side skirt 16, hood 17, taillights 13, pop-up headlights 12, each to the selected node); the car update
+      FUN_002FC880 tests view 0's camera position in car space against each (FUN_00308030), and the draw
+      FUN_002FD818 (0x2FE5A0..) hides a bound node whose volume holds the camera. Open: the export of the volumes,
+      who binds kinds 18..21 (in 79 cars) and 0, and the engine side.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
       submission; open: a run on a mid-range GPU and the memory budget)

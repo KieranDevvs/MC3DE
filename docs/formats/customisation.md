@@ -299,6 +299,16 @@ string names a part, so the choice is by index, not by name.
   set in the selected set by FUN_002F94C8, which also hands each to the car's animator (FUN_00308230 kind 0xC): the
   export draws their meshes untagged at the rest pose (GU-109; before, they were dropped as unmatched). Checked: the
   Bel Air's `_7` (blower scoop through the hood) and the Charger 69 (closed headlight doors).
+- **Camera volumes (traced 2026-12-13, R-27).** Model +0x3888 points at { +4 count, +8 records }; a record (0x10
+  bytes, FUN_00307E80 makes the car's per-record state at render object +0x74, 8 bytes each: +0 flags, +4 the bound node,
+  −1 none) has +4 a plane count, +8 the planes (32 bytes apart: normal xyz, d) and +0xC a kind. FUN_002F94C8 binds the
+  selected node of six slots by kind (FUN_00308230): front bumper 14, rear bumper 15, side skirt 16, hood 17,
+  taillights 13, the pop-up headlight bones 12. Each car update (FUN_002FC880 0x2FD22C) moves view 0's camera
+  position (camera record +0x1F4, FUN_0039D678) into car space and FUN_00308030 sets flag byte 0 when it is outside
+  any plane (n · p − d < 0, FUN_00308358). The draw (FUN_002FD818 0x2FE5A0..0x2FE65C) clears, for this draw only, the
+  bit of every bound node whose flag is clear (in the selected set +0x24 if it is there, else +0x1C) and restores it
+  after. Kinds in the 94 cars: 18 / 19 / 20 / 21 in 79, 17 in 72, 14 in 55, 15 in 53, 13 in 41, 0 in 39, 16 in 32,
+  12 in 17.
 - **Mudflaps and louvers** are not slots of their own: their meshes sit under the one-shot kits and front grills
   (tagged `OneShotKitIdx` / `FrontGrillIdx`); `MudFlaps` / `Louvers` in the exe are garage menu names.
 - **Files without a table node in their name (GU-110, 2026-12-13).** Each mesh sits in a LOD descriptor on a bone
