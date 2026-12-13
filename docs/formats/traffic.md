@@ -644,7 +644,7 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   car (type 6) whose damage byte is negative (an Agro'd car) the "knock parts" flag. A static car returns unless
   struck by Agro, which first makes it physical (FUN_0021DC08: level state 2 → FUN_00229C78). Upside down (up.y < 0)
   FUN_00228730. j = |the pair's summed impulse| (FUN_004A3B30): past 10000 N·s 25 body chunks (FUN_001BF9F8, particles.md "Body chunks"; ported) and the
-  glass effect DAT_00615838 in the body colour (pool +0x1FC + 0xC · +0x178, or +0x310 with +0x304 set) at the
+  body-bit emitter DAT_00615838 (`tune/vehicle/ambientBodyChunk`, texture `fx_ambient_body_chunk`) in the body colour (pool +0x1FC + 0xC · +0x178, or +0x310 with +0x304 set) at the
   contact. Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
   attached part comes off, FUN_00228B90, and a knocked car with its parts on loses them all, FUN_00228E00) the
   impact voice (FUN_00216AD8: one of six 3-D slots DAT_006157C0 bound to the car, FUN_00214F48 → the pool's
@@ -655,12 +655,14 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   (Its first test, byte < 0x10 and > 0x7E, can never pass.) The strike flag needs +0x157 not negative, so a car is
   struck once (it is left at 0x90). Only the constructor and the manager reset (FUN_00219D38 → FUN_00223810 →
   FUN_002235C0) clear +0x155 / +0x156, not a car start. In the physical tick:
-  - FUN_00229018 (+0x156 ≠ 0) emits from each smoke point of the pool (+0x2FC, 0x60 each, count +0x324) into the
-    emitter DAT_00615834, clamp(int(point +0 · +4 · DAT_00615858 · DAT_0061585C · +0x156 / 255), 1, 50) particles,
+  - FUN_00229018 (+0x156 ≠ 0) emits from each window-glass point of the pool (+0x2FC, 0x60 each, count +0x324) into
+    the glass emitter DAT_00615834 (`tune/vehicle/ambientWindowGlass`, texture `fx_ambient_glass`), clamp(int(point +0 · +4 · DAT_00615858 · DAT_0061585C · +0x156 / 255), 1, 50) particles,
     then lowers +0x156 by 25;
   - FUN_00228758 (+0x155 ≠ 0) throws int(+0x155 / 255 · 12.5) body chunks (particles.md "Body chunks") and as many
-    fragments (FUN_001D4ED0), then lowers +0x155 by 7.
-  Ported: the bytes, the decay, the chunk burst and the sparks (particles.md "Sparks"); not the smoke emitter. Then
+    sparks (FUN_001D4ED0), then lowers +0x155 by 7.
+  Ported: the bytes, the decay, the chunk burst and the sparks (particles.md "Sparks"); not the glass emitter. The traffic emitters (built at 0x22D2F4..0x22D3B4, FUN_001D9980 with 256 particles):
+  DAT_00615830 `ambientTireSmoke`, DAT_00615834 `ambientWindowGlass` / `fx_ambient_glass`, DAT_00615838
+  `ambientBodyChunk` / `fx_ambient_body_chunk`. Then
   FUN_001D4628 (−100000, the pair, …). A car at +0x157 ≥ 0x7F no longer drives (FUN_0022E8F0) nor rejoins the graph
   (FUN_0022A278); one rejoining with any damage does so at speed 0 (FUN_0022A338).
 - **Lamps.** The physical tick keeps a lane change's indicator bit (+0x158 2 / 3 → +0x152 bit 1 / 2), toggles bit 0

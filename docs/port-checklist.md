@@ -916,8 +916,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         triangles in a compound (`traffic_body::geometry`; Rapier collides no moving trimesh with the city's; the
         open-shell rule from GU-82).
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
-      (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
-      and the strike burst's fragments (FUN_001D4ED0) → R-18.
+      (FUN_00228B90, FUN_00228E00) → R-20; the body bits (DAT_00615838, `ambientBodyChunk`), the window glass (FUN_00229018 →
+      DAT_00615834, `ambientWindowGlass`) and the strike burst's sparks (FUN_001D4ED0, ported) → R-18.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
@@ -2456,8 +2456,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_002ED0B8) and the wheel surface particles' vt+0x18 FUN_001F5E10 (owner +0x40); the lost follower's
       FUN_003E7B08 calls FUN_002ED800 on the player's car's particle object (car +8 → +0x214), which clears the nitro
       emitter's +0x92 (set by FUN_002ED7D0), to port with the nitro flames; from GU-80: a traffic car's
-      contact glass DAT_00615838 in its body colour, its damage smoke FUN_00229018 → emitter DAT_00615834 and the strike
-      burst's fragments FUN_001D4ED0, traffic.md "Contact callback") (started: the body chunks thrown by traffic hits are ported, particles.md "Body chunks", `chunks.rs`; the car exhaust effect is traced, particles.md
+      contact body bits DAT_00615838 (`ambientBodyChunk`) in its body colour, its window glass FUN_00229018 → emitter
+      DAT_00615834 (`ambientWindowGlass`) and the strike burst's sparks FUN_001D4ED0 (ported, `mc3::sparks`), traffic.md "Contact callback") (started: the body chunks thrown by traffic hits are ported, particles.md "Body chunks", `chunks.rs`; the car exhaust effect is traced, particles.md
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
       exported from the bone tags, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) are
       ported and drawn on the city's shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at the
