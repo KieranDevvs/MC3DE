@@ -2013,7 +2013,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians. The bodies are decoded (`PedModel`: the riders' skinned
       MSCAL 8 packets in 0x116 containers, 12 meshes per city = 4 bodies × 3 LODs). Bodies named by pointer (mped01, mped02, fped01, fped02 × 3 LODs, `ReadBodies`). Textures read (8 per body, `ReadTextures`). The 16 looks per body are material sets (face `a` × clothing `b`, `PedBody.Looks`; look → set
       GU-116), the skeleton is read (`PedBody.Bones`, 22 bones), and `mc3de peds` (also in setup) exports every body ×
-      LOD as skinned glTF in look 0 (out/engine/peds/<city>_<body>_lodN.glb). Open: the pack's other sub-objects, and drawing them (the engine's skinned path exists, F-19; spawning and walking them is X-11))
+      LOD as skinned glTF in look 0 (out/engine/peds/<city>_<body>_lodN.glb). The pack root is the walk mesh (2026-12-13, `PedWalkMesh`, peds.md "Walk mesh":
+      vertices, 3..8-sided polygons with kind / cap, portal edges naming the polygon across), and the spawner's
+      point pick on it is traced (FUN_00469750 → FUN_00469CB0 / FUN_005A0710 / FUN_00469D60). Open: the spawner's
+      +0x04 object (its zones, FUN_00500BF0, and candidate list) and who builds the spawner, the pack's other sub-objects, and
+      drawing them (the engine's skinned path exists, F-19; walking them is X-11))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).

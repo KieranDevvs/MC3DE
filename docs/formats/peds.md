@@ -84,6 +84,36 @@ FUN_0058ED60), which gives the LOD group vtable 0x626C60 (FUN_002A6760: relocate
 min(LOD >> 2, count − 1)), uploads the skinning matrices (FUN_0058EBC0) and draws set **min(look, count − 1)**
 through FUN_002A7EF8: look k draws material set k (GU-116, closed).
 
+## Walk mesh (the pack root, 2026-12-13)
+
+The root's first 0x24 bytes are the pedestrians' walk mesh (`PedWalkMesh`; fixed with the pack by FUN_005A08B0):
+
+| Field | Meaning |
+|---|---|
+| +0x00 → / u16 +0x04 | vertices, vec3 (12 bytes) |
+| +0x08 → / u16 +0x0C | polygons, 0x28 bytes |
+| +0x10 → / u16 +0x14 | portal edges, 6 bytes { u16 a, u16 b, u16 polygon across } |
+| +0x1C → / u16 +0x20 | per polygon 3 bytes { count, cap, third }, one per polygon |
+
+A polygon holds u16 vertex indices at +0x00 (up to 8; count u8 +0x20), u16 portal-edge indices at +0x10 (count u8
++0x21), the kind u8 +0x22, an enabled byte +0x23 (1 everywhere) and an f32 +0x24 (not identified; it is not the
+area and the spawner does not read it). Each shared edge is stored twice, and the edge a polygon lists names the
+polygon across it. Counts (vertices / polygons / edges): San Diego 2293 / 1178 / 2166, Atlanta 931 / 491 / 872,
+Detroit 2671 / 1436 / 2840, Tokyo 2015 / 1084 / 2064. Polygons have 3 to 8 vertices, lie on the sidewalks
+(y −7 .. 14), and kinds 0 and 2 dominate (San Diego 832 / 272, with 5 of kind 3 and 69 of kind 4; Tokyo only 0 and
+2). In the 3-byte table the first byte is 0 in the file and the cap is 0..3 (Detroit has 13 records { 0, 1, 255 }).
+
+The spawner FUN_00469750 (+0x04 → the candidate list: (+0x0C) → u16 polygon indices, walked from +0x20 to +0x24;
++0x08 → this mesh; +0x0C → the instance pool, which must have a free instance; +0x10 → the active list, not full;
++0x2C / +0x30 the spawned count and its limit) takes a candidate polygon when its +0x23 is set, its kind is 0 or
+≥ 4 (FUN_00469CA0: kind − 1 > 2) and its count < cap. FUN_00469CB0 tries up to four points: FUN_005A0710 starts at
+the polygon's vertex 0 and for each further vertex lerps towards it by rand / 32768 (the pedestrian seed
+DAT_006D5550); FUN_00469D60 accepts the point when it lies inside one of the zones of the spawner's +0x04 object
+(+0x20 → { → 12-byte shapes, u16 count }, each shape's vt+0x24 an x / z containment test, FUN_00500BF0; whether this is
+the pack's +0x24 → +0x04 object, vtable 0x634958, is not established) and no object in its object-grid
+cell (FUN_004FEE28 / FUN_004FEF10 on DAT_0061B164) is nearer than its radius + 2 + 2 m (DAT_00667380 = 2.0, and the
+second argument 0x40000000 = 2.0). Then the type, look and instance as below.
+
 Sub-objects traced so far:
 
 - +0x60 (FUN_004663A0): two arrays of **0x1A0-byte pedestrian instances** (pointer +0x00 / count u16 +0x04 and
