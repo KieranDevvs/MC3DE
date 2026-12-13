@@ -177,8 +177,9 @@ frame. vt+0x1C (FUN_002BA078) restores the frame, the ZBUF and the camera with i
 colour by FUN_0052A3F8(1.0, 3, …) (bit 0 colour, bit 1 depth): the sky writes none, so the phase's draws are tested
 against nothing the frame drew. Between FUN_00561A50 and FUN_00562420 run every renderer whose mask has bit 4
 (FUN_0024A810: the city's additive slot with the base colour 0x98 = `m_reflectedObjectColorMod`, FUN_00256268; the
-props' pass 4; the car renderer) and, if mcGlow exists, FUN_00253F48, the road reflection list (the car lights', the
-sun's, the props' FUN_0025A1A8 entries). With more than one local player and no network session the test at the
+props' pass 4, which adds their lights' reflections and draws the meshes of `reflect` types; the traffic's and the
+car renderer's pass 4, which only add reflections) and, if mcGlow exists, FUN_00253F48, the road reflection list
+("The road reflection list" below). With more than one local player and no network session the test at the
 phase's top skips it whole, its renderers included (and the code at 0x1AA2A4 clears bit 4 of the phase mask DAT_00615B0C,
 0x7FF in the image, when the session's +0x50 is 2, and sets it otherwise); without the manager (+0x1D0, always built with the city at 0x257990) the renderers would draw into
 the frame.
@@ -272,6 +273,55 @@ into a 256 × 256 texture (the copy reads the frame alpha as PS2 pixels, each ha
 far, bilinear, bytes), resumes with the disc's alpha and colour and the billboard, then the layers marked
 `set_after_sun` (the pickups) and the pickup model. The reflection joins the car lights' list (`reflection_layer`).
 Interims: GU-128.
+
+## The road reflection list (pass 4; traced and ported 2026-12-13)
+
+Every entry of the list FUN_00253F48 draws into phase 4's target (mcGlow +0x129C0, 32 bytes, count +0x64) comes from
+FUN_00251AA8(mcGlow, record, 0x80, 1) with record flag 0x10. Its order (which matters only for the caps): the sun's
+entry (queued after pass 4, so drawn with the next frame's list, first), then pass 4's renderers in slot order: the
+props (slot 4), the traffic (slot 6), the cars (slot 10). Emitters:
+
+- **FUN_00255CD8 / FUN_00255EE0** (a1, a2, +0x88, t, mcGlow, …, count, matrices, colour, directional): per light a
+  FUN_00250770 record with the light's rows and position (FUN_00255EE0 first multiplies each light's matrix by a
+  parent matrix, FUN_0023E2B8), colour 3 = the colour with alpha × (`m_roadShiniess` + (1 − `m_roadShiniess`) · t),
+  +0x80 / +0x84 = a1 / a2, +0x88, intensity 1, +0xA4 = directional, +0xA5 1, flags 0x10; only the colour array's first
+  entry is read (both take the same `colour` pointer for every light). Then FUN_002541B0 (facing on the raw z row
+  +0x58; a directional record turned away gets intensity 0; **the position moves 0.5 m towards the eye**) and
+  FUN_00251AA8: nothing when the intensity is below 0.001 or the view's glow entries are full (350 / buffers, tested
+  first; at pass 4 they hold the traffic lamps of pass 1), nor when the list holds 500 or +0x88 is above the eye
+  (mcGlow +0xD8); else the entry: x / z of the moved position (+0x64 / +0x6C), y = +0x88 − s, (s, w) turned −π/2,
+  w = a1 · `m_reflectionWidthMod`, s = lerp(a2 · `m_reflectionHeightMod`, w, |mcGlow +0xCC|), RGB of colour 3, alpha
+  colour 3's × the intensity when +0xA4 (`glow::road_reflection`, `glow::push_reflection`).
+- **Props** (FUN_0038C520(manager, 4): the collected props last to first, those with mesh fade 0 skipped):
+  FUN_00396DA8 copies the prop's matrix (vt+0x24) to 0x6C3210 and calls FUN_0025A1A8(origin y 0x6C3238, light) for
+  each light of a lit type: with flags +0x22 bit 2 and, for a flashing definition, while FUN_00259FA0's cosine is not
+  negative (no colour scale), FUN_00255EE0(2, 10, origin y, 0, …, identity parent, 1, rows (x, y, the light's
+  direction, its position), `reflection_color` +0x70, definition +0x80 bit 1). In the city libraries 241,938 light
+  instances hold reflection colours (all alpha 1 or 0; the race props' too), almost all non-directional
+  (`PropGlows::reflections`).
+- **Traffic** (FUN_0022AEC8 pass 4, for a car whose byte +0x15C + view is clear, i.e. pass 1 drew it): +0x88 = the
+  lowest y of the model wheels' points (+0x36C + 0xC·i, i < +0x334, x / z on the car matrix, y 0) from 100000, a
+  physical car (+0x148) using only wheels whose compression (wheel +0x08) is at least 0.5 from `SuspensionTravel`
+  (+0x7C); the parent the car matrix +0x40, two lights a group, all directional: with +0x152 bit 0 the left (bit 1,
+  +0x4B0) and right (bit 2, +0x510) indicators (1, t 0, DAT_006B9D50 (0.8, 0.6, 0.1, 1)); unless the
+  +0xB4 → +4 → +0x82 skip (return), the tail lights +0x450 (0.5, t 0, DAT_006B9D30 (0.4, 0, 0, 1); bit 3: 1, t 0.15,
+  DAT_006B9D40 (0.6, 0, 0, 1); parent a towing car's trailer +0xF8 → +0x160) and the headlights +0x3F0 (1, t 1,
+  DAT_006B9D20 (1, 0.9, 0.6, 1)), each group only when the model has it (+0x570 bits 4 / 8 / 2 / 1). The colours
+  are set at the traffic init 0x22DBB8..0x22DC58 (`TrafficLamps::reflections`, `CityTraffic::reflection_cars`).
+- **Cars** (the car renderer, mask 0x594; FUN_003071F8 / FUN_003072A0 only swap in its draw lists): FUN_002FD818
+  pass 4, for a car whose +0x40 + 4·view is set (FUN_0039B840 at 0x2F6328, not traced), calls FUN_00310BE8 and, with
+  the neon on (customisation +5000), FUN_002FFD08 modes 1 and 4. FUN_00310BE8 ("Car light flares"): the headlights
+  +0x90 (lights +0xC0 with alpha × fadeA), the fog lights (white, fadeA), each when fadeA > 0.01, the brake lights
+  ((1, 0.1, 0.1), (fadeA + fadeB) / 2, when that is above 0.01) and the side lights ((0.8, 0.8, 0.2), fadeA / 2, when
+  fadeA > 0.01) through FUN_00255CD8(0.5 / 0.5 / 0.5 / 0.25, 5 / 5 / 5 / 2.5, car +0x108, 0, …, 1). Car +0x108 is the
+  ground frame's y (FUN_002F7F80: −10000 on a miss). Neon mode 4: FUN_00255CD8(2, 8, frame +0x28 = car +0x108, 0,
+  mcGlow, 4, +0xD0 (the four side frames as mode 1 copied them, before their x rows are scaled), (colour +0x1D0's
+  RGB × 0.75, alpha +0x1DC), 1) (`CarLights::reflections`, `neon::reflections`). The car renderer draws nothing
+  else into the target.
+
+Port: `Game::sync` builds the list in that order (the sun, `PropGlows::reflections` before the prop glows' queue,
+the traffic, then the local players from the last, the player car with its neon, the AI racers from the last) and
+draws it on `reflection_layer`. Interims: GU-128.
 
 ## Sense of speed (FUN_001DC108 → FUN_001CA438; traced and ported 2026-12-13, `mc3::senseofspeed`, `mc3_render::sos`)
 
@@ -490,7 +540,7 @@ added. FUN_00253F48 draws the list: texture mcGlow +0x140 (`fxltglow_dry_weather
 waits on). Car +0x108 is the y of the car draw object's ground frame (FUN_002F7F80: the probe from the car + 0.5 to
 − 3 m, hit point + 0.05; the neon uses the same frame), and program 4 (vu1.md) spans ±(+0x14) along the view right and
 ±(+0x18) along its up, turned by +0x1C = −π/2: so each light casts a streak s tall and w wide centred s below the road
-height, i.e. hanging down from the road surface under the car. Not ported yet.
+height, i.e. hanging down from the road surface under the car. Ported: "The road reflection list" above.
 **The lamp glows (FUN_0030FE30, traced 2026-12-06).** The car draw calls FUN_0030FE30(fadeA +0x1C4, fadeB +0x148,
 reverse +0x14C, high beam +0x144, lights +0x29C, car) at 0x2FDBBC, in its pass 0x400 (FUN_00310BE8, the lamp meshes, is pass 4); it emits glow records
 (FUN_00250770 defaults: colours 2 / 3 white) through per-group emitters, each record faced (FUN_002541B0) and queued
@@ -549,7 +599,8 @@ Ported (`glow::CarLights`, the exporter now carries the `glow_*` tags in `extras
 side groups, their fades and the reflection sprites. The sprites are depth-tested (FUN_00253F48's FUN_0052EFE0(0)
 clears only DATE; FUN_0052F360 always sets ZTE) and hang below the road surface, so they show only where the road
 lets the space under it through (the reflective road pass, `city_reflect_ci`, not ported: with the port's opaque
-roads they are hidden). The headlights (+0x90) wait on the lights colour +0xC0.
+roads they are hidden; since R-16 phase 4 shows them). The headlights (+0x90) take the lights colour +0xC0 (since
+2026-12-13).
 
 Glow record (FUN_00250770 initialises it): +0x00 / +0x10 / +0x20 / +0x30 four RGBA colours (white), +0x40 / +0x4C /
 +0x58 the x / y / z axis rows and +0x64 the position, +0x70 / +0x74.. sizes (the caller's a1 / a2 at +0x80 / +0x84;
@@ -723,8 +774,7 @@ definition) fills the record:
 
 then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0xC0, 1); the light's flags bit 3 is set when the entry was
 queued (FUN_00251AA8 returns 1), else cleared. Pass 4 of the same draw (FUN_0025A1A8) emits each light's
-`reflection_color` +0x70 through FUN_00255EE0 (sizes 2 / 10), the road-reflection path still to port with the car
-lights' reflections (R-16).
+`reflection_color` +0x70 through FUN_00255EE0 (sizes 2 / 10): "The road reflection list" above (ported).
 
 **Moving props (traced 2026-12-07).** The view depth FUN_0039C5C0 returns is the w row of the view's plane set
 (0x700002A0, copied by FUN_0039C71C from the per-view sets 0x700003A0 + 0x80·k that FUN_00531A18 builds: A₀'s w row

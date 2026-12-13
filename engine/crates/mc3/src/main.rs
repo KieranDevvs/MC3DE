@@ -7672,6 +7672,24 @@ impl Game {
         let glow_players = self.local_controls.len() + 1;
         let (mut glow_entries, mut glow_far) = (Vec::new(), Vec::new());
         let tan_half = 1.0 / proj.y_axis.y;
+        // The road reflection list (mcGlow +0x129C0, FUN_00251AA8's flag-0x10 entries), drawn into phase 4's target by
+        // FUN_00253F48 after the phase's renderers and then emptied: the sun's entry (queued after pass 4, so it is
+        // drawn with the next frame's list, first), then pass 4's renderers in slot order: the props (slot 4), the
+        // traffic (slot 6), the cars (slot 10).
+        let road_view = {
+            let inv = view.inverse();
+            glow::RoadView {
+                eye: inv.w_axis.truncate(),
+                eye_z_y: inv.z_axis.y,
+                cut: self.env.and_then(|e| e.lamps).map_or(0.4, |l| l.fov),
+                road: self.env.map_or((0.0, 0.0, 0.0), |e| e.road),
+            }
+        };
+        let mut road_list = Vec::new();
+        if let Some(p) = self.env.as_ref().and_then(|e| e.sun.as_ref()).filter(|p| p.drawn()) {
+            let far = mc3_render::sun::far_plane(proj);
+            road_list.push(glow::sun_reflection(mc3_render::sun::position(p, road_view.eye, far), road_view.eye, road_view.eye_z_y, glam::Vec4::from(p.color2), road_view.road));
+        }
         // The view draw's order (FUN_005116C0): the pass loop FUN_0024A810 (passes 1 .. 0x800, renderer slots 0 .. 17 in
         // each), so traffic (pass 1), props (0x200), cars (0x400); then the race's markers (vt+0x118).
         let mut marker_glows = Vec::new();
@@ -7870,6 +7888,8 @@ impl Game {
                 }
             }
         }
+        // Pass 4 runs after pass 1, so FUN_00251AA8's entries cap for its reflections sees the traffic lamps only.
+        let pass4_full = 350 / glow_players <= glow_entries.len();
         // The prop lights (FUN_0038C520 pass 0x200 → FUN_00259FA0 per light).
         if let Some((pg, par)) = &mut self.prop_glows {
             // FUN_0038CEF0: last frame's collected props follow their physics bodies.
@@ -7894,6 +7914,8 @@ impl Game {
                 range: 300.0,
                 tan_half,
             };
+            // Pass 4 (before pass 0x200): the glow entries hold the traffic lamps (pass 1).
+            pg.reflections(&v, &road_view, pass4_full, &mut road_list);
             pg.queue(&v, par, glow_players, &mut glow_entries, &mut glow_far);
         }
         // FUN_0025A550 (the city draw's lists) and the props' collection for the mesh passes, for this view.
@@ -8005,58 +8027,77 @@ impl Game {
                 renderer.set_dynamic_triangles(device, smoke, &tris);
             }
         }
-        // The car lights' road reflections (FUN_00310BE8): car +0x108 is the ground frame's y (FUN_002F7F80's probe;
-        // the car's own y without a hit).
-        if let (Some(l), Some(layer), Some(world), Some(car)) = (&self.car_lights, self.reflection_layer, &self.world, &self.car) {
-            let body = &world.physics.bodies[car.chassis];
-            let from = body.translation() + Vec3::new(0.0, 0.5, 0.0);
-            let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
-            let ground_y = world
-                .physics
-                .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 3.5, true, filter)
-                .map_or(body.translation().y, |(_, h)| from.y - h.time_of_impact + 0.05);
-            let inv = view.inverse();
-            let eye = inv.w_axis.truncate();
-            let road = self.env.map_or((0.0, 0.0, 0.0), |e| e.road);
-            let mut sprites = l.reflections(car.pose(world), ground_y, eye, inv.z_axis.y, road);
-            // The sun's record joins the same list (FUN_0024FFB0 → FUN_00251AA8 flag 0x10).
-            if let Some(p) = self.env.as_ref().and_then(|e| e.sun.as_ref()).filter(|p| p.drawn()) {
-                let far = mc3_render::sun::far_plane(proj);
-                sprites.push(glow::sun_reflection(mc3_render::sun::position(p, eye, far), eye, inv.z_axis.y, glam::Vec4::from(p.color2), road));
+        // The traffic renderer's pass 4 (FUN_0022AEC8, slot 6): the lamps' reflections of each car pass 1 drew in this
+        // view (byte +0x15C + view clear: depth within FUN_00229C00, in the frustum, not occluded).
+        if let (Some(_), Some(t)) = (self.reflection_layer, &self.traffic) {
+            let comp = |slot: usize| self.traffic_bodies.as_ref().and_then(|b| b.compressions(slot));
+            let view_proj = proj * view;
+            for c in t.reflection_cars(road_view.eye, 200.0, &comp) {
+                let depth = (view * c.position.extend(1.0)).z.abs();
+                if c.draw < depth || !sphere_in_frustum(&view_proj, c.position, c.radius) || self.occluder_view.occluded(c.position, c.radius) {
+                    continue;
+                }
+                let Some(lamps) = self.traffic_lamps.get(c.pool) else { continue };
+                for s in lamps.reflections(c.matrix, c.ground_y, c.signal, c.parked, &road_view) {
+                    glow::push_reflection(&mut road_list, pass4_full, Some(s));
+                }
             }
+        }
+        // The car renderer's pass 4 (FUN_002FD818, slot 10, in its list order as the lamps): each car's light
+        // reflections (FUN_00310BE8, car +0x108 = the ground frame's y, FUN_002F7F80: −10000 on a miss) and, with the
+        // neon on, FUN_002FFD08 modes 1 and 4 (the neon's reflections); then the list is drawn (FUN_00253F48).
+        if let Some(layer) = self.reflection_layer {
+            if let Some(world) = &self.world {
+                let entries_full = pass4_full;
+                let ground_y = |c: &Car| car_ground_hit(world, c).map_or(-10000.0, |(p, _, _)| p.y + 0.05);
+                let mut locals: Vec<&OpponentCar> = self.opponents.iter().filter(|o| o.local.is_some()).collect();
+                locals.sort_by_key(|o| std::cmp::Reverse(o.local));
+                let car_pass = |lights: &glow::CarLights, c: &Car, head: glam::Vec4, list: &mut Vec<particles::Sprite>| {
+                    for s in lights.reflections(c.pose(world), ground_y(c), head, &road_view) {
+                        glow::push_reflection(list, entries_full, Some(s));
+                    }
+                };
+                for o in locals {
+                    car_pass(&o.lights, &o.car, o.head_color, &mut road_list);
+                }
+                if let (Some(l), Some(car)) = (&self.car_lights, &self.car) {
+                    car_pass(l, car, self.head_color, &mut road_list);
+                    let rot = glam::Mat3::from_quat(*world.physics.bodies[car.chassis].rotation());
+                    if let (Some(n), Some(sim)) = (&self.neon, &car.sim)
+                        && let Some((lo, hi)) = hull_bounds(sim)
+                        && 3 <= sim.wheels.len()
+                        && let Some((frame, pos, p)) = neon::ground_frame(rot, car_ground_hit(world, car))
+                    {
+                        for s in neon::reflections(n, frame, pos, rot.y_axis, p, lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock, &road_view) {
+                            glow::push_reflection(&mut road_list, entries_full, Some(s));
+                        }
+                    }
+                }
+                for o in self.opponents.iter().rev().filter(|o| o.local.is_none()) {
+                    car_pass(&o.lights, &o.car, o.head_color, &mut road_list);
+                }
+            }
+            let inv = view.inverse();
             let mut tris = Vec::new();
-            exhaust::billboards(&sprites, inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            exhaust::billboards(&road_list, inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The neon underglow (FUN_002FFD08), from the car's matrix, its hull AABB and its left wheel hubs.
         if let (Some(n), Some((glow_layer, centre_layer)), Some(world), Some(car)) = (&self.neon, self.neon_layers, &self.world, &self.car) {
-            if let Some(sim) = &car.sim {
-                let body = &world.physics.bodies[car.chassis];
-                let verts = sim.tune.bound.as_ref().map(|b| b.vertices.clone()).unwrap_or_default();
-                let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-                for v in &verts {
-                    lo = lo.min(Vec3::from(*v));
-                    hi = hi.max(Vec3::from(*v));
-                }
-                if !verts.is_empty() && 3 <= sim.wheels.len() {
-                    let rot = glam::Mat3::from_quat(*body.rotation());
-                    // FUN_002F7F80's ground probe: from the car's position + 0.5 down 3.5 m, the car itself skipped.
-                    let from = body.translation() + Vec3::new(0.0, 0.5, 0.0);
-                    let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
-                    let hit = world
-                        .physics
-                        .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 3.5, true, filter)
-                        .map(|(_, h)| (from - Vec3::Y * h.time_of_impact, h.normal, h.time_of_impact / 3.5));
-                    match neon::ground_frame(rot, hit) {
-                        Some((frame, pos, p)) => {
-                            let g = neon::geometry(n, frame, pos, rot.y_axis, p, lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock);
-                            renderer.set_dynamic_triangles(device, glow_layer, &g.glow);
-                            renderer.set_dynamic_triangles(device, centre_layer, &g.centre);
-                        }
-                        None => {
-                            renderer.set_dynamic_triangles(device, glow_layer, &[]);
-                            renderer.set_dynamic_triangles(device, centre_layer, &[]);
-                        }
+            if let Some(sim) = &car.sim
+                && let Some((lo, hi)) = hull_bounds(sim)
+                && 3 <= sim.wheels.len()
+            {
+                let rot = glam::Mat3::from_quat(*world.physics.bodies[car.chassis].rotation());
+                match neon::ground_frame(rot, car_ground_hit(world, car)) {
+                    Some((frame, pos, p)) => {
+                        let g = neon::geometry(n, frame, pos, rot.y_axis, p, lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock);
+                        renderer.set_dynamic_triangles(device, glow_layer, &g.glow);
+                        renderer.set_dynamic_triangles(device, centre_layer, &g.centre);
+                    }
+                    None => {
+                        renderer.set_dynamic_triangles(device, glow_layer, &[]);
+                        renderer.set_dynamic_triangles(device, centre_layer, &[]);
                     }
                 }
             }
@@ -8454,6 +8495,23 @@ impl Game {
 }
 
 /// Sphere against the six clip planes of a view-projection (wgpu depth 0..1): false when wholly outside one.
+/// FUN_002F7F80's ground probe for a car's draw object: a ray from the car's position + 0.5 down 3.5 m (to − 3.0),
+/// the car itself skipped; (hit point, normal, fraction along the ray).
+fn car_ground_hit(world: &World, car: &Car) -> Option<(Vec3, Vec3, f32)> {
+    let from = world.physics.bodies[car.chassis].translation() + Vec3::new(0.0, 0.5, 0.0);
+    let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
+    world
+        .physics
+        .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 3.5, true, filter)
+        .map(|(_, h)| (from - Vec3::Y * h.time_of_impact, h.normal, h.time_of_impact / 3.5))
+}
+
+/// The hull bound's AABB (car-sim +0x08 / +0x14), None without a bound.
+fn hull_bounds(sim: &carsim::car::CarSim) -> Option<(Vec3, Vec3)> {
+    let verts = &sim.tune.bound.as_ref()?.vertices;
+    (!verts.is_empty()).then(|| verts.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v)))))
+}
+
 fn sphere_in_frustum(m: &glam::Mat4, c: Vec3, r: f32) -> bool {
     let rows = [m.row(0), m.row(1), m.row(2), m.row(3)];
     let planes = [rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1], rows[2], rows[3] - rows[2]];

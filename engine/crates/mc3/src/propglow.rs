@@ -336,6 +336,34 @@ impl PropGlows {
         on
     }
 
+    /// Pass 4 (FUN_0038C520(manager, 4), a mesh pass: the collected props last to first, those whose mesh fade is 0
+    /// skipped): FUN_00396DA8 copies the prop's matrix (class vt+0x24) to 0x6C3210 and, for a type with lights, calls
+    /// FUN_0025A1A8(origin y 0x6C3238, light) for each: with the light's flags +0x22 bit 2, and for a flashing
+    /// definition (+0x80 bit 0) only while `record`'s cosine is not negative (it does not scale the colour here),
+    /// FUN_00255EE0(2, 10, origin y, 0, …) with axes x / y identity, z row the light's direction, the light's
+    /// position, `reflection_color` +0x70 and directional = definition +0x80 bit 1 (`glow::road_reflection`).
+    /// Appended to `list` under FUN_00251AA8's caps (`entries_full`: the view's glow entries at pass 4).
+    pub fn reflections(&self, v: &View, road: &glow::RoadView, entries_full: bool, list: &mut Vec<crate::particles::Sprite>) {
+        for (k, _) in self.collected(v).into_iter().rev() {
+            let p = &self.lib.props[k];
+            if mesh_fade(p, v.view.transform_point3(p.world_centre()).z, v.split) == 0 {
+                continue;
+            }
+            let ground = p.rows()[3].y;
+            for l in &p.lights {
+                if l.flags & 4 == 0 {
+                    continue;
+                }
+                let def = &l.def;
+                if def.flags & 1 != 0 && (v.clock * (l.direction.z + 12.0) + (l.position.x + l.position.z) * std::f32::consts::PI * 2.433_333_4).cos() < 0.0 {
+                    continue;
+                }
+                let s = glow::road_reflection(road, 2.0, 10.0, ground, 0.0, l.position, l.direction, def.reflection_color, def.flags & 2 != 0);
+                glow::push_reflection(list, entries_full, s);
+            }
+        }
+    }
+
     /// Pass 0x200: the collected props last to first, each lit one's lights queued (face FUN_002541B0, queue
     /// FUN_00251AA8 0xC0) at mcGlow +0xA8 = fade / 256. Each light's flag bit 3 records whether its entry was queued
     /// (the class-0 placement reads it next frame).
@@ -491,6 +519,36 @@ mod tests {
             flare_size: 2.0,
             flags: 1,
         }
+    }
+
+    #[test]
+    fn pass_four_reflects_each_drawn_light_below_the_prop_origin() {
+        let grid = Grid { width: 4, rows: 4, origin: (0, 0) };
+        let origin = Vec3::new(60.0, 0.5, 40.0);
+        let def = LightDef { flags: 0, reflection_color: Vec4::new(1.0, 0.4, 0.36, 1.0), ..flashing_def() };
+        let lit = |flags: u8| PlacedLight { position: origin + Vec3::new(0.0, 6.0, 0.0), direction: Vec3::Z, cell: 5, flags, def };
+        let mut p = LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, origin]), cell: 5, ..prop(100.0, 1.0) };
+        p.lights = vec![lit(5), lit(1)];
+        let mut cells = vec![Vec::new(); 16];
+        cells[5] = vec![0];
+        let pg = PropGlows::new(Library { props: vec![p], cells, walk_radius: 100.0 }, grid);
+        let (yes, no) = (|_: Vec3, _: f32| true, |_: Vec3, _: f32| false);
+        let v = view(Vec3::new(60.0, 2.0, 60.0), &yes, &no);
+        let road = glow::RoadView { eye: v.eye, eye_z_y: 0.0, cut: 0.4, road: (0.25, 3.6, 0.48) };
+        let mut list = Vec::new();
+        pg.reflections(&v, &road, false, &mut list);
+        // Only the light with flags bit 2; a 2 / 10 streak hanging s = 10 · 0.48 below the origin's y, alpha × 0.25.
+        assert_eq!(list.len(), 1);
+        assert!((list[0].position.y - (0.5 - 4.8)).abs() < 1e-5);
+        assert!(list[0].radius.distance(glam::Vec2::new(4.8, 7.2)) < 1e-5);
+        assert_eq!(list[0].color, Vec4::new(1.0, 0.4, 0.36, 0.25));
+        // Full glow entries add nothing; a prop beyond its mesh fade adds nothing.
+        let mut list = Vec::new();
+        pg.reflections(&v, &road, true, &mut list);
+        assert!(list.is_empty());
+        let far = view(Vec3::new(60.0, 2.0, 120.0), &yes, &no);
+        pg.reflections(&far, &road, false, &mut list);
+        assert!(list.is_empty(), "d = 79 ≥ 0.75 D");
     }
 
     #[test]

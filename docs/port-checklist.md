@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 314 / 384 items checked (82%)**
+**Progress: 315 / 384 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1029,8 +1029,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         alpha ≥ 0x80 takes the mirrored reflection sky's). Phase 4's target (since 2026-12-13, R-16, glow.md "Phase
         4"): its camera (512 / 448 wider in x), depth (its own, cleared) and colour sprite are traced and ported; it
         holds the clear, the mirrored sky, the city's additive slot (writing As) and the road reflection list. Not
-        drawn into it: the props' pass-4 work (meshes of `reflect` types, FUN_00396DA8; the export keeps no prop lod
-        flags, GU-125), the car renderer's phase-4 work and the pack-loaded renderers with bit 4. Checked 2026-12-13:
+        drawn into it: the props' `reflect` meshes (FUN_00396DA8; the export keeps no prop lod flags, GU-125) and the
+        pack-loaded renderers with bit 4. The road reflection list (since 2026-12-13 with the props', traffic's, car
+        lights' and neon's entries, glow.md "The road reflection list"): the car draw's per-view flag +0x40 + 4·view
+        (FUN_0039B840, not traced) is not modelled, so every car adds its entries; a traffic group the model lacks adds
+        nothing (the game passes a null light array with count 2 to FUN_00255EE0, reading address 0); the port has no
+        trailers, so the tail lights always take the car's matrix; the car lights' ground frame is the port's ray
+        probe (FUN_002F7F80, as the neon's). Checked 2026-12-13:
         of the 702 prop libraries only the garage ones hold a `reflect` type (one instance each; none in the city
         libraries), and the pack renderer records (+0x00 mask, +0x20 index) give the sky hat 0x2 and the city's
         instance renderer 0x4E (Atlanta 0xFA9F0), so no mirrored city is drawn into the target: below the horizon it
@@ -3431,7 +3436,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-07: the prop light glows are ported, `mc3::propglow`, glow.md "Prop light glows": the prop
       collection's fade and culling, FUN_00259FA0 / FUN_00252300 per light with flashing, and passes 3 (`fx_glowstar`)
       and 4 (`fx_glowcone`); GU-77 closed; their road reflections (FUN_0025A1A8) wait with the car lights' on R-16)
-- [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
+- [x] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
       (**2026-12-13: the wet-road reflection is ported** (glow.md "Phase 4"): phase 4's target is drawn with the view
       camera reset to the 256 × 256 viewport (FUN_002B9DF8 → FUN_00530F30: aspect DAT_0061C318 · 1, so clip x × 512 /
       448, `fbglow::phase4_camera`), its own cleared depth, the mirrored sky, the city's additive slot and the road
@@ -3506,8 +3511,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the cars' pass 0x100, so the player's and opponents' cars stay sharp; the engine now draws the colour filter
       there too. FUN_004B2030 is the Zone class test, player +0x114 the gauge's active blend, FUN_003225A0 a front-end
       transition weight. Particle fog checked: program 21 halves the sprite RGB, now applied
-      (`particlefog::sprite_color`). Golden atlanta_drive_4s re-stored (the blur at 75 mph). Still left for R-16: the props' `reflect` meshes and road reflections
-      (FUN_0025A1A8 → FUN_00255EE0, not traced) and the car renderer's phase-4 work; interims GU-128.)
+      (`particlefog::sprite_color`). Golden atlanta_drive_4s re-stored (the blur at 75 mph). **Road reflection list completed 2026-12-13**
+      (glow.md "The road reflection list", interims GU-128): the props' pass 4 (FUN_00396DA8 → FUN_0025A1A8 →
+      FUN_00255EE0(2, 10, the prop origin's y, 0): each drawn light's `reflection_color`, directional by its definition;
+      `PropGlows::reflections`), the traffic's pass 4 (FUN_0022AEC8: indicators, tail / brake and headlights with t 0 /
+      0.15 / 1 and the colours DAT_006B9D20..50 from 0x22DBB8, over the lowest wheel point; `TrafficLamps::reflections`)
+      and the car renderer's (FUN_003071F8 / FUN_003072A0 only swap its draw lists; FUN_002FD818 pass 4 runs
+      FUN_00310BE8, now with the headlights in lights +0xC0, for the player and every opponent, and the neon's
+      FUN_002FFD08 mode 4: four side reflections 2 / 8 in the neon colour × 0.75; `CarLights::reflections`,
+      `neon::reflections`). FUN_00251AA8's caps (the glow entries full at pass 4, 500 a frame), the order (sun, props,
+      traffic, cars) and FUN_002541B0's 0.5 m move towards the eye are modelled. Golden atlanta_drive_4s re-stored (the
+      street lamps' streaks on the road, the brake streak moved). Left: interims GU-128 / GU-129 / GU-130 and the
+      white walls pending a PCSX2 capture.)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
       reflection pass; FUN_00561A50 clears with the colour at +0x28E0 (FUN_0052A3F8), sets a render-state block and

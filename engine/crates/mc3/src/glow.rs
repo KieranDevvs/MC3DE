@@ -455,11 +455,61 @@ mod tests {
         for _ in 0..30 {
             l.update(true, false, false, 1.0 / 60.0);
         }
-        let s = l.reflections(glam::Mat4::IDENTITY, 0.0, Vec3::new(0.0, 2.0, 8.0), 0.2, (0.6, 3.6, 0.48));
+        let v = RoadView { eye: Vec3::new(0.0, 2.0, 8.0), eye_z_y: 0.2, cut: 0.4, road: (0.6, 3.6, 0.48) };
+        let s = l.reflections(glam::Mat4::IDENTITY, 0.0, Vec4::ONE, &v);
         let brake = s.iter().find(|x| (x.color.y - 0.1).abs() < 1e-6).expect("a brake streak");
         assert!(brake.position.y < 0.0 && (brake.angle + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         // The side light faces +z... its z row is +z, so from behind it faces away and is dropped.
         assert!(s.iter().all(|x| (x.color.x - 0.8).abs() > 1e-6));
+    }
+
+    #[test]
+    fn road_reflections_follow_fun_00251aa8() {
+        let v = RoadView { eye: Vec3::new(0.0, 2.0, 10.0), eye_z_y: 0.0, cut: 0.4, road: (0.5, 3.6, 0.48) };
+        // A non-directional light 10 m ahead: the position moves 0.5 m towards the eye; alpha × shininess.
+        let s = road_reflection(&v, 2.0, 10.0, 0.0, 0.0, Vec3::new(0.0, 2.0, 0.0), Vec3::Z, Vec4::new(1.0, 0.5, 0.2, 1.0), false).unwrap();
+        assert!(s.position.distance(Vec3::new(0.0, -4.8, 0.5)) < 1e-5);
+        assert!(s.radius.distance(glam::Vec2::new(4.8, 7.2)) < 1e-5);
+        assert_eq!(s.color, Vec4::new(1.0, 0.5, 0.2, 0.5));
+        // t = 1 (the traffic headlights): the full alpha whatever the shininess.
+        assert_eq!(road_reflection(&v, 2.0, 10.0, 0.0, 1.0, Vec3::new(0.0, 2.0, 0.0), Vec3::Z, Vec4::ONE, false).unwrap().color.w, 1.0);
+        // Directional (u the unit vector to the eye, +z): z row −z gives −(u·z) = 1, intensity 1; z row +z is turned
+        // away (−1 below the cut) and adds nothing.
+        let facing = road_reflection(&v, 2.0, 10.0, 0.0, 0.0, Vec3::new(0.0, 2.0, 0.0), Vec3::NEG_Z, Vec4::ONE, true).unwrap();
+        assert_eq!(facing.color.w, 0.5);
+        assert!(road_reflection(&v, 2.0, 10.0, 0.0, 0.0, Vec3::new(0.0, 2.0, 0.0), Vec3::Z, Vec4::ONE, true).is_none());
+        // A ground above the eye adds nothing; the caps.
+        assert!(road_reflection(&v, 2.0, 10.0, 2.5, 0.0, Vec3::ZERO, Vec3::Z, Vec4::ONE, false).is_none());
+        let mut list = Vec::new();
+        push_reflection(&mut list, true, Some(s));
+        assert!(list.is_empty());
+        for _ in 0..501 {
+            push_reflection(&mut list, false, Some(s));
+        }
+        assert_eq!(list.len(), 500);
+    }
+
+    #[test]
+    fn traffic_reflections_take_the_pass_four_groups() {
+        let t = |n: &str, z: f32, at: [f32; 3]| (n.to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, z, at[0], at[1], at[2]]);
+        // A light faces the eye when its z row points away from it (FUN_002541B0: −(u · z)).
+        let tags = vec![t("glow_headlight0", 1.0, [-0.6, 0.7, -2.0]), t("glow_taillight0", -1.0, [-0.6, 0.8, 2.0]), t("glow_side0", 1.0, [-0.8, 0.7, -1.9])];
+        let l = TrafficLamps::new(&tags);
+        // Seen from ahead (−z) the headlight and the left indicator face the eye; the tail light faces away.
+        let v = RoadView { eye: Vec3::new(0.0, 2.0, -20.0), eye_z_y: 0.0, cut: 0.4, road: (0.0, 3.6, 0.48) };
+        let s = l.reflections(glam::Mat4::IDENTITY, 0.1, 1 | 2, false, &v);
+        assert_eq!(s.len(), 2);
+        // The indicator: a1 1 → w 3.6, s = 10 · 0.48; alpha × shininess 0 → 0. The headlight: t 1 keeps alpha 1.
+        assert_eq!((s[0].color.truncate(), s[0].color.w), (Vec3::new(0.8, 0.6, 0.1), 0.0));
+        assert!((s[0].radius - glam::Vec2::new(4.8, 3.6)).length() < 1e-5);
+        assert_eq!(s[1].color.truncate(), Vec3::new(1.0, 0.9, 0.6));
+        assert!(0.99 < s[1].color.w, "alpha 1 × the facing intensity");
+        // Parked: only the indicators. From behind, braking: the tail light with t 0.15 (alpha 0.15 at shininess 0).
+        assert_eq!(l.reflections(glam::Mat4::IDENTITY, 0.1, 1 | 2, true, &v).len(), 1);
+        let back = RoadView { eye: Vec3::new(0.0, 2.0, 20.0), ..v };
+        let s = l.reflections(glam::Mat4::IDENTITY, 0.1, 8, false, &back);
+        assert_eq!(s.len(), 1);
+        assert!((0.148..0.15).contains(&s[0].color.w) && s[0].color.x == 0.6);
     }
 
     #[test]
@@ -764,6 +814,48 @@ impl TrafficLamps {
     }
 }
 
+impl TrafficLamps {
+    /// FUN_0022AEC8 pass 4 for one car: FUN_00255EE0(a1, 10, `ground_y`, t, …, the car matrix (car +0x40) × each of
+    /// the group's two lights, colour, directional) (`road_reflection`), in this order: with +0x152 bit 0, the left
+    /// (bit 1, +0x4B0) and right (bit 2, +0x510) indicators (1, t 0, DAT_006B9D50 = (0.8, 0.6, 0.1, 1)); then, unless
+    /// `parked`, the tail lights +0x450 (0.5, t 0, DAT_006B9D30 = (0.4, 0, 0, 1); braking, bit 3: 1, t 0.15,
+    /// DAT_006B9D40 = (0.6, 0, 0, 1)) and the headlights +0x3F0 (1, t 1, DAT_006B9D20 = (1, 0.9, 0.6, 1)). The
+    /// colours are set at the traffic init (0x22DBB8..0x22DC58). A group the model lacks (+0x570 bit clear) adds
+    /// nothing. The tail lights would take a towing car's trailer matrix (+0xF8 → +0x160); the port has no trailers.
+    pub fn reflections(&self, car: glam::Mat4, ground_y: f32, signal: u8, parked: bool, v: &RoadView) -> Vec<crate::particles::Sprite> {
+        let group = |lights: &[[f32; 12]], a1: f32, t: f32, color: Vec4| -> Vec<crate::particles::Sprite> {
+            lights
+                .iter()
+                .filter_map(|m| {
+                    let pos = car.transform_point3(Vec3::new(m[9], m[10], m[11]));
+                    let z = car.transform_vector3(Vec3::new(m[6], m[7], m[8]));
+                    road_reflection(v, a1, 10.0, ground_y, t, pos, z, color, true)
+                })
+                .collect()
+        };
+        let mut out = Vec::new();
+        if signal & 1 != 0 {
+            let amber = Vec4::new(0.8, 0.6, 0.1, 1.0);
+            if signal & 2 != 0 {
+                out.extend(group(&self.left, 1.0, 0.0, amber));
+            }
+            if signal & 4 != 0 {
+                out.extend(group(&self.right, 1.0, 0.0, amber));
+            }
+        }
+        if parked {
+            return out;
+        }
+        if signal & 8 == 0 {
+            out.extend(group(&self.tail, 0.5, 0.0, Vec4::new(0.4, 0.0, 0.0, 1.0)));
+        } else {
+            out.extend(group(&self.tail, 1.0, 0.15, Vec4::new(0.6, 0.0, 0.0, 1.0)));
+        }
+        out.extend(group(&self.head, 1.0, 1.0, Vec4::new(1.0, 0.9, 0.6, 1.0)));
+        out
+    }
+}
+
 /// The headlight colours the lights constructor sets: +0x10 (1, 0.9, 0.8, 1) and +0x20 (0.84, 0.84, 1, 1) with
 /// `m_hasXenonHeadlights` (customisation +0x11ED; `default.mccarcustom`); FUN_0030FC08 copies one to +0xC0.
 pub fn headlight_color(xenon: bool) -> Vec4 {
@@ -1055,46 +1147,81 @@ impl CarLights {
         step(&mut self.fade_hi, hibeam);
     }
 
-    /// The road reflections (FUN_00255CD8 → FUN_002541B0 → FUN_00251AA8 flag 0x10 → FUN_00253F48), as sprites for
-    /// the drawer of VU program 4 (`exhaust::billboards`, texture `fxltglow_dry_weather`, additive). `car`: the
-    /// car's world matrix; `ground_y`: car +0x108 (the ground frame's y); `eye` / `eye_z_y`: the camera position and
-    /// its z row's y; `road`: (`m_roadShiniess`, `m_reflectionWidthMod`, `m_reflectionHeightMod`).
-    pub fn reflections(&self, car: glam::Mat4, ground_y: f32, eye: Vec3, eye_z_y: f32, road: (f32, f32, f32)) -> Vec<crate::particles::Sprite> {
-        let mut out = Vec::new();
-        if eye.y < ground_y {
-            return out;
-        }
-        let groups: [(&Vec<[f32; 12]>, Vec3, f32, f32, f32); 3] = [
-            (&self.fog, Vec3::ONE, self.fade_a, 0.5, 5.0),
-            (&self.brake, Vec3::new(1.0, 0.1, 0.1), (self.fade_a + self.fade_b) * 0.5, 0.5, 5.0),
-            (&self.side, Vec3::new(0.8, 0.8, 0.2), self.fade_a * 0.5, 0.25, 2.5),
+    /// The car draw's pass 4 (FUN_002FD818 → FUN_00310BE8): the road reflections of four groups through
+    /// FUN_00255CD8(a1, a2, car +0x108, 0, …, directional) (`road_reflection`), in this order: the headlights +0x90
+    /// (lights +0xC0 = `head_color` with alpha × fadeA; 0.5 / 5), the fog lights +0x170 (white, alpha fadeA; 0.5 / 5),
+    /// each when fadeA > 0.01; the brake lights +0x2B0 ((1, 0.1, 0.1), alpha (fadeA + fadeB) / 2, when that is above
+    /// 0.01; 0.5 / 5); the side lights +0x1D0 ((0.8, 0.8, 0.2), alpha fadeA / 2, when fadeA > 0.01; 0.25 / 2.5).
+    /// FUN_00255CD8 reads the first colour of its array for every light (all equal here). `car`: the car's world
+    /// matrix (the pose matrices car +0xD0 → +8 are world matrices); `ground_y`: car +0x108, the ground frame's y
+    /// (FUN_002F7F80: −10000 on a miss).
+    pub fn reflections(&self, car: glam::Mat4, ground_y: f32, head_color: Vec4, v: &RoadView) -> Vec<crate::particles::Sprite> {
+        let a = self.fade_a;
+        let brake = (self.fade_a + self.fade_b) * 0.5;
+        let groups: [(&Vec<[f32; 12]>, Vec4, bool, f32, f32); 4] = [
+            (&self.head, head_color.truncate().extend(head_color.w * a), 0.01 < a, 0.5, 5.0),
+            (&self.fog, Vec4::new(1.0, 1.0, 1.0, a), 0.01 < a, 0.5, 5.0),
+            (&self.brake, Vec4::new(1.0, 0.1, 0.1, brake), 0.01 < brake, 0.5, 5.0),
+            (&self.side, Vec4::new(0.8, 0.8, 0.2, a * 0.5), 0.01 < a, 0.25, 2.5),
         ];
-        for (lights, rgb, alpha, a1, a2) in groups {
-            if alpha <= 0.01 {
+        let mut out = Vec::new();
+        for (lights, color, on, a1, a2) in groups {
+            if !on {
                 continue;
             }
-            let w = a1 * road.1;
-            let h = a2 * road.2;
-            let s = h + (w - h) * eye_z_y.abs();
             for m in lights {
                 let pos = car.transform_point3(Vec3::new(m[9], m[10], m[11]));
-                let z = car.transform_vector3(Vec3::new(m[6], m[7], m[8])).normalize_or_zero();
-                // FUN_002541B0 with +0xA4: facing = (−(unit(eye − pos)·z) − 0.4) / (1 − 0.4) (mcGlow +0x2B0 = 0.4).
-                let facing = (-(eye - pos).normalize_or_zero().dot(z) - 0.4) / 0.6;
-                if facing <= 0.0 {
-                    continue;
-                }
-                let intensity = facing.min(1.0);
-                let a = alpha * road.0 * intensity;
-                out.push(crate::particles::Sprite {
-                    position: Vec3::new(pos.x, ground_y - s, pos.z),
-                    tile: 0,
-                    radius: glam::Vec2::new(s, w),
-                    angle: -std::f32::consts::FRAC_PI_2,
-                    color: rgb.extend(a),
-                });
+                let z = car.transform_vector3(Vec3::new(m[6], m[7], m[8]));
+                out.extend(road_reflection(v, a1, a2, ground_y, 0.0, pos, z, color, true));
             }
         }
         out
+    }
+}
+
+/// What the road reflections read of the view and the city (FUN_00251AA8's flag-0x10 path): the glow manager's eye
+/// (mcGlow +0xD4) and its z row's y (+0xCC), the facing cut mcGlow +0x2B0 (`sm_fov`), and the city manager's
+/// (`m_roadShiniess` +0x148, `m_reflectionWidthMod` +0x160, `m_reflectionHeightMod` +0x164).
+#[derive(Clone, Copy, Debug)]
+pub struct RoadView {
+    pub eye: Vec3,
+    pub eye_z_y: f32,
+    pub cut: f32,
+    pub road: (f32, f32, f32),
+}
+
+/// FUN_00255CD8 / FUN_00255EE0 for one light, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1): the
+/// record's colour 3 is `color` with alpha × (`m_roadShiniess` + (1 − `m_roadShiniess`) · `t`), +0x80 / +0x84 = `a1`
+/// / `a2`, +0x88 = `ground_y`, z row `z_row`, intensity 1, +0xA4 = `directional`, +0xA5 = 1, flags 0x10. The facing
+/// (`face`: a directional record turned away has intensity 0) moves the position 0.5 m towards the eye; a record
+/// with intensity below 0.001 or whose +0x88 is above the eye's y adds nothing. The entry: x / z of the moved
+/// position, y = +0x88 − s, half sizes (s, w) turned −π/2, w = `a1` · width mod, s = lerp(`a2` · height mod, w,
+/// |z row y|), the colour's RGB and alpha × the intensity when directional. FUN_00251AA8's caps (its glow entries
+/// full, 500 reflections a frame) are the caller's (`push_reflection`).
+#[allow(clippy::too_many_arguments)]
+pub fn road_reflection(v: &RoadView, a1: f32, a2: f32, ground_y: f32, t: f32, position: Vec3, z_row: Vec3, color: Vec4, directional: bool) -> Option<crate::particles::Sprite> {
+    let mut r = Record { position, z_row, directional, intensity: 1.0, ..Default::default() };
+    face(&mut r, v.eye, v.cut);
+    if r.intensity < 0.001 || v.eye.y < ground_y {
+        return None;
+    }
+    let alpha = color.w * (v.road.0 + (1.0 - v.road.0) * t) * if directional { r.intensity } else { 1.0 };
+    let w = a1 * v.road.1;
+    let h = a2 * v.road.2;
+    let s = h + (w - h) * v.eye_z_y.abs();
+    Some(crate::particles::Sprite {
+        position: Vec3::new(r.position.x, ground_y - s, r.position.z),
+        tile: 0,
+        radius: glam::Vec2::new(s, w),
+        angle: -std::f32::consts::FRAC_PI_2,
+        color: color.truncate().extend(alpha),
+    })
+}
+
+/// FUN_00251AA8's caps for a reflection: nothing when the view's glow entries are full (350 / buffers; `entries_full`,
+/// tested before the reflection) or the frame's list (mcGlow +0x64) holds 500.
+pub fn push_reflection(list: &mut Vec<crate::particles::Sprite>, entries_full: bool, s: Option<crate::particles::Sprite>) {
+    if !entries_full && list.len() < 500 {
+        list.extend(s);
     }
 }

@@ -410,6 +410,11 @@ impl TrafficBodies {
         }
     }
 
+    /// A physical car's wheel compressions (wheel +0x08), by body slot; None for a static or missing body.
+    pub fn compressions(&self, slot: usize) -> Option<Vec<f32>> {
+        self.bodies.get(&slot)?.physical.as_ref().map(|(w, _)| w.iter().map(|w| w.compression).collect())
+    }
+
     /// After the step(s): frozen and sleeping cars back at their held poses and at rest.
     pub fn hold(&self, world: &mut World) {
         for b in self.bodies.values() {

@@ -493,6 +493,19 @@ struct Car {
     burst: u8,
 }
 
+/// A traffic car as the renderer's pass 4 sees it (`CityTraffic::reflection_cars`).
+#[derive(Clone, Copy, Debug)]
+pub struct ReflectionCar {
+    pub pool: usize,
+    pub matrix: Mat4,
+    pub signal: u8,
+    pub parked: bool,
+    pub position: Vec3,
+    pub radius: f32,
+    pub draw: f32,
+    pub ground_y: f32,
+}
+
 /// A chunk burst a struck car throws in its physical tick (FUN_00228758 → FUN_001BF9F8).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Burst {
@@ -2008,6 +2021,51 @@ impl CityTraffic {
         let mut cars: Vec<_> = pooled.chain(scripted).collect();
         cars.sort_by_key(|&(_, _, _, _, _, added)| std::cmp::Reverse(added));
         cars.into_iter().map(|(p, m, s, t, l, _)| (p, m, s, t, l)).collect()
+    }
+
+    /// The cars the traffic renderer's pass 4 sees (FUN_0022AEC8), in its list order (`lamp_cars`): (model, world
+    /// matrix, +0x152 bits, parked (the +0xB4 → +4 → +0x82 skip), position +0x64, the pool's radius +0x270, the draw
+    /// distance FUN_00229C00 (as `instance_cars`), the reflections' road height). Pass 4 draws only for a car pass 1
+    /// drew in this view (byte +0x15C + view clear: the caller's depth, frustum and occluder test). The road height
+    /// is the lowest of the model wheels' points (+0x36C + 0xC·i, i < +0x334: x / z on the car's matrix, y 0), from
+    /// 100000; a physical car (+0x148) uses only wheels whose compression (`compressions(body slot)`, wheel +0x08) is
+    /// at least 0.5 from the pool's `SuspensionTravel` (+0x7C). A pool without a packed pool has no wheels here.
+    pub fn reflection_cars(&self, eye: Vec3, base: f32, compressions: &dyn Fn(usize) -> Option<Vec<f32>>) -> Vec<ReflectionCar> {
+        let n = self.pool_slots();
+        let all = self.cars.iter().enumerate().map(|(slot, c)| (slot, c, true, base)).chain(self.scripted.iter().enumerate().map(|(k, s)| {
+            let m = &self.models[s.car.pool];
+            let d = if s.rec.stays_still() {
+                base
+            } else {
+                let n = (eye - s.point).try_normalize().unwrap_or(Vec3::ZERO);
+                base + m.draw_distance + ((1.0 - n.dot(s.car.heading).abs()) * (m.draw_distance + base)).min(255.0) as u8 as f32
+            };
+            (n + k, &s.car, !s.parked, d)
+        }));
+        let mut out: Vec<(u64, ReflectionCar)> = all
+            .filter(|(_, c, _, _)| c.active)
+            .map(|(slot, c, tail, draw)| {
+                let m = &self.models[c.pool];
+                let matrix = match c.body {
+                    Some(r) => Mat4::from_rotation_translation(r, c.position),
+                    None => basis(c.heading, c.position),
+                };
+                let comp = if c.body.is_some() { compressions(slot) } else { None };
+                let mut ground = 100000.0f32;
+                if let Some((phys, _)) = &m.physics {
+                    for (i, w) in phys.wheels.iter().enumerate() {
+                        if c.body.is_some() && (comp.as_ref().and_then(|v| v.get(i)).copied().unwrap_or(0.0) - phys.travel).abs() < 0.5 {
+                            continue;
+                        }
+                        ground = ground.min(matrix.transform_point3(Vec3::new(w[0], 0.0, w[2])).y);
+                    }
+                }
+                let r = ReflectionCar { pool: c.pool, matrix, signal: c.signal, parked: !tail, position: c.position, radius: m.radius, draw, ground_y: ground };
+                (c.added, r)
+            })
+            .collect();
+        out.sort_by_key(|&(added, _)| std::cmp::Reverse(added));
+        out.into_iter().map(|(_, r)| r).collect()
     }
 
     /// FUN_00226730: the look-ahead point s = max(5, 0.625 v) ahead. Within the edge it is the curve point plus s along
