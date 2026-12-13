@@ -253,13 +253,14 @@ DAT_700006D0..; clip w ≤ 0.5 drops it (record +0 = 1), else it is kept (bit 1)
 s / DAT_00618E50) against the cached +0x28 / +0x2C (a first draw, +0 bit 0, takes no delta), length L =
 clamp(5 · |Δscreen| · w, −200, 200), angle atan2(Δy, Δx) folded to [0, π), brightness b = (max(0, 1 − 0.1 L) +
 0.15) · 0.85, × 2 (w − 0.5) when w ≤ 1; colour FUN_001D43F0(age / life, b, colour A, colour B); the sprite
-(position, colour, height = size / 2 + size · L, width size / 2, angle). Below 2: an unstretched sprite of the size
+(vu1.md "Sprite program 4", one tile: FUN_0031E7D8(1); q0 the position with tile 0, q1 the colour, rx = size / 2 +
+size · L, ry = size / 2 and the angle, so the streak runs along the turned view right). Below 2: an unstretched sprite of the size
 with colour FUN_001D4518(t, colour A, colour B), t = age / life in both modes (f12 at 0x1D5EEC).
 The blends: each byte b of A and B becomes the float 1 + b / 256 (b in mantissa bits 15..22), the channel is
 A + t · (B − A), and the result's mantissa bits 15..22 are the byte again (floor of 256 · (x − 1)); FUN_001D43F0 also
 takes the alpha as ((lerp − 1) · brightness + 1), i.e. the lerped alpha byte × b, FUN_001D4518 leaves it. The
-simulation is ported (`mc3::sparks`). Open: the sprite batch format (FUN_0031E7D8 / FUN_0031EA20) and the draw,
-which waits for a particle renderer (R-18).
+simulation is ported (`mc3::sparks`). The draw is sprite program 4, the quad `exhaust::billboards` already draws
+(GU-53), so it needs no new renderer. Open: drawing them through it and hooking up the emitters.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
