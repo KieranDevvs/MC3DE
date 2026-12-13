@@ -1797,12 +1797,21 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       weight 0); `Brightness` has no reader. The eight sites that take the parFileIO's address (DAT_00615B40 + 0x40:
       0x1DB4FC, 0x251BD8, 0x25245C, 0x25779C, 0x2FB790 → FUN_0025D1E0 the light direction, 0x38A3D0, 0x38E2AC,
       0x390D84) read only ported fields (+0xA0 ambient, +0xC0 / +0xC4 direction, +0x88 flare size, +0x48 / +0x4C the
-      ambient tweak, +0x120 reflection width, +0x138 Hue). Still to trace (root +0x40 + field; direct root-offset
-      loads found none): `lightfog_scale` (FUN_00257D78's second fog mode: who sets the
-      flag), `refl_bk_color`, `refl_dist`, `light_glow_intensity`, `flare_on` / `flare_intensiry` / `flare_distance`,
-      the skylight set (`m_skylightRot` / `Elevation` / `Color`, `m_drawSkylightPos`, `m_useSkylight`),
-      `m_staticLightYOffset` / `m_staticLightColor`, `m_ambientScale`, `m_reflectedObjectColorMod`,
-      `mLightAttenuation`, `mLightFalloff`. Rain and snow drawing is R-16; their files are read, F-42)
+      ambient tweak, +0x120 reflection width, +0x138 Hue). Found since (root offset = field + 0x40):
+      `lightfog_scale` has no effect (all five FUN_00257D78 callers pass mode 0); `refl_bk_color` is the no-sky
+      clear colour (FUN_00257A78, glow.md); `m_reflectedObjectColorMod` is read by the city instance / placement
+      draws (0x24B524 / 0x2564DC, root +0x150); and the player car's own light rig FUN_002FB3B0 (called by the car
+      update FUN_002FC880 at 0x2FC86C / 0x2FC960) reads `m_ambientScale` (root +0x144: the rig ambient +0x78.. ×
+      m_ambientScale × 0.5, 0.5 when car +0x280) and its static light FUN_002FB1B8 (0x2FE578) reads
+      `m_staticLightYOffset` / `m_staticLightColor` (root +0x134 / +0x138: slot 1 = the camera-to-car direction
+      lifted by the offset, coloured by the static colour). That rig differs from the engine's car rig (which
+      follows FUN_0022AEC8 → FUN_00258750): FUN_00258608 / FUN_002583C8 gather the lights, slot colours ease
+      towards their targets by 0.06 a frame, the sun slot (city only, DAT_00619B10 +4 ≠ 1) fades by a down-sun
+      ray (car +0x1CC, 3 / s), every slot colour is halved, and the cloak zeroes them (ambient 0.5). Open: porting
+      FUN_002FB3B0 / FUN_002FB1B8 as the player car's rig, and `m_reflectedObjectColorMod` in the city draw. No
+      reader found (by direct root loads, functions given the root, the eight address sites, and the name strings,
+      referenced only by the registration FUN_0025CC10): `refl_dist`, `light_glow_intensity`, `flare_on` /
+      `flare_intensiry` / `flare_distance`, the skylight set, `mLightAttenuation`, `mLightFalloff`. Rain and snow drawing is R-16; their files are read, F-42)
 - [x] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (polygon-soup bounds (types 9/10)
       decoded and exported for all four cities with per-polygon surfaces; the 46 text `.bnd` files (traffic-vehicle
       boxes, agro chunks, the rider ragdoll, the 18-wheelers' composites) are parsed by `mc3_assets::bnd`
