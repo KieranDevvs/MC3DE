@@ -1846,7 +1846,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       above 5, and the paired 8 / 9 are chosen by the sign of f24; with the pack order the random idle states 2..5
       land on garageidle1..4 (T index 19..22). Still open: who fills T (the clip-name patterns have no references in
       Ghidra's project either, 0x649ED3 +0x1ED, checked 2026-12-13), and the state slots past idle_sit for packs
-      without idle_leanback / _turnright / _flipoff (the exe lists them, the Ducati pack lacks them). FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
+      without idle_leanback / _turnright / _flipoff (the exe lists them, the Ducati pack lacks them). All 15 bike packs (aprilia_mille, cuevito,
+      delegance, ducati_999r / ss1000, kwz_cop, monster_sr4, ninja, skully, wcc_cfl / eldiablo_r / eldiablo_st, …)
+      hold the same 42 clips in the same order; the doubled lookright / right / impact_armright / fly_right /
+      loop_right entries are byte copies apart from their own internal pointers (1, 4 and 10 differing words of
+      the first 350), and two airborne names are stored cut short as `y_over` / `y_back` (from `rider_fly_…`).
+      42 entries give request slots 0..16 and state slots 0..24 only, while FUN_002E5BC0 sets states up to 0x28,
+      so states 0x19..0x28 (all reached from request / state translations) index past the pack's list: what T
+      holds there is still open. FUN_002E5AC8(rider, state, mode) stores the state at +0xBA and starts a
       clip through FUN_002E5A98 (clip +0xC0, frame +0xC4 = 0, or the last frame when mode 3 (backwards), mode +0xC8):
       states 0x12..0x14 play the three streamed 0x7AA6C8 blocks (stream records at rider +0x184 / +0x188 / +0x18C),
       any other state the clip at (rider +0xA0) + 0x48 + 4 · state. So the rider clips are compiled into the packs,
