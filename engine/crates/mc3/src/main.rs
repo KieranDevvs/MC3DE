@@ -3819,11 +3819,14 @@ impl Game {
             for (g, group) in ["mped01", "fped01"].iter().enumerate() {
                 let cal = mc3_assets::overlay::read_to_string(assets.join("tune").join("ped").join(city).join(format!("{group}.cal")))?;
                 let rows: Vec<Vec<&str>> = cal.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|w| w.len() >= 5).collect();
-                // Every row, by its slot index (FUN_00462C30): the walk and idle and the reactions' clips (GU-118).
-                for w in &rows {
+                // Every row, at its slot index (FUN_00462C30, `peds::SLOT_INDEX`): the walk, the idle and the reactions'.
+                clips[g] = (0..peds::SLOT_INDEX.len()).map(|_| None).collect();
+                for (row, w) in rows.iter().enumerate() {
                     let file = assets.join("ped").join("anim").join(format!("{}.anim", w[1].to_ascii_lowercase()));
                     let clip = mc3_assets::overlay::read(&file).ok().and_then(|b| mc3_assets::anim1::parse(&b).ok());
-                    clips[g].push(clip.map(|anim| PedClip { frames: anim.frames, transformed: w[2] != "no", looping: w[3] != "no", lateral: w[4] == "yes" }));
+                    if let Some(c) = peds::SLOT_INDEX.get(row).and_then(|&i| clips[g].get_mut(i)) {
+                        *c = clip.map(|anim| PedClip { frames: anim.frames, transformed: w[2] != "no", looping: w[3] != "no", lateral: w[4] == "yes" });
+                    }
                 }
                 anyhow::ensure!(clips[g].get(peds::WALK).is_some_and(|c| c.is_some()) && clips[g].get(peds::IDLE).is_some_and(|c| c.is_some()), "{group}: no walk / idle clip");
             }

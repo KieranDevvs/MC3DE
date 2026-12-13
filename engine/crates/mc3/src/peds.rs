@@ -28,6 +28,9 @@ pub const STOP_CHANCE: u32 = 15;
 /// FUN_00464E78: the obstacle table's 20 records and its query radius² (DAT_006D9100 = 900, set with the LOD thresholds at 0x461F78: 30 m).
 pub const TABLE_LEN: usize = 20;
 pub const TABLE_D2: f32 = 900.0;
+/// The animation slots' indices by `.cal` row (the packs' 16-byte slots, FUN_00462C30 matches the index): rows 0..14
+/// are 0..14, then 16, 17, 15, 20, 21, 18, 19, 22.
+pub const SLOT_INDEX: [usize; 23] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 15, 20, 21, 18, 19, 22];
 /// The reaction state object's empty slot (FUN_00461B28 skips it).
 pub const NONE: usize = 0x18;
 /// FUN_004644A0's calm-down range (DAT_00619808 = 8.5 m).
@@ -763,22 +766,17 @@ impl Peds {
                         return;
                     }
                 }
-                // FUN_0045FED0: the probe from 1.5 m up along the escape for the clip's +4 length + 5 m, then the
-                // reverse; both blocked → FUN_00460118 walks to the reverse probe's hit (at the ped's height) and plays
+                // FUN_0045FED0: the probe from 1.5 m up along the escape for the clip's +4 length + 5 m, then (when
+                // clear) the reverse; a hit on either → FUN_00460118 walks to that hit (at the ped's height) and plays
                 // the pancake (11, 12, 12).
                 let (lateral, length) = (senses.clip)(group, clip);
                 let from = p.position + Vec3::Y * 1.5;
-                let e = s.escape.normalize_or_zero();
-                let mut escape = s.escape;
-                if (senses.ray)(from, from + e * (length + 5.0)).is_some() {
-                    match (senses.ray)(from, from - e * (length + 5.0)) {
-                        Some(hit) => {
-                            walk_to(p, Vec3::new(hit.x, p.position.y, hit.z), 11, 12, 12);
-                            return;
-                        }
-                        None => escape = -escape,
-                    }
+                let e = s.escape.normalize_or_zero() * (length + 5.0);
+                if let Some(hit) = (senses.ray)(from, from + e).or_else(|| (senses.ray)(from, from - e)) {
+                    walk_to(p, Vec3::new(hit.x, p.position.y, hit.z), 11, 12, 12);
+                    return;
                 }
+                let escape = s.escape;
                 // A lateral clip (+10) faces the car and, off the side flag, plays the next slot; else the escape.
                 let mut clip = clip;
                 if lateral {
