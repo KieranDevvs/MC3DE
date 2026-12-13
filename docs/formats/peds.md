@@ -164,6 +164,13 @@ pedestrians appear between 60 m from the car and 150 m from the point ahead, and
 350 (FUN_00500E50), circles 1 / 2 placed 1.5 · d behind the view's origin along −z by FUN_00500EA8, updated by
 FUN_00502D98 from 0x511FBC (d = car speed, else 50) and other callers; it is not the pedestrians'.)
 
+**Engine** (2026-12-13): `mc3_assets::peds::PedPack` reads the mesh, the spawner's constants and the types;
+`mc3::peds::Peds` runs the steps above once per 60 Hz game step on the shared
+seed DAT_006D5550 (`engine_sound::Lcg`), with one view zone per player: the car's instance matrix, or the fly camera
+without a car. Each pedestrian is skinned on the CPU from its slot's clip frame (the `.cal` row's ANI1 file) with a
+Transformed clip's root x / z set to 0, which is what FUN_00460350's offset (FUN_00463460) amounts to, and drawn at its
+position. Interims: GU-118.
+
 Sub-objects traced so far:
 
 - +0x60 (FUN_004663A0): two arrays of **0x1A0-byte pedestrian instances** (pointer +0x00 / count u16 +0x04 and

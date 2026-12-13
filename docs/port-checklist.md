@@ -976,6 +976,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       intro loads with `Cutscene::load(dir, false)` (main.rs, the FUN_003DF450 path), which fails without
       `cast.ian` and logs "not played", keeping the race camera; the `.anim` curve path is used only by the
       `--cutscene NAME` viewer (a dev aid for the unused data, not game behaviour).
+- [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
+      despawn and animate as traced (peds.md "Spawning"), with these interim choices:
+      - Walkers stay at their spawn point and face the identity (the start's matrix): the steering that sets the
+        velocity +0x120 and moves the instance by the clip's root motion (FUN_00460AF8 → FUN_00468140, X-11) is not
+        ported, so a walking clip plays in place.
+      - Every pedestrian draws look 0 at LOD 0: only `<city>_<body>_lodN.glb` in look 0 is exported, and the draw's
+        LOD (+0xBC) is not traced.
+      - The spawn point's object-grid clearance (FUN_00469D60: no object nearer than its radius + 4 m) is not checked.
+      - A polygon's spawn count (the 3-byte record's first byte) is never raised: the spawner only reads it, and no
+        writer is known, so a polygon with cap > 0 can take a pedestrian on every pass.
+      - The clip frames come from the `ped/anim` ANI1 files named by the `.cal` rows (the pack's compiled clips match
+        them in frames and channels) as floats, not through the pack clips' quantisation.
+      - The size scale +0x15C only sets the clock's rate; whether the draw also scales the body is not traced.
 - [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
@@ -2018,9 +2031,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       spawning is traced (peds.md "Spawning": the spawner inline at root +0x24, candidate polygons by circle against
       the view zones, the point pick, despawn, the 50 / 10 limit; the view zones are three circles per player in the
       car's frame, r 60 at the car and r 150 / 206.25 about 56.25 m ahead). The start is traced (identity facing at the point, idle 41 % / walk
-      otherwise, from the type's animation group in root +0x88). Open: the instance update (FUN_00460350: walking on
-      the mesh, X-11), the pack's other sub-objects (+0x60 pool, +0x88, +0x98,
-      +0xE4), and porting spawn + draw to the engine (the skinned path exists, F-19))
+      otherwise, from the type's animation group in root +0x88). Ported 2026-12-13 (`mc3::peds`, `mc3_assets::peds`, `load_peds`):
+      the spawner on the 60 Hz step with one view zone per player, the clocks, and the skinned draw with the root
+      motion cancelled (FUN_00460350), opaque (`ped.shadert`); interims in GU-118. Open: walking along the mesh (the
+      steering, X-11), the looks and LODs, and the pack's other sub-objects (+0x98, +0xE4))
 - [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).

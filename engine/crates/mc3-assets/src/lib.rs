@@ -12,6 +12,7 @@ pub mod anim1;
 pub mod cutscene;
 pub mod bnd;
 pub mod overlay;
+pub mod peds;
 pub mod damage;
 pub mod fogpack;
 pub mod flash;

@@ -102,6 +102,7 @@ mod pause;
 mod sound;
 mod particlefog;
 mod particles;
+mod peds;
 mod pickups;
 mod powerups;
 mod propglow;
@@ -662,6 +663,33 @@ fn color_filter(dir: &std::path::Path, stem: &str) -> [f32; 4] {
 /// placement twin 0x2564D8) set the base colour to `m_reflectedObjectColorMod` (parFileIO +0x110) as GS bytes,
 /// rgb (int)(c · 255) and alpha ((int)(a · 255) + 1) >> 1, against the default 0x80 (= 1.0): the factor is byte / 128.
 /// A cutscene actor drawn as a skinned character (F-51).
+/// The pedestrians' bodies (the pack's types, in order: `<scene>/peds/<city>_<body>_lod0.glb`, look 0, GU-118) and
+/// each animation group's walk / idle clips (`tune/ped/<city>/<group>.cal` rows 0 and 4 → `ped/anim/<file>.anim`).
+struct PedAssets {
+    bodies: Vec<PedBodyAsset>,
+    /// Group 0 `mped01`, 1 `fped01`; per group the slots [walk, idle].
+    clips: [[Option<PedClip>; 2]; 2],
+}
+
+struct PedBodyAsset {
+    scene: Scene,
+    skin: mc3_assets::skin::Skin,
+    /// One drawn copy per pedestrian of this type this frame (each is skinned on its own).
+    models: Vec<ModelId>,
+}
+
+struct PedClip {
+    frames: Vec<Vec<f32>>,
+    looping: bool,
+    transformed: bool,
+}
+
+impl PedAssets {
+    fn clip(&self, group: usize, slot: usize) -> Option<&PedClip> {
+        self.clips.get(group)?.get(match slot { peds::IDLE => 1, _ => 0 })?.as_ref()
+    }
+}
+
 struct CutsceneActor {
     name: String,
     scene: Scene,
@@ -1559,6 +1587,11 @@ struct Game {
     cutscene: Option<cutscene::Cutscene>,
     /// The cutscene's actors drawn as skinned characters (F-51): entity name, its rider model, skin and model id.
     cutscene_actors: Vec<CutsceneActor>,
+    /// The pedestrians (F-21, `peds`): the spawner and its bodies / clips (`load_peds`).
+    peds: Option<peds::Peds>,
+    ped_assets: Option<PedAssets>,
+    /// The previous city's pedestrian models, hidden at the next `sync`.
+    stale_ped_models: Vec<ModelId>,
     /// Race +0x70C / +0x6F4 / +0x700: the `FinishingCutScene` entry for the racer count (FUN_003D8A88), its
     /// directory and placement; the outro FUN_003DF7B0 runs when there is one.
     outro: Option<(std::path::PathBuf, Vec3, Vec3)>,
@@ -1990,6 +2023,9 @@ impl Game {
             car_paint: None,
             cutscene: None,
             cutscene_actors: Vec::new(),
+            peds: None,
+            ped_assets: None,
+            stale_ped_models: Vec::new(),
             outro: None,
             race: None,
             pre_race_cam: None,
@@ -3659,6 +3695,7 @@ impl Game {
         self.debris_texture = None;
         self.layers_dirty = true;
         self.load_fog(city, time, weather);
+        self.load_peds(city);
         self.load_occluders(city);
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
@@ -3741,6 +3778,52 @@ impl Game {
     }
 
     /// The particle fog (FUN_001D3708): `resources/city/<variant>_fog.pck` and `<png>/texture/fx_particlefog_particle.png`.
+    /// The pedestrians (FUN_0045DE68: `$/resources/city/%s_peds`; the game loads it when DAT_00619B10 +0x10F is set,
+    /// which 0x4B6B20 sets to 1, and the fog likewise loads unconditionally here): the walk mesh and spawner, the
+    /// bodies and the walk / idle clips. Nothing is drawn when any piece is missing.
+    fn load_peds(&mut self, city: &str) {
+        self.peds = None;
+        if let Some(a) = self.ped_assets.take() {
+            self.stale_ped_models.extend(a.bodies.iter().flat_map(|b| b.models.iter().copied()));
+        }
+        let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
+        let result = (|| -> anyhow::Result<(peds::Peds, PedAssets)> {
+            let pack = mc3_assets::peds::PedPack::parse(&mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{city}_peds.pck")))?)?;
+            let lib = assets.join("shaderlib");
+            let mut bodies = Vec::new();
+            for t in &pack.types {
+                let body = t.name.get(3..).unwrap_or(&t.name).to_ascii_lowercase();
+                let glb = self.scene_dir.join("peds").join(format!("{city}_{body}_lod0.glb"));
+                let mut scene = Scene::load(&glb)?;
+                let skin = mc3_assets::skin::Skin::load(&glb)?;
+                // `ped.shadert`'s first pass is an opaque overwrite (`cutscene::first_pass_opaque`).
+                if scene.materials.iter().all(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).is_ok_and(|t| cutscene::first_pass_opaque(&t))) {
+                    scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
+                }
+                bodies.push(PedBodyAsset { scene, skin, models: Vec::new() });
+            }
+            let mut clips: [[Option<PedClip>; 2]; 2] = Default::default();
+            for (g, group) in ["mped01", "fped01"].iter().enumerate() {
+                let cal = mc3_assets::overlay::read_to_string(assets.join("tune").join("ped").join(city).join(format!("{group}.cal")))?;
+                let rows: Vec<Vec<&str>> = cal.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).filter(|w| w.len() >= 5).collect();
+                for (k, row) in [peds::WALK, peds::IDLE].iter().enumerate() {
+                    let Some(w) = rows.get(*row) else { continue };
+                    let anim = mc3_assets::anim1::parse(&mc3_assets::overlay::read(assets.join("ped").join("anim").join(format!("{}.anim", w[1].to_ascii_lowercase())))?)?;
+                    clips[g][k] = Some(PedClip { frames: anim.frames, transformed: w[2] != "no", looping: w[3] != "no" });
+                }
+            }
+            Ok((peds::Peds::new(pack, 1 + self.local_chase.len()), PedAssets { bodies, clips }))
+        })();
+        match result {
+            Ok((p, a)) => {
+                log::info!("pedestrians: {} polygons, {} types, limit {}", p.pack.polygons.len(), p.pack.types.len(), p.limit);
+                self.peds = Some(p);
+                self.ped_assets = Some(a);
+            }
+            Err(e) => log::info!("pedestrians not loaded ({e:#})"),
+        }
+    }
+
     fn load_fog(&mut self, city: &str, time: &str, weather: &str) {
         self.fog = None;
         self.fog_texture = None;
@@ -4765,6 +4848,33 @@ impl Game {
             }
             let grid = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
             self.traffic_sound.update(&views, &cars, &pools, grid, dt, &mut draw);
+        }
+        // The pedestrians (FUN_0045E880 → FUN_00469700), with one view zone per player (0x1A3670 → FUN_0045E938):
+        // its car instance's matrix, or the camera's without a car (FUN_0051B808).
+        if self.peds.is_some() {
+            let mut zones = Vec::new();
+            match (&self.world, &self.car) {
+                (Some(w), Some(c)) => {
+                    let b = &w.physics.bodies[c.chassis];
+                    zones.push(peds::Zone::new(b.translation(), *b.rotation() * Vec3::Z));
+                }
+                _ => zones.push(peds::Zone::new(self.fly.position, -self.fly.forward())),
+            }
+            if let Some(w) = &self.world {
+                for (i, _) in self.local_chase.iter().enumerate().take(1) {
+                    if let Some(o) = self.opponents.iter().find(|o| o.local == Some(i + 1)) {
+                        let b = &w.physics.bodies[o.car.chassis];
+                        zones.push(peds::Zone::new(b.translation(), *b.rotation() * Vec3::Z));
+                    }
+                }
+            }
+            let assets = self.ped_assets.as_ref();
+            let frames = |group: usize, slot: usize| assets.and_then(|a| a.clip(group, slot)).map(|c| (c.frames.len(), c.looping));
+            let mut lcg = engine_sound::Lcg::default();
+            let mut rand = || lcg.next();
+            if let Some(p) = &mut self.peds {
+                p.update(&zones, &mut rand, &frames);
+            }
         }
         if let Some(d) = &mut self.debris {
             // The player car drives the range test and kicks debris up; without one, the fly camera's position.
@@ -6052,6 +6162,47 @@ impl Game {
             }
             let world = glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), position.extend(1.0));
             renderer.set_instances(queue, id, &vec![world; actor.scene.instances.len()]);
+        }
+        // The pedestrians (FUN_00460350): posed at the clip's frame (int) +0x0C (FUN_005B6090) with a Transformed slot's
+        // root x / z cancelled (FUN_00463460's offset, taken off the position), at the instance's identity matrix.
+        for id in self.stale_ped_models.drain(..) {
+            renderer.set_visible(id, false);
+        }
+        if let (Some(p), Some(a)) = (&self.peds, &mut self.ped_assets) {
+            let mut used = vec![0usize; a.bodies.len()];
+            for ped in &p.peds {
+                let group = p.pack.types.get(ped.kind).map_or(0, |t| usize::from(t.group.starts_with('f')));
+                let Some(clip) = a.clips.get(group).and_then(|g| g.get(usize::from(ped.slot == peds::IDLE))).and_then(|c| c.as_ref()) else { continue };
+                let Some(body) = a.bodies.get_mut(ped.kind) else { continue };
+                let Some(frame) = clip.frames.get((ped.frame as usize).min(clip.frames.len().saturating_sub(1))) else { continue };
+                let mut values = frame.clone();
+                if clip.transformed && values.len() >= 3 {
+                    values[0] = 0.0;
+                    values[2] = 0.0;
+                }
+                let n = used[ped.kind];
+                used[ped.kind] += 1;
+                if body.models.len() <= n {
+                    body.models.push(renderer.add_model(device, queue, &body.scene));
+                }
+                let id = body.models[n];
+                renderer.set_visible(id, true);
+                if let Ok(pose) = body.skin.pose(&values) {
+                    for (mi, mesh) in body.scene.meshes.iter().enumerate() {
+                        for (pi, prim) in mesh.primitives.iter().enumerate() {
+                            if body.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {
+                                renderer.update_vertices(queue, id, mi, pi, &body.skin.skin(mi, pi, &prim.vertices, &pose));
+                            }
+                        }
+                    }
+                }
+                renderer.set_instances(queue, id, &vec![glam::Mat4::from_translation(ped.position); body.scene.instances.len()]);
+            }
+            for (k, body) in a.bodies.iter().enumerate() {
+                for &id in &body.models[used[k]..] {
+                    renderer.set_visible(id, false);
+                }
+            }
         }
         if self.cutscene.is_none() && !self.cutscene_actors.is_empty() && self.cutscene_actors.iter().all(|a| a.model.is_some()) {
             for a in &self.cutscene_actors {
