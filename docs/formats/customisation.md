@@ -297,6 +297,13 @@ string names a part, so the choice is by index, not by name.
   garage changing parts at runtime. Those files keep the old rule (drawn when stock by name; the export lists them
   as warnings, 257 files across the 94 cars).
 
+- **Body variants (`BodyIdx`, traced 2026-12-13).** The body table is model +0x2FB4 (count +0x31A0; the chopped-top
+  `vroot_body_*` lodgroups, none on the 350Z). FUN_00302478 does not mask it; instead the car draw FUN_002FD818 passes
+  car +0x11E0 to the parts draw FUN_00304278 (0x2FEE2C, stack argument 15), whose body loop (per pass 0..4) draws
+  the lodgroup with the node mask (vt+0x20) and, at LOD levels 0 and 1, toggles the selected body node's mask bit
+  (table[BodyIdx]) off, draws that node alone (FUN_003B1DF0) and toggles it back. Open: what hides the unselected
+  body nodes (their mask bits), and FUN_003B1DF0's draw.
+
 ## Switch shaders (the carbon hood and taillight casing; ported 2026-12-13)
 
 `CarbonFiberHood` and `TaillightMaterialIdx` pick a material, not a mesh (the catalogue names `normal_hood` /
