@@ -3474,8 +3474,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_001CA438(weight, alpha, 0, glow). FUN_001CA438 (drawn when +0x348 · weight ≥ 0.001 and +0xC8): with +0xD4
       clear a 256 × 256 copy and FUN_001C9230 / FUN_001C92E0 / FUN_001C9928; with +0xD4 set the CLUT ramp
       FUN_001DF1A0(+0x50, +0x38) and a hand-built GS packet (FUN_00526BE8 / FUN_00526C70 registers 0x356, 0x350,
-      0x45, 0x46, 0x3F ..) that reads the depth buffer through the CLUT. Next: FUN_001CA438's GS packets, the
-      FUN_001C9xxx helpers and the speed weight's limits +0x38 / +0x3C (not tune fields). Left: these, the props' `reflect` meshes and road reflections
+      0x45, 0x46, 0x3F ..) that reads the depth buffer through the CLUT. **Traced further 2026-12-13** (glow.md "Sense
+      of speed"): the defaults (FUN_001DBEC0: +0x38 / +0x3C = 20 / 120 mph, +0x48..+0x60; the glow object's +0x320 /
+      +0x32C colours, 5 layers, step 0.014, alpha 0.3, +0xC7 / +0xC8 / +0xC9 set), FUN_001DC108's Zone / slipstream /
+      Agro / plain-speed branches (FUN_001C96D0 projects the car + 200 m along its velocity as the plain blur's centre),
+      and FUN_001CA438's frame copy into the 256 × 256 +0x24 and its zoom layers (outer / inner corner sets stepped
+      i · +0x344 · f towards / away from the centre, colour lerp(+0x32C, +0x320, 1 − w), alpha +0x348 · w · (1 −
+      {0.2 .. 1.0}[i − 1]) as GS sprites with +0xC7 set). Left: the +0xD4 (plain speed) packet's depth weighting
+      (registers, FUN_001E08E8, FUN_001C9C78), the frame order of the 0x5B97D8 draw slot, FUN_003225A0 / FUN_004B2030 /
+      player +0x114, then the renderer port. Also left: the props' `reflect` meshes and road reflections
       (FUN_0025A1A8 → FUN_00255EE0, not traced) and the car renderer's phase-4 work; interims GU-128.)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a

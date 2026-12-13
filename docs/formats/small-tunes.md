@@ -46,7 +46,8 @@ The headlight projection (R-12).
 | `g_motionBlurFadeStart` | f32 | global 0x614840 |
 | `g_motionBlurFadeEnd` | f32 | global 0x614844 |
 
-The slipstream (`sst`) blur and the Agro / Zone ability tints, plus the motion-blur fade range (R-16).
+The slipstream (`sst`) blur and the Agro / Zone ability tints, plus the motion-blur fade range (R-16). Defaults and use:
+glow.md "Sense of speed".
 
 ## `mcIconGlobal` (`tune/vehicle/globaliconparams.mciconglobal`; FUN_002F0ED8)
 

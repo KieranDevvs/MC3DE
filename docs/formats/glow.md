@@ -273,6 +273,70 @@ far, bilinear, bytes), resumes with the disc's alpha and colour and the billboar
 `set_after_sun` (the pickups) and the pickup model. The reflection joins the car lights' list (`reflection_layer`).
 Interims: GU-128.
 
+## Sense of speed (FUN_001DC108 → FUN_001CA438; traced 2026-12-13, not ported)
+
+The per-view blur FUN_001DD580 is dead (R-16's note). The live effect is the `mcSenseOfSpeed` object (DAT_00614714,
+0x90 bytes, constructor FUN_001DBEC0 from FUN_001DC030, tune `tune/vehicle/default.mcsenseofspeed`, small-tunes.md;
+registered by FUN_0024A770 with +0x20 = 0xE; its draw method at 0x5B97D8 calls FUN_001DC108; where that slot runs
+in the frame is not traced). Its state lives in the glow object DAT_0061462C: +0xD4 path flag, +0x320 / +0x32C two
+RGB colours, +0x338 / +0x33C the blur centre (screen −1..1), +0x340 layer count, +0x344 layer step, +0x348 alpha.
+
+**Defaults.** mcSenseOfSpeed (FUN_001DBEC0; the file sets the four tune fields and the two fade globals): +0x30
+`m_sstBlurScale` 0.04 (file 0.09), +0x34 `m_sstBlurAlpha` 0.5 (file 0.8625), +0x38 / +0x3C the speed range 20 / 120
+mph, +0x44 0.66, +0x48 0.02, +0x4C 0.03, +0x50 0.2695, +0x54 0.02, +0x58 0.2695, +0x5C / +0x60 0.5 (Agro ease in / out,
+seconds), +0x64 0 (the Agro blend), +0x68 0.01, +0x6C 0.35, +0x70 `m_agroColor` (1, 0.596, 0.596), +0x7C
+`m_zoneColor` (0.596, 0.596, 1). Glow object (constructor at 0x1C8B14..): +0x320 = 0.62 ×3, +0x32C = 0.55 ×3, +0x338 /
++0x33C = 0, +0x340 = 5, +0x344 = 0.014, +0x348 = 0.3, +0x34C = 0.221; bytes +0xC7, +0xC8, +0xC9 and +0xD4 = 1
+(0x1C8EA4..0x1C8EB0).
+
+**FUN_001DC108 (per frame).**
+- App state (DAT_00619958 +4) 7: +0xD4 = 0, +0x348 = 0.5, +0x344 = 0.04, +0x32C = 0.55, +0x320 = 0.62, centre 0, then
+  FUN_001CA438(FUN_003225A0(DAT_00617980), the same, 0.1); FUN_003225A0 is not traced.
+- Otherwise nothing when DAT_00619B00 = 5 or the session has more than one local player (+0x50 ≠ 1), or the current
+  player (FUN_0051A050(DAT_0061B1E0, +4)) has no car (+0x14).
+- Zone: the ability kind +0x11C = 0 with state +0x118 = 3; Agro: kind 1 with state 3; slipstream: the vehicle's
+  +0x184 record exists and its byte +0x28 is set.
+- z (the Zone weight): 0 unless FUN_004B2030(the car's class record DAT_006E0170 + class · 0x1C) (not traced);
+  then clamp(2 · (player +0x114 − 0.5), 0, 1) (both branches of the Zone test give this).
+- The Agro blend +0x64 += frame time / +0x5C while Agro, else −= frame time / +0x60; clamped to [0, 1].
+- s (speed weight) = clamp((vehicle +0xB0 · 2.237 − +0x38) / (+0x3C − +0x38), 0, 1) (m/s → mph).
+- k = 1; then the first that applies:
+  - z ≠ 0: +0xD4 = 0, +0x344 = 0.04 − 0.03 z, +0x348 = 0.5 − 0.15 z, centre 0, +0x32C = +0x320 = 0.55 + (`m_zoneColor`
+    − 0.55) · z;
+  - slipstream: q = its +0x24; k = q > 0.8 ? 1 − 5 (q − 0.8) : q / 0.8 · 0.6 + 0.4; +0xD4 = 0, +0x344 =
+    `m_sstBlurScale` · k, +0x348 = `m_sstBlurAlpha` (centre and colours as left);
+  - Agro blend a ≠ 0: +0xD4 = 0, +0x344 = +0x54, +0x348 = +0x58, centre 0, both colours 0.55 + (`m_agroColor` − 0.55) · a;
+  - else: +0xD4 = 1, +0x344 = +0x48 + (+0x4C − +0x48) · 1, +0x348 = +0x50, the centre = FUN_001C96D0: the car's
+    position (car +0x18 → +0x34) + 200 m along its normalised body velocity (vehicle +0x68 → +0x0C → +0x40),
+    projected by the view-projection (scratchpad 0x700006D0.., after FUN_0052E0C8(0x6BBB70)): (x / w, −y / w);
+    +0x32C = 0.55, +0x320 = 0.62.
+- w = max(s, a, z); f = +0x44 when byte DAT_00619958 +9 is set, else 1. FUN_001CA438(w · k, k · f, 0, glow) when
+  FUN_00514A30(player +0x6C) or the app state is not 3.
+
+**FUN_001CA438(w, f, fade, glow).** Nothing unless +0x348 · w ≥ 0.001 and byte +0xC8. Render state: target +0x350,
+FUN_0052ECB8(0xE, 0x80), ZTST FUN_0052EC98(1), z write and fog off, FUN_0052EEC0(1). Then:
+- +0xD4 clear: viewport 256 × 256 on +0x350, texture +0x18, render target +0x24, a sprite copy of the frame (W × H)
+  into it at 256 × 256 (FUN_0052AFB0), then FUN_001C9928(fade): a 6-vertex fan with texture DAT_006F4864, colour
+  0x7F7F7F and alpha ((fade · 255) + 1) >> 1 (0 in a race, 0.1 in app state 7).
+- +0xD4 set (plain speed): FUN_001DF1A0(+0x50, +0x38) fills a 256-entry CLUT (R-16's note: entry j → clamp((v / 255 −
+  `g_motionBlurFadeStart`) / (`End` − `Start`), 0, 1) · 255) and a hand-built GS packet (registers 0x356, 0x350, 0x45,
+  0x46, 0x3F, 0x19, 0x4F, 0x41, 7, 0x15, 0x48, 9, 0x4D, 9 and FUN_001E08E8 on the +0x34 buffer) reads the depth
+  buffer through that CLUT; then copies among +0x2C, +0x34, +0x30 (512 × 448) and +0x24 (256 × 256), and FUN_001C9C78
+  when byte +0xC9. **Not decoded:** which buffer ends up in +0x24 and how depth weights it.
+- Both: viewport 512 × 448, texture +0x24, normal blend FUN_0052ECB8(0, 0x80), the zoom layers. For i = 1..+0x340:
+  d = i · +0x344 · f; for each screen corner c of (−1, −1), (−1, 1), (1, −1), (1, 1), u = normalise(centre − c), the
+  outer set c + u · d and the inner set c − u · d; colour = +0x32C + (+0x320 − +0x32C) · (1 − w) in RGB (× 255 bytes),
+  alpha α_i: with +0xC7 clear α_i = +0x348 · w · (1 − (i − 1) / (N + 1)) and each set is a 4-vertex strip
+  (FUN_00530200(4, 4), UVs 0..1); **with +0xC7 set (the constructor's value)** α_i = +0x348 · w · (1 − {0.2, 0.4,
+  0.6, 0.8, 1.0}[i − 1]) (table 0x63C978) and each set is a GS sprite between its corners 0 and 3, mapped to
+  (x + 1) / 2 · 512 and (y + 1) / 2 · 448 plus the frame offset, UV 0.5..255.5, sent as 32 scissored 16-pixel columns;
+  a layer is drawn when α_i > 0.01, its alpha byte ((α_i · 255) + 1) >> 1. So the fifth layer never draws.
+- Then fog on, the camera +0x354 restored.
+
+Next: the +0xD4-set packet (its registers and the FUN_001E08E8 depth read), FUN_001C9C78, the frame order of the
+0x5B97D8 slot, FUN_003225A0 / FUN_004B2030 / player +0x114; then the port (a 256 × 256 frame copy and the layered
+sprites fit `mc3_render::fbglow`'s targets).
+
 ## Starfield (`.mcstarfield`)
 
 Never drawn (F-25): the sky hat's starfield object (+0x94, vtable 0x6252A8) has no draw method and no other reader
