@@ -2093,7 +2093,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       dictionaries, 2 texture library, 3 second shader-class table, 4 texture references (classes 0-3: image, none,
       named binding, runtime texture; not geometry), 5 on-demand file references, 6 shaders (62 classes), 7 VU
       microcode
-- [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
+- [x] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
+      (closed 2026-12-13 by audit: all traced, vehicle-physics.md / vehicle-arcade.md / vehicle-setup.md, and ported in
+      `mc3::carsim` with no open interim, GU-06 / GU-16 / GU-17 / V-02 closed; the body step's position and
+      orientation update (x += dt·v, R rotated by dt·ω, FUN_0057A318) is Rapier's own integration of the velocities
+      carsim sets, the implicit damper solve FUN_00579E10 is carsim's; nitrous X-10 / V-05, damage F-17)
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage
 - [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
       2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,

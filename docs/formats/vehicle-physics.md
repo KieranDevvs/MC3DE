@@ -702,10 +702,10 @@ FUN_002D53E0 (57 KB of C); it is documented in [vehicle-arcade.md](vehicle-arcad
 see [vehicle-setup.md](vehicle-setup.md)): car +0x6C steer, +0x70 throttle, +0x74 brake, +0x78 handbrake. FUN_002DDBD8 (26 KB) and FUN_002DD2B8 / FUN_002DCFD8 / FUN_002DC5B8 / FUN_002DC910 are
 the other large ones. Dump: DecompileRange.java 0x2d4e00,0x2df000.
 
-Next to trace: the arcade update FUN_002D53E0, the rigid-body integration it calls (FUN_0057A8A0 / FUN_0057AC30
+(Since traced, in the sections above and vehicle-arcade.md: the arcade update FUN_002D53E0, the rigid-body integration it calls (FUN_0057A8A0 / FUN_0057AC30
 force and torque accumulators, FUN_0057B080 torque), Aero (FUN_0026B480) and steering. After that:
 the rest of the wheel/tyre model (FUN_00269E48 forces, FUN_002646B8, FUN_00265CE8, FUN_00268xxx
-suspension) and the chassis integration (FUN_0025FEB8, FUN_0025EE00).
+suspension) and the chassis integration (FUN_0025FEB8, FUN_0025EE00).)
 
 ## Surface files: particle and sound fields (F-62)
 
