@@ -286,6 +286,9 @@ pub struct Car {
     /// (`select_parts`; customisation.md "Body parts").
     parts: Vec<Vec<(String, u8)>>,
     hidden: Vec<bool>,
+    /// The camera volumes (Scene::camera_volumes) and the pop-up headlight entry bound to kind 12 (R-27).
+    volumes: Vec<(u32, Vec<[f32; 4]>)>,
+    popup_bound: Option<u8>,
     spawn: (Vec3, Quat),
     pub steer_angle: f32,
     /// The ported game simulation, and for each of its wheels the visual wheel index.
@@ -666,6 +669,8 @@ impl Car {
                 lod_rule: scene.lod_rule,
                 parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
                 hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
+                volumes: scene.camera_volumes.clone(),
+                popup_bound: scene.popup_bound,
                 spawn: (position, rotation),
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
@@ -747,6 +752,8 @@ impl Car {
             lod_rule: scene.lod_rule,
             parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
             hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
+            volumes: scene.camera_volumes.clone(),
+            popup_bound: scene.popup_bound,
             spawn: (position, rotation),
             steer_angle: 0.0,
             sim: None,
@@ -1377,6 +1384,35 @@ impl Car {
     pub fn keep_parts(&mut self, other: &Car) {
         if other.hidden.len() == self.hidden.len() {
             self.hidden = other.hidden.clone();
+        }
+    }
+
+    /// Hides the body parts whose camera volume holds the eye (R-27): each car update (FUN_002FC880 0x2FD22C) moves
+    /// view 0's camera position into car space and FUN_00308030 tests it against the model's volumes; the draw
+    /// (FUN_002FD818 0x2FE5A0..) then leaves out, for that draw, the node bound to each volume holding it, with the
+    /// nodes under it (the bound node of the front / rear bumper, side skirt, hood and taillight slots, and the last
+    /// pop-up headlight entry). The wheel kinds 18..21 are not ported (R-27).
+    pub fn hide_inside(&self, transforms: &mut [Mat4], chassis: Mat4, eye: Vec3) {
+        if self.volumes.is_empty() {
+            return;
+        }
+        let p = chassis.inverse().transform_point3(eye);
+        let inside: Vec<(&str, Option<u8>)> = self
+            .volumes
+            .iter()
+            .filter(|(_, planes)| volume_holds(planes, p))
+            .filter_map(|&(kind, _)| {
+                let key = volume_key(kind)?;
+                if kind == 12 { Some((key, Some(self.popup_bound?))) } else { Some((key, None)) }
+            })
+            .collect();
+        if inside.is_empty() {
+            return;
+        }
+        for (t, parts) in transforms.iter_mut().zip(&self.parts) {
+            if parts.iter().any(|(k, i)| inside.iter().any(|(key, index)| k == key && index.is_none_or(|x| x == *i))) {
+                *t = Mat4::ZERO;
+            }
         }
     }
 
@@ -2088,7 +2124,28 @@ impl Car {
 /// Whether a part with these slots is left out under the `.carcfg` values: the car field of each slot is the key's
 /// value (FUN_002C6678), and the part shows only where every slot's field equals its index (FUN_00302478).
 fn hide_part(parts: &[(String, u8)], value: impl Fn(&str) -> i32) -> bool {
-    parts.iter().any(|(key, index)| value(key) != *index as i32)
+    // The pop-up headlight tag (`(popup headlights)`) is never a config choice: FUN_002F94C8 always selects them.
+    parts.iter().any(|(key, index)| !key.starts_with('(') && value(key) != *index as i32)
+}
+
+/// The body-part slot FUN_002F94C8 binds to a camera volume kind (customisation.md "Camera volumes"): its `.carcfg`
+/// key (the export's part tag). Kind 12 is the pop-up headlight entry `popup_bound`.
+fn volume_key(kind: u32) -> Option<&'static str> {
+    Some(match kind {
+        12 => "(popup headlights)",
+        13 => "TaillightGeomIdx",
+        14 => "FrontBumperIdx",
+        15 => "RearBumperIdx",
+        16 => "SideSkirtIdx",
+        17 => "HoodIdx",
+        _ => return None,
+    })
+}
+
+/// Whether car-space point `p` is inside a camera volume: FUN_00308358 counts it outside when n · p − d < 0 for any
+/// plane (so a volume without planes holds every point).
+pub fn volume_holds(planes: &[[f32; 4]], p: Vec3) -> bool {
+    planes.iter().all(|n| n[0] * p.x + n[1] * p.y + n[2] * p.z - n[3] >= 0.0)
 }
 
 /// The car LOD level for a rule (Car::lod_level).
@@ -2390,5 +2447,29 @@ mod hill_tests {
         let (lift, pitch) = super::hill_term(0.5, r);
         assert!(lift == 0.0 && (pitch + 0.5 * 5f32.to_radians()).abs() < 1e-6);
         assert_eq!(super::hill_term(-1.0, [0.0; 4]), (0.0, 0.0));
+    }
+}
+
+#[cfg(test)]
+mod camera_volume_tests {
+    use super::*;
+
+    #[test]
+    fn volume_holds_points_on_the_inner_side_of_every_plane() {
+        // The 350Z's hood volume (kind 17): below the hood line, between the sides, ahead of z ≈ −2.07.
+        let hood = [[0.0, -0.987, 0.163, -0.9], [-0.99, -0.118, 0.076, -1.017], [0.989, -0.128, 0.074, -1.027], [0.0, 0.092, 0.996, -2.065]];
+        assert!(volume_holds(&hood, Vec3::new(0.0, 0.5, 1.8)), "a bumper-height point at the front");
+        assert!(!volume_holds(&hood, Vec3::new(0.0, 1.5, 1.8)), "above the hood");
+        assert!(!volume_holds(&hood, Vec3::new(2.0, 0.5, 1.8)), "beside the car");
+        assert!(volume_holds(&[], Vec3::splat(100.0)), "no planes: never outside");
+    }
+
+    #[test]
+    fn pop_up_tags_are_never_a_config_choice() {
+        let parts = [("(popup headlights)".to_string(), 1u8)];
+        assert!(!hide_part(&parts, |_| 0));
+        assert_eq!(volume_key(12), Some("(popup headlights)"));
+        assert_eq!(volume_key(17), Some("HoodIdx"));
+        assert_eq!(volume_key(18), None);
     }
 }

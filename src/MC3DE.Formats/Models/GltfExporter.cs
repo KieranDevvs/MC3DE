@@ -245,7 +245,7 @@ public static class GltfExporter
             ["accessors"] = accessors,
             ["extras"] = new JsonObject { ["source"] = model.TypePath, ["warnings"] = new JsonArray(model.Warnings.Select(w => (JsonNode)w).ToArray()) },
         };
-        if (model.SpawnShift is not null || model.Exhausts is { Count: > 0 })
+        if (model.SpawnShift is not null || model.Exhausts is { Count: > 0 } || model.CameraVolumes is { Count: > 0 })
         {
             var mc3 = new JsonObject();
             if (model.SpawnShift is float shift) mc3["spawnShift"] = shift;
@@ -261,6 +261,10 @@ public static class GltfExporter
                 mc3["exhaust"] = o;
             }
             if (model.ExhaustRule is { } rule) mc3["exhaustRule"] = new JsonArray(rule.Select(v => (JsonNode)v).ToArray());
+            // Camera volumes (R-27): [kind, n.x, n.y, n.z, d, …] each; the pop-up headlight index bound to kind 12.
+            if (model.CameraVolumes is { Count: > 0 } cv)
+                mc3["cameraVolumes"] = new JsonArray(cv.Select(v => (JsonNode)new JsonArray(v.Planes.Select(f => (JsonNode)f).Prepend(v.Kind).ToArray())).ToArray());
+            if (model.PopupBound is int pb) mc3["popupBound"] = pb;
             ((JsonObject)root["extras"]!)["mc3"] = mc3;
         }
         if (model.CityBounds is { } b)

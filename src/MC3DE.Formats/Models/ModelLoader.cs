@@ -72,6 +72,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// (+0x3198) and the side list counts (+0x1710); the side lists' bones are in <see cref="Exhausts"/> as
     /// `side&lt;s&gt;_exhaust&lt;k&gt;`.</summary>
     public int[]? ExhaustRule { get; init; }
+    /// <summary>Cars: the camera volumes (kind, planes as n.x, n.y, n.z, d) and the bound pop-up headlight index
+    /// (CarDefinition.ReadCameraVolumes, R-27).</summary>
+    public IReadOnlyList<(int Kind, float[] Planes)>? CameraVolumes { get; init; }
+    public int? PopupBound { get; init; }
 
     /// <summary>City bounds from the resident city root (+0x238 min, +0x244 max, x/y/z), cities only: FUN_002580B0
     /// returns them for city index 3 (Tokyo) as the HUD map rectangle; the other cities use built-in tables.</summary>
@@ -632,7 +636,7 @@ public sealed class ModelLoader
             var owners = slotParts.Where(p => stem.Contains($"_{p.Node}_", StringComparison.OrdinalIgnoreCase)).ToList();
             // Every table node on the file's path (a part nested in another, e.g. a grill under the stock hood, hides
             // with either: FUN_00302478 drops each unselected node).
-            // The pop-up headlights are drawn whatever the config (untagged), at the rest pose (GU-109).
+            // The pop-up headlights are drawn whatever the config, at the rest pose (GU-109).
             if (owners.Count == 0 && skeletonBones is not null && meshLodBones.TryGetValue(file[..^".pck".Length], out var lb))
             {
                 var chain = new List<string>();
@@ -640,7 +644,9 @@ public sealed class ModelLoader
                 owners = slotParts.Where(p => chain.Contains(p.Node, StringComparer.OrdinalIgnoreCase)).ToList();
             }
             owners.RemoveAll(o => o.Key == CarDefinition.PopupHeadlights && owners.Count > 1);
-            var slots = owners.Count > 0 && owners.Any(o => o.Key != CarDefinition.PopupHeadlights) ? owners.Select(o => (o.Key, o.Index)).ToList() : null;
+            // A pop-up headlight file keeps its bone's tag (key PopupHeadlights, the +0x2DD4 entry) though the config
+            // never hides it: the camera volume of kind 12 hides the bound entry's (R-27).
+            var slots = owners.Count > 0 ? owners.Select(o => (o.Key, o.Index)).ToList() : null;
             if (owners.Count == 0)
             {
                 if (slotParts.Count > 0) warnings.Add($"{file}: no slot node; drawn only if stock by name");
@@ -657,6 +663,7 @@ public sealed class ModelLoader
         var wheels = CarDefinition.FindWheelPositions(data);
         var bikeWidths = CarDefinition.ReadBikeWheelWidths(data);
         var exhaustTables = CarDefinition.ReadExhaustTables(data);
+        var cameraVolumes = CarDefinition.ReadCameraVolumes(data);
         // Vehicle class 5 (chopper, `tune/vehicle/vehicle.lst`) selects the bike rim's radial scale 0.85, else 0.7.
         bool chopper = Exists("tune/vehicle/vehicle.lst") && VehicleListClass(System.Text.Encoding.Latin1.GetString(ReadFile("tune/vehicle/vehicle.lst")), carName) == "CHOPPER";
         var cfgPath = $"tune/vehicle/customdata/{carName}.carcfg";
@@ -810,6 +817,8 @@ public sealed class ModelLoader
             ImpactShake = CarDefinition.ReadImpactShake(data),
             Exhausts = exhaustLocators,
             ExhaustRule = exhaustTables is { } er ? [er.Variants, er.SideFlag, .. er.SideCounts] : null,
+            CameraVolumes = cameraVolumes.Volumes,
+            PopupBound = cameraVolumes.PopupBound,
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),

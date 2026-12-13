@@ -6346,7 +6346,9 @@ impl Game {
                 if let Some(model) = model {
                     let body = &world.physics.bodies[o.chassis];
                     let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
-                    renderer.set_instances(queue, *model, &o.instance_transforms_with(world, m));
+                    let mut transforms = o.instance_transforms_with(world, m);
+                    o.hide_inside(&mut transforms, m, self.camera_matrices(aspect).2);
+                    renderer.set_instances(queue, *model, &transforms);
                 }
             }
         }
@@ -6364,6 +6366,8 @@ impl Game {
             // The car's LOD (F-16): the level by view depth, frustum slope and viewing angle.
             let (proj, view, eye) = self.camera_matrices(aspect);
             car.apply_lod(&mut transforms, car.lod_level(chassis, view, eye, 1.0 / proj.x_axis.x));
+            // Parts whose camera volume holds the eye (R-27).
+            car.hide_inside(&mut transforms, chassis, eye);
             renderer.set_instances(queue, model, &transforms);
             // The paint map's reflected city lights (FUN_002CE570 → FUN_00258B90(manager, car position, list, 10, 0)
             // and FUN_002CDE70 per light), redrawn each frame from the car's position and the camera.

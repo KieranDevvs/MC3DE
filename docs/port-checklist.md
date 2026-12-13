@@ -2465,8 +2465,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       needs a distance both ≤ and > that, so never). The type goes as the 5th argument to the rim mesh's virtual draw
       (FUN_003B23C8 → resource +0x20, vt +0x20). Then the facing test: (wheel centre + an axle-row offset − camera),
       normalised, dotted with that row below −0.05 forces type 1, or 3 with kind 20's flag; type 3 skips the rim and
-      the brake. Kind 20's flag also sets DAT_70000060 to 2 (else 0) for the wheel passes. Open: what the mesh draw
-      does with types 0 / 1 (resource class unknown statically),
+      the brake. Kind 20's flag also sets DAT_70000060 to 2 (else 0) for the wheel passes. Ported 2026-12-13 for the six
+      bound kinds: the export writes `extras.mc3.cameraVolumes` / `popupBound` (CarDefinition.ReadCameraVolumes; the
+      pop-up loop binds every +0x2DD4 entry that is not −1 to the one kind-12 record, so the last stays bound: the
+      Corvette 68's `hlbone_0`, entry 1) and tags the pop-up files with their entry, and `Car::hide_inside` leaves out
+      the parts of each bound slot (with the nodes under it: all 43 rear-bumper exhaust nodes sit under their bumper
+      node) while the eye, in car space, is inside the volume, for the player and opponents (traffic cars are drawn
+      by another path, not yet). Checked by unit test only; no camera view of the port enters a volume in the
+      goldens. Open: the wheel kinds 18..21 (their planes pair 18 with 20 and 19 with 21 as mirror images, which the
+      traced use above does not explain, so they need re-reading), what the mesh draw does with types 0 / 1
+      (resource class unknown statically),
       the export of the volumes, and the engine side.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw

@@ -308,7 +308,11 @@ string names a part, so the choice is by index, not by name.
   any plane (n · p − d < 0, FUN_00308358). The draw (FUN_002FD818 0x2FE5A0..0x2FE65C) clears, for this draw only, the
   bit of every bound node whose flag is clear (in the selected set +0x24 if it is there, else +0x1C) and restores it
   after. Kinds in the 94 cars: 18 / 19 / 20 / 21 in 79, 17 in 72, 14 in 55, 15 in 53, 13 in 41, 0 in 39, 16 in 32,
-  12 in 17.
+  12 in 17. A point is inside when n · p ≥ d for every plane (8 floats per plane: normal, d, two zeros, two pad
+  words). On the 350Z the hood (17) and front bumper (14) volumes cover the low front of the car (y below ≈ 0.9,
+  inside the sides), where a bumper camera sits. The export writes them as `extras.mc3.cameraVolumes` ([kind, n.x,
+  n.y, n.z, d, …]) with `popupBound` (the last +0x2DD4 entry not −1, which stays bound to kind 12), and the engine
+  hides the six bound slots' parts while the eye is inside (`Car::hide_inside`, R-27).
 - **Mudflaps and louvers** are not slots of their own: their meshes sit under the one-shot kits and front grills
   (tagged `OneShotKitIdx` / `FrontGrillIdx`); `MudFlaps` / `Louvers` in the exe are garage menu names.
 - **Files without a table node in their name (GU-110, 2026-12-13).** Each mesh sits in a LOD descriptor on a bone

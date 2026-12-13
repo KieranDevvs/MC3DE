@@ -220,6 +220,11 @@ pub struct Scene {
     /// Cars: FUN_002ED808's outlet rule inputs (`extras.mc3.exhaustRule`): variant count (model +0x3194), side-exhaust
     /// flag (+0x3198), then the 16 side list counts (+0x1710).
     pub exhaust_rule: Option<Vec<i32>>,
+    /// Cars: the camera volumes (`extras.mc3.cameraVolumes`, model +0x3888): each record's kind and planes (n.x, n.y,
+    /// n.z, d; inside when n · p ≥ d for all), and the pop-up headlight entry bound to kind 12 (`popupBound`;
+    /// customisation.md "Camera volumes").
+    pub camera_volumes: Vec<(u32, Vec<[f32; 4]>)>,
+    pub popup_bound: Option<u8>,
 }
 
 impl Scene {
@@ -448,7 +453,41 @@ impl Scene {
             .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
             .and_then(|v| v["mc3"]["exhaustRule"].as_array().cloned())
             .map(|a| a.iter().map(|x| x.as_i64().unwrap_or(0) as i32).collect());
-        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, impact_shake, lod_rule, exhaust, exhaust_rule };
+        let mc3 = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .map(|v| v["mc3"].clone())
+            .unwrap_or_default();
+        let camera_volumes = mc3["cameraVolumes"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| {
+                        let f: Vec<f32> = v.as_array()?.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
+                        let (kind, planes) = f.split_first()?;
+                        Some((*kind as u32, planes.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let popup_bound = mc3["popupBound"].as_u64().map(|v| v as u8);
+        let mut scene = Scene {
+            meshes,
+            materials,
+            textures,
+            instances,
+            spawn_shift,
+            city_bounds,
+            driving_rumble,
+            impact_shake,
+            lod_rule,
+            exhaust,
+            exhaust_rule,
+            camera_volumes,
+            popup_bound,
+        };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();

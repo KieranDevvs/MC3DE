@@ -318,6 +318,45 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The camera volumes of the vehicle model object (model +0x3888; customisation.md "Camera volumes", R-27): each
+    /// record's kind (+0xC) and planes (+4 count, +8 → 32 bytes apart: normal xyz, d), four floats per plane in car
+    /// space. A point is inside when n · p ≥ d for every plane (FUN_00308358 counts it outside at any n · p − d &lt; 0).
+    /// Also the pop-up headlight entry FUN_002F94C8 leaves bound to kind 12: it binds every entry of table +0x2DD4 that
+    /// is not −1 to the same record (FUN_00308230 takes the first record of the kind), so the last one stays. Empty
+    /// and null when the object is missing.
+    /// </summary>
+    public static (List<(int Kind, float[] Planes)> Volumes, int? PopupBound) ReadCameraVolumes(byte[] data)
+    {
+        var volumes = new List<(int, float[])>();
+        if (data.Length < 0x90) return (volumes, null);
+        uint baseAddr = U32(data, 0);
+        int Ptr(long at)
+        {
+            if (at < 0 || at + 4 > data.Length) return -1;
+            uint p = U32(data, (int)at);
+            long o = (long)p - baseAddr + 0x80;
+            return p == 0 || o < 0x80 || o >= data.Length ? -1 : (int)o;
+        }
+        int m = Ptr(0x88);
+        if (m < 0 || m + 0x388C > data.Length) return (volumes, null);
+        int? popup = null;
+        for (int j = 0; j < 4; j++)
+            if (BitConverter.ToInt32(data, m + 0x2DD4 + 4 * j) != -1) popup = j;
+        int list = Ptr(m + 0x3888);
+        if (list < 0) return (volumes, popup);
+        int count = BitConverter.ToInt32(data, list + 4), recs = Ptr(list + 8);
+        for (int i = 0; recs >= 0 && i < count && recs + 16 * i + 16 <= data.Length; i++)
+        {
+            int r = recs + 16 * i, n = BitConverter.ToInt32(data, r + 4), planes = Ptr(r + 8);
+            if (n < 0 || n > 64 || (n > 0 && (planes < 0 || planes + 32 * n > data.Length))) continue;
+            var f = new float[4 * n];
+            for (int k = 0; k < 4 * n; k++) f[k] = BitConverter.ToSingle(data, planes + 32 * (k / 4) + 4 * (k % 4));
+            volumes.Add((BitConverter.ToInt32(data, r + 12), f));
+        }
+        return (volumes, popup);
+    }
+
+    /// <summary>
     /// The exhaust outlet tables of the vehicle model object (pack root +0x08; particles.md "Car exhaust effect", GU-34),
     /// as FUN_002ED808 reads them: the variant count +0x3194, the side-exhaust flag +0x3198, the side list counts
     /// +0x1710 (16 ints), the side lists +0x2970 (16 × 4 bone indices, −1 empty), the plain pair +0x1590 and the

@@ -1207,6 +1207,7 @@ mod tests {
             impact_shake: None,
             exhaust_rule: None,
             exhaust: vec![],
+            ..Default::default()
         };
         let mut props = Props::load(&path, &mut world, &city).unwrap();
         assert!(props.update(&mut world).is_none(), "untouched props keep their placement");
