@@ -79,6 +79,10 @@ draw of the panes (w × h grey quads) and chunks (models DAT_00615840[mdlidx]) b
   (resolved by FUN_00462068 to the animation slot: `walk`, `fastWalk`, `run`, `dive`, `idle`, …), animation file,
   then `Transformed`, `Loop`, `Lateral` as words; each flag is set when the word is not `no` (FUN_00462BF8).
 - `.cagl` (FUN_00462608): `AnimationGroup` then one `.cal` name per line, each loaded in turn (FUN_00462018).
+- Shipped (5 cities incl. `test2`, parsed by `MC3DE.Formats.Animation.PedAnimList`): `creatureanimgroup.cagl` →
+  `mped01`, `fped01` (23 rows each, all clips 69-channel pedestrian animations); `racestarter.cagl` /
+  `racestarter_m.cagl` → `racestarter_fped01` / `racestarter_mped01` (8 rows, all clips 105-channel: the race
+  starters use the rider skeleton). 48 of the 114 `ped/anim` clips appear in no list.
 
 ## `carspacing.carspacing`
 

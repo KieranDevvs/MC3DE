@@ -2215,8 +2215,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       grammar and the related phys / surface files traced, ragdoll.md. Rider animation sets: done under F-19 —
       `PackClip` reads each bike pack's 42 sampled clips (tag 0x7AE048), the 58-entry request / state table (17
       request + 41 state clips, identical in the 12 packs) and the three streamed cloth clips per rider slot
-      (`RiderModel.ReadCloth`), with posing by `PackClip.Pose` (anim.md "Compiled clips in packs"). Open: the
-      pedestrian animation sets (`ped/anim`, 69 channels, anim.md) and a `.rag` / `.flex` parser)
+      (`RiderModel.ReadCloth`), with posing by `PackClip.Pose` (anim.md "Compiled clips in packs"). Pedestrian
+      animation sets: the `tune/ped/<city>/` `.cagl` groups and `.cal` lists (traffic.md), read by
+      `PedAnimList`: per city `creatureanimgroup` → mped01 / fped01 (23 slots each, every clip a 69-channel
+      `ped/anim` file) and `racestarter` / `racestarter_m` → 8 slots of 105-channel clips (the starters are rider
+      slots, F-51); 48 of the 114 `ped/anim` files are in no list. Open: a `.rag` / `.flex` parser)
 
 ### Physics data
 - [x] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces): the
