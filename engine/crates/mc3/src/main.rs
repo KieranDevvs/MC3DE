@@ -5384,13 +5384,13 @@ impl Game {
             for (o, v) in self.opponents.iter_mut().zip(opp_before) {
                 let hits = o.car.impacts(world, v);
                 o.impacts.extend(hits);
-                // A local player's contact callback (FUN_002D2CC8, owner +0x5E clear): its damage response and
-                // zones, as the player's (M-01).
-                if o.local.is_some() {
-                    o.car.collide(world, v, &racers);
+                // Every racer's contact callback runs FUN_002D2CC8 (the AI's damage class 0x631658 through
+                // FUN_0041C420): its damage response and zones, as the player's (M-01).
+                {
+                    o.car.collide(world, v, &racers, o.local.is_some());
                 }
             }
-            car.collide(world, v_before, &racers);
+            car.collide(world, v_before, &racers, true);
             // The jolt (FUN_002D2CC8 0x2D3134..): every racer's contact with a player's car shakes that player's camera.
             let players: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis)).collect();
             let mut jolts = car.jolts(world, &players);
@@ -5477,9 +5477,9 @@ impl Game {
                     self.race_lost = true;
                 }
             }
+            // The death surface's blow applies to every racer (FUN_001BB508 on the car's damage object).
             for o in &mut self.opponents {
-                let local = o.local.is_some();
-                o.car.fluid_contacts(world, local);
+                o.car.fluid_contacts(world, true);
             }
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
@@ -5685,13 +5685,17 @@ impl Game {
         let mut recovered = Vec::new();
         if let Some(world) = &mut self.world {
             // The recovery's owner +0x44 → FUN_002DADE8 empties the powerup holder (+0x3C = 0x10).
-            for (i, o) in self.opponents.iter_mut().enumerate().filter(|(_, o)| o.local.is_some()) {
+            // Every racer's owner update runs it (the AI's damage object 0x631658 takes the same path, FUN_0041C420).
+            for (i, o) in self.opponents.iter_mut().enumerate() {
                 if o.car.update_wreck(world, real_dt) {
                     recovered.push(i + 1);
-                    // In fluid with two local players: FUN_0025D978, the car reset in place.
+                    // In fluid, an AI car or with two local players: FUN_0025D978, the car reset in place; `gDIP`
+                    // for a local player (+0x5E clear).
                     if o.car.fluid_recovery {
                         o.car.reset_in_place(world);
-                        self.stats.count("gDIP");
+                        if o.local.is_some() {
+                            self.stats.count("gDIP");
+                        }
                     }
                 } else {
                     // Outside the wreck: the wipeout (mode 8) and the tip-over check.

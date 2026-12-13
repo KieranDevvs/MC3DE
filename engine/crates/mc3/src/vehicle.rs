@@ -1728,7 +1728,7 @@ impl Car {
     /// +0x5E clear).
     ///
     /// [`Health::respond`]: crate::carsim::damage::Health::respond
-    pub fn collide(&mut self, world: &World, v_car: Vec3, racers: &[RigidBodyHandle]) {
+    pub fn collide(&mut self, world: &World, v_car: Vec3, racers: &[RigidBodyHandle], player: bool) {
         let two_wheeler = self.wheels.len() == 2;
         let mut wiped = None;
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
@@ -1783,7 +1783,7 @@ impl Car {
                 }
                 let before = health.fraction();
                 let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
-                let blow = crate::carsim::damage::Blow { blast: false, two_wheeler, player: true, racer: other_handle.is_some_and(|h| racers.contains(&h)) };
+                let blow = crate::carsim::damage::Blow { blast: false, two_wheeler, player, racer: other_handle.is_some_and(|h| racers.contains(&h)) };
                 let r = health.respond(j, up, scale, lean != 0, blow);
                 let (impact, flipped, end_lean, wreck) = (r.impact, r.flipped, r.end_lean, r.wreck);
                 // The wipeout branch: car +8 → +4 = the car tune's +0xD0 (WD0).
