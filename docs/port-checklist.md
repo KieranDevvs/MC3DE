@@ -1693,7 +1693,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x30; not while state 8 is queued), whose enter FUN_001A56D0 selects the race step (FUN_001A71C8) and sets +4 =
       1: the race keeps running, as in the port; the `gDIP` stat is counted for the local players); the zone texture copy (ported 2026-12-13, damage.md "Drawing": FUN_002C8858's sub-zone rectangles from the damaged
       vinyl into the car's vinyl texture each car update, the clean vinyl back on a reset; `--dent` queues every zone
-      as a dev check; the +0x1223 skip flag's writer is not traced), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (2026-12-13: it needs a blast, argument 7, and blasts come only from the
+      as a dev check; the +0x1223 skip flag is FUN_002C55A0's argument 7, the bike-class test FUN_004B2188 from both
+      the player's and the racers' vehicle setups, forced on with the cop flags: bikes and cops never draw damage
+      into their vinyl, and the engine loads no bikes yet, F-19), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (2026-12-13: it needs a blast, argument 7, and blasts come only from the
       Pulse powerup's pool FUN_002BF9F0, itself open under the powerups item with the solver's use of a force contact;
       so it waits for Pulse) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
       hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per

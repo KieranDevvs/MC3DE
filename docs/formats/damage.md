@@ -219,7 +219,10 @@ Exact rectangle (traced 2026-12-13): a zone record (0xAC bytes from +0x1834) is 
 (int)(H·(v1 + 0.5/H) − H·v0) of them, both images indexed with the locked row stride. Without a loaded damaged
 stream (FUN_003B2708 returns 0) the zone stays queued. The car update FUN_002C87E0 runs FUN_002CA498 (the clean
 vinyl, only while +0x3212 is set: the reset FUN_002C7570 sets it, so a repair restores the clean vinyl),
-FUN_002CA068, the logos, the plate and then this copy. Ported: `mc3_assets::vinyl::copy_damage`,
+FUN_002CA068, the logos, the plate and then this copy. +0x1223 is FUN_002C55A0's argument 7 (also forced on, with
++0x1221, by its cop arguments 8 / 9): FUN_004B2188, the bike classes 5, 6, 7, 10, in both the player's vehicle
+setups (FUN_0050B708 / FUN_0050B920) and the racers' (FUN_00416250); it also halves the resource's images to 128
+square. So bikes and cops never draw damage into their vinyl. Ported: `mc3_assets::vinyl::copy_damage`,
 `DamageState::draw_vinyl` from `Car::update`, the draw uploading the vinyl texture when it changed.
 
 The textures: DAT_006160CC is the root object of `$/resources/vehicle/decal.pck` (`decal_g.pck` in game mode 5),
