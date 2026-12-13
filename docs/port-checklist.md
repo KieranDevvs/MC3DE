@@ -1874,7 +1874,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       that stick is off centre, then corrected by
       ((FUN_0025D910(bike) +0x28) +0x20) / (FUN_00308FC0(…) +0x9C) − 0.5 and clamped, and left alone when
       DAT_00619B00 = 5; it is then used with the request clip (FUN_002E5B90 right after). Still unnamed: rider +0x50
-      (case 4) and +0x1A8 (the per-request value).
+      (case 4; the only store in 0x2E4AE0..0x2EB000 is 1.0 at 0x2E4F50, in an initialiser after FUN_0055F268, so the
+      writer that drops it below 0.5 is elsewhere) and +0x1A8 (the per-request value).
       Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly; check reused registers by hand).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
