@@ -1092,8 +1092,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         finished flag through the race's +0x5BC list; +0x3B is the Zone ability active, player +0x11C = ability index 0 and
         +0x118 = state 3, abilities.md; +0x38 is the gear 0, reverse: sim +4 → transmission +0x14 → gear +0x14); the alert's grid cell is not advanced along the velocity (FUN_004FF5B0); FUN_0045EF30 is a 0.1 m sphere swept through the fixed and
         awake bodies (its list mask 0x0B: FUN_004E03B8 makes list i bit i, so lists 0 static, 1 active and 3 state-3, not
-        2 inactive, read here as asleep; its type mask 0x100 and hit filter FUN_004DEFE8 not applied; the hit is the
-        sphere's centre) and FUN_0045F0A0's ground probe is the world's ray query (DAT_00619EEC +0x18 vt+0x60 =
+        2 inactive, read here as asleep; its type mask 0x100 not applied; the hit is the sphere's centre; resolved: a hit
+        counts unless the surface material, FUN_004DEFE8 = the bound's vt+0x44 material or the default DAT_00618878, has
+        elasticity +0x2C ≤ 0.01 and the contact normal's y +0x14 ≥ 0.001, ported on the collider's restitution) and FUN_0045F0A0's ground probe is the world's ray query (DAT_00619EEC +0x18 vt+0x60 =
         FUN_004E76D0) with list mask 1, the static list, as ported (its type mask 0x100 not applied); (resolved:
         the clip object's +4 float, read by FUN_0045FED0, is the root's 3-D travel first → last frame, 0 for untransformed
         clips: atlanta's packed values 1.785 / 2.949 / 3.458 / 4.271 / 0.753 / 0.415 … equal the ANI1 roots'); (resolved: FUN_0045FED0 probes the escape, then only when clear its

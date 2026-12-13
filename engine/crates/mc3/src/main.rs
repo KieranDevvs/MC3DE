@@ -4940,8 +4940,10 @@ impl Game {
             }
             // FUN_0045EF30's level probe: a 0.1 m sphere swept from → to through the object lists 0x0B (FUN_004E03B8: list
             // i is bit i, so 0 static, 1 active and 3 the state-3 records, not 2 the inactive): here the fixed bodies and
-            // the awake ones (GU-118: inactive read as asleep; the type mask 0x100 and the hit filter FUN_004DEFE8 not
-            // applied); the hit is the sphere's centre there.
+            // the awake ones (GU-118: inactive read as asleep; the type mask 0x100 not applied); the hit is the sphere's
+            // centre there. A hit on a surface whose material (FUN_004DEFE8) has elasticity (+0x2C) ≤ 0.01 with the
+            // contact normal's y (+0x14) ≥ 0.001 does not count: the collider's restitution is its material's
+            // elasticity, and the pipeline casts the ball as shape 2, so normal1 is the surface's (world) normal.
             let physics = self.world.as_ref().map(|w| &w.physics);
             let ray = |from: Vec3, to: Vec3| -> Option<Vec3> {
                 let motion = to - from;
@@ -4950,8 +4952,9 @@ impl Game {
                 let ph = physics?;
                 let awake = |_: rapier3d::prelude::ColliderHandle, c: &rapier3d::prelude::Collider| c.parent().and_then(|b| ph.bodies.get(b)).is_none_or(|b| !b.is_sleeping());
                 let filter = rapier3d::prelude::QueryFilter { predicate: Some(&awake), ..Default::default() };
-                let (_, hit) = ph.cast_shape(&rapier3d::prelude::Pose::from_translation(from), motion, &ball, options, filter)?;
-                Some(from + motion * hit.time_of_impact)
+                let (h, hit) = ph.cast_shape(&rapier3d::prelude::Pose::from_translation(from), motion, &ball, options, filter)?;
+                let soft = ph.colliders.get(h).is_some_and(|c| c.restitution() <= 0.01);
+                (!(soft && 0.001 <= hit.normal1.y)).then(|| from + motion * hit.time_of_impact)
             };
             // FUN_0045F0A0, the world ray query (vt+0x60, list mask 1: the static list only; GU-118: the type mask 0x100
             // not applied).
