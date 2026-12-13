@@ -1847,6 +1847,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       Case 4 (0x2E6968; exit sets +0x1A0 = 2.0): rider +0x50 < 0.5 → no change; (s1 & 0x21) = 0x20 → 8 if f24 > 0.1
       else 9 (4.0); s1 & 1: the 15 / 16 tests (2.0); V > 0.25 → 14 (2.0); unless s1 & 1 ∧ V ≤ 0.25 ∧ f22 ≤ −0.5 ∧ f20 >
       20, → 3 (2.0).
+      Case 5 (0x2E6B40): f20 < 1 → 0 (3.0); B(0x74) = 0 → 1 if f20 ≤ 15 else 2 (3.0). Case 6 (0x2E6BE4): → 2 (3.0)
+      unless s1 & 1 ∧ |f23| ≤ 0.99 ∧ f22 ≥ −0.5 ∧ B(0x70) ≠ 0. Case 7 (burnout, 0x2E6C4C): once B(0x78) ≤ 0, B(0x150)
+      ≤ 0, ((bike +0x14) +0x14) = 0 or B(0xCC) > 0: f20 < 1 → 0 (5.0), else 2 (2.0). (Cases 4..7 exit with
+      +0x1A0 = 2.0.)
       Transcribed with scratch/casetrace.py (a symbolic pass over the disassembly; check reused registers by hand).
       Clip lookup: FUN_002E5B90(rider, r) = (rider +0xA0) +4 +4r and FUN_002E5BA8(rider, s) = (rider +0xA0) +0x48 +4s,
       so one table T holds 17 request clips then the state clips (T +4 + 4·(17 + s)). The requests match the bike pack's
