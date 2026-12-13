@@ -349,6 +349,27 @@ AppDec 8, HillMin −0.8, HillMax 1.25, HillLerp 0.15, SSSpeedMin 15, SSSpeedMax
 SSDistScale 0.7, SSDistMin 5, SSDistMax 7, SSFilter 0.1; FUN_005917F8: BlendGoal 1, ApproachOn = AppAppOn = 1,
 AppRot 60, AppApp 0.7, AppRotMin 0.01, AppPosMin 0.25, LookAt 1, CollideType 1, CollideFudge 0.1.
 
+## Wreck camera reset (FUN_005173C0, traced 2026-12-13)
+
+Called on player +0x6C when the car is righted (GU-64; damage.md for the two-wheeler wipeout). It clears +0x64 (byte),
++0x6C and +0x5C (byte), sets +0x78 = 5.0, re-reads the camera index +0x48 from the profile slot DAT_006F2CD8 + 12 · n
+(FUN_004BEBC0; n = the player's session slot +0x18, when ≥ 0; CAM_UP writes that slot too, so it equals the index
+in use), then:
+- **FUN_005157A8(player, 0, −1):** when the special camera (+0x4C) is the manager's current camera (+0x30), switch
+  back to slot 9 + index with that camera's blend time (+0x80, mode 3, FUN_0031F0D8) and reset the special camera
+  (FUN_005213A8(1.0, +0x4C, −1)). (With a non-zero second argument the function starts special view k on +0x4C:
+  FUN_005213A8 with the current camera's +0xD8, zeroing +0x1DC → +0x10..+0x1C, cutting for k = 11 / 12.)
+- **FUN_005175F0(player, 0):** FUN_0051BBF8 on player +0x44 when set (with a non-zero argument it sets the car
+  model's +0x13C = 1 instead).
+- **FUN_00515900(player, 0):** the LOOKBACK release (below).
+- **FUN_00517490(−1, player, 4):** the switch to slot 9 + index in mode 4, a cut (FUN_0031F088).
+- **FUN_00518B58(player +0x10):** the camFX's three effect slots' +0x214 − 0xA8 · i words = 0 (i = 0..2).
+- the camera manager's (+8) vt+0x28, and FUN_005213A8(1.0, +0x4C, −1) again.
+**FUN_001C6C08 (player +0x90):** +0 = DAT_0070E524, +0x0C = 1, then its +0x10 object's vt+0x10.
+**FUN_005213A8(scale, special, k)** (k = −1 resets; k ≥ 0 needs +0x6B4 + k clear, sets it and builds view k from the
+0x50-byte record +0x2A4 + 0x50 k, scaling its offsets by `scale` for k = 0 / 1 / 6, …) is the special-camera set-up:
+the special cameras (crash and event views) are not traced as a whole yet, X-17.
+
 ## Camera switching and transitions (K-01)
 
 - **Cameras per player:** FUN_00514668 loads the player's cameras into slots 9..14 as `%s_POV`, `%s_chase1`..`4`,

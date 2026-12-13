@@ -2700,7 +2700,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       manager element identified; the ones left belong to their modes: the powerup G-10, the flags of types 10 / 11 /
       15, chat and network M-03, the career indicator and maps X-13) and U-06's split-screen variants (closed))
 - [ ] X-17 Cameras: chase/POV/replay/cutscene camera code (wreck recovery, GU-64: the player's camera reset FUN_005173C0 on player +0x6C when
-      the car was righted, and FUN_001C6C08 on player +0x90)
+      the car was righted, and FUN_001C6C08 on player +0x90) (2026-12-13: chase / POV are K-01, cutscenes F-51,
+      replays K-05; FUN_005173C0 and its callees are traced, camera.md "Wreck camera reset": a cut back to the chosen
+      camera, the lookback released, the camFX slots cleared, and the special camera (+0x4C) reset; open: the
+      special cameras themselves (FUN_005213A8's views from the 0x50-byte records +0x2A4, the crash / event views),
+      which the reset and the lookback test lean on, then the reset's port)
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
 - [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
       traced (particles.md); the roadside debris system (`<city>_trash.ait` rails, paper quads: spawn, wind /
