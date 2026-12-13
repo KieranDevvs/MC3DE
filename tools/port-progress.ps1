@@ -32,8 +32,9 @@ $total = ($rows | Measure-Object Total -Sum).Sum
 if ($Update) {
     $text = [System.IO.File]::ReadAllText($file)
     $line = "**Progress: $done / $total items checked ({0}%)**" -f [int][math]::Round(100 * $done / [math]::Max(1, $total))
-    $new = [regex]::Replace($text, '(?m)^\*\*Progress: .*\*\*$', $line)
-    if ($new -eq $text -and -not $text.Contains($line)) { throw "No **Progress: ...** line in $file" }
+    $pattern = '(?m)^\*\*Progress: [^\r\n]*\*\*(?=\r?$)'
+    if (-not [regex]::IsMatch($text, $pattern)) { throw "No **Progress: ...** line in $file" }
+    $new = [regex]::Replace($text, $pattern, $line)
     [System.IO.File]::WriteAllText($file, $new, [System.Text.UTF8Encoding]::new($false))
     "Updated: $line"
 }
