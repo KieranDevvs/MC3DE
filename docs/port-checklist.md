@@ -2612,8 +2612,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `carsim::slipstream`), hydraulics and air ride (`carsim::hydraulics` / `airride`), burnouts and two-wheel
       driving (the arcade controller's lean; vehicle-arcade.md). Re-homed: the nitro's charges from powerup pickups
       (FUN_002DB538 type 0) → G-10)
-- [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds (the parts are tracked
-      as AI-02 traffic (open), AI-03 opponents (done), AI-04 cops (done) and AI-05 peds (done 2026-12-13, interims GU-118))
+- [x] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds (the parts are tracked
+      as AI-02 traffic (done 2026-12-13, interim GU-119), AI-03 opponents (done), AI-04 cops (done) and AI-05 peds (done 2026-12-13, interims GU-118))
 - [x] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
       checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"); every
       shipped `.rac` is read by `mc3_assets::race` (block tree, header, player start, checkpoints, opponents, cutscene
