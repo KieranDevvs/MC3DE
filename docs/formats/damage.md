@@ -103,6 +103,19 @@ either: the event does nothing in this build. An *explode* result then damages e
 impact object's (vehAudio +0x60) byte +0x2A (FUN_002D1A68); it needs a blast (argument 7), which only the explosion
 pool spawns. A wipeout records `gWIP` / `nWIP`, sets mode bit 8 and the delay = WipeoutDelay (+0x2C).
 
+**Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
+(0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333
+and J = Jolt + (100 − Jolt) · clamp((car speed +0xB0 − 5) / 25, 0, 1) (the 350Z: 6000 standing, 100 from 30 m/s),
+s > J shakes a camera when the other instance is a racer's car (archetype type flags & 0xC, 0x2D2E88..0x2D2EBC: the
+index is the other owner's +0x5D, with 0x80 when its flag is 4, the AI's) that is a player (no 0x80):
+FUN_00514528(index) (FUN_0051A050 on the player list DAT_0061B1E0) gives that player; with its +0x6C object present,
+that object's byte +0x51 = 1 and the game state DAT_006199F0 +4 ≠ 3 (paused), FUN_005145E8(duration, amplitude) with
+t = clamp((s − J) / 20000, 0, 1), duration = lerp(ImpactShakeDurationMin +0x1C, ImpactShakeDurationMax +0x24, t)
+and amplitude = lerp(ImpactShakeAmplitudeMin +0x18, ImpactShakeAmplitudeMax +0x20, t) from the shaken player's
+vehCamShake (owner +0x4C root +0x30; the field registration FUN_002E3F30 names +0x0C..+0x24). So the jolt shakes the
+other human player's camera in a car-to-car hit: never with one local player. Not ported (needs the local players'
+cameras, M-01, and the four ImpactShake values exported).
+
 **Wipeout (traced 2026-12-13).** FUN_002D41E8's wipeout branch: an impact above WipeoutThreshold (+0x18) with the
 new damage below MaxDamage runs it unless the damage object's byte +0x44 is set and the other instance (argument 5,
 → phInst +4 → archetype +0x10) carries type flag 4 or 8 (a racer's car: 8 the player's set-up 0x50C06C, 4 the
