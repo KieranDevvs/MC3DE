@@ -1840,6 +1840,8 @@ struct Game {
     /// The start beacon of the race the raced hookman car (+0x12CC) carries, for FUN_003E8050 (`find_hook_point`);
     /// set by `App::cruise_offers`.
     hook_start: Option<Vec3>,
+    /// The session's team mode DAT_00619B10 +0x24 is not 0 (a team session), for the results screen's score lists.
+    teams_on: bool,
     /// The race type the player's car's ability locks were computed with (FUN_002DF9A0 reads the current race's
     /// type, DAT_00619B10 +0x18), for the hookman's re-applies (`HookmanAi::relock`).
     locks_race_kind: Option<usize>,
@@ -2516,6 +2518,7 @@ impl Game {
             cruise_clock: None,
             hookmen: hookman::Hookmen::default(),
             hook_start: None,
+            teams_on: false,
             locks_race_kind: None,
             relock: false,
             step: 0.0,
@@ -3880,6 +3883,7 @@ impl Game {
             // The session's battle fields (FUN_0033EB28's defaults, or MenuCustomRaceType's / the command line's).
             let battle = race_kind.map(|k| battle_options(args, k as i32));
             let battle_time = battle.map_or(0.0, |b| (b.time * 60) as f32);
+            game.teams_on = battle.is_some_and(|b| b.teams != 0);
             // Tag: FUN_003CF348's +0x12C1 = session +0x24 ≠ 0 with the vehicles' teams (+0x30).
             game.tag = (race_kind == Some(13)).then(|| {
                 let b = battle.unwrap_or_else(|| frontend::BattleOptions::defaults(13));
@@ -13280,26 +13284,82 @@ impl App {
         if std::mem::replace(&mut self.game.results_shown, true) || matches!(clock.race_type, 1 | 3 | 16) || self.pause.is_some() {
             return;
         }
-        // The team / score types (FUN_004B9F28: 10..15, 18, 20) list by score (`%5d`, by team with session +0x24):
-        // not ported, they get the Accept row alone.
         let scored = race::ranks_by_score(p.race_type);
         let entry = |r: &race::Racer| race::ResultEntry { finished: r.finished.is_some(), out: false, timed_out: r.timed_out, time: r.finished.unwrap_or(0.0) };
         let racers: Vec<(String, race::ResultEntry)> = std::iter::once((self.game.player_name.clone(), entry(&p.racer)))
             .chain(self.game.opponents.iter().filter(|o| !o.cop).map(|o| (o.name.clone(), entry(&o.progress.racer))))
             .collect();
         let entries: Vec<_> = racers.iter().map(|r| r.1).collect();
-        let mut items: Vec<pause::Item> = if scored { Vec::new() } else { race::results_order(&entries) }
-            .into_iter()
-            .map(|i| {
+        // Each row's byte MenuResults +0x22E[row] (FUN_003401A8's row colour, `pause::results_row_color`).
+        let mut kinds: Vec<u8> = Vec::new();
+        let row = |name: &str, value: String| pause::Item { label: format!("={name}{}{value}", pause::TAB).into(), action: pause::Action::Header, value: false };
+        let mut items: Vec<pause::Item> = Vec::new();
+        if !scored {
+            // The finish-order rows; a local player's (racer index below FUN_004B7138, the local player count) gets 4.
+            for i in race::results_order(&entries) {
                 let (name, e) = &racers[i];
                 let value = match race::result_value(e, self.args.last_man_out) {
                     Ok(t) => format!("={t}"),
                     Err(id) => id.to_string(),
                 };
-                pause::Item { label: format!("={name}{}{value}", pause::TAB).into(), action: pause::Action::Header, value: false }
-            })
-            .collect();
+                items.push(row(name, value));
+                let local = i == 0 || self.game.opponents.iter().filter(|o| !o.cop).nth(i - 1).is_some_and(|o| o.local.is_some());
+                kinds.push(if local { 4 } else { 0 });
+            }
+        } else {
+            // The team / score types (FUN_004B9F28: 10..15, 18, 20): the vehicle list's racers in list order (with
+            // several local players, FUN_004B7218 ≠ 0, the local players only), each its name and `%5d` of its score
+            // (racer +0x40); with a team session (+0x24) FUN_0035D6D0's heading `red_team` with team 1's score
+            // (+0x5F4, row byte 1), team 1's racers (vehicle +0x30 = 1), then `blue_team` with team 2's (+0x624, row
+            // byte 2) and team 2's racers.
+            let list = vehicle_list(&self.game.opponents);
+            let g = &self.game;
+            let score = |i: usize| -> i32 {
+                if let Some(c) = &g.ctf {
+                    c.scores.get(i).copied().unwrap_or(0)
+                } else if let Some(t) = &g.tag {
+                    t.scores.get(i).copied().unwrap_or(0)
+                } else if let Some(pt) = &g.paint {
+                    pt.scores.get(i).copied().unwrap_or(0)
+                } else if let Some(f) = g.frenzy.as_ref().filter(|_| i == 0) {
+                    f.score
+                } else {
+                    0
+                }
+            };
+            let team = |i: usize| -> i32 {
+                if let Some(c) = &g.ctf {
+                    c.team(i)
+                } else if let Some(t) = &g.tag {
+                    t.team.get(i).copied().unwrap_or(0)
+                } else if let Some(pt) = &g.paint {
+                    pt.teams.get(i).copied().unwrap_or(0)
+                } else {
+                    0
+                }
+            };
+            let team_score = |k: usize| -> i32 { g.ctf.as_ref().map(|c| c.team_scores[k]).or_else(|| g.tag.as_ref().map(|t| t.team_scores[k])).or_else(|| g.paint.as_ref().map(|pt| pt.team_scores[k])).unwrap_or(0) };
+            let several = g.opponents.iter().any(|o| o.local.is_some());
+            let shown = |v: &Option<usize>| !several || v.map_or(true, |k| g.opponents[k].local.is_some());
+            let name = |v: &Option<usize>| v.map_or(g.player_name.clone(), |k| g.opponents[k].name.clone());
+            let teams: &[Option<i32>] = if g.teams_on { &[Some(1), Some(2)] } else { &[None] };
+            for &t in teams {
+                if let Some(t) = t {
+                    let id = if t == 1 { "red_team" } else { "blue_team" };
+                    items.push(row(g.strings.get(id), format!("={:5}", team_score(t as usize))));
+                    kinds.push(t as u8);
+                }
+                for (i, v) in list.iter().enumerate() {
+                    if t.is_some_and(|t| team(i) != t) || !shown(v) {
+                        continue;
+                    }
+                    items.push(row(&name(v), format!("={:5}", score(i))));
+                    kinds.push(0);
+                }
+            }
+        }
         items.push(pause::Item { label: "Accept".into(), action: pause::Action::Accept, value: false });
+        kinds.push(0);
         let Some(mut paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
         if let Some(tune) = self.game.tune_dir.as_deref() {
             let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(std::path::Path::new(tune), true, self.args.settings.lang(), name)).map_err(|e| log::warn!("results: {e:#}")).unwrap_or_default();
@@ -13318,6 +13378,7 @@ impl App {
             paused.menu.columns = vec![(x3, col(3, "Width", 0.0), col(3, "AlignmentH", 1.0) as i32)];
         }
         paused.menu.selected = paused.menu.items.len() - 1;
+        paused.menu.row_colors = kinds.into_iter().map(pause::results_row_color).collect();
         paused.heading = self.game.strings.get("ResultsScreen").to_string();
         if let Some(player) = &mut paused.player {
             player.set_global("highlightOff", flash::Value::Int(1));

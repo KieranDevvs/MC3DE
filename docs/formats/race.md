@@ -106,8 +106,16 @@ each state's enter function and zeroes +0x10.
   `race::results_order` / `result_value`, `pause::Action::Accept`): the finish-order rows and Accept in
   `ResultsList` (front end +0xEC: FUN_0033C3F8 adds a row, FUN_0033C458 / FUN_0033C488 set columns 2 / 3) laid
   out by `resultslist.ui`, with `PauseMenuList` hidden; MenuResults' events (FUN_0035CFC8) drop PAUSE
-  (−0x3FFFF447); not ported: the score lists, the +0xF5
-  highlights, the update FUN_0035D0B0's network branch and the racer-out flag (no busted racers in the port).
+  (−0x3FFFF447). The score lists (traced 2026-12-14, FUN_0035D850's second branch): the vehicle list's racers in
+  list order (with several local players, FUN_004B7218 ≠ 0, the local players only, FUN_0051A060), each its name
+  (FUN_0035D618) and `%5d` of racer +0x40; with session +0x24 FUN_0035D6D0(row, team) first adds a heading row,
+  `red_team` (team 1) / `blue_team` (team 2) with `%5d` of the team's +0x5C4 + 0x30·team, and only that team's
+  racers (vehicle +0x30) follow it, team 1 then team 2. The row byte MenuResults +0x22E[row] (cleared by
+  FUN_0035CC70) is the heading's team, and in the time list 4 for a local player's racer (index below FUN_004B7138);
+  the list's row colour FUN_003401A8, while MenuResults is active (+0x44 bit 0, FUN_00427B80), puts in place of
+  Cursor Color (1, 0.68, 0, 1) for 4, (0.3, 0.5, 0.95, 1) for 2 and (0.8, 0.3, 0.19, 1) for 1. Ported 2026-12-14
+  (`App::race_results`, `pause::results_row_color`). Not ported: FUN_0035D530's +0xF5 flags, the update
+  FUN_0035D0B0's network branch and the racer-out flag (no busted racers in the port).
 - State 4 (racing) enter FUN_003EDF18: input on (FUN_0051A700(…, 1, 1)), car mode 0 (FUN_0051A7A8(…, 0) →
   FUN_002DD890), event 8, clock 0, race vtable +0x38, per-player start calls; update: clock += dt. Later states
   5..11 handle the finish and results.

@@ -4918,7 +4918,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the flag's carrier through the holder's +0x31 / +0x34, abilities.md "Bump transfer": FUN_002DBAC0 from the
       contact handler → race vt+0xAC, tag FUN_003CF538, capture the flag FUN_003E3970)
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
-      object vt+0xF8, race.md "Autocross", GU-67)
+      object vt+0xF8, race.md "Autocross", GU-67) (2026-12-14: the results screen's score lists for the team / score
+      types, with the team headings, and its row colours (local players' rows, team headings) are ported, race.md
+      "The results screen")
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19) (from X-13: drive `career_root::Career` from the game: the cruise and race entries, the race session reading

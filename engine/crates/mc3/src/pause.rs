@@ -397,6 +397,20 @@ pub struct PauseMenu {
     flash: u8,
     /// The last move's direction (+0x368: 1 up, 2 down), the sign of the scroll slide.
     down_move: bool,
+    /// Per row, a colour in place of Cursor Color (FUN_003401A8 while the results screen MenuResults is active, its
+    /// +0x44 bit 0: by its row byte +0x22E[row], 4 (1, 0.68, 0, 1) a local player's row, 2 (0.3, 0.5, 0.95, 1)
+    /// the blue team's heading, 1 (0.8, 0.3, 0.19, 1) the red team's). Empty for the other lists.
+    pub row_colors: Vec<Option<[f32; 4]>>,
+}
+
+/// FUN_003401A8's results-screen row colours by the row byte (MenuResults +0x22E[row]).
+pub fn results_row_color(kind: u8) -> Option<[f32; 4]> {
+    match kind {
+        4 => Some([1.0, 0.68, 0.0, 1.0]),
+        2 => Some([0.3, 0.5, 0.95, 1.0]),
+        1 => Some([0.8, 0.3, 0.19, 1.0]),
+        _ => None,
+    }
 }
 
 /// FUN_0033FE60's colour slot 1 while the list's +0x42C counts down.
@@ -405,7 +419,7 @@ const FLASH_COLOR: [f32; 4] = [0.8, 0.3, 0.3, 0.9];
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None, dim: None, flash: 0, down_move: false }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None, dim: None, flash: 0, down_move: false, row_colors: Vec::new() }
     }
 
     /// The rows replaced in place (the list rebuilt, as FUN_00383140), the selection kept within them.
@@ -604,7 +618,7 @@ impl PauseMenu {
     /// FUN_003401A8's f12 / f13); other rows take Cursor Color.
     fn color(&self, i: usize) -> [f32; 4] {
         let s = &self.style;
-        let cursor = self.slot1();
+        let cursor = self.row_colors.get(i).copied().flatten().unwrap_or_else(|| self.slot1());
         let moved = match self.move_start {
             Some(t0) if s.move_len > 0.0 => ((self.time - t0) / s.move_len).clamp(0.0, 1.0),
             _ => 1.0,
