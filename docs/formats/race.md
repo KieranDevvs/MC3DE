@@ -114,8 +114,12 @@ each state's enter function and zeroes +0x10.
   FUN_0035CC70) is the heading's team, and in the time list 4 for a local player's racer (index below FUN_004B7138);
   the list's row colour FUN_003401A8, while MenuResults is active (+0x44 bit 0, FUN_00427B80), puts in place of
   Cursor Color (1, 0.68, 0, 1) for 4, (0.3, 0.5, 0.95, 1) for 2 and (0.8, 0.3, 0.19, 1) for 1. Ported 2026-12-14
-  (`App::race_results`, `pause::results_row_color`). Not ported: FUN_0035D530's +0xF5 flags, the update
-  FUN_0035D0B0's network branch and the racer-out flag (no busted racers in the port).
+  (`App::race_results`, `pause::results_row_color`). FUN_0035D270's flags (race +0xF5 + 0xA4·i = local player i's
+  racer record +0x5D, the won flag) are rewritten by the order (the local player first in the list 1, one pushed
+  from first 0), but nothing reads +0x5D offline after state 7's enter (checked 2026-12-14: the byte loads at racer
+  +0x5D / race +0xF5 in the race code are state 6's report FUN_003EE308 (0x3EE37C), the statistics FUN_003DDC70
+  (0x3DDF58) and state 7's enter (0x3EE610), all before the list is filled), so the port leaves them. Not ported:
+  the update FUN_0035D0B0's network branch (M-04) and the racer-out flag (no single-player writer, GU-60).
 - State 4 (racing) enter FUN_003EDF18: input on (FUN_0051A700(…, 1, 1)), car mode 0 (FUN_0051A7A8(…, 0) →
   FUN_002DD890), event 8, clock 0, race vtable +0x38, per-player start calls; update: clock += dt. Later states
   5..11 handle the finish and results.
