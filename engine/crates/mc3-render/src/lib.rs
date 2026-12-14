@@ -160,11 +160,19 @@ pub struct Distort {
     pub own_texture: bool,
     /// ZMSK 0 (the cloak) or 1 (the Shield).
     pub depth_write: bool,
+    /// The 772..775 pass samples the model's own texture at its UVs (Ice's `fx_icecube`), else it adds nothing
+    /// (`noalpha` / `fx_no_alpha`).
+    pub model_uv_pass: bool,
+    /// The light rig of the copy and model-UV passes: one direction and its grey colour, and the ambient (the
+    /// cloak's and the Shield's: colours 0, ambient 0.5, so modulate2x leaves the texel).
+    pub light_dir: [f32; 3],
+    pub light_color: f32,
+    pub ambient: f32,
 }
 
 impl Distort {
     /// The cloak (FUN_002FD818): mem 51 = (−0.045, DAT_00616320), mem 53 = (0.4, 0, 0.2, 1), base colour 0x80FFFFFF.
-    pub const CLOAK: Distort = Distort { normal_scale: -0.045, second: [0.4, 0.0, 0.2, 1.0], color: [1.0; 4], own_texture: false, depth_write: true };
+    pub const CLOAK: Distort = Distort { normal_scale: -0.045, second: [0.4, 0.0, 0.2, 1.0], color: [1.0; 4], own_texture: false, depth_write: true, model_uv_pass: false, light_dir: [0.0, -1.0, 0.0], light_color: 0.0, ambient: 0.5 };
 }
 
 /// City GS alpha test reference: AREF 0x37 of 0x80 (TEST_1 set by the city draw, FUN_0024ABC0).
@@ -2702,18 +2710,18 @@ impl Renderer {
                 let Some(d) = model.cloak else { continue };
                 // Per model: mem 42 (base colour), mem 53 (tint), mem 51.x (texgen.x) and the third pass's texture
                 // (the model's own, flags bit 1, else `__envmap__`).
-                let own = d.own_texture.then(|| model.textures.first()).flatten().map(|t| t.create_view(&Default::default()));
+                let own = (d.own_texture || d.model_uv_pass).then(|| model.textures.first()).flatten().map(|t| t.create_view(&Default::default()));
                 let params = MaterialParams {
                     base_color: d.color,
                     tint: d.second,
                     scale: [1.0; 2],
                     kind: 0,
-                    flags: 1 | (u32::from(own.is_some()) << 1),
+                    flags: 1 | (u32::from(own.is_some() && d.own_texture) << 1) | (u32::from(own.is_some() && d.model_uv_pass) << 2),
                     alpha_ref: 0.0,
                     _pad0: 0.0,
                     uv_scroll: [0.0; 2],
-                    _pad: [0.0; 4],
-                    texgen: [d.normal_scale, 0.0, 0.0, 0.0],
+                    _pad: [d.light_dir[0], d.light_dir[1], d.light_dir[2], 0.0],
+                    texgen: [d.normal_scale, d.ambient, d.light_color, 0.0],
                 };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("distort-material"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {

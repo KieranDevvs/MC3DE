@@ -1863,6 +1863,8 @@ struct Game {
     /// `fx/powerup_shield` (DAT_00622FDC), one renderer model per racer car.
     shield: powerups::ShieldFx,
     shield_models: Option<(Scene, Vec<ModelId>)>,
+    /// Ice's cube `fx/powerup_icecube` (DAT_00622FD8), one renderer model per racer car.
+    ice_models: Option<(Scene, Vec<ModelId>)>,
     /// The lightning bolts' texture `fx_lightning` (FUN_001D2538) and their additive layer (the Shield's rings).
     lightning_texture: Option<(u32, u32, Vec<u8>)>,
     lightning_layer: Option<mc3_render::DynLayerId>,
@@ -2697,6 +2699,7 @@ impl Game {
             shockwave_models: Vec::new(),
             shield: powerups::ShieldFx::default(),
             shield_models: None,
+            ice_models: None,
             lightning_texture: None,
             lightning_layer: None,
             shot_draw: powerups::ShotDraw::default(),
@@ -3424,6 +3427,11 @@ impl Game {
         match Scene::load(game.scene_dir.join("powerup_shield.glb")) {
             Ok(scene) => game.shield_models = Some((scene, Vec::new())),
             Err(e) => log::warn!("powerup_shield: {e:#}"),
+        }
+        // Ice's cube (FUN_002F2E80): `fx/powerup_icecube` through `distort.shadert`.
+        match Scene::load(game.scene_dir.join("powerup_icecube.glb")) {
+            Ok(scene) => game.ice_models = Some((scene, Vec::new())),
+            Err(e) => log::warn!("powerup_icecube: {e:#}"),
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.finish_arrow = race.as_ref().and_then(|r| r.checkpoint_arrow.last().copied()).unwrap_or(0.0);
@@ -4511,6 +4519,12 @@ impl Game {
         }
         for (scene, id) in &mut self.shockwave_models {
             *id = Some(renderer.add_model(device, queue, scene));
+        }
+        if let Some((scene, ids)) = &mut self.ice_models {
+            *ids = (0..=self.opponents.len()).map(|_| renderer.add_model(device, queue, scene)).collect();
+            for &id in ids.iter() {
+                renderer.set_visible(id, false);
+            }
         }
         if let Some((scene, ids)) = &mut self.shield_models {
             // One per racer car, then the Disruptor's sphere.
@@ -10370,7 +10384,7 @@ impl Game {
                 let at = self.disruptor.sphere(view.inverse(), fov, self.frame_dt);
                 let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| at * i.transform).collect();
                 renderer.set_instances(queue, id, &m);
-                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: powerups::DisruptorOverlay::SPHERE_NORMAL_SCALE, second: [1.0, 0.0, 0.0, 1.0], color: [1.0; 4], own_texture: true, depth_write: false }));
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: powerups::DisruptorOverlay::SPHERE_NORMAL_SCALE, second: [1.0, 0.0, 0.0, 1.0], color: [1.0; 4], own_texture: true, depth_write: false, ..mc3_render::Distort::CLOAK }));
             }
         }
         // Flag 8's smoke (the roarPtx emitter's FUN_001F5770 sprites).
@@ -10648,7 +10662,7 @@ impl Game {
                 let b = self.shield.bubble(pose, place, car.bound_max_z(), self.clock);
                 let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| b.matrix * i.transform).collect();
                 renderer.set_instances(queue, id, &m);
-                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: b.normal_scale, second: b.second, color: b.color, own_texture: true, depth_write: false }));
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: b.normal_scale, second: b.second, color: b.color, own_texture: true, depth_write: false, ..mc3_render::Distort::CLOAK }));
                 // The rings FUN_002F50B8(this, owner, L): every live record of the shared object, drawing from the
                 // shared rand (DAT_006D5558) as the game does.
                 let l = powerups::ShieldFx::local(pose, car.bound_max_z());
@@ -10673,6 +10687,26 @@ impl Game {
                         bolts.extend(bolt::lightning(&powerups::ShieldFx::deflect_bolt(r.dir, to, pose, f, seed)));
                     }
                 }
+            }
+        }
+        // Ice's cube (FUN_002F2E80) on each racer car in Ice: the car's rows × (|max x · 2.2|, |max y| (× the time left
+        // / 2.5 below 2.5 s), |max z · 2.2|) at its position, through `distort.shadert` (`fx_icecube` at the model UVs,
+        // `__envmap__` third) with word 0x33 = Ice +0xCC (−0.035), 0x35 = (0.5, 0.2, 0.7, 1), its rig (0.707, −0.707,
+        // 0) × 0.25 and ambient 0.25, no depth write. Its view and occlusion tests (FUN_00531710, FUN_0039E8E0) and the
+        // model draw's second argument (0.2, 0.2, 0.9, 0.2) are not ported (GU-162).
+        if let (Some((scene, ids)), Some(world)) = (&self.ice_models, &self.world) {
+            for (i, &id) in ids.iter().enumerate() {
+                let left = self.holders.get(i).and_then(|h| h.active).filter(|a| a.kind == powerups::ICE).map(|a| a.timer);
+                let car = left.and(self.racer_car_ref(i));
+                renderer.set_visible(id, car.is_some());
+                let (Some(car), Some(left)) = (car, left) else { continue };
+                let pose = car.pose(world);
+                let (mx, mz) = car.bound_extents().map_or((0.0, 0.0), |(x, z, _)| (x, z));
+                let my = car.bound_top().abs() * if left < 2.5 { left / 2.5 } else { 1.0 };
+                let at = glam::Mat4::from_cols(pose.x_axis * (mx * 2.2).abs(), pose.y_axis * my, pose.z_axis * (mz * 2.2).abs(), pose.w_axis);
+                let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| at * i.transform).collect();
+                renderer.set_instances(queue, id, &m);
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: -0.035, second: [0.5, 0.2, 0.7, 1.0], color: [1.0; 4], own_texture: false, depth_write: false, model_uv_pass: true, light_dir: [0.707_106_8, -0.707_106_8, 0.0], light_color: 0.25, ambient: 0.25 }));
             }
         }
         // The shot draw FUN_002F1868 per racer with a shot (holder +0x78): seeking, or locked on its target

@@ -756,33 +756,49 @@ fn vs_cloak(v: VertexIn) -> VertexOut {
     return out;
 }
 
+// The distort rig's direction, in the material's slide / pad words (unused by `distort.shadert`'s draw).
+fn material_light_dir() -> vec3<f32> {
+    return vec3<f32>(material.slide.x, material.slide.y, material._pad2.x);
+}
+
 @fragment
 fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
-    // Pass 0 and the 768..771 pass: the copy at the distortion coordinates, coloured by the rig (colours zeroed,
-    // ambient 0.5) × mem 42 under modulate2x, normal blend, twice. The copy's alpha (the frame buffer's) is not known:
-    // taken as opaque (GU-103).
-    let s = textureSample(base_tex, tex_sampler, in.reflect_uv).rgb * material.base_color.rgb;
+    // The rig (one direction, `material_light_dir`, its grey colour texgen.z, the ambient texgen.y, clamped at
+    // 1) × mem 42 under modulate2x; the cloak's and the Shield's (colours 0, ambient 0.5) leave the texel.
+    let n = normalize(in.normal);
+    let lit = 2.0 * min(material.texgen.y + material.texgen.z * max(0.0, -dot(material_light_dir(), n)), 1.0);
+    // Pass 0 and the 768..771 pass: the copy at the distortion coordinates, normal blend, twice. The copy's alpha
+    // (the frame buffer's) is not known: taken as opaque (GU-103).
+    let s = textureSample(base_tex, tex_sampler, in.reflect_uv).rgb * material.base_color.rgb * lit;
     let a = clamp(material.base_color.a, 0.0, 1.0);
     let a2 = 1.0 - (1.0 - a) * (1.0 - a);
-    // The 772..775 pass (`noalpha`, alpha 0) changes nothing. The 776..779 pass: the second set
-    // mem 53.x · clip.xy + n_c.xy through the template's texture matrix (scales / slides 0.5), colour
-    // mem 42 × (1, 1, 1, Fresnel), Fresnel = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) × the mem 792 `.z` (1),
-    // normal blend; `__envmap__` only when the view drew the map.
+    // The 772..775 pass: the model's texture at its UVs (flags bit 2: Ice's `fx_icecube`), else `noalpha` (alpha 0),
+    // which changes nothing.
+    var t = vec4<f32>(0.0);
+    let tm = textureSample(layer_tex, tex_sampler, in.uv0);
+    if ((material.flags & 4u) != 0u) {
+        t = vec4<f32>(tm.rgb * material.base_color.rgb * lit, clamp(tm.a * material.base_color.a, 0.0, 1.0));
+    }
+    // The 776..779 pass: the second set mem 53.x · clip.xy + n_c.xy through the template's texture matrix (scales /
+    // slides 0.5), colour mem 42 × (1, 1, 1, Fresnel), Fresnel = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) ×
+    // the mem 792 `.z` (1), normal blend; the model's texture (flags bit 1) or `__envmap__` when the view drew it.
     let m53 = material.tint;
     let uv = 0.5 * (m53.x * in.clip_xy + in.clip_n.xy) + 0.5;
     var e = vec4<f32>(0.0);
+    let eo = textureSample(layer_tex, tex_sampler, uv);
+    let ee = textureSample(env_tex, env_sampler, uv);
     if ((material.flags & 2u) != 0u) {
-        e = textureSample(layer_tex, tex_sampler, uv);
+        e = eo;
     } else if (camera.time.z > 0.5) {
-        e = textureSample(env_tex, env_sampler, uv);
+        e = ee;
     }
     let fresnel = clamp((in.clip_n.z + 1.0) * m53.w, m53.y, m53.z);
     let ae = clamp(e.a * material.base_color.a * fresnel, 0.0, 1.0);
-    // The three blends as one: lerp(lerp(lerp(D, S, a), S, a), E, ae) = lerp(D, X, A).
-    let alpha = 1.0 - (1.0 - a2) * (1.0 - ae);
+    // The blends as one: lerp(lerp(lerp(lerp(D, S, a), S, a), T, t.a), E, ae) = lerp(D, X, A).
+    let alpha = 1.0 - (1.0 - a2) * (1.0 - t.a) * (1.0 - ae);
     if (alpha <= 0.0) {
         discard;
     }
-    let c = (s * a2 * (1.0 - ae) + e.rgb * material.base_color.rgb * ae) / alpha;
+    let c = (s * a2 * (1.0 - t.a) * (1.0 - ae) + t.rgb * t.a * (1.0 - ae) + e.rgb * material.base_color.rgb * ae) / alpha;
     return vec4<f32>(c, alpha);
 }

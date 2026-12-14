@@ -12,6 +12,8 @@ use crate::pickups::{BLOCKS, NONE};
 
 /// Type 4, Stealth: a car in it is never a shot's target and is immune to hits (FUN_002DB8F8, FUN_002DB6E0).
 pub const STEALTH: u32 = 4;
+/// Type 1, Ice: the wheels' grip / 10 and the cube drawn round the car (FUN_002F2E80).
+pub const ICE: u32 = 1;
 /// Type 6, Shield: a hit on it is turned back (FUN_002DB6E0 → FUN_002F3B38, not ported).
 pub const SHIELD: u32 = 6;
 /// Type 11, Pulse (vtable 0x627C00): its per-frame slot vt+0x28 FUN_002F5ED0 moves its blast and explosion with the car.

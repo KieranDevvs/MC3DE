@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 336 / 416 items checked (81%)**
+**Progress: 337 / 416 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -998,13 +998,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       blended as one (alpha 1 − (1 − a)²) with the third pass on top; no fog. The rings' bolts (`bolt.rs`) go to one
       additive layer drawn with the other dynamic layers (not at the bubble's point), fogged as that layer is (the
       fog state under FUN_002F50B8 not traced). The shot draw (`ShotDraw`): its pause test DAT_00619958 +9 is taken
-      as the HUD's pause; its bolts share the rings' layer. Not ported: Ice's cube FUN_002F2E80 (its second pass
-      samples `fx_icecube` at the model UVs under a lit colour, the model draw's second argument (0.2, 0.2, 0.9, 0.2)
-      and the Ice object's +0xCC are not traced, abilities.md "The shot draw"). The Disruptor's
+      as the HUD's pause; its bolts share the rings' layer. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
+      `model_uv_pass`): the model draw's second argument (0.2, 0.2, 0.9, 0.2) (vt+0x20 FUN_003B1D88's parameter array,
+      its use by `distort.shadert` not traced) is not applied; its view and occlusion tests (FUN_00531710,
+      FUN_0039E8E0(|max| · 1.2)) are not ported (always drawn); the rig's lit colour (one direction, clamped at 1, ×2
+      for modulate2x) is applied to the copy and `fx_icecube` passes in world space. The Disruptor's
       sphere (`DisruptorOverlay::sphere`) uses the same copy (not its own after the quads, FUN_0052AFB0 at the end of
       FUN_001C70E0), and its depth test (DAT_7000006C = 5, not mapped) is taken as the Shield's. Live check pending
       (PCSX2): the bubble's size, place, colour and pulse on a Shield; the Disruptor's sphere; a deflection's bolt and
-      sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking and locked.
+      sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking and locked; Ice's cube.
 - [ ] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14; abilities.md "The
       Disruptor's overlay"). Interim: the z write under FUN_001C70E0 is the state the player draw left (not traced),
       taken as off (`DynKind::AdditiveAlways`); the view's angle +0x19C is taken from the projection's vertical
@@ -5345,7 +5347,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       U-09, Change Vehicle → U-04, Garage → C-01, View Replay → X-22 / K-05, Exit to Race Editor → G-07, Look For
       Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
       career retries are G-04.
-- [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (from X-10: the nitro's charges (car +0x180 +0x12) come from powerup pickups, FUN_002DB538 type 0,
+- [x] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (from X-10: the nitro's charges (car +0x180 +0x12) come from powerup pickups, FUN_002DB538 type 0,
       abilities.md "Run-time object"; wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
       +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5) (AI speed, GU-54: FUN_003FA988 scales a racer's target speed by 0.75 while it holds the Disruptor, holder +0x80 type 5) (AI use, from GU-54: the racers' stuck test FUN_003FD2A0 / FUN_003FD3F0 fires a held powerup as action 7 / 8,
       opponent-ai.md "Powerup use"; the ram reaction skips a player in Stealth, ported 2026-12-08; neither runs without
@@ -5373,7 +5375,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       held powerup's restart on the finishing grid (from GU-98) is a no-op, closed 2026-12-08: that reset
       (FUN_0051B790) never reaches the holder reset FUN_002DADE8 (its only callers are the owner update's wreck
       recovery 0x2C3814, the set-up wrapper FUN_002DADB8 and Last Man Out's 0x3F8EB4), so FUN_002DB538(holder, +0x3C,
-      0, 0) meets a holder that is full or holds 0x10 and returns 0, as the port, which keeps both)
+      0, 0) meets a holder that is full or holds 0x10 and returns 0, as the port, which keeps both). Closed
+      2026-12-14: the Shield's glow, bubble, deflection and rings, the lightning bolt (`bolt.rs`), the shot draw, Ice's
+      cube and the Disruptor's sphere ported (GU-161, GU-162 for the interims and the pending live checks); the bump
+      transfer stays with G-02.
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [x] G-12 Cheat codes: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the

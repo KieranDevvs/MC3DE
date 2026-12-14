@@ -351,14 +351,16 @@ flag, detonate, paint and tag races.
     the car's rows × (|AABB max x · 2.2|, |max y| (× time left / 2.5 below 2.5 s), |max z · 2.2|) at its position,
     culled by FUN_00531710 and an occlusion test FUN_0039E8E0(|max| · 1.2); the view copy FUN_002F4550, ZMSK 1, a rig
     (directions (0.707, −0.707, 0), (0, 1, 0), (0, 1, 0), colours 0.25 / 0 / 0, ambient 0.25), word 0x33 = Ice +0xCC,
-    word 0x35 = (0.5, 0.2, 0.7, 1), the model's vt+0x20 with (0.2, 0.2, 0.9, 0.2) as its second argument; not ported
-    (GU-162).
+    word 0x35 = (0.5, 0.2, 0.7, 1), the model's vt+0x20 with (0.2, 0.2, 0.9, 0.2) as its second argument. The Ice
+    object (constructor 0x2F2E00, vtable 0x627E80: vt+0x14 / +0x18 FUN_002F2E58 / 2E70, the draws 0x627EAC FUN_002F1868
+    and 0x627EB0 FUN_002F2E80) has +0xC8 the vtable, byte +0xC 1 and +0xCC −0.035 (0xBD0F5C29). The rig's colour slots
+    are at +0x54 / +0x60 / +0x6C and the ambient at +0x78 (the Shield's 0.5 likewise). Ported 2026-12-14 (GU-162).
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
     with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
     Swap Position, Pulse, the AI's use. The Disruptor's overlay quads (GU-161). Not ported:
-    Ice's effect draw FUN_002F2E80 (the Shield's glow, bubble, deflection and rings and the shot draw ported, GU-162). `ActivateOnBump` (+4) has no
+    nothing (the Shield's glow, bubble, deflection and rings, the shot draw and Ice's cube ported 2026-12-14, GU-162). `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture
     the flag), +0x34 a cooldown counted down by the update FUN_002DAEC8. FUN_002DBD58 / FUN_002DBD70 set +0x31 = 1
