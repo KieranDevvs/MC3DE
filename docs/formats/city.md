@@ -876,11 +876,30 @@ Activation (FUN_00388FB0, any contact): the striking body's velocity × 0.8 and 
 the prop's matrix; with a contact list: +0x38 = the contact point (list +0x2C) in W, +0x48 = the velocity in W,
 +0x44 = 1.5; without one +0x38 = +0x48 = 0, +0x44 = 0.5; against a blast sphere (bound type 0x0E of a type-11
 object) +0x38 = 0, +0x48 = 17 · (1 − d / 20)⁺ away from the blast, in W, +0x44 = 5. Then FUN_001C3290 shatters it
-into slot DAT_006145FC (0..3, round robin): 168 shards of 0x6C bytes at DAT_00679E28 + slot · 0x46E0 (centre, four
-corners relative to it, their uv), a web from the four edges toward +0x38. Draw FUN_001C2FC0 (view draw 0x511BCC):
-for each window FUN_001C4E70: unbroken (+0x2F = 0) and visible, a quad of the texture with colour +0x34; broken,
-the glass emitter FUN_001C64B0 while the slot's byte DAT_0070E5A0 is set and, for 3 s, the shards falling (each
-from its seed, within +0x44 of +0x38 at once with +0x48 and a random spread, else later). Not ported (W-04).
+into slot DAT_006145FC (+0x30; 0..3, round robin) with the LCG DAT_0068B9A8 (seed · 0x343FD + 0x269EC3, u = ((seed
+>> 16) & 0x7FFF) / 32768), w = |+0x34|, h = |+0x38| of the definition, I = +0x38 of the object: for each edge of the
+pane in turn (0x1C3358 the top (−w/2, h/2) → (w/2, h/2), 0x1C3A0C the bottom (−w/2, −h/2) → (w/2, −h/2), 0x1C40B0
+the left (−w/2, −h/2) → (−w/2, h/2), 0x1C4758 the right (w/2, −h/2) → (w/2, h/2)), for each ring r = 0..5 the strip between the edge points at
+r / 6 and (r + 1) / 6 (z 0): P₀, Q₀ those two; then k = 1..7: k = 4 puts P = Q = I, else P_k = P_{k−1} + (I −
+P_{k−1}) · 2u₁ · k / 8 and Q_k = Q_{k−1} + (I − Q_{k−1}) · 2u₂ · k / 8 (two draws, P's first; past k = 4 the points
+stay at I), and each step k writes one shard record (0x6C bytes at DAT_00679E28 + slot · 0x46E0 + i · 0x6C): +0x00
+the centre c = ¼ (P_{k−1} + Q_{k−1} + P_k + Q_k), +0x18 / +0x24 / +0x30 / +0x3C the corners P_{k−1}, Q_{k−1}, P_k,
+Q_k less c, +0x48..+0x64 their uv ((x + w/2) / w · +0x44, (y + h/2) / h · +0x48). DAT_0070E590[slot] = the count
+(4 · 6 · 7 = 168) and DAT_0070E5A0[slot] = 255 (the burst). Draw FUN_001C2FC0 (view draw 0x511BCC) runs
+FUN_001C4E70 per window: unbroken (prop +0x2F = 0), when the sphere at the object's translation of radius w/2 + h/2
+is in the view (FUN_00531B68) at depth ≤ 220 and not occluded (FUN_0039E8E0): a triangle strip of the definition's
+texture, colour +0x34, the corners (−w/2, −h/2), (−w/2, h/2), (w/2, −h/2), (w/2, h/2) through the object's matrix
+with uv (0, 0), (0, +0x48), (+0x44, 0), (+0x44, +0x48), normal blend (0, 0x80), FUN_0052EF40(1, 0). Broken: while
+the burst byte is set, FUN_001C64B0 (glass from the manager's emitter, above); for t = FUN_00388620 (the time since
+the activation) ≤ 3 s, with FUN_0052EF40(1, 1), each shard i: the seed = int(i · x · y · z) (the object's
+translation) · 0x343FD + 0x269EC3, d² = |c − I|², r = +0x44: d² < r² flies at once: angle = u₀ · 10 · t about
+local x (FUN_0023F088), offset ((+0x48 + (2u₁ − 1) · 5) · t, (+0x4C + (u₂ − ½) · 20) · t − 9.8 t², (+0x50 + (2u₃ −
+1) · 5) · t); else after the delay (d² − r²) / w²: τ = t − delay, offset ((u₁ − ½) τ, (u₂ − ½) τ − 9.8 τ², (u₃ −
+½) τ), no turn; before it the shard stays. The shard matrix (the turn, at c + offset) times the object's matrix
+(FUN_0023E2B8) places the corners; two triangles (P₀, Q₀, P₁), (Q₀, Q₁, P₁) (FUN_00530200(3, 6)) drawn twice: the
+window texture with colour +0x34 and normal blend, then DAT_006F4864 with blend preset 7 and grey g = 1 − m₁₁⁴ (the
+placed shard's row 1 y): rgb = g / 2 halved into the GS 0..128 range, alpha g. Not ported (W-04: the window texture
+`a_prop_window` lives only in the props pack and no exporter writes it yet).
 
 **Prop animation (traced 2026-12-14).** FUN_0038D9C0 first runs the class vt+0x48 object (classes 16, 19, 20, 23,
 24; their instances +0x30 / +0x40 / +0x60 / +0x70 / +0x80) through FUN_0038FA30: with a track (+0x40), +0x34 +=

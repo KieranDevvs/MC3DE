@@ -4573,7 +4573,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         `Prop Whoosh Bys`, one local player, within the voice's near distance in x / z, the player's speed in mph at
         least the record's +0x0C) and the slot-2 ambient voice (FUN_0038EA20, group 5), heard from the first local
         player's car (FUN_0051B808), one voice per type.
-      - left: the breakable window's DAT_006145F8 object (traced: city.md "Breakable windows"), the light trails
+      - left: the breakable window's DAT_006145F8 object (traced in full 2026-12-14: city.md "Breakable windows",
+        FUN_001C3290's 168-shard web and FUN_001C4E70's pane and shard draw; to port it the window texture
+        `a_prop_window`, embedded in the props pack at the type's +0x60 → +0x30, needs an exporter), the light trails
         (pool DAT_00614640, traced: city.md "Light trails"), and the per-frame loop over the class 15..28 lists
         (FUN_00392190 from 0x392378, which runs vt+0x44 for those instances within range: FUN_0038D9C0's vt+0x48
         animation object FUN_0038FA30 for the garage doors, cranes and signs; city.md "Prop animation"))
