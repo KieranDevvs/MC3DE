@@ -274,8 +274,9 @@ impl NitroBar {
 /// (W, H, X, Y; `DetonatorTexData` only without a race), at Pos (anchor + PosX / PosY) sized W·ScreenScale ×
 /// H·ScreenScale, texels X .. X + W, v Y + H (top) .. Y. Its fade +0x5C moves by the race state's step towards 1 while
 /// the player's holder +0x31 is set (carrying the flag, or it in tag) and towards 0 otherwise; the sprite shows
-/// while the fade is above 0 in the element colour (the HUD colour; with a team session the carrier's RedColor /
-/// BlueColor, not ported) with its alpha × the fade, normal blend.
+/// while the fade is above 0 in the element colour (the HUD colour; with a team session (DAT_00619B10 +0x24) the
+/// shared tune's RedColor (+0x30) when the player's vehicle is race +0x132C's carrier, flag 1, BlueColor (+0x40) when
+/// +0x1330's, flag 2) with its alpha × the fade, normal blend.
 struct FlagHud {
     texture: UiTexture,
     size: (f32, f32),
@@ -284,6 +285,8 @@ struct FlagHud {
     /// W, H, X, Y.
     seg: [f32; 4],
     fade: std::cell::Cell<f32>,
+    red: [f32; 4],
+    blue: [f32; 4],
 }
 
 /// FUN_00279738's fade step: + `step` up to 1 while carrying, else − `step` down to 0 (from above 0 only).
@@ -311,6 +314,10 @@ impl FlagHud {
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "leftStatsGrp", slot);
         let k = |n: &str| shared.f32(&format!("FlagTexData.{n}"), 0.0);
+        let color = |n: &str| {
+            let c: Vec<f32> = shared.get(n).map(|x| x.iter().map(|y| y.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+            std::array::from_fn(|i| c.get(i).copied().unwrap_or(1.0))
+        };
         Ok(FlagHud {
             texture: ui.add_texture(device, queue, w, h, &img),
             size: (w as f32, h as f32),
@@ -318,10 +325,12 @@ impl FlagHud {
             scale: inst.f32("ScreenScale", 1.0),
             seg: [k("Segment_Width"), k("Segment_Height"), k("Segment_X"), k("Segment_Y")],
             fade: std::cell::Cell::new(0.0),
+            red: color("RedColor"),
+            blue: color("BlueColor"),
         })
     }
 
-    fn draw(&self, sx: f32, sy: f32, carrying: bool, step: f32, hud_color: [f32; 4], out: &mut Vec<Sprite>) {
+    fn draw(&self, sx: f32, sy: f32, carrying: bool, team: u8, step: f32, hud_color: [f32; 4], out: &mut Vec<Sprite>) {
         let fade = flag_fade(self.fade.get(), carrying, step);
         self.fade.set(fade);
         if fade <= 0.0 {
@@ -331,14 +340,19 @@ impl FlagHud {
         let (tw, th) = self.size;
         let (px, py) = self.pos;
         let (x1, y1) = (px + (self.scale * w).trunc(), py + (self.scale * h).trunc());
-        // Alpha: the element's (a·255 + 1) >> 1 (FUN_00271E30) / 255 (vt+0x3C), × the fade, then (a·255 + 1) >> 1.
-        let a1 = (((hud_color[3] * 255.0) as i32 & 0xFF) + 1) >> 1;
-        let a = ((((a1 as f32 * fade) as i32) & 0xFF) + 1) >> 1;
+        // Alpha: the element's (a·255 + 1) >> 1 (FUN_00271E30) / 255 (vt+0x3C), or a team colour's own, × the fade,
+        // then (a·255 + 1) >> 1.
+        let (rgb, a1) = match team {
+            1 => (self.red, self.red[3] * 255.0),
+            2 => (self.blue, self.blue[3] * 255.0),
+            _ => (hud_color, ((((hud_color[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32),
+        };
+        let a = ((((a1 * fade) as i32) & 0xFF) + 1) >> 1;
         out.push(Sprite {
             texture: self.texture,
             dst: [px * sx, py * sy, (x1 - px) * sx, (y1 - py) * sy],
             uv: [x / tw, (y + h) / th, (x + w) / tw, y / th],
-            color: [hud_color[0], hud_color[1], hud_color[2], a as f32 / 128.0],
+            color: [rgb[0], rgb[1], rgb[2], a as f32 / 128.0],
             corners: None,
             mask: None,
         });
@@ -798,8 +812,9 @@ struct LocalMap {
 /// +0x134C; with two, +0x1358 / +0x1364) and the flags on the ground (+0x1304.., while +0x12D0.. is set), as (x, z).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CtfMap {
-    pub bases: Vec<(f32, f32)>,
-    pub flags: Vec<(f32, f32)>,
+    /// (x, z, slot): slot 0 the one base / flag, 1 and 2 with two.
+    pub bases: Vec<(f32, f32, usize)>,
+    pub flags: Vec<(f32, f32, usize)>,
 }
 
 /// FUN_00282A10's base colour: LastCheckpointColor (+0x3A0) with its alpha × (|sin(t · FlagBlinkSpeedModifier)| ·
@@ -2149,17 +2164,22 @@ impl LocalMap {
         // on screen.
         if let Some(c) = &car.ctf_map {
             let base = self.circle_zoom * 1.5;
-            let fg = ctf_base_color(self.cp_colors[CheckpointColor::Last as usize], self.flag_blink, car.clock);
-            for &(x, z) in &c.bases {
+            // One base: LastCheckpointColor pulsing; two: TeamRedIconColor / TeamBlueIconColor.
+            for &(x, z, k) in &c.bases {
+                let fg = match k {
+                    1 | 2 => self.team_colors[k - 1],
+                    _ => ctf_base_color(self.cp_colors[CheckpointColor::Last as usize], self.flag_blink, car.clock),
+                };
                 let (dx, dy) = on_map(x, z);
                 for (half, color) in [(base * self.cp_bkg_mult, self.cp_bkg[0]), (base, fg)] {
                     let p = |ox: f32, oz: f32| to_screen(dx + (fz * ox - fx * oz) * half, dy + (fx * ox + fz * oz) * half);
                     out.push(Sprite { texture: self.damage, dst: [0.0; 4], uv: self.cp_uv, color, corners: Some([p(-1.0, 1.0), p(1.0, 1.0), p(-1.0, -1.0), p(1.0, -1.0)]), mask: None });
                 }
             }
-            let color = ctf_flag_color(self.flag_color, self.cp_colors[CheckpointColor::Active as usize], self.flag_blink, car.clock);
             let half = self.flag_zoom * 1.5;
-            for &(x, z) in &c.flags {
+            for &(x, z, k) in &c.flags {
+                let from = if k == 1 || k == 2 { self.team_colors[k - 1] } else { self.flag_color };
+                let color = ctf_flag_color(from, self.cp_colors[CheckpointColor::Active as usize], self.flag_blink, car.clock);
                 let (dx, dy) = on_map(x, z);
                 let p = |a: f32, b: f32| to_screen(dx + a * half, dy + b * half);
                 out.push(Sprite { texture: self.damage, dst: [0.0; 4], uv: self.flag_uv, color, corners: Some([p(-1.0, 1.0), p(1.0, 1.0), p(-1.0, -1.0), p(1.0, -1.0)]), mask: None });
@@ -2273,6 +2293,8 @@ pub struct HudInput {
     pub ctf_map: Option<CtfMap>,
     /// The player's holder +0x31: carrying the flag (capture the flag / trial / bomb tag) or it (tag).
     pub carrying: bool,
+    /// With a team session: 1 / 2 while the player carries capture the flag's flag 1 / 2 (race +0x132C / +0x1330).
+    pub flag_team: u8,
     /// The local map border's colour in a tag race (`tag::Tag::border_tint`; RegularBorderColor's alpha kept).
     pub map_border: Option<[f32; 3]>,
     /// The race timer / clock values, while racing.
@@ -2431,7 +2453,7 @@ impl Hud {
         }
         // +0x60 (the powerup element, not here), then the flag element +0x64.
         if let Some(f) = &self.flag {
-            f.draw(sx, sy, car.carrying, car.race_times.as_ref().map_or(0.0, |r| r.step), car.hud_color, out);
+            f.draw(sx, sy, car.carrying, car.flag_team, car.race_times.as_ref().map_or(0.0, |r| r.step), car.hud_color, out);
         }
         if let Some(m) = &self.local_map {
             m.draw(sx, sy, car, out);

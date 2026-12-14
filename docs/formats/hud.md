@@ -91,7 +91,7 @@ tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28, +0x60, +0x64, local map 
   element colour, or with a team session (DAT_00619B10 +0x24) `RedColor` when the player is race +0x132C's carrier
   and `BlueColor` when +0x1330's, its alpha × the fade; z test 1, no z write, alpha test on, FUN_0052ECB8(0, 0x80);
   FUN_0052AFB0(x, y, x + (int)(ScreenScale · W), y + (int)(ScreenScale · H), u X, v Y + H, u X + W, v Y, colour
-  packed with RGB halved). Ported as `hud::FlagHud` (no team colours).
+  packed with RGB halved). Ported as `hud::FlagHud` (with the team colours since 2026-12-14).
 
 ## Speedometer (hudSpeedometer, vtable 0x626690)
 

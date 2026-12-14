@@ -1021,8 +1021,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         and the bar over an AI carrier in bomb tag.
       - The local map's bases and flags (FUN_00282A10 / FUN_00282828) and the HUD flag element (manager +0x64,
         FUN_002794A0 / FUN_00279738) are drawn since 2026-12-14 (`hud::CtfMap`, `hud::FlagHud`; hud.md "Flag
-        element"); their team colours (TeamRed / TeamBlue, `RedColor` / `BlueColor`) wait on team sessions with the
-        flag modes below.
+        element"), with their team colours (TeamRed / TeamBlue, `RedColor` / `BlueColor`).
       - Bomb tag (15, 3 shipped races): the set-up's damage +0x44 = 1 (FUN_002C31D8, untraced) is not applied; its
         rules run as capture the flag's without the steal, with message 5. (The respawn point FUN_003E2B60 and bomb
         tag's carrier damage mode 1 are ported, 2026-12-14: `Ctf::track` / `Ctf::bomb_mode`; FUN_0025F918 counts the
@@ -1032,9 +1031,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         carrier (holder +0x31 set, +0x38 clear) writes 0.0025 to car +8 → +0x28 as tag's IT handicap does (GU-145):
         past the aero object's 0x1C-byte allocation, no traceable effect; the port keeps the option without effect.
         Live check pending (PCSX2): whether a carrier drives differently with `RO_HeavyFlag_On` / `_Off`.
-      - Flag modes 1 / 2 (FUN_003E18F8's paired flags, two bases), the team branches (+0x12C0: the team scores, the
-        team messages 25 / 26, vt+0x8C's team result) and the network paths wait for MenuCustom's flag mode and team
-        sessions (GU-56, GU-60).
+      - Flag modes 1 / 2 and the team branches are ported since 2026-12-14 (`Ctf::new`'s mode and teams, from
+        MenuCustomRaceType or `--flag-mode` / `--team-mode`: FUN_003E18F8's pairing, the three flag slots and bases,
+        FUN_003E1E00's own-flag rule, the team scores FUN_003DD030, the team limit, the steal's team carry time, the
+        team splashes 25 / 26 with FUN_003E3EE8's texts, vt+0x8C's team result, vt+0xF0's team points, the base
+        columns `redcp` / `bluecp`, the map's team colours and the drop counter's team score). Interims: an entry no
+        `FlagReturn` reaches takes its flag for +0x0C / +0x30 too (no shipped race has one); the AI racers' teams
+        (FUN_00401D70) are counted over the competing AI racers in vehicle-list order. The network paths are not
+        ported (M-04). Live check pending (PCSX2): a basewar race with balanced teams (the map, columns and
+        splashes).
       - The AI racers have no capture-the-flag code of their own (no AI reads the flag, base or carrier fields; the
         shipped races' routes are empty, and the race has no checkpoints): the port's opponents without a route
         have nothing to head for. Live check pending (PCSX2): what the AI racers do in an arcade capture-the-flag

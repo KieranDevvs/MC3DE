@@ -566,7 +566,23 @@ manager never hands them out).
   `splash_flagmsg_big` with the sounds entries 17 HUD_FLAG_DELIVERED, 19 HUD_FLAG_PICKUP, 18 HUD_FLAG_LOST. With
   teams also 25 / 26 with the team texts.
 - vt+0xF0 FUN_003E43D0: player 0's vehicle carrying (holder +0x31): no base → none, one → +0x134C, else its team's;
-  not carrying, without teams or one flag: the flag +0x1304.
+  not carrying, without teams or one flag: the flag +0x1304; else, while its own team's flag (+0x1328 + 4 · team) has
+  no carrier or one of its own team, the other team's flag (team 2 → flag 1 +0x1310, else flag 2 +0x131C), else its
+  own flag (none while that carrier is in Stealth).
+- Teams and flag modes (traced 2026-12-14): the vehicles' teams are vehicle +0x30. FUN_003E1E00 refuses a racer its
+  own team's flag (two flags) while that flag is within √2 m (3-D) of its base; the carry FUN_003E23C8 delivers at
+  base k, or with two bases at the carrier's team's base. FUN_003E3258 delivered: with one flag or another team's,
+  vt+0xB8 FUN_003DD030 scores 1 (racer +0x40, and with session +0x24 the team's +0x5C4 + 0x30 · team, both not below
+  0), the limit is tested against the team's score with +0x12C0, message 1 / 5 and a new spawn; the team's own flag
+  goes back to its spawn point without a point, message or new spawn. FUN_003E1758 places flag k at entry +0x0C · k
+  (mode 2, once placed, only the flags without a carrier; FUN_003E1AB0 then keeps the entry) and the bases from entry
+  +0x24 / +0x30 / +0x3C every time in mode 0, else once (+0x139E, which the set-up clears after the constructor's
+  placing). The steal FUN_003E3970 keeps the carry time for the same racer or team. FUN_003E3EE8 adds, with
+  +0x12C0 and a message other than 2 / 6, splash 25 (the racer's team 1) or 26 with `red_team_has_flag` /
+  `red_team_has_blue_flag` / `red_team_recovered_flag` (taken: 0, 3, 4; mode 2 by flag) or `HUD_for_red_team` /
+  `red_team_returned_red_flag` (delivered), and the blue ones likewise. FUN_003E3C10's team branch: team 1 wins with
+  +0x5F4 > +0x624, team 2 with less, else `TIE`; `hud_you_win` (9) for the player's team (player +0x30), else
+  `hud_you_lose` (10). Ported 2026-12-14 (`mc3::ctf`).
 - Draw FUN_003E4918 (race vt+0xA8, from the view draw at 0x511D68 after the glow lists; after FUN_003DD010, the
   pickups): each flag on the ground FUN_003CA320(+0x1378, +0x1370, the flag, 1, 1, k) (one flag: k = 0; two: 1, 2)
   and each base FUN_003CA320(…, the base, 0, 1, i) (one base: 0; two: 1, 2), then, with +0x139C clear (bomb tag

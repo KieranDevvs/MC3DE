@@ -1286,6 +1286,22 @@ fn vehicle_list(opponents: &[OpponentCar]) -> Vec<Option<usize>> {
     std::iter::once(None).chain(locals).chain(ai).collect()
 }
 
+/// Per vehicle in the list: its holder's applied powerup is Stealth (FUN_002DB4A0 = 4).
+fn stealthed(list: &[Option<usize>], holders: &[powerups::Holder]) -> Vec<bool> {
+    list.iter().map(|v| holders.get(v.map_or(0, |k| k + 1)).is_some_and(|h| h.active_kind() == powerups::STEALTH)).collect()
+}
+
+/// The vehicles' teams (vehicle +0x30) in the vehicle list's order for team mode `mode` (session +0x24): the local
+/// players' from FUN_00519B78 (their session records' wishes taken as 0, GU-147), then the competing AI racers' from
+/// FUN_00401D70.
+fn race_teams(opponents: &[OpponentCar], mode: i32) -> Vec<i32> {
+    let locals = 1 + opponents.iter().filter(|o| o.local.is_some()).count();
+    let ai = opponents.iter().filter(|o| o.local.is_none() && o.competitor).count();
+    let mut teams = paint::player_teams(mode, &vec![0; locals]);
+    teams.extend((0..ai).map(|i| paint::ai_team(mode, i, locals, ai)));
+    teams
+}
+
 /// The tag rules' view of the vehicle list: each car's matrix position and its holder's Stealth / Shield
 /// (FUN_002DB4A0 on owner +0x44; holder 0 the player's, k + 1 opponent k's).
 fn tag_racers(list: &[Option<usize>], world: &vehicle::World, player: &vehicle::Car, opponents: &[OpponentCar], holders: &[powerups::Holder]) -> Vec<tag::TagRacer> {
@@ -1318,7 +1334,8 @@ fn ctf_racers(list: &[Option<usize>], world: &vehicle::World, player: &vehicle::
 /// FUN_003E3EE8 (one machine): message `m` about racer `i` on every local player's HUD: for that player the splash
 /// (0x660818)[m] with `flag_you_*`, for the others splash 20 with `%s %d %s` (`Player`, i + 1, `flag_other_*`) for a
 /// local player or `%s %s` (the driver's name) for an AI racer.
-fn ctf_splash(strings: &strings::Strings, list: &[Option<usize>], opponents: &[OpponentCar], i: usize, m: u8, at: f32, player: &mut Vec<hud::SplashEvent>, locals: &mut [Vec<hud::SplashEvent>]) {
+#[allow(clippy::too_many_arguments)]
+fn ctf_splash(strings: &strings::Strings, list: &[Option<usize>], opponents: &[OpponentCar], i: usize, m: u8, team: Option<(u8, &str)>, at: f32, player: &mut Vec<hud::SplashEvent>, locals: &mut [Vec<hud::SplashEvent>]) {
     let m = usize::from(m).min(6);
     let other = match list.get(i) {
         Some(Some(k)) if opponents[*k].local.is_none() => format!("{} {}", opponents[*k].name, strings.get(ctf::TEXTS_OTHER[m])),
@@ -1331,10 +1348,14 @@ fn ctf_splash(strings: &strings::Strings, list: &[Option<usize>], opponents: &[O
             hud::SplashEvent { index: ctf::SPLASH_OTHER, at, text: other.clone() }
         }
     };
+    // With teams (+0x12C0) also the racer's team splash (25 / 26, `ctf::team_text`) on each local player's HUD.
+    let team = team.map(|(index, text)| hud::SplashEvent { index, at, text: strings.get(text).to_owned() });
     player.push(event(None));
+    player.extend(team.clone());
     for (k, o) in opponents.iter().enumerate() {
         if let Some(q) = o.local.and_then(|s| locals.get_mut(s - 1)) {
             q.push(event(Some(k)));
+            q.extend(team.clone());
         }
     }
 }
@@ -3874,7 +3895,12 @@ impl Game {
             game.ctf = match (race_kind, race.as_ref()) {
                 (Some(k @ (10 | 11 | 15)), Some(r)) => {
                     let n = vehicle_list(&game.opponents).len();
-                    Some(ctf::Ctf::new(ctf::spawn_table(&r.powerups, false), n, args.point_limit.unwrap_or(ctf::LIMIT), k == 15))
+                    // The flag mode +0x28 and the teams: +0x12C0 = session +0x24 ≠ 0; each vehicle's +0x30 from the
+                    // player list (FUN_00519B78) and the AI racer list (FUN_00401D70).
+                    let b = battle.unwrap_or_else(|| frontend::BattleOptions::defaults(k as i32));
+                    let teams = race_teams(&game.opponents, b.teams);
+                    log::info!("ctf: flag mode {}, team mode {}, teams {:?}", b.ctf_mode, b.teams, teams);
+                    Some(ctf::Ctf::new(ctf::spawn_table(&r.powerups, false), n, args.point_limit.unwrap_or(ctf::LIMIT), k == 15, b.ctf_mode, teams, b.teams != 0))
                 }
                 _ => None,
             };
@@ -3964,7 +3990,7 @@ impl Game {
                 // vt+0xEC: every vehicle's two matrix copies (+0x12C8 / +0x12CC).
                 let poses: Vec<glam::Mat4> = list.iter().map(|v| v.map_or(car.pose(w), |k| game.opponents[k].car.pose(w))).collect();
                 c.save_poses(&poses);
-                log::info!("ctf: {} flag spawns, the flag at entry {} ({:.1}, {:.1}, {:.1}), its base ({:.1}, {:.1}, {:.1})", c.entries.len(), c.spawn, c.flag.x, c.flag.y, c.flag.z, c.base.x, c.base.y, c.base.z);
+                log::info!("ctf: {} flag spawns, entry {}: flags {:?}, bases {:?}", c.entries.len(), c.spawn, c.slots().iter().map(|k| c.flags[*k].pos).collect::<Vec<_>>(), c.base_slots().iter().map(|k| c.bases[*k]).collect::<Vec<_>>());
             }
             game.use_chase = true;
             if let Some((_, cam, live)) = garage {
@@ -6463,9 +6489,10 @@ impl Game {
                         }
                     }
                 }
-                for &(i, m) in &step.messages {
-                    log::info!("ctf {:.2} s: racer {} {} (scores {:?})", clock.time, i + 1, ctf::TEXTS_OTHER[usize::from(m).min(6)], c.scores);
-                    ctf_splash(&self.strings, &list, &self.opponents, i, m, self.clock, &mut self.splashes, &mut self.local_splashes);
+                for &(i, m, k) in &step.messages {
+                    log::info!("ctf {:.2} s: racer {} {} flag {k} (scores {:?}, teams {:?})", clock.time, i + 1, ctf::TEXTS_OTHER[usize::from(m).min(6)], c.scores, c.team_scores);
+                    let team = c.teams_on.then(|| ctf::team_text(c.team(i), m, c.mode, k)).flatten();
+                    ctf_splash(&self.strings, &list, &self.opponents, i, m, team, self.clock, &mut self.splashes, &mut self.local_splashes);
                 }
                 // FUN_003E3000 (one machine): every car's finish mode, racer +0 = 1, race state 6.
                 if step.over {
@@ -7052,7 +7079,8 @@ impl Game {
                 }
                 // Capture the flag / trial / bomb tag (FUN_003E43D0): `ctf::Ctf::point`.
                 if let Some(c) = &self.ctf {
-                    return Some(c.point(0));
+                    let stealth = stealthed(&vehicle_list(&self.opponents), &self.holders);
+                    return c.point(0, &|i| stealth.get(i).copied().unwrap_or(false));
                 }
                 // Paint (FUN_003EC7F0): `paint::Paint::point` for player 0.
                 if let Some(pt) = &self.paint {
@@ -7895,9 +7923,9 @@ impl Game {
             }
             // Capture the flag / trial: the carrier's contact (FUN_002DBAC0, its cooldown out and its applied powerup
             // neither Stealth nor Shield) → vt+0xAC FUN_003E3808 → vt+0xB0 FUN_003E3970 hands the flag on.
-            if let Some(c) = &mut self.ctf
-                && let Some(a) = c.carrier
-            {
+            let carriers: Vec<usize> = self.ctf.as_ref().map(|c| c.slots().iter().filter_map(|k| c.flags[*k].carrier).collect()).unwrap_or_default();
+            for a in carriers {
+                let Some(c) = &mut self.ctf else { break };
                 let list = vehicle_list(&self.opponents);
                 let chassis: Vec<_> = list.iter().map(|v| v.map_or(car.chassis, |k| self.opponents[k].car.chassis)).collect();
                 let (a_car, h) = match list.get(a) {
@@ -7912,8 +7940,9 @@ impl Game {
                 if let Some(&b) = touched.iter().find(|&&b| c.contact(a, b, free, &mut step)) {
                     log::info!("ctf: racer {} takes the flag from racer {}", b + 1, a + 1);
                 }
-                for (i, m) in step.messages {
-                    ctf_splash(&self.strings, &list, &self.opponents, i, m, self.clock, &mut self.splashes, &mut self.local_splashes);
+                for (i, m, k) in step.messages {
+                    let team = c.teams_on.then(|| ctf::team_text(c.team(i), m, c.mode, k)).flatten();
+                    ctf_splash(&self.strings, &list, &self.opponents, i, m, team, self.clock, &mut self.splashes, &mut self.local_splashes);
                 }
             }
             self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut car.sparks), 1.0 / 60.0);
@@ -8930,7 +8959,7 @@ impl Game {
         let mut marker_glows = Vec::new();
         // Capture the flag's column flag icon (FUN_003CA320) for the icon pass below, and the columns' reflections
         // (queued after the glow lists, so into the next frame's road list, after the sun's).
-        let mut column_flag: Option<(glam::Mat4, [f32; 4])> = None;
+        let mut column_flags: Vec<(glam::Mat4, [f32; 4])> = Vec::new();
         let mut column_reflections = Vec::new();
         // Checkpoint markers (FUN_003CB6E8): hidden markers get a zero matrix; the colours follow mem 42 (markers::mem42).
         if let Some((progress, _)) = &self.race {
@@ -9007,7 +9036,11 @@ impl Game {
                 let inv = view.inverse();
                 let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
                 let mut discs = Vec::new();
-                let columns = [(c.on_ground.then_some(c.flag), ctf::FLAG_STYLE, true), (Some(c.base), ctf::BASE_STYLE, false)];
+                // The flags on the ground in style 5; the bases by slot: one base `ctfdropoffcp` (6), two `redcp` /
+                // `bluecp` (7 / 8).
+                let flags = c.slots().iter().filter(|k| c.flags[**k].on_ground).map(|k| (Some(c.flags[*k].pos), ctf::FLAG_STYLE, true));
+                let bases = c.base_slots().iter().map(|k| (Some(c.bases[*k]), ctf::BASE_STYLE + k, false));
+                let columns: Vec<_> = flags.chain(bases).collect();
                 for (j, (pos, look, flag)) in columns.into_iter().enumerate() {
                     let (Some(pos), Some(style)) = (pos, self.marker_styles.get(look)) else { continue };
                     // The flares as the markers' (no culls, no fade; DAT_70000098 = 0x80FFFFFF: alpha 1), colour
@@ -9027,7 +9060,7 @@ impl Game {
                     let y = if h < 56.0 { pos.y } else { pos.y + style.top_height * h / 43.0 };
                     column_reflections.extend(glow::road_reflection(&road_view, 1.0, 4.0, y, 1.0, Vec3::new(pos.x, y, pos.z), Vec3::Z, style.light_glow, false));
                     if flag {
-                        column_flag = Some((ctf::column_flag(style, pos, self.clock), markers::mem42(style.icon_color, 1.0)));
+                        column_flags.push((ctf::column_flag(style, pos, self.clock), markers::mem42(style.icon_color, 1.0)));
                     }
                     discs.extend(ctf::column_discs(style, pos, ctf::DRAW_SIZE));
                 }
@@ -9035,7 +9068,7 @@ impl Game {
                 // Stealth (FUN_002DB4A0 = 4).
                 let mut bar = Vec::new();
                 if c.bomb
-                    && let (Some(i), Some(w)) = (c.carrier, &self.world)
+                    && let (Some(i), Some(w)) = (c.flags[0].carrier, &self.world)
                 {
                     let list = vehicle_list(&self.opponents);
                     if let Some(Some(k)) = list.get(i)
@@ -9136,7 +9169,7 @@ impl Game {
                     let ai = list.iter().enumerate().filter(|(_, v)| v.is_some_and(|k| self.opponents[k].local.is_none()));
                     let locals = list.iter().enumerate().filter(|(_, v)| v.is_none_or(|k| self.opponents[k].local.is_some()));
                     for (i, v) in ai.chain(locals) {
-                        let icon = icons::ctf_icon(c.carrier == Some(i), v.is_none(), c.bomb, c.cooldown.get(i).copied().unwrap_or(0.0));
+                        let icon = icons::ctf_icon(c.carried(i).is_some(), v.is_none(), c.bomb, c.cooldown.get(i).copied().unwrap_or(0.0));
                         if let (Some(icon), Some(car)) = (icon, car_of(v)) {
                             icons_drawn.push((car, icon));
                         }
@@ -9170,11 +9203,13 @@ impl Game {
                     let fade = if kind == 1 { icons::fade(d) } else { 1.0 };
                     cols[k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, fade), 1.0);
                 }
-                // FUN_003CA320's flag over its column (slot 3): the defaults' state (FUN_002A4EF0, FUN_002A4DE0(0, 0)),
-                // colour `m_iconColor` (GU-146: drawn with the world icons' pass).
-                if let (3, Some((m, c))) = (kind, column_flag) {
-                    mats[3] = m;
-                    cols[3] = c;
+                // FUN_003CA320's flag over its column (slots 3..): the defaults' state (FUN_002A4EF0,
+                // FUN_002A4DE0(0, 0)), colour `m_iconColor` (GU-146: drawn with the world icons' pass).
+                if kind == 3 {
+                    for (j, (m, c)) in column_flags.iter().enumerate().take(ctf::FLAG_COLUMNS) {
+                        mats[3 + j] = *m;
+                        cols[3 + j] = *c;
+                    }
                 }
                 let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
                 let m: Vec<glam::Mat4> = mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
@@ -9775,7 +9810,10 @@ impl Game {
                     Some(t.point(0, &tag_racers(&list, w, car, &self.opponents, &self.holders), p.checkpoints.first().map(|c| c.position)).map(|v| (v.x, v.y, v.z)))
                 }
                 // Capture the flag (FUN_003E43D0): player 0's base while it carries the flag, else the flag.
-                _ => self.ctf.as_ref().map(|c| Some(c.point(0)).map(|v| (v.x, v.y, v.z))),
+                _ => self.ctf.as_ref().map(|c| {
+                    let stealth = stealthed(&vehicle_list(&self.opponents), &self.holders);
+                    c.point(0, &|i| stealth.get(i).copied().unwrap_or(false)).map(|v| (v.x, v.y, v.z))
+                }),
             };
             // Paint (FUN_003EC7F0): the nearest checkpoint not of player 0's team.
             let tag_point = tag_point.or_else(|| {
@@ -10820,7 +10858,8 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     // is set, as FUN_00283148's bare triangle in CopColor2; a watching cop draws none.
     // Paint (a team session, types 10 / 11 / 15 / 20): the AI racers in TeamRed for team 1 (entry +0x40), else
     // TeamBlue; the other local players likewise by player +0x30 (FUN_0027E7A8, FUN_004BE048 is 1 for type 20).
-    let paint_team = |i: usize| game.paint.as_ref().map(|pt| pt.teams.get(i) == Some(&1));
+    // Capture the flag / trial / bomb tag with teams likewise (vehicle +0x30).
+    let paint_team = |i: usize| game.paint.as_ref().map(|pt| pt.teams.get(i) == Some(&1)).or_else(|| game.ctf.as_ref().filter(|c| c.teams_on).map(|c| c.team(i) == 1));
     input.opponent_teams.clear();
     input.opponents = game
         .opponents
@@ -10865,8 +10904,12 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     let tag_index = if player == 0 { Some(0) } else { tag_list.iter().position(|v| v.is_some_and(|k| game.opponents[k].local == Some(player))) };
     let tag_view = game.tag.as_ref().map(|_| tag_racers(&tag_list, w, game.car.as_ref().unwrap_or(c), &game.opponents, &game.holders));
     // The flag element's holder +0x31 (vehicle 0, the player): capture the flag's carrier or tag's it car.
-    input.carrying = game.ctf.as_ref().is_some_and(|c| c.carrier == Some(0)) || game.tag.as_ref().is_some_and(|t| t.it == Some(0));
-    input.ctf_map = game.ctf.as_ref().map(|c| hud::CtfMap { bases: vec![(c.base.x, c.base.z)], flags: if c.on_ground { vec![(c.flag.x, c.flag.z)] } else { Vec::new() } });
+    input.carrying = game.ctf.as_ref().is_some_and(|c| c.carried(0).is_some()) || game.tag.as_ref().is_some_and(|t| t.it == Some(0));
+    input.flag_team = game.ctf.as_ref().filter(|c| c.teams_on).and_then(|c| c.carried(0)).map_or(0, |k| if k == 1 || k == 2 { k as u8 } else { 0 });
+    input.ctf_map = game.ctf.as_ref().map(|c| hud::CtfMap {
+        bases: c.base_slots().iter().map(|k| (c.bases[*k].x, c.bases[*k].z, *k)).collect(),
+        flags: c.slots().iter().filter(|k| c.flags[**k].on_ground).map(|k| (c.flags[*k].pos.x, c.flags[*k].pos.z, *k)).collect(),
+    });
     input.map_border = game.tag.as_ref().zip(tag_view.as_ref()).zip(tag_index).and_then(|((t, v), i)| t.border_tint(i, v));
     input.race_times = own_progress.zip(game.race.as_ref().map(|(_, c)| c)).map(|(p, clock)| hud::RaceTimes {
         race_type: p.race_type,
@@ -10889,7 +10932,11 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
             game.tag.as_ref().zip(tag_index).map(|(t, i)| (game.strings.get("Points").to_owned(), t.scores.get(i).copied().unwrap_or(0), t.limit))
         }).or_else(|| {
             // Capture the flag: `Drops` with the racer's score and vt+0x104 FUN_005C7950, the limit +0x13A0.
-            game.ctf.as_ref().zip(tag_index).map(|(c, i)| (game.strings.get("Drops").to_owned(), c.scores.get(i).copied().unwrap_or(0), c.limit))
+            // With a team session (+0x24) the player's team's score (+0x5C4 + 0x30 · player +0x30).
+            game.ctf.as_ref().zip(tag_index).map(|(c, i)| {
+                let score = if c.teams_on { c.team_scores[c.team(i).clamp(0, 2) as usize] } else { c.scores.get(i).copied().unwrap_or(0) };
+                (game.strings.get("Drops").to_owned(), score, c.limit)
+            })
         }).or_else(|| {
             // Paint (a team session): `Painted` with the player's team's score (+0x5C4 + 0x30·team) and vt+0x104
             // FUN_005C79C8, the need +0x12CC.
@@ -14890,30 +14937,41 @@ impl App {
                     }
                     log::info!("tag: racer {} wins with {:?}", t.winner() + 1, t.scores);
                 }
-                // Capture the flag's FUN_003E3C10 (no teams): FUN_003E3A90 sets +0x5D for the local players among the
-                // highest scores; each local player gets 10 `hud_you_lose` without it, else 9 `hud_you_win`, or 9
-                // `TIE` when several racers share the highest score.
+                // Capture the flag's FUN_003E3C10: FUN_003E3A90 sets +0x5D for the local players among the highest
+                // scores; without teams each local player gets 10 `hud_you_lose` without it, else 9 `hud_you_win`, or
+                // 9 `TIE` when several racers share the highest score; with teams (+0x12C0) by the team scores (team 1
+                // with the higher +0x5F4, team 2 with the higher +0x624): 9 `TIE` on a tie, 9 `hud_you_win` for the
+                // player's team (player +0x30), else 10 `hud_you_lose`.
                 if let Some(c) = &self.game.ctf {
                     let list = vehicle_list(&self.game.opponents);
                     let winners = c.winners();
+                    let result = c.team_result();
                     let at = self.game.clock;
-                    let splash = |won: bool, strings: &strings::Strings| {
-                        let (index, id) = if !won { (10, "hud_you_lose") } else if winners.len() < 2 { (9, "hud_you_win") } else { (9, "TIE") };
+                    let splash = |i: usize, won: bool, strings: &strings::Strings| {
+                        let (index, id) = match result {
+                            Some(0) => (9, "TIE"),
+                            Some(t) if c.team(i) == t => (9, "hud_you_win"),
+                            Some(_) => (10, "hud_you_lose"),
+                            None if !won => (10, "hud_you_lose"),
+                            None if winners.len() < 2 => (9, "hud_you_win"),
+                            None => (9, "TIE"),
+                        };
                         hud::SplashEvent { index, at, text: strings.get(id).to_owned() }
                     };
                     let won = winners.contains(&0);
                     self.game.player_won = won;
-                    let e = splash(won, &self.game.strings);
+                    let e = splash(0, won, &self.game.strings);
                     self.game.splashes.push(e);
                     for (k, o) in self.game.opponents.iter_mut().enumerate() {
                         let Some(s) = o.local else { continue };
-                        o.won = list.iter().position(|v| *v == Some(k)).is_some_and(|i| winners.contains(&i));
-                        let e = splash(o.won, &self.game.strings);
+                        let i = list.iter().position(|v| *v == Some(k));
+                        o.won = i.is_some_and(|i| winners.contains(&i));
+                        let e = splash(i.unwrap_or(0), o.won, &self.game.strings);
                         if let Some(q) = self.game.local_splashes.get_mut(s - 1) {
                             q.push(e);
                         }
                     }
-                    log::info!("ctf: winners {:?} with {:?}", winners.iter().map(|i| i + 1).collect::<Vec<_>>(), c.scores);
+                    log::info!("ctf: winners {:?} with {:?}, team result {result:?} with {:?}", winners.iter().map(|i| i + 1).collect::<Vec<_>>(), c.scores, c.team_scores);
                 }
                 // Paint's FUN_003EC670: the winner by the team scores (+0x5F4 against +0x624, 0 on a tie), FUN_003EC460
                 // (+0x5D for the local players of that team), and on each local player's HUD 9 `TIE`, 9 `hud_you_win`
