@@ -246,7 +246,11 @@ flag, detonate, paint and tag races.
     (FUN_004A00A8), and for each end of a capsule within r + R (FUN_004A0368), F = S·π·R² / max(d², R², m²) along the
     line between the centres (mode 1: S·π·(R² − (d² − R² − r²)² / 4d²) outside, S·π·R²(1 − R²/d²) inside). The solver
     applies these force contacts as forces on the other body and a car's hull takes the polygon test FUN_004A07C0
-    (damage.md "Blasts", 2026-12-14); Pulse itself is not ported;
+    (damage.md "Blasts", 2026-12-14). Ported 2026-12-14 (`powerup_effect` / `powerup_tick`, `powerups::PULSE`): the
+    blast (harmful 0, so it pushes and never damages; no `weapons.mcpowerupmgr` block, so the constructor's values)
+    and the flag-8 explosion with the car as its owner, both moved to the car each frame of the effect by vt+0x28
+    (FUN_002BFC98: an identity matrix at the raised position; the object's matrix +0x00..+0x2C); the blast's u16 +0xA
+    takes the car instance's +0xA (not traced, GU-160);
     Decoy nothing. Bouncy's fields: owner +0x50 is the car tune (FUN_002DFE50), +0x54 / +0x58 its WheelFront /
     WheelRear data, +0x5C SuspensionDampCoef, read only when the springs are rebuilt (FUN_00267D60's damper
     c = 2·D·√(k·p)). The Disruptor's player flag +0x80 is read by the player draw FUN_00511DC0.. (0x511E84): set, it
@@ -254,7 +258,7 @@ flag, detonate, paint and tag races.
     AI racer's (+0x5E set) is left alone and its route speed is scaled by 0.75 (FUN_003FA988 reads the holder).
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
-    ghost, Bouncy, the Disruptor on the AI, Swap Position, the AI's use. Not ported: Pulse, the Disruptor's overlay,
+    ghost, Bouncy, the Disruptor on the AI, Swap Position, the AI's use. Not ported: the Disruptor's overlay,
     the Shield's deflection and draws, Stealth's +0x281, the shot and effect draws. `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture

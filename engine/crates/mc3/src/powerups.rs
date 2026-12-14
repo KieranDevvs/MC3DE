@@ -14,6 +14,8 @@ use crate::pickups::{BLOCKS, NONE};
 pub const STEALTH: u32 = 4;
 /// Type 6, Shield: a hit on it is turned back (FUN_002DB6E0 → FUN_002F3B38, not ported).
 pub const SHIELD: u32 = 6;
+/// Type 11, Pulse (vtable 0x627C00): its per-frame slot vt+0x28 FUN_002F5ED0 moves its blast and explosion with the car.
+pub const PULSE: u32 = 11;
 
 /// A powerup object's tuned fields (FUN_002F2BB8; defaults from the base FUN_002F1060 and the constructors).
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +130,8 @@ pub enum Fx {
     Start { car: usize, kind: u32 },
     /// The type's vt+0x18 on car `car` (the effect ends).
     End { car: usize, kind: u32 },
+    /// The type's vt+0x28 on car `car` while its effect runs (only Pulse's, FUN_002F5ED0, does anything ported).
+    Tick { car: usize, kind: u32 },
     /// A hit on a car in Shield: FUN_002F3B38 (not ported).
     Deflect { car: usize, from: usize, kind: u32 },
 }
@@ -279,6 +283,8 @@ pub fn update(dt: f32, holders: &mut [Holder], poses: &[Mat4], tunes: &[PowerupT
             holders[car].active = Some(a);
             if a.timer <= 0.0 {
                 end_active(car, &mut holders[car], tunes, out);
+            } else if a.kind == PULSE {
+                out.push(Fx::Tick { car, kind: a.kind });
             }
         }
     }
@@ -389,6 +395,19 @@ mod tests {
         update(0.2, &mut hs, &[at(0.0)], &t, &mut out);
         assert_eq!(out[0], Fx::End { car: 0, kind: SHIELD });
         assert!(hs[0].active.is_none());
+    }
+
+    /// Pulse's per-frame slot runs while its effect does, after the countdown, and not on the frame it ends.
+    #[test]
+    fn pulse_ticks_while_active() {
+        let t = tunes();
+        let mut hs = [Holder { active: Some(Active { kind: PULSE, timer: 0.15 }), ..Default::default() }];
+        let mut out = Vec::new();
+        update(0.1, &mut hs, &[at(0.0)], &t, &mut out);
+        assert_eq!(out, vec![Fx::Tick { car: 0, kind: PULSE }]);
+        out.clear();
+        update(0.1, &mut hs, &[at(0.0)], &t, &mut out);
+        assert_eq!(out, vec![Fx::End { car: 0, kind: PULSE }]);
     }
 
     #[test]

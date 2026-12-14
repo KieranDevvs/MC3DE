@@ -339,6 +339,8 @@ pub struct Explosion {
     pub rotation: Mat3,
     /// +0x44: the clock.
     pub t: f32,
+    /// +0x30: the owner (a racer index, 0 the player), whose body's velocity carries flag 8's smoke.
+    pub owner: Option<usize>,
 }
 
 /// +0x40, set by FUN_001C2880: the life unit; the object is freed past 4 of them.
@@ -562,12 +564,18 @@ impl Explosions {
     /// Returns false when no object was free; otherwise the shared voice DAT_006145F4 was moved to the origin and
     /// played (the caller plays it).
     pub fn start(&mut self, scale: f32, rate: f32, strength: f32, rotation: Mat3, origin: Vec3, flags: u32) -> bool {
-        let Some(slot) = self.objects.iter().position(|o| o.is_none()) else { return false };
+        self.start_owned(scale, rate, strength, rotation, origin, flags, None).is_some()
+    }
+
+    /// [`Self::start`] with the owner (+0x30), returning the object's slot (FUN_001C2430's return).
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_owned(&mut self, scale: f32, rate: f32, strength: f32, rotation: Mat3, origin: Vec3, flags: u32, owner: Option<usize>) -> Option<usize> {
+        let slot = self.objects.iter().position(|o| o.is_none())?;
         if 0.0 < strength {
             self.start_blast(Blast::new(strength, -1.0, -1.0, -1.0, -1.0, origin - Vec3::Y * 5.0, true));
         }
-        self.objects[slot] = Some(Explosion { scale, rate, flags, origin, rotation, t: 0.0 });
-        true
+        self.objects[slot] = Some(Explosion { scale, rate, flags, origin, rotation, t: 0.0, owner });
+        Some(slot)
     }
 
     /// FUN_001C2B28's eight objects' fireballs, in pool order, each with its 64 `rand()` draws.
@@ -593,9 +601,14 @@ impl Explosions {
 
     /// FUN_002BF9F0's slot: the first free one of 12 (none: no blast).
     pub fn start_blast(&mut self, blast: Blast) -> bool {
-        let Some(slot) = self.blasts.iter_mut().find(|b| b.is_none()) else { return false };
-        *slot = Some(blast);
-        true
+        self.start_blast_slot(blast).is_some()
+    }
+
+    /// [`Self::start_blast`], returning the pool slot.
+    pub fn start_blast_slot(&mut self, blast: Blast) -> Option<usize> {
+        let slot = self.blasts.iter().position(|b| b.is_none())?;
+        self.blasts[slot] = Some(blast);
+        Some(slot)
     }
 
     /// Once a frame: the blasts (FUN_002BF8F0, 0x1A38F4).
@@ -751,7 +764,7 @@ mod tests {
 
     #[test]
     fn the_light_ramps_up_then_fades() {
-        let mut e = Explosion { scale: 0.2, rate: 4.0, flags: 7, origin: Vec3::ZERO, rotation: Mat3::IDENTITY, t: 0.375 };
+        let mut e = Explosion { scale: 0.2, rate: 4.0, flags: 7, origin: Vec3::ZERO, rotation: Mat3::IDENTITY, t: 0.375, owner: None };
         assert!((e.light().0 - 0.5).abs() < 1e-6);
         e.t = 0.75;
         assert!((e.light().0 - 1.0).abs() < 1e-5);
@@ -771,7 +784,7 @@ mod tests {
 
     #[test]
     fn the_fireball_grows_then_fades() {
-        let mut e = Explosion { scale: 0.2, rate: 4.0, flags: 7, origin: Vec3::ZERO, rotation: Mat3::IDENTITY, t: 0.0 };
+        let mut e = Explosion { scale: 0.2, rate: 4.0, flags: 7, origin: Vec3::ZERO, rotation: Mat3::IDENTITY, t: 0.0, owner: None };
         assert_eq!(e.growth(), 0.0);
         e.t = 5.0;
         assert!((e.growth() - 10.0).abs() < 1e-5);
@@ -802,7 +815,7 @@ mod tests {
     /// fades from alpha 32 to 0 at u = 5; the smoke spawns int(30u · π/20) points 30u ahead, within ±45°.
     #[test]
     fn roar_shockwave_ring_and_smoke() {
-        let o = Explosion { scale: 0.4, rate: 3.0, flags: 8, origin: Vec3::new(1.0, 2.0, 3.0), rotation: Mat3::IDENTITY, t: 1.0 };
+        let o = Explosion { scale: 0.4, rate: 3.0, flags: 8, origin: Vec3::new(1.0, 2.0, 3.0), rotation: Mat3::IDENTITY, t: 1.0, owner: None };
         let (m, a) = o.shockwave_ring().unwrap();
         assert_eq!(a, 26);
         // x = z × up: with z forward-back (0, 0, 1) the basis is mirrored (x = −x̂), as the exe builds it.

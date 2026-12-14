@@ -1854,6 +1854,10 @@ struct Game {
     /// Flag 8's ring (FUN_001C04C8: `$/fx/fx_shockwave_roar_2`), the shader's two passes (U slid by +0.15 and −0.15 a
     /// second), one instance per pool object.
     shockwave_models: Vec<(Scene, Option<ModelId>)>,
+    /// Pulse's blast per racer (holder +0x20: the blast pool's slot) and its explosion object (the Pulse type's +0xE4,
+    /// one for every car).
+    pulse_blasts: Vec<Option<usize>>,
+    pulse_explosion: Option<usize>,
     /// Flag 8's smoke: the `tune/vehicle/roarPtx` emitter (DAT_006145B4, 128 particles) on `fx_smoke_particle`.
     roar_smoke: Option<particles::Emitter>,
     roar_smoke_layer: Option<mc3_render::DynLayerId>,
@@ -2674,6 +2678,8 @@ impl Game {
             explosion_ramp: Vec::new(),
             explosion_layers: None,
             shockwave_models: Vec::new(),
+            pulse_blasts: Vec::new(),
+            pulse_explosion: None,
             roar_smoke: None,
             roar_smoke_layer: None,
             explosion_sounds: Vec::new(),
@@ -4855,6 +4861,7 @@ impl Game {
                     log::info!("powerup: type {kind} ends on racer {car}");
                     self.powerup_effect(car, kind, false);
                 }
+                Fx::Tick { car, kind } => self.powerup_tick(car, kind),
                 Fx::Deflect { car, from, kind } => log::info!("powerup: racer {car}'s Shield meets racer {from}'s type {kind} (FUN_002F3B38 not ported)"),
             }
         }
@@ -4870,7 +4877,44 @@ impl Game {
     /// damage) and Quad Damage (mode 0x10, the impacts × 16); Stealth (FUN_002F3860: the car a ghost, groups 0x800,
     /// the old ones restored by FUN_002F38C0); Disruptor on an AI racer; Bouncy; Decoy does nothing. Swap Position,
     /// Pulse and the Disruptor's player overlay are not ported (G-10).
+    /// Pulse's per-frame slot (vt+0x28, FUN_002F5ED0) on racer `i`: its blast (holder +0x20) moved to the car's position
+    /// raised by +0xE0 (FUN_002BFC98: an identity matrix there), and the shared explosion object (+0xE4) given the
+    /// car's matrix (whatever occupies either slot now, as the game's stale pointers do).
+    fn powerup_tick(&mut self, i: usize, kind: u32) {
+        if kind != powerups::PULSE {
+            return;
+        }
+        let Some(world) = self.world.as_ref() else { return };
+        let Some(pose) = self.racer_car_ref(i).map(|c| c.pose(world)) else { return };
+        let (_, r, t) = pose.to_scale_rotation_translation();
+        if let Some(b) = self.pulse_blasts.get(i).copied().flatten().and_then(|k| self.explosions.blasts[k].as_mut()) {
+            b.centre = t + Vec3::Y * PULSE_RAISE;
+        }
+        if let Some(o) = self.pulse_explosion.and_then(|k| self.explosions.objects[k].as_mut()) {
+            o.rotation = glam::Mat3::from_quat(r);
+            o.origin = t;
+        }
+    }
+
     fn powerup_effect(&mut self, i: usize, kind: u32, on: bool) {
+        // Pulse (vt+0x14 FUN_002F5DF8; its vt+0x18 is empty): a harmless blast FUN_002BF9F0(+0xCC 150000, +0xD0 0, +0xD4
+        // 40, +0xD8 50, +0xDC 80, …, the car's position raised by +0xE0 −0.1, harmful 0, owner −1) kept in the holder
+        // (+0x20), and the explosion FUN_001C2430(0.4, 4, 0, the car's matrix, 8, −1, the car) kept in the type (+0xE4).
+        if kind == powerups::PULSE {
+            if on && let Some(pose) = self.world.as_ref().and_then(|w| self.racer_car_ref(i).map(|c| c.pose(w))) {
+                let (_, r, t) = pose.to_scale_rotation_translation();
+                let slot = self.explosions.start_blast_slot(explosion::Blast::new(150000.0, 0.0, 40.0, 50.0, 80.0, t + Vec3::Y * PULSE_RAISE, false));
+                if self.pulse_blasts.len() <= i {
+                    self.pulse_blasts.resize(i + 1, None);
+                }
+                self.pulse_blasts[i] = slot;
+                self.pulse_explosion = self.explosions.start_owned(0.4, 4.0, 0.0, glam::Mat3::from_quat(r), t, 8, Some(i));
+                if self.pulse_explosion.is_some() {
+                    self.explosion_sounds.push(t);
+                }
+            }
+            return;
+        }
         let Some(world) = self.world.as_mut() else { return };
         let car = if i == 0 { self.car.as_mut() } else { self.opponents.get_mut(i - 1).map(|o| &mut o.car) };
         let Some(car) = car else { return };
@@ -8826,7 +8870,7 @@ impl Game {
             log::info!("roar: pitch push {}", g.tune.player_accel);
             // The activation's shockwave FUN_001C2430(0.4, 3, 0, the car's matrix, 8, −1, owner): an explosion object
             // of flag 8 only (its update FUN_001C0690 is empty; its draw FUN_001C0698: the ring and the roarPtx smoke), no blast.
-            if self.explosions.start(0.4, 3.0, 0.0, glam::Mat3::from_quat(*body.rotation()), body.translation(), 8) {
+            if self.explosions.start_owned(0.4, 3.0, 0.0, glam::Mat3::from_quat(*body.rotation()), body.translation(), 8, Some(0)).is_some() {
                 self.explosion_sounds.push(body.translation());
             }
         }
@@ -9001,13 +9045,16 @@ impl Game {
             }
         }
         // Flag 8's smoke (FUN_001C0698, in the game's draw): the spawns on the ring's front quarter, carried by the
-        // owner's velocity (the system velocity +0x28; Roar's owner is the player's car).
+        // owner's body velocity (the system velocity +0x28: owner +4 → +0x68 → +0xC → +0x40, the chain the holder FUN_002DAEC8 integrates as the car's velocity).
         if let Some(e) = &mut self.roar_smoke {
-            let owner = match (&self.world, &self.car) {
-                (Some(world), Some(car)) => world.physics.bodies.get(car.chassis).map(|b| b.linvel()).unwrap_or(Vec3::ZERO),
-                _ => Vec3::ZERO,
-            };
             for o in self.explosions.objects.iter().flatten() {
+                let owner = match (&self.world, o.owner) {
+                    (Some(world), Some(i)) => {
+                        let chassis = if i == 0 { self.car.as_ref().map(|c| c.chassis) } else { self.opponents.get(i - 1).map(|o| o.car.chassis) };
+                        chassis.and_then(|h| world.physics.bodies.get(h)).map(|b| b.linvel()).unwrap_or(Vec3::ZERO)
+                    }
+                    _ => Vec3::ZERO,
+                };
                 let mut rand = sound::GameRand::shared();
                 for at in o.shockwave_smoke(&mut || rand.next()) {
                     e.position = at;
@@ -20462,6 +20509,9 @@ fn prepare_args(mut args: Args) -> Args {
 
 /// The stack of a thread that loads or runs the game: the size build.rs reserves for the main thread.
 const GAME_STACK: usize = 32 * 1024 * 1024;
+
+/// Pulse's +0xE0 (constructor 0x2F5D68): its blast's height above the car's position.
+const PULSE_RAISE: f32 = -0.1;
 
 fn main() -> Result<()> {
     BOOT.get_or_init(Instant::now);

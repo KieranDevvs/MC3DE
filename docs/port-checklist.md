@@ -1020,12 +1020,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       not traced), and always in `Hud_MC3` (the bank FUN_00207248 picks, `Hud_MC3_LM` with several local players, is
       not followed). Flag 8's draw FUN_001C0698 (Roar's shockwave, ported 2026-12-14: `Explosion::shockwave_ring` /
       `shockwave_smoke`): the smoke spawns once a 1/60 step after the objects' update, not in the draw; FUN_0023F578's
-      translation words are never written (stale stack), taken as 0; the system velocity is the player's chassis
-      velocity (the owner chain +4 → +0x68 → +0xC → +0x40 is not resolved; only the player's Roar starts one); the
+      translation words are never written (stale stack), taken as 0; the system velocity is the owner's body velocity (the chain +4 → +0x68 → +0xC → +0x40, which the holder FUN_002DAEC8 integrates as the car's velocity); the
       ring is drawn in the cards' pass (normal blend, no depth write, LEQUAL, both faces) with fog, where
       FUN_001C2700 turns fog off; the VU1 words 0x33..0x35 and the light rig (`lighting none`) are not modelled;
-      Roar's update copying the car matrix to its shockwave object (abilities.md) is not ported, so the ring and the
-      smoke stay where Roar started. Live check pending (PCSX2): Roar's ring and smoke beside the car. Their flag-2 sparks and chunks
+      Roar's update copying the car matrix to its shockwave object (abilities.md) is not ported, so Roar's ring and smoke stay where it started (Pulse's follow its car, vt+0x28). Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is not traced, so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (the game's FUN_002DAEC8 order against the blast pool's update is not checked). Live check pending (PCSX2): Roar's ring and smoke beside the car. Their flag-2 sparks and chunks
       are thrown once a real frame after the chunks' update with the real frame time. Live check pending
       (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
       d² ≈ 2.4 kN on a 2 m² face).
@@ -5346,8 +5344,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-102 closed; the AI's use, opponent-ai.md "Powerup use", live on atl_ordered_hard_cemetarygates_race01
       with `--powerups on`; its team test is not ported, the port having no race teams; Swap Position, with the
       record's `NonCompetitorAI` (+9) parsed for the vehicle list, unreachable from pickups; Pulse's blast traced,
-      abilities.md: the growing sphere bound and its force law); open: Pulse (the solver's use of a force contact,
-      FUN_004A1E78 +0x48, and the car bound's test; the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
+      abilities.md: the growing sphere bound and its force law); Pulse ported 2026-12-14 (abilities.md, `powerups::PULSE`, `powerup_effect` / `powerup_tick`, GU-160); open (the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
       transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
       the Disruptor's screen overlay and the draws (the Shield's bubble FUN_002F4788 with its deflection rings
       FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the vehicle model object's `distort.shadert` (+0x386C, VU1 `distort_dc`, its texgen traced in vu1.md) and the rider's `rider_stealth.shadert` (+0x3870); its passes and mem 51 (−0.045, DAT_00616320) traced; the pass registers change only the texture (class 0x3D FUN_003C3A60): the screen copy `__metalflake__` (DAT_00616220, 256 × 256), the pack's inline texture, `__envmap__`; the copy is a render into that texture (vt+0x70 / +0x74) and the cloak's mem 53 is (0.4, 0, 0.2, 1); texture 1 is the pack's `noalpha` (alpha 0: its pass changes nothing); ported (`Renderer::set_cloak`, the flicker in `powerup_step`, Last Man Out's ghost cloaked too; GU-103 for its interim parts); the shot and effect draws; from R-18 2026-12-13: their sparks (FUN_001D5410, `Sparks::scatter` ported): the Shield glow's spray at a ≥ 0.9 impact (0x2F4060), the deflection rings' (0x2F5724) and the shot draw FUN_002F1868 → FUN_002F1360's at the target (0x2F17EC), particles.md "Sparks"); the
