@@ -40,6 +40,14 @@ pub struct Texture {
     pub rgba: Vec<u8>,
 }
 
+/// A texture object's GS sampling (`FlashPack::sampling`): wrap per axis (repeat, else clamp) and the filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sampling {
+    pub repeat_u: bool,
+    pub repeat_v: bool,
+    pub bilinear: bool,
+}
+
 pub struct FlashPack {
     data: Vec<u8>,
     pub base: u32,
@@ -186,6 +194,26 @@ impl FlashPack {
     /// the image record at +0x94 whose +8 is the first level's texels). The image record's u16 +0x30 is 0x0101 for
     /// texels stored for an upload as PSMCT32 (swizzled), else the native format code (linear); PSMT8 CLUTs are
     /// CSM1-ordered (256 entries), PSMT4 ones linear (16). Alpha is PS2-range (0x80 = opaque).
+    /// The GS sampling a texture object sends with itself: FUN_00320368 (the shape and glyph draws' texture set,
+    /// DAT_0070F1BC) references its packet at +0x10, a GIFtag (A+D, NLOOP 5) then TEX1_1, CLAMP_1, TEX0_1, MIPTBP1_1
+    /// and MIPTBP2_1. Returned: CLAMP_1's WMS / WMT (bits 0..1 / 2..3; 0 is repeat) and TEX1_1's MMAG (bit 5,
+    /// bilinear). Every bitmap and font page of the shipped packs has CLAMP_1 0 and TEX1_1 0xFC800000120 (MMAG 1, MMIN
+    /// 4, MXL 0: bilinear on level 0).
+    pub fn sampling(&self, tex: u32) -> Result<Sampling> {
+        let q = |a: u32| -> Result<u64> { Ok(u64::from_le_bytes(self.bytes(a, 8)?.try_into()?)) };
+        let (mut clamp, mut tex1) = (None, None);
+        for i in 0..(q(tex + 0x10)? & 0x7FFF) as u32 {
+            let (data, reg) = (q(tex + 0x20 + 16 * i)?, q(tex + 0x28 + 16 * i)? & 0xFF);
+            match reg {
+                0x08 => clamp = Some(data),
+                0x14 => tex1 = Some(data),
+                _ => {}
+            }
+        }
+        let (Some(clamp), Some(tex1)) = (clamp, tex1) else { bail!("texture {tex:#x}: no CLAMP_1 / TEX1_1 in its packet") };
+        Ok(Sampling { repeat_u: clamp & 3 == 0, repeat_v: (clamp >> 2) & 3 == 0, bilinear: tex1 & 0x20 != 0 })
+    }
+
     pub fn texture(&self, tex: u32, texels: Option<u32>) -> Result<Texture> {
         let tex0 = u64::from_le_bytes(self.bytes(tex + 0x40, 8)?.try_into()?);
         let psm = (tex0 >> 20) & 0x3F;

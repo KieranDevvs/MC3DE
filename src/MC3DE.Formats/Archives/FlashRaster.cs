@@ -455,16 +455,25 @@ public sealed class FlashRaster
         for (int i = 1; i + 1 < vs.Length; i++) Triangle(vs[0], vs[i], vs[i + 1], bmp, clamp);
     }
 
-    /// <summary>FUN_0020F050: a segment widened by the line width (twips) across the axis that changes least.</summary>
+    /// <summary>FUN_0020F050: a segment widened by the line width (twips; h = width &gt;&gt; 1 on one side, r = width − h on
+    /// the other) across the axis that changes least, drawn as a 6-vertex triangle fan whose ends are capped by a point
+    /// on the segment's line pushed out by h at the start and r at the end.</summary>
     private void Segment(int x0, int y0, int x1, int y1, int width, uint color, float[] world)
     {
         int h = width >> 1, r = width - h;
-        (short, short)[] pts = Math.Abs(y1 - y0) < Math.Abs(x1 - x0)
-            ? [((short)x0, (short)(y0 - h)), ((short)x1, (short)(y1 - h)), ((short)x1, (short)(y1 + r)), ((short)x0, (short)(y0 + r))]
-            : [((short)(x0 - h), (short)y0), ((short)(x1 - h), (short)y1), ((short)(x1 + r), (short)y1), ((short)(x0 + r), (short)y0)];
+        (int, int)[] pts;
+        if (Math.Abs(y1 - y0) < Math.Abs(x1 - x0))
+        {
+            int end = x1 > x0 ? r : -r, start = x1 > x0 ? -h : h;
+            pts = [(x0, y0 - h), (x1, y1 - h), (x1 + end, y1), (x1, y1 + r), (x0, y0 + r), (x0 + start, y0)];
+        }
+        else
+        {
+            int start = y1 > y0 ? -h : h, end = y1 > y0 ? r : -r;
+            pts = [(x0 - h, y0), (x0, y0 + start), (x0 + r, y0), (x1 + r, y1), (x1, y1 + end), (x1 - h, y1)];
+        }
         var vs = pts.Select(q => new Vtx { X = world[0] * q.Item1 * 0.05f + world[2] * q.Item2 * 0.05f + world[4], Y = world[1] * q.Item1 * 0.05f + world[3] * q.Item2 * 0.05f + world[5], Color = color }).ToArray();
-        Triangle(vs[0], vs[1], vs[2], null, true);
-        Triangle(vs[0], vs[2], vs[3], null, true);
+        for (int k = 1; k + 1 < vs.Length; k++) Triangle(vs[0], vs[k], vs[k + 1], null, true);
     }
 
     private void Triangle(Vtx a, Vtx b, Vtx c, FlashBitmap? bmp, bool clamp)

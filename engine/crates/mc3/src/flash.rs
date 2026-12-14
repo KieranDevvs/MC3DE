@@ -922,6 +922,20 @@ fn rgba_f(c: u32, alpha_mul: f32) -> [f32; 4] {
     [(c & 0xFF) as f32 / 255.0, ((c >> 8) & 0xFF) as f32 / 255.0, ((c >> 16) & 0xFF) as f32 / 255.0, ((c >> 24) & 0xFF) as f32 / 255.0 * alpha_mul]
 }
 
+/// FUN_0020F050: one stroke segment (twips) as a 6-vertex GS triangle fan (FUN_00530200(5, 6)). The segment is widened
+/// by the line width (h = width >> 1 on one side, r = width − h on the other) across the axis that changes least, and
+/// each end is capped by a point on the segment's line pushed out by h at the start and r at the end.
+pub fn stroke_fan(x0: i32, y0: i32, x1: i32, y1: i32, width: i32) -> [(i32, i32); 6] {
+    let (h, r) = (width >> 1, width - (width >> 1));
+    if (y1 - y0).abs() < (x1 - x0).abs() {
+        let (end, start) = if x1 > x0 { (r, -h) } else { (-r, h) };
+        [(x0, y0 - h), (x1, y1 - h), (x1 + end, y1), (x1, y1 + r), (x0, y0 + r), (x0 + start, y0)]
+    } else {
+        let (start, end) = if y1 > y0 { (-h, r) } else { (h, -r) };
+        [(x0 - h, y0), (x0, y0 + start), (x0 + r, y0), (x1 + r, y1), (x1, y1 + end), (x1 - h, y1)]
+    }
+}
+
 struct Draw<'a> {
     pack: &'a FlashPack,
     batches: Vec<Batch>,
@@ -960,15 +974,11 @@ impl Draw<'_> {
                     for i in 0..n.saturating_sub(1) {
                         let q = |k: u32| -> Result<i32> { Ok(p.s16(cmd + 4 * i + k)? as i32) };
                         let (x0, y0, x1, y1) = (q(0)?, q(2)?, q(4)?, q(6)?);
-                        let (hw, r) = (line_width >> 1, line_width - (line_width >> 1));
-                        let pts = if (y1 - y0).abs() < (x1 - x0).abs() {
-                            [(x0, y0 - hw), (x1, y1 - hw), (x1, y1 + r), (x0, y0 + r)]
-                        } else {
-                            [(x0 - hw, y0), (x1 - hw, y1), (x1 + r, y1), (x0 + r, y0)]
-                        };
                         let v = |(x, y): (i32, i32)| Vertex { pos: Self::at(w, x as f32 * 0.05, y as f32 * 0.05), uv: [0.0; 2], color };
-                        self.push(TextureKey::White, [v(pts[0]), v(pts[1]), v(pts[2])]);
-                        self.push(TextureKey::White, [v(pts[0]), v(pts[2]), v(pts[3])]);
+                        let fan = stroke_fan(x0, y0, x1, y1, line_width).map(v);
+                        for k in 1..5 {
+                            self.push(TextureKey::White, [fan[0], fan[k], fan[k + 1]]);
+                        }
                     }
                     cmd += 4 * n;
                 }
@@ -1301,6 +1311,15 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strokes_are_capped_hexagons() {
+        // FUN_0020F050 with width 20 (h = r = 10): a horizontal segment left to right and back, a vertical one down.
+        assert_eq!(stroke_fan(0, 0, 100, 0, 20), [(0, -10), (100, -10), (110, 0), (100, 10), (0, 10), (-10, 0)]);
+        assert_eq!(stroke_fan(100, 0, 0, 0, 20), [(100, -10), (0, -10), (-10, 0), (0, 10), (100, 10), (110, 0)]);
+        assert_eq!(stroke_fan(0, 0, 0, 100, 21), [(-10, 0), (0, -10), (11, 0), (11, 100), (0, 111), (-10, 100)]);
+        assert_eq!(stroke_fan(0, 100, 0, 0, 21), [(-10, 100), (0, 110), (11, 100), (11, 0), (0, -11), (-10, 0)]);
+    }
 
     #[test]
     fn member_names_fold_case() {

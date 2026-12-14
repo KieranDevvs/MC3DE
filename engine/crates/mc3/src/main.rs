@@ -9067,12 +9067,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
                 key => match textures.get(&key) {
                     Some(&t) => t,
                     None => {
-                        let tex = match key {
-                            flash::TextureKey::Bitmap(a) => player.pack.bitmap(player.pack.character_at(a).context("bitmap")?)?,
-                            flash::TextureKey::Object(a) => player.pack.texture(a, None)?,
-                            flash::TextureKey::White => unreachable!(),
-                        };
-                        let t = ui.add_texture(&device, &queue, tex.width, tex.height, &tex.rgba);
+                        let t = flash_texture(&mut ui, &device, &queue, &player.pack, key)?;
                         textures.insert(key, t);
                         t
                     }
@@ -9720,6 +9715,28 @@ fn load_flash(path: &std::path::Path) -> Option<flash::Player> {
         .and_then(|pack| mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("flash {}: {e:#}", path.display())).ok())
 }
 
+/// Uploads a Flash bitmap (its texture object +0x08) or font-page texture object with the GS sampling it sends
+/// (`FlashPack::sampling`: CLAMP_1 repeat and TEX1_1 bilinear in every shipped pack).
+fn flash_texture(
+    ui: &mut mc3_render::ui::UiLayer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pack: &mc3_assets::flash::FlashPack,
+    key: flash::TextureKey,
+) -> Result<mc3_render::ui::UiTexture> {
+    let (tex, object) = match key {
+        flash::TextureKey::Bitmap(a) => {
+            let c = pack.character_at(a).context("bitmap")?;
+            (pack.bitmap(c)?, pack.u32(a + 8)?)
+        }
+        flash::TextureKey::Object(a) => (pack.texture(a, None)?, a),
+        flash::TextureKey::White => return Ok(ui.white()),
+    };
+    let s = pack.sampling(object)?;
+    let sampling = mc3_render::ui::UiSampling { repeat_u: s.repeat_u, repeat_v: s.repeat_v, bilinear: s.bilinear };
+    Ok(ui.add_texture_sampled(device, queue, tex.width, tex.height, &tex.rgba, sampling))
+}
+
 fn flash_triangles(
     ui: &mut mc3_render::ui::UiLayer,
     device: &wgpu::Device,
@@ -9744,15 +9761,7 @@ fn flash_triangles(
             key => match textures.get(&key) {
                 Some(&t) => t,
                 None => {
-                    let tex = match key {
-                        flash::TextureKey::Bitmap(a) => p.pack.character_at(a).map(|c| p.pack.bitmap(c)),
-                        flash::TextureKey::Object(a) => Some(p.pack.texture(a, None)),
-                        flash::TextureKey::White => None,
-                    };
-                    let t = match tex {
-                        Some(Ok(t)) => ui.add_texture(device, queue, t.width, t.height, &t.rgba),
-                        _ => ui.white(),
-                    };
+                    let t = flash_texture(ui, device, queue, &p.pack, key).unwrap_or_else(|_| ui.white());
                     textures.insert(key, t);
                     t
                 }

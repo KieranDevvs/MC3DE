@@ -77,7 +77,7 @@ The draw copies the instance's world matrix (+0x18..+0x2C: a, b, c, d, tx, ty) a
 | Command | Operands | Effect |
 |---|---|---|
 | 0 | — | end |
-| 1 | n, n points | stroke: n − 1 segments with the current line style, each a 6-vertex fan (FUN_0020F050: the segment widened by the line width, split in halves, along the axis that differs least) |
+| 1 | n, n points | stroke: n − 1 segments with the current line style, untextured, each a 6-vertex GS triangle fan (FUN_0020F050, FUN_00530200(5, 6)): with h = width >> 1 and r = width − h, a segment whose \|dy\| < \|dx\| is (x0, y0 − h), (x1, y1 − h), (x1 ± r, y1), (x1, y1 + r), (x0, y0 + r), (x0 ∓ h, y0) (the caps point away from the other end), else (x0 − h, y0), (x0, y0 ∓ h), (x0 + r, y0), (x1 + r, y1), (x1, y1 ± r), (x1 − h, y1) |
 | 2 | n, n points | fill: one GS triangle fan (FUN_00530200(5, n)) of n vertices with the current fill style |
 | 3 | 1 point | skipped (a move) |
 | 4 | i | fill style i (1-based) from the 0x28-byte array at +0x08 (count u16 +0x14); 0 keeps the current |
@@ -91,6 +91,17 @@ matrix), +0x18 u8 the stop count, +0x19 u8 radial, +0x1C → the stop ratios (by
 Each vertex of a gradient fill gets t from the gradient matrix: linear (x' + 16384) · 255 / 32768, radial
 √(x'² + y'²) · 255 / 16384, clamped to 0..255, then the colour between the two stops around t (channel-wise integer
 lerp), or stop 0's outside them. Colours pass through the instance's colour transform.
+
+Texture sampling: FUN_00320368 (DAT_0070F1BC; 0 selects the 8 × 8 white DAT_006F4864) sends the texture object's
+packet at +0x10 by reference: a GIFtag (A+D, NLOOP 5) then TEX1_1, CLAMP_1, TEX0_1, MIPTBP1_1, MIPTBP2_1. The shape
+draw does not read the fill's type byte, so the wrap is the texture's own: every bitmap (34,213) and font page (6,699)
+of the 756 packs has CLAMP_1 = 0 (repeat in u and v) and TEX1_1 = 0xFC800000120 (MMAG 1 bilinear, MMIN 4, MXL 0, K
+−3.5: bilinear on level 0). The engine reads both from the packet (`FlashPack::sampling`) and uploads each Flash
+texture with that sampler (`UiLayer::add_texture_sampled`).
+
+Vector glyph outlines (FUN_00210480, GS lines through FUN_00210150) are drawn by static text (0x210AA4) and edit text
+(0x2110D0) only when the font has no page of the text's height. No shipped text reaches it: all 28,560 static-text
+glyph runs and all 11,783 edit texts of the 756 packs name a font of their own pack with a page of their height.
 
 ## Bitmaps (kind 4; decoded by `FlashPack.Bitmap`, `mc3de flash`)
 
@@ -294,7 +305,8 @@ an alpha add of −232 over 13 frames.
 0xFFFF modifies the depth's entry) with the shape draw above; `mc3de flash` writes `frame0.png` (the root) and
 `sprite_<id>.png` (each sprite the root places, at the origin and at its last frame, nested sprites at theirs).
 `legal_en`'s screen sprite renders the black backdrop, the dark-red tile grid fading in, the title logo and the R★
-mark and the legal text. Preview-only choices (not traced): nearest texel sampling, colour transforms applied
+mark and the legal text. Preview-only choices (not traced): nearest texel sampling and a clamp chosen by the fill's bit 0 (the game
+repeats every texture, above), colour transforms applied
 innermost first, buttons in their up state, edit text with its initial text only, no clip depths and no vector glyph
 outlines. The static text matrix is composed before the instance's (FUN_0020E180's operand order there puts the
 instance's first; every shipped static-text matrix checked so far is a translation, not confirmed).

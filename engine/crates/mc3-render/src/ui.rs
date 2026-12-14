@@ -3,6 +3,16 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
+/// How a texture is sampled: wrap per axis (repeat, else clamp to edge) and the filter (bilinear, else nearest).
+/// The layer's own textures (`add_texture`) clamp with nearest filtering; Flash textures take their GS CLAMP_1 /
+/// TEX1_1 (`mc3_assets::flash::FlashPack::sampling`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UiSampling {
+    pub repeat_u: bool,
+    pub repeat_v: bool,
+    pub bilinear: bool,
+}
+
 /// A texture registered with the 2D layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UiTexture(usize);
@@ -73,6 +83,8 @@ pub struct UiLayer {
     screen_group: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    /// Samplers other than the default one, made on first use.
+    samplers: Vec<(UiSampling, wgpu::Sampler)>,
     textures: Vec<(wgpu::BindGroup, u32, u32)>,
     /// Textures that can be rewritten each frame (movie frames), by texture index.
     dynamic: Vec<(usize, wgpu::Texture)>,
@@ -168,7 +180,7 @@ impl UiLayer {
         });
         // Glyphs are drawn at their pixel size: nearest filtering keeps them crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { ..Default::default() });
-        UiLayer { pipeline, additive, screen_buffer, screen_group, texture_layout, sampler, textures: Vec::new(),
+        UiLayer { pipeline, additive, screen_buffer, screen_group, texture_layout, sampler, samplers: Vec::new(), textures: Vec::new(),
             dynamic: Vec::new(), white: UiTexture(0) }
     }
 
@@ -186,6 +198,25 @@ impl UiLayer {
 
     /// Uploads an RGBA8 texture for sprites.
     pub fn add_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> UiTexture {
+        self.add_texture_sampled(device, queue, width, height, rgba, UiSampling::default())
+    }
+
+    /// Uploads an RGBA8 texture sampled as `sampling` says.
+    pub fn add_texture_sampled(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8], sampling: UiSampling) -> UiTexture {
+        if sampling != UiSampling::default() && !self.samplers.iter().any(|(s, _)| *s == sampling) {
+            let wrap = |r: bool| if r { wgpu::AddressMode::Repeat } else { wgpu::AddressMode::ClampToEdge };
+            let filter = if sampling.bilinear { wgpu::FilterMode::Linear } else { wgpu::FilterMode::Nearest };
+            let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("ui sampler"),
+                address_mode_u: wrap(sampling.repeat_u),
+                address_mode_v: wrap(sampling.repeat_v),
+                mag_filter: filter,
+                min_filter: filter,
+                ..Default::default()
+            });
+            self.samplers.push((sampling, sampler));
+        }
+        let sampler = self.samplers.iter().find(|(s, _)| *s == sampling).map_or(&self.sampler, |(_, s)| s);
         let view = device
             .create_texture_with_data(
                 queue,
@@ -208,7 +239,7 @@ impl UiLayer {
             layout: &self.texture_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
             ],
         });
         self.textures.push((group, width, height));
