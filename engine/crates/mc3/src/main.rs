@@ -1610,25 +1610,53 @@ fn split_layout(players: usize) -> u32 {
     }
 }
 
-/// FUN_003DC558 (the world start's player placement, offline and outside the race editor): local player `slot` of
-/// `players` starts at reset point 0 moved by `((slot & 1) − 0.5) · 2.5` m across and `(slot >> 1) · 6` m along
-/// (cos h, 0, −sin h) and (sin h, 0, cos h) — two columns, rows going back from the point (the car faces
-/// (−sin h, −cos h)); one player stays on the point. The race editor's layouts (session +0x48) and the network
-/// game's use of the opponents' places (+0x108) are not ported.
-fn grid_offset(slot: usize, players: usize, heading: f32) -> Vec3 {
+/// FUN_003DC558 (the world start's player placement): local player `slot` of `players` starts at reset point 0 moved
+/// by `a` m across and `b` m along (cos h, 0, −sin h) and (sin h, 0, cos h) — rows going back from the point (the car
+/// faces (−sin h, −cos h)); one player stays on the point. Offline outside a user race: two columns,
+/// `a = ((slot & 1) − 0.5) · 2.5`, `b = (slot >> 1) · 6`. In a user race (session +0x48, `user`) the fixed layouts
+/// of 0x3DC6F8's switch: 2 side by side 3 m apart; 3..4 in two 3 m columns of rows 6 m apart centred on the point;
+/// 5 and 6 three-wide rows (5's back row of two shifted 1.5 m across); 7 a diamond (±1.5 m across at ±3 m, the
+/// middle column at −6, 0 and +6 m); 8 three rows of three from 6 m ahead, the back row of two shifted 0.5 m. The
+/// network game's use of the opponents' places (+0x108, FUN_004B7218) is not ported.
+fn grid_offset(slot: usize, players: usize, heading: f32, user: bool) -> Vec3 {
     if !(2..=8).contains(&players) {
         return Vec3::ZERO;
     }
-    let along = (slot >> 1) as f32 * 6.0;
-    let across = ((slot & 1) as f32 - 0.5) * 2.5;
+    let k = slot as i32;
+    let (across, along) = if !user {
+        (((k & 1) as f32 - 0.5) * 2.5, (k >> 1) as f32 * 6.0)
+    } else {
+        match players {
+            2 => ((k as f32 - 0.5) * 3.0, 0.0),
+            3 | 4 => (((k & 1) as f32 - 0.5) * 3.0, ((k >> 1) as f32 - 0.5) * 6.0),
+            5 => (((k % 3) as f32 - 1.0) * 3.0 + if k > 2 { 1.5 } else { 0.0 }, ((k / 3) as f32 - 0.5) * 6.0),
+            6 => (((k % 3) as f32 - 1.0) * 3.0, ((k / 3) as f32 - 0.5) * 6.0),
+            7 => {
+                let a = match k {
+                    0 | 3 => -1.5,
+                    2 | 5 => 1.5,
+                    _ => 0.0,
+                };
+                let b = match k {
+                    0 | 2 => -3.0,
+                    3 | 5 => 3.0,
+                    1 => -6.0,
+                    6 => 6.0,
+                    _ => 0.0,
+                };
+                (a, b)
+            }
+            _ => (((k % 3) as f32 - 1.0) * 3.0 + if k > 5 { 0.5 } else { 0.0 }, ((k / 3) as f32 - 1.0) * 6.0),
+        }
+    };
     let (sin, cos) = heading.sin_cos();
     Vec3::new(cos * across + sin * along, 0.0, -sin * across + cos * along)
 }
 
 /// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
-/// `grid`: the player's (slot, local players) on FUN_003DC558's start grid around the point.
+/// `grid`: the player's (slot, local players, user race) on FUN_003DC558's start grid around the point.
 #[allow(clippy::too_many_arguments)]
-fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>, grid: (usize, usize)) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
+fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>, grid: (usize, usize, bool)) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
     let (lo, hi) = city_scene.bounds();
     let points = tune_dir
         .and_then(|d| mc3_assets::overlay::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
@@ -1647,7 +1675,7 @@ fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: 
         // FUN_0051B618 first moves the point along the car's local z rotated by the heading (FUN_00244F20):
         // (0, 0, shift) → (shift·sin h, 0, shift·cos h).
         let s = shift.unwrap_or(0.0);
-        let p = r.position + grid_offset(grid.0, grid.1, r.heading) + Vec3::new(s * r.heading.sin(), 0.0, s * r.heading.cos());
+        let p = r.position + grid_offset(grid.0, grid.1, r.heading, grid.2) + Vec3::new(s * r.heading.sin(), 0.0, s * r.heading.cos());
         // On a hit the car is also aligned to the ground normal (ground_aligned).
         return Ok(match world.ground_hit(p.x, p.z, p.y + 1.0).filter(|(g, _)| *g >= p.y - 3.0) {
             Some((y, n)) => (p.x, y, p.z, r.heading, Some(n)),
@@ -3526,7 +3554,7 @@ impl Game {
                 }
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point, race_start.as_ref(), (0, args.players))?
+                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point, race_start.as_ref(), (0, args.players, args.user_race.is_some() && args.race.is_none()))?
                 }
             };
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
@@ -3998,7 +4026,7 @@ impl Game {
                         t.carcfg_wheels = Some(wheels.clone());
                         t
                     });
-                    match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start), (0, 1)) {
+                    match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start), (0, 1, false)) {
                         Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, tune) {
                             Ok(mut c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
@@ -4088,7 +4116,7 @@ impl Game {
             for slot in 1..args.players {
                 let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                 let scene = car_scene.clone();
-                let placed = spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, args.reset_point, race_start.as_ref(), (slot, args.players))
+                let placed = spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, args.reset_point, race_start.as_ref(), (slot, args.players, args.user_race.is_some() && args.race.is_none()))
                     .and_then(|(x, y, z, h, up)| Ok((Car::new(&mut world, &scene, Vec3::new(x, y + args.drop, z), h, up, game.car_tune.clone())?, h)));
                 let (mut c, h) = match placed {
                     Ok(p) => p,
@@ -5348,7 +5376,7 @@ impl Game {
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let mut car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
             car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
-            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1))?;
+            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1, false))?;
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             car.player_setup();
             car.hill_cam = Some(self.hill_cam);
@@ -20173,11 +20201,21 @@ mod frustum_tests {
 
     #[test]
     fn start_grid_two_columns_back_from_the_point() {
-        assert_eq!(grid_offset(0, 1, 0.3), Vec3::ZERO);
+        assert_eq!(grid_offset(0, 1, 0.3, false), Vec3::ZERO);
         // Heading 0 faces −z: columns along x, rows back along +z.
-        assert_eq!(grid_offset(0, 2, 0.0), Vec3::new(-1.25, 0.0, 0.0));
-        assert_eq!(grid_offset(1, 2, 0.0), Vec3::new(1.25, 0.0, 0.0));
-        assert_eq!(grid_offset(2, 3, 0.0), Vec3::new(-1.25, 0.0, 6.0));
+        assert_eq!(grid_offset(0, 2, 0.0, false), Vec3::new(-1.25, 0.0, 0.0));
+        assert_eq!(grid_offset(1, 2, 0.0, false), Vec3::new(1.25, 0.0, 0.0));
+        assert_eq!(grid_offset(2, 3, 0.0, false), Vec3::new(-1.25, 0.0, 6.0));
+        // A user race's layouts (0x3DC6F8).
+        assert_eq!(grid_offset(0, 1, 0.3, true), Vec3::ZERO);
+        assert_eq!(grid_offset(1, 2, 0.0, true), Vec3::new(1.5, 0.0, 0.0));
+        assert_eq!(grid_offset(2, 4, 0.0, true), Vec3::new(-1.5, 0.0, 3.0));
+        assert_eq!(grid_offset(4, 5, 0.0, true), Vec3::new(1.5, 0.0, 3.0));
+        assert_eq!(grid_offset(0, 6, 0.0, true), Vec3::new(-3.0, 0.0, -3.0));
+        assert_eq!(grid_offset(1, 7, 0.0, true), Vec3::new(0.0, 0.0, -6.0));
+        assert_eq!(grid_offset(4, 7, 0.0, true), Vec3::ZERO);
+        assert_eq!(grid_offset(5, 7, 0.0, true), Vec3::new(1.5, 0.0, 3.0));
+        assert_eq!(grid_offset(7, 8, 0.0, true), Vec3::new(0.5, 0.0, 6.0));
         assert_eq!(split_layout(1), 0);
         assert_eq!(split_layout(2), 2);
         assert_eq!(split_layout(3), 3);

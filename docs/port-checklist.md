@@ -5233,7 +5233,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `hookman::PointChase`); GU-159) (2026-12-14: the editor's 3-D draw is hosted:
       `draw_list` through FUN_003CA320's flares, discs and light-glow reflections in 33 instance slots made at the
       editor's load, `activecp` for k 2 as app state 6 runs with DAT_00619B00 = 4 (FUN_001A6050, race.md), and the
-      labels FUN_003EFB88 over the view)
+      labels FUN_003EFB88 over the view) (2026-12-14: a user race's start grid for 2..8 local players is ported,
+      FUN_003DC558's session +0x48 layouts, race.md "Reset points", `grid_offset`)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

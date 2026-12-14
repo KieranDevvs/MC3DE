@@ -812,8 +812,11 @@ player's car when the world starts. With several local players (the player list 
 clear, counted first), offline and outside the race editor, player k (in list order) starts at the point moved by
 `((k & 1) − 0.5) · 2.5` m along (cos h, 0, −sin h) and `(k >> 1) · 6` m along (sin h, 0, cos h). That gives two
 columns, with rows going back from the point (the car faces (−sin h, 0, −cos h)). A single player stays on the
-point. The race editor (session +0x48) uses fixed layouts for 2..8 players instead: 3 m columns, 6 m rows, and
-three-wide rows from 5 players. In a network game (+0x108) with enough opponents, players after the first take the
+point. A user race (session +0x48: the arcade's, the editor's) uses fixed layouts for 2..8 players instead
+(0x3DC6F8's switch; `a` across, `b` along as above, k the player's index): 2: a = (k − 0.5)·3, b = 0; 3..4: a =
+((k & 1) − 0.5)·3, b = ((k >> 1) − 0.5)·6; 5: a = (k % 3 − 1)·3 (+1.5 for k > 2), b = (k / 3 − 0.5)·6; 6: the same
+without the shift; 7: a = −1.5 for k 0 / 3, +1.5 for 2 / 5, else 0, and b = −3 for k 0 / 2, +3 for 3 / 5, −6 for 1,
++6 for 6, 0 for 4; 8: a = (k % 3 − 1)·3 (+0.5 for k > 5), b = (k / 3 − 1)·6. In a network game (+0x108) with enough opponents, players after the first take the
 first opponent's `PosDir`, and the opponents' places shift down one. No shipped `.rac` has a `MultiPlayer` block. Engine: `grid_offset`,
 `--players N`. race setup code rewrites point 0 (FUN_003D3A68, FUN_003D49D0, FUN_003DFA68).
 FUN_0051B618 places a car at (position, heading): it shifts it along the rotated local z by
