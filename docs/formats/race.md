@@ -1099,6 +1099,26 @@ activations held while FUN_003E97A0 holds (GU-106 lists what is not as the game;
 Not ported: the
 cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
 
+**The offers' markers** (traced 2026-12-14, G-04; not ported). The class's 16 checkpoints (FUN_003E5620: +0x24 =
+16, a 0x1410-byte block of 0x140-byte records from +0x28, each with its marker object at record +0x10 built by
+FUN_003C9670 and dropped onto the ground, FUN_003C9E30) are reset by the set-up FUN_003E6DE0 (from FUN_003E6D08):
+for the local player (FUN_004B7248) each record's bit in the player block's hidden set (+0x98 + p · 0xA4, bits at
++0x48, count +0x44) is set and its part state (record +0x84 + p · 4) becomes 1 (fading out) unless 3, timer +0xA4 + p
+· 4 = 0; record +0x120 = 3.3, +0x124 = `RaceActivationRadius`, the marker's radius b (record +0x44) =
+`BeaconGlowRadius`, its height c (+0x40) and record +0x11C = 300, +0xC8 = 0, +0xC4 = the record itself. Each update's
+marker loop gives the k-th shown race checkpoint k: FUN_003E62F0(class, open race, k) puts the matrix at the start
+beacon (identity rows, +0x34..+0x3C = the `.loc` record's +0x14..+0x1C; FUN_003C9E30 again) and the look +0x78 / style
++0x74 (= DAT_007141B0[look]): with a hookman (+0x05 ≠ −1) 7 (+0x74 = DAT_007141CC); a side quest (+0x06 bit 7 clear)
+10 (DAT_007141D8); otherwise 12 (DAT_007141E0), or 13 (DAT_007141E4) for a Tokyo race (city 3) while FUN_004C89C8 is
+0; the record's +0x1370 + 2k slot = the race's uid. FUN_003E64A8(k) shows it: when its hidden bit is set, the bit
+is cleared, the count lowered and the part state set to 2 (fading in, timer 0). After the loop FUN_003E6560 hides
+each remaining checkpoint (bit set, count raised, state 1 unless 3, timer 0) and clears its uid slot. The race draw
+vt+0x118 FUN_003DB608 then runs vt+0x11C and FUN_003DEF58 → the marker draw FUN_003CB6E8 for each of the +0x24
+records (above, "Marker draw"), with these looks' `mcCP` styles. Open before the port: the careercruise session's
+race type and the player's current checkpoint (player block +0x30, s16; FUN_003CA138 compares it with the marker
+for the state 3 → 1 turn and the icon tests), which decide whether a hidden marker 0 fades back in and whether the
+arrow is drawn.
+
 ### Career cruise: the hookman cars (traced 2026-12-08)
 
 **Loading.** The cruise's load FUN_003E9FF0 (session type 1) runs vt+0xC4 / vt+0xC8, then FUN_003E81F8: FUN_003E83C8

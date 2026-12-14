@@ -5071,6 +5071,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_00357E70) and the rest of the list; `RestartTournament` asks `PM_AreYouSure` (FUN_0033B580's case 7) and
       its yes is MenuPause's restart FUN_00358088 (event 3 starts the series again); race.md "The race-over menu",
       GU-152)
+      (2026-12-14: the race end's resets are ported: the peds' FUN_0045E7C8 (`Peds::reset`), the prop collection's
+      FUN_0038D330 and the breakable windows with their props, GU-149. The item's headings map onto ported parts:
+      the clubs are the `TokyoTournament` instances (`TKChopperClub` … `TKTunerClub`, `TKAClass1` … `TKDClass1`, the
+      Tournament class, GU-150 / GU-151; `Club_Races` / `Clubs` in the exe are the map legend, U-04, and the network
+      clans, M-04); the rivals are the hookmen (the flow's hookmen, X-13; the cruise's hookman cars, GU-106); the city
+      unlocks are the unlocker's `C` rewards (X-13, read by MenuCareer and the city lists, `career::city_unlocked`)
+      with `CruiseInGivenCity` / `MovieInNewCity` / `Movie *Unlocked` tasks (taskmgr); the world championship is the
+      hookman `WorldChamp_1` (parts 1..5 in `unlockingrules.csv`) with `Movie WorldChampUnlocked` / `WorldChampBeaten`,
+      and the loading screens' `worldchamp` game (+0x18 = 4) is never set by FUN_001AB138; the side quests are the
+      flow's (X-13) with the race-over menu's `ContinueWithSideQuest` (GU-152). Open: the cruise offers' markers
+      (FUN_003E62F0 / FUN_003E64A8 / FUN_003E6560 → FUN_003CB6E8, traced in race.md "The offers' markers"; the
+      session's race type and the player's current checkpoint in the cruise are not traced), the cop check
+      FUN_003E97A0 and event 0x21, race.md "Career cruise")
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`
