@@ -56,6 +56,8 @@ fn opponent_car_group_volume() -> f32 {
 struct NamedBank {
     bank: Bank,
     names: HashMap<String, usize>,
+    /// The `.td` entries' flag (+0x10, FUN_0044AA28), by name.
+    flags: HashMap<String, bool>,
     /// Grain programs by sound index, shared by every play (random-play / play-cycle state lives in the program).
     programs: HashMap<usize, Arc<Program>>,
 }
@@ -76,14 +78,16 @@ impl NamedBank {
         let tokens: Vec<&str> = td.split_whitespace().collect();
         let start = tokens.iter().position(|t| *t == "NUMSOUNDS").map(|i| i + 2).unwrap_or(tokens.len());
         let mut names = HashMap::new();
+        let mut flags = HashMap::new();
         for chunk in tokens[start..].chunks(3) {
-            if let [label, index, _] = chunk {
+            if let [label, index, flag] = chunk {
                 if let Ok(i) = index.parse::<usize>() {
                     names.insert(label.to_uppercase(), i);
+                    flags.insert(label.to_uppercase(), *flag != "0");
                 }
             }
         }
-        Ok(NamedBank { bank, names, programs: HashMap::new() })
+        Ok(NamedBank { bank, names, flags, programs: HashMap::new() })
     }
 }
 
@@ -106,6 +110,29 @@ impl Banks {
     }
 
     /// The tones of "Bank:SOUND" (or SOUND in `default_bank`).
+    /// The named bank holding `full` (`bank:sound`, else in `default_bank`) and the sound's name.
+    fn bank_of(&mut self, full: &str, default_bank: &str) -> (Option<&mut NamedBank>, String) {
+        let (bank_name, sound_name) = full.split_once(':').unwrap_or((default_bank, full));
+        let root = self.root.clone();
+        let bank = self.map.entry(bank_name.to_lowercase()).or_insert_with(|| NamedBank::load(&root, bank_name).map_err(|e| log::warn!("bank {bank_name}: {e:#}")).ok());
+        (bank.as_mut(), sound_name.to_uppercase())
+    }
+
+    /// The sound's tones, None when its bank does not name it (no warning: a prop type's state names many that
+    /// its bank leaves out).
+    fn find_tones(&mut self, full: &str, default_bank: &str) -> Option<ToneSet> {
+        let (bank, name) = self.bank_of(full, default_bank);
+        let b = bank?;
+        let i = *b.names.get(&name)?;
+        Some(build_tone_set(b, i, false, 0))
+    }
+
+    /// The sound's `.td` flag (FUN_0044AA28), false when not found.
+    fn flagged(&mut self, full: &str, default_bank: &str) -> bool {
+        let (bank, name) = self.bank_of(full, default_bank);
+        bank.and_then(|b| b.flags.get(&name).copied()).unwrap_or(false)
+    }
+
     fn tones(&mut self, full: &str, default_bank: &str) -> ToneSet {
         let (bank_name, sound_name) = full.split_once(':').unwrap_or((default_bank, full));
         let city_bank;
@@ -2460,7 +2487,21 @@ impl GameAudio {
     /// (FUN_0038E968) are moved to the point even while playing. `source` keeps the city's and the race's types apart.
     /// With no listener the voice still starts, silent.
     pub fn play_prop(&mut self, source: u8, ev: &crate::props::SoundEvent, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
-        let key = (source, ev.ty, ev.def.slot, ev.def.name.clone());
+        // An animation object's voice (`props::ANIM_SLOT`): one per prop; its end stop spares a flagged sound.
+        let anim = matches!(ev.def.slot, crate::props::ANIM_SLOT | crate::props::ANIM_END_SLOT);
+        let key = (source, ev.ty, if anim { crate::props::ANIM_SLOT } else { ev.def.slot }, ev.def.name.clone());
+        if ev.def.slot == crate::props::ANIM_END_SLOT && self.banks.flagged(&ev.def.name, "Impacts_1") {
+            return;
+        }
+        if anim && !ev.stop && !ev.restart {
+            // FUN_0044BD40 alone: moved while it plays.
+            if let Some(v) = self.prop_voices.get_mut(&key)
+                && v.set.playing(&self.audio)
+            {
+                v.position = ev.position;
+            }
+            return;
+        }
         if ev.stop {
             // FUN_0038E9D8: vt+0x20 when the voice is playing.
             if let Some(v) = self.prop_voices.get_mut(&key)
@@ -2472,7 +2513,12 @@ impl GameAudio {
         }
         let whoosh = ev.def.slot == 4;
         if !self.prop_voices.contains_key(&key) {
-            let mut set = self.banks.tones(&ev.def.name, "Impacts_1");
+            let found = if anim { self.banks.find_tones(&ev.def.name, "Impacts_1") } else { None };
+            let mut set = match found {
+                Some(t) => t,
+                None if anim => ToneSet { tones: Vec::new(), seq: None, mix: 2 },
+                None => self.banks.tones(&ev.def.name, "Impacts_1"),
+            };
             set.mix = if whoosh { 13 } else { 5 };
             let d = &ev.def;
             let group = if whoosh { self.whoosh_volume } else { self.impacts_volume };

@@ -136,6 +136,12 @@ pub struct SoundDef {
     pub exponent: f32,
 }
 
+/// The slot an animation object's own voice takes in a [`SoundEvent`] (city.md "Prop animation": object +0x44, its
+/// type's +0x7C + 4 · state names); `ty` is then the prop. Not started by a plain move: only `restart` plays it.
+pub const ANIM_SLOT: u8 = 5;
+/// The same voice's stop at an unlooped track's end for a crossing gate: only when the sound's `.td` flag is clear.
+pub const ANIM_END_SLOT: u8 = 6;
+
 /// A prop sound to play at the prop's matrix position: the type's slot-0 voice on activation (FUN_003887D8) or its
 /// slot-1 voice on a hard contact (FUN_003889D0).
 #[derive(Clone, Debug, PartialEq)]

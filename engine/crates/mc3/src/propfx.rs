@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn voices_gate() {
         let snd = |threshold: f32, near: f32| mc3_assets::prop::PropSound { name: "Impacts_2:STLIGHT_WSHBY".into(), volume: 1.0, threshold, near, far: 5.0, exponent: 2.0 };
-        let ex = std::sync::Arc::new(mc3_assets::prop::Extras { whoosh: Some(snd(80.0, 4.0)), ambient: Some(snd(1.0, 30.0)), leds: false });
+        let ex = std::sync::Arc::new(mc3_assets::prop::Extras { whoosh: Some(snd(80.0, 4.0)), ambient: Some(snd(1.0, 30.0)), leds: false, ..Default::default() });
         let at = Vec3::new(10.0, 5.0, 0.0);
         let fast = 80.0 / 2.2369 + 0.01;
         // 3 m away in x / z (the height ignored), fast: both.

@@ -2965,6 +2965,28 @@ impl Game {
                     .collect()
             };
             let mut t = triggers::Triggers::new(&no_cops(&r.triggers), &no_cops(&r.timer_triggers));
+            // FUN_003D2CF0 (0x3D3460), offline with one local player and not in the race editor: each garage door
+            // (`anim_garagedoor`) whose destination's `C` rule passes (FUN_004D42E8) and that is the session city's own
+            // or the car's config is a garage slot's (+0xDE; taken as clear, GU-142) adds its line and its circle.
+            let race_type = race::RACE_TYPES.iter().position(|ty| ty.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+            if args.players == 1
+                && let (Some((pg, _)), Some((city, ..))) = (&game.prop_glows, &game.variant)
+                && let Some(city) = career::CITIES.iter().position(|c| c.eq_ignore_ascii_case(city))
+            {
+                for (k, p) in pg.lib.props.iter().enumerate() {
+                    if !p.extras.name.contains("anim_garagedoor") {
+                        continue;
+                    }
+                    let rows = p.rows();
+                    let dest = triggers::garage_destination(city, rows[3]);
+                    let unlocked = game.career.as_ref().is_none_or(|(_, u, profile)| career::city_rule(u, profile, dest));
+                    if unlocked && dest == city {
+                        t.add_garage_door(triggers::GarageDoor { prop: k, at: rows[3], x_row: rows[0], radius: p.radius, city: dest });
+                    }
+                }
+            }
+            // FUN_003F0108: the door circles test only with one local player in a race of type 0 (roam) or 1.
+            t.doors_live = args.players == 1 && race_type <= 1;
             if !t.is_empty() {
                 let mut out = Vec::new();
                 t.reset(&mut engine_sound::Lcg::default(), &mut out);
@@ -2973,6 +2995,12 @@ impl Game {
                         match a {
                             triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => game.racer_actions.push(a),
                             triggers::Action::Train { record, fire } => train_action(&mut game.trains, &game.race_trains, record, fire),
+                            triggers::Action::PropState { prop, state } => {
+                                if let Some((pg, _)) = &mut game.prop_glows {
+                                    pg.set_state(prop, state, false);
+                                }
+                            }
+                            triggers::Action::Garage { city } => log::debug!("race: garage line for city {city} (FUN_003F0328, not ported)"),
                             _ => traffic.ambient_action(a),
                         }
                     }
@@ -5951,6 +5979,9 @@ impl Game {
             let mut events = progress.update(clock.time, p);
             // The race update's trigger manager (FUN_003DD188 → FUN_005A5BD0): each racer's latest physics step (from `trigger_prev`, set at each step's start, to now).
             if let Some(t) = &mut self.triggers {
+                if let Some((pg, _)) = &self.prop_glows {
+                    t.set_door_positions(|k| pg.lib.props[k].rows()[3]);
+                }
                 let now: Vec<Vec3> = std::iter::once(p).chain(self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].translation())).collect();
                 // Before the first physics step (or with the racer list changed) the step is empty.
                 if self.trigger_prev.len() != now.len() {
@@ -5970,6 +6001,16 @@ impl Game {
                         }
                         triggers::Action::Train { record, fire } => {
                             train_action(&mut self.trains, &self.race_trains, record, fire);
+                            continue;
+                        }
+                        triggers::Action::PropState { prop, state } => {
+                            if let Some((pg, _)) = &mut self.prop_glows {
+                                pg.set_state(prop, state, false);
+                            }
+                            continue;
+                        }
+                        triggers::Action::Garage { city } => {
+                            log::debug!("race {:.2} s: garage line for city {city} (FUN_003F0328, not ported)", clock.time);
                             continue;
                         }
                         _ => {}
@@ -8299,6 +8340,19 @@ impl Game {
         // (FUN_0038CE88: in the last collection), then vt+0x44 for the class lists 15..28 (the animations,
         // `PropGlows::animate`); the rest of their vt+0x44 (FUN_0038D9C0) runs below with the collected props'.
         let mut animated_ran = Vec::new();
+        // The signals' prop states (FUN_00507EC0 → FUN_0038D730, from the traffic's steps, in order): the light props'
+        // lamps and the crossing gates' and drawbridges' tracks; the props are found at the first frame (FUN_00392620).
+        // The drawbridges' spheres go back to the signal hold (FUN_00507A48 / FUN_00507AF8).
+        if let (Some((pg, _)), Some(traffic)) = (&mut self.prop_glows, &mut self.traffic) {
+            if pg.signals.len() != traffic.graph.signals.len() {
+                pg.bind_signals(&traffic.graph.signals);
+                log::info!("props: {} of {} signal light props found", pg.signals.iter().map(Vec::len).sum::<usize>(), traffic.graph.signals.iter().map(|s| s.lights.len()).sum::<usize>());
+            }
+            for (signal, bits) in traffic.take_signal_sets() {
+                pg.set_signal(signal, bits);
+            }
+            traffic.bridges = traffic.graph.controllers.iter().map(|c| pg.bridges(&c.signals)).collect();
+        }
         if let (Some((pg, _)), Some(w), Some(c)) = (&mut self.prop_glows, &self.world, &self.car) {
             let car = c.pose(w).w_axis.truncate();
             self.light_trails.sweep(|k| pg.was_collected(k));
@@ -8306,6 +8360,12 @@ impl Game {
             animated_ran = ran;
             if let Some(props) = &mut self.props {
                 props.set_animated(moves);
+            }
+        }
+        // The animation objects' voices (+0x44), each its own (source 3, keyed by the prop).
+        if let Some((pg, _)) = &mut self.prop_glows {
+            for (k, v) in pg.take_voices() {
+                self.prop_sounds.push((3, propanim::sound_event(k, v)));
             }
         }
         if let (Some(props), Some(world), Some(id)) = (&mut self.props, &mut self.world, self.city_model)

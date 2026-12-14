@@ -1094,6 +1094,33 @@ career's set-up copy FUN_004CD2B0 (0, or 1 / 2 from the race record's cop bits; 
 runs in career races without cops (corrected 2026-12-08; the shipped `va_cop` ambients never take the density
 registration, so their names stand). Ported (the trigger list's `Randomness` before `Triggers::new`).
 
+**Garage doors** (FUN_003D2CF0 at 0x3D3460, traced 2026-12-14). When the racers are made, offline (FUN_004B7218),
+with one local player (session +0x50) and not in the race editor (+0x48), every library prop whose type name holds
+`anim_garagedoor` (FUN_00432F10, in class order 0..0x1C) gets a destination: the session city (*DAT_00619B10, the
+`career::CITIES` index) when it is 3 or more, else the nearest in x / z (strictly, the first of equals) of the city's
+three points DAT_0065FB50 (x, z for destinations 0..2: San Diego (379.6, −86.2), (92.1, 405.8), (92.1, 417.6);
+Atlanta (−785.6, −162.6), (310.19, 146.7), (−773.39, −163.7); Detroit (−1263.2, −329.4), (−1278.3, −329.4),
+(−153.8, −80.7)) to its matrix origin (vt+0x24 +0x24 / +0x2C). When the destination's `C` rule passes (FUN_004D42E8)
+and the local player's car config (DAT_00619B14 +0x120 + player · 0x2C) has +0xDE (a garage slot's copy) or the
+destination is the session city, two triggers join the positional list (FUN_005A5A10 on race +0x5C):
+- FUN_003F0178 (0x58 bytes, vtable 0x630518): a `Line` from the prop's position (vt+0x0C) − its x row (vt+0x24) ×
+  its radius (vt+0x14) to + that, flag 0, +0x10 = 1 (repeat), player-triggered, opponent 0, randomness 1, no events,
+  the city at +0x54. Its fire FUN_003F0328 (base fire, then): to the session city enters the garage (FUN_00353F38, then
+  FUN_00334F68 unless DAT_006179B5) outside the career, or in it when DAT_00618AE0 +4 → +0x10 is 1; else in the career (DAT_00619B00 = 2) moves to
+  that city (FUN_004C0940 / FUN_004C0930(3) / FUN_004BFB88, `Changing_City`), else with one local player and race type
+  0 sets the set-up's city and restarts (vt+0x0C(6) on DAT_00619958). Not ported (G-01).
+- FUN_003EFF68 (0x48 bytes, vtable 0x630578 on the `Circle` 0x6362B8): radius 20 at the prop's position, the same
+  flags; its test (vt+0x18 FUN_003F0108) runs the circle test only with one local player (FUN_004B7138) and race
+  type (session +0x18) 0 or 1. One event (0x20 bytes, vtable 0x636148; +0x14 = −1, +0x18 the prop, +0x1C = 1):
+  activate FUN_005A5030 (the base), prepare vt+0x28 FUN_005A3350 (FUN_0038D730(prop, 2, 0), +0x1C = 1, done, +0x08 =
+  +0x04), fire vt+0x0C FUN_005A3168 (FUN_0038D730(prop, 4, 0), +0x1C = 0), tick vt+0x10 FUN_005A31E0(clock): d =
+  +0x08 − clock; d ≤ −10: with no player (DAT_0061B1E0 +8 = 0) or the first player's car (FUN_00514528(0)) more
+  than 20 m (3-D) from the prop's position, prepare (the door closes, the event done); else with +0x1C and d ≤ 0 fire.
+  So the door opens as the car enters the circle and closes 10 s later once the car is 20 m away; the trigger, done,
+  is armed again (vt+0x3C FUN_005E9130: state 1).
+Both take a roll at each reset (one draw each, after the race's own positional triggers and before the timer list).
+Ported (`Triggers::add_garage_door`, `GarageDoor`, `garage_destination`; the line's fire is logged).
+
 **Career set-up fields** (FUN_004CD2B0, traced 2026-12-08). The career's race entry writes into the set-up block,
 which FUN_004BDB00 copies to the session DAT_00619B10: the slots (car, config, upgrade) and the racer mask +0x3D4
 (the record's opponents past the slot count cleared, its cop opponents FUN_004B9C10 set or cleared by the record's

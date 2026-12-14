@@ -671,6 +671,11 @@ pub struct CityTraffic {
     edge_occupied: Vec<i16>,
     road_occupied: Vec<f32>,
     signal_state: Vec<u8>,
+    /// Every FUN_00507EC0 call since the last `take_signal_sets`, in order: (signal, light bits), for its props.
+    signal_sets: Vec<(usize, u8)>,
+    /// Per controller, the drawbridges FUN_00507A48 keeps at +0x30 / +0x34 (their spheres, set each frame by the
+    /// caller from the props, `PropGlows::bridges`) for the hold FUN_00507AF8.
+    pub bridges: Vec<Vec<(Vec3, f32)>>,
     controllers: Vec<Controller>,
     held: Vec<bool>,
     rand: Lcg,
@@ -846,6 +851,8 @@ impl CityTraffic {
         let edge_occupied = vec![0; graph.edges.len()];
         let road_occupied = vec![0.0; graph.roads.len()];
         let signal_state = graph.signals.iter().map(|s| s.state).collect();
+        // FUN_005071B0's FUN_00507D58 → FUN_00507EC0(signal, 4) for every controller's signals at the reset.
+        let signal_sets = graph.controllers.iter().flat_map(|c| c.signals.iter().map(|&s| (s as usize, mc3_assets::roadgraph::signal_state::GREEN))).collect();
         let controllers = graph
             .controllers
             .iter()
@@ -853,7 +860,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, signal_sets, bridges: Vec::new(), controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -868,8 +875,8 @@ impl CityTraffic {
         while self.accumulator >= STEP {
             self.accumulator -= STEP;
             self.clock += STEP;
-            self.update_signals(STEP);
             self.player = player;
+            self.update_signals(STEP);
             // FUN_00502CD0 (the graph update, after the signals): the counter +0x60 counts up and on even counts the
             // +0x5C object's vt+0x10 (FUN_005000B0 → vt+0x18) scans more roads.
             self.graph_frame = self.graph_frame.wrapping_add(1);
@@ -1002,7 +1009,7 @@ impl CityTraffic {
                 }
             }
             Action::Signal { controller, approach, time, mode } => self.force_signal(controller, approach, time, mode),
-            Action::Other { .. } | Action::Racer { .. } | Action::RacerPrepare(_) | Action::Train { .. } => {}
+            Action::Other { .. } | Action::Racer { .. } | Action::RacerPrepare(_) | Action::Train { .. } | Action::PropState { .. } | Action::Garage { .. } => {}
         }
     }
 
@@ -1025,6 +1032,7 @@ impl CityTraffic {
         let sig: Vec<usize> = ctl.signals.iter().map(|&s| s as usize).collect();
         for &s in &sig {
             self.signal_state[s] = GREEN;
+            self.signal_sets.push((s, GREEN));
         }
         if mode == 0 && group {
             let pos = sig.iter().position(|&s| s as i32 == approach).unwrap_or(n);
@@ -1032,6 +1040,7 @@ impl CityTraffic {
             let in_first = |i: usize| if n == 2 { i == 0 } else { i < 2 };
             for (i, &s) in sig.iter().enumerate() {
                 self.signal_state[s] = if in_first(i) == (c.mode == 1) { GREEN } else { RED };
+                self.signal_sets.push((s, self.signal_state[s]));
             }
         } else {
             c.current = approach.max(0) as usize;
@@ -1041,6 +1050,7 @@ impl CityTraffic {
             let chosen = sig.get(c.current).copied();
             for &s in &sig {
                 self.signal_state[s] = if Some(s) == chosen { GREEN } else { RED };
+                self.signal_sets.push((s, self.signal_state[s]));
             }
         }
         if time < 0.0 {
@@ -1483,9 +1493,23 @@ impl CityTraffic {
     /// bit of 0x0B).
     fn update_signals(&mut self, dt: f32) {
         use mc3_assets::roadgraph::signal_state::{AMBER, GREEN, RED, RED_HOLD};
-        for (c, ctl) in self.controllers.iter_mut().zip(&self.graph.controllers) {
+        // FUN_00507AF8's objects: those of the grid DAT_0061B164 (the pool and scripted traffic cars, the player car,
+        // the other grid objects), by their matrix origin in x / z.
+        let objects: Vec<Vec3> = self
+            .cars
+            .iter()
+            .chain(self.scripted.iter().map(|s| &s.car))
+            .filter(|c| c.active)
+            .map(|c| c.position)
+            .chain(self.player.iter().chain(&self.others).map(|p| p.position))
+            .collect();
+        for (i, (c, ctl)) in self.controllers.iter_mut().zip(&self.graph.controllers).enumerate() {
             c.timer -= dt;
             if c.timer > 0.0 || c.green == -1.0 || ctl.signals.is_empty() {
+                continue;
+            }
+            // The hold FUN_00507AF8: an object within a drawbridge's radius of its sphere centre (x / z).
+            if self.bridges.get(i).into_iter().flatten().any(|&(at, r)| objects.iter().any(|o| (o.x - at.x).powi(2) + (o.z - at.z).powi(2) < r * r)) {
                 continue;
             }
             let sig = |k: usize| ctl.signals[k] as usize;
@@ -1494,12 +1518,14 @@ impl CityTraffic {
                 if c.green_ends {
                     for k in 0..n {
                         self.signal_state[sig(k)] = if k == c.current { AMBER } else { RED_HOLD };
+                        self.signal_sets.push((sig(k), self.signal_state[sig(k)]));
                     }
                     c.timer = c.amber;
                 } else {
                     c.current = (c.current + 1) % n;
                     for k in 0..n {
                         self.signal_state[sig(k)] = if k == c.current { GREEN } else { RED };
+                        self.signal_sets.push((sig(k), self.signal_state[sig(k)]));
                     }
                     c.timer = c.green;
                 }
@@ -1510,12 +1536,14 @@ impl CityTraffic {
                 if c.green_ends {
                     for k in 0..n {
                         self.signal_state[sig(k)] = if in_first(k) == first_green { AMBER } else { RED_HOLD };
+                        self.signal_sets.push((sig(k), self.signal_state[sig(k)]));
                     }
                     c.timer = c.amber;
                 } else {
                     c.mode = if first_green { 2 } else { 1 };
                     for k in 0..n {
                         self.signal_state[sig(k)] = if in_first(k) == !first_green { GREEN } else { RED };
+                        self.signal_sets.push((sig(k), self.signal_state[sig(k)]));
                     }
                     c.timer = c.green;
                 }
@@ -2353,6 +2381,11 @@ impl CityTraffic {
                 Some(t.transform_point3(Vec3::new((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5 + 0.1)))
             })
             .collect()
+    }
+
+    /// The signal writes (FUN_00507EC0: signal, light bits) since the last call, in order.
+    pub fn take_signal_sets(&mut self) -> Vec<(usize, u8)> {
+        std::mem::take(&mut self.signal_sets)
     }
 
     /// The active cars' slots (stable while a car lives, as the game's object pointers) and positions.

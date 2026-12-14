@@ -48,6 +48,22 @@ pub enum Action {
     Train { record: usize, fire: bool },
     /// Another kind's fire (not ported; race.md lists them).
     Other { kind: i32, index: i32 },
+    /// A garage door's event (vtable 0x636148, made by FUN_003EFF68): FUN_0038D730(prop, state, 0) on the library
+    /// prop `prop`, 4 to open (fire FUN_005A3168), 2 to close (prepare FUN_005A3350).
+    PropState { prop: usize, state: usize },
+    /// A garage's line (FUN_003F0178, vtable 0x630518) crossed: its fire FUN_003F0328 enters the garage (`city` the
+    /// session's) or travels to `city` (not ported).
+    Garage { city: usize },
+}
+
+/// What made a trigger: a race file's, or one of FUN_003D2CF0's per garage door.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Role {
+    Race,
+    /// FUN_003EFF68 (vtable 0x630578): a 20 m circle at the door, its test FUN_003F0108, one event for the door.
+    Door { prop: usize },
+    /// FUN_003F0178: a line across the door, `city` at +0x54.
+    Travel { city: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -57,6 +73,8 @@ struct Event {
     at: f32,
     /// +0x0C: 1 once fired.
     done: bool,
+    /// A door event's +0x1C: set by its prepare, cleared by its fire (the door opens once per entry).
+    pending: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +88,9 @@ struct Slot {
     /// The racer and the value of the last fire (each chosen kind-10 event's +0x1C).
     by: Racer,
     value: f32,
+    /// +0x10: once its events are done the trigger is armed again (vt+0x3C FUN_005E9130) instead of finished.
+    repeat: bool,
+    role: Role,
 }
 
 /// The game's `rand()`-style draw on the shared simulation seed DAT_006D5550 ((x >> 16) & 0x7FFF).
@@ -90,19 +111,88 @@ pub struct Triggers {
     timer: Vec<Slot>,
     /// +0x18: the fired triggers being run, (timer list, index).
     active: Vec<(bool, usize)>,
+    /// FUN_003F0108's condition for the door circles: one local player (FUN_004B7138) and the session's race type
+    /// (+0x18) 0 or 1.
+    pub doors_live: bool,
+    /// The door props' positions (vt+0x0C) for the door events' tick, by prop index (`set_door_positions`).
+    door_at: std::collections::HashMap<usize, Vec3>,
+}
+
+/// FUN_003D2CF0's garage doors (0x3D3460..): for each library prop whose type name holds `anim_garagedoor`, in class
+/// order, the destination: the session's city when it is 3 or more, else the nearest (x / z, the first of equals) of
+/// the city's three garage points DAT_0065FB50 (x, z per destination city; indices as `career::CITIES`).
+pub const GARAGE_POINTS: [[[f32; 2]; 3]; 3] = [
+    [[379.6, -86.2], [92.1, 405.8], [92.1, 417.6]],
+    [[-785.599, -162.6], [310.19, 146.7], [-773.394, -163.7]],
+    [[-1263.2, -329.4], [-1278.3, -329.4], [-153.8, -80.7]],
+];
+
+pub fn garage_destination(city: usize, at: Vec3) -> usize {
+    let Some(points) = GARAGE_POINTS.get(city) else { return city };
+    let mut best = (city, 1e10f32);
+    for (k, p) in points.iter().enumerate() {
+        let d = (p[0] - at.x).powi(2) + (p[1] - at.z).powi(2);
+        if d < best.1 {
+            best = (k, d);
+        }
+    }
+    best.0
+}
+
+/// A garage door FUN_003D2CF0 sets up (when it qualifies): the library prop, its position (vt+0x0C), its matrix's x
+/// row (vt+0x24) and radius (vt+0x14) for the line, and the destination city.
+#[derive(Clone, Copy, Debug)]
+pub struct GarageDoor {
+    pub prop: usize,
+    pub at: Vec3,
+    pub x_row: Vec3,
+    pub radius: f32,
+    pub city: usize,
 }
 
 impl Triggers {
     pub fn new(positional: &[Trigger], timer: &[Trigger]) -> Triggers {
         let slot = |t: &Trigger| Slot {
-            events: t.events.iter().map(|e| Event { def: e.clone(), at: e.delay, done: true }).collect(),
+            events: t.events.iter().map(|e| Event { def: e.clone(), at: e.delay, done: true, pending: false }).collect(),
             def: t.clone(),
             state: 1,
             chosen: Vec::new(),
             by: Racer::Reset,
             value: 0.0,
+            repeat: false,
+            role: Role::Race,
         };
-        Triggers { positional: positional.iter().map(slot).collect(), timer: timer.iter().map(slot).collect(), active: Vec::new() }
+        Triggers { positional: positional.iter().map(slot).collect(), timer: timer.iter().map(slot).collect(), active: Vec::new(), doors_live: false, door_at: Default::default() }
+    }
+
+    /// FUN_003D2CF0 → FUN_005A5A10 (race +0x5C, the positional list) for a garage door: first FUN_003F0178's line
+    /// from the door's position − its x row × its radius to + (player-triggered, opponent 0, repeating, no events),
+    /// then FUN_003EFF68's 20 m circle at the door (the same, with the door event; its delay 0).
+    pub fn add_garage_door(&mut self, d: GarageDoor) {
+        let base = Trigger { shape: TriggerShape::Timer(0.0), player: true, opponent: 0, reset_prop: -1, randomness: 1.0, min: -1, max: -1, events: Vec::new(), laps_active: Vec::new() };
+        let slot = |def: Trigger, role: Role| Slot {
+            events: def.events.iter().map(|e| Event { def: e.clone(), at: e.delay, done: true, pending: false }).collect(),
+            def,
+            state: 1,
+            chosen: Vec::new(),
+            by: Racer::Reset,
+            value: 0.0,
+            repeat: true,
+            role,
+        };
+        let line = Trigger { shape: TriggerShape::Line { a: d.at - d.x_row * d.radius, b: d.at + d.x_row * d.radius, one_way: false }, ..base.clone() };
+        self.positional.push(slot(line, Role::Travel { city: d.city }));
+        let event = TriggerEvent { kind: DOOR_KIND, index: d.prop as i32, mode: 0, delay: 0.0, f2: 0.0, f3: 0.0 };
+        let circle = Trigger { shape: TriggerShape::Circle { centre: d.at, radius: 20.0 }, events: vec![event], ..base };
+        self.positional.push(slot(circle, Role::Door { prop: d.prop }));
+        self.door_at.insert(d.prop, d.at);
+    }
+
+    /// The door props' current positions (vt+0x0C), for the door events' 20 m test.
+    pub fn set_door_positions(&mut self, at: impl Fn(usize) -> Vec3) {
+        for (k, p) in self.door_at.iter_mut() {
+            *p = at(*k);
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -122,7 +212,7 @@ impl Triggers {
         self.active.clear();
         for k in 0..self.timer.len() {
             if !self.active.contains(&(true, k)) {
-                fire(&mut self.timer[k], 0.0, false, Racer::Reset, 0.0);
+                fire(&mut self.timer[k], 0.0, false, Racer::Reset, 0.0, out);
                 self.active.push((true, k));
             }
         }
@@ -160,11 +250,13 @@ impl Triggers {
     /// active list; then the active list runs (FUN_005A5C78). `players` / `opponents` are each car's position
     /// before the frame's physics (car +0x68 → +0x44), now (+0x18 → +0x34) and its speed (m/s, the fire's value).
     pub fn update(&mut self, now: f32, players: &[(Vec3, Vec3, f32)], opponents: &[(Vec3, Vec3, f32)], out: &mut Vec<Action>) {
+        let live = self.doors_live;
+        let test = |s: &Slot, before: Vec3, after: Vec3| (live || !matches!(s.role, Role::Door { .. })) && hit(&s.def.shape, before, after);
         for (i, &(before, after, speed)) in players.iter().enumerate() {
             for k in 0..self.positional.len() {
                 let s = &mut self.positional[k];
-                if s.def.player && s.state == 1 && hit(&s.def.shape, before, after) {
-                    fire(s, now, true, Racer::Player(i), speed);
+                if s.def.player && s.state == 1 && test(s, before, after) {
+                    fire(s, now, true, Racer::Player(i), speed, out);
                     self.active.push((false, k));
                 }
             }
@@ -172,18 +264,23 @@ impl Triggers {
         for (i, &(before, after, speed)) in opponents.iter().enumerate() {
             for k in 0..self.positional.len() {
                 let s = &mut self.positional[k];
-                if s.state == 1 && (s.def.opponent == -1 || s.def.opponent == i as i32) && hit(&s.def.shape, before, after) {
-                    fire(s, now, true, Racer::Opponent(i), speed);
+                if s.state == 1 && (s.def.opponent == -1 || s.def.opponent == i as i32) && test(s, before, after) {
+                    fire(s, now, true, Racer::Opponent(i), speed, out);
                     self.active.push((false, k));
                 }
             }
         }
+        let player = players.first().map(|p| p.1);
         // FUN_005A5C78: vt+0x24 (FUN_005A3C10) on each, keeping those still in state 2.
         let mut i = 0;
         while i < self.active.len() {
             let key = self.active[i];
+            let door_at = match self.slot(key).role {
+                Role::Door { prop } => self.door_at.get(&prop).copied(),
+                _ => None,
+            };
             let s = self.slot(key);
-            run(s, now, out);
+            run(s, now, player, door_at, out);
             if s.state == 2 {
                 i += 1;
             } else {
@@ -259,19 +356,38 @@ fn prepare(s: &mut Slot, rand: &mut impl Draw, out: &mut Vec<Action>) {
             out.push(Action::RacerPrepare(e.def.index as usize));
         }
     }
-    // vt+0x28 with the state (1 here): each event's +0x20 (done) and +0x08 = +0x04 (FUN_005A5080).
+    // vt+0x28 with the state (1 here): each event's +0x20 (done) and +0x08 = +0x04 (FUN_005A5080); a door event's
+    // FUN_005A3350 also closes its door and sets +0x1C.
     for &k in &s.chosen {
         let e = &mut s.events[k];
+        if e.def.kind == DOOR_KIND {
+            close_door(e, out);
+        }
         e.done = true;
         e.at = e.def.delay;
     }
 }
 
+/// The door event's kind in the port (vtable 0x636148; no file event has it).
+const DOOR_KIND: i32 = -0x636148;
+
+/// FUN_005A3350: FUN_0038D730(prop, 2, 0), +0x1C = 1, done (vt+0x20 FUN_005E91B0), +0x08 = +0x04.
+fn close_door(e: &mut Event, out: &mut Vec<Action>) {
+    out.push(Action::PropState { prop: e.def.index as usize, state: 2 });
+    e.pending = true;
+    e.done = true;
+    e.at = e.def.delay;
+}
+
 /// FUN_005A3D18: an armed trigger goes to state 2 and each chosen event's vt+0x24 (FUN_005A5030; kind 10's
 /// FUN_005A6A60 also keeps the racer) clears its done flag and sets +0x08 = delay (+ the clock when `add_now`).
-fn fire(s: &mut Slot, now: f32, add_now: bool, by: Racer, value: f32) {
+fn fire(s: &mut Slot, now: f32, add_now: bool, by: Racer, value: f32, out: &mut Vec<Action>) {
     if s.state != 1 {
         return;
+    }
+    // FUN_003F0328: the base fire, then the garage's entry or the city change.
+    if let Role::Travel { city } = s.role {
+        out.push(Action::Garage { city });
     }
     s.state = 2;
     for &k in &s.chosen {
@@ -286,12 +402,25 @@ fn fire(s: &mut Slot, now: f32, add_now: bool, by: Racer, value: f32) {
 /// +0x08 < clock; kinds 11 / 16 / 53, FUN_005A3430 / FUN_005A6D40 / FUN_005A6F30: +0x08 −= clock and fire at ≤ 0);
 /// when all are done the trigger goes to state 3 (vt+0x38; +0x10, the repeat flag that would re-arm it instead,
 /// is only ever cleared).
-fn run(s: &mut Slot, now: f32, out: &mut Vec<Action>) {
+fn run(s: &mut Slot, now: f32, player: Option<Vec3>, door_at: Option<Vec3>, out: &mut Vec<Action>) {
     let mut all = true;
     if s.state == 2 {
         for &k in &s.chosen {
             let e = &mut s.events[k];
-            if !e.done {
+            if !e.done && e.def.kind == DOOR_KIND {
+                // FUN_005A31E0: 10 s past its time the door closes unless the first player's car (FUN_00514528(0)) is
+                // within 20 m of it (none: closes); before that, with +0x1C, it opens once its time is due.
+                let d = e.at - now;
+                if d <= -10.0 {
+                    let near = matches!((player, door_at), (Some(p), Some(at)) if p.distance(at) <= 20.0);
+                    if !near {
+                        close_door(e, out);
+                    }
+                } else if e.pending && d <= 0.0 {
+                    out.push(Action::PropState { prop: e.def.index as usize, state: 4 });
+                    e.pending = false;
+                }
+            } else if !e.done {
                 let due = match e.def.kind {
                     11 | 16 | 53 => {
                         e.at -= now;
@@ -314,7 +443,7 @@ fn run(s: &mut Slot, now: f32, out: &mut Vec<Action>) {
         }
     }
     if all {
-        s.state = 3;
+        s.state = if s.repeat { 1 } else { 3 };
     }
 }
 
@@ -475,5 +604,44 @@ mod tests {
         out.clear();
         t.update(-2.9, &[], &[], &mut out);
         assert_eq!(out, vec![Action::Racer { racer: 1, mode: 4 }, Action::Other { kind: 16, index: -1 }, Action::Train { record: 0, fire: true }]);
+    }
+
+    #[test]
+    fn a_garage_door_opens_and_closes_behind_the_player() {
+        let mut t = Triggers::new(&[], &[]);
+        // San Diego's own door (prop 7, at its garage point 0).
+        let at = Vec3::new(379.85, 0.15, -86.69);
+        assert_eq!(garage_destination(0, at), 0);
+        assert_eq!(garage_destination(0, Vec3::new(91.92, 0.15, 417.67)), 2);
+        assert_eq!(garage_destination(3, at), 3);
+        t.add_garage_door(GarageDoor { prop: 7, at, x_row: Vec3::X, radius: 4.0, city: 0 });
+        t.doors_live = true;
+        let mut out = Vec::new();
+        // The reset rolls both (one draw each) and closes the door.
+        t.reset(&mut Seq(vec![0, 0]), &mut out);
+        assert_eq!(out, vec![Action::PropState { prop: 7, state: 2 }]);
+        out.clear();
+        // Driving into the 20 m circle opens it at once.
+        let outside = at + Vec3::new(0.0, 0.0, 25.0);
+        let inside = at + Vec3::new(0.0, 0.0, 15.0);
+        t.update(5.0, &[(outside, inside, 10.0)], &[], &mut out);
+        assert_eq!(out, vec![Action::PropState { prop: 7, state: 4 }]);
+        out.clear();
+        // 10 s on, still near: it stays open; once the car is away it closes and the circle is armed again.
+        t.update(15.5, &[(inside, inside, 0.0)], &[], &mut out);
+        assert!(out.is_empty());
+        let away = at + Vec3::new(0.0, 0.0, 30.0);
+        t.update(16.0, &[(inside, away, 0.0)], &[], &mut out);
+        assert_eq!(out, vec![Action::PropState { prop: 7, state: 2 }]);
+        assert!(t.active.is_empty() && t.positional[1].state == 1);
+        // Crossing the line fires the garage (not ported) and re-arms.
+        out.clear();
+        t.update(17.0, &[(at + Vec3::new(0.0, 0.0, 1.0), at - Vec3::new(0.0, 0.0, 1.0), 5.0)], &[], &mut out);
+        assert!(out.contains(&Action::Garage { city: 0 }));
+        // Without FUN_003F0108's condition the circle never fires.
+        t.doors_live = false;
+        out.clear();
+        t.update(30.0, &[(outside, inside, 10.0)], &[], &mut out);
+        assert!(!out.contains(&Action::PropState { prop: 7, state: 4 }));
     }
 }

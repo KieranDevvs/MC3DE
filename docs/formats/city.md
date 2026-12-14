@@ -950,7 +950,51 @@ players; the others always. vt+0x54 (FUN_005C4260 / FUN_005C3220: the 4 × 3 mat
 (FUN_0038EF00), not its collider. The shipped state-0 tracks: Atlanta's crane, gas sign and Coke sign, Detroit's gas
 sign, rail crane and crane, San Diego's gas sign, Belmont coaster, carousel, SeaWorld ride, crane and buoys; the
 garage doors, drawbridges and train-crossing gates only have tracks for later states. Ported (`propanim.rs`,
-`PropGlows::animate`; the states after 0 and the voices are not, W-04).
+`PropGlows::animate`).
+
+**Prop states (traced 2026-12-14).** FUN_0038D730(prop, state, reset), in full: with `reset` FUN_0038D6B8(prop, 0)
+first: FUN_0038EB58 turns every light off (vt+0x2C(i) → FUN_00259B60(light, 0): flags +0x22 & ~5), FUN_0038F9A8(anim, 0)
+(running (+0x49 clear): FUN_0038FEC8, the loop flag cleared and the voice stopped; stopped: loop 0, rate 0.1, time 0,
+track 0) and FUN_0038D730(prop, 0, 0). Then the animation part above (FUN_0038FCF0 / FUN_0038FE18 / FUN_0038FEC8; a
+state with only a sound keeps the running track) and the light part: FUN_00397140(type, state, 5 taken as 2) finds the
+type's light record (+0x54, count +0x4E, 0x0C bytes: +0x00 the state, +0x04 a count, +0x05.. light indices) and turns
+each listed light below the type's count (FUN_0038EDA0: +0x97) on (FUN_00259B60(light, 1): | 5). FUN_00394E68(track,
+key), the time where a running object continues on its new track: for each segment i, FUN_00394B70 projects the key
+onto it (FUN_0023A6B8 → FUN_0023A788: f = d · (key − k_i) / d · d with d = k_(i+1) − k_i, 0 when that is ≤ 0, 1 when
+d · d ≤ it), by the translations or, when the key's translation is zero, the Euler angles; the first f strictly
+between 0 and 1 gives t_i / T + (t_(i+1) / T − t_i / T) · f (T the last key's time), else the last f (0 or 1; 0 for one
+key). FUN_0038FA30 at an unlooped end also stops the voice unless its `.td` flag is set (FUN_0044AA28) and the object's
++0x48 is clear (FUN_0038F7F8: +0x48 = the type name lacks `trainxing_gate_01x`, 0x65BB1D), and moves the voice to the new
+origin. The level entry (vt+0x38 = FUN_0038D588 in every class vtable) also sets state 0's lights: the packs hold the
+result (in all four midnight libraries every one of the 21,433 lit instances' flags equal the entry's), and their
+animation objects hold FUN_0038F7F8's values (stopped, rate 0.1, time 0, no track).
+- The voice (+0x44, FUN_0038F7F8): FUN_0044B0C8 (vtable 0x632858), flag 8 (+0x70), volume and pitch 1 (FUN_0044A638 /
+  FUN_0044A6A8), near 50 / far 200 (FUN_0044BC80), group DAT_00619318 +0x24 (5 `Impacts`); vt+0x28 FUN_00449EA8 takes a
+  `bank:sound` name: the type's +0x7C + 4 · state is a name pointer (`PROP_D:TRAINXING_GATE_01X_RED`, …), and a name its
+  bank lacks keeps the voice silent (FUN_00449EA8 returns 1 with the name copied). The banks hold few: Detroit
+  `PROP_D.td` the gate's `_RED` / `_R2G` (flag 1), the drawbridge's `_RED` / `_R2G` (0), the garage door's `_GRN` /
+  `_RED` (1), `HPPRESS_01X_DEF`, `HPROBOTARM_01X_DEF`, `RRCRANE_01X_DEF`, `CRANE_01X_DEF` (0); `PROP_A` / `PROP_S` the
+  garage door's two.
+- Who sets states: the level entry (0); the traffic signals' FUN_00507EC0(signal, bits) on each of the signal's props
+  (+0x20, count +0x1D) with reset: bit 4 (green) → 4, 2 (amber) → 3, 1 (red) → 2, 8 (red while another approach is
+  amber) → 5, none → nothing (roadgraph.md "Traffic signals"); its callers FUN_005073F8 (the stage switch),
+  FUN_00507790 / FUN_00507950 (the groups and a forced approach) and FUN_00507D58 (each signal at a controller reset
+  FUN_005071B0: state 4, then each prop's vt+0x50 — FUN_00388318 for classes 9 / 10 / 23 / 24, the light prop handed
+  back to the level, FUN_0038D608 for 19 / 20, filed again); the garage doors' trigger event (vtable 0x636148,
+  race.md "Garage doors"): FUN_005A3168 state 4 (open), FUN_005A3350 state 2 (close), both without reset; and the
+  trigger event kind 11 (vtable 0x636110: FUN_005A33D0 sets state 1 on the race prop FUN_003925A8(index); no shipped
+  race has one). The shipped records (Atlanta): the single traffic light (class 10) lights 1 / 2 / 3 at states 2 / 3 / 4
+  and light 0 at 0, the double (10) lights 3 + 6 / 2 + 5 / 1 + 4 and 0 at 0, the hanging one (class 2, no state-0
+  record) 0 / 1 / 2; `d_prop_trainxing_01x` and the gate their lamps at 2 (and 5); the gate's
+  arm turns 0 → 1.309 about z at state 2 (rate 0.5) and back at 4 (0.7); the drawbridge (Detroit, eight, two per
+  crossing) holds 100 of 150 key time then rises to −0.288 about x at 2 (rate 0.3) and comes down at 5 (0.4); the
+  garage door rises 2.427 at 4 and drops at 2 (rate 0.6).
+- FUN_00392620(manager, name, position), the signal's prop: the type by name (FUN_00392B18 → FUN_0024A588), then among
+  its class list (type +0x4D) the instance whose matrix origin (vt+0x24 +0x24 / +0x2C) is nearest in x / z below
+  1e7 squared (FUN_00393480), then the race props (manager +8, FUN_00393E58) with the same running best, whose result
+  replaces the first when that list exists.
+Ported (`propanim.rs`: `State::set` / `reset_to`, `time_of`, `set_lights`, `signal_prop_state`, the voices as
+`props::ANIM_SLOT` sound events; `PropGlows::bind_signals` / `set_signal` / `set_state`; `GameAudio::play_prop`).
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0

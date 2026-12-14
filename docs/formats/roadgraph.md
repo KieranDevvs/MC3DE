@@ -96,8 +96,11 @@ intersection); u8 count → +0x0D and that many u16 vertices → +0x10; version 
 into +0x20 (`a_prop_trafltsngl_01x`, `a_prop_trafltdbl_01x`, … at the light's position).
 
 The vertices are the starts of the intersection road's edges from the signal's approach (1 to 4 lanes). The state
-setter FUN_00507EC0 writes state | (old & 0x30) to +0x0C and flags each vertex held (FUN_00502658) while the state
-has a bit of 0x0B: 1 red, 2 amber, 4 green, 8 red while another approach shows amber.
+setter FUN_00507EC0 writes state | (old & 0x30) to +0x0C (0x10 alone keeps only bit 0x10) and flags each vertex held
+(FUN_00502658) while the state has a bit of 0x0B: 1 red, 2 amber, 4 green, 8 red while another approach shows amber;
+then the ped crossings (+0x18, FUN_0045E150 with bit 4) and each prop at +0x20 gets FUN_0038D730(prop, 4 / 3 / 2 / 5
+for green / amber / red / bit 8, 1) (city.md "Prop states"; ported, `CityTraffic::take_signal_sets`). The props are
+FUN_00392620's finds at the load (city.md): all 391 in Detroit, 240 in San Diego are found in the library.
 
 | City | Signals | Vertex count 1 / 2 / 3 / 4 / 0 |
 |---|---|---|
@@ -130,10 +133,12 @@ copies, phase 0, +0x24 = the road nearest the signals' mean position (FUN_005070
 (class with FUN_005A6FE8 at 0x63649C) forces a phase with FUN_005072A0 (signal index and time) or, in pair mode,
 FUN_00507328 (the group containing a given signal).
 
-The hold FUN_00507AF8: FUN_00507A48 keeps up to two of the controller's spawned props whose class name matches
-`drawbridge` (FUN_005082A8, string 0x66E0F4) at +0x30 / +0x34; a light does not change while any object found by
-DAT_0061B164's 3×3-cell lookup around such a prop lies within its radius (vt+0x14 squared). Only Detroit's four
-drawbridge crossings (8 `d_prop_drawbridge_01x`, with train-crossing gates, 20 s / 5 s) have one.
+The hold FUN_00507AF8: FUN_00507A48 keeps the props of the first of the controller's signals (in order) that has any
+whose type name holds `drawbridge` (FUN_005082A8, string 0x66E0F4; up to two) at +0x30 / +0x34; a light does not
+change (the timer runs on below 0) while any object found by DAT_0061B164's 3×3-cell lookup around such a prop's
+sphere centre (vt+0x10) lies within its radius (vt+0x14 squared) in x / z (the object's vt+0x0C matrix +0x24 / +0x2C).
+Only Detroit's four drawbridge crossings (8 `d_prop_drawbridge_01x`, radius 17.34 < the 20 m cell, with train-crossing
+gates, 20 s / 5 s) have one. Ported (`CityTraffic::bridges`, `PropGlows::bridges`).
 
 Light props in the signals: Atlanta `a_prop_trafltsngl_01x` 286, `_dbl_` 38, `_hang_` 20; Detroit `d_prop_trafltsngl`
 179, `traflthang` 120, `trafltdbl` 44, `trainxing_gate` 16, `trainxing` 16, `trafltww` 8, `drawbridge` 8; San Diego

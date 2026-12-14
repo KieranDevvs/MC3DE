@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 328 / 396 items checked (83%)**
+**Progress: 329 / 396 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1023,7 +1023,21 @@ values below are interim placeholders that keep the engine runnable; each must b
         player); classes 15 / 16 keep the stepped rows (their vt+0x54 FUN_003978B8 stores them as Euler angles and
         FUN_003977C0 rebuilds the rows, equal up to rounding); the city instances are drawn at the move from the
         library placement, except while a body of the prop has moved or broken; the props without a state-0 track
-        are taken as those without the `anim` object (type +0x64 is the state-0 track).
+        are those whose type has no state-0 track (+0x64).
+      - Prop states (`propanim.rs`, `PropGlows`, `CityTraffic`, `Triggers`): the signal props are found among the
+        library's instances only (FUN_00392620 then searches the race props, manager +8, and keeps that search's
+        result, even none, when the list exists: the graph load is taken to come before the race props); the signal
+        writes of the traffic's 60 Hz steps are applied in order at the frame build, before the animations (the game
+        sets the props inside FUN_00507EC0); FUN_00507D58's vt+0x50 on each signal prop at a controller reset (the
+        load and a race's forced phase, kind 22: a knocked light prop handed back to the level, FUN_00388318) is not
+        run; the level entry's light reset is not re-applied (the packs hold its result); the hold's grid objects are
+        the traffic's pool and scripted cars, the player car and the traffic's other objects (train carriages,
+        opponents), all within the 3 × 3 cells since the bridges' radius (17.34) is below the 20 m cell; the garage
+        doors' +0xDE (the local player's car config is a garage slot's copy, FUN_003D2CF0) is taken as clear, so only
+        the session city's own door is set up, and without the career tables the `C` rule is taken to pass; the doors
+        exist only where the port runs a race (`--race`, as every trigger), their positions for the 20 m test are the
+        props' current matrix origins; the animation voices have no Doppler (flag 8), the port's voice per prop and
+        name stands for the one +0x44 voice, and a name the bank lacks plays nothing.
 - [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
       - The balance's lateral acceleration (FUN_0057BF70(0), the body's force so far ÷ mass) reads the port's
         accumulated force at the bike update, which holds no gravity (added in the velocity step, GU-06) and the
@@ -4502,7 +4516,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`mc3_assets::race::parse_world`, `race_world_scene`; e.g. `atl_autox_med_iceturn_race01` → atlanta_dawn_clear),
       Next Race its `.locinf` variant, and the console's `city` / `time` / `weather` switch worlds. The weather's
       effects (rain, wet roads) are R-16, the per-variant fog / sky F-35)
-- [ ] W-04 Props (race props, destructibles, garage props) placed and interactive (partial: city libraries placed
+- [x] W-04 Props (race props, destructibles, garage props) placed and interactive (done 2026-12-14: city libraries placed
       and drawn (F-22). Prop physics read (city.md "Prop physics", `PropPhysics`, `mc3::props`): each library prop
       with an archetype (classes 9 / 10 / 19 / 23: furniture, lights, poles, trees, signs; 4,549 in Atlanta midnight)
       is a static body until a contact pair's impulse passes K · √mass, then dynamic with the archetype's mass and
@@ -4620,11 +4634,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         the range gate from the first player's car) and the animation objects' state-0 tracks (the cranes, gas and
         Coke signs, buoys, the San Diego rides; city.md "Prop animation"): FUN_0038FA30 with the track evaluator
         FUN_00394C68 moves the city instances, the lights' glows and their light trails. Interims in GU-142.
-      - left: the other states' tracks (FUN_0038D730(prop, state, …): the signal groups' FUN_00507EC0 sets states 2..5
-        on its props, the train-crossing gates among them; FUN_005A3168 sets state 4, the garage doors and
-        drawbridges' only tracks are states 2 / 4 / 5) and the animation voices (object +0x44: the type's +0x7C +
-        4 · state sound record, `…_DEF` / `_TRG` / `_RED` / `_YEL` / `_GRN` / `_R2G`, played at the base origin by
-        FUN_0038FCF0 / FUN_0038FE18 and moved by FUN_0038FA30's FUN_0044BD40).
+      - ported 2026-12-14 (city.md "Prop states", roadgraph.md "Traffic signals", race.md "Garage doors";
+        `propanim.rs`, `PropGlows::bind_signals` / `set_signal` / `set_state`, `CityTraffic::take_signal_sets` /
+        `bridges`, `Triggers::add_garage_door`): FUN_0038D730's states after 0 and the animation voices. The signals'
+        props are found at the load (FUN_00392620: 391 of 391 in Detroit) and every FUN_00507EC0 sets theirs (green 4,
+        amber 3, red 2, red-hold 5, with reset): the traffic lights' lamps (the type's light records +0x54, FUN_00397140
+        / FUN_00259B60), the crossing gates' arms and lamps and the drawbridges' tracks, a running object continuing
+        from its current key on the new track (FUN_00394E68); the drawbridge hold FUN_00507AF8 keeps a controller's
+        lights while a car is on a bridge. The garage doors (FUN_003D2CF0's FUN_003EFF68 circle and event: open on
+        entering 20 m, close 10 s later once the car is 20 m off) with their FUN_003F0178 line (its fire, the garage
+        entry / city change, is G-01's). Each animation object's voice (+0x44: near 50, far 200, group 5) plays the
+        state's `bank:sound` from the base origin, follows the moving origin and stops at an unlooped end (a crossing
+        gate's flagged sound plays on). Interims in GU-142.
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)
@@ -4701,7 +4722,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       target) it drives its lane at 45 mph, then takes the 90° turn at (632, 247) at that flat speed — the floor
       skips the corner speed — and runs wide into the kerb at (622, 217): driver / physics parity, AI-03). Open: the cruise race
       offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
-      (AI-05), the roam race class's own vtable behaviour); the port's free roam without a `.rac` pauses as race type 0, state 0, a
+      (AI-05), the roam race class's own vtable behaviour, the garage lines' fire (race.md "Garage doors":
+      FUN_003F0328, entering the city's garage or moving to another city; the trigger is set up, its fire logged));
+      the port's free roam without a `.rac` pauses as race type 0, state 0, a
       port-only mode: the game always runs a roam race (GU-68)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (the race splashes each type queues, hud.md "Splashes": cop race 5..7 with the

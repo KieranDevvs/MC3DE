@@ -80,6 +80,11 @@ pub struct Extras {
     pub ambient: Option<PropSound>,
     pub whoosh: Option<PropSound>,
     pub leds: bool,
+    /// The type's name (+0x08): FUN_00392620 finds a signal's props by it, FUN_005082A8 the drawbridges.
+    pub name: String,
+    /// The light records (+0x54, count +0x4E, 0x0C bytes each): a state (+0x00) and the indices of the lights it
+    /// turns on (count +0x04, the bytes from +0x05); FUN_0038D730 → FUN_00397140 picks the record of a state (5 as 2).
+    pub light_states: Vec<(i32, Vec<u8>)>,
 }
 
 /// One effect entry of a prop type's effects object (tag 0x7A8250, fixed up by FUN_00390748): a `ptx` params
@@ -271,7 +276,26 @@ fn sound_record(img: &Image, t: usize, slot: usize) -> Result<Option<PropSound>>
 
 /// The [`Extras`] of the type at file offset `t`.
 fn extras(img: &Image, t: usize) -> Result<Extras> {
-    Ok(Extras { ambient: sound_record(img, t, 2)?, whoosh: sound_record(img, t, 4)?, leds: img.byte(t + 0x98)? != 0 })
+    let n = img.byte(t + 0x4E)? as i8;
+    let mut light_states = Vec::new();
+    if 0 < n {
+        let r = img.at(img.u32(t + 0x54)?)?;
+        for k in 0..n as usize {
+            let rec = r + 0x0C * k;
+            let lights = (0..img.byte(rec + 4)? as usize).map(|j| img.byte(rec + 5 + j)).collect::<Result<Vec<_>>>()?;
+            light_states.push((img.u32(rec)? as i32, lights));
+        }
+    }
+    Ok(Extras { ambient: sound_record(img, t, 2)?, whoosh: sound_record(img, t, 4)?, leds: img.byte(t + 0x98)? != 0, name: string(img, img.u32(t + 8)?)?, light_states })
+}
+
+/// A zero-terminated string at pointer `p` (empty for a null pointer).
+fn string(img: &Image, p: u32) -> Result<String> {
+    if p == 0 {
+        return Ok(String::new());
+    }
+    let n = img.at(p)?;
+    Ok(img.data[n..].iter().take_while(|&&c| c != 0).map(|&c| c as char).collect())
 }
 
 /// The effects object of the type at file offset `t` (+0x5C), or None.
@@ -425,7 +449,7 @@ pub struct LitProp {
     pub origin: Vec3,
     /// The type's [`Extras`], shared by its instances (the pointer identifies the type's voices).
     pub extras: std::sync::Arc<Extras>,
-    /// The class vt+0x48 animation object, when the class has one and its type a state-0 track.
+    /// The class vt+0x48 animation object, when the class has one.
     pub anim: Option<Anim>,
 }
 
@@ -440,13 +464,18 @@ pub struct Track {
 }
 
 /// A prop's animation object (the class vt+0x48: classes 15 / 16 instance +0x30, 19 / 20 +0x60, 23 / 24 +0x70):
-/// +0x00..+0x2C the base frame (rows x, y, z and the origin), +0x38 the phase offset, and the type's state-0 track
-/// that the level entry FUN_0038D588 → FUN_0038D6B8 → FUN_0038D730(prop, 0) sets (the time +0x34 starts at 0).
+/// +0x00..+0x2C the base frame (rows x, y, z and the origin), +0x38 the phase offset, and its type's per-state parts
+/// that FUN_0038D730(prop, state) sets: the track (+0x64 + 4 · state) and the voice's sound name (+0x7C + 4 · state,
+/// `bank:sound`). The level entry FUN_0038D588 → FUN_0038D6B8 → FUN_0038D730(prop, 0) sets state 0.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Anim {
     pub base: [Vec3; 4],
     pub offset: f32,
-    pub track: std::sync::Arc<Track>,
+    pub tracks: [Option<std::sync::Arc<Track>>; 6],
+    pub sounds: [Option<String>; 6],
+    /// +0x48 clear (FUN_0038F7F8: the type's name holds `trainxing_gate_01x`, 0x65BB1D): at the track's end
+    /// FUN_0038FA30 leaves a flagged (`.td`) sound playing.
+    pub keep_flagged: bool,
 }
 
 /// The class vt+0x48 object's offset (FUN_00392D48's vtables: 0x62DB30 / 0x62DBA0 return +0x30, 0x62D220 /
@@ -727,20 +756,32 @@ pub fn library(data: &[u8]) -> Result<Library> {
                 (_, Placement::Fixed(rows)) => rows[3],
                 _ => Vec3::ZERO,
             };
-            let anim = match (anim_offset(class), img.u32(t + 0x64)?) {
-                (Some(o), tr) if tr != 0 => {
-                    let track = match type_tracks.get(&tr) {
-                        Some(t) => t.clone(),
-                        None => {
-                            let t = std::sync::Arc::new(track(&img, img.at(tr)?)?);
-                            type_tracks.insert(tr, t.clone());
-                            t
+            let anim = match anim_offset(class) {
+                Some(o) => {
+                    let mut tracks: [Option<std::sync::Arc<Track>>; 6] = Default::default();
+                    let mut sounds: [Option<String>; 6] = Default::default();
+                    for state in 0..6 {
+                        let tr = img.u32(t + 0x64 + 4 * state)?;
+                        if tr != 0 {
+                            tracks[state] = Some(match type_tracks.get(&tr) {
+                                Some(t) => t.clone(),
+                                None => {
+                                    let t = std::sync::Arc::new(track(&img, img.at(tr)?)?);
+                                    type_tracks.insert(tr, t.clone());
+                                    t
+                                }
+                            });
                         }
-                    };
+                        let sp = img.u32(t + 0x7C + 4 * state)?;
+                        if sp != 0 {
+                            sounds[state] = Some(string(&img, sp)?);
+                        }
+                    }
                     let o = inst + o;
-                    Some(Anim { base: [img.vec3(o)?, img.vec3(o + 0x0C)?, img.vec3(o + 0x18)?, img.vec3(o + 0x24)?], offset: img.f32(o + 0x38)?, track })
+                    let base = [img.vec3(o)?, img.vec3(o + 0x0C)?, img.vec3(o + 0x18)?, img.vec3(o + 0x24)?];
+                    Some(Anim { base, offset: img.f32(o + 0x38)?, tracks, sounds, keep_flagged: extras.name.contains("trainxing_gate_01x") })
                 }
-                _ => None,
+                None => None,
             };
             props.push(LitProp {
                 placement,

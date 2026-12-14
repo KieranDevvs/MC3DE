@@ -156,6 +156,10 @@ pub struct PropGlows {
     last: Vec<usize>,
     /// The animation objects' running state, by prop index (`propanim`).
     anims: Vec<(usize, crate::propanim::State)>,
+    /// The animation voices' requests since the last `take_voices`, by prop index.
+    voices: Vec<(usize, crate::propanim::Voice)>,
+    /// Each traffic signal's props (signal +0x20, FUN_00392620 at the graph load; `bind_signals`).
+    pub signals: Vec<Vec<usize>>,
 }
 
 /// FUN_00259A10: a light instance from its definition's local position (+0x18) and direction (+0x24) through the
@@ -177,8 +181,103 @@ impl PropGlows {
             mc3_assets::prop::Placement::Fixed(m) => Some(m),
             mc3_assets::prop::Placement::FirstLight => None,
         });
-        let anims = lib.props.iter().enumerate().filter_map(|(k, p)| Some((k, crate::propanim::State::new(p.anim.as_ref()?)))).collect();
-        PropGlows { rest: rest.collect(), last: Vec::new(), lib, grid, anims }
+        let mut voices = Vec::new();
+        let anims = lib
+            .props
+            .iter()
+            .enumerate()
+            .filter_map(|(k, p)| {
+                let mut v = Vec::new();
+                let s = crate::propanim::State::new(p.anim.as_ref()?, &mut v);
+                voices.extend(v.into_iter().map(|v| (k, v)));
+                Some((k, s))
+            })
+            .collect();
+        PropGlows { rest: rest.collect(), last: Vec::new(), lib, grid, anims, voices, signals: Vec::new() }
+    }
+
+    /// The animation voices' requests since the last call, by prop index.
+    pub fn take_voices(&mut self) -> Vec<(usize, crate::propanim::Voice)> {
+        std::mem::take(&mut self.voices)
+    }
+
+    /// FUN_00392620 for each light prop a signal names (FUN_00508058: name, position): among the library's
+    /// instances of that type in its type's class list (+0x4D), the one whose matrix origin is nearest in x / z with a
+    /// squared distance below 1e7 (the first of equals); none without one.
+    pub fn bind_signals(&mut self, signals: &[mc3_assets::roadgraph::Signal]) {
+        self.signals = signals
+            .iter()
+            .map(|s| {
+                s.lights
+                    .iter()
+                    .filter_map(|(name, at)| {
+                        let mut best = (None, 1e7f32);
+                        for (k, p) in self.lib.props.iter().enumerate() {
+                            if p.class != u32::from(p.kind) || !p.extras.name.eq_ignore_ascii_case(name) {
+                                continue;
+                            }
+                            let o = self.rest[k].map_or(p.rows()[3], |r| r[3]);
+                            let d = (at.x - o.x).powi(2) + (at.z - o.z).powi(2);
+                            if d < best.1 {
+                                best = (Some(k), d);
+                            }
+                        }
+                        best.0
+                    })
+                    .collect()
+            })
+            .collect();
+    }
+
+    /// FUN_0038D730(prop k, state, reset): its animation object's state (`propanim::State::set` / `reset_to`) and its
+    /// lights (`propanim::set_lights`).
+    pub fn set_state(&mut self, k: usize, state: usize, reset: bool) {
+        let Some(p) = self.lib.props.get_mut(k) else { return };
+        if let (Some(anim), Some((_, s))) = (&p.anim, self.anims.iter_mut().find(|(j, _)| *j == k)) {
+            let mut v = Vec::new();
+            if reset {
+                s.reset_to(anim, state, &mut v);
+            } else {
+                s.set(anim, state, &mut v);
+            }
+            self.voices.extend(v.into_iter().map(|v| (k, v)));
+        }
+        let mut flags: Vec<u8> = p.lights.iter().map(|l| l.flags).collect();
+        crate::propanim::set_lights(&p.extras.light_states, &mut flags, state as i32, reset);
+        for (l, f) in p.lights.iter_mut().zip(flags) {
+            l.flags = f;
+        }
+    }
+
+    /// FUN_00507EC0's prop part for signal `signal` given the light bits `bits`: FUN_0038D730(prop, state, 1) on each
+    /// of its props (`propanim::signal_prop_state`).
+    pub fn set_signal(&mut self, signal: usize, bits: u8) {
+        let Some(state) = crate::propanim::signal_prop_state(bits) else { return };
+        let props = self.signals.get(signal).cloned().unwrap_or_default();
+        for k in props {
+            self.set_state(k, state, true);
+        }
+    }
+
+    /// FUN_00507A48 for a controller's signals (in order): the first signal with props whose type name holds
+    /// `drawbridge` (FUN_005082A8) gives up to two of them, as each one's sphere (centre vt+0x10, radius vt+0x14) for
+    /// the hold FUN_00507AF8.
+    pub fn bridges(&self, signals: &[u16]) -> Vec<(Vec3, f32)> {
+        for &s in signals {
+            let found: Vec<(Vec3, f32)> = self
+                .signals
+                .get(s as usize)
+                .into_iter()
+                .flatten()
+                .filter(|&&k| self.lib.props[k].extras.name.contains("drawbridge"))
+                .take(2)
+                .map(|&k| (self.lib.props[k].world_centre(), self.lib.props[k].radius))
+                .collect();
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        Vec::new()
     }
 
     /// FUN_00392190's loop over the class lists 15..28 (0x392378..0x3924BC), in list order: a prop whose type has a
@@ -199,7 +298,7 @@ impl PropGlows {
             while a < self.anims.len() && self.anims[a].0 < k {
                 a += 1;
             }
-            if p.anim.is_some() {
+            if p.anim.as_ref().is_some_and(|a| a.tracks[0].is_some()) {
                 let reach = (p.draw_distance + p.radius) * if players < 2 { 1.0 } else { 0.25 };
                 let reach = reach.min(300.0);
                 if reach * reach <= p.world_centre().distance_squared(car) {
@@ -208,7 +307,17 @@ impl PropGlows {
             }
             ran.push(k);
             let (Some(anim), Some((_, state))) = (&p.anim, self.anims.get_mut(a).filter(|(j, _)| *j == k)) else { continue };
-            let rows = crate::propanim::step(anim, state, dt);
+            let mut v = Vec::new();
+            let rows = crate::propanim::step(anim, state, dt, &mut v);
+            self.voices.extend(v.into_iter().map(|v| (k, v)));
+            // Without a track the prop keeps the matrix it was last given.
+            let Some(rows) = rows else {
+                if let Some(rest) = self.rest[k] {
+                    let mat = |[x, y, z, o]: [Vec3; 4]| Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), o.extend(1.0));
+                    moves.insert((p.class, p.index), mat(p.rows()) * mat(rest).inverse());
+                }
+                continue;
+            };
             let mat = |[x, y, z, o]: [Vec3; 4]| Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), o.extend(1.0));
             if let Some(rest) = self.rest[k] {
                 moves.insert((p.class, p.index), mat(rows) * mat(rest).inverse());
