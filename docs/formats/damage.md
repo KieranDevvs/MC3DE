@@ -103,6 +103,46 @@ either: the event does nothing in this build. An *explode* result then damages e
 impact object's (vehAudio +0x60) byte +0x2A (FUN_002D1A68); it needs a blast (argument 7), which only the explosion
 pool spawns. A wipeout records `gWIP` / `nWIP`, sets mode bit 8 and the delay = WipeoutDelay (+0x2C).
 
+**Blasts (traced 2026-12-14).** The explosion pool DAT_006145C8 holds 8 objects of 0x60 bytes (FUN_001C2B28:
+FUN_001C29B0 allocates the parts, +0x4C fireball, +0x50, +0x54 light, +0x58 sparks, +0x5C sound emitter; FUN_001C2880
+sets +0x40 = 5.0 (the life unit), +0x34 = 4, +0x38 = 0.125, +0x44 = 0, +0x48 = 0; one shared sound emitter
+DAT_006145F4, 50 / 250 m). FUN_001C2430(scale, rate, strength, matrix, flags, owner, …) takes the first object with
++0x48 clear (none: nothing), and with strength > 0 first starts a blast at the matrix origin lowered 5 m
+(FUN_002BF9F0(strength, −1, −1, −1, −1, …, harmful 1, owner)); then +0x3C flags, +0x48 = 1, +0x44 = 0, the matrix,
++0x38 scale, +0x34 rate, +0x30 owner, the emitter moved there and played. Each frame (FUN_001C2CB0 → FUN_001C27B8)
++0x44 += dt · +0x34 and past +0x40 · 4 = 20 the object is freed (5 s at rate 4); flag 4's light (FUN_001C1830) has
+intensity u / 0.15 for u = +0x44 / +0x40 below 0.15, then 1 − (u − 0.15) / 1.05 to 0 at u = 1.2, radius 50 ·
+intensity · scale. FUN_001C2AF8 frees all eight (the race reset). The draw FUN_001C2700 (flags 1 / 4 / 2 / 8:
+FUN_001C2278, FUN_001C1190, FUN_001C1930, FUN_001C0698) is not traced.
+
+The blast FUN_002BF9F0(S, m, r₀, r₁, rate, …, centre, harmful, owner) takes a free slot of the 12-slot pool
+DAT_006160A8 (0x110 bytes from +0x10; FUN_002BF9B0), adds it to the physics world (DAT_00619EEC +0x18 vt+0x88, mask
+0xF; a full world gives none) and sets its sphere bound (+0x50, type 0x0E, vtable 0x633750): centre, +0x5C = S, +0x68
+= m when positive (else the constructor's 1: the distance floor), radius +0x38 = r₀ (default 1), +0x60 = r₁ (default
+20), +0x64 = rate (default 160 m/s), growing +0x6C = 1, +0x78 = 1 (the strength's per-frame factor), and +0x70 = +0x74
+= (r₁ − r₀) / rate, the time left (0.11875 s with the defaults); +0xFC = harmful (FUN_001C2430 passes 1), +0x100 the
+owner. Pulse's (abilities.md) are S 150000, m 0 (so 1), r₀ 40, r₁ 50, rate 80. Each frame (FUN_002BF8F0 → FUN_002BF698
+→ FUN_0049F990) the time left drops by dt and S ·= +0x78; below 0, or S = 0, the blast leaves the world (FUN_004E9718),
+else while growing r += rate · dt, stopping at r₁ (the world is told of the new box, vt+0x20).
+
+Against another bound the sphere's pair test goes by the other's type (FUN_0046C8D0, vt+0xA0 with type 12 handled
+by the other): 0 sphere vt+0x84 (FUN_004A00A8), 1 capsule vt+0x88 (FUN_004A0368), 2 box vt+0x90 → vt+0x94, 3
+polygon bound vt+0x94 (FUN_004A07C0), 4 vt+0x98 (the base's), any other none. A car's hull is type 3. FUN_004A07C0 (in
+the default mode +0x8C = 0, and without the direction flag +0x88, which nothing sets) takes the centre c into the
+bound's frame and, for each polygon with 0 < h < r (h = n · (c − v₀), n the stored normal), FUN_002390A8 finds the
+polygon's nearest feature (2 the face, 1 an edge, 0 a vertex, 3 none: skipped) with the nearest point P and depth
+r − |c − P|. With D = |c − P|, q = h / D when h < D, else 1; for each of the polygon's vertices vₖ (3, or 4 when the
+fourth index is not 0), gₖ = 1 / |c − vₖ|² and wₖ = 1 − h² gₖ; the force is F = q · A · S · Σ wₖ min(gₖ, 1 / m²) / Σ
+wₖ along the polygon's normal (A the polygon's stored area word, city.md "Collision"), applied at Σ wₖ (P + eₖ) / Σ
+wₖ, eₖ = vₖ − P (halved on a face hit) shortened to length h when longer, in world space. Each becomes a force
+contact (FUN_004A1E78: contact +0x44 = 1, +0x48 the force, at most 64 contacts per pair). The pair handler
+FUN_004EACC0 leaves force contacts out of the collision solve (FUN_004EB360, FUN_004DE9B8, FUN_004DD908 skip +0x44)
+and FUN_004DDE20 applies them as forces: +F on the blast, −F on the car at the contact's world point (+0x20) through
+FUN_004DE818 → FUN_004DB690 → FUN_0057AA18 (the rigid body's force at a point), so a blast pushes a car away along
+each lit face's outward normal. The impulse sums (FUN_004A2D60, used by FUN_004A3B30 and the prop threshold
+FUN_004DF520) count a force contact as F · dt with dt the frame time DAT_00618E20, so the car's contact callback
+FUN_002D2CC8 sees an impulse of Σ F · dt and argument 7 set (the other's type is 11).
+
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333
 and J = Jolt + (100 − Jolt) · clamp((car speed +0xB0 − 5) / 25, 0, 1) (the 350Z: 6000 standing, 100 from 30 m/s),

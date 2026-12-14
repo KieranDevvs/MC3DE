@@ -244,9 +244,9 @@ flag, detonate, paint and tag races.
     (FUN_004E9718); while growing the radius += rate · dt up to r1. Against another bound the sphere records force
     contacts (FUN_004A1E78, the force at contact +0x48): for a sphere of radius R at distance d from the centre
     (FUN_004A00A8), and for each end of a capsule within r + R (FUN_004A0368), F = S·π·R² / max(d², R², m²) along the
-    line between the centres (mode 1: S·π·(R² − (d² − R² − r²)² / 4d²) outside, S·π·R²(1 − R²/d²) inside). How the
-    solver applies a contact's force (+0x48) and which test a car's bound takes are not traced, so Pulse is not
-    ported;
+    line between the centres (mode 1: S·π·(R² − (d² − R² − r²)² / 4d²) outside, S·π·R²(1 − R²/d²) inside). The solver
+    applies these force contacts as forces on the other body and a car's hull takes the polygon test FUN_004A07C0
+    (damage.md "Blasts", 2026-12-14); Pulse itself is not ported;
     Decoy nothing. Bouncy's fields: owner +0x50 is the car tune (FUN_002DFE50), +0x54 / +0x58 its WheelFront /
     WheelRear data, +0x5C SuspensionDampCoef, read only when the springs are rebuilt (FUN_00267D60's damper
     c = 2·D·√(k·p)). The Disruptor's player flag +0x80 is read by the player draw FUN_00511DC0.. (0x511E84): set, it

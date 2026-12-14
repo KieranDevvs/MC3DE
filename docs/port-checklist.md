@@ -2819,7 +2819,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the player's and the racers' vehicle setups, forced on with the cop flags: bikes and cops never draw damage
       into their vinyl, and the engine loads no bikes yet, F-19), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (2026-12-13: it needs a blast, argument 7, and blasts come only from the
       Pulse powerup's pool FUN_002BF9F0, itself open under the powerups item with the solver's use of a force contact;
-      so it waits for Pulse; from R-18 2026-12-13: the explosion pool's per-frame FUN_001C1938 (from 0x1C2850) throws
+      so it waits for Pulse; 2026-12-14: not only Pulse: FUN_001C2430 with a strength (the gas pumps' flag bit 1) starts one too. Traced (damage.md "Blasts"): the explosion pool's object (+0x40 = 5, freed past 20 = 4 · 5 of +0x44 += dt · rate), the blast's parameters and per-frame growth, the sphere's pair tests by bound type (a car's type-3 hull: FUN_004A07C0's per-polygon force with FUN_002390A8's nearest feature), and the solver's force contacts (left out of the collision solve, applied as −F on the car at the world point, counted as F · dt in the impulse sums the damage callback reads); from R-18 2026-12-13: the explosion pool's per-frame FUN_001C1938 (from 0x1C2850) throws
       sparks and 64 body chunks twice a frame while its +0x44 is below 0.5, particles.md "Sparks", to port with the
       pool; from W-04 2026-12-14: the prop effects' flag bit 1 (the gas pumps, city.md "Prop effects"): FUN_00388FB0 →
       FUN_001C2430(0.2, 4, 30000, the prop's matrix, 7, −1, 0), a type-7 explosion-pool object: +0x38 0.2 (scale),
