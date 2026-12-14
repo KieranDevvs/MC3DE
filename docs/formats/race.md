@@ -900,6 +900,24 @@ pedestrian options as the set-up's [0..4]):
   DAT_00619EEC vt+0x60) from y + 3 to y − 3, the hit's y + 1 on a hit; heading atan2(−x, −z); flags +1 = 1, +2..+7
   = 0, +0x10 = 0; bytes +0x5C / +0x5D / +0x61 = 0xFB / 0xFC / 0xFC when the profile's FUN_004D4930 / FUN_004D4908 /
   FUN_004D4958 are set. Their routes are not traced.
+- Their path (traced 2026-12-14, opponent-ai.md "Racer creation and path classes"): with session +0x48 every racer
+  gets the user-race path FUN_00415CF8 (vtable 0x6314E8, racer +0x84 = 7) on the base FUN_003F99E8: the target
+  object at +0x1D4 (FUN_004FE1E0, its vtable 0x631448 at +0x1E0, the checkpoint at +0x1E4, its index +0x1E8 = −1),
+  +0x1C8 = +0x1D0 = +0x1C4 = 0, +0x1C1 = 0, the ordered flag +0x1C0 = 1, then the reset FUN_00415EB0: the base reset
+  FUN_003F9E78, +0x1D0 = 0, +0x94 = +0x24 = +0x88 = 1.0, behaviour 5 (the chase, FUN_003FC3D8(path, 5, 0)), +0x10 =
+  FUN_0040B910(+0x190) and its planner flags FUN_0040B940(1) / B958(0) / B950(0), +0x1C1 = 0, +0x1E4 = 0, +0x1E8 =
+  −1, +0x1C4 = 0. The set-up vt+0x0C FUN_00415DF0: +0x1C8 the race (DAT_00618AE0 +4), +0x1CC the racer's 0x60-byte
+  checkpoint record (race +0x5B8 + i · 0x60 for its place i in the racer list DAT_00618B68, stride 0x470), +0x1C0 =
+  0 for race types 4..6 (unordered) else 1, then vt+0x10(1). Each frame vt+0x44 FUN_00416150: with no target, or
+  when the racer's +0x170 → +0xC vt+0x30 reports so, FUN_00415F48 picks one; else every 20 s of race clock
+  (DAT_00619DB8 +0xC past +0x1C4 + 20) FUN_003FB8C0 and +0x1C4 = the clock; then FUN_003FC940 (the personality
+  reactions). FUN_00415F48: the record's next checkpoint (+0x30) when ≥ 0; else the first not passed (bits +0x48)
+  when ordered, or the nearest not passed to the car (squared 3-D, from FLT_MAX DAT_00663DA0) when unordered; none
+  sets +0x1C1 (done); a pick sets +0x1D0 = the target object. The target (vtable 0x631448): vt+0x0C FUN_00414328 the
+  identity rows (DAT_006BBB70) at the checkpoint's position +0x110..+0x118, vt+0x10 FUN_004143F8 zero velocity,
+  vt+0x14 FUN_00414440 (r, r) = the checkpoint's +0x120 (a) returning 0.5, vt+0x18 FUN_00414430 the range +0x120.
+  So the racers chase (behaviour 5, opponent-ai.md) each checkpoint in turn, reached within a. Not traced: the
+  +0x170 → +0xC vt+0x30 test and FUN_003FB8C0 here.
 
 FUN_0031AB48 (the arcade's race type −1 and the editor) accepts the working copy with 2..=32 checkpoints when one lies
 more than 40 m (straight) from the first (`userraces::raceable`).

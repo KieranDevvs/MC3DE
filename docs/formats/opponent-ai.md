@@ -226,7 +226,7 @@ object +0x78 by the race type (DAT_00618AE0 +4 → +0x10) and the record's type 
 | race type 15 | FUN_0040FED0 | 0x631240 | 5 |
 | race type 10 / 11 | FUN_004131B8 | 0x631358 | 4 |
 | race type 20 | FUN_00414460 | 0x6313D0 | 6 |
-| session flag DAT_00619B10 +0x48 | FUN_00415CF8 | 0x6314E8 | 7 |
+| session flag DAT_00619B10 +0x48 (a user race; race.md "Racing a user race") | FUN_00415CF8 | 0x6314E8 | 7 |
 | record type 0 (a racer) | FUN_00414918 (+ FUN_003FC768: the personality bytes +0x58..) | 0x631470 | 1 |
 | record type 1 | FUN_003FDB60 | 0x630E28 | 1 |
 | record type 2 (a cop car, FUN_004B2178) | FUN_00411000 | 0x6312E0 | 3 |
