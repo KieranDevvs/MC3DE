@@ -1005,13 +1005,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       (2026-12-14: app state 6's enter FUN_001A6050 is traced: the editor's session is a user race set up by
       FUN_00315FE0 with DAT_00616466 = 1 and DAT_00619B00 = 4, its car the showroom's first record (set-up +0x120);
       whether game state 3's reload then places that car is not traced, so the port keeps the spawn.) The 3-D markers
-      and labels are drawn (`Game::editor_markers`, `worldlabel::editor_text`). Not ported yet: the panel FUN_00319840, the select map FUN_00319140,
+      and labels are drawn (`Game::editor_markers`, `worldlabel::editor_text`), and the panel FUN_00319840
+      (`editor_panel_layers`). Select's view FUN_00319140 is the help list (race.md), not a map: it is not drawn, as
+      FUN_002BC8A0's box bit 0x400 and its pen write-back with the box scales are not ported. Not ported yet:
       the vehicle select's test race and loading a race of another city (LoadRaceEditor). The entries are wired:
       MenuConfirm 9's yes (the main menu's `GE_EXIT_TO_RE`, the pause's Exit to Race Editor in a user race with one
       player) runs FUN_00358318 as `App::enter_race_editor` (the session's city, the working copy a user race left);
       the front end's own city / car for app state 6 is the session's scene. Checked with an input script: start
       opens EditorPause, Race Options steps the type, Generate Random Race's yes makes a race. Live checks pending:
-      the editor's camera and cursor against PCSX2.
+      the editor's camera and cursor against PCSX2; the panel's texts (`RE_Current_CP` at (70, 84) and `RE_Radius`
+      right-aligned to W − 70 on the same row overlap in English at scale 1 in the port) and the markers' looks.
 - [ ] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
       `frontend::walk_user_races`; opened 2026-12-14; frontend.md "Arcade"). Interim: FUN_0031AB48 measures the 40 m
       test only with a road graph (DAT_0061B170, a singleton the graph's constructor FUN_00501568 sets and nothing

@@ -1064,7 +1064,7 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   (FUN_002BC8A0 with the style's scale and font), alpha ((1 − clamp((d − range/2) / (range/2), 0, 1)) · 255 + 1) / 2
   with d the camera's distance (DAT_70000640..). (`userraces::EditorLabel`.)
 - FUN_00319840, the panel (renderer 0x511F34): nothing while DAT_00619958 +9, the front end's screen +0x128 has
-  +0x44 bit 0, or e+0x10. With e+0x16 (select's map) FUN_00319140 draws instead. Else, with the map shown
+  +0x44 bit 0, or e+0x10. With e+0x16 (select's help view) FUN_00319140 draws instead. Else, with the map shown
   (e+0x15): the movie's `showMenus` (set once: `darkenIt` 0, `showMenus` 1, `colorBase` 0x1E4680, `colorRim`
   0xE4E4E4, `colorMenuHighlight` / `colorTitle` 0xFFB000, `alphaBase` 40, `alphaRim` 95), `sectionName` = the race
   type's name (FUN_0033EBD0(type, laps)), `offSetX` (e+0x44 − 30) · 640 / W, `offSetY` (e+0x40 − 3) · 480 / H,
@@ -1073,7 +1073,22 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   `RE_Radius` + a at (0, 84) and `RE_Height` + c at (0, 104) (the text record's box W − 70 by H, format word 2 for
   the first two and 4 for these; FUN_002BB7C8's flags are not traced), then the first
   entry on a railway road (edge +0x10 → road kind 3) shows `RACE_HAS_CP_ON_RAILROAD` at (0, H − 85); else, the last
-  road read (the last entry's, or the cursor's with none) being a railway shows `NO_AI_ON_RAILROAD`.
+  road read (the last entry's, or the cursor's with none) being a railway shows `NO_AI_ON_RAILROAD` (box flags 9:
+  centred and wrapped, +0x14 = 95, +0x18 = W − 95). The movie is drawn without a step (FUN_00320F80(…, 0)); the pad
+  update FUN_00318360 sets its `ShowBar` 0 first and steps it (FUN_00320AE8(movie, 1, 1, dt −1): the frame step,
+  `system` `ps2`) after the song keys. As `pause.swf`'s first step initialises `showMenus` to 1 before the first
+  draw, the set-once colours never run. Ported (`Editor::panel_texts`, `userraces::panel_globals`,
+  `editor_panel_layers`; the box flags as hud.md's, flags 9 through `Font::layout_centre_wrap`).
+- FUN_00319140, select's view (e+0x16; traced 2026-12-14, not a map): the same set-once globals, `sectionName`
+  `Show_Help`, `offSetX` as the panel's, `offSetY` (e+0x48 − 2) · 480 / H, `targetMenuHeight` e+0x54 · 18,
+  `targetMenuWidth` 700, `highlightOff` 1, the movie drawn (FUN_00320F80(…, 0)); then ten texts through one box
+  (flags 0x50A, origin (0, 0), +0x18 = W − 2 · e+0x44, box scales +0x30 = e+0x50 (0.8) / +0x34 = 0.9, colour
+  0xCCCCCC with alpha e+0x6C) at (e+0x44, e+0x48) at scale e+0x50 in e+0x70: `RE_Help_Help`, `RE_Help_Toggle_Map`,
+  `RE_Help_Delete_CP`, `RE_Help_Place_CP`, `RE_Help_Camera`, `RE_Help_Menu`, `RE_Help_Mod_CP_Value`,
+  `RE_Help_Select_Dif_CP`, `RE_Help_CP_Rad_Ht`, `RE_Help_Grab_CP`, the box's y origin +8 raised by 7 after each.
+  FUN_002BC8A0 multiplies its scales by the box's +0x30 / +0x34, starts the pen at the box's +4 / +8 (+0x14 when
+  wrapping out of range) and afterwards writes it back: with flag 0x100 x 0 and y (int)(pen y) + the font's +0x28,
+  else the pen. Bit 0x400 is not traced; not ported (GU-157).
 - FUN_003181E8 (the frame while e+0x10): polls the save manager (FUN_001AE720(DAT_006144F0)); nothing while it
   runs; on 0 e+0x10 = 0, the pause closes (FUN_0033B2A8), the front end +0xF8 vt+0xA8(1) and the HUD is shown again
   (FUN_00272BF8(hud, 1), FUN_00272A28(hud, 0)); the card errors −20..−9 set the front end's +0x21A to 1, 0 (−19), 3,

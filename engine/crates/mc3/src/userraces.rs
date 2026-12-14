@@ -337,6 +337,67 @@ pub fn column_style(k: u8, mode4: bool) -> usize {
     }
 }
 
+/// The editor's panel layout (FUN_00315810): e+0x3C the movie's `targetMenuHeight`, e+0x40 / e+0x44 the panel's y
+/// / x (frame pixels), e+0x54 the line step; the text scale e+0x4C 1.0 and colour e+0x60..+0x6C (e+0x48 70 and
+/// e+0x50 0.8 are not read by the draw).
+pub const PANEL_HEIGHT: i32 = 50;
+pub const PANEL_Y: i32 = 90;
+pub const PANEL_X: i32 = 70;
+pub const PANEL_STEP: i32 = 20;
+pub const PANEL_SCALE: f32 = 1.0;
+pub const PANEL_COLOR: [f32; 4] = [0.7, 0.5, 0.14, 1.0];
+
+/// A panel text's box (FUN_002BC8A0 through the box FUN_002BB7C8 builds, its flags set by the panel).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PanelAlign {
+    /// Flags 2: neither right (4) nor centred (1).
+    Left,
+    /// Flags 4: shifted by the box width (+0x18) less the line's width.
+    Right(f32),
+    /// Flags 9: centred (1) and wrapped (8) at +0x18 = `right`, a new line from +0x14 = `left`.
+    CentreWrap { left: f32, right: f32 },
+}
+
+/// One FUN_002BC8A0 call of the panel FUN_00319840, in frame pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelText {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub align: PanelAlign,
+}
+
+/// The panel's `pause.swf` globals (FUN_00319840): with `first` (its `showMenus` reads 0) `darkenIt` 0, `showMenus`
+/// 1, `colorBase` 0x801E4680, `colorRim` 0x80E4E4E4, `colorMenuHighlight` / `colorTitle` 0x80FFB000, `alphaBase` 40,
+/// `alphaRim` 95; then every draw `sectionName` (the race type's name, FUN_0033EBD0 on the working copy's type and
+/// laps), `offSetX` (e+0x44 − 30) · 640 / W, `offSetY` (e+0x40 − 3) · 480 / H, `targetMenuHeight` e+0x3C,
+/// `targetMenuWidth` 700 and `highlightOff` 1.
+pub fn panel_globals(first: bool, section: String, (w, h): (f32, f32)) -> Vec<(&'static str, crate::flash::Value)> {
+    use crate::flash::Value;
+    let mut g = Vec::new();
+    if first {
+        g.extend([
+            ("darkenIt", Value::Int(0)),
+            ("showMenus", Value::Int(1)),
+            ("colorBase", Value::Int(0x801E_4680u32 as i32)),
+            ("colorRim", Value::Int(0x80E4_E4E4u32 as i32)),
+            ("colorMenuHighlight", Value::Int(0x80FF_B000u32 as i32)),
+            ("colorTitle", Value::Int(0x80FF_B000u32 as i32)),
+            ("alphaBase", Value::Int(40)),
+            ("alphaRim", Value::Int(95)),
+        ]);
+    }
+    g.extend([
+        ("sectionName", Value::Str(section)),
+        ("offSetX", Value::Float((PANEL_X - 30) as f32 * 640.0 / w)),
+        ("offSetY", Value::Float((PANEL_Y - 3) as f32 * 480.0 / h)),
+        ("targetMenuHeight", Value::Int(PANEL_HEIGHT)),
+        ("targetMenuWidth", Value::Int(700)),
+        ("highlightOff", Value::Int(1)),
+    ]);
+    g
+}
+
 /// One FUN_003EFB88 label (race.md "The editor's draw"): the text at `pos`'s projection plus `offset` × the frame
 /// size, raised 15 px, in the `smallspace` style at scale 1.3 (e+0xB0), its alpha fading from range / 2 to range of
 /// the camera's distance.
@@ -564,6 +625,37 @@ impl Editor {
             labels.push(self.label(race, graph, s));
         }
         (markers, labels)
+    }
+
+    /// FUN_00319840's texts (renderer 0x511F34; race.md "The editor object, its draw and its app state") for the
+    /// frame `(w, h)` (DAT_0070E510 / 514), with the map shown (e+0x15) and select's map (e+0x16) clear; `get` is the
+    /// string lookup (FUN_002BE4C0). `"%s %s"` of `RE_Current_CP` and the selection (`-` without one) at (e+0x44,
+    /// e+0x40 − 6) and `RE_Help_Help` one step (e+0x54) below, both unaligned (box flags 2); `RE_Radius` with a and
+    /// `RE_Height` with c at x 0 on the same rows, right-aligned (flags 4) in the box width W − e+0x44. Then the
+    /// first entry whose edge's road (+0x10 → FUN_005017E8, kind +1) is a railway (3) shows
+    /// `RACE_HAS_CP_ON_RAILROAD`; with none, the last road read (the last entry's, or the cursor's edge's without
+    /// entries) being a railway shows `NO_AI_ON_RAILROAD`: at (0, H − 85), centred and wrapped (flags 9) in the box
+    /// from +0x14 = 95 to +0x18 = W − 95.
+    pub fn panel_texts(&self, race: &UserRace, graph: &RoadGraph, get: impl Fn(&str) -> String, (w, h): (f32, f32)) -> Vec<PanelText> {
+        let y = (PANEL_Y - 6) as f32;
+        let x = PANEL_X as f32;
+        let both = |a: &str, b: String| format!("{} {}", get(a), b);
+        let sel = self.selected.map_or("-".to_string(), |s| s.to_string());
+        let right = PanelAlign::Right(w - x);
+        let mut out = vec![
+            PanelText { text: both("RE_Current_CP", sel), x, y, align: PanelAlign::Left },
+            PanelText { text: get("RE_Help_Help"), x, y: y + PANEL_STEP as f32, align: PanelAlign::Left },
+            PanelText { text: both("RE_Radius", self.cursor.width.to_string()), x: 0.0, y, align: right },
+            PanelText { text: both("RE_Height", self.cursor.height.to_string()), x: 0.0, y: y + PANEL_STEP as f32, align: right },
+        ];
+        let kind = |edge: u16| graph.edges.get(edge as usize).and_then(|e| graph.roads.get(e.road as usize)).map(|r| r.kind);
+        let rail = |text: &str| PanelText { text: get(text), x: 0.0, y: h - 85.0, align: PanelAlign::CentreWrap { left: 95.0, right: w - 95.0 } };
+        if race.checkpoints.iter().any(|c| kind(c.edge) == Some(3)) {
+            out.push(rail("RACE_HAS_CP_ON_RAILROAD"));
+        } else if kind(race.checkpoints.last().map_or(self.cursor.edge, |c| c.edge)) == Some(3) {
+            out.push(rail("NO_AI_ON_RAILROAD"));
+        }
+        out
     }
 
     /// FUN_00318B58: entry `i`'s label 4 m above its point. Entry 0 reads `S` (`S-F` with laps) in (0.25, 1, 0.675)
@@ -1267,6 +1359,34 @@ mod tests {
     fn sd_graph() -> Option<RoadGraph> {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city/sd/sd_city.aib");
         RoadGraph::load(p).ok()
+    }
+
+    #[test]
+    fn editor_panel_texts_and_rails() {
+        let Some(g) = sd_graph() else { return };
+        let rail = (0..g.edges.len() as u16).find(|&e| g.roads.get(g.edges[e as usize].road as usize).is_some_and(|r| r.kind == 3));
+        let road = (0..g.edges.len() as u16).find(|&e| g.roads.get(g.edges[e as usize].road as usize).is_some_and(|r| r.kind != 3)).unwrap();
+        let mut r = UserRace::blank("T".into(), 0);
+        let mut ed = Editor::new(Checkpoint { edge: road, pos: 0, width: 25, height: 150 }, Vec3::ZERO);
+        let get = |id: &str| id.to_string();
+        let t = ed.panel_texts(&r, &g, get, (512.0, 448.0));
+        assert_eq!(t.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["RE_Current_CP -", "RE_Help_Help", "RE_Radius 25", "RE_Height 150"]);
+        assert_eq!((t[0].x, t[0].y, t[1].y), (70.0, 84.0, 104.0));
+        assert_eq!((t[2].x, t[2].align), (0.0, PanelAlign::Right(442.0)));
+        let Some(rail) = rail else { return };
+        // The cursor on a railway with no entries; then an entry on it.
+        ed.cursor.edge = rail;
+        assert_eq!(ed.panel_texts(&r, &g, get, (512.0, 448.0))[4].text, "NO_AI_ON_RAILROAD");
+        r.checkpoints = vec![Checkpoint { edge: rail, pos: 0, width: 25, height: 150 }, Checkpoint { edge: road, pos: 0, width: 25, height: 150 }];
+        ed.cursor.edge = road;
+        ed.selected = Some(1);
+        let t = ed.panel_texts(&r, &g, get, (512.0, 448.0));
+        assert_eq!((t[0].text.as_str(), t[4].text.as_str(), t[4].y), ("RE_Current_CP 1", "RACE_HAS_CP_ON_RAILROAD", 363.0));
+        assert_eq!(t[4].align, PanelAlign::CentreWrap { left: 95.0, right: 417.0 });
+        let g0 = panel_globals(true, "Circuit".into(), (512.0, 448.0));
+        assert_eq!(g0.len(), 14);
+        assert!(matches!(g0.iter().find(|(k, _)| *k == "offSetX").unwrap().1, crate::flash::Value::Float(x) if x == 50.0));
+        assert_eq!(panel_globals(false, String::new(), (512.0, 448.0)).len(), 6);
     }
 
     #[test]

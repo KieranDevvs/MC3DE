@@ -1026,6 +1026,9 @@ struct EditorLive {
     prev_pad: u32,
     /// DAT_00616465: the slot last loaded or saved.
     current: usize,
+    /// e+0x0C: the panel's `pause.swf` (FUN_00320458), with its uploaded textures.
+    panel: Option<flash::Player>,
+    panel_textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
 }
 
 impl EditorLive {
@@ -1056,6 +1059,8 @@ impl EditorLive {
             frames: 0,
             prev_pad: 0,
             current: 0,
+            panel: None,
+            panel_textures: std::collections::HashMap::new(),
         })
     }
 
@@ -4282,8 +4287,14 @@ impl Game {
         // started from the editor or the arcade's type −1), else FUN_00315D00's.
         if args.race_editor {
             match EditorLive::new(&tune_root, game.city_id as usize, game.save.as_ref().map(|s| s.user_races()).unwrap_or_default(), args.user_race.clone()) {
-                Ok(e) => {
+                Ok(mut e) => {
                     log::info!("race editor: city {}, cursor at {:?}", game.city_id, e.ed.cursor_point);
+                    // FUN_00315810's e+0x0C: `pause.swf` (`system` / `lang` as every movie update sets them).
+                    e.panel = load_flash(&tune_root.parent().unwrap_or(&tune_root).join("flash").join("pause.pck")).map(|mut p| {
+                        p.set_global("system", flash::Value::Str("ps2".into()));
+                        p.set_global("lang", flash::Value::Str(args.settings.lang().into()));
+                        p
+                    });
                     game.editor = Some(Box::new(e));
                     game.use_chase = false;
                     // The race HUD is not drawn in the editor (its map and messages are the panel, not ported).
@@ -10870,6 +10881,22 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             (triangles, over) = (t, rows);
         }
     }
+    // --race-editor: the editor's panel over the shot, its movie stepped --flash-frames times at 60 Hz.
+    if !args.pause && game.editor.is_some() {
+        let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
+        let rect = ui_rect(&args.settings, w as f32, h as f32);
+        // Each frame the draw (its globals) and then the next update's step.
+        for _ in 0..args.flash_frames {
+            editor_panel_layers(&mut ui, &device, &queue, &mut game, &font, rect);
+            if let Some(p) = game.editor.as_deref_mut().and_then(|e| e.panel.as_mut()) {
+                p.set_global("ShowBar", flash::Value::Int(0));
+                p.update(1.0 / 60.0)?;
+            }
+        }
+        let (t, text) = editor_panel_layers(&mut ui, &device, &queue, &mut game, &font, rect);
+        triangles.extend(t);
+        over.extend(text);
+    }
     if args.arcade {
         let mut a = Arcade::open(args, &game)?;
         for &i in &args.arcade_steps {
@@ -12016,6 +12043,57 @@ fn world_label_layers(game: &Game, font: &font::Font, white: mc3_render::ui::UiT
     (sprites, lines)
 }
 
+/// The race editor's panel FUN_00319840 (renderer 0x511F34) in `rect`: nothing while the simulation is paused
+/// (DAT_00619958 +9, which also covers a front-end screen being up) or with select's map (e+0x16, FUN_00319140, not
+/// ported); with the map shown (e+0x15) the panel's globals and its `pause.swf` drawn without a step (FUN_00320F80(…,
+/// 0)), then its texts (`Editor::panel_texts`) in `smallspace` at e+0x4C in the colour e+0x60 (RGB bytes, alpha
+/// (255 + 1) >> 1), laid out in the 512 x 448 frame.
+fn editor_panel_layers(
+    ui: &mut mc3_render::ui::UiLayer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    game: &mut Game,
+    font: &font::Font,
+    (ox, oy, fw, fh): (f32, f32, f32, f32),
+) -> (Vec<mc3_render::ui::UiTriangles>, Vec<mc3_render::ui::Sprite>) {
+    let (mut triangles, mut sprites) = (Vec::new(), Vec::new());
+    let paused = game.hud_paused;
+    let strings = &game.strings;
+    let Some(e) = game.editor.as_deref_mut() else { return (triangles, sprites) };
+    if paused || e.ed.map_held || !e.ed.map {
+        return (triangles, sprites);
+    }
+    let frame = (hud::FRAME_W, hud::FRAME_H);
+    if let Some(p) = &mut e.panel {
+        let section = frontend::race_type_label(i32::from(e.race.race_type), e.race.laps == 1).and_then(|id| strings.lookup(id)).unwrap_or("").to_string();
+        let first = p.get_global("showMenus").int() == 0;
+        for (k, v) in userraces::panel_globals(first, section, frame) {
+            p.set_global(k, v);
+        }
+        triangles = flash_triangles(ui, device, queue, p, &mut e.panel_textures, (ox, oy, fw, fh));
+    }
+    let byte = |c: f32| ((c * 255.0) as i32 & 0xFF) as f32 / 128.0;
+    let c = userraces::PANEL_COLOR;
+    let color = [byte(c[0]), byte(c[1]), byte(c[2]), ((((c[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0];
+    let scale = userraces::PANEL_SCALE;
+    for t in e.ed.panel_texts(&e.race, &e.graph, |id| strings.get(id).to_string(), frame) {
+        match t.align {
+            userraces::PanelAlign::Left => {
+                font.layout_box(&t.text, t.x, t.y, scale, color, font::Align::Left, Some(&mut sprites));
+            }
+            userraces::PanelAlign::Right(w) => {
+                font.layout_box(&t.text, t.x, t.y, scale, color, font::Align::Right(w), Some(&mut sprites));
+            }
+            userraces::PanelAlign::CentreWrap { left, right } => font.layout_centre_wrap(&t.text, t.x, t.y, scale, color, left, right, &mut sprites),
+        }
+    }
+    let (sx, sy) = (fw / frame.0, fh / frame.1);
+    for s in &mut sprites {
+        s.dst = [s.dst[0] * sx + ox, s.dst[1] * sy + oy, s.dst[2] * sx, s.dst[3] * sy];
+    }
+    (triangles, sprites)
+}
+
 fn replay_help_sprites(game: &Game, hud: Option<&hud::Hud>, font: &font::Font, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
     let mut out = Vec::new();
     let state = game.race.as_ref().map_or(0, |(_, c)| c.state);
@@ -12982,6 +13060,15 @@ impl App {
         e.frames = e.frames.wrapping_add(1);
         e.screens.clear();
         // The HUD's message (slot 0x17) is not drawn yet: it counts as done at once (GU-157).
+        // FUN_00318360's head: the panel movie's `ShowBar` 0, then (after the song step) its update FUN_00320AE8(…,
+        // dt −1: the frame step).
+        if let Some(p) = &mut e.panel {
+            p.set_global("ShowBar", flash::Value::Int(0));
+            if let Err(err) = p.update(dt) {
+                log::warn!("race editor panel: {err:#}");
+                e.panel = None;
+            }
+        }
         let input = userraces::EditorInput { pressed, sticks, fast: false, songs_locked: false, blocked: false, message_running: false, dt };
         let out = e.ed.update(&input, &mut e.race, &e.graph, &mut e.cam, false);
         if !out.sounds.is_empty() || out.full {
@@ -18657,6 +18744,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             Some(f) => world_label_layers(&self.game, f, g.ui.white(), rect),
             None => Default::default(),
         };
+        let (panel_triangles, panel_text) = match &self.pause_font {
+            Some(f) if self.game.editor.is_some() => editor_panel_layers(&mut g.ui, &g.device, &g.queue, &mut self.game, f, rect),
+            _ => Default::default(),
+        };
         let (pause_triangles, pause_rows) = match (&mut self.pause, &mut self.pause_closing) {
             (Some(p), _) => pause_layers(&mut g.ui, &g.device, &g.queue, p, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some((p, _))) => pause_layers(&mut g.ui, &g.device, &g.queue, p, None, &self.game.strings, rect, false),
@@ -18669,6 +18760,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &label_lines);
             }
             g.ui.draw(&g.device, &g.queue, view, w, h, hud);
+            // The editor's panel (0x511F34) after the HUD's draw (0x511F00).
+            if !panel_triangles.is_empty() || !panel_text.is_empty() {
+                g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &panel_triangles);
+                g.ui.draw(&g.device, &g.queue, view, w, h, &panel_text);
+            }
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &pause_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &pause_rows);
         };

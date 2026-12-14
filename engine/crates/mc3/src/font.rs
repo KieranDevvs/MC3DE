@@ -128,6 +128,12 @@ impl Font {
     /// at `scale`; a glyph whose right end (pen + scale · w) reaches the box's right edge (+0x18, `right`) starts a new
     /// line, from just after the line's last space when it has one (that space is dropped), else at the glyph.
     pub fn wrap(&self, text: &str, scale: f32, right: f32) -> String {
+        self.wrap_from(text, scale, 0.0, right)
+    }
+
+    /// [`Self::wrap`] with the box's left edge +0x14 at `left`: the first line's pen starts at the box origin (+4, 0)
+    /// and each new line's at `left` + 0.499.
+    pub fn wrap_from(&self, text: &str, scale: f32, left: f32, right: f32) -> String {
         let chars: Vec<char> = text.chars().collect();
         let mut out: Vec<char> = Vec::with_capacity(chars.len());
         let mut px = 0.499f32;
@@ -138,7 +144,7 @@ impl Font {
             let glyph = if c == '\n' || c == ' ' || c == BACKSPACE { None } else { self.glyph(c as u32) };
             match (c, glyph) {
                 ('\n', _) => {
-                    px = 0.499;
+                    px = left + 0.499;
                     space = None;
                     out.push(c);
                 }
@@ -162,12 +168,12 @@ impl Font {
                             let back = out.len() - sp - 1;
                             out.truncate(sp);
                             out.push('\n');
-                            px = 0.499;
+                            px = left + 0.499;
                             i -= back;
                             continue;
                         }
                         out.push('\n');
-                        px = 0.499;
+                        px = left + 0.499;
                     }
                     px += (g.w + g.b + self.spacing) * scale;
                     out.push(c);
@@ -205,6 +211,20 @@ impl Font {
             }
         }
         (right, ((line_y + self.baseline + self.descent) * scale + scale) as i32 as f32)
+    }
+
+    /// FUN_002BC8A0 through a box with flags 9 (centred and wrapped): the text wrapped from `left` (+0x14) to `right`
+    /// (+0x18, [`Self::wrap_from`]); each line's width counts from its start pen (0 for the first, `left` after a
+    /// break) and it is shifted by half of `right` less that end.
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout_centre_wrap(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], left: f32, right: f32, out: &mut Vec<Sprite>) {
+        let wrapped = self.wrap_from(text, scale, left, right);
+        for (k, line) in wrapped.split('\n').enumerate() {
+            let start = if k == 0 { 0.0 } else { left };
+            let end = start + self.line_width(line, scale);
+            let shift = (((right - end) * 8.0) as i32 >> 4) as f32;
+            self.layout_with(line, x + start + shift + 0.499, y + 0.499 + k as f32 * self.line_height * scale, scale, color, None, out);
+        }
     }
 
     pub fn layout(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], out: &mut Vec<Sprite>) {
