@@ -194,14 +194,15 @@ pub enum Pass {
     /// Non-city models: alpha test 0x37 + normal blending.
     #[default]
     Default,
-    /// Pass 0x2: opaque, alpha ignored, z write (buildings, roads, ground).
+    /// Pass 0x2 (mesh slot +0x18): opaque, As written, z write (the roads and ground).
     Opaque,
-    /// Pass 0x4: additive Cs*As + Cd, no z write (lamps, glows, light shafts).
+    /// Pass 0x4 (mesh slot +0x1C): additive Cs*As + Cd, no z write; drawn into phase 4's reflection target (the
+    /// reflected objects: the lamps' and signs' mirrored glows).
     Additive,
     /// Additive Cs*As + Cd with back faces culled, z write and rgb only (`checkpoint_arrow.shadert` pass 2: `cull
     /// back`, `colorwrite rgb`, no `depthwrite` so the defaults' 1).
     AdditiveCulled,
-    /// Pass 0x8: opaque, blending off (lane lines, markings).
+    /// Pass 0x8 (mesh slots +0x14 and +0x20): opaque, blending off, frame alpha 0 (the buildings, signs, markings).
     Decal,
     /// Pass 0x40: normal blend, alpha test GREATER 0x37, failing texels write colour but not depth (foliage).
     Blend,
@@ -229,7 +230,7 @@ pub enum Pass {
     /// failing texels discarded, z write, fog), drawn after the opaque pass.
     Water,
     /// City road reflectors (`shaderlib/city/road_reflector.shadert`): blend Cs (overwrite), alpha test ALWAYS, in the
-    /// additive slot, so no z write; fog on.
+    /// decal slot (pass 0x8), so z write; `colorwrite rgba`, so As written; fog on.
     Overwrite,
     /// City class-2 template materials (hdr_object / doublesided / double_sided_hdr_object) by mesh slot: their
     /// states (normal blend, alpha test GREATER 22 of 128, failing texels discarded) over the slot's (city.md

@@ -1111,7 +1111,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         of the 702 prop libraries only the garage ones hold a `reflect` type (one instance each; none in the city
         libraries), and the pack renderer records (+0x00 mask, +0x20 index) give the sky hat 0x2 and the city's
         instance renderer 0x4E (Atlanta 0xFA9F0), so no mirrored city is drawn into the target: below the horizon it
-        holds the mirrored sky. The walls' frame alpha 0x80 is confirmed: program 0 (0x12F..0x13D) stores the
+        holds the mirrored sky. Corrected 2026-12-14 (the user's Tokyo / Atlanta race screenshots: pale ghost
+        facades and white street-level bands): the conclusion that the white lower storeys were the traced exe result
+        was wrong. The draws FUN_0024C330 / FUN_00256FB8 pick the city mesh by pass (city.md "Render passes"): phase 2
+        draws only slot +0x18 (roads, ground), the buildings (+0x14) and signs (+0x20) draw in phase 8 with alpha 0,
+        after phase 4, and phase 4's additive slot is +0x1C (the reflected objects). The exporter had +0x14 in phase 2,
+        +0x1C in 8 and +0x20 in 4, so the walls wrote 0x80 under phase 4's colour sprite and the glow, and the signs
+        were drawn into the target without the city's depth. The alpha reading below holds for what phase 2 draws.
+        The walls' frame alpha 0x80 is confirmed: program 0 (0x12F..0x13D) stores the
         colour-table entry × mem 42 in all four channels, mem 42.w is the base colour's alpha unscaled (0x80), every
         Atlanta opaque vertex has table alpha 1.0, and all 3,059 Atlanta / 3,229 Detroit city textures are PSMT8 / PSMT4
         with TCC 1, TFX modulate and a CT32 CLUT (no TEXA); the colour sprite's RGBAQ (0x80808080), the target's clear

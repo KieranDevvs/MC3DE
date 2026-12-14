@@ -1150,8 +1150,9 @@ impl Renderer {
             city_blend_fail: make_full("city-blend-fail", "vs_main", "fs_city_blend_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
             decal: make("decal", "fs_decal", None, true),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
-            // City road reflectors: overwrite (no blend), alpha ignored, no z write (the additive slot's).
-            overwrite: make_full("overwrite", "vs_main", "fs_opaque", None, false, None, wgpu::ColorWrites::COLOR),
+            // City road reflectors: in the decal slot (pass 8: ABE 0, so Cs; ALWAYS; z write), with their own
+            // `colorwrite rgba` and basecolor, so they write As (city.md "Road reflectors").
+            overwrite: make("overwrite", "fs_opaque", None, true),
             // City class-2 templates (normal blend, alpha test GREATER 22, failing texels discarded), by slot.
             template_blend_z: make("template-blend-z", "fs_template_pass", Some(normal), true),
             template_blend_noz: make_full("template-blend-noz", "vs_main", "fs_template_pass", Some(normal), false, None, wgpu::ColorWrites::COLOR),
@@ -2241,15 +2242,16 @@ impl Renderer {
             main(models_group()),
             // Flare cards (GU-125: drawn here whatever their prop type's flags).
             main(one(Pass::Card, &[&p.card_pass])),
-            // The additive slot (0x4): road reflectors overwrite, the rest add.
+            // The additive slot (0x4, mesh slot +0x1C: the reflected objects, drawn into phase 4's target).
             main(vec![
-                (Pass::Overwrite, vec![&p.overwrite]),
                 (Pass::Additive, vec![&p.additive]),
                 (Pass::AdditiveCulled, vec![&p.additive_culled]),
                 (Pass::TemplateAdditive, vec![&p.template_blend_noz]),
             ]),
+            // Pass 0x8 (mesh slots +0x14, then +0x20, per object: FUN_00256FB8 / FUN_0024C330).
             main(vec![
                 (Pass::Decal, vec![&p.decal]),
+                (Pass::Overwrite, vec![&p.overwrite]),
                 (Pass::TemplateDecal, vec![&p.template_test_z]),
                 (Pass::TemplateDecalBlend, vec![&p.template_blend_z]),
                 (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),

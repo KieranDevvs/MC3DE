@@ -277,15 +277,22 @@ The city draw loop (`FUN_0024A810`) walks render passes as a bitmask (1, 2, 4 ..
 every registered renderer (18-slot registry `DAT_00615B08`, filled with `FUN_0024A770(slot, renderer)`). The city
 registers an instance renderer (slot 3, 0x10A4 objects) and a placement renderer (slot 2, 0xE19 placements),
 both with pass mask 0x4E. Their begin method (`FUN_00256268`) writes the render-state block in scratchpad
-(`0x70000060..`), which `FUN_002AD1D8` turns into GS registers. Each instance/definition mesh slot is one pass:
+(`0x70000060..`), which `FUN_002AD1D8` turns into GS registers. The object draws (FUN_0024C330 instances,
+FUN_00256FB8 placements) pick the mesh by pass through FUN_0024C970(object +0x2C, LOD, k) = the pointer at object
++0x3C + k·4 + LOD·0x14 (falling back to the other LOD), i.e. tag +0x14 + k·4 (traced 2026-12-14 from the listing):
 
-| Slot | Content | Pass | `ALPHA_1` | `TEST_1` | Other |
-|---|---|---|---|---|---|
-| +0x14 | buildings, roads | 0x2 | 0x0A: Cs (no blend) | ALWAYS | z write |
-| +0x18 | ground surfaces | 0x2 | 0x0A | ALWAYS | z write |
-| +0x1C | lane lines, markings | 0x8 | 0x0A | ALWAYS | `ABE` off, constant alpha 0 |
-| +0x20 | lamps, glows, light shafts | 0x4 | 0x48: Cs*As + Cd (additive) | ALWAYS | no z write |
-| +0x24 | trees, foliage | 0x40 | 0x44: (Cs - Cd)*As + Cd | GREATER `DAT_00615B3C` | AFAIL = RGB only |
+| Slot | k | Content | Pass | `ALPHA_1` | `TEST_1` | Other |
+|---|---|---|---|---|---|---|
+| +0x14 | 0 | buildings, facades, markings | 0x8 (first) | 0x0A: Cs | ALWAYS | `ABE` off, constant alpha 0, z write |
+| +0x18 | 1 | roads, ground | 0x2 | 0x0A: Cs (no blend) | ALWAYS | z write, As written |
+| +0x1C | 2 | reflected objects (mirrored lamp / sign glows) | 0x4 (LOD 0 only, FUN_002A98C8) | 0x48: Cs*As + Cd (additive) | ALWAYS | no z write; into phase 4's target (glow.md "Phase 4"), base colour `m_reflectedObjectColorMod` |
+| +0x20 | 3 | signs, glows, road reflectors | 0x8 (second, FUN_002A98C8) | 0x0A: Cs | ALWAYS | `ABE` off, constant alpha 0, z write |
+| +0x24 | 4 | trees, foliage | 0x40 | 0x44: (Cs - Cd)*As + Cd | GREATER `DAT_00615B3C` | AFAIL = RGB only |
+
+Until 2026-12-14 this table (and the exporter) put +0x14 in pass 2, +0x1C in pass 8 and +0x20 in pass 4, read from
+the slots' contents rather than the draw: the buildings then wrote alpha 0x80 before phase 4, which added the whole
+mirrored sky to them and fed the frame-buffer glow (white, washed-out lower storeys), and the signs in +0x20 went into
+the reflection target, drawn without the city's depth (ghost facades over the buildings).
 
 Render-state block slots decoded so far: `0x60` cull (2/1, flipped for reflections), `0x68` PRMODE FGE (fog),
 `0x6C` blend set (index -> `ALPHA_1`, or `0x100xx` = raw value `xx`), `0x70` ATST, `0x74` AREF (0..255,
@@ -329,12 +336,13 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   `city_window_daytime` (the same reflection over windows) is used by no city pack: every window shader (0x7B2318,
   flags 0x7808010) runs template 1 `city_window`.
 - Road reflectors (`shaderlib/city/road_reflector.shadert`, named class-1 shader; 37 records across the four
-  midnight-clear cities; parts in the additive slot: Atlanta 31, Detroit 269, San Diego 41 + 5 opaque): the record's
+  midnight-clear cities; parts in mesh slots +0x14 / +0x20, i.e. pass 8: Atlanta 31, Detroit 270, San Diego 47): the record's
   +0x2C is the mask of render states the material sets, 0x339 = cull, blend, alphafunc, alpharef, basecolor and
   colorwrite (the template's list), and +0x08 → a compiled state block whose fourth word is the base colour
   (0x80FFFFFF or 0x40FFFFFF: white, alpha 1 or 0.5). The template's `ps2blend 0 0 As Cs 0` is Cs (overwrite) and
   `alphafunc always`, so these meshes replace the colour behind them instead of adding; depth write and fog are
-  the slot's. The engine draws them in Pass::Overwrite (no blend, no z write) at the start of the additive slot.
+  the slot's (pass 8: z write) and `colorwrite rgba` writes As. The engine draws them in Pass::Overwrite (no blend,
+  z write, As) in the decal step (until 2026-12-14: no z write, in the additive step).
   (The reflector studs use `shaderlib/road_reflector.shadert`, a normal blend; reflectors.md.)
 - Class-2 templates (tag 0x7A1FC8, template (flags >> 15) & 0x7F; `ModelLoader.TemplatePass`): FUN_002B3B30 applies
   the template's states over the slot's and restores exactly the template's state mask afterwards. Slot states
@@ -351,8 +359,8 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   (Tokyo: 26 blend-slot parts, 2 opaque) sets only cull none, which every slot already has (the defaults' cull 0), so it
   draws as the slot; no sky mesh has a template material in any of the four cities. The template materials draw among
   their slot's meshes in mesh order (the renderer draws a slot's passes as one group, per model in primitive order).
-  Counts per slot: the exporter's "class-2 template materials by slot" warning (Tokyo: 4,518 hdr_object parts in the
-  additive slot).
+  Counts per slot: the exporter's "class-2 template materials by slot" warning (Tokyo dawn clear since the slot
+  correction of 2026-12-14: 5,028 hdr_object parts in the decal slots +0x14 / +0x20, 1 in the additive slot +0x1C).
 - `tune/<city>_<time>_<weather>.gma` (36 + 4 `_garage`, 768 bytes): three 256-byte ramps (R, G, B; e.g. sd dusk
   clear starts 0, 0, 1, 2, 3, 5 … and ends at 255): per-variant gamma / colour lookup tables. The executable
   contains no `gma` string at all, so the PS2 game never reads them (likely for another platform's build).

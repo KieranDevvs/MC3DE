@@ -17,11 +17,16 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
 /// geometry layer occupies (+0x14..+0x24 in 0x79FF88 instances and 0x7A0090 definitions):
 /// <code>
-/// Opaque   pass 0x2   ALPHA 0x0A (Cs), alpha test ALWAYS, z write      slots +0x14 buildings/roads, +0x18 ground
-/// Decal    pass 0x8   blending off (ABE 0), alpha test ALWAYS          slot  +0x1C lane lines, markings
-/// Additive pass 0x4   ALPHA 0x48 (Cs*As + Cd), ALWAYS, no z write      slot  +0x20 lamps, glows, light shafts
+/// Opaque   pass 0x2   ALPHA 0x0A (Cs), alpha test ALWAYS, z write       slot  +0x18 roads, ground
+/// Additive pass 0x4   ALPHA 0x48 (Cs*As + Cd), ALWAYS, no z write       slot  +0x1C reflected objects (phase 4's target)
+/// Decal    pass 0x8   blending off (ABE 0), ALWAYS, base alpha 0        slots +0x14 buildings, then +0x20 signs, glows
 /// Blend    pass 0x40  ALPHA 0x44 (normal), test GREATER 0x37, AFAIL RGB slot  +0x24 trees, foliage
 /// </code>
+/// The slot of each pass is the draws' (FUN_0024C330 instances / FUN_00256FB8 placements, through FUN_0024C970(object
+/// +0x2C, lod, k) = object +0x3C + k·4 + lod·0x14, i.e. tag +0x14 + k·4): pass 2 k 1, pass 4 k 2 (always LOD 0),
+/// pass 8 k 0 then k 3, pass 0x40 k 4 (city.md "Render passes"; until 2026-12-14 the exporter mapped +0x14 to pass 2,
+/// +0x1C to 8 and +0x20 to 4, which put the walls' alpha 0x80 under phase 4 and the glow and drew the signs into the
+/// reflection target).
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
 /// SkyReflect: the skyhat's second mesh, which only the car environment map draws (FUN_00562F68, vu1.md "The
@@ -1498,7 +1503,8 @@ public sealed class ModelLoader
             {
                 uint p = BitConverter.ToUInt32(data, obj + f);
                 if (p < baseAddr || p - baseAddr + 0x80 >= (uint)data.Length || !headers.Contains(Reb(p))) continue;
-                var pass = f switch { 0x1C => CityPass.Decal, 0x20 => CityPass.Additive, 0x24 => CityPass.Blend, _ => CityPass.Opaque };
+                // FUN_0024C330 / FUN_00256FB8: +0x14 and +0x20 in pass 8, +0x18 in pass 2, +0x1C in pass 4, +0x24 in pass 0x40.
+                var pass = f switch { 0x14 => CityPass.Decal, 0x18 => CityPass.Opaque, 0x1C => CityPass.Additive, 0x20 => CityPass.Decal, _ => CityPass.Blend };
                 if (!list.Exists(x => x.Item1 == Reb(p))) list.Add((Reb(p), pass));
             }
             return list;
