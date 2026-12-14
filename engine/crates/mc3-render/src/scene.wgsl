@@ -744,12 +744,13 @@ fn fs_env_backdrop(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> 
 // so s = 2u + 0.5, t = −2v + 0.5 interpolated perspective-correct; the render texture repeats (CLAMP 0) and filters
 // bilinearly (TEX1 0x121). The colour: the rig with the cloak's lights (colours zeroed, ambient 0.5) × mem 42
 // (basecolor 0x80FFFFFF → 1), modulate2x: the texel itself.
-const CLOAK_NORMAL_SCALE: f32 = -0.045;
-
+// Per model (`Distort`): mem 51.x in material.texgen.x (the cloak's −0.045, the Shield's −0.033 · glow), mem 53 in
+// material.tint, mem 42 in material.base_color (rgb byte / 255, alpha byte / 128), flags bit 1: the third pass
+// samples the model's own texture (layer_tex) instead of `__envmap__`.
 @vertex
 fn vs_cloak(v: VertexIn) -> VertexOut {
     var out = scene_vertex(v);
-    let uv = out.clip.xy / out.clip.w + CLOAK_NORMAL_SCALE * out.clip_n.xy;
+    let uv = out.clip.xy / out.clip.w + material.texgen.x * out.clip_n.xy;
     out.reflect_uv = vec2<f32>(2.0 * uv.x + 0.5, -2.0 * uv.y + 0.5);
     out.fog = 0.0;
     return out;
@@ -757,15 +758,31 @@ fn vs_cloak(v: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_cloak(in: VertexOut) -> @location(0) vec4<f32> {
-    // The copy's alpha (the frame buffer's) is not known: taken as opaque (GU-103).
-    var c = textureSample(base_tex, tex_sampler, in.reflect_uv).rgb;
-    // The 776..779 pass (`__envmap__`, vu1.md `distort_dc`), when the view drew the map: the second set
-    // mem 53.x · clip.xy + n_c.xy (mem 53 = (0.4, 0, 0.2, 1) in the cloak) through the template's texture matrix
-    // (scales / slides 0.5), colour mem 42 × (1, 1, 1, Fresnel) with Fresnel = clamp((n_c.w + 1) · 1, 0, 0.2) × the
-    // mem 792 `.z` (1), normal blend; the 772..775 pass (`noalpha`, alpha 0) changes nothing.
-    if (camera.time.z > 0.5) {
-        let e = textureSample(env_tex, env_sampler, 0.5 * (0.4 * in.clip_xy + in.clip_n.xy) + 0.5);
-        c = mix(c, e.rgb, clamp(e.a * clamp(in.clip_n.z + 1.0, 0.0, 0.2), 0.0, 1.0));
+    // Pass 0 and the 768..771 pass: the copy at the distortion coordinates, coloured by the rig (colours zeroed,
+    // ambient 0.5) × mem 42 under modulate2x, normal blend, twice. The copy's alpha (the frame buffer's) is not known:
+    // taken as opaque (GU-103).
+    let s = textureSample(base_tex, tex_sampler, in.reflect_uv).rgb * material.base_color.rgb;
+    let a = clamp(material.base_color.a, 0.0, 1.0);
+    let a2 = 1.0 - (1.0 - a) * (1.0 - a);
+    // The 772..775 pass (`noalpha`, alpha 0) changes nothing. The 776..779 pass: the second set
+    // mem 53.x · clip.xy + n_c.xy through the template's texture matrix (scales / slides 0.5), colour
+    // mem 42 × (1, 1, 1, Fresnel), Fresnel = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) × the mem 792 `.z` (1),
+    // normal blend; `__envmap__` only when the view drew the map.
+    let m53 = material.tint;
+    let uv = 0.5 * (m53.x * in.clip_xy + in.clip_n.xy) + 0.5;
+    var e = vec4<f32>(0.0);
+    if ((material.flags & 2u) != 0u) {
+        e = textureSample(layer_tex, tex_sampler, uv);
+    } else if (camera.time.z > 0.5) {
+        e = textureSample(env_tex, env_sampler, uv);
     }
-    return vec4<f32>(c, 1.0);
+    let fresnel = clamp((in.clip_n.z + 1.0) * m53.w, m53.y, m53.z);
+    let ae = clamp(e.a * material.base_color.a * fresnel, 0.0, 1.0);
+    // The three blends as one: lerp(lerp(lerp(D, S, a), S, a), E, ae) = lerp(D, X, A).
+    let alpha = 1.0 - (1.0 - a2) * (1.0 - ae);
+    if (alpha <= 0.0) {
+        discard;
+    }
+    let c = (s * a2 * (1.0 - ae) + e.rgb * material.base_color.rgb * ae) / alpha;
+    return vec4<f32>(c, alpha);
 }

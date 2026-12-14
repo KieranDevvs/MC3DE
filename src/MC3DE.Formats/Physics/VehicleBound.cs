@@ -20,6 +20,15 @@ public static class VehicleBound
         return o < 0 ? null : BitConverter.ToSingle(data, o + 0x38);
     }
 
+    /// <summary>The bound's centroid (+0x20..+0x28) when its byte +6 is set, else null: FUN_0046BD48 places a
+    /// bound-centred draw (the Shield's bubble, abilities.md) there, else at the matrix position.</summary>
+    public static float[]? Centroid(byte[] data)
+    {
+        int o = Offset(data);
+        if (o < 0 || data[o + 6] == 0) return null;
+        return [BitConverter.ToSingle(data, o + 0x20), BitConverter.ToSingle(data, o + 0x24), BitConverter.ToSingle(data, o + 0x28)];
+    }
+
     private static int Offset(byte[] data)
     {
         if (data.Length < 0x100) return -1;

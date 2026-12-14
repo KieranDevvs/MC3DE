@@ -86,11 +86,16 @@ pub struct Health {
     pub dynamic_scale: f32,
     /// +0x46: damaged out by an explosion (FUN_002D49D8's explode result), cleared by the reset FUN_002D2A68.
     pub damaged_out: bool,
+    /// +0x34: the last response's raw impact (|impulse| less its upward part, before the scale; 0x2D43CC), zeroed by
+    /// FUN_002D4E40 (each frame before the contacts, GU-162); the Shield's glow reads it (FUN_002F3E80).
+    pub last_impact: f32,
+    /// +0x38..: that contact's point in the car's frame (0x2D4368..0x2D43C8, through the inverse of the car's matrix).
+    pub last_contact: glam::Vec3,
 }
 
 impl Health {
     pub fn new(tune: super::tune::DamageTune) -> Health {
-        Health { tune, damage: 0.0, modes: 0, static_scale: 1.0, dynamic_scale: 1.0, damaged_out: false }
+        Health { tune, damage: 0.0, modes: 0, static_scale: 1.0, dynamic_scale: 1.0, damaged_out: false, last_impact: 0.0, last_contact: glam::Vec3::ZERO }
     }
 
     /// FUN_002D2860 / FUN_002D2888: set or clear mode bits, then FUN_002D28B8.
@@ -148,6 +153,7 @@ impl Health {
         if !leaning && !blow.blast && 0.0 < lift {
             s = (s - lift).max(0.0);
         }
+        self.last_impact = s;
         s *= scale * 0.33333;
         let flipped = 500.0 < s && up.y < -0.7;
         if flipped {

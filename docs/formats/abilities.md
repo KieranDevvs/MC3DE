@@ -250,7 +250,13 @@ flag, detonate, paint and tag races.
     × 0.8, spread (0.2, 0.2, 1), and a bolt FUN_001D2CD8(f, 1, 1.6 d, d', the instance matrix, …, 5, a rand, 3)
     to a random d' (6r − 3, r, 6r − 3). The bolt (FUN_001D2CD8) is a recursive midpoint subdivision
     (FUN_001D2248 / FUN_001D2B28 / FUN_001D2590, branches by FUN_001D2B40, its own LCG DAT_00694E00), shared with the
-    shot's draw; not traced further.
+    shot's draw; not traced further. Ported 2026-12-14 (GU-162): the glow FUN_002F3E80 (`ShieldFx::tick`, as the
+    Shield's vt+0x28: one object for every car, the glow decaying by glow · 1.8 · dt), its start, and the bubble
+    (`ShieldFx::bubble`, `mc3_render::Distort` over the cloak's copy; the export `powerup_shield.glb` and the car
+    bound's centroid `Bound.Centroid`); the decompile's rig is three directions (0, 1, 0), colours 0, ambient 0.5
+    (the cloak's lit colour). The damage object's +0x34 is the response's raw impact (|impulse| less its upward part,
+    before the scale; 0x2D43CC) and +0x38.. its contact point turned into the car's frame (0x2D4368..), +0x34 zeroed
+    by FUN_002D4E40.
     Quad mode 0x10 (× 16); Stealth FUN_002F3860 / 38C0 the ghost (race.md, Last Man Out) with +0x281 flickering
     while less than 1 s is left (FUN_002F37B0, rand < time left); the flag is the cloaked draw (traced 2026-12-08; ported as `Car::cloaked` / `Renderer::set_cloak`, GU-103): the car's
     light setup FUN_002FB1B8 is skipped and FUN_002FB3B0 zeroes the three light colours with ambient 0.5, the
@@ -320,7 +326,7 @@ flag, detonate, paint and tag races.
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
     with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
     Swap Position, Pulse, the AI's use. The Disruptor's overlay quads (GU-161). Not ported: the Disruptor's sphere,
-    the Shield's deflection and draws, the shot and effect draws. `ActivateOnBump` (+4) has no
+    the Shield's deflection and rings (its glow and bubble ported, GU-162), the shot and effect draws. `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture
     the flag), +0x34 a cooldown counted down by the update FUN_002DAEC8. FUN_002DBD58 / FUN_002DBD70 set +0x31 = 1

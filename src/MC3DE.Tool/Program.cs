@@ -675,6 +675,8 @@ audio.SetAction(r =>
                     // obstacle for traffic (vt+0x14 of the player object, 0x51B8A8).
                     ["Max"] = new[] { bound.Max.X, bound.Max.Y, bound.Max.Z },
                     ["Radius"] = MC3DE.Formats.Physics.VehicleBound.Radius(mainData) ?? 0f,
+                    // The centroid (+0x20, when byte +6 is set): the Shield's bubble centre (FUN_0046BD48).
+                    ["Centroid"] = (object?)MC3DE.Formats.Physics.VehicleBound.Centroid(mainData) ?? Array.Empty<float>(),
                 };
             else if (physics is not null) Console.WriteLine($"{vp}: no collision bound");
             if (physics is not null) File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".physics.json"), System.Text.Json.JsonSerializer.Serialize(physics, json));

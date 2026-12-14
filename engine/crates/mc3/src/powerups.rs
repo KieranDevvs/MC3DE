@@ -283,7 +283,7 @@ pub fn update(dt: f32, holders: &mut [Holder], poses: &[Mat4], tunes: &[PowerupT
             holders[car].active = Some(a);
             if a.timer <= 0.0 {
                 end_active(car, &mut holders[car], tunes, out);
-            } else if a.kind == PULSE {
+            } else if a.kind == PULSE || a.kind == SHIELD {
                 out.push(Fx::Tick { car, kind: a.kind });
             }
         }
@@ -427,9 +427,145 @@ impl DisruptorOverlay {
     }
 }
 
+/// One of the Shield's eight ring records (+0xCC.., 0x18 bytes): the direction in the car's frame, the age +0xD8, the
+/// length +0xDC and the deflection byte +0xE0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShieldRing {
+    pub dir: Vec3,
+    pub age: f32,
+    pub length: f32,
+    pub deflect: bool,
+}
+
+/// The Shield's type object (FUN_002F39D8, 0x1C4 bytes; abilities.md "Shield's draw"): one per type, so every car in
+/// Shield shares its glow and rings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShieldFx {
+    pub rings: [ShieldRing; 8],
+    /// +0x18C: the next ring record.
+    pub next: usize,
+    /// +0x190: the glow.
+    pub glow: f32,
+    /// +0x194: the clock at the last hit's ring.
+    pub last_ring: f32,
+}
+
+impl Default for ShieldFx {
+    /// FUN_002F39D8: every ring (0, 0, 1), age 100, length 1, not a deflection; the glow 0.1.
+    fn default() -> Self {
+        let ring = ShieldRing { dir: Vec3::Z, age: 100.0, length: 1.0, deflect: false };
+        ShieldFx { rings: [ring; 8], next: 0, glow: 0.1, last_ring: 0.0 }
+    }
+}
+
+/// The bubble's draw parameters (FUN_002F4788): its matrix, VU1 word 0x33 (the distortion's normal scale), word
+/// 0x35 and the GS colour DAT_70000080 (rgb byte / 255, alpha byte / 128).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShieldBubble {
+    pub matrix: Mat4,
+    pub normal_scale: f32,
+    pub second: [f32; 4],
+    pub color: [f32; 4],
+}
+
+impl ShieldFx {
+    /// +0x198: word 0x33 per unit of glow.
+    pub const NORMAL_SCALE: f32 = -0.033;
+    /// +0x19C: the glow's decay rate.
+    pub const DECAY: f32 = 1.8;
+    /// +0x1A0 / +0x1A4: word 0x35's z at glow 1 / 0 (the Fresnel term's max).
+    pub const FRESNEL: [f32; 2] = [0.313, 0.113];
+    /// +0x1A8 / +0x1AC: word 0x35's x at the pulse's top / bottom.
+    pub const PULSE: [f32; 2] = [1.0, 0.0];
+    /// +0x1B0: the pulse's rate (sin(t · 3)).
+    pub const PULSE_RATE: f32 = 3.0;
+    /// +0x1B8..+0x1C0: the bubble's scales along the car's x / y / z rows, × |the bound's AABB max z|.
+    pub const SCALE: [f32; 3] = [0.8, 0.7, 1.358];
+
+    /// FUN_002F5A68 (the start): the glow to 1.
+    pub fn start(&mut self) {
+        self.glow = 1.0;
+    }
+
+    /// FUN_002F3E80 (vt+0x28, per frame for a car in Shield): `impact` the car's damage object +0x34 (the last raw
+    /// contact impact) and `contact` its +0x38.. (the contact point in the car's frame); `clock` DAT_0070E524. The
+    /// glow takes min(impact / 10000, 1); a hit above 0.1 records a ring (the next record, when it is free) at most
+    /// every 0.25 s; the glow decays by glow · 1.8 · dt above 0.1 and is kept to [0.1, 1]; each ring ages by dt.
+    /// Returns whether the hit was ≥ 0.9 (the sparks FUN_001D5410 at the contact point).
+    pub fn tick(&mut self, dt: f32, clock: f32, impact: f32, contact: Vec3) -> bool {
+        let k = (impact / 10000.0).min(1.0);
+        self.glow += k;
+        if 0.1 < k && 0.0 < impact && self.last_ring + 0.25 < clock {
+            let r = &mut self.rings[self.next];
+            if r.length < r.age {
+                let n = contact.length_squared();
+                *r = ShieldRing { dir: if 0.0 < n { contact / n.sqrt() } else { Vec3::ZERO }, age: 0.0, length: k, deflect: false };
+                self.next = (self.next + 1) % 8;
+                self.last_ring = clock;
+            }
+        }
+        if 0.1 < self.glow {
+            self.glow -= self.glow * Self::DECAY * dt;
+        }
+        self.glow = self.glow.min(1.0);
+        if self.glow <= 0.1 {
+            self.glow = 0.1;
+        }
+        for r in &mut self.rings {
+            r.age += dt;
+        }
+        0.9 <= k
+    }
+
+    /// FUN_002F4788's bubble for a car: `instance` the car instance's matrix (owner +0x18 +0x10), `place` its bound
+    /// centroid through that matrix (FUN_0046BD48), `max_z` the bound's AABB max z (FUN_0025D950 +0x1C), `clock`
+    /// DAT_0070E524. The matrix rotY(t) × L at the place, L the car's rows × |max z| · (0.8, 0.7, 1.358) (turning
+    /// about the car's y at 1 rad/s); g the glow clamped to [0, 1]; word 0x33 = −0.033 · glow; word 0x35 =
+    /// (0.5 sin 3t + 0.5, 0, 0.113 + 0.2 g, 1); the colour (0.25 + 0.35 g, 0.25 + 0.35 g, 1) with alpha
+    /// ((int)(g · 255) + 1) >> 1.
+    pub fn bubble(&self, instance: Mat4, place: Vec3, max_z: f32, clock: f32) -> ShieldBubble {
+        let s = Self::SCALE.map(|k| (max_z * k).abs());
+        let l = Mat4::from_cols(instance.x_axis * s[0], instance.y_axis * s[1], instance.z_axis * s[2], place.extend(1.0));
+        let matrix = l * Mat4::from_rotation_y(clock);
+        let g = self.glow.clamp(0.0, 1.0);
+        let pulse = Self::PULSE[1] + (Self::PULSE[0] - Self::PULSE[1]) * ((clock * Self::PULSE_RATE).sin() * 0.5 + 0.5);
+        let second = [pulse, 0.0, Self::FRESNEL[1] + (Self::FRESNEL[0] - Self::FRESNEL[1]) * g, 1.0];
+        let byte = |v: f32| ((v * 255.0) as i32 & 0xFF) as f32;
+        let rg = byte(g * 0.35 + 0.25) / 255.0;
+        let a = (((g * 255.0) as i32 & 0xFF) + 1) >> 1;
+        ShieldBubble { matrix, normal_scale: Self::NORMAL_SCALE * self.glow, second, color: [rg, rg, byte(1.0) / 255.0, a as f32 / 128.0] }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shield_glow_and_bubble() {
+        let mut f = ShieldFx::default();
+        f.start();
+        // A 5000 hit: +0.5 then the decay (1.5 − 1.5 · 1.8 / 60 = 1.455), kept to 1; a ring with length 0.5.
+        assert!(!f.tick(1.0 / 60.0, 1.0, 5000.0, Vec3::new(0.0, 0.0, 2.0)));
+        assert_eq!(f.glow, 1.0);
+        assert_eq!(f.rings[0], ShieldRing { dir: Vec3::Z, age: 1.0 / 60.0, length: 0.5, deflect: false });
+        assert_eq!((f.next, f.last_ring), (1, 1.0));
+        // Within 0.25 s no other ring; a 9000 hit asks for the sparks.
+        assert!(f.tick(1.0 / 60.0, 1.1, 9000.0, Vec3::X));
+        assert_eq!(f.next, 1);
+        // Without hits the glow falls to its floor 0.1.
+        for _ in 0..600 {
+            f.tick(1.0 / 60.0, 2.0, 0.0, Vec3::ZERO);
+        }
+        assert_eq!(f.glow, 0.1);
+        let b = f.bubble(Mat4::from_translation(Vec3::new(1.0, 0.0, 0.0)), Vec3::new(1.0, 0.665, 0.06), -2.0, 0.0);
+        assert!((b.matrix.x_axis.x - 1.6).abs() < 1e-6 && (b.matrix.y_axis.y - 1.4).abs() < 1e-6 && (b.matrix.z_axis.z - 2.716).abs() < 1e-6);
+        assert_eq!(b.matrix.w_axis, glam::Vec4::new(1.0, 0.665, 0.06, 1.0));
+        assert!((b.normal_scale + 0.0033).abs() < 1e-6);
+        // g 0.1: word 0x35 (0.5, 0, 0.133, 1); colour bytes 72, 72, 255, alpha (25 + 1) >> 1 = 13.
+        assert!((b.second[0] - 0.5).abs() < 1e-6 && (b.second[2] - 0.133).abs() < 1e-6);
+        assert_eq!(b.color, [72.0 / 255.0, 72.0 / 255.0, 1.0, 13.0 / 128.0]);
+    }
 
     fn tunes() -> Vec<PowerupTune> {
         let t = Tune::parse(
@@ -453,7 +589,9 @@ mod tests {
         out.clear();
         let mut hs = [h];
         update(4.9, &mut hs, &[at(0.0)], &t, &mut out);
-        assert!(out.is_empty());
+        // The Shield's per-frame slot (FUN_002F3E80).
+        assert_eq!(out, vec![Fx::Tick { car: 0, kind: SHIELD }]);
+        out.clear();
         update(0.2, &mut hs, &[at(0.0)], &t, &mut out);
         assert_eq!(out[0], Fx::End { car: 0, kind: SHIELD });
         assert!(hs[0].active.is_none());

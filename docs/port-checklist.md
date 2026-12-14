@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 336 / 415 items checked (81%)**
+**Progress: 336 / 416 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-162 The Shield's bubble (G-10, `powerups::ShieldFx`, `mc3_render::Distort`; opened 2026-12-14; abilities.md
+      "Shield's draw"). Interim: the damage object's +0x34 is taken as zeroed by FUN_002D4E40 before each frame's
+      contacts (its caller not traced) and +0x38 as the pair's first contact point (the response's argument a2 not
+      traced); only local players' contacts fill them (AI cars' glow only decays); the view copy is the cloak's (after
+      the cars' body step, not at the draw's own point) and its alpha is opaque (GU-103); the two copy passes are
+      blended as one (alpha 1 − (1 − a)²) with the third pass on top; no fog. Not ported: the hit sparks at an impact
+      ≥ 0.9 (FUN_001D5410 at 0x2F4060), the rings (FUN_002F50B8) and the deflection FUN_002F3B38, the Disruptor's
+      sphere. Live check pending (PCSX2): the bubble's size, place, colour and pulse on a Shield.
 - [ ] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14; abilities.md "The
       Disruptor's overlay"). Interim: the z write under FUN_001C70E0 is the state the player draw left (not traced),
       taken as off (`DynKind::AdditiveAlways`); the view's angle +0x19C is taken from the projection's vertical
@@ -5353,7 +5361,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       record's `NonCompetitorAI` (+9) parsed for the vehicle list, unreachable from pickups; Pulse's blast traced,
       abilities.md: the growing sphere bound and its force law); Pulse ported 2026-12-14 (abilities.md, `powerups::PULSE`, `powerup_effect` / `powerup_tick`, GU-160); open (the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
       transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
-      the Disruptor's screen overlay (traced and its three quads ported 2026-12-14, `powerups::DisruptorOverlay`, GU-161; its sphere waits on the Shield's bubble draw) and the draws (the Shield's bubble (traced 2026-12-14, abilities.md "Shield's draw") FUN_002F4788 with its deflection rings
+      the Disruptor's screen overlay (traced and its three quads ported 2026-12-14, `powerups::DisruptorOverlay`, GU-161; its sphere waits on the Shield's bubble draw) and the draws (the Shield's bubble (traced 2026-12-14, abilities.md "Shield's draw"; its glow and bubble ported 2026-12-14, `powerups::ShieldFx`, `mc3_render::Distort`, GU-162) FUN_002F4788 with its deflection rings
       FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the vehicle model object's `distort.shadert` (+0x386C, VU1 `distort_dc`, its texgen traced in vu1.md) and the rider's `rider_stealth.shadert` (+0x3870); its passes and mem 51 (−0.045, DAT_00616320) traced; the pass registers change only the texture (class 0x3D FUN_003C3A60): the screen copy `__metalflake__` (DAT_00616220, 256 × 256), the pack's inline texture, `__envmap__`; the copy is a render into that texture (vt+0x70 / +0x74) and the cloak's mem 53 is (0.4, 0, 0.2, 1); texture 1 is the pack's `noalpha` (alpha 0: its pass changes nothing); ported (`Renderer::set_cloak`, the flicker in `powerup_step`, Last Man Out's ghost cloaked too; GU-103 for its interim parts); the shot and effect draws; from R-18 2026-12-13: their sparks (FUN_001D5410, `Sparks::scatter` ported): the Shield glow's spray at a ≥ 0.9 impact (0x2F4060), the deflection rings' (0x2F5724) and the shot draw FUN_002F1868 → FUN_002F1360's at the target (0x2F17EC), particles.md "Sparks"); the
       held powerup's restart on the finishing grid (from GU-98) is a no-op, closed 2026-12-08: that reset
       (FUN_0051B790) never reaches the holder reset FUN_002DADE8 (its only callers are the owner update's wreck

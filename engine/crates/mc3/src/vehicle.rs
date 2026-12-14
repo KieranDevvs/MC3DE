@@ -1411,6 +1411,17 @@ impl Car {
         self.sim.as_ref().and_then(|s| s.tune.bound.as_ref()).map_or(0.0, |b| b.max[1])
     }
 
+    /// The bound's centroid (+0x20, its byte +6 set) in model space, else None: FUN_0046BD48's place.
+    pub fn bound_centroid(&self) -> Option<Vec3> {
+        let b = self.sim.as_ref()?.tune.bound.as_ref()?;
+        (b.centroid.len() == 3).then(|| Vec3::new(b.centroid[0], b.centroid[1], b.centroid[2]))
+    }
+
+    /// The bound's AABB max z (FUN_0025D950 +0x1C), 0 without an exported bound.
+    pub fn bound_max_z(&self) -> f32 {
+        self.sim.as_ref().and_then(|s| s.tune.bound.as_ref()).map_or(0.0, |b| b.max[2])
+    }
+
     pub fn bound_extents(&self) -> Option<(f32, f32, f32)> {
         let b = self.sim.as_ref()?.tune.bound.as_ref()?;
         (b.radius > 0.0).then_some((b.max[0], b.max[2], b.radius))
@@ -2147,6 +2158,8 @@ impl Car {
         let two_wheeler = self.wheels.len() == 2;
         let mut wiped = None;
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
+        // FUN_002D4E40 zeroes +0x34 (taken as before this frame's contacts, GU-162).
+        health.last_impact = 0.0;
         let bodies = &world.physics.bodies;
         let Some(body) = bodies.get(self.chassis) else { return };
         let pose = *body.position();
@@ -2231,6 +2244,8 @@ impl Car {
                 let before = health.fraction();
                 let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
                 let blow = crate::carsim::damage::Blow { blast: false, two_wheeler, player, racer: other_handle.is_some_and(|h| racers.contains(&h)) };
+                // +0x38: the contact point in the car's frame (the pair's first point, GU-162).
+                health.last_contact = points[0];
                 let r = health.respond(j, up, scale, lean != 0, blow);
                 let (impact, flipped, end_lean, wreck) = (r.impact, r.flipped, r.end_lean, r.wreck);
                 // The wipeout branch: car +8 → +4 = the car tune's +0xD0 (WD0).

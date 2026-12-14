@@ -313,6 +313,8 @@ pub struct BoundTune {
     /// The AABB max (+0x14) and the bounding radius (+0x38).
     pub max: [f32; 3],
     pub radius: f32,
+    /// The centroid (+0x20) when the bound's byte +6 is set, else empty (FUN_0046BD48).
+    pub centroid: Vec<f32>,
 }
 
 impl CarPhysics {

@@ -1858,6 +1858,10 @@ struct Game {
     /// Flag 8's ring (FUN_001C04C8: `$/fx/fx_shockwave_roar_2`), the shader's two passes (U slid by +0.15 and −0.15 a
     /// second), one instance per pool object.
     shockwave_models: Vec<(Scene, Option<ModelId>)>,
+    /// The Shield's type object (FUN_002F39D8: one glow and ring set for every car) and its bubble model
+    /// `fx/powerup_shield` (DAT_00622FDC), one renderer model per racer car.
+    shield: powerups::ShieldFx,
+    shield_models: Option<(Scene, Vec<ModelId>)>,
     /// Pulse's blast per racer (holder +0x20: the blast pool's slot) and its explosion object (the Pulse type's +0xE4,
     /// one for every car).
     pulse_blasts: Vec<Option<usize>>,
@@ -2685,6 +2689,8 @@ impl Game {
             disruptor_texture: None,
             disruptor_layer: None,
             shockwave_models: Vec::new(),
+            shield: powerups::ShieldFx::default(),
+            shield_models: None,
             pulse_blasts: Vec::new(),
             pulse_explosion: None,
             roar_smoke: None,
@@ -3404,6 +3410,11 @@ impl Game {
                 }
                 Err(e) => log::warn!("fx_shockwave_roar_2: {e:#}"),
             }
+        }
+        // The Shield's bubble (FUN_002F4788): `fx/powerup_shield` through `distort.shadert`.
+        match Scene::load(game.scene_dir.join("powerup_shield.glb")) {
+            Ok(scene) => game.shield_models = Some((scene, Vec::new())),
+            Err(e) => log::warn!("powerup_shield: {e:#}"),
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.finish_arrow = race.as_ref().and_then(|r| r.checkpoint_arrow.last().copied()).unwrap_or(0.0);
@@ -4484,6 +4495,12 @@ impl Game {
         for (scene, id) in &mut self.shockwave_models {
             *id = Some(renderer.add_model(device, queue, scene));
         }
+        if let Some((scene, ids)) = &mut self.shield_models {
+            *ids = (0..=self.opponents.len()).map(|_| renderer.add_model(device, queue, scene)).collect();
+            for &id in ids.iter() {
+                renderer.set_visible(id, false);
+            }
+        }
         // One `hud_powerup` slot per pickup record.
         if let (Some((scene, id)), Some(pk)) = (&mut self.pickup_model, &self.pickups) {
             let per = scene.instances.len();
@@ -4896,6 +4913,13 @@ impl Game {
     /// raised by +0xE0 (FUN_002BFC98: an identity matrix there), and the shared explosion object (+0xE4) given the
     /// car's matrix (whatever occupies either slot now, as the game's stale pointers do).
     fn powerup_tick(&mut self, i: usize, kind: u32) {
+        // The Shield's FUN_002F3E80 with the car's damage object +0x34 / +0x38 (only local players' contacts fill
+        // them, `Car::collide`). Its sparks at a hit ≥ 0.9 (FUN_001D5410 at the contact point) are not ported (GU-162).
+        if kind == powerups::SHIELD {
+            let (impact, contact) = self.racer_car_ref(i).and_then(|c| c.health.as_ref()).map_or((0.0, Vec3::ZERO), |h| (h.last_impact, h.last_contact));
+            self.shield.tick(self.frame_dt, self.clock, impact, contact);
+            return;
+        }
         if kind != powerups::PULSE {
             return;
         }
@@ -4945,6 +4969,10 @@ impl Game {
                 }
             }
             6 | 7 => {
+                // FUN_002F5A68: the Shield's glow to 1.
+                if kind == powerups::SHIELD && on {
+                    self.shield.start();
+                }
                 if let Some(h) = car.health.as_mut() {
                     h.set_mode(if kind == 6 { 2 } else { 0x10 }, on);
                 }
@@ -10560,6 +10588,22 @@ impl Game {
         for o in &self.opponents {
             if let Some(model) = o.model {
                 renderer.set_cloak(model, o.car.cloaked);
+            }
+        }
+        // The Shield's bubble (FUN_002F4788) on each racer car in Shield: rotY(t) × the car's rows scaled by |the
+        // bound's AABB max z| · (0.8, 0.7, 1.358) at the bound's centroid, through `distort.shadert` with
+        // `fx_shield_tex` in the third pass, no depth write.
+        if let (Some((scene, ids)), Some(world)) = (&self.shield_models, &self.world) {
+            for (i, &id) in ids.iter().enumerate() {
+                let car = self.racer_car_ref(i).filter(|_| self.holders.get(i).is_some_and(|h| h.active_kind() == powerups::SHIELD));
+                renderer.set_visible(id, car.is_some());
+                let Some(car) = car else { continue };
+                let pose = car.pose(world);
+                let place = car.bound_centroid().map_or(pose.w_axis.truncate(), |c| pose.transform_point3(c));
+                let b = self.shield.bubble(pose, place, car.bound_max_z(), self.clock);
+                let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| b.matrix * i.transform).collect();
+                renderer.set_instances(queue, id, &m);
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: b.normal_scale, second: b.second, color: b.color, own_texture: true, depth_write: false }));
             }
         }
         if let Some(world) = &self.world {

@@ -147,6 +147,26 @@ struct MaterialParams {
     texgen: [f32; 4],
 }
 
+/// `distort.shadert`'s draw (VU1 `distort_dc`, vu1.md): Stealth's cloak and the Shield's bubble.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Distort {
+    /// VU1 mem 51.x (word 0x33): the screen position's push along the normal.
+    pub normal_scale: f32,
+    /// VU1 mem 53 (word 0x35): the third pass's clip-space scale, then the Fresnel term's min, max and scale.
+    pub second: [f32; 4],
+    /// Mem 42, the GS base colour DAT_70000080: rgb byte / 255 (0xFF leaves the texel as it is), alpha byte / 128.
+    pub color: [f32; 4],
+    /// The third pass samples the model's own texture (the Shield's `fx_shield_tex`) instead of `__envmap__`.
+    pub own_texture: bool,
+    /// ZMSK 0 (the cloak) or 1 (the Shield).
+    pub depth_write: bool,
+}
+
+impl Distort {
+    /// The cloak (FUN_002FD818): mem 51 = (−0.045, DAT_00616320), mem 53 = (0.4, 0, 0.2, 1), base colour 0x80FFFFFF.
+    pub const CLOAK: Distort = Distort { normal_scale: -0.045, second: [0.4, 0.0, 0.2, 1.0], color: [1.0; 4], own_texture: false, depth_write: true };
+}
+
 /// City GS alpha test reference: AREF 0x37 of 0x80 (TEST_1 set by the city draw, FUN_0024ABC0).
 pub const CITY_ALPHA_REF: f32 = 55.0 / 128.0;
 
@@ -282,8 +302,9 @@ struct GpuModel {
     dent: Option<u8>,
     /// Drawn in the overlay pass with `Frame::overlay_view_proj`, not with the scene.
     overlay: bool,
-    /// Stealth's cloak (car +0x281): every batch is drawn through `Pipelines::cloak` over a copy of the view.
-    cloak: bool,
+    /// `distort.shadert` (Stealth's cloak, car +0x281; the Shield's bubble): every batch is drawn through
+    /// `Pipelines::cloak` over a copy of the view with these parameters.
+    cloak: Option<Distort>,
     /// Drawn in the game's pass 0x20 at this renderer slot (the traffic 5, the trains 6), after the city's additive
     /// and decal slots, instead of with the other non-city models.
     pass_0x20: Option<u8>,
@@ -373,6 +394,8 @@ struct Pipelines {
     /// Stealth's cloaked car body (`distort.shadert`): the view copy at the distortion coordinates, normal blend,
     /// z test LEQUAL (`depthfunc closerequal`), depth write.
     cloak: wgpu::RenderPipeline,
+    /// The same without depth write (ZMSK 1: the Shield's bubble).
+    cloak_no_z: wgpu::RenderPipeline,
     dynamic_fail: wgpu::RenderPipeline,
     /// Dynamic sprites without alpha test and depth write (particle fog), normal / additive blend.
     sprite_blend: wgpu::RenderPipeline,
@@ -981,8 +1004,6 @@ struct CloakTargets {
     /// `fs_grab`'s group: the source and the view rectangle.
     grab_group: wgpu::BindGroup,
     rect: wgpu::Buffer,
-    /// The cloaked batches' group 1: the render texture as the base texture, repeating and bilinear.
-    draw_group: wgpu::BindGroup,
 }
 
 #[repr(C)]
@@ -1198,6 +1219,7 @@ impl Renderer {
             dynamic: make_with("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true),
             unfogged: make_with("unfogged", "vs_unfogged", "fs_translucent", Some(normal), true),
             cloak: make_with("cloak", "vs_cloak", "fs_cloak", Some(normal), true),
+            cloak_no_z: make_with("cloak-no-z", "vs_cloak", "fs_cloak", Some(normal), false),
             dynamic_fail: make_with("dynamic-fail", "vs_unfogged", "fs_alpha_fail", Some(normal), false),
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
@@ -1830,7 +1852,7 @@ impl Renderer {
             visible: true,
             dent: None,
             overlay: false,
-            cloak: false,
+            cloak: None,
             pass_0x20: None,
             car,
             masks: Vec::new(),
@@ -1984,7 +2006,12 @@ impl Renderer {
     /// Draws `model` cloaked (Stealth, car +0x281): after the non-city models, the view is copied into a 256 × 256
     /// render texture and the model's batches sample it through `distort.shadert`'s coordinates.
     pub fn set_cloak(&mut self, model: ModelId, on: bool) {
-        self.models[model.0].cloak = on;
+        self.models[model.0].cloak = on.then_some(Distort::CLOAK);
+    }
+
+    /// Draws `model` through `distort.shadert` with `d` (the Shield's bubble), as the cloak; None draws it normally.
+    pub fn set_distort(&mut self, model: ModelId, d: Option<Distort>) {
+        self.models[model.0].cloak = d;
     }
 
     /// Renders all visible models into `color` (format = `color_format`) with the given depth view.
@@ -2069,23 +2096,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 3, resource: rect.as_entire_binding() },
             ],
         });
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("cloak-material"),
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let draw_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cloak"),
-            layout: &self.material_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&texture) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.white) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-            ],
-        });
-        let cloak = CloakTargets { texture, resolve, grab_group, rect, draw_group };
+        let cloak = CloakTargets { texture, resolve, grab_group, rect };
         let glow = self.glow.targets(device, &scene.as_ref().expect("the scene target").0, &self.reflect.view, (width, height));
         let sun = self.sun.targets(device, &scene.as_ref().expect("the scene target").0, (width, height));
         let depth = create_depth(device, width, height, self.samples);
@@ -2342,7 +2353,7 @@ impl Renderer {
         let post_steps: Vec<(Draws, Vec<(Pass, Vec<&wgpu::RenderPipeline>)>)> = vec![main(one(Pass::Unfogged, &[&p.unfogged]))];
         // Stealth's cloak: a cloaked car copies the view so far in its pass-0x100 draw (FUN_002FD818's FUN_0052AFB0
         // sprite into `__metalflake__`), so the scene pass ends after the cars' body step and resumes after the copy.
-        let cloaked = self.models.iter().any(|m| m.visible && !m.overlay && m.cloak);
+        let cloaked = self.models.iter().any(|m| m.visible && !m.overlay && m.cloak.is_some());
         let split = if cloaked { steps.iter().position(|s| s.0 == Draws::CarBody).map_or(steps.len(), |i| i + 1) } else { steps.len() };
         // Phase 4 starts with FUN_00562318 binding the target and ends with FUN_00561F18's sprites over the frame,
         // drawn where the additive slot's step was.
@@ -2360,7 +2371,7 @@ impl Renderer {
                 let mut models: Vec<&GpuModel> = self
                     .models
                     .iter()
-                    .filter(|m| m.visible && !m.overlay && !m.cloak)
+                    .filter(|m| m.visible && !m.overlay && m.cloak.is_none())
                     .filter(|m| match draws {
                         Draws::Main => m.pass_0x20.is_none() && !m.car,
                         Draws::Pass0x20 => m.pass_0x20.is_some(),
@@ -2687,9 +2698,36 @@ impl Renderer {
                 pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
             }
             pass.set_bind_group(0, &self.camera_group, &[]);
-            pass.set_pipeline(&p.cloak);
-            pass.set_bind_group(1, &targets.cloak.draw_group, &[]);
-            for model in self.models.iter().filter(|m| m.visible && !m.overlay && m.cloak) {
+            for model in self.models.iter().filter(|m| m.visible && !m.overlay) {
+                let Some(d) = model.cloak else { continue };
+                // Per model: mem 42 (base colour), mem 53 (tint), mem 51.x (texgen.x) and the third pass's texture
+                // (the model's own, flags bit 1, else `__envmap__`).
+                let own = d.own_texture.then(|| model.textures.first()).flatten().map(|t| t.create_view(&Default::default()));
+                let params = MaterialParams {
+                    base_color: d.color,
+                    tint: d.second,
+                    scale: [1.0; 2],
+                    kind: 0,
+                    flags: 1 | (u32::from(own.is_some()) << 1),
+                    alpha_ref: 0.0,
+                    _pad0: 0.0,
+                    uv_scroll: [0.0; 2],
+                    _pad: [0.0; 4],
+                    texgen: [d.normal_scale, 0.0, 0.0, 0.0],
+                };
+                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("distort-material"), contents: bytemuck::bytes_of(&params), usage: wgpu::BufferUsages::UNIFORM });
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("distort"),
+                    layout: &self.material_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&targets.cloak.texture) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(own.as_ref().unwrap_or(&self.white)) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    ],
+                });
+                pass.set_pipeline(if d.depth_write { &p.cloak } else { &p.cloak_no_z });
+                pass.set_bind_group(1, &group, &[]);
                 pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
                 for batch in model.batches.iter().filter(|b| box_in_frustum(&planes, b.bounds.get())) {
                     drawn += 1;
