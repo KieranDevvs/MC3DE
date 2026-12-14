@@ -60,6 +60,12 @@ impl UserRace {
         UserRace { name, city, time: 1, weather: 0, race_type: 7, traffic: 2, peds: 3, checkpoints: Vec::new(), laps: 1 }
     }
 
+    /// FUN_00315B48 (the race start's reset unless DAT_00616467): one lap, pedestrians 3, type 7, no checkpoints,
+    /// weather 0, time 1, traffic 1; the name and city stay.
+    pub fn reset(&mut self) {
+        *self = UserRace { traffic: 1, ..UserRace::blank(std::mem::take(&mut self.name), self.city) };
+    }
+
     pub fn to_bytes(&self) -> [u8; RECORD] {
         let mut b = [0u8; RECORD];
         let n = self.name.as_bytes();
@@ -260,6 +266,12 @@ pub struct Editor {
     pub map_held: bool,
     /// DAT_00616464: the camera turns toward the view's angle (set by triangle, cleared at 0.99).
     pub blend: bool,
+    /// e+0x19: MenuGenRandom's checkpoint count choice (0 random 8..30, 1 2..10, 2 10..20, 3 20..30).
+    pub random_size: u8,
+    /// e+0x17: `Random Spacing: Big` (the generator's 4..8 road hops, not 2..4).
+    pub big_spacing: bool,
+    /// e+0x18: `StartPoint: Random` (else the first checkpoint is the cursor's).
+    pub random_start: bool,
 }
 
 /// One frame's input to [`Editor::update`].
@@ -423,7 +435,60 @@ impl Editor {
             map: false,
             map_held: false,
             blend: false,
+            random_size: 0,
+            big_spacing: false,
+            random_start: false,
         }
+    }
+
+    /// FUN_00317178 (the editor's `RE_CLEAR_RACE`, MenuConfirm 0x10): no checkpoints and no selection. (The game
+    /// also rewrites the old entries as edge 10000, position 0x80, a 25, c 150 past the count.)
+    pub fn clear(&mut self, race: &mut UserRace) {
+        race.checkpoints.clear();
+        self.selected = None;
+    }
+
+    /// FUN_00316DA0 (`Create The Race`, MenuConfirm 0x11): the shared seed DAT_006D5558 set to the frame counter
+    /// DAT_00618E3C (`frame`), the checkpoints cleared, a count by e+0x19 (1: rand % 9 + 2, 2: % 11 + 10, 3: % 11 +
+    /// 20, else % 23 + 8); type 7 takes FUN_003167B0's walk (`RoadGraph::random_race`, from the cursor's checkpoint
+    /// unless e+0x18, the long hops with e+0x17), any other type random edges (rand % edge count) at random
+    /// positions (rand % 256), the first the cursor's unless e+0x18; every entry a 25, c 150; no selection. Then
+    /// player 0's HUD shows its elements and message slot 0x17 `Race Created` (string 0x64C38A), with e+0x16 = 0,
+    /// e+0x14 = e+0x15 = 1 (only when that HUD has its message object, +0x70 → +0x50).
+    pub fn random(&mut self, race: &mut UserRace, graph: &RoadGraph, frame: u32) {
+        // The shared seed's steps, kept here and stored back at the end (the game's `rand()` on DAT_006D5558).
+        let seed = std::cell::Cell::new(frame);
+        let next = || {
+            seed.set(seed.get().wrapping_mul(0x343FD).wrapping_add(0x269EC3));
+            (seed.get() >> 16) & 0x7FFF
+        };
+        self.clear(race);
+        let count = match self.random_size {
+            1 => next() % 9 + 2,
+            2 => next() % 11 + 10,
+            3 => next() % 11 + 20,
+            _ => next() % 23 + 8,
+        } as usize;
+        let start = (!self.random_start).then_some((self.cursor.edge, self.cursor.pos));
+        let entry = |edge: u16, pos: u8| Checkpoint { edge, pos, width: 25, height: 150 };
+        race.checkpoints = if race.race_type == 7 {
+            graph.random_race(count, start, self.big_spacing, false, &mut || next()).into_iter().map(|c| entry(c.edge, c.position)).collect()
+        } else {
+            (0..count)
+                .map(|i| match start.filter(|_| i == 0) {
+                    Some((e, p)) => entry(e, p),
+                    None => {
+                        let e = (next() % graph.edges.len().max(1) as u32) as u16;
+                        entry(e, (next() % 256) as u8)
+                    }
+                })
+                .collect()
+        };
+        crate::sound::set_shared_seed(seed.get());
+        self.selected = None;
+        self.map_held = false;
+        self.message = true;
+        self.map = true;
     }
 
     /// FUN_0031ACE0 → FUN_00315810, the editor object's constructor (0xC0 bytes at DAT_00616468): the cursor's a 25,
@@ -896,6 +961,291 @@ impl UserRaces {
     }
 }
 
+/// The editor's menu screens (race.md "The editor's menus"), by the front end's screen numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorScreen {
+    /// 0x0F, MenuRaceEditor (`EditorPause`).
+    Pause,
+    /// 0x10, MenuGenRandom (`RandomRace`).
+    Random,
+    /// 0x16 (load) / 0x17 (save), MenuReSaveSlot (`LoadScreen` / `SaveScreen`; the front end's +0xE8).
+    Slot { save: bool },
+    /// 0x18, MenuRecentSlot (`RecentRaces`).
+    Recent,
+    /// 0x1D, MenuEditorRaceOptions (`OptionsScreen`).
+    Options,
+    /// 0x3F, MenuRECityChange (`LoadRace`).
+    LoadRace,
+}
+
+impl EditorScreen {
+    /// The heading FUN_00346FD8 shows (the activation and update).
+    pub fn heading(self) -> &'static str {
+        match self {
+            EditorScreen::Pause => "EditorPause",
+            EditorScreen::Random => "RandomRace",
+            EditorScreen::Slot { save: true } => "SaveScreen",
+            EditorScreen::Slot { save: false } => "LoadScreen",
+            EditorScreen::Recent => "RecentRaces",
+            EditorScreen::Options => "OptionsScreen",
+            EditorScreen::LoadRace => "LoadRace",
+        }
+    }
+}
+
+/// What an editor menu item does (its action record).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorAction {
+    /// FUN_0033B2A8, the pause toggle (`ContinueEditing`).
+    Continue,
+    /// FUN_00339D58(n): another editor screen.
+    Open(EditorScreen),
+    /// FUN_00339D58(0x0B), the vehicle select (`RE_TEST_RACE`), whose `CM_RestartNewCar` races (FUN_00359FE0).
+    TestRace,
+    /// FUN_0033B480(n): MenuConfirm with question n ([`confirm_question`]).
+    Confirm(u8),
+    /// FUN_0033A270(fe, 0): back.
+    Back,
+    /// A title row without an action.
+    None,
+    /// Value items (left / right call them with −1 / 1): MenuRECityChange's city (FUN_0035C158) and slot
+    /// (FUN_0035C1F8), MenuRecentSlot's slot (FUN_0035BD20), MenuReSaveSlot's slot (FUN_0035C7C0), the race options
+    /// (FUN_0034F578 type, FUN_0034F478 laps, FUN_0034F668 time, FUN_0034F6C8 weather, FUN_0034F608 traffic) and
+    /// MenuGenRandom's count (FUN_00350E28), spacing (FUN_00350E88) and start (FUN_00350ED0).
+    City,
+    Page,
+    RecentSlot,
+    SaveSlot,
+    Type,
+    Laps,
+    Time,
+    Weather,
+    Traffic,
+    RandomSize,
+    Spacing,
+    StartPoint,
+}
+
+/// One row of an editor screen's list (`PauseMenuList`, FUN_005882C8's kind: 0 plain, 1 not selectable, 2 a value
+/// item): the label (a string id unless `literal`; with `arg` the string's text formatted with it, FUN_00435D68).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorItem {
+    pub label: String,
+    /// The label is text (a record name), not a string id.
+    pub literal: bool,
+    pub arg: Option<String>,
+    pub value: bool,
+    pub disabled: bool,
+    pub action: EditorAction,
+}
+
+/// The state the editor's screens read and step: the working copy, the editor's random choices, the screens' own
+/// city / slot (MenuRECityChange +0x120 / +0x124) and the front end's slots +0xF4 (save / load) and +0xF5 (recent).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorMenuState {
+    pub load_city: usize,
+    pub load_slot: usize,
+    pub slot: usize,
+    pub recent: usize,
+}
+
+/// What the screens need from the game: a save is loaded (DAT_006144F0 +0x293E0), the working copy can be raced
+/// (FUN_0031AB48), the session's city (DAT_00619B10 +0), each city's lock (FUN_004D42A8) and whether it has races
+/// (city record +0x14 > 0), and the app state is a race (neither 6 nor 7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditorMenuContext {
+    pub saved: bool,
+    pub raceable: bool,
+    pub city: usize,
+    pub unlocked: [bool; 4],
+    pub has_races: [bool; 4],
+    pub in_race: bool,
+}
+
+/// The laps MenuEditorRaceOptions steps through (the table at 0x654A54).
+pub const LAP_STEPS: [u8; 12] = [1, 2, 3, 4, 5, 10, 15, 20, 30, 50, 75, 99];
+
+/// FUN_0033B580's question for MenuConfirm `n` (the editor's 9..0x11; `from_race_running`: a race below state 6 and
+/// not the front end, for 9's warning).
+pub fn confirm_question(n: u8, from_race_running: bool) -> Option<&'static str> {
+    Some(match n {
+        9 if from_race_running => "PM_AreYouSureExitToEditor_Warn",
+        9 => "PM_AreYouSureExitToEditor",
+        10 => "PM_ExitNoSave",
+        0x0D => "PM_AreYouSureLoadRace",
+        0x0E => "PM_AreYouSureLoadRecent",
+        0x0F => "PM_AreYouSureSaveRace",
+        0x10 => "PM_AreYouSureClearChecks",
+        0x11 => "PM_AreYouSureCreateRandom",
+        _ => return None,
+    })
+}
+
+/// FUN_0034F3E0: the editor's race type label.
+pub fn type_label(t: u8) -> Option<&'static str> {
+    Some(match t {
+        0 => "HS_short_Cruise",
+        4 => "HM_Unordered",
+        7 => "HM_Ordered",
+        10 | 0x0F => "CM_Battle_Mode_Capture_The_Flag",
+        0x0D => "CM_Battle_Mode_Tag",
+        0x10 => "HM_Lose_the_Cops",
+        0x11 => "HM_Destroy",
+        0x12 => "CM_Battle_Mode_Frenzy",
+        0x14 => "CM_Battle_Mode_Paint",
+        _ => return None,
+    })
+}
+
+/// One editor screen's items (the screens' vt+0xE4).
+pub fn editor_items(screen: EditorScreen, race: &UserRace, ed: &Editor, m: &EditorMenuState, c: &EditorMenuContext, races: &UserRaces) -> Vec<EditorItem> {
+    let mut v = Vec::new();
+    let mut push = |label: &str, literal: bool, value: bool, disabled: bool, action: EditorAction| {
+        v.push(EditorItem { label: label.to_owned(), literal, arg: None, value, disabled, action })
+    };
+    let name = |i: usize| races.0.get(i).map_or(String::new(), |r| r.name.clone());
+    match screen {
+        // FUN_0035A140.
+        EditorScreen::Pause => {
+            push("ContinueEditing", false, false, false, EditorAction::Continue);
+            push("LoadRace", false, false, false, EditorAction::Open(EditorScreen::LoadRace));
+            push("RE_LOADRECENTSLOT", false, false, false, EditorAction::Open(EditorScreen::Recent));
+            push(if c.saved { "RE_SAVE_RACE" } else { "RE_STORE_RACE_TO_SLOT" }, false, false, false, EditorAction::Open(EditorScreen::Slot { save: true }));
+            push("RE_RACE_OPTIONS", false, false, false, EditorAction::Open(EditorScreen::Options));
+            push("RE_CLEAR_RACE", false, false, false, EditorAction::Confirm(0x10));
+            if race.race_type != 0x14 {
+                push("RE_GEN_RANDOM", false, false, false, EditorAction::Open(EditorScreen::Random));
+            }
+            push("RE_TEST_RACE", false, false, !c.raceable || race.race_type == 0x14, EditorAction::TestRace);
+            push("GE_EXIT_TO_MC3FE", false, false, false, EditorAction::Confirm(10));
+        }
+        // FUN_00350F18.
+        EditorScreen::Random => {
+            push("Create The Race", false, false, false, EditorAction::Confirm(0x11));
+            let size = match ed.random_size {
+                0 => "NumCheckpoints:Random",
+                1 => "NumCheckpoints: 2-10",
+                2 => "NumCheckpoints: 10-20",
+                3 => "NumCheckpoints: 20-30",
+                4 => "NumCheckpoints: 30-40",
+                _ => "NumCheckpoints: 40-60",
+            };
+            push(size, false, true, false, EditorAction::RandomSize);
+            push(if ed.big_spacing { "Random Spacing: Big" } else { "Random Spacing: Small" }, false, true, false, EditorAction::Spacing);
+            push(if ed.random_start { "StartPoint: Random" } else { "StartPoint: CurrentSpot" }, false, true, false, EditorAction::StartPoint);
+            push("Cancel", false, false, false, EditorAction::Back);
+        }
+        // FUN_0035C908.
+        EditorScreen::Slot { save } => {
+            push(if save { "RE_SaveToSlot" } else { "RE_LoadFromSlot" }, false, false, true, EditorAction::None);
+            push(&name(c.city * 15 + m.slot), true, true, false, EditorAction::SaveSlot);
+        }
+        // FUN_0035BD80.
+        EditorScreen::Recent => {
+            let city = races.0.get(60 + m.recent).map_or(0, |r| r.city as usize);
+            let ok = c.unlocked.get(city).copied().unwrap_or(false) && city == c.city;
+            push("Continue", false, false, !ok, EditorAction::Confirm(0x0E));
+            push(&name(60 + m.recent), true, true, false, EditorAction::RecentSlot);
+        }
+        // FUN_0034F728.
+        EditorScreen::Options => {
+            push(type_label(race.race_type).unwrap_or(""), false, true, false, EditorAction::Type);
+            if race.race_type != 0x14 {
+                push("RO_Lap_Limit", false, true, false, EditorAction::Laps);
+            }
+            push(crate::frontend::time_label(race.time as i32), false, true, false, EditorAction::Time);
+            push(crate::frontend::weather_label(race.weather as i32, race.city as usize), false, true, false, EditorAction::Weather);
+            push(crate::frontend::traffic_label(race.traffic as i32), false, true, false, EditorAction::Traffic);
+        }
+        // FUN_0035C298.
+        EditorScreen::LoadRace => {
+            let cities = (0..4).filter(|&k| c.has_races[k] && c.unlocked[k]).count();
+            // FUN_00380AC0(screen, 0): more than one unlocked city with races makes it a value item, else a plain row
+            // without an action (0x6D5588).
+            // `CM_<city>`: the city record's name (DAT_00619D4C + city · 0x4C).
+            push(&format!("CM_{}", crate::career::CITIES[m.load_city.min(3)]), false, 1 < cities, false, if 1 < cities { EditorAction::City } else { EditorAction::None });
+            push(&name(m.load_city * 15 + m.load_slot), true, true, false, EditorAction::Page);
+            push("LoadRace", false, false, false, EditorAction::Confirm(0x0D));
+            if c.in_race {
+                push("BackToPauseMenu", false, false, false, EditorAction::Back);
+            }
+        }
+    }
+    // The laps row: `RO_Lap_Limit`'s text with `%d` of the laps.
+    for i in v.iter_mut().filter(|i| i.action == EditorAction::Laps) {
+        i.arg = Some(race.laps.to_string());
+    }
+    v
+}
+
+/// A value item's step (`dir` −1 / 1) on the working copy, the editor and the screens' slots.
+pub fn editor_step(action: EditorAction, dir: i32, race: &mut UserRace, ed: &mut Editor, m: &mut EditorMenuState, c: &EditorMenuContext) {
+    let wrap = |v: i32, n: i32| (v + dir).rem_euclid(n);
+    // FUN_0035C7C0 / FUN_0035BD20: below 15 kept, else 0 stepping up and 14 stepping down.
+    let clamp_wrap = |v: usize| {
+        let s = (v as i32 + dir) as u32 & 0xFF;
+        if s < 15 { s as usize } else if 0 < dir { 0 } else { 14 }
+    };
+    match action {
+        // FUN_0035C158: mod 4 until an unlocked city (FUN_004D42A8).
+        EditorAction::City => {
+            if c.unlocked.iter().any(|&u| u) {
+                let mut k = m.load_city as i32;
+                loop {
+                    k = wrap(k, 4);
+                    if c.unlocked[k as usize] {
+                        break;
+                    }
+                }
+                m.load_city = k as usize;
+            }
+        }
+        EditorAction::Page => m.load_slot = wrap(m.load_slot as i32, 15) as usize,
+        EditorAction::RecentSlot => m.recent = clamp_wrap(m.recent),
+        EditorAction::SaveSlot => m.slot = clamp_wrap(m.slot),
+        // FUN_0034F578: up 7 → 4 → 0x14 → 7, down 7 → 0x14 → 4 → 7 (others become 7); 0x14 forces one lap.
+        EditorAction::Type => {
+            race.race_type = match (0 < dir, race.race_type) {
+                (true, 7) => 4,
+                (true, 4) => 0x14,
+                (false, 7) => 0x14,
+                (false, 0x14) => 4,
+                _ => 7,
+            };
+            if race.race_type == 0x14 {
+                race.laps = 1;
+            }
+        }
+        // FUN_0034F478: the last table entry equal to the laps (the first without one), stepped mod 12.
+        EditorAction::Laps => {
+            let i = LAP_STEPS.iter().rposition(|&l| l == race.laps).unwrap_or(0) as i32;
+            race.laps = LAP_STEPS[wrap(i, 12) as usize];
+        }
+        EditorAction::Time => race.time = wrap(race.time as i32, 3) as u8,
+        EditorAction::Weather => race.weather = wrap(race.weather as i32, 3) as u8,
+        EditorAction::Traffic => race.traffic = wrap(race.traffic as i32, 4) as u8,
+        EditorAction::RandomSize => ed.random_size = wrap(ed.random_size as i32, 4) as u8,
+        EditorAction::Spacing => ed.big_spacing = !ed.big_spacing,
+        EditorAction::StartPoint => ed.random_start = !ed.random_start,
+        _ => {}
+    }
+}
+
+/// MenuEditorRaceOptions' activation (FUN_0034F728): a time or weather above 2 is put back (time 1, weather 0).
+pub fn options_fix(race: &mut UserRace) {
+    if 2 < race.time {
+        race.time = 1;
+    }
+    if 2 < race.weather {
+        race.weather = 0;
+    }
+}
+
+/// FUN_00315F40: the name is free in the session city's page (its 15 names, skipping the slot being saved).
+pub fn name_free(races: &UserRaces, city: usize, slot: usize, name: &str) -> bool {
+    (0..15).filter(|&i| i != slot).all(|i| races.0.get(city * 15 + i).is_none_or(|r| r.name != name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -945,6 +1295,89 @@ mod tests {
         assert_eq!(ed.selected, None);
         r.checkpoints = vec![at(0); 0x1F];
         assert!(ed.add(&mut r).full);
+    }
+
+    #[test]
+    fn editor_menus() {
+        let races = UserRaces::default();
+        let mut r = UserRace::blank("0o0o0o0o0".into(), 0);
+        let mut ed = Editor::start(Vec3::ZERO);
+        let mut m = EditorMenuState { load_city: 0, load_slot: 0, slot: 0, recent: 0 };
+        let mut c = EditorMenuContext { unlocked: [true, true, false, false], has_races: [true; 4], ..EditorMenuContext::default() };
+        let labels = |items: &[EditorItem]| items.iter().map(|i| i.label.clone()).collect::<Vec<_>>();
+        let p = editor_items(EditorScreen::Pause, &r, &ed, &m, &c, &races);
+        assert_eq!(labels(&p), ["ContinueEditing", "LoadRace", "RE_LOADRECENTSLOT", "RE_STORE_RACE_TO_SLOT", "RE_RACE_OPTIONS", "RE_CLEAR_RACE", "RE_GEN_RANDOM", "RE_TEST_RACE", "GE_EXIT_TO_MC3FE"]);
+        assert!(p[7].disabled);
+        c.saved = true;
+        c.raceable = true;
+        r.race_type = 0x14;
+        let p = editor_items(EditorScreen::Pause, &r, &ed, &m, &c, &races);
+        assert_eq!(labels(&p)[3], "RE_SAVE_RACE");
+        assert!(!labels(&p).contains(&"RE_GEN_RANDOM".to_owned()) && p[6].disabled);
+        // The type steps 7 → 4 → 0x14 → 7 up and back down; 0x14 forces one lap.
+        r.race_type = 7;
+        r.laps = 5;
+        for want in [4, 0x14, 7] {
+            editor_step(EditorAction::Type, 1, &mut r, &mut ed, &mut m, &c);
+            assert_eq!(r.race_type, want);
+        }
+        assert_eq!(r.laps, 1);
+        editor_step(EditorAction::Type, -1, &mut r, &mut ed, &mut m, &c);
+        assert_eq!(r.race_type, 0x14);
+        editor_step(EditorAction::Type, -1, &mut r, &mut ed, &mut m, &c);
+        assert_eq!(r.race_type, 4);
+        editor_step(EditorAction::Laps, -1, &mut r, &mut ed, &mut m, &c);
+        assert_eq!(r.laps, 99);
+        let o = editor_items(EditorScreen::Options, &r, &ed, &m, &c, &races);
+        assert_eq!(labels(&o), ["HM_Unordered", "RO_Lap_Limit", "RO_Midnight", "RO_Clear", "RO_Traffic_Density_Medium"]);
+        assert_eq!(o[1].arg.as_deref(), Some("99"));
+        // The slots: 0 after 14 up, 14 before 0 down; the load city skips locked cities.
+        editor_step(EditorAction::SaveSlot, -1, &mut r, &mut ed, &mut m, &c);
+        assert_eq!(m.slot, 14);
+        editor_step(EditorAction::SaveSlot, 1, &mut r, &mut ed, &mut m, &c);
+        assert_eq!(m.slot, 0);
+        editor_step(EditorAction::City, -1, &mut r, &mut ed, &mut m, &c);
+        assert_eq!(m.load_city, 1);
+        let l = editor_items(EditorScreen::LoadRace, &r, &ed, &m, &c, &races);
+        assert_eq!(labels(&l), ["CM_atlanta", "ATL 0", "LoadRace"]);
+        // The recent slot's Continue needs the record's city to be the session's.
+        m.recent = 3;
+        let rc = editor_items(EditorScreen::Recent, &r, &ed, &m, &c, &races);
+        assert_eq!((rc[1].label.as_str(), rc[0].disabled), ("N 4", false));
+        c.city = 1;
+        assert!(editor_items(EditorScreen::Recent, &r, &ed, &m, &c, &races)[0].disabled);
+        editor_step(EditorAction::RandomSize, -1, &mut r, &mut ed, &mut m, &c);
+        assert_eq!(labels(&editor_items(EditorScreen::Random, &r, &ed, &m, &c, &races))[1], "NumCheckpoints: 20-30");
+        assert_eq!(confirm_question(0x10, false), Some("PM_AreYouSureClearChecks"));
+        assert!(!name_free(&races, 0, 0, "SD 3") && name_free(&races, 0, 3, "SD 3"));
+        r.checkpoints = vec![Checkpoint::default(); 3];
+        r.reset();
+        assert_eq!(r, UserRace { traffic: 1, ..UserRace::blank("0o0o0o0o0".into(), 0) });
+    }
+
+    #[test]
+    fn editor_random() {
+        let Some(g) = sd_graph() else { return };
+        let mut r = UserRace::blank("T".into(), 0);
+        let mut ed = Editor::start(Vec3::ZERO);
+        ed.cursor = Checkpoint { edge: 7, pos: 9, width: 3, height: 15 };
+        for (size, range) in [(1, 2..=10), (2, 10..=20), (3, 20..=30), (0, 8..=30)] {
+            ed.random_size = size;
+            for frame in 0..20 {
+                ed.random(&mut r, &g, frame);
+                assert!(range.contains(&r.checkpoints.len()), "{size} {}", r.checkpoints.len());
+                assert_eq!((r.checkpoints[0].edge, r.checkpoints[0].pos), (7, 9));
+                assert!(r.checkpoints.iter().all(|c| c.width == 25 && c.height == 150));
+            }
+        }
+        // The same frame gives the same race.
+        r.race_type = 4;
+        ed.random_start = true;
+        ed.random(&mut r, &g, 1234);
+        let a = r.checkpoints.clone();
+        ed.random(&mut r, &g, 1234);
+        assert_eq!(a, r.checkpoints);
+        assert!(ed.message && ed.map && ed.selected.is_none());
     }
 
     #[test]

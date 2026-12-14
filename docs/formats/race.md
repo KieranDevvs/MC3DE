@@ -1142,6 +1142,11 @@ switch FUN_00339D58(n) takes them from the front-end manager:
   DAT_00619D7C = −1, DAT_00619D8C = DAT_00619D88 = 4, DAT_00619D84 = the laps (+0xDA), and app requests 8
   (FadeToBlack) and 6 (LoadRace).
 
+Ported (`userraces`): the screens' items and value steps (`EditorScreen`, `editor_items`, `editor_step`,
+`options_fix`), the questions (`confirm_question`), the duplicate-name test (`name_free`), the clear
+(`Editor::clear`), the random race (`Editor::random`, its seed and steps local and stored back into the shared seed)
+and the reset (`UserRace::reset`); no app state hosts them yet.
+
 Leads: the select map FUN_00319140, MenuVehicle's other rows in the editor, and the vtable 0x628360.. (methods
 0x315028..0x315660).
 
