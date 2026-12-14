@@ -512,10 +512,17 @@ pub struct Respawn {
 
 impl AiRoute {
     pub fn new(route: Route, laps: i32, shortcuts: Vec<Shortcut>, graph: &RoadGraph) -> Option<AiRoute> {
-        let mut walk = RouteWalk::new(route, laps);
-        if walk.ended() {
+        if RouteWalk::new(route.clone(), laps).ended() {
             return None;
         }
+        Some(AiRoute::planned(route, laps, shortcuts, graph))
+    }
+
+    /// The route as FUN_0040ED98 makes it for a chase (FUN_00408410, FUN_00407D80, then FUN_004191B0's first plan):
+    /// kept even when its walk has ended at once (a plan of one intersection: node 0 without edges, no laps left),
+    /// its window then holding that node's waypoints only.
+    pub fn planned(route: Route, laps: i32, shortcuts: Vec<Shortcut>, graph: &RoadGraph) -> AiRoute {
+        let mut walk = RouteWalk::new(route, laps);
         // FUN_004086A0 → FUN_003DB6B0: the lap shortcut, the two shortcuts' nodes joined.
         let mut shortcuts = shortcuts;
         if let Some((a, b, src, dst)) = walk.route.lap_cut(laps)
@@ -530,7 +537,7 @@ impl AiRoute {
         }
         let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts, last_advance: -1.0, timeout: -1.0, respawns: 0, done: false };
         r.plan(graph, true, &mut || 0.5);
-        Some(r)
+        r
     }
 
     /// FUN_0040F040 (planner vt+0x20): with `first`, emit the current node; then, while fewer than three steps are

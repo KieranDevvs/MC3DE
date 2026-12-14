@@ -996,8 +996,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       +0x5C / +0x5D / +0x61 (0xFB / 0xFC / 0xFC with the profile's FUN_004D4930 / FUN_004D4908 / FUN_004D4958) are
       not kept, as the port's personality reactions read none of them; the height ray hits every body (the
       collision's vt+0x60 mask is not traced). Live check pending (PCSX2): an arcade user race with opponents; in a
-      headless run (`--user-race scratch/file01_test:0 --opponents 3,0`, sd) the racer ahead-left of the start reaches
-      its checkpoints, while the two right of the start, next to the player's car, stall near the start.
+      run (`--user-race scratch/file01_test:0 --opponents 3,0`, sd) the racer ahead-left of the start reaches its
+      checkpoints, while the two right of the start do not reach checkpoint 0. Traced (2026-12-14): their chase plans
+      one intersection (road 228 to road 228 gives intersection 98, ~430 m ahead; the racer on intersection 94 gives
+      94 behind it). The port dropped such a route (`AiRoute::new`'s ended walk) and fell back to the road vertex
+      under the player's car, where they parked; FUN_0040ED98 keeps a route of any length (FUN_00408410), and
+      FUN_0040BA58 uses the window only with both roads found and the behaviour not done (+4), as now ported
+      (`AiRoute::planned`, `PointChase::drive`). They now leave the grid but head straight for that intersection
+      across the blocks: how the window of a one-node route fills (FUN_004191B0's first plan through the planner
+      FUN_0040F040) is not traced against the game.
 - [ ] GU-158 Restart / Next Race reload scope (E-05 / G-07, `App::begin_loading`, `Loading::start`; opened 2026-12-14;
       frontend.md "Restart"): Restart (FUN_00358088) and Next Race (FUN_00358418) request 6 LoadRace, app state 2:
       FUN_001A6798 tears down game states 4..8 always and states 0..3 only when they are not loaded or the set-up
@@ -5239,7 +5246,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_003DC558's session +0x48 layouts, race.md "Reset points", `grid_offset`) (2026-12-14: the name keyboard
       MenuRacename (screen 0x40) is hosted: the save slot's cross opens it on the record's name, accept checks the
       page's other names (FUN_00315F40, the duplicate warning) and asks MenuConfirm 0x0F, whose yes stores the typed
-      name; GU-157)
+      name; GU-157) (2026-12-14: the right-hand racers' stall is traced to one-intersection chase plans, which
+      FUN_0040ED98 keeps as a one-node route; ported, their window's fill left open, GU-159)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

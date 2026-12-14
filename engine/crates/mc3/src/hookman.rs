@@ -86,7 +86,9 @@ impl PointChase {
                 self.remembered = None;
                 self.done = false;
             }
-            if self.planner.route.is_some() {
+            // FUN_0040BA58 gives the window's waypoints only with both roads found (+0x188 / +0x18A) and while the
+            // behaviour is not done (+4, which a window update leaving it empty sets); else FUN_0040BD20 below.
+            if self.planner.start.is_some() && self.planner.end.is_some() && self.planner.route.as_ref().is_some_and(|r| !r.done) {
                 return CopDrive::Route;
             }
         }

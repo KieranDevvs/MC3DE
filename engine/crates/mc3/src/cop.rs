@@ -606,7 +606,8 @@ impl ChasePlanner {
     /// leaves the plan, forgets the end road; then the end road nearest the target. Only when the end road changed
     /// FUN_0040ED98 plans (FUN_00506800 with the heading: the cop's position and −z row, 20 intersections) and
     /// FUN_00408410 builds the route — node i = intersection i with speed scale and speed 1, linked to node i + 1, one
-    /// lap — whose walk (FUN_00407D80) starts at node 0. Returns true when a new route was made.
+    /// lap — whose walk (FUN_00407D80) starts at node 0, kept even for one intersection (FUN_0040ED98 has no length
+    /// test). Returns true when a new route was made.
     pub fn replan(&mut self, graph: &RoadGraph, cop: Vec3, z_row: Vec3, target: Vec3) -> bool {
         self.start = graph.nearest_road(cop, 8.0, false, ROAD_HEIGHT_TOLERANCE);
         let Some(start) = self.start else {
@@ -628,8 +629,9 @@ impl ChasePlanner {
             return false;
         };
         self.plan = plan;
-        self.route = AiRoute::new(chase_route(&self.plan), 1, Vec::new(), graph);
-        self.route.is_some()
+        // FUN_0040ED98 keeps the route whatever its length: a plan of one intersection is a route of one node.
+        self.route = Some(AiRoute::planned(chase_route(&self.plan), 1, Vec::new(), graph));
+        true
     }
 }
 
