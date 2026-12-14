@@ -67,18 +67,31 @@ impl Font {
         let mut pages = Vec::new();
         let mut page_size = Vec::new();
         let mut outline = Vec::new();
-        let mut load_page = |file: String| -> Result<(UiTexture, (f32, f32))> {
+        let read_page = |file: String| -> Result<image::RgbaImage> {
             let png = dir.join(file);
-            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
-            let (w, h) = img.dimensions();
-            Ok((ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)))
+            Ok(image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8())
+        };
+        // A page past the textures the disc has (`bigstencil` names 9 pages, with 3 symbols on its page 8, and ships
+        // 8) draws nothing: a transparent texture stands in (GU-163).
+        let page = |k: usize, file: String| -> Result<image::RgbaImage> {
+            match read_page(file) {
+                Ok(img) => Ok(img),
+                Err(e) if 0 < k => {
+                    log::warn!("font {name}: {e:#}; its glyphs on page {k} draw nothing");
+                    Ok(image::RgbaImage::new(1, 1))
+                }
+                Err(e) => Err(e),
+            }
         };
         for k in 0..page_count {
-            let (tex, size) = load_page(format!("{name}_{k:02}.png"))?;
-            pages.push(tex);
-            page_size.push(size);
+            let img = page(k, format!("{name}_{k:02}.png"))?;
+            let (w, h) = img.dimensions();
+            pages.push(ui.add_texture(device, queue, w, h, &img));
+            page_size.push((w as f32, h as f32));
             if outlined {
-                outline.push(load_page(format!("{name}_{k:02}s.png"))?.0);
+                let img = page(k, format!("{name}_{k:02}s.png"))?;
+                let (w, h) = img.dimensions();
+                outline.push(ui.add_texture(device, queue, w, h, &img));
             }
         }
         Ok(Font {

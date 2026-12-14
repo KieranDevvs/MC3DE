@@ -75,6 +75,10 @@ u16) is drawn by FUN_002BC8A0(x 0, y 0, scale 1, 1, the font, text, the box) aft
 FUN_0052ECB8(0, 0x80) and FUN_0052EF40(1, 1), with the box origin re-placed as above. So a line shows from its start until its
 end or the next line's start, whichever comes first.
 
+Engine (`mc3::subtitle`, K-03): the movie start loads both files by the option, the update steps the clock after the
+skip test, and the draw lays the current line out in `minidub` (wrapped, centred) or `bigstencil` (wrapped, left)
+in the 512 × 448 frame and maps it onto the picture rectangle; interims GU-163.
+
 The `texture/movie_*.tex` entries are unrelated to the loader. No PS2 executable string names a `_x` suffix: the 216
 `*_x.csv` subtitle files (beside each name) are never opened, like the Xbox `xbox/` UI folders.
 

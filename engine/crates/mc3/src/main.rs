@@ -118,6 +118,7 @@ mod rumble;
 mod lightrig;
 mod loadscreen;
 mod movie;
+mod subtitle;
 mod pause;
 mod sound;
 mod particlefog;
@@ -16626,6 +16627,8 @@ struct App {
     /// After unpausing, the pause screen's movie and the time left before the screen deactivates.
     pause_closing: Option<(Paused, f32)>,
     pause_font: Option<font::Font>,
+    /// The movie subtitles' fonts (`minidub`, `bigstencil`; K-03), loaded with the first subtitled movie.
+    sub_fonts: Option<[font::Font; 2]>,
     /// Characters typed while the name keyboard is up (its typed-character path, keyboard::Keyboard::typed).
     typed: Vec<char>,
     menu_prev_pad: u32,
@@ -16699,6 +16702,35 @@ struct Confirm {
     in_race: bool,
 }
 
+/// FUN_005A0410 for a movie's loaded subtitle objects: the current line in the language column, laid out in the
+/// 512 × 448 frame through the object's box (movie +4: wrapped and centred, flags 9; `_h`: wrapped, left, flags 0xA)
+/// at scale 1 from the box's top-left, then mapped onto the movie's picture rectangle.
+fn subtitle_sprites(subs: &[subtitle::Subtitles], fonts: &[font::Font; 2], movie: (f32, f32), col: usize, rect: [f32; 4]) -> Vec<mc3_render::ui::Sprite> {
+    let mut out = Vec::new();
+    for s in subs {
+        let Some((text, color)) = s.current(col) else { continue };
+        let (left, top, right, _) = s.bounds(movie);
+        let color = subtitle::gs_color(color);
+        match s.kind {
+            subtitle::Kind::Main => fonts[0].layout_centre_wrap(text, left, top, 1.0, color, 0.0, right - left, &mut out),
+            subtitle::Kind::Heading => {
+                let wrapped = fonts[1].wrap(text, 1.0, right - left);
+                fonts[1].layout_box(&wrapped, left, top, 1.0, color, font::Align::Left, Some(&mut out));
+            }
+        }
+    }
+    let (sx, sy) = (rect[2] / subtitle::FRAME.0, rect[3] / subtitle::FRAME.1);
+    for sp in &mut out {
+        sp.dst = [rect[0] + sp.dst[0] * sx, rect[1] + sp.dst[1] * sy, sp.dst[2] * sx, sp.dst[3] * sy];
+        if let Some(c) = &mut sp.corners {
+            for v in c.iter_mut() {
+                *v = [rect[0] + v[0] * sx, rect[1] + v[1] * sy];
+            }
+        }
+    }
+    out
+}
+
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
 struct Playing {
     file: movie::MovieFile,
@@ -16708,6 +16740,9 @@ struct Playing {
     voice: Option<mc3_audio::VoiceId>,
     /// The name the skip rule compares (file stem: `rockstar`, `sdlogo`, `mc3intro`, ...).
     name: String,
+    /// The movie's two subtitle objects (movie +4 / +8, K-03) that loaded, and the movie clock their last update saw.
+    subs: Vec<subtitle::Subtitles>,
+    subs_t: f32,
 }
 
 impl App {
@@ -16769,7 +16804,23 @@ impl App {
             };
             log::info!("movie {name}: {} frames, {:.1} s", file.frames(), file.duration());
             let stem = mjv.file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_string();
-            self.movie = Some(Playing { file, texture, start: Instant::now(), shown: None, voice, name: stem });
+            // FUN_00364758: `<name>` and `<name>_h` (`_tut` with the subtitles option off), each kept when it loads.
+            let tune = std::path::PathBuf::from(self.args.tune.as_deref().unwrap_or("../out/assets/tune"));
+            let subs: Vec<_> = subtitle::names(&name, self.args.settings.subtitles())
+                .iter()
+                .zip([subtitle::Kind::Main, subtitle::Kind::Heading])
+                .filter_map(|(n, k)| subtitle::Subtitles::load(&tune, n, k))
+                .collect();
+            if !subs.is_empty() && self.sub_fonts.is_none() {
+                let fonts = self.game.scene_dir.join("strings").join("fonts");
+                let load = |ui: &mut mc3_render::ui::UiLayer, n: &str| font::Font::load(ui, &g.device, &g.queue, &fonts, n).map_err(|e| log::warn!("subtitle font {n}: {e:#}")).ok();
+                let main = load(&mut g.ui, "minidub");
+                let heading = load(&mut g.ui, "bigstencil");
+                if let (Some(m), Some(h)) = (main, heading) {
+                    self.sub_fonts = Some([m, h]);
+                }
+            }
+            self.movie = Some(Playing { file, texture, start: Instant::now(), shown: None, voice, name: stem, subs, subs_t: 0.0 });
         }
         true
     }
@@ -16798,9 +16849,16 @@ impl App {
             input.pressed |= (pad ^ self.movie_prev_pad) & pad;
             self.movie_prev_pad = pad;
             // The front end never runs before these movies, so the boot flag 0x619B07 is still 1.
-            if let Some(p) = &self.movie {
+            if let Some(p) = &mut self.movie {
                 if movie::should_skip(&p.name, true, p.start.elapsed().as_secs_f32(), input) {
                     self.end_movie();
+                } else {
+                    // FUN_005A0628 on each loaded subtitle object, after the skip test.
+                    let t = p.start.elapsed().as_secs_f32();
+                    for s in &mut p.subs {
+                        s.update(t - p.subs_t);
+                    }
+                    p.subs_t = t;
                 }
             }
             return;
@@ -19458,10 +19516,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         p.shown = Some(i);
                     }
                     let (w, h) = (g.config.width as f32, g.config.height as f32);
-                    let sprites = [
+                    let rect = movie::picture_rect(w, h);
+                    let mut sprites = vec![
                         mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
-                        mc3_render::ui::Sprite::new(p.texture, movie::picture_rect(w, h), [0.0, 0.0, 1.0, 1.0], [1.0; 4]),
+                        mc3_render::ui::Sprite::new(p.texture, rect, [0.0, 0.0, 1.0, 1.0], [1.0; 4]),
                     ];
+                    if let Some(fonts) = &self.sub_fonts {
+                        let movie_size = (p.file.width as f32, p.file.height as f32);
+                        let col = subtitle::column(self.args.settings.lang());
+                        sprites.extend(subtitle_sprites(&p.subs, fonts, movie_size, col, rect));
+                    }
                     g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
                     g.queue.present(frame);
                 }
@@ -20803,7 +20867,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, loading: Some(loading), pending_switch: None, args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

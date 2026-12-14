@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 338 / 416 items checked (81%)**
+**Progress: 339 / 417 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-163 Movie subtitles (K-03, `subtitle.rs`, `subtitle_sprites`, `Font::load`; opened 2026-12-14; movies.md "Movie
+      subtitles"). Interim: the port makes fresh subtitle objects per movie, the game per movie state entry
+      (FUN_001A99C0; only the boot trio shares one, and it has no subtitle files); a start time with ':' (no shipped
+      file) is skipped, not read as minutes; `bigstencil.fonttex` names 9 pages and the disc ships 8, so its 3
+      page-8 symbols draw nothing (the game's handling of the missing texture not traced); the 512 × 448 frame is
+      mapped onto the port's 4:3 picture rectangle. Pending live check (PCSX2): a story movie's subtitle placement,
+      size and colours with the option on, and a tutorial's `_tut` captions with it off.
 - [ ] GU-162 The Shield's bubble (G-10, `powerups::ShieldFx`, `mc3_render::Distort`; opened 2026-12-14; abilities.md
       "Shield's draw"). Interim: the damage object's +0x34 is taken as zeroed by FUN_002D4E40 before each frame's
       contacts (its caller not traced) and +0x38 as the pair's first contact point (the response's argument a2 not
@@ -5577,12 +5584,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (a chase camera smooths from the shaken state; roll added to the chase camera, approaching 0 at AppRot). The
       timed Shake start (FUN_005194C8) is ported for the special cameras; Rumble only starts from an event handler.
       The speed FOV is the chase cameras' sense of speed (K-01). Gate conditions: GU-32
-- [ ] K-03 Story cutscenes played in-engine with audio and subtitles (2026-12-14: the story / tutorial / reward
+- [x] K-03 Story cutscenes played in-engine with audio and subtitles (2026-12-14: the story / tutorial / reward
       scenes are PSS movies (K-04; the `cutscene/` scenes are race starts, cutscenes.md, and carry no audio). Their
       subtitles are traced, movies.md "Movie subtitles": two subtitle objects per movie (`<name>` in `minidub`,
       centred, white / pale-blue thought; `<name>_h` in `bigstencil`, left, orange), `_tut` files when the
       subtitles option is off, the language column map, the clock and line stepping, the box from the files'
-      `position` / `size`. Open: drawing them over `mc3::movie`)
+      `position` / `size`. Ported 2026-12-14: `subtitle.rs` loads both files per movie (`_tut` with the option
+      off) and the movie draw lays the current line out in the object's font and box over the picture; checked in a
+      windowed run of `story/sgameint` with the option on (the line centred and wrapped in `minidub` at the bottom
+      of the picture). Interims GU-163)
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:
       `mc3de movies <VIDEO> out/engine/movies --engine` pre-converts with ffmpeg to `.mjv` (JPEG frames) + `.wav`
       (the game's IMA decode); the engine plays them with `--movie name[,name]` / `--intro` (`mc3::movie`, GU-28)
