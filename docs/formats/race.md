@@ -909,7 +909,8 @@ more than 40 m (straight) from the first (`userraces::raceable`).
 The editor object (its fields below as e+…) edits the working copy's packed checkpoints DAT_006C2D20 in the city,
 with a cursor on the road graph and the player's camera (player +0x6C → +0x70) above it. Ported: the edits
 (`userraces::Editor`: add, remove, step, nearest, height, width), the pad update (`Editor::update`), the cursor move
-(`cursor_move`), the snap and camera (`snap`, `RoadGraph::nearest_edge_3d`); not yet the drawing and labels. Its pad update
+(`cursor_move`), the snap and camera (`snap`, `RoadGraph::nearest_edge_3d`), the constructor (`Editor::start`),
+the 3-D draw and labels as lists (`draw_list`, `label`); not yet the panel, the select map or a host app state. Its pad update
 FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly pressed buttons of pad DAT_00619B08
 (`(DAT_006BB588 ^ DAT_006BB57C) & DAT_006BB57C`, movies.md's bits) and draws the label 0x64C414 (FUN_003207F8):
 
@@ -982,10 +983,69 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   opponents (+0x40 = 0); +0x34 = 0, +0x3C = 1, +0x2C = 100, +0x1C = 0, +0x30 = 0, +0x124 = the pad, +0x128 =
   +0x12C = 0.
 
-Leads: the editor object's constructor and draw (FUN_00318ED8 / FUN_00319840 from the renderer 0x511E98 /
-0x511F34, the labels FUN_00318B58), its sub-menu FUN_003181E8, the menu screens round 0x359DC8..0x35C110
-(MenuRaceEditor FUN_00359DC8 is the `EditorPause` list), the vtable 0x628360.. (methods 0x315028..0x315660), and
-the app state that loads the editor (`LoadRaceEditor`).
+### The editor object, its draw and its app state (traced 2026-12-14)
+
+- The app states are named by the table 0x619960 (Invalid 0, Boot 1, Game 2, Replay 3, Movie 4, Garage 5,
+  RaceEditor 6, MC3Frontend 7, Quit 8) and the app requests (DAT_00619958 vt+0x0C(n)) by 0x619988: None 0,
+  PauseSimulation, ResumeSimulation, PauseLocally, ResumeLocally, FastForward, LoadRace 6, ResetRace, FadeToBlack,
+  KillRace, KillAmbients, KillConditions, KillCPVs, KillCity, StartReplay, EndReplay, StartMovie, EndMovie,
+  LoadGarage 18, KillGarage, KillFrontend, LoadRaceEditor 21 (0x15), LoadMC3Frontend, LoadCarViewer, ChangeLanguage,
+  QuitApplication. The race-editor state's vtable 0x6239C0: enter FUN_001AA730 (loads `mcstrings04` and
+  `mcloadstrings`, strings.md; creates the editor FUN_0031ACE0 at its end, then FUN_0024ADE0(10)), exit FUN_001AA868
+  (destroys it, FUN_0031AD18 → vt+8(3)), its update FUN_001A3530 (from 0x1A2490): the editor's pad update
+  FUN_00318360, the players FUN_0051A100, the world FUN_003EAFA0, and unless DAT_00619958 +9 the rest of the game
+  loop's updates (the road graph FUN_00502CD0, traffic, the city).
+- Requests for LoadRaceEditor: the pause's Exit to Race Editor FUN_00358318 (after FUN_00339200; career
+  DAT_00619B00 = 2 first FUN_004BFD60(DAT_00619E00, 5); offline FUN_00315B40 unless session +0x48, and
+  DAT_00619DB8 vt+0x0C(4) unless the app state is 7; online DAT_00619D5C vt+0x1C(1); then set-up +0x108 = 0 and
+  +0x54 = 0); loading a race of another city (FUN_0031A598 at 0x31A774 with the slot's city, and the load screen's
+  FUN_0035C0E8, which for the session's city loads in place with FUN_0031A7A8 and otherwise sets the set-up's city
+  DAT_00619B14 +0, picks the record FUN_0031A370 and reloads the editor there).
+- FUN_0031A598(e, slot): the record → the working copy, DAT_00616465 = slot; in the session's city the HUD
+  message slot 0x17 (FUN_00296968 / FUN_00296BA8 with `RaceLoaded` / FUN_00296758) and e+0x14 = e+0x15 = 1, e+0x16 =
+  0; else the set-up's city = the record's and LoadRaceEditor.
+- The editor object (0xC0 bytes, DAT_00616468, vtable 0x6284B0, built on FUN_0055F268 with the sound bank
+  `raceeditor\editor` FUN_0031AD58): FUN_00315810 sets e+0xB0 the label style FUN_003EEB58 at scale 1.3, a = 25, c
+  = 150, e+0x10 = 0, the cursor's points (e+0x24, e+0x30) at the page city's first `.loc` record's start beacon
+  (city record DAT_00619D4C + city · 0x4C → +0x20 → +0x14), the close view (e+0x13 = 1) with the map (e+0x15 = 1),
+  edge 0, position 0, e+0x14 = e+0x16 = e+0x12 = e+0x19 = 0, selection −1, DAT_00616465 = DAT_00616467 = 0; the
+  panel's layout e+0x3C 50, +0x40 90, +0x44 70, +0x48 70, +0x4C 1.0 (text scale), +0x50 0.8, +0x54 20 (line step),
+  colour +0x60..+0x6C (0.7, 0.5, 0.14, 1.0), the working copy's city (+0x12) = the page city, e+0x70 the font
+  `smallspace`, e+0x80.. an identity 3 × 4, e+0x0C the `pause.swf` movie (FUN_00320458; ShowBar per frame) and e+0xB4
+  the sound player FUN_00449B58 (DAT_00619318 +0x28, volume 1.0) that FUN_00318AF0 plays through.
+  (`Editor::start`.)
+- FUN_00318ED8, the 3-D draw (renderer 0x511E98; nothing while DAT_00619958 +9): overhead, the cursor's discs
+  FUN_003CA320(c, a, snapped + (0, 3, 0), 0, 1, 0, a6 1, a7 0); each entry whose rank FUN_00318948 (1 + the earlier
+  entries within 0.1 m of its point) is 1, or the last: FUN_003CA320(c, a, point, 0, 1, k, …) with k 1 for the last
+  entry with laps ≤ 1 and for entry 0 with laps > 1, else 2; close view a6 = 0 / a7 = 1 (flares), overhead 1 / 0
+  (discs). Labels FUN_00318B58 for every entry but the selection in order, then the selection's.
+- FUN_00318B58(e, i): `S` (laps < 2) or `S-F` in (0.25, 1, 0.675) for entry 0, `F` in (1, 0.2, 0) for the last
+  with laps 1 — neither for type 0x14 — else `%d` of i in (0.436, 0.285, 1); the selection (1, 0.79, 0.36), or
+  (0.9, 0.5, 0.9) with the move flag; drawn by FUN_003EFB88(range, e+0xB0, colour, point + (0, 4, 0), offset,
+  text) with range 70 / offset (0, −0.2 − rank · 0.05) in the close view, 110 / (0, −rank · 0.05) overhead.
+- FUN_003EFB88: the point projected (FUN_00531678); drawn only with 0 < 1/w < 1 and GS x, y within 1024..3071, z
+  within 0..4095; the screen point plus offset × (frame width, height) (DAT_0070E510 / 514), the text at its y − 15
+  (FUN_002BC8A0 with the style's scale and font), alpha ((1 − clamp((d − range/2) / (range/2), 0, 1)) · 255 + 1) / 2
+  with d the camera's distance (DAT_70000640..). (`userraces::EditorLabel`.)
+- FUN_00319840, the panel (renderer 0x511F34): nothing while DAT_00619958 +9, the front end's screen +0x128 has
+  +0x44 bit 0, or e+0x10. With e+0x16 (select's map) FUN_00319140 draws instead. Else, with the map shown
+  (e+0x15): the movie's `showMenus` (set once: `darkenIt` 0, `showMenus` 1, `colorBase` 0x1E4680, `colorRim`
+  0xE4E4E4, `colorMenuHighlight` / `colorTitle` 0xFFB000, `alphaBase` 40, `alphaRim` 95), `sectionName` = the race
+  type's name (FUN_0033EBD0(type, laps)), `offSetX` (e+0x44 − 30) · 640 / W, `offSetY` (e+0x40 − 3) · 480 / H,
+  `targetMenuHeight` e+0x3C, `targetMenuWidth` 700, `highlightOff` 1; texts in `smallspace` at scale e+0x4C in
+  colour e+0x60: `RE_Current_CP` + the selection (`-` without one) at (70, 84), `RE_Help_Help` at (70, 104),
+  `RE_Radius` + a at (0, 84) and `RE_Height` + c at (0, 104) (the text record's box W − 70 by H, format word 2 for
+  the first two and 4 for these; FUN_002BB7C8's flags are not traced), then the first
+  entry on a railway road (edge +0x10 → road kind 3) shows `RACE_HAS_CP_ON_RAILROAD` at (0, H − 85); else, the last
+  road read (the last entry's, or the cursor's with none) being a railway shows `NO_AI_ON_RAILROAD`.
+- FUN_003181E8 (the frame while e+0x10): polls the save manager (FUN_001AE720(DAT_006144F0)); nothing while it
+  runs; on 0 e+0x10 = 0, the pause closes (FUN_0033B2A8), the front end +0xF8 vt+0xA8(1) and the HUD is shown again
+  (FUN_00272BF8(hud, 1), FUN_00272A28(hud, 0)); the card errors −20..−9 set the front end's +0x21A to 1, 0 (−19), 3,
+  5, 2, 4, 6, or 7 for −13..−9, and open the card-error screen (FUN_003466E0), as race state 10's save does
+  (savegame.md). So e+0x10 is "saving".
+
+Leads: the select map FUN_00319140, the menu screens round 0x359DC8..0x35C110 (MenuRaceEditor FUN_00359DC8 is the
+`EditorPause` list), FUN_00315B40 / FUN_00315B48, and the vtable 0x628360.. (methods 0x315028..0x315660).
 
 ## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)
 

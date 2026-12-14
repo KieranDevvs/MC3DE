@@ -298,6 +298,31 @@ pub struct UpdateOutcome {
     pub submenu: bool,
 }
 
+/// One FUN_003CA320 call of the editor's draw (race.md "Marker draw"): height c, size a, the style k (0
+/// `ctfdropoffcp`, 1 `redcp`, 2 `bluecp`, or `activecp` when DAT_00619B00 is 4), the flares (a6 = 0) and / or the
+/// ground discs (a7 = 0).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MarkerDraw {
+    pub pos: Vec3,
+    pub height: f32,
+    pub size: f32,
+    pub style: u8,
+    pub flares: bool,
+    pub discs: bool,
+}
+
+/// One FUN_003EFB88 label (race.md "The editor's draw"): the text at `pos`'s projection plus `offset` × the frame
+/// size, raised 15 px, in the `smallspace` style at scale 1.3 (e+0xB0), its alpha fading from range / 2 to range of
+/// the camera's distance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorLabel {
+    pub pos: Vec3,
+    pub text: String,
+    pub color: [f32; 4],
+    pub range: f32,
+    pub offset: (f32, f32),
+}
+
 /// FUN_00243A00: a 3 × 3 (rows, `m[r * 3 + c]`) as a quaternion (x, y, z, w), the branch by the largest of the trace
 /// and the diagonal (FUN_0041D800, ties to the earlier).
 fn quat_of(m: [f32; 9]) -> [f32; 4] {
@@ -399,6 +424,89 @@ impl Editor {
             map_held: false,
             blend: false,
         }
+    }
+
+    /// FUN_0031ACE0 → FUN_00315810, the editor object's constructor (0xC0 bytes at DAT_00616468): the cursor's a 25,
+    /// c 150, edge 0, position 0, its points at `at` (the page city's first `.loc` record's start beacon, city record
+    /// DAT_00619D4C + city · 0x4C → +0x20 → +0x14), the close view (e+0x13 = 1) with the map (e+0x15 = 1), no
+    /// selection, message, held map or sub-menu; the random size e+0x19 and DAT_00616465 (the slot) / DAT_00616467 0.
+    /// The move flag and the blend are globals it leaves alone (the port starts them clear).
+    pub fn start(at: Vec3) -> Self {
+        let mut e = Editor::new(Checkpoint { edge: 0, pos: 0, width: 25, height: 150 }, at);
+        e.close_view = true;
+        e.map = true;
+        e
+    }
+
+    /// FUN_00318948: entry `i`'s rank among the entries at its point, 1 + the earlier entries within 0.1 m of it.
+    pub fn stack_rank(race: &UserRace, graph: &RoadGraph, i: usize) -> usize {
+        let p = race.checkpoints[i].point(graph);
+        1 + race.checkpoints[..i].iter().filter(|c| c.point(graph).distance(p) < 0.1).count()
+    }
+
+    /// FUN_00318ED8 (the renderer's 0x511E98; nothing while DAT_00619958 +9): overhead, the cursor's discs at the
+    /// snapped point raised 3 m more (style 0); then each entry's marker at its point when it ranks first there or is
+    /// the last: style 1 (`redcp`) for the last with at most one lap and for entry 0 with laps, else 2 (`bluecp`),
+    /// flares in the close view, discs overhead; and the labels, every unselected entry's in order, then the
+    /// selection's on top.
+    pub fn draw_list(&self, race: &UserRace, graph: &RoadGraph) -> (Vec<MarkerDraw>, Vec<EditorLabel>) {
+        let mut markers = Vec::new();
+        let mut labels = Vec::new();
+        if !self.close_view {
+            markers.push(MarkerDraw {
+                pos: self.snapped + Vec3::new(0.0, 3.0, 0.0),
+                height: self.cursor.height as f32,
+                size: self.cursor.width as f32,
+                style: 0,
+                flares: false,
+                discs: true,
+            });
+        }
+        let n = race.checkpoints.len();
+        let laps = race.laps;
+        for (k, c) in race.checkpoints.iter().enumerate() {
+            let last = k + 1 == n;
+            if Self::stack_rank(race, graph, k) == 1 || last {
+                let style = if (last && laps <= 1) || (k == 0 && 1 < laps) { 1 } else { 2 };
+                markers.push(MarkerDraw {
+                    pos: c.point(graph),
+                    height: c.height as f32,
+                    size: c.width as f32,
+                    style,
+                    flares: self.close_view,
+                    discs: !self.close_view,
+                });
+            }
+            if Some(k) != self.selected {
+                labels.push(self.label(race, graph, k));
+            }
+        }
+        if let Some(s) = self.selected.filter(|&s| s < n) {
+            labels.push(self.label(race, graph, s));
+        }
+        (markers, labels)
+    }
+
+    /// FUN_00318B58: entry `i`'s label 4 m above its point. Entry 0 reads `S` (`S-F` with laps) in (0.25, 1, 0.675)
+    /// and the last with one lap `F` in (1, 0.2, 0), unless the type is 0x14; any other its index (`%d`) in (0.436,
+    /// 0.285, 1). The selection is (1, 0.79, 0.36), or (0.9, 0.5, 0.9) with the move flag. Drawn by FUN_003EFB88 with
+    /// the range 70 and offset (0, −0.2 − rank · 0.05) in the close view, 110 and (0, −rank · 0.05) overhead.
+    pub fn label(&self, race: &UserRace, graph: &RoadGraph, i: usize) -> EditorLabel {
+        let n = race.checkpoints.len();
+        let paint = race.race_type == 0x14;
+        let (text, mut color) = if i == 0 && !paint {
+            (if race.laps < 2 { "S" } else { "S-F" }.to_string(), [0.25, 1.0, 0.675, 1.0])
+        } else if i + 1 == n && !paint && race.laps == 1 {
+            ("F".to_string(), [1.0, 0.2, 0.0, 1.0])
+        } else {
+            (i.to_string(), [0.436, 0.285, 1.0, 1.0])
+        };
+        if Some(i) == self.selected {
+            color = if self.moving { [0.9, 0.5, 0.9, 1.0] } else { [1.0, 0.79, 0.36, 1.0] };
+        }
+        let rank = Self::stack_rank(race, graph, i) as f32;
+        let (range, dy) = if self.close_view { (70.0, -0.2 - rank * 0.05) } else { (110.0, -(rank * 0.05)) };
+        EditorLabel { pos: race.checkpoints[i].point(graph) + Vec3::new(0.0, 4.0, 0.0), text, color, range, offset: (0.0, dy) }
     }
 
     /// FUN_00318360, the editing mode's pad update (the label 0x64C414 it draws is not here). R2 / L2 step the song
@@ -856,6 +964,34 @@ mod tests {
         fn rz(a: f32) -> Self {
             Self::of(glam::Mat3::from_rotation_z(a))
         }
+    }
+
+    #[test]
+    fn editor_draw() {
+        let Some(g) = sd_graph() else { return };
+        let e = (0..g.edges.len() as u16).find(|&e| 60.0 < g.edges[e as usize].length()).unwrap();
+        let at = |pos: u8| Checkpoint { edge: e, pos, width: 20, height: 100 };
+        let mut r = UserRace::blank("T".into(), 0);
+        r.checkpoints = vec![at(0), at(0), at(128), at(255)];
+        let mut ed = Editor::start(g.edge_point(e, 0.0));
+        assert!(ed.close_view && ed.map && ed.cursor.width == 25 && ed.cursor.height == 150);
+        assert_eq!(Editor::stack_rank(&r, &g, 1), 2);
+        ed.selected = Some(2);
+        let (m, l) = ed.draw_list(&r, &g);
+        // Entry 1 shares entry 0's point: no marker. One lap: the last is red.
+        assert_eq!(m.iter().map(|m| m.style).collect::<Vec<_>>(), [2, 2, 1]);
+        assert!(m.iter().all(|m| m.flares && !m.discs));
+        assert_eq!(l.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["S", "1", "F", "2"]);
+        assert_eq!(l[1].offset, (0.0, -0.2 - 2.0 * 0.05));
+        assert_eq!(l[3].color, [1.0, 0.79, 0.36, 1.0]);
+        // Overhead with laps: the cursor's discs first, entry 0 red, the last blue, `S-F`.
+        ed.close_view = false;
+        r.laps = 3;
+        let (m, l) = ed.draw_list(&r, &g);
+        assert_eq!(m.iter().map(|m| m.style).collect::<Vec<_>>(), [0, 1, 2, 2]);
+        assert_eq!(l[0].text, "S-F");
+        assert_eq!(l[2].text, "3");
+        assert_eq!(l[0].range, 110.0);
     }
 
     #[test]
