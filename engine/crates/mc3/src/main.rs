@@ -13236,9 +13236,16 @@ impl App {
     /// A load behind the loading screen from the running game (FUN_001AA9E8 from app states 2, 3, 5 and 6; `restart`
     /// is state 6's type 0): the clip on the game's audio, drawn from the shared `rand()` before the movie's pick, and
     /// the city kept when the load is in the same world (`Game::take_city`). The old game stays still until the swap.
-    fn begin_loading(&mut self, args: Args, restart: bool) {
+    fn begin_loading(&mut self, mut args: Args, restart: bool) {
         // A variant still loading belongs to the game being replaced.
         self.pending_switch = None;
+        // Every load collides with its own city: the arguments may still hold the last city's collision (an arcade
+        // race, the garage's city change or the race editor's load in another city).
+        let collision = data::collision_for_load(&args.scene, args.collision.as_deref(), args.car.is_some()).filter(|c| std::path::Path::new(c).is_file());
+        if collision != args.collision {
+            log::info!("collision: {collision:?} (was {:?})", args.collision);
+            args.collision = collision;
+        }
         let kept = self.game.take_city(&args);
         let mut rand = sound::GameRand::shared();
         let mut l = Loading::start(&args, false, restart, self.sound.as_ref().map(|s| (s, &mut rand)), kept);

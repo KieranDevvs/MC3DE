@@ -63,9 +63,32 @@ pub fn collision_for(scene: &str) -> Option<String> {
     Some(path.with_file_name(format!("{city}_collision.glb")).to_string_lossy().into_owned())
 }
 
+/// The collision a load of `scene` uses, given the arguments' `current` one. A city's collision file (a name ending
+/// `_collision.glb`, as `collision_for` gives) always follows the scene's city, so a race or garage load in another
+/// city never keeps the last city's collision (it was drawn one city and collided with another). Any other file
+/// (an explicit `--collision`) stays. With none set, a load with a car takes the scene's.
+pub fn collision_for_load(scene: &str, current: Option<&str>, has_car: bool) -> Option<String> {
+    match current {
+        Some(c) if !c.to_ascii_lowercase().ends_with("_collision.glb") => Some(c.to_string()),
+        Some(_) => collision_for(scene),
+        None if has_car => collision_for(scene),
+        None => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_load_in_another_city_takes_its_collision() {
+        let tokyo = Path::new("d").join("tokyo_collision.glb").to_string_lossy().into_owned();
+        let atlanta = Path::new("d").join("atlanta_collision.glb").to_string_lossy().into_owned();
+        assert_eq!(collision_for_load("d/tokyo_dusk_clear.glb", Some(&atlanta), true), Some(tokyo.clone()));
+        assert_eq!(collision_for_load("d/tokyo_dusk_clear.glb", None, true), Some(tokyo));
+        assert_eq!(collision_for_load("d/tokyo_dusk_clear.glb", None, false), None);
+        assert_eq!(collision_for_load("d/tokyo_dusk_clear.glb", Some("my/test_ground.glb"), true).as_deref(), Some("my/test_ground.glb"));
+    }
 
     #[test]
     fn short_names_resolve_inside_the_data_folder() {
