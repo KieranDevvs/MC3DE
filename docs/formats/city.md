@@ -809,8 +809,23 @@ definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its va
   activated class 9.. prop (state +0x2F set) FUN_00387F18's tail: the +0x161 entries through FUN_0038A0B8 until
   FUN_00388620 (clock − stamp / 30, mod 2180) reaches +0x184 (then FUN_0038E9D8 stops the slot-3 voice), with bit 4
   and the main +0x161 FUN_0038A838 (one paper each int(30 / (count · dt · 30)) clock frames, grey 0.5, the body's
-  point velocity · dt added), with bit 0 and the main +0x161 FUN_0038AD98(0.5). FUN_0038D9C0's own sound object, the
-  slot-2 voice FUN_0038EA20 and the light trails (pool DAT_00614640) are not ported.
+  point velocity · dt added), with bit 0 and the main +0x161 FUN_0038AD98(0.5).
+- **FUN_0038D9C0's own parts** (traced 2026-12-14; f12 and a1 from FUN_00392190 at 0x3924A0 / 0x3924D4: the first
+  local player's car speed +0x14 → +4 → +0xB0 (0 without a vehicle) and its position FUN_0051B808 +0x24, the car's
+  matrix or else the camera's), in order: (1) the class vt+0x48 animation object (FUN_0038FA30, when the vtable
+  has one; "Prop animation" below); (2) the **whoosh-by**: the type's slot-4 record (+0x44 → +4, its voice) when
+  the voice is finished (+0x6C = 1, its state after the fixup FUN_0044C388), the session has one local player
+  (DAT_00619B10 +0x50 = 1), the player's point is within the voice's near distance (+0x54) of the prop's position
+  (vt+0x0C: the matrix translation +0x54 for the inline-matrix classes, +0x14 for 1 / 2) in x / z only, and speed ×
+  2.2369 is at least the record's +0x0C (mph): moved to the matrix translation (FUN_0044BD40), put in sound-manager
+  group +0x44 = 13 `Prop Whoosh Bys` (FUN_0044A868) and played (vt+0x10). On the disc the street, traffic and
+  freeway lights (`Impacts_2:STLIGHT_WSHBY` / `TRAFFLIGHT_WSHBY`), trees and telephone poles (`PHONEPOLE_WSHBY`),
+  bus stops, trash cans, dumpsters, mailboxes and hydrants (`OBJ_WHOOSHBY1`..`5`) have one, 80 or 100 mph within
+  4 m; (3) FUN_0038EA20, the **ambient voice** (slot 2, +0x3C): within its near distance in x / z it is moved to
+  the prop and, when finished, played in group +0x24 = 5 `Impacts` (Atlanta's `a_prop_cokefountain_02x`,
+  `PROP_A:FOUNTAIN`, near 30); (4) the **light trails** ("Light trails" below) when the type has lights and
+  `hasleds` (+0x98); (5) vt+0x3C / vt+0x40 as above. Ported (`propfx::voices`, `GameAudio::play_prop` with the
+  group by slot): the records are read with the library (`mc3_assets::prop::Extras`), one voice per type.
 - **The main entry's sparks** (FUN_0038AD98 at 0x38B184; FUN_0038E720 at 0x38E924 likewise; traced 2026-12-13):
   FUN_001D4ED0(life = entry +0x50, floor = the prop matrix's translation y (vt+0x24 → +0x28), size = entry vt+0x48's
   output, count FUN_00397250(int(+0x188 · h)), from = the entry's local position +0x178 through the prop's matrix
@@ -818,6 +833,62 @@ definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its va
   FUN_004DB650, else DAT_006BBC20..28) × DAT_00618E20, velocity +0x64, spread +0x70, colours (1, 1, 1, 1) → (1, 1, 1,
   0)). So the effects' sparks are `mc3::sparks` (particles.md "Sparks"); the sprays go to the shared pool
   (`particles::SharedPool`) and the roadside debris' paper system.
+
+**Light trails (pool DAT_00614640; traced 2026-12-14).** Lit types with `hasleds` (+0x98) leave screen-space
+streaks behind their lights. The pool (0x4460 bytes, FUN_001D0068 → FUN_001CFD88): +0x00..+0x1C the rate factors
+(1, 2.331, 1, 1, 1, 1, 0.8, 1), +0x20 an orthographic camera (−1..1, 0.01..1000), +0x24 / +0x28 the screen-step
+fade 0.02 / 0.223, +0x2C / +0x30 the depth fade 20 / 115 (also the range), +0x34 a clear flag (1), +0x38 the
+64 × 64 visibility target, +0x3C a screen-sized one, +0x40[32] busy bytes, +0x60 + 0x220 · i 32 trails (FUN_001D0638:
+32 points of 0x2C bytes, +0x10 / +0x14 the depth fade, +0x18 the 64 × 64 target, +0x1C its column 2 · i, +0x24 the
+screen texture, +0x28 `veryblack`, +0x2C `none`, +0x5C.. the colour, +0x68 the alpha, +0x70 a break flag, +0x78
+the queued points, +0x218 their count). FUN_001D02D0 fills the alpha table DAT_00694700[256]. Per prop
+(FUN_0038D9C0, view of the camera FUN_00257240): beyond +0x30 (115 m) of the camera every light's trail is released
+(FUN_001D0140, class vt+0x58(i, 0)); else for each light instance (vt+0x2C) with flags bit 3 (its glow queued last
+frame) and bit 0, the point P = definition +0x18 through the matrix, raised by +0xA0 (`flare_offset`): without a
+trail (vt+0x30), when FUN_0039C9C0 (the view's planes) holds the 0.5 m sphere with |depth| < 115 and FUN_0039E8E0
+does not occlude it, a trail is taken (FUN_001D00D8; the prop is listed in the manager's 32 slots +0x0C by
+FUN_00392568, and FUN_00392190 releases the trails of a listed prop no longer collected) with colour = `flare_color`
+(+0x60..+0x6C) and +0x40 = −1; with one whose live count +0x3C is 0, it is released when the sphere leaves the
+frustum or is occluded (the sample then flagged). Then FUN_001D0E48 queues P. Update FUN_001D0190 (from the app
+update): each trail's fade rates (+0x00..+0x0C = rates · 2.331), alpha +0x68 = 1, depth fade 20 / 115, and
+FUN_001D2000: unless the player camera's +0x6C → +0x5C, every point's rgba falls by rate · DAT_00618E54 (to 0 below
+3 / 255), counting the visible ones. Draw FUN_001D0420 (view draw 0x511D08): the first time, the 64 × 64 target is
+cleared; then per busy trail FUN_001D0878: each queued point through FUN_001D0EA0 (projected with the view; moved 1 m
+toward the camera; off screen (w < 0 or |ndc| > 0.99) breaks the trail; when it moved more than 2 pixels on screen:
+an alpha-only quad of 0.01 · w along the camera rows at the point with ZTST ALWAYS (`veryblack`, colour 0x7F7F00)
+and, unless clipped, again with ZTST GEQUAL (`none`, 0x8000007F), then the frame's pixel under the point copied into
+the 64 × 64 target at (head + column, row) (FUN_0052AFB0, blend 0xE overwrite), and the new head point: ndc, depth,
+a screen-space side vector from the step, colour = the trail's, alpha = +0x68 · (1 − clamp((|Δx| − 0.02) / 0.203)),
+zero on a break or a flagged sample); then the strip: 2 · n vertices around the ring from the head, ±0.025 · the
+side vector, colour halved with the alpha DAT_00694700[a] · (1 − clamp((depth − 20) / 95)), uv = ((k + column + 0.5)
+/ W, (row ± 0.5 + 1) / H) on the 64 × 64 target, additive (FUN_0052ECB8(2)), ZTST ALWAYS, no z write, no fog, with
+the orthographic camera. So a streak is only drawn over the samples where the light was in front of the scene.
+Not ported (W-04).
+
+**Breakable windows (DAT_006145F8; traced 2026-12-14).** A prop type with +0x60 (only `a_prop_breakwin_02x`, class 9,
+no mesh: +0xB4 = 0) has a window: +0x00..+0x2C a local frame (identity at (0, 1.5, 0)), +0x30 its texture
+(`a_prop_window`, in the library pack), +0x34 / +0x38 the width / height (4 × 3), +0x3C / +0x40 10 / 10, +0x44 /
++0x48 the u / v scale (1 / 1). The manager (FUN_001C2D70, 8 bytes): +0 a list of window objects, +4 an emitter
+(FUN_001D9980(`tune/vehicle/ambientWindowGlass`, 96), texture `fx_ambient_glass`). Each instance's fixup
+(FUN_0038B8A8) adds a 0x60-byte object (FUN_001C2E98 → FUN_001C3198): +0x00..+0x2C the prop's matrix with y + 1.5,
++0x30 a slot, +0x34 its colour (0x807F7F7F, FUN_001C66B8 at each library load), +0x54 the prop, +0x5C the next.
+Activation (FUN_00388FB0, any contact): the striking body's velocity × 0.8 and the window's world frame W = +0x60 ×
+the prop's matrix; with a contact list: +0x38 = the contact point (list +0x2C) in W, +0x48 = the velocity in W,
++0x44 = 1.5; without one +0x38 = +0x48 = 0, +0x44 = 0.5; against a blast sphere (bound type 0x0E of a type-11
+object) +0x38 = 0, +0x48 = 17 · (1 − d / 20)⁺ away from the blast, in W, +0x44 = 5. Then FUN_001C3290 shatters it
+into slot DAT_006145FC (0..3, round robin): 168 shards of 0x6C bytes at DAT_00679E28 + slot · 0x46E0 (centre, four
+corners relative to it, their uv), a web from the four edges toward +0x38. Draw FUN_001C2FC0 (view draw 0x511BCC):
+for each window FUN_001C4E70: unbroken (+0x2F = 0) and visible, a quad of the texture with colour +0x34; broken,
+the glass emitter FUN_001C64B0 while the slot's byte DAT_0070E5A0 is set and, for 3 s, the shards falling (each
+from its seed, within +0x44 of +0x38 at once with +0x48 and a random spread, else later). Not ported (W-04).
+
+**Prop animation (traced 2026-12-14).** FUN_0038D9C0 first runs the class vt+0x48 object (classes 16, 19, 20, 23,
+24; their instances +0x30 / +0x40 / +0x60 / +0x70 / +0x80) through FUN_0038FA30: with a track (+0x40), +0x34 +=
+dt · +0x30 (a loop flag +0x4A wraps it, else it stops at 1 with +0x49 set and its voice +0x44 stopped), the track
+FUN_00394C68 at +0x34 + +0x38 gives a rotation (Euler, +0x04) and a translation (+0x10) applied to the base
+frame (+0x00..+0x2C) and set as the prop's matrix (vt+0x54); the voice follows. Classes 15..29 are not in
+FUN_0038CEF0's walk: FUN_00392190 runs their vt+0x44 from its own loop over class lists 15..28 (0x392378..0x3924BC,
+by distance). Not ported (W-04).
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0

@@ -1754,6 +1754,8 @@ pub struct GameAudio {
     prop_voices: HashMap<(u8, usize, u8, String), PropVoice>,
     /// The `Impacts` mixer group's volume (volumegroup.mix `Impacts.Volume`) × the SFX option (category 0).
     impacts_volume: f32,
+    /// The `PropWhooshBys` mixer group's volume (volumegroup.mix) × the SFX option (the props' slot-4 voices).
+    whoosh_volume: f32,
     /// The traffic slots' voices (traffic.md "Traffic sounds"), by (slot, kind): the slot's binding generation, the
     /// sound's name, its tones and its last listener distance (Doppler, flag 8).
     traffic_voices: HashMap<(usize, crate::traffic_sound::Kind), (u32, String, ToneSet, Option<f32>)>,
@@ -1775,6 +1777,8 @@ pub struct GameAudio {
 /// A prop type's positional voice (FUN_0044C388 embedded in its sound record) and where it last played.
 struct PropVoice {
     set: ToneSet,
+    /// The group's volume (`Impacts`, or `PropWhooshBys` for slot 4) × the SFX option.
+    group: f32,
     position: glam::Vec3,
     volume: f32,
     near: f32,
@@ -2421,6 +2425,7 @@ impl GameAudio {
             }
         }
         let impacts_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Impacts.Volume", 1.0)) * option_sfx();
+        let whoosh_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("PropWhooshBys.Volume", 1.0)) * option_sfx();
         let traffic_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Traffic.Volume", 1.0)) * option_sfx();
         let default_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Default.Volume", 1.0)) * option_sfx();
         let ambient_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("AmbientEffects.Volume", 1.0)) * option_sfx();
@@ -2445,13 +2450,15 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, whoosh_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
     }
 
-    /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
-    /// (FUN_0044A868) and played (vt+0x10). The activation sound (FUN_003887D8, `restart`) first stops it if playing
-    /// (vt+0x20); the contact sound (FUN_003889D0) plays only when it is not. `source` keeps the city's and the race's
-    /// types apart. With no listener the voice still starts, silent.
+    /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in its group (FUN_0044A868) and
+    /// played (vt+0x10). The group is 5 `Impacts` (manager +0x24), but 13 `Prop Whoosh Bys` (+0x44) for the slot-4
+    /// whoosh-by (FUN_0038D9C0). The activation sound (FUN_003887D8, `restart`) first stops it if playing (vt+0x20);
+    /// the others play only when it is not; the slot-2 ambient voice (FUN_0038EA20) and the slot-3 effects voice
+    /// (FUN_0038E968) are moved to the point even while playing. `source` keeps the city's and the race's types apart.
+    /// With no listener the voice still starts, silent.
     pub fn play_prop(&mut self, source: u8, ev: &crate::props::SoundEvent, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
         let key = (source, ev.ty, ev.def.slot, ev.def.name.clone());
         if ev.stop {
@@ -2463,19 +2470,24 @@ impl GameAudio {
             }
             return;
         }
+        let whoosh = ev.def.slot == 4;
         if !self.prop_voices.contains_key(&key) {
             let mut set = self.banks.tones(&ev.def.name, "Impacts_1");
-            set.mix = 5;
+            set.mix = if whoosh { 13 } else { 5 };
             let d = &ev.def;
-            self.prop_voices.insert(key.clone(), PropVoice { set, position: ev.position, volume: d.volume, near: d.near, far: d.far, exponent: d.exponent });
+            let group = if whoosh { self.whoosh_volume } else { self.impacts_volume };
+            self.prop_voices.insert(key.clone(), PropVoice { set, group, position: ev.position, volume: d.volume, near: d.near, far: d.far, exponent: d.exponent });
         }
         let Some(v) = self.prop_voices.get_mut(&key) else { return };
         if !ev.restart && v.set.playing(&self.audio) {
+            if matches!(ev.def.slot, 2 | 3) {
+                v.position = ev.position;
+            }
             return;
         }
         v.position = ev.position;
         let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, ev.position) };
-        let gain = positional_gain(distance, v.near, v.far, v.exponent) * self.impacts_volume;
+        let gain = positional_gain(distance, v.near, v.far, v.exponent) * v.group;
         v.set.stop(&self.audio);
         PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
         v.set.drive(&self.audio, v.volume, gain, 1.0);
@@ -2486,7 +2498,7 @@ impl GameAudio {
     pub fn update_props(&mut self, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
         for v in self.prop_voices.values_mut() {
             let distance = if listeners.is_empty() { f32::INFINITY } else { nearest_listener(listeners, v.position).0 };
-            let gain = positional_gain(distance, v.near, v.far, v.exponent) * self.impacts_volume;
+            let gain = positional_gain(distance, v.near, v.far, v.exponent) * v.group;
             v.set.update(&self.audio, v.volume, gain, 1.0);
         }
     }

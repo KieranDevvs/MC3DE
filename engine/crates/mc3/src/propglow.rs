@@ -395,7 +395,7 @@ mod tests {
     use mc3_assets::prop::{LightDef, Placement, PlacedLight};
 
     fn prop(draw: f32, radius: f32) -> LitProp {
-        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), class: 9, index: 0, kind: 0, cell: -1, centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new(), effects: None, origin: Vec3::ZERO }
+        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), class: 9, index: 0, kind: 0, cell: -1, centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new(), effects: None, origin: Vec3::ZERO, extras: Default::default() }
     }
 
     #[test]

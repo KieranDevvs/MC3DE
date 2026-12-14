@@ -2476,7 +2476,17 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       Pulse powerup's pool FUN_002BF9F0, itself open under the powerups item with the solver's use of a force contact;
       so it waits for Pulse; from R-18 2026-12-13: the explosion pool's per-frame FUN_001C1938 (from 0x1C2850) throws
       sparks and 64 body chunks twice a frame while its +0x44 is below 0.5, particles.md "Sparks", to port with the
-      pool) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
+      pool; from W-04 2026-12-14: the prop effects' flag bit 1 (the gas pumps, city.md "Prop effects"): FUN_00388FB0 →
+      FUN_001C2430(0.2, 4, 30000, the prop's matrix, 7, −1, 0), a type-7 explosion-pool object: +0x38 0.2 (scale),
+      +0x34 4 (rate), +0x3C flags 7, +0x30 no owner, the matrix copied to the object and its sound emitter, which is
+      moved there (FUN_0044BD40), put in group 5 (manager +0x24) and played; the strength 30000 adds the blast sphere
+      FUN_002BF9F0 5 m below the matrix origin. Each frame FUN_001C27B8: +0x44 += dt · +0x34, and past +0x40 · 4 the
+      object is freed (+0x48 = 0), else FUN_001C0470 (empty), flag 1 the fireball FUN_001C1F58 (+0x4C: a
+      Hermite-shaped growth of +0x9CC from +0x44 / +0x40 and DAT_006145BC / DAT_006145C0, × 5, each puff's colour
+      from the ramp DAT_00679A28 and alpha fading after +0x40, the puffs turned by FUN_00244F90 / FUN_00244F20, size
+      +0x9CC · +0x38), flag 4 the light FUN_001C1830 (+0x54: intensity t / 0.15 rising, then falling to 0 at t = 1.2
+      with t = +0x44 / +0x40, radius 50 · intensity · +0x38) and flag 2 the sparks and chunks FUN_001C1938 (+0x58,
+      particles.md "Sparks"); flag 8 FUN_001C0690 is empty. Its draw is not traced) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
       hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per
       car model); the `huddamage` damage meter is ported, hud.md "Damage meter"; from A-08: the `Explosion` mix event follows the player's +0x2C8 slow-motion
       warper, `GameAudio::explosion_warp`, which has to be fed once the special cameras / blasts that run the warper
@@ -4556,11 +4566,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         vt+0x44's effects: the +0x170 entries (FUN_0038A028 / FUN_0038E050 with its 1.4 light factor and the matrix
         frame; the fountains, steam, fires and race flares), FUN_0038AD30's sparks, and for an activated class 9..
         prop FUN_00387F18's tail (the +0x161 entries until their +0x184 seconds pass, then FUN_0038E9D8 stops the
-        voice; FUN_0038A838's paper; FUN_0038AD98's sparks along the body's travel). Interims in GU-142. Left: bit 1
-        (FUN_001C2430's type-7 explosion-pool object, not a plain camera shake: its blast sphere FUN_002BF9F0, sound
-        DAT_006145F4 and update FUN_001C27B8, F-17's pool), the breakable window's DAT_006145F8 object, and
-        FUN_0038D9C0's own parts (the type +0x44 sound object, the slot-2 ambient voice FUN_0038EA20, and the light
-        trails of the DAT_00614640 pool, whose FUN_0039C9C0 / FUN_0039E8E0 gates and draw are not traced))
+        voice; FUN_0038A838's paper; FUN_0038AD98's sparks along the body's travel). Interims in GU-142. Flag bit 1
+        (FUN_001C2430's type-7 explosion-pool object) moved to F-17 with its trace (2026-12-14): it needs the
+        explosion pool's draw and the blast sphere's force contacts, both F-17's / Pulse's.
+      - ported 2026-12-14 (city.md "FUN_0038D9C0's own parts"; `propfx::voices`): the slot-4 whoosh-by (group 13
+        `Prop Whoosh Bys`, one local player, within the voice's near distance in x / z, the player's speed in mph at
+        least the record's +0x0C) and the slot-2 ambient voice (FUN_0038EA20, group 5), heard from the first local
+        player's car (FUN_0051B808), one voice per type.
+      - left: the breakable window's DAT_006145F8 object (traced: city.md "Breakable windows"), the light trails
+        (pool DAT_00614640, traced: city.md "Light trails"), and the per-frame loop over the class 15..28 lists
+        (FUN_00392190 from 0x392378, which runs vt+0x44 for those instances within range: FUN_0038D9C0's vt+0x48
+        animation object FUN_0038FA30 for the garage doors, cranes and signs; city.md "Prop animation"))
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)

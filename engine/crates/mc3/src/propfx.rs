@@ -229,6 +229,41 @@ pub fn drawn(pool: &mut SharedPool, fx: &Effects, class: u8, rows: &Rows, origin
     }
 }
 
+/// A sound record as the props' sound events carry it.
+fn sound_def(slot: u8, s: &mc3_assets::prop::PropSound) -> crate::props::SoundDef {
+    crate::props::SoundDef { slot, name: s.name.clone(), volume: s.volume, threshold: s.threshold, near: s.near, far: s.far, exponent: s.exponent }
+}
+
+/// FUN_0038D9C0's own voices for a drawn prop at `at` (vt+0x0C: its matrix's translation), heard from the first local
+/// player's car at `player` (FUN_0051B808 +0x24; the camera's position without a car) moving at `speed` m/s (car
+/// +0xB0, 0 without one). First the type's slot-4 whoosh-by (+0x44): when it is not playing, with one local player
+/// (DAT_00619B10 +0x50 = 1), the player within the voice's near distance (+0x54) of the prop in x / z and the speed ×
+/// 2.2369 at least the record's +0x0C mph, it is moved to the prop and played in group 13 `Prop Whoosh Bys`. Then
+/// FUN_0038EA20, the slot-2 ambient voice (+0x3C): with the player within its near distance in x / z, it is moved to
+/// the prop and, when not playing, played in group 5 `Impacts`. The voices are the type's, one per record, keyed by
+/// the type's shared [`mc3_assets::prop::Extras`].
+pub fn voices(extras: &std::sync::Arc<mc3_assets::prop::Extras>, at: Vec3, player: Vec3, speed: f32, one_view: bool) -> Vec<crate::props::SoundEvent> {
+    let ty = std::sync::Arc::as_ptr(extras) as usize;
+    let near = |s: &mc3_assets::prop::PropSound| {
+        let (dx, dz) = (player.x - at.x, player.z - at.z);
+        dx * dx + dz * dz < s.near * s.near
+    };
+    let mut out = Vec::new();
+    if let Some(w) = &extras.whoosh
+        && one_view
+        && near(w)
+        && w.threshold <= speed * 2.2369
+    {
+        out.push(crate::props::SoundEvent { ty, def: sound_def(4, w), position: at, restart: false, stop: false });
+    }
+    if let Some(a) = &extras.ambient
+        && near(a)
+    {
+        out.push(crate::props::SoundEvent { ty, def: sound_def(2, a), position: at, restart: false, stop: false });
+    }
+    out
+}
+
 /// The packed colour's channels on the PS2 scale (0x80 = 1.0), as the wheel particles are drawn.
 pub fn color(c: u32) -> [f32; 4] {
     [(c & 0xFF) as f32 / 128.0, (c >> 8 & 0xFF) as f32 / 128.0, (c >> 16 & 0xFF) as f32 / 128.0, (c >> 24) as f32 / 128.0]
@@ -286,6 +321,32 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/prop");
         let d = mc3_assets::overlay::read(dir.join("atlanta_midnight_clear_props.pck")).ok()?;
         mc3_assets::prop::library(&d).ok()
+    }
+
+    /// The whoosh-by needs one view, the speed and the x / z distance; the ambient voice only the distance.
+    #[test]
+    fn voices_gate() {
+        let snd = |threshold: f32, near: f32| mc3_assets::prop::PropSound { name: "Impacts_2:STLIGHT_WSHBY".into(), volume: 1.0, threshold, near, far: 5.0, exponent: 2.0 };
+        let ex = std::sync::Arc::new(mc3_assets::prop::Extras { whoosh: Some(snd(80.0, 4.0)), ambient: Some(snd(1.0, 30.0)) });
+        let at = Vec3::new(10.0, 5.0, 0.0);
+        let fast = 80.0 / 2.2369 + 0.01;
+        // 3 m away in x / z (the height ignored), fast: both.
+        let v = voices(&ex, at, Vec3::new(13.0, -40.0, 0.0), fast, true);
+        assert_eq!(v.iter().map(|e| e.def.slot).collect::<Vec<_>>(), [4, 2]);
+        assert!(v.iter().all(|e| e.position == at && !e.restart));
+        assert_eq!(voices(&ex, at, Vec3::new(13.0, 0.0, 0.0), fast - 0.02, true).len(), 1);
+        assert_eq!(voices(&ex, at, Vec3::new(13.0, 0.0, 0.0), fast, false).len(), 1);
+        assert_eq!(voices(&ex, at, Vec3::new(10.0, 0.0, 4.5), fast, true).len(), 1);
+        assert!(voices(&ex, at, Vec3::new(10.0, 0.0, 31.0), fast, true).is_empty());
+    }
+
+    /// The disc's whoosh records: a street light's `Impacts_2:STLIGHT_WSHBY` at 80 mph within 4 m.
+    #[test]
+    fn whoosh_records_on_the_disc() {
+        let Some(lib) = lib() else { return };
+        let stlt = lib.props.iter().find_map(|p| p.extras.whoosh.as_ref().filter(|w| w.name == "Impacts_2:STLIGHT_WSHBY")).unwrap();
+        assert_eq!((stlt.threshold, stlt.near, stlt.far, stlt.exponent), (80.0, 4.0, 5.0, 2.0));
+        assert!(lib.props.iter().all(|p| p.extras.ambient.is_none() || p.extras.ambient.as_ref().unwrap().name.starts_with("PROP_A:")));
     }
 
     #[test]

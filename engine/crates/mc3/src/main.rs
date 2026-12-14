@@ -8472,8 +8472,16 @@ impl Game {
                 _ => None,
             };
             let mut rand = sound::GameRand::shared();
+            // FUN_0038D9C0's own voices hear the first local player's car (its speed +0xB0 and FUN_0051B808's
+            // position), the camera's position without one.
+            let (speed, hearer) = match (&self.world, &self.car) {
+                (Some(w), Some(c)) => (w.physics.bodies[c.chassis].linvel().length(), c.pose(w).w_axis.truncate()),
+                _ => (0.0, view.inverse().w_axis.truncate()),
+            };
             for k in ran {
                 let lp = &pg.lib.props[k];
+                let source = if lp.class == u32::MAX { 1 } else { 0 };
+                self.prop_sounds.extend(propfx::voices(&lp.extras, lp.rows()[3], hearer, speed, self.local_controls.is_empty()).into_iter().map(|e| (2, e)));
                 let Some(fx) = &lp.effects else { continue };
                 let rows = lp.rows();
                 let class = if lp.class == u32::MAX { lp.kind } else { lp.class as u8 };
@@ -8487,7 +8495,6 @@ impl Game {
                     let state = propfx::Running { since: r.since, point_velocity: velocity };
                     propfx::active(&mut self.shared_pool, fx, &rows, lp.origin, &state, self.clock, self.frame_dt, light, players, &mut out, &mut rand);
                 }
-                let source = if lp.class == u32::MAX { 1 } else { 0 };
                 let bodies = if source == 1 { &self.race_props } else { &self.props };
                 let (ty, voice) = bodies.as_ref().and_then(|b| b.fx_voice((lp.class, lp.index))).map_or((usize::MAX, None), |(t, d)| (t, Some(d)));
                 let mut sounds = Vec::new();

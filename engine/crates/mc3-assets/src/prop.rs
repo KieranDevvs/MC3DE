@@ -52,6 +52,33 @@ pub struct PropType {
     pub kind: u8,
     /// The effects object (+0x5C; city.md "Prop effects"), when the type has one.
     pub effects: Option<std::sync::Arc<Effects>>,
+    /// What FUN_0038D9C0 reads of the type besides its effects.
+    pub extras: std::sync::Arc<Extras>,
+}
+
+/// A prop type's sound record (type +0x34 + 4 · slot → a 0x20-byte record, tag 0x007A8240; city.md "Prop
+/// sounds") as the type fixup binds it (FUN_003971F8 → FUN_00390498): only a record with a voice (+0x04) and a
+/// `bank:sound` name (+0x1C) has a sound; near max(near +0x10, 0.25) and far +0x14 (FUN_0044BC80; when far < near the
+/// voice keeps its near and far = 8 · near), the volume +0x08 clamped to 0..1 unless within 0.005 of the voice's
+/// (+0x24), the exponent +0x18 only when it differs from the voice's +0x64 by more than 0.005 (else 2), and the
+/// record's +0x0C threshold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PropSound {
+    pub name: String,
+    pub volume: f32,
+    pub threshold: f32,
+    pub near: f32,
+    pub far: f32,
+    pub exponent: f32,
+}
+
+/// The parts of a prop type FUN_0038D9C0 drives each frame for a drawn prop, shared by the type's instances (one
+/// voice per record, as the game's): the slot-2 ambient voice (+0x3C, FUN_0038EA20) and the slot-4 whoosh-by voice
+/// (+0x44, its threshold in mph).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extras {
+    pub ambient: Option<PropSound>,
+    pub whoosh: Option<PropSound>,
 }
 
 /// One effect entry of a prop type's effects object (tag 0x7A8250, fixed up by FUN_00390748): a `ptx` params
@@ -141,7 +168,7 @@ impl PropType {
                 PlacedLight { position: x * p.x + y * p.y + z * p.z + o, direction: x * v.x + y * v.y + z * v.z, cell: -1, flags, def: *d }
             })
             .collect();
-        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights, effects: self.effects.clone(), origin: o }
+        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights, effects: self.effects.clone(), origin: o, extras: self.extras.clone() }
     }
 }
 
@@ -215,8 +242,35 @@ fn prop_type(img: &Image, t: usize) -> Result<PropType> {
                 lights.push(light_def(&img, d)?);
             }
         }
-        Ok(PropType { name, lights, centre: img.vec3(t + 0xA4)?, radius: img.f32(t + 0xA0)?, draw_distance: img.f32(t + 0x9C)?, kind: img.byte(t + 0x4D)?, effects: effects(img, t)?.map(std::sync::Arc::new) })
+        Ok(PropType { name, lights, centre: img.vec3(t + 0xA4)?, radius: img.f32(t + 0xA0)?, draw_distance: img.f32(t + 0x9C)?, kind: img.byte(t + 0x4D)?, effects: effects(img, t)?.map(std::sync::Arc::new), extras: std::sync::Arc::new(extras(img, t)?) })
     }
+}
+
+/// The sound record of the type at file offset `t` in `slot` (+0x34 + 4 · slot), bound as [`PropSound`] says.
+fn sound_record(img: &Image, t: usize, slot: usize) -> Result<Option<PropSound>> {
+    let p = img.u32(t + 0x34 + 4 * slot)?;
+    if p == 0 {
+        return Ok(None);
+    }
+    let r = img.at(p)?;
+    let (vp, np) = (img.u32(r + 4)?, img.u32(r + 0x1C)?);
+    if vp == 0 || np == 0 {
+        return Ok(None);
+    }
+    let (v, n) = (img.at(vp)?, img.at(np)?);
+    let name: String = img.data[n..].iter().take_while(|&&c| c != 0).map(|&c| c as char).collect();
+    let (near, far) = (img.f32(r + 0x10)?, img.f32(r + 0x14)?);
+    let (near, far) = if far < near { (img.f32(v + 0x54)?, near * 8.0) } else { (near.max(0.25), far) };
+    let (volume, current) = (img.f32(r + 8)?, img.f32(v + 0x24)?);
+    let volume = if 0.005 <= (volume - current).abs() { volume.clamp(0.0, 1.0) } else { current };
+    let exponent = img.f32(r + 0x18)?;
+    let exponent = if 0.005 < (exponent - img.f32(v + 0x64)?).abs() { exponent } else { 2.0 };
+    Ok(Some(PropSound { name, volume, threshold: img.f32(r + 0x0C)?, near, far, exponent }))
+}
+
+/// The [`Extras`] of the type at file offset `t`.
+fn extras(img: &Image, t: usize) -> Result<Extras> {
+    Ok(Extras { ambient: sound_record(img, t, 2)?, whoosh: sound_record(img, t, 4)? })
 }
 
 /// The effects object of the type at file offset `t` (+0x5C), or None.
@@ -368,6 +422,8 @@ pub struct LitProp {
     /// The instance's packed origin (FUN_0038A0B8's frame without the matrix flag): x +0x64, y the u16 +0x62 ·
     /// 0.01 − 200, z +0x68 for classes 9 / 10 / 11 / 23 / 24; the matrix's translation otherwise.
     pub origin: Vec3,
+    /// The type's [`Extras`], shared by its instances (the pointer identifies the type's voices).
+    pub extras: std::sync::Arc<Extras>,
 }
 
 impl LitProp {
@@ -488,6 +544,7 @@ pub fn library(data: &[u8]) -> Result<Library> {
     // Instance address → prop index, for the cell lists.
     let mut index = std::collections::HashMap::new();
     let mut type_effects: std::collections::HashMap<u32, Option<std::sync::Arc<Effects>>> = std::collections::HashMap::new();
+    let mut type_extras: std::collections::HashMap<u32, std::sync::Arc<Extras>> = std::collections::HashMap::new();
     let mut max_cell = -1i32;
     for class in 0..29 {
         let count = img.u32(root + 0x10 + 4 * class)? as i32;
@@ -542,6 +599,14 @@ pub fn library(data: &[u8]) -> Result<Library> {
                     e
                 }
             };
+            let extras = match type_extras.get(&ty) {
+                Some(e) => e.clone(),
+                None => {
+                    let e = std::sync::Arc::new(extras(&img, t)?);
+                    type_extras.insert(ty, e.clone());
+                    e
+                }
+            };
             let origin = match (class, &placement) {
                 (9 | 10 | 11 | 23 | 24, _) => {
                     let y = u16::from_le_bytes([img.byte(inst + 0x62)?, img.byte(inst + 0x63)?]);
@@ -563,6 +628,7 @@ pub fn library(data: &[u8]) -> Result<Library> {
                 lights,
                 effects,
                 origin,
+                extras,
             });
         }
     }
