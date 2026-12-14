@@ -46,3 +46,26 @@ belongs to the collision / AI work (X-09, X-11).
 Use (2026-12-13): only the rider's ragdoll is ever loaded. FUN_00446958's only call chain is FUN_004464B0 ←
 FUN_00445650 ← FUN_00445780 ← the rider setup FUN_002E5898 (`tune/rider`), and no string in the exe holds `creature`
 or `ped_ragdoll`, so the four `tune/creature` files and `tune/phys/ped_ragdoll.phys` are unused on the disc.
+
+## How the loader uses the fields (traced 2026-12-14, V-09)
+
+- Ball (`type: ball`): FUN_0057D2C0(angleLimit, (length + radius) / 2, radius, `inertia:`, the bound's `flex:` or
+  the global one, the global `damping:`, …, centOrient, initOrient, parent). Both orientations are rotation vectors
+  (FUN_002438E0 → quaternions at joint +0x3C / +0x4C); joint +0x2C / +0x30 = cos / sin(angleLimit / 2), +0x34 /
+  +0x38 the same of angleLimit / 4; +0x10 = 1 / (((length + radius) / 2) · (inertia + 1)), +0x1C = (2 · radius)².
+- Elbow (`type: elbow`): FUN_0057D458(angleLimit, centAngle, initAngle, then as the ball); the rest local is a turn
+  of initAngle about x.
+- The bound's hotdog (from the `.bnd`, in bound order) has its centroid moved by (0, (length + radius) / 2, 0); a
+  linked bound's composite matrix is the link's rest frame (each joint's rest local after its parent's).
+- `update: sim` picks the link mode 0x7080D0, otherwise the composite mode 0x708110.
+- Against the skeleton (FUN_00446570, the rider's posed by `rider_stand` frame 0): each bound record's 3 × 3 is the
+  composite matrix · the anchor's rest world ᵀ, its translation 0; type +0x30 = the ics bone's rest world ᵀ, +0x54
+  `icsOffset:`.
+
+## In the game
+
+The rider's ragdoll starts at the last frame of an eject state (FUN_002EA4C0) with the root link held, and nothing
+the game runs during a crash frees it (port-checklist V-09). So the articulated simulation never runs: the bounds
+follow the playing fly / loop clip on one rigid body (`rider_ragdoll.phys`: mass 100 and its damping; FUN_002E5898's
+material, friction 0.5 and elasticity 0.05), launched along the eject clip's root travel and eased upright each frame.
+Ported as `ragdoll.rs`.

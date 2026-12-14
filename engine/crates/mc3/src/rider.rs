@@ -10,7 +10,8 @@
 //! T[17 + s] played in time over them (reverse, idle_sit, garage idles, reset, impacts, ejects, …).
 //!
 //! The rider's world matrix is the bike's (FUN_0059C6C0's sway blend, the tune's +0xC, is 0 in every bike pack, and
-//! the `<bike>_driver` archetype it reads does not ship), so the caller places the pose at the bike's matrix.
+//! the `<bike>_driver` archetype it reads does not ship), so the caller places the pose at the bike's matrix; after a
+//! throw, the crash ragdoll's body (`ragdoll.rs`, rider +0xC repointed by FUN_002EA4C0).
 
 use glam::{Mat3, Vec3};
 use mc3_assets::packclip::{self, Clip};
@@ -133,6 +134,14 @@ pub struct Rider {
     pub thrown: bool,
     /// The pose's channels this frame (the update's buffer).
     pub channels: Buf,
+    /// +0x120 the ragdoll type (FUN_002E5898; None when its files did not load), +0x11C the instance.
+    pub ragdoll_type: Option<std::sync::Arc<crate::ragdoll::Type>>,
+    pub ragdoll: Option<crate::ragdoll::Ragdoll>,
+    /// FUN_002EA4C0 asked for this frame: the playing eject clip's [`crate::ragdoll::launch`]; the owner starts the
+    /// instance with the world right after the update.
+    pub launch: Option<Vec3>,
+    /// Instances the reset dropped (FUN_002EADE0), for the owner to take out of the world.
+    pub dropped: Vec<crate::ragdoll::Ragdoll>,
 }
 
 impl Rider {
@@ -156,15 +165,21 @@ impl Rider {
             fade_rate: 0.0,
             thrown: false,
             channels: vec![0.0; n],
+            ragdoll_type: None,
+            ragdoll: None,
+            launch: None,
+            dropped: Vec::new(),
         };
         r.reset();
         r
     }
 
-    /// FUN_002E4CF0 (vt+0x0C): states and timers cleared, the ragdoll dropped (FUN_002EADE0; none in the port),
+    /// FUN_002E4CF0 (vt+0x0C): states and timers cleared, the ragdoll dropped (FUN_002EADE0, [`Self::dropped`]),
     /// request 0 with no pending one, the lean rate 5, then the `reset` state clip (T state 6) once when the pack has
     /// one. DAT_00616258 (the steps per clip frame) = 1 until the next update.
     pub fn reset(&mut self) {
+        self.dropped.extend(self.ragdoll.take());
+        self.launch = None;
         self.frame = 0;
         self.sub = 0;
         self.mode = 0;
@@ -209,8 +224,11 @@ impl Rider {
     /// FUN_002EAE58 (vt+0x18): thrown off, with the contact impulse `dir` (y raised to 0; None from the tip-over).
     /// Upside down (up y < −0.1) the next request is 4 (duck, fade 6); otherwise an eject state: by the bike's
     /// pitch / roll without `dir`, else by `dir` against the bike's z (> 0.8: over or front by the simulation stream
-    /// DAT_006D5550 % 3; < −0.45: back, played once) and x (right / left). No-op while a ragdoll exists (none here).
+    /// DAT_006D5550 % 3; < −0.45: back, played once) and x (right / left). No-op while a ragdoll exists.
     pub fn throw(&mut self, rows: Mat3, dir: Option<Vec3>, rand: &mut crate::engine_sound::Lcg) {
+        if self.ragdoll.is_some() {
+            return;
+        }
         let (x, up, z) = (rows.x_axis, rows.y_axis, rows.z_axis);
         if up.y < -0.1 {
             self.pending = DUCK;
@@ -577,6 +595,10 @@ impl Rider {
     /// per clip frame (DAT_00616258: round(1 / time warp) under a slow motion, else 2 in the garage's step mode 1 and 1
     /// in a race) and `garage` (DAT_00619B00 = 5, which holds the lean at 0). Leaves the pose in [`Self::channels`].
     pub fn update(&mut self, input: &Input, b: &Bike, up_y: f32, dt: f32, steps: i32, garage: bool) {
+        if self.ragdoll.is_some() {
+            self.update_ragdoll(steps);
+            return;
+        }
         let f42 = -b.velocity.dot(b.rows.z_axis);
         // The idle timer: request 0, no steer, no throttle and below 4.47 m/s.
         if self.request == 0 && b.steer == 0.0 && b.throttle == 0.0 && b.speed < 4.47 {
@@ -605,8 +627,51 @@ impl Rider {
         self.lean = self.lean.clamp(-1.0, 1.0);
         self.pose_requests();
         self.pose_state(steps);
-        // FUN_002EA4C0 (the crash ragdoll) at the last frame of an eject state 0xD..0x11 builds no ragdoll here
-        // (GU-141), so the eject holds its last frame (mode 1) and the 0x15..0x19 fly states never start.
+        // At the last frame of an eject state 0xD..0x11, FUN_002EA4C0 starts the crash ragdoll (with a type and no
+        // instance yet) and the eject's fly state 0x15..0x19 follows, held at its last frame.
+        if let (Some(c), Some(last)) = (self.clip, self.last_frame())
+            && (0xD..=0x11).contains(&self.state)
+            && last <= self.frame
+            && self.ragdoll_type.is_some()
+            && self.launch.is_none()
+        {
+            self.launch = Some(crate::ragdoll::launch(&self.clips.clips[c], garage));
+            self.set_state(self.state + 8, 1);
+        }
+        self.advance(steps);
+    }
+
+    /// FUN_002E5BC0's ragdoll branch after the body's upright step ([`crate::ragdoll::Ragdoll::upright`], the
+    /// owner's): a fly state 0x15..0x19 at its last frame loops its `rider_loop` state 0x24..0x28 (mode 2); the
+    /// state clip alone is sampled into a fresh buffer (no request pose; between frames by the sub-frame), mirrored
+    /// for 0x19 / 0x28 (FUN_002E9150) and posed without the root's position (FUN_00458C88(…, 0): the skeleton's root
+    /// stays at the holder), then the frame step. The tumble states 0x1A..0x1E need the root freed, which only the
+    /// contact handler's ragdoll branch does (not reached, ragdoll.rs).
+    fn update_ragdoll(&mut self, steps: i32) {
+        if let (Some(_), Some(last)) = (self.clip, self.last_frame())
+            && (0x15..=0x19).contains(&self.state)
+            && self.frame == last
+        {
+            self.set_state(self.state + 0xF, 2);
+        }
+        let Some(ci) = self.clip else { return };
+        let clip = &self.clips.clips[ci];
+        let last = clip.frames as i32 - 1;
+        let mut v = vec![0.0; self.channels.len()];
+        let frame = self.frame.max(0) as usize;
+        if steps == 1 || self.frame == last || self.sub == 0 {
+            clip.sample_into(frame, &mut v);
+        } else {
+            let (mut a, mut b) = (vec![0.0; v.len()], vec![0.0; v.len()]);
+            clip.sample_into(frame, &mut a);
+            clip.sample_into(frame + 1, &mut b);
+            lerp_into(self.sub as f32 / steps as f32, &mut v, &a, &b);
+        }
+        if matches!(self.state, 4 | 10 | 0x19 | 0x28 | 0x1E | 0x23) {
+            self.mirror(&mut v);
+        }
+        v[..3].fill(0.0);
+        self.channels = v;
         self.advance(steps);
     }
 

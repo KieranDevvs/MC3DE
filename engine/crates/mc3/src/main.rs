@@ -25,6 +25,7 @@
 
 mod ability;
 mod rider;
+mod ragdoll;
 mod senseofspeed;
 mod rewards_screen;
 mod career;
@@ -841,9 +842,10 @@ fn rider_setup(car: &mut Car, scene_dir: &std::path::Path, tune_root: &std::path
     }
     let assets = tune_root.parent().unwrap_or(tune_root);
     let idx = cfg.map_or(0.0, |c| c.f32("RiderIdx", 0.0)).max(0.0) as usize;
-    let load = || -> Result<(rider::Clips, CutsceneActor)> {
+    let load = || -> Result<(rider::Clips, CutsceneActor, Option<[f32; 15]>)> {
         let pack = mc3_assets::overlay::read(assets.join("resources").join("vehicle").join(vp).join(format!("{vp}_g.pck")))?;
         let mut clips = rider::Clips::read(&pack)?;
+        let tune = mc3_assets::packclip::read_rider_tune(&pack);
         // FUN_002E91B0: the record's cloth stream records (rider +0x184..+0x18C), from `decal.pck` and `rider.ppf`.
         let vehicle = assets.join("resources").join("vehicle");
         let cloth = (|| mc3_assets::packclip::read_cloth(&mc3_assets::overlay::read(vehicle.join("decal.pck"))?, &mc3_assets::overlay::read(vehicle.join("rider.ppf"))?, idx))();
@@ -852,12 +854,26 @@ fn rider_setup(car: &mut Car, scene_dir: &std::path::Path, tune_root: &std::path
             Err(e) => log::warn!("{vp}: no rider cloth ({e:#})"),
         }
         let actor = skinned_actor("rider", &scene_dir.join("riders").join(format!("rider_{idx:02}.glb")), tune_root)?;
-        Ok((clips, actor))
+        Ok((clips, actor, tune))
     };
     match load() {
-        Ok((clips, actor)) => {
+        Ok((clips, actor, tune)) => {
             log::info!("{vp}: rider {idx}, {} clips", clips.clips.len());
             car.attach_rider(clips, actor.skin.mirror.clone());
+            // FUN_002E5898: the crash ragdoll's type (`tune/rider/rider.rag`), its records against `rider_stand`.
+            let ragdoll = (|| -> Result<ragdoll::Type> {
+                let dir = tune_root.join("rider");
+                let text = |name: &str| mc3_assets::overlay::read_to_string(&dir.join(name)).with_context(|| format!("rider/{name}"));
+                let stand = mc3_assets::anim1::parse(&mc3_assets::overlay::read(assets.join("rider").join("shared_anim").join("rider_stand.anim"))?)?;
+                let frame = stand.frames.first().context("rider_stand has no frames")?;
+                let joints: Vec<(String, i32, Vec3)> = actor.skin.joints.iter().map(|j| (j.name.clone(), j.parent, j.offset)).collect();
+                ragdoll::Type::load(&joints, &text("rider.rag")?, &text("rider_ragdoll.bnd")?, &text("rider_ragdoll.phys")?, frame, tune)
+            })();
+            match (ragdoll, car.rider.as_mut()) {
+                (Ok(t), Some(r)) => r.ragdoll_type = Some(std::sync::Arc::new(t)),
+                (Err(e), _) => log::warn!("{vp}: no rider ragdoll ({e:#})"),
+                _ => {}
+            }
             Some(actor)
         }
         Err(e) => {
@@ -6980,6 +6996,10 @@ impl Game {
             for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
                 p.pre_step(world);
             }
+            car.rider_pre_step(world);
+            for o in &self.opponents {
+                o.car.rider_pre_step(world);
+            }
             // The R* logos' frame update turns them (vt+0x44 FUN_003980C0, one radian a second).
             if let Some(p) = &mut self.race_props {
                 p.spin_logos(world, PHYSICS_DT);
@@ -7569,7 +7589,7 @@ impl Game {
         }
         // The riders (owner +0x20 vt+0x10 = FUN_002E5BC0), once a frame on the game step, one clip frame per update
         // (DAT_00616258 by the time warp and the step mode).
-        if let Some(world) = &self.world {
+        if let Some(world) = &mut self.world {
             let steps = rider::steps(self.time_scale, self.garage);
             if let Some(car) = &mut self.car {
                 car.update_rider(world, dt, steps, self.garage);
@@ -8782,6 +8802,7 @@ impl Game {
             };
             let shown = !self.car_body_hidden();
             if let (Some(actor), Some(r)) = (&mut self.player_rider, &car.rider) {
+                let m = self.world.as_ref().and_then(|w| car.rider_matrix(w)).unwrap_or(m);
                 draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), shown && rider::lod(eye.distance(pos)) < 3);
             }
         }
@@ -8789,7 +8810,7 @@ impl Game {
             for o in &mut self.opponents {
                 let (Some(actor), Some(r)) = (&mut o.rider_draw, &o.car.rider) else { continue };
                 let body = &world.physics.bodies[o.car.chassis];
-                let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
+                let m = o.car.rider_matrix(world).unwrap_or_else(|| glam::Mat4::from_rotation_translation(*body.rotation(), body.translation()));
                 draw_rider(renderer, device, queue, actor, r, m, None, rider::lod(eye.distance(body.translation())) < 3);
             }
         }

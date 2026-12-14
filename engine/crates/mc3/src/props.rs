@@ -77,7 +77,7 @@ struct Archetype {
 
 /// A damping archetype's terms (+0x40..+0x7C, each present by its flag +0x88..+0x8D; city.md "Prop damping").
 #[derive(Deserialize, Clone, Debug, Default)]
-struct Damping {
+pub(crate) struct Damping {
     linear_c: Option<[f32; 3]>,
     linear_v: Option<[f32; 3]>,
     linear_v2: Option<[f32; 3]>,
@@ -87,6 +87,12 @@ struct Damping {
 }
 
 impl Damping {
+    /// A `.phys` archetype's damping block.
+    pub(crate) fn from_phys(d: &mc3_assets::phys::Damping) -> Damping {
+        let a = |v: Option<Vec3>| v.map(|v| v.to_array());
+        Damping { linear_c: a(d.linear_c), linear_v: a(d.linear_v), linear_v2: a(d.linear_v2), angular_c: a(d.angular_c), angular_v: a(d.angular_v), angular_v2: a(d.angular_v2) }
+    }
+
     /// FUN_004DB818's per-axis term in the body frame for the local rate `x`: |x|·x·v2 + x·v + (x > 0 ? c : −c), each
     /// when present, then limited to x / dt where |x| < |term|·dt (it would reverse the rate within the step).
     fn term(x: Vec3, c: Option<[f32; 3]>, v: Option<[f32; 3]>, v2: Option<[f32; 3]>, dt: f32) -> Vec3 {
@@ -107,7 +113,7 @@ impl Damping {
     /// The world force and torque FUN_004DB818 adds after an integration (FUN_0057A728 / FUN_0057AC30) for the
     /// body's velocity `v` and spin `w` at rotation `r`: the linear term × −mass and the angular term × −inertia
     /// (body +0x00 / +0x08), each turned back into the world frame.
-    fn forces(&self, mass: f32, inertia: Vec3, r: Quat, v: Vec3, w: Vec3, dt: f32) -> (Vec3, Vec3) {
+    pub(crate) fn forces(&self, mass: f32, inertia: Vec3, r: Quat, v: Vec3, w: Vec3, dt: f32) -> (Vec3, Vec3) {
         let inv = r.inverse();
         let f = Self::term(inv * v, self.linear_c, self.linear_v, self.linear_v2, dt) * -mass;
         let t = -(Self::term(inv * w, self.angular_c, self.angular_v, self.angular_v2, dt) * inertia);

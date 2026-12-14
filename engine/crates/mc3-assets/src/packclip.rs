@@ -31,6 +31,8 @@ pub struct Clip {
     pub frames: usize,
     pub channels: usize,
     pub tracks: usize,
+    /// +8 the flags (bit 0: the clip's frame count is its step count, FUN_002EA4C0's launch; bit 12: a curve clip).
+    pub flags: u16,
     pub map: Vec<u8>,
     pub base: Vec<f32>,
     pub scale: Vec<f32>,
@@ -76,7 +78,8 @@ impl Clip {
         let points = |d: &[u8], o: usize| points_biased(d, o, bias);
         let frames = u16_at(d, o + 4)? as usize;
         let channels = u16_at(d, o + 6)? as usize;
-        if u16_at(d, o + 8)? >> 12 & 1 != 0 {
+        let flags = u16_at(d, o + 8)?;
+        if flags >> 12 & 1 != 0 {
             bail!("curve clip at {o:#x}");
         }
         let name_at = points(d, o + 0x24).context("clip name")?;
@@ -97,7 +100,7 @@ impl Clip {
         let base = (0..channels).map(|c| f32_at(d, base + 4 * c)).collect::<Result<Vec<_>>>()?;
         let scale = (0..channels).map(|c| f32_at(d, scale + 4 * c)).collect::<Result<Vec<_>>>()?;
         let data = (0..frames * tracks).map(|i| u16_at(d, data + 2 * i)).collect::<Result<Vec<_>>>()?;
-        Ok(Clip { name, offset: o, frames, channels, tracks, map, base, scale, data })
+        Ok(Clip { name, offset: o, frames, channels, tracks, flags, map, base, scale, data })
     }
 
     /// FUN_00457BE0 → FUN_004591D0: writes one frame's values over this clip's own channels only, so a longer buffer
@@ -137,6 +140,23 @@ pub fn read_table(d: &[u8], clips: &[Clip]) -> Vec<Option<usize>> {
             clips.iter().position(|c| c.offset == at)
         })
         .collect()
+}
+
+/// The rider's tune block (pack root +0x1C, tag 0x7A1DC0): FUN_002E53E8 hands it to the driver base FUN_0059C558 as
+/// rider +4. Its floats from +4 by offset (index 0 = +4): +0x0C the sway blend (0 in every bike pack), +0x10 and
+/// +0x20 the crash launch's vertical and horizontal scales (FUN_002EA4C0).
+pub const RIDER_TUNE_TAG: u32 = 0x7A1DC0;
+
+pub fn read_rider_tune(d: &[u8]) -> Option<[f32; 15]> {
+    let t = points(d, 0x80 + 0x1C)?;
+    if u32_at(d, t).ok()? != RIDER_TUNE_TAG {
+        return None;
+    }
+    let mut out = [0.0; 15];
+    for (i, v) in out.iter_mut().enumerate() {
+        *v = f32_at(d, t + 4 + 4 * i).ok()?;
+    }
+    Some(out)
 }
 
 /// The rider cloth clips (FUN_002E91B0 → rider +0x184 / +0x188 / +0x18C, played as states 0x12..0x14): `decal.pck`'s

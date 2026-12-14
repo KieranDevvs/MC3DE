@@ -2480,9 +2480,17 @@ impl Car {
     }
 
     /// The rider's update (owner +0x20 vt+0x10 = FUN_002E5BC0) on the game step `dt` with `steps` update frames per
-    /// clip frame ([`crate::rider::steps`]); `garage`: DAT_00619B00 = 5.
-    pub fn update_rider(&mut self, world: &World, dt: f32, steps: i32, garage: bool) {
+    /// clip frame ([`crate::rider::steps`]); `garage`: DAT_00619B00 = 5. With a crash ragdoll its body is first eased
+    /// upright and afterwards its capsules follow the pose; one the update asks for (FUN_002EA4C0) starts here, and
+    /// those the reset dropped leave the world.
+    pub fn update_rider(&mut self, world: &mut World, dt: f32, steps: i32, garage: bool) {
         let (Some(rider), Some(sim)) = (self.rider.as_mut(), self.sim.as_ref()) else { return };
+        for r in rider.dropped.drain(..) {
+            r.drop_from(world);
+        }
+        if let Some(r) = &mut rider.ragdoll {
+            r.upright(world, dt);
+        }
         let Some(body) = world.physics.bodies.get(self.chassis) else { return };
         let rows = glam::Mat3::from_quat(*body.rotation());
         let wobble = self.arcade.as_ref().and_then(|a| a.bike.as_ref().map(|b| b.wobble / a.tune.wobble_frequency)).unwrap_or(-1.0);
@@ -2502,7 +2510,27 @@ impl Car {
             rows,
             wobble,
         };
+        let (pos, rot, lin, ang, com) = (body.translation(), *body.rotation(), body.linvel(), body.angvel(), body.center_of_mass());
         rider.update(&self.rider_input, &bike, rows.y_axis.y, dt, steps, garage);
+        if let (Some(launch), Some(ty)) = (rider.launch.take(), rider.ragdoll_type.clone()) {
+            let m = glam::Mat4::from_rotation_translation(rot, pos);
+            rider.ragdoll = crate::ragdoll::Ragdoll::start(world, &ty, &rider.channels, m, launch, |p| lin + ang.cross(p - com));
+        }
+        if let (Some(r), Some(ty)) = (&rider.ragdoll, &rider.ragdoll_type) {
+            r.follow(world, ty, &rider.channels);
+        }
+    }
+
+    /// The rider's crash ragdoll before a physics step: its damping (FUN_004DB818) for the step.
+    pub fn rider_pre_step(&self, world: &mut World) {
+        if let Some((r, ty)) = self.rider.as_ref().and_then(|r| Some((r.ragdoll.as_ref()?, r.ragdoll_type.as_ref()?))) {
+            r.pre_step(world, ty);
+        }
+    }
+
+    /// Where the rider is drawn (rider +0xC): the crash ragdoll's body while there is one, else the bike's matrix.
+    pub fn rider_matrix(&self, world: &World) -> Option<glam::Mat4> {
+        self.rider.as_ref()?.ragdoll.as_ref()?.matrix(world)
     }
 
     /// The owner's contact callback FUN_002C5308's rider call: while the car has no mode (car vt+0x34), each touching

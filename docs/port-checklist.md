@@ -998,8 +998,25 @@ values below are interim placeholders that keep the engine runnable; each must b
         target for a vehicle's instance is not traced.
       - The balance's filter takes DAT_0061C31C = 2 (the driving step mode, 0.1); the garage's mode 1 (0.05) never runs
         a bike update in the port.
-      - The rider (2026-12-14): no crash ragdoll (FUN_002EA4C0 builds none), so an eject state 0xD..0x11 holds its last
-        frame on the bike and the fly / loop states never start.
+      - The crash ragdoll (2026-12-14, `ragdoll.rs`): the body is a Rapier dynamic body (mass 100, centre at the holder,
+        rotations locked: the game's spin stays 0) with the twelve capsules as density-0 colliders re-placed each frame;
+        Rapier's velocity-level contacts (FUN_002E5898's friction 0.5, restitution 0.05, multiply rule) stand for the game's, where
+        the held root's contact entry FUN_0057E2B0 applies no impulse (+0x1F0 = 0, +499 = 0) and only the collision
+        phase's push (body vt+0x2C) moves it, so the game's body is not slowed by the ground (whether it then sinks
+        through needs a live check). It collides with the city, the static props and the props' group, not with cars
+        (its archetype's type / include flags are not traced; its own bike would hold it at the start). Gravity is
+        Rapier's at scale 1 (FUN_004DB7C8 with the archetype's gravity factor, none in `rider_ragdoll.phys`), the
+        damping (FUN_004DB818) is set before each physics step and the upright step and the capsules' move once a
+        frame after the bike update. The start's sound (rider +0x178 vt+0x28 with FUN_00204878(DAT_006B50C0 +
+        0x14)) is not played: the rider has no sound object in the port. The holder takes the composite's cg as 0;
+        FUN_002E5898 fills a zero cg (archetype vt+0x2C) through (archetype +0xC) vt+0x60 on +0x1C and vt+0x40, not
+        traced, which would move the body's origin by −R · cg. The articulated step FUN_004449B8 /
+        FUN_0057D930 and the joint classes are not ported: only the contact handler's ragdoll branch frees the root,
+        and FUN_002C5308 never calls the handler during a crash (V-09); a live read of rider +0x11C → +0x10 +499
+        during a PCSX2 bike crash would confirm it.
+      - The fork bone (M+0x2DA4) stays at rest: its wheel-part update FUN_00263F20 has no caller found (V-09, 2026-12-14:
+        only 0x625448 in vtable 0x625438 holds it, and no indirect call through vt+0x10 reaches the parts at car +0x34
+        / +0xF8..+0x11C); a live read of part 0 +0x10 over a PCSX2 bike ride would settle it.
       - The rider's clip frames advance once per update (FUN_002E5BC0's frame step), and the port updates once per
         rendered frame, so above the PS2's 25 Hz race frames the clips play faster.
       - The request pose's scratch buffers (FUN_00459070: not cleared, the stack's old values) start at 0; only
@@ -4335,9 +4352,49 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         fly 0x15..0x19 → loop 0x24..0x28 (mode 2) at the last frame; 0x1A..0x1E → 0x1F..0x23 (mode 1) at the
         last frame once the root link's +0x40 and +0x4C vectors are both below √5. The drop FUN_002EADE0
         (FUN_00444E90, FUN_004440B8(0, 1), FUN_00444058(0), +0x11C = 0) runs in the reset.
-      Not traced yet: the link / joint solvers (vt+0x10 / +0x14 / +0x2C / +0x30 of the joint classes in
-      0x1E8E58..0x1EB948, 0x57EF20..0x581F68), the type loader's bounds (FUN_00445878 / FUN_00445C80 /
-      FUN_00446570) and the probe vt+0x68's result layout.
+      Traced 2026-12-14 (second pass) and ported as the game runs it (`ragdoll.rs`, ragdoll.md "In the game"):
+      - What runs: FUN_002C5308 calls the rider's contact handler (vt+0x1C, only word 0x627A74) only while car vt+0x34
+        reports no mode, and every throw comes with one (the wreck's 2, the wipeout's 8) that lasts until the recovery
+        resets the rider (the drop). So the handler's ragdoll branch (0x2E9E2C..: DAT_006162BC = 1, never written;
+        collider +0x1F0 = 1 and FUN_004440B8(inst, 1, 0) freeing the root, +0x1B8 = the contact normal when its y >
+        0.5, then the tumble states 0x1A..0x1E) is not reached, the root stays held (+499 = 0; FUN_0057DC40 is its only
+        writer, from FUN_004440B8), FUN_002E5BC0 takes FUN_00445188 / FUN_00444DC8 (the links driven to the
+        skeleton) and not FUN_004449B8, and the collider's contact entry FUN_0057E2B0 applies nothing (+0x1F0 was
+        cleared by FUN_002EA4C0, +499 is 0): the body is one rigid instance whose spin stays 0 (the launch is a
+        linear impulse FUN_0057AC80, the damping of a zero spin is zero), turned only by the upright step.
+      - The type (FUN_002E5898): rider +0x120 = FUN_00445780(DAT_00619310, `rider`, rider +0xBC); the skeleton
+        posed by `rider/shared_anim/rider_stand` frame 0 with the root's position (FUN_00458C88(…, 1)), then
+        FUN_00446570: each bound's composite matrix (the loader's: the link's rest frame, the joint's vt+0x20 =
+        rest local (ball FUN_002406D8 of +0x4C, elbow FUN_0023F8B8 of +0x40 about x) after its parent's,
+        FUN_001E90C0) becomes the record's 3 × 3 FUN_0023ECA8(child, the anchor's rest world) (translation 0) and
+        then rec · the anchor's rest world; the record's members copy their rest locals; a linked joint's position
+        +4..+0xC = the bound's rest position in its parent link's frame (vt+0x20), else in the world; type +0x30 =
+        the skeleton's parent rotation (none here) · the ics bone's rest world ᵀ (FUN_0023EB30), +0x54 `icsOffset:`.
+        Then the material: friction 0.5 and elasticity 0.05 (FUN_003A3240 / FUN_003A3248 on rider +0x124, bound
+        vt+0x38) and instance +0x10 = 0x2000. Loader FUN_00446958's arguments: ball FUN_0057D2C0(angleLimit,
+        (length + radius) / 2, radius, inertia, the bound's `flex:` or the global one, the global damping, body, link,
+        bound, centOrient, initOrient, 0, `update: sim`, parent), elbow FUN_0057D458(angleLimit, centAngle,
+        initAngle, then as the ball); the hotdog's centroid moves by (0, (length + radius) / 2, 0) (vt+0x20);
+        the mode 0x7080D0 with `update: sim`, else 0x708110.
+      - The holder (FUN_00444410(inst, skeleton, rider +0x190, 1, 1)): type +0x30 · the ics bone's world,
+        re-orthonormalised (FUN_002416B0), less R · the composite's cg (0); FUN_004DA6A0 puts the instance in the
+        level; the skeleton's root is re-parented to it (skeleton +0xC = holder, root local = world · holder⁻¹:
+        the rest rotation, position 0). The probe before it (vt+0x68(1.0, ics point, rider +0x190, −1, −1, 1),
+        result FUN_003A2F50: +0x10 a direction, +0x20 a distance) moves only rider +0x190, which FUN_00444410
+        overwrites. The rider's tune (rider +4 = pack root +0x1C, tag 0x7A1DC0, from FUN_002E53E8's fifth argument
+        through FUN_0059C558): +0x10 the launch's y scale (0.5 on the Ducati), +0x20 its x / z scale (1.0).
+      - Each frame with the instance (FUN_002E5BC0 0x2E8580..): the instance's matrix from the body, the collider's
+        vt+0x20; with the root held +0x1B8 approaches DAT_006BBC40 = (0, 1, 0) (FUN_002447F8(1.0, DAT_00618E20)) and
+        the body's y row approaches +0x1B8 at 2.5 per second per component, then x = normalise(y × z), z =
+        normalise(x × y), the position kept; a fly state at its last frame → its loop state (mode 2); the state clip
+        alone is sampled (FUN_00457BE0, interpolated by the sub-frame when DAT_00616258 > 1), FUN_002E9150, posed
+        with FUN_00458C88(…, 0) (the root's position not written); then the frame step; then, the root held,
+        FUN_00445188 (each bound = rec · the bone's world · holder⁻¹) and FUN_00444DC8.
+      - Joint solvers (vtables ball 0x6242D0, elbow 0x624290, base 0x624310; slots +0x10 the step via the mode,
+        +0x14 an impulse, +0x18 the limit, +0x1C its set-up, +0x20 the rest frame after the parent's, +0x24 the
+        rest local, +0x28 ω, +0x34 the drive to the skeleton's target) and the modes (0x7080C8 FUN_0057E9A0 /
+        FUN_0057EC60 frozen PD, 0x7080D0 FUN_0057EF20 / FUN_0057F4A8 integrators, 0x7080D8 FUN_0057F8B0 /
+        FUN_0057FBF0 cone / hinge limits, 0x7080E0 / 0x7080F0) are named, not ported (the free root never happens).
 - [x] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (2026-12-08: a carcfg
       whose blend level +0xDD stays −1 (the player's; every shipped opponent sets `ModValue`) is tuned per part by
       FUN_002E2300: the pack's `vehMods` rows (root +0xC8, now exported as `Mods`) turn the levels +0x52..+0x5E into
