@@ -62,3 +62,38 @@ App (window, input devices, audio, movie playback, debug overlay)
 
 When traffic, peds and opponents arrive (AI-02, W-06, AI-03) they get their own managers in the same way (a
 `Traffic` owning its cars' bodies and model instances), stepped from `Game::tick` in the game's order.
+
+## Agent control channel (port tool)
+
+`mc3 [scene] --control PORT` (off by default) listens on `127.0.0.1:PORT` only (`control.rs`) so an agent can
+drive the windowed game without OS-level input: the window needs no focus, and the player's keyboard, mouse and
+pads keep working. The agent is an extra input source merged with the real one: its pad buttons are OR-ed into
+pad 0's word (the `--input-script` plumbing, `Input::script_pad`), each stick axis takes whichever of the real and
+agent values is further from centre (`input::merge_sticks`), and the analog drive takes the larger throttle and
+brake and the steer of larger magnitude (`input::merge_drive`). A minimised window keeps updating (no draws).
+
+One command per line; one reply line per command (`ok`, `ok <detail>`, `error: <why>`, or JSON for `state`):
+
+| Command | Effect |
+|---|---|
+| `pad <button> [secs]` | pad 0's button held `secs` (default 0.1): `cross circle square triangle start select up down left right l1 r1 l2 r2 l3 r3` |
+| `key <KeyCode>` | a key press (winit `KeyCode` name, e.g. `Enter`, `ArrowDown`, `KeyP`) released 0.1 s later |
+| `stick <lx> <ly> <rx> <ry>` / `stick off` | pad 0's sticks (0..255, 128 centre) |
+| `throttle <0..1>`, `steer <-1..1>` (+1 left), `brake <0..1>` / `drive off` | the analog drive |
+| `wait <secs>` / `frames <n>` | the reply comes after that wall time / that many updates |
+| `shot <path>` | the next presented frame saved as a PNG (`ok WxH path`; not while minimised) |
+| `state` | `{"app", "loading", "paused", "screen", "menu": {"selected", "items"}, "race": {"state", "type"}, "player": {"pos", "heading", "speed"}, "scene", "race_name", "frame"}` (heading in `tp`'s convention) |
+| `tp x,y,z,h` | the player's car teleported (heading degrees) |
+| `quit` | exits |
+
+`tools/mc3ctl.py [--port N] cmd...` sends commands and prints the replies (interactive with none; standard library
+only). Example session (checked 2026-12-14 with the window unfocused):
+
+```
+mc3 atlanta_midnight_clear --main-menu --control 7373 --mute
+python tools/mc3ctl.py --port 7373 "wait 10" "pad start" "wait 1" "pad up" "wait 0.5" "pad cross" "wait 1" state
+   -> {"app":"front_end",...,"menu":{"selected":0,"items":["CM_Career","CM_Tokyo","CM_Arcade",...]},...}
+python tools/mc3ctl.py --port 7373 "pad down" "wait 0.4" "pad down" "wait 0.4" "pad cross" "wait 1.5" "shot C:/tmp/arcade.png"
+   -> ok 1280x720 C:/tmp/arcade.png   (MenuArcade)
+python tools/mc3ctl.py --port 7373 "pad cross" "wait 1" "pad cross" "wait 1" "pad cross" "wait 20" "throttle 1" "wait 4" state "shot C:/tmp/race.png"
+```

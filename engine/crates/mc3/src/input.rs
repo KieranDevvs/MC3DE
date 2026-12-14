@@ -42,6 +42,28 @@ pub struct Input {
     /// `--input-script`'s pad buttons for pad 0 (OR-ed in; Some once a script pressed one, so a pad is present
     /// even with none connected).
     pub script_pad: Option<u32>,
+    /// The control channel's (`--control`) sticks for pad 0 (lx, ly, rx, ry; 128 centre), merged per axis with the
+    /// real pad's by the larger deflection (`merge_sticks`).
+    pub agent_sticks: Option<[u8; 4]>,
+    /// The control channel's analog drive (throttle 0..1, steer −1..1 with +1 left, brake 0..1), merged into the
+    /// controls (`merge_drive`).
+    pub agent_drive: Option<[f32; 3]>,
+}
+
+/// Per axis, the stick value further from the centre (128): an agent's input never hides the player's.
+pub fn merge_sticks(real: [u8; 4], agent: [u8; 4]) -> [u8; 4] {
+    let d = |v: u8| (v as i32 - 128).abs();
+    std::array::from_fn(|i| if d(agent[i]) > d(real[i]) { agent[i] } else { real[i] })
+}
+
+/// The agent's analog drive merged into `c`: the larger throttle and brake, the steer of larger magnitude.
+pub fn merge_drive(c: &mut Controls, agent: [f32; 3]) {
+    c.throttle = c.throttle.max(agent[0].clamp(0.0, 1.0));
+    let s = agent[1].clamp(-1.0, 1.0);
+    if s.abs() > c.steer.abs() {
+        c.steer = s;
+    }
+    c.brake = c.brake.max(agent[2].clamp(0.0, 1.0));
 }
 
 impl Input {
@@ -98,7 +120,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_saved: None, script_pad: None }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_saved: None, script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -152,15 +174,21 @@ impl Input {
     /// Gamepad `n` (gilrs order) as a PS2 pad: player n + 1's controller port in split-screen.
     pub fn pad_state_of(&mut self, n: usize) -> Option<PadState> {
         let scripted = self.script_pad.filter(|_| n == 0);
+        let sticks = self.agent_sticks.filter(|_| n == 0);
         let real = self.real_pad_state(n);
-        match (real, scripted) {
+        let mut out = match (real, scripted) {
             (Some(mut p), Some(b)) => {
                 p.buttons |= b;
                 Some(p)
             }
             (None, Some(b)) => Some(PadState { buttons: b, sticks: [128; 4], mouse: MouseState::default() }),
             (real, None) => real,
+        };
+        if let Some(a) = sticks {
+            let p = out.get_or_insert(PadState { buttons: 0, sticks: [128; 4], mouse: MouseState::default() });
+            p.sticks = merge_sticks(p.sticks, a);
         }
+        out
     }
 
     fn real_pad_state(&mut self, n: usize) -> Option<PadState> {
@@ -343,9 +371,34 @@ impl Input {
         self.music_held = (mu, md);
         c.in_zone = zone && !self.zone_held;
         self.zone_held = zone;
+        if let Some(a) = self.agent_drive {
+            merge_drive(&mut c, a);
+        }
         c
     }
 }
 
 /// WHEEL_FRONT_LEFT..BACK_RIGHT (map actions 36..39), in the hydraulics' slot order.
 const WHEEL_ACTIONS: [&str; 4] = ["WHEEL_FRONT_LEFT", "WHEEL_FRONT_RIGHT", "WHEEL_BACK_LEFT", "WHEEL_BACK_RIGHT"];
+
+#[cfg(test)]
+mod agent_merge_tests {
+    use super::*;
+
+    #[test]
+    fn agent_sticks_take_the_larger_deflection_per_axis() {
+        assert_eq!(merge_sticks([128, 20, 200, 128], [0, 128, 140, 255]), [0, 20, 200, 255]);
+        // Equal deflection keeps the player's.
+        assert_eq!(merge_sticks([100, 128, 128, 128], [156, 128, 128, 128]), [100, 128, 128, 128]);
+    }
+
+    #[test]
+    fn agent_drive_never_hides_the_player() {
+        let mut c = Controls { throttle: 1.0, steer: -0.2, ..Default::default() };
+        merge_drive(&mut c, [0.5, 0.6, 0.3]);
+        assert_eq!((c.throttle, c.steer, c.brake), (1.0, 0.6, 0.3));
+        let mut c = Controls { steer: 0.9, ..Default::default() };
+        merge_drive(&mut c, [2.0, -0.5, 0.0]);
+        assert_eq!((c.throttle, c.steer), (1.0, 0.9));
+    }
+}

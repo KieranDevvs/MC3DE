@@ -24,6 +24,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod control;
 mod breakwin;
 mod bolt;
 mod explosion;
@@ -288,6 +289,9 @@ struct Args {
     /// `--input-script "secs:action[:arg];…"`: scripted key / mouse events from the app's start through the window's
     /// handlers, for checking the windowed game (`ScriptEvent`).
     input_script: Vec<(f32, ScriptEvent)>,
+    /// `--control PORT`: the agent control channel on 127.0.0.1:PORT (`control`, docs/engine/runtime-model.md "Agent control
+    /// channel"); off by default.
+    control: Option<u16>,
     /// `--confirm` (with --main-menu): the selected item's MenuConfirm question over the menu (Quit Game with
     /// `--menu-select 5`).
     confirm: bool,
@@ -542,6 +546,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         pause: false,
         main_menu: false,
         input_script: Vec::new(),
+        control: None,
         confirm: false,
         options: false,
         audio_options: false,
@@ -742,6 +747,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--overlay" => out.overlay = true,
             "--bench" => out.bench = value()?.parse()?,
             "--input-script" => out.input_script = parse_input_script(&value()?)?,
+            "--control" => out.control = Some(value()?.parse().context("--control PORT")?),
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
             // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
             "--intro" => out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from)),
@@ -11913,6 +11919,22 @@ struct Gfx {
     /// The in-race HUD (F-92), when driving.
     /// One HUD per local player, each from its slot's tunes (U-06).
     huds: Vec<hud::Hud>,
+    /// The control channel's pending `shot`: saved from the next presented frame, then answered.
+    shot: Option<(String, std::sync::mpsc::Sender<String>)>,
+}
+
+impl Gfx {
+    /// Presents `frame`, first saving it for a pending control `shot`.
+    fn present(&mut self, frame: wgpu::SurfaceTexture) {
+        if let Some((path, reply)) = self.shot.take() {
+            let r = control::read_frame(&self.device, &self.queue, &frame.texture).and_then(|(px, w, h)| Ok(image::save_buffer(&path, &px, w, h, image::ColorType::Rgba8).map(|_| (w, h))?));
+            let _ = reply.send(match r {
+                Ok((w, h)) => format!("ok {w}x{h} {path}"),
+                Err(e) => format!("error: shot: {e:#}"),
+            });
+        }
+        self.queue.present(frame);
+    }
 }
 
 /// The HUD when driving: needs the tune folder and the exported HUD textures (`<data>/hud`).
@@ -16837,6 +16859,25 @@ struct App {
     /// The players' car choices (DAT_006F2CF0 / F2) the arcade's start and MenuVehicle leave behind for the next
     /// vehicle select in a race.
     car_choices: Option<Vec<frontend::CarChoice>>,
+    /// The control channel's requests (`--control`) and the replies it owes: (due, reply) by wall time or frame.
+    control: Option<std::sync::mpsc::Receiver<control::Request>>,
+    control_waits: Vec<(ControlDue, Option<std::sync::mpsc::Sender<String>>)>,
+    frames: u64,
+}
+
+/// When a control channel action falls due: at a time since the start (seconds), or a frame count.
+#[derive(Clone, Copy, Debug)]
+enum ControlDue {
+    Time(f32, ControlRelease),
+    Frame(u64),
+}
+
+/// What a due time does besides answering: release a pad button or a key.
+#[derive(Clone, Copy, Debug)]
+enum ControlRelease {
+    None,
+    Pad(u32),
+    Key(KeyCode),
 }
 
 /// The pause menu on screen: the item list and the `pause.swf` background.
@@ -16945,6 +16986,10 @@ impl App {
         if let Some(f) = surface.get_capabilities(&adapter).formats.into_iter().find(|f| !f.is_srgb()) {
             config.format = f;
         }
+        // The control channel's `shot` reads the presented frame back.
+        if self.args.control.is_some() && surface.get_capabilities(&adapter).usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         config.present_mode = if self.args.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&device, &config);
         let mut renderer = Renderer::new(&device, &queue, config.format, self.args.settings.msaa_samples());
@@ -16959,7 +17004,7 @@ impl App {
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
         let huds = load_huds(&mut ui, &device, &queue, &self.game, &self.args.settings, self.args.players);
-        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, huds });
+        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, huds, shot: None });
         Ok(())
     }
 
@@ -17020,6 +17065,8 @@ impl App {
 
     fn update(&mut self) {
         self.run_input_script();
+        self.frames += 1;
+        self.run_control();
         if !self.movie_active() && self.career_movie && self.movie_queue.is_empty() {
             self.career_movie = false;
             self.career_movie_done();
@@ -17605,7 +17652,7 @@ impl App {
         let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
         g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
-        g.queue.present(frame);
+        g.present(frame);
         ready
     }
 
@@ -17670,7 +17717,7 @@ impl App {
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
         g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &rows);
-        g.queue.present(frame);
+        g.present(frame);
     }
 
     /// Cross on a main-menu item. Career, Tokyo and Arcade lead into their screens (0x1C / 0x19), which are not
@@ -19064,6 +19111,162 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
     }
 
+    /// The control channel (`--control`): due releases and replies, then each waiting request. Its inputs go
+    /// through the input script's plumbing, merged with the real devices.
+    fn run_control(&mut self) {
+        let now = self.script_start.elapsed().as_secs_f32();
+        let frames = self.frames;
+        let waits = std::mem::take(&mut self.control_waits);
+        for (due, reply) in waits {
+            let ready = match due {
+                ControlDue::Time(t, _) => t <= now,
+                ControlDue::Frame(f) => f <= frames,
+            };
+            if !ready {
+                self.control_waits.push((due, reply));
+                continue;
+            }
+            match due {
+                ControlDue::Time(_, ControlRelease::Pad(bits)) => {
+                    let w = self.input.script_pad.unwrap_or(0);
+                    self.input.script_pad = Some(w & !bits);
+                }
+                ControlDue::Time(_, ControlRelease::Key(code)) => {
+                    self.key_input(Some(code), false, false, None);
+                }
+                _ => {}
+            }
+            if let Some(r) = reply {
+                let _ = r.send("ok".into());
+            }
+        }
+        let Some(rx) = &self.control else { return };
+        let requests: Vec<control::Request> = rx.try_iter().collect();
+        for req in requests {
+            let cmd = match req.cmd {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = req.reply.send(format!("error: {e}"));
+                    continue;
+                }
+            };
+            log::info!("control: {cmd:?}");
+            let reply = |m: String| {
+                let _ = req.reply.send(m);
+            };
+            match cmd {
+                control::Command::Pad(bits, secs) => {
+                    let w = self.input.script_pad.unwrap_or(0);
+                    self.input.script_pad = Some(w | bits);
+                    self.control_waits.push((ControlDue::Time(now + secs, ControlRelease::Pad(bits)), None));
+                    reply("ok".into());
+                }
+                control::Command::Key(name) => {
+                    let k = controlmap::key_by_name(&name).or_else(|| match name.as_str() {
+                        "Escape" => Some(KeyCode::Escape),
+                        "Delete" => Some(KeyCode::Delete),
+                        "Enter" => Some(KeyCode::Enter),
+                        _ => None,
+                    });
+                    match k {
+                        Some(code) => {
+                            self.key_input(Some(code), true, false, None);
+                            self.control_waits.push((ControlDue::Time(now + 0.1, ControlRelease::Key(code)), None));
+                            reply("ok".into());
+                        }
+                        None => reply(format!("error: key: unknown KeyCode {name:?}")),
+                    }
+                }
+                control::Command::Stick(v) => {
+                    self.input.agent_sticks = v;
+                    reply("ok".into());
+                }
+                control::Command::Throttle(v) | control::Command::Steer(v) | control::Command::Brake(v) => {
+                    let i = match cmd {
+                        control::Command::Throttle(_) => 0,
+                        control::Command::Steer(_) => 1,
+                        _ => 2,
+                    };
+                    self.input.agent_drive.get_or_insert([0.0; 3])[i] = v;
+                    reply("ok".into());
+                }
+                control::Command::DriveOff => {
+                    self.input.agent_drive = None;
+                    reply("ok".into());
+                }
+                control::Command::Wait(secs) => self.control_waits.push((ControlDue::Time(now + secs, ControlRelease::None), Some(req.reply))),
+                control::Command::Frames(n) => self.control_waits.push((ControlDue::Frame(frames + n as u64), Some(req.reply))),
+                control::Command::Shot(path) => match &mut self.gfx {
+                    Some(g) if g.config.usage.contains(wgpu::TextureUsages::COPY_SRC) && g.window.is_minimized() != Some(true) => g.shot = Some((path, req.reply)),
+                    Some(_) => reply("error: shot: the window is minimised or its surface cannot be read".into()),
+                    None => reply("error: shot: no window yet".into()),
+                },
+                control::Command::State => {
+                    let s = self.control_state();
+                    reply(s);
+                }
+                control::Command::Tp(at, heading) => {
+                    let ok = self.game.teleport_to(Vec3::from(at), heading.to_radians(), "control");
+                    reply(if ok { "ok".into() } else { "error: tp: no ground there".into() });
+                }
+                control::Command::Quit => {
+                    reply("ok".into());
+                    self.quit = true;
+                }
+            }
+        }
+    }
+
+    /// The control channel's `state`: one JSON object (the input script's `log`, as data).
+    fn control_state(&mut self) -> String {
+        use control::json_str as js;
+        let app = if self.loading.is_some() {
+            "loading"
+        } else if self.movie.is_some() {
+            "movie"
+        } else if self.title.is_some() {
+            "front_end"
+        } else if self.game.editor.is_some() {
+            "race_editor"
+        } else if self.game.race.is_some() {
+            "race"
+        } else {
+            "free_roam"
+        };
+        let heading = self.pause.as_ref().map(|p| p.heading.clone()).unwrap_or_default();
+        let menu = match self.script_menu() {
+            Some(m) => format!(
+                "{{\"selected\":{},\"items\":[{}]}}",
+                m.selected,
+                m.items.iter().map(|i| js(&i.label)).collect::<Vec<_>>().join(",")
+            ),
+            None => "null".into(),
+        };
+        let race = match &self.game.race {
+            Some((_, c)) => format!("{{\"state\":{},\"type\":{}}}", c.state as i32, c.race_type),
+            None => "null".into(),
+        };
+        let player = match (&self.game.car, &self.game.world) {
+            (Some(c), Some(w)) => {
+                let m = c.pose(w);
+                let p = m.w_axis;
+                let h = m.z_axis.x.atan2(m.z_axis.z).to_degrees();
+                format!("{{\"pos\":[{:.2},{:.2},{:.2}],\"heading\":{h:.1},\"speed\":{:.2}}}", p.x, p.y, p.z, c.speed(w))
+            }
+            _ => "null".into(),
+        };
+        format!(
+            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"scene\":{},\"race_name\":{},\"frame\":{}}}",
+            js(app),
+            self.loading.is_some(),
+            self.pause.is_some(),
+            js(&heading),
+            js(&self.args.scene),
+            self.args.race.as_deref().map_or("null".into(), js),
+            self.frames
+        )
+    }
+
     /// The list scripted row moves point at: the front end's top screen, else the race's pause list.
     fn script_menu(&mut self) -> Option<&mut pause::PauseMenu> {
         if let Some(t) = &mut self.title {
@@ -19709,7 +19912,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         sprites.extend(subtitle_sprites(&p.subs, fonts, movie_size, col, rect));
                     }
                     g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
-                    g.queue.present(frame);
+                    g.present(frame);
                 }
                 None => {
                     drop(frame);
@@ -19813,8 +20016,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
         }
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
-        if let Some(g) = &self.gfx {
-            g.queue.present(frame);
+        if let Some(g) = &mut self.gfx {
+            g.present(frame);
         }
     }
 }
@@ -19992,6 +20195,10 @@ impl ApplicationHandler for App {
         if self.quit {
             el.exit();
             return;
+        }
+        // A minimised window gets no redraws on some platforms: the game (and the control channel) still update.
+        if self.gfx.as_ref().is_some_and(|g| g.window.is_minimized() == Some(true)) {
+            self.update();
         }
         if let Some(g) = &self.gfx {
             g.window.request_redraw();
@@ -21049,7 +21256,11 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    if let Some(port) = app.args.control {
+        app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
+        log::info!("control channel on 127.0.0.1:{port}");
+    }
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
