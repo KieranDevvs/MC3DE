@@ -904,10 +904,12 @@ pedestrian options as the set-up's [0..4]):
 FUN_0031AB48 (the arcade's race type −1 and the editor) accepts the working copy with 2..=32 checkpoints when one lies
 more than 40 m (straight) from the first (`userraces::raceable`).
 
-### The editor's editing mode (traced 2026-12-14, not ported)
+### The editor's editing mode (traced 2026-12-14)
 
 The editor object (its fields below as e+…) edits the working copy's packed checkpoints DAT_006C2D20 in the city,
-with a cursor on the road graph and the player's camera (player +0x6C → +0x70) above it. Its pad update
+with a cursor on the road graph and the player's camera (player +0x6C → +0x70) above it. Ported so far: the edits (`userraces::Editor`:
+add, remove, step, nearest, height, width, with the camera jump and the sounds as outcomes); not yet the pad
+update, cursor move, snap, camera or drawing. Its pad update
 FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly pressed buttons of pad DAT_00619B08
 (`(DAT_006BB588 ^ DAT_006BB57C) & DAT_006BB57C`, movies.md's bits) and draws the label 0x64C414 (FUN_003207F8):
 

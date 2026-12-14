@@ -238,6 +238,155 @@ pub fn to_race(race: &UserRace, graph: &RoadGraph) -> Option<Race> {
     })
 }
 
+/// The race editor's editing state (race.md "The editor's editing mode"): the selected entry (e+0x1A), the cursor's
+/// checkpoint (edge e+0x1C, position e+0x1E, a e+0x1F, c e+0x20), its free point e+0x24 and road point e+0x30, the
+/// move flag DAT_0061646C and the view e+0x13. The constructor's values are not traced (the caller gives the cursor).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Editor {
+    pub selected: Option<usize>,
+    pub cursor: Checkpoint,
+    pub cursor_point: Vec3,
+    pub snapped: Vec3,
+    pub moving: bool,
+    pub close_view: bool,
+}
+
+/// What an edit asks of the caller: the camera's new place (FUN_00317ED0 / FUN_00316370 jump it to a checkpoint more
+/// than 100 m away in the close view or with the map shown, e+0x15) and the sound (DAT_006B50C0 + offset).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EditOutcome {
+    pub camera: Option<Vec3>,
+    pub sound: Option<u32>,
+    /// FUN_00317348 at 0x1F checkpoints: the HUD message (slot 0x18, string 0x64C397).
+    pub full: bool,
+}
+
+impl Editor {
+    pub fn new(cursor: Checkpoint, at: Vec3) -> Self {
+        Editor { selected: None, cursor, cursor_point: at, snapped: at, moving: false, close_view: false }
+    }
+
+    /// The cursor takes entry `i` (its fields, and both points at the entry's point); the camera jump.
+    fn take(&mut self, race: &UserRace, graph: &RoadGraph, i: usize, camera: Vec3, map: bool) -> Option<Vec3> {
+        let c = race.checkpoints[i];
+        let p = c.point(graph);
+        self.selected = Some(i);
+        self.cursor = c;
+        self.cursor_point = p;
+        self.snapped = p;
+        (100.0 < camera.distance(p) && (self.close_view || map)).then_some(p)
+    }
+
+    /// FUN_00317348 (cross): below 0x1F checkpoints the cursor's checkpoint is added and selected (sound +0xAC).
+    pub fn add(&mut self, race: &mut UserRace) -> EditOutcome {
+        if 0x1F <= race.checkpoints.len() {
+            return EditOutcome { full: true, ..EditOutcome::default() };
+        }
+        self.selected = Some(race.checkpoints.len());
+        race.checkpoints.push(self.cursor);
+        EditOutcome { sound: Some(0xAC), ..EditOutcome::default() }
+    }
+
+    /// FUN_003171E0 (circle): the selected checkpoint (the nearest without one) is removed, the later ones moving
+    /// down; the selection clears (sound +0xB0). The game overwrites a removed last entry with edge 10000, position
+    /// 0x80, a 25, c 150 past the count; the port's list just shortens.
+    pub fn remove(&mut self, race: &mut UserRace, graph: &RoadGraph, camera: Vec3, map: bool) -> EditOutcome {
+        if race.checkpoints.is_empty() {
+            return EditOutcome::default();
+        }
+        let mut out = EditOutcome::default();
+        if self.selected.is_none() {
+            out = self.nearest(race, graph, camera, map);
+        }
+        if let Some(i) = self.selected.filter(|&i| i < race.checkpoints.len()) {
+            race.checkpoints.remove(i);
+        }
+        self.selected = None;
+        out.sound = Some(0xB0);
+        out
+    }
+
+    /// FUN_00317ED0(e, back) (R1 / L1 with a selection): the next or previous checkpoint, wrapping (from none, the
+    /// first).
+    pub fn step(&mut self, race: &UserRace, graph: &RoadGraph, back: bool, camera: Vec3, map: bool) -> Option<Vec3> {
+        let n = race.checkpoints.len() as i32;
+        if n == 0 {
+            return None;
+        }
+        let i = match self.selected {
+            None => 0,
+            Some(s) => s as i32 + if back { -1 } else { 1 },
+        };
+        let i = if n <= i { 0 } else if i < 0 { n - 1 } else { i };
+        self.take(race, graph, i as usize, camera, map)
+    }
+
+    /// FUN_00316370: from the selected entry's distance to the cursor point (10000 without one), each other entry in
+    /// order within that + 0.1 m becomes the best; with a selection, the first such entry after it is taken at once
+    /// (no camera jump), else the last best — or, with a selection, the first one found.
+    pub fn nearest(&mut self, race: &UserRace, graph: &RoadGraph, camera: Vec3, map: bool) -> EditOutcome {
+        let n = race.checkpoints.len();
+        if n == 0 {
+            return EditOutcome::default();
+        }
+        let sel = self.selected.filter(|&s| s < n);
+        let mut best = sel.map_or(10000.0, |s| race.checkpoints[s].point(graph).distance(self.cursor_point));
+        let mut pick = sel;
+        let mut first = None;
+        for k in 0..n {
+            if Some(k) == sel {
+                continue;
+            }
+            let p = race.checkpoints[k].point(graph);
+            let d = p.distance(self.cursor_point);
+            if d < best + 0.1 {
+                first.get_or_insert(k);
+                pick = Some(k);
+                best = d;
+                if sel.is_some_and(|s| s < k) {
+                    let c = race.checkpoints[k];
+                    self.selected = Some(k);
+                    self.cursor = c;
+                    self.cursor_point = p;
+                    return EditOutcome::default();
+                }
+            }
+        }
+        if sel.is_some() && first.is_some() {
+            pick = first;
+        }
+        let camera = pick.and_then(|k| self.take(race, graph, k, camera, map));
+        EditOutcome { camera, ..EditOutcome::default() }
+    }
+
+    /// Up / down: the cursor's height c += 5 while below 200, −= 5 while above 15, copied to the selection (sound
+    /// +0xC8).
+    pub fn height(&mut self, race: &mut UserRace, up: bool) -> EditOutcome {
+        if up && self.cursor.height < 200 {
+            self.cursor.height += 5;
+        } else if !up && 15 < self.cursor.height {
+            self.cursor.height -= 5;
+        }
+        if let Some(c) = self.selected.and_then(|i| race.checkpoints.get_mut(i)) {
+            c.height = self.cursor.height;
+        }
+        EditOutcome { sound: Some(0xC8), ..EditOutcome::default() }
+    }
+
+    /// Left / right: the cursor's width a −= 1 from 4, += 1 below 25, copied to the selection (sound +0xC8).
+    pub fn width(&mut self, race: &mut UserRace, wider: bool) -> EditOutcome {
+        if wider && self.cursor.width < 25 {
+            self.cursor.width += 1;
+        } else if !wider && 4 <= self.cursor.width {
+            self.cursor.width -= 1;
+        }
+        if let Some(c) = self.selected.and_then(|i| race.checkpoints.get_mut(i)) {
+            c.width = self.cursor.width;
+        }
+        EditOutcome { sound: Some(0xC8), ..EditOutcome::default() }
+    }
+}
+
 /// The 75 saved races.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserRaces(pub Vec<UserRace>);
@@ -289,6 +438,48 @@ mod tests {
     fn sd_graph() -> Option<RoadGraph> {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city/sd/sd_city.aib");
         RoadGraph::load(p).ok()
+    }
+
+    #[test]
+    fn editor_edits() {
+        let Some(g) = sd_graph() else { return };
+        let e = (0..g.edges.len() as u16).find(|&e| 60.0 < g.edges[e as usize].length()).unwrap();
+        let mut r = UserRace::blank("T".into(), 0);
+        let at = |pos: u8| Checkpoint { edge: e, pos, width: 25, height: 150 };
+        let mut ed = Editor::new(at(0), g.edge_point(e, 0.0));
+        assert_eq!(ed.add(&mut r).sound, Some(0xAC));
+        ed.cursor = at(255);
+        ed.add(&mut r);
+        ed.cursor = at(128);
+        ed.add(&mut r);
+        assert_eq!(ed.selected, Some(2));
+        // Height and width limits, copied to the selection.
+        for _ in 0..20 {
+            ed.height(&mut r, true);
+        }
+        assert_eq!(r.checkpoints[2].height, 200);
+        ed.width(&mut r, true);
+        assert_eq!(ed.cursor.width, 25);
+        for _ in 0..30 {
+            ed.width(&mut r, false);
+        }
+        assert_eq!(r.checkpoints[2].width, 3);
+        // Stepping wraps.
+        ed.step(&r, &g, false, Vec3::ZERO, false);
+        assert_eq!(ed.selected, Some(0));
+        ed.step(&r, &g, true, Vec3::ZERO, false);
+        assert_eq!(ed.selected, Some(2));
+        // The nearest to the cursor at the edge's end is entry 1.
+        ed.selected = None;
+        ed.cursor_point = g.edge_point(e, 1.0);
+        ed.nearest(&r, &g, ed.cursor_point, true);
+        assert_eq!(ed.selected, Some(1));
+        ed.remove(&mut r, &g, Vec3::ZERO, false);
+        assert_eq!(r.checkpoints.len(), 2);
+        assert_eq!(r.checkpoints[1].pos, 128);
+        assert_eq!(ed.selected, None);
+        r.checkpoints = vec![at(0); 0x1F];
+        assert!(ed.add(&mut r).full);
     }
 
     #[test]
