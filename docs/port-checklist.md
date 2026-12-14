@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 334 / 410 items checked (81%)**
+**Progress: 334 / 411 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-157 The race editor's host (G-07, `EditorLive`, `App::race_editor_frame` / `editor_select` /
+      `editor_confirm`, `mc3 <city scene> --car <car> --race-editor`; opened 2026-12-14; race.md "The editor's menus").
+      Interim: the editor runs in the driving scene with the player's car left at its spawn (whether app state 6
+      makes a car, FUN_001AA730's loads, is not traced); the camera's lens is the free camera's (FOV 60, near 0.5,
+      far 20000; the player's camera +0x6C → +0x70 lens is not traced) and it starts 4 m above the cursor looking
+      along −z until the first snap eases it; the random race's seed counts the editor's frames, not the boot's
+      (DAT_00618E3C); the HUD message slot 0x17 counts as done at once and the HUD map (e+0x28 speed) is off; R2 / L2
+      step the songs through the game loop's MUSIC_UP / MUSIC_DOWN only; the sounds (DAT_006B50C0 entries 43 / 44 /
+      46 / 48 / 50 / 53 through the editor's player e+0xB4, whose bank FUN_00318AF0's vt+0x28 picks, untraced) are
+      logged, not played; the name keyboard (screen 0x40) is not hosted, so a save keeps the slot's name (the
+      keyboard's text unedited); FUN_0033BAF0's tail FUN_0033BA28 is not traced, so after a load / clear / random
+      the screen stays; FUN_0033BF48's front-end entry is the port's front end; every city counts as unlocked.
+      Not ported yet: the 3-D markers and labels (`draw_list`), the panel FUN_00319840, the select map FUN_00319140,
+      the vehicle select's test race, loading a race of another city (LoadRaceEditor) and the main menu / pause
+      entries. Live checks pending: the editor's camera and cursor against PCSX2.
 - [ ] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
       `frontend::walk_user_races`; opened 2026-12-14; frontend.md "Arcade"). Interim: FUN_0031AB48 measures the 40 m
       test only with a road graph (DAT_0061B170, a singleton the graph's constructor FUN_00501568 sets and nothing
@@ -5178,7 +5193,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traced, race.md "The editor's menus": EditorPause's items and every screen they open (load / recent / save
       slots, the name keyboard, race options, random race, the vehicle select's `CM_RestartNewCar` test race),
       MenuConfirm's questions 9..0x11 and their yes actions, start opening the pause in app state 6, the clear
-      FUN_00317178 and the reset FUN_00315B48)
+      FUN_00317178 and the reset FUN_00315B48; ported as `userraces::editor_items` / `editor_step` and hosted,
+      `--race-editor`, GU-157: the editor's frame, EditorPause and its screens, the confirms and the save)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

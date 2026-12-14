@@ -1145,7 +1145,11 @@ switch FUN_00339D58(n) takes them from the front-end manager:
 Ported (`userraces`): the screens' items and value steps (`EditorScreen`, `editor_items`, `editor_step`,
 `options_fix`), the questions (`confirm_question`), the duplicate-name test (`name_free`), the clear
 (`Editor::clear`), the random race (`Editor::random`, its seed and steps local and stored back into the shared seed)
-and the reset (`UserRace::reset`); no app state hosts them yet.
+and the reset (`UserRace::reset`). Hosted (`EditorLive`, `mc3 <scene> --car <car> --race-editor`, GU-157): the
+editor in the city with the camera it moves, `Editor::update` on pad 0 each frame, start opening EditorPause with
+its screens over it (the screens' `.ui` files are the classes' names: `menuraceeditor.ui`, `menugenrandom.ui`,
+`menuresaveslot.ui`, `menurecentslot.ui`, `menueditorraceoptions.ui`, `menurecitychange.ui`, ingame), the value
+items, MenuConfirm's yes actions, and the save into the profile (`Save::user_races`).
 
 Leads: the select map FUN_00319140, MenuVehicle's other rows in the editor, and the vtable 0x628360.. (methods
 0x315028..0x315660).

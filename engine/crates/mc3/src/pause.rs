@@ -58,6 +58,8 @@ pub enum Action {
     Garage,
     /// FUN_0033B480(9).
     RaceEditor,
+    /// A race editor screen's item (race.md "The editor's menus").
+    Editor(crate::userraces::EditorAction),
     /// FUN_0033B480(0x16).
     Menus,
     /// The main menu's (frontend::main_menu_items) career entries: FUN_00353E98 / FUN_00353ED0 (DAT_00617AE0 = 0,

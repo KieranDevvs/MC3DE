@@ -231,6 +231,8 @@ struct Args {
     garage: bool,
     /// `--garage-view N`: with `--garage`, the camera at the end of a move to view N (`garage::VIEW_NAMES`).
     garage_view: Option<usize>,
+    /// `--race-editor`: the race editor (app state 6) in the scene's city (`EditorLive`).
+    race_editor: bool,
     /// `--reset-point N`: start at reset point N of the city's `.reset` file instead of 0 ("Garage").
     reset_point: usize,
     backends: wgpu::Backends,
@@ -462,6 +464,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         reset_point: 0,
         garage: false,
         garage_view: None,
+        race_editor: false,
         scene: String::new(),
         collision: None,
         car: None,
@@ -623,6 +626,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--chase" => out.chase = Some(value()?),
             "--reset-point" => out.reset_point = value()?.parse()?,
             "--garage" => out.garage = true,
+            "--race-editor" => out.race_editor = true,
             "--garage-view" => out.garage_view = Some(value()?.parse()?),
             "--spawn" => {
                 let v = floats(&value()?)?;
@@ -1000,6 +1004,103 @@ fn garage_view(tune_dir: Option<&str>, city: &str, vp: &str, view: Option<usize>
     log::info!("garage: {city} car at ({:.1}, {:.1}, {:.1}) angle {:.3}, view {} `{}`, camera ({:.1}, {:.1}, {:.1})", spot.x, spot.y, spot.z, s.car_angle[i], cam.view, garage::VIEW_NAMES[cam.view], eye.x, eye.y, eye.z);
     let fly = FlyCamera::looking(eye, cam.target, cam.fov);
     Some((((spot.x, spot.y, spot.z), s.car_angle[i]), fly, GarageLive { shared: s, views, city: i, cam }))
+}
+
+/// The race editor (app state 6, race.md "The editor object, its draw and its app state"): the editor object
+/// (DAT_00616468), the working copy (0x6C2D08), the city's road graph, the player's camera it moves (player +0x6C →
+/// +0x70: rows and position), the screens' slots and the profile's user races.
+struct EditorLive {
+    ed: userraces::Editor,
+    race: userraces::UserRace,
+    graph: mc3_assets::roadgraph::RoadGraph,
+    cam: camfx::Frame,
+    menu: userraces::EditorMenuState,
+    races: userraces::UserRaces,
+    city: usize,
+    /// The editor screens open over EditorPause (the front end's screen stack).
+    screens: Vec<userraces::EditorScreen>,
+    /// The frames the editor has run (the seed the random race takes; the game's DAT_00618E3C counts every frame
+    /// since the boot, GU-157).
+    frames: u32,
+    /// The editor's pad last frame (`DAT_006BB588`, the newly pressed bits against it).
+    prev_pad: u32,
+    /// DAT_00616465: the slot last loaded or saved.
+    current: usize,
+}
+
+impl EditorLive {
+    /// FUN_001AA730's editor (FUN_0031ACE0 → FUN_00315810, `Editor::start`): the cursor at the city's first `.loc`
+    /// record's start beacon, the working copy FUN_00315D00's (`0o0o0o0o0`, the defaults) in the page city, the
+    /// camera on the cursor (its first snap eases it, GU-157).
+    fn new(tune: &std::path::Path, city: usize, races: userraces::UserRaces) -> Result<EditorLive> {
+        let name = career::CITIES.get(city).copied().context("no such city")?;
+        let aib = tune.parent().unwrap_or(tune).join("city").join(name).join(format!("{name}_city.aib"));
+        let graph = mc3_assets::roadgraph::RoadGraph::load(&aib).with_context(|| aib.display().to_string())?;
+        let race_dir = tune.join("race");
+        let read = |ext: &str| mc3_assets::overlay::read(race_dir.join(format!("{name}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let (_, list) = mc3_assets::race::parse_loc(&read("loc")?, &read("locinf").unwrap_or_default())?;
+        let at = Vec3::from_array(list.first().context("the city's .loc has no race")?.start);
+        let mut race = userraces::UserRace::blank("0o0o0o0o0".into(), city as u8);
+        race.city = city as u8;
+        let cam = camfx::Frame { x: Vec3::X, y: Vec3::Y, z: Vec3::Z, pos: at + Vec3::new(0.0, 4.0, 0.0) };
+        Ok(EditorLive {
+            ed: userraces::Editor::start(at),
+            race,
+            graph,
+            cam,
+            menu: userraces::EditorMenuState { load_city: city, load_slot: 0, slot: 0, recent: 0 },
+            races,
+            city,
+            screens: Vec::new(),
+            frames: 0,
+            prev_pad: 0,
+            current: 0,
+        })
+    }
+
+    /// The screen's layout file (MenuSimple's activation: the class name's `.ui`, ingame in app state 6).
+    fn ui(screen: userraces::EditorScreen) -> &'static str {
+        match screen {
+            userraces::EditorScreen::Pause => "menuraceeditor.ui",
+            userraces::EditorScreen::Random => "menugenrandom.ui",
+            userraces::EditorScreen::Slot { .. } => "menuresaveslot.ui",
+            userraces::EditorScreen::Recent => "menurecentslot.ui",
+            userraces::EditorScreen::Options => "menueditorraceoptions.ui",
+            userraces::EditorScreen::LoadRace => "menurecitychange.ui",
+        }
+    }
+
+    fn screen(&self) -> userraces::EditorScreen {
+        self.screens.last().copied().unwrap_or(userraces::EditorScreen::Pause)
+    }
+
+    fn context(&self, saved: bool) -> userraces::EditorMenuContext {
+        userraces::EditorMenuContext {
+            saved,
+            raceable: userraces::raceable(&self.race, &self.graph),
+            city: self.city,
+            unlocked: [true; 4],
+            has_races: [true; 4],
+            in_race: false,
+        }
+    }
+
+    /// The pause list's items for an editor screen.
+    fn items(&self, screen: userraces::EditorScreen, saved: bool) -> Vec<pause::Item> {
+        userraces::editor_items(screen, &self.race, &self.ed, &self.menu, &self.context(saved), &self.races)
+            .into_iter()
+            .map(|i| pause::Item {
+                // pause_text's forms: `=text` for a record name, `key%v` for the string with `v` in its `%s` / `%d`.
+                label: match (&i.arg, i.literal) {
+                    (Some(a), _) => format!("{}%{a}", i.label).into(),
+                    (None, true) => format!("={}", i.label).into(),
+                    (None, false) => i.label.into(),
+                },
+                value: i.value,
+                action: if i.disabled { pause::Action::Header } else { pause::Action::Editor(i.action) },
+            })
+            .collect()
+    }
 }
 
 /// The garage's live camera (the front end's camera and its views), run each frame by `App::garage_camera`.
@@ -2046,6 +2147,8 @@ struct Game {
     garage: bool,
     /// The garage's camera (`--garage`), run by `App::garage_camera`.
     garage_cam: Option<GarageLive>,
+    /// The race editor (`--race-editor`, app state 6), run by `App::race_editor_frame`.
+    editor: Option<Box<EditorLive>>,
     /// The props library's lit props and the parFileIO sizes their glows use (R-15, `propglow`).
     prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
     /// The props' effects objects and packed origins (W-04, `propfx`): the library's by (class, index), the race
@@ -2493,6 +2596,7 @@ impl Game {
             fly: args.camera.unwrap_or_else(|| overview(&city)),
             garage: args.garage,
             garage_cam: None,
+            editor: None,
             city,
             car_scene: None,
             world: None,
@@ -4161,6 +4265,18 @@ impl Game {
                 game.use_chase = false;
                 // The garage is the front end (game state 4): no race HUD.
                 game.hud_on = false;
+            }
+            if args.race_editor {
+                match EditorLive::new(&tune_root, game.city_id as usize, game.save.as_ref().map(|s| s.user_races()).unwrap_or_default()) {
+                    Ok(e) => {
+                        log::info!("race editor: city {}, cursor at {:?}", game.city_id, e.ed.cursor_point);
+                        game.editor = Some(Box::new(e));
+                        game.use_chase = false;
+                        // The race HUD is not drawn in the editor (its map and messages are G-07's panel, not ported).
+                        game.hud_on = false;
+                    }
+                    Err(e) => log::warn!("race editor: {e:#}"),
+                }
             }
             game.load_props();
             game.load_race_props();
@@ -10276,6 +10392,12 @@ impl Game {
 
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
+        // The race editor: the player's camera the editor moves (its −z row forward, y row up; the lens is the free
+        // camera's, GU-157).
+        if let Some(e) = &self.editor {
+            let c = &e.cam;
+            return (camera::perspective_rh(self.fly.fov.to_radians(), aspect, 0.5, 20000.0), camera::look_to_rh(c.pos, -c.z, c.y), c.pos);
+        }
         // The replay's shot camera (a root camera: near 0.5, far 600), which its update cuts to unless the intro or a
         // cutscene holds the view (FUN_005099E8); it looks along its −z row.
         if self.pre_race_view.is_none()
@@ -12773,6 +12895,166 @@ impl App {
     /// Unpausing: MenuSimple's deactivation hides the list at once (FUN_00380250 → list vt+0xA8(1), state 6) and
     /// the race resumes; RacePauseMenu's update (FUN_0033A7E8) then sets the movie's `showMenus` 0 and keeps the
     /// screen, and so `pause.swf`, up until its guard (DAT_00617ACC, the clock + 0.3 s while a menu was up) runs out.
+    /// App state 6's frame (FUN_001A3530): the editor's pad update FUN_00318360 (`Editor::update`, with the cursor
+    /// move and road snap on the player's camera) on pad 0, before the players and the world.
+    fn race_editor_frame(&mut self, dt: f32) {
+        let pad = self.input.pad_buttons();
+        let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
+        let Some(e) = self.game.editor.as_deref_mut() else { return };
+        let pressed = (pad ^ e.prev_pad) & pad;
+        e.prev_pad = pad;
+        e.frames = e.frames.wrapping_add(1);
+        e.screens.clear();
+        // The HUD's message (slot 0x17) is not drawn yet: it counts as done at once (GU-157).
+        let input = userraces::EditorInput { pressed, sticks, fast: false, songs_locked: false, blocked: false, message_running: false, dt };
+        let out = e.ed.update(&input, &mut e.race, &e.graph, &mut e.cam, false);
+        if !out.sounds.is_empty() || out.full {
+            log::debug!("race editor: sounds {:?}{}", out.sounds, if out.full { ", RE_MAX_CHECKPOINTS_PLACED" } else { "" });
+        }
+        if pressed != 0 {
+            log::debug!("race editor: {} checkpoints, selected {:?}, cursor edge {} at {}", e.race.checkpoints.len(), e.ed.selected, e.ed.cursor.edge, e.ed.cursor.pos);
+        }
+    }
+
+    /// An editor screen's item chosen (cross): the screen links (FUN_00339D58), MenuConfirm's questions (FUN_0033B480),
+    /// back (FUN_0033A270(fe, 0)) and Continue (FUN_0033B2A8).
+    fn editor_select(&mut self, a: userraces::EditorAction) {
+        use userraces::{EditorAction, EditorScreen};
+        let saved = self.game.save.is_some();
+        let lang = self.args.settings.lang();
+        let Some(tune) = self.game.tune_dir.clone().map(std::path::PathBuf::from) else { return };
+        let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+        let Some(e) = self.game.editor.as_deref_mut() else { return };
+        match a {
+            EditorAction::Continue => self.close_pause(),
+            EditorAction::Open(screen) => {
+                match screen {
+                    // MenuRECityChange's activation (FUN_0035C040): the session's city and DAT_00616465.
+                    EditorScreen::LoadRace => {
+                        e.menu.load_city = e.city;
+                        e.menu.load_slot = e.current;
+                    }
+                    EditorScreen::Options => userraces::options_fix(&mut e.race),
+                    _ => {}
+                }
+                e.screens.push(screen);
+                let items = e.items(screen, saved);
+                let heading = self.game.strings.get(screen.heading()).to_string();
+                if let Some(p) = &mut self.pause {
+                    p.push_race_screen(&tune, lang, EditorLive::ui(screen), items, heading);
+                }
+            }
+            EditorAction::TestRace => log::info!("race editor: the vehicle select (screen 0x0B, `CM_RestartNewCar`) is not ported (U-04)"),
+            EditorAction::Confirm(n) => {
+                let question = userraces::confirm_question(n, race_state < 6 && self.game.race.is_some()).unwrap_or("PM_AreYouSure");
+                if let Some(p) = &mut self.pause {
+                    p.open_confirm(&tune, lang, pause::Action::Editor(a), question);
+                }
+            }
+            EditorAction::Back => {
+                e.screens.pop();
+                if let Some(p) = &mut self.pause
+                    && let Some((menu, heading)) = p.back.pop()
+                {
+                    p.menu = menu;
+                    p.heading = heading;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A value item's left / right on an editor screen: the step, then the screen's items again (vt+0xE4).
+    fn editor_menu_step(&mut self, a: userraces::EditorAction, dir: i32) {
+        let saved = self.game.save.is_some();
+        let Some(e) = self.game.editor.as_deref_mut() else { return };
+        let ctx = e.context(saved);
+        userraces::editor_step(a, dir, &mut e.race, &mut e.ed, &mut e.menu, &ctx);
+        let items = e.items(e.screen(), saved);
+        if let Some(p) = &mut self.pause {
+            p.menu.items = items;
+        }
+    }
+
+    /// MenuConfirm's yes for the editor's questions (FUN_0033BAF0): 10 the front end (FUN_0033BF48(fe, 0)), 0x0D
+    /// the load (FUN_0035C0E8), 0x0E the recent slot (FUN_0031A598), 0x0F the save (FUN_00359F98), 0x10 the clear
+    /// (FUN_00317178), 0x11 the random race (FUN_00316DA0).
+    fn editor_confirm(&mut self, n: u8) {
+        let saved = self.game.save.is_some();
+        let Some(e) = self.game.editor.as_deref_mut() else { return };
+        let mut close = false;
+        let mut store = false;
+        match n {
+            10 => {
+                self.go_to_menus();
+                return;
+            }
+            // FUN_0035C0E8: in the session's city FUN_0031A7A8 (the record → the working copy, DAT_00616465, message
+            // `RaceLoaded`); another city sets the set-up's city, picks the record and reloads the editor there
+            // (LoadRaceEditor), which is not ported.
+            0x0D if e.menu.load_city == e.city => {
+                if let Some(r) = e.races.pick(e.city, e.menu.load_slot) {
+                    e.race = r;
+                    e.current = e.menu.load_slot;
+                    e.ed.message = true;
+                    log::info!("race editor: loaded slot {} `{}`", e.current, e.race.name);
+                }
+            }
+            0x0D => log::info!("race editor: loading a race of city {} (LoadRaceEditor there) is not ported", e.menu.load_city),
+            // FUN_0031A598(e, n): record 60 + n; in the session's city the message `RaceLoaded` with e+0x14 = e+0x15 = 1,
+            // e+0x16 = 0.
+            0x0E => {
+                if let Some(r) = e.races.0.get(60 + e.menu.recent).cloned() {
+                    if r.city as usize == e.city {
+                        e.race = r;
+                        e.current = e.menu.recent;
+                        e.ed.message = true;
+                        e.ed.map = true;
+                        e.ed.map_held = false;
+                    } else {
+                        log::info!("race editor: the recent race's city {} (LoadRaceEditor there) is not ported", r.city);
+                    }
+                }
+            }
+            // FUN_00359F98 after the name keyboard (screen 0x40, not hosted: its text stays the slot's name, GU-157):
+            // FUN_0031A978 (the store and, with a save, the card write; the pause closes) and FUN_0031A480 (the
+            // record back into the working copy, DAT_00616465 = the slot).
+            0x0F => {
+                let slot = e.menu.slot;
+                if let Some(name) = e.races.0.get(e.city * 15 + slot).map(|r| r.name.clone()) {
+                    e.race.name = name;
+                }
+                e.races.store(e.city, slot, &mut e.race);
+                if let Some(r) = e.races.pick(e.city, slot) {
+                    e.race = r;
+                }
+                e.current = slot;
+                log::info!("race editor: `{}` saved to slot {slot}", e.race.name);
+                store = saved;
+                close = true;
+            }
+            0x10 => e.ed.clear(&mut e.race),
+            0x11 => {
+                e.ed.random(&mut e.race, &e.graph, e.frames);
+                log::info!("race editor: random race of {} checkpoints", e.race.checkpoints.len());
+            }
+            _ => {}
+        }
+        let items = e.items(e.screen(), saved);
+        if store {
+            let races = e.races.clone();
+            if let Some(s) = &mut self.game.save {
+                s.set_user_races(&races);
+            }
+            self.game.store_save("race editor");
+        }
+        if close {
+            self.close_pause();
+        } else if let Some(p) = &mut self.pause {
+            p.menu.items = items;
+        }
+    }
+
     fn close_pause(&mut self) {
         if let Some(mut p) = self.pause.take() {
             if let Some(player) = &mut p.player {
@@ -12943,6 +13225,9 @@ impl App {
         if pressed & 0x10 != 0
             && let Some((menu, heading)) = p.back.pop()
         {
+            if let Some(e) = self.game.editor.as_deref_mut() {
+                e.screens.pop();
+            }
             // Back from a screen with values keeps them (the settings file); the tuner's deactivation (FUN_00352CA8)
             // hides its sliders (`sliderOns` 0).
             let left = std::mem::replace(&mut p.menu, menu);
@@ -12964,6 +13249,10 @@ impl App {
             if let Some(cfg) = cfg {
                 self.ig_tune_apply(cfg);
             }
+            return;
+        }
+        if let Some(pause::Action::Editor(a)) = stepped {
+            self.editor_menu_step(a, dir);
             return;
         }
         if let Some(act) = stepped {
@@ -13070,6 +13359,12 @@ impl App {
         let Some(c) = self.pause.as_mut().and_then(|p| p.confirm.take()) else { return };
         let yes = matches!(answer, 1 | 4);
         log::info!("pause message box: {} to {:?}", if yes { "yes" } else { "no" }, c.action);
+        if let pause::Action::Editor(userraces::EditorAction::Confirm(n)) = c.action {
+            if yes {
+                self.editor_confirm(n);
+            }
+            return;
+        }
         if yes && c.action == pause::Action::Menus {
             self.go_to_menus();
         } else if yes && matches!(c.action, pause::Action::LookForRacers | pause::Action::Garage) {
@@ -14309,7 +14604,14 @@ impl App {
     /// POPUP_SELECT on an item: Continue closes the menu; the other actions are not ported yet.
     fn pause_select(&mut self) {
         let Some(p) = &self.pause else { return };
+        // MenuReSaveSlot's events (FUN_0035C820): cross on a save screen opens the name keyboard (screen 0x40), on a
+        // load screen MenuConfirm 0x0D.
+        if let Some(userraces::EditorScreen::Slot { save }) = self.game.editor.as_deref().map(EditorLive::screen) {
+            self.editor_select(userraces::EditorAction::Confirm(if save { 0x0F } else { 0x0D }));
+            return;
+        }
         match p.menu.action() {
+            Some(pause::Action::Editor(a)) => self.editor_select(a),
             Some(pause::Action::Continue) => self.close_pause(),
             // FUN_00357F68: back to the replay as it was paused (DAT_00614540) or running.
             Some(pause::Action::ContinueReplay) => self.close_pause(),
@@ -14715,14 +15017,18 @@ impl Paused {
         let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
         // The language's folder, else English (FUN_0041E240; the pause screen's two files are the same in all five).
         let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, true, lang, name)).map_err(|e| log::warn!("pause: {e:#}")).unwrap_or_default();
-        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menupause.ui"));
+        // The race editor's start opens EditorPause (FUN_00318118: screen 0x0F, MenuRaceEditor).
+        let editor = game.editor.as_deref();
+        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load(editor.map_or("menupause.ui", |_| EditorLive::ui(userraces::EditorScreen::Pause))));
         let (race_type, race_state, race_over) = match &game.race {
             Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some() || game.race_lost),
             None => (0, 0, game.race_lost),
         };
         let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
         // In the replay (pause-manager state 3) the menu is FUN_0035A9C0's `Replay` list (FUN_0035A6A0).
-        let items = if game.replaying {
+        let items = if let Some(e) = editor {
+            e.items(userraces::EditorScreen::Pause, game.save.is_some())
+        } else if game.replaying {
             replay::menu_items(&replay::MenuContext { replay: true, ended: game.replay_ended, career: game.career_session, won: game.won_menu, tokyo: game.tokyo(), flags: context.flags, ..Default::default() })
         } else {
             pause::items(&context)
@@ -14740,7 +15046,9 @@ impl Paused {
                 p.set_global("highlightOff", flash::Value::Int(0));
                 p
             });
-        let heading = game.strings.get(if game.replaying {
+        let heading = game.strings.get(if editor.is_some() {
+            userraces::EditorScreen::Pause.heading()
+        } else if game.replaying {
             "Replay"
         } else if race_over {
             "RaceOverScreen"
@@ -15830,6 +16138,7 @@ impl App {
         } else {
             self.input.set_motors([0, 0]);
             self.game.run_frame(Controls::default(), dt);
+            self.race_editor_frame(dt);
             let cam = &mut self.game.fly;
             let speed = if self.keys.contains(&KeyCode::ShiftLeft) { 400.0 } else { 60.0 } * dt;
             let forward = cam.forward();
