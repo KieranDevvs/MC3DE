@@ -282,7 +282,7 @@ Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unord
 | 16 lose_the_cops | FUN_003F9128 (0x1310) on FUN_003F3100 | 0x630C68 | FUN_003F40C8 |
 | 17 destroy | FUN_003E04A8 (0x1310) on FUN_003F3100 | 0x62FEA0 | FUN_003E0808: the nearest racer |
 | 18 frenzy | FUN_003F74A0 (0x1DF0) on FUN_003F3100 | 0x6309D8 | FUN_003F84F0 → FUN_003F40C8 |
-| 20 paint | FUN_003EB138 (0x12E0) | 0x630268 | FUN_003EC7F0 |
+| 20 paint | FUN_003EB138 (0x12E0) | 0x630268 | FUN_003EC7F0 (see "Paint") |
 | 21 autocross | FUN_003F1B28 (0x15E0) on FUN_003F3100 | 0x630628 | FUN_003F2B50: none |
 
 ### Frenzy (type 18, class 0x6309D8; traced and ported 2026-12-06, `mc3::frenzy`)
@@ -568,6 +568,42 @@ manager never hands them out).
   placings at the load, the update (ground timer, re-pick block, pickup, carry, the wreck's drop, delivery and the
   limit, the shot-type steal, the time limit through racer +8), the bump hand-on, the end, vt+0x8C's splashes, the
   messages (splashes 18..20 and their sounds), the arrow and the cops' point, `Drops` with the score and limit.
+
+### Paint (type 20, class 0x630268; partly traced 2026-12-14, not ported)
+
+Constructor FUN_003EB138 (0x12E0 bytes on FUN_003D1EB0(race, 0x14)): +0x12C0 the checkpoint records (0x18 bytes
+each, count +0x12C4 / capacity +0x12C6), +0x12CC = 100, +0x12D0 = 3.0, +0x12D4 = −1. Slots against 0x62FCE8: +0x08
+FUN_005C7970 (frees +0x12C0), +0x30 set-up FUN_003EB1A0, +0x3C FUN_003EB728 (the base, then vt+0x124), +0x40 update
+FUN_003EB760, +0x74 FUN_003EC050 / +0x78 FUN_003EC0A8 (the paint calls with the player's team, FUN_00514528 +0x30;
++0x78 also event 0x15), +0x8C FUN_003EC670, +0xEC FUN_003EB558 (sizes the records to the checkpoint count +0x24:
+each +0 team 0, +4 −1.0, +8 0, +0x0C..+0x0E cleared, +0x10 −1, +0x14 −1.0), +0xF0 FUN_003EC7F0, +0x104 FUN_005C79C8
+(+0x12CC), +0x11C FUN_003EB2E0. The session set-up FUN_0033EB28 gives paint two teams (+0x24 = 2), the limit +0x2C =
+60 and power-ups on; every shipped paint race (72) is a team race.
+
+- Set-up FUN_003EB1A0: race +0x668 = session +0x30 · 60 with +0x690 (timed); the base FUN_003DEAB8; +0x12C8 /
+  +0x12C9 = 0; every record reset as above; +0x12CC = the record count · session +0x2C / 100 (60 % of the
+  checkpoints), +0x12D4 = −1.
+- Update FUN_003EB760 (unless +0x12C9): the base FUN_003DD108; FUN_003EB7A8 counts each record's timer +8 down to 0
+  and, when it reaches 0.0001, sets the checkpoint's +0x101 and clears +0x100; FUN_003EB8A0: the AI racers
+  (FUN_003EB948: an AI racer whose team (list entry +0x40) differs from a record's team, passing that checkpoint
+  wide (FUN_003DC3A8(…, 1)) and allowed by FUN_003EC018, paints it, FUN_003EBAB0) and the local players
+  (FUN_003EBB30: FUN_003DC3A8(…, 0), FUN_003EBCA8); then, after a paint (+0x12C8), with the end delay +0x12D4 > 0 or
+  a timed race's player-0 time out, FUN_003EC140: the team with the most records (team 0, unpainted, excluded;
+  a tie keeps the lower team) wins once it holds +0x12CC records, or at the time-out; then FUN_003EC460 (each local
+  player's +0x5D = its team is the winner) and FUN_003EC500 (the end, untraced), else +0x12D4 = −1.
+- A paint FUN_003EBDB8(time, race, k, racer, team): with session +0x34 set and the record already painted the
+  record is cleared (team 0, racer −1), else it takes the team and racer; the record's time +4; the checkpoint's
+  look +0x78 = 7 (team 1), 8 (team 2), else 9, with +0x74 = DAT_007141B0[look]; FUN_003EC2D8 recounts each racer's
+  score (FUN_003DD0C0, the records it painted) and the three teams' (FUN_003DD0F0); +0x12C8 = 1. FUN_003EBF58 is the
+  repaint gate (the record's time against +0x12D0 / +0x12D4).
+- vt+0x8C FUN_003EC670: the winner team (+0x5F4 > +0x624 → 1, < → 2, else 0), FUN_003EC460, and each local player:
+  `TIE`, `hud_you_win` (its team) or `hud_you_lose` (splash 9 / 10).
+- vt+0xF0 FUN_003EC7F0: the nearest checkpoint (3-D) whose record's team is not the player's team, none without.
+- World icons FUN_003EB2E0: the AI racers (with session +0x10D) and the other local players by team (colour 3 for team
+  1, else 1).
+- Open (G-02): the racers' team assignment (vehicle +0x30 / AI list entry +0x40; the writer is not found yet),
+  FUN_003EC018 / FUN_003EBAB0 / FUN_003EBCA8 / FUN_003EBF18 / FUN_003EC500, the checkpoint looks 7..9, and team
+  sessions (GU-56, GU-60).
 
 ## `.autox` (FUN_003F1CC0)
 
