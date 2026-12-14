@@ -1003,8 +1003,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       keyboard's text unedited); FUN_0033BAF0's tail FUN_0033BA28 is not traced, so after a load / clear / random
       the screen stays; FUN_0033BF48's front-end entry is the port's front end; every city counts as unlocked.
       Not ported yet: the 3-D markers and labels (`draw_list`), the panel FUN_00319840, the select map FUN_00319140,
-      the vehicle select's test race, loading a race of another city (LoadRaceEditor) and the main menu / pause
-      entries. Live checks pending: the editor's camera and cursor against PCSX2.
+      the vehicle select's test race and loading a race of another city (LoadRaceEditor). The entries are wired:
+      MenuConfirm 9's yes (the main menu's `GE_EXIT_TO_RE`, the pause's Exit to Race Editor in a user race with one
+      player) runs FUN_00358318 as `App::enter_race_editor` (the session's city, the working copy a user race left);
+      the front end's own city / car for app state 6 is the session's scene. Checked with an input script: start
+      opens EditorPause, Race Options steps the type, Generate Random Race's yes makes a race. Live checks pending:
+      the editor's camera and cursor against PCSX2.
 - [ ] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
       `frontend::walk_user_races`; opened 2026-12-14; frontend.md "Arcade"). Interim: FUN_0031AB48 measures the 40 m
       test only with a road graph (DAT_0061B170, a singleton the graph's constructor FUN_00501568 sets and nothing

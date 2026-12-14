@@ -1149,7 +1149,8 @@ and the reset (`UserRace::reset`). Hosted (`EditorLive`, `mc3 <scene> --car <car
 editor in the city with the camera it moves, `Editor::update` on pad 0 each frame, start opening EditorPause with
 its screens over it (the screens' `.ui` files are the classes' names: `menuraceeditor.ui`, `menugenrandom.ui`,
 `menuresaveslot.ui`, `menurecentslot.ui`, `menueditorraceoptions.ui`, `menurecitychange.ui`, ingame), the value
-items, MenuConfirm's yes actions, and the save into the profile (`Save::user_races`).
+items, MenuConfirm's yes actions, and the save into the profile (`Save::user_races`); MenuConfirm 9's yes from the
+main menu and the race pause enters it (`App::enter_race_editor`).
 
 Leads: the select map FUN_00319140, MenuVehicle's other rows in the editor, and the vtable 0x628360.. (methods
 0x315028..0x315660).

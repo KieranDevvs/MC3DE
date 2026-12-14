@@ -1032,7 +1032,7 @@ impl EditorLive {
     /// FUN_001AA730's editor (FUN_0031ACE0 → FUN_00315810, `Editor::start`): the cursor at the city's first `.loc`
     /// record's start beacon, the working copy FUN_00315D00's (`0o0o0o0o0`, the defaults) in the page city, the
     /// camera on the cursor (its first snap eases it, GU-157).
-    fn new(tune: &std::path::Path, city: usize, races: userraces::UserRaces) -> Result<EditorLive> {
+    fn new(tune: &std::path::Path, city: usize, races: userraces::UserRaces, working: Option<userraces::UserRace>) -> Result<EditorLive> {
         let name = career::CITIES.get(city).copied().context("no such city")?;
         let aib = tune.parent().unwrap_or(tune).join("city").join(name).join(format!("{name}_city.aib"));
         let graph = mc3_assets::roadgraph::RoadGraph::load(&aib).with_context(|| aib.display().to_string())?;
@@ -1040,7 +1040,8 @@ impl EditorLive {
         let read = |ext: &str| mc3_assets::overlay::read(race_dir.join(format!("{name}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
         let (_, list) = mc3_assets::race::parse_loc(&read("loc")?, &read("locinf").unwrap_or_default())?;
         let at = Vec3::from_array(list.first().context("the city's .loc has no race")?.start);
-        let mut race = userraces::UserRace::blank("0o0o0o0o0".into(), city as u8);
+        let mut race = working.unwrap_or_else(|| userraces::UserRace::blank("0o0o0o0o0".into(), city as u8));
+        // FUN_00315810: the working copy's city is the page city.
         race.city = city as u8;
         let cam = camfx::Frame { x: Vec3::X, y: Vec3::Y, z: Vec3::Z, pos: at + Vec3::new(0.0, 4.0, 0.0) };
         Ok(EditorLive {
@@ -2149,6 +2150,9 @@ struct Game {
     garage_cam: Option<GarageLive>,
     /// The race editor (`--race-editor`, app state 6), run by `App::race_editor_frame`.
     editor: Option<Box<EditorLive>>,
+    /// An editor session (session +0x48, a user race, with one local player, +0x50 < 2): the pause offers
+    /// `GE_EXIT_TO_RE`.
+    editor_session: bool,
     /// The props library's lit props and the parFileIO sizes their glows use (R-15, `propglow`).
     prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
     /// The props' effects objects and packed origins (W-04, `propfx`): the library's by (class, index), the race
@@ -2597,6 +2601,7 @@ impl Game {
             garage: args.garage,
             garage_cam: None,
             editor: None,
+            editor_session: args.user_race.is_some() && !args.race_editor && args.race.is_none() && args.players < 2,
             city,
             car_scene: None,
             world: None,
@@ -2913,7 +2918,7 @@ impl Game {
         let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         // A user race (session +0x48): FUN_003D3A68 sets the race up from the working copy and the city's road graph.
         let user = match (&args.user_race, &args.race) {
-            (Some(u), None) => {
+            (Some(u), None) if !args.race_editor => {
                 let city = career::CITIES.get(u.city as usize).copied().unwrap_or("sd");
                 let aib = tune_root.parent().unwrap_or(&tune_root).join("city").join(city).join(format!("{city}_city.aib"));
                 let graph = mc3_assets::roadgraph::RoadGraph::load(&aib).with_context(|| aib.display().to_string())?;
@@ -4266,21 +4271,23 @@ impl Game {
                 // The garage is the front end (game state 4): no race HUD.
                 game.hud_on = false;
             }
-            if args.race_editor {
-                match EditorLive::new(&tune_root, game.city_id as usize, game.save.as_ref().map(|s| s.user_races()).unwrap_or_default()) {
-                    Ok(e) => {
-                        log::info!("race editor: city {}, cursor at {:?}", game.city_id, e.ed.cursor_point);
-                        game.editor = Some(Box::new(e));
-                        game.use_chase = false;
-                        // The race HUD is not drawn in the editor (its map and messages are G-07's panel, not ported).
-                        game.hud_on = false;
-                    }
-                    Err(e) => log::warn!("race editor: {e:#}"),
-                }
-            }
             game.load_props();
             game.load_race_props();
             log::info!("driving: spawn ({x:.0}, {ground:.1}, {z:.0})");
+        }
+        // App state 6 (FUN_001AA730): the editor in the session's city, on the working copy a user race left (a race
+        // started from the editor or the arcade's type −1), else FUN_00315D00's.
+        if args.race_editor {
+            match EditorLive::new(&tune_root, game.city_id as usize, game.save.as_ref().map(|s| s.user_races()).unwrap_or_default(), args.user_race.clone()) {
+                Ok(e) => {
+                    log::info!("race editor: city {}, cursor at {:?}", game.city_id, e.ed.cursor_point);
+                    game.editor = Some(Box::new(e));
+                    game.use_chase = false;
+                    // The race HUD is not drawn in the editor (its map and messages are the panel, not ported).
+                    game.hud_on = false;
+                }
+                Err(e) => log::warn!("race editor: {e:#}"),
+            }
         }
         Ok(game)
     }
@@ -13084,7 +13091,7 @@ impl App {
                 return;
             }
             self.close_pause();
-        } else if self.game.chase.is_some() {
+        } else if self.game.chase.is_some() || self.game.editor.is_some() {
             self.open_pause();
         }
     }
@@ -13365,7 +13372,9 @@ impl App {
             }
             return;
         }
-        if yes && c.action == pause::Action::Menus {
+        if yes && c.action == pause::Action::RaceEditor {
+            self.enter_race_editor();
+        } else if yes && c.action == pause::Action::Menus {
             self.go_to_menus();
         } else if yes && matches!(c.action, pause::Action::LookForRacers | pause::Action::Garage) {
             self.career_leave_race(c.action);
@@ -14722,6 +14731,14 @@ impl App {
                     p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), act, question);
                 }
             }
+            // FUN_0033B480(9): MenuConfirm with FUN_0033B580's question for 9.
+            Some(pause::Action::RaceEditor) => {
+                let running = self.game.race.as_ref().is_some_and(|(_, c)| (c.state as i32) < 6);
+                let question = userraces::confirm_question(9, running).unwrap_or("PM_AreYouSureExitToEditor");
+                if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
+                    p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::RaceEditor, question);
+                }
+            }
             // FUN_0033B480(0x15): MenuConfirm with FUN_0033B580's `PM_ShowReplayConfirm`.
             Some(pause::Action::Replay) => {
                 if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
@@ -15024,7 +15041,7 @@ impl Paused {
             Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some() || game.race_lost),
             None => (0, 0, game.race_lost),
         };
-        let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
+        let context = pause::Context { race_type, race_state, race_over, career: game.career_session, editor_session: game.editor_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
         // In the replay (pause-manager state 3) the menu is FUN_0035A9C0's `Replay` list (FUN_0035A6A0).
         let items = if let Some(e) = editor {
             e.items(userraces::EditorScreen::Pause, game.save.is_some())
@@ -17351,6 +17368,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.session_nitros = s.nitros;
         self.args.career_cruise = false;
         self.args.garage = false;
+        self.args.race_editor = false;
         self.args.hookman_cars = None;
         self.args.hookman_speech = None;
         self.args.hookman_difficulty = None;
@@ -17395,6 +17413,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.cruise_base = c.t.cruise_race(city as usize).map(|n| n.rsplit(['\\', '/']).next().unwrap_or(n).to_string());
         self.args.cruise_start = cruise::start_from(&c.kb.cruise_start, city);
         self.args.garage = false;
+        self.args.race_editor = false;
         let cars = cruise::hookman_cars(&c.t, &c.kb, city as i8);
         log::info!(
             "career cruise: {} hookman cars from {} open and {} put-aside races ({} with a cruise race name)",
@@ -17452,6 +17471,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.hookman_difficulty = None;
         self.args.opponents = None;
         self.args.garage = true;
+        self.args.race_editor = false;
         self.args.garage_view = None;
         self.career_car(&scene);
         self.args.scene = scene;
@@ -17482,8 +17502,43 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.hookman_difficulty = None;
         self.args.opponents = None;
         self.args.garage = true;
+        self.args.race_editor = false;
         self.args.garage_view = None;
         self.career_car(&scene);
+        self.career_session = false;
+        self.begin_loading(self.args.clone(), false);
+    }
+
+    /// MenuConfirm 9's yes, MenuPause FUN_00358318 (the main menu's `GE_EXIT_TO_RE` and the race pause's Exit to Race
+    /// Editor): in career the event 5 first (FUN_004BFD60(…, 5)); FUN_00315B40 (empty) unless an editor session;
+    /// the race state's request 4 outside the front end; then app request 0x15 LoadRaceEditor: app state 6 in the
+    /// session's city (`--race-editor`), the working copy a user race left kept.
+    fn enter_race_editor(&mut self) {
+        if self.game.career_session && self.career.is_some() {
+            self.career_call(|c| c.event(5, None));
+        }
+        let scene = self.args.scene.clone();
+        log::info!("race editor in {scene}");
+        self.pause = None;
+        self.pause_closing = None;
+        self.title = None;
+        self.args.race = None;
+        self.args.race_setup = None;
+        self.args.laps = None;
+        self.args.last_man_out = false;
+        self.args.point_limit = None;
+        (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
+        self.args.traffic = None;
+        self.args.peds = None;
+        self.args.powerups = None;
+        self.args.autocross_cars = None;
+        self.args.career_cruise = false;
+        self.args.hookman_cars = None;
+        self.args.hookman_difficulty = None;
+        self.args.opponents = None;
+        self.args.garage = false;
+        self.args.race_editor = false;
+        self.args.race_editor = true;
         self.career_session = false;
         self.begin_loading(self.args.clone(), false);
     }
@@ -17647,6 +17702,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.session_nitros = 100;
             self.args.career_cruise = false;
             self.args.garage = false;
+            self.args.race_editor = false;
             self.args.hookman_cars = None;
         self.args.hookman_difficulty = None;
             self.args.opponents = a.opponent_option();
@@ -17953,6 +18009,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             t.listed.clear();
             t.idle = 0.0;
             t.prev_pad = u32::MAX;
+        } else if yes && c.action == pause::Action::RaceEditor {
+            self.enter_race_editor();
         } else if yes {
             log::info!("message box: {:?} is not ported yet", c.action);
         }
