@@ -260,4 +260,5 @@ The vinyl texture is 256 × 256 PSMT8 (128 × 128 when +0x1223, 8 × 8 when the 
 created by FUN_00523138 in the car constructor (0x2C5C3C / 0x2C5CE8). Not found in these functions: deformation and
 detachable parts. MC3 has none: no exe string names one, and the race-time car packages (all 94 `vp_*.dat`) hold
 only the shell, trunk and spoiler meshes on their bones, the suspension arms and axles, and the bikes' forks, swing
-arms and handlebars; the dents are the only deformation.
+arms and handlebars; the dents are the only deformation. Traffic cars do not deform either (`ambient_body` is program 15, no morph stage); they
+shed the `agro_chunk` parts instead (traffic.md "Loose parts").

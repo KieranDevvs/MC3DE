@@ -452,7 +452,7 @@ pub(crate) fn awake_groups() -> InteractionGroups {
 /// (`GROUP_6`).
 const GROUP_FROZEN: Group = Group::GROUP_4;
 const GROUP_FROZEN_BIG: Group = Group::GROUP_6;
-fn frozen_groups(big: bool) -> InteractionGroups {
+pub(crate) fn frozen_groups(big: bool) -> InteractionGroups {
     let movers = crate::vehicle::GROUP_CAR | GROUP_ACTIVE;
     if big {
         crate::vehicle::groups(GROUP_FROZEN | GROUP_FROZEN_BIG, movers | GROUP_FROZEN)

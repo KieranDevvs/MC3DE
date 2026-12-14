@@ -1002,6 +1002,11 @@ setup.SetAction(r =>
     // The body chunks (particles.md "Body chunks", FUN_001BF7A8): `model/chunk0..2`, one per chunk buffer.
     foreach (var m in new[] { "chunk0", "chunk1", "chunk2" })
         rc |= Gltf($"model/{m}.mod", Path.Combine(outDir.FullName, m + ".glb"));
+    // The traffic's loose parts (traffic.md "Loose parts", FUN_0022D070): `fx/agro_chunk0..2` and agro_chunk0's bound,
+    // the records' shared archetype.
+    foreach (var m in new[] { "agro_chunk0", "agro_chunk1", "agro_chunk2" })
+        rc |= Gltf($"fx/{m}/{m}.type", Path.Combine(outDir.FullName, m + ".glb"));
+    rc |= Step("extract fx/agro_chunk0/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "fx/agro_chunk0/bound/");
     // The powerup pickups' model (abilities.md "Draw", FUN_00553618: `hud_powerup`).
     rc |= Gltf("model/hud_powerup.mod", Path.Combine(outDir.FullName, "hud_powerup.glb"));
     List<string> trainTypes;

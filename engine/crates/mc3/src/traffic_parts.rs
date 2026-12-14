@@ -1,0 +1,425 @@
+//! The traffic cars' loose parts (R-20, traffic.md "Loose parts"): the `.mcambientwindow` chunks an Agro-hit car
+//! carries and sheds. The traffic set-up FUN_0022D070 loads the models `$/fx/agro_chunk0`, `1`, `2`, `2`
+//! (DAT_00615840[0..3]) and one physics archetype from agro_chunk0's bound, then makes 32 records at 0x6B9EE0
+//! (0x60 bytes each): a phInst of that archetype (FUN_004DEEA0) added to the level as an inactive object (level
+//! vt+0x88(record, 0, 0xF)) and reset by FUN_00228A78 (matrix +0x10..+0x3C the identity DAT_006BBB70, owner +0x40,
+//! chunk +0x4C, detached flag +0x52 cleared). A car's four slots +0x168 index them (−1 none).
+//!
+//! - FUN_00228E00 (`PartRing::attach`) gives a car a record per chunk, round the ring.
+//! - FUN_00228B90 (`PartRing::detach`) throws one off as a physical object.
+//! - FUN_00223DA0 (`PartRing::release`) drops a leaving car's slots.
+//!
+//! The records are level objects: inactive ones are static colliders at their matrix, an active one moves with its
+//! body until the level's sleep object puts it back to inactive (`PartBodies`).
+
+use crate::props::{Sleep, SleepAction};
+use crate::vehicle::World;
+use glam::{Mat4, Vec3};
+use mc3_assets::bnd::{Bound, Shape};
+use rapier3d::prelude::*;
+
+/// The record ring's size (0x6B9EE0..0x6BAAE0, 0x60 each; FUN_00228E00 wraps DAT_00615850 past 0x1F).
+pub const RECORDS: usize = 32;
+/// Instances per part model: enough for every record drawn by two cars (a reused record's old owner keeps it).
+pub const COPIES: usize = 2 * RECORDS;
+/// The chunk models by `m_chunks_<i>_mdlidx` (DAT_00615840[0..3], loaded from `agro_chunk0`, `1`, `2`, `2`).
+pub const MODELS: [usize; 4] = [0, 1, 2, 2];
+/// The archetype's density: DAT_00619EE0, 0.15 from the physics world's set-up FUN_002C25C4 (0x2C2654), × 1000 in
+/// FUN_003A7D08.
+pub const DENSITY: f32 = 0.15;
+/// The archetype's gravity factor +0x3C: DAT_00619EE4, 2 from FUN_002C25C4 (0x2C2658), copied by the phys
+/// archetype's constructor FUN_004D8F48.
+pub const GRAVITY: f32 = 2.0;
+
+/// A record (0x60 bytes at 0x6B9EE0 + 0x60·k).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartRecord {
+    /// +0x40: the car (its body slot) it was last given to.
+    pub owner: Option<usize>,
+    /// +0x4C: the chunk index in the owner's `.mcambientwindow`.
+    pub chunk: usize,
+    /// +0x52: thrown off (FUN_00228B90).
+    pub detached: bool,
+    /// +0x10..+0x3C: the instance matrix (the chunk's local matrix while attached, the world one once thrown).
+    pub matrix: Mat4,
+}
+
+impl Default for PartRecord {
+    fn default() -> PartRecord {
+        PartRecord { owner: None, chunk: 0, detached: false, matrix: Mat4::IDENTITY }
+    }
+}
+
+/// What the level does with a record, for `PartBodies`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PartEvent {
+    /// The matrix written, then level vt+0x54 (FUN_004E6C88: an active object (state 1 / 5) goes inactive through
+    /// vt+0xEC): a static collider at `matrix`.
+    Place { record: usize, matrix: Mat4 },
+    /// Level vt+0x54 alone: an active record goes inactive where it is.
+    Deactivate { record: usize },
+    /// FUN_00228B90: activated (level vt+0xD0 FUN_004E71B0) at the record's world matrix, then given the car's
+    /// velocity there (FUN_0057C108) and its spin (FUN_0057C1D8). `slot` is the car.
+    Detach { record: usize, slot: usize },
+}
+
+/// The ring of records and the level work they ask for.
+#[derive(Clone, Debug)]
+pub struct PartRing {
+    pub records: [PartRecord; RECORDS],
+    /// DAT_00615850: the next record FUN_00228E00 takes.
+    next: usize,
+    events: Vec<PartEvent>,
+}
+
+impl Default for PartRing {
+    fn default() -> PartRing {
+        PartRing { records: [PartRecord::default(); RECORDS], next: 0, events: Vec::new() }
+    }
+}
+
+impl PartRing {
+    /// FUN_00228E00: for each of the car's `chunks` (local matrices, `m_numChunks` of them), its old record (if
+    /// any) is deactivated (level vt+0x54) and the next ring record becomes the slot's: owner the car, chunk i,
+    /// attached, matrix the chunk's local one, deactivated. The record's previous owner keeps its index (the game
+    /// does not clear it), so two cars may draw one record.
+    pub fn attach(&mut self, slot: usize, slots: &mut [Option<u8>; 4], chunks: &[Mat4]) {
+        for (i, local) in chunks.iter().enumerate().take(4) {
+            if let Some(old) = slots[i] {
+                self.events.push(PartEvent::Deactivate { record: old as usize });
+            }
+            let k = self.next;
+            self.records[k] = PartRecord { owner: Some(slot), chunk: i, detached: false, matrix: *local };
+            self.events.push(PartEvent::Place { record: k, matrix: *local });
+            slots[i] = Some(k as u8);
+            self.next = if k + 1 > 0x1F { 0 } else { k + 1 };
+        }
+    }
+
+    /// FUN_00228B90(car, record): unless already thrown, the record's matrix becomes its chunk's local matrix ×
+    /// `car` (the car matrix +0x40, FUN_0023E2B8), it is flagged detached and activated. The chunk's local matrix is
+    /// the one in the record's owner's chunk list (`local`). Returns whether it came off.
+    pub fn detach(&mut self, record: usize, slot: usize, local: Mat4, car: Mat4) -> bool {
+        let r = &mut self.records[record];
+        if r.detached {
+            return false;
+        }
+        r.matrix = car * local;
+        r.detached = true;
+        self.events.push(PartEvent::Detach { record, slot });
+        true
+    }
+
+    /// FUN_00223DA0's loop (the car leaving the world): each slot's record is deactivated (level vt+0x54) and the
+    /// slot cleared. The records keep their matrices and flags.
+    pub fn release(&mut self, slots: &mut [Option<u8>; 4]) {
+        for s in slots.iter_mut() {
+            if let Some(k) = s.take() {
+                self.events.push(PartEvent::Deactivate { record: k as usize });
+            }
+        }
+    }
+
+    /// The level work since the last call.
+    pub fn take_events(&mut self) -> Vec<PartEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// A body's pose written back into its record (the phInst matrix the level's integration moves).
+    pub fn set_matrix(&mut self, record: usize, matrix: Mat4) {
+        if let Some(r) = self.records.get_mut(record) {
+            r.matrix = matrix;
+        }
+    }
+}
+
+/// A chunk's local matrix (FUN_00221248: FUN_00240040's rows of `_rot`, translation `_pos`).
+pub fn chunk_matrix(pos: Vec3, rot: Vec3) -> Mat4 {
+    let r = crate::camfx::euler_rows(rot);
+    Mat4::from_cols(r[0].extend(0.0), r[1].extend(0.0), r[2].extend(0.0), pos.extend(1.0))
+}
+
+/// FUN_003A7D08 for a closed polygon set about `centre`: the mass (the volume Σ area · distance / 3 × density ·
+/// 1000) and the diagonal of the inertia (|Σ| of each polygon's triangles' tetrahedra from `centre`; the triangles
+/// are (0, 1, 2) and, for a quad, (0, 2, 3), FUN_003A64D8). The archetype is made with the diagonalisation off
+/// (FUN_004DA3B0's argument 0), so the products of inertia are dropped.
+pub fn polygon_mass(vertices: &[Vec3], polygons: &[&[u32]], centre: Vec3, density: f32) -> (f32, Vec3) {
+    let rho = density * 1000.0;
+    let (mut volume, mut second) = (0.0f32, Vec3::ZERO);
+    for p in polygons {
+        let tris: &[[usize; 3]] = if p.len() == 4 { &[[0, 1, 2], [0, 2, 3]] } else { &[[0, 1, 2]] };
+        for t in tris {
+            let [a, b, c] = t.map(|i| vertices[p[i] as usize] - centre);
+            let v = a.dot(b.cross(c)) / 6.0;
+            volume += v;
+            // ∫ x² over the tetrahedron (0, a, b, c): v / 10 · (Σ x_i² + Σ_{i<j} x_i x_j).
+            let sq = |x: Vec3, y: Vec3, z: Vec3| x * x + y * y + z * z + x * y + y * z + z * x;
+            second += sq(a, b, c) * (v / 10.0);
+        }
+    }
+    let m = volume.abs() * rho;
+    let s = second * rho;
+    (m, Vec3::new((s.y + s.z).abs(), (s.x + s.z).abs(), (s.x + s.y).abs()))
+}
+
+/// The shared archetype (FUN_004DA038 with agro_chunk0's bound): its mass, inertia, centre and colliders.
+pub struct Archetype {
+    pub mass: f32,
+    pub inertia: Vec3,
+    pub cg: Vec3,
+    bound: Bound,
+}
+
+impl Archetype {
+    /// From `fx/agro_chunk0/bound/bound.bnd` (a `geometry` bound; the mass about its `cg`, which for the box is its
+    /// centre, as is the bound's +0x2C FUN_003A7D08 is given).
+    pub fn new(bound: Bound) -> Option<Archetype> {
+        let Shape::Geometry { vertices, polygons } = &bound.shape else { return None };
+        let cg = bound.cg.unwrap_or(bound.centroid);
+        let polys: Vec<&[u32]> = polygons.iter().map(|p| p.vertices.as_slice()).collect();
+        let (mass, inertia) = polygon_mass(vertices, &polys, cg, DENSITY);
+        Some(Archetype { mass, inertia, cg, bound })
+    }
+}
+
+/// The 32 records as Rapier bodies: fixed (an inactive level object, the props' inactive groups) at the record's
+/// matrix, dynamic from a detach until the sleep object deactivates it.
+pub struct PartBodies {
+    arch: Archetype,
+    handles: Vec<RigidBodyHandle>,
+    sleep: Vec<Option<Sleep>>,
+    held: Vec<Option<Pose>>,
+}
+
+fn pose_of(m: Mat4) -> Pose {
+    let (_, r, t) = m.to_scale_rotation_translation();
+    Pose::from_parts(t, r)
+}
+
+impl PartBodies {
+    /// FUN_0022D070's records: each added inactive at the identity (FUN_00228A78).
+    pub fn new(world: &mut World, arch: Archetype) -> PartBodies {
+        let friction = arch.bound.materials.first().and_then(|m| m.friction).unwrap_or(0.5);
+        let elasticity = arch.bound.materials.first().and_then(|m| m.elasticity).unwrap_or(0.0);
+        let mut handles = Vec::new();
+        for _ in 0..RECORDS {
+            let body = RigidBodyBuilder::fixed()
+                .can_sleep(false)
+                .gravity_scale(GRAVITY)
+                .additional_mass_properties(MassProperties::new(arch.cg, arch.mass, arch.inertia));
+            let h = world.physics.insert_body(body);
+            for c in crate::traffic_body::colliders(&arch.bound) {
+                let c = c
+                    .density(0.0)
+                    .friction(friction)
+                    .restitution(elasticity)
+                    .friction_combine_rule(CoefficientCombineRule::Multiply)
+                    .restitution_combine_rule(CoefficientCombineRule::Multiply)
+                    .collision_groups(crate::props::inactive_groups());
+                world.physics.insert_collider(c, Some(h));
+            }
+            handles.push(h);
+        }
+        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS] }
+    }
+
+    /// The records out of the world (the traffic unloads).
+    pub fn remove_all(&mut self, world: &mut World) {
+        for h in self.handles.drain(..) {
+            world.physics.remove_body(h);
+        }
+        self.sleep.fill(None);
+        self.held.fill(None);
+    }
+
+    /// Deactivate (level vt+0x54 → vt+0xEC): a fixed body where it is.
+    fn deactivate(&mut self, world: &mut World, k: usize) {
+        self.sleep[k] = None;
+        self.held[k] = None;
+        if let Some(b) = world.physics.bodies.get_mut(self.handles[k]) {
+            b.set_gravity_scale(GRAVITY, false);
+            b.set_body_type(RigidBodyType::Fixed, true);
+            b.set_linvel(Vec3::ZERO, false);
+            b.set_angvel(Vec3::ZERO, false);
+        }
+        crate::props::set_groups(world, self.handles[k], crate::props::inactive_groups());
+    }
+
+    /// The ring's level work. `velocity(slot, point)` gives a detaching car's velocity at the point and its spin:
+    /// a car with a vehicle (+0x148) its body's (vt+0x40 at +0xA0, and +0xEC), else the graph velocity FUN_0022AAE0
+    /// and no spin.
+    pub fn apply(&mut self, world: &mut World, ring: &PartRing, events: &[PartEvent], velocity: &dyn Fn(&World, usize, Vec3) -> (Vec3, Vec3)) {
+        if self.handles.len() < RECORDS {
+            return;
+        }
+        for e in events {
+            match *e {
+                PartEvent::Place { record, matrix } => {
+                    self.deactivate(world, record);
+                    if let Some(b) = world.physics.bodies.get_mut(self.handles[record]) {
+                        b.set_position(pose_of(matrix), true);
+                    }
+                }
+                PartEvent::Deactivate { record } => {
+                    if self.sleep[record].is_some() {
+                        self.deactivate(world, record);
+                    }
+                }
+                PartEvent::Detach { record, slot } => {
+                    let m = ring.records[record].matrix;
+                    let (v, w) = velocity(world, slot, m.w_axis.truncate());
+                    let h = self.handles[record];
+                    if let Some(b) = world.physics.bodies.get_mut(h) {
+                        b.set_body_type(RigidBodyType::Dynamic, true);
+                        b.set_position(pose_of(m), true);
+                        b.set_linvel(v, true);
+                        b.set_angvel(w, true);
+                        self.sleep[record] = Some(Sleep::new(Sleep::pose(b)));
+                    }
+                    self.held[record] = None;
+                    crate::props::set_groups(world, h, crate::props::awake_groups());
+                }
+            }
+        }
+    }
+
+    /// Before a step: each active record's sleep object (FUN_004F27F0), as the props' (`Props::pre_step`, no
+    /// damping: the archetype is kind 1).
+    pub fn pre_step(&mut self, world: &mut World) {
+        let dt = world.physics.integration_parameters.dt;
+        let g = world.physics.gravity;
+        let mass = self.arch.mass.max(1e-6);
+        for k in 0..RECORDS {
+            let Some(sleep) = &mut self.sleep[k] else { continue };
+            let Some(body) = world.physics.bodies.get(self.handles[k]) else { continue };
+            let (j, jw) = crate::props::contact_impulse(world, body, body.center_of_mass());
+            let (v, w, dv) = if sleep.state == 0 { (Vec3::ZERO, Vec3::ZERO, j / mass) } else { (body.linvel(), body.angvel(), (g * GRAVITY * mass * dt + j) / mass) };
+            let action = sleep.update(v, w, dv, j / mass, Vec3::ZERO, Sleep::pose(body));
+            let (r, pose) = (*body.rotation(), *body.position());
+            let h = self.handles[k];
+            match action {
+                SleepAction::None => {}
+                SleepAction::Freeze => {
+                    if let Some(b) = world.physics.bodies.get_mut(h) {
+                        b.set_linvel(Vec3::ZERO, false);
+                        b.set_angvel(Vec3::ZERO, false);
+                        b.set_gravity_scale(0.0, false);
+                    }
+                    self.held[k] = Some(pose);
+                    crate::props::set_groups(world, h, crate::props::frozen_groups(false));
+                }
+                SleepAction::Wake => {
+                    let inertia = self.arch.inertia.max(Vec3::splat(1e-6));
+                    if let Some(b) = world.physics.bodies.get_mut(h) {
+                        b.set_gravity_scale(GRAVITY, false);
+                        b.set_linvel(dv, true);
+                        b.set_angvel(r * ((r.inverse() * jw) / inertia), true);
+                    }
+                    self.held[k] = None;
+                    crate::props::set_groups(world, h, crate::props::awake_groups());
+                }
+                SleepAction::Deactivate => self.deactivate(world, k),
+            }
+        }
+    }
+
+    /// After the step(s): frozen records back at their poses (as `Props::hold`).
+    pub fn hold(&self, world: &mut World) {
+        for (k, pose) in self.held.iter().enumerate() {
+            let Some(pose) = pose else { continue };
+            if let Some(b) = world.physics.bodies.get_mut(self.handles[k]) {
+                b.set_position(*pose, false);
+                b.set_linvel(Vec3::ZERO, false);
+                b.set_angvel(Vec3::ZERO, false);
+            }
+        }
+    }
+
+    /// The active records' matrices, for the ring.
+    pub fn matrices(&self, world: &World) -> Vec<(usize, Mat4)> {
+        (0..RECORDS)
+            .filter(|&k| self.sleep[k].is_some())
+            .filter_map(|k| world.physics.bodies.get(self.handles[k]).map(|b| (k, Mat4::from_rotation_translation(*b.rotation(), b.translation()))))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn box_bound() -> (Vec<Vec3>, Vec<Vec<u32>>) {
+        // fx/agro_chunk0/bound/bound.bnd.
+        let v = vec![
+            Vec3::new(-0.115448, -0.318431, 0.745857),
+            Vec3::new(0.238802, -0.318431, 0.745857),
+            Vec3::new(-0.115448, 0.249721, 0.745857),
+            Vec3::new(0.238802, 0.249721, 0.745857),
+            Vec3::new(-0.115448, 0.249721, -0.745857),
+            Vec3::new(0.238802, 0.249721, -0.745857),
+            Vec3::new(-0.115448, -0.318431, -0.745857),
+            Vec3::new(0.238802, -0.318431, -0.745857),
+        ];
+        let p = vec![vec![0, 1, 3, 2], vec![3, 5, 4, 2], vec![5, 7, 6, 4], vec![7, 1, 0, 6], vec![7, 5, 3, 1], vec![0, 2, 4, 6]];
+        (v, p)
+    }
+
+    #[test]
+    fn chunk_archetype_is_the_box_at_density_150() {
+        let (v, p) = box_bound();
+        let polys: Vec<&[u32]> = p.iter().map(|p| p.as_slice()).collect();
+        let c = Vec3::new(0.061677, -0.034355, 0.0);
+        let (m, i) = polygon_mass(&v, &polys, c, DENSITY);
+        let (x, y, z) = (0.35425f32, 0.568152f32, 1.491714f32);
+        let mass = x * y * z * 150.0;
+        assert!((m - mass).abs() < 0.01, "{m} vs {mass}");
+        assert!((m - 45.03).abs() < 0.02, "{m}");
+        let want = Vec3::new(y * y + z * z, x * x + z * z, x * x + y * y) * (mass / 12.0);
+        assert!((i - want).abs().max_element() < 1e-3, "{i} vs {want}");
+    }
+
+    #[test]
+    fn attach_takes_ring_records_and_wraps() {
+        let mut ring = PartRing { next: 30, ..Default::default() };
+        let mut slots = [None; 4];
+        let chunks = [Mat4::from_translation(Vec3::X), Mat4::from_translation(Vec3::Y), Mat4::from_translation(Vec3::Z)];
+        ring.attach(7, &mut slots, &chunks);
+        assert_eq!(slots, [Some(30), Some(31), Some(0), None]);
+        assert_eq!(ring.next, 1);
+        assert_eq!(ring.records[0], PartRecord { owner: Some(7), chunk: 2, detached: false, matrix: chunks[2] });
+        let e = ring.take_events();
+        assert_eq!(e.len(), 3);
+        assert!(matches!(e[0], PartEvent::Place { record: 30, .. }));
+        // Again: the old records are deactivated first, fresh ones taken.
+        ring.attach(7, &mut slots, &chunks);
+        assert_eq!(slots, [Some(1), Some(2), Some(3), None]);
+        assert_eq!(ring.take_events()[0], PartEvent::Deactivate { record: 30 });
+    }
+
+    #[test]
+    fn detach_once_then_release() {
+        let mut ring = PartRing::default();
+        let mut slots = [None; 4];
+        let local = chunk_matrix(Vec3::new(0.0, 1.0, 2.0), Vec3::ZERO);
+        ring.attach(3, &mut slots, &[local]);
+        ring.take_events();
+        let car = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+        assert!(ring.detach(0, 3, local, car));
+        assert!(!ring.detach(0, 3, local, car));
+        assert_eq!(ring.records[0].matrix.w_axis.truncate(), Vec3::new(10.0, 1.0, 2.0));
+        assert_eq!(ring.take_events(), vec![PartEvent::Detach { record: 0, slot: 3 }]);
+        ring.release(&mut slots);
+        assert_eq!(slots, [None; 4]);
+        assert_eq!(ring.take_events(), vec![PartEvent::Deactivate { record: 0 }]);
+        // The record keeps its flag and matrix until it is taken again.
+        assert!(ring.records[0].detached);
+    }
+
+    #[test]
+    fn chunk_matrix_rows_are_the_euler_rows() {
+        let m = chunk_matrix(Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.0, std::f32::consts::FRAC_PI_2, 0.0));
+        // FUN_00240040 row 0 for a y turn of π/2: (cos y, 0, −sin y).
+        assert!((m.x_axis.truncate() - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-6);
+        assert_eq!(m.w_axis.truncate(), Vec3::new(1.0, 2.0, 3.0));
+    }
+}

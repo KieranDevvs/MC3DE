@@ -121,6 +121,7 @@ mod props;
 mod reflectors;
 mod traffic;
 mod traffic_body;
+mod traffic_parts;
 mod traffic_sound;
 mod triggers;
 mod trains;
@@ -1662,6 +1663,11 @@ struct Game {
     traffic: Option<traffic::CityTraffic>,
     /// The traffic cars' bodies (V-07, `traffic_body`), made with the first physics step after the traffic loads.
     traffic_bodies: Option<traffic_body::TrafficBodies>,
+    /// The traffic's loose parts' 32 level records (`traffic_parts`, FUN_0022D070), made with the traffic bodies;
+    /// Some(None) when agro_chunk0's bound is missing.
+    traffic_parts: Option<Option<traffic_parts::PartBodies>>,
+    /// Their models `agro_chunk0..2` (DAT_00615840), `PART_COPIES` instances each.
+    part_models: Vec<(Scene, Option<ModelId>)>,
     /// The traffic's sound slots (DAT_006157C0, traffic.md "Traffic sounds") and the pool slots hit hard enough this
     /// frame to take one (the contact callback's FUN_00216AD8).
     traffic_sound: traffic_sound::TrafficSound,
@@ -2230,6 +2236,8 @@ impl Game {
             trains: None,
             traffic: None,
             traffic_bodies: None,
+            traffic_parts: None,
+            part_models: Vec::new(),
             traffic_sound: traffic_sound::TrafficSound::new(String::new()),
             hud_on: true,
             grip: args.grip.unwrap_or([100; 3]),
@@ -2659,6 +2667,25 @@ impl Game {
                     game.chunk_models.push((scene, None));
                 }
                 Err(e) => log::warn!("chunk{k}: {e:#}"),
+            }
+        }
+        // The traffic's loose parts (traffic_parts.rs; FUN_0022D070: `$/fx/agro_chunk0`, `1`, `2`): `ambient_chunk`
+        // (`lighting dir`, modulate) at the draw's GS base colour, the instance colour; the shader's `none` texture
+        // is white.
+        for k in 0..3 {
+            match Scene::load(game.scene_dir.join(format!("agro_chunk{k}.glb"))) {
+                Ok(mut scene) => {
+                    for m in &mut scene.materials {
+                        if m.base.is_none() {
+                            m.base_color = [1.0; 4];
+                        }
+                        m.layer = mc3_assets::Layer::None;
+                    }
+                    let one = std::mem::take(&mut scene.instances);
+                    scene.instances = (0..traffic_parts::COPIES).flat_map(|_| one.iter().cloned()).collect();
+                    game.part_models.push((scene, None));
+                }
+                Err(e) => log::warn!("agro_chunk{k}: {e:#}"),
             }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
@@ -3517,6 +3544,9 @@ impl Game {
             *id = Some(renderer.add_model(device, queue, scene));
         }
         for (scene, id) in &mut self.chunk_models {
+            *id = Some(renderer.add_model(device, queue, scene));
+        }
+        for (scene, id) in &mut self.part_models {
             *id = Some(renderer.add_model(device, queue, scene));
         }
         // One `hud_powerup` slot per pickup record.
@@ -4427,6 +4457,10 @@ impl Game {
             b.remove_all(w);
         }
         self.traffic_bodies = None;
+        if let (Some(Some(p)), Some(w)) = (&mut self.traffic_parts, &mut self.world) {
+            p.remove_all(w);
+        }
+        self.traffic_parts = None;
         self.traffic_sound.reset();
         self.traffic_hits.clear();
         self.chunks.reset();
@@ -6840,6 +6874,18 @@ impl Game {
             {
                 self.traffic_bodies = Some(traffic_body::TrafficBodies::new(t.body_pools()));
             }
+            // The loose parts' records (FUN_0022D070): one archetype from agro_chunk0's bound, 32 inactive objects.
+            if self.traffic.is_some() && self.traffic_parts.is_none() {
+                let path = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent()).map(|a| a.join("fx").join("agro_chunk0").join("bound").join("bound.bnd"));
+                let arch = path.and_then(|p| mc3_assets::overlay::read_to_string(&p).ok()).and_then(|t| mc3_assets::bnd::parse(&t).ok()).and_then(traffic_parts::Archetype::new);
+                if arch.is_none() {
+                    log::warn!("traffic parts: no fx/agro_chunk0/bound/bound.bnd");
+                }
+                self.traffic_parts = Some(arch.map(|a| traffic_parts::PartBodies::new(world, a)));
+            }
+            if let Some(Some(p)) = &mut self.traffic_parts {
+                p.pre_step(world);
+            }
             if let Some(b) = &mut self.traffic_bodies {
                 b.pre_step(world, &traffic_cars);
             }
@@ -6909,7 +6955,7 @@ impl Game {
                 // The cars' contact callback (FUN_00227FC8): damage per pair; a player in Agro's active state makes a
                 // static car physical first (FUN_0021DC08).
                 let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
-                for (slot, j, is_player, point) in b.contacts(world, Some(car.chassis)) {
+                for (slot, j, is_player, point, other) in b.contacts(world, Some(car.chassis)) {
                     // A local player touching an undamaged car: the statistic gHTR (0x228110; offline, FUN_00513718).
                     if is_player && t.untouched(slot) {
                         self.stats.count("gHTR");
@@ -6936,7 +6982,9 @@ impl Game {
                             e.spawn(25, &mut sound::GameRand::shared());
                         }
                     }
-                    if t.contact(slot, j, agro) {
+                    // Knocked by a struck car (another traffic car whose damage byte is negative): its parts (FUN_00228E00).
+                    let knocked = other.is_some_and(|o| t.struck(o));
+                    if t.contact(slot, j, agro, knocked) {
                         self.traffic_hits.push((slot, j));
                     }
                 }
@@ -6945,6 +6993,22 @@ impl Game {
                     let Some(v) = t.graph_velocity(p.slot) else { continue };
                     let calls = traffic_body::contact_sparks(&p, v, eye, &mut sound::GameRand::shared());
                     self.sparks.scatter_all(&mut sound::GameRand::shared(), &calls, 1.0 / 60.0);
+                }
+                // The parts' level work (FUN_00228E00 / FUN_00228B90 / FUN_00223DA0): a thrown part starts at its car's
+                // velocity there (the vehicle body's, else the graph velocity) and spin.
+                let events = t.parts.take_events();
+                if let Some(Some(p)) = &mut self.traffic_parts {
+                    p.hold(world);
+                    let velocity = |world: &vehicle::World, slot: usize, at: Vec3| -> (Vec3, Vec3) {
+                        match b.handle(slot).filter(|_| t.is_physical(slot)) {
+                            Some(h) => (world.point_velocity_before(h, at), world.before.get(&h).map(|v| v.1).unwrap_or(Vec3::ZERO)),
+                            None => (t.graph_velocity(slot).unwrap_or(Vec3::ZERO), Vec3::ZERO),
+                        }
+                    };
+                    p.apply(world, &t.parts, &events, &velocity);
+                    for (k, m) in p.matrices(world) {
+                        t.parts.set_matrix(k, m);
+                    }
                 }
                 b.hold(world);
                 for r in b.reports(world) {
@@ -8375,6 +8439,34 @@ impl Game {
                     }
                     renderer.set_instances_colored(queue, id, &transforms, &colors);
                 }
+            }
+        }
+        // The traffic's loose parts (FUN_0022AEC8 after each car's body, 0x22C4B0..): an attached part with its car's
+        // gate, a thrown one by its own sphere (radius 2) against the car's draw distance; each at the draw's GS base
+        // colour.
+        {
+            let eye = view.inverse().w_axis.truncate();
+            let view_proj = proj * view;
+            let mut per: Vec<(Vec<glam::Mat4>, Vec<[f32; 4]>)> = vec![(Vec::new(), Vec::new()); self.part_models.len()];
+            for d in self.traffic.as_ref().map(|t| t.part_draws(eye, 200.0)).unwrap_or_default() {
+                let depth = (view * d.centre.extend(1.0)).z.abs();
+                if d.distance < depth || !sphere_in_frustum(&view_proj, d.centre, d.radius) || self.occluder_view.occluded(d.centre, d.radius) {
+                    continue;
+                }
+                if let Some((m, c)) = per.get_mut(d.model).filter(|(m, _)| m.len() < traffic_parts::COPIES) {
+                    m.push(d.matrix);
+                    c.push(d.colour.to_array());
+                }
+            }
+            for ((scene, id), (mats, cols)) in self.part_models.iter().zip(per) {
+                let Some(id) = id else { continue };
+                let n = scene.instances.len() / traffic_parts::COPIES;
+                let base: Vec<glam::Mat4> = scene.instances[..n].iter().map(|i| i.transform).collect();
+                let mut m: Vec<glam::Mat4> = mats.iter().flat_map(|t| base.iter().map(move |b| *t * *b)).collect();
+                let mut c: Vec<[f32; 4]> = cols.iter().flat_map(|c| std::iter::repeat_n(*c, n)).collect();
+                m.resize(scene.instances.len(), glam::Mat4::ZERO);
+                c.resize(scene.instances.len(), [1.0; 4]);
+                renderer.set_instances_colored(queue, *id, &m, &c);
             }
         }
         if let Some(model) = self.car_model {

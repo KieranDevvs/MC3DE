@@ -73,6 +73,53 @@ FUN_00221248 builds each window's matrix at +0x10 (FUN_00240040 rows of `_rot`, 
 at +0x00. The windows are the panes the damage glass sprays from (FUN_00229018, below); FUN_002213C0 is a debug
 draw of the panes (w × h grey quads) and chunks (models DAT_00615840[mdlidx]) behind the object's +0x30 flag.
 
+## Loose parts (traced and ported 2026-12-14, `traffic_parts.rs`; R-20)
+
+The `.mcambientwindow` chunks are the parts an Agro-hit car carries and sheds (14 of the 16 files have 2..4).
+- **Set-up (FUN_0022D070).** DAT_00615840[0..3] = the models `$/fx/agro_chunk0`, `1`, `2`, `2` (the name table
+  at 0x6407C8 repeats `agro_chunk2`), indexed by `m_chunks_<i>_mdlidx`. One archetype: FUN_004DA038(DAT_00619EE0,
+  dictionary, agro_chunk0's bound, "agro_chunk0_bound", 1, 1), a kind-1 phys archetype (FUN_004D8F48: gravity
+  factor +0x3C = DAT_00619EE4) whose mass and inertia FUN_004DA3B0 takes from the geometry bound (FUN_003A7D08: mass
+  = volume × density × 1000, inertia the diagonal of the polyhedron's second moments about the bound's +0x2C, here
+  the box centre = its `cg`, not diagonalised). The physics world's set-up FUN_002C25C4 sets DAT_00619EE0 = 0.15 and
+  DAT_00619EE4 = 2 (0x2C2654 / 0x2C2658), so the 0.3542 × 0.5682 × 1.4917 m box weighs 45.0 kg. Then 32 records at
+  0x6B9EE0 (0x60 each): a phInst of the archetype (FUN_004DEEA0) added to the level inactive (level vt+0x88(record,
+  0, 0xF)) and reset (FUN_00228A78: matrix +0x10..+0x3C the identity DAT_006BBB70, level vt+0x54 and vt+0x90,
+  +0x40 owner, +0x44 / +0x48, view bytes +0x50 / +0x51 and the detached flag +0x52 cleared). FUN_0022D6A8 resets
+  them all at unload, and DAT_00615850 = 0.
+- **Given (FUN_00228E00(car)).** For each chunk i < `m_numChunks` (pool +0x328): the slot's old record (car
+  +0x168 + 4i, −1 none) is deactivated (level vt+0x54 FUN_004E6C88: an active object, state 1 / 5, goes inactive
+  through vt+0xEC); record DAT_00615850 gets owner = car, +0x4C = i, +0x52 = 0, matrix = the chunk's local matrix
+  (pool +0x300 + 0x50·i, FUN_00221248's rows of `_rot` and `_pos`), level vt+0x54; the slot takes it and
+  DAT_00615850 advances, wrapping past 0x1F. The record's previous owner keeps its index. Called by the contact
+  callback (above) past 3000 N·s when the other body is a traffic car with its damage byte negative (an Agro-struck
+  car), this car's byte is not negative and its first slot is −1, and by FUN_00229310 on a strike (bits 0x80).
+- **Thrown (FUN_00228B90(car, record)).** Unless +0x52 is set: matrix = the chunk's local matrix (the car's pool,
+  index +0x4C) × the car matrix +0x40 (FUN_0023E2B8); the velocity is the vehicle body's at the matrix's position
+  (vehicle +0x24C vt+0x40 on +0xA0) and its spin vehicle +0xEC, or with no vehicle the graph velocity FUN_0022AAE0
+  and no spin; level vt+0xD0 (FUN_004E71B0: activates an inactive object), FUN_0057C108 / FUN_0057C1D8 set the
+  body's velocities; +0x52 = 1; returns 1. The contact callback walks the four slots and stops at the first
+  record that comes off. An active part is a level object like a prop: its sleep object puts it back to inactive
+  where it rests.
+- **Released.** FUN_00223DA0 (the car leaves the world; from FUN_00224A60, FUN_00223B10, the scripted slot reset
+  FUN_00223F08 and FUN_00230498) deactivates each slot's record (level vt+0x54) and clears the slot; the record keeps
+  its matrix and flag, an inactive object where it lay, until the ring gives it out again. The manager reset
+  FUN_00223810 → FUN_00229A50 also writes the identity matrix first.
+- **Drawn (FUN_0022AEC8 pass 0x20, after the car's body at 0x22C4B0, also for a car culled itself).** Per chunk i
+  with a record whose view byte (+0x50 + view) is clear: once per car the car's light rig (DAT_00615D08 on +0x1A0);
+  GS base colour `BodyColorTune`[+0x178] × 0.8 × 255 per channel with alpha 0x80, or with `m_forceChunkColor` the
+  `m_chunkColor` × 255 with alpha ((a · 255) + 1) >> 1; the record's matrix (× the car matrix +0x40 while +0x52 is
+  clear); DAT_00615840[mdlidx] vt+0x20 with the pool's parameters; the base colour back to 0x80FFFFFF. Pass 1 sets
+  an attached record's view byte to the car's and tests a thrown one's sphere (its matrix position, radius 2) like a
+  car's (frustum, the car's draw distance FUN_00229C00, occluders; GU-113). `ambient_chunk.shadert`: `lighting
+  dir`, `texcombine modulate`, `blendset normal`, alpha > 0, colour rgb.
+
+Ported: `traffic_parts::PartRing` (the records, FUN_00228E00 / FUN_00228B90 / FUN_00223DA0), `PartBodies` (the 32
+records as Rapier bodies: fixed when inactive, dynamic with the props' sleep object when thrown; the bound's box,
+45.0 kg, gravity 2, its material's friction 0.5 / elasticity 0.1 as `traffic_body` uses), `CityTraffic::contact`'s
+knock / strike / throw, `CityTraffic::part_draws`, and the draw in main.rs (`agro_chunk0..2.glb`, exported by setup
+with agro_chunk0's bound). Interims GU-134.
+
 ## Pedestrian animation lists (`tune/ped/<city>/`)
 
 - `.cal` (FUN_00462110; a missing file hangs the game): a header line, then one row per animation: type name
@@ -95,8 +142,9 @@ The traffic and special vehicles are `vehicle/va_<x>/va_<x>.type` models (42 wit
 `shadinggroup` of ambient shaders (`ambient_shadow`, `ambient_wheel`, `ambient_body`, `ambient_emissive_*`,
 `lit_textured_damage_noHDR`), a single `high` LOD of wheel meshes plus the shell(s), a bound and a skeleton. Setup
 exports each as `out/engine/<va>.glb` with its bound. The shells' vertex colours are (0.5, 0.5, 0.5, 0) and
-`ambient_body` (`cpv_distort_vtx_dc`, lighting dir, alphafunc always, colorwrite rgba) uses the vertex colour for
-deformation ("deform by cpv info"), so drawing them faithfully needs the lit, deformable path (R-13 / R-20). Its
+`ambient_body` (`cpv_distort_vtx_dc`, lighting dir, alphafunc always, colorwrite rgba) is VU program 15, which has
+no morph stage and reads no vertex colour (vu1.md): the template's "deform by cpv info" comment notwithstanding, the
+traffic bodies do not deform (R-20); their damage shows as the loose parts below. Its
 `ps2blend Cd Cs 0 As 0` parses (operands fall back to Cs / As when unmatched, FUN_002AFFE0) to (Cd − Cs)·As + Cs,
 and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08).
 
@@ -714,7 +762,8 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   (`TrafficModel::bit_colours` from the packed pool's +0x1FC / +0x304 / +0x310, `CityTraffic::bit_colour`, the
   emitter in main.rs; the rig as the draw left it, `CityTraffic::set_rig_scale`, GU-113 for the draw's cull).
   Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
-  attached part comes off, FUN_00228B90, and a knocked car with its parts on loses them all, FUN_00228E00) the
+  part still on comes off, FUN_00228B90, and a knocked car not yet struck and without parts is given them,
+  FUN_00228E00; "Loose parts" below) the
   impact voice (FUN_00216AD8: one of six 3-D slots DAT_006157C0 bound to the car, FUN_00214F48 → the pool's
   audImpact +0x6B0, vtable 0x632A80, hit(3 · j)) and the damage bits FUN_00229310(car, bits): 0x80 struck, else
   0x7F past 40000, 0x40 past 30000, 0x20 past 20000, 0x10 past 10000, 8 past 5000, 2 past 3000, else 4; at or

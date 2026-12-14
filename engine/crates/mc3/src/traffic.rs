@@ -164,6 +164,11 @@ pub struct TrafficModel {
     /// The window panes of `tune/traffic/<name>.mcambientwindow` (the model's tune +0x2F0, FUN_00220F90; none
     /// without a file, the constructor's count).
     pub windows: Vec<mc3_assets::traffic::AmbientWindowQuad>,
+    /// The same file's chunks (tune +0x10 → pool +0x300, 0x50 each; count +0x38 → +0x328): each one's local matrix
+    /// (FUN_00221248) and its model `_mdlidx` (+0x48), the car's loose parts (`traffic_parts`).
+    pub chunks: Vec<(Mat4, usize)>,
+    /// The packed pool's `m_forceChunkColor` (+0x304): the parts draw in `m_chunkColor` (`bit_colours`).
+    chunk_forced: bool,
     /// The contact's body-bit colour per body-colour index (FUN_00227FC8): the packed pool's `m_chunkColor` when its
     /// `m_forceChunkColor` is set, else `BodyColorTune`[i] with alpha 1; None without a packed pool.
     pub bit_colours: Option<[Vec4; 8]>,
@@ -496,6 +501,8 @@ struct Car {
     /// +0x155, the burst level (0xFF on an Agro strike, FUN_00229310 bits 0x80; −7 a tick in FUN_00228758). Like
     /// +0x156 it is cleared only by the constructor and the manager reset (FUN_002235C0), not by a car start.
     burst: u8,
+    /// +0x168..+0x174: its loose parts' records (`traffic_parts`; −1 none), given by FUN_00228E00.
+    parts: [Option<u8>; 4],
 }
 
 /// A traffic car as the renderer's pass 4 sees it (`CityTraffic::reflection_cars`).
@@ -509,6 +516,18 @@ pub struct ReflectionCar {
     pub radius: f32,
     pub draw: f32,
     pub ground_y: f32,
+}
+
+/// A loose part to draw (`CityTraffic::part_draws`): the model (0..2, `agro_chunk<k>`), its world matrix, the
+/// instance colour (PS2 units), and the gate's sphere and draw distance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartDraw {
+    pub model: usize,
+    pub matrix: Mat4,
+    pub colour: Vec4,
+    pub centre: Vec3,
+    pub radius: f32,
+    pub distance: f32,
 }
 
 /// A chunk burst a struck car throws in its physical tick (FUN_00228758 → FUN_001BF9F8).
@@ -607,6 +626,8 @@ impl Controller {
 }
 
 pub struct CityTraffic {
+    /// The loose parts' records (0x6B9EE0, `traffic_parts`).
+    pub parts: crate::traffic_parts::PartRing,
     /// The chunk bursts of this tick (`take_bursts`).
     bursts: Vec<Burst>,
     glass: Vec<GlassBurst>,
@@ -728,16 +749,19 @@ impl TrafficModel {
             }
             _ => None,
         };
-        let windows = mc3_assets::overlay::read(assets.join("tune").join("traffic").join(format!("{name}.mcambientwindow")))
+        let window_set = mc3_assets::overlay::read(assets.join("tune").join("traffic").join(format!("{name}.mcambientwindow")))
             .ok()
-            .and_then(|t| mc3_assets::traffic::AmbientWindows::parse(&String::from_utf8_lossy(&t)).ok())
-            .map(|w| w.windows)
+            .and_then(|t| mc3_assets::traffic::AmbientWindows::parse(&String::from_utf8_lossy(&t)).ok());
+        let chunks = window_set
+            .as_ref()
+            .map(|w| w.chunks.iter().map(|c| (crate::traffic_parts::chunk_matrix(c.pos, c.rot), c.model_index.clamp(0, 3) as usize)).collect())
             .unwrap_or_default();
+        let windows = window_set.map(|w| w.windows).unwrap_or_default();
         let bit_colours = packed_pool.map(|p| {
             std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
         });
         let (paint, draw_distance) = packed_pool.map_or((None, 0.0), |p| (Some(p.body_colours), p.draw_distance));
-        Ok(Some(TrafficModel { windows, bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        Ok(Some(TrafficModel { windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -787,7 +811,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -908,10 +932,13 @@ impl CityTraffic {
             Action::Remove(i) => {
                 if let Some(k) = slot(i) {
                     self.scripted[k].car.active = false;
+                    self.parts.release(&mut self.scripted[k].car.parts);
                 }
             }
             Action::Place(i) => {
                 if let Some(k) = slot(i) {
+                    // FUN_00223F08 starts with FUN_00223DA0 (the car out of the world, its parts released).
+                    self.parts.release(&mut self.scripted[k].car.parts);
                     let axle = self.models[self.scripted[k].car.pool].axle;
                     self.scripted[k].place(axle, &mut self.rand);
                 }
@@ -1094,6 +1121,7 @@ impl CityTraffic {
             let r = if s.refused { SPAWN_RADIUS } else { DESPAWN_RADIUS };
             if !s.path_car && self.outside_every(s.car.position, r) {
                 self.scripted[k].car.active = false;
+                self.parts.release(&mut self.scripted[k].car.parts);
             }
             let level = self.level_at(self.scripted[k].car.position);
             self.scripted[k].car.level = level;
@@ -1176,6 +1204,7 @@ impl CityTraffic {
             if self.outside_every(p, r) {
                 let s = &mut self.scripted[k];
                 s.car.active = false;
+                self.parts.release(&mut s.car.parts);
                 log::debug!("{}: taken out at {:.1?}", s.rec.vehicle, p);
             }
         }
@@ -1845,6 +1874,8 @@ impl CityTraffic {
         let e = self.cars[i].edge as usize;
         self.detach(i, e as u16);
         self.cars[i].active = false;
+        // FUN_00223DA0's first loop: the car's parts' records deactivated, the slots cleared.
+        self.parts.release(&mut self.cars[i].parts);
     }
 
     /// FUN_00226C80: braking behind the car ahead (FUN_00225750), cruise / stop lines (FUN_00225A08), advance
@@ -2648,18 +2679,40 @@ impl CityTraffic {
     /// The contact callback FUN_00227FC8 for a pair of the car in `slot` with summed impulse `j` (N·s); `agro` when
     /// the other body is a player in Agro's active state (player +0x11C = 1, +0x118 = 3), which also makes a static
     /// car physical first (the caller, FUN_0021DC08). A strike needs the damage byte not negative (`strikable`).
+    /// `knocked` when the other body is a traffic car whose damage byte is negative (an Agro-struck car, `struck`).
     /// Only a physical car (or a struck one) takes damage: past 1000 N·s (or struck) the band's bits (FUN_00229310),
-    /// else bit 0. Not ported (GU-80): the 18-wheeler's scaling against type-11 objects, the parts (> 3000 N·s,
-    /// FUN_00228B90 / FUN_00228E00) and the glass (> 10000 N·s); the impact voice and the chunks are the caller's.
-    /// Returns true when the hit reached the impact voice and the damage bands (past 1000 N·s or struck), which bind
-    /// the car to a sound slot (FUN_00216AD8 / FUN_00216BE0).
-    pub fn contact(&mut self, slot: usize, j: f32, agro: bool) -> bool {
-        let Some(c) = self.car_at_mut(slot).filter(|c| c.active) else { return false };
+    /// else bit 0. Past 3000 N·s the first of the car's parts still on comes off (FUN_00228B90, the slots in order),
+    /// and a knocked car not yet struck and without parts gets them (FUN_00228E00), as does a struck one (FUN_00229310
+    /// with bits 0x80). Not ported (GU-80): the 18-wheeler's scaling against type-11 objects; the impact voice, the
+    /// chunks and the glass are the caller's. Returns true when the hit reached the impact voice and the damage bands
+    /// (past 1000 N·s or struck), which bind the car to a sound slot (FUN_00216AD8 / FUN_00216BE0).
+    pub fn contact(&mut self, slot: usize, j: f32, agro: bool, knocked: bool) -> bool {
+        let Some(c) = self.car_at(slot).filter(|c| c.active) else { return false };
         let agro = agro && c.damage < 0x80;
         if c.body.is_none() && !agro {
             return false;
         }
         if 1000.0 < j || agro {
+            if 3000.0 < j {
+                let c = self.car_at(slot).expect("active");
+                let car = match c.body {
+                    Some(r) => Mat4::from_rotation_translation(r, c.position),
+                    None => basis(c.heading, c.position),
+                };
+                let (parts, chunks) = (c.parts, self.models[c.pool].chunks.iter().map(|c| c.0).collect::<Vec<_>>());
+                for rec in parts.into_iter().flatten() {
+                    let rec = rec as usize;
+                    let local = chunks.get(self.parts.records[rec].chunk).copied().unwrap_or(Mat4::IDENTITY);
+                    if self.parts.detach(rec, slot, local, car) {
+                        break;
+                    }
+                }
+                let c = self.car_at(slot).expect("active");
+                if knocked && c.damage < 0x80 && c.parts[0].is_none() {
+                    self.attach_parts(slot);
+                }
+            }
+            let c = self.car_at_mut(slot).expect("active");
             let bits = damage_band(j, agro);
             let before = c.damage;
             c.damage = damage_bits(c.damage, bits);
@@ -2667,15 +2720,80 @@ impl CityTraffic {
             if before & 0x10 == 0 && c.damage & 0x10 != 0 {
                 c.glass = 0xFF;
             }
-            // An Agro strike (bits exactly 0x80): the parts drop (not ported) and the burst starts.
+            // An Agro strike (bits exactly 0x80): the parts are given (FUN_00228E00) and the burst starts.
             if bits == 0x80 {
                 c.burst = 0xFF;
+                self.attach_parts(slot);
             }
             true
         } else {
-            c.damage |= 1;
+            self.car_at_mut(slot).expect("active").damage |= 1;
             false
         }
+    }
+
+    /// FUN_00228E00 for the car in `slot`: a ring record per chunk of its model.
+    fn attach_parts(&mut self, slot: usize) {
+        let n = self.pool_slots();
+        let (car, parts) = if slot < n { (&mut self.cars[slot], &mut self.parts) } else { (&mut self.scripted[slot - n].car, &mut self.parts) };
+        let chunks: Vec<Mat4> = self.models[car.pool].chunks.iter().map(|c| c.0).collect();
+        parts.attach(slot, &mut car.parts, &chunks);
+    }
+
+    /// Whether the car in `slot` has a vehicle (+0x148, physical).
+    pub fn is_physical(&self, slot: usize) -> bool {
+        self.car_at(slot).is_some_and(|c| c.active && c.body.is_some())
+    }
+
+    /// Whether the car in `slot` was struck by Agro (its damage byte +0x157 negative): another car touching it is
+    /// knocked (FUN_00227FC8's type-6 test).
+    pub fn struck(&self, slot: usize) -> bool {
+        self.car_at(slot).is_some_and(|c| c.active && c.damage >= 0x80)
+    }
+
+    /// The loose parts FUN_0022AEC8 draws after each car's body (0x22C4B0..): per chunk i of an active car with a
+    /// record, the record's matrix (× the car matrix +0x40 while attached), the chunk's model (`MODELS`
+    /// [`_mdlidx`]) and the GS base colour: `BodyColorTune`[+0x178] × 0.8 × 255 (bytes) with alpha 0x80, or the
+    /// forced `m_chunkColor` × 255 with alpha ((a · 255) + 1) >> 1, in PS2 units (/ 128). The gate: an attached part
+    /// is drawn with its car (its record's view byte is the car's), a thrown one by its own sphere (the matrix's
+    /// position, radius 2) against the car's draw distance FUN_00229C00 (`instance_cars`' for a camera at `eye`).
+    pub fn part_draws(&self, eye: Vec3, base: f32) -> Vec<PartDraw> {
+        let mut out = Vec::new();
+        for (mi, m) in self.models.iter().enumerate() {
+            if m.chunks.is_empty() {
+                continue;
+            }
+            let gates = self.instance_cars(mi, eye, base);
+            let cars = (m.first_slot..m.first_slot + m.size).map(|i| &self.cars[i]).chain(m.scripted.iter().map(|&k| &self.scripted[k].car));
+            for (c, (active, p, r, d, _)) in cars.zip(gates) {
+                if !active {
+                    continue;
+                }
+                let car = match c.body {
+                    Some(q) => Mat4::from_rotation_translation(q, c.position),
+                    None => basis(c.heading, c.position),
+                };
+                let colour = match &m.bit_colours {
+                    Some(b) if m.chunk_forced => {
+                        let f = b[0];
+                        let byte = |x: f32| ((x * 255.0) as i32 & 0xFF) as f32;
+                        Vec4::new(byte(f.x), byte(f.y), byte(f.z), ((byte(f.w) as i32 + 1) >> 1) as f32) / 128.0
+                    }
+                    _ => {
+                        let body = m.paint.map(|p| p[c.colour as usize % 8]).unwrap_or(Vec3::ONE);
+                        let byte = |x: f32| ((x * 0.8 * 255.0) as i32 & 0xFF) as f32 / 128.0;
+                        Vec4::new(byte(body.x), byte(body.y), byte(body.z), 1.0)
+                    }
+                };
+                for (i, chunk) in m.chunks.iter().enumerate() {
+                    let Some(rec) = c.parts.get(i).copied().flatten() else { continue };
+                    let rec = self.parts.records[rec as usize];
+                    let (matrix, centre, radius) = if rec.detached { (rec.matrix, rec.matrix.w_axis.truncate(), 2.0) } else { (car * rec.matrix, p, r) };
+                    out.push(PartDraw { model: crate::traffic_parts::MODELS[chunk.1.min(3)], matrix, colour, centre, radius, distance: d });
+                }
+            }
+        }
+        out
     }
 
     /// Whether an Agro player's contact strikes the car in `slot`: FUN_00227FC8 sets the strike flag only while the
@@ -3263,13 +3381,13 @@ va_odessey_sh	5	1").unwrap();
         c.body = Some(Quat::IDENTITY);
         c.pool = 0;
         assert!(t.strikable(0));
-        assert!(t.contact(0, 0.0, true));
+        assert!(t.contact(0, 0.0, true, false));
         // 0x80 | 0x10 (FUN_00228730): no longer strikable; burst and glass at 0xFF.
         assert_eq!((t.cars[0].damage, t.cars[0].burst, t.cars[0].glass), (0x90, 0xFF, 0xFF));
         assert!(!t.strikable(0));
         // A later contact with the Agro player is an ordinary hit: no new burst.
         t.cars[0].burst = 3;
-        t.contact(0, 500.0, true);
+        t.contact(0, 500.0, true, false);
         assert_eq!(t.cars[0].burst, 3);
         t.cars[0].burst = 0xFF;
         t.cars[0].speed = 0.0;
@@ -3285,6 +3403,50 @@ va_odessey_sh	5	1").unwrap();
         assert_eq!(g.len(), 1);
         assert_eq!((g[0].position, g[0].size, g[0].velocity, g[0].count), (Vec3::new(1.0, 3.0, 3.0), Vec2::new(0.5, 0.4), Vec3::Y, 3));
         assert!(g[0].rows[0].abs_diff_eq(Vec3::X, 1e-6) && g[0].rows[2].abs_diff_eq(Vec3::Z, 1e-6));
+    }
+
+    #[test]
+    fn parts_come_with_a_strike_or_a_knock_and_fall_off_past_3000() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
+        t.rand = Lcg::new(1);
+        let local = crate::traffic_parts::chunk_matrix(Vec3::new(0.0, 1.0, -2.0), Vec3::ZERO);
+        t.models[0].chunks = vec![(local, 1), (Mat4::IDENTITY, 0)];
+        for i in [0, 1] {
+            let c = &mut t.cars[i];
+            c.active = true;
+            c.body = Some(Quat::IDENTITY);
+            c.pool = 0;
+            c.position = Vec3::new(10.0 * i as f32, 0.0, 0.0);
+        }
+        // An ordinary hard hit on a car without parts: nothing to throw, and not knocked.
+        t.contact(0, 5000.0, false, false);
+        assert_eq!(t.cars[0].parts, [None; 4]);
+        // An Agro strike gives car 0 its parts (FUN_00229310 → FUN_00228E00): records 0 and 1, attached.
+        t.contact(0, 0.0, true, false);
+        assert_eq!(t.cars[0].parts, [Some(0), Some(1), None, None]);
+        assert!(t.struck(0));
+        // Car 1 knocked by the struck car past 3000 N·s gets records 2, 3; at 3000 or below it does not.
+        t.contact(1, 3000.0, false, true);
+        assert_eq!(t.cars[1].parts, [None; 4]);
+        t.contact(1, 3500.0, false, true);
+        assert_eq!(t.cars[1].parts, [Some(2), Some(3), None, None]);
+        t.parts.take_events();
+        // Past 3000 N·s the first part still on comes off, at local × car; the next hit takes the second.
+        t.contact(1, 3500.0, false, false);
+        assert!(t.parts.records[2].detached && !t.parts.records[3].detached);
+        assert_eq!(t.parts.records[2].matrix.w_axis.truncate(), Vec3::new(10.0, 1.0, -2.0));
+        assert_eq!(t.parts.take_events(), vec![crate::traffic_parts::PartEvent::Detach { record: 2, slot: 1 }]);
+        t.contact(1, 3500.0, false, false);
+        assert!(t.parts.records[3].detached);
+        // Drawn: car 0's two attached parts at local × car, car 1's thrown ones at their own matrices.
+        let d = t.part_draws(Vec3::ZERO, 200.0);
+        assert_eq!(d.len(), 4);
+        assert_eq!((d[0].model, d[0].matrix.w_axis.truncate(), d[0].radius), (1, Vec3::new(0.0, 1.0, -2.0), t.models[0].radius));
+        assert_eq!((d[2].centre, d[2].radius), (Vec3::new(10.0, 1.0, -2.0), 2.0));
+        // Leaving the world releases the slots (FUN_00223DA0).
+        t.remove(1);
+        assert_eq!(t.cars[1].parts, [None; 4]);
     }
 
     #[test]
