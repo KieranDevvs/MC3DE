@@ -234,7 +234,8 @@ object +0x78 by the race type (DAT_00618AE0 +4 → +0x10) and the record's type 
 
 The opponent parser FUN_003D6E88 sets the type byte to 0, or 2 when the car is a cop car (and, in a session with
 DAT_00619B10 +0x14 = 0, drops such records; observed live (PCSX2 over PINE, `tools/pine.py`): both session objects
-hold +0x14 = 1 at the front end, so cops are on by default). Record type 0 racers also take their start time +0x7C from the
+hold +0x14 = 1 at the front end, so cops are on by default; the session reset FUN_004BDDE0 stores the 1 at
+0x4BDE48). Record type 0 racers also take their start time +0x7C from the
 record's `UseEarlyStart` (+0x64; the record constructor 0x3D11B4 sets 0, the parser stores the key's float at
 0x3D7E10, the path set-up copies it at 0x4028F8; ported, `Opponent::early_start`). FUN_004B2178 is true for vehicle classes 9 and 10 (the vehicle table DAT_006E0170,
 0x1C-byte entries, class at +8).

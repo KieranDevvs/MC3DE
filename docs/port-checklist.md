@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 333 / 408 items checked (82%)**
+**Progress: 334 / 408 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5120,7 +5120,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       or money at state 9 and are shown on the rewards screen, G-04; the R* logos are placed in career
       when their bit is clear, spin, and are collected on activation: `kb.collect`, ROCKSTAR_ICON and splash 29
       `splash_collectable`, GU-105)
-- [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
+- [x] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
       preset's key reads the player config's upgrade +0xDC (FUN_004C3330), −1 / 0 on the stock config the port uses;
       the rating is set by the garage's purchase / performance screens (`garage::rating`) and lives in the slot's
       configuration record, which waits on C-05's per-car configs) (2026-12-14: the pedestrians' density
@@ -5128,6 +5128,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
+      (closed 2026-12-14: MenuArcade, MenuCustom and MenuCustomRaceType with the race set-up, the opponents, the
+      densities (traffic and now the pedestrians), the opponent car and the unlocks are ported (frontend.md "Race
+      options"). GU-54's writer found: the session reset FUN_004BDDE0 stores +0x14 = 1 (0x4BDE48), the live value,
+      so keeping every cop is the game's offline behaviour. Moved on: the config rating +0xDC the arcade key reads
+      → C-05 (per-car configs); MenuCustom's power-ups option (set-up +0x1C) already
+      turns the race's pickups on / off (`--powerups`, the pickup set-up); the powerups themselves are G-10.)
 - [ ] G-07 Race editor (from A-08: the race editor's start of the `Frontend` mix event, audio.md "Event slots", runs
       with the editor) (from G-02, 2026-12-14: the user race's set-up FUN_003D3A68, run by the race load FUN_003E9FF0 only with
       session +0x48, copies the picked `file01` slot into the working copy 0x6C2D08 and rewrites reset point 0 from its
@@ -5225,7 +5231,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
       `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were
       ported before, `carsim::carcfg`)
-- [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
+- [ ] C-05 Applying customisation to rendering and physics; saving per-car configs (from G-06: the slot config's
+      performance rating +0xDC (`garage::rating`, set by the purchase / performance screens) feeds the arcade
+      difficulty key FUN_004C3330 (`difficulty::arcade_key`), which gets −1 until the slots keep their configs)
 - [ ] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,
