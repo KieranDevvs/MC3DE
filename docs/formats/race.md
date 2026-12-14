@@ -931,12 +931,36 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 | `NumPreRaceCameras n` (266) | FUN_003D8EE0 | `CameraNode { PosDir p d  ExpectNumRacers  NumAnimations k { k × (<anim> <racers> Transform) } }` and `FinishingCameraNode { … }` (FUN_003D9000: with `ExpectNumRacers`, the entries whose `<racers>` equal the racer count are stored (the last wins) at race +0x694 / +0x6D4 with the normalised direction (negated for the finishing node); without an intro cutscene the race start (FUN_003D49D0) builds the pre-race camera player at +0x730 from it, loading `anim/<anim>.anim` (FUN_003F0C90 → FUN_00457258("anim", name)); its length frames / 30 stretches the pre-race; ported as `race::CameraNode`) |
 | `CutSceneList` (175) | FUN_003D8BA0 | `{ numCutSceneNodes k  CutScene <id> { filename <racers> <cutscene> …  Pos p  EndPos p … }  FinishingCutScene … }`: per node the entry whose `<racers>` equals the race's racer count (FUN_003D8A88: the local players of DAT_00619B10 +0x4C whose byte +0x13A is 0 — the front end FUN_00321778 sets 1 player with the byte 1, and press start FUN_001B2480 clears it, plus the opponents whose car's vehicle class is not 9 `copcar`; no matching entry, no cutscene); placed at `Pos`, facing normalize(`EndPos` − `Pos`) (negated for `FinishingCutScene`), cutscenes.md |
 | `FinishingGrid n` (235) | FUN_003D9220 | `{ n × RacerData x y z dx dy dz }` (finish positions per rank) |
-| `numSounds n` (5) | FUN_003D93D8 | lines like `FountainAudio x y z dx dy dz inner outer f <bank:sound> f i` |
+| `numSounds n` (5) | FUN_003D93D8 | `<name> x y z dx dy dz inner outer f <bank:sound> f i`: race sound emitters, see "Race sound emitters" |
 | `numAutoCopNodes n` (167) | FUN_003D9E78 | n × `CopImmune x y z radius` (race +0x44 count, +0x48 0x10-byte records: the centre and radius², each registered by FUN_004019F8 in the list DAT_00714240 that FUN_00401A38 checks; `Race::cop_immune`) |
 | `RoadBlockData` (0) | FUN_003D9788 | `maxRoadblockOpponentCops …` (unused by the shipped races) |
 
 What the road numbers in `AmbientRoads` / `ClosedRoads` index (road-graph roads, roadgraph.md, are the likely
 target) is not traced; the descriptions in brackets above come from the key names, not from traced code.
+
+## Race sound emitters (`numSounds`, traced 2026-12-14)
+
+FUN_003D93D8 reads the count into race +0x3C and, offline (FUN_004B7218), builds that many 0xA8-byte objects at
++0x40 (FUN_0058C0C8, vtable 0x6358B8: the base FUN_0044F900 (vtable 0x632B20), an area voice at +0x18 (FUN_0058B9F0,
+vtable 0x6358D8, FUN_0044B0C8 with an area list +0x74 / count +0x78), +0x94..+0xA4 = 0); online the lines are read and
+dropped and the count is set to 0. Per line: a name (dropped), the position, a direction (dropped), the inner and
+outer radii, a float (dropped), the sound name, a float and an int (both dropped). The object gets one name slot
+(FUN_0044F490(obj, 1, 0)), one area entry (FUN_0058BDE8: centre, inner, inner², outer, outer², 0x1C bytes), the
+voice's group `Ambient Effects` (manager +0x2C, FUN_0058C528), the name (FUN_0058C1E8: a `Playlist:` name loads that
+`.play` into +0x94, others are kept as the slot's string) and flags +0x98 |= 8; a `Stream:` or `Playlist:` name is
+also passed to FUN_0058C548 with the manager's +0x78. The shipped data: five Detroit races (`dt_drag_med_trainjump_race02`,
+`dt_ordered_easy_downtown_race01`, `…_muscledrift_race01`, `…_speed_race01`, `dt_ordered_med_cityrace_race03`)
+each hold one `FountainAudio` at about (−42.9, 0.15, 220.1), radii about 18.4..21.5 / 21.4..24.5, `PROP_D:FOUNTAIN`.
+
+**They never sound in the shipped game.** The only start is FUN_0058C290 (flags |= 1, the area volume FUN_0058BB88
+from the nearest listener, then the name played on the voice, or a playlist pick on sound manager channel 1), reached
+from trigger event kind 53 (vtable 0x636458: fire FUN_005A6EE8 and FUN_005A6F88, each through FUN_003DD2A0(race,
+index)), and no shipped `.rac` holds an event 53 (the kinds used: 0..13, 16, 22). The object's update vt+0x10
+FUN_0058C378 (the flags' state machine: bit 1 playing → area volume, stop below 0.005; bit 2 restart; bit 3 idle, timer
+0; none: a timer +0xA4 that re-arms between +0x9C and +0xA0 with a shared rand() draw) has no caller: the only code
+that walks race +0x40 is the load, the destructor FUN_003D2890 (vt+0x08), the race reset FUN_003DD1B8 (each
+FUN_0058C1A8: voice stopped, flags and timer 0, a playlist's +0x10 = 1) and FUN_003DD2A0. So the port reads nothing
+of them (the `numSounds` block is skipped by the race parser).
 
 ## Controlled ambients (`numControlledAmbients`, traced 2026-12-07)
 

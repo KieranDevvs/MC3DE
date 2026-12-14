@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 329 / 397 items checked (83%)**
+**Progress: 330 / 397 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -4669,11 +4669,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)
-- [ ] W-06 Ambient life: peds, creatures, ambient wind/fx (partial: the pedestrians are AI-05 / F-21 (done); the
+- [x] W-06 Ambient life: peds, creatures, ambient wind/fx (done 2026-12-14: the pedestrians are AI-05 / F-21 (done); the
       creatures are never loaded (F-21: `tune/creature` has no reader); the wind is the rain's (R-16, `mc3::rain`),
       the cars' wind sound (A-05) and the paper debris (GU-25). 2026-12-14: the city walla (audio.md "City walla":
       the ambience streams by map colour, speed fade and tunnel lists while the radio is off) is ported, `mc3::walla`,
-      interims GU-143. Left: the race files' `numSounds` emitters (race.md, FUN_003D93D8, `FountainAudio …`))
+      interims GU-143. The race files' `numSounds` emitters (five Detroit races' `FountainAudio`) are built but never
+      sound: their only start is trigger event kind 53, which no shipped race uses, and their update has no caller
+      (race.md "Race sound emitters"); the `Ambient_<letter>` banks are the traffic cars' sounds (traffic.md
+      "Traffic sounds", ported))
 
 ## 10. AI (`AI`)
 
