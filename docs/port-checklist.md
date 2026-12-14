@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 334 / 408 items checked (82%)**
+**Progress: 334 / 409 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-155 A user race's checkpoints' `RespawnAllowed` (G-07, `userraces::to_race`; opened 2026-12-14; race.md
+      "Racing a user race"). Interim: FUN_003D3A68 / FUN_003161F0 never write checkpoint +0x131 and the array comes
+      from FUN_003B15E0 (not cleared), so the byte is whatever the heap held; the port takes 1, the `.rac` parser's
+      default (respawning at the last checkpoint is allowed). Live check pending: in a user race (the editor's Race),
+      a wreck or reset after passing a checkpoint puts the car back at that checkpoint.
 - [ ] GU-154 The cruise offers' markers (G-04, `cruise::look` / `Mark` / `place_marks`, `App::cruise_markers`; opened
       2026-12-14; race.md "The offers' markers"). No interims: the 16 markers start hidden (FUN_003C9670's state 3),
       each shown offer's marker sits at its start beacon in look 7 / 10 / 12 / 13, the rest fade out, and the draw is
@@ -5136,8 +5141,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       turns the race's pickups on / off (`--powerups`, the pickup set-up); the powerups themselves are G-10.)
 - [ ] G-07 Race editor (from A-08: the race editor's start of the `Frontend` mix event, audio.md "Event slots", runs
       with the editor) (from G-02, 2026-12-14: the user race's set-up FUN_003D3A68, run by the race load FUN_003E9FF0 only with
-      session +0x48, copies the picked `file01` slot into the working copy 0x6C2D08 and rewrites reset point 0 from its
-      packed checkpoints DAT_006C2D20 at 0x3D43D4: the road-graph point of entry 0 (FUN_00501EB8), heading toward entry 1)
+      session +0x48, works on the working copy 0x6C2D08 and rewrites reset point 0 from its packed checkpoints
+      DAT_006C2D20 at 0x3D43D4: the road-graph point of entry 0 (FUN_00501EB8), heading toward entry 1)
+      (2026-12-14: racing a user race is traced and ported, race.md "Racing a user race": `userraces::to_race` /
+      `raceable`, `mc3 --user-race FILE:N`; the record picks the scene and traffic / pedestrians; GU-155. Pieces left:
+      the opponents (FUN_003D3878 grid traced, their routes not), the editor's start grid for 2..8 local players
+      (race.md "Reset points"), the menu MenuRaceEditor FUN_00359DC8 and its screens (`mcMenuRaceEditor`,
+      `MenuEditorRaceOptions`, `EditorPause`), the editing mode FUN_00315D00..FUN_0031AEB8 (checkpoint placement
+      FUN_003167B0, labels FUN_00318B58), saving / loading `file01` with the PC save, the arcade's type −1, the pause's
+      Exit to Race Editor and the editor loading screen)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

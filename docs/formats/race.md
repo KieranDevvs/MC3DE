@@ -840,8 +840,10 @@ the tune registry removes (tune.md), so they match the file's keys: `Text Scale`
 
 75 records of 0xDC bytes at 0x6BEC8E (after the 6-byte `file01` header: u16 5, u16 0xDC, u16 1; savegame.md), 15 per
 city page (record = page · 15 + slot, FUN_0031A978), and the editor's working copy at 0x6C2D08 (the 76th record, not
-saved). The editor edits the working copy; saving a slot copies all 0xDC bytes into it (FUN_0031A978) and writes the
-file; picking a race copies the slot back (FUN_003D3A68).
+saved). The editor edits the working copy; saving a slot copies all 0xDC bytes into it (FUN_0031A978, the type first
+put right: 7, 4 and 0x14 are kept, any other becomes 7) and writes the file (`SaveRaceEditorData`, FUN_001B0C20,
+when a save is loaded, +0x293E0; else FUN_0033B2A8); picking a slot copies it into the working copy
+(FUN_0031A370(page, slot), DAT_00616465 = slot).
 
 | Offset | Size | Field |
 |---|---|---|
@@ -863,6 +865,44 @@ the last of a one-lap race (not type 0x14), and the index (`%d`) otherwise. New 
 15, records 60..74 `N <n>` (n = 1..15) with city 0; every record has time 1, weather 0, type 7, traffic 2,
 pedestrians 3, no checkpoints and one lap. The working copy is named `0o0o0o0o0`. Clearing all (FUN_0031AEB8) zeroes
 each record except one lap. Ported as `userraces::UserRaces`.
+
+### Racing a user race (FUN_003D3A68)
+
+The race load FUN_003E9FF0 runs FUN_003D3A68 for a session with a user race (+0x48) on the working copy; ported as
+`userraces::to_race` (`mc3 --user-race FILE:N`, the record's city / time / weather scene and its traffic and
+pedestrian options as the set-up's [0..4]):
+
+- Online only (DAT_00619D5C +0x10 ≥ 0 and ≠ +0x18): a working copy that differs (FUN_00432CE8) from slot
+  60 + DAT_006E0668 (the `N <n>` records) is copied there and the index steps 0..14 (FUN_004BBCE0(0x6E0398, …)).
+- Race +0x10 (the type) = working +0x15 with two checkpoints or more, else 0; race state +0x18 = 0.5, +0x1C = 3.0;
+  +0x668 (`RaceStartTime`) = 0; +0x664 = +0xDA laps, or DAT_00619D84 when non-zero; +0x684 = 1, +0x688 = 200.0,
+  +0x68C = 5.0; the `RacePreAudio` bytes +0x678..+0x67D = 0, 0, 0, 0, 1, 0 and `RaceDurAudio` +0x67E..+0x684 = 1
+  (the `.rac` keys FUN_003D49D0 reads into those bytes at 0x3D4C1C..0x3D4D58); then vt+0xC4 and vt+0xC8, and the
+  shortcuts +0x4C are freed (count 0).
+- Opponents +0x18 = min(session +0x40, 4), 0 in a network game (FUN_004B7218). Not ported yet (G-07).
+- With two checkpoints or more (and DAT_00616466 clear) reset point 0 (race +0x784) is entry 0's road point
+  (FUN_00501EB8) with heading atan2(−x, −z) (FUN_0041CC00) of a direction d: FUN_00506AD0(routing, r0, r1) gives the
+  second road of the expanded route (FUN_00505B48 → FUN_005060A8, 20) from entry 0's road to entry 1's (r1 itself
+  when they are the same). With none, or r0 itself, d = (p1.x − p0.x, −p0.y, p1.z − p0.z) normalised (0x3D432C
+  stores 0 at y before subtracting p0.y). Else r0's edges are scanned in order, and for each the next road's edges,
+  for an edge leaving the start vertex, then the end vertex (vertex +0x18 the first edge leaving it, +0x1A the
+  count): d is the tangent (+0x0C, not normalised) of the vertex found (the edge's other vertex only when the two
+  coincide); none found gives the straight d. Fewer than two checkpoints: the origin, heading of (0, 0).
+- Checkpoints +0x24 = count − 1, or count with more than one lap; 0x140-byte records built like the `.rac`'s
+  (FUN_003C9670, the defaults), then FUN_003161F0(record k, entry k + 1) — with laps the last record takes entry 0
+  (the start is the finish): +0x120 a, +0x124 = +0x44 b (a + a/3, or a + 5 from 15), +0x11C = +0x40 c, +0x128 5.0,
+  +0x130 0 (Normal), the matrix at the entry's point dropped by FUN_003C9E30, +0x00 0. +0x131 (`RespawnAllowed`) is
+  not written (GU-155). FUN_003DA000 links them.
+- Each opponent i: a racer (FUN_003D1060) with its car from the session's slot (FUN_004BE838 on DAT_00619B10, else
+  DAT_00619B14, else the default name 0x65FBA9), the slot's paint / config (FUN_004BE900 / FUN_004BE8D0 /
+  FUN_004BE870), placed at p0 + FUN_003D3878(d, i): with d = (x, y, z), offsets 4·(x − z, 2y, z + x),
+  4·(x + z, 2y, z − x), 4·(−x + z, 2y, −z − x), 4·(−x − z, 2y, −z + x) for i = 0..3; y from a ray (mask by
+  DAT_00619EEC vt+0x60) from y + 3 to y − 3, the hit's y + 1 on a hit; heading atan2(−x, −z); flags +1 = 1, +2..+7
+  = 0, +0x10 = 0; bytes +0x5C / +0x5D / +0x61 = 0xFB / 0xFC / 0xFC when the profile's FUN_004D4930 / FUN_004D4908 /
+  FUN_004D4958 are set. Their routes are not traced.
+
+FUN_0031AB48 (the arcade's race type −1 and the editor) accepts the working copy with 2..=32 checkpoints when one lies
+more than 40 m (straight) from the first (`userraces::raceable`).
 
 ## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)
 

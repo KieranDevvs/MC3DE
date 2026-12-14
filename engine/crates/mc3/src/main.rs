@@ -362,6 +362,9 @@ struct Args {
     key_config: bool,
     /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
     laps: Option<i32>,
+    /// `--user-race FILE:N`: record N (0..74) of a race editor `file01` raced as the session's user race (+0x48;
+    /// FUN_003D3A68, `userraces::to_race`), in its city, time and weather with its traffic and pedestrians.
+    user_race: Option<userraces::UserRace>,
     /// `--last-man-out`: the set-up's Last Man Out (+0x46, MenuCustomRaceType's `RO_LastManOut`), copied to the
     /// session DAT_00619B10 +0x46 (`lastman`).
     last_man_out: bool,
@@ -522,6 +525,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         cutscene_at: None,
         race: None,
         laps: None,
+        user_race: None,
         grip: None,
         tuner: false,
         pc_options: false,
@@ -576,6 +580,13 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--cutscene" => out.cutscene = Some(value()?),
             "--race" => out.race = Some(value()?),
             "--laps" => out.laps = Some(value()?.parse()?),
+            "--user-race" => {
+                let v = value()?;
+                let (file, n) = v.rsplit_once(':').context("--user-race FILE:N")?;
+                let n: usize = n.parse()?;
+                let races = userraces::UserRaces::from_file(&std::fs::read(file).with_context(|| file.to_string())?)?;
+                out.user_race = Some(races.0.get(n).cloned().with_context(|| format!("no user race {n}"))?);
+            }
             "--last-man-out" => out.last_man_out = true,
             "--point-limit" => out.point_limit = Some(value()?.parse()?),
             "--team-mode" => out.team_mode = Some(value()?.parse()?),
@@ -2796,7 +2807,20 @@ impl Game {
     /// The rest of the load (cars, race, props, …) after the city scene.
     fn load_rest(mut game: Game, args: &Args) -> Result<Game> {
         let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
-        let (race, race_path) = match args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()? {
+        // A user race (session +0x48): FUN_003D3A68 sets the race up from the working copy and the city's road graph.
+        let user = match (&args.user_race, &args.race) {
+            (Some(u), None) => {
+                let city = career::CITIES.get(u.city as usize).copied().unwrap_or("sd");
+                let aib = tune_root.parent().unwrap_or(&tune_root).join("city").join(city).join(format!("{city}_city.aib"));
+                let graph = mc3_assets::roadgraph::RoadGraph::load(&aib).with_context(|| aib.display().to_string())?;
+                let r = userraces::to_race(u, &graph).with_context(|| format!("user race {}: {} checkpoints, type {}", u.name, u.checkpoints.len(), u.race_type))?;
+                log::info!("user race {} ({city}): {} with {} checkpoints, {} laps", u.name, r.race_type, r.checkpoints.len(), u.laps);
+                Some(r)
+            }
+            _ => None,
+        };
+        let loaded = args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()?.map(|(r, p)| (r, Some(p)));
+        let (race, race_path) = match loaded.or(user.map(|r| (r, None))) {
             // The race +0x664 takes DAT_00619D84 when it is non-zero (race.md "Laps").
             Some((mut r, p)) => {
                 if let Some(n) = args.laps.filter(|&n| n > 0) {
@@ -2829,7 +2853,7 @@ impl Game {
                     game.last_man = Some(lastman::LastMan::new(racers));
                     log::info!("last man out: {racers} racers, {} laps", lastman::laps(racers));
                 }
-                (Some(r), Some(p))
+                (Some(r), p)
             }
             None => (None, None),
         };
@@ -19338,6 +19362,17 @@ fn prepare_args(mut args: Args) -> Args {
     if let Some(scene) = race_world_scene(&args).filter(|s| *s != args.scene) {
         log::info!("race world: {scene} (the race's .rinf)");
         args.scene = scene;
+    }
+    // A user race's record: the set-up's city, time and weather (+0x12..+0x14, the scene variant) and traffic and
+    // pedestrian options (+0x16 / +0x17, session +0x0C / +0x10).
+    if let (Some(u), None) = (&args.user_race, &args.race) {
+        let city = career::CITIES.get(u.city as usize).copied().unwrap_or("sd");
+        let time = career::TIMES.get(u.time as usize).copied().unwrap_or("midnight");
+        let weather = career::WEATHERS.get(u.weather as usize).copied().unwrap_or("clear");
+        args.scene = variant_scene(&args.scene, city, time, weather);
+        args.traffic = args.traffic.or(Some(u.traffic as i32));
+        args.peds = Some(u.peds as i32);
+        log::info!("user race world: {}", args.scene);
     }
     args
 }

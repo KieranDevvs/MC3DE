@@ -1,7 +1,11 @@
-//! The race editor's user races: the memory card's `file01` (savegame.md, race.md "User races").
-#![allow(dead_code, reason = "the race editor (X-22) and the card writer (X-21) are not ported yet")]
+//! The race editor's user races: the memory card's `file01` (savegame.md, race.md "User races"), and the race a
+//! record sets up (FUN_003D3A68, race.md "Racing a user race").
+#![allow(dead_code, reason = "the race editor (G-07) and the card writer (X-21) are not ported yet")]
 
 use anyhow::{bail, Result};
+use glam::Vec3;
+use mc3_assets::race::Race;
+use mc3_assets::roadgraph::RoadGraph;
 
 /// The records saved (15 per city page).
 pub const COUNT: usize = 75;
@@ -100,6 +104,140 @@ impl UserRace {
     }
 }
 
+impl Checkpoint {
+    /// FUN_00501EB8: the point `pos / 255` along the edge's curve.
+    pub fn point(&self, graph: &RoadGraph) -> Vec3 {
+        graph.edge_point(self.edge, self.pos as f32 / 255.0)
+    }
+
+    /// FUN_003161F0's marker sizes: a (+0x120), b = a + a/3, or a + 5 from 15 (+0x124, +0x44: the radius) and
+    /// c (+0x11C, +0x40: the height).
+    pub fn sizes(&self) -> (f32, f32, f32) {
+        let a = self.width as f32;
+        let b = if self.width < 15 { a + a / 3.0 } else { a + 5.0 };
+        (a, b, self.height as f32)
+    }
+}
+
+/// FUN_0031AB48: the working copy can be raced (the arcade's race type −1, the editor's race): 2..=32 checkpoints with
+/// one more than 40 m (straight line) from the first. The game also accepts it while no road graph is loaded.
+pub fn raceable(race: &UserRace, graph: &RoadGraph) -> bool {
+    let n = race.checkpoints.len();
+    if !(2..=32).contains(&n) {
+        return false;
+    }
+    let first = race.checkpoints[0].point(graph);
+    race.checkpoints[1..].iter().any(|c| 40.0 < c.point(graph).distance(first))
+}
+
+/// The race type FUN_0031A978 saves: 7, 4 and 0x14 are kept, any other becomes 7.
+pub fn saved_type(t: u8) -> u8 {
+    if matches!(t, 4 | 7 | 0x14) { t } else { 7 }
+}
+
+/// FUN_003D3A68's start direction for a race of two checkpoints or more (the race's start, reset point 0, faces
+/// atan2(−x, −z) of it). With r0 / r1 the roads of checkpoints 0 / 1, FUN_00506AD0 takes the second road of the
+/// expanded route between them (FUN_00505B48 → FUN_005060A8, 20 long; none for the same road or no route). Without
+/// one, or when it is r0, the direction is p1 − p0 with its y replaced by −p0.y (0x3D432C stores 0 before the
+/// subtraction), normalised. Otherwise r0's edges are scanned in order for one whose start vertex, then end vertex,
+/// leaves by an edge of that next road (vertex +0x18 the first edge, +0x1A the count): the direction is the tangent
+/// (+0x0C, not normalised) of the nearer of the edge's two vertices to that vertex (strictly nearer: the edge's
+/// other vertex only when they coincide); no such edge gives p1 − p0 as above.
+pub fn start_direction(graph: &RoadGraph, c0: &Checkpoint, c1: &Checkpoint) -> Vec3 {
+    let p0 = c0.point(graph);
+    let straight = || {
+        let p1 = c1.point(graph);
+        let d = Vec3::new(p1.x - p0.x, 0.0 - p0.y, p1.z - p0.z);
+        let l2 = d.length_squared();
+        if 0.0 < l2 { d * (1.0 / l2.sqrt()) } else { Vec3::ZERO }
+    };
+    let r0 = graph.edges[c0.edge as usize].road;
+    let r1 = graph.edges[c1.edge as usize].road;
+    let next = if r0 == r1 {
+        Some(r1)
+    } else {
+        graph
+            .plan_route(r0, r1, None, 20)
+            .filter(|p| p.len() < 20)
+            .and_then(|plan| graph.expand_route(r0, r1, &plan, 20))
+            .and_then(|out| out.get(1).copied())
+    };
+    let Some(next) = next.filter(|&n| n != r0) else { return straight() };
+    let leaves = |v: u16, e: u16| {
+        let v = &graph.vertices[v as usize];
+        v.edge_count != 0 && (v.first_edge as u32..v.first_edge as u32 + v.edge_count as u32).contains(&(e as u32))
+    };
+    let next_edges = &graph.roads[next as usize].edges;
+    for &e in &graph.roads[r0 as usize].edges {
+        let edge = &graph.edges[e as usize];
+        for &x in next_edges {
+            // From the start vertex: the start unless the end is strictly nearer to it; from the end vertex: the end
+            // unless the start is.
+            let (at, other) = if leaves(edge.from, x) {
+                (edge.from, edge.to)
+            } else if leaves(edge.to, x) {
+                (edge.to, edge.from)
+            } else {
+                continue;
+            };
+            let p = graph.vertices[at as usize].position;
+            let near = p.distance_squared(p) < p.distance_squared(graph.vertices[other as usize].position);
+            return graph.vertices[if near { at } else { other } as usize].tangent;
+        }
+    }
+    straight()
+}
+
+/// FUN_003D3A68 (the race load FUN_003E9FF0's set-up for a session with a user race, +0x48) as the race record the
+/// rest of the load reads: the type (+0x15) with two checkpoints or more, else 0; the laps (+0xDA; the front end's
+/// override DAT_00619D84 is applied by the caller); `BeforeCountDownLength` 0.5 and `CountDownLength` 3.0 (race state
+/// +0x18 / +0x1C); `RaceStartTime` 0 and `FollowMaxDistance` 200. Reset point 0 is checkpoint 0's point facing
+/// `start_direction`. The race's checkpoints (FUN_003161F0 for entry k + 1, k from 0) are entries 1.. — and, with more
+/// than one lap, entry 0 last (the start is the finish): position the entry's point, a / b / c its sizes, d 0, arrow
+/// 5.0, type Normal. `RespawnAllowed` (+0x131) is not written there (the array comes from FUN_003B15E0, not
+/// cleared): the port takes 1, the `.rac` default (GU-155). With fewer than two checkpoints the game starts at the
+/// origin with no checkpoints; None here (the menus offer such a race to no one, `raceable`).
+/// Not here: the opponents (min(session +0x40, 4), none in a network game) placed around the start (FUN_003D3878),
+/// and the network game's copy of the working copy into the `N` slots (online only, DAT_00619D5C +0x10 ≥ 0).
+pub fn to_race(race: &UserRace, graph: &RoadGraph) -> Option<Race> {
+    let n = race.checkpoints.len();
+    if n < 2 || race.checkpoints.iter().any(|c| graph.edges.len() <= c.edge as usize) {
+        return None;
+    }
+    let kind = crate::race::RACE_TYPES.get(race.race_type as usize).copied()?;
+    let laps = race.laps as i32;
+    let p0 = race.checkpoints[0].point(graph);
+    let dir = start_direction(graph, &race.checkpoints[0], &race.checkpoints[1]);
+    let entries: Vec<&Checkpoint> = if 1 < laps {
+        race.checkpoints[1..].iter().chain(std::iter::once(&race.checkpoints[0])).collect()
+    } else {
+        race.checkpoints[1..].iter().collect()
+    };
+    let checkpoints: Vec<[f32; 7]> = entries
+        .iter()
+        .map(|c| {
+            let p = c.point(graph);
+            let (a, b, h) = c.sizes();
+            [p.x, p.y, p.z, a, b, h, 0.0]
+        })
+        .collect();
+    let k = checkpoints.len();
+    Some(Race {
+        race_type: kind.to_string(),
+        laps: Some(laps),
+        start_time: 0.0,
+        follow_max_distance: Some(mc3_assets::race::FOLLOW_MAX_DISTANCE),
+        before_countdown: Some(0.5),
+        countdown: Some(3.0),
+        player: Some((p0, dir)),
+        checkpoints,
+        checkpoint_arrow: vec![5.0; k],
+        checkpoint_respawn: vec![true; k],
+        checkpoint_different: vec![false; k],
+        ..Race::default()
+    })
+}
+
 /// The 75 saved races.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserRaces(pub Vec<UserRace>);
@@ -147,6 +285,42 @@ impl UserRaces {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sd_graph() -> Option<RoadGraph> {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city/sd/sd_city.aib");
+        RoadGraph::load(p).ok()
+    }
+
+    #[test]
+    fn user_race_set_up() {
+        let Some(g) = sd_graph() else { return };
+        // Two checkpoints on one edge: the same road, so the direction is the straight one.
+        let e = (0..g.edges.len() as u16).find(|&e| 60.0 < g.edges[e as usize].length()).unwrap();
+        let mut r = UserRace::blank("T".into(), 0);
+        r.checkpoints = vec![
+            Checkpoint { edge: e, pos: 0, width: 25, height: 150 },
+            Checkpoint { edge: e, pos: 255, width: 10, height: 150 },
+        ];
+        assert!(raceable(&r, &g));
+        let race = to_race(&r, &g).unwrap();
+        assert_eq!(race.race_type, "cp_ordered");
+        assert_eq!(race.checkpoints.len(), 1);
+        let (p0, d) = race.player.unwrap();
+        let p1 = g.edge_point(e, 1.0);
+        assert_eq!(p0, g.edge_point(e, 0.0));
+        let want = Vec3::new(p1.x - p0.x, -p0.y, p1.z - p0.z).normalize();
+        assert!((d - want).length() < 1e-5);
+        assert_eq!(race.checkpoints[0][3..6], [10.0, 10.0 + 10.0 / 3.0, 150.0]);
+        // Laps: the start is the last checkpoint.
+        r.laps = 3;
+        let race = to_race(&r, &g).unwrap();
+        assert_eq!(race.checkpoints.len(), 2);
+        assert_eq!(race.checkpoints[1][..3], p0.to_array());
+        assert_eq!(race.checkpoints[1][3..5], [25.0, 30.0]);
+        r.checkpoints.truncate(1);
+        assert!(to_race(&r, &g).is_none());
+        assert!(!raceable(&r, &g));
+    }
 
     #[test]
     fn defaults_and_round_trip() {
