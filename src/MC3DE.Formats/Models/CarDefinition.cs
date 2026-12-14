@@ -510,9 +510,12 @@ public static class CarDefinition
         {
             if (d + 16 > data.Length || !Valid(U32(data, d + 8)) || !Valid(U32(data, d + 12))) continue;
             int meshes = Reb(U32(data, d + 8)), nameList = Reb(U32(data, d + 12));
-            for (int i = 0; i < 256 && meshes + i * 4 + 4 <= data.Length && nameList + i * 4 + 4 <= data.Length; i++)
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(d + 2));
+            for (int i = 0; i < count && meshes + i * 4 + 4 <= data.Length && nameList + i * 4 + 4 <= data.Length; i++)
             {
                 uint m = U32(data, meshes + i * 4), n = U32(data, nameList + i * 4);
+                // A null mesh is a part loaded from its own .mesh.pck (spoilers, kits): skip it, not the rest.
+                if (m == 0) continue;
                 if (!Valid(m) || !Valid(n)) break;
                 int s = Reb(n), end = Array.IndexOf(data, (byte)0, s);
                 if (end <= s) break;
@@ -571,6 +574,9 @@ public static class CarDefinition
             for (int i = 0; i < count && meshes + i * 4 + 4 <= data.Length && boneList + i * 4 + 4 <= data.Length; i++)
             {
                 uint m = U32(data, meshes + i * 4);
+                // A null mesh is a package part (its own .mesh.pck, bound by name): the list goes on after it (the
+                // Lancer's LOD 0 lists its trunk, entries 26..28 on bone 16, after 21 spoiler entries).
+                if (m == 0) continue;
                 if (!Valid(m)) break;
                 bones[Reb(m)] = (int)U32(data, boneList + i * 4);
             }

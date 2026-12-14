@@ -103,7 +103,11 @@ the Corvette. Known so far:
   `neonglow.mesh` on 15, the trunk on 16, the stock spoiler on 19; the M / L shells on 0). Bone-bound meshes are
   modelled in their bone's space; the export now places them with the rest pose (`CarDefinition.RestPose`: local =
   FUN_00240040(rotation) with the offset as translation, composed as local · parent), which puts the 350Z's arms
-  between the car's centre and each wheel and its rear hatch (glass, wiper, badges) in place.
+  between the car's centre and each wheel and its rear hatch (glass, wiper, badges) in place. An entry whose mesh
+  pointer is null is a package part loaded from its own `.mesh.pck` (bound by name): the list goes on after it. Until
+  2026-12-14 `MeshBones` / `MeshNames` stopped at the first null entry, so a LOD 0 list with package parts before
+  its trunk (the Lancer: 21 spoilers, then the trunk at entries 26..28 on bone 16; the IS300 likewise) left the
+  trunk unbound, below the body's floor, and hidden as a "suspension part": the trunk lid drew as a black hole.
 - **Wheel mounts**: four 0x1C-byte records `{ u32, u32, u32, f32 x, y, z, u32 }` in wheel order front-left,
   front-right, rear-left, rear-right (350Z at 0x57D4: (7, 8, 2, −0.766, 0.324, −1.315, 1), (9, 10, 3, …, 2),
   (11, 12, 4, …, 3), (13, 14, 5, …, 1)); cars with `axle0..3` names carry a name pointer after the position. These

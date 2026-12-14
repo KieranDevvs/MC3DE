@@ -61,8 +61,9 @@ public class CarTests(ITestOutputHelper output)
             }
         }
         output.WriteLine($"{cars} cars, {quads} drop-shadow quads");
-        // Every car since the shader table's tag is matched with the pack's tag set (the vp_d_* cars, SL500/SL55).
-        Assert.Equal((94, 83), (cars, quads));
+        // Every car since the shader table's tag is matched with the pack's tag set (the vp_d_* cars, SL500/SL55); 4
+        // more quads named since MeshNames reads past the LOD lists' null package-part entries (2026-12-14).
+        Assert.Equal((94, 87), (cars, quads));
     }
 
     /// <summary>
