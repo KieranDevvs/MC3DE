@@ -223,8 +223,29 @@ FUN_001C0698.
   with the HUD bank DAT_006B5178: `Hud_MC3:EXPLOSION`); FUN_001C2430 moves it to the matrix origin (FUN_0044BD40),
   puts it in group 5 `Impacts` (DAT_00619318 + 0x24) and plays it (vt+0x10 FUN_0044B1B0), for every explosion started
   (the gas pumps' and Roar's).
-- **Flag 8** FUN_001C0698 (Roar's shockwave, +0x5C): the model `fx_shockwave_roar_2` (DAT_006145A8) and the
-  `tune/vehicle/roarPtx` particles (DAT_006145B4, `fx_smoke_particle`), set up by FUN_001C04C8.
+- **Flag 8** FUN_001C0698 (Roar's shockwave, +0x5C; traced 2026-12-14). The 0x50-byte sub-object (FUN_001C0478
+  does nothing) holds → the pool object at +0x10 and its own copy of the start matrix at +0x20..+0x4C (FUN_001C2430:
+  rows x +0x20, y +0x2C, z +0x38, origin +0x44); its update FUN_001C0690 is empty. Set up once by FUN_001C04C8 (race
+  load): the model `$/fx/fx_shockwave_roar_2` (DAT_006145A8; `pTorus1.mesh`, centre (0, 0.4995, 0), radius 1.5, one
+  shader `roar_shockwave.shadert` on `fx_roar_shockwave_pattern`: two passes, `lighting none`, alpha blend normal,
+  `depthfunc closerequal`, `depthwrite 0`, `texcombine modulate`, U slid by `slides waveform 0.15 linear 1.0` and
+  `−0.15`), the texture `fx_smoke_particle` (DAT_006145B8, FUN_00521ED0), the ptx `tune/vehicle/roarPtx` (DAT_006145B0,
+  FUN_001EFC68; FUN_001EFAB8(ptx, texture, 1, 1), +0x4D = 0) and its emitter (DAT_006145B4 = FUN_001D9A20(the library
+  DAT_00614704, ptx, 128 particles)). With u = the object's +0x44 (its clock, rate 3 for Roar, so 3 · seconds):
+  - **Smoke** while u < 2: n = int(30u · 2π · 0.25 · 0.1) particles a frame (in the draw). With an owner (+0x30) the
+    emitter's system velocity +0x28..+0x30 = owner +4 → +0x68 → +0xC → +0x40..+0x48. Each particle: a = (2r − 1) ·
+    π/4 (r = ((seed DAT_006D5558 = seed · 0x343FD + 0x269EC3) >> 16 & 0x7FFF) / 32768), R = FUN_0023F578(a, axis
+    = the object's y row +0x0C) a rotation about the car's up axis, the emitter's position +0x1C = (−z row) · R · 30u
+    + the object's origin +0x24, then the emitter's vt+0x18(1) spawns one: a front quarter (±45° about the
+    forward −z) of a ring of radius 30u.
+  - **Ring** while u / +0x40 < 1 (u < 5, 1.67 s for Roar): the matrix rows x = unit(z × up) · 30u, y = up · (4 +
+    10u), z = unit(x × up) · 30u with z the sub-object's z row +0x38 and up (0, 1, 0), at the object's origin + (0,
+    0.5, 0); colour 0xFFFFFF with alpha (((int)((1 − u / 5) · 0.25 · 255) & 0xFF) + 1) >> 1 (DAT_70000080);
+    FUN_002A68F0 / FUN_002A69E0 and PTR_FUN_00615D08 load a light rig (direction (0, −1, 0), unused by `lighting
+    none`); VU1 words 0x33 = DAT_006145AC (−0.002), 0x34 = (0, 1, 0, 0), sixteen zeroed light quads at 0x318.. and 0x35
+    = (0.4, 0.2, 0.5, 1.0) (FUN_002F4250, FUN_002F42E0, FUN_003B5FF0); then the model's vt+0x20(0, matrix, 0, 0, 0,
+    0). The camera-facing matrix built first (the camera's inverse, rows × 15u, at the origin + 0.5 y, z row negated
+    when DAT_006145A4 = 0; it is 1) gives only the origin.
 
 Ported: the fireball's sprites and the flares (`Explosions::draws`, two layers between the snow and the sparks) and the
 sound (`GameAudio::play_explosion`). Interims: GU-160.
