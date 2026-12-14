@@ -241,6 +241,8 @@ struct Body {
     hit_sound: Option<SoundDef>,
     /// The break parts not yet made, with their city instances.
     parts: Vec<(PartDef, Vec<usize>)>,
+    /// Every break part as placed, for the reset (FUN_00388318 frees the made ones, FUN_0038B7F0).
+    all_parts: Vec<(PartDef, Vec<usize>)>,
     /// Broken into its parts: out of the world, not drawn.
     broken: bool,
     /// In the level's static table (state 0: classes 5 / 6 / 19 / 20 and the race props' `stays`, vt+0x5C
@@ -927,6 +929,7 @@ impl Props {
                 ty: b.archetype,
                 sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
                 hit_sound: arch.sounds.iter().find(|s| s.slot == 1).cloned(),
+                all_parts: parts.clone(),
                 parts,
                 broken: false,
                 part: false,
@@ -1002,6 +1005,50 @@ impl Props {
             b.moved = false;
             b.sleep = None;
         }
+    }
+
+    /// The props' reset FUN_003920C8 (DAT_00617F68: the library list +8 through FUN_00393DF0 and the race props'
+    /// type lists +4 through FUN_00392C88, each object's vt+0x50, then the part pool FUN_00394010): FUN_00388318 puts
+    /// each prop back at its placement (FUN_00388480 from the packed instance, vt+0x54), enabled (+8 bit 7) and
+    /// inactive in the level (state 2), its made break parts freed (FUN_0038B7F0) and its state +0x2F = 0. The level's
+    /// static objects (classes 5 / 6 / 19 / 20, vt+0x50 FUN_0038D608 alone) never move and are left. An R* logo
+    /// (FUN_00397CB8) is disabled again after the reset when collected (its bit set), which every disabled logo is.
+    pub fn reset_all(&mut self, world: &mut World) {
+        let mut kept = Vec::with_capacity(self.bodies.len());
+        for mut b in std::mem::take(&mut self.bodies) {
+            if b.part {
+                world.physics.remove_body(b.handle);
+                continue;
+            }
+            if b.level_static || (b.logo.is_some() && b.broken) {
+                kept.push(b);
+                continue;
+            }
+            let placement = b.placement_inv.inverse();
+            if b.broken {
+                let Some(arch) = self.archetypes.get(b.ty) else { continue };
+                b.handle = insert_body(world, arch, placement, RigidBodyType::Fixed);
+            } else if let Some(body) = world.physics.bodies.get_mut(b.handle) {
+                let (t, r) = pose_of(placement);
+                body.set_body_type(RigidBodyType::Fixed, true);
+                body.set_position(Pose::from_parts(t, r), true);
+                body.set_linvel(Vec3::ZERO, false);
+                body.set_angvel(Vec3::ZERO, false);
+            }
+            set_groups(world, b.handle, inactive_groups());
+            b.parts = b.all_parts.clone();
+            self.hidden.extend(b.parts.iter().flat_map(|(_, i)| i.iter().copied()));
+            b.broken = false;
+            b.active = false;
+            // A logo is drawn at its body from the start (it spins).
+            b.moved = b.logo.is_some();
+            b.sleep = None;
+            b.held = None;
+            b.stamp = 0.0;
+            kept.push(b);
+        }
+        self.bodies = kept;
+        self.dirty = true;
     }
 
     /// The breakable windows' activations since the last call.
@@ -1388,6 +1435,7 @@ impl Props {
                     sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
                     hit_sound: arch.sounds.iter().find(|s| s.slot == 1).cloned(),
                     parts: Vec::new(),
+                    all_parts: Vec::new(),
                     broken: false,
                     part: true,
                     level_static: false,
@@ -1691,6 +1739,18 @@ mod tests {
         assert_eq!(drawn[0], Mat4::ZERO, "the parent is no longer drawn");
         assert!(drawn[1] != Mat4::ZERO && drawn[2] != Mat4::ZERO);
         assert!(props.moved(&world).is_empty(), "no glow follows the parts");
+        // FUN_003920C8's reset: the parts freed, the bench back at its placement, inactive, its parts hidden again.
+        let part_handles: Vec<_> = props.bodies[1..].iter().map(|b| b.handle).collect();
+        props.reset_all(&mut world);
+        assert_eq!(props.len(), 1);
+        assert!(part_handles.iter().all(|h| world.physics.bodies.get(*h).is_none()));
+        let b = &props.bodies[0];
+        assert!(!b.broken && !b.active && b.parts.len() == 2);
+        let body = &world.physics.bodies[b.handle];
+        assert!(body.is_fixed() && (body.translation() - Vec3::new(10.0, 0.0, 0.0)).length() < 1e-5);
+        let drawn = props.update(&mut world).unwrap();
+        assert_eq!(drawn[0], at(10.0));
+        assert_eq!((drawn[1], drawn[2]), (Mat4::ZERO, Mat4::ZERO));
     }
 
     #[test]

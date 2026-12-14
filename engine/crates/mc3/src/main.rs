@@ -5781,24 +5781,35 @@ impl Game {
     /// FUN_003DF7B0, the race outro (with the cutscene manager DAT_00615BC8 and a `FinishingCutScene` picked): the
     /// cutscene is placed at +0x6F4 / +0x700 and played (it fails to load in the shipped data, which has no outro
     /// `cast.ian`), then the world is reset for it: the traffic cleared (FUN_0021DC60, `CityTraffic::clear`) and
-    /// the cops with `NonCompetitorAI` idle (FUN_00402170 → FUN_004111B0(…, 0)). Not ported: the racers' cutscene
-    /// hand-over FUN_003DF6D8(race, 0), the props' reset FUN_003920C8, DAT_006237B0's FUN_0038D330 and the peds'
-    /// FUN_0045E7C8 / FUN_0045EB20 (the port has no pedestrians).
+    /// the cops with `NonCompetitorAI` idle (FUN_00402170 → FUN_004111B0(…, 0)), and the props reset
+    /// (FUN_003920C8, `reset_props`). Not ported: the racers' cutscene hand-over FUN_003DF6D8(race, 0) (every local
+    /// player's camera cut to the cutscene manager's camera +4, GU-149), DAT_006237B0's FUN_0038D330 and the peds'
+    /// FUN_0045E7C8 / FUN_0045EB20.
     /// Race vt+0xE0 FUN_003DF2B8 (race state 9, offline with one local player): with a finishing camera (+0x73C),
     /// FUN_003DF3C0 makes it every local player's camera (FUN_00518878) and FUN_003F0ED0 starts it (time 0), then the
-    /// same resets as the outro: the props (FUN_003920C8), FUN_0038D330, the traffic (FUN_0021DC60), the peds
-    /// (FUN_0045E7C8) and the `NonCompetitorAI` cops (FUN_00402170); the props, FUN_0038D330 and the peds have no port
-    /// counterpart yet.
+    /// same resets as the outro: the props (FUN_003920C8, `reset_props`), FUN_0038D330, the traffic (FUN_0021DC60),
+    /// the peds (FUN_0045E7C8) and the `NonCompetitorAI` cops (FUN_00402170); FUN_0038D330 and the peds are not
+    /// ported (GU-149).
     fn finishing_camera(&mut self) {
         let Some(cam) = &mut self.finish_cam else { return };
         cam.time = 0.0;
         self.finish_cam_on = true;
         self.pre_race_blend = None;
+        self.reset_props();
         if let Some(t) = &mut self.traffic {
             t.clear();
         }
         for ai in self.opponents.iter_mut().filter(|o| o.cop).filter_map(|o| o.cop_ai.as_mut()).filter(|a| a.non_competitor) {
             ai.reset_idle();
+        }
+    }
+
+    /// FUN_003920C8 on the props library DAT_00617F68 (`Props::reset_all`): the city's and the race's props back at
+    /// their placements, inactive, unbroken.
+    fn reset_props(&mut self) {
+        let Some(world) = &mut self.world else { return };
+        for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+            p.reset_all(world);
         }
     }
 
@@ -5812,6 +5823,7 @@ impl Game {
             }
             Err(e) => log::info!("race outro cutscene {}: not played ({e:#})", dir.display()),
         }
+        self.reset_props();
         if let Some(t) = &mut self.traffic {
             t.clear();
         }

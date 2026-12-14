@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 402 items checked (83%)**
+**Progress: 332 / 403 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-149 The race end's resets (G-04, `Props::reset_all`, `Game::race_outro` / `finishing_camera`; opened
+      2026-12-14; race.md "The finishing grid"). Ported: the props' reset FUN_003920C8 at the outro and the finishing
+      camera. Open: the racers' hand-over FUN_003DF6D8(race, 0) cuts every local player's camera to the cutscene
+      manager's camera (+4) after the finishing camera, also when the outro's scene did not load (no `cast.ian` on
+      the disc); what that camera shows then is not traced, so the port keeps the finishing camera (live check
+      pending on a race with a `FinishingCutScene`, e.g. `atl_blitz_easy_thereandback_race01`); FUN_0038D330's two
+      cleared tables (DAT_006237B0 +0x3C / +0x2C) have no traced reader; the peds' FUN_0045E7C8 / FUN_0045EB20 are not
+      traced; a shattered window's glass (the window object FUN_001C2E68) is not reset with its prop.
 - [ ] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;
       opened 2026-12-14; race.md "Cruise start"). Interims: the crumb's +0x40..+0x4C before the first frame is taken
       as nothing to test (the controller's constructor value is not traced; a zero vector gives the same no-op); the
@@ -4963,8 +4971,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_003DD8A8, `Career::pay_race`, race.md "Race-over states"). State 9's outro
       FUN_003DF7B0 is ported (`Game::race_outro`: the `FinishingCutScene` for the racer count is tried, failing as
       the intros do without a `cast.ian`; the traffic cleared, FUN_0021DC60, and the `NonCompetitorAI` cops idled,
-      FUN_00402170; the props' FUN_003920C8, FUN_0038D330, the peds and the racers' hand-over FUN_003DF6D8 have no
-      port counterpart yet and are left out). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
+      FUN_00402170; the props' reset FUN_003920C8 is ported, `Props::reset_all`; FUN_0038D330, the peds and the
+      racers' hand-over FUN_003DF6D8 are traced and open in GU-149). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
       6, and Instant Replay's FUN_00357F08, event 3 with the replay itself on X-22, are ported, live; the root's
       teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 is ported (FUN_004CDB58, read by the racers' creation FUN_003D2CF0 as the AI

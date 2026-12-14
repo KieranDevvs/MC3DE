@@ -1763,9 +1763,22 @@ picked for the racer count) plays nothing in the shipped data: no `*_eor_*` cuts
 path FUN_0026CC48 loads (cutscenes.md). The outro's resets still run whenever an entry was picked: the traffic is
 cleared (FUN_0021DC60: every car in use despawned, the spawner walk FUN_00219658 back to cursor and pass 0, the
 areas' pools re-picked by FUN_002195D8) and FUN_00402170 resets cops whose record +9 is clear (`NonCompetitorAI`)
-with FUN_004111B0(…, 0), state 1; also the props (FUN_003920C8), FUN_0038D330 and the peds. Ported
-(`Game::race_outro`, `CityTraffic::clear`, `CopAi::reset_idle`) except the props, FUN_0038D330, the peds and the
-racers' hand-over FUN_003DF6D8.
+with FUN_004111B0(…, 0), state 1; also the props (FUN_003920C8), FUN_0038D330 and the peds. Traced 2026-12-14: the
+props' reset FUN_003920C8 (also from the play start 0x1A3C78 and the finishing camera FUN_003DF2B8) sets the library
+DAT_00617F68's +0x90 = 22500 and +0x8C = the square of DAT_0065BDB0[min(local players, 4) − 1], runs vt+0x50 on the
+library list (+8, FUN_00393DF0) and on the race props' 0x1D type lists (+4, FUN_00392C88, which then resets the
+16-entry part pool FUN_00394010) and clears +0x0C..+0x8B. vt+0x50 FUN_00388318 files the prop again (FUN_0038D608:
+the cells, +8 bit 7 set), builds its placement from the packed instance (FUN_00388480: x +0x64, y = +0x62 · 0.01 − 200,
+z +0x68, the angles of +0x6C) and sets it (vt+0x54), puts it back in the level inactive (state 2; an active record
+1 / 5 removed first), frees its made parts (FUN_0038B7F0) and sets +0x2F = 0; the logo's FUN_00397CB8 then disables
+a collected logo again. FUN_0038D330 clears DAT_006237B0's +0x3C (0x2000 bytes) and +0x2C (16 bytes). The racers'
+hand-over FUN_003DF6D8(race, 0), run only with the cutscene manager (FUN_0026CC38 = DAT_00615BC8, present whether or
+not the scene loaded), sets every local player's camera +0x1C to the manager's camera (+4) and cuts to it
+(FUN_005188F0 → FUN_0031F088; car model +0x13C = 1 unless +0x48); FUN_003DF6D8(race, 1) (from FUN_003DF450) does the
+same through +0x18 (FUN_005188A8). It runs after race vt+0xE0 (FUN_003EE668), so in a race with a
+`FinishingCutScene` the cut follows the finishing camera's. Ported (`Game::race_outro`, `CityTraffic::clear`,
+`CopAi::reset_idle`, `Props::reset_all` from the outro and the finishing camera) except FUN_0038D330, the peds and
+the hand-over (GU-149).
 
 **The career's post-race rewards (FUN_003DD9B8).** The race set-up FUN_003DEAB8 (outside the replay) clears race
 +0x0D..+0x0F and calls FUN_004CECD0 on the prize object (root +0x14): FUN_004D7860 refreshes its reward states
