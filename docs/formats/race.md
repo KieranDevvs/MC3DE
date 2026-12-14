@@ -565,10 +565,32 @@ manager never hands them out).
   teams also 25 / 26 with the team texts.
 - vt+0xF0 FUN_003E43D0: player 0's vehicle carrying (holder +0x31): no base → none, one → +0x134C, else its team's;
   not carrying, without teams or one flag: the flag +0x1304.
-- Draw FUN_003E4918 (after FUN_003DD010): each flag on the ground FUN_003CA320(+0x1378, +0x1370, the flag, 1, 1, k)
-  and each base FUN_003CA320(…, the base, 0, 1, i) (the marker columns), then (capture the flag / trial) FUN_003E4A90:
-  a bar 3 m over the carrier (not the local player's own car, nor in Stealth): red, then green over 2 · (1 − damage
-  +0x24 / MaxDamage) of it. World icons vt+0x11C FUN_003E4810: every AI racer and local player (the viewer's own
+- Draw FUN_003E4918 (race vt+0xA8, from the view draw at 0x511D68 after the glow lists; after FUN_003DD010, the
+  pickups): each flag on the ground FUN_003CA320(+0x1378, +0x1370, the flag, 1, 1, k) (one flag: k = 0; two: 1, 2)
+  and each base FUN_003CA320(…, the base, 0, 1, i) (one base: 0; two: 1, 2), then, with +0x139C clear (bomb tag
+  only; the earlier note said capture the flag / trial), FUN_003E4A90 per flag: a bar 3 m over the carrier
+  (+0x1328 + 4·k; not the viewer's own car (player +0x5D = DAT_0061B1E0 +4 and +0x5E clear), nor in Stealth,
+  FUN_002DB4A0 = 4): texture DAT_006F4864, FUN_0052ECB8(0, 0x80), z test 2, no z write, model matrix 0x6BBB70;
+  two 4-vertex strips along the camera rows (0x70000610 right, 0x70000620 up × 0.1): red 0x8000007F over ±right,
+  then green 0x80007F00 from the left edge over right · 2(1 − damage +0x24 / MaxDamage) (0 when MaxDamage <
+  damage); then FUN_0052F5A8(0).
+- FUN_003CA320(h, size, p, flag, _, k, a6 = 0, a7 = 0) (only with the marker system on, DAT_00618A94): the style
+  (DAT_007141B0) 5 `ctfpickupcp` for a flag, else by k: 0 `ctfdropoffcp` (6), 1 `redcp` (7), 2 `bluecp` (8, or 1
+  `activecp` when DAT_00619B00 is 4). With a6 = 0 the flares as the marker draw's (the billboard frame at p, h =
+  clamp(300, 0, 350): `checkpoint_flare` (cpScaleX, cpScaleY, cpScaleX) and `checkpoint_flaretop` (cpScaleX, h/43,
+  cpScaleX) raised by `m_topHeight`·h/43, colour `m_smoke1Color` (+0x30), DAT_70000098 = 0x80FFFFFF, no culls,
+  fade or occluder tests), then FUN_00255458(1, 1, 4, the raised y, mcGlow, the flare top's matrix,
+  `m_lightGlowColor` (+0x20), 0, flags 0x12, queue 0xC0): FUN_00255458 fills a FUN_00250770 record (size → +0x70 /
+  +0x74, the next three → +0x80 / +0x84 / +0x88, the matrix's rows and position, the colour in all four slots,
+  +0xA4 / +0xA7 the last two bytes, +0x98 / +0x9C = 1, +0xA5 / +0xA6 = 0, DAT_00615B14 = 300 for the call), faces it
+  (FUN_002541B0) and calls FUN_00251AA8(mcGlow, record, 0xC0, 1), whose flag-0x10 path adds only the road
+  reflection entry and returns (0x251D28). A flag also gets the spinning `ctf_flag` (DAT_00711C0C): the identity
+  scaled by `m_iconScale` (+0x94), raised by `m_iconHeight` (+0x98), turned about y by −2t (FUN_0023F2D0, the game
+  clock DAT_0070E524), drawn under the defaults (FUN_002A4EF0, FUN_002A4DE0(0, 0)) in `m_iconColor` (+0xA0) × 1.
+  With a7 = 0 the ground discs, additive (FUN_0052ECB8(2, 0x80)) on texture DAT_006F4864, the model matrix
+  identity rows at p: a 33-vertex fan at local y 0.1 (centre `m_innerDiscColor1`, the circle table × size
+  `m_innerDiscColor2`), then a 64-vertex strip from size (`m_outerDiscColor1`) to 1.5·size (`m_outerDiscColor2`),
+  each colour with its own alpha as PS2 halves. World icons vt+0x11C FUN_003E4810: every AI racer and local player (the viewer's own
   only while carrying) through FUN_002FF480(car, colour, type, `Player #%d`, …): a carrier type 3 (`ctf_flag`) with
   immune = its cooldown > 0 (capture the flag / trial), else type 1; colour 1, 0 for a carrier (teams: 3 / 4).
 - Ported (2026-12-14, `mc3::ctf`, GU-146): flag mode 0 without teams on one machine: the spawn table, the three
@@ -577,6 +599,8 @@ manager never hands them out).
   messages (splashes 18..20 and their sounds), the arrow and the cops' point, `Drops` with the score and limit;
   FUN_003E2B60 (bomb tag's carrier damage mode, the 10 m respawn copies; FUN_0025F918 = the number of wheels whose
   +0x171 contact byte is set, so "every wheel down"), skipped in a frame whose ground timer moved the flag.
+  The draw (2026-12-14, `ctf::column_discs` / `column_flag` / `carrier_bar`): the flag and base columns with their
+  flares, reflections, discs and the flag icon, and bomb tag's carrier bar.
 
 ### Paint (type 20, class 0x630268; traced and ported 2026-12-14, `mc3::paint`)
 

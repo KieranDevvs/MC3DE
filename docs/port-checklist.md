@@ -1010,11 +1010,17 @@ values below are interim placeholders that keep the engine runnable; each must b
         flag's; the class update ends the race on the next frame.
 - [ ] GU-146 Capture the flag interims (G-02, `mc3::ctf`; opened 2026-12-14; race.md "Capture the flag, trial and
       bomb tag"):
-      - Not drawn yet: the flag and base columns (draw FUN_003E4918 → FUN_003CA320 with the height 300 and size 6),
-        the bar over the carrier (FUN_003E4A90), the world icons (vt+0x11C FUN_003E4810: every racer type 1 colour 1
-        `Player #%d`, the carrier the `ctf_flag` type 3 colour 0: ported 2026-12-14, `icons::ctf_icon`, with GU-145's
-        shader interim) and the local map's flags and bases (FUN_00282A10 / FUN_00282828), the HUD flag element (manager +0x64,
-        FUN_002794A0, untraced).
+      - Drawn since 2026-12-14: the flag and base columns (FUN_003E4918 → FUN_003CA320: the marker flares in
+        `m_smoke1Color`, the discs of radius 6 / 9, the spinning `ctf_flag`, the `m_lightGlowColor` road reflection),
+        bomb tag's carrier bar (FUN_003E4A90) and the world icons (FUN_003E4810, `icons::ctf_icon`). Interims: the
+        column's `ctf_flag` is drawn with the world icons' pass (`Pass::Icon`) where FUN_003CA320 leaves the defaults
+        (FUN_002A4EF0, FUN_002A4DE0(0, 0)) to the model's `flag_icon.shadert` (GU-145); the columns' reflections join
+        this frame's road list after the sun's entry, where the game's queue (after the glow lists) draws them in
+        the next frame's pass 4; the bar is a normal-blend layer (`DynKind::Blend`) for FUN_0052ECB8(0, 0x80) with z
+        test 2 (GEQUAL) and no z write on the 8 × 8 white DAT_006F4864. Live check pending (PCSX2): a column
+        and the bar over an AI carrier in bomb tag.
+      - Not drawn yet: the local map's flags and bases (FUN_00282A10 / FUN_00282828), the HUD flag element (manager
+        +0x64, FUN_002794A0).
       - Bomb tag (15, 3 shipped races): the set-up's damage +0x44 = 1 (FUN_002C31D8, untraced) is not applied; its
         rules run as capture the flag's without the steal, with message 5. (The respawn point FUN_003E2B60 and bomb
         tag's carrier damage mode 1 are ported, 2026-12-14: `Ctf::track` / `Ctf::bomb_mode`; FUN_0025F918 counts the

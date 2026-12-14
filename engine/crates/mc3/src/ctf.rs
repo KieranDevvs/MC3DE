@@ -21,6 +21,15 @@ pub const FAR2: f32 = 62500.0;
 pub const STEAL2: f32 = 2.0;
 /// FUN_0033EB28: the session limit +0x2C (3 for this class) and time +0x30 (10 minutes, FUN_003E0C90 × 60).
 pub const LIMIT: i32 = 3;
+/// FUN_003E0C90's draw size +0x1370: the columns' inner disc radius (the outer is 1.5 times it).
+pub const DRAW_SIZE: f32 = 6.0;
+/// The columns FUN_003E4918 draws in flag mode 0: the flag (while on the ground) and the base.
+pub const FLAG_COLUMNS: usize = 1;
+pub const COLUMNS: usize = 2;
+/// FUN_003CA320's styles (DAT_007141B0): a flag `ctfpickupcp` (5); base 0 `ctfdropoffcp` (6), base 1 `redcp` (7),
+/// base 2 `bluecp` (8) (`activecp`, 1, when DAT_00619B00 is 4).
+pub const FLAG_STYLE: usize = 5;
+pub const BASE_STYLE: usize = 6;
 pub const TIME: f32 = 600.0;
 
 /// The messages FUN_003E3EE8 queues (its third argument): the table 0x6607E0's texts and 0x660818's splashes.
@@ -413,6 +422,56 @@ impl Ctf {
     }
 }
 
+/// FUN_003CA320's ground discs at `pos` (the model matrix: identity rows, no ground probe), local y 0.1: a 33-vertex
+/// fan (centre `m_innerDiscColor1`, rim of radius `size` `m_innerDiscColor2`), then a 64-vertex strip from `size`
+/// (`m_outerDiscColor1`) out to 1.5·`size` (`m_outerDiscColor2`); every colour its own alpha, written as PS2 halves.
+/// Drawn additively (FUN_0052ECB8(2, 0x80)) with the checkpoint markers' circle table.
+pub fn column_discs(style: &crate::markers::Style, pos: Vec3, size: f32) -> Vec<mc3_render::DynTri> {
+    use crate::markers::gs_half;
+    let lift = Vec3::new(0.0, 0.1, 0.0);
+    let c0 = gs_half(style.inner_disc1, style.inner_disc1.w);
+    let rim = gs_half(style.inner_disc2, style.inner_disc2.w);
+    let o1 = gs_half(style.outer_disc1, style.outer_disc1.w);
+    let o2 = gs_half(style.outer_disc2, style.outer_disc2.w);
+    let table = crate::markers::circle();
+    let uv = [[0.0; 2]; 3];
+    let mut out = Vec::with_capacity(31 * 3);
+    for w in table.windows(2) {
+        let (a, b) = (pos + lift + w[0] * size, pos + lift + w[1] * size);
+        out.push(mc3_render::DynTri { corners: [pos + lift, a, b], uv, colors: [c0, rim, rim] });
+        let (a2, b2) = (pos + lift + w[0] * size * 1.5, pos + lift + w[1] * size * 1.5);
+        out.push(mc3_render::DynTri { corners: [a, a2, b], uv, colors: [o1, o2, o1] });
+        out.push(mc3_render::DynTri { corners: [b, a2, b2], uv, colors: [o1, o2, o2] });
+    }
+    out
+}
+
+/// FUN_003CA320's spinning `ctf_flag` over a flag column: the identity scaled by `m_iconScale` (+0x94), at the flag
+/// raised by `m_iconHeight` (+0x98), turned about its y row by −2t (FUN_0023F2D0, t the game clock).
+pub fn column_flag(style: &crate::markers::Style, pos: Vec3, t: f32) -> Mat4 {
+    let q = glam::Quat::from_axis_angle(Vec3::Y, -2.0 * t);
+    let s = style.icon_scale;
+    Mat4::from_cols((q * Vec3::X * s).extend(0.0), (q * Vec3::Y * s).extend(0.0), (q * Vec3::Z * s).extend(0.0), (pos + Vec3::Y * style.icon_height).extend(1.0))
+}
+
+/// FUN_003E4A90: the bar 3 m over a carrier's car at `pos`, facing the camera (its rows `right` / `up`, the camera
+/// matrix 0x70000610 / 0x70000620): two 4-vertex strips (GS colours 0x8000007F red, then 0x80007F00 green), 2 m wide
+/// (±`right`) and 0.2 m high (±0.1·`up`); the green from the left edge over 2·(1 − damage / MaxDamage), none when the
+/// damage is past MaxDamage. `damage`: the damage object's +0x24 over its tune's MaxDamage.
+pub fn carrier_bar(pos: Vec3, right: Vec3, up: Vec3, damage: f32) -> Vec<mc3_render::DynTri> {
+    let p = pos + Vec3::Y * 3.0;
+    let u = up * 0.1;
+    let w = if 1.0 < damage { Vec3::ZERO } else { right * (2.0 * (1.0 - damage)) };
+    let red = [127.0 / 128.0, 0.0, 0.0, 1.0];
+    let green = [0.0, 127.0 / 128.0, 0.0, 1.0];
+    let uv = [[0.0; 2]; 3];
+    let strip = |v: [Vec3; 4], c: [f32; 4]| [mc3_render::DynTri { corners: [v[0], v[1], v[2]], uv, colors: [c; 3] }, mc3_render::DynTri { corners: [v[1], v[3], v[2]], uv, colors: [c; 3] }];
+    let mut out = Vec::with_capacity(4);
+    out.extend(strip([p - right + u, p + right + u, p - right - u, p + right - u], red));
+    out.extend(strip([p - right + u, p - right + w + u, p - right - u, p - right + w - u], green));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,6 +571,22 @@ mod tests {
         assert_eq!((c.bomb_mode(0, 1.0), c.bomb_mode(1, 1.0), c.bomb_mode(0, 0.0)), (Some(true), Some(false), None));
         c.bomb = false;
         assert_eq!(c.bomb_mode(0, 1.0), None);
+    }
+
+    #[test]
+    fn column_and_bar_geometry() {
+        let st = crate::markers::Style::default();
+        let d = column_discs(&st, Vec3::new(1.0, 2.0, 3.0), DRAW_SIZE);
+        assert_eq!(d.len(), 93);
+        assert!((d[0].corners[1] - Vec3::new(1.0 + DRAW_SIZE, 2.1, 3.0)).length() < 1e-5);
+        assert!((d[1].corners[1] - Vec3::new(1.0 + DRAW_SIZE * 1.5, 2.1, 3.0)).length() < 1e-5);
+        let m = column_flag(&st, Vec3::ZERO, 0.0);
+        assert_eq!((m.x_axis.x, m.w_axis.y), (st.icon_scale, st.icon_height));
+        let b = carrier_bar(Vec3::ZERO, Vec3::X, Vec3::Y, 0.25);
+        // Half damage left of 1: the green runs from x −1 to 0.5.
+        assert!((b[2].corners[1] - Vec3::new(0.5, 3.1, 0.0)).length() < 1e-5);
+        let b = carrier_bar(Vec3::ZERO, Vec3::X, Vec3::Y, 1.5);
+        assert_eq!(b[2].corners[1], b[2].corners[0]);
     }
 
     #[test]

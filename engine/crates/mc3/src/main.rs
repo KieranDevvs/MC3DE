@@ -2086,6 +2086,9 @@ struct Game {
     snow_layer: Option<mc3_render::DynLayerId>,
     /// The checkpoint markers' ground discs (untextured, normal blend).
     marker_layer: Option<mc3_render::DynLayerId>,
+    /// Capture the flag's draw FUN_003E4918: the columns' ground discs (FUN_003CA320, FUN_0052ECB8(2, 0x80):
+    /// additive) and the bar over bomb tag's carrier (FUN_003E4A90, FUN_0052ECB8(0, 0x80): normal blend).
+    ctf_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// The pickups' draw (abilities.md "Draw", FUN_00553618): the 15 type tunes, the textures (glow, bubble, the 15
     /// icons; `None` when missing), their layers (the same order, then the untextured fan) and `hud_powerup`.
     pickup_tunes: Vec<pickups::DrawTune>,
@@ -2618,6 +2621,7 @@ impl Game {
             snow_texture: None,
             snow_layer: None,
             marker_layer: None,
+            ctf_layers: None,
             pickup_tunes: Vec::new(),
             pickup_start_sounds: Vec::new(),
             powerup_sound_events: Vec::new(),
@@ -2847,6 +2851,9 @@ impl Game {
             game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
             game.marker_looks = vec![look; r.checkpoints.len()];
             game.marker_blinks = vec![markers::Blink::default(); r.checkpoints.len()];
+            // Capture the flag / trial / bomb tag draw their flag and base columns (FUN_003CA320) with the same
+            // flare models: one instance slot each after the checkpoints'.
+            let slots = r.checkpoints.len() + if matches!(kind, 10 | 11 | 15) { ctf::COLUMNS } else { 0 };
             // The marker draw sets the defaults (FUN_002A4EF0) and fog off (state 2 = 0, FUN_0052EE00(0)); the flares'
             // templates (`cp_flarebg`, `cp_flaretop`: alphafunc less 0, failalpha rgbaonly) blend every texel without
             // depth, the arrow's pass 1 (`blendset add`, alphafunc always) adds with depth.
@@ -2858,7 +2865,7 @@ impl Game {
                             i.pass = pass;
                             i
                         }).collect();
-                        scene.instances = (0..r.checkpoints.len()).flat_map(|_| one.iter().cloned()).collect();
+                        scene.instances = (0..slots).flat_map(|_| one.iter().cloned()).collect();
                         game.marker_models.push((scene, None));
                     }
                     Err(e) => log::warn!("race marker {m}: {e:#}"),
@@ -2881,7 +2888,7 @@ impl Game {
                         i.pass = mc3_assets::Pass::MarkerStripe;
                         i
                     }).collect();
-                    scene.instances = (0..r.checkpoints.len()).flat_map(|_| one.iter().cloned()).collect();
+                    scene.instances = (0..slots).flat_map(|_| one.iter().cloned()).collect();
                     game.marker_models.push((scene, None));
                 }
                 _ => log::warn!("race marker: no arrow stripe pass"),
@@ -3969,9 +3976,9 @@ impl Game {
             scene.instances.truncate(per);
         }
         // One icon slot per racer car (the opponents, AI and local players); the flag icon one per flag (+0x1394, at
-        // most 3: FUN_003E4580's carriers +0x1328..+0x1330).
+        // most 3: FUN_003E4580's carriers +0x1328..+0x1330), then one per flag column (FUN_003CA320).
         let slots = self.opponents.len().max(1);
-        for (model, n) in [(&mut self.icon_model, slots), (&mut self.flag_icon_model, 3)] {
+        for (model, n) in [(&mut self.icon_model, slots), (&mut self.flag_icon_model, 3 + ctf::FLAG_COLUMNS)] {
             if let Some((scene, id)) = model {
                 let per = scene.instances.len();
                 let one: Vec<_> = scene.instances[..per].to_vec();
@@ -8605,6 +8612,10 @@ impl Game {
                 (a, l(&self.neon_textures[1]))
             });
             self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
+            self.ctf_layers = self.ctf.is_some().then(|| {
+                let white = [255, 255, 255, 255];
+                (renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, 1, 1, &white), renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &white))
+            });
             // FUN_00253F48: FUN_0052ECB8(2, 0x80), Cs·As + Cd, at the end of phase 4 into its target.
             self.reflection_layer = self.reflection_texture.as_ref().map(|(w, h, rgba)| {
                 let l = renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba);
@@ -8863,12 +8874,17 @@ impl Game {
         // The view draw's order (FUN_005116C0): the pass loop FUN_0024A810 (passes 1 .. 0x800, renderer slots 0 .. 17 in
         // each), so traffic (pass 1), props (0x200), cars (0x400); then the race's markers (vt+0x118).
         let mut marker_glows = Vec::new();
+        // Capture the flag's column flag icon (FUN_003CA320) for the icon pass below, and the columns' reflections
+        // (queued after the glow lists, so into the next frame's road list, after the sun's).
+        let mut column_flag: Option<(glam::Mat4, [f32; 4])> = None;
+        let mut column_reflections = Vec::new();
         // Checkpoint markers (FUN_003CB6E8): hidden markers get a zero matrix; the colours follow mem 42 (markers::mem42).
         if let Some((progress, _)) = &self.race {
             let camera = view.inverse().w_axis.truncate();
             let n = progress.checkpoints.len();
-            let mut mats = vec![vec![glam::Mat4::ZERO; n]; 5];
-            let mut cols = vec![vec![[0.0f32; 4]; n]; 5];
+            let slots = n + if self.ctf.is_some() { ctf::COLUMNS } else { 0 };
+            let mut mats = vec![vec![glam::Mat4::ZERO; slots]; 5];
+            let mut cols = vec![vec![[0.0f32; 4]; slots]; 5];
             let mut discs = Vec::new();
             for (k, cp) in progress.checkpoints.iter().enumerate() {
                 let Some(part) = self.marker_parts.get(k) else { continue };
@@ -8930,9 +8946,60 @@ impl Game {
                 glow::face(&mut rec, camera, 0.4);
                 marker_glows.push(rec);
             }
+            // Capture the flag / trial / bomb tag: the race's vt+0xA8 draw FUN_003E4918 (after the glow lists, 0x511D68):
+            // each flag on the ground, then each base, through FUN_003CA320(height +0x1378 = 300, size +0x1370 = 6),
+            // then bomb tag's carrier bar FUN_003E4A90.
+            if let Some(c) = &self.ctf {
+                let inv = view.inverse();
+                let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+                let mut discs = Vec::new();
+                let columns = [(c.on_ground.then_some(c.flag), ctf::FLAG_STYLE, true), (Some(c.base), ctf::BASE_STYLE, false)];
+                for (j, (pos, look, flag)) in columns.into_iter().enumerate() {
+                    let (Some(pos), Some(style)) = (pos, self.marker_styles.get(look)) else { continue };
+                    // The flares as the markers' (no culls, no fade; DAT_70000098 = 0x80FFFFFF: alpha 1), colour
+                    // `m_smoke1Color`.
+                    let p = markers::place(style, pos, ctf::HEIGHT, camera, 1.0);
+                    let col = markers::mem42(style.smoke1, 1.0);
+                    for (slot, m) in [p.flare, p.top, p.short].into_iter().enumerate() {
+                        if let Some(m) = m {
+                            mats[slot][n + j] = m;
+                            cols[slot][n + j] = col;
+                        }
+                    }
+                    // FUN_00255458(size 1, +0x80 = 1, +0x84 = 4, +0x88 = the flare top's raised y, mcGlow, the
+                    // flare top's matrix, `m_lightGlowColor` in all four colours, not directional, flags 0x12, queue
+                    // 0xC0): FUN_00251AA8(…, 1) with record flag 0x10 only adds the road reflection entry.
+                    let h = ctf::HEIGHT.clamp(0.0, 350.0);
+                    let y = if h < 56.0 { pos.y } else { pos.y + style.top_height * h / 43.0 };
+                    column_reflections.extend(glow::road_reflection(&road_view, 1.0, 4.0, y, 1.0, Vec3::new(pos.x, y, pos.z), Vec3::Z, style.light_glow, false));
+                    if flag {
+                        column_flag = Some((ctf::column_flag(style, pos, self.clock), markers::mem42(style.icon_color, 1.0)));
+                    }
+                    discs.extend(ctf::column_discs(style, pos, ctf::DRAW_SIZE));
+                }
+                // FUN_003E4A90 (bomb tag, +0x139C clear): the carrier's bar, unless it is the viewer's own car or in
+                // Stealth (FUN_002DB4A0 = 4).
+                let mut bar = Vec::new();
+                if c.bomb
+                    && let (Some(i), Some(w)) = (c.carrier, &self.world)
+                {
+                    let list = vehicle_list(&self.opponents);
+                    if let Some(Some(k)) = list.get(i)
+                        && self.holders.get(k + 1).is_none_or(|h| h.active_kind() != powerups::STEALTH)
+                    {
+                        let o = &self.opponents[*k].car;
+                        let damage = o.health.as_ref().map_or(0.0, |h| h.fraction());
+                        bar = ctf::carrier_bar(o.pose(w).w_axis.truncate(), right, up, damage);
+                    }
+                }
+                if let Some((dl, bl)) = self.ctf_layers {
+                    renderer.set_dynamic_triangles(device, dl, &discs);
+                    renderer.set_dynamic_triangles(device, bl, &bar);
+                }
+            }
             for (slot, (scene, id)) in self.marker_models.iter().enumerate() {
                 let Some(id) = id else { continue };
-                let per = scene.instances.len() / n.max(1);
+                let per = scene.instances.len() / slots.max(1);
                 let base: Vec<glam::Mat4> = scene.instances[..per].iter().map(|i| i.transform).collect();
                 let m: Vec<glam::Mat4> = mats[slot].iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
                 let c: Vec<[f32; 4]> = cols[slot].iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
@@ -9037,7 +9104,7 @@ impl Game {
             }
             // FUN_002FF480: car +0x139 (not a ghost) and, unless `always`, not paused.
             icons_drawn.retain(|(car, icon)| !car.ghost && (icon.always || !self.hud_paused));
-            for (kind, model, slots) in [(1u8, &self.icon_model, self.opponents.len().max(1)), (3, &self.flag_icon_model, 3)] {
+            for (kind, model, slots) in [(1u8, &self.icon_model, self.opponents.len().max(1)), (3, &self.flag_icon_model, 3 + ctf::FLAG_COLUMNS)] {
                 let Some((scene, Some(id))) = model else { continue };
                 let per = scene.instances.len();
                 let mut mats = vec![glam::Mat4::ZERO; slots];
@@ -9048,6 +9115,12 @@ impl Game {
                     mats[k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(kind, d, tan_half));
                     let fade = if kind == 1 { icons::fade(d) } else { 1.0 };
                     cols[k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, fade), 1.0);
+                }
+                // FUN_003CA320's flag over its column (slot 3): the defaults' state (FUN_002A4EF0, FUN_002A4DE0(0, 0)),
+                // colour `m_iconColor` (GU-146: drawn with the world icons' pass).
+                if let (3, Some((m, c))) = (kind, column_flag) {
+                    mats[3] = m;
+                    cols[3] = c;
                 }
                 let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
                 let m: Vec<glam::Mat4> = mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
@@ -9217,6 +9290,19 @@ impl Game {
         // The checkpoint markers' glows, queued after the pass loop (race vt+0x118 from the view draw; glow.md "FUN_00251AA8 in detail").
         for rec in &marker_glows {
             glow::push(rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
+        }
+        // Capture the flag's column reflections (race vt+0xA8 at 0x511D68, after the glow lists): FUN_00251AA8's caps
+        // (this view's glow entries full; 500 a frame). The game's list draws them in the next frame's pass 4 right
+        // after the sun's entry; the port draws them in this frame at that place (the columns stand still).
+        if !column_reflections.is_empty() {
+            let full = 350 / glow_players.max(1) <= glow_entries.len();
+            let at = usize::from(self.env.as_ref().and_then(|e| e.sun.as_ref()).is_some_and(|p| p.drawn())).min(road_list.len());
+            let mut ours = Vec::new();
+            for r in column_reflections {
+                glow::push_reflection(&mut ours, full, Some(r));
+            }
+            road_list.splice(at..at, ours);
+            road_list.truncate(500);
         }
         if let Some((star3, cone4)) = self.prop_glow_layers {
             let inv = view.inverse();
