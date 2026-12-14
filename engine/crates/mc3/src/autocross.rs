@@ -94,6 +94,8 @@ pub struct Autocross {
     pub splits: Vec<f32>,
     /// Racer +0x60: the last split's delta against the best split.
     pub delta: f32,
+    /// Each slot's car table name (FUN_003F2B88; its record's name through the string table), for the results.
+    pub names: Vec<String>,
 }
 
 impl Autocross {
@@ -103,7 +105,7 @@ impl Autocross {
     pub fn new(n: usize, cars: &[i32], car_count: usize, rand: &mut Lcg) -> Autocross {
         let n = n.min(MAX_SPLITS);
         let slots = cars.iter().take(8).map(|&c| Slot { car: if c < 0 { rand.next() as usize % car_count.max(1) } else { c as usize }, splits: vec![0.0; n] }).collect();
-        Autocross { n, slots, target: NO_TARGET, target_slot: None, best_splits: vec![NO_TIME; n], personal_best: 0.0, splits: vec![NO_TIME; n], delta: 0.0 }
+        Autocross { n, slots, target: NO_TARGET, target_slot: None, best_splits: vec![NO_TIME; n], personal_best: 0.0, splits: vec![NO_TIME; n], delta: 0.0, names: Vec::new() }
     }
 
     /// FUN_003F20F0 (race vt+0xEC, at load) → FUN_003F2D28: the slots' times and the target. Each slot's times come
@@ -192,6 +194,12 @@ impl Autocross {
         let n = self.n;
         1 + self.slots.iter().filter(|s| n > 0 && s.splits[n - 1] < best_lap && !same_shown(best_lap, s.splits[n - 1])).count() as i32
     }
+
+    /// The slots' records in the racer list +0x15D0 (after the local players): finished (FUN_003F29D0 marks them
+    /// at the player's finish) with the finish time +0x0C = the slot's last split (FUN_003F20F0).
+    pub fn slot_times(&self) -> Vec<f32> {
+        self.slots.iter().map(|s| if self.n > 0 { s.splits[self.n - 1] } else { 0.0 }).collect()
+    }
 }
 
 #[cfg(test)]
@@ -235,7 +243,7 @@ mod tests {
 
     #[test]
     fn splits_deltas_laps_and_place() {
-        let mut a = Autocross { n: 2, slots: vec![Slot { car: 0, splits: vec![10.0, 20.0] }, Slot { car: 1, splits: vec![11.0, 22.0] }], target: 20.0, target_slot: Some(0), best_splits: vec![10.0, 20.0], personal_best: 0.0, splits: vec![-1.0; 2], delta: 0.0 };
+        let mut a = Autocross { n: 2, slots: vec![Slot { car: 0, splits: vec![10.0, 20.0] }, Slot { car: 1, splits: vec![11.0, 22.0] }], target: 20.0, target_slot: Some(0), best_splits: vec![10.0, 20.0], personal_best: 0.0, splits: vec![-1.0; 2], delta: 0.0, names: Vec::new() };
         a.record_split(0, 0.0, 0.0);
         assert_eq!(a.splits, vec![-1.0, -1.0]);
         a.record_split(1, 109.5, 100.0);
@@ -252,6 +260,7 @@ mod tests {
         assert_eq!(a.place(21.0), 2);
         assert_eq!(a.place(20.004), 1);
         assert_eq!(a.place(30.0), 3);
+        assert_eq!(a.slot_times(), vec![20.0, 22.0]);
         assert!(same_shown(61.234, 61.239) && !same_shown(61.23, 61.25));
     }
 }

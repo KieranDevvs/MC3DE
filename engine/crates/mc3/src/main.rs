@@ -2066,6 +2066,11 @@ struct Game {
     /// The race's pre-race camera (race +0x730) and its current view (position, rows).
     pre_race_cam: Option<race::PreRaceCamera>,
     pre_race_view: Option<(Vec3, [Vec3; 3])>,
+    /// The finishing camera player (race +0x738, built by the race start FUN_003D49D0 from the `FinishingCameraNode`
+    /// entry for the racer count, unless a starter's intro and an outro were both picked) and whether race vt+0xE0
+    /// (FUN_003DF2B8, race state 9) has started it.
+    finish_cam: Option<race::PreRaceCamera>,
+    finish_cam_on: bool,
     /// `CameraTransition` and the switch back to the player's camera (FUN_00517490(2.0, view, 3)): the pre-race
     /// view it blends from and the time left (None before the switch).
     pre_race_transition: u8,
@@ -2640,6 +2645,8 @@ impl Game {
             race: None,
             pre_race_cam: None,
             pre_race_view: None,
+            finish_cam: None,
+            finish_cam_on: false,
             pre_race_transition: 0,
             pre_race_blend: None,
             marker_style: markers::Style::default(),
@@ -2892,6 +2899,23 @@ impl Game {
             _ => None,
         };
         let camera_length = game.pre_race_cam.as_ref().map_or(0.0, |c| c.length());
+        // The finishing camera (race +0x738, FUN_003D49D0 at 0x3D585C): from the `FinishingCameraNode` (+0x6D4, its
+        // direction negated) entry for the racer count, built unless the session has a starter (+0x20) whose race
+        // picked both an intro (+0x6CC) and an outro (+0x70C).
+        game.finish_cam = race.as_ref().and_then(|r| {
+            let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+            let racers = mc3_assets::race::racer_count(r, |c| classes.get(c).copied());
+            let picked = |n: &Option<mc3_assets::race::CutSceneNode>| n.as_ref().and_then(|n| n.pick(racers)).is_some();
+            if args.starter && picked(&r.intro) && picked(&r.outro) {
+                return None;
+            }
+            let n = r.finishing_camera.as_ref()?;
+            let (name, _, transform) = n.pick(racers)?;
+            let bytes = mc3_assets::overlay::read(tune_root.parent().unwrap_or(&tune_root).join("anim").join(format!("{}.anim", name.to_ascii_lowercase()))).ok()?;
+            let anim = mc3_assets::anim1::parse(&bytes).ok()?;
+            log::info!("race: finishing camera {name}");
+            Some(race::PreRaceCamera::new(anim, n.position, n.direction.normalize_or_zero(), *transform))
+        });
         game.pre_race_transition = race.as_ref().map_or(0, |r| r.camera_transition);
         // The glow manager's textures (`fx_hlight_glow` +0x128, `fx_starpattern` +0x12C), for the checkpoint glows and
         // the car lamps.
@@ -3090,6 +3114,7 @@ impl Game {
             let car = args.car.as_deref().map(sound::vp_name).and_then(|vp| names.iter().position(|c| c.eq_ignore_ascii_case(&vp)));
             let rainy = game.variant.as_ref().is_some_and(|v| v.2 == "rainy");
             a.set_target(&rows, car, rainy, &mut rand);
+            a.names = a.slots.iter().map(|s| names.get(s.car).cloned().unwrap_or_default()).collect();
             a.reset();
             log::info!("autocross: target {:.2} s (slot {:?}), {} splits", a.target, a.target_slot, n);
             a
@@ -5717,6 +5742,24 @@ impl Game {
     /// the cops with `NonCompetitorAI` idle (FUN_00402170 → FUN_004111B0(…, 0)). Not ported: the racers' cutscene
     /// hand-over FUN_003DF6D8(race, 0), the props' reset FUN_003920C8, DAT_006237B0's FUN_0038D330 and the peds'
     /// FUN_0045E7C8 / FUN_0045EB20 (the port has no pedestrians).
+    /// Race vt+0xE0 FUN_003DF2B8 (race state 9, offline with one local player): with a finishing camera (+0x73C),
+    /// FUN_003DF3C0 makes it every local player's camera (FUN_00518878) and FUN_003F0ED0 starts it (time 0), then the
+    /// same resets as the outro: the props (FUN_003920C8), FUN_0038D330, the traffic (FUN_0021DC60), the peds
+    /// (FUN_0045E7C8) and the `NonCompetitorAI` cops (FUN_00402170); the props, FUN_0038D330 and the peds have no port
+    /// counterpart yet.
+    fn finishing_camera(&mut self) {
+        let Some(cam) = &mut self.finish_cam else { return };
+        cam.time = 0.0;
+        self.finish_cam_on = true;
+        self.pre_race_blend = None;
+        if let Some(t) = &mut self.traffic {
+            t.clear();
+        }
+        for ai in self.opponents.iter_mut().filter(|o| o.cop).filter_map(|o| o.cop_ai.as_mut()).filter(|a| a.non_competitor) {
+            ai.reset_idle();
+        }
+    }
+
     fn race_outro(&mut self) {
         let Some((dir, pos, heading)) = self.outro.clone() else { return };
         match cutscene::Cutscene::load(&dir, false) {
@@ -6257,6 +6300,14 @@ impl Game {
                         self.pre_race_blend = Some((p, -rows[2], 2.0));
                     }
                     self.pre_race_cam = None;
+                }
+            }
+            // Race states 9, 10 and 11 (11 not for the session types 1 / 3) run FUN_003ED608 (FUN_003ECB40): race
+            // vt+0xDC FUN_003DF270 samples and advances the finishing camera (FUN_003F17A8 on +0x738) while it
+            // plays; once done the players' cameras keep its last view (they stay attached to it).
+            if self.finish_cam_on && (9..=11).contains(&clock.state) && !(clock.state == 11 && matches!(clock.race_type, 1 | 3)) {
+                if let Some(v) = self.finish_cam.as_mut().and_then(|cam| cam.update(step)) {
+                    self.pre_race_view = Some(v);
                 }
             }
             if let Some((_, _, left)) = &mut self.pre_race_blend {
@@ -13286,9 +13337,16 @@ impl App {
         }
         let scored = race::ranks_by_score(p.race_type);
         let entry = |r: &race::Racer| race::ResultEntry { finished: r.finished.is_some(), out: false, timed_out: r.timed_out, time: r.finished.unwrap_or(0.0) };
-        let racers: Vec<(String, race::ResultEntry)> = std::iter::once((self.game.player_name.clone(), entry(&p.racer)))
+        let mut racers: Vec<(String, race::ResultEntry)> = std::iter::once((self.game.player_name.clone(), entry(&p.racer)))
             .chain(self.game.opponents.iter().filter(|o| !o.cop).map(|o| (o.name.clone(), entry(&o.progress.racer))))
             .collect();
+        // Autocross (vt+0x5C / +0x60: the racer list +0x15D0): after the player, the slots' records, finished at
+        // their last split, named by their cars through the string table.
+        if let Some(a) = &self.game.autocross {
+            for (name, time) in a.names.iter().zip(a.slot_times()) {
+                racers.push((self.game.strings.get(name).to_owned(), race::ResultEntry { finished: true, out: false, timed_out: false, time }));
+            }
+        }
         let entries: Vec<_> = racers.iter().map(|r| r.1).collect();
         // Each row's byte MenuResults +0x22E[row] (FUN_003401A8's row colour, `pause::results_row_color`).
         let mut kinds: Vec<u8> = Vec::new();
@@ -13411,6 +13469,7 @@ impl App {
         // Offline with fewer than two local players: FUN_003DD5F0, then race vt+0xE0 and the outro FUN_003DF7B0.
         if self.args.players < 2 {
             self.game.place_on_finishing_grid();
+            self.game.finishing_camera();
             self.game.race_outro();
         }
         // FUN_0035E4C0: no screen up, career (race state +0x32), FUN_0035E488 clear (not the session types 0..3 /

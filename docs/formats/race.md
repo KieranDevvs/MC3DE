@@ -772,6 +772,10 @@ FUN_003F24C0, +0x140 the won flag FUN_003F29D0.
 - FUN_003F26C8 also gives every racer of +0x15D0 its results place (1 + the racers with a smaller +0x24, ties per
   FUN_0035CB18 for earlier entries) and then runs the base FUN_003F32C0, whose live place FUN_003DBD20 rewrites the
   local players' (1 for one player); the rank display skips type 21.
+- The results screen reads the racers through vt+0x5C / +0x60, so it lists the racer list +0x15D0: the player and
+  the slots' records (finished, their last split, the car's name), in finish-time order (FUN_0035D530). Ported
+  2026-12-14 (`Autocross::slot_times` / `names` in `App::race_results`; checked on `atl_autox_easy_uptown_race01`:
+  the six slots by car name with their times).
 - Won FUN_003F29D0 (vt+0x140, at the finish): place 1 + the slots whose last split is below the racer's best lap
   (not counting one FUN_0035CB18 shows the same); every slot record is marked finished; the racer's finish time
   +0x0C = its best lap; won at place 1 (+0xF5 already set: won).
@@ -1728,7 +1732,16 @@ event: 0x2F with a performance reward, else 0x30 with parts, else 0x31 with pain
 Ported (`App::race_over_states`, `go_to_menus`, `career_menus`, `race_state_9`, `race_rewards`,
 `Career::snapshot_rewards` / `new_rewards`, `career::RewardItem`): states 8 → 9 → 10 → 11, state 9's rewards, state
 11's career update and leave, and the career's Go to Menus (live: CareerStart's race → save, result 5,
-MenuCareer), FUN_003DD5F0 (the finishing grid, below). Not ported: vt+0xE0 (FUN_003DF2B8) and the outro FUN_003DF7B0 (only checkpoint races
+MenuCareer), FUN_003DD5F0 (the finishing grid, below). The finishing camera (traced 2026-12-14): the race start
+FUN_003D49D0 (0x3D585C) builds a second camera player at race +0x738 (count +0x73C) from the `FinishingCameraNode`
+entry for the racer count (+0x6D4, its direction negated), unless the session has a starter (+0x20) and the race
+picked both an intro (+0x6CC) and an outro (+0x70C); vt+0xE0 FUN_003DF2B8 (state 9) with one: FUN_003DF3C0 attaches
+it to every local player's camera (FUN_00518878), FUN_003F0ED0 starts it, and the outro's resets run (props
+FUN_003920C8, FUN_0038D330, traffic FUN_0021DC60, peds FUN_0045E7C8, cops FUN_00402170); states 9, 10 and 11 (11 not
+for the session types 1 / 3) run FUN_003ED608: vt+0xDC FUN_003DF270 advances it (FUN_003F17A8) and, once it is done
+or absent, the outro's update FUN_003DF8E8. Ported 2026-12-14 (`Game::finish_cam` / `finishing_camera`, the
+pre-race camera's player; checked on `atl_blitz_easy_thereandback_race01`: `EOR_04_8` for 8 racers). Not ported: the
+outro FUN_003DF7B0 (only checkpoint races
 have a `FinishingCutScene`; checkpoint races reach state 9 through the results screen's Accept), front-end screen 4 (unreachable for
 the types that get here), the speech events (A-07), the front end's vt+0xD8 and the save message. The rewards are
 not seen live (no follow race reachable from the test profile).

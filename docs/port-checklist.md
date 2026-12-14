@@ -4920,7 +4920,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
       object vt+0xF8, race.md "Autocross", GU-67) (2026-12-14: the results screen's score lists for the team / score
       types, with the team headings, and its row colours (local players' rows, team headings) are ported, race.md
-      "The results screen")
+      "The results screen"; autocross's results list the slots' records of +0x15D0, race.md "Autocross"; the
+      finishing camera, race vt+0xE0 / +0xDC from the `FinishingCameraNode`, plays in race states 9..11, race.md
+      "Race-over states". Corrected: race vt+0xF8 is not a results object but the race's mediator (`autocross`,
+      FUN_003F70A8, vtable 0x6308B8, a subclass of the checkpoint mediator's base FUN_003F5F50); its vt+0x30 does
+      nothing and its career vt+0x34 FUN_003F7140 sets the career race record's difficulty once (+0x07: +0x14 ·
+      FUN_003F71E0(+0x10 / +0x14) through the record's +0x18 vt+0x0C), which goes with GU-95's career difficulty
+      (G-04). The slots' places +0x10 (FUN_003F26C8) follow the same finish-time order the results list sorts by.)
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19) (from X-13: drive `career_root::Career` from the game: the cruise and race entries, the race session reading
