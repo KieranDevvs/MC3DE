@@ -250,7 +250,7 @@ takes the freed place (and is tested next), then total = the count (FUN_00590EE0
 the end is recomputed (FUN_00590F10). Ported (`Peds::slices`, `Range::take` / `next`; the engine's pedestrian list
 keeps the game's order).
 
-### The race-end reset (FUN_0045E7C8 / FUN_0045EB20, traced 2026-12-14; not ported, G-04 / GU-149)
+### The race-end reset (FUN_0045E7C8 / FUN_0045EB20, traced 2026-12-14; ported, `Peds::reset`, G-04 / GU-149)
 
 The race outro FUN_003DF7B0 resets the pedestrians. FUN_0045E7C8 (root +0xFC and +0xFD set): the spawner FUN_00469658
 (+0x2C / +0x28 = 0, the zone object FUN_005007E0, the candidate range FUN_00590E38 then FUN_00590E60(…, 0, 20)); the
@@ -266,9 +266,30 @@ polygons' 3-byte records (root +0x1C, count u16 +0x20) set to { 0, …, 0xFF }; 
 +0xFD): each of the root's +0x68 instances (count u16 +0x6C) re-placed (FUN_0045F720, FUN_0045F538 with the look
 FUN_00462C30(its type +0xC8 → +0x40, 4), FUN_0045FA50(…, 1)) and appended to the list +0xC0 (FUN_004648F0), and the
 first +0x7C + 1 instances of the pool likewise re-placed, taken from the pool (FUN_00465B68) and appended to the
-active list (FUN_00464E58). FUN_0045EB20 (with +0xFC): the list +0xC0 re-sized to +0x6C and emptied. Open: the roles
-of root +0x88 / +0xE4 / +0x68 / +0x7C (and their values in the packs), FUN_0045F350's sub-resets (+0xD8 FUN_004634E8,
-+0xD0 FUN_004677A0, +0xDC FUN_00465310, +0xE0 FUN_00463888 / FUN_004638A0, +0x168 FUN_00461760) and FUN_005007E0.
+active list (FUN_00464E58). FUN_0045EB20 (with +0xFC): the list +0xC0 re-sized to +0x6C and emptied.
+
+The roles (2026-12-14, from the four packs and the code): root +0x60..+0x6F is the pool object itself (+0x60 the
+first array, 50 instances; **+0x68 its second array, the placed instances, count u16 +0x6C = 0 in every pack**);
+root **+0x7C is −1 in every pack**, so FUN_0045EC18's second loop (+0x7C + 1 = 0 instances, signed test) does not run
+either, and the reset re-places nothing. Root +0x88 is the animation groups (+0x88 → 2 groups, u16 +0x8C), whose
+FUN_00462B98 resets each slot's clip object (no state the port keeps: its clips are static). Root +0xE4 is the threat
+set FUN_00464018 fills per frame (stored empty: → 0, count 0); FUN_0046A028 clears each 0x3C-byte record. In
+FUN_0045F350 the sub-resets run before the instance's +0x154 is cleared, and FUN_00465868 asks FUN_0045F918 (+0x154
+bit 6, the cutscene flag) after it, so every pooled instance returns to the free list. FUN_0045F350 itself: the
+matrix the identity at the origin (or, with 1, the stored placement +0x138 / +0x12C), the velocity and its copies
+zero, LOD +0xBC = 5, state +0xB8 = 3, the reaction machine FUN_00461760 back to states 5 / 5 with its slots 0x18,
+the idle timer FUN_00463888(…, 1) / FUN_004638A0(…, 1) (walk mode), the rate +0x15C = 1, +0x160 = −1, +0xC4 = 8,
++0x190..+0x192 / +0x19A = 0, then FUN_0045F720 (out of the object grid, the walker's leave FUN_00468110). The
+zone object FUN_005007E0: cursor +0x04 = 0, end +0x06 = the walk mesh's polygon count, the candidate list (+0x0C =
+its storage +0x14, count +0x10 = 0, each entry's +4 zeroed). The active list FUN_00464D18: FUN_004648C0 (count 0,
+window reset), the obstacle table (0, 100000.0) × 20, FUN_00464770(list, DAT_006672B4 = 50, DAT_006672BC = 10)
+(the window's total 50, step 10, reset), the ten lists FUN_00464770(…, DAT_006672B8 = 5, 0), the list +0x28 sized by
+the pool's +0x0C. Not touched: the look counters (spawner +0x34) and the fence count DAT_006194A0.
+
+Ported (`Peds::reset`, from `Game::race_outro` and `Game::finishing_camera`): the pedestrians freed, the spawner's
+round robin, count, zone walk, candidates and candidate range (0, 20), the window (50, 10), the obstacle table,
+DAT_006194A8 and the polygon counts. The session start FUN_001A3AA8 (0x1A3BDC) runs the same reset; the port loads
+a fresh `Peds` there.
 
 ### Avoidance (traced 2026-12-13, X-11; ported, `Peds::avoid`)
 

@@ -119,14 +119,12 @@ impl Windows {
         Some(Windows { def, list, next_slot: 0, seed: 1, shards: vec![Vec::new(); SLOTS], burst: [0; SLOTS], emitter })
     }
 
-    /// The props were put back: every window is whole again.
+    /// The props' reset FUN_003920C8: class 9's vtable (0x62CB88, FUN_003878D8's) has vt+0x50 = FUN_00388318, which
+    /// sets the prop's state +0x2F = 0, and the draw FUN_001C4E70 takes a window as unbroken by that byte, so every
+    /// window is whole again. The slots' shards, the burst bytes DAT_0070E5A0 and the emitter's glass are not touched.
     pub fn reset(&mut self) {
         for w in &mut self.list {
             w.broken = None;
-        }
-        self.burst = [0; SLOTS];
-        if let Some(e) = &mut self.emitter {
-            e.particles.clear();
         }
     }
 
@@ -355,6 +353,10 @@ mod tests {
         assert!(s[4..7].iter().all(|x| x.centre.length() < 1e-5));
         assert_eq!(w.next_slot, 1);
         assert_eq!(w.burst[0], 255);
+        // The props' reset: whole again (prop +0x2F = 0); the slot's shards and burst stay.
+        w.reset();
+        assert_eq!(w.broken(), 0);
+        assert_eq!((w.shards[0].len(), w.burst[0], w.next_slot), (SHARDS, 255, 1));
     }
 
     /// The pane is a two-triangle quad 1.5 m above the prop while whole; broken, the shards fly for 3 s.

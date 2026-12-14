@@ -5810,14 +5810,14 @@ impl Game {
     /// cutscene is placed at +0x6F4 / +0x700 and played (it fails to load in the shipped data, which has no outro
     /// `cast.ian`), then the world is reset for it: the traffic cleared (FUN_0021DC60, `CityTraffic::clear`) and
     /// the cops with `NonCompetitorAI` idle (FUN_00402170 → FUN_004111B0(…, 0)), and the props reset
-    /// (FUN_003920C8, `reset_props`). Not ported: the racers' cutscene hand-over FUN_003DF6D8(race, 0) (every local
-    /// player's camera cut to the cutscene manager's camera +4, GU-149), DAT_006237B0's FUN_0038D330 and the peds'
-    /// FUN_0045E7C8 / FUN_0045EB20.
+    /// (FUN_003920C8, `reset_props`), and the peds (FUN_0045E7C8 / FUN_0045EB20, `reset_peds`). Not ported: the
+    /// racers' cutscene hand-over FUN_003DF6D8(race, 0) (every local player's camera cut to the cutscene manager's
+    /// camera +4, GU-149). DAT_006237B0's FUN_0038D330 is `clear_prop_collection`.
     /// Race vt+0xE0 FUN_003DF2B8 (race state 9, offline with one local player): with a finishing camera (+0x73C),
     /// FUN_003DF3C0 makes it every local player's camera (FUN_00518878) and FUN_003F0ED0 starts it (time 0), then the
-    /// same resets as the outro: the props (FUN_003920C8, `reset_props`), FUN_0038D330, the traffic (FUN_0021DC60),
-    /// the peds (FUN_0045E7C8) and the `NonCompetitorAI` cops (FUN_00402170); FUN_0038D330 and the peds are not
-    /// ported (GU-149).
+    /// same resets as the outro: the props (FUN_003920C8, `reset_props`), the traffic (FUN_0021DC60),
+    /// FUN_0038D330 (`clear_prop_collection`), the peds (FUN_0045E7C8, `reset_peds`) and the `NonCompetitorAI` cops
+    /// (FUN_00402170).
     fn finishing_camera(&mut self) {
         let Some(cam) = &mut self.finish_cam else { return };
         cam.time = 0.0;
@@ -5827,17 +5827,38 @@ impl Game {
         if let Some(t) = &mut self.traffic {
             t.clear();
         }
+        self.clear_prop_collection();
+        self.reset_peds();
         for ai in self.opponents.iter_mut().filter(|o| o.cop).filter_map(|o| o.cop_ai.as_mut()).filter(|a| a.non_competitor) {
             ai.reset_idle();
         }
     }
 
     /// FUN_003920C8 on the props library DAT_00617F68 (`Props::reset_all`): the city's and the race's props back at
-    /// their placements, inactive, unbroken.
+    /// their placements, inactive, unbroken; the breakable windows whole again with their props' state
+    /// (`Windows::reset`).
     fn reset_props(&mut self) {
+        if let Some(w) = &mut self.windows {
+            w.reset();
+        }
         let Some(world) = &mut self.world else { return };
         for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
             p.reset_all(world);
+        }
+    }
+
+    /// FUN_0038D330 on the prop manager DAT_006237B0 (`PropGlows::clear_collected`): the last collection emptied.
+    fn clear_prop_collection(&mut self) {
+        if let Some((pg, _)) = &mut self.prop_glows {
+            pg.clear_collected();
+        }
+    }
+
+    /// FUN_0045E7C8 on the pedestrian manager (`Peds::reset`): every pedestrian freed, the spawner started again;
+    /// the outro's FUN_0045EB20 then empties the placed instances' list +0xC0, empty in every pack.
+    fn reset_peds(&mut self) {
+        if let Some(p) = &mut self.peds {
+            p.reset();
         }
     }
 
@@ -5855,6 +5876,8 @@ impl Game {
         if let Some(t) = &mut self.traffic {
             t.clear();
         }
+        self.clear_prop_collection();
+        self.reset_peds();
         for ai in self.opponents.iter_mut().filter(|o| o.cop).filter_map(|o| o.cop_ai.as_mut()).filter(|a| a.non_competitor) {
             ai.reset_idle();
         }

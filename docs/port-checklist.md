@@ -1033,16 +1033,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x21 is not posted (as for the race picks). Live check pending: a career cruise in San Diego with the
       `SDAutoX` tournament unlocked shows `TournamentAnnouncement` once with the narrator line, the label at the
       first autocross race's start, and a flash there starts the series (`Prepare_For_Tournament`).
-- [ ] GU-149 The race end's resets (G-04, `Props::reset_all`, `Game::race_outro` / `finishing_camera`; opened
-      2026-12-14; race.md "The finishing grid"). Ported: the props' reset FUN_003920C8 at the outro and the finishing
-      camera. Open: the racers' hand-over FUN_003DF6D8(race, 0) cuts every local player's camera to the cutscene
+- [ ] GU-149 The race end's resets (G-04, `Props::reset_all`, `Peds::reset`, `PropGlows::clear_collected`,
+      `Windows::reset`, `Game::race_outro` / `finishing_camera`; opened 2026-12-14; race.md "The finishing grid").
+      Ported: the props' reset FUN_003920C8 at the outro and the finishing camera; 2026-12-14: the peds' reset
+      FUN_0045E7C8 (peds.md "The race-end reset": every pedestrian freed, the spawner restarted; the placed
+      instances root +0x68 / +0x6C and root +0x7C are 0 / −1 in every pack, so FUN_0045EC18 re-places none and
+      FUN_0045EB20 empties an empty list), FUN_0038D330's tables (the prop manager's four views' collection lists
+      and counts, read by FUN_0038CE88 / FUN_0038CEF0) and the breakable windows (class 9's vt+0x50 is FUN_00388318,
+      whose +0x2F = 0 the window draw reads). Open: the racers' hand-over FUN_003DF6D8(race, 0) cuts every local player's camera to the cutscene
       manager's camera (+4) after the finishing camera, also when the outro's scene did not load (no `cast.ian` on
       the disc); what that camera shows then is not traced, so the port keeps the finishing camera (live check
-      pending on a race with a `FinishingCutScene`, e.g. `atl_blitz_easy_thereandback_race01`); FUN_0038D330's two
-      cleared tables (DAT_006237B0 +0x3C, 0x2000 bytes, and +0x2C, 0x10 bytes, zeroed) have no traced reader; the
-      peds' FUN_0045E7C8 / FUN_0045EB20 are traced in peds.md "The race-end reset" (the pool, lists and polygon counts
-      reset and the placed pedestrians re-placed; the roles of root +0x88 / +0xE4 / +0x68 / +0x7C are open), not
-      ported; a shattered window's glass (the window object FUN_001C2E68) is not reset with its prop.
+      pending on a race with a `FinishingCutScene`, e.g. `atl_blitz_easy_thereandback_race01`). Live check pending:
+      a race end that clears the pedestrians round the finishing grid (the spawner refills them from the next
+      update) and a window broken during the race whole again at the finishing camera.
 - [ ] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;
       opened 2026-12-14; race.md "Cruise start"). Interims: the crumb's +0x40..+0x4C before the first frame is taken
       as nothing to test (the controller's constructor value is not traced; a zero vector gives the same no-op); the
@@ -5017,8 +5020,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_003DD8A8, `Career::pay_race`, race.md "Race-over states"). State 9's outro
       FUN_003DF7B0 is ported (`Game::race_outro`: the `FinishingCutScene` for the racer count is tried, failing as
       the intros do without a `cast.ian`; the traffic cleared, FUN_0021DC60, and the `NonCompetitorAI` cops idled,
-      FUN_00402170; the props' reset FUN_003920C8 is ported, `Props::reset_all`; FUN_0038D330, the peds and the
-      racers' hand-over FUN_003DF6D8 are traced and open in GU-149). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
+      FUN_00402170; the props' reset FUN_003920C8 is ported, `Props::reset_all`, with the breakable windows; the
+      prop collection's clear FUN_0038D330 and the peds' FUN_0045E7C8 / FUN_0045EB20 are ported, `Peds::reset`,
+      peds.md "The race-end reset"; the racers' hand-over FUN_003DF6D8 is traced and open in GU-149). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
       6, and Instant Replay's FUN_00357F08, event 3 with the replay itself on X-22, are ported, live; the root's
       teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 is ported (FUN_004CDB58, read by the racers' creation FUN_003D2CF0 as the AI

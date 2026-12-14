@@ -1812,14 +1812,18 @@ library list (+8, FUN_00393DF0) and on the race props' 0x1D type lists (+4, FUN_
 the cells, +8 bit 7 set), builds its placement from the packed instance (FUN_00388480: x +0x64, y = +0x62 · 0.01 − 200,
 z +0x68, the angles of +0x6C) and sets it (vt+0x54), puts it back in the level inactive (state 2; an active record
 1 / 5 removed first), frees its made parts (FUN_0038B7F0) and sets +0x2F = 0; the logo's FUN_00397CB8 then disables
-a collected logo again. FUN_0038D330 clears DAT_006237B0's +0x3C (0x2000 bytes) and +0x2C (16 bytes). The racers'
+a collected logo again; class 9's (the breakable window's) vtable 0x62CB88 has this vt+0x50 too, so a shattered
+window draws whole again (its draw FUN_001C4E70 reads the prop's +0x2F; `Windows::reset`). FUN_0038D330 clears
+DAT_006237B0's +0x3C (0x2000 bytes) and +0x2C (16 bytes): the prop manager's four views' collection lists (512
+pointers each) and their counts, which FUN_0038CE88 (in the last collection?) and FUN_0038CEF0 (the collected props'
+walk) read (glow.md; `PropGlows::clear_collected`). The racers'
 hand-over FUN_003DF6D8(race, 0), run only with the cutscene manager (FUN_0026CC38 = DAT_00615BC8, present whether or
 not the scene loaded), sets every local player's camera +0x1C to the manager's camera (+4) and cuts to it
 (FUN_005188F0 → FUN_0031F088; car model +0x13C = 1 unless +0x48); FUN_003DF6D8(race, 1) (from FUN_003DF450) does the
 same through +0x18 (FUN_005188A8). It runs after race vt+0xE0 (FUN_003EE668), so in a race with a
 `FinishingCutScene` the cut follows the finishing camera's. Ported (`Game::race_outro`, `CityTraffic::clear`,
-`CopAi::reset_idle`, `Props::reset_all` from the outro and the finishing camera) except FUN_0038D330, the peds and
-the hand-over (GU-149).
+`CopAi::reset_idle`, `Props::reset_all`, `PropGlows::clear_collected` and `Peds::reset` (peds.md "The race-end
+reset") from the outro and the finishing camera) except the hand-over (GU-149).
 
 **The career's post-race rewards (FUN_003DD9B8).** The race set-up FUN_003DEAB8 (outside the replay) clears race
 +0x0D..+0x0F and calls FUN_004CECD0 on the prize object (root +0x14): FUN_004D7860 refreshes its reward states

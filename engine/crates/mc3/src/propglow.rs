@@ -373,6 +373,13 @@ impl PropGlows {
         self.last.contains(&k)
     }
 
+    /// FUN_0038D330 (at the play start, the race outro and the finishing camera): the four views' collection lists
+    /// (manager +0x3C, 4 × 512 pointers) and their counts (+0x2C) zeroed, so until the next collection no prop counts
+    /// as collected (FUN_0038CE88) and FUN_0038CEF0 walks none.
+    pub fn clear_collected(&mut self) {
+        self.last.clear();
+    }
+
     /// FUN_0038CEF0: each prop collected last time, unless its type's +0x4D is 15..29, follows its current matrix
     /// (FUN_00387F18 → FUN_0038EF00: re-filed, then each light placed by FUN_00259A10). `moved` holds the physics
     /// props' transforms relative to their placements, by (class, index); props not in it keep their placement.

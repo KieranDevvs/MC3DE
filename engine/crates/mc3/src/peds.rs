@@ -522,6 +522,31 @@ impl Peds {
         }
     }
 
+    /// FUN_0045E7C8, the race-end reset (with root +0xFC / +0xFD set, 1 in every pack): the spawner FUN_00469658 (the
+    /// type round robin +0x28 and the spawned count +0x2C zeroed; the zone walk FUN_005007E0 back to polygon 0 of all,
+    /// the candidates emptied; the candidate range FUN_00590E60(…, 0, 20): total 0, step 20), every pooled instance
+    /// reset (FUN_0045F350(inst, 0), which clears +0x154, so FUN_0045F918 says not live and FUN_00465868 puts each
+    /// back on the free list), DAT_006194A8 = 0, the active list emptied with its window set to total 50 / step 10
+    /// (FUN_00464D18 → FUN_00464770 with DAT_006672B4 / DAT_006672BC), the obstacle table emptied, and the polygons'
+    /// counts zeroed. The look counters (spawner +0x34) and DAT_006194A0 (`fences`) are not touched. FUN_0045EC18's
+    /// re-placing does nothing with the shipped packs: the placed instances (root +0x68, count +0x6C) are 0 and root
+    /// +0x7C is −1 in every city, so neither loop runs (and FUN_0045EB20's list +0xC0 stays empty).
+    pub fn reset(&mut self) {
+        self.type_rr = 0;
+        self.spawned = 0;
+        self.cursor = 0;
+        self.walk_end = self.pack.polygons.len();
+        self.candidates.clear();
+        self.range = Range { total: 0, step: 20, ..Default::default() };
+        self.range.reset();
+        self.peds.clear();
+        self.avoiders = 0;
+        self.slices = Range { total: 50, step: 10, ..Default::default() };
+        self.slices.reset();
+        self.table.clear();
+        self.counts.iter_mut().for_each(|c| *c = 0);
+    }
+
     /// FUN_005A0A68: the polygon's bounding-box centre (x, z) and half the box's diagonal.
     fn circle(&self, polygon: usize) -> ((f32, f32), f32) {
         let p = &self.pack.polygons[polygon];
@@ -1273,6 +1298,28 @@ mod tests {
         let p = &peds.peds[0];
         assert_eq!((p.react.alert, p.react.state, p.slot, p.react.done), (1, 5, WALK, true));
         assert!(states.contains(&3) && states.contains(&4));
+    }
+
+    #[test]
+    fn the_race_end_reset_frees_every_pedestrian_and_restarts_the_spawner() {
+        let mut peds = Peds::new(pack(), 1);
+        let mut lcg = crate::engine_sound::Lcg::new(5);
+        let mut rand = || lcg.next();
+        let frames = |_: usize, _: usize| Some((49usize, true));
+        let zones = [Zone::new(Vec3::new(120.0, 0.0, 100.0), Vec3::Z)];
+        for _ in 0..20 {
+            peds.update(1.0 / 60.0, &zones, (0.0, 0.0), &[], Vec3::splat(1.0e6), None, &[], &Senses::none(), &mut rand, &frames, &|_, _, _| None);
+        }
+        assert!(!peds.peds.is_empty() && peds.counts.iter().any(|&c| c != 0));
+        let counters = peds.counters.clone();
+        peds.reset();
+        assert!(peds.peds.is_empty() && peds.candidates.is_empty() && peds.table.is_empty());
+        assert!(peds.counts.iter().all(|&c| c == 0));
+        assert_eq!((peds.cursor, peds.walk_end, peds.spawned, peds.type_rr), (0, 16, 0, 0));
+        assert_eq!(peds.range, Range { total: 0, step: 20, start: 0, end: -1 });
+        assert_eq!(peds.slices, Range { total: 50, step: 10, start: 0, end: 10 });
+        // The look counters carry on.
+        assert_eq!(peds.counters, counters);
     }
 
     #[test]
