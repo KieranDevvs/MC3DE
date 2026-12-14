@@ -289,8 +289,29 @@ flag, detonate, paint and tag races.
     Decoy nothing. Bouncy's fields: owner +0x50 is the car tune (FUN_002DFE50), +0x54 / +0x58 its WheelFront /
     WheelRear data, +0x5C SuspensionDampCoef, read only when the springs are rebuilt (FUN_00267D60's damper
     c = 2·D·√(k·p)). The Disruptor's player flag +0x80 is read by the player draw FUN_00511DC0.. (0x511E84): set, it
-    draws the overlay object DAT_00614610 (FUN_001C70A8 → FUN_001C70E0, a textured screen quad built at 0x1C7058); an
+    draws the overlay object DAT_00614610 (FUN_001C70A8 → FUN_001C70E0; traced 2026-12-14 below); an
     AI racer's (+0x5E set) is left alone and its route speed is scaled by 0.75 (FUN_003FA988 reads the holder).
+  - **The Disruptor's overlay** (traced 2026-12-14): built once by FUN_001C7038 (0xA0 bytes, FUN_001C6D28, from
+    0x1AA1BC): +0 the texture `fx_disrupter_plasma` (FUN_00521ED0), +4 0, byte +8 0, byte +9 1 (FUN_001C70A8 draws
+    FUN_001C70E0 when set, else FUN_001C7CE0, not traced), +0xC −0.011, +0x10 −3.237 (the distance along the camera
+    z), +0x14 / +0x18 2.33 / 2.33 (the sphere's x / y scales), +0x1C / +0x20 1.653 / 1.26 (the quads' x / y scales),
+    +0x24 1.9, +0x28 0.425; three layers: colours +0x30.. (0.681, 0, 0, 1), (0.534, 0.342, 0, 1), (0.527, 0.237, 0,
+    1), U rates +0x60.. (0.08, 0.14, 0.4), V rates +0x6C.. (0.15, 0.2, 0.159) (DAT_0063C868..), offsets +0x78.. /
+    +0x84.. 0, U-sine bytes +0x90.. (0, 1, 0), V-sine bytes +0x93.. (0, 0, 1). The draw FUN_001C70E0 (cull off
+    FUN_0052EC98(1), FUN_0052EE00(0), FUN_0052E8A0(0)): with the camera rows x / y / z and position from the scratch
+    camera (0x70000030..0x7000005C), the centre c = position + z · (+0x10) (3.237 m ahead), f = (+0x24 − 1) · ((the
+    view's angle DAT_0070E50C +0x19C − 40) / 30) + 1; FUN_001DCCF8(+0x28, the player's slot) (not traced); the quad
+    matrix rows x · (+0x1C · f), y · (+0x20 · f), z at c, with x × 2 (two local players, DAT_00619B10 +0x50 = 2,
+    frame width DAT_0070E510 ≠ 720), × 2.6 (two players, width 720) or × 1.3 (one player, width 720); texture +0,
+    blend FUN_0052ECB8(2, 0x80). Drawn unless paused (DAT_00619958 +4 = 3) without FUN_00514A30(player +0x6C): per
+    layer i the offsets u += U rate · dt · 0.25, v += V rate · dt · 0.25, each kept to its fraction; s = sin(2π u)
+    when the U-sine byte is set, else u (t likewise); a strip of four vertices (−1, −1), (−1, 1), (1, −1), (1, 1)
+    (z 0) with UV (s, t) + (0 / 1, 0 / 1) and the colour (rgb · 255 halved, alpha (a · 255 + 1) >> 1), FUN_0052F058(0)
+    around them. Then the view is copied into `__metalflake__` (DAT_00616220 through DAT_0061462C, FUN_0052AFB0 0, 0,
+    256, 256 from the frame W × H, blend 0xE) and, with one local player, the Shield's sphere DAT_00622FDC is drawn
+    in front of the camera: rows x · (+0x14 · f), y · (+0x18 · f), z at c, turned about its z by DAT_00614614 (+= dt,
+    kept in [0, 2π), FUN_0023F2D0), Roar's light rig, VU1 0x33 = +0xC (−0.011), 0x34 / 0x318.. as the Shield, 0x35 =
+    (1, 0, 0, 1), ZMSK 1, colour 0x80FFFFFF, depth test 5, material 0x614618; then FUN_00526D00(0x61C2B8).
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
