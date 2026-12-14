@@ -12,9 +12,11 @@ public sealed record BankSample(int Index, int Offset, int Length, bool Looping,
 /// volume or pan is not a value: −1..−4 read the sound's registers 0-3, −5 draws a random value (0-127 / 0-359), and
 /// below −5 reads global register −v − 6 (SCREAM.IRX 0x3F74). BendDown / BendUp (tone +0x08 / +0x09) are the pitch-bend
 /// ranges in semitones for a full negative / positive bend (0xE014). Adsr1 / Adsr2 (tone +0x0A / +0x0C) are the SPU2
-/// voice envelope registers SCREAM writes at key-on (0xCF80).
+/// voice envelope registers SCREAM writes at key-on (0xCF80). Flags (tone +0x0E, read at key-on 0xCD54 / 0xCFC8):
+/// bit 0x01 routes the voice into its core's reverb (VMIXEL / VMIXER), bit 0x10 drops its dry output (VMIXL / VMIXR;
+/// no shipped tone has it).
 /// </summary>
-public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0, int BendUp = 0, int Adsr1 = 0, int Adsr2 = 0);
+public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0, int BendUp = 0, int Adsr1 = 0, int Adsr2 = 0, int Flags = 0);
 
 /// <summary>
 /// One grain of a sound's program (SBlk grain table, 8 bytes: u32 = data (24 bits) | type &lt;&lt; 24, u16 delay in
@@ -28,9 +30,10 @@ public sealed record BankGrain(int Type, int Data, int Delay, int Tone = -1, int
 
 /// <summary>
 /// A SCREAM sound (what a .td name indexes): its volume (0-127), its tone grains in program order and the whole grain
-/// program the SCREAM sequencer runs.
+/// program the SCREAM sequencer runs. Group (sound record byte +1, signed) is its volume group and the voice range it
+/// allocates from (SCREAM.IRX 0x40B8 → 0xC9E8).
 /// </summary>
-public sealed record BankSound(int Volume, IReadOnlyList<BankTone> Tones, IReadOnlyList<BankGrain>? Grains = null);
+public sealed record BankSound(int Volume, IReadOnlyList<BankTone> Tones, IReadOnlyList<BankGrain>? Grains = null, int Group = 0);
 
 /// <summary>
 /// A sound-effect bank (.bnk in BANKS.DAT): Sony 989 Sound / SCREAM "SBlk" bank, version 3.
@@ -78,7 +81,7 @@ public sealed class SoundBank
 
     /// <summary>
     /// Sound table (SBlk +0x16 count, +0x1C offset), 12 bytes per sound:
-    /// +0x00 u8 volume, +0x04 u8 grain count, +0x08 u32 byte offset of the first grain in the grain table.
+    /// +0x00 u8 volume, +0x01 s8 group, +0x04 u8 grain count, +0x08 u32 byte offset of the first grain in the grain table.
     /// Tone records: +0x01 u8 volume, +0x04 s16 pan in degrees.
     /// </summary>
     private List<BankSound> ReadSounds()
@@ -114,7 +117,8 @@ public sealed class SoundBank
                         index = tones.Count;
                         tones.Add(new BankTone(sample, (sbyte)_data[rec + 1], BinaryPrimitives.ReadInt16LittleEndian(_data.AsSpan(rec + 4)),
                             (sbyte)_data[rec + 8], (sbyte)_data[rec + 9],
-                            BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0A)), BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0C))));
+                            BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0A)), BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0C)),
+                            BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0E))));
                     }
                     program.Add(new BankGrain(type, info, delay, Tone: index));
                 }
@@ -131,7 +135,7 @@ public sealed class SoundBank
                 else
                     program.Add(new BankGrain(type, info, delay));
             }
-            result.Add(new BankSound(_data[r], tones, program));
+            result.Add(new BankSound(_data[r], tones, program, (sbyte)_data[r + 1]));
         }
         return result;
     }

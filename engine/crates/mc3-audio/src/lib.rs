@@ -7,6 +7,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+pub mod reverb;
 pub mod scream;
 
 /// Decoded PCM. Mono or interleaved stereo.
@@ -144,6 +145,15 @@ pub struct BankTone {
     pub bend_up: i32,
     /// The SPU2 envelope the tone keys on with.
     pub adsr: Adsr,
+    /// Tone +0x0E: 0x01 sends the voice into its core's reverb (SCREAM.IRX 0xCFC8: VMIXEL / VMIXER at key-on).
+    pub flags: u16,
+}
+
+impl BankTone {
+    /// The tone's reverb bit (+0x0E & 1).
+    pub fn reverb(&self) -> bool {
+        self.flags & 1 != 0
+    }
 }
 
 /// A SCREAM sound (the index a `.td` name gives): its volume (0-127), its tone grains in program order and its grain
@@ -151,6 +161,8 @@ pub struct BankTone {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BankSound {
     pub volume: u8,
+    /// The sound record's byte +1: its volume group and the voice range it allocates from (SCREAM.IRX 0x40B8).
+    pub group: i8,
     pub tones: Vec<BankTone>,
     pub grains: Vec<scream::Grain>,
 }
@@ -163,9 +175,9 @@ impl BankSound {
     }
 }
 
-/// A sound bank exported as `.mc3bank` (version 5): "MC3B", 5, samples, sounds,
-/// samples x {offset, length, rate, flags}, sounds x {volume, tones, tones x {sample, volume, pan, bend down, bend up,
-/// ADSR1, ADSR2},
+/// A sound bank exported as `.mc3bank` (version 6): "MC3B", 6, samples, sounds,
+/// samples x {offset, length, rate, flags}, sounds x {volume, group, tones, tones x {sample, volume, pan, bend down,
+/// bend up, ADSR1, ADSR2, flags},
 /// grains, grains x {type, data, delay, tone, child, volume, pan, extra}}, ADPCM data.
 pub struct Bank {
     /// Decoded tone waveforms.
@@ -184,7 +196,7 @@ impl Bank {
         let u32_at = |o: usize| -> Result<usize> {
             Ok(u32::from_le_bytes(data.get(o..o + 4).context("truncated .mc3bank")?.try_into().unwrap()) as usize)
         };
-        if u32_at(4)? != 5 {
+        if u32_at(4)? != 6 {
             bail!("{}: .mc3bank version {} (re-export with `mc3de audio`)", path.display(), u32_at(4)?);
         }
         let count = u32_at(8)?;
@@ -192,13 +204,21 @@ impl Bank {
         let mut pos = 16 + count * 16;
         let mut bank_sounds = Vec::with_capacity(sound_count);
         for _ in 0..sound_count {
-            let (volume, tones) = (u32_at(pos)?, u32_at(pos + 4)?);
-            pos += 8;
+            let (volume, group, tones) = (u32_at(pos)?, u32_at(pos + 4)? as i32, u32_at(pos + 8)?);
+            pos += 12;
             let i32_at = |o: usize| -> Result<i32> { Ok(u32_at(o)? as u32 as i32) };
             let mut list = Vec::with_capacity(tones);
             for _ in 0..tones {
-                list.push(BankTone { sample: u32_at(pos)?, volume: i32_at(pos + 4)?, pan: i32_at(pos + 8)?, bend_down: i32_at(pos + 12)?, bend_up: i32_at(pos + 16)?, adsr: Adsr { adsr1: u32_at(pos + 20)? as u16, adsr2: u32_at(pos + 24)? as u16 } });
-                pos += 28;
+                list.push(BankTone {
+                    sample: u32_at(pos)?,
+                    volume: i32_at(pos + 4)?,
+                    pan: i32_at(pos + 8)?,
+                    bend_down: i32_at(pos + 12)?,
+                    bend_up: i32_at(pos + 16)?,
+                    adsr: Adsr { adsr1: u32_at(pos + 20)? as u16, adsr2: u32_at(pos + 24)? as u16 },
+                    flags: u32_at(pos + 28)? as u16,
+                });
+                pos += 32;
             }
             let grain_count = u32_at(pos)?;
             pos += 4;
@@ -216,7 +236,7 @@ impl Bank {
                 });
                 pos += 32;
             }
-            bank_sounds.push(BankSound { volume: volume as u8, tones: list, grains });
+            bank_sounds.push(BankSound { volume: volume as u8, group: group as i8, tones: list, grains });
         }
         let body = pos;
         let mut sounds = Vec::with_capacity(count);
@@ -251,6 +271,42 @@ struct Voice {
     mix: u8,
     /// The SPU2 envelope of a bank tone (none for streams).
     envelope: Option<Envelope>,
+    /// Whether the voice feeds core 1's effect input (see [`Spu`]).
+    wet: bool,
+    /// The SPU2 voice (0..47) SCREAM allocated, if any.
+    slot: Option<usize>,
+}
+
+/// A bank tone's SCREAM voice: its sound's group (the voice range it allocates from) and the tone's reverb bit.
+/// Streams (music, speech, movies) have none: their AUDVAG voices (44..47) are reserved with the effect bits clear
+/// (0x28F4..) and their reverb command 0x200F is never sent, so they play dry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spu {
+    pub group: i8,
+    pub reverb: bool,
+}
+
+/// SCREAM's voice range for a sound group (0x11810, (0, 47) each, clamped to group 15 by 0xC9E8; AUDVAG's init 0xF48
+/// sets 12 → 0..23 (core 0), 13 → 24..(47 − 4) and 15 → 44..47, with `v=4` stream voices 44..47 reserved, state 3,
+/// never free).
+pub fn voice_range(group: i8) -> std::ops::RangeInclusive<usize> {
+    match group.clamp(0, 15) {
+        12 => 0..=23,
+        13 => 24..=43,
+        15 => 44..=47,
+        _ => 0..=47,
+    }
+}
+
+/// The SPU2 voices 44..47 AUDVAG reserves for streams (export 90, `v=4`).
+const STREAM_VOICES: std::ops::RangeInclusive<usize> = 44..=47;
+
+/// Whether a voice reaches core 1's reverb: a core-0 voice (0..23) always does, its core's whole output going into
+/// core 1's effect input (MMIX bits 0 / 1, SCREAM export 86 under `R`); a core-1 voice by its tone's reverb bit
+/// (VMIXEL / VMIXER, 0xD1D8.. from the key-on mask 0x1198C). A tone without a voice (none free) is routed as a core-1
+/// voice (GU-137).
+pub fn routes_to_reverb(slot: Option<usize>, reverb: bool) -> bool {
+    slot.is_some_and(|v| v < 24) || reverb
 }
 
 /// An SPU2 voice envelope: the ADSR1 / ADSR2 registers SCREAM writes from the tone record (+0x0A, +0x0C; libsd
@@ -458,12 +514,64 @@ struct Mixer {
     user: [f32; 3],
     /// The mix groups' volume and pitch factors (FUN_002086E8 / FUN_00208720: volume 0..1, pitch 0..2).
     mix: [(f32, f32); 14],
+    /// The SPU2's 48 voices: the playing bank tone holding each (None = free).
+    slots: [Option<VoiceId>; 48],
+    /// Core 1's effect unit and its input this buffer (interleaved left / right per frame).
+    reverb: reverb::Reverb,
+    wet: Vec<f32>,
+    /// 48 kHz SPU samples owed to the effect unit by the output rate.
+    reverb_owed: f64,
+    /// AUDVAG's core-1 record depth (0x1FEB4 / 0x1FEB8, from the depth command), applied with the next type.
+    reverb_depth: i16,
 }
 
 impl Mixer {
+    fn new(output_rate: f32, music: f32) -> Mixer {
+        Mixer {
+            voices: Vec::new(),
+            next_id: 1,
+            output_rate,
+            master: 1.0,
+            music,
+            effects: 1.0,
+            user: [1.0; 3],
+            mix: [(1.0, 1.0); 14],
+            slots: [None; 48],
+            reverb: reverb::Reverb::default(),
+            wet: Vec::new(),
+            reverb_owed: 0.0,
+            reverb_depth: 0,
+        }
+    }
+
+    /// SCREAM's allocation (0xC9E8): the first free voice of the group's range.
+    fn allocate(&mut self, id: VoiceId, group: i8) -> Option<usize> {
+        let slot = voice_range(group).find(|&v| !STREAM_VOICES.contains(&v) && self.slots[v].is_none())?;
+        self.slots[slot] = Some(id);
+        Some(slot)
+    }
+
+    fn free(&mut self, id: VoiceId) {
+        for s in self.slots.iter_mut().filter(|s| **s == Some(id)) {
+            *s = None;
+        }
+    }
+
+    fn remove(&mut self, keep: impl Fn(&Voice) -> bool) {
+        let gone: Vec<VoiceId> = self.voices.iter().filter(|v| !keep(v)).map(|v| v.id).collect();
+        self.voices.retain(|v| keep(v));
+        for id in gone {
+            self.free(id);
+        }
+    }
+
     fn mix(&mut self, out: &mut [f32], channels: usize) {
         out.iter_mut().for_each(|s| *s = 0.0);
         let frames = out.len() / channels;
+        let mut wet = std::mem::take(&mut self.wet);
+        wet.clear();
+        wet.resize(frames * 2, 0.0);
+        let mut ended = Vec::new();
         let [um, umu, ue] = self.user;
         let mixes = self.mix;
         let (master, music, effects, output_rate) = (self.master * um, self.music * umu, self.effects * ue, self.output_rate);
@@ -478,7 +586,10 @@ impl Mixer {
                 let env = match &mut v.envelope {
                     Some(e) => match e.frame(output_rate as f64) {
                         Some(g) => g,
-                        None => return false,
+                        None => {
+                            ended.push(v.id);
+                            return false;
+                        }
                     },
                     None => 1.0,
                 };
@@ -489,7 +600,10 @@ impl Mixer {
                             v.position = start as f64 + (v.position - (total - 1) as f64).max(0.0);
                             i = v.position as usize;
                         }
-                        _ => return false,
+                        _ => {
+                            ended.push(v.id);
+                            return false;
+                        }
                     }
                 }
                 let t = (v.position - i as f64) as f32;
@@ -500,10 +614,34 @@ impl Mixer {
                 if channels > 1 {
                     out[f * channels + 1] += r * gr * env;
                 }
+                if v.wet {
+                    wet[f * 2] += l * gl * env;
+                    wet[f * 2 + 1] += r * gr * env;
+                }
                 v.position += step;
             }
             true
         });
+        for id in ended {
+            self.free(id);
+        }
+        // Core 1's effect unit at the SPU's 48 kHz, its input and output held across each output frame (GU-137); the
+        // return (× EVOL) joins the core's mix.
+        let spu_step = SPU_RATE / output_rate as f64;
+        for f in 0..frames {
+            self.reverb_owed += spu_step;
+            let input = [(wet[f * 2] * 32768.0) as i32, (wet[f * 2 + 1] * 32768.0) as i32];
+            while self.reverb_owed >= 1.0 {
+                self.reverb_owed -= 1.0;
+                self.reverb.tick(input);
+            }
+            let [rl, rr] = self.reverb.output();
+            out[f * channels] += rl;
+            if channels > 1 {
+                out[f * channels + 1] += rr;
+            }
+        }
+        self.wet = wet;
         out.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
     }
 }
@@ -524,7 +662,7 @@ impl Audio {
 
     /// A mixer without an output device; mix with [`Audio::render_offline`].
     pub fn offline() -> Audio {
-        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 1.0, music: 0.55, effects: 1.0, user: [1.0; 3], mix: [(1.0, 1.0); 14] }));
+        let mixer = Arc::new(Mutex::new(Mixer::new(48000.0, 0.55)));
         Audio { mixer, _stream: None }
     }
 
@@ -578,11 +716,42 @@ impl Audio {
     /// Plays in mix group `mix` (0..13).
     #[allow(clippy::too_many_arguments)]
     pub fn play_mixed(&self, sound: &Sound, group: Group, mix: u8, volume: f32, pitch: f32, pan: [f32; 2], adsr: Option<Adsr>) -> VoiceId {
+        self.play_spu(sound, group, mix, volume, pitch, pan, adsr, None)
+    }
+
+    /// Plays a bank tone on an SPU2 voice of its sound's range (`spu`; none for streams), which decides its reverb
+    /// routing ([`routes_to_reverb`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_spu(&self, sound: &Sound, group: Group, mix: u8, volume: f32, pitch: f32, pan: [f32; 2], adsr: Option<Adsr>, spu: Option<Spu>) -> VoiceId {
         let mut m = self.mixer.lock().unwrap();
         let id = VoiceId(m.next_id);
         m.next_id += 1;
-        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new) });
+        let slot = spu.and_then(|s| m.allocate(id, s.group));
+        let wet = spu.is_some_and(|s| routes_to_reverb(slot, s.reverb));
+        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new), wet, slot });
         id
+    }
+
+    /// The reverb depth command (EE 0x100E, FUN_0044AF60 → FUN_003C84A8): core 1's EVOL from `depth` at once
+    /// (AUDVAG 0x170C → 0xE3C, which also keeps it for the next type command, → SCREAM export 18).
+    pub fn set_reverb_depth(&self, depth: f32) {
+        let mut m = self.mixer.lock().unwrap();
+        let e = reverb::evol_from_depth(depth);
+        m.reverb.evol = [e; 2];
+        m.reverb_depth = e;
+    }
+
+    /// The reverb type command (EE 0x100F, FUN_003C8510(1, type, 0, 0) → AUDVAG 0xC28 / 0xCC0): core 1's effect
+    /// set to the type with the kept depth, its work area cleared, enabled. Types 6..8 are refused.
+    pub fn set_reverb_type(&self, mode: u32) {
+        let mut m = self.mixer.lock().unwrap();
+        let e = m.reverb_depth;
+        m.reverb.set_type(mode, e);
+    }
+
+    /// The SPU2 voice a playing voice holds, if any (for tests and diagnostics).
+    pub fn voice_slot(&self, id: VoiceId) -> Option<usize> {
+        self.mixer.lock().unwrap().voices.iter().find(|v| v.id == id).and_then(|v| v.slot)
     }
 
     /// The mix groups' (volume, pitch) factors (the sound manager's per-frame FUN_00206980).
@@ -598,6 +767,7 @@ impl Audio {
             Some(e) => e.key_off(),
             None => {
                 m.voices.remove(k);
+                m.free(id);
             }
         }
     }
@@ -621,7 +791,7 @@ impl Audio {
     }
 
     pub fn stop(&self, id: VoiceId) {
-        self.mixer.lock().unwrap().voices.retain(|v| v.id != id);
+        self.mixer.lock().unwrap().remove(|v| v.id != id);
     }
 
     pub fn set_group_volume(&self, group: Group, volume: f32) {
@@ -700,7 +870,7 @@ mod tests {
 
     #[test]
     fn looping_voice_keeps_playing_and_one_shot_ends() {
-        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 1000.0, master: 1.0, music: 1.0, effects: 1.0, user: [1.0; 3], mix: [(1.0, 1.0); 14] })), _stream: None };
+        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer::new(1000.0, 1.0))), _stream: None };
         let tone = Sound { pcm: vec![1000i16; 100].into(), channels: 1, rate: 1000, loop_start: Some(0) };
         let once = Sound { loop_start: None, ..tone.clone() };
         let a = audio.play(&tone, Group::Effects, 1.0, 1.0, CENTRE);
@@ -709,6 +879,43 @@ mod tests {
         assert!(out.iter().any(|s| *s > 0.0));
         assert!(audio.is_playing(a));
         assert!(!audio.is_playing(b));
+    }
+
+    #[test]
+    fn bank_tones_take_scream_voices_by_group() {
+        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer::new(1000.0, 1.0))), _stream: None };
+        let tone = Sound { pcm: vec![1000i16; 100].into(), channels: 1, rate: 1000, loop_start: Some(0) };
+        let play = |group: i8, reverb: bool| audio.play_spu(&tone, Group::Effects, 2, 1.0, 1.0, CENTRE, None, Some(Spu { group, reverb }));
+        let a = play(12, false);
+        let b = play(13, false);
+        let c = play(0, false);
+        assert_eq!((audio.voice_slot(a), audio.voice_slot(b), audio.voice_slot(c)), (Some(0), Some(24), Some(1)));
+        // Group 0 fills 2..23 and 25..43 next; the stream voices 44..47 are never handed out.
+        let rest: Vec<VoiceId> = (0..41).map(|_| play(0, false)).collect();
+        assert_eq!(audio.voice_slot(*rest.last().unwrap()), Some(43));
+        let none = play(0, true);
+        assert_eq!(audio.voice_slot(none), None);
+        // A stopped voice frees its SPU voice for the next tone.
+        audio.stop(c);
+        assert_eq!(audio.voice_slot(play(0, false)), Some(1));
+        // Core 0 voices always reach the reverb, core 1 voices by the tone's bit, streams never.
+        assert!(routes_to_reverb(Some(5), false) && !routes_to_reverb(Some(30), false) && routes_to_reverb(Some(30), true));
+        assert!(routes_to_reverb(None, true) && !routes_to_reverb(None, false));
+    }
+
+    #[test]
+    fn reverb_adds_a_tail_after_a_tone_stops() {
+        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer::new(48000.0, 1.0))), _stream: None };
+        let tone = Sound { pcm: vec![8000i16; 4800].into(), channels: 1, rate: 48000, loop_start: None };
+        let tail = |audio: &Audio| {
+            audio.play_spu(&tone, Group::Effects, 2, 1.0, 1.0, CENTRE, None, Some(Spu { group: 12, reverb: false }));
+            let out = audio.render_offline(0.5, 48000);
+            out[48000 * 2 / 10 + 200..].iter().map(|s| s.abs()).fold(0.0f32, f32::max)
+        };
+        assert_eq!(tail(&audio), 0.0, "no type yet: the effect is off");
+        audio.set_reverb_depth(0.86);
+        audio.set_reverb_type(1);
+        assert!(tail(&audio) > 0.001, "room on: the core-0 tone rings on");
     }
 
     #[test]

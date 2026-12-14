@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 322 / 390 items checked (83%)**
+**Progress: 323 / 391 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-137 Global reverb interims (A-08; opened 2026-12-14):
+      - The SPU2 runs its reverb at half rate behind a down-sampling filter on the input and an up-sampling one on
+        the output; the port holds the input across each output frame and the output between half-rate samples, with
+        no filter. Take PCSX2's filters (`ReverbDownsample` / `ReverbUpsample`) as the hardware reference.
+      - The effect's input and return are taken at the dry mix's level (core 0 → core 1 through AVOL 0x7FFF, MVOL
+        0x3FFF and the user volumes not modelled per core); compare a tunnel's tail with PCSX2.
+      - SCREAM steals a busy voice by priority (+0x1A) and age when its range is full (0xC9E8); the port does not:
+        a tone with no free voice plays as a core-1 voice (wet only with its tone bit). Each mixer voice holds its
+        SPU2 voice until it ends, as SCREAM frees it at the envelope's end.
 - [ ] GU-136 Career speech interims (A-07; opened 2026-12-14):
       - The car config's part-change bits +0xD8 and rating +0xDC, which the speech update's upgrade lines and event
         0x32's `lost, can upgrade` test read (FUN_001B9B34, FUN_001BA780), are taken as a fresh record's 0 and 0xFF
@@ -2376,7 +2385,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       sparks and 64 body chunks twice a frame while its +0x44 is below 0.5, particles.md "Sparks", to port with the
       pool) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
       hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per
-      car model); the `huddamage` damage meter is ported, hud.md "Damage meter")
+      car model); the `huddamage` damage meter is ported, hud.md "Damage meter"; from A-08: the `Explosion` mix event follows the player's +0x2C8 slow-motion
+      warper, `GameAudio::explosion_warp`, which has to be fed once the special cameras / blasts that run the warper
+      are ported, audio.md "Event slots")
 - [x] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
       (the brake calipers are ported: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of `BrakeMdlIdx`, carcfg
       +0x1F; the `brakes` list maps like the rims, by index among the non-empty slots: cars 1 / 3 / 5 / 7) per wheel at
@@ -3944,7 +3955,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       always 0. Not speech of this item: the game's speech has no subtitles (the `tune/subtitle` tracks are the movies',
       L-03) and the tutorials are movies (G-08, K-04); event 0x1F has no raiser; the Tournament announcement's narrator
       line (event 0x35) moved to G-04 with the Tournament task)
-- [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
+- [x] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the
       abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group
       factors are traced and ported, `mc3::audio_mix`, audio.md "Mix events"; the mixer now has the 14 groups and
@@ -3964,7 +3975,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       it, the depth goes to core 0's effect return (IOP 0x100E) and the type to core 1 (0x100F), and the smoothed
       depth to the Player Car / Car Impacts / Impacts / Traffic groups' +0x18 (flag 4); open: the voices' effect
       routing from that flag, AUDVAG's apply 0x7414 and libsd's presets, and a mixer reverb checked against PCSX2;
-      the Garage (C-01), race-editor Frontend (G-07) and Explosion (F-17) triggers)
+      the Garage (C-01), race-editor Frontend (G-07) and Explosion (F-17) triggers) (2026-12-14, ticked: the reverb
+      is ported, audio.md "Global reverb": the requests, the race set-up FUN_002079F0 and the manager's depth /
+      type commands (`audio_reverb::GlobalReverb`, the players' tyre SndFx at level 2 and the siren's request); the
+      IOP side read from AUDVAG / SCREAM / LIBSD.IRX: AUDVAG runs with `R`, so core 0's output and the core-1 voices
+      with their tone's +0x0E bit 1 feed core 1's effect, set by `sceSdSetEffectAttr` from libsd's ten presets (room,
+      studio A / B / C, hall, ...; LIBSD 0x4A90) with EVOL = depth; the per-voice send (flag 4 → command 0x400E) is
+      a no-op in AUDVAG and streams stay dry; `.mc3bank` 6 carries the sound group and tone flags, the mixer
+      allocates SCREAM's voice ranges (`mc3_audio::voice_range`) and runs the SPU2 reverb (`mc3_audio::reverb`);
+      interims in GU-137. Moved: the Garage mix event's start / stop to C-01, the race editor's Frontend start to
+      G-07, the Explosion event's trigger to F-17; the other groups' sounds stay with the items that own them)
 
 ## 7. Engine — input and controls (`I`)
 
@@ -4325,7 +4345,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
-- [ ] G-07 Race editor
+- [ ] G-07 Race editor (from A-08: the race editor's start of the `Frontend` mix event, audio.md "Event slots", runs
+      with the editor)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`
@@ -4406,7 +4427,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       views through FUN_0032D4B8 and call the save point))
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
-      ported, `GameAudio::music_garage` / `garage_sounds`)
+      ported, `GameAudio::music_garage` / `garage_sounds`; from A-08: the Garage mix event's start on entering the
+      garage and its stop on leaving still have to be called from the port's garage scene, audio.md "Event slots")
 - [x] C-02 Dealerships: buy/sell cars, car classes (2026-12-08: `garage::Garage` slots with profile names; buying is
       the movie's charge plus `readytoduplicate` (FUN_00333D28) with the rating FUN_0032F578 (`garage::rating`),
       rename / `DeleteProfile` (FUN_004BB6A0), selling at 80 %; reward cars FUN_003DD9B8 → FUN_0032EE98 (`add`);

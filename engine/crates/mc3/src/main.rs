@@ -42,6 +42,7 @@ mod flash;
 mod autocross;
 mod corridor;
 mod audio_mix;
+mod audio_reverb;
 mod camera;
 mod cinematic;
 mod wipeout;
@@ -15719,6 +15720,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     // FUN_001A43E8: the audio session reset of the (re)loaded race.
                     if let Some(s) = &mut self.sound {
                         s.music_race_start();
+                        // FUN_002079F0, from the race-loading state FUN_001A99C0.
+                        s.reverb_setup();
                     }
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
                     g.huds = load_huds(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings, self.args.players);

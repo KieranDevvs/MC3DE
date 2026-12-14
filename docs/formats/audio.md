@@ -181,8 +181,9 @@ For the stream handle (vtable 0x632900, 0x44D940) that is FUN_003C9238:
   sets the phase-invert bit), and every stream starts with 11585 / 11585 (0x2FB0), so in surround all streams play
   at 0.707 per side and in stereo / mono they are unpanned (`mc3_audio::stream_gains`).
 
-The bank-sound handle (vtable 0x632978) has vt+0x30 = 0x44D130 → FUN_003C8BE0, which sends two values ×1000
-(command 0x400C); its second argument is not traced. The engine plays effects centred (A-01).
+The bank-sound handle (vtable 0x632968, stored by 0x44CD28) has vt+0x40 = 0x44D130 → FUN_003C8BE0, which sends two
+values ×1000 (command 0x400C); its second argument is not traced. The engine plays effects centred (A-01). (Its vt+0x30
+FUN_0044D080 clamps a value to −1..3 for FUN_003C8AA8; vt+0x34 FUN_0044D0B8 is the reverb send, "Global reverb".)
 
 ### SCREAM sounds and the IOP volume path
 - SBlk +0x16 u16 sound count, +0x1C sound table offset (12 bytes per sound): +0x00 u8 volume (0-127),
@@ -647,30 +648,59 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   `Game::explosion_warp`'s state; the wipeout camera starts that warper, camera.md). Its
   groups are 0 and 9.
 
-### Global reverb (traced 2026-12-14; not ported, the mixer has no reverb)
+### Global reverb (traced and ported 2026-12-14, A-08; `audio_reverb.rs`, `mc3_audio::reverb`)
 
 - Requests: FUN_00207FF0(level, manager, (depth, type)) keeps the request when `level` is not below this frame's
-  stored level +0x98 (the manager's update zeroes +0x98 each frame): a depth that differs from +0x84 goes to +0x8C
-  (flag 1), a type that differs from +0x88 to +0x90 (flag 2). FUN_00207FB0(level, manager, preset) takes (depth,
-  type) from the table at 0x615718: preset 0 (0, 0), 1 (0.86, 1), 2 (0.32, 2), 3 (0.59, 4).
+  stored level +0x98 (the manager's update zeroes +0x98 each frame), rebuilding the flags: a depth that differs from
+  +0x84 goes to +0x8C (flag 1), a type that is not 0 and differs from +0x88 to +0x90 (flag 2). FUN_00207FB0(level,
+  manager, preset) takes (depth, type) from the table at 0x615718: preset 0 (0, 0), 1 (0.86, 1), 2 (0.32, 2),
+  3 (0.59, 4). The constructor leaves +0x84..+0x9C and DAT_00619330 (the depth last sent) at 0.
 - Callers: the players' update FUN_0051A100 (0x51A444), each frame while the game is not paused and the player has a
   car (FUN_0051A060), requests level 2.0 with the preset = the player's tyre object's SndFx (vehAudio → +0x5C
   audWheel → +0x68, FUN_002D1C58: the largest SndFx byte of the contacted surfaces, city.md `SndFx:` +0x50,
-  "Tyre sounds"); the siren (FUN_00209C20) requests depth and level min(1, ReverbFurthest + (ReverbClosest −
-  ReverbFurthest) · voice +0x60) with type 4, so the player's request (level 2) wins whenever it is made; the set-up
-  FUN_002079F0 requests (0, 0) at level 100 and sends a depth of 0.01.
+  "Tyre sounds"); the siren (FUN_00209C20, while on) requests depth and level min(1, ReverbFurthest +
+  (ReverbClosest − ReverbFurthest) · voice +0x60) with type 4, so the player's request (level 2) wins whenever it is
+  made; the set-up FUN_002079F0 (from the race-loading state FUN_001A99C0, vtable 0x623950) zeroes +0x94, requests
+  (0, 0) at level 100 and sends a depth of 0.01 (FUN_0044AF60), twice around its vt+0x1C.
 - The manager's update FUN_00206DB8 (0x206EDC), with sound on (+4): flag 1 → +0x84 = depth and FUN_0044AF60(depth)
-  (once per change, DAT_00619330) → IOP command 0x100E (core 0, (depth − 1)·5000 for both sides; AUDVAG 0x170C
-  turns it back into depth · 0x7FFF and stores it in the core record 0x1FEA0 +0 / +4, then applies it, 0x7414);
-  flag 2 → +0x88 = type and FUN_003C8510(1, type, 0, 0) → command 0x100F (AUDVAG 0xC28: core 1's record +8 type,
-  +0xC delay, +0x10 feedback, applied later through the pending flag 0x7CB4; types 6..8 are refused with a message).
-  The types are libsd's effect modes (1 room, 2 studio A, 4 studio C).
-- The send: +0x94 moves toward +0x84 by the frame step (1 per second) and is written each frame to the groups
-  `Player Car` (+0x18), `Car Impacts` (+0x20), `Impacts` (+0x24) and `Traffic` (+0x30) as their group +0x18
-  (FUN_0044DD98, which marks the group's sounds dirty with flag 4).
-- Open (A-08): what the voices do with flag 4 / group +0x18 (the per-voice effect routing, SPU2 VMIXEL / VMIXER),
-  AUDVAG's apply 0x7414 (the EVOL / ESA / effect registers it writes) and libsd's preset tables, then a reverb in
-  the mixer checked against PCSX2.
+  (only a change of DAT_00619330) → FUN_003C84A8 → IOP command 0x100E (core 0, trunc((depth − 1)·5000) for both
+  sides; AUDVAG 0x170C turns it back into (x + 5000)·0x7FFF / 5000); flag 2 → +0x88 = type and FUN_003C8510(1,
+  type, 0, 0) → command 0x100F. A type of 0 is never sent: leaving a tunnel drops the depth to 0 and keeps the type.
+- The send +0x94 moves toward +0x84 by DAT_00618E20 (1/60) a frame and is written to the groups `Player Car`,
+  `Car Impacts`, `Impacts` and `Traffic` as their +0x18 (FUN_0044DD98, flag 4). The voice flush FUN_0044ACA0 (flag 8)
+  passes min(1, voice +0x30 + group +0x18) (FUN_0044AA68) to the bank handle's vt+0x34 FUN_0044D0B8 →
+  FUN_003C8B18, which sends command 0x400E [id, rec +0xC, rec +8, (√s − 1)·5000] for a SCREAM sound (table byte
+  DAT_00714194[idx] + 4 = 25). **AUDVAG's 0x400E case (0x6948 → 0x6E00) only returns 1**, so the send is inaudible;
+  streams' vt+0x34 is a no-op (0x5CCFD8) and their command 0x200F (AUDVAG 0x5F94) is never sent: streams are dry.
+
+The IOP side (AUDVAG.IRX, SCREAM.IRX, LIBSD.IRX; text at file offset 0xA0, 0xA0 and **0xB0**):
+
+- AUDVAG is loaded with `R` (FUN_002064F8 → FUN_004478D8(…, t0 = 1) → FUN_003C7D80 → FUN_0056A440 appends it):
+  0x7CA8 = 1. Its init (0x1170) sets MMIX 0xFC0 / 0xFCC, core 1's AVOL 0x7FFF, MVOL 0x3FFF, EVOL 0 and core 0's
+  effect off; under `R`, SCREAM export 86(1) puts MMIX bits 0 / 1 on core 1 (core 0's whole output into core 1's
+  effect input), export 17(1, 0) turns core 0's reverb off, and export 69(2, 5) reserves core 1's work area for
+  hall (so 0xC28 refuses types 6..8). A depth for core 0 goes to core 1 (0xE3C), the type apply skips core 0.
+- Type: 0xC28 stores the core record (0x1FEA0 + 20: +8 mode, +0xC delay, +0x10 feedback) and sets 0x7CB4; the main
+  loop's 0xCC0 disables the effect, sets core 1's EEA to 0x1FFFFF, calls `sceSdSetEffectAttr` (libsd export 23,
+  0xC2C: EVOL = the record's depth +0x14 / +0x18 and the 32 registers of mode's preset, LIBSD 0x4A90 + mode · 0x44
+  after a u32 mask and 0; address registers × 4 into halfwords, ESA = EEA − size · 8 + 1 with size from 0x4A68:
+  2, 0x4D8, 0x3E8, 0x908, 0xDFC, 0x15BC, 0x1ED8, 0x3008, 0x3008, 0x780), clears the work area (export 25) and
+  enables the effect. Core 1's effect stays off until the first type command. Depth: SCREAM export 18
+  (0xA420 → 0xA49C) writes EVOLL / EVOLR (0x0B81 / 0x0C81). The ten presets are `mc3_audio::reverb::PRESETS`.
+- Voice routing: at key-on (0xCC70.., voice record 0x17E3C + v · 48) a tone's +0x0E bit 0x01 sets the voice's
+  VMIXEL / VMIXER (the mask 0x1198C, written at the KON flush 0xD164); bit 0x10 would drop its dry output (no
+  shipped tone has it). 4,726 shipped tone grains have bit 1, 1,281 not. SCREAM allocates (0xC9E8) the lowest free
+  voice of the sound's group range (sound record byte +1; table 0x11810, set by AUDVAG through export 65: group 12 →
+  0..23, 13 → 24..43, 15 → 44..47, others 0..47), else steals by priority (+0x1A) and age; AUDVAG reserves the
+  `v=4` stream voices 44..47 (export 90) with their effect bits clear. Shipped sounds are in groups 0 (2,175),
+  12 (248) and 13 (303).
+- So: a voice on core 0 (0..23) always reaches the reverb, a core-1 voice only with its tone bit, streams never; the
+  audible reverb is core 1 running the current type at EVOL = depth.
+
+The engine: `.mc3bank` 6 carries each sound's group and each tone's flags; the mixer gives bank tones an SPU2 voice
+by group and feeds the wet ones into a port of the SPU2 reverb (psx-spx / PCSX2 `DoReverb`: same-side and
+cross-side IIR, four combs, two all-pass stages, left and right on alternate 48 kHz samples, `(a·b) >> 15`, writes
+clamped to s16 and skipped while the effect is off), returned × EVOL. Interims in GU-137.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 

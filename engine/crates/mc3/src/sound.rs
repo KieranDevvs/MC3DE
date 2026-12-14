@@ -149,7 +149,8 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
                 // 0, 12 or 13, below 15), so the output amplitude is the square of both.
                 let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
                 let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g.abs());
-                Some(ToneVoice { sound, scale, pan, pan_deg: t.pan, adsr: t.adsr, voice: None })
+                let spu = mc3_audio::Spu { group: snd.group, reverb: t.reverb() };
+                Some(ToneVoice { sound, scale, pan, pan_deg: t.pan, adsr: t.adsr, spu, voice: None })
             })
             .collect();
         return ToneSet { tones, seq: None, mix: 2 };
@@ -159,7 +160,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
         .entry(index)
         .or_insert_with(|| Arc::new(Program::new(snd.grains.clone(), snd.tones.iter().map(|t| (t.volume, t.pan)).collect()).with_volume(snd.volume as i32)))
         .clone();
-    let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up), adsr: t.adsr }).collect();
+    let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up), adsr: t.adsr, reverb: t.reverb() }).collect();
     // Child sounds (grain type 5), built once; a cycle of children stops at depth 4.
     let mut children: Vec<(usize, ToneSet)> = Vec::new();
     if depth < 4 {
@@ -172,6 +173,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
         }
     }
     let seq = Sequenced {
+        group: snd.group,
         program,
         tones,
         sound_volume: snd.volume as f32 / 127.0,
@@ -191,6 +193,8 @@ struct SeqTone {
     sound: Option<Sound>,
     bend: (i32, i32),
     adsr: Adsr,
+    /// The tone's reverb bit (+0x0E & 1).
+    reverb: bool,
 }
 
 /// A started tone of a sequenced sound.
@@ -204,6 +208,8 @@ struct SeqVoice {
 
 /// A sound run by the SCREAM grain sequencer (`mc3_audio::scream`).
 struct Sequenced {
+    /// The sound's group (record byte +1): the SPU2 voice range its tones take.
+    group: i8,
     program: Arc<Program>,
     tones: Vec<SeqTone>,
     /// The bank sound's volume (0-1) and the play volume (0-1; a child's comes from its parent's grain).
@@ -303,9 +309,10 @@ impl Sequenced {
         for e in events {
             match *e {
                 Event::KeyOn { tone, volume: v, pan } => {
-                    let Some((sound, adsr)) = self.tones.get(tone).and_then(|t| Some((t.sound.clone()?, t.adsr))) else { continue };
+                    let Some((sound, adsr, reverb)) = self.tones.get(tone).and_then(|t| Some((t.sound.clone()?, t.adsr, t.reverb))) else { continue };
                     let amp = ToneSet::amp(volume, gain, self.voice_scale(v));
-                    let voice = audio.play_with(&sound, Group::Effects, amp, pitch * self.bend_pitch(tone), self.voice_pan(pan), Some(adsr));
+                    let spu = mc3_audio::Spu { group: self.group, reverb };
+                    let voice = audio.play_spu(&sound, Group::Effects, 2, amp, pitch * self.bend_pitch(tone), self.voice_pan(pan), Some(adsr), Some(spu));
                     self.voices.push(SeqVoice { tone, voice, volume: v, pan });
                 }
                 // Key-off (0xD744): the voices release on their own and no longer count as the sound's (+0x18 / +0x1C
@@ -442,7 +449,7 @@ impl ToneSet {
                 Some(v) if audio.set(v, amp, pitch, t.pan) => {}
                 _ => {
                     t.pan = mc3_audio::pan_gains((t.pan_deg + play_pan()) as f32).map(|g| g * g.abs());
-                    t.voice = Some(audio.play_mixed(&t.sound, Group::Effects, self.mix, amp, pitch, t.pan, Some(t.adsr)));
+                    t.voice = Some(audio.play_spu(&t.sound, Group::Effects, self.mix, amp, pitch, t.pan, Some(t.adsr), Some(t.spu)));
                 }
             }
         }
@@ -517,6 +524,8 @@ struct ToneVoice {
     pan_deg: i32,
     /// The SPU2 envelope it keys on with (tone +0x0A / +0x0C).
     adsr: Adsr,
+    /// Its sound's voice range and the tone's reverb bit.
+    spu: mc3_audio::Spu,
     voice: Option<VoiceId>,
 }
 
@@ -1731,6 +1740,8 @@ pub struct GameAudio {
     mix_events: Vec<crate::audio_mix::MixEvent>,
     /// The mix groups' last applied (volume, pitch).
     mix_state: [(f32, f32); 14],
+    /// The sound manager's global reverb (+0x84..+0x9C, audio.md "Global reverb").
+    reverb: crate::audio_reverb::GlobalReverb,
     /// Sound manager +0x70: the front end's sounds are loaded (FUN_002078D8 sets it, FUN_00207980 clears it).
     fe_bank: bool,
     /// DAT_00615710: the garage's sounds are loaded (FUN_00207700 / FUN_00207838).
@@ -1963,6 +1974,8 @@ struct CarAudio {
     /// engine level (FUN_002D22F8: 0 for a single-level record, else min(4, carcfg +0x56 + +0x52)).
     burnout_latch: bool,
     burnout_armed: bool,
+    /// The siren's reverb request this frame (FUN_00209C20: level, depth, type), for the sound manager.
+    reverb_request: Option<(f32, f32, u32)>,
 }
 
 impl CarAudio {
@@ -2014,7 +2027,7 @@ impl CarAudio {
         // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
-        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: player_car_group_volume(), shift_volume: 0.0, shift_distance: None, burnout_latch: false, burnout_armed };
+        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: player_car_group_volume(), shift_volume: 0.0, shift_distance: None, burnout_latch: false, burnout_armed, reverb_request: None };
         if ai {
             c.mix = 3;
             c.group_volume = opponent_car_group_volume();
@@ -2172,6 +2185,7 @@ impl CarAudio {
     /// The car's sound update: the engine each render frame, the rest once per 1/60 s game frame; returns the game
     /// frames run.
     fn update(&mut self, audio: &Audio, banks: &mut Banks, car: &CarSoundState, dt: f32) -> usize {
+        self.reverb_request = None;
         self.pending_impacts.extend(car.impacts.iter().copied());
         if let Some(engine) = &mut self.engine {
             engine.update(audio, car.speed, car.throttle, car.listener_distance, dt, car.drive);
@@ -2286,14 +2300,16 @@ impl CarAudio {
                 None => {}
             }
         }
-        // Siren (FUN_002D1A78 toggle; FUN_00209C20 per frame from FUN_002D16B8): on → start when stopped, off → stop.
-        // Its per-frame reverb level (ReverbFurthest + (ReverbClosest − ReverbFurthest) · voice +0x60, capped at 1,
-        // sent to the sound manager's channel 4) is not modelled: the mixer has no reverb.
+        // Siren (FUN_002D1A78 toggle; FUN_00209C20 per frame from FUN_002D16B8): on → start when stopped, off → stop;
+        // while on, a reverb request (ReverbFurthest + (ReverbClosest − ReverbFurthest) · the voice's gain +0x60,
+        // capped at 1, as level and depth, type 4) to the sound manager.
         if let Some((s, tones, on)) = &mut self.siren {
             // An AI cop sets the flag directly (FUN_002D1AC8 from its path update); a player's horn toggles it.
             *on = car.siren_on.unwrap_or_else(|| engine_sound::horn_siren(car.horn, self.horn_held, self.has_horn, *on));
             if *on {
-                let gain = engine_sound::attenuation(car.listener_distance, s.near_dist, s.far_dist) * self.group_volume;
+                let near = engine_sound::attenuation(car.listener_distance, s.near_dist, s.far_dist);
+                self.reverb_request = Some(crate::audio_reverb::siren_request(s.reverb_furthest, s.reverb_closest, near));
+                let gain = near * self.group_volume;
                 if tones.playing(audio) {
                     tones.update(audio, s.volume, gain, 1.0);
                 } else {
@@ -2429,7 +2445,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
@@ -3158,11 +3174,46 @@ impl GameAudio {
         if f.upgrade_line {
             self.speech_event(speech_event::UPGRADE, 0);
         }
-        let Some(car) = car else { return };
-        let frames = self.car.update(&self.audio, &mut self.banks, &car, dt);
-        for _ in 0..frames {
-            self.ability_step(&car);
+        if let Some(car) = &car {
+            let frames = self.car.update(&self.audio, &mut self.banks, car, dt);
+            for _ in 0..frames {
+                self.ability_step(car);
+            }
         }
+        // The reverb requests of the frame: each player with a car (the players' update FUN_0051A100, 0x51A444:
+        // level 2, the preset of its tyre object's SndFx +0x68) and each playing siren (FUN_00209C20); then the
+        // manager's update sends what changed.
+        let players = std::iter::once(&self.car).take(usize::from(car.is_some())).chain(self.local_cars.iter());
+        for c in players {
+            if let Some(t) = &c.tyres {
+                self.reverb.request_preset(2.0, t.model.surface.fx);
+            }
+            if let Some((level, depth, kind)) = c.reverb_request {
+                self.reverb.request(level, depth, kind);
+            }
+        }
+        for c in &self.opponent_engines {
+            if let Some((level, depth, kind)) = c.reverb_request {
+                self.reverb.request(level, depth, kind);
+            }
+        }
+        let sent = self.reverb.update();
+        self.send_reverb(sent);
+    }
+
+    fn send_reverb(&self, c: crate::audio_reverb::ReverbCommands) {
+        if let Some(d) = c.depth {
+            self.audio.set_reverb_depth(d);
+        }
+        if let Some(t) = c.kind {
+            self.audio.set_reverb_type(t);
+        }
+    }
+
+    /// The race set-up FUN_002079F0 (the loading state FUN_001A99C0): the reverb back to no depth.
+    pub fn reverb_setup(&mut self) {
+        let sent = self.reverb.setup();
+        self.send_reverb(sent);
     }
 
     /// The HUD reset FUN_00272690's sound part: the ability bar's vt+0x34 FUN_00299F80 (+0x5C = 0; its START +0x54
