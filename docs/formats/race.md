@@ -30,7 +30,7 @@ Then a loop over sections: `numopponents` (FUN_003D6E88), `numHelicopters`, `num
 | b | +0x124, +0x44 | radius of the marker's visibility test (FUN_003CB6E8) |
 | c | +0x11C, +0x40 | marker height: the visibility test spans y .. y + c/2·k |
 | d | +0x00 | |
-| Arrow e n | +0x128 (float), +0x12C (int) | |
+| Arrow e n | +0x128 (float), +0x12C (int) | no reader found (2026-12-14: the only float load at +0x128 in the race and marker code, 0x3CC72C in FUN_003CB6E8, is the marker's linked object +0xB4, set at 0x3DA688; the word loads at +0x12C there are other objects' or vtable slot +0x12C calls), so the shipped values (10 in 7,607 checkpoints, 3..15 in the rest, n always 0) change nothing |
 | Type | +0x130: 0 Normal, 1 Different | |
 | RespawnAllowed n | +0x131 (default 1) | |
 
