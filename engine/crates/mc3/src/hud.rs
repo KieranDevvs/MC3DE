@@ -269,6 +269,82 @@ impl NitroBar {
     }
 }
 
+/// The flag element (hudFlag, manager +0x64, anchor 4 `leftStatsGrp`; constructor FUN_002794A0, setup FUN_002795C8,
+/// draw FUN_00279738): one `hud_turbo_nitrobars` sprite, the shared tune `flag.hudflagshared`'s `FlagTexData`
+/// (W, H, X, Y; `DetonatorTexData` only without a race), at Pos (anchor + PosX / PosY) sized W·ScreenScale ×
+/// H·ScreenScale, texels X .. X + W, v Y + H (top) .. Y. Its fade +0x5C moves by the race state's step towards 1 while
+/// the player's holder +0x31 is set (carrying the flag, or it in tag) and towards 0 otherwise; the sprite shows
+/// while the fade is above 0 in the element colour (the HUD colour; with a team session the carrier's RedColor /
+/// BlueColor, not ported) with its alpha × the fade, normal blend.
+struct FlagHud {
+    texture: UiTexture,
+    size: (f32, f32),
+    pos: (f32, f32),
+    scale: f32,
+    /// W, H, X, Y.
+    seg: [f32; 4],
+    fade: std::cell::Cell<f32>,
+}
+
+/// FUN_00279738's fade step: + `step` up to 1 while carrying, else − `step` down to 0 (from above 0 only).
+pub fn flag_fade(fade: f32, carrying: bool, step: f32) -> f32 {
+    if carrying {
+        let f = fade + step;
+        if 1.0 < f { 1.0 } else { f }
+    } else if fade <= 0.0 {
+        fade
+    } else {
+        let f = fade - step;
+        if f < 0.0 { 0.0 } else { f }
+    }
+}
+
+impl FlagHud {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<FlagHud> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("flag", "hudflag"))?;
+        let shared = tune("flag.hudflagshared")?;
+        let png = hud_dir.join("hud_turbo_nitrobars.png");
+        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let (ax, ay) = anchor(&hud, "leftStatsGrp", slot);
+        let k = |n: &str| shared.f32(&format!("FlagTexData.{n}"), 0.0);
+        Ok(FlagHud {
+            texture: ui.add_texture(device, queue, w, h, &img),
+            size: (w as f32, h as f32),
+            pos: ((ax + inst.f32("PosX", 0.0)).trunc(), (ay + inst.f32("PosY", 0.0)).trunc()),
+            scale: inst.f32("ScreenScale", 1.0),
+            seg: [k("Segment_Width"), k("Segment_Height"), k("Segment_X"), k("Segment_Y")],
+            fade: std::cell::Cell::new(0.0),
+        })
+    }
+
+    fn draw(&self, sx: f32, sy: f32, carrying: bool, step: f32, hud_color: [f32; 4], out: &mut Vec<Sprite>) {
+        let fade = flag_fade(self.fade.get(), carrying, step);
+        self.fade.set(fade);
+        if fade <= 0.0 {
+            return;
+        }
+        let [w, h, x, y] = self.seg;
+        let (tw, th) = self.size;
+        let (px, py) = self.pos;
+        let (x1, y1) = (px + (self.scale * w).trunc(), py + (self.scale * h).trunc());
+        // Alpha: the element's (a·255 + 1) >> 1 (FUN_00271E30) / 255 (vt+0x3C), × the fade, then (a·255 + 1) >> 1.
+        let a1 = (((hud_color[3] * 255.0) as i32 & 0xFF) + 1) >> 1;
+        let a = ((((a1 as f32 * fade) as i32) & 0xFF) + 1) >> 1;
+        out.push(Sprite {
+            texture: self.texture,
+            dst: [px * sx, py * sy, (x1 - px) * sx, (y1 - py) * sy],
+            uv: [x / tw, (y + h) / th, (x + w) / tw, y / th],
+            color: [hud_color[0], hud_color[1], hud_color[2], a as f32 / 128.0],
+            corners: None,
+            mask: None,
+        });
+    }
+}
+
 /// The special-ability bar (hudZoneMeter, manager +0x30, anchor 1; setup FUN_00299DE0, draw FUN_0029A6E0): three
 /// `hud_turbo_nitrobars` sprites from the `slipstreamturbo` shared tune's `ZoneBarTexData` (W, H, background /
 /// turbo / canister texel origins, BarOffsetFromBottom O (+0x20), BarActualHeightInPixels B (+0x24)) at Pos and the
@@ -710,6 +786,34 @@ struct LocalMap {
     cp_colors: [[f32; 4]; 5],
     cp_bkg: [[f32; 4]; 2],
     cp_uv: [f32; 4],
+    /// Capture the flag's flag icons (FUN_00282828): FlagZoom (map.hudmaplocalshared +0x30, vt+0x90), and from
+    /// map.hudmapsharedalltypes FlagBlinkSpeedModifier (+0x18), FlagColor (+0xA0) and FlagTexDef (+0x3F4..+0x3F7).
+    flag_zoom: f32,
+    flag_blink: f32,
+    flag_color: [f32; 4],
+    flag_uv: [f32; 4],
+}
+
+/// Capture the flag / trial / bomb tag on the local map (FUN_00282A10, race types 10 / 11 / 15): the bases (race
+/// +0x134C; with two, +0x1358 / +0x1364) and the flags on the ground (+0x1304.., while +0x12D0.. is set), as (x, z).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CtfMap {
+    pub bases: Vec<(f32, f32)>,
+    pub flags: Vec<(f32, f32)>,
+}
+
+/// FUN_00282A10's base colour: LastCheckpointColor (+0x3A0) with its alpha × (|sin(t · FlagBlinkSpeedModifier)| ·
+/// 0.4 + 0.6), t the game clock (DAT_0070E524).
+pub fn ctf_base_color(last: [f32; 4], blink: f32, t: f32) -> [f32; 4] {
+    let k = (t * blink).sin().abs() * 0.4 + 0.6;
+    [last[0], last[1], last[2], last[3] * k]
+}
+
+/// FUN_00282828's flag colour: FlagColor (+0xA0; TeamRed / TeamBlue for flags 1 / 2) toward ActiveCheckointColor
+/// (+0x380) by s = |sin(t · FlagBlinkSpeedModifier)|, all four channels.
+pub fn ctf_flag_color(flag: [f32; 4], active: [f32; 4], blink: f32, t: f32) -> [f32; 4] {
+    let s = (t * blink).sin().abs();
+    std::array::from_fn(|i| active[i] * s + flag[i] * (1.0 - s))
 }
 
 /// `%i:%02i:%02i` as the timer and clock format seconds (FUN_0028E380 / FUN_002745E8): minutes, seconds,
@@ -1833,6 +1937,8 @@ impl LocalMap {
         let tex = |k: &str| all.f32(&format!("CheckpointTexDef.{k}"), 0.0);
         // FUN_002835E8: u from Left to Left + Width, v from Bottom to Bottom + Height, in 1/256 units.
         let cp_uv = [tex("Left") / 256.0, tex("Bottom") / 256.0, (tex("Left") + tex("Width")) / 256.0, (tex("Bottom") + tex("Height")) / 256.0];
+        let ftex = |k: &str| all.f32(&format!("FlagTexDef.{k}"), 0.0);
+        let flag_uv = [ftex("Left") / 256.0, ftex("Bottom") / 256.0, (ftex("Left") + ftex("Width")) / 256.0, (ftex("Bottom") + ftex("Height")) / 256.0];
         let bg = v(&shared, "BackgoundColor", 3, 0.0);
         let bc = v(&shared, "RegularBorderColor", 4, 1.0);
         Ok(LocalMap {
@@ -1869,6 +1975,10 @@ impl LocalMap {
             cp_colors: [c4("ActiveCheckointColor"), c4("InactiveCheckointColor"), c4("LastCheckpointColor"), c4("LastLapCheckpointColor"), c4("SecondNextCheckointColor")],
             cp_bkg: [c4("RegularHeightBkgColor"), c4("DifferentHeightBkgColor")],
             cp_uv,
+            flag_zoom: shared.f32("FlagZoom", 1.0),
+            flag_blink: all.f32("FlagBlinkSpeedModifier", 0.0),
+            flag_color: c4("FlagColor"),
+            flag_uv,
         })
     }
 
@@ -2020,6 +2130,30 @@ impl LocalMap {
                 }
             }
         }
+        // The flags (FUN_00282A10, after the checkpoints and the location passes 3): each base as a checkpoint icon
+        // (FUN_00283048: CircleZoom, the background RegularHeightBkgColor, the icon LastCheckpointColor with its
+        // alpha pulsing, CheckpointTexDef), then each flag on the ground (FUN_00282828 → FUN_002835E8 without a
+        // background: FlagZoom, FlagTexDef, the FlagColor-to-Active blend); both moved onto the map's edge
+        // (vt+0x9C). The flag's matrix takes the view's heading (fx, fz) as its z row, so its square stays upright
+        // on screen.
+        if let Some(c) = &car.ctf_map {
+            let base = self.circle_zoom * 1.5;
+            let fg = ctf_base_color(self.cp_colors[CheckpointColor::Last as usize], self.flag_blink, car.clock);
+            for &(x, z) in &c.bases {
+                let (dx, dy) = on_map(x, z);
+                for (half, color) in [(base * self.cp_bkg_mult, self.cp_bkg[0]), (base, fg)] {
+                    let p = |ox: f32, oz: f32| to_screen(dx + (fz * ox - fx * oz) * half, dy + (fx * ox + fz * oz) * half);
+                    out.push(Sprite { texture: self.damage, dst: [0.0; 4], uv: self.cp_uv, color, corners: Some([p(-1.0, 1.0), p(1.0, 1.0), p(-1.0, -1.0), p(1.0, -1.0)]), mask: None });
+                }
+            }
+            let color = ctf_flag_color(self.flag_color, self.cp_colors[CheckpointColor::Active as usize], self.flag_blink, car.clock);
+            let half = self.flag_zoom * 1.5;
+            for &(x, z) in &c.flags {
+                let (dx, dy) = on_map(x, z);
+                let p = |a: f32, b: f32| to_screen(dx + a * half, dy + b * half);
+                out.push(Sprite { texture: self.damage, dst: [0.0; 4], uv: self.flag_uv, color, corners: Some([p(-1.0, 1.0), p(1.0, 1.0), p(-1.0, -1.0), p(1.0, -1.0)]), mask: None });
+            }
+        }
         // 6. The player's icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle in the car's
         //    frame, (0, 0, −1.1), (∓0.7, 0, 1.1), scaled so it is `scale` frame pixels per unit whatever the zoom:
         //    first the outline (RacerOutlineColor, PlayerTriangleZoom × RacerIconBkgZoomMultiplier), then the icon
@@ -2124,6 +2258,10 @@ pub struct HudInput {
     pub opponent_teams: Vec<Option<bool>>,
     /// The race's checkpoints and the player's progress, while racing.
     pub checkpoints: Option<MapCheckpoints>,
+    /// Capture the flag / trial / bomb tag: the bases and the flags on the ground for the local map.
+    pub ctf_map: Option<CtfMap>,
+    /// The player's holder +0x31: carrying the flag (capture the flag / trial / bomb tag) or it (tag).
+    pub carrying: bool,
     /// The local map border's colour in a tag race (`tag::Tag::border_tint`; RegularBorderColor's alpha kept).
     pub map_border: Option<[f32; 3]>,
     /// The race timer / clock values, while racing.
@@ -2167,6 +2305,7 @@ pub struct Hud {
     nitro_bar: Option<NitroBar>,
     turbo_bar: Option<TurboBar>,
     zone_bar: Option<ZoneBar>,
+    flag: Option<FlagHud>,
     /// Spread the frame over the whole window instead of keeping its 4:3 proportions (`hud_aspect` "stretch").
     pub stretch: bool,
     /// The player and viewport this HUD belongs to.
@@ -2204,7 +2343,8 @@ impl Hud {
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
         let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, stretch: false, slot }
+        let flag = FlagHud::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("flag element: {e:#}")).ok();
+        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -2277,6 +2417,10 @@ impl Hud {
             // FUN_00294448: dial by High ≤ 175 / ≤ 200 / else, k = 1/175, 1/200, 1/250; f = min(speed·2.237·k, 1).
             let (i, k) = if car.trans_high <= 175.0 { (0, 1.0 / 175.0) } else if car.trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
             g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), out);
+        }
+        // +0x60 (the powerup element, not here), then the flag element +0x64.
+        if let Some(f) = &self.flag {
+            f.draw(sx, sy, car.carrying, car.race_times.as_ref().map_or(0.0, |r| r.step), car.hud_color, out);
         }
         if let Some(m) = &self.local_map {
             m.draw(sx, sy, car, out);
@@ -2390,6 +2534,24 @@ pub fn arrow_rig(tune: &ArrowTune) -> ([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3]) {
     let [r, g, b, _] = tune.diffuse;
     let ambient = tune.ambient.map(|a| ((a * 255.0) as i32 & 0xFF) as f32 * 0.003_921_569);
     ([light0, light1.to_array(), [0.0, -1.0, 0.0]], [[s; 3], [r * s, g * s, b * s], [0.0; 3]], ambient)
+}
+
+#[cfg(test)]
+mod flag_tests {
+    use super::*;
+
+    #[test]
+    fn flag_fade_and_map_colours() {
+        assert_eq!(flag_fade(0.0, true, 0.5), 0.5);
+        assert_eq!(flag_fade(0.8, true, 0.5), 1.0);
+        assert_eq!(flag_fade(0.3, false, 0.5), 0.0);
+        assert_eq!(flag_fade(0.0, false, 0.5), 0.0);
+        // t = 0: the base at 0.6 of its alpha, the flag in FlagColor.
+        assert_eq!(ctf_base_color([1.0, 0.5, 0.0, 1.0], 9.0, 0.0), [1.0, 0.5, 0.0, 0.6]);
+        assert_eq!(ctf_flag_color([0.0; 4], [1.0; 4], 9.0, 0.0), [0.0; 4]);
+        let t = std::f32::consts::FRAC_PI_2 / 9.0;
+        assert!((ctf_flag_color([0.0; 4], [1.0; 4], 9.0, t)[0] - 1.0).abs() < 1e-5);
+    }
 }
 
 #[cfg(test)]

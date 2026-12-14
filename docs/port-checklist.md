@@ -1019,8 +1019,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         the next frame's pass 4; the bar is a normal-blend layer (`DynKind::Blend`) for FUN_0052ECB8(0, 0x80) with z
         test 2 (GEQUAL) and no z write on the 8 × 8 white DAT_006F4864. Live check pending (PCSX2): a column
         and the bar over an AI carrier in bomb tag.
-      - Not drawn yet: the local map's flags and bases (FUN_00282A10 / FUN_00282828), the HUD flag element (manager
-        +0x64, FUN_002794A0).
+      - The local map's bases and flags (FUN_00282A10 / FUN_00282828) and the HUD flag element (manager +0x64,
+        FUN_002794A0 / FUN_00279738) are drawn since 2026-12-14 (`hud::CtfMap`, `hud::FlagHud`; hud.md "Flag
+        element"); their team colours (TeamRed / TeamBlue, `RedColor` / `BlueColor`) wait on team sessions with the
+        flag modes below.
       - Bomb tag (15, 3 shipped races): the set-up's damage +0x44 = 1 (FUN_002C31D8, untraced) is not applied; its
         rules run as capture the flag's without the steal, with message 5. (The respawn point FUN_003E2B60 and bomb
         tag's carrier damage mode 1 are ported, 2026-12-14: `Ctf::track` / `Ctf::bomb_mode`; FUN_0025F918 counts the

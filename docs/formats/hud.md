@@ -54,7 +54,7 @@ Every element by its constructor (the manager constructor FUN_002710B0, traced 2
 clock (FUN_002742F8), +0x50 splash manager (FUN_002955D0), +0x54 rank (FUN_002919F0), +0x58 lap counter
 (FUN_0027B3E8), +0x5C drop counter (FUN_002780D8), +0x60 the powerup element (FUN_0028BB48, vtable 0x626290, shared
 tune `powerup` FUN_0028C0A8; G-10), +0x64 the flag element (FUN_002794A0, vtable 0x625B60, shared tune `flag`
-FUN_00279A68; the flag types 10 / 11 / 15), +0x68 chat (FUN_00272F68, network), +0x6C FUN_0028D270 (one byte, not
+FUN_00279A68; see "Flag element"), +0x68 chat (FUN_00272F68, network), +0x6C FUN_0028D270 (one byte, not
 drawn), +0x70 the network notifications (FUN_0028B678, vtable 0x626238: draw FUN_0028B980 only in pause state 2 with
 FUN_00346180, four icons `network_friendInvitation`, `network_gameinvitation`, `network_message`,
 `network_clubinvitation` faded in / out over 20 frames by the flags DAT_0061497C..F that the network code
@@ -71,6 +71,27 @@ Per-frame draw (0x272478..0x27266C, each element's vt+0x30): after FUN_0052F678 
 on +0x0C / +0x10), the damage meter +0x3C, then +0x24, then +0x40, +0x44, +0x48, +0x4C, +0x54, +0x58, +0x5C,
 tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28, +0x60, +0x64, local map +0x18, then +0x50 (FUN_00296390),
 +0x38 (if set), +0x1C, and +0x68 / +0x70 (+0x68 only when FUN_004B7218).
+
+## Flag element (hudFlag, manager +0x64, vtable 0x625B60; traced and ported 2026-12-14)
+
+- Constructor FUN_002794A0 (0x70 bytes on the element base FUN_00278F48): the shared tune object DAT_00625B54
+  (0x50 bytes, FUN_00279A68, `flag.hudflagshared`, fields FUN_00279B28: `RedColor` +0x30, `BlueColor` +0x40,
+  `FlagTexData` +0x10 and `DetonatorTexData` +0x20 (Segment_Width / Height / X / Y; defaults 64, 64, 0, 0)) built
+  by the first and counted (DAT_00625B58); +0x58 = 1 (`ScreenScale`, FUN_00279A18 with the base's PosX / PosY,
+  FUN_00279410), +0x54 / +0x5C = 0.
+- Setup FUN_002795C8 (from the manager setup at 0x271BE8, anchor 4 `leftStatsGrp`, tune
+  `flag_<n>_player_game-player_<slot>`): the base setup FUN_00278FE8, the holder +0x54 = the player's vehicle +0x44,
+  the texture +0x50 = `hud_turbo_nitrobars`; when found, the segment +0x60 = `DetonatorTexData`, or `FlagTexData`
+  with a race (DAT_00618AE0 +4), and +0x29 = 1. Position +0x10 / +0x14 = anchor + PosX / PosY (FUN_00279378).
+- vt+0x34 FUN_002795C0 clears the fade +0x5C; vt+0x3C FUN_00279670 the element colour +0x40 (bytes / 255: the HUD
+  colour); vt+0x40 FUN_002790D0 the shown flag +0x28 (the HUD on / off pass at 0x272AE4).
+- Draw FUN_00279738 (vt+0x30, after the powerup element +0x60 and before the local map): only while shown; the
+  fade +0x5C moves by the race state's step (DAT_00619DB8 +0x10) up to 1 while the holder's +0x31 is set (capture
+  the flag's carrier, tag's it car), else down to 0 (from above 0 only). With the fade above 0: the colour is the
+  element colour, or with a team session (DAT_00619B10 +0x24) `RedColor` when the player is race +0x132C's carrier
+  and `BlueColor` when +0x1330's, its alpha × the fade; z test 1, no z write, alpha test on, FUN_0052ECB8(0, 0x80);
+  FUN_0052AFB0(x, y, x + (int)(ScreenScale · W), y + (int)(ScreenScale · H), u X, v Y + H, u X + W, v Y, colour
+  packed with RGB halved). Ported as `hud::FlagHud` (no team colours).
 
 ## Speedometer (hudSpeedometer, vtable 0x626690)
 
@@ -276,11 +297,20 @@ stretched to the display.
     +0x24 — the racers' icon (outline, then the colour, moved onto the map's edge), in player order; a player whose
     powerup is Stealth (FUN_002DB4A0 = 4) is skipped. Ported (`hud_sprites` appends them to the racers; the team
     colours for paint, race.md "Paint").
-  - Flags FUN_00282A10: race types 10, 11 and 15 only (capture the flag, trial, bomb tag; race class 0x62FFE8):
-    the flag icons at race +0x134C (one team, race +0x1398 < 2) or +0x1358 / +0x1364 (two teams, colours +0x70 /
-    +0x80), colour LastLap-row +0x3A0 with alpha × (|sin(DAT_0070E524 · +0x18)| · 0.4 + 0.6), background +0x3D0,
-    through FUN_00283048 like the checkpoints; then the bases (race +0x12D0..+0x12D2, FUN_00282828). The class's
-    rules are ported (race.md "Capture the flag, trial and bomb tag"); these icons are not (GU-146).
+  - Flags FUN_00282A10(map, the view's heading (fx, fz) from vt+0x78, the car matrix): race types 10, 11 and 15
+    only (capture the flag, trial, bomb tag; race class 0x62FFE8). First the **bases** (2026-12-14: these are the
+    bases, not the flags as noted before): race +0x134C (one base, race +0x1398 < 2) or +0x1358 / +0x1364 (two, in
+    TeamRedIconColor +0x70 / TeamBlueIconColor +0x80 at full alpha), one base in LastCheckpointColor (+0x3A0) with
+    its alpha × (|sin(DAT_0070E524 · FlagBlinkSpeedModifier +0x18)| · 0.4 + 0.6), through FUN_00283048 like a
+    checkpoint (CircleZoom, background RegularHeightBkgColor +0x3D0, CheckpointTexDef). Then the **flags** on the
+    ground (+0x12D0 for one flag at +0x1304; with two, +0x12D1 / +0x12D2 at +0x1310 / +0x131C) through
+    FUN_00282828(map, matrix, heading, car, type = 10, k): the colour FlagColor (+0xA0; TeamRed / TeamBlue for k = 1
+    / 2) toward ActiveCheckointColor (+0x380) by s = |sin(DAT_0070E524 · +0x18)| (all four channels), the matrix's
+    z row = (fx, 0, fz), moved onto the map's edge (vt+0x9C), then FUN_002835E8(FlagZoom (vt+0x90 = shared +0x30),
+    …, FlagTexDef +0x3F4..+0x3F7) without a background. FUN_002835E8 builds the icon's rows from the matrix's z row
+    (x = (z.z, 0, −z.x), y = up, z = (z.x, 0, z.z)), so with the heading as z row the flag's square stays upright on
+    the screen. The sub-objects +0x3F0..+0x400 are BombTexDef, FlagTexDef, CheckpointTexDef, RacerTexDef and
+    TournamentTexDef in file order. Ported 2026-12-14 (`hud::CtfMap`, flag mode 0).
 - No GPS route: the local map's passes do not run the road-graph route planner (roadgraph.md "Route planning", whose
   callers are the AI). The only road-graph use in the HUD code (0x270000..0x29FFFF) is FUN_0027EAC0 (from 0x27EF04):
   markers for a list at DAT_006C2D20 (u8 count, then per entry a u8 position along an edge ×1/255 and a u16 edge,

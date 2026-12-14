@@ -10796,6 +10796,9 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     let tag_list = vehicle_list(&game.opponents);
     let tag_index = if player == 0 { Some(0) } else { tag_list.iter().position(|v| v.is_some_and(|k| game.opponents[k].local == Some(player))) };
     let tag_view = game.tag.as_ref().map(|_| tag_racers(&tag_list, w, game.car.as_ref().unwrap_or(c), &game.opponents, &game.holders));
+    // The flag element's holder +0x31 (vehicle 0, the player): capture the flag's carrier or tag's it car.
+    input.carrying = game.ctf.as_ref().is_some_and(|c| c.carrier == Some(0)) || game.tag.as_ref().is_some_and(|t| t.it == Some(0));
+    input.ctf_map = game.ctf.as_ref().map(|c| hud::CtfMap { bases: vec![(c.base.x, c.base.z)], flags: if c.on_ground { vec![(c.flag.x, c.flag.z)] } else { Vec::new() } });
     input.map_border = game.tag.as_ref().zip(tag_view.as_ref()).zip(tag_index).and_then(|((t, v), i)| t.border_tint(i, v));
     input.race_times = own_progress.zip(game.race.as_ref().map(|(_, c)| c)).map(|(p, clock)| hud::RaceTimes {
         race_type: p.race_type,
