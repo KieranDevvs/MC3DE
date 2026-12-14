@@ -361,6 +361,8 @@ struct Args {
     grip: Option<[i8; 3]>,
     /// `--tuner` (with --pause and --shot): the in-race tuner MenuIGTune (screen 0x3A) over the pause.
     tuner: bool,
+    /// `--vehicle-select` (with --pause and --shot): MenuVehicle (screen 0x0B, the pause's Change Vehicle) over it.
+    vehicle_select: bool,
     /// `--pc-options` (with --main-menu --options and --shot): the PC options screen (a port addition).
     pc_options: bool,
     /// `--key-config` (with --main-menu --options and --shot): the keyboard screen (a port addition).
@@ -427,6 +429,9 @@ struct Args {
     /// `opponents`', and each slot (vehicle, config name, upgrade blend) replaces the kept competitor's car
     /// (FUN_003D7760).
     race_setup: Option<ArcadeRaceSetup>,
+    /// The arcade's FUN_004CD108 call for `race_setup` (city, race, count, MenuCustom's opponent car: DAT_00619DB1
+    /// clear when one was chosen), which MenuVehicle's restart (FUN_00363878) runs again for the new car.
+    opponent_call: Option<OpponentCall>,
     /// A career race's difficulty inputs (DAT_00619B00 = 2): the current race record's `CareerOrder` (+0x25), its
     /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
     career_difficulty: Option<(i32, usize, f32, f32, f32)>,
@@ -450,6 +455,42 @@ struct Args {
 struct ArcadeRaceSetup {
     mask: u32,
     slots: Vec<Option<(String, String, f32)>>,
+}
+
+/// FUN_004CD108's inputs: the city, the race record (−1 for a user race), the opponent count, MenuCustom's opponent
+/// car (−1 none: no presets), a user race (set-up +0x48), the local players and the weather.
+#[derive(Clone, Copy, Debug)]
+struct OpponentCall {
+    city: i32,
+    race: i32,
+    count: i32,
+    opponent_car: i32,
+    user: bool,
+    players: i32,
+    weather: u32,
+}
+
+/// The race set-up block FUN_004CD108 builds through the career mediator (`Mediator::arcade_setup`): the opponents
+/// picked at the player car's (`vp`) career order (FUN_004C3330 on its `vehicle.lst` AiCORange, stock upgrade), all
+/// of the opponent car when one is chosen. The knowledge base is the loaded profile's; its `Seed` (and the
+/// selector's) start from the clock, as the career reset seeds it. A user race has no race record: its index is
+/// taken as −1 (GU-159) and the mediator's cops +0x78 is 1.
+fn arcade_race_setup(game: &Game, tune: &std::path::Path, vp: &str, c: OpponentCall) -> Option<ArcadeRaceSetup> {
+    let (t, u, p) = game.career.as_ref()?;
+    let progress = tune.join("progress");
+    let load = |n: &str| Tune::load(progress.join(n)).ok();
+    let mut m = mediator::Mediator::new(load("tune.racesetup").as_ref(), load("vehilcesetup.progress").as_ref());
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
+    let mut kb = kb::Kb::new(t, 0, 34, seed);
+    kb.p = p.clone();
+    let mut sel_seed = kb.seed;
+    let ranges = mc3_assets::overlay::read_to_string(tune.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
+    let car_order = ranges.get(&vp.to_ascii_lowercase()).map_or(p.career_order as i32, |&(s, e)| difficulty::arcade_key(s, e, -1));
+    let mut e = mediator::Env { t, u, kb: &mut kb, sel_seed: &mut sel_seed, players: c.players, skill: 1.0 };
+    let (_, s) = m.arcade_setup(&mut e, c.city, c.race, c.count, c.opponent_car, car_order, c.user, c.weather);
+    let slots: Vec<_> = s.slots.iter().map(|s| s.as_ref().and_then(|s| Some((t.vehicles.get(s.car as usize)?.clone(), s.config.clone(), (s.upgrade.max(0) as f32) / 100.0)))).collect();
+    log::info!("arcade opponents: {:?} (mask {:#x}, order {car_order})", slots, s.mask);
+    Some(ArcadeRaceSetup { mask: s.mask, slots })
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -534,6 +575,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         user_race: None,
         grip: None,
         tuner: false,
+        vehicle_select: false,
         pc_options: false,
         key_config: false,
         last_man_out: false,
@@ -557,6 +599,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         hookman_speech: None,
         opponents: None,
         race_setup: None,
+        opponent_call: None,
         career_difficulty: None,
         hookman_difficulty: None,
         career_logos: None,
@@ -641,6 +684,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--confirm" => out.confirm = true,
             "--options" => out.options = true,
             "--tuner" => out.tuner = true,
+            "--vehicle-select" => out.vehicle_select = true,
             "--pc-options" => out.pc_options = true,
             "--key-config" => out.key_config = true,
             "--audio-options" => out.audio_options = true,
@@ -11452,6 +11496,12 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             paused.push_race_screen(std::path::Path::new(tune), args.settings.lang(), "menuigtune.ui", frontend::ig_tune_items(), game.strings.get("TuningOptions").to_string());
             paused.tuner = Some(frontend::IgTune::from_cfg(game.grip));
         }
+        // --vehicle-select: MenuVehicle (screen 0x0B) over the list.
+        if args.vehicle_select && let Some(tune) = game.tune_dir.as_deref() {
+            let mut sel = CarSelect::new(&game, &args);
+            let items = vehicle_select_items(&game, &mut sel, false);
+            paused.push_race_screen(std::path::Path::new(tune), args.settings.lang(), "menuvehicle.ui", items, game.strings.get("VehicleSelectScreen").to_string());
+        }
         // --confirm: Go to Menus' message box (FUN_0033B580, choice 0x16) over the list.
         if args.confirm {
             if let (Some(i), Some(tune)) = (paused.menu.items.iter().position(|it| it.action == pause::Action::Menus), game.tune_dir.as_deref()) {
@@ -12336,8 +12386,34 @@ struct Arcade {
     battle: frontend::BattleOptions,
     /// MenuCustomRaceType's byte +0x124: flag transfer off (capture the flag as type 15), kept across visits.
     flag_transfer_off: bool,
-    /// The players' cars (DAT_006F2CF0 / F2) and what the car select steps over: the garage slots' cars and profile
-    /// names (empty: the engine loads no save, S-01), the vehicle names, the showroom order and the unlocks.
+    /// The players' cars and what the car select steps over.
+    sel: CarSelect,
+    /// Per vehicle, FUN_004D4678's `IsUnlocked(VAI, car, 1)`: MenuCustom's opponent car takes only these. Without a
+    /// profile the port has no unlock rows, so every car passes (the default).
+    car_ai_allowed: Vec<bool>,
+}
+
+/// FUN_00363A40 (vt+0xE4, after each change too): a player's garage choice past the garage's cars (DAT_006E08FC)
+/// first becomes showroom index 1 (DAT_006F2CF0 1, F2 1) while this build copies and labels showroom record 0;
+/// then `frontend::vehicle_items` with one local player (M-01).
+fn vehicle_select_items(game: &Game, sel: &mut CarSelect, editor: bool) -> Vec<pause::Item> {
+    let mut labels = sel.labels();
+    for i in 0..sel.cars.len() {
+        if let frontend::CarChoice::Garage(g) = sel.cars[i]
+            && g >= sel.garage.len()
+        {
+            sel.cars[i] = frontend::CarChoice::Showroom(1);
+            labels[i] = frontend::car_label(i, frontend::CarChoice::Showroom(0), &sel.garage_names, &sel.vehicles);
+        }
+    }
+    let race_type = game.race.as_ref().map_or(0, |(_, c)| c.race_type);
+    frontend::vehicle_items(&labels, game.career_session, sel.garage.len(), editor, race_type as i32, true, game.editor_session)
+}
+
+/// The players' cars (DAT_006F2CF0 / F2) and what the car select FUN_00348018 steps over (MenuArcade's car items,
+/// MenuVehicle's): the garage slots' cars and profile names (empty without a save, S-01), the vehicle names, the
+/// showroom order and the unlocks.
+struct CarSelect {
     cars: Vec<frontend::CarChoice>,
     garage: Vec<String>,
     garage_names: Vec<String>,
@@ -12346,9 +12422,92 @@ struct Arcade {
     vehicles: Vec<String>,
     order: Vec<usize>,
     car_unlocked: Vec<bool>,
-    /// Per vehicle, FUN_004D4678's `IsUnlocked(VAI, car, 1)`: MenuCustom's opponent car takes only these. Without a
-    /// profile the port has no unlock rows, so every car passes (the default).
-    car_ai_allowed: Vec<bool>,
+}
+
+impl CarSelect {
+    /// The lists from the loaded career tables and profile save. Player 1 starts on the garage's current slot
+    /// (DAT_006F2CF0 0, F2 the slot); without garage slots the command line's car stands for the player's as its
+    /// showroom car, else the first unlocked one.
+    fn new(game: &Game, args: &Args) -> CarSelect {
+        let (vehicles, order, car_unlocked) = match &game.career {
+            Some((t, u, p)) => (
+                t.vehicles.clone(),
+                career::showroom_order(&t.vehicle_recs.iter().map(|r| r.ui_order).collect::<Vec<_>>()),
+                (0..t.vehicles.len()).map(|v| career::vehicle_unlocked(u, p, v as i32)).collect(),
+            ),
+            None => (Vec::new(), Vec::new(), Vec::new()),
+        };
+        let g = game.save.as_ref().map(|s| s.garage()).unwrap_or_default();
+        let current = args.car.as_deref().map(sound::vp_name).and_then(|vp| vehicles.iter().position(|v| v.eq_ignore_ascii_case(&vp)));
+        let first = order.iter().copied().find(|&v| car_unlocked.get(v).copied().unwrap_or(false));
+        let cars = if g.slots.is_empty() {
+            current.or(first).map(frontend::CarChoice::Showroom).into_iter().collect()
+        } else {
+            vec![frontend::CarChoice::Garage(g.current as usize)]
+        };
+        CarSelect {
+            cars,
+            garage: g.slots.iter().map(|s| s.car.clone()).collect(),
+            garage_names: g.slots.iter().map(|s| s.name.clone()).collect(),
+            garage_configs: g.slots.iter().map(|s| s.config.clone()).collect(),
+            vehicles,
+            order,
+            car_unlocked,
+        }
+    }
+
+    /// Each player's car item label (`frontend::car_label`).
+    fn labels(&self) -> Vec<String> {
+        self.cars.iter().enumerate().map(|(i, &c)| frontend::car_label(i, c, &self.garage_names, &self.vehicles)).collect()
+    }
+
+    /// FUN_00348018(front end, 0, dir, −1, 1, player): player `i`'s car stepped (`frontend::CarLists::step`).
+    fn step(&mut self, i: usize, dir: i32) {
+        let unlocked = |v: usize| self.car_unlocked.get(v).copied().unwrap_or(false);
+        let lists = frontend::CarLists { garage: &self.garage, order: &self.order, unlocked: &unlocked };
+        if let Some(c) = self.cars.get(i).and_then(|&c| lists.step(c, dir)) {
+            self.cars[i] = c;
+        }
+    }
+
+    /// Player 1's vehicle name (`vp_*`).
+    fn vp(&self) -> Option<&String> {
+        match *self.cars.first()? {
+            frontend::CarChoice::Showroom(v) => self.vehicles.get(v),
+            frontend::CarChoice::Garage(i) => self.garage.get(i),
+        }
+    }
+
+    /// Player 1's car model for the race (the chosen record copied into the set-up): the showroom car's or garage
+    /// slot's `<vp>.glb` beside the scene (its configuration: `car_config`).
+    fn car_path(&self, scene: &str) -> Option<String> {
+        let vp = self.vp()?;
+        let dir = std::path::Path::new(scene).parent()?;
+        Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
+    }
+
+    /// Player 1's configuration record: a garage slot's own `.carcfg`, else (a showroom car, or a slot without one)
+    /// the car's stock one (None).
+    fn car_config(&self) -> Option<String> {
+        match *self.cars.first()? {
+            frontend::CarChoice::Showroom(_) => None,
+            frontend::CarChoice::Garage(i) => self.garage_configs.get(i)?.clone(),
+        }
+    }
+
+    /// The chosen car into the race arguments (FUN_004AE0A8 into the set-up's +0x120): the model, its configuration
+    /// and whether it is a garage copy.
+    fn apply(&self, args: &mut Args, scene: &str) {
+        if let Some(car) = self.car_path(scene) {
+            log::info!("player car {car}");
+            args.carcfg = self.car_config();
+            args.car_copy = matches!(self.cars.first(), Some(frontend::CarChoice::Garage(_)));
+            if args.collision.is_none() {
+                args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).is_file());
+            }
+            args.car = Some(car);
+        }
+    }
 }
 
 /// The on-screen keyboard as the save game select opens it (FUN_0037E4D8: heading `KB_EnterSaveName`, the name at
@@ -13203,28 +13362,11 @@ impl Arcade {
         // MenuArcade's constructor: the help box `MenuArcade_Help` at 125, 300, 360 wide.
         let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, false, args.settings.lang(), "menuarcade.ui")).unwrap_or_default();
         screen.help = Some((frontend::HelpBox::from_ui(&ui, "MenuArcade", (125.0, 300.0, 360.0)), None));
-        let (vehicles, order, car_unlocked, car_ai_allowed) = match &game.career {
-            Some((t, u, p)) => (
-                t.vehicles.clone(),
-                career::showroom_order(&t.vehicle_recs.iter().map(|r| r.ui_order).collect::<Vec<_>>()),
-                (0..t.vehicles.len()).map(|v| career::vehicle_unlocked(u, p, v as i32)).collect(),
-                (0..t.vehicles.len()).map(|v| u.is_unlocked(p, career::Kind::Builtin(career::reward::VAI), v as i32, true)).collect(),
-            ),
-            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        let car_ai_allowed = match &game.career {
+            Some((t, u, p)) => (0..t.vehicles.len()).map(|v| u.is_unlocked(p, career::Kind::Builtin(career::reward::VAI), v as i32, true)).collect(),
+            None => Vec::new(),
         };
-        // The profile's garage (S-01): player 1 starts on its current slot (DAT_006F2CF0 0, F2 the slot). Without
-        // one the command line's car stands for the player's as its showroom car, else the first unlocked one.
-        let g = game.save.as_ref().map(|s| s.garage()).unwrap_or_default();
-        let current = args.car.as_deref().map(sound::vp_name).and_then(|vp| vehicles.iter().position(|v| v.eq_ignore_ascii_case(&vp)));
-        let first = order.iter().copied().find(|&v| car_unlocked.get(v).copied().unwrap_or(false));
-        let cars = if g.slots.is_empty() {
-            current.or(first).map(frontend::CarChoice::Showroom).into_iter().collect()
-        } else {
-            vec![frontend::CarChoice::Garage(g.current as usize)]
-        };
-        let garage: Vec<String> = g.slots.iter().map(|s| s.car.clone()).collect();
-        let garage_names: Vec<String> = g.slots.iter().map(|s| s.name.clone()).collect();
-        let garage_configs: Vec<Option<String>> = g.slots.iter().map(|s| s.config.clone()).collect();
+        // The profile's garage (S-01): player 1 starts on its current slot (FUN_0033EA98 resets the players' slots).
         let mut a = Arcade {
             screen,
             setup,
@@ -13233,13 +13375,7 @@ impl Arcade {
             race_type: None,
             battle: frontend::BattleOptions::defaults(0),
             flag_transfer_off: false,
-            cars,
-            garage,
-            garage_names,
-            garage_configs,
-            vehicles,
-            order,
-            car_unlocked,
+            sel: CarSelect::new(game, args),
             car_ai_allowed,
         };
         a.rebuild();
@@ -13256,11 +13392,8 @@ impl Arcade {
         let items = match (&self.custom, &mut self.race_type) {
             (Some(_), Some(_)) if frontend::takes_battle_items(s.race_type) => self.battle.items(s.race_type),
             (Some(o), Some(t)) => t.items(s.race_type, laps, o.opponents),
-            (Some(o), None) => o.items(s.race_type, s.city, usize::try_from(o.opponent_car).ok().and_then(|v| self.vehicles.get(v)).map(|n| n.as_str())),
-            _ => {
-                let cars: Vec<String> = self.cars.iter().enumerate().map(|(i, &c)| frontend::car_label(i, c, &self.garage_names, &self.vehicles)).collect();
-                s.items(career::CITIES[s.city], &name, laps, &cars)
-            }
+            (Some(o), None) => o.items(s.race_type, s.city, usize::try_from(o.opponent_car).ok().and_then(|v| self.sel.vehicles.get(v)).map(|n| n.as_str())),
+            _ => s.items(career::CITIES[s.city], &name, laps, &self.sel.labels()),
         };
         let mut items = items;
         // FUN_0033ECC0's city item is a value item only when more than one city (with races) is unlocked
@@ -13286,13 +13419,7 @@ impl Arcade {
             pause::Action::ArcadeRace => self.setup.step_race(&self.world, dir),
             // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
             pause::Action::ArcadePlayers => self.setup.players = 1,
-            pause::Action::ArcadeCar(i) => {
-                let unlocked = |v: usize| self.car_unlocked.get(v).copied().unwrap_or(false);
-                let lists = frontend::CarLists { garage: &self.garage, order: &self.order, unlocked: &unlocked };
-                if let Some(c) = self.cars.get(i).and_then(|&c| lists.step(c, dir)) {
-                    self.cars[i] = c;
-                }
-            }
+            pause::Action::ArcadeCar(i) => self.sel.step(i, dir),
             a => {
                 if let (Some(_), true) = (&self.race_type, frontend::takes_battle_items(self.setup.race_type)) {
                     let opponents = self.custom.map_or(0, |o| o.opponents);
@@ -13306,7 +13433,7 @@ impl Arcade {
                 } else if let Some(o) = &mut self.custom {
                     if a == pause::Action::CustomOpponentCar {
                         let allowed = |v: usize| self.car_ai_allowed.get(v).copied().unwrap_or(true);
-                        o.opponent_car = frontend::step_opponent_car(o.opponent_car, dir, &self.order, &allowed);
+                        o.opponent_car = frontend::step_opponent_car(o.opponent_car, dir, &self.sel.order, &allowed);
                     } else {
                         o.change(a, dir);
                     }
@@ -13367,26 +13494,6 @@ impl Arcade {
         self.rebuild();
     }
 
-    /// Player 1's car model for the race (FUN_0033E298 copies the chosen record into the set-up): the showroom car's
-    /// or garage slot's `<vp>.glb` beside the scene (its configuration: `car_config`).
-    fn car_path(&self, scene: &str) -> Option<String> {
-        let vp = match *self.cars.first()? {
-            frontend::CarChoice::Showroom(v) => self.vehicles.get(v)?,
-            frontend::CarChoice::Garage(i) => self.garage.get(i)?,
-        };
-        let dir = std::path::Path::new(scene).parent()?;
-        Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
-    }
-
-    /// Player 1's configuration record (FUN_0033E298 copies the chosen record): a garage slot's own `.carcfg`, else
-    /// (a showroom car, or a slot without one) the car's stock one (None).
-    fn car_config(&self) -> Option<String> {
-        match *self.cars.first()? {
-            frontend::CarChoice::Showroom(_) => None,
-            frontend::CarChoice::Garage(i) => self.garage_configs.get(i)?.clone(),
-        }
-    }
-
     /// The set-up's user race (+0x48, record city · 15 + slot +0x47).
     fn user_race(&self) -> Option<&userraces::UserRace> {
         self.world.users.0.get(self.setup.city * 15 + self.setup.user?)
@@ -13411,31 +13518,18 @@ impl Arcade {
     /// loaded profile's; its `Seed` (and the selector's) start from the clock, as the career reset seeds it. A user race
     /// (set-up +0x48) has no race record: its index is taken as −1 (GU-159) and the mediator's cops +0x78 is 1.
     fn race_setup(&self, game: &Game, tune: &std::path::Path, weather: u32) -> Option<ArcadeRaceSetup> {
-        let o = self.custom?;
         if matches!(self.setup.race_type, 0 | 13) {
             return None;
         }
-        let (t, u, p) = game.career.as_ref()?;
-        let progress = tune.join("progress");
-        let load = |n: &str| Tune::load(progress.join(n)).ok();
-        let mut m = mediator::Mediator::new(load("tune.racesetup").as_ref(), load("vehilcesetup.progress").as_ref());
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
-        let mut kb = kb::Kb::new(t, 0, 34, seed);
-        kb.p = p.clone();
-        let mut sel_seed = kb.seed;
-        let vp = match *self.cars.first()? {
-            frontend::CarChoice::Showroom(v) => self.vehicles.get(v)?.clone(),
-            frontend::CarChoice::Garage(i) => self.garage.get(i)?.clone(),
-        };
-        let ranges = mc3_assets::overlay::read_to_string(tune.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
-        let car_order = ranges.get(&vp.to_ascii_lowercase()).map_or(p.career_order as i32, |&(s, e)| difficulty::arcade_key(s, e, -1));
-        let mut e = mediator::Env { t, u, kb: &mut kb, sel_seed: &mut sel_seed, players: self.setup.players, skill: 1.0 };
+        arcade_race_setup(game, tune, self.sel.vp()?, self.opponent_call(weather)?)
+    }
+
+    /// FUN_0033E850's FUN_004CD108 call: MenuCustom's count and opponent car for the set-up's race.
+    fn opponent_call(&self, weather: u32) -> Option<OpponentCall> {
+        let o = self.custom?;
         let user = self.user_race().is_some();
         let race = if user { -1 } else { self.setup.race as i32 };
-        let (_, s) = m.arcade_setup(&mut e, self.setup.city as i32, race, o.opponents, o.opponent_car, car_order, user, weather);
-        let slots: Vec<_> = s.slots.iter().map(|s| s.as_ref().and_then(|s| Some((t.vehicles.get(s.car as usize)?.clone(), s.config.clone(), (s.upgrade.max(0) as f32) / 100.0)))).collect();
-        log::info!("arcade opponents: {:?} (mask {:#x}, order {car_order})", slots, s.mask);
-        Some(ArcadeRaceSetup { mask: s.mask, slots })
+        Some(OpponentCall { city: self.setup.city as i32, race, count: o.opponents, opponent_car: o.opponent_car, user, players: self.setup.players, weather })
     }
 
     /// The set-up's traffic option +0x0C at the start (FUN_0034C870 → FUN_0033E630): MenuCustom's choice
@@ -14059,7 +14153,11 @@ impl App {
             // Back from a screen with values keeps them (the settings file); the tuner's deactivation (FUN_00352CA8)
             // hides its sliders (`sliderOns` 0).
             let left = std::mem::replace(&mut p.menu, menu);
-            if p.tuner.take().is_some() {
+            // MenuVehicle's back keeps the choices (DAT_006F2CF0 / F2), not copied into the set-up.
+            let vehicles = p.vehicles.take().is_some();
+            if vehicles {
+                log::info!("vehicle select: back");
+            } else if p.tuner.take().is_some() {
                 if let Some(player) = &mut p.player {
                     for i in 0..3 {
                         player.set_global_elem("sliderOns", i, flash::Value::Int(0));
@@ -14081,6 +14179,10 @@ impl App {
         }
         if let Some(pause::Action::Editor(a)) = stepped {
             self.editor_menu_step(a, dir);
+            return;
+        }
+        if let Some(pause::Action::VehicleCar(i)) = stepped {
+            self.vehicle_step(i, dir);
             return;
         }
         if let Some(act) = stepped {
@@ -14114,6 +14216,79 @@ impl App {
             p.menu.style.align = 1;
             p.tuner = Some(t);
         }
+    }
+
+    /// FUN_00339D58(0x0B): MenuVehicle over the pause (or EditorPause) on the ingame `pausemenulist.ui` and
+    /// `menuvehicle.ui`, heading `VehicleSelectScreen` (its activation FUN_003636B8 and update FUN_00363798), with
+    /// the players' kept car choices (DAT_006F2CF0 / F2) and its items (FUN_00363A40).
+    fn open_vehicle_select(&mut self, editor: bool) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let lang = self.args.settings.lang();
+        let mut sel = CarSelect::new(&self.game, &self.args);
+        if let Some(c) = &self.car_choices {
+            sel.cars = c.clone();
+        }
+        let items = self.vehicle_items(&mut sel, editor);
+        let heading = self.game.strings.get("VehicleSelectScreen").to_string();
+        if let Some(p) = &mut self.pause {
+            p.push_race_screen(std::path::Path::new(&tune), lang, "menuvehicle.ui", items, heading);
+            p.vehicles = Some(sel);
+        }
+    }
+
+    fn vehicle_items(&self, sel: &mut CarSelect, editor: bool) -> Vec<pause::Item> {
+        vehicle_select_items(&self.game, sel, editor)
+    }
+
+    /// A car item's left / right (FUN_00363800): FUN_00348018 on the selected player's car, then the items again.
+    fn vehicle_step(&mut self, i: usize, dir: i32) {
+        let editor = self.game.editor.is_some();
+        let Some(mut sel) = self.pause.as_mut().and_then(|p| p.vehicles.take()) else { return };
+        sel.step(i, dir);
+        self.car_choices = Some(sel.cars.clone());
+        let items = self.vehicle_items(&mut sel, editor);
+        if let Some(p) = &mut self.pause {
+            p.menu.items = items;
+            p.vehicles = Some(sel);
+        }
+    }
+
+    /// FUN_00363878 offline: the pause hooks, each racer's chosen record into the set-up's car config (FUN_004AE0A8:
+    /// the garage slot DAT_006E0900 or the showroom DAT_006E2778 by DAT_006F2CF0 / F2); outside a network session and
+    /// for a race type other than roam (0), FUN_004CD108 again with the race's AI cars (the vehicle list's count
+    /// DAT_0070E584 +0x28 less the local players DAT_0061B1E0 +0x28) and as many presets when MenuCustom's opponent
+    /// car was chosen (DAT_00619DB1 clear), else none; then request 6, LoadRace, as Restart. In career it sends the
+    /// career event 2 and leaves (FUN_004BFD60, FUN_004BFB88, FUN_004C00D0); the port's career pause has no vehicle
+    /// select (`SD_Garage` stands there), so that branch is not reached.
+    fn vehicle_restart(&mut self) {
+        let Some(sel) = self.pause.as_mut().and_then(|p| p.vehicles.take()) else { return };
+        self.pause = None;
+        if self.game.career_session {
+            log::info!("vehicle select: career restart is not reached in the port");
+            return;
+        }
+        let scene = self.args.scene.clone();
+        sel.apply(&mut self.args, &scene);
+        self.car_choices = Some(sel.cars.clone());
+        let race_type = self.game.race.as_ref().map_or(0, |(_, c)| c.race_type);
+        if race_type != 0
+            && let Some(mut call) = self.args.opponent_call
+            && let (Some(tune), Some(vp)) = (self.game.tune_dir.clone(), sel.vp())
+        {
+            call.count = self.game.opponents.iter().filter(|o| o.local.is_none() && o.competitor).count() as i32;
+            // The session's race (Next Race may have moved it on).
+            if !call.user
+                && let Some(r) = self.args.race.as_deref().and_then(|n| load_race(std::path::Path::new(&tune), n).ok()).and_then(|(_, path)| race_loc(&path).ok()).and_then(|(_, _, r)| r)
+            {
+                call.race = r as i32;
+            }
+            if let Some(s) = arcade_race_setup(&self.game, std::path::Path::new(&tune), vp, call) {
+                self.args.race_setup = Some(s);
+                self.args.opponent_call = Some(call);
+            }
+        }
+        log::info!("vehicle select: restart with {:?}", sel.cars);
+        self.begin_loading(self.args.clone(), true);
     }
 
     /// A tuner change: the config to the car's copy (FUN_004AE0A8) and its re-tune (the config bit 0x80 →
@@ -15529,6 +15704,9 @@ impl App {
                 Err(e) => log::warn!("pause: next race: {e:#}"),
             },
             Some(pause::Action::Options) => self.open_race_options(),
+            // FUN_00339D58(0x0B): MenuVehicle.
+            Some(pause::Action::ChangeVehicle) => self.open_vehicle_select(false),
+            Some(pause::Action::VehicleRestart) => self.vehicle_restart(),
             Some(pause::Action::Screen(n @ (8 | 9 | 0x3C | 0x41))) => self.open_race_option_screen(n),
             Some(pause::Action::Screen(0x0C)) => self.open_race_ctrl_config(),
             Some(pause::Action::IgTune(3)) => {
@@ -15919,7 +16097,7 @@ impl Paused {
             "PauseScreen"
         })
         .to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new(), tuner: None, rewards: None })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new(), tuner: None, vehicles: None, rewards: None })
     }
 
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
@@ -16114,7 +16292,7 @@ impl Paused {
                 }
                 p
             });
-        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None, back: Vec::new(), tuner: None, rewards: None }
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None, back: Vec::new(), tuner: None, vehicles: None, rewards: None }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
@@ -16656,6 +16834,9 @@ struct App {
     replay_pending: Option<Box<replay::Recorder>>,
     replay_idle: f32,
     replay_keys: u32,
+    /// The players' car choices (DAT_006F2CF0 / F2) the arcade's start and MenuVehicle leave behind for the next
+    /// vehicle select in a race.
+    car_choices: Option<Vec<frontend::CarChoice>>,
 }
 
 /// The pause menu on screen: the item list and the `pause.swf` background.
@@ -16681,6 +16862,8 @@ struct Paused {
     back: Vec<(pause::PauseMenu, String)>,
     /// MenuIGTune's state while the tuner is the screen (its slider globals each update).
     tuner: Option<frontend::IgTune>,
+    /// MenuVehicle's car lists while the vehicle select (screen 0x0B) is the screen.
+    vehicles: Option<CarSelect>,
     /// MenuRewards (screen 4) is the screen: its state and movie (+0x120) over the front-end movie.
     rewards: Option<Box<RewardsUp>>,
 }
@@ -18255,6 +18438,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         let scene = self.career_scene(s.city, s.time, s.weather);
         log::info!("career race {file} ({scene}), slots {slots:?}");
         self.args.race_setup = Some(ArcadeRaceSetup { mask: s.mask, slots });
+        self.args.opponent_call = None;
         self.args.career_difficulty = c.kb.find_open(c.kb.current).map(|i| {
             let o = &c.kb.open[i];
             (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score, o.r.difficulty / o.r.default_difficulty)
@@ -18303,6 +18487,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.race = None;
         self.args.user_race = None;
         self.args.race_setup = None;
+        self.args.opponent_call = None;
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
@@ -18364,6 +18549,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.race = None;
         self.args.user_race = None;
         self.args.race_setup = None;
+        self.args.opponent_call = None;
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
@@ -18395,6 +18581,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.race = None;
         self.args.user_race = None;
         self.args.race_setup = None;
+        self.args.opponent_call = None;
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
@@ -18430,6 +18617,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.title = None;
         self.args.race = None;
         self.args.race_setup = None;
+        self.args.opponent_call = None;
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
@@ -18615,6 +18803,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
             self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));
+            self.args.opponent_call = self.args.race_setup.as_ref().and(a.opponent_call(weather));
             if let Some(u) = a.user_race() {
                 // The record's traffic and pedestrians where MenuCustom keeps the race's (4). Its racers: MenuCustom's
                 // opponents (+0x40; there is no record count).
@@ -18622,15 +18811,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 self.args.traffic = Some(a.custom.map_or(4, |o| o.traffic)).filter(|&t| t != 4).or(Some(u.traffic as i32));
                 self.args.peds = Some(a.custom.map_or(4, |o| o.pedestrians)).filter(|&p| p != 4).or(Some(u.peds as i32));
             }
-            if let Some(car) = a.car_path(&scene) {
-                log::info!("arcade car {car}");
-                self.args.carcfg = a.car_config();
-                self.args.car_copy = matches!(a.cars.first(), Some(frontend::CarChoice::Garage(_)));
-                if self.args.collision.is_none() {
-                    self.args.collision = data::collision_for(&scene).filter(|c| std::path::Path::new(c).is_file());
-                }
-                self.args.car = Some(car);
-            }
+            a.sel.apply(&mut self.args, &scene);
+            self.car_choices = Some(a.sel.cars.clone());
             self.args.scene = scene;
             self.title = None;
             self.career_session = false;
@@ -20867,7 +21049,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, loading: Some(loading), pending_switch: None, args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

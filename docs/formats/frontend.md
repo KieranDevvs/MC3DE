@@ -982,6 +982,59 @@ Restart / Next Race and the garage's for a `--garage` load (`NameOfGarage` by ci
 above. The load-screen clip, the pass pacing and the kept city are loading.md's. `MyMoney` is a new profile's money
 for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
 
+## Vehicle select (MenuVehicle, screen 0x0B; traced and ported 2026-12-14)
+
+MenuVehicle (FUN_003635C8 on MenuSimple, vtable 0x62AB78, front end +0x30) is the pause's `CM_ChangeVehicle`
+(FUN_00339D58(0x0B)) and the race editor's `RE_TEST_RACE`. Overrides: destructor FUN_00363600, update FUN_00363798
+(while shown, the heading `VehicleSelectScreen` again and MenuSimple's update), tune FUN_003637E0 and init
+FUN_00363648 (MenuSimple's), activation FUN_003636B8 (copies the car choices DAT_006F2CF0[2] / F2[2] into +0x120 /
++0x122, which nothing reads back; MenuSimple's activation, the items, the front end's vt+0xD4, the heading
+`VehicleSelectScreen` "VEHICLE"), deactivation FUN_00363778 (MenuSimple's), items FUN_00363A40; events are
+MenuSimple's (triangle back, FUN_0033A270(0)).
+
+- Items (FUN_00363A40, `PauseMenuList`, title `Vehicle Select`; the front end's +0x21B = 0; the pause hooks'
+  vt+0x0C): unless in career (DAT_00619B00 = 2) with fewer than two garage cars (DAT_006E08FC), per racer (session
+  +0x50) a value item: a garage choice (DAT_006F2CF0[i] 0) whose slot F2[i] is not below the garage count first
+  becomes the showroom (flag 1, index 1) with showroom record 0 copied into the set-up's car config (+0x120 +
+  i · 0x2C) and named; else `Player0_Vehicle` (`P%d Owned:`) with the slot's profile name (+0xF5) or
+  `Showroom0_Vehicle` (`P%d Stock:`) with `<+0xDF>_short`, joined by `%s %s` (as MenuArcade's). Then in app state 6
+  `CM_RestartNewCar` (MenuRaceEditor FUN_00359FE0, race.md "The editor's menus"), else `RestartCruise` for session
+  types 0 / 1 / 3 or `RestartRace` (FUN_00363878). Then with one local player (FUN_004B7138), outside app state 6 and
+  not from the race editor (DAT_00616467), `SD_Garage` (FUN_0033B480(0x0C)).
+- A car item's left / right (FUN_00363800): FUN_00348018(front end, DAT_00619B00 == 2, dir, −1, 1, the selected
+  row): outside career the arcade's step ("Arcade"); in career (second argument set) the garage's current slot
+  DAT_006E08FD + dir wrapping over the garage (0 with one car), stored as the player's choice (flag 0), the
+  current slot and the profile marked changed (DAT_006F2CBC). Then the items again. Back keeps the choices.
+- Restart (FUN_00363878): the pause hooks (DAT_00619318 vt+0x14, vt+0x10); each racer's chosen record
+  (DAT_006E0900 or DAT_006E2778 + F2[i] · 0x104) into the set-up's car config (FUN_004AE0A8). In career: the career
+  event 2 (FUN_004BFD60), its update and leave (FUN_004BFB88, FUN_004C00D0(root, 0)). Else, with no network
+  session (FUN_004B7218) and a set-up type other than 0: FUN_004CD108(mediator, set-up, n, DAT_00619DB1 ? 0 : n)
+  with n = the vehicle list's count (race vt+0x60 FUN_003DFFE8: DAT_0070E584 +0x28) less the local players
+  (DAT_0061B1E0 +0x28), i.e. the race's competing AI cars; DAT_00619DB1 is FUN_0033E850's "no opponent car" flag
+  (0 when MenuCustom's opponent car went into the slots, else 1; the editor's test race sets 1), so the opponents
+  are picked again for the new car's career order, all of the opponent car when one was chosen. Then app request 6,
+  LoadRace (as Restart).
+
+Ported (`frontend::vehicle_items`, `App::open_vehicle_select`, `vehicle_step`, `vehicle_restart`, `CarSelect`;
+`mc3 <scene> --race <r> --pause --vehicle-select --shot x.png`): the items over the pause, the car steps, back, the
+garage line (the pause's garage confirm) and the restart: the car into the race arguments and, for an arcade race
+(whose FUN_004CD108 call the port keeps, `Args::opponent_call`), the opponents picked again with the race's AI car
+count. A command-line race had no mediator pick, so its opponents stay. The career branches are not reached (the
+port's career pause shows `SD_Garage` in place of Change Vehicle, item 8 below), and the race editor's
+`CM_RestartNewCar` (the test race FUN_00359FE0) is not ported yet. Checked in a windowed run (2026-12-14): pause →
+Change Vehicle → right twice (vp_350z_04 → scion tC → eclipse) → Restart Race reloads with the eclipse.
+
+## MenuVideo (screen 0x0A)
+
+MenuVideo (FUN_00364150 on MenuSimple, vtable 0x62AC88, front end +0x34; screen 0x0A by FUN_00339D58's table
+0x651D10): activation FUN_003641F0 (MenuSimple's, the items, the front end's vt+0xD4; `MenuOptionScreen` 5 on the
+front-end movie, else the heading `VideoScreen`), update FUN_003642B8 (MenuSimple's while shown), items FUN_00364308
+(title `Video Options`; outside app state 7 one item `BackToPauseMenu`, FUN_0033A270(front end, 0)). Nothing
+opens it: no call of FUN_00339D58 / FUN_00339228 / FUN_0033A188 passes 10, no screen-switch item record
+(0x654F58, 0x655CA4, 0x6566CC, 0x656964, 0x656C44 → FUN_00339D58) is built with 10, and the screen word +0xD8 is
+never stored as 10 (checked 2026-12-14 over the disassembly). It is a leftover (the Xbox build's `xbox/` tunes
+have `menuvideo.ui` too), so the port has no screen for it.
+
 ## Pause
 
 - `RacePauseMenu` (FUN_00338E58) owns a Flash movie wrapper (+0x1E4, FUN_00320458). Its update (vt+0x24,

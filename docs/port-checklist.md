@@ -5447,7 +5447,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation (partial,
       2026-12-06: the Flash packs play and draw in the engine, mc3::flash; the menu framework's classes are mapped,
       docs/formats/frontend.md, FUN_00341DA8; the menus themselves are not ported; from F-90: the game-side `_global`
-      values each screen reads and writes, 1,003 members over the 767 packs, flash.md)
+      values each screen reads and writes, 1,003 members over the 767 packs, flash.md; 2026-12-14: of the menu set's
+      screens, Reset_Confirmation (MenuConfirm's box), MenuIGTune, MenuSaveMessage (traced; a PC save has no card
+      wait, pc-save.md), MenuRaceOver, MenuResults, MenuRacename, MenuRaceEditor and MenuGenRandom are ported with
+      their items; MenuVehicle (screen 0x0B) ported, frontend.md "Vehicle select" (open: the editor's
+      `CM_RestartNewCar`); MenuVideo (0x0A) is never opened by the PS2 code, frontend.md "MenuVideo"; the network
+      screens wait for M-04)
 - [x] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (closed 2026-12-07: the legal screens are Flash packs `flash/legal_<lang>[_x].pck` (FUN_001AB138,
       `legal_%s`), so they wait for the Flash UI runtime U-01 / X-15; `--intro` plays
       ROCKSTAR, SDLOGO, MC3INTRO in the boot order; 2026-12-06: the engine's Flash player draws them, `mc3 <scene>

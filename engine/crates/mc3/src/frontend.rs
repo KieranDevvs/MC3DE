@@ -1267,6 +1267,31 @@ pub fn car_label(i: usize, car: CarChoice, garage_names: &[String], vehicles: &[
     }
 }
 
+/// MenuVehicle's items (FUN_00363A40, screen 0x0B, list title `Vehicle Select`; frontend.md "Vehicle select"):
+/// unless in career (DAT_00619B00 = 2) with fewer than two garage cars (DAT_006E08FC), one value item per racer
+/// (`labels`, [`car_label`]; session +0x50) stepping its car (FUN_00363800), then in the race editor (app state 6)
+/// `CM_RestartNewCar` (FUN_00359FE0), else `RestartCruise` for race types 0 / 1 / 3 or `RestartRace`
+/// (FUN_00363878); then `SD_Garage` (FUN_0033B480(0x0C)) with one local player (FUN_004B7138) outside the editor and
+/// an editor session (DAT_00616467).
+pub fn vehicle_items(labels: &[String], career: bool, garage_cars: usize, editor: bool, race_type: i32, one_local: bool, editor_session: bool) -> Vec<Item> {
+    let mut v = Vec::new();
+    if !career || garage_cars > 1 {
+        for (i, l) in labels.iter().enumerate() {
+            v.push(Item { label: l.clone().into(), action: Action::VehicleCar(i), value: true });
+        }
+        let (label, action) = match (editor, race_type) {
+            (true, _) => ("CM_RestartNewCar", Action::RestartNewCar),
+            (false, 0 | 1 | 3) => ("RestartCruise", Action::VehicleRestart),
+            (false, _) => ("RestartRace", Action::VehicleRestart),
+        };
+        v.push(Item { label: label.into(), action, value: false });
+    }
+    if one_local && !editor && !editor_session {
+        v.push(Item { label: "SD_Garage".into(), action: Action::Garage, value: false });
+    }
+    v
+}
+
 /// A screen's help box (FUN_00424CF8, the text widget class of vtable 0x631E90 on FUN_00424520): tuned from the
 /// screen's `.ui` as `<name>_Help.*` (FUN_00428510 → FUN_00422848; the constructor's values stand where a key is
 /// missing). Drawn by FUN_00424F88 → FUN_002BE880 through its text box (+0x80, FUN_002BB7C8: colour 0x80FFFFFF,
@@ -1966,5 +1991,21 @@ mod tests {
         assert_eq!(weather_label(o.weather, 2), "RO_Snow");
         assert_eq!(o.items(21, 0, None).len(), 2);
         assert_eq!(max_opponents(21, 0, 1), 6);
+    }
+
+    #[test]
+    fn vehicle_select_items_follow_fun_00363a40() {
+        let labels = vec!["Showroom0_Vehicle%1|vp_a_short".to_string()];
+        let names = |v: &[Item]| v.iter().map(|i| i.label.to_string()).collect::<Vec<_>>();
+        let race = vehicle_items(&labels, false, 0, false, 7, true, false);
+        assert_eq!(names(&race), [labels[0].as_str(), "RestartRace", "SD_Garage"]);
+        assert_eq!(race[0].action, Action::VehicleCar(0));
+        assert!(race[0].value && !race[1].value);
+        assert_eq!(names(&vehicle_items(&labels, false, 0, false, 0, true, false))[1], "RestartCruise");
+        // The editor: the test race, no garage; an editor session: no garage.
+        assert_eq!(names(&vehicle_items(&labels, false, 0, true, 7, true, false)), [labels[0].as_str(), "CM_RestartNewCar"]);
+        assert_eq!(names(&vehicle_items(&labels, false, 0, false, 7, true, true)), [labels[0].as_str(), "RestartRace"]);
+        // Career with one garage car: only the garage.
+        assert_eq!(names(&vehicle_items(&labels, true, 1, false, 7, true, false)), ["SD_Garage"]);
     }
 }

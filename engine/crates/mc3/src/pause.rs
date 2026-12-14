@@ -56,6 +56,12 @@ pub enum Action {
     ChangeVehicle,
     /// FUN_0033B480(0x0C).
     Garage,
+    /// MenuVehicle's car item for a player (FUN_00363800 → FUN_00348018).
+    VehicleCar(usize),
+    /// MenuVehicle's `RestartRace` / `RestartCruise` (FUN_00363878).
+    VehicleRestart,
+    /// MenuVehicle's `CM_RestartNewCar` in the race editor (MenuRaceEditor FUN_00359FE0).
+    RestartNewCar,
     /// FUN_0033B480(9).
     RaceEditor,
     /// A race editor screen's item (race.md "The editor's menus").
