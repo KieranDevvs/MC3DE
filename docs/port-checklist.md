@@ -5174,7 +5174,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       15 records (`ArcadeSetup::user`, `walk_user_races`), the items `GE_EXIT_TO_RE` and the record's name, and the
       start racing the profile's record (no opponents yet); GU-156) (2026-12-14: the opponents' path is traced, race.md
       "Racing a user race": the user-race path FUN_00415CF8 chases (behaviour 5) each checkpoint picked by
-      FUN_00415F48, the target object 0x631448 at its position with range a)
+      FUN_00415F48, the target object 0x631448 at its position with range a) (2026-12-14: the editor's menus are
+      traced, race.md "The editor's menus": EditorPause's items and every screen they open (load / recent / save
+      slots, the name keyboard, race options, random race, the vehicle select's `CM_RestartNewCar` test race),
+      MenuConfirm's questions 9..0x11 and their yes actions, start opening the pause in app state 6, the clear
+      FUN_00317178 and the reset FUN_00315B48)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

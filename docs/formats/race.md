@@ -1062,8 +1062,88 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   5, 2, 4, 6, or 7 for −13..−9, and open the card-error screen (FUN_003466E0), as race state 10's save does
   (savegame.md). So e+0x10 is "saving".
 
-Leads: the select map FUN_00319140, the menu screens round 0x359DC8..0x35C110 (MenuRaceEditor FUN_00359DC8 is the
-`EditorPause` list), FUN_00315B40 / FUN_00315B48, and the vtable 0x628360.. (methods 0x315028..0x315660).
+### The editor's menus (traced 2026-12-14)
+
+The front end's menu set (FUN_00341DA8) builds the editor's screens with the race editor's set (its second argument
+set, the third clear), each on MenuSimple (FUN_0037F5A8) with the overrides activation +0xDC, deactivation +0xE0
+(FUN_00380250), items +0xE4, update +0x24 (the heading FUN_00346FD8 while shown) and for some events +0x1C; the screen
+switch FUN_00339D58(n) takes them from the front-end manager:
+
+| Screen | Field | Class (constructor, vtable) | Heading |
+|---|---|---|---|
+| 0x0F | +0x38 | MenuRaceEditor (FUN_00359DC8, 0x62A0D8) | `EditorPause` (0x656928), list title `Pause Menu` |
+| 0x10 | +0x3C | MenuGenRandom (FUN_00350C78, 0x629638) | `RandomRace`, title `Generate Random Race` |
+| 0x16 / 0x17 | +0x4C | MenuReSaveSlot (FUN_0035C5E0, 0x62A518); FUN_00339228 sets the front end's +0xE8 = 0 for 0x16 (load), 1 for 0x17 (save) | `LoadScreen` / `SaveScreen` |
+| 0x18 | +0x50 | MenuRecentSlot (FUN_0035B9D8, 0x62A2F8), with a help box `online_help` (360 × 600) showing `Explain_what_online_means` | `RecentRaces` |
+| 0x1D | +0x70 | MenuEditorRaceOptions (FUN_0034F230, 0x629308) | `OptionsScreen`, title `RE_RACE_OPTIONS` |
+| 0x3F | +0xE4 | MenuRECityChange (FUN_0035BF98, 0x62A408) | `LoadRace` |
+| 0x40 | +0xE0 | MenuRacename (FUN_0034ED38, 0x6291F8): the name keyboard | (frontend.md "Keyboards") |
+
+- Opening it: in app state 6 the game loop's start test (FUN_003EA310) runs FUN_00318118 for a newly pressed start
+  (0x800) while the simulation runs: unless the front end is busy (its vt+0xB4) or a screen is up, e+0x16 = 0, the
+  front end's +0x220 = 0, screen 0x0F through FUN_0033A188, FUN_0033A588, the front end's vt+0x6C(1) / vt+0xD4(1),
+  then app request 1 (PauseSimulation); with a screen up it runs FUN_0033A6B8 instead. While paused, start with the
+  front end's +0x21B set and FUN_003180C8 (the screen shown: its vt+0xD8(1)) closes the pause (FUN_0033B2A8). The
+  main menu's `GE_EXIT_TO_RE` and the race pause's Exit to Race Editor both ask MenuConfirm 9
+  (`PM_AreYouSureExitToEditor_Warn` from a race below state 6, else `PM_AreYouSureExitToEditor`), whose yes is
+  FUN_00358318 (above).
+- EditorPause's items (FUN_0035A140, `PauseMenuList`; the front end's +0x21B = 1, +0x220 = 0): `ContinueEditing`
+  (FUN_0033B2A8, the pause toggle); `LoadRace` (screen 0x3F); `RE_LOADRECENTSLOT` (0x18); `RE_SAVE_RACE` with a save
+  loaded (DAT_006144F0 +0x293E0), else `RE_STORE_RACE_TO_SLOT` (both screen 0x17); `RE_RACE_OPTIONS` (0x1D);
+  `RE_CLEAR_RACE` (MenuConfirm 0x10); `RE_GEN_RANDOM` (0x10) unless the type is 0x14; `RE_TEST_RACE` (screen 0x0B,
+  the vehicle select), disabled (list flag 1) when FUN_0031AB48 refuses the working copy or the type is 0x14;
+  `GE_EXIT_TO_MC3FE` (FUN_0035A110: MenuConfirm 10).
+- MenuConfirm's questions (FUN_0033B580) and yes actions (FUN_0033BAF0): 10 `PM_ExitNoSave` → FUN_0033BF48(fe, 0)
+  (offline: DAT_00617984 = 1, the arcade entry, unless DAT_00619B00 is 4, then 0; app request 0x16
+  LoadMC3Frontend); 0x0D `PM_AreYouSureLoadRace` → FUN_0035C0E8 on MenuRECityChange (above: its city and slot);
+  0x0E `PM_AreYouSureLoadRecent` → FUN_0031A598(e, front end +0xF5); 0x0F `PM_AreYouSureSaveRace` → the keyboard's
+  text (FUN_00586110 of keyboard +0x23C, 0x14) copied into the working name (18 bytes, FUN_00432E48), then
+  FUN_00359F98: FUN_0031A978(e, front end +0xF4) and FUN_0031A480(slot) (the stored record back into the working
+  copy, DAT_00616465 = slot); 0x10 `PM_AreYouSureClearChecks` → FUN_00317178; 0x11 `PM_AreYouSureCreateRandom` →
+  FUN_00316DA0.
+- FUN_00317178 (clear): every entry gets edge 10000, position 0x80, a 25, c 150; the selection e+0x1A = 0xFFFF (none)
+  and the count 0. FUN_00315B48 (the race start's reset unless DAT_00616467): laps 1, pedestrians 3, type 7, no
+  checkpoints, weather 0, time 1, traffic 1. FUN_00315B40 is empty.
+- MenuRECityChange (`LoadRace`): activation takes +0x120 = the session's city, +0x124 = DAT_00616465. Items
+  (FUN_0035C298): `CM_<city>` (the city record's name, DAT_00619D4C + city · 0x4C) as a value item stepping the city
+  mod 4 over the unlocked cities (FUN_0035C158, FUN_004D42A8) when FUN_00380AC0(screen, 0) finds more than one
+  unlocked city with races (city record +0x14 > 0), else a blank disabled row (0x6D5588) with the label; the record
+  name of page +0x120 slot +0x124 as a value item (FUN_0035C1F8: the slot mod 15); `LoadRace` (MenuConfirm 0x0D);
+  `BackToPauseMenu` (FUN_0033A270(fe, 0)) only outside app states 6 and 7.
+- MenuRecentSlot (`RecentRaces`): `Continue` (MenuConfirm 0x0E), disabled unless the record 60 + front end +0xF5's
+  city (+0x12) is unlocked (FUN_004D42A8) and is the session's; the record's name as a value item (FUN_0035BD20:
+  +0xF5 ± 1, 0 after 14 and 14 before 0).
+- MenuReSaveSlot: items (FUN_0035C908): a disabled title row `RE_SaveToSlot` (save) or `RE_LoadFromSlot`, then the
+  name of record (session city · 15 + front end +0xF4) as a value item (FUN_0035C7C0: +0xF4 ± 1 wrapping as above).
+  Events (FUN_0035C820): cross on a save screen → screen 0x40 (the name keyboard), on a load screen MenuConfirm
+  0x0D; triangle back (FUN_0033A270(fe, 0)).
+- MenuRacename (screen 0x40): the activation FUN_0034EDF8 sets the keyboard's text (FUN_00584438) to the nickname
+  (DAT_006E088C), shows the keyboard (FUN_00339090), the front end's +0x124 vt+0x94(110, 95), the keyboard (+0x128)
+  +0x78 = 0x7D, +0x7C = 0x9B, +0x84 = −11, +0x88 = −21, +0x8C = 30, +0x90 = 1.1, +0x8AC = 0.8, +0x890..+0x898 = 0.6,
+  a 17-character limit (FUN_005861F8(0x11)), +0x52 = 1, +0x4D = +0x53 = 0, +0x54 = 1, and then its text to the
+  slot's record name; accept
+  (FUN_0034F110) as frontend.md "Keyboards" (the duplicate check FUN_00315F40 over the page's 15 names, skipping
+  the slot; MenuConfirm 0x0F); cancel back unless the screen state is 0x13.
+- MenuEditorRaceOptions (FUN_0034F728): working weather / time above 2 put back (time 1, weather 0), then value items:
+  the type (FUN_0034F578, label FUN_0034F3E0(type)); unless the type is 0x14 the laps (`RO_Lap_Limit` with `%d`,
+  FUN_0034F478); the time (FUN_0034F668, FUN_0034B980); the weather (FUN_0034F6C8: weather 2 is `RO_Snow` in
+  Detroit (+0x12 = 2), else `RO_Rain`; others FUN_0034B900); the traffic (FUN_0034F608, FUN_0034BA50). (The field
+  table above.)
+- MenuGenRandom (FUN_00350F18; the front end's +0x21B = 0): `Create The Race` (MenuConfirm 0x11); the count by e+0x19
+  (FUN_00350E28: mod 4) `NumCheckpoints:Random` / `NumCheckpoints: 2-10` / `NumCheckpoints: 10-20` /
+  `NumCheckpoints: 20-30` (a 4 would read `NumCheckpoints: 30-40`, 5+ `NumCheckpoints: 40-60`; the step never
+  reaches them); `Random Spacing: Small` / `Big` by e+0x17 (FUN_00350E88 toggles); `StartPoint: CurrentSpot` /
+  `StartPoint: Random` by e+0x18 (FUN_00350ED0 toggles); `Cancel` (back). These labels are looked up in the string
+  table like the others (FUN_002BE4C0).
+- The vehicle select (MenuVehicle's items FUN_00363A40, screen 0x0B, `Vehicle Select`) in app state 6 ends with
+  `CM_RestartNewCar` bound to MenuRaceEditor's FUN_00359FE0 (record 0x657E60): the sound manager's vt+0x10, the
+  front end's vt+0xD8(1), DAT_00616467 = 1, FUN_00315FE0 (above), then the set-up's time / weather (DAT_00619B14 +4 /
+  +8) from working +0x13 / +0x14, DAT_00619DB1 = 1, +0x40 = 4 with FUN_004CD108(…, 4, 0), +0x46 = 0, DAT_00619D80 =
+  DAT_00619D7C = −1, DAT_00619D8C = DAT_00619D88 = 4, DAT_00619D84 = the laps (+0xDA), and app requests 8
+  (FadeToBlack) and 6 (LoadRace).
+
+Leads: the select map FUN_00319140, MenuVehicle's other rows in the editor, and the vtable 0x628360.. (methods
+0x315028..0x315660).
 
 ## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)
 
