@@ -296,6 +296,37 @@ impl CarSim {
         self.wheels.iter().map(|w| (rot * w.steered_hub() + pos + up * w.top(), -up, w.top() + w.bottom())).collect()
     }
 
+    /// A two-wheeler's extra probes (vehicle-setup.md §2.8: FUN_002678A8 gives each wheel n = 2, FUN_00268A68 lays
+    /// them out in the wheel plane): for i = 0, 1, z = r·(0.75 − i/2) and h = r − √(r² − z²), the segments
+    /// (0, top, ±z) → (0, h − bottom, ±z) in the steered wheel frame (DAT_00615BBC = 0 keeps the start at top).
+    /// Returns (wheel, origin, direction, length, h); a hit at d stands for the main probe's d + h (the +0x40 remap
+    /// t·(1 − h/L) + h/L with L the main probe's length), and replaces the main contact when nearer (FUN_0025FEB8).
+    pub fn extra_probes(&self, body: &RigidBody) -> Vec<(usize, Vec3, Vec3, f32, f32)> {
+        if self.wheels.len() != 2 {
+            return Vec::new();
+        }
+        let rot: Quat = *body.rotation();
+        let pos: Vec3 = body.translation();
+        let up = rot * Vec3::Y;
+        let n = 2;
+        let mut out = Vec::new();
+        for (k, w) in self.wheels.iter().enumerate() {
+            let r = w.radius;
+            let frame = rot * Quat::from_rotation_y(w.steer);
+            let hub = rot * w.steered_hub() + pos;
+            let (top, bottom) = (w.top(), w.bottom());
+            for i in 0..n {
+                let z = r * (0.75 - i as f32 / n as f32);
+                let h = r - (r * r - z * z).max(0.0).sqrt();
+                for s in [1.0, -1.0] {
+                    let origin = hub + frame * Vec3::new(0.0, top, s * z);
+                    out.push((k, origin, -up, top - h + bottom, h));
+                }
+            }
+        }
+        out
+    }
+
     /// The wrapper's vtable +0x10 (FUN_002DF0C8), first in the frame. Ported: the airtime (car +0x154) and the aero
     /// scale. `arcade_blocks`: the arcade controller is absent or busy (V+0x12 lean or V+0x10 nonzero).
     /// `up_y` is owner +0x18 +0x20: the phInst matrix (+0x10, rows of 12 bytes; FUN_004DB030 copies it) row 1 y,

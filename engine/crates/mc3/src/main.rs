@@ -7223,6 +7223,12 @@ impl Game {
                     self.stats.record(k, mode, stats::Value::Float(v));
                 }
             }
+            // FUN_00309070's one-wheel distance for the player's bike (gmWL / nmWL, FUN_004BEFD0 mode 0: added).
+            if let Some(d) = car.arcade.as_ref().and_then(|a| a.bike.as_ref()).map(|b| b.wheelie_dist).filter(|d| 0.0 < *d) {
+                for k in ["gmWL", "nmWL"] {
+                    self.stats.record(k, stats::Mode::Add, stats::Value::Float(d));
+                }
+            }
             for o in &mut self.opponents {
                 if let Some(s) = o.car.sim.as_mut() {
                     s.landing = None;

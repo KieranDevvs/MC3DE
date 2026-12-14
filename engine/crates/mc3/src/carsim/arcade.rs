@@ -58,6 +58,16 @@ pub struct ArcadeTune {
     pub wheelie_angle: f32,
     pub wheelie_limit: f32,
     pub wheelie_damp: f32,
+    /// Read by the bike object only (FUN_00309070): LeanFactor +0x44, LeanAngleMax +0x4C, NosieAngle +0x70,
+    /// WheelieRate +0x78, WheelieBoostAcc +0x94, WheelieBoostDuration +0x98, ReverseAcc +0xBC, ReverseLimit +0xC0.
+    pub lean_factor: f32,
+    pub lean_angle_max: f32,
+    pub nosie_angle: f32,
+    pub wheelie_rate: f32,
+    pub wheelie_boost_acc: f32,
+    pub wheelie_boost_duration: f32,
+    pub reverse_acc: f32,
+    pub reverse_limit: f32,
 }
 
 /// FUN_003A6100(t, x0, v0, x1, v1): the kinematic acceleration solve (vehicle-arcade.md).
@@ -77,7 +87,7 @@ pub fn accel_solve(t: f32, x0: f32, v0: f32, x1: f32, v1: f32) -> f32 {
 }
 
 /// FUN_0025FA00: the drive direction from the transmission gear (≥ 2 → +1, 1 → 0, 0 → −1).
-fn drive_dir(gear: i32) -> f32 {
+pub(super) fn drive_dir(gear: i32) -> f32 {
     if 2 <= gear {
         1.0
     } else if gear == 1 {
@@ -130,9 +140,27 @@ pub struct Arcade {
     pub burnout: f32,
     pub wobble_phase: f32,
     pub inputs: ArcadeInputs,
+    /// A two-wheeler's arcade object (FUN_00308F60) in place of the vehCarSim fields above ([`Arcade::new_bike`]).
+    pub bike: Option<super::bike::BikeState>,
 }
 
 impl Arcade {
+    /// The bike object's set-up (FUN_00308F60 / FUN_00308FC8 → FUN_0059CEE8, then 0x50C2E8): the base flags 0x70001
+    /// with 0x180000, and its reset.
+    pub fn new_bike(tune: ArcadeTune) -> Arcade {
+        let mut a = Arcade::new(tune);
+        a.flags = 0x70001 | super::bike::BIKE_FLAGS;
+        a.bike = Some(Default::default());
+        a.reset();
+        a
+    }
+
+    /// V +0x12 (the lean) or, on a bike, V +0x10 (a wheelie or stoppie) is set: the controller is busy
+    /// (FUN_002DF0C8's aero test, FUN_002DDBD8's centre-of-mass reset).
+    pub fn busy(&self) -> bool {
+        self.lean_state != 0 || self.bike.as_ref().is_some_and(|b| b.stunt != 0)
+    }
+
     pub fn new(tune: ArcadeTune) -> Arcade {
         let mut a = Arcade {
             tune,
@@ -151,6 +179,7 @@ impl Arcade {
             burnout: 0.0,
             wobble_phase: 0.0,
             inputs: ArcadeInputs::default(),
+            bike: None,
         };
         a.reset();
         a
@@ -158,6 +187,12 @@ impl Arcade {
 
     /// FUN_002D5360 (the parts these branches use): the drift envelope starts at 1.0 when DriftDecay is 0.
     pub fn reset(&mut self) {
+        // The bike object's vt+0x10 is FUN_00308FE8 instead (V +0x12 cleared there too).
+        if let Some(b) = &mut self.bike {
+            b.reset(&self.tune);
+            self.lean_state = 0;
+            return;
+        }
         self.yaw_offset = 0.0;
         self.prev_error = 0.0;
         self.envelope = if self.tune.drift_decay == 0.0 { 1.0 } else { 0.0 };
@@ -172,6 +207,10 @@ impl Arcade {
     /// The wheelie bit from the car object's +0x11A8 (`WheelieBarIdx`): set below 1 (no wheelie bar), else cleared
     /// (FUN_0050C280 0x50C32C.., FUN_00416BB8).
     pub fn set_wheelie_bar(&mut self, bar: i32) {
+        // The bike set-up sets 0x100000 whatever the carcfg holds.
+        if self.bike.is_some() {
+            return;
+        }
         if bar < 1 {
             self.flags |= FLAG_WHEELIE;
         } else {

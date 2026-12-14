@@ -646,8 +646,9 @@ impl Car {
                 body_hi = body_hi.max(hi);
             }
         }
-        if tyres.len() < 4 {
-            bail!("car has {} tyres; expected 4 (bikes not supported yet)", tyres.len());
+        // Four tyres, or two on a bike (the model's wheel count M+0x3814, FUN_002DC5B8).
+        if tyres.len() != 4 && tyres.len() != 2 {
+            bail!("car has {} tyres; expected 4, or 2 on a bike", tyres.len());
         }
 
         // Rims belong to the nearest tyre.
@@ -734,7 +735,8 @@ impl Car {
                 spinners,
                 spawn: (position, rotation),
                 steer_angle: 0.0,
-                arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
+                // FUN_0050C280 / FUN_00416BB8: the bike object (FUN_00308F60) for a two-wheeler.
+                arcade: sim.tune.arcade.clone().map(if sim.wheels.len() == 2 { crate::carsim::arcade::Arcade::new_bike } else { crate::carsim::arcade::Arcade::new }),
                 drive_state: 1,
                 shift_flags: 0,
                 steer_out: 0.0,
@@ -1156,7 +1158,7 @@ impl Car {
         // 0x2DE5xx: with the arcade controller idle (none, or +0x10 = +0x12 = 0) and no burnout held (+0x150 ≤ 0 or no
         // handbrake), the centre of mass z goes back to the tune's (+0x20) and the wheels' static loads are redone.
         if let Some(sim) = self.sim.as_mut()
-            && self.arcade.as_ref().is_none_or(|a| a.lean_state == 0)
+            && self.arcade.as_ref().is_none_or(|a| !a.busy())
             && (self.arcade.as_ref().is_none_or(|a| a.burnout <= 0.0) || sim.inputs.handbrake == 0.0)
         {
             let z = sim.tune.center_of_mass[2];
@@ -1181,7 +1183,7 @@ impl Car {
         let Some(sim) = self.sim.as_mut() else { return };
         let body = &world.physics.bodies[chassis];
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
-        let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);
+        let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.busy());
         let up_y = (body.rotation() * Vec3::Y).y;
         let (friction, elasticity) = sim.wrapper_kinematics(arcade_blocks, up_y, body.translation());
         let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
@@ -1199,10 +1201,19 @@ impl Car {
         if !self.probe_static {
             filter = filter.predicate(&skip_static);
         }
-        let raw: Vec<Option<(ColliderHandle, f32, Vec3)>> = probes
+        let mut raw: Vec<Option<(ColliderHandle, f32, Vec3)>> = probes
             .iter()
             .map(|&(o, d, len)| world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter).map(|(h, hit)| (h, hit.time_of_impact, hit.normal)))
             .collect();
+        // A two-wheeler's extra probes: the nearest remapped hit becomes the wheel's contact (FUN_0025FEB8).
+        for (k, o, d, len, h) in sim.extra_probes(body) {
+            if let Some((c, hit)) = world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter) {
+                let t = hit.time_of_impact + h;
+                if raw[k].is_none_or(|(_, m, _)| t < m) {
+                    raw[k] = Some((c, t, hit.normal));
+                }
+            }
+        }
         let hits: Vec<Option<(f32, Vec3)>> = raw.iter().map(|h| h.map(|(_, t, n)| (t, n))).collect();
         // The hit polygon's surface (bound material list → physicslist.txt); none on untagged colliders.
         sim.wheel_surfaces = raw
@@ -1217,7 +1228,15 @@ impl Car {
         let body = &mut world.physics.bodies[chassis];
         sim.step(body, &hits);
         // The arcade controller (owner +0x28, vtable 0x627850, slot +0x14 = FUN_002D53E0) runs last in FUN_002C3338.
-        if let Some(arcade) = &mut self.arcade {
+        if let Some(arcade) = &mut self.arcade
+            && arcade.bike.is_some()
+        {
+            // A two-wheeler's object (FUN_00308F60, update FUN_00309070), which returns at once in the wreck and
+            // wipeout modes (car +0x15C bits 1 / 3).
+            if self.wreck.is_none() && self.wipeout.is_none() {
+                arcade.bike_update(sim, body, controls.ai.is_some(), self.locks & locks::IAC != 0);
+            }
+        } else if let Some(arcade) = &mut self.arcade {
             // FUN_002D53E0 order: A/C (drift), B (airtime), D (lean), F (turn).
             arcade.drift(sim, body);
             arcade.airtime(sim);

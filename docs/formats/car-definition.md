@@ -382,7 +382,10 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   setup FUN_002F6BF8 stored at +0x1FC.. / +0x208.. into +0x1E4 / +0x1F0 with x = 1: front (1, 2·y, 2·y), rear
   (1, 2·y, 2·y), y = the wheel bone's rest-matrix element 10 (its height), so the tyre's radius is the hub height at
   the tyre model's own width. The shipped bike carcfgs' TireWidth / RimSize / TireProfile do not size bike tyres.
-- Physics on two wheels: nothing found so far keeps a bike upright on the ground. The owner update has only the
+- Physics on two wheels (found 2026-12-14): the bike arcade object's update FUN_00309070 (vehicle-arcade.md §6), which
+  the arcade set-up builds for a two-wheeler in place of the vehCarSim one, holds the roll with a spring-damper about
+  the contact line toward a steering / lateral-acceleration lean (its branch D) and reads the bike-only Arcade fields.
+  Ported (`carsim::bike`); the search below predates it. Earlier: nothing found so far keeps a bike upright on the ground. The owner update has only the
   fall / recover state machine (vehicle-physics.md); the car arcade FUN_002D53E0 levels the roll only in the air
   (H) and runs its two-wheel lean only with four wheels; owner +0x48's update FUN_002E1A98 is an empty function;
   the Turn* / Lean* names at 0x6499A6.. belong to the upgrade-blend tune (FUN_002E1D60 / FUN_002E1AE8 lerp the

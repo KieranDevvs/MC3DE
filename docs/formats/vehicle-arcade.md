@@ -681,3 +681,94 @@ schema and is not read.)
   and the roll is levelled. (An earlier version of this note read the core vtable and called H inactive.)
 - **Lean inputs** (controls.md §3): flag 0x1 = WEIGHT_XFER held; flag 0x80 = with it held, the shaped steer crosses
   ±0.75; in+0x24 = the steer axis with a 0.2 dead zone, ramped at SteerRate.
+## 6. Bike arcade object (FUN_00308F60, update FUN_00309070)
+
+Traced 2026-12-14 (decompile `bikearc`, checked against the disassembly 0x309070..0x30BE00). The player's and the
+AI's arcade set-up (FUN_0050C280 / FUN_00416BB8) test the vehicle's catalog entry (FUN_004B2A90 → FUN_004B2188) and
+build this 0x4C-byte object for a two-wheeler instead of the vehCarSim one: FUN_00308F60 (base FUN_0059CE80, vtable
+0x628100), FUN_00308FC8 → FUN_0059CEE8 (V +4 the owner's arcade tune +0x54, V +8 the car, V +0xC = car +0x24 → +0, the
+driven drivetrain, flags |= 0x70001), then flags |= 0x180000 (the AI also clears 0x10000) and V +0x18 = the
+controller. Vtable: +0x08 FUN_00308F98 (destructor), +0x0C FUN_0059CEE8, +0x10 the reset FUN_00308FE8, +0x14 the
+update FUN_00309070.
+
+**Reset FUN_00308FE8:** +0x10, +0x12 (s16) and +0x24..+0x44 zero, +0x20 = −1, +0x1C = DriftThrust when DriftDecay = 0,
+else 0.
+
+**Fields:** +0x10 the stunt state (1 wheelie / 99 ending, −1 stoppie / −99 ending), +0x1C the drift envelope, +0x20 the
+brake wobble phase (−1 idle), +0x24 the ramped lean target, +0x28 a yaw-rate offset (read only), +0x2C the turn's
+previous error, +0x30 the lean's, +0x34 the filtered lateral acceleration, +0x38 the air roll's previous error, +0x3C
+the stunt's boost time, +0x40 the ramped wheelie target, +0x44 the stunt's previous error, +0x48 the burnout spin's
+ramped yaw rate.
+
+Names as in §0; the wheel list car +0x1C holds [0] the front (car +0xD8) and [1] the rear (car +0xDC); wb = [1] +0xF8
+− [0] +0xF8 (the mounts' z); in +0x18 steer, +0x20 stick Y, +0x24 stick X, +0x28 flags; ω = V +0xC → +0x30 (negative
+rolling forward). Returns at once when car +0x15C has bit 3 or bit 1. In order:
+
+1. **Turn** (Turn > 0 and n ≠ 0): the cars' F servo about the rear contact. nrm = the rear's +0xCC (world up when it
+   is off the ground); f = fwd, or −fwd when fwd < 0 with ω ≤ 0; d = car +0x6C · (1 − WheelFront.OptimumSlipPercent)
+   · SteeringLimit; target = −TurnBias · f · (d + |stick X| · 0.5 · d) / wb; e = TurnFactor · target + (1 −
+   TurnFactor) · (ω_body · nrm) + V +0x28 − ω_body · nrm; de = (e − V +0x2C) · 60 (no first-frame test); k = Turn,
+   e clamped and k = Turn / TurnLimit when TurnLimit > 0; m = k·e + 2·TurnDamp·√k·de, × |f| · 0.2 under 5 m/s;
+   FUN_0059D0E8(nrm · m · [0] grip +0x124 · mass, rear centre − b.pos); V +0x2C = the clamped e.
+2. **Flag 0x20000.** Unless (BurnoutTurn > 0, handbrake > 0, car +0x150 > 0, throttle > 0.1 and FUN_0025FA00 ≥ 1):
+   the brake drift — Drift > 0, handbrake > 0, brake = 0, fwd > 10: sp = fwd² · 0.04 below 25 m/s, else fwd;
+   FUN_0059D0E8(rear normal · −(sp · handbrake · in steer · n/N · Drift · mass), rear centre − b.pos). Otherwise with
+   n = N the burnout spin on the front wheel: s = (engine ω / OptOmega)^0.5 · in steer; when sign(R0 · front normal)
+   ≠ sign(in steer): target BurnoutLimit · s, V +0x48 zeroed on a sign change and ramped at BurnoutRate,
+   FUN_0059D0E8(front normal · −((V +0x48 + ω_body · nrm) · BurnoutTurn · mass), front centre − b.pos); then always
+   FUN_003A6100(1 − BurnoutGrip, v·dt, v, 0, 0) on the front's +0xA4 as a force along +0xC0 (× mass, FUN_0057A728),
+   and on +0xA8 along −+0xD8 when |+0xA8| < 5. Then V +0x48 = −ω_body.y while car +0x150 = 0.
+3. The front wheel's skid +0x168 = 0.
+4. **Flag 0x10000** with brake or handbrake on and Spin180, Reverse180 or WobbleAmplitude > 0 (else +0x20 = −1):
+   k = −Reverse180 when ω > 0, else Spin180; with brake > 0, handbrake > 0 and k ≠ 0, FUN_0059D0E8(front normal ·
+   −(|v · R0| · brake · in steer · (n / N, an integer division at 0x309E48) · k · mass), front centre − b.pos). The
+   wobble: +0x20 starts at 0 above 44.7 m/s and goes idle (−1) below 15.645; while ≥ 0 it advances by dt modulo
+   WobbleFrequency, a = ±WobbleAmplitude by the half period, × brake (or × handbrake when the brake is 0), × (1 −
+   |in steer|), × fwd · 0.1 below 10 m/s, and with the rear down and the stunt button up FUN_0059CF50(rear +0xC0 · a ·
+   mass, rear centre).
+5. **Flag 0x20000, DriftThrust > 0:** the envelope +0x1C rises at once to max(handbrake, 0) and falls at DriftDecay;
+   while > 0, FUN_0057AFB0(R2 · −(env · DriftThrust · car +0x148 · n/N · k · throttle)) with k = sin(c · π/2) of
+   c = |v̂ · R0|; every wheel's +0x184 × (1 − 0.5 · max(handbrake, 0)).
+6. **Flag 0x80000, Lean > 0, n ≠ 0: the balance.** Both down: P = the contact midpoint, a = ([1] − [0] centre) / wb,
+   N = the normals' mean; one down: that wheel's centre, +0xD8 and +0xCC (the rear's when it is down). With R1.y >
+   −0.7: amax = LeanAngle, or LeanAngleMax with the stunt button, × 0.6 during a stunt; lat = a × N; s = speed
+   +0xB0, or with handbrake, burnout and a forward gear amax = 0.5 and s = BurnoutLean · engine ω / OptOmega;
+   turn = amax · atan2(s² · |in steer| · [0] +0x14C (its steer angle) · (1 − OptimumSlipPercent) / wb, 9.8 · gravity
+   scale); V +0x34 = 0.9 · V +0x34 + 0.1 · (the force so far (FUN_0057BF70(0)) / mass · lat) (0.95 / 0.05 when
+   DAT_0061C31C = 1, the garage's step mode); acc = atan2(V +0x34, 9.8 · gravity scale); LF = LeanFactor + (1 −
+   LeanFactor) · car +0x150 while it is > 0; target = (1 − LF) · amax · acc + LF · turn; V +0x24 ramps toward it at
+   LeanRate (× 1.15 with the stunt button and no stunt, × 1.4 when the target crosses zero); e = asin(R0.y) − V +0x24,
+   de = (e − V +0x30) · 60; k = Lean, LeanLimit, LeanDamp as above; FUN_0059D0E8(a · −(k·e + 2·LeanDamp·√k·de) ·
+   aero scale (car +8 → +4) · mass, P − b.pos). The asin of the mean lateral-axis y (0x30A7A4) is computed and
+   dropped. This is what holds a bike upright: a roll spring about the contact line toward the lean the steering and
+   the lateral acceleration ask for.
+7. **Flag 0x100000, WheelieAngle > 0: the wheelie.** Start (V +0x10 = 0): stunt button, ω < 0, speed > 5, rear down,
+   throttle > 0.1, brake 0, stick Y > 0.5: +0x10 = 1, +0x3C = WheelieBoostDuration, +0x44 = 0, +0x40 = asin(R2.y).
+   State 1 ends (+0x3C = 0, +0x10 = 99) when (airtime < 0.25 without the stunt button), throttle 0, brake > 0.9, R1.y
+   < −0.7, speed < 4.47 or stick Y < −0.5, or with the front down once +0x3C ≤ 0; state 99 returns to 0 with the front
+   down or after 0.25 s in the air. While > 0: the statistics gmWL / nmWL (speed · dt, FUN_004BEFD0 mode 0, the
+   player only); u = sin(π/2 · clamp((stick Y + 1) / 2 · throttle, 0, 1)) (0 without the stunt button), 2u − 1 (−1
+   in state 99), × 0.15 when negative; target −u · WheelieAngle (−2.094 once asin(R2.y) < −1.30875), +0x40 ramped at
+   WheelieRate; e = asin(R2.y) − +0x40, de = (e − +0x44) · 60 when +0x44 ≠ 0; Wheelie / WheelieLimit / WheelieDamp;
+   FUN_0059D0E8(rear +0xC0 · (k·e + 2ζ√k·de) · mass, rear centre − b.pos). While +0x3C > 0: with the rear down below
+   top gear FUN_0059CF50(rear +0xD8 · −WheelieBoostAcc · mass · (1 − speed · 2.237 / Trans.High), rear centre);
+   +0x3C −= dt.
+8. **Flag 0x100000, NosieAngle > 0: the stoppie.** Start: stunt button, front down, brake > 0, throttle < 0.1, stick Y
+   < 0.1, |stick X| < 0.5: +0x10 = −1, +0x3C = WheelieBoostDuration, +0x44 = 0. State −1 ends (−99) on (airtime <
+   0.25 without the button), R1.y < −0.7 or speed < 4.47, or with the rear down on stick Y > 0.9 or +0x3C ≤ 0; −99
+   returns to 0 with the rear down or after 0.25 s in the air. While < 0: c = cos(π/2 · (1 − stick Y) / 2) (1 at or
+   below 0, 0 at or above 1); target = brake · (1 − c) (× speed · 0.1 below 10 m/s) · NosieAngle, 2.094 once asin(R2.y)
+   > 1.30875, not ramped; the same spring about the front's +0xC0 at the front centre; +0x3C −= dt.
+9. **Air control** (car +0x14C bit 0 clear, flag 0x40000, the stunt button, airtime > 0, V +0x12 = V +0x10 = 0, one
+   of Yaw / Pitch / RollTorque > 0): h = (R0.x, 0, R0.z) normalised; roll target = LeanAngle · atan2(f·|f| / wb, 9.8 ·
+   gravity scale) with f = v · h; past 0.1 · DAT_00618E50 s of airtime FUN_0057B0E8(−Yaw · stick X), FUN_0057B018(Pitch ·
+   stick Y) (each ÷ DAT_00618E50 for the player), e = asin(R0.y) − target, de = (e − +0x38) · 60, FUN_0057B080(−(k·e
+   + 2·RollDamp·√k·de)) with RollTorque / RollLimit; before that +0x38 = e.
+10. **Reverse:** gear 0, throttle > 0, handbrake 0, airtime < 0.25 and the rear (car +0xDC) down: c = clamp(−Trans.Reverse
+   · 0.447 − fwd, ±ReverseLimit); the collider's vt+0x20 (FUN_004DC380: FUN_0057A778, a force at the point with its
+   moment about b.pos, then the instance's vt+0x3C with F · dt) with rear +0xD8 · −c · ReverseAcc · mass at the rear
+   centre (car +0x34 holds no trailer here; with one the force goes along M.z at the hitch midpoint).
+
+So the bikes' Arcade fields the car object never reads are LeanFactor, LeanAngleMax, NosieAngle, WheelieRate,
+WheelieBoostAcc, WheelieBoostDuration, ReverseAcc and ReverseLimit. Ported (`carsim::bike`, `Arcade::new_bike` /
+`bike_update`; interims GU-141).

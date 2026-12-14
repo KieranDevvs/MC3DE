@@ -10,6 +10,7 @@ pub mod wheel;
 pub mod drivetrain;
 pub mod car;
 pub mod arcade;
+pub mod bike;
 pub mod surface;
 pub mod damage;
 pub mod nitro;

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 326 / 394 items checked (83%)**
+**Progress: 326 / 395 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -988,6 +988,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
+      - The balance's lateral acceleration (FUN_0057BF70(0), the body's force so far ÷ mass) reads the port's
+        accumulated force at the bike update, which holds no gravity (added in the velocity step, GU-06) and the
+        port's order of the tyre, aero and earlier arcade forces.
+      - The reverse push goes through the collider's vt+0x20 (FUN_004DC380): the port applies its FUN_0057A778 force at
+        the rear tyre centre (moment about the body position) and not the instance's vt+0x3C call with F · dt, whose
+        target for a vehicle's instance is not traced.
+      - The balance's filter takes DAT_0061C31C = 2 (the driving step mode, 0.1); the garage's mode 1 (0.05) never runs
+        a bike update in the port.
 - [ ] GU-140 Stuck watch interims (V-08; opened 2026-12-14):
       - The start's test "not active in the level" (level index 0xFFFF or a state other than 1 / 5) is "the other body
         is not dynamic": the city, fixed props, and the traffic cars held kinematic or asleep.
@@ -4197,9 +4206,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
       traced (vehicle-physics.md); the bike wheels (whl_l0 / whl_l1 bones) and tyres (tire.ppf 88..97) are located
       (car-definition.md "Bikes"); the export now places a bike's two wheels at its `whl_front` / `whl_rear` nodes
-      with the `biketires` tyre (GU-33 for the size). Blocked: what keeps a two-wheeler upright on the ground is not
-      found (car-definition.md "Bikes" lists what was ruled out), so bikes are not run in the engine yet; the
-      conservative choice is to leave them on the "car has 0 tyres" error rather than invent a balance controller at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export) (wreck recovery, GU-64: the rider's vt+0x0C reset and owner +0x48's
+      with the `biketires` tyre (GU-33 for the size). 2026-12-14: what keeps a two-wheeler upright is the bike arcade
+      object FUN_00308F60 / FUN_00309070 (vehicle-arcade.md §6), which the arcade set-up builds for a two-wheeler in
+      place of the vehCarSim one: its branch D springs the roll about the contact line toward a lean from the front
+      steer angle and the filtered lateral acceleration. Ported with the whole update (the turn servo, the brake
+      drift and burnout spin, Spin180 / Reverse180 and the brake wobble, the drift thrust, the balance, the wheelie
+      and stoppie with their boost and the gmWL / nmWL distance, the air control, the reverse push) and its reset
+      FUN_00308FE8 (`carsim::bike`, `Arcade::new_bike`), and the bike wheels' extra probes (`CarSim::extra_probes`);
+      `Car::new` takes two tyres, so bikes now load and ride (`--car vp_ducati_999r_04`: upright to 241 km/h, leaning
+      into a turn). Interims GU-141. Left: the rider (owner +0x20: set-up FUN_002E4AE0 / FUN_002E53E8, the per-frame
+      pose machine FUN_002E5BC0 traced under F-19, the crash ragdoll FUN_002EA4C0, the wipeout's throw vt+0x18 and
+      reset vt+0x0C, owner +0x48 FUN_002E1A88) and its draw (F-19); the bike export / draw specifics (M+0x2DA0 /
+      +0x2DA4 / handlebars +0x2DAC, car-definition.md "Bikes")) (wreck recovery, GU-64: the rider's vt+0x0C reset and owner +0x48's
       FUN_002E1A88, which zeroes its +4 / +8) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
       FUN_002EFD98's fire branch, particles.md "Damaged-engine smoke": its fire / sparks / smoke at the rider's frame
       (owner +0x20 → FUN_002E9058) wait for bikes and their rider)
