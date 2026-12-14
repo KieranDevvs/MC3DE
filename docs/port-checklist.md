@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 319 / 389 items checked (82%)**
+**Progress: 320 / 389 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -993,6 +993,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         the sprite draws' flag path FUN_0052BDD0 is traced only for glow.md's textures).
       - Flash textures use wgpu's bilinear filter for the GS's (TEX1_1 MMAG 1). The two have not been compared
         texel for texel against PCSX2.
+      - GS lines (`UiPrim::Lines` / `LineStrip`) are wgpu's one-pixel lines; the GS's line rasterization rule (which
+        pixels a diagonal and its end points cover) is not compared against PCSX2.
+      - World labels (`worldlabel.rs`): the colour 0x6D4EF0 is the front end's pause list `RegColor`, whose value
+        depends on the layout last loaded (0.8 0.5 0.12 in `ui/ingame/en`, 0.5 0.3 0 in others); the port reads the
+        ingame `pausemenulist.ui` of the language. The projection's depth test uses the port's NDC z × 4095 for the
+        GS z (the screen matrix's +0x78 / +0x88 depth scale is not applied); x, y and 1 / w are the traced mapping.
+        The lines 5 px apart in a 14 px font (line height 28 × 0.5) overlap as traced; not checked live (no profile
+        with open races to show the labels).
 - [ ] GU-134 Traffic loose-part interims (R-20; opened 2026-12-14): the parts are ported as traffic.md "Loose
       parts" traces them (`traffic_parts.rs`), with these interims:
       - Drawn unlit: `ambient_chunk`'s `lighting dir` (the car's rig, DAT_00615D08 on +0x1A0, uploaded before the
@@ -3778,30 +3786,33 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       pause screen are drawn into the same 512 x 448 frame before the post pass (`Renderer::render_with`), filling it
       as on the PS2, so they go through the 16-bit copy too; the debug overlay and console stay over the window. The
       dither matrix's value remains GU-74)
-- [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
+- [x] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph
       rectangles, as FUN_002BC8A0's two passes. Monospace mode (cell = widest w + b, glyphs centred) and the
-      blank/backspace rules ported. 2026-12-14 audit of every immediate primitive (FUN_00530200 callers by type):
+      blank/backspace rules ported. 2026-12-14 audit of every immediate primitive (FUN_00530200 callers by type; every
+      type the executable passes, 1..5, is now drawn; interims GU-135):
       - Flash (X-15's player): the shape draw FUN_0020F1B8 (fills, gradients, bitmap fills) was ported; its strokes
-        are now FUN_0020F050's capped 6-vertex fans, and Flash textures take their own CLAMP_1 / TEX1_1 (repeat,
-        bilinear; flash.md "Texture sampling", interims GU-135). The vector glyph outline FUN_00210480 is unreached:
-        every static-text run and edit text of the 756 packs has a font page of its height.
-      - Triangles, strips and fans (prim 3 / 4 / 5) the 2D layer already draws; the HUD's (the map icons
-        FUN_00283148) are U-05's and drawn.
-      - Open, GS lines (prim 1) and line strips (prim 2), which the 2D layer cannot draw yet (triangles only):
-        - The world label FUN_003EED00: up to four HUD-font lines (FUN_002BC8A0 / FUN_002BD9F0) at a projected
-          point, with distance fades and line-strip leaders (FUN_00530200(2, 2) / (2, 3)). Callers: the career cruise's race labels FUN_003E91B8
-          (find_hook class 0x630120 vt+0x110; `CM_<race>`, the distance, `nv_cityRaceMiniBoxMsg` /
-          `nv_tokyoRaceMiniBoxMsg` or `nv_<culture>`, `flash_to_begin` / `circle_to_begin`); its hookman-car labels
-          FUN_003E8D98 (vt+0x10C, session +0x10D); the Tournament task's start label FUN_004A84D0 (vt+0x28). The base
-          race class's vt+0x10C FUN_003DAEC0 (`Player #%d` / the online names) is network (M-03).
-        - FUN_00502DC0 from App_Draw (0x1A2ED0, app state DAT_00619958 +4 = 6): the road graph DAT_0061B170's roads
-          within 150 of the camera as GS lines, colour 0x722A18. Gated by DAT_0061B178 (initially 1; cleared at
-          0x316018 and 0x338A38). Its screen is not traced.
-        - No other line draws: the prim 1 / 2 calls are FUN_00210480 (above), FUN_003EED00 (0x3EF5E8, 0x3EF74C,
-          0x3EF9C4), FUN_00502DC0, FUN_00530670 / FUN_00530958 (no callers, no references) and FUN_005B4108 (vt+0x24 of
-          the opponent AI's spline vtables 0x630F5C / 0x636754, opponent-ai.md; a world draw, not UI).)
+        are FUN_0020F050's capped 6-vertex fans, and Flash textures take their own CLAMP_1 / TEX1_1 (repeat,
+        bilinear; flash.md "Texture sampling"). The vector glyph outline FUN_00210480 is unreached: every static-text
+        run and edit text of the 756 packs has a font page of its height.
+      - Triangles, strips and fans (prim 3 / 4 / 5) the 2D layer draws; the HUD's (the map icons FUN_00283148) are
+        U-05's and drawn.
+      - GS lines (prim 1) and line strips (prim 2): `UiPrim::Lines` / `LineStrip` on `UiTriangles` (one-pixel wgpu
+        line lists / strips, no AA1). Their user, the world label FUN_003EED00, is ported (`worldlabel.rs`, race.md
+        "World labels") with the cruise's race labels FUN_003E91B8 drawn before the HUD; by unit test, not checked
+        live (no profile with open races). Its other callers are content, re-homed: the hookman cars' labels
+        FUN_003E8D98 and the Tournament task's start label FUN_004A84D0 to G-04, the network names FUN_003DAEC0 to
+        M-03.
+      - FUN_00502DC0 (App_Draw 0x1A2ED0 in app state DAT_00619958 +4 = 6: the road graph DAT_0061B170's roads within
+        150 of the camera as GS lines, colour 0x722A18 in state 6) is unreachable: it returns at once while the byte
+        DAT_0061B178 is 0 (0x502DFC). The byte starts as 1 and its only writes are zero: FUN_00315FE0 (0x316018, the
+        race editor's user-race set-up) and FUN_003389F8 (0x338A38). State 6's enter FUN_001A6050 always calls
+        FUN_00315FE0, and FUN_001A55D0 sets +4 = 6 only after the enter, so the draw never runs (state 6 is the race
+        editor's session, G-07). Nothing to port.
+      - No other line draws: the prim 1 / 2 calls are FUN_00210480 (above), FUN_003EED00 (0x3EF5E8, 0x3EF74C,
+        0x3EF9C4), FUN_00502DC0, FUN_00530670 / FUN_00530958 (no callers, no references) and FUN_005B4108 (vt+0x24 of
+        the opponent AI's spline vtables 0x630F5C / 0x636754, opponent-ai.md; a world draw, not UI).)
 - [x] R-25 Video playback surface (F-110): `UiLayer::add_dynamic_texture` / `update_texture`; frames drawn 4:3 on black
 - [x] R-27 Car parts hidden while the camera is inside them (opened and closed 2026-12-13, customisation.md "Camera
       volumes"): the model's +0x3888 list of convex volumes (94 cars). FUN_002F94C8 binds six kinds to the selected
@@ -4235,6 +4246,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
       opponent-ai.md "The score")
+      (from R-24, 2026-12-14: the world labels' other callers, race.md "World labels": the hookman cars' labels
+      FUN_003E8D98 (find_hook vt+0x10C; their gates, car +0x24 → +8 → +0x139, the view car's +0x70 → +0x98, the
+      session +0x10D and FUN_003FE6B8, are not traced to the port's hookman cars) and the Tournament task's start
+      label FUN_004A84D0 (vt+0x28 of 0x6338E8; the task's scripts are not run yet). Both need only their content:
+      `worldlabel::layout` and the 2D layer's line strips draw them.)
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`

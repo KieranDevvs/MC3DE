@@ -127,6 +127,7 @@ mod triggers;
 mod trains;
 mod vehicle;
 mod wheel_sound;
+mod worldlabel;
 
 use anyhow::{Context, Result, bail};
 use camera::{ChaseCamera, ChaseTune, FlyCamera, PovTune};
@@ -1884,8 +1885,14 @@ struct Game {
     reflection_layer: Option<mc3_render::DynLayerId>,
     layers_dirty: bool,
     debris_rand: sound::GameRand,
-    /// The last rendered view-projection, for the debris spawner's frustum test (FUN_00531710).
+    /// The last rendered view-projection, for the debris spawner's frustum test (FUN_00531710), and the camera's
+    /// position (DAT_70000640, the world labels' distance fades).
     last_view_proj: Option<glam::Mat4>,
+    last_eye: Vec3,
+    /// The world labels of this update (FUN_003E91B8, the career cruise's race labels), drawn before the HUD, and
+    /// their colour (0x6D4EF0, GU-135: the ingame `pausemenulist.ui` `RegColor`), read at the first use.
+    world_labels: Vec<worldlabel::Label>,
+    label_color: Option<[f32; 3]>,
 }
 
 const CITIES: [&str; 4] = ["atlanta", "detroit", "sd", "tokyo"];
@@ -2362,6 +2369,9 @@ impl Game {
             teleport_index: 0,
             profile: None,
             last_view_proj: None,
+            last_eye: Vec3::ZERO,
+            world_labels: Vec::new(),
+            label_color: None,
         }
     }
 
@@ -7654,6 +7664,7 @@ impl Game {
         }
         let (proj, view, eye) = self.camera_matrices(aspect);
         self.last_view_proj = Some(proj * view);
+        self.last_eye = eye;
         // FUN_0039E818: this view's occluders.
         self.occluder_view = self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, eye, proj * view)).unwrap_or_default();
         if self.layers_dirty {
@@ -9074,7 +9085,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
                 },
             };
             let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [x0 + (v.pos[0] - stage[0]) * sx, y0 + (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
-            triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
+            triangles.push(mc3_render::ui::UiTriangles { texture, vertices, prim: Default::default() });
         }
     }
     // --pause: the pause menu (G-09) opened on the shot's frame and stepped --flash-frames times at 60 Hz.
@@ -9768,7 +9779,7 @@ fn flash_triangles(
             },
         };
         let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [x0 + (v.pos[0] - stage[0]) * sx, y0 + (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
-        triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
+        triangles.push(mc3_render::ui::UiTriangles { texture, vertices, prim: Default::default() });
     }
     triangles
 }
@@ -10135,6 +10146,34 @@ fn keyboard_sprites(
 /// the player HUD's splash 0x18 (the song title) not showing, the four `REPLAY_*` lines stacked from (18, display
 /// height − 106) in steps of 17, `smallspace` at 0.6 in 0x80F5E6BF, in the 512 x 448 frame mapped to `rect`. Front end
 /// +0xD8 (1 = the race's screen up) is taken as no menu over the race.
+/// The world labels (FUN_003EED00) of this update in the `smallspace` font, laid out in the 512 x 448 frame and
+/// scaled to `rect`: the text (FUN_002BC8A0 through the label's box) and the line strips (FUN_00530200 type 2 with
+/// the white texture DAT_006F4864).
+fn world_label_layers(game: &Game, font: &font::Font, white: mc3_render::ui::UiTexture, (ox, oy, fw, fh): (f32, f32, f32, f32)) -> (Vec<mc3_render::ui::Sprite>, Vec<mc3_render::ui::UiTriangles>) {
+    let (mut sprites, mut lines) = (Vec::new(), Vec::new());
+    let Some(vp) = game.last_view_proj else { return (sprites, lines) };
+    let frame = (hud::FRAME_W, hud::FRAME_H);
+    let (sx, sy) = (fw / frame.0, fh / frame.1);
+    for l in &game.world_labels {
+        let width = |i: usize| l.lines[i].as_deref().map_or(0.0, |t| font.layout_box(t, 0.0, 0.0, worldlabel::SCALE, [1.0; 4], font::Align::Left, None).0);
+        let Some(d) = worldlabel::layout(l, game.last_eye, worldlabel::project(vp, l.marker, frame), frame, width) else { continue };
+        for t in &d.texts {
+            let Some(text) = l.lines[t.line].as_deref() else { continue };
+            let align = if t.right { font::Align::Right(0.0) } else { font::Align::Centre(0.0) };
+            let start = sprites.len();
+            font.layout_box(text, t.x.trunc(), t.y.trunc(), worldlabel::SCALE, t.color, align, Some(&mut sprites));
+            for s in &mut sprites[start..] {
+                s.dst = [s.dst[0] * sx + ox, s.dst[1] * sy + oy, s.dst[2] * sx, s.dst[3] * sy];
+            }
+        }
+        for (points, color) in d.strips {
+            let vertices = points.iter().map(|p| mc3_render::ui::UiVertex { pos: [p[0] * sx + ox, p[1] * sy + oy], uv: [0.0, 0.0], color }).collect();
+            lines.push(mc3_render::ui::UiTriangles { texture: white, vertices, prim: mc3_render::ui::UiPrim::LineStrip });
+        }
+    }
+    (sprites, lines)
+}
+
 fn replay_help_sprites(game: &Game, hud: Option<&hud::Hud>, font: &font::Font, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
     let mut out = Vec::new();
     let state = game.race.as_ref().map_or(0, |(_, c)| c.state);
@@ -11400,6 +11439,7 @@ impl App {
     /// while FUN_003E97A0 holds, the markers follow FUN_003E8848 and the raced car's marker ends its race to the
     /// start on entry (FUN_003E7D40). Not ported: the markers' beacons and icons.
     fn cruise_offers(&mut self) {
+        self.game.world_labels.clear();
         let views = self.hook_views();
         let busy = self.game.hookmen.busy(&views);
         let carried: Vec<i8> = self.game.opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| h.hookman)).collect();
@@ -11468,6 +11508,22 @@ impl App {
         }
         let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
         let offers = cruise::offers(&c.kb.open, city as i8, class, &starts, &carried, active, raced);
+        // FUN_003E91B8 (race vt+0x110, drawn by FUN_003DB350 in race state 4): the offers' labels while
+        // FUN_003E97A0 does not hold.
+        if !busy {
+            let tune = self.game.tune_dir.as_deref().map(std::path::PathBuf::from);
+            let lang = self.args.settings.lang();
+            let color = *self.game.label_color.get_or_insert_with(|| {
+                let t = tune.map(|t| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&t, true, lang, "pausemenulist.ui")).unwrap_or_default()).unwrap_or_default();
+                let c = pause::vec4(&t, "RegColor", [0.8, 0.5, 0.12, 1.0]);
+                [c[0], c[1], c[2]]
+            });
+            // FUN_0050B218: HEADLIGHTS (map action 16) on circle alone (DVC 6, KEY 0x20).
+            let circle = self.input.pad_map().is_some_and(|m| m.bindings.get("HEADLIGHTS") == Some(&(6, 0x20)));
+            let tokyo_done = c.t.generic("TokyoRacesComplete").is_some_and(|id| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::GENERIC), id, false));
+            let labels = worldlabel::cruise_labels(&offers, &c.kb.open, &c.t, &self.game.strings, cr.tune.activation_radius, color, at, circle, tokyo_done);
+            self.game.world_labels = labels;
+        }
         if cr.shown != Some(offers.len()) {
             cr.shown = Some(offers.len());
             let nearest = offers.iter().map(|o| (o.start - at).length()).fold(f32::MAX, f32::min);
@@ -15620,12 +15676,25 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("replay font: {e:#}")).ok();
             }
         }
+        if !self.game.world_labels.is_empty() && self.pause_font.is_none() {
+            let fonts = self.game.scene_dir.join("strings").join("fonts");
+            self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("label font: {e:#}")).ok();
+        }
+        let (label_text, label_lines) = match &self.pause_font {
+            Some(f) => world_label_layers(&self.game, f, g.ui.white(), rect),
+            None => Default::default(),
+        };
         let (pause_triangles, pause_rows) = match (&mut self.pause, &mut self.pause_closing) {
             (Some(p), _) => pause_layers(&mut g.ui, &g.device, &g.queue, p, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some((p, _))) => pause_layers(&mut g.ui, &g.device, &g.queue, p, None, &self.game.strings, rect, false),
             _ => Default::default(),
         };
         let draw_layers = |view: &wgpu::TextureView, w: u32, h: u32, hud: &[mc3_render::ui::Sprite]| {
+            // The race's draw (FUN_003DB350 → the labels) runs before the HUD's (FUN_002721E8, 0x511F00).
+            if !label_text.is_empty() || !label_lines.is_empty() {
+                g.ui.draw(&g.device, &g.queue, view, w, h, &label_text);
+                g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &label_lines);
+            }
             g.ui.draw(&g.device, &g.queue, view, w, h, hud);
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &pause_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &pause_rows);

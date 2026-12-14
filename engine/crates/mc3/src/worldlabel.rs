@@ -1,0 +1,263 @@
+//! The world label FUN_003EED00 (R-24; race.md "World labels"): up to four lines of text in the `smallspace` font
+//! at a world point's projection, with distance fades and line-strip leaders (GS PRIM 2 through FUN_00530200). The
+//! label style FUN_003EEB58 (race +0x30): scale 0.5, the font `smallspace` and an orthographic camera over its own
+//! viewport, so the lines are drawn in frame pixels as the text is.
+//!
+//! Positions are in GS units, the frame's pixel p at p + 2048 − size / 2 (the screen matrix FUN_00530F30 with the
+//! offsets DAT_0070E5B8 = 2048 − W / 2, DAT_0070E5BC = 2048 − H / 2 and DAT_0061C390 / 394 = 0).
+
+/// One label (the arguments of FUN_003EED00).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label {
+    /// The marker's position (param_4) and the player's (param_5).
+    pub marker: glam::Vec3,
+    pub player: glam::Vec3,
+    /// param_1: the radius the last line fades over (from 0.8 · r to r of the player's distance to the marker).
+    pub radius: f32,
+    /// param_3: the colour of lines 2 and 3 and of the leaders (RGB 0..1).
+    pub color: [f32; 3],
+    /// param_6: 0 centres the text over the point with only an underline; 1 right-aligns it with a leader.
+    pub leader: bool,
+    /// param_7: the offset in screen fractions (× the frame size).
+    pub offset: (f32, f32),
+    /// param_8..param_11: the four lines (None skips one).
+    pub lines: [Option<String>; 4],
+}
+
+/// The projection of the marker (FUN_00531678 with the label's translation as the world matrix): GS x, y, depth z
+/// and 1 / w.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Projected {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub inv_w: f32,
+}
+
+/// FUN_00531678 through the port's view-projection: the screen matrix FUN_00530F30 maps clip x and y to GS
+/// 2048 + x / w · W / 2 and 2048 − y / w · H / 2 (+0x50 = W / 2, +0x64 = −H / 2, +0x80 / +0x84 = 2048 with
+/// DAT_0061C390 / 394 = 0). The depth is the port's (NDC z · 4095, GU-135), not the GS's +0x78 / +0x88 scale.
+pub fn project(view_proj: glam::Mat4, p: glam::Vec3, (w, h): (f32, f32)) -> Projected {
+    let c = view_proj * p.extend(1.0);
+    let inv_w = 1.0 / c.w;
+    Projected { x: 2048.0 + c.x * inv_w * w * 0.5, y: 2048.0 - c.y * inv_w * h * 0.5, z: c.z * inv_w * 4095.0, inv_w }
+}
+
+/// A text line to draw: FUN_002BC8A0 at (x, y) frame pixels, centred (width 0) or right-aligned, colour in GS
+/// units (0x80 = 1.0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Text {
+    pub line: usize,
+    pub x: f32,
+    pub y: f32,
+    pub color: [f32; 4],
+    pub right: bool,
+}
+
+/// The draw: text first, then the line strips (frame pixels, vertex colour in GS units).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Draw {
+    pub texts: Vec<Text>,
+    pub strips: Vec<(Vec<[f32; 2]>, [f32; 4])>,
+}
+
+/// The label style's text scale (FUN_003EEB58: style +0 = 0.5).
+pub const SCALE: f32 = 0.5;
+
+/// FUN_003EED00's clamp `min(v, 1)` (the select on v < 1).
+fn min1(v: f32) -> f32 {
+    if v < 1.0 { v } else { 1.0 }
+}
+
+/// A fade `1 − max(min(v, 1), 0)`.
+fn fade(v: f32) -> f32 {
+    let v = min1(v);
+    1.0 - if 0.0 < v { v } else { 0.0 }
+}
+
+/// A GS alpha byte from a fade: ((a · 255 & 0xFF) + 1) >> 1.
+fn alpha(a: f32) -> f32 {
+    ((((a * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0
+}
+
+/// FUN_003EED00. `camera`: the camera's world position (DAT_70000640); `projected`: the marker through the camera;
+/// `frame`: the frame size W × H (DAT_0070E510 / 514); `width(i)`: line i's width (FUN_002BD9F0 without a box).
+pub fn layout(l: &Label, camera: glam::Vec3, projected: Projected, frame: (f32, f32), width: impl Fn(usize) -> f32) -> Option<Draw> {
+    let (w, h) = frame;
+    let p = projected;
+    // Drawn only inside the guard band, in front of the camera and past w = 1.
+    if !(0.0 < p.inv_w && p.inv_w < 1.0) {
+        return None;
+    }
+    if !(1024.0 < p.x && p.x < 3071.0 && 1024.0 < p.y && p.y < 3071.0 && p.z < 4095.0 && 0.0 < p.z) {
+        return None;
+    }
+    let cam_dist = (l.marker - camera).length();
+    // The widest of the four measures (iVar9, its ints).
+    let widths: Vec<i32> = (0..4).map(|i| if l.lines[i].is_some() { width(i) as i32 } else { 0 }).collect();
+    let widest = widths.iter().copied().fold(0, i32::max);
+    let (mut x, mut y) = (p.x + l.offset.0 * w, p.y + l.offset.1 * h);
+    if !l.leader {
+        if 1875.0 < y {
+            y = 1875.0;
+        }
+    } else {
+        let xc = if x < 2295.0 { x } else { 2295.0 };
+        let yc = if y < 2213.0 { y } else { 2213.0 };
+        let lo = (widest + 0x708) as f32;
+        x = if lo < xc { xc } else { lo };
+        y = if 1850.0 < yc { yc } else { 1850.0 };
+    }
+    let player_dist = (l.player - l.marker).length();
+    let (ox, oy) = (w * 0.5 - 2048.0, h * 0.5 - 2048.0);
+    let (ax, ay) = (p.x + ox, p.y + oy);
+    let (x, y) = (x + ox, y + oy);
+    let head = fade((cam_dist - 75.0) / 25.0);
+    let mid = fade((cam_dist - 50.0) / 25.0);
+    let prompt = fade((player_dist - l.radius * 0.8) / (l.radius - l.radius * 0.8));
+    let grey = 204.0 / 128.0;
+    let byte = |c: f32| ((c * 255.0) as i32 & 0xFF) as f32;
+    let mut d = Draw::default();
+    let text = |line: usize, dy: f32, color: [f32; 4], d: &mut Draw| {
+        if l.lines[line].is_some() {
+            d.texts.push(Text { line, x, y: y - dy, color, right: l.leader });
+        }
+    };
+    text(0, 15.0, [grey, grey, grey, alpha(head)], &mut d);
+    if 0.03 < mid {
+        let c = [byte(l.color[0]) / 128.0, byte(l.color[1]) / 128.0, byte(l.color[2]) / 128.0, alpha(mid)];
+        text(1, 10.0, c, &mut d);
+        text(2, 5.0, c, &mut d);
+    }
+    if 0.003 < prompt {
+        text(3, 0.0, [grey, grey, grey, alpha(prompt)], &mut d);
+    }
+    // The lines: RGB bytes & 0xFE halved, the head's alpha.
+    let half = |c: f32| (((c * 255.0) as i32 & 0xFE) >> 1) as f32 / 128.0;
+    let lc = [half(l.color[0]), half(l.color[1]), half(l.color[2]), alpha(head)];
+    let mut f0 = x + if l.leader { 5.0 } else { 2.5 };
+    let ec = y + 5.0;
+    let len = widths[0] as f32 + 5.0;
+    if !l.leader {
+        f0 += len * 0.5;
+    }
+    d.strips.push((vec![[f0 - len, ec], [f0, ec]], lc));
+    if l.leader {
+        if f0 < ax {
+            d.strips.push((vec![[f0, ec], [ax, ay]], lc));
+        } else {
+            d.strips.push((vec![[f0, ec], [f0, ec + 55.0], [ax, ay]], lc));
+        }
+    }
+    Some(d)
+}
+
+/// FUN_003E91B8 (the career cruise's vt+0x110): a label per shown offer (the checkpoints' uids +0x1370) at its
+/// marker (checkpoint +0x110, the start beacon), for the player's car at `player` (FUN_0051B808 +0x24), with the
+/// fade radius `RaceActivationRadius` (+0x1394), the style +0x30 and the colour 0x6D4EF0, centred (variant 0) with
+/// no offset. The lines: a filler race's (FUN_004C9D40) `nv_tokyoRaceMiniBoxMsg` in Tokyo while
+/// `TokyoRacesComplete` (FUN_004C89C8) is not set, else `nv_cityRaceMiniBoxMsg`; a side quest's (record +0x06 ≥ 0)
+/// `nv_<class>` (the class names 0x619A40); any other race has none. Then `CM_<race>` (the city record +0x18), the
+/// race type's name (FUN_0033EBD0 on the `.loc` record's type and laps) and the prize (FUN_003240B0) as
+/// `%s / %s`, and the prompt: `circle_to_begin` when HEADLIGHTS is on circle (FUN_0050B218) else
+/// `flash_to_begin`.
+#[allow(clippy::too_many_arguments)]
+pub fn cruise_labels(
+    offers: &[crate::cruise::Offer],
+    open: &[crate::kb::OpenRace],
+    t: &crate::career::Tables,
+    strings: &crate::strings::Strings,
+    radius: f32,
+    color: [f32; 3],
+    player: glam::Vec3,
+    circle: bool,
+    tokyo_done: bool,
+) -> Vec<Label> {
+    const CLASSES: [&str; 11] = crate::hud::VEHICLE_CLASSES;
+    let prompt = strings.get(if circle { "circle_to_begin" } else { "flash_to_begin" }).to_owned();
+    offers
+        .iter()
+        .filter_map(|of| {
+            let o = open.iter().find(|o| o.r.uid == of.uid)?;
+            let (city, race) = (o.r.city as usize, o.r.race as usize);
+            let head = if o.is_filler() {
+                if !tokyo_done && o.r.city == 3 { "nv_tokyoRaceMiniBoxMsg".to_owned() } else { "nv_cityRaceMiniBoxMsg".to_owned() }
+            } else if o.r.side_quest >= 0 {
+                format!("nv_{}", CLASSES.get(o.r.side_quest as usize)?)
+            } else {
+                return None;
+            };
+            let name = t.races.get(city).and_then(|l| l.get(race)).map_or(String::new(), |n| strings.get(&format!("CM_{n}")).to_owned());
+            let rec = t.recs.get(city).and_then(|l| l.get(race));
+            let kind = rec.and_then(|r| crate::frontend::race_type_label(r.race_type, r.laps == 1)).map_or("", |k| strings.get(k));
+            let detail = format!("{kind} / {}", crate::loadscreen::money(o.prize as i32));
+            Some(Label {
+                marker: of.start,
+                player,
+                radius,
+                color,
+                leader: false,
+                offset: (0.0, 0.0),
+                lines: [Some(strings.get(&head).to_owned()), Some(name), Some(detail), Some(prompt.clone())],
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+
+    fn label(leader: bool) -> Label {
+        Label {
+            marker: Vec3::ZERO,
+            player: Vec3::new(0.0, 0.0, 7.2),
+            radius: 8.0,
+            color: [1.0, 0.52, 0.28],
+            leader,
+            offset: (0.0, 0.0),
+            lines: [Some("a".into()), Some("b".into()), Some("c".into()), Some("d".into())],
+        }
+    }
+
+    #[test]
+    fn centred_label_sits_under_the_clamp_with_an_underline() {
+        // The 512 × 448 frame: GS (2048, 2100) is pixel (256, 276), clamped to GS y 1875 (pixel 51).
+        let p = Projected { x: 2048.0, y: 2100.0, z: 100.0, inv_w: 0.1 };
+        let d = layout(&label(false), Vec3::new(0.0, 0.0, -60.0), p, (512.0, 448.0), |i| [40.0, 0.0, 0.0, 0.0][i]).unwrap();
+        let ys: Vec<f32> = d.texts.iter().map(|t| t.y).collect();
+        assert_eq!(ys, vec![36.0, 41.0, 46.0, 51.0]);
+        // Camera 60 away: head alpha 1, mid (60 − 50) / 25 = 0.4 → 0.6; player 7.2 of 8: (7.2 − 6.4) / 1.6 = 0.5.
+        assert_eq!(d.texts[0].color[3], 128.0 / 128.0);
+        assert_eq!(d.texts[1].color[3], (((153 & 0xFF) + 1) >> 1) as f32 / 128.0);
+        assert_eq!(d.texts[1].color[0], 255.0 / 128.0);
+        // Underline: L = 45, f0 = 256 + 2.5 + 22.5 = 281, from 236 to 281 at y 56.
+        assert_eq!(d.strips, vec![(vec![[236.0, 56.0], [281.0, 56.0]], [127.0 / 128.0, 66.0 / 128.0, 35.0 / 128.0, 1.0])]);
+    }
+
+    #[test]
+    fn leader_label_clamps_and_points_at_the_marker() {
+        let p = Projected { x: 2400.0, y: 2300.0, z: 100.0, inv_w: 0.1 };
+        let d = layout(&label(true), Vec3::new(0.0, 0.0, -10.0), p, (512.0, 448.0), |_| 30.0).unwrap();
+        // x min(2400, 2295) = 2295 ≥ 30 + 1800; y min(2300, 2213) = 2213: pixels (503, 389).
+        assert_eq!((d.texts[0].x, d.texts[0].y), (503.0, 374.0));
+        // f0 = 508 ≥ the anchor x 608 − no: 508 < 608, so one segment to the anchor (608, 476).
+        assert_eq!(d.strips[1], (vec![[508.0, 394.0], [608.0, 476.0]], d.strips[0].1));
+    }
+
+    #[test]
+    fn projection_centres_the_view_axis() {
+        let vp = glam::Mat4::perspective_rh(1.0, 512.0 / 448.0, 0.5, 1000.0) * glam::Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let p = project(vp, Vec3::new(0.0, 0.0, -10.0), (512.0, 448.0));
+        assert!((p.x - 2048.0).abs() < 1e-3 && (p.y - 2048.0).abs() < 1e-3);
+        assert!((p.inv_w - 0.1).abs() < 1e-6 && 0.0 < p.z && p.z < 4095.0);
+    }
+
+    #[test]
+    fn behind_or_outside_draws_nothing() {
+        let l = label(false);
+        assert!(layout(&l, Vec3::ZERO, Projected { x: 2048.0, y: 2048.0, z: 10.0, inv_w: 1.5 }, (512.0, 448.0), |_| 0.0).is_none());
+        assert!(layout(&l, Vec3::ZERO, Projected { x: 900.0, y: 2048.0, z: 10.0, inv_w: 0.5 }, (512.0, 448.0), |_| 0.0).is_none());
+    }
+}

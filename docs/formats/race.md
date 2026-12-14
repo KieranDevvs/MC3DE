@@ -832,6 +832,44 @@ A race to the start ends at its marker: FUN_003E5B48 shows only the chased car's
 player enters it (FUN_003DC3A8, no flash needed), FUN_003E7D40(uid, won = the hookman's route not done): car mode 4,
 event 0x1C, racer +0 / +0x5D, the race picked, `CC_RaceToRaceStart_won` / `_lost` (splash 22), state 6.
 
+### World labels: FUN_003EED00 (traced 2026-12-14)
+
+The race draw FUN_003DB350 (in race states 4 and 5) calls vt+0x110 then vt+0x10C, before the HUD's draw
+(FUN_002721E8 at 0x511F00). The label FUN_003EED00(radius, style, colour, marker, player, variant, offset, line 1..4)
+draws up to four lines at a world point (ported, `worldlabel.rs`):
+- Style FUN_003EEB58 (race +0x30, made by the base constructor FUN_003D1EB0): scale 0.5, the font `smallspace` and
+  an orthographic camera over its own viewport (FUN_00531418, near −1, far 1), so its lines are in frame pixels.
+- The marker goes through the view camera (FUN_00531678 with the translation as the world matrix; 0x70000710 =
+  world · view · camera +0x10 · the screen matrix +0x50, FUN_0052E4E0). The screen matrix FUN_00530F30: +0x50 = W/2,
+  +0x64 = −H/2, +0x80 / +0x84 = 2048 (DAT_0070E5B8 = 2048 − W/2 plus W/2; DAT_0061C390 / 394 = 0). Drawn only for
+  0 < 1/w < 1, 1024 < x, y < 3071 and 0 < z < 4095.
+- x, y += the offset × (W, H) (DAT_0070E510 / 514). Variant 0 (centred, box flags (&~6) | 1): y = min(y, 1875).
+  Variant 1 (right, (&~3) | 4): x = max(min(x, 2295), widest + 1800), y = max(min(y, 2213), 1850). Frame pixel = GS −
+  2048 + size / 2. The box (FUN_002BB7C8) gets width +0x18 = 0.
+- Fades: head = 1 − clamp01((camera distance − 75) / 25), mid = 1 − clamp01((camera distance − 50) / 25), prompt =
+  1 − clamp01((player distance − 0.8 r) / 0.2 r); the camera is DAT_70000640. Alphas ((f · 255 & 0xFF) + 1) >> 1.
+- Text (FUN_002BC8A0, scale 0.5): line 1 at y − 15 in 0xCCCCCC with the head alpha; with mid > 0.03 lines 2 and 3 at
+  y − 10 and y − 5 in the colour's bytes (× 255, not halved) with the mid alpha; with prompt > 0.003 line 4 at y in
+  0xCCCCCC with the prompt alpha.
+- Lines (white texture DAT_006F4864; FUN_00530200 type 2): colour = the colour's bytes & 0xFE halved, the head alpha.
+  f0 = x + 2.5 (variant 0) or x + 5, at y + 5; L = line 1's width + 5, variant 0 f0 += L / 2. The underline (f0 − L) →
+  f0; variant 1 then a leader to the projected point: straight when f0 < its x, else down 55 first.
+- The colour 0x6D4EF0 is copied each draw by FUN_003DB350 from the front end's pause list (DAT_00617ADC +0xC → +0xF0
+  → +0x3E0, `RegColor`); the port reads the ingame `pausemenulist.ui` (GU-135).
+
+Callers: the cruise's FUN_003E91B8 (vt+0x110; ported, `worldlabel::cruise_labels`): while the race state is below 5
+and FUN_003E97A0 does not hold, a label per shown checkpoint (+0xE0 + player · 0xA4 hidden bits, uid +0x1370) at its
++0x110 with the radius +0x1394, variant 0, offset 0: line 1 a filler's (FUN_004C9D40) `nv_tokyoRaceMiniBoxMsg` (Tokyo
+while FUN_004C89C8, `TokyoRacesComplete`, is clear) or `nv_cityRaceMiniBoxMsg`, a side quest's `nv_<class>` (record
++0x06, the names 0x619A40), any other race no label; line 2 `CM_<race>`; line 3 L"%s / %s" (0x660D62) of FUN_0033EBD0's
+type name and the prize (FUN_003240B0); line 4 `circle_to_begin` when FUN_0050B218 finds HEADLIGHTS (map action 16) on
+(DVC 6, KEY 0x20), else `flash_to_begin`. Not ported (G-04): the hookman cars' labels FUN_003E8D98 (vt+0x10C; with the
+view's car +0x70 → +0x98 and the session's +0x10D set, per racer with car +0x24 → +8 → +0x139 set, its +0x78 state 2
+and FUN_003FE6B8: at the car's position raised by its model's +0x18 + 0.25, radius DAT_00618B14, variant 1, offset
+(−0.15, −0.3); the hookman's name (city record +0x2C), `CM_<race>`, the type / prize and the prompt) and the
+Tournament task's start label FUN_004A84D0 (vtable 0x6338E8 vt+0x28; variant 0, offset (0, −0.3)). The base class's
+vt+0x10C FUN_003DAEC0 (network names) is M-03's.
+
 ## `.srac` (3 files, `tune/race/detroit/`)
 
 Each holds only `NumShortcut 0`: the shortcut section of the `.rac` format on its own.

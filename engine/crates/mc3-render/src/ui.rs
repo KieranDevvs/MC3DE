@@ -58,11 +58,26 @@ pub struct UiVertex {
     pub color: [f32; 4],
 }
 
-/// Triangles (three vertices each) sharing one texture, drawn with normal alpha blending.
+/// The GS primitive a batch is drawn as (PRIM 3 triangles, 1 lines, 2 a line strip). The immediate path
+/// FUN_00530200(type, n) draws every type the executable passes it: 1 (lines: FUN_00210480, FUN_00502DC0), 2 (line
+/// strips: FUN_003EED00's label lines), 3, 4 and 5 (triangles, strips and fans, which callers here split into
+/// triangles). GS lines are one pixel wide and not anti-aliased (PRIM AA1 is never set on this path).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UiPrim {
+    #[default]
+    Triangles,
+    /// Pairs of vertices.
+    Lines,
+    /// One connected strip per batch.
+    LineStrip,
+}
+
+/// Primitives sharing one texture (triangles: three vertices each), drawn with normal alpha blending.
 #[derive(Clone, Debug)]
 pub struct UiTriangles {
     pub texture: UiTexture,
     pub vertices: Vec<UiVertex>,
+    pub prim: UiPrim,
 }
 
 #[repr(C)]
@@ -77,6 +92,9 @@ struct Vertex {
 
 pub struct UiLayer {
     pipeline: wgpu::RenderPipeline,
+    /// The same pipeline over line lists and line strips (`UiPrim`).
+    lines: wgpu::RenderPipeline,
+    line_strip: wgpu::RenderPipeline,
     /// The same with blend src · alpha + dst (masks with `additive`).
     additive: wgpu::RenderPipeline,
     screen_buffer: wgpu::Buffer,
@@ -135,7 +153,7 @@ impl UiLayer {
         });
         const ATTRS: [wgpu::VertexAttribute; 5] =
             wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32];
-        let make = |blend: wgpu::BlendState| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_prim = |blend: wgpu::BlendState, topology: wgpu::PrimitiveTopology| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -148,7 +166,7 @@ impl UiLayer {
                     attributes: &ATTRS,
                 })],
             },
-            primitive: Default::default(),
+            primitive: wgpu::PrimitiveState { topology, ..Default::default() },
             depth_stencil: None,
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
@@ -164,7 +182,10 @@ impl UiLayer {
             multiview_mask: None,
             cache: None,
         });
+        let make = |blend: wgpu::BlendState| make_prim(blend, wgpu::PrimitiveTopology::TriangleList);
         let pipeline = make(wgpu::BlendState::ALPHA_BLENDING);
+        let lines = make_prim(wgpu::BlendState::ALPHA_BLENDING, wgpu::PrimitiveTopology::LineList);
+        let line_strip = make_prim(wgpu::BlendState::ALPHA_BLENDING, wgpu::PrimitiveTopology::LineStrip);
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let additive = make(wgpu::BlendState { color: add, alpha: add });
         let screen_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -180,7 +201,7 @@ impl UiLayer {
         });
         // Glyphs are drawn at their pixel size: nearest filtering keeps them crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { ..Default::default() });
-        UiLayer { pipeline, additive, screen_buffer, screen_group, texture_layout, sampler, samplers: Vec::new(), textures: Vec::new(),
+        UiLayer { pipeline, lines, line_strip, additive, screen_buffer, screen_group, texture_layout, sampler, samplers: Vec::new(), textures: Vec::new(),
             dynamic: Vec::new(), white: UiTexture(0) }
     }
 
@@ -290,9 +311,9 @@ impl UiLayer {
         (w, h)
     }
 
-    /// Draws `sprites` (in order) over `output`, which is `width` x `height` pixels.
-    /// Draws triangle lists (vertex colours and UVs per vertex; e.g. the front end's Flash shapes and text) over the
-    /// output, in order, with the sprites' pipeline and no mask.
+    /// Draws primitive batches (`UiPrim`: triangle lists, line lists, line strips; vertex colours and UVs per vertex,
+    /// e.g. the front end's Flash shapes and text, the world labels' lines) over the output, in order, with the
+    /// sprites' blending and no mask.
     pub fn draw_triangles(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, width: u32, height: u32, batches: &[UiTriangles]) {
         let count: usize = batches.iter().map(|b| b.vertices.len()).sum();
         if count == 0 {
@@ -325,12 +346,16 @@ impl UiLayer {
             });
             pass.set_bind_group(0, &self.screen_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(2, &self.textures[self.white.0].0, &[]);
             let mut start = 0u32;
             for b in batches {
                 let n = b.vertices.len() as u32;
                 if n > 0 {
+                    pass.set_pipeline(match b.prim {
+                        UiPrim::Triangles => &self.pipeline,
+                        UiPrim::Lines => &self.lines,
+                        UiPrim::LineStrip => &self.line_strip,
+                    });
                     pass.set_bind_group(1, &self.textures[b.texture.0].0, &[]);
                     pass.draw(start..start + n, 0..1);
                 }
@@ -340,6 +365,7 @@ impl UiLayer {
         queue.submit([encoder.finish()]);
     }
 
+    /// Draws `sprites` (in order) over `output`, which is `width` x `height` pixels.
     pub fn draw(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, width: u32, height: u32, sprites: &[Sprite]) {
         if sprites.is_empty() {
             return;

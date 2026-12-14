@@ -54,6 +54,11 @@ impl Input {
         self.map = m;
     }
 
+    /// The pad map in use (the profile's working copy once set).
+    pub fn pad_map(&self) -> Option<&PadMap> {
+        self.pad_map.as_ref()
+    }
+
     pub fn set_pad_map(&mut self, m: PadMap) {
         self.pad_map = Some(m);
     }
