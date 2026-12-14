@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 406 items checked (82%)**
+**Progress: 332 / 407 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-153 The hookman cars' world labels (G-04, `worldlabel::hookman_label`, `App::cruise_offers`; opened 2026-12-14;
+      race.md "World labels"). Interims: a car whose uid has no open or put-aside record gets no label (FUN_003E8900's
+      miss is not traced). Live check pending: a career cruise in San Diego after CareerStart shows, over a cruising
+      hookman car within the camera fades, its hookman's name, `CM_<race>`, the type / prize and `flash_to_begin`,
+      right of the car with a leader, and none once it follows or races.
 - [ ] GU-152 The race-over menu (G-04, `replay::menu_items`, `App::open_race_over_menu`, `Career::continue_hookman` /
       `continue_side_quest` / `continue_with_hookman` / `continue_with_side_quest`; opened 2026-12-14; race.md "The
       race-over menu"). Interims: the pause object's +0x21C at its construction (each load builds the front end,
@@ -5031,10 +5036,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       narrator pool +0xE0 `narrator/<+0xE4>` (FUN_001B88B8, the name at speech +0xE4 not traced; FUN_001B8938: after
       the `Speech` mix event, gap −1, delay 0.75), audio.md "Speech triggers")
       (from R-24, 2026-12-14: the world labels' other callers, race.md "World labels": the hookman cars' labels
-      FUN_003E8D98 (find_hook vt+0x10C; their gates, car +0x24 → +8 → +0x139, the view car's +0x70 → +0x98, the
-      session +0x10D and FUN_003FE6B8, are not traced to the port's hookman cars) and the Tournament task's start
-      label FUN_004A84D0 (vt+0x28 of 0x6338E8; the task's scripts are not run yet). Both need only their content:
-      `worldlabel::layout` and the 2D layer's line strips draw them.)
+      FUN_003E8D98 (2026-12-14: ported, `worldlabel::hookman_label`, GU-153: the HUD on, not a ghost, the hookman
+      driver cruising with no target) and the Tournament task's start label FUN_004A84D0 (ported with GU-150).)
       (from G-03, 2026-12-14: career autocross: the slots' times from their own cars and the session byte +0x29C,
       and the autocross mediator's vt+0x34 FUN_003F7140 difficulty step are ported, race.md "Autocross"; the
       set-up block B14 → session B10 copy they rely on is traced, FUN_004B6CE8 → FUN_004BDB00 / FUN_004BEA30 at app

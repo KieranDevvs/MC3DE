@@ -1220,10 +1220,13 @@ and FUN_003E97A0 does not hold, a label per shown checkpoint (+0xE0 + player · 
 while FUN_004C89C8, `TokyoRacesComplete`, is clear) or `nv_cityRaceMiniBoxMsg`, a side quest's `nv_<class>` (record
 +0x06, the names 0x619A40), any other race no label; line 2 `CM_<race>`; line 3 L"%s / %s" (0x660D62) of FUN_0033EBD0's
 type name and the prize (FUN_003240B0); line 4 `circle_to_begin` when FUN_0050B218 finds HEADLIGHTS (map action 16) on
-(DVC 6, KEY 0x20), else `flash_to_begin`. Not ported (G-04): the hookman cars' labels FUN_003E8D98 (vt+0x10C; with the
-view's car +0x70 → +0x98 and the session's +0x10D set, per racer with car +0x24 → +8 → +0x139 set, its +0x78 state 2
-and FUN_003FE6B8: at the car's position raised by its model's +0x18 + 0.25, radius DAT_00618B14, variant 1, offset
-(−0.15, −0.3); the hookman's name (city record +0x2C), `CM_<race>`, the type / prize and the prompt). The
+(DVC 6, KEY 0x20), else `flash_to_begin`. The hookman cars' labels FUN_003E8D98 (vt+0x10C; ported, `worldlabel::hookman_label`,
+GU-153): with the view's car +0x70 → +0x98 (its HUD manager's on flag) and the session's +0x10D set, per racer below
+race +0x18 whose car is not a ghost (+0x24 → +8 → +0x139) and whose driver +0x78 has path type +8 = 2 (the hookman
+driver) in state +0x1CC = 0 (FUN_003FE6B8, cruising with no target): at the car's matrix translation raised by its
+bound's AABB max y (FUN_0025D950 +0x18) + 0.25, radius DAT_00618B14 (50), the style +0x30, variant 1, offset
+(−0.15, −0.3); from its race (FUN_003E8900, by uid) the hookman's name (city record +0x2C), `CM_<race>`, L"%s / %s"
+(0x660D62) of the type name and the prize (record +0x28, truncated) and the prompt. The
 Tournament task's start label FUN_004A84D0 (vtable 0x6338E8 vt+0x28, from the race's vt+0x48 FUN_003DEA60; ported,
 `worldlabel::tournament_label`): in the cruise with a marker (+0x18) and FUN_003E97A0 clear, at the marker +0x24 for
 the player's car with the radius +0x1394, the task's style +0x1C, variant 0, offset (0, −0.3); line 1 the `NameLong`

@@ -13146,23 +13146,35 @@ impl App {
         }
         let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
         let offers = cruise::offers(&c.kb.open, city as i8, class, &starts, &carried, active, raced);
+        let tune = self.game.tune_dir.as_deref().map(std::path::PathBuf::from);
+        let lang = self.args.settings.lang();
+        let color = *self.game.label_color.get_or_insert_with(|| {
+            let t = tune.map(|t| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&t, true, lang, "pausemenulist.ui")).unwrap_or_default()).unwrap_or_default();
+            let c = pause::vec4(&t, "RegColor", [0.8, 0.5, 0.12, 1.0]);
+            [c[0], c[1], c[2]]
+        });
+        // FUN_0050B218: HEADLIGHTS (map action 16) on circle alone (DVC 6, KEY 0x20).
+        let circle = self.input.pad_map().is_some_and(|m| m.bindings.get("HEADLIGHTS") == Some(&(6, 0x20)));
         // FUN_003E91B8 (race vt+0x110, drawn by FUN_003DB350 in race state 4): the offers' labels while
         // FUN_003E97A0 does not hold.
         if !busy {
-            let tune = self.game.tune_dir.as_deref().map(std::path::PathBuf::from);
-            let lang = self.args.settings.lang();
-            let color = *self.game.label_color.get_or_insert_with(|| {
-                let t = tune.map(|t| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&t, true, lang, "pausemenulist.ui")).unwrap_or_default()).unwrap_or_default();
-                let c = pause::vec4(&t, "RegColor", [0.8, 0.5, 0.12, 1.0]);
-                [c[0], c[1], c[2]]
-            });
-            // FUN_0050B218: HEADLIGHTS (map action 16) on circle alone (DVC 6, KEY 0x20).
-            let circle = self.input.pad_map().is_some_and(|m| m.bindings.get("HEADLIGHTS") == Some(&(6, 0x20)));
             let tokyo_done = c.t.generic("TokyoRacesComplete").is_some_and(|id| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::GENERIC), id, false));
             let mut labels = worldlabel::cruise_labels(&offers, &c.kb.open, &c.t, &self.game.strings, cr.tune.activation_radius, color, at, circle, tokyo_done);
             // The tasks' draw (FUN_004D3560): the tournaments' start labels (FUN_004A84D0).
             labels.extend(c.tasks.cruise_labels(busy).iter().map(|l| worldlabel::tournament_label(l, &self.game.strings, cr.tune.activation_radius, color, at, circle)));
             self.game.world_labels = labels;
+        }
+        // FUN_003E8D98 (race vt+0x10C, after vt+0x110): with the view player's HUD on (car +0x70 → +0x98) and session
+        // +0x10D (offline), a label over each AI racer's car that is not a ghost (+0x24 → +8 → +0x139) whose hookman
+        // driver (+0x78 path type 2) cruises with no target (state +0x1CC = 0, FUN_003FE6B8).
+        if self.game.hud_on {
+            for o in self.game.opponents.iter().filter(|o| o.local.is_none() && !o.car.ghost) {
+                let Some(h) = o.hook.as_ref().filter(|h| h.state == 0) else { continue };
+                let found = c.kb.find(h.uid).map(|f| *c.kb.rec(f));
+                let Some(rec) = found else { continue };
+                let pos = o.car.pose(world).w_axis.truncate();
+                self.game.world_labels.push(worldlabel::hookman_label(pos, o.car.bound_top(), &rec.r, rec.prize, &c.t, &self.game.strings, color, at, circle));
+            }
         }
         if cr.shown != Some(offers.len()) {
             cr.shown = Some(offers.len());

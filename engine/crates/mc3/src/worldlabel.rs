@@ -204,6 +204,33 @@ pub fn cruise_labels(
         .collect()
 }
 
+/// FUN_003E8D98 (the career cruise's vt+0x10C), for one hookman car (driver path type +8 = 2) cruising with no
+/// target (state +0x1CC = 0, FUN_003FE6B8): the label at the car (its matrix translation raised by its bound's AABB
+/// max y (FUN_0025D950 +0x18) + 0.25) for the player's car at `player`, with the radius DAT_00618B14 (the flash
+/// range, 50 m), the style +0x30 and the colour 0x6D4EF0, right-aligned with a leader (variant 1) at the offset
+/// (−0.15, −0.3). The lines from its race (FUN_003E8900: the open or put-aside record by uid): the hookman's name
+/// (city record +0x2C), `CM_<race>`, the race type's name (FUN_0033EBD0) and the prize (FUN_003240B0) as
+/// L"%s / %s" (0x660D62), and the prompt (`circle_to_begin` / `flash_to_begin`, FUN_0050B218).
+#[allow(clippy::too_many_arguments)]
+pub fn hookman_label(car: glam::Vec3, bound_top: f32, r: &crate::kb::Record, prize: f32, t: &crate::career::Tables, strings: &crate::strings::Strings, color: [f32; 3], player: glam::Vec3, circle: bool) -> Label {
+    let (city, race) = (r.city as usize, r.race as usize);
+    let name = t.hookmen.get(city).and_then(|l| l.get(r.hookman as usize)).map_or(String::new(), |n| strings.get(n).to_owned());
+    let race_name = t.races.get(city).and_then(|l| l.get(race)).map_or(String::new(), |n| strings.get(&format!("CM_{n}")).to_owned());
+    let rec = t.recs.get(city).and_then(|l| l.get(race));
+    let kind = rec.and_then(|x| crate::frontend::race_type_label(x.race_type, x.laps == 1)).map_or("", |k| strings.get(k));
+    let detail = format!("{kind} / {}", crate::loadscreen::money(prize as i32));
+    let prompt = strings.get(if circle { "circle_to_begin" } else { "flash_to_begin" }).to_owned();
+    Label {
+        marker: car + glam::Vec3::new(0.0, bound_top + 0.25, 0.0),
+        player,
+        radius: crate::hookman::FLASH_RANGE,
+        color,
+        leader: true,
+        offset: (-0.15, -0.3),
+        lines: [Some(name), Some(race_name), Some(detail), Some(prompt)],
+    }
+}
+
 /// FUN_004A84D0's cruise branch (the Tournament task's vt+0x28): the label at its start marker (+0x18 → +0x24) for
 /// the player's car at `player`, with the fade radius `RaceActivationRadius` (race +0x1394), the task's style +0x1C
 /// and the colour 0x6D4EF0, centred (variant 0) at the offset (0, −0.3). The lines: the `NameLong` text, an empty
@@ -282,5 +309,19 @@ mod tests {
         let l = label(false);
         assert!(layout(&l, Vec3::ZERO, Projected { x: 2048.0, y: 2048.0, z: 10.0, inv_w: 1.5 }, (512.0, 448.0), |_| 0.0).is_none());
         assert!(layout(&l, Vec3::ZERO, Projected { x: 900.0, y: 2048.0, z: 10.0, inv_w: 0.5 }, (512.0, 448.0), |_| 0.0).is_none());
+    }
+
+    #[test]
+    fn a_hookman_label_names_the_hookman_and_its_race() {
+        let t = crate::career::Tables { races: vec![vec!["sd_hook".into()]], hookmen: vec![vec!["Culture_1".into()]], ..Default::default() };
+        let mut r = crate::kb::Record::new(0, 0);
+        r.hookman = 0;
+        let strings = crate::strings::Strings::default();
+        let l = hookman_label(Vec3::new(1.0, 2.0, 3.0), 1.25, &r, 500.0, &t, &strings, [1.0; 3], Vec3::ZERO, false);
+        assert_eq!(l.marker, Vec3::new(1.0, 3.5, 3.0));
+        assert!(l.leader && l.offset == (-0.15, -0.3) && l.radius == 50.0);
+        assert_eq!(l.lines[0].as_deref(), Some("Culture_1"));
+        assert_eq!(l.lines[1].as_deref(), Some("CM_sd_hook"));
+        assert_eq!(l.lines[3].as_deref(), Some("flash_to_begin"));
     }
 }
