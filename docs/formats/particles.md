@@ -448,7 +448,36 @@ its +0x44 is below 0.5, two calls of int(dt · 1500) sparks of life 2 + rand, fl
 1, 1) → (1, 1, 1, 0), each with 64 body chunks FUN_001BF9F8(3, 0, 0, …, mask 7)); and the props' fragments (FUN_00388FB0
 0x389310, city.md "Prop effects"). Ported: `Sparks::scatter` with the flag (`Sparks::updated`), emitted for the R*
 logo where the race props report it (GU-132) and for the contact sparks. The explosion's are (`explosion.rs`, F-17,
-2026-12-14); the Shield's and the shot's owners are not ported (their draws: G-10), nor are the props' effects objects (W-04).
+2026-12-14); the Shield's glow and rings are (2026-12-14, G-10: their spread (1, 1, 1) and colours (0.2, 0.2, 1,
+1) → (0.2, 0.2, 1, 0) from the disassembly at 0x2F56F8..0x2F5728); the shot's owner is not ported (its draw: G-10),
+nor are the props' effects objects (W-04).
+
+## Lightning bolts (FUN_001D2CD8; traced and ported 2026-12-14, `bolt.rs`)
+
+FUN_001D2CD8(front f12, width f13, a a0, b a1, matrix a2, near a3, far t0, depth t1, seed t2, branches t3; on the
+stack: bend, jitter scale, jitter-ends byte, flag byte), shared by the Shield's rings (FUN_002F50B8) and the shot's
+draw (FUN_002F1360). Globals: the flag DAT_00614684, the colours DAT_00694E10 / E20, the half width DAT_00614670 =
+width · 0.2, the amplitude DAT_0061466C = |a − b| · 0.3, the level DAT_00614664 = 0, the point count DAT_00614668 = 0,
+the jitter scale DAT_00694E40.., the normaliser DAT_00614678 = |a − b|² / 2 (a and b before the matrix), the bend
+turned by the matrix (no translation) DAT_00694E30.., the depth DAT_00614660, the front DAT_0061467C and the seed
+DAT_00694E00 (its own LCG: x · 0x343FD + 0x269EC3, ((x >> 16) & 0x7FFF) / 32768). Then FUN_001D2248(a · M, b · M)
+and b · M appended (DAT_00694B00.., 12 bytes a point, room for 64):
+
+- FUN_001D2248(p, q): the amplitude halves; past the depth p is appended (the amplitude restored); else the midpoint,
+  + the bend at level 1 when the flag is clear, + (2r − 1) · amplitude · scale on x, y, z (three draws), and both
+  halves at level + 1, then the amplitude doubles and the level drops. So depth d gives 2^d + 1 points.
+- FUN_001D2B28: DAT_00614674 = the front. FUN_001D2B40(i, n): point i's colour lerp(near, far, t), t = |P_i − (P_0 +
+  (P_{n−1} − P_0) · front)|² / the normaliser kept to [0, 1].
+- FUN_001D2590 (with points): texture DAT_00614680 = `fx_lightning` (FUN_001D2538 → FUN_00521ED0), the matrix
+  0x6BBB70; two strips (FUN_00530200(4, 2n)) of P_i ± the camera's y row (0x70000620) · half width, then ± its x
+  row (0x70000610), UVs (0, 0) / (1, 1), the colour rgb · 255 with the low bit cleared and halved, alpha
+  ((int)(a · 255) & 0xFF) + 1 >> 1. The blend and tests are the caller's (the rings: FUN_0052ECB8(2, 0x80) additive,
+  ZMSK 1).
+- Branches: per branch a draw picks point j = int(r · (n − 1)) and its colour; then per branch the end b · M, + the
+  bend when the flag (still) is set, + (2r − 1) · the amplitude per axis when the jitter-ends byte is set, and a
+  recursive FUN_001D2CD8(0, 1, P_j, end, identity, its colour, far, depth − 1, int(r · 65535), branches − 1, bend 0,
+  the same jitter scale and byte, flag 0). The recursion rewrites the globals, so later branches see the flag clear,
+  the bend 0, the last call's amplitude and its generator's state, as ported.
 
 ## Contact sparks (FUN_002D2CC8 / FUN_001D4628; traced and ported 2026-12-13)
 

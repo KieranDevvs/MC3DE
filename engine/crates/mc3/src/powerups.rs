@@ -132,7 +132,7 @@ pub enum Fx {
     End { car: usize, kind: u32 },
     /// The type's vt+0x28 on car `car` while its effect runs (only Pulse's, FUN_002F5ED0, does anything ported).
     Tick { car: usize, kind: u32 },
-    /// A hit on a car in Shield: FUN_002F3B38 (not ported).
+    /// A hit on a car in Shield: FUN_002F3B38 (`ShieldFx::deflect`).
     Deflect { car: usize, from: usize, kind: u32 },
 }
 
@@ -537,6 +537,70 @@ impl ShieldFx {
         0.9 <= k
     }
 
+    /// FUN_002F3B38 (FUN_002DB6E0 on a hit while in Shield): the next ring record (whatever it holds) gets the
+    /// direction from the car to the shooter's car position (the shooter instance's +0x34; FUN_002DBCF8 passes it),
+    /// normalised, + 0.5 on y, normalised again and turned into the car's frame by the inverse of its rotation
+    /// (FUN_00240E80); age 0, length 2.5, a deflection; the clock kept and the glow + 2.
+    pub fn deflect(&mut self, shooter: Vec3, car: Mat4, clock: f32) {
+        let norm = |v: Vec3| {
+            let n = v.length_squared();
+            if 0.0 < n { v / n.sqrt() } else { v * 0.0 }
+        };
+        let d = norm(norm(shooter - car.w_axis.truncate()) + Vec3::new(0.0, 0.5, 0.0));
+        let dir = glam::Mat3::from_mat4(car).inverse() * d;
+        self.rings[self.next] = ShieldRing { dir, age: 0.0, length: 2.5, deflect: true };
+        self.next = (self.next + 1) % 8;
+        self.last_ring = clock;
+        self.glow += 2.0;
+    }
+
+    /// FUN_002F4788's L: the car instance's rows × |max z| · (0.8, 0.7, 1.358), its translation zeroed (0x2F4A68..70),
+    /// which the rings take as it is.
+    pub fn local(instance: Mat4, max_z: f32) -> Mat4 {
+        let s = Self::SCALE.map(|k| (max_z * k).abs());
+        Mat4::from_cols(instance.x_axis * s[0], instance.y_axis * s[1], instance.z_axis * s[2], glam::Vec4::W)
+    }
+
+    /// FUN_002F50B8's hit ring (deflection byte clear) with age fraction `f`: the bolt from the ring direction to a
+    /// random unit `to` (three shared draws 2r − 1, r, 2r − 1, normalised) through L itself (no translation), seeded
+    /// by a fourth draw.
+    pub fn hit_bolt(dir: Vec3, to: Vec3, l: Mat4, f: f32, seed: i32) -> crate::bolt::BoltArgs {
+        crate::bolt::BoltArgs {
+            front: f,
+            width: 1.0,
+            a: dir,
+            b: to,
+            matrix: l,
+            near: glam::Vec4::new(0.25, 0.25, 1.0, 1.0),
+            far: glam::Vec4::new(0.25, 0.25, 1.0, 0.0),
+            depth: 4,
+            seed,
+            branches: 2,
+            bend: Vec3::new(0.0, 2.0, 0.0),
+            jitter: Vec3::ONE,
+            jitter_ends: false,
+            flag: false,
+        }
+    }
+
+    /// FUN_002F50B8's deflection ring: the sparks (count int(15 k²), k = clamp(1 − f − 0.5, 0, 1), from d · L, which
+    /// has no translation, at unit(d) · (6 + 3r) through the car's rows × (1 − f), + 2 on y before and after the
+    /// scale, + the body velocity × 0.8), then the bolt from 1.6 d to `to` (6r − 3, r, 6r − 3 normalised) through the
+    /// instance matrix, depth 5, three branches, the bend added to the first branch's end, the branch ends jittered.
+    pub fn deflect_sparks(dir: Vec3, l: Mat4, instance: Mat4, f: f32, speed_r: f32, body_velocity: Vec3) -> (usize, Vec3, Vec3) {
+        let k = (1.0 - f - 0.5).clamp(0.0, 1.0);
+        let n = dir.length_squared();
+        let unit = if 0.0 < n { dir / n.sqrt() } else { Vec3::ZERO };
+        let v = instance.transform_vector3(unit * (speed_r * 3.0 + 6.0));
+        let g = 1.0 - f;
+        let velocity = Vec3::new(v.x * g, (v.y + 2.0) * g + 2.0, v.z * g) + body_velocity * 0.8;
+        ((k * k * 15.0) as usize, l.transform_point3(dir), velocity)
+    }
+
+    pub fn deflect_bolt(dir: Vec3, to: Vec3, instance: Mat4, f: f32, seed: i32) -> crate::bolt::BoltArgs {
+        crate::bolt::BoltArgs { a: dir * 1.6, matrix: instance, depth: 5, branches: 3, jitter_ends: true, flag: true, ..Self::hit_bolt(dir, to, instance, f, seed) }
+    }
+
     /// FUN_002F4788's bubble for a car: `instance` the car instance's matrix (owner +0x18 +0x10), `place` its bound
     /// centroid through that matrix (FUN_0046BD48), `max_z` the bound's AABB max z (FUN_0025D950 +0x1C), `clock`
     /// DAT_0070E524. The matrix rotY(t) × L at the place, L the car's rows × |max z| · (0.8, 0.7, 1.358) (turning
@@ -544,9 +608,8 @@ impl ShieldFx {
     /// (0.5 sin 3t + 0.5, 0, 0.113 + 0.2 g, 1); the colour (0.25 + 0.35 g, 0.25 + 0.35 g, 1) with alpha
     /// ((int)(g · 255) + 1) >> 1.
     pub fn bubble(&self, instance: Mat4, place: Vec3, max_z: f32, clock: f32) -> ShieldBubble {
-        let s = Self::SCALE.map(|k| (max_z * k).abs());
-        let l = Mat4::from_cols(instance.x_axis * s[0], instance.y_axis * s[1], instance.z_axis * s[2], place.extend(1.0));
-        let matrix = l * Mat4::from_rotation_y(clock);
+        let l = Self::local(instance, max_z);
+        let matrix = Mat4::from_translation(place) * l * Mat4::from_rotation_y(clock);
         let g = self.glow.clamp(0.0, 1.0);
         let pulse = Self::PULSE[1] + (Self::PULSE[0] - Self::PULSE[1]) * ((clock * Self::PULSE_RATE).sin() * 0.5 + 0.5);
         let second = [pulse, 0.0, Self::FRESNEL[1] + (Self::FRESNEL[0] - Self::FRESNEL[1]) * g, 1.0];
@@ -600,6 +663,23 @@ mod tests {
         // g 0.1: word 0x35 (0.5, 0, 0.133, 1); colour bytes 72, 72, 255, alpha (25 + 1) >> 1 = 13.
         assert!((b.second[0] - 0.5).abs() < 1e-6 && (b.second[2] - 0.133).abs() < 1e-6);
         assert_eq!(b.color, [72.0 / 255.0, 72.0 / 255.0, 1.0, 13.0 / 128.0]);
+        // A deflection: the shooter straight ahead (−z) of a car turned half round: (0, 0.5, −1) normalised, in the
+        // car's frame (0, 0.447, 0.894); length 2.5; the glow + 2.
+        let car = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(5.0, 0.0, 5.0));
+        f.deflect(Vec3::new(5.0, 0.0, -5.0), car, 3.0);
+        let r = f.rings[1];
+        assert!((r.dir - Vec3::new(0.0, 0.5, 1.0).normalize()).length() < 1e-5, "{:?}", r.dir);
+        assert_eq!((r.age, r.length, r.deflect, f.next, f.last_ring), (0.0, 2.5, true, 2, 3.0));
+        assert!((f.glow - 2.1).abs() < 1e-6);
+        // Its sparks at k = 0.5 (f 0): int(15 · 0.25) = 3, from d · L (no translation), at unit(d) · 6 turned, + 2 on y
+        // twice, + 0.8 v.
+        let l = ShieldFx::local(car, 2.0);
+        assert_eq!(l.w_axis, glam::Vec4::W);
+        let (n, from, v) = ShieldFx::deflect_sparks(r.dir, l, car, 0.0, 0.0, Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(n, 3);
+        assert!((from - l.transform_vector3(r.dir)).length() < 1e-6);
+        let turned = car.transform_vector3(r.dir * 6.0);
+        assert!((v - Vec3::new(turned.x + 8.0, turned.y + 4.0, turned.z)).length() < 1e-4);
     }
 
     fn tunes() -> Vec<PowerupTune> {

@@ -244,13 +244,20 @@ flag, detonate, paint and tag races.
     FUN_0052ECB8(2, 0x80), FUN_0052EE80(0), FUN_0052EC98(2), FUN_0052E8A0(0), FUN_0052EF40(1, 1), FUN_0052EEC0(1),
     FUN_0052EC30(1), restored after): each record with age a < length l, f = a / l, from the direction d (car
     frame): a hit's ring (+0xE0 = 0) draws a lightning bolt FUN_001D2CD8(f, 1, d, d', L, colours (0.25, 0.25, 1, 1)
-    → (0.25, 0.25, 1, 0), depth 4, a rand, 2 branches) to a random unit d' (three draws 2r − 1); a deflection's throws
+    → (0.25, 0.25, 1, 0), depth 4, a rand, 2 branches; bend (0, 2, 0), jitter (1, 1, 1), bytes 0 / 0) to a random unit
+    d' (draws 2r − 1, r, 2r − 1, normalised; the seed a fourth draw & 0x7FFF); a deflection's throws
     int(15 k²) sparks, k = clamp(1 − f − 0.5, 0, 1), at d · L (L has no translation), moving at the unit d scaled by
     6 + 3r through the car's rotation × (1 − f) (+ 2 + 2 on y) + the body velocity (owner +4 → +0x68 → +0xC +0x40..)
-    × 0.8, spread (0.2, 0.2, 1), and a bolt FUN_001D2CD8(f, 1, 1.6 d, d', the instance matrix, …, 5, a rand, 3)
-    to a random d' (6r − 3, r, 6r − 3). The bolt (FUN_001D2CD8) is a recursive midpoint subdivision
+    × 0.8, spread (1, 1, 1), colours (0.2, 0.2, 1, 1) → (0.2, 0.2, 1, 0), and a bolt FUN_001D2CD8(f, 1, 1.6 d, d',
+    the instance matrix, the hit's colours, 5, a rand, 3; bend (0, 2, 0), jitter (1, 1, 1), bytes 1 / 1) to a random d'
+    (6r − 3, r, 6r − 3, normalised). L's translation is zeroed (0x2F4A68..0x2F4A70, f4 = 0 from 0x2F4858) and FUN_001D2590
+    draws through the matrix 0x6BBB70, so the hit's bolt (through L) and the deflection's sparks (from d · L) are
+    placed about the world's origin, not the car (checked 2026-12-14; ported as the game does). The bolt (FUN_001D2CD8) is a recursive midpoint subdivision
     (FUN_001D2248 / FUN_001D2B28 / FUN_001D2590, branches by FUN_001D2B40, its own LCG DAT_00694E00), shared with the
-    shot's draw; not traced further. Ported 2026-12-14 (GU-162): the glow FUN_002F3E80 (`ShieldFx::tick`, as the
+    shot's draw; traced and ported 2026-12-14 (particles.md "Lightning bolts", `bolt.rs`). The deflection FUN_002F3B38
+    (this, a1, target): a1 is the shooter car instance's +0x34 (FUN_002DB6E0 from FUN_002DBCF8 with the shooter's holder
+    +4), so the direction is from the target car to the shooter car; the record written is the next one whatever it
+    holds. Ported 2026-12-14 (GU-162): the glow FUN_002F3E80 (`ShieldFx::tick`, as the
     Shield's vt+0x28: one object for every car, the glow decaying by glow · 1.8 · dt), its start, and the bubble
     (`ShieldFx::bubble`, `mc3_render::Distort` over the cloak's copy; the export `powerup_shield.glb` and the car
     bound's centroid `Bound.Centroid`); the decompile's rig is three directions (0, 1, 0), colours 0, ambient 0.5
@@ -328,7 +335,7 @@ flag, detonate, paint and tag races.
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
     with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
     Swap Position, Pulse, the AI's use. The Disruptor's overlay quads (GU-161). Not ported:
-    the Shield's deflection and rings (its glow and bubble ported, GU-162), the shot and effect draws. `ActivateOnBump` (+4) has no
+    the shot and effect draws (the Shield's glow, bubble, deflection and rings ported, GU-162). `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture
     the flag), +0x34 a cooldown counted down by the update FUN_002DAEC8. FUN_002DBD58 / FUN_002DBD70 set +0x31 = 1
