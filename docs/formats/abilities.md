@@ -258,8 +258,10 @@ flag, detonate, paint and tag races.
     AI racer's (+0x5E set) is left alone and its route speed is scaled by 0.75 (FUN_003FA988 reads the holder).
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
-    ghost, Bouncy, the Disruptor on the AI, Swap Position, the AI's use. Not ported: the Disruptor's overlay,
-    the Shield's deflection and draws, Stealth's +0x281, the shot and effect draws. `ActivateOnBump` (+4) has no
+    ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
+    with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
+    Swap Position, Pulse, the AI's use. Not ported: the Disruptor's overlay, the Shield's deflection and draws, the
+    shot and effect draws. `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture
     the flag), +0x34 a cooldown counted down by the update FUN_002DAEC8. FUN_002DBD58 / FUN_002DBD70 set +0x31 = 1
