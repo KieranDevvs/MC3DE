@@ -93,7 +93,7 @@ threshold is ×1.8 for them), also writing the model's +8 → +4 = the tune's +0
 (FUN_0045AB80, impact / 30000 · 255) or calls the car's +0x14 vt+0x24(1). FUN_002D49D8 then applies it: damage +0x24 =
 +0x28 = the new damage; a wreck (unless car +0x15C bit 4) records the stats `gOUT` / `nOUT` (local players; see
 below),
-sets car mode bit 2 (FUN_002DD890(car, 2): car +0x15C |= 2), throws the rider (owner +0x20 vt+0x18 at the contact point, y ≥ 0; owner +0x20 is the bike rider, a 0x1D0-byte FUN_002E4AE0 object the AI / player setup builds only for bike classes 5, 6, 7 and 10 (FUN_004B2188, 0x416B58), so nothing for cars), calls FUN_002D19F8 on the car's audio object (+0xC), rumbles 200 (or the car's +0x14
+sets car mode bit 2 (FUN_002DD890(car, 2): car +0x15C |= 2), throws the rider (owner +0x20 vt+0x18 along the pair's summed impulse FUN_004A3B30 (sp +0x60 at 0x2D3094), y raised to 0; owner +0x20 is the bike rider, a 0x1D0-byte FUN_002E4AE0 object the AI / player setup builds only for bike classes 5, 6, 7 and 10 (FUN_004B2188, 0x416B58), so nothing for cars), calls FUN_002D19F8 on the car's audio object (+0xC), rumbles 200 (or the car's +0x14
 vt+0x24(7)) and sets the delay +0x2C = DamageOutDelay (+0x30); with or without bit 4 the damage +0x24 / +0x28 is
 then set to MaxDamage. FUN_002D19F8 sets the siren's (vehAudio +0x78) byte +0x40 (initialised 0 by the base
 constructor FUN_0044EFA8, cleared by its stop method FUN_0044F1C8; none of the siren's methods read it) and sends audio
@@ -130,7 +130,7 @@ two-wheeler hit above 1.8 × WipeoutThreshold always runs it. It sets the result
 two-wheeler (FUN_002C31D8) and, for any vehicle, the drag scale car +8 → +4 = the car tune's +0xD0 (FUN_002DCE90;
 WD0, 1 in every car, which cancels a landing's WCC). FUN_002D49D8 then (no wreck, not in the finish mode bit 4)
 records `gWIP` / `nWIP` (0x648D9F / 0x648DA4) for a local player, FUN_002DD890(car, 8), throws the rider (owner
-+0x20 vt+0x18 at the contact point, y ≥ 0) and sets the delay +0x2C = WipeoutDelay (+0x2C). FUN_002DD890 for mode 8
++0x20 vt+0x18 along the summed impulse, y ≥ 0) and sets the delay +0x2C = WipeoutDelay (+0x2C). FUN_002DD890 for mode 8
 stores +0x160 = the body velocity normalised when its length is over 1, else the negated velocity (0x2DDA30..);
 with bit 2 already set the mode-2 rule runs instead. The vehicle update FUN_002C35F8 also enters mode 8 outside
 every mode (car vt+0x34 = 0x5BE2E0: +0x15C == 0) for a two-wheeler with damage +0x24 below MaxDamage, lying over

@@ -24,6 +24,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod rider;
 mod senseofspeed;
 mod rewards_screen;
 mod career;
@@ -782,6 +783,81 @@ struct CutsceneActor {
     model: Option<ModelId>,
     /// Each material's first-pass colour scale under the rig (`cutscene::first_pass_lit_scale`; 1 without a template).
     lit_scales: Vec<Vec3>,
+}
+
+/// A skinned `rider.ppf` model for the engine's draw: drawn opaque when every template's first pass is an opaque
+/// overwrite (`cutscene::first_pass_opaque`), with each material's first-pass colour scale.
+fn skinned_actor(name: &str, glb: &std::path::Path, tune_root: &std::path::Path) -> Result<CutsceneActor> {
+    let mut scene = Scene::load(glb)?;
+    let skin = mc3_assets::skin::Skin::load(glb)?;
+    let lib = tune_root.parent().unwrap_or(tune_root).join("shaderlib");
+    let opaque = !scene.materials.is_empty() && scene.materials.iter().all(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).is_ok_and(|t| cutscene::first_pass_opaque(&t)));
+    if opaque {
+        scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
+    }
+    let lit_scales = scene.materials.iter().map(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).map_or(Vec3::ONE, |t| cutscene::first_pass_lit_scale(&t))).collect();
+    Ok(CutsceneActor { name: name.to_string(), scene, skin, model: None, lit_scales })
+}
+
+/// Poses and places a rider's model (FUN_00458C88's fast path from the rider's channels, skinned on the CPU), lit by
+/// `rig` through the skinned entry when there is one.
+fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, actor: &mut CutsceneActor, rider: &rider::Rider, m: glam::Mat4, rig: Option<lightrig::Rig>, visible: bool) {
+    let id = *actor.model.get_or_insert_with(|| renderer.add_model(device, queue, &actor.scene));
+    renderer.set_visible(id, visible);
+    if !visible {
+        return;
+    }
+    let Ok(pose) = actor.skin.pose(&rider.channels) else { return };
+    let rows = [m.x_axis.truncate(), m.y_axis.truncate(), m.z_axis.truncate()];
+    for (mi, mesh) in actor.scene.meshes.iter().enumerate() {
+        for (pi, prim) in mesh.primitives.iter().enumerate() {
+            if !actor.skin.weights.get(mi).and_then(|w| w.get(pi)).is_some_and(|w| w.len() == prim.vertices.len()) {
+                continue;
+            }
+            let verts = match &rig {
+                Some(r) => {
+                    let scale = actor.lit_scales.get(prim.material).copied().unwrap_or(Vec3::ONE);
+                    actor.skin.skin_lit(mi, pi, &prim.vertices, &pose, |n| {
+                        let n = (rows[0] * n.x + rows[1] * n.y + rows[2] * n.z).normalize_or_zero();
+                        mc3_render::lighting::skinned_lit(mc3_render::lighting::rig_sum(r.directions, r.colors, r.ambient, n), scale)
+                    })
+                }
+                None => actor.skin.skin(mi, pi, &prim.vertices, &pose),
+            };
+            renderer.update_vertices(queue, id, mi, pi, &verts);
+        }
+    }
+    renderer.set_instances(queue, id, &vec![m; actor.scene.instances.len()]);
+}
+
+/// The rider set-up for a two-wheeler (FUN_00416B00 / 0x50C49C → FUN_002E53E8): its clips from the bike pack
+/// `resources/vehicle/<vp>/<vp>_g.pck` (table T at root +0x4C) and its model, the `rider.ppf` slot of the rider record
+/// the profile's +0x1214 names (decal.pck root +0x40, 0xC0 bytes each, record i streaming slot i): the carcfg's
+/// `RiderIdx` (+0x2D, FUN_002C6678 at 0x2C69E0) when the carcfg has one, else the car constructor's 0 (0x2C587C).
+/// Returns the model for the draw; nothing for a car.
+fn rider_setup(car: &mut Car, scene_dir: &std::path::Path, tune_root: &std::path::Path, vp: &str, cfg: Option<&Tune>) -> Option<CutsceneActor> {
+    if car.wheel_count() != 2 {
+        return None;
+    }
+    let assets = tune_root.parent().unwrap_or(tune_root);
+    let idx = cfg.map_or(0.0, |c| c.f32("RiderIdx", 0.0)).max(0.0) as usize;
+    let load = || -> Result<(rider::Clips, CutsceneActor)> {
+        let pack = mc3_assets::overlay::read(assets.join("resources").join("vehicle").join(vp).join(format!("{vp}_g.pck")))?;
+        let clips = rider::Clips::read(&pack)?;
+        let actor = skinned_actor("rider", &scene_dir.join("riders").join(format!("rider_{idx:02}.glb")), tune_root)?;
+        Ok((clips, actor))
+    };
+    match load() {
+        Ok((clips, actor)) => {
+            log::info!("{vp}: rider {idx}, {} clips", clips.clips.len());
+            car.attach_rider(clips, actor.skin.mirror.clone());
+            Some(actor)
+        }
+        Err(e) => {
+            log::warn!("{vp}: no rider ({e:#})");
+            None
+        }
+    }
 }
 
 fn additive_slot_color(tune_dir: Option<&str>, stem: &str) -> [f32; 4] {
@@ -1743,6 +1819,8 @@ struct Game {
     car_rig_par: Option<(f32, f32, Vec3)>,
     /// The player car's light rig (FUN_002FB3B0), updated each game step.
     car_rig: lightrig::CarRig,
+    /// The player's rider model (`rider_setup`), when the car is a two-wheeler.
+    player_rider: Option<CutsceneActor>,
     /// The player car's zone dents (FUN_002C7730 per zone), for the carpaint deformation.
     car_dents: [f32; 16],
     /// The player's special-ability gauge (player +0xEC), by the car's vehicle class.
@@ -2289,6 +2367,7 @@ impl Game {
             rig_params: None,
             car_rig_par: None,
             car_rig: lightrig::CarRig::default(),
+            player_rider: None,
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
             sense_of_speed: Box::new(std::cell::RefCell::new(senseofspeed::SenseOfSpeed::load(Some(std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune")))))),
@@ -3387,7 +3466,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust, water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, false)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust, water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, false)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: racer_locks(c, cop, game.career.as_ref()), rider_draw: None, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -3396,6 +3475,9 @@ impl Game {
                                     }
                                     h
                                 }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false, lead: f32::MAX, hook: hook_ai });
+                                if let Some(o) = game.opponents.last_mut() {
+                                    o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &vp, cfg.as_ref());
+                                }
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -3442,7 +3524,10 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None });
+                if let Some(o) = game.opponents.last_mut() {
+                    o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &sound::vp_name(car_path), cfg.as_ref());
+                }
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -3522,6 +3607,7 @@ impl Game {
                     game.load_pickup_art();
                 }
             }
+            game.player_rider = rider_setup(&mut car, &game.scene_dir, &tune_root, &sound::vp_name(car_path), cfg.as_ref());
             game.car = Some(car);
             game.use_chase = true;
             if let Some((_, cam, live)) = garage {
@@ -3613,21 +3699,13 @@ impl Game {
                 continue;
             };
             let glb = self.scene_dir.join("riders").join(format!("rider_{slot:02}.glb"));
-            match (Scene::load(&glb), mc3_assets::skin::Skin::load(&glb)) {
-                (Ok(mut scene), Ok(skin)) if a.values.len() >= 3 + 3 * skin.joints.len() => {
-                    // Every template's first pass an opaque overwrite (`cutscene::first_pass_opaque`): drawn opaque.
-                    let lib = tune_root.parent().unwrap_or(tune_root).join("shaderlib");
-                    let opaque = !scene.materials.is_empty()
-                        && scene.materials.iter().all(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).is_ok_and(|t| cutscene::first_pass_opaque(&t)));
-                    if opaque {
-                        scene.instances.iter_mut().for_each(|i| i.pass = mc3_assets::Pass::Opaque);
-                    }
-                    log::info!("cutscene actor {} = rider {slot}{}", a.name, if opaque { " (opaque)" } else { "" });
-                    let lit_scales = scene.materials.iter().map(|m| mc3_assets::overlay::read_to_string(lib.join(&m.name)).map_or(Vec3::ONE, |t| cutscene::first_pass_lit_scale(&t))).collect();
-                    self.cutscene_actors.push(CutsceneActor { name: a.name.to_string(), scene, skin, model: None, lit_scales });
+            match skinned_actor(a.name, &glb, tune_root) {
+                Ok(actor) if a.values.len() >= 3 + 3 * actor.skin.joints.len() => {
+                    log::info!("cutscene actor {} = rider {slot}", a.name);
+                    self.cutscene_actors.push(actor);
                 }
-                (Ok(_), Ok(skin)) => log::info!("cutscene actor {}: {} values for {} bones, not drawn", a.name, a.values.len(), skin.joints.len()),
-                (Err(e), _) | (_, Err(e)) => log::info!("cutscene actor {}: {} not loaded ({e:#})", a.name, glb.display()),
+                Ok(actor) => log::info!("cutscene actor {}: {} values for {} bones, not drawn", a.name, a.values.len(), actor.skin.joints.len()),
+                Err(e) => log::info!("cutscene actor {}: {} not loaded ({e:#})", a.name, glb.display()),
             }
         }
     }
@@ -4524,6 +4602,11 @@ impl Game {
             car.hill_cam = Some(self.hill_cam);
             if let Some(old) = &self.car {
                 car.keep_parts(old);
+            }
+            // The same rider on the rebuilt bike, reset.
+            if let Some(mut r) = self.car.as_mut().and_then(|o| o.rider.take()) {
+                r.reset();
+                car.rider = Some(r);
             }
             car.zones = self.car_path.as_deref().and_then(|p| car_zones(self.tune_dir.as_deref(), p));
             if let Some(chase) = &mut self.chase {
@@ -7125,9 +7208,12 @@ impl Game {
                 {
                     o.car.collide(world, v, &racers, o.local.is_some(), shot(k + 1));
                 }
+                // The owner's contact callback FUN_002C5308 → the rider's (vt+0x1C).
+                o.car.rider_contacts(world);
                 self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut o.car.sparks), 1.0 / 60.0);
             }
             car.collide(world, v_before, &racers, true, shot(0));
+            car.rider_contacts(world);
             self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut car.sparks), 1.0 / 60.0);
             // The jolt (FUN_002D2CC8 0x2D3134..): every racer's contact with a player's car shakes that player's camera.
             let players: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis)).collect();
@@ -7461,6 +7547,17 @@ impl Game {
             }
             for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
                 o.car.update_stuck(world, &traffic, dt);
+            }
+        }
+        // The riders (owner +0x20 vt+0x10 = FUN_002E5BC0), once a frame on the game step, one clip frame per update
+        // (DAT_00616258 by the time warp and the step mode).
+        if let Some(world) = &self.world {
+            let steps = rider::steps(self.time_scale, self.garage);
+            if let Some(car) = &mut self.car {
+                car.update_rider(world, dt, steps, self.garage);
+            }
+            for o in &mut self.opponents {
+                o.car.update_rider(world, dt, steps, self.garage);
             }
         }
         // Pad vibration (rumble.rs): once a frame after the physics steps, as the game's App_UpdateWorld runs it
@@ -8647,6 +8744,35 @@ impl Game {
                 mc3_assets::paint::add_lights(&mut map, job, &spots);
                 let rgba: Vec<u8> = map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
                 renderer.update_texture(queue, model, *index, &rgba);
+            }
+        }
+        // The riders (FUN_002E97A8, the rider's vt+0x14 from the car draw FUN_002FD818): the pose at the bike's matrix,
+        // drawn below LOD 3 (FUN_002E9638 by the distance to the camera); the player's under the car rig's copy
+        // (`lightrig::rider_rig`), hidden with the car body.
+        let eye = self.camera_matrices(aspect).2;
+        if let (Some(world), Some(car)) = (&self.world, &self.car) {
+            let body = &world.physics.bodies[car.chassis];
+            let (pos, rot) = (body.translation(), *body.rotation());
+            let m = match self.prev_pose {
+                Some((p0, r0)) => glam::Mat4::from_rotation_translation(r0.slerp(rot, self.alpha()), p0.lerp(pos, self.alpha())),
+                None => glam::Mat4::from_rotation_translation(rot, pos),
+            };
+            let rig = match (&self.garage_cam, self.car_rig_par) {
+                (Some(g), _) if self.garage => Some(lightrig::garage_rig(g.shared.ambient, g.shared.light_color, eye, pos)),
+                (_, Some((_, y_offset, color))) if !self.garage && self.light_grid.is_some() && self.rig_params.is_some() => Some(self.car_rig.with_static_light(pos, eye, y_offset, color, car.cloaked)),
+                _ => None,
+            };
+            let shown = !self.car_body_hidden();
+            if let (Some(actor), Some(r)) = (&mut self.player_rider, &car.rider) {
+                draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), shown && rider::lod(eye.distance(pos)) < 3);
+            }
+        }
+        if let Some(world) = &self.world {
+            for o in &mut self.opponents {
+                let (Some(actor), Some(r)) = (&mut o.rider_draw, &o.car.rider) else { continue };
+                let body = &world.physics.bodies[o.car.chassis];
+                let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
+                draw_rider(renderer, device, queue, actor, r, m, None, rider::lod(eye.distance(body.translation())) < 3);
             }
         }
         // The HUD's 3D arrow (FUN_0029C2D0, each HUD draw): toward the race's point for the player (race vt+0xF0).
@@ -16178,6 +16304,8 @@ struct OpponentCar {
     /// Its tyre surface particles (owner +0x40, built by the AI set-up at 0x416AA4 and the player set-up at 0x50C8CC).
     wheel_fx: Option<wheel_fx::WheelFx>,
     car: Car,
+    /// Its rider's model (`rider_setup`), when the car is a two-wheeler.
+    rider_draw: Option<CutsceneActor>,
     /// The racer's start time +0x7C (the record's `UseEarlyStart`; cop records keep 0).
     start_time: f32,
     scene: Scene,

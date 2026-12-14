@@ -29,6 +29,8 @@ pub struct Joint {
 pub struct Skin {
     pub joints: Vec<Joint>,
     pub weights: Vec<Vec<Vec<([u16; 4], [f32; 4])>>>,
+    /// Each joint's mirror partner (bone record +0x3C, −1 none; the root's `extras.mc3.mirror`, riders only).
+    pub mirror: Vec<i32>,
 }
 
 impl Skin {
@@ -73,7 +75,14 @@ impl Skin {
                     .collect()
             })
             .collect();
-        Ok(Skin { joints, weights })
+        let mirror = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["mirror"].as_array().map(|a| a.iter().map(|m| m.as_i64().unwrap_or(-1) as i32).collect()))
+            .unwrap_or_default();
+        Ok(Skin { joints, weights, mirror })
     }
 
     /// Model-space bone matrices for one frame of channels (3 root translations + 3 Euler angles per bone).
@@ -167,7 +176,7 @@ mod tests {
         // Two joints: joint 1 posed a quarter turn about z. A vertex weighted 0.25 / 0.75 to joints 0 / 1 keeps its
         // normal by joint 0 for the light (program 1's MSCAL 8 entry), whatever the blend does to the position.
         let joint = |parent| Joint { name: String::new(), parent, offset: Vec3::ZERO, inverse_bind: Mat4::IDENTITY };
-        let skin = Skin { joints: vec![joint(-1), joint(0)], weights: vec![vec![vec![([0, 1, 0, 0], [0.25, 0.75, 0.0, 0.0])]]] };
+        let skin = Skin { joints: vec![joint(-1), joint(0)], weights: vec![vec![vec![([0, 1, 0, 0], [0.25, 0.75, 0.0, 0.0])]]], mirror: Vec::new() };
         let pose = [Mat4::IDENTITY, Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2)];
         let v = Vertex { position: [1.0, 0.0, 0.0], normal: [1.0, 0.0, 0.0], color: [1.0, 1.0, 1.0, 0.5], uv0: [0.0; 2], uv1: [0.0; 2], dent: [0.0; 4] };
         let out = skin.skin_lit(0, 0, &[v], &pose, |n| n);

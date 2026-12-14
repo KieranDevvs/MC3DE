@@ -396,6 +396,11 @@ pub struct Car {
     /// The stuck watch (owner +0x24, class 0x628210): built by the player set-up 0x50C218 for a local player's car
     /// only ([`Car::player_setup`]); started by the contact callback, stepped by [`Car::update_stuck`].
     pub stuck: Option<crate::carsim::stuck::Stuck>,
+    /// The bike rider (owner +0x20, `rider.rs`): built by the player's and the AI's set-ups for a two-wheeler with
+    /// its pack's clip table ([`Car::attach_rider`]); thrown by the wreck and the wipeout, reset by their recoveries.
+    pub rider: Option<crate::rider::Rider>,
+    /// The rider's input controller (owner +0 → +0x18 / +0x20 / +0x24 / +0x28), as the controller last wrote it.
+    pub rider_input: crate::rider::Input,
     pub zones: Option<crate::carsim::damage::DamageState>,
     /// The vinyl texture the damaged zones are copied into (FUN_002C8858), when the car has a vinyl.
     pub vinyl: Option<crate::carsim::damage::VinylTexture>,
@@ -758,6 +763,8 @@ impl Car {
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 stuck: None,
+                rider: None,
+                rider_input: Default::default(),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
                 show_brakes: false,
@@ -852,6 +859,8 @@ impl Car {
             respawn: None,
             health: None,
             stuck: None,
+            rider: None,
+            rider_input: Default::default(),
             zones: None,
             vinyl: None,
             nitro: None,
@@ -893,6 +902,8 @@ impl Car {
                     sim.trans.timer = 0.0;
                 }
                 sim.inputs = Inputs { steer: ai.steer, throttle: ai.throttle, brake: ai.brake, handbrake: ai.handbrake };
+                // The AI driver's controller: its steer, no stick and no action flags.
+                self.rider_input = crate::rider::Input { steer: ai.steer, ..Default::default() };
                 break 'controller;
             }
             // Pedals and gear selection: the player controller's drive state machine (FUN_0050EC10,
@@ -1057,6 +1068,10 @@ impl Car {
             };
             out = out.clamp(-1.0, 1.0);
             self.steer_out = out;
+            // The controller's +0x18 steer (game sign), +0x20 / +0x24 the sticks and +0x28 the action flags (0x1 the
+            // stunt, 0x20 the look-back) as the rider reads them.
+            let (stick_x, stick_y) = self.arcade.as_ref().map_or((0.0, 0.0), |a| (a.inputs.stick_x, a.inputs.stick_y));
+            self.rider_input = crate::rider::Input { steer: -out, stick_y, stick_x, flags: aflags | if controls.lookback { crate::rider::LOOKBACK } else { 0 } };
             let h = if controls.handbrake { 1.0 } else { 0.0 };
             self.handbrake_out = if 0.0 < drv.handbrake_rate && self.handbrake_out < h {
                 (self.handbrake_out + drv.handbrake_rate * crate::carsim::wheel::DT).min(h)
@@ -2189,10 +2204,16 @@ impl Car {
                     sim.aero_scale = sim.tune.wd0;
                 }
                 // FUN_002D49D8: a wipeout (not a wreck, not in the finish mode) enters mode 8 (FUN_002DD890) with the
-                // delay WipeoutDelay; the rider throw (owner +0x20 vt+0x18) has no port (V-09) and the stats `gWIP` /
-                // `nWIP` wait for X-13.
+                // delay WipeoutDelay and throws the rider (owner +0x20 vt+0x18) along the pair's summed impulse with its
+                // y raised to 0 (0x2D4D80..); the stats `gWIP` / `nWIP` wait for X-13. The wreck below throws it the
+                // same way (0x2D4AF8..).
+                let throw_dir = Vec3::new(j.x, j.y.max(0.0), j.z);
+                let rows = glam::Mat3::from_quat(*body.rotation());
                 if r.wipeout && !wreck && self.finish_steer.is_none() {
                     wiped = Some(health.tune.wipeout_delay);
+                    if let Some(rider) = &mut self.rider {
+                        rider.throw(rows, Some(throw_dir), &mut crate::engine_sound::Lcg::default());
+                    }
                 }
                 // FUN_002D49D8: a wreck (not in the finish mode, car +0x15C bit 4) enters mode 2 (FUN_002DD890) and
                 // sets the delay to DamageOutDelay.
@@ -2202,6 +2223,9 @@ impl Car {
                     let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     self.wreck = Some(Wreck { steer: if steer < 0.0 { -1.0 } else { 1.0 }, dir, delay: health.tune.damage_out_delay });
                     log::info!("damage: wrecked, held {:.1} s", health.tune.damage_out_delay);
+                    if let Some(rider) = &mut self.rider {
+                        rider.throw(rows, Some(throw_dir), &mut crate::engine_sound::Lcg::default());
+                    }
                     // FUN_002D49D8's pad branch: effect 7.
                     self.rumble |= 1 << crate::rumble::WRECK;
                 }
@@ -2314,7 +2338,11 @@ impl Car {
         if let Some(h) = &mut self.hydraulics {
             h.reset();
         }
-        // FUN_002C35F8's recovery (0x2C37D0): the stuck watch's reset (owner +0x24 vt+0x14).
+        // FUN_002C35F8's recovery (0x2C37D0): the rider's reset (owner +0x20 vt+0x0C) and the stuck watch's (owner
+        // +0x24 vt+0x14).
+        if let Some(r) = &mut self.rider {
+            r.reset();
+        }
         if let Some(s) = &mut self.stuck {
             s.reset();
         }
@@ -2356,12 +2384,12 @@ impl Car {
     /// - in mode 8, FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has run out the mode
     ///   is cleared (FUN_002DD860(car, 8)), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360) and the bike set
     ///   upright where it is, x = unit(+0x160 × up), z = x × up, placed on the ground (FUN_002DD6E8; no fluid check,
-    ///   no repair), the drag scale (car +8 → +4) = 1 and the stuck watch reset (+0x24 vt+0x14). The rider reset
-    ///   (owner +0x20 vt+0x0C) and owner +0x48 (FUN_002E1A88) have no port (V-09). Returns true then; for the player the
+    ///   no repair), the drag scale (car +8 → +4) = 1, the rider reset (owner +0x20 vt+0x0C) and the stuck watch reset
+    ///   (+0x24 vt+0x14). Owner +0x48 (FUN_002E1A88) has no port (V-09). Returns true then; for the player the
     ///   caller re-initialises the look-back warper and resets the ability keeping its charges (+0xF4).
     /// - outside every mode (car vt+0x34), a two-wheeler (FUN_002C31D8) with damage +0x24 below MaxDamage, lying over
     ///   (owner +0x18 up y < 0.1) and on the ground (car vt+0x38, the airtime, ≤ 0), not finished (+0x15C bit 4):
-    ///   FUN_002DD890(car, 8), the rider thrown (owner +0x20 vt+0x18(0), V-09) and the delay = WipeoutDelay.
+    ///   FUN_002DD890(car, 8), the rider thrown (owner +0x20 vt+0x18(0)) and the delay = WipeoutDelay.
     pub fn update_wipeout(&mut self, world: &mut World, real_dt: f32) -> bool {
         if self.wreck.is_some() {
             return false;
@@ -2385,7 +2413,10 @@ impl Car {
             if let Some(sim) = &mut self.sim {
                 sim.aero_scale = 1.0;
             }
-            // 0x2C3CE4: the stuck watch's reset (owner +0x24 vt+0x14).
+            // 0x2C3CE4: the stuck watch's reset (owner +0x24 vt+0x14); the rider's (owner +0x20 vt+0x0C) before it.
+            if let Some(r) = &mut self.rider {
+                r.reset();
+            }
             if let Some(s) = &mut self.stuck {
                 s.reset();
             }
@@ -2398,9 +2429,72 @@ impl Car {
         if self.free() && self.wheels.len() == 2 && h.damage < h.tune.max_damage && up.y < 0.1 && sim.airtime <= 0.0 {
             let (v, fwd, delay) = (body.linvel(), *body.rotation() * -Vec3::Z, h.tune.wipeout_delay);
             log::info!("damage: lying over, wiped out for {delay:.1} s");
+            let rows = glam::Mat3::from_quat(*body.rotation());
             self.enter_wipeout(v, fwd, delay);
+            if let Some(r) = &mut self.rider {
+                r.throw(rows, None, &mut crate::engine_sound::Lcg::default());
+            }
         }
         false
+    }
+
+    /// The rider set-up (FUN_00416B00 for the AI, 0x50C49C for the player; FUN_002E4AE0 / FUN_002E53E8): only for a
+    /// two-wheeler, with the bike pack's clip table and the rider model's mirror pairs.
+    pub fn attach_rider(&mut self, clips: crate::rider::Clips, mirror: Vec<i32>) {
+        if self.wheels.len() == 2 {
+            self.rider = Some(crate::rider::Rider::new(clips, mirror));
+        }
+    }
+
+    /// The rider's update (owner +0x20 vt+0x10 = FUN_002E5BC0) on the game step `dt` with `steps` update frames per
+    /// clip frame ([`crate::rider::steps`]); `garage`: DAT_00619B00 = 5.
+    pub fn update_rider(&mut self, world: &World, dt: f32, steps: i32, garage: bool) {
+        let (Some(rider), Some(sim)) = (self.rider.as_mut(), self.sim.as_ref()) else { return };
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return };
+        let rows = glam::Mat3::from_quat(*body.rotation());
+        let wobble = self.arcade.as_ref().and_then(|a| a.bike.as_ref().map(|b| b.wobble / a.tune.wobble_frequency)).unwrap_or(-1.0);
+        let bike = crate::rider::Bike {
+            steer: sim.inputs.steer,
+            throttle: sim.inputs.throttle,
+            brake: sim.inputs.brake,
+            handbrake: sim.inputs.handbrake,
+            speed: sim.speed,
+            gear: sim.trans.gear,
+            shift_timer: sim.trans.timer,
+            burnout: self.arcade.as_ref().map_or(0.0, |a| a.burnout),
+            hold: sim.hold(),
+            iac_locked: self.locks & locks::IAC != 0,
+            airtime: sim.airtime,
+            velocity: body.linvel(),
+            rows,
+            wobble,
+        };
+        rider.update(&self.rider_input, &bike, rows.y_axis.y, dt, steps, garage);
+    }
+
+    /// The owner's contact callback FUN_002C5308's rider call: while the car has no mode (car vt+0x34), each touching
+    /// pair's summed impulse on this car goes to the rider's contact handler (vt+0x1C = FUN_002E9D98) with whether
+    /// the other is a movable prop (its archetype's type flags & 2: 0x402 / 0x2, the port's [`GROUP_PROP`]).
+    pub fn rider_contacts(&mut self, world: &World) {
+        if !self.free() {
+            return;
+        }
+        let speed = self.sim.as_ref().map_or(0.0, |s| s.speed);
+        let Some(rider) = self.rider.as_mut() else { return };
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return };
+        let rows = glam::Mat3::from_quat(*body.rotation());
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let first = pair.collider1 == col;
+                let j: Vec3 = pair.total_impulse() * if first { 1.0 } else { -1.0 };
+                let other = if first { pair.collider2 } else { pair.collider1 };
+                let prop = world.physics.colliders.get(other).is_some_and(|c| c.collision_groups().memberships.contains(GROUP_PROP));
+                rider.contact(j, rows, speed, prop);
+            }
+        }
     }
 
     /// The player set-up 0x50C218's stuck watch (FUN_0030DF08 / FUN_0030DF40 with the pack's `vehStuck`), for a local

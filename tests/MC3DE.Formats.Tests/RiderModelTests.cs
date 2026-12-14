@@ -55,6 +55,11 @@ public class RiderModelTests
                 Assert.Equal(Vector3.Zero, bone.Euler);
                 var expect = bone.Parent < 0 ? bone.Offset : model.Bones[bone.Parent].BindPosition + bone.Offset;
                 Assert.True(Vector3.Distance(expect, bone.BindPosition) < 1e-4f, $"slot {slot} bone {bone.Name}");
+                // The mirror FUN_00458908 reads the channel flags +0x10 (root: x / y / z translation 0x80 / 0x100 / 0x200
+                // and rotations 2 / 4 / 8; the others the rotations) and the paired bone +0x3C (rider.rs `mirror`).
+                Assert.Equal(bone.Index == 0 ? (ushort)0x238E : (ushort)0x200E, bone.Flags);
+                if (bone.Mirror >= 0)
+                    Assert.Equal(bone.Index, model.Bones[bone.Mirror].Mirror);
             }
             var centre = new Vector3(model.BoundingSphere.X, model.BoundingSphere.Y, model.BoundingSphere.Z);
             foreach (var packet in model.Batches.SelectMany(b => b))

@@ -997,6 +997,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         target for a vehicle's instance is not traced.
       - The balance's filter takes DAT_0061C31C = 2 (the driving step mode, 0.1); the garage's mode 1 (0.05) never runs
         a bike update in the port.
+      - The rider (2026-12-14): no crash ragdoll (FUN_002EA4C0 builds none), so an eject state 0xD..0x11 holds its last
+        frame on the bike and the fly / loop states never start; the cloth states 0x12..0x14 play nothing (the
+        engine does not read the rider's streamed cloth blocks), as for the riders whose blocks are empty.
+      - The rider's clip frames advance once per update (FUN_002E5BC0's frame step), and the port updates once per
+        rendered frame, so above the PS2's 25 Hz race frames the clips play faster.
+      - The request pose's scratch buffers (FUN_00459070: not cleared, the stack's old values) start at 0; only
+        eldiablo_r's 102-channel impact_legflail leaves channels unwritten.
+      - The rider's contact impulse is the Rapier pair's total impulse on the bike (as the damage path), and its
+        contacts are taken once per physics step after the solve.
+      - The draw: the opponents' riders are unskinned-lit (the port has no rig for an opponent's car); the cinematic
+        mode's × 0.333 LOD distance is not applied; the player's rider hides with the car body (POV, the replay's
+        hidden-car shots), and FUN_0039E8E0's sphere test (+0x64, radius 1.5) is the renderer's culling.
 - [ ] GU-140 Stuck watch interims (V-08; opened 2026-12-14):
       - The start's test "not active in the level" (level index 0xFFFF or a state other than 1 / 5) is "the other body
         is not dynamic": the city, fixed props, and the traffic cars held kinematic or asleep.
@@ -1283,8 +1295,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         its matrix's translation (bit 6 set); its `rider.ppf` body's colour scale is each template's first-pass mem 42
         (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is
         not traced). The bike riders (traced 2026-12-13: the car draw FUN_002FD818 copies the car's uploaded rig,
-        slot 1 × 0.75, ambient × 5 clamped, `lightrig::rider_rig`) are not drawn by the engine (no bike is driven),
-        so that rig has no user yet.
+        slot 1 × 0.75, ambient × 5 clamped, `lightrig::rider_rig`) are drawn under it for the player's bike (2026-12-14,
+        main.rs `draw_rider`); the opponents' bikes have no car rig in the port, so their riders take the unlit skin.
       - The trains (ported 2026-12-13, vu1.md "The trains": each car lit by its own FUN_00258750(1.0, …, 3) rig as an
         instance rig, `Renderer::set_object_rigs`; passes 3 and 1 on program 1's lit branch in one normal-blended
         fragment, `fs_train` / `lighting::train_body`). Pass 2 (ported 2026-12-13): the `train.shadert` class draw
@@ -2683,7 +2695,23 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x18, sibling +0x14), each moved to the head's position — so the happy face, pumpkin and snowman replace the
       head and the bunny ears (2) sit on it. FUN_002F4410(t) uploads VU1 mem 0x34 = (0, 1, 0, 0) and the 16-entry
       morph table at 0x318 (mem 792, damage.md "Deformation") = (0, 0, 1, t / 255) each: the snowman draws through
-      the morph stage with every zone's weight rising over 60 s (its melt). Not ported (the riders wait on the bikes).)
+      the morph stage with every zone's weight rising over 60 s (its melt). Not ported (the head swap).
+      **Ported 2026-12-14** (`rider.rs`, `mc3_assets::packclip`): the bike pack's clips and table T
+      (`packclip::read_all` / `read_table`), the rider set-up for every two-wheeler (`rider_setup`: the carcfg's
+      `RiderIdx`, else the constructor's 0; decal.pck root +0x40 record i streams `rider.ppf` slot i, handles
+      0x3000000 + i, so the model is `riders/rider_NN.glb`), the reset FUN_002E4CF0 (the `reset` state clip), the
+      update FUN_002E5BC0 without a ragdoll (the idle timer, the ambient states, all 17 request cases with their fades
+      and lean rates, the cross-fade, the lean target with the wobble correction, the request pose sampled at the lean
+      and mirrored by FUN_002E90A8 / FUN_00458908 (the rider bones' flags 0x238E / 0x200E and +0x3C pairs, asserted
+      over the 70 slots in RiderModelTests), the state clip over it (garage idles 2..5 replacing, the others through
+      FUN_00458B80's 0.001 triplet test, FUN_002E9150's whole-pose mirror), the frame step with DAT_00616258 =
+      round(1 / warp) under a slow motion, else 2 in the garage's step mode 1 and 1 in a race), the throw
+      FUN_002EAE58 (wreck and wipeout along the summed contact impulse with y ≥ 0, the tip-over without one), the
+      contact handler FUN_002E9D98 from the owner callback FUN_002C5308 (car vt+0x34 test; impact requests above
+      700, the prop states against type flags & 2 = `GROUP_PROP`), the resets in both recoveries, and the draw
+      (FUN_002E97A8 LOD by distance, drawn below 3; pose at the bike's matrix; the player's under `rider_rig`).
+      Left: the head swap (G-12 cheat), the second passes (GU-12), the crash ragdoll and the cloth (V-09 / GU-141),
+      the bike fire (R-18).)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
@@ -4214,11 +4242,27 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and stoppie with their boost and the gmWL / nmWL distance, the air control, the reverse push) and its reset
       FUN_00308FE8 (`carsim::bike`, `Arcade::new_bike`), and the bike wheels' extra probes (`CarSim::extra_probes`);
       `Car::new` takes two tyres, so bikes now load and ride (`--car vp_ducati_999r_04`: upright to 241 km/h, leaning
-      into a turn). Interims GU-141. Left: the rider (owner +0x20: set-up FUN_002E4AE0 / FUN_002E53E8, the per-frame
-      pose machine FUN_002E5BC0 traced under F-19, the crash ragdoll FUN_002EA4C0, the wipeout's throw vt+0x18 and
-      reset vt+0x0C, owner +0x48 FUN_002E1A88) and its draw (F-19); the bike export / draw specifics (M+0x2DA0 /
-      +0x2DA4 / handlebars +0x2DAC, car-definition.md "Bikes")) (wreck recovery, GU-64: the rider's vt+0x0C reset and owner +0x48's
-      FUN_002E1A88, which zeroes its +4 / +8) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
+      into a turn). Interims GU-141. 2026-12-14: the rider object is ported without its ragdoll (`rider.rs`, F-19's
+      note: set-up, reset, pose machine, throw at the wreck / wipeout / tip-over, contact handler, both recoveries'
+      reset, the draw). Left: the crash ragdoll FUN_002EA4C0 (FUN_00445780 from `tune/rider` posed from
+      `rider_stand`, the fly / loop states 0x15..0x28 and the ragdoll's contact branch of FUN_002E9D98), the cloth
+      states 0x12..0x14 (the record's three 0x7AA6C8 stream records, e.g. record 24's +4 list → offsets 0x11C90 /
+      0x12190 / 0x12690 = slow / med / fast; the writer of rider +0x184..+0x18C is not in FUN_002E53E8), owner +0x48
+      FUN_002E1A88, and the bike's own draw bones (car-definition.md "Bikes"; none exported yet, so the fork, the
+      handlebars and the neon shadow stay at rest): M+0x2DA0 (FUN_002FC880 at 0x2FCD14: world = the render object's
+      +0xE0 ground frame FUN_002F7F80, `neon::ground_frame`; local = world × car⁻¹); M+0x2DAC (when the rider exists
+      and DAT_00619958 +9 is clear: its world turned about its own z by −FUN_002EB110(rider), FUN_0023F3F0;
+      `Rider::handlebar` is ported); M+0x2DA4 (FUN_002FD818 at 0x2FDE40: world = the first wheel part's +0x10 matrix,
+      (B +0x34)[0]; FUN_002DC910 builds a part (class 0x625438, FUN_00263BB0) per wheel record M+0x3824 / +0x3844 /
+      +0x3828 / +0x3848 whose +0xC bone ≥ 0 — the Ducati's front record bone 9 fork_joint, rear 6 — and FUN_00263DC0
+      binds it: +4 the wrapper, +0x40 the wheel, +8 the bone's matrix, +0x48 = 1 / (bone row +0x18 · (wheel +0xF0 −
+      bone +0x24)), type +0x4C = 1 when |row y| ≥ 0.5, else 2 for a wheel whose tyre +0x24 > 0 with |wheel +0xF0 x| <
+      0.1, else 0; the part update vt+0x10 FUN_00263F20: f = FUN_00268418(wheel) less min(wheel +0x10C · 0.05 · +0x154
+      / +0x114, +0x10C · 0.2) when positive; type 1: bone +0x1C = f · +0x48 + 1; types 0 / 2: bone +0x1C = f · +0x48
+      and +0x18 = sign · +0x44 when +0x44 > 0; type 2 then turns the bone's matrix about unit(wheel +0xF0 − bone
+      +0x24) by −wheel +0x14C (FUN_0023F168) before FUN_0023E2B8 puts it in the instance's frame; the caller of
+      vt+0x10 and FUN_00268418 are not traced) (wreck recovery, GU-64: owner +0x48's FUN_002E1A88, which zeroes its
+      +4 / +8) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
       FUN_002EFD98's fire branch, particles.md "Damaged-engine smoke": its fire / sparks / smoke at the rider's frame
       (owner +0x20 → FUN_002E9058) wait for bikes and their rider)
 - [x] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (2026-12-08: a carcfg

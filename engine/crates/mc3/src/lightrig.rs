@@ -354,8 +354,7 @@ pub fn ped_rig(grid: &LightGrid, q: &RigParams, p: Vec3, lod: u32) -> Rig {
 /// The bike rider's rig (the car draw FUN_002FD818 at 0x2FEF48.., before the rider's draw owner +0x20 vt+0x14): a copy
 /// (FUN_005BE638) of the car's rig as uploaded for its body (car +0x2FC, with the static light), slot 1's colour
 /// × 0.75 and the ambient × 5 clamped to [0, 1]. Drawn only when the rider's sphere (+0x64, radius 1.5) is in the
-/// frustum and not occluded (FUN_0039E8E0). The engine draws no bike rider yet (GU-127).
-#[allow(dead_code)]
+/// frustum and not occluded (FUN_0039E8E0).
 pub fn rider_rig(car: &Rig) -> Rig {
     let mut rig = *car;
     rig.colors[1] *= 0.75;

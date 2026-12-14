@@ -172,6 +172,11 @@ pub fn axle_roll(l: &Wheel, r: &Wheel, tune: &super::tune::AxleTune) -> f32 {
 pub const MAX_ANGULAR_SPEED: f32 = 12.566371;
 
 impl CarSim {
+    /// Car +0xCC: the hold-brake ramp (read by the rider's burnout request).
+    pub fn hold(&self) -> f32 {
+        self.hold
+    }
+
     /// FUN_0025EE00 setup. `mounts`: (front, model-space hub position) for each wheel, in the order the model gives.
     pub fn new(mut tune: CarTune, mounts: &[(bool, Vec3)]) -> CarSim {
         // Wheel order as in the game: whl0/whl1 front (car +0xD8 / +0xE0), whl2/whl3 rear (+0xDC / +0xE4), each
