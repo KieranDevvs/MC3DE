@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 329 / 396 items checked (83%)**
+**Progress: 329 / 397 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,26 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-143 City walla interims (W-06, `walla.rs`, `GameAudio::update_walla`; opened 2026-12-14; audio.md "City
+      walla"):
+      - The walla's state is the game's, but its stream is a port voice beside the music's (group 9 `CityWalla` ×
+        the SFX option, the mix events' factor), not the music slot itself: with the Music option at 0 the port's
+        music keeps picking and playing (silently) where the game's FUN_002058B0 refuses to start it (FUN_00208060),
+        and when the walla's gate closes because the music came back on, the port stops the walla's voice (the
+        game's music takes the slot in its next slot update); closing because the SFX option fell below 0.005 leaves
+        it as the game does.
+      - FUN_00205C50 ("busy", the voice holds a handle) is taken as "playing"; the stream ends are the port mixer's
+        (a chain starts the queued stream on the first update after the voice stops, not sample-exact as AUDVAG's
+        reader); a voice's group volume for the 0.005 test is `CityWalla.Volume` × the SFX option.
+      - A position outside the map (the game reads whatever lies past the 128 × 128 bytes, FUN_001BD660, no range
+        test) takes colour 0 in the port.
+      - The constructor's shared draw is made after the port's world load (`load_scene`, after `load_rest`), not at
+        its place among the level state's other load-time draws; a reload that keeps the city keeps no object in the
+        port (a fresh one is made without the draw, its lists' pick state new).
+      - The manager's +0x72 (set by FUN_00206830 from the online menus 0x371C78..) and +0x75 (FUN_002074D0 /
+        FUN_00207510, no direct callers) are taken as clear; FUN_001BCE78's list call on +0x78 / +0x7C is not run;
+        the session's +0x10B is taken as 1 (the `_nt` lists unused), as race.md finds it.
+      - Not checked on PCSX2: the walla's audibility with the radio off (pending a live check with pad input).
 - [ ] GU-142 Prop effects interims (W-04, `propfx.rs`; opened 2026-12-14):
       - The striking body's velocity (FUN_00388FB0: the contact list's other object, +0x0C → +0x40) is the linear
         velocity of the first other body whose pair impulse passed the threshold (`pair_impulses` order), zero for the
@@ -4649,7 +4669,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)
-- [ ] W-06 Ambient life: peds, creatures, ambient wind/fx
+- [ ] W-06 Ambient life: peds, creatures, ambient wind/fx (partial: the pedestrians are AI-05 / F-21 (done); the
+      creatures are never loaded (F-21: `tune/creature` has no reader); the wind is the rain's (R-16, `mc3::rain`),
+      the cars' wind sound (A-05) and the paper debris (GU-25). 2026-12-14: the city walla (audio.md "City walla":
+      the ambience streams by map colour, speed fade and tunnel lists while the radio is off) is ported, `mc3::walla`,
+      interims GU-143. Left: the race files' `numSounds` emitters (race.md, FUN_003D93D8, `FountainAudio …`))
 
 ## 10. AI (`AI`)
 

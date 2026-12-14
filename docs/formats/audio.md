@@ -768,6 +768,65 @@ with all n bits when empty; the picked bit is cleared); n ≥ 32 → `rand() % n
 `rand()` is the shared game LCG (DAT_006D5558). If the picked stream does not exist the pick is retried once. A path
 `music\<genre>\<name>` is the stream `music/<genre>/<name>.rsm` (hash above).
 
+## City walla (traced 2026-12-14, W-06)
+
+The city's ambience streams, which play on the music's stream slot while the radio is off. The object (0x44 bytes,
+FUN_001BC4E0) is the audio events object's +8 (vtable 0x6237F8), made by FUN_001A4488 at the end of the level state's
+enter FUN_001A8E70 (vtable 0x6238F8) and released by FUN_001A44C0 at its leave FUN_001A91C0.
+
+- Data (all under `tune/audio/city/<city>`, the city table's name): `.walladata` (FUN_001BD748): width +0x04,
+  height +0x08 (u32, 128 × 128 in all four), a u32 not kept, then width × height bytes, each a colour index; `.colors`
+  (FUN_001BD818: `Version`, `ColorTable { NumColors n RGB r g b … }`, 19 / 12 / 16 / 13 colours in sd / atlanta /
+  detroit / tokyo); `.citywallatune` (FUN_001BD9A0, class `cityWallaTune`: `StartSpeed` +0x0C, `EndSpeed` +0x10, mph,
+  defaults 20 / 80 from FUN_001BD580; `FadeOutCurve` +0x1C, a FUN_00204D28 curve; every city ships 30 / 80 with the
+  curve 1 → 0.75 → 0.4 → 0.1 → 0 over 0..1).
+- Lists: per colour two `.play` lists (FUN_002088C0, picks budget +0x10 = 100000: FUN_00209430 takes one per try and
+  returns −1 at 0), `tune/audio/playlist/city/<city>/walla/<city>_<r>_<g>_<b>` (three digits each) + `m` at midnight
+  (session +4 = 1) else `d`, then for the second list `i`, then `_rain` when rainy (+8 = 2), then `_nt` when the
+  session's +0x10B is clear (it is 1, race.md); +0x34 / +0x3C, a list that fails to load is 0. Each holds 2 to 5
+  `ambiences/A_<c>_<n><l>` streams (`streams/ambiences/*.rstm`).
+- Placement: FUN_002580B0(city root, session city, &min, &max) (sd (−1160, −57.2, −1240)..(1680, 184.2, 1800), atlanta
+  (−1360, −23.0, −1360)..(1080, 272.7, 1160), detroit (−1800, −16.1, −1400)..(1480, 302.4, 1720), else the city root's
+  +0x238 / +0x244); the object keeps the offset (|min x|, 0, |min z|) at +0x08 and the size (|max x| + |min x|, …,
+  |max z| + |min z|) at +0x14. A position's cell (FUN_001BD660): u = (x + offset x) / size x, w = (z + offset z) /
+  size z, byte [(int)(w · height) · width + (int)(u · width)] (no range test).
+- The constructor ends by starting the sound driver's record 7 (DAT_0061934C +0x380, vtable 0x6247D8: vt+0x10
+  FUN_00209710; params FUN_0044C4A8 / FUN_0044C5C8(7)) with the value `rand() % 100 + 1` (one shared draw); the flush
+  FUN_0044C978 (vt+0x0C, while the sound manager's +4 is set) sends changed records as IOP command 0x1015 [id, (int)
+  value]: AUDVAG case 0x1015 (0x17BC) → SCREAM export 88 (0x3BA4): global register id − 1 (bytes 0x10E68..) = (s8)
+  value. So global register 6 (SCREAM grain register ~6) holds the walla's random value.
+- Update FUN_001BD108 (from the audio events update FUN_001A4360 each frame): the player (FUN_001BD4C8, offline 0);
+  nothing unless FUN_00208090(manager) (not (+0x71 and the Music option > 0.005), and the SFX option ≥ 0.005) and the
+  manager's +0x72 / +0x75 are clear. Sound manager +0x71 is 1 from its constructor FUN_00205EE0 and set by every song
+  pick (FUN_001AD628 0x1AD6C0, FUN_001AD728 0x1AD768, FUN_001AD7B8 0x1AD870) and cleared when MUSIC_UP / DOWN step
+  to −1 (FUN_001AD7B8 0x1AD83C): **the walla plays when the radio is stepped off** (or the Music option is 0). With
+  a player: the volume (FUN_001BCF78) from the car's speed |v| (the car's +0xC vt+0x10): 1 up to StartSpeed ·
+  0.44704, 0 above EndSpeed · 0.44704, between them the curve at (v − start) / (end − start) (FUN_00204BE8: the first
+  piece whose X2 is ≥ x, else 1); without a car, 1 within ±100 of (+0x20, +0x24, +0x28), else 0; the cell of the car
+  matrix's x / z (FUN_0051B808 +0x24 / +0x2C); the list set is +0x3C when the car's tyre object's SndFx is set (car
+  +0x14 → +0xC → +0x5C audWheel → +0x68, FUN_002D1C48: the tunnel / room surfaces), else +0x34. Without a player
+  the colour is 0 and the volume 1. Then record 7's value = `rand() % 100 + 1` (vt+0x2C FUN_00209940, a shared draw
+  every frame). With the colour below the set's count: the same colour as +0x00 → if channel 2 is not playing
+  (FUN_00205CD0: a slot whose +0x10 is 2 and whose stream plays) and the volume is not 0 and it is not busy
+  (FUN_00205C50: vt+0x50, a handle), a pick (FUN_00209430) starts (FUN_002058B0(0, mgr, 2, song)) and a second pick
+  is queued (FUN_00205678); while playing a pick is queued every frame. A new colour → +0x00 = it, a pick, and as
+  above start + queue when not busy (volume not 0), or only queue when busy. Last FUN_00205D50(volume, mgr, 2).
+- Channel 2 is the music slot +8 (FUN_00205538(0): voice FUN_00449B58, vtable 0x6327F8): FUN_002058B0 sets +0x0C = 2
+  and, unless the song's stream id is the current +0x18 or the pending +0x1C, +0x1C = it and the voice stops; the slot
+  update FUN_00206B00 (sound manager) then, once the voice is idle and +0x75 is clear, makes it current (+0x18), sets
+  +0x10 = +0x0C, puts the voice in group +0x34 (9 `CityWalla`; 0 `Music` for channel 0) and starts it. A queued +0x20
+  goes to the voice's vt+0x34 FUN_0044A058 → the handle's vt+0x58 FUN_0044D4C0 (the stream's path), IOP command 0x2014
+  (AUDVAG 0x5EF8: the name at the stream record +0x108, +0x15 = 1); AUDVAG's reader (0x495C..0x4A20) opens that file
+  when the playing one's data runs out, so the streams chain without a gap and the EE's +0x18 stays. FUN_00205D50:
+  the voice's volume (FUN_0044A638: only a change of 0.005 or more, clamped to 0..1); when the volume × its group's
+  (vt+0x4C FUN_0044AAA0) is below 0.005 the slot forgets its stream (+0x18 = 0). The music takes the slot back with
+  its own FUN_002058B0 (channel 0: owner 2 is stopped by FUN_00205A78(mgr, 0, 1) in the slot update).
+- The session reset FUN_001A43E8 → FUN_001BCDE8: FUN_001BCE30 (record 7 = 0; FUN_00205A78(mgr, 2, 0) stops channel
+  2 while it owns the slot), +0x20 = 0, +0x00 = −1, +0x24 / +0x28 = 0. FUN_001BCE78 (each list's vt+0x14(list, x, 0),
+  +0x00 = −1) is called by FUN_001A44F8 while the sound manager's +0x78 is set and by FUN_001A4600 (from the garage
+  entry FUN_001BE2B0) while its +0x7C is set; neither flag nor the list call is traced further.
+- Ported (`mc3::walla`, `GameAudio::update_walla` / `walla_reset`; interims in GU-143).
+
 ## Speech playlists (F-106)
 
 Speech lines are streams named by playlists like the music (`speech\<group>\<line>`). The garage / results speech

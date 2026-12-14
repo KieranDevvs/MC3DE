@@ -47,6 +47,7 @@ mod autocross;
 mod corridor;
 mod audio_mix;
 mod audio_reverb;
+mod walla;
 mod camera;
 mod cinematic;
 mod wipeout;
@@ -1977,6 +1978,8 @@ struct Game {
     fog_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// The view's rain (R-16, `tune/effects/<variant>.mcrain`, rainy variants), its texture `fx_splash` and layer.
     rain: Option<rain::Rain>,
+    /// The city walla (FUN_001BC4E0, the audio events object +8; W-06), made at the level state's enter.
+    walla: Option<walla::CityWalla>,
     rain_texture: Option<(u32, u32, Vec<u8>)>,
     rain_layer: Option<mc3_render::DynLayerId>,
     /// The view's "snow" (R-16, `tune/weather/snow/<city>_<time>.snow`, rainy variants): its texture and layer.
@@ -2217,6 +2220,23 @@ impl Game {
         let mut game = Game::load_rest(Game::base(args, city), args)?;
         game.city_key = Some((args.scene.clone(), args.garage));
         game.city_kept = city_kept;
+        // FUN_001A8E70 (the level state's enter) ends with FUN_001A4488: the city walla, whose register-7 record
+        // takes one shared rand() draw. A reload that keeps the city keeps the game's object (no draw; GU-143).
+        if !args.garage
+            && let (Some((city, time, weather)), Some(tune)) = (game.variant.clone(), game.tune_dir.clone())
+        {
+            let index = career::CITIES.iter().position(|c| c.eq_ignore_ascii_case(&city));
+            let bounds = match index {
+                Some(i) if i < 3 => walla::CITY_BOUNDS[i],
+                _ => game.city.city_bounds.map_or(([0.0; 3], [0.0; 3]), |b| ([b[0], b[1], b[2]], [b[3], b[4], b[5]])),
+            };
+            let mut rand = if city_kept { sound::GameRand::new(0) } else { sound::GameRand::shared() };
+            let (w, register) = walla::CityWalla::load(&std::path::Path::new(&tune).join("audio"), &city, bounds, time == "midnight", weather == "rainy", true, &mut rand);
+            if !city_kept {
+                mc3_audio::scream::GLOBALS.lock().unwrap().regs[6] = register;
+            }
+            game.walla = Some(w);
+        }
         Ok(game)
     }
 
@@ -2485,6 +2505,7 @@ impl Game {
             debris_layer: None,
             fog_layers: None,
             rain: None,
+            walla: None,
             rain_texture: None,
             rain_layer: None,
             snow: None,
@@ -14131,6 +14152,14 @@ impl App {
             sound.update_props(&listeners);
             sound.update_traffic(&mut self.game.traffic_sound, &listeners);
             sound.update_trains(&self.game.trains.as_ref().map(|t| t.voices(&self.game.ambient_bank())).unwrap_or_default(), &listeners);
+            // The city walla (FUN_001A4360 → FUN_001BD108), for player 0's car.
+            if let Some(walla) = &mut self.game.walla {
+                let car = match (&self.game.world, &self.game.car) {
+                    (Some(w), Some(c)) => Some((c.pose(w).w_axis.truncate(), w.physics.bodies[c.chassis].linvel().length())),
+                    _ => None,
+                };
+                sound.update_walla(walla, car);
+            }
             // The rain object's loop (FUN_00564F30: only while it is active, the `rainy` weather).
             sound.rain_loop(self.game.rain.as_ref().filter(|r| r.tune.active).map(|r| r.loop_volume()));
             let car = match (&self.game.world, &mut self.game.car) {
@@ -16300,6 +16329,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     // FUN_001A43E8: the audio session reset of the (re)loaded race.
                     if let Some(s) = &mut self.sound {
                         s.music_race_start();
+                        if let Some(w) = &mut self.game.walla {
+                            s.walla_reset(w);
+                        }
                         // FUN_002079F0, from the race-loading state FUN_001A99C0.
                         s.reverb_setup();
                     }

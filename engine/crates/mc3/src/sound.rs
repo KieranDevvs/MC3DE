@@ -972,6 +972,8 @@ pub struct Playlist {
     current: usize,
     /// +0x0C: unplayed-song bitmask for playlists under 32 songs.
     unplayed: u32,
+    /// +0x10: the picks left (FUN_002088C0 sets 100000; FUN_00209430 takes one per try and returns −1 at 0).
+    budget: u32,
 }
 
 impl Playlist {
@@ -991,13 +993,17 @@ impl Playlist {
             })
             .take(n)
             .collect();
-        Playlist { songs, current: 0, unplayed: 0 }
+        Playlist { songs, current: 0, unplayed: 0, budget: 100_000 }
     }
 
     /// FUN_00209270: 0 or 1 songs → 0; 2 → alternate; under 32 → random unplayed song (refilled when all have
     /// played); otherwise random, never the current one. Random numbers are the game's `rand()`.
     pub fn pick(&mut self, rand: &mut GameRand) -> Option<usize> {
         let n = self.songs.len();
+        if self.budget == 0 {
+            return None;
+        }
+        self.budget -= 1;
         if n == 0 {
             return None;
         }
@@ -1086,6 +1092,10 @@ struct Music {
     titles: Vec<String>,
     /// The city folder of the front-end / garage / race-editor lists (FUN_004B7168, the current city's name).
     city: String,
+    /// Sound manager +0x71: set when a song is picked (FUN_001AD628 / FUN_001AD728 / FUN_001AD7B8), cleared when
+    /// the songs are stepped off (FUN_001AD7B8 at −1); the constructor FUN_00205EE0 sets it. The city walla plays only
+    /// while it is clear or the Music option is at most 0.005 (FUN_00208090).
+    on: bool,
 }
 
 /// FUN_001AD9A0 + FUN_001ADA78: the string id of a song's title. The playlist path (`music\<genre>\<name>`, the list's
@@ -1120,7 +1130,7 @@ impl Music {
         let over = [won, lost];
         let transitions = read(root.join("tune").join("playlist").join("transitions.play"));
         // The song pick draws from the game's one rand() seed DAT_006D5558 (GU-35).
-        Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new(), city: "sd".into() }
+        Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new(), city: "sd".into(), on: true }
     }
 
     /// Music events 2 / 6 (FUN_001ADD88 with 0 `frontend` / 1 `raceeditor`) and 0 (FUN_001ADC58, `garage`): +7 = 0,
@@ -1143,6 +1153,8 @@ impl Music {
         if !self.enabled {
             return;
         }
+        // FUN_001AD728 sets +0x71 before its pick.
+        self.on = true;
         let Some(i) = self.playlist.pick(&mut self.rand) else { return };
         self.index = i as i32;
         let p = self.song_path(&self.playlist.songs[i]);
@@ -1183,6 +1195,8 @@ impl Music {
         if !self.enabled || self.index < 0 {
             return;
         }
+        // FUN_001AD628 sets +0x71 after its pick (0x1AD6C0).
+        self.on = true;
         // FUN_00209430 tries twice when a picked stream is missing.
         let mut path = None;
         for _ in 0..2 {
@@ -1232,6 +1246,8 @@ impl Music {
         }
         self.index = step_index(self.index, self.playlist.songs.len() as i32, forward);
         self.guard = 0.33;
+        // FUN_001AD7B8: +0x71 = 0 at −1 (0x1AD83C), else 1 (0x1AD870).
+        self.on = self.index >= 0;
         if let Some(v) = self.current.take() {
             audio.stop(v);
         }
@@ -1799,6 +1815,25 @@ pub struct GameAudio {
     rain: Option<ToneSet>,
     /// The `Ambient Effects` mixer group's volume (volumegroup.mix `AmbientEffects.Volume`) × the SFX option.
     ambient_volume: f32,
+    /// The music slot (+8) while the city walla holds it (channel 2).
+    walla: WallaSlot,
+    /// The `CityWalla` mixer group's volume (volumegroup.mix `CityWalla.Volume`, group 9) × the SFX option.
+    walla_volume: f32,
+}
+
+/// The sound manager's stream slot +8 as the city walla uses it (FUN_00205538's object: +0x14 the voice, +0x18 the
+/// current stream, +0x20 the stream queued on the handle, the voice's volume +0x24).
+#[derive(Default)]
+struct WallaSlot {
+    /// +0x10 = 2: the walla owns the slot.
+    owner: bool,
+    voice: Option<mc3_audio::VoiceId>,
+    current: Option<String>,
+    /// AUDVAG's stream record +0x108 / +0x15 (command 0x2014): played when the playing stream ends.
+    queued: Option<String>,
+    volume: f32,
+    /// The decoded ambience streams, by name.
+    cache: HashMap<String, mc3_audio::Sound>,
 }
 
 /// A prop type's positional voice (FUN_0044C388 embedded in its sound record) and where it last played.
@@ -2456,6 +2491,7 @@ impl GameAudio {
         let traffic_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Traffic.Volume", 1.0)) * option_sfx();
         let default_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Default.Volume", 1.0)) * option_sfx();
         let ambient_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("AmbientEffects.Volume", 1.0)) * option_sfx();
+        let walla_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("CityWalla.Volume", 1.0)) * option_sfx();
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let mut music = Music::new(root, 5);
@@ -2477,7 +2513,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, whoosh_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, whoosh_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume, walla: WallaSlot::default(), walla_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in its group (FUN_0044A868) and
@@ -2668,6 +2704,106 @@ impl GameAudio {
                 }
             }
         }
+    }
+
+    /// FUN_001A4360's walla step (FUN_001BD108) for player 0's car (`car`: position and speed): nothing unless
+    /// FUN_00208090 passes (the music off (+0x71) or its option at most 0.005, and the SFX option at least 0.005);
+    /// when it stops passing because the music came back, the music's FUN_002058B0 takes the slot and the walla's
+    /// stream stops. The inside lists follow the player's tyre SndFx (audWheel +0x68, FUN_002D1C48).
+    pub fn update_walla(&mut self, walla: &mut crate::walla::CityWalla, car: Option<(glam::Vec3, f32)>) {
+        let audible = !(self.music.on && 0.005 < option_music()) && 0.005 <= option_sfx();
+        if !audible {
+            if self.walla.owner && self.music.on {
+                self.walla_stop();
+            }
+            return;
+        }
+        // The IOP chains the queued stream when the playing one ends (AUDVAG 0x49B4); the slot's +0x18 stays.
+        if self.walla.owner && self.walla.voice.is_some_and(|v| !self.audio.is_playing(v)) {
+            self.walla.voice = None;
+            if let Some(name) = self.walla.queued.take() {
+                self.walla.voice = self.walla_play(&name);
+            }
+        }
+        let inside = self.car.tyres.as_ref().is_some_and(|t| t.model.surface.fx != 0);
+        let player = car.map(|(position, speed)| crate::walla::WallaPlayer { position, speed, inside });
+        let playing = self.walla.owner && self.walla.voice.is_some_and(|v| self.audio.is_playing(v));
+        let slot = crate::walla::SlotState { playing, busy: playing };
+        let frame = walla.update(player, slot, &mut GameRand::shared());
+        // DAT_0061934C +0x380 vt+0x2C(7, v): the record's value goes out at the flush (FUN_0044C978 → IOP command
+        // 0x1015 → SCREAM export 88: global register 7, byte 0x10E6E).
+        mc3_audio::scream::GLOBALS.lock().unwrap().regs[6] = frame.register;
+        for call in frame.calls {
+            match call {
+                crate::walla::SlotCall::Start(name) => {
+                    if self.walla.current.as_deref() != Some(name.as_str()) {
+                        if let Some(v) = self.walla.voice.take() {
+                            self.audio.stop(v);
+                        }
+                        // The slot update FUN_00206B00 starts it in group 9 `CityWalla` (manager +0x34).
+                        self.walla.voice = self.walla_play(&name);
+                        self.walla.current = Some(name);
+                        self.walla.owner = true;
+                        self.walla.queued = None;
+                    }
+                }
+                crate::walla::SlotCall::Queue(name) => self.walla.queued = Some(name),
+            }
+        }
+        // FUN_00205D50(volume, mgr, 2): the voice's volume (FUN_0044A638, changed only by 0.005 or more); a voice whose
+        // volume × its group's (vt+0x4C) is below 0.005 forgets its stream (+0x18 = 0).
+        if self.walla.owner {
+            if 0.005 <= (frame.volume - self.walla.volume).abs() {
+                self.walla.volume = frame.volume.clamp(0.0, 1.0);
+            }
+            if let Some(v) = self.walla.voice {
+                self.audio.set(v, self.walla.volume * self.walla_volume, 1.0, mc3_audio::stream_gains());
+            }
+            if self.walla.volume * self.walla_volume < 0.005 {
+                self.walla.current = None;
+            }
+        }
+    }
+
+    fn walla_play(&mut self, name: &str) -> Option<mc3_audio::VoiceId> {
+        if !self.walla.cache.contains_key(name) {
+            let mut p = self.music.root.join("streams");
+            for part in name.split(['\\', '/']) {
+                p.push(part);
+            }
+            p.set_extension("rstm");
+            match mc3_audio::load_rstm(&p) {
+                Ok(sound) => {
+                    self.walla.cache.insert(name.to_owned(), sound);
+                }
+                Err(e) => {
+                    log::warn!("walla: {e:#}");
+                    return None;
+                }
+            }
+        }
+        let sound = self.walla.cache.get(name)?;
+        log::info!("walla: {name} ({:.0} s)", sound.duration());
+        Some(self.audio.play_mixed(sound, Group::Effects, 9, self.walla.volume * self.walla_volume, 1.0, mc3_audio::stream_gains(), None))
+    }
+
+    fn walla_stop(&mut self) {
+        if let Some(v) = self.walla.voice.take() {
+            self.audio.stop(v);
+        }
+        self.walla.owner = false;
+        self.walla.current = None;
+        self.walla.queued = None;
+    }
+
+    /// FUN_001BCDE8 (the session reset FUN_001A43E8): FUN_001BCE30 sets register 7 to 0 and stops channel 2
+    /// (FUN_00205A78(mgr, 2, 0): only while the walla owns the slot); the colour becomes −1.
+    pub fn walla_reset(&mut self, walla: &mut crate::walla::CityWalla) {
+        mc3_audio::scream::GLOBALS.lock().unwrap().regs[6] = 0;
+        if self.walla.owner {
+            self.walla_stop();
+        }
+        walla.reset();
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
