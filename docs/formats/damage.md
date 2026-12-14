@@ -143,6 +143,36 @@ each lit face's outward normal. The impulse sums (FUN_004A2D60, used by FUN_004A
 FUN_004DF520) count a force contact as F · dt with dt the frame time DAT_00618E20, so the car's contact callback
 FUN_002D2CC8 sees an impulse of Σ F · dt and argument 7 set (the other's type is 11).
 
+**The other pair tests (traced 2026-12-14, not ported).** All take the blast's centre c, radius r (+0x38), S (+0x5C)
+and floor m (+0x68), and in the default mode (+0x8C = 0) give F = S · π · r_o² / D² along n; mode 1 and the
+direction flag +0x88 are as in FUN_004A07C0 (nothing sets them). Each contact goes through FUN_004A1E78(list, point,
+point, n, 1, 0, index, force).
+- Sphere (type 0, FUN_004A00A8): r_o = the other's +0x38, its centre from its matrix (FUN_0046BCD0); no overlap test
+  of its own. With d = c − centre and |d|² > 0: D² = max(|d|², r_o², m²), n = d / D (shorter than unit when |d| < D),
+  the point c − r · n.
+- Capsule (type 1, FUN_004A0368): r_o = +0x4C, length +0x50; the two ends p₀ = origin − y · length / 2 and p₁ = origin
+  + y · length / 2 (the matrix's origin +0x24 and y row +0x0C); for each end with 0 < |c − p_k|² < (r + r_o)², the
+  same contact as the sphere's with d = c − p_k, index k.
+- Box (type 2): vt+0x90 FUN_004A0798 calls the sphere's own vt+0x94, FUN_004A07C0, on the box's inline polygon layout
+  (+0x50 count 6, +0x68 → the 8 vertices at +0x80, +0x6C → the quads at +0xE0). FUN_0046DB00 sets vertex i = corner i
+  × size + centroid from the corner table DAT_006D9138 (filled at start-up by 0x475174: (½, ½, ½), (−½, ½, ½), (−½,
+  −½, ½), (½, −½, ½), (½, ½, −½), (−½, ½, −½), (−½, −½, −½), (½, −½, −½)); the quads' indices are the constant table
+  0x667840: (4, 0, 3, 7), (2, 1, 5, 6), (1, 0, 4, 5), (7, 3, 2, 6), (3, 0, 1, 2), (5, 4, 7, 6). FUN_003A8380 gives
+  each polygon n = unit((v₂ − v₁) × (v₀ − v₁)) (outward here) and the area word |(v₂ − v₁) × (v₀ − v₁)| / 2 (+
+  |(v₀ − v₃) × (v₂ − v₃)| / 2 for a quad) with its low byte kept as the material byte (0 on a box, 0x46D784).
+- Contacts: FUN_004A1E78's contacts sit at list +0x0C + 0x80 · i: +0x44 the force flag, +0x48 the force (a normal
+  contact's impulse), at most 64. FUN_004A2D60 reads +0x48, × DAT_00618E20 for a force contact. FUN_004DF520 with no
+  contact list (argument 2 zero) takes one contact's |+0x48|², × dt² for a force contact.
+- Order in the pair handler FUN_004EACC0: the activation test (FUN_004EB648 → each side's vt+0x28 → the threshold
+  FUN_004DF520 on the unscaled sums) and the re-solve FUN_004EAFA0, then the listener's vt+0x0C, each side's vt+0x4C
+  (the contact callbacks, e.g. traffic FUN_00227FC8), and last FUN_004DDE20, which applies the force contacts. So an
+  18-wheeler's 0.45 (FUN_00227FC8 scales list +0x54 + 0x80 · i, the contacts' +0x48, against a type-11 object)
+  scales the blast's force on it and the callback's own impulse sum, not its activation.
+- The breakable window's blast case (FUN_00388FB0): when the striking side's bound is type 0x0E and its object's
+  type (vt+0x0C) is 11: d = |the prop's matrix origin (+0x24) − the blast object's +0x34| (its matrix origin, the
+  centre: FUN_002BF9F0 writes the matrix +0x10..+0x3C), v = (prop − centre) / d · 17 · clamp(1 − d / 20, 0, 1)
+  turned into W (no × 0.8), +0x38 = 0, +0x44 = 5; a 0x0E bound of another type leaves v = 0.
+
 Ported (2026-12-14): `explosion.rs` (both pools, the blast's growth, FUN_002390A8, FUN_004A07C0's mode 0, the
 object's clock and light ramp), the gas pumps' explosion (propfx flag bit 1 → `Explosions::start(0.2, 4, 30000, the
 prop's origin, 7)`), the forces on the racers' hulls (`Car::blast_forces`) and the blast pair's damage response with
