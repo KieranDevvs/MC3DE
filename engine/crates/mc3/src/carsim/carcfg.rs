@@ -22,6 +22,9 @@ const TIRE_WIDTHS: [f32; 9] = [0.195, 0.215, 0.235, 0.255, 0.275, 0.295, 0.315, 
 /// DAT_00669B48: RideHeight 0..15 → suspension offset (lowered 1..8, raised 9..14).
 const RIDE_OFFSETS: [f32; 16] = [0.0, -0.025, -0.05, -0.075, -0.1, -0.1125, -0.125, -0.1375, -0.15, 0.125, 0.1125, 0.1, 0.075, 0.05, 0.025, 0.0];
 
+/// The stored configuration's cambers as its constructor FUN_004ADBC0 sets them (car-definition.md).
+pub const CAMBER_DEFAULT: [f32; 2] = [-2.5, -1.0];
+
 /// One car's carcfg wheel settings, per axle (0 front, 1 rear).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WheelSettings {
@@ -31,6 +34,9 @@ pub struct WheelSettings {
     pub profile: [i32; 2],
     pub width: [f32; 2],
     pub ride: [f32; 2],
+    /// `Camber0` / `Camber1` in degrees (carcfg +0x08 / +0x0C; the constructor FUN_004ADBC0 sets −2.5 / −1), copied to
+    /// vehicle +0x12EC / +0x12F0 by the car setup (0x2C6860 / 0x2C686C) for the wheel draw (FUN_002F8580).
+    pub camber: [f32; 2],
     /// `HydraulicsState1` (carcfg +0x60): the hydraulics (car +0x18C) are usable (FUN_002E3C08 sets their +0x0C).
     pub hydraulics: bool,
     /// `HydraulicsState0` (carcfg +0x5F): the air suspension (car +0x188) is usable, and FUN_002E3C08 scales the front
@@ -55,7 +61,7 @@ impl WheelSettings {
     /// From a `.carcfg`.
     pub fn from_carcfg(cfg: &Tune) -> WheelSettings {
         let idx = |name: &str, n: usize| (cfg.f32(name, 0.0).max(0.0) as usize).min(n - 1);
-        let mut s = WheelSettings { rim: [0.0; 2], profile: [-1; 2], width: [0.0; 2], ride: [0.0; 2], hydraulics: cfg.f32("HydraulicsState1", 0.0) != 0.0, air: cfg.f32("HydraulicsState0", 0.0) != 0.0 };
+        let mut s = WheelSettings { rim: [0.0; 2], profile: [-1; 2], width: [0.0; 2], ride: [0.0; 2], camber: [cfg.f32("Camber0", CAMBER_DEFAULT[0]), cfg.f32("Camber1", CAMBER_DEFAULT[1])], hydraulics: cfg.f32("HydraulicsState1", 0.0) != 0.0, air: cfg.f32("HydraulicsState0", 0.0) != 0.0 };
         for a in 0..2 {
             s.rim[a] = RIM_DIAMETERS[(cfg.f32(&format!("RimSize{a}"), 18.0) as i32 - 12).clamp(0, RIM_DIAMETERS.len() as i32 - 1) as usize];
             s.profile[a] = cfg.f32(&format!("TireProfile{a}"), -1.0) as i32;
@@ -70,7 +76,7 @@ impl WheelSettings {
     /// block FUN_004AD620 and the upgrade states FUN_004ADA88, then FUN_004AF7B0 writes only its TypeName): RimSize 16 on
     /// both axles, TireProfile −1 (0xFF), TireWidth 0, RideHeight 0, no hydraulics or air suspension.
     pub fn opponent_default() -> WheelSettings {
-        WheelSettings { rim: [RIM_DIAMETERS[4]; 2], profile: [-1; 2], width: [TIRE_WIDTHS[0]; 2], ride: [RIDE_OFFSETS[0]; 2], hydraulics: false, air: false }
+        WheelSettings { rim: [RIM_DIAMETERS[4]; 2], profile: [-1; 2], width: [TIRE_WIDTHS[0]; 2], ride: [RIDE_OFFSETS[0]; 2], camber: CAMBER_DEFAULT, hydraulics: false, air: false }
     }
 
     /// The tyre diameters (FUN_004AF978): rim / DAT_00669840[profile]; a −1 profile is the one FUN_004AF900 picks for

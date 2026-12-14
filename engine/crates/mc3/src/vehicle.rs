@@ -1519,6 +1519,30 @@ impl Car {
         }
     }
 
+    /// What FUN_002F8580 reads of the car (wheel_pose::Params): the body geometry (render object +0x314), the carcfg's
+    /// cambers and tyre widths, the rear CamberLimit test and the tyre scale (2 · width, diameter, diameter) with the
+    /// diameters from the model's wheel bones as the car setup takes them (FUN_002CA730).
+    fn wheel_pose_params(&self, sim: &CarSim) -> crate::wheel_pose::Params {
+        let mut p = crate::wheel_pose::Params { rear_camber: sim.tune.wheel_back.camber_limit != -1.0, ..Default::default() };
+        if let Some(g) = &sim.tune.geometry {
+            p.arch_top = [g.g0c, g.g10];
+            p.arch_half = [g.g1c, g.g20];
+            p.lean_back = g.g2c;
+        }
+        // Without a carcfg the game's stored configuration keeps its constructor's values (FUN_004ADBC0), as a `.rac`
+        // opponent's does.
+        let default = crate::carsim::carcfg::WheelSettings::opponent_default();
+        {
+            let c = sim.tune.carcfg_wheels.as_ref().unwrap_or(&default);
+            let left = |front: bool| self.wheels.iter().filter(|w| w.front == front).min_by(|a, b| a.centre.x.total_cmp(&b.centre.x)).map_or(-0.3, |w| 2.0 * w.centre.y);
+            let d = c.diameters([left(true), left(false)]);
+            p.camber_deg = c.camber;
+            p.width = c.width;
+            p.scale = [Vec3::new(2.0 * c.width[0], d[0], d[0]), Vec3::new(2.0 * c.width[1], d[1], d[1])];
+        }
+        p
+    }
+
     pub fn instance_transforms_with(&self, world: &World, chassis: Mat4) -> Vec<Mat4> {
         let mut out = self.instance_transforms_all(world, chassis);
         for (t, &h) in out.iter_mut().zip(&self.hidden) {
@@ -1532,16 +1556,28 @@ impl Car {
     fn instance_transforms_all(&self, _world: &World, chassis: Mat4) -> Vec<Mat4> {
         let mut out: Vec<Mat4> = self.rest.iter().map(|t| chassis * *t).collect();
         if let Some(sim) = &self.sim {
+            // The wheel bones (FUN_002F8580, wheel_pose.rs): the export places each wheel's parts at its rest pose, so a
+            // part is moved by the posed bone times the rest bone's inverse.
+            let params = self.wheel_pose_params(sim);
             for (i, w) in sim.wheels.iter().enumerate() {
                 let visual = &self.wheels[self.sim_visual[i]];
-                // Hub moves with the suspension travel (+0x150, positive = compressed); steer about +Y; spin about x.
-                let steered = Mat4::from_translation(visual.centre + Vec3::Y * w.travel) * Mat4::from_rotation_y(w.steer);
-                let local = steered * Mat4::from_rotation_x(w.angle) * Mat4::from_translation(-visual.centre);
+                let input = crate::wheel_pose::WheelIn {
+                    frame: w.frame(),
+                    front: w.front,
+                    left: w.mount.x < 0.0,
+                    height: w.height(),
+                    radius: w.radius,
+                    camber: w.camber(),
+                    angle: w.angle,
+                };
+                let posed = crate::wheel_pose::pose(&input, &params);
+                let rest = crate::wheel_pose::rest(visual.centre, w.front, input.left, &params);
+                let local = posed.wheel * rest.wheel.inverse();
                 for &part in &visual.parts {
                     out[part] = chassis * local * self.rest[part];
                 }
                 // The caliper rides the axle bone (no spin); drawn only when `show_brakes` (FUN_00304278's flag).
-                let fixed = steered * Mat4::from_translation(-visual.centre);
+                let fixed = crate::wheel_pose::brake(&input, &params) * Mat4::from_translation(-visual.centre);
                 for &part in &visual.brakes {
                     out[part] = if self.show_brakes { chassis * fixed * self.rest[part] } else { Mat4::ZERO };
                 }

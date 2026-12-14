@@ -369,6 +369,12 @@ Helpers, verified in the disassembly:
   - Otherwise the axis is normalised (rsqrt) and passed to 0x23F8B8, the general axis-angle (Rodrigues) matrix: rows (t·x² + c, t·xy + s·z, t·xz − s·y),
   (t·xy − s·z, t·y² + c, t·yz + s·x), (t·xz + s·y, t·yz − s·x, t·z² + c), with c = cos a, s = sin a, t = 1 − c.
 - **wheel+0xFC** is therefore the steering axis, and **+0x100** is its y component.
+- The constructor (0x2679D4..0x2679E0) sets +0xFC = (0, 1, 0) and +0x108 = 0, and nothing else writes +0xFC.., so
+  the steering is always FUN_0023F7B8 about y. The setup FUN_00267B90 (0x267BA0..0x267C08) sets the pivot
+  +0x108 = sign(+0xF0 x)·0.5·(+0x110) when +0x110 (the lateral threshold: the tune's HalfWidth, or the tyre width
+  with a carcfg) is below |x|, else 0; the constructor's +0x170 is 0, so the probe origin is +0x34 itself.
+  Ported 2026-12-14 (`Wheel::setup_pivot` / `placement` / `steered_hub`, used for the probes and the force point;
+  R-19).
 
 Answer to item 4:
 - +0x10/+0x1C/+0x28 are the steered wheel axes expressed in the base frame: x (axle), y (up), z.

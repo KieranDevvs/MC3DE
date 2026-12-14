@@ -108,8 +108,9 @@ the Corvette. Known so far:
   front-right, rear-left, rear-right (350Z at 0x57D4: (7, 8, 2, −0.766, 0.324, −1.315, 1), (9, 10, 3, …, 2),
   (11, 12, 4, …, 3), (13, 14, 5, …, 1)); cars with `axle0..3` names carry a name pointer after the position. These
   are what `FindWheelPositions` / `FindWheelBlock` read and what the wheel setup copies into wheel +0xF0 (vehicle-
-  setup.md §2). The three leading integers look like node indices (the 350Z's wheel/axle nodes run 8..15) but are
-  offset by one from the node records, so their meaning is not settled.
+  setup.md §2). The three leading integers match skeleton bones: the axle bone, the wheel bone and the suspension
+  arm (350Z: `axl_0` 7, `whl_0` 8, `Arm_Front_L` 2, … `axl_3` 13, `whl_3` 14, `Arm_Rear_R` 5; the node records'
+  indices are bone + 1); no reader of them is traced, nor of the last integer.
 - LOD 0 of the Corvette: body (19 materials, car space), glass (2 meshes), a small 2-material piece,
   the drop-shadow quad (flat), and bone-local pieces (pop-up headlights x2, rear axle) that need the
   skeleton to place.
@@ -188,6 +189,50 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   and rim (v = +0x24 of the object at record +0x40 of model +0xDC → +8, by the wheel's bone index; model = pack root
   +0x08) and the rim's radial rows by 0.85 (chopper, class 5) or 0.7, constants the car setup stores at vehicle
   +0x11D0..+0x11D8 (0x2C59E8).
+- **Wheel bones** (traced 2026-12-14, R-19; `mc3::wheel_pose`). The model setup FUN_0021F988 builds wheel records
+  (0x1C bytes: +0x00 the spin record index, +0x04 the axle bone, +0x08 the wheel bone, the bone of the `whl_l%d` /
+  `whl_r%d` tag) and the render model lists them at M+0x3824 (the left wheels, front first) and M+0x3844 (the
+  right ones); M+0x3810 / +0x3814 hold all of
+  them and the count. Each frame the car update FUN_002FC880 runs FUN_002F8580, which for every record takes the
+  car simulation's wheel (left: car-sim +0xD8 front / +0xDC rear, right: +0xE0 / +0xE4) and writes the pose
+  (render object +0xD0, locals at +4, 0x40 each):
+  - **Axle bone** = the wheel frame +0x10..+0x3C (vehicle-setup.md §3 placement, then vehicle-physics.md step 9's
+    offsets) × the inverse of the car's matrix +0xA0, so in car space; for a front wheel its z row is first lerped
+    towards the body's z row by geometry +0x2C (render object +0x314, the pack's `Geometry` G2C, 0.2 on the 350Z),
+    so a steered wheel is drawn turned less; the rows are then scaled by (2 · tyre width, diameter, diameter)
+    (render object +0x1E4.. front / +0x1F0.. rear, from vehicle +0x12D4 / +0x12D8, +0x12CC / +0x12D0); with the
+    wheel-arch top f = geometry +0x0C (front) / +0x10 (rear) positive, d = f − FUN_00268418(wheel) − radius +0x10C,
+    and d < 0 moves the position d along the frame's row 1; the position moves along the normalised row 0 by the
+    tyre offset o (vehicle +0x12DC / +0x12E0: FUN_00301398 = geometry +0x1C / +0x20 − width / 2 when that half
+    width is non-zero and below width / 2, else 0; the carcfg's `TireOffset` value the setup passes in $f13 is never
+    read): left −o, right +o, so a tyre wider than the arch is pulled in; last the matrix turns about its own z
+    (FUN_0023F3F0, on the already scaled rows) by c = `Camber0` (front, vehicle +0x12EC) or, when the rear tune's
+    CamberLimit is not −1, `Camber1` (+0x12F0), in degrees × 0.01745, plus the wheel's +0x164, and by −c on the
+    right. Negative cambers (the shipped −2.5 / −1) lean both tops inward.
+  - **Wheel bone** = the identity turned about x by the spin angle +0x13C (FUN_0023F0C0), and on the right then
+    about y by π (FUN_0023F2D0); its world is the axle's × it.
+  - (Bikes, model +0xE4 set: the scale goes on the wheel bone instead and the arch push is two-sided; V-09.)
+  - **Spinners**: the record's spin entry (render object +0x134 + 0x10 · index: +0x00 rate, +0x04 angle, +0x0C
+    target) gets target = ±wheel spin +0x188 · dt · 0.9 (− on the right); then for every wheel the rate approaches a
+    target above 0.001 in magnitude by dt · 0.05, decays by rate · 0.1 · dt, is clamped to ±3π · dt, and the angle
+    adds it (mod 2π); flag +0x16B resets the rates to ∓1.5π · dt. FUN_002F78A0 gets |rate| of the first right-hand
+    record (a shader value). The parts draw gives the rim model a second matrix, the axle bone turned about x by the
+    spinner angle (FUN_0023F1A0), the spinner insert. Not ported yet.
+
+  The parts draw FUN_00304278 reads the posed world matrices (render object +0xD0 → +8, 0x30 each): the tyre and
+  the rim on the wheel bone (the rim's two radial rows × the profile ratio), the brake caliper on a copy of the axle
+  bone with rows 1 and 2 normalised then × min(rim inches, cap) × 0.0254 (row 0 keeps the 2 · width scale). The
+  export places the wheel parts at the rest pose (mount, unturned) and mirrors the right side in x; the engine moves
+  them by posed × rest⁻¹ (`Car::instance_transforms_with`); the differences are GU-133.
+
+  The other per-frame bone writers of FUN_002FC880 (not yet ported, R-19): the exhaust tips FUN_002FC288 /
+  FUN_002FC628 (bones M+0x2E94 + 8 · exhaust choice +0x118C, or M+0x2F54 for the side exhaust), the engine kit's
+  parts FUN_002FA328 (M+0x2CDC / M+0x2D3C by kit +0x1200), the trunk FUN_002FA600 (M+0x2D9C, a spring on the
+  vertical motion when carcfg +0x2709 is set; M+0x2C7C by +0x11F8), the pop-up headlights FUN_002FBA60 (M+0x2DD4,
+  four bones turned about x towards M+0x3640 while the lights are on), the moving aero parts FUN_002FBBB0
+  (M+0x2DC0, five bones blended to their raised pose above 90 mph), and for bikes M+0x2DA0 (FUN_002FC880),
+  M+0x2DA4 and the handlebars M+0x2DAC (the car draw FUN_002FD818) (V-09). The pose's world matrices are rebuilt by
+  its vt+0x10 / vt+0x14 at the end of FUN_002FC880.
 - Rim batches use an `UNPACK S-32` header (`[scale, runtime address]`) instead of `V4-32`; otherwise the
   same compiled-mesh format.
 - Without a config, the rim slot whose texture names contain the car ID (e.g. `whld_rm_cobalt_05_M`) is used.

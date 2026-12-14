@@ -55,6 +55,7 @@ mod occlusion;
 mod exhaust;
 mod glow;
 mod wheel_fx;
+mod wheel_pose;
 mod water;
 mod tyre_tracks;
 mod prerace;
@@ -1195,7 +1196,7 @@ fn exhaust_texture(assets: &std::path::Path) -> Result<(u32, u32, Vec<u8>)> {
 
 /// What the effect's water parts read of a car (particles.md "Water"): its matrix, body velocity, speed +0xB0, the
 /// in-fluid flag and its wheels in the game's order +0xD8 / +0xDC / +0xE0 / +0xE4 (the port's wheels 0 / 2 / 1 / 3),
-/// each with its axle +0x10 (the steered x row, as `CarSim::step` sets the contact) and mount point +0x34.
+/// each with its axle +0x10 (the steered x row) and mount point +0x34 as the frame leaves them (`Wheel::frame`).
 fn water_car(car: &Car, world: &World) -> Option<water::CarIn> {
     let sim = car.sim.as_ref()?;
     let body = &world.physics.bodies[car.chassis];
@@ -1207,8 +1208,8 @@ fn water_car(car: &Car, world: &World) -> Option<water::CarIn> {
             // The game reads +0x50 as a short; the shipped surfaces' SndFx (0, 2, 3) fit the byte the wheel keeps.
             sndfx: w.sound_fx as i16,
             skid: w.skid,
-            axle: rot * glam::Quat::from_rotation_y(w.steer) * Vec3::X,
-            mount: rot * w.hub() + pos,
+            axle: rot * w.frame().0.x_axis,
+            mount: rot * w.frame().1 + pos,
         })
     };
     Some(water::CarIn { pose: car.pose(world), velocity: body.linvel(), speed: car.speed(world), in_fluid: car.in_fluid, wheels: [wheel(0), wheel(2), wheel(1), wheel(3)] })

@@ -4,7 +4,7 @@
 //! Vectors are in world space unless named `*_body`. The wheel is fed a ground contact by the car each frame.
 
 use super::tune::WheelTune;
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 
 /// DAT_00618E20 / DAT_00618E28.
 pub const DT: f32 = 1.0 / 60.0;
@@ -103,6 +103,8 @@ pub struct Wheel {
     pub s_long: f32,
     pub skid: f32,
     pub angle: f32,
+    /// +0x108: the steering pivot's lateral offset, set by the setup FUN_00267B90 ([`Self::setup_pivot`]).
+    pub pivot: f32,
 }
 
 impl Wheel {
@@ -166,12 +168,75 @@ impl Wheel {
             s_long: 0.0,
             skid: 0.0,
             angle: 0.0,
+            pivot: 0.0,
         }
     }
 
     /// The hub in body space (FUN_00268D60: the static mount +0xF0.. with y lowered by the offset +0x118).
     pub fn hub(&self) -> Vec3 {
         self.mount - Vec3::Y * self.offset
+    }
+
+    /// FUN_00267B90 (0x267BA0..0x267C08): +0x108 = sign(x)·0.5·(+0x110) when the lateral threshold +0x110 (the tyre
+    /// width with a carcfg) is below |mount x|, else 0 (the constructor 0x2679E0 zeroes it).
+    pub fn setup_pivot(&mut self) {
+        let x = self.mount.x;
+        self.pivot = if self.half_width < x.abs() {
+            let s = if 0.0 < x { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 };
+            s * 0.5 * self.half_width
+        } else {
+            0.0
+        };
+    }
+
+    /// FUN_00268D60's wheel frame in body space, before the body matrix: the steering turn M (SteeringLimit +0x24 = 0:
+    /// identity; else FUN_0023F7B8(+0x14C) about y, the constructor's steering axis +0xFC being (0, 1, 0) so the
+    /// general FUN_0023F578 branch never runs) and T = the hub ([`Self::hub`]) with the pivot: T.x −= +0x108,
+    /// T += +0x108 · M.row0.
+    pub fn placement(&self) -> (Mat3, Vec3) {
+        if self.tune.steering_limit == 0.0 {
+            return (Mat3::IDENTITY, self.hub());
+        }
+        let m = Mat3::from_rotation_y(self.steer);
+        (m, self.hub() + (m.x_axis - Vec3::X) * self.pivot)
+    }
+
+    /// The probe origin and the force point's base, +0x34 after FUN_00268D60, in body space (the hub turned about
+    /// the steering pivot).
+    pub fn steered_hub(&self) -> Vec3 {
+        self.placement().1
+    }
+
+    /// FUN_00269E48 step 8 (0x26A8F8..0x26A980): camber +0x164 = sign(mount x)·travel·CamberLimit when CamberLimit is
+    /// above −1 and not 0; otherwise it is never written and keeps the reset's 0 (0x267ABC).
+    pub fn camber(&self) -> f32 {
+        let cl = self.tune.camber_limit;
+        if -1.0 < cl && cl != 0.0 {
+            let x = self.mount.x;
+            let s = if 0.0 < x { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 };
+            s * self.travel * cl
+        } else {
+            0.0
+        }
+    }
+
+    /// FUN_00268418: the travel clamped to [−TravelExtent, TravelLimit], less the suspension offset +0x118.
+    pub fn height(&self) -> f32 {
+        self.travel.min(self.tune.travel_limit).max(-self.tune.travel_extent) - self.offset
+    }
+
+    /// The wheel's visual frame +0x10..+0x3C in body space at the end of the frame: [`Self::placement`], then
+    /// FUN_00269E48's tail (0x26AA6C..): the position moves −0.1 · clamp(+0x174, ±TireDispLimitLat) (FUN_0026ACC0)
+    /// along row 0 and (travel − the squash min(0.2r, 0.05·r·load/preload) when positive) along row 1. The axle
+    /// FUN_0026C190, which would turn it by the camber, is never called (GU-16).
+    pub fn frame(&self) -> (Mat3, Vec3) {
+        let (m, mut t) = self.placement();
+        let lat = self.d_lat.min(self.tune.tire_disp_limit_lat).max(-self.tune.tire_disp_limit_lat) * -0.1;
+        t += m.x_axis * lat;
+        let squash = (self.radius * 0.05 * self.load / self.preload).min(self.radius * 0.2);
+        let squash = if 0.0 < squash { squash } else { 0.0 };
+        t += m.y_axis * (self.travel - squash);
+        (m, t)
     }
 
     /// FUN_002683D0: a new suspension offset (+0x118), the travel (+0x150) moved by the change.
@@ -625,6 +690,45 @@ pub(crate) mod tests {
             static_fric: 2.21,
             sliding_fric: 1.94,
         }
+    }
+
+    #[test]
+    fn pivot_and_steered_frame_follow_fun_00268d60() {
+        let mut w = Wheel::new(tune(), true, Vec3::new(-0.77, 0.32, -1.3));
+        w.setup_pivot();
+        assert!((w.pivot - (-0.05)).abs() < 1e-6);
+        let mut inner = Wheel::new(tune(), true, Vec3::new(0.05, 0.32, -1.3));
+        inner.setup_pivot();
+        assert_eq!(inner.pivot, 0.0);
+        // Unsteered, the pivot cancels; steered, the hub swings about a point 0.05 m inboard.
+        assert!(w.steered_hub().abs_diff_eq(w.hub(), 1e-6));
+        w.steer = 0.5;
+        let (m, t) = w.placement();
+        assert!(m.x_axis.abs_diff_eq(Vec3::new(0.5f32.cos(), 0.0, -0.5f32.sin()), 1e-6));
+        assert!(t.abs_diff_eq(w.hub() + (m.x_axis - Vec3::X) * -0.05, 1e-6));
+        // SteeringLimit 0 keeps the identity whatever +0x14C holds.
+        let mut rear = Wheel::new(WheelTune { steering_limit: 0.0, ..tune() }, false, Vec3::new(-0.77, 0.32, 1.3));
+        rear.setup_pivot();
+        rear.steer = 0.3;
+        assert_eq!(rear.placement(), (Mat3::IDENTITY, rear.hub()));
+    }
+
+    #[test]
+    fn camber_and_visual_offsets_follow_fun_00269e48() {
+        let mut w = Wheel::new(WheelTune { camber_limit: 0.2, ..tune() }, true, Vec3::new(0.77, 0.32, -1.3));
+        w.travel = 0.1;
+        assert!((w.camber() - 0.02).abs() < 1e-7);
+        w.mount.x = -0.77;
+        assert!((w.camber() + 0.02).abs() < 1e-7);
+        w.tune.camber_limit = -1.0;
+        assert_eq!(w.camber(), 0.0);
+        // The frame: −0.1·clamp(d_lat) along row 0 and travel − squash along row 1.
+        w.set_preload(3000.0, 9.8);
+        w.load = 3000.0;
+        w.d_lat = 0.4;
+        let (_, t) = w.frame();
+        let squash = 0.3 * 0.05;
+        assert!(t.abs_diff_eq(w.steered_hub() + Vec3::X * (-0.1 * 0.15) + Vec3::Y * (0.1 - squash), 1e-6));
     }
 
     #[test]

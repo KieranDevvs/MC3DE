@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 317 / 386 items checked (82%)**
+**Progress: 317 / 387 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-133 Wheel-bone interims (R-19; opened 2026-12-14): the wheel bones are ported as car-definition.md "Wheel
+      bones" traces them (`mc3::wheel_pose`, `Car::instance_transforms_with`), with these interims:
+      - The frame is built in car space from the sim's body-relative values; the game multiplies the world wheel frame
+        by the inverse of the render object's matrix +0xA0, which is taken to be the body matrix the frame was placed
+        from (where +0xA0 is written relative to the sim step is not traced); the engine then draws with its
+        interpolated chassis.
+      - The export places the right-hand tyre, rim and brake mirrored in x; the game turns the wheel bone by π about y
+        (so an asymmetric rim is not mirrored) and draws the brake on the unturned axle bone.
+      - The brake caliper keeps the export's uniform min(rim inches, cap) · 0.0254 scale and the engine turns it with
+        the unscaled cambered frame (rows 1 / 2 normalised); the parts draw's copy keeps row 0 at 2 · width and
+        normalises rows 1 / 2 after the camber turn.
+      - The tyre's and rim's rest scale is the export's (`CarConfig` widths and diameters, or `rescale_wheels`); the
+        engine divides the posed bone by a rest bone with the carcfg's (2 · width, diameter, diameter), so the two
+        must agree for the camber turn to land on the scaled rows as the game's does.
 - [ ] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the
       R* logo's scatter and the contact sparks are ported as particles.md "Car exhaust effect" / "Sparks" / "Contact
       sparks" trace them, with these interims:
@@ -3645,6 +3659,22 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       spray FUN_002EEED0; the mist for every racer, the rest for the local players (+0x95), the statics
       DAT_006162CC / DAT_006162D0 shared. Checked in Tokyo on its `water` surface (y −4.1). Interims GU-132.
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
+      (audit 2026-12-14. Done elsewhere: the pedestrians' skinning and animation are F-21 / X-11 / AI-05 (`mc3::peds`,
+      the skinned draw FUN_00460350, interims GU-118); the cutscene actors are F-51 (`CutsceneActor`: a `cast.ian`
+      actor is a ped instance posed by FUN_00458C88); the riders' models, clips and posing are F-19 (`RiderModel`,
+      `PackClip.Pose`) and drawing them needs a running bike, V-09. The car skeleton is F-15 (bones, rest pose, mesh →
+      bone). Ported 2026-12-14: the wheel bones (car-definition.md "Wheel bones", `mc3::wheel_pose`): FUN_002F8580's
+      axle bone (the sim's wheel frame in car space, the front z row's lean-back by geometry G2C, the tyre scale, the
+      wheel-arch push by G0C / G10, the tyre offset FUN_00301398 from G1C / G20, the carcfg `Camber0/1` × 0.01745 +
+      the wheel's +0x164, turned about z) and wheel bone (spin +0x13C about x, π about y on the right), with the sim's
+      wheel frame it reads: FUN_00268D60's steering pivot +0x108 (FUN_00267B90; also now the probe origin and force
+      point), FUN_00269E48's camber +0x164 and its visual offsets (−0.1·clamp(d_lat), travel − squash)
+      (`Wheel::frame`, vehicle-physics.md steps 8 / 9); the suspension arms have no writer (they keep the rest pose).
+      Interims GU-133. Left: the spinner inserts (FUN_002F8580's tail on render +0x134, the rim's second matrix in
+      FUN_00304278, the axle copy turned by FUN_0023F1A0; FUN_002F78A0); the other bone writers of the car update FUN_002FC880: the exhaust
+      tips FUN_002FC288 / FUN_002FC628, the engine kit parts FUN_002FA328, the trunk spring FUN_002FA600, the pop-up
+      headlights FUN_002FBA60, the moving aero parts FUN_002FBBB0; the bike bones M+0x2DA0 / +0x2DA4 / +0x2DAC
+      (FUN_002FC880, FUN_002FD818) wait for V-09)
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")
 - [x] R-21 Rear-view mirror render, split-screen viewports (2 players) (closed 2026-12-07: the mirror is GU-62 /

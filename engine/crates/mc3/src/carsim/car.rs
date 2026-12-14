@@ -220,6 +220,7 @@ impl CarSim {
         // It is Rapier's centre of mass; the tyre and damper moments are taken about it + R·CenterOfMass.
         let cg_offset = Vec3::new(mo.x, mo.y, origin_z);
         for w in &mut wheels {
+            w.setup_pivot();
             let p = w.static_load(weight, cog, origin_z).max(1.0);
             w.set_preload(p, gravity);
         }
@@ -281,12 +282,12 @@ impl CarSim {
     }
 
     /// Probe rays (origin, direction, length) for the current body pose: from SuspensionLimit + 0.5 above each
-    /// mount down to TravelExtent + 1.414·radius below it (FUN_00268248 / FUN_00268260).
+    /// steered hub (FUN_00268D60's +0x34) down to TravelExtent + 1.414·radius below it (FUN_00268248 / FUN_00268260).
     pub fn probes(&self, body: &RigidBody) -> Vec<(Vec3, Vec3, f32)> {
         let rot: Quat = *body.rotation();
         let pos: Vec3 = body.translation();
         let up = rot * Vec3::Y;
-        self.wheels.iter().map(|w| (rot * w.hub() + pos + up * w.top(), -up, w.top() + w.bottom())).collect()
+        self.wheels.iter().map(|w| (rot * w.steered_hub() + pos + up * w.top(), -up, w.top() + w.bottom())).collect()
     }
 
     /// The wrapper's vtable +0x10 (FUN_002DF0C8), first in the frame. Ported: the airtime (car +0x154) and the aero
@@ -442,7 +443,8 @@ impl CarSim {
         let wheel_surfaces = &self.wheel_surfaces;
         let rand = &mut self.rand;
         for (i, (w, &hit)) in self.wheels.iter_mut().zip(hits).enumerate() {
-            let mount_world = rot * w.hub() + pos;
+            // +0x34 after FUN_00268D60: the hub turned about the steering pivot +0x108.
+            let mount_world = rot * w.steered_hub() + pos;
             let top = w.top();
             let len = top + w.bottom();
             let origin = mount_world + up * top;
@@ -638,6 +640,7 @@ impl CarSim {
         let weight = gravity * self.tune.mass;
         let (cog, mid) = (self.cog, self.mid_z);
         for w in &mut self.wheels {
+            w.setup_pivot();
             let p = w.static_load(weight, cog, mid).max(1.0);
             w.set_preload(p, gravity);
         }

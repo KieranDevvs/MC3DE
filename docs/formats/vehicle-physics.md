@@ -436,11 +436,16 @@ Contact-frame velocities (set in FUN_00269148): **v_lat** = +0xA4 along axis A (
      Dynamic ground objects (FUN_004F2218) may modify it.
    - It is applied at the wheel centre +0xE4 (FUN_0057A8A0), with the matching torque about the body (FUN_0057AC30).
 8. **Camber and axle:**
-   - Camber +0x164 = sign(x)·travel·CamberLimit.
+   - Camber +0x164 = sign(x)·travel·CamberLimit, written only when CamberLimit is above −1 and not 0 (otherwise the
+     reset's 0 stays; 0x26A8F8..0x26A980). Read only by the wheel draw (FUN_002F8580, car-definition.md "Wheel
+     bones"); the axle FUN_0026C190, which would turn the frame by it, is never called (GU-16). `Wheel::camber`.
    - Axle angle +0x13C: with AxleLimit > 0 and in contact, it approaches the ground slope (clamped to ±AxleLimit)
-     at 4 rad/s. Otherwise it is the accumulated spin angle (mod 2π).
-9. **Visual position:** the wheel mount moves −0.1·clamp(d_lat, ±TireDispLimitLat) along +0x10, and along +0x1C by
-   travel − min(0.2r, 0.05·r·load/p) (tyre squash).
+     at 4 rad/s. Otherwise it is the accumulated spin angle (mod 2π). No shipped tune has AxleLimit > 0 (188 wheel
+     blocks checked), so it is always the spin angle.
+9. **Visual position:** the wheel frame's position +0x34 moves −0.1·clamp(d_lat +0x174, ±TireDispLimitLat)
+   (FUN_0026ACC0) along row 0 (+0x10), and along row 1 (+0x1C) by travel − min(0.2r, 0.05·r·load/p) when positive
+   (tyre squash), 0x26AA6C..0x26AABC. This runs for every wheel (no early return; out of contact +0x174 is 0).
+   `Wheel::frame`.
 
 **Static weight** (wheel setup ending FUN_00267D60): W = 9.8·BoundGravity·mass (car +0x68 → +0xC), with the centre
 of mass at car +0x5C. +0x1B4 = 1/OptimumSlipPercent².
