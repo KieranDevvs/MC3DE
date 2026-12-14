@@ -447,6 +447,104 @@ impl DisruptorOverlay {
     }
 }
 
+/// The shot draw's globals (FUN_002F1868 / FUN_002F1360): the seeking bolts' seed DAT_006162E4 and its counter
+/// DAT_006162E8 (+ DAT_006162EC = 1 a draw), their end offsets DAT_006162F0 / F4 (0.3245, 0.2342 in the image), the
+/// locked bolts' seed DAT_006162D8 and counter DAT_006162DC (+ DAT_006162E0 = 1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShotDraw {
+    pub seek_seed: i32,
+    pub seek_counter: f32,
+    pub seek_ends: [f32; 2],
+    pub lock_seed: i32,
+    pub lock_counter: f32,
+}
+
+impl Default for ShotDraw {
+    fn default() -> Self {
+        ShotDraw { seek_seed: 0, seek_counter: 0.0, seek_ends: [0.3245, 0.234_187_9], lock_seed: 0, lock_counter: 0.0 }
+    }
+}
+
+impl ShotDraw {
+    /// FUN_002F1868 without a target (holder +0x28 null): two bolts through the shooter instance's matrix from (0,
+    /// 0.5, 0) to (2 e0 + 5, 0, −range) and (−2 e1 − 5, 0, −range) (+range for a backward shot), front 0.5, depth 5,
+    /// three branches, bends (∓7, 0, 0) added to the first branch's end (flag 1), jitter (1, 0.5, 1); the colours
+    /// `m_lightningColor1` with its alpha halved → `m_lightningColor2`; seeds the seed and × 10000. Unless paused
+    /// (DAT_00619958 +9) the seed takes the counter, the counter steps and the ends take two shared draws.
+    pub fn seeking(&mut self, shooter: Mat4, range: f32, backward: bool, c1: glam::Vec4, c2: glam::Vec4, paused: bool, rand: &mut impl FnMut() -> f32) -> [crate::bolt::BoltArgs; 2] {
+        let z = if backward { range } else { -range };
+        let bolt = |b: Vec3, bend: f32, seed: i32| crate::bolt::BoltArgs {
+            front: 0.5,
+            width: 1.0,
+            a: Vec3::new(0.0, 0.5, 0.0),
+            b,
+            matrix: shooter,
+            near: glam::Vec4::new(c1.x, c1.y, c1.z, c1.w * 0.5),
+            far: c2,
+            depth: 5,
+            seed,
+            branches: 3,
+            bend: Vec3::new(bend, 0.0, 0.0),
+            jitter: Vec3::new(1.0, 0.5, 1.0),
+            jitter_ends: false,
+            flag: true,
+        };
+        let out = [
+            bolt(Vec3::new(self.seek_ends[0] * 2.0 + 5.0, 0.0, z), -7.0, self.seek_seed),
+            bolt(Vec3::new(-self.seek_ends[1] * 2.0 - 5.0, 0.0, z), 7.0, self.seek_seed.wrapping_mul(10000)),
+        ];
+        if !paused {
+            self.seek_seed = self.seek_counter as i32;
+            self.seek_counter += 1.0;
+            self.seek_ends = [rand(), rand()];
+        }
+        out
+    }
+
+    /// FUN_002F1868 with a target → FUN_002F1360(held, type, the shooter's matrix with its position moved 1 m along −z
+    /// and up 0.5, the target's position + its y row × 0.5, …): two bolts (identity matrix) from that position to the
+    /// target point, front held × 5, depth 5, three branches, bends ±3 · (−d.z, 0, d.x) (d the unit direction from the
+    /// target point to the start) at the first midpoint, jitter (1, 1, 1), the colours `m_lightningColor1` →
+    /// `m_lightningColor2`, seeds the seed and × 10000; unless paused the seed takes the counter and the counter steps.
+    /// Returns the bolts, the target point and the front.
+    pub fn locked(&mut self, held: f32, shooter: Mat4, target: Mat4, c1: glam::Vec4, c2: glam::Vec4, paused: bool) -> ([crate::bolt::BoltArgs; 2], Vec3, f32) {
+        let start = shooter.w_axis.truncate() - shooter.z_axis.truncate() + Vec3::new(0.0, 0.5, 0.0);
+        let end = target.transform_point3(Vec3::new(0.0, 0.5, 0.0));
+        let n = (start - end).length_squared();
+        let d = if 0.0 < n { (start - end) / n.sqrt() } else { Vec3::ZERO };
+        let side = Vec3::new(-d.z, 0.0, d.x);
+        let front = held * 5.0;
+        let bolt = |bend: Vec3, seed: i32| crate::bolt::BoltArgs {
+            front,
+            width: 1.0,
+            a: start,
+            b: end,
+            matrix: Mat4::IDENTITY,
+            near: c1,
+            far: c2,
+            depth: 5,
+            seed,
+            branches: 3,
+            bend,
+            jitter: Vec3::ONE,
+            jitter_ends: false,
+            flag: false,
+        };
+        let out = [bolt(side * 3.0, self.lock_seed), bolt(side * -3.0, self.lock_seed.wrapping_mul(10000))];
+        if !paused {
+            self.lock_seed = self.lock_counter as i32;
+            self.lock_counter += 1.0;
+        }
+        (out, end, front)
+    }
+
+    /// FUN_002F1360's sparks (0x2F17EC) unless the target is in Shield: int((1 − front) · 50 · 30 · dt) at the target
+    /// point, moving at the target's velocity + 7 on y, spread (7, 5, 7), life 1, floor −10000, size 0.25.
+    pub fn spark_count(front: f32, dt: f32) -> i32 {
+        ((1.0 - front) * 50.0 * 30.0 * dt) as i32
+    }
+}
+
 /// One of the Shield's eight ring records (+0xCC.., 0x18 bytes): the direction in the car's frame, the age +0xD8, the
 /// length +0xDC and the deflection byte +0xE0.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -625,6 +723,22 @@ mod tests {
     use super::*;
 
     /// FUN_0023F2D0 turns the x and z rows: x' = x cos a − z sin a, z' = x sin a + z cos a.
+    #[test]
+    fn shot_draw_seeds() {
+        let mut d = ShotDraw::default();
+        let mut r = || 0.5;
+        let b = d.seeking(Mat4::IDENTITY, 20.0, false, glam::Vec4::ONE, glam::Vec4::ZERO, false, &mut r);
+        assert_eq!(b[0].b, Vec3::new(0.3245 * 2.0 + 5.0, 0.0, -20.0));
+        assert_eq!((b[0].seed, b[1].seed, b[0].near.w), (0, 0, 0.5));
+        assert_eq!((d.seek_seed, d.seek_counter, d.seek_ends), (0, 1.0, [0.5, 0.5]));
+        let b = d.seeking(Mat4::IDENTITY, 20.0, true, glam::Vec4::ONE, glam::Vec4::ZERO, false, &mut r);
+        assert_eq!((b[1].b, b[1].seed), (Vec3::new(-6.0, 0.0, 20.0), 0));
+        assert_eq!(d.seek_seed, 1);
+        let (b, end, front) = d.locked(0.1, Mat4::IDENTITY, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)), glam::Vec4::ONE, glam::Vec4::ZERO, false);
+        assert_eq!((end, b[0].a, front), (Vec3::new(10.0, 0.5, 0.0), Vec3::new(0.0, 0.5, -1.0), 0.5));
+        assert_eq!(ShotDraw::spark_count(front, 1.0 / 30.0), 25);
+    }
+
     #[test]
     fn disruptor_sphere() {
         let mut d = DisruptorOverlay::default();

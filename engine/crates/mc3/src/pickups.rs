@@ -354,6 +354,9 @@ pub struct DrawTune {
     pub powerup_color: glam::Vec4,
     pub ground_glow1: glam::Vec4,
     pub ground_glow2: glam::Vec4,
+    /// +0xA0 / +0xB0 `m_lightningColor1` / `2`: the shot draw's bolt colours (FUN_002F1868 / FUN_002F1360).
+    pub lightning1: glam::Vec4,
+    pub lightning2: glam::Vec4,
 }
 
 impl Default for DrawTune {
@@ -374,6 +377,9 @@ impl Default for DrawTune {
             powerup_color: glam::Vec4::ONE,
             ground_glow1: glam::Vec4::new(0.0, 1.0, 1.0, 0.24),
             ground_glow2: glam::Vec4::new(0.0, 1.0, 1.0, 0.0),
+            // FUN_00553218 (0x553304..0x553350).
+            lightning1: glam::Vec4::new(0.85, 0.85, 0.95, 1.0),
+            lightning2: glam::Vec4::new(0.25, 0.25, 0.95, 0.0),
         }
     }
 }
@@ -401,6 +407,8 @@ impl DrawTune {
             powerup_color: c("m_powerupColor", d.powerup_color),
             ground_glow1: c("m_groundGlowColor1", d.ground_glow1),
             ground_glow2: c("m_groundGlowColor2", d.ground_glow2),
+            lightning1: c("m_lightningColor1", d.lightning1),
+            lightning2: c("m_lightningColor2", d.lightning2),
         }
     }
 }

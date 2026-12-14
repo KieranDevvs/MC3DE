@@ -1866,6 +1866,8 @@ struct Game {
     /// The lightning bolts' texture `fx_lightning` (FUN_001D2538) and their additive layer (the Shield's rings).
     lightning_texture: Option<(u32, u32, Vec<u8>)>,
     lightning_layer: Option<mc3_render::DynLayerId>,
+    /// The shot draw's seeds and counters (FUN_002F1868 / FUN_002F1360).
+    shot_draw: powerups::ShotDraw,
     /// Pulse's blast per racer (holder +0x20: the blast pool's slot) and its explosion object (the Pulse type's +0xE4,
     /// one for every car).
     pulse_blasts: Vec<Option<usize>>,
@@ -2697,6 +2699,7 @@ impl Game {
             shield_models: None,
             lightning_texture: None,
             lightning_layer: None,
+            shot_draw: powerups::ShotDraw::default(),
             pulse_blasts: Vec::new(),
             pulse_explosion: None,
             roar_smoke: None,
@@ -10668,6 +10671,39 @@ impl Game {
                         self.sparks.scatter(&mut sound::GameRand::shared(), 1.0, -100000.0, 0.25, count, from, velocity, Vec3::ONE, [0.2, 0.2, 1.0, 1.0], [0.2, 0.2, 1.0, 0.0], 1.0 / 60.0);
                         let seed = (sound::GameRand::shared().next() & 0x7FFF) as i32;
                         bolts.extend(bolt::lightning(&powerups::ShieldFx::deflect_bolt(r.dir, to, pose, f, seed)));
+                    }
+                }
+            }
+        }
+        // The shot draw FUN_002F1868 per racer with a shot (holder +0x78): seeking, or locked on its target
+        // (FUN_002F1360, with the target's sparks unless it is in Shield). The pause test (DAT_00619958 +9) is taken
+        // as the HUD's pause (GU-162).
+        if let Some(world) = &self.world {
+            for i in 0..self.holders.len() {
+                let Some(shot) = self.holders[i].shot else { continue };
+                let Some(pose) = self.racer_car_ref(i).map(|c| c.pose(world)) else { continue };
+                let tune = self.pickup_tunes.get(shot.kind as usize).cloned().unwrap_or_default();
+                let range = self.powerup_tunes.get(shot.kind as usize).map_or(0.0, |t| t.shoot_range);
+                match shot.target.and_then(|t| self.racer_car_ref(t).map(|c| (t, c))) {
+                    None => {
+                        let mut rand = sound::GameRand::shared();
+                        let mut unit = || rand.next() as f32 * 3.0517578e-05;
+                        for b in self.shot_draw.seeking(pose, range, shot.backward, tune.lightning1, tune.lightning2, self.hud_paused, &mut unit) {
+                            bolts.extend(bolt::lightning(&b));
+                        }
+                    }
+                    Some((t, target)) => {
+                        let target_pose = target.pose(world);
+                        let velocity = world.physics.bodies.get(target.chassis).map_or(Vec3::ZERO, |b| b.linvel());
+                        let (pair, end, front) = self.shot_draw.locked(shot.held, pose, target_pose, tune.lightning1, tune.lightning2, self.hud_paused);
+                        for b in pair {
+                            bolts.extend(bolt::lightning(&b));
+                        }
+                        let count = powerups::ShotDraw::spark_count(front, self.frame_dt);
+                        if self.holders.get(t).is_none_or(|h| h.active_kind() != powerups::SHIELD) && 0 < count {
+                            let c = |v: glam::Vec4| v.to_array();
+                            self.sparks.scatter(&mut sound::GameRand::shared(), 1.0, -10000.0, 0.25, count as usize, end, velocity + Vec3::new(0.0, 7.0, 0.0), Vec3::new(7.0, 5.0, 7.0), c(tune.lightning1), c(tune.lightning2), 1.0 / 60.0);
+                        }
                     }
                 }
             }

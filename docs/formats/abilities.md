@@ -330,12 +330,35 @@ flag, detonate, paint and tag races.
     Ported 2026-12-14: the three quads (`powerups::DisruptorOverlay`, a `DynKind::AdditiveAlways` layer after the
     pickups', GU-161); the sphere 2026-12-14 (`DisruptorOverlay::sphere`, the Shield's model through
     `mc3_render::Distort` with word 0x33 −0.011 and 0x35 (1, 0, 0, 1), so its third pass adds nothing; GU-162).
+  - **The shot draw** (traced and ported 2026-12-14, `powerups::ShotDraw`): FUN_002F1868(type, owner, backward), from
+    the holder draw while a shot runs. The colours are the type's tune object DAT_00711BC0[kind] (the
+    `powerup_<name>.mcpowerup` record) `m_lightningColor1` / `2` (+0xA0 / +0xB0; FUN_00553218's defaults (0.85, 0.85,
+    0.95, 1) / (0.25, 0.25, 0.95, 0)). State: additive FUN_0052ECB8(2, 0x80), ZMSK 1 FUN_0052EE80(0), depth test
+    FUN_0052EC98(2), lighting off. Without a target (holder +0x28 null): two bolts FUN_001D2CD8 through the shooter
+    instance's matrix from (0, 0.5, 0) to (2 e0 + 5, 0, −ShootRange) and (−2 e1 − 5, 0, −ShootRange) (+ShootRange
+    backward), front 0.5, width 1, colour 1 with its alpha halved → colour 2, depth 5, three branches, bends (−7, 0, 0) /
+    (7, 0, 0), jitter (1, 0.5, 1), bytes 0 / 1 (0x2F1C90..0x2F1DEC), seeds DAT_006162E4 and × 10000; then unless
+    DAT_00619958 +9 is set, DAT_006162E4 = (int) DAT_006162E8, DAT_006162E8 += DAT_006162EC (1) and e0 / e1
+    (DAT_006162F0 / F4, 0.3245 / 0.2342 in the image) take two shared draws. With a target: FUN_002F1360(holder
+    +0x2C, type, the shooter's matrix with its position − its z row + (0, 0.5, 0), the target's position + its y row
+    × 0.5, 1, the target body's velocity, the target in Shield): two bolts (matrix 0x6BBB70) from that position to the
+    target point, front held × 5, colour 1 → colour 2 (the defaults (0.85, 0.85, 0.95, 1) / (0.25, 0.25, 0.95, 0.5)
+    replaced), depth 5, three branches, bends ±3 (−d.z, 0, d.x) with d the unit direction from the target point to
+    the start (0x2F1584 / 0x2F1624), jitter (1, 1, 1), bytes 0 / 0, seeds DAT_006162D8 and × 10000, then DAT_006162D8
+    = (int) DAT_006162DC, DAT_006162DC += DAT_006162E0 (1) unless paused; and unless the target is in Shield,
+    int((1 − front) · 50 · 30 · dt) sparks (particles.md "Sparks"). Ice's effect draw FUN_002F2E80 (vt slot of the Ice
+    object): `fx/powerup_icecube` (DAT_00622FD8; `distort.shadert 3 __metalflake__ fx_icecube.tex __envmap__`) under
+    the car's rows × (|AABB max x · 2.2|, |max y| (× time left / 2.5 below 2.5 s), |max z · 2.2|) at its position,
+    culled by FUN_00531710 and an occlusion test FUN_0039E8E0(|max| · 1.2); the view copy FUN_002F4550, ZMSK 1, a rig
+    (directions (0.707, −0.707, 0), (0, 1, 0), (0, 1, 0), colours 0.25 / 0 / 0, ambient 0.25), word 0x33 = Ice +0xCC,
+    word 0x35 = (0.5, 0.2, 0.7, 1), the model's vt+0x20 with (0.2, 0.2, 0.9, 0.2) as its second argument; not ported
+    (GU-162).
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
     with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
     Swap Position, Pulse, the AI's use. The Disruptor's overlay quads (GU-161). Not ported:
-    the shot and effect draws (the Shield's glow, bubble, deflection and rings ported, GU-162). `ActivateOnBump` (+4) has no
+    Ice's effect draw FUN_002F2E80 (the Shield's glow, bubble, deflection and rings and the shot draw ported, GU-162). `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture
     the flag), +0x34 a cooldown counted down by the update FUN_002DAEC8. FUN_002DBD58 / FUN_002DBD70 set +0x31 = 1

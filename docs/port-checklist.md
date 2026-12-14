@@ -997,11 +997,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       the cars' body step, not at the draw's own point) and its alpha is opaque (GU-103); the two copy passes are
       blended as one (alpha 1 − (1 − a)²) with the third pass on top; no fog. The rings' bolts (`bolt.rs`) go to one
       additive layer drawn with the other dynamic layers (not at the bubble's point), fogged as that layer is (the
-      fog state under FUN_002F50B8 not traced). The Disruptor's
+      fog state under FUN_002F50B8 not traced). The shot draw (`ShotDraw`): its pause test DAT_00619958 +9 is taken
+      as the HUD's pause; its bolts share the rings' layer. Not ported: Ice's cube FUN_002F2E80 (its second pass
+      samples `fx_icecube` at the model UVs under a lit colour, the model draw's second argument (0.2, 0.2, 0.9, 0.2)
+      and the Ice object's +0xCC are not traced, abilities.md "The shot draw"). The Disruptor's
       sphere (`DisruptorOverlay::sphere`) uses the same copy (not its own after the quads, FUN_0052AFB0 at the end of
       FUN_001C70E0), and its depth test (DAT_7000006C = 5, not mapped) is taken as the Shield's. Live check pending
       (PCSX2): the bubble's size, place, colour and pulse on a Shield; the Disruptor's sphere; a deflection's bolt and
-      sparks (and whether the hit bolts really sit at the world's origin).
+      sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking and locked.
 - [ ] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14; abilities.md "The
       Disruptor's overlay"). Interim: the z write under FUN_001C70E0 is the state the player draw left (not traced),
       taken as off (`DynKind::AdditiveAlways`); the view's angle +0x19C is taken from the projection's vertical
