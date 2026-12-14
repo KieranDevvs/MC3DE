@@ -21,6 +21,7 @@ pub mod reward {
     pub const RACE_C: u32 = 6;
     pub const MONEY: u32 = 7;
     pub const SQ: u32 = 8;
+    pub const PERF: u32 = 9;
     pub const NITRO: u32 = 12;
     pub const SST: u32 = 13;
     pub const BO: u32 = 14;

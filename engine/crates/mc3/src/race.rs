@@ -77,7 +77,9 @@ impl RaceClock {
                 self.timer += dt;
                 self.time = (self.time + dt).min(-self.countdown);
                 if self.timer >= self.pre_race {
-                    // FUN_003EDD08: timer 0, clock = −countdown (without `AudioDelayCountdown`).
+                    // FUN_003EDD08: timer 0, clock = −countdown. With `AudioDelayCountdown` (+0x25) a countdown below
+                    // the start speech's length less 1.2 s would give −(length − 1.2), but that length (audio event
+                    // 0x0B → FUN_001BA140) is always 0, so the clock is −countdown for every race.
                     self.state = 3;
                     self.timer = 0.0;
                     self.time = -self.countdown;

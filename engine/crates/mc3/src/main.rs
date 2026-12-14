@@ -1625,6 +1625,11 @@ struct Game {
     hud_sound_events: Vec<(&'static str, bool)>,
     /// Speech events the game raised since the sound last took them (FUN_001A4660: id, heli flag).
     speech_events: Vec<(u8, u32)>,
+    /// Event 0x32's inputs (FUN_001BA780): the best local place, the racer count, a local racer out (+0x99), the
+    /// current race record's (retry score, target) and whether the car can upgrade.
+    race_result_speech: Option<(i32, i32, bool, Option<(f32, f32)>, bool)>,
+    /// The career's garage speech pools were built for this game (FUN_001B9778 → FUN_001B89B0).
+    garage_speech_loaded: bool,
     /// The pedestrians' dive lines (event 0x24): the female flag and player 0's car speed.
     ped_speech: Vec<(bool, f32)>,
     /// FUN_001B91F8's hookman pools to load into the speech manager (city, hookman, name), set at a career cruise load.
@@ -2220,6 +2225,8 @@ impl Game {
             pending_shift: (false, false),
             impacts: Vec::new(),
             speech_events: Vec::new(),
+            race_result_speech: None,
+            garage_speech_loaded: false,
             ped_speech: Vec::new(),
             hookman_speech: None,
             hud_reset: false,
@@ -3451,8 +3458,8 @@ impl Game {
                 // The pre-race state's enter (FUN_003EDB50 → FUN_003DF4D8): without an intro cutscene, a race with a
                 // pre-race camera (+0x734) raises event 7, the pre-race chatter, for its cars' classes (the vehicle list
                 // DAT_0070E584: class 5 chopper, 4 muscle; bit 0 / 1 of the argument), when there are AI cars
-                // (FUN_003D9FE0: vehicles − players > 0). Interim: the session mode DAT_00619E00 +0x24 ≠ 3 is taken
-                // as true (0 at the front end, read live over PINE).
+                // (FUN_003D9FE0: vehicles − players > 0) and the career root's left state (FUN_004C0928) ≠ 3, which
+                // the audio side tests when it takes the event.
                 if game.cutscene.is_none() && game.pre_race_cam.is_some() && game.opponents.iter().any(|o| o.local.is_none()) {
                     let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
                     let player = sound::vp_name(car_path);
@@ -11096,6 +11103,11 @@ impl App {
         let Some(paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
         self.open_pause_screen(paused);
         let race_over = self.game.race_lost || self.game.race.as_ref().is_some_and(|(progress, _)| progress.racer.finished.is_some());
+        // FUN_00358BF0: the `Race Over` list (pause state 2, +0xE9) raises audio event 9 (the speech manager's pause
+        // flag, FUN_001BABE0).
+        if race_over && !self.game.replaying {
+            self.game.speech_events.push((sound::speech_event::RACE_OVER_PAUSE, 0));
+        }
         // FUN_003460A0: with MenuPause +0x120 set and the race not over the pause opens on the tuner (0x3A). The port
         // puts it over the pause list, so its back leads there (the PS2's screen stack under it is not traced).
         if self.game.tuning && !race_over {
@@ -12013,7 +12025,19 @@ impl App {
             self.game.stats.record("k$CE", stats::Mode::Add, stats::Value::Int(it.cash));
         }
         let event = if kinds[4] { 0x2F } else if kinds[2] { 0x30 } else if kinds[3] { 0x31 } else { 0x32 };
-        log::info!("career rewards: {} found, speech event {event:#x} (A-07)", found.len());
+        log::info!("career rewards: {} found, speech event {event:#x}", found.len());
+        if event != 0x32 {
+            self.game.speech_events.push((event, 0));
+            return;
+        }
+        // FUN_001BA780's inputs: FUN_001A4DC8's best local place by finish time (the racers out, +0x99, have no
+        // traced writer, GU-60), the vehicle list's count DAT_0070E584 +0x28, the current race record FUN_004C7D28.
+        let Some(c) = &self.career else { return };
+        let others: Vec<Option<f32>> = self.game.opponents.iter().filter(|o| !o.cop).map(|o| o.progress.racer.finished).collect();
+        let place = self.game.race.as_ref().map_or(1000, |(p, _)| race::finish_place(p.racer.finished, &others)) as i32;
+        let record = c.kb.current_index().map(|i| (c.kb.open[i].r.retry_score, c.kb.open[i].r.target_retry_score));
+        let s = career_speech(c, self.game.vehicle_id);
+        self.game.race_result_speech = Some((place, 1 + others.len() as i32, false, record, s.rating < s.cap));
     }
 
     /// Race states 10 / 11's updates (FUN_003ECB40), offline: state 10, once the save its enter started is done (race
@@ -12995,6 +13019,16 @@ fn game_audio(args: &Args) -> sound::GameAudio {
     audio
 }
 
+/// The career's inputs for the speech (`sound::CareerSpeech`): the root's left state, the money and the upgrade cap of
+/// the player car's group (FUN_001B9AA0: the unlocker's `PERF` rules for levels 1 / 2). Interim (GU-136): the port
+/// keeps no per-car configuration record (C-05), so the config's part-change bits +0xD8 are 0 and its rating +0xDC
+/// is the fresh record's 0xFF (FUN_004ADC38), −1 as the signed byte the handlers compare.
+fn career_speech(c: &career_root::Career, vehicle: Option<u16>) -> sound::CareerSpeech {
+    let group = vehicle.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(0, |r| r.group);
+    let perf = |level: i32| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::PERF), (group << 16) + level, true);
+    sound::CareerSpeech { left_state: c.root.left_state, changed_bits: 0, rating: -1, cap: sound::upgrade_cap(perf(1), perf(2)), money: c.kb.money }
+}
+
 fn ui_rect(settings: &settings::Settings, w: f32, h: f32) -> (f32, f32, f32, f32) {
     hud::frame_rect(w, h, settings.hud_aspect.eq_ignore_ascii_case("stretch"))
 }
@@ -13668,8 +13702,26 @@ impl App {
             if let Some(list) = self.game.hookman_speech.take() {
                 sound.load_hookman_speech(&list);
             }
+            // The career's speech set-up and update inputs (FUN_001B9778 / FUN_001B9B34, career and offline).
+            if self.game.career_session {
+                if let Some(c) = &self.career {
+                    if !std::mem::replace(&mut self.game.garage_speech_loaded, true) {
+                        let city = career::CITIES.get(self.game.city_id as usize).copied().unwrap_or("sd");
+                        let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
+                        sound.load_garage_speech(city, self.game.city_id == 3, class);
+                    }
+                    sound.set_career_speech(Some(career_speech(c, self.game.vehicle_id)));
+                }
+            }
             for (id, arg) in std::mem::take(&mut self.game.speech_events) {
+                // FUN_001BA000 (event 7) plays only with the career root's left state (FUN_004C0928, +0x24) ≠ 3.
+                if id == sound::speech_event::PRERACE && self.career.as_ref().is_some_and(|c| c.root.left_state == 3) {
+                    continue;
+                }
                 sound.speech_event(id, arg);
+            }
+            if let Some((place, racers, out, record, can_upgrade)) = self.game.race_result_speech.take() {
+                sound.race_result_speech(place, racers, out, record, can_upgrade);
             }
             for (female, speed) in std::mem::take(&mut self.game.ped_speech) {
                 sound.ped_speech(female, speed);

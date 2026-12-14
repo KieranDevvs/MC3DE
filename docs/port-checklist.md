@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 321 / 389 items checked (83%)**
+**Progress: 322 / 390 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-136 Career speech interims (A-07; opened 2026-12-14):
+      - The car config's part-change bits +0xD8 and rating +0xDC, which the speech update's upgrade lines and event
+        0x32's `lost, can upgrade` test read (FUN_001B9B34, FUN_001BA780), are taken as a fresh record's 0 and 0xFF
+        (−1, FUN_004ADC38): the port keeps no per-car configuration record (C-05), so the upgrade line never plays
+        and every car counts as able to upgrade when a cap is unlocked. With the record, read its bytes and clear
+        +0xD8 after the upgrade line.
+      - A racer out of the race (+0x99), which silences event 0x32, has no traced writer (GU-60) and is false.
 - [ ] GU-135 2D layer interims (R-24; opened 2026-12-14):
       - The layer's own textures (`UiLayer::add_texture`: HUD sprites, the game fonts, the overlay) sample nearest
         with clamp. Their GS TEX1 / CLAMP are not traced per texture (tex.md gives TEX1 bilinear for every `.tex`;
@@ -3924,11 +3931,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the channel selection (options and in-race spinners), the race-over stinger and won / lost lists; closed
       2026-12-08: the front end plays `frontend` (music events 2 / 3, audio.md "Front-end, garage and race-editor
       music"); the garage (event 0 / 1) and race-editor (event 6) lists are ported and start with C-01 / G-07)
-- [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles (from GU-45: the race's `AudioDelayCountdown` holds the
+- [x] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles (from GU-45: the race's `AudioDelayCountdown` holds the
       countdown for the start speech's length, ignored until the race speech is ported; partial, 2026-12-06: the cop radio —
       the speech manager's cop pools, FUN_001BABF8's gaps and FUN_001B9B34's busy / timers / pending lines, raised by
-      the cop pursuit, `sound::Speech`; audio.md "Speech triggers"; and the pre-race chatter, event 7; interim: the
-      session mode DAT_00619E00 +0x24 ≠ 3 is taken as true and the Speech group's mix switch to 13 is not modelled)
+      the cop pursuit, `sound::Speech`; audio.md "Speech triggers"; and the pre-race chatter, event 7) (closed
+      2026-12-14, audio.md "Speech triggers": FUN_001BABF8's second argument is the line's start delay in the sound
+      manager's speech slot, with the `Hud_MC3:TWO_WAY_BEEP` radio beep 0.2 s before a delayed line; the pre-race
+      chatter's test is the career root's left state FUN_004C0928 ≠ 3 and its FUN_00205A20(manager, 1, 13) puts that
+      line in group 13 at the SFX volume; the career's garage pools FUN_001B89B0, the reward events 0x2F..0x31 and the
+      race result 0x32 from FUN_003DD9B8, the update's upgrade / can-upgrade lines and the Race Over pause's event 9 are
+      ported, interims in GU-136; `AudioDelayCountdown` needs nothing: the speech length, event 0x0B FUN_001BA140, is
+      always 0. Not speech of this item: the game's speech has no subtitles (the `tune/subtitle` tracks are the movies',
+      L-03) and the tutorials are movies (G-08, K-04); event 0x1F has no raiser; the Tournament announcement's narrator
+      line (event 0x35) moved to G-04 with the Tournament task)
 - [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the
       abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group
@@ -4281,6 +4296,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
       opponent-ai.md "The score")
+      (from A-07, 2026-12-14: the Tournament task FUN_004A7B60 raises audio event 0x35 with its announcement, the
+      narrator pool +0xE0 `narrator/<+0xE4>` (FUN_001B88B8, the name at speech +0xE4 not traced; FUN_001B8938: after
+      the `Speech` mix event, gap −1, delay 0.75), audio.md "Speech triggers")
       (from R-24, 2026-12-14: the world labels' other callers, race.md "World labels": the hookman cars' labels
       FUN_003E8D98 (find_hook vt+0x10C; their gates, car +0x24 → +8 → +0x139, the view car's +0x70 → +0x98, the
       session +0x10D and FUN_003FE6B8, are not traced to the port's hookman cars) and the Tournament task's start

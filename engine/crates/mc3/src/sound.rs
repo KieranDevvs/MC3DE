@@ -1256,6 +1256,173 @@ pub mod speech_event {
     pub const PRERACE: u8 = 0x07;
     /// FUN_001BA4D0: a hookman's pre-race line, the argument city | hookman << 8 (`GameAudio::hookman_speech`).
     pub const HOOKMAN: u8 = 0x34;
+    /// FUN_001BABE0: the speech manager's pause flag +0x08 (FUN_001A4660 case 9, from the Race Over pause list).
+    pub const RACE_OVER_PAUSE: u8 = 0x09;
+    /// The career's post-race reward speech (FUN_003DD9B8): 0x2F / 0x30 `unlock_parts` (FUN_001BA690), 0x31
+    /// `unlock_paint` (FUN_001BA618), 0x32 the race result (FUN_001BA780, `GameAudio::race_result_speech`).
+    pub const UNLOCK_PERFORMANCE: u8 = 0x2F;
+    pub const UNLOCK_PARTS: u8 = 0x30;
+    pub const UNLOCK_PAINT: u8 = 0x31;
+    /// FUN_001BA708: the `upgrade` pool (also called by the speech update's garage lines).
+    pub const UPGRADE: u8 = 0x33;
+}
+
+/// FUN_001B89B0's nine garage / result pools (+0x14 + 4 · i), by situation.
+pub mod garage_pool {
+    pub const UPGRADE: usize = 0;
+    pub const CRUISE_CAN_UPGRADE: usize = 1;
+    pub const LOST_POSITIVE: usize = 2;
+    pub const LOST_NEGATIVE: usize = 3;
+    pub const LOST_CAN_UPGRADE: usize = 4;
+    pub const WON: usize = 5;
+    // 6 `unlock_performance_parts` is built, but no handler plays +0x2C (0x2F plays +0x34).
+    pub const UNLOCK_PAINT: usize = 7;
+    pub const UNLOCK_PARTS: usize = 8;
+}
+
+/// FUN_001B89B0: the `.play` lists (under `tune/playlist`) appended into each garage pool for the city (`city/<c>/…`,
+/// the city record's name), the player car's class (vehicle record +8: 0 culture .. 6 sportbike) and whether that
+/// class is a two-wheeler (FUN_004B2188: 5, 6, 7, 10). City index 3 (Tokyo) adds no `narrator/` lists.
+pub fn garage_lists(city: &str, tokyo: bool, class: i32) -> [Vec<String>; 9] {
+    let bike = matches!(class, 5 | 6 | 7 | 10);
+    let m = |n: &str| format!("city/{city}/mechanic/{n}");
+    let n = |n: &str| format!("narrator/{n}");
+    let mut out: [Vec<String>; 9] = Default::default();
+    // 0: upgrade.
+    let o = &mut out[0];
+    o.push(m("upgrade_gen"));
+    if !tokyo {
+        o.push(n("upgrade_gen"));
+    }
+    let per_class = match class {
+        1 => Some("suv"),
+        2 => Some("super"),
+        3 => Some("luxury"),
+        4 => Some("muscle"),
+        5 => Some("chopper"),
+        6 => Some("sportbike"),
+        _ => None,
+    };
+    if let Some(c) = per_class {
+        if !tokyo {
+            o.push(n(&format!("upgrade_{c}")));
+        }
+        o.push(m(&format!("upgrade_{c}")));
+    }
+    if bike {
+        o.push(m("upgrade_bike"));
+    } else {
+        if !tokyo {
+            o.push(n("upgrade_car"));
+        }
+        o.push(m("upgrade_car"));
+    }
+    // 1: cruise, can upgrade.
+    out[1].push(m("cruise_gen_canupgrade"));
+    if !tokyo {
+        out[1].push(n("cruise_gen_canupgrade"));
+    }
+    if !bike {
+        out[1].push(m("cruise_car_canupgrade"));
+    }
+    // 2 / 3: lost, positive / negative.
+    for (i, general) in [(2, "lose_gen_positive"), (3, "lose_gen_negative")] {
+        out[i].push(m(general));
+        if !bike {
+            out[i].push(m("lose_car"));
+        }
+    }
+    // 4: lost, can upgrade.
+    out[4].push(m("lose_gen_canupgrade"));
+    out[4].push(m("lose_gen_stock"));
+    if !bike {
+        out[4].push(m("lose_car"));
+        out[4].push(m("lose_car_canupgrade"));
+    }
+    // 5: won.
+    out[5].push(m("win_gen"));
+    if !tokyo {
+        out[5].push(n("win_gen"));
+        let c = match class {
+            0 => Some("tuner"),
+            1 => Some("suv"),
+            2 => Some("super"),
+            3 => Some("luxury"),
+            4 => Some("muscle"),
+            5 => Some("chopper"),
+            6 => Some("bikes"),
+            _ => None,
+        };
+        if let Some(c) = c {
+            out[5].push(n(&format!("win_{c}")));
+        }
+    }
+    if !bike {
+        out[5].push(m("win_car"));
+    }
+    out[6].push(m("unlock_performance_parts"));
+    out[7].push(m("unlock_paint"));
+    out[8].push(m("unlock_parts"));
+    out
+}
+
+/// FUN_001BA780's choice for a race that was not won (event 0x32; `place` FUN_001A4DC8's best local place, `racers`
+/// the vehicle list's count DAT_0070E584 +0x28, `record` the current race's (retry score +0x0C, target +0x08) from
+/// FUN_004C7D28, `can_upgrade` FUN_001B9AA0's cap above the car's rating +0xDC). The draws are the shared `rand()`
+/// / 32768: with retries above the target, f = 1 / (retries − target) scales them: a car that can upgrade and a
+/// draw · f above 0.5 picks `lost, can upgrade`; else a draw · f above 0.5 `lost, negative`, else one above 0.75
+/// `lost, positive`, else one not above 0.5 nothing, else `lost, negative`. Otherwise a draw above 0.75 picks
+/// `lost, positive`, else one not above 0.25 nothing, else `lost, negative` only in last place. No record:
+/// `lost, positive`.
+pub fn lost_pool(place: i32, racers: i32, record: Option<(f32, f32)>, can_upgrade: bool, rand: &mut GameRand) -> Option<usize> {
+    use garage_pool::*;
+    let mut r = || rand.next() as f32 * 3.051_757_8e-5;
+    let Some((retries, target)) = record else { return Some(LOST_POSITIVE) };
+    if target < retries {
+        let f = 1.0 / (retries - target);
+        if can_upgrade && 0.5 < r() * f {
+            return Some(LOST_CAN_UPGRADE);
+        }
+        if 0.5 < r() * f {
+            return Some(LOST_NEGATIVE);
+        }
+        if 0.75 < r() * f {
+            return Some(LOST_POSITIVE);
+        }
+        return (0.5 < r() * f).then_some(LOST_NEGATIVE);
+    }
+    if 0.75 < r() {
+        return Some(LOST_POSITIVE);
+    }
+    if r() <= 0.25 || place != racers {
+        return None;
+    }
+    Some(LOST_NEGATIVE)
+}
+
+/// FUN_001B9AA0: the rating an upgrade could reach, from the career unlocker's `PERF` rules for the car's group
+/// (vehicle record +4; FUN_004D46D0(unlocker, group, level) = `IsUnlocked(9, group << 16 | level, 1)`): level 2 → 94,
+/// else level 1 → 45, else 0.
+pub fn upgrade_cap(level1: bool, level2: bool) -> i8 {
+    if level2 {
+        0x5E
+    } else if level1 {
+        0x2D
+    } else {
+        0
+    }
+}
+
+/// What the speech update's career lines read (FUN_001B9B34, career and offline): the career root's left state
+/// (FUN_004C0928, +0x24), the player car config's part-change bits +0xD8 (counted by FUN_004AE318) and rating +0xDC,
+/// the upgrade cap (`upgrade_cap`) and the profile's money (+0xAC0).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CareerSpeech {
+    pub left_state: i32,
+    pub changed_bits: u32,
+    pub rating: i8,
+    pub cap: i8,
+    pub money: i32,
 }
 
 /// The speech manager's cop part (FUN_001B89B0 object): the cop pools, the silence timers +0xF8 / +0xFC (0 at the
@@ -1271,13 +1438,29 @@ struct Speech {
     /// FUN_001B95B8's `city/<city>/ped/ped_{male,female}_drastic{,_quick}` (+0x38 / +0x3C / +0x58 / +0x5C), the
     /// pools event 0x24 reads; no `_quick` playlist ships, so those stay empty (a failed load leaves the slot 0).
     peds: [Playlist; 4],
+    /// FUN_001B89B0's garage pools (+0x14 + 4 · i, `garage_pool`), built in career offline (`load_garage_speech`).
+    garage: Vec<Playlist>,
     rand: GameRand,
     timers: [f32; 2],
     busy: bool,
     responding: bool,
     backup: Option<bool>,
+    /// +0x08: paused by event 9 until the next set-up.
+    paused: bool,
+    /// DAT_00614510 / DAT_00614511 (cleared by the set-up FUN_001B9778): the update's upgrade line and its
+    /// can-upgrade line were said.
+    upgrade_said: bool,
+    can_upgrade_said: bool,
+    /// The career's inputs for the update's lines (None outside a career session).
+    career: Option<CareerSpeech>,
     current: Option<VoiceId>,
     loading: Option<Receiver<Result<Sound>>>,
+    /// The sound manager's speech slot (FUN_002058B0 with type 1): the loaded line waiting for its start, the delay
+    /// +4 still to run, the beep byte +0 and the slot's mix group (1, or 13 after FUN_00205A20).
+    ready: Option<Sound>,
+    wait: f32,
+    beep: bool,
+    mix: u8,
 }
 
 impl Speech {
@@ -1299,17 +1482,44 @@ impl Speech {
         let ped_dir = root.join("tune").join("playlist").join("city").join(city).join("ped");
         let ped = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(ped_dir.join(format!("ped_{n}.play"))).unwrap_or_default());
         let peds = [ped("male_drastic"), ped("male_drastic_quick"), ped("female_drastic"), ped("female_drastic_quick")];
-        Speech { root: root.to_path_buf(), pools, prerace, hookmen: Vec::new(), peds, rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
+        Speech {
+            root: root.to_path_buf(),
+            pools,
+            prerace,
+            hookmen: Vec::new(),
+            peds,
+            garage: Vec::new(),
+            rand: GameRand::shared(),
+            timers: [0.0; 2],
+            busy: false,
+            responding: false,
+            backup: None,
+            paused: false,
+            upgrade_said: false,
+            can_upgrade_said: false,
+            career: None,
+            current: None,
+            loading: None,
+            ready: None,
+            wait: 0.0,
+            beep: false,
+            mix: 1,
+        }
     }
 
-    /// FUN_001BABF8(gap, priority, manager, pool, channel, index −1): nothing while busy (+0x100) or before the
-    /// channel's silence timer passes `gap`; else a line picked by the playlist rule (FUN_00209430) plays, the manager
-    /// turns busy and the timer restarts. Returns whether a line started.
-    fn play(&mut self, gap: f32, pool: usize, slot: usize) -> bool {
-        if self.busy || self.timers[slot] <= gap {
+    /// FUN_001BABF8(gap, delay, manager, pool, channel, index −1): nothing while paused (+8) or busy (+0x100) or
+    /// before the channel's silence timer passes `gap`; else a line picked by the playlist rule (FUN_00209430) goes to
+    /// the sound manager's speech slot (FUN_002058B0(delay, manager, 1, line): group 1, the beep byte set, the start
+    /// `delay` seconds away), the manager turns busy and the timer restarts. Returns whether a line started.
+    fn play(&mut self, gap: f32, delay: f32, pool: usize, slot: usize) -> bool {
+        if self.paused || self.busy || self.timers[slot] <= gap {
             return false;
         }
         let list = match pool {
+            400..=408 => match self.garage.get_mut(pool - 400) {
+                Some(l) => l,
+                None => return false,
+            },
             100..=102 => &mut self.prerace[pool - 100],
             300..=303 => &mut self.peds[pool - 300],
             200.. => match self.hookmen.get_mut(pool - 200) {
@@ -1333,6 +1543,10 @@ impl Speech {
             let _ = tx.send(mc3_audio::load_rstm(&path));
         });
         self.loading = Some(rx);
+        self.ready = None;
+        self.wait = delay;
+        self.beep = true;
+        self.mix = 1;
         self.busy = true;
         self.timers[slot] = 0.0;
         true
@@ -1344,7 +1558,7 @@ impl Speech {
         if !(10.0 * MPH <= speed && speed <= 125.0 * MPH) {
             return false;
         }
-        self.play(2.0, 300 + usize::from(85.0 * MPH < speed) + 2 * usize::from(female), 1)
+        self.play(2.0, 0.0, 300 + usize::from(85.0 * MPH < speed) + 2 * usize::from(female), 1)
     }
 
     /// FUN_001A4C18's cop cases (`heli` the event's last argument): 0x25 `detain` (gap 5 s), 0x26 `warning` (4 s),
@@ -1354,69 +1568,135 @@ impl Speech {
         let heli = arg != 0;
         let h = if heli { 9 } else { 0 };
         match id {
-            // FUN_001BA000 (outside network play and session mode 3, with AI cars): chopper, else muscle, else the
-            // generic chatter, gap −1 (only busy stops it). Its FUN_00205A20(manager, 1, 13), the Speech group's
-            // switch to mix 13, is not modelled.
+            // FUN_001BA000 (outside network play, with the career root's left state FUN_004C0928 ≠ 3 and AI cars;
+            // the caller tests those): chopper, else muscle, else the generic chatter, gap −1, no delay (only busy
+            // stops it); then FUN_00205A20(manager, 1, 13) moves the speech slot's voice to mix group 13 (`Prop
+            // Whoosh Bys`, option category 0: the SFX volume) and clears its beep byte, until the next line's
+            // FUN_002058B0 puts it back in group 1.
             speech_event::PRERACE => {
-                self.play(-1.0, if arg & 1 != 0 { 100 } else if arg & 2 != 0 { 101 } else { 102 }, 0);
+                self.play(-1.0, 0.0, if arg & 1 != 0 { 100 } else if arg & 2 != 0 { 101 } else { 102 }, 0);
+                self.mix = 13;
+                self.beep = false;
             }
+            // FUN_001BABE0: +0x08 set (from the Race Over pause list FUN_00358BF0); FUN_001BABF8 and the update's
+            // lines stop until the next set-up (FUN_001A43E8 → FUN_001B9E08 at a game-state load).
+            speech_event::RACE_OVER_PAUSE => self.paused = true,
             speech_event::DETAIN => {
-                self.play(5.0, 8, 0);
+                self.play(5.0, 0.0, 8, 0);
             }
             speech_event::WARNING => {
-                self.play(4.0, 4 + h, 0);
+                self.play(4.0, 0.0, 4 + h, 0);
             }
             speech_event::REQUEST_BACKUP => {
-                if !self.play(8.0, 1 + h, 0) {
+                if !self.play(8.0, 0.0, 1 + h, 0) {
                     self.backup = Some(heli);
                 }
             }
             speech_event::RESPONDING => self.responding = true,
             speech_event::ENTERING_PURSUIT => {
-                self.play(8.0, h, 0);
+                self.play(8.0, 0.0, h, 0);
             }
             speech_event::LOSES_PLAYER => {
-                self.play(2.0, 5 + h, 0);
+                self.play(2.0, 0.0, 5 + h, 0);
             }
             speech_event::BARRICADE => {
-                self.play(4.0, 6 + h, 0);
+                self.play(4.0, 0.0, 6 + h, 0);
             }
             _ => {}
         }
     }
 
-    /// FUN_001B9B34: busy while a speech voice plays (or loads); otherwise both timers count up. Then a kept backup
-    /// call is tried again (gap 4 s) and the responding flag plays `responding_to_call` (gap 1 s), each cleared once it
-    /// plays. The career's garage lines (DAT_00619B00 = 2) are not ported.
-    fn update(&mut self, audio: &Audio, dt: f32) {
+    /// FUN_001B9B34 with the sound manager's speech slot (0x206B38..0x206CF8). The slot: a loaded line starts once
+    /// its delay (+4) is not above 0; until then the delay counts down by the frame step, and on the first frame it
+    /// falls below 0.2 s with the beep byte set the beep is asked for (`SpeechFrame::beep`) and the byte cleared.
+    /// Then busy while a line waits or plays (FUN_00205BC0 / FUN_00205C50); otherwise both timers count up. Nothing
+    /// more while paused (+8). In career, offline, with the root's left state 3 (`CareerSpeech`): once per set-up the
+    /// `upgrade` handler (FUN_001BA708) when more than 3 of the car config's part-change bits +0xD8 are set (the bits
+    /// then cleared); else, once, with at least 15001 money a draw above 0.8 and a cap above the car's rating play
+    /// the `cruise, can upgrade` pool (FUN_001BA5A0: gap 1, delay 0.5). Then a kept backup call is tried again (gap 4
+    /// s) and the responding flag plays `responding_to_call` (gap 1 s), each cleared once it plays.
+    fn update(&mut self, audio: &Audio, dt: f32) -> SpeechFrame {
+        let mut out = SpeechFrame::default();
         if let Some(rx) = &self.loading
             && let Ok(result) = rx.try_recv()
         {
             self.loading = None;
             match result {
-                // The "Speech" group's category 1, the Voice option.
-                Ok(sound) => self.current = Some(audio.play_mixed(&sound, Group::Effects, 1, option_voice(), 1.0, mc3_audio::stream_gains(), None)),
+                Ok(sound) => self.ready = Some(sound),
                 Err(e) => log::warn!("speech: {e:#}"),
             }
         }
-        let playing = self.loading.is_some() || self.current.is_some_and(|v| audio.is_playing(v));
+        if self.loading.is_some() || self.ready.is_some() {
+            if self.wait <= 0.0 {
+                if let Some(sound) = self.ready.take() {
+                    // Group 1 `Speech` is option category 1 (the Voice option); group 13 is category 0 (SFX).
+                    let volume = if self.mix == 1 { option_voice() } else { option_sfx() };
+                    self.current = Some(audio.play_mixed(&sound, Group::Effects, self.mix, volume, 1.0, mc3_audio::stream_gains(), None));
+                }
+            } else {
+                self.wait -= dt;
+                if self.beep && self.wait < 0.2 {
+                    out.beep = true;
+                    self.beep = false;
+                }
+            }
+        }
+        let playing = self.loading.is_some() || self.ready.is_some() || self.current.is_some_and(|v| audio.is_playing(v));
         if playing {
             self.busy = true;
         } else {
             self.busy = false;
+            out.idle = true;
             self.timers[0] += dt;
             self.timers[1] += dt;
         }
+        if self.paused {
+            return out;
+        }
+        if let Some(c) = self.career.filter(|c| c.left_state == 3) {
+            if !self.upgrade_said && 3 < c.changed_bits.count_ones() {
+                out.upgrade_line = true;
+                self.upgrade_said = true;
+            } else if !self.can_upgrade_said && 15001 <= c.money && 0.8 < self.rand.next() as f32 * 3.051_757_8e-5 && c.rating < c.cap {
+                out.mix_start |= self.garage_line(garage_pool::CRUISE_CAN_UPGRADE, 1.0, 0.5);
+                self.can_upgrade_said = true;
+            }
+        }
         if let Some(heli) = self.backup {
-            if !self.busy && self.play(4.0, 1 + if heli { 9 } else { 0 }, 0) {
+            if !self.busy && self.play(4.0, 0.0, 1 + if heli { 9 } else { 0 }, 0) {
                 self.backup = None;
             }
-            return;
+            return out;
         }
-        if self.responding && !self.busy && self.play(1.0, 2, 0) {
+        if self.responding && !self.busy && self.play(1.0, 0.0, 2, 0) {
             self.responding = false;
         }
+        out
     }
+
+    /// The garage handlers' shape (FUN_001BA5A0 / 618 / 690 / 708, FUN_001BA428): with the pool built and the speech
+    /// volume (manager +0x14 → +0x0C) not 0, the `Speech` mix event starts (FUN_00206880(manager, 7); returned for
+    /// the caller) and FUN_001BABF8(gap, delay, pool, channel 0).
+    fn garage_line(&mut self, pool: usize, gap: f32, delay: f32) -> bool {
+        if self.garage.get(pool).is_none_or(|p| p.songs.is_empty()) || option_voice() == 0.0 {
+            return false;
+        }
+        self.play(gap, delay, 400 + pool, 0);
+        true
+    }
+}
+
+/// What a speech update asks of the sound manager.
+#[derive(Default)]
+struct SpeechFrame {
+    /// `Hud_MC3:TWO_WAY_BEEP` on the manager's +0x28 voice (FUN_00207610, volume 1) when the speech volume is not 0.
+    beep: bool,
+    /// No group-1 sound playing or waiting at the update's start (the `Speech` mix event then ramps out).
+    idle: bool,
+    /// The `Speech` mix event's start.
+    mix_start: bool,
+    /// The `upgrade` handler FUN_001BA708 (event 0x33).
+    upgrade_line: bool,
 }
 
 pub struct GameAudio {
@@ -2392,15 +2672,15 @@ impl GameAudio {
     }
 
     /// Event 0x34 (FUN_001BA4D0, city and hookman): the first matching hookman pool; when the speech volume (manager
-    /// +0x14 → +0x0C) is not 0, the `Speech` mix event (FUN_00206880(manager, 7)) and FUN_001BABF8(1.0, 0.5, …,
-    /// channel 0).
+    /// +0x14 → +0x0C) is not 0, the `Speech` mix event (FUN_00206880(manager, 7)) and FUN_001BABF8(gap 1.0, delay
+    /// 0.5, …, channel 0).
     pub fn hookman_speech(&mut self, city: i32, hookman: i32) {
         let Some(k) = self.speech.hookmen.iter().position(|(c, h, _)| (*c, *h) == (city, hookman)) else { return };
         if option_voice() == 0.0 {
             return;
         }
         self.speech_mix_start();
-        self.speech.play(1.0, 200 + k, 0);
+        self.speech.play(1.0, 0.5, 200 + k, 0);
     }
 
     /// Event 0x24 (FUN_001BA158), a pedestrian's dive: when player 0's car speed (+0xB0) lies within
@@ -2720,11 +3000,68 @@ impl GameAudio {
 
     /// A speech event from the game (FUN_001A4660 → FUN_001A4C18; `speech_event`), `heli` its last argument.
     pub fn speech_event(&mut self, id: u8, arg: u32) {
-        if id == speech_event::HOOKMAN {
-            self.hookman_speech((arg & 0xFF) as i8 as i32, ((arg >> 8) & 0xFF) as i8 as i32);
+        use garage_pool::*;
+        let line = match id {
+            speech_event::HOOKMAN => {
+                self.hookman_speech((arg & 0xFF) as i8 as i32, ((arg >> 8) & 0xFF) as i8 as i32);
+                return;
+            }
+            // FUN_001BA690 / FUN_001BA618: gap 1, delay 0.5.
+            speech_event::UNLOCK_PERFORMANCE | speech_event::UNLOCK_PARTS => self.speech.garage_line(UNLOCK_PARTS, 1.0, 0.5),
+            speech_event::UNLOCK_PAINT => self.speech.garage_line(UNLOCK_PAINT, 1.0, 0.5),
+            // FUN_001BA708: gap −1, delay 2.
+            speech_event::UPGRADE => self.speech.garage_line(UPGRADE, -1.0, 2.0),
+            _ => {
+                self.speech.event(id, arg);
+                return;
+            }
+        };
+        if line {
+            self.speech_mix_start();
+        }
+    }
+
+    /// FUN_001B9778's FUN_001B89B0 (career, offline, with a game state): the nine garage pools from `garage_lists`;
+    /// a list that does not load adds nothing and a pool left empty is dropped (FUN_001B89B0's vt+0x1C test).
+    pub fn load_garage_speech(&mut self, city: &str, tokyo: bool, class: i32) {
+        let dir = self.speech.root.join("tune").join("playlist");
+        self.speech.garage = garage_lists(city, tokyo, class)
+            .iter()
+            .map(|lists| {
+                let mut pool = Playlist::parse("");
+                for l in lists {
+                    if let Ok(text) = mc3_assets::overlay::read_to_string(dir.join(format!("{l}.play"))) {
+                        pool.songs.extend(Playlist::parse(&text).songs);
+                    }
+                }
+                pool
+            })
+            .collect();
+        log::info!("speech: garage pools {:?}", self.speech.garage.iter().map(|p| p.songs.len()).collect::<Vec<_>>());
+    }
+
+    /// The career inputs of the speech update's lines (`CareerSpeech`; None outside a career session).
+    pub fn set_career_speech(&mut self, c: Option<CareerSpeech>) {
+        self.speech.career = c;
+    }
+
+    /// Event 0x32 (FUN_001BA780, career, offline, from FUN_003DD9B8): nothing when a local racer is out (+0x99);
+    /// first place (`place` 1) plays the `won` pool when it is built and the speech volume is not 0, after the
+    /// `Speech` mix event (gap 1, delay 0.5); otherwise `lost_pool` picks a pool, played with gap 1 and delay 0.5
+    /// without the mix event or the volume test.
+    pub fn race_result_speech(&mut self, place: i32, racers: i32, out: bool, record: Option<(f32, f32)>, can_upgrade: bool) {
+        if out {
             return;
         }
-        self.speech.event(id, arg);
+        if place == 1 {
+            if self.speech.garage_line(garage_pool::WON, 1.0, 0.5) {
+                self.speech_mix_start();
+            }
+            return;
+        }
+        if let Some(pool) = lost_pool(place, racers, record, can_upgrade, &mut self.speech.rand) {
+            self.speech.play(1.0, 0.5, 400 + pool, 0);
+        }
     }
 
     /// The other local players' car sounds (M-01), loaded on first use from each car's package (`vp`), updated as
@@ -2805,12 +3142,21 @@ impl GameAudio {
         self.scream_accum -= whole;
         SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
         self.music.update(&self.audio, dt);
-        self.speech.update(&self.audio, dt);
+        let f = self.speech.update(&self.audio, dt);
+        if f.beep && option_voice() != 0.0 {
+            self.play_hud("Hud_MC3:TWO_WAY_BEEP");
+        }
         // FUN_001B9B34: with no group-1 sound playing or waiting, a running `Speech` mix event (7) ramps out.
-        if !self.speech.busy {
+        if f.idle {
             if let Some(e) = self.mix_events.get_mut(7) {
                 e.stop();
             }
+        }
+        if f.mix_start {
+            self.speech_mix_start();
+        }
+        if f.upgrade_line {
+            self.speech_event(speech_event::UPGRADE, 0);
         }
         let Some(car) = car else { return };
         let frames = self.car.update(&self.audio, &mut self.banks, &car, dt);
@@ -3015,6 +3361,76 @@ mod tests {
     /// The trains' sounds (`TRAIN`, `TRAIN_HORN`) resolve in each train city's `Ambient_<letter>` bank and in
     /// `Ambient_L`, as FUN_00213900 names them.
     #[test]
+    fn garage_lists_follow_fun_001b89b0() {
+        let l = garage_lists("sd", false, 4);
+        assert_eq!(
+            l[0],
+            ["city/sd/mechanic/upgrade_gen", "narrator/upgrade_gen", "narrator/upgrade_muscle", "city/sd/mechanic/upgrade_muscle", "narrator/upgrade_car", "city/sd/mechanic/upgrade_car"]
+        );
+        assert_eq!(l[4], ["city/sd/mechanic/lose_gen_canupgrade", "city/sd/mechanic/lose_gen_stock", "city/sd/mechanic/lose_car", "city/sd/mechanic/lose_car_canupgrade"]);
+        assert_eq!(l[5], ["city/sd/mechanic/win_gen", "narrator/win_gen", "narrator/win_muscle", "city/sd/mechanic/win_car"]);
+        // A sport bike in Tokyo: no narrator lists, the bike's upgrade list, no car lists.
+        let t = garage_lists("tokyo", true, 6);
+        assert_eq!(t[0], ["city/tokyo/mechanic/upgrade_gen", "city/tokyo/mechanic/upgrade_sportbike", "city/tokyo/mechanic/upgrade_bike"]);
+        assert_eq!(t[1], ["city/tokyo/mechanic/cruise_gen_canupgrade"]);
+        assert_eq!(t[5], ["city/tokyo/mechanic/win_gen"]);
+        assert_eq!(t[8], ["city/tokyo/mechanic/unlock_parts"]);
+    }
+
+    #[test]
+    fn lost_lines_follow_fun_001ba780() {
+        use garage_pool::*;
+        // No race record: always `lost, positive`, no draw.
+        let mut r = GameRand::new(1);
+        assert_eq!(lost_pool(3, 8, None, true, &mut r), Some(LOST_POSITIVE));
+        assert_eq!(r.next(), GameRand::new(1).next());
+        // Retries not above the target: the draws against 0.75 / 0.25, `lost, negative` only in last place.
+        let draws = |seed: u32, n: usize| {
+            let mut g = GameRand::new(seed);
+            (0..n).map(|_| g.next() as f32 * 3.051_757_8e-5).collect::<Vec<_>>()
+        };
+        for seed in 0..64 {
+            let d = draws(seed, 2);
+            let want = if 0.75 < d[0] { Some(LOST_POSITIVE) } else if d[1] <= 0.25 { None } else { Some(LOST_NEGATIVE) };
+            assert_eq!(lost_pool(8, 8, Some((1.0, 2.0)), false, &mut GameRand::new(seed)), want);
+            let mid = if 0.75 < d[0] { Some(LOST_POSITIVE) } else { None };
+            assert_eq!(lost_pool(4, 8, Some((1.0, 2.0)), false, &mut GameRand::new(seed)), mid);
+        }
+        // Retries above the target (f = 1 / 0.5 = 2): a car that can upgrade checks its own draw first.
+        for seed in 0..64 {
+            let d: Vec<f32> = draws(seed, 4).iter().map(|x| x * 2.0).collect();
+            let want = if 0.5 < d[0] {
+                Some(LOST_CAN_UPGRADE)
+            } else if 0.5 < d[1] {
+                Some(LOST_NEGATIVE)
+            } else if 0.75 < d[2] {
+                Some(LOST_POSITIVE)
+            } else {
+                (0.5 < d[3]).then_some(LOST_NEGATIVE)
+            };
+            assert_eq!(lost_pool(2, 8, Some((2.5, 2.0)), true, &mut GameRand::new(seed)), want);
+        }
+        assert_eq!((upgrade_cap(false, false), upgrade_cap(true, false), upgrade_cap(true, true), upgrade_cap(false, true)), (0, 45, 94, 94));
+    }
+
+    #[test]
+    fn garage_pools_load_from_the_playlists() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
+        let dir = root.join("tune").join("playlist");
+        if !dir.join("city").join("atlanta").join("mechanic").is_dir() {
+            return;
+        }
+        for (city, tokyo) in [("atlanta", false), ("sd", false), ("detroit", false), ("tokyo", true)] {
+            let lists = garage_lists(city, tokyo, 0);
+            let lines = |i: usize| lists[i].iter().filter_map(|l| mc3_assets::overlay::read_to_string(dir.join(format!("{l}.play"))).ok()).map(|t| Playlist::parse(&t).songs.len()).sum::<usize>();
+            // Tokyo's `unlock_paint.play` and `unlock_parts.play` ship with `num_songs: 0`, so those pools are dropped there.
+            for i in [0, 1, 2, 3, 4, 5, 7, 8].into_iter().filter(|&i| !(tokyo && 7 <= i)) {
+                assert!(lines(i) > 0, "{city} pool {i}");
+            }
+        }
+    }
+
+    #[test]
     fn train_voice_names_resolve() {
         let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let root = base.join("engine").join("audio");
@@ -3077,12 +3493,16 @@ mod tests {
         let one = |line: &str| Playlist::parse(&format!("num_songs: 1
 {line}
 "));
-        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), prerace: [one("a"), one("b"), one("c")], hookmen: vec![(0, 1, one("speech/narrator/h"))], peds: [one("speech/Male_001"), Playlist::parse(""), one("speech/Female_001"), Playlist::parse("")], rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
+        let mut sp = Speech::new(std::path::Path::new("nowhere"), None);
+        sp.pools = (0..18).map(|_| one("speech/cops/x")).collect();
+        sp.prerace = [one("a"), one("b"), one("c")];
+        sp.hookmen = vec![(0, 1, one("speech/narrator/h"))];
+        sp.peds = [one("speech/Male_001"), Playlist::parse(""), one("speech/Female_001"), Playlist::parse("")];
         // A hookman pool (FUN_001BA4D0's gap 1.0): refused before 1 s of silence, played after.
-        assert!(!sp.play(1.0, 200, 0) && !sp.busy);
+        assert!(!sp.play(1.0, 0.0, 200, 0) && !sp.busy);
         sp.timers = [1.5; 2];
-        assert!(sp.play(1.0, 200, 0) && sp.busy);
-        assert!(!sp.play(1.0, 201, 0), "no such pool");
+        assert!(sp.play(1.0, 0.0, 200, 0) && sp.busy);
+        assert!(!sp.play(1.0, 0.0, 201, 0), "no such pool");
         sp.busy = false;
         sp.loading = None;
         sp.timers = [0.0; 2];

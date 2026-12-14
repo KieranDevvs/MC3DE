@@ -718,8 +718,7 @@ with all n bits when empty; the picked bit is cleared); n ≥ 32 → `rand() % n
 Speech lines are streams named by playlists like the music (`speech\<group>\<line>`). The garage / results speech
 manager (FUN_001B89B0) builds nine playlist objects (one per situation, at +0x14 + i × 4); each is loaded from several
 `.play` files appended into one pool (vt+0x10 appends), and a pool left empty is freed. Inputs: the current city
-`<c>` (the city table name), whether the city index (DAT_00619B10) is 3 (**no narrator lines** are added then; the city table starts sd, atlanta,
-detroit, so index 3 is presumably Tokyo, not confirmed), the
+`<c>` (the city record's name, DAT_00619D4C + city · 0x4C), whether the city index (DAT_00619B10) is 3, Tokyo (**no narrator lines** are added then), the
 player car's vehicle class (DAT_006E0170 + class × 0x1C, +0x08: 0 tuner, 1 SUV, 2 super, 3 luxury, 4 muscle,
 5 chopper, 6 sport bike) and whether that class is a bike (FUN_004B2188).
 
@@ -749,8 +748,8 @@ id; each handler plays one pool with FUN_001BABF8 (whose first two arguments set
 
 | Event | Handler | Pool |
 |---|---|---|
-| 0x07 | FUN_001BA000 | pre-race chatter: only outside network play (FUN_004B7218), with the session mode DAT_00619E00 +0x24 ≠ 3 and AI cars (FUN_003D9FE0: vehicles − players > 0); `prerace/chopper` (+0xE8) when a car of the vehicle list DAT_0070E584 is class 5, else `prerace/muscle` (+0xEC) for class 4, else `prerace/generic` (+0xF0), gap −1; then FUN_00205A20(manager, 1, 13) switches the Speech group to mix 13. Raised by FUN_003DF4D8 from the pre-race state's enter FUN_003EDB50 (0x3EDBC0) when no intro cutscene runs and the race has a pre-race camera (+0x734) |
-| 0x1F | FUN_001BA428 | garage pool +0x28 (`win…`) |
+| 0x07 | FUN_001BA000 | pre-race chatter: only outside network play (FUN_004B7218), with the career root's left state (FUN_004C0928: DAT_00619E00 +0x24, the root state last left for a front end, 3 = the cruise) ≠ 3 and AI cars (FUN_003D9FE0: vehicles − players > 0); `prerace/chopper` (+0xE8) when a car of the vehicle list DAT_0070E584 is class 5, else `prerace/muscle` (+0xEC) for class 4, else `prerace/generic` (+0xF0), gap −1; then FUN_00205A20(manager, 1, 13) moves the speech slot's voice to mix group 13 (`Prop Whoosh Bys`, option category 0, so the SFX volume) and clears its beep byte; the next line's FUN_002058B0 puts it back in group 1. Raised by FUN_003DF4D8 from the pre-race state's enter FUN_003EDB50 (0x3EDBC0) when no intro cutscene runs and the race has a pre-race camera (+0x734) |
+| 0x1F | FUN_001BA428 | garage pool +0x28 (`win…`), career and offline with DAT_00618B68 +4 set, after the `Speech` mix event, gap 1, delay 2; no FUN_001A4660 call passes 0x1F |
 | 0x24 | FUN_001BA158 | pedestrian reaction: only when the player's speed is between 10 and 125 mph (DAT_00614504 / 08); pool +0x38 + 4 × (speed > 85 mph, DAT_0061450C) + 0x20 × (argument) |
 | 0x25 | FUN_001BA368 | cop `detain` (+0xB8) |
 | 0x26 | FUN_001BA398 | cop / heli `warning` (+0xA8, +0x24 for the helicopter) |
@@ -759,23 +758,31 @@ id; each handler plays one pool with FUN_001BABF8 (whose first two arguments set
 | 0x29 | FUN_001BA250 | cop / heli `entering_pursuit` (+0x98) |
 | 0x2A | FUN_001BA320 | cop / heli `loses_player` (+0xAC) |
 | 0x2B | FUN_001BA3E0 | cop / heli `barricade` (+0xB0) |
-| 0x2F, 0x30 | FUN_001BA690 | garage pool +0x34 (`unlock_parts`) |
-| 0x31 | FUN_001BA618 | garage pool +0x30 (`unlock_paint`) |
-| 0x32 | FUN_001BA780 | win / race-result lines |
-| 0x33 | FUN_001BA708 | garage pool +0x14 (`upgrade…`) |
-| 0x34 | FUN_001BA4D0 | pre-race lines (pool list +0x10) |
-| 0x35 | FUN_001B8938 | narrator pool +0xE0 |
-| 0x08, 0x0B | — | no-ops |
-| 0x09 | FUN_001BABE0 | sets flag +0x08 |
+| 0x2F, 0x30 | FUN_001BA690 | garage pool +0x34 (`unlock_parts`; +0x2C `unlock_performance_parts` is built but never played), gap 1, delay 0.5 |
+| 0x31 | FUN_001BA618 | garage pool +0x30 (`unlock_paint`), gap 1, delay 0.5 |
+| 0x32 | FUN_001BA780 | race result (below) |
+| 0x33 | FUN_001BA708 | garage pool +0x14 (`upgrade…`), gap −1, delay 2 |
+| 0x34 | FUN_001BA4D0 | pre-race lines (pool list +0x10), gap 1, delay 0.5 |
+| 0x35 | FUN_001B8938 | narrator pool +0xE0 (`narrator/<+0xE4>`, FUN_001B88B8), gap −1, delay 0.75; raised by the Tournament task FUN_004A7B60 with its announcement |
+| 0x08 | FUN_001BA150 | no-op (raised at the race's Go, FUN_003EDF18) |
+| 0x0B | FUN_001BA140 | returns 0.0: the start speech's length that the countdown's enter FUN_003EDD08 reads (FUN_001A4660 returns it), so `AudioDelayCountdown` never changes the countdown |
+| 0x09 | FUN_001BABE0 | sets the pause flag +0x08 (raised by the `Race Over` pause list FUN_00358BF0 and the replay menu FUN_0035A9C0 outside pause state 3); it is cleared only by the reset FUN_001B9E08 at the next game-state load (FUN_001A43E8) |
 
 Cop pools (FUN_001B9468, table 0x63B1F0): `cop_entering_pursuit`, `cop_request_backup`, `cop_responding_to_call`,
 `cop_whacky`, `cop_warning`, `cop_loses_player`, `cop_barricade`, `cop_damage_out`, `cop_detain` at +0x98 + 4k, and
 the `heli_…` versions 0x24 later (the table has no helicopter `whacky`, `barricade`, `damage_out` or `detain`).
 
-Playing (FUN_001BABF8(gap, priority, manager, pool, channel, index)): nothing while the manager is paused (+8), off
+Playing (FUN_001BABF8(gap, delay, manager, pool, channel, index)): nothing while the manager is paused (+8), off
 (+9) or busy (+0x100), or before the channel's silence timer (+0xF8 for channel 0, +0xFC for 1) passes the gap; else
-the pool's line by the playlist rule (FUN_00209430; FUN_00209510 with an index) plays through the sound manager in
-group 1 (FUN_002058B0), +0x100 = 1 and the timer restarts. The cop handlers use channel 0 with gaps 5 s (`detain`),
+the pool's line by the playlist rule (FUN_00209430; FUN_00209510 with an index) goes to the sound manager's speech
+slot (FUN_002058B0(delay, manager, 1, line): the slot +8 / +0xC = 1, its beep byte +0 = 1, its voice in group 1, the
+line pending at +0x1C and the delay at +4), +0x100 = 1 and the timer restarts. The manager's slot update (0x206B38..
+0x206CF8): a pending line starts once +4 is not above 0; until then +4 counts down by the frame step, and the first
+frame it falls below 0.2 with the beep byte set plays `Hud_MC3:TWO_WAY_BEEP` on the manager's +0x28 voice
+(FUN_00207610, volume 1) when the speech volume (+0x14 → +0x0C) is not 0, then clears the byte. So every line with a
+delay (the hookman, garage and race-result lines) is preceded by the radio beep; the cop, pedestrian and chatter
+lines (delay 0 or −1) are not. The speech manager plays no subtitles: the path has no subtitle call (the
+`tune/subtitle` tracks belong to the movies, strings.md). The cop handlers use channel 0 with gaps 5 s (`detain`),
 4 s (`warning`, `barricade`), 8 s (`request_backup`, `entering_pursuit`) and 2 s (`loses_player`); a refused
 `request_backup` sets +0x102 (and +0x104 = the heli flag). The update FUN_001B9B34: while a group-1 sound plays (or
 waits, FUN_00205C50 / FUN_00205BC0) +0x100 = 1, else +0x100 = 0 and both timers grow by the frame step; then a set
@@ -784,8 +791,31 @@ waits, FUN_00205C50 / FUN_00205BC0) +0x100 = 1, else +0x100 = 0 and both timers 
 Raised by the cop path (opponent-ai.md): 0x29 on state 6 → 7 against a player (with 0x2C, which has no case), 0x2A
 when state 6 loses a player beyond 300 m, 0x25 / 0x26 from behaviour 6's flags 0x60 within √200 m of a player
 (below / from 10 m/s), 0x27 from the backup call on a player target and 0x28 from each cop answering it. Ported
-(`sound::Speech`, `GameAudio::speech_event`; the career garage lines of the update are not). Which game code raises each event
-id belongs to the systems that own them (pursuit / AI X-11, race X-12, career X-13).
+(`sound::Speech`, `GameAudio::speech_event`). Which game code raises each event id belongs to the systems that own
+them (pursuit / AI X-11, race X-12, career X-13).
+
+Career lines (career, offline):
+- The set-up FUN_001B9778 clears DAT_00614510 / DAT_00614511 and, with a game state, builds the garage pools
+  (FUN_001B89B0, table above; ported as `garage_lists`, `GameAudio::load_garage_speech`; Tokyo's `unlock_paint` and
+  `unlock_parts` lists ship empty).
+- FUN_003DD9B8 (race state 9's enter, the post-race rewards) raises one event: 0x2F with a performance reward, else
+  0x30 with parts, else 0x31 with paint, else 0x32.
+- 0x32 (FUN_001BA780): FUN_001A4DC8 gives the best local place by finish time (unfinished or out racers 999999) and
+  whether a local racer is out (+0x99, nothing then). Place 1: the `won` pool +0x28 after the `Speech` mix event,
+  when built and the speech volume is not 0. Else, gap 1 and delay 0.5, no mix event: with no current race record
+  (FUN_004C7D28) `lost, positive` (+0x1C); with retries +0x0C above the target +0x08 and f = 1 / (retries − target),
+  a car that can upgrade (FUN_001B9AA0's cap above the config's rating +0xDC) and a draw · f above 0.5 picks `lost,
+  can upgrade` (+0x24), else a draw · f above 0.5 `lost, negative` (+0x20), else one above 0.75 `lost, positive`,
+  else one not above 0.5 nothing, else `lost, negative`; otherwise a draw above 0.75 picks `lost, positive`, else
+  one not above 0.25 nothing, else `lost, negative` only in last place (the vehicle list's count). Draws are the
+  shared `rand()` / 32768 (`lost_pool`).
+- FUN_001B9AA0, the upgrade cap: `IsUnlocked(9, group << 16 | level, 1)` (FUN_004D46D0 → FUN_004D5368) for the car's
+  group (vehicle record +4): level 2 → 94, level 1 → 45, else 0 (`upgrade_cap`).
+- The update FUN_001B9B34 after the busy test, unless paused (+8), off (+9) or without a game state, with the career
+  root's left state 3: once (DAT_00614510) with more than 3 of the car config's part-change bits +0xD8 set
+  (FUN_004AE318), event 0x33's handler and the bits cleared; else once (DAT_00614511) with at least 15001 money (profile
+  +0xAC0), a draw above 0.8 (drawn every frame until then) and a cap above the rating, FUN_001BA5A0: `cruise, can
+  upgrade` (+0x18) after the `Speech` mix event, gap 1, delay 0.5. Ported (`Speech::update`, `CareerSpeech`).
 
 ## Audio options (options struct 0x6E0398, +0x2D4..+0x2E0)
 
