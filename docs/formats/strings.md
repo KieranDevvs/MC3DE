@@ -48,7 +48,8 @@ splash loads `msg_go_<code>` for slots other than 0. `hud_messageon_<lang>`, `na
 - `.csv` (526): plain comma-separated text with CRLF lines.
   - `tune/subtitle/{tutorial,tokyotut,reward,story}/*.csv` (524): header `Time Code, English, French Subtitles,
     German Subtitles, Italian, Spanish, thought, end time`; rows carry the start time and one column per language,
-    plus control rows (`time correction`, `position`, `size`). Subtitles are F-94.
+    plus control rows (`time correction`, `position`, `size`). Subtitles are F-94; their display is movies.md
+    "Movie subtitles".
   - `tune/credits.csv` (665 rows): `group, name, column, title, note`.
   - `tune/progress/unlockingrules.csv` (506 rows): career unlock rules (F-74).
 
@@ -86,7 +87,9 @@ Parsed by FUN_005A0070 (path `tune/subtitle/<name>.csv`): a header line, then ro
   e.g. 0.85, 0.15). Both are screen fractions.
 - Other rows are lines (32-byte records at +0xC): start, end (both + the correction), the five texts, and
   thought = (column 6 == "TRUE"), which selects the "Thought Color" over the "Talk Color" (widget settings; their
-  values are not in the subtitle files).
+  values are not in the subtitle files; they are the subtitle object's constructor values, movies.md "Movie
+  subtitles").
+- No shipped file (the `_x` copies aside) uses a ':' time.
 
 ## Japanese text
 

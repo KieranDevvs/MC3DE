@@ -5577,7 +5577,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (a chase camera smooths from the shaken state; roll added to the chase camera, approaching 0 at AppRot). The
       timed Shake start (FUN_005194C8) is ported for the special cameras; Rumble only starts from an event handler.
       The speed FOV is the chase cameras' sense of speed (K-01). Gate conditions: GU-32
-- [ ] K-03 Story cutscenes played in-engine with audio and subtitles
+- [ ] K-03 Story cutscenes played in-engine with audio and subtitles (2026-12-14: the story / tutorial / reward
+      scenes are PSS movies (K-04; the `cutscene/` scenes are race starts, cutscenes.md, and carry no audio). Their
+      subtitles are traced, movies.md "Movie subtitles": two subtitle objects per movie (`<name>` in `minidub`,
+      centred, white / pale-blue thought; `<name>_h` in `bigstencil`, left, orange), `_tut` files when the
+      subtitles option is off, the language column map, the clock and line stepping, the box from the files'
+      `position` / `size`. Open: drawing them over `mc3::movie`)
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:
       `mc3de movies <VIDEO> out/engine/movies --engine` pre-converts with ffmpeg to `.mjv` (JPEG frames) + `.wav`
       (the game's IMA decode); the engine plays them with `--movie name[,name]` / `--intro` (`mc3::movie`, GU-28)

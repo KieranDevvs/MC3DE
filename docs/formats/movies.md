@@ -30,9 +30,53 @@ For the engine, `--engine` also turns each video into `.mjv` (our format, `Imagi
 baseline JPEG (ffmpeg's MPEG-2 decode, `-q:v 2`). The `.m2v` is then deleted. The engine (`mc3::movie`) plays
 `<data>/movies/<name>.mjv` with `<name>.wav`, shown 4:3 on black at the stream's frame rate.
 
-FUN_00364758 also binds two textures as the movie's render targets (FUN_005A0070): `%s` and `%s_h`. The name has
-its `.txt` / `.pss` extension stripped and, when DAT_006E066A is 0, `_tut` appended. These are the
-`texture/movie_*.tex` entries, which let a movie play on a menu card. There are no movie subtitles.
+## Movie subtitles (traced 2026-12-14, K-03)
+
+Correction: FUN_005A0070 is the subtitle loader, not a texture bind. The movie object (0x440 bytes, FUN_003643F0) is
+created by the movie state's enter FUN_001A99C0 → FUN_003646D0 (DAT_00617BCC) and freed on leaving (0x364708), so its
+two subtitle objects start fresh on each entry. FUN_003643F0 builds them (0x3B0 bytes each, FUN_0059FCB8, vtable
+0x635F98) at movie +4 and +8:
+- +4 with the font `minidub`, +8 (the `_h` lines) with `bigstencil` (FUN_005A0028 → FUN_002BB830 under `$/fonts`;
+  no name would give `navigator_large`);
+- +8's talk and thought colours both (0.95, 0.68, 0, 1);
+- both objects' language column +0x34C from DAT_00619AF8 by the jump table 0x658040: 0 (en) → 0, 1 (es) → 4,
+  2 (fr) → 1, 3 (de) → 2, 4 (it) → 3, anything else (jp 6) 0 — the files' columns English, French, German,
+  Italian, Spanish.
+
+The subtitle object (FUN_0059FCB8): 25 line records of 0x20 bytes from +0x0C (start +0, end +4, the five language
+texts +8..+0x18, thought +0x1C) with every start 100000; the line +0x350 = −1; +0x354 = 10; the clock +0x390 = 0;
+position (+0x358, +0x35C) = (0.15, 0.6), size (+0x360, +0x364) = (0.7, 0.2); talk colour +0x370 = (1, 1, 1, 1),
+thought colour +0x380 = (0.75, 0.9, 0.95, 1); a text box (+0x394, 0x40 bytes, FUN_002BB7C8) with flags 9 (bit 8
+wrap, bit 1 centre). FUN_0059FF18(frame W, H, movie w, h) keeps W, H at +0x39C / +0x3A0 and min(W, w), min(H, h)
+(a 0 keeps W / H) at +0x3A4 / +0x3A8; FUN_0059FF88 places the box: left (+0x14) and origin x (+4) = (W − w′) / 2 +
+pos.x · w′, right (+0x18) = (W − w′) / 2 + (pos.x + size.x) · w′, top (+0x0C) and origin y (+8) = (H − h′) / 2 +
+pos.y · h′, bottom (+0x10) = (H − h′) / 2 + (pos.y + size.y) · h′ (all truncated to integers). Vtable slot +0x14
+(0x5A0678) registers `Position`, `Talk Color` and `Thought Color` for the widget-settings reader, but no settings
+file is read for these objects, so the constructor's values stand.
+
+Loading (FUN_00364758, before `mpeg.Play()`), by the movie subtitles option DAT_006E066A (options +0x2D2,
+`CM_Movie_Subtitles_On` / `_Off`):
+- on (≠ 0): object +4 loads `<name>` and +8 `<name>_h`;
+- off (0): the name's `.txt` / `.pss` extension is stripped and `_tut` appended, so +4 loads `<name>_tut` and +8
+  `<name>_tut_h`.
+The flags +0x400 / +0x401 keep whether each load succeeded (strings.md "Subtitles": `tune/subtitle/<name>.csv`).
+The box flags are then set again: +4's to 9, +8's to 0xA (wrap and bit 2, which FUN_002BC8A0 does not read: left
+aligned). After a successful `mpeg.Play()` both objects get FUN_0059FF18(DAT_0070E510, DAT_0070E514, the movie's
+width FUN_003A0DB8, height FUN_003A0DC0); the PSS movies are 512 × 448 like the frame, so the box is pos · (512,
+448) to (pos + size) · (512, 448). So with the option off only the tutorials' `_tut` / `_tut_h` captions show
+(108 `_tut` files, all under `tutorial/` and `tokyotut/`); story and reward movies show nothing.
+
+Per update (FUN_00364A90, after the skip test), for each object whose load succeeded, FUN_005A0628: clock += dt
+(DAT_00618E20); when the next record's start ≤ clock the line index steps to it (one step per update).
+Per draw (FUN_00364C58, after the picture), for each loaded object, FUN_005A0410: when the index is ≥ 0 and the
+clock ≤ that line's end, the text box colour (+0x38) is the talk or thought colour as (r · 255) | (g · 255) << 8 |
+(b · 255) << 16 | ((a · 255 + 1) >> 1) << 24; the line's text in the language column (`"%s"`, each byte widened to
+u16) is drawn by FUN_002BC8A0(x 0, y 0, scale 1, 1, the font, text, the box) after FUN_0052EBF0(1), the normal blend
+FUN_0052ECB8(0, 0x80) and FUN_0052EF40(1, 1), with the box origin re-placed as above. So a line shows from its start until its
+end or the next line's start, whichever comes first.
+
+The `texture/movie_*.tex` entries are unrelated to the loader. No PS2 executable string names a `_x` suffix: the 216
+`*_x.csv` subtitle files (beside each name) are never opened, like the Xbox `xbox/` UI folders.
 
 Skipping (FUN_00364A90, every update):
 
