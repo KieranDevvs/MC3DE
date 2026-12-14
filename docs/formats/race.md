@@ -476,7 +476,8 @@ shipped tag race (91) has one checkpoint, `RaceStartTime` 0 and opponents with e
   RegularBorderColor), another player's by its band (below 3: +0x1310 + 0x10·band), each with RegularBorderColor's
   alpha (+0x6C), the constructor's alphas unused. The world icons: slot +0x11C FUN_003CE540 replaces the racers'
   icons with the `ctf_flag` (type 3, colour 0) over the it car, its immune flag = cooldown > 0 (GU-145).
-- The IT handicap (session +0x34) and the AI: GU-145.
+- The IT handicap (session +0x34) and the AI: GU-145 (the handicap's 0.0025 goes to car +8 → +0x28, past the
+  aero object's 0x1C-byte allocation, FUN_003B1480(28) at 0x25DF40: no traceable reader).
 - Ported (`mc3::tag`, `vehicle_list`, `Car::racer_contacts`, `RaceProgress::set_meeting`): the rules above for the
   vehicle list (the player, the other local players, the competing AI racers), the it message, the result splashes,
   the clock, points, map icon and border, the arrow and the cops' point; the world icons are left out in tag.

@@ -1047,6 +1047,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         holder update FUN_002DAEC8 (0x2DB114..) writes 0.0025 (else 0) to car +8 (the aero object) +0x28 for a racer
         whose holder +0x38 is set and +0x31 clear (with +0x38 clear: +0x31 set); no reader of aero +0x28 was found
         (FUN_0026B480 reads its data's +0x28 Drag through +8), so the effect is untraced and the option does nothing.
+        Checked 2026-12-14: the chain is holder +4 (the vehicle) → +4 (the car) → +8 (the aero), and the aero is
+        allocated with 0x1C bytes (FUN_003B1480(28) at 0x25DF40, the only call of its constructor FUN_0026B3C8, which
+        writes +0x00..+0x18; FUN_003B1480 hands sizes of 16 and more to the allocator with alignment 16), so +0x28 lies
+        past the object, in whatever the heap holds next: the game's effect depends on heap layout and is not
+        reproducible; the port keeps the option without effect. Live check pending (PCSX2): whether an arcade tag race
+        with `RO_ITHandicap_On` drives any differently.
       - Team sessions (+0x12C1 = session +0x24): the team scores (FUN_003DD0F0 into race +0x5C4 + 0x30·team), the
         team limit test (+0x5F4 / +0x624) and vt+0x8C's team branch (`TIE` / win / lose by team) wait for team
         sessions (GU-56, GU-60).
