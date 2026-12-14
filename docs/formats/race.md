@@ -1860,7 +1860,18 @@ not the scene loaded), sets every local player's camera +0x1C to the manager's c
 same through +0x18 (FUN_005188A8). It runs after race vt+0xE0 (FUN_003EE668), so in a race with a
 `FinishingCutScene` the cut follows the finishing camera's. Ported (`Game::race_outro`, `CityTraffic::clear`,
 `CopAi::reset_idle`, `Props::reset_all`, `PropGlows::clear_collected` and `Peds::reset` (peds.md "The race-end
-reset") from the outro and the finishing camera) except the hand-over (GU-149).
+reset") from the outro and the finishing camera) except the hand-over (GU-149). The hand-over's camera
+(traced 2026-12-14): the manager (FUN_0026CB98, made by the `.rac` parser at 0x3D56FC when the session has a starter
+(+0x20) and the race an intro (+0x6CC), offline, and freed with the race at 0x3D2C78) builds it with FUN_0026D0D0 →
+FUN_0031EC58: rows +0x10..+0x3C identity with the position 0, `BlendTime` +0x80 1.2, `BlendGoal` +0x84 1, `CameraFOV` +0x88 65, `CameraNear` +0x8C 0.5, `CameraFar`
++0x90 600; vtable 0x625568 has the root's slots with stubs at +0x2C / +0x30 (FUN_005BBDB8). The only writer of its
+rows and FOV is the scene camera callback FUN_0026C550, which acts while the manager is active (+0x18); the outro's
+FUN_0026D0B8 clears +0x18 / +0x19 / +0x1A and FUN_0026CFE8 sets +0x18 only after a load with the ok byte, so without
+`cast.ian` the camera keeps the constructor's (or the `racestart_13l_puffy` intro's last frame, the same manager).
+FUN_003DF6D8 first runs FUN_0026CEA8 (+0x1A / +0x1C cleared, the scene's FUN_00312158: the actors reset, the events
+undone and their start run, time 0). The intro's FUN_003DF4D8 does the same through +0x18, but the intro state then
+sees FUN_003DF5A8 = 0 (manager inactive) and goes on to the pre-race camera; for the outro nothing found in states
+9..11 re-cuts the view, and the player's camera update reading +0x1C is not traced (GU-149).
 
 **The career's post-race rewards (FUN_003DD9B8).** The race set-up FUN_003DEAB8 (outside the replay) clears race
 +0x0D..+0x0F and calls FUN_004CECD0 on the prize object (root +0x14): FUN_004D7860 refreshes its reward states

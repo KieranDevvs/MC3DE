@@ -257,7 +257,8 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
     state 6, FUN_003E7EA8 with `Prepare_For_Tournament`, announced; a hit otherwise does nothing; every other
     update arms it.
   - Draw FUN_004A84D0's cruise branch: with a marker and FUN_003E97A0 clear the marker (FUN_003CB6E8) and its label
-    (race.md "World labels").
+    (race.md "World labels"); ported 2026-12-14 (`TaskMgr::cruise_markers`, drawn after the
+    cruise's 16 offer markers in look 11, the part stepped in the update, GU-150).
 - **In its races** (traced 2026-12-14; ported 2026-12-14, `Career::tournament_race` / `tournament_score` /
   `tournament_standings`, `App::tournament_frame`, GU-151; the pages are `TournamentResultsMenu`, FUN_004AAA58: 4
   columns (rank, name, time `%i:%02i:%02i`, points; FUN_004AAAF8), 15 rows, `tournamentresultsmenu.ui`; rows heading

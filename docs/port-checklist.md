@@ -993,8 +993,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-14; race.md "The offers' markers"). No interims: the 16 markers start hidden (FUN_003C9670's state 3),
       each shown offer's marker sits at its start beacon in look 7 / 10 / 12 / 13, the rest fade out, and the draw is
       the race markers' with the outer disc radius `BeaconGlowRadius`, no arrow (race type 1) and no fade-back of a
-      hidden marker (player block +0x30 stays −1). Live check pending: a career cruise in San Diego shows a `fillercp`
-      flare and discs at each open race's start (a hookman's in `redcp`, a side quest's in `sideracecp`), fading in
+      hidden marker (player block +0x30 stays −1); the tournaments' start markers follow in look 11 (GU-150). Live
+      check pending: a career cruise in San Diego shows a `fillercp` flare and discs at each open race's start (a
+      hookman's in `redcp`, a side quest's in `sideracecp`, an unlocked tournament's in `tournamentcp`), fading in
       when offered and out when a hookman car is followed.
 - [ ] GU-153 The hookman cars' world labels (G-04, `worldlabel::hookman_label`, `App::cruise_offers`; opened 2026-12-14;
       race.md "World labels"). Interims: a car whose uid has no open or put-aside record gets no label (FUN_003E8900's
@@ -1034,8 +1035,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       `worldlabel::tournament_label`; opened 2026-12-14; progress.md "Tournament task", "In the cruise"). Interims:
       the activation runs at the cruise's first update rather than at the game state's build (nothing reads the
       marker before), and only the cruise's load builds the narrator pool (the game's speech set-up builds it at
-      every load, but only the cruise's announcement plays it); the marker itself (FUN_003C9670's look 11, drawn by
-      FUN_003CB6E8 and stepped by FUN_003CA058) is not drawn, as the cruise's race markers are not; the map record
+      every load, but only the cruise's announcement plays it); the marker (FUN_003C9670's look 11) is drawn since
+      2026-12-14 (FUN_004A84D0 → FUN_003CB6E8 after the offers' 16, `TaskMgr::cruise_markers`, stepped by
+      FUN_003CA058 in the update while FUN_003E97A0 is clear; the instance slots are the running tournament tasks
+      counted at the cruise's load, `tournament_count`); the map record
       +0x78 (FUN_0028A570) and the announcement's map callback FUN_0027AAF0 wait on the career map (U-04); event
       0x21 is not posted (as for the race picks). Live check pending: a career cruise in San Diego with the
       `SDAutoX` tournament unlocked shows `TournamentAnnouncement` once with the narrator line, the label at the
@@ -1047,10 +1050,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       instances root +0x68 / +0x6C and root +0x7C are 0 / −1 in every pack, so FUN_0045EC18 re-places none and
       FUN_0045EB20 empties an empty list), FUN_0038D330's tables (the prop manager's four views' collection lists
       and counts, read by FUN_0038CE88 / FUN_0038CEF0) and the breakable windows (class 9's vt+0x50 is FUN_00388318,
-      whose +0x2F = 0 the window draw reads). Open: the racers' hand-over FUN_003DF6D8(race, 0) cuts every local player's camera to the cutscene
-      manager's camera (+4) after the finishing camera, also when the outro's scene did not load (no `cast.ian` on
-      the disc); what that camera shows then is not traced, so the port keeps the finishing camera (live check
-      pending on a race with a `FinishingCutScene`, e.g. `atl_blitz_easy_thereandback_race01`). Live check pending:
+      whose +0x2F = 0 the window draw reads). Interim: the racers' hand-over FUN_003DF6D8(race, 0) cuts every local
+      player's camera to the cutscene manager's camera (+4) after the finishing camera, also when the outro's scene
+      did not load (no `cast.ian` on the disc). Traced 2026-12-14 (race.md "The finishing grid"): that camera is
+      FUN_0026D0D0's root camera, made with the manager by the `.rac` parser (0x3D56FC, a session starter and an
+      intro cutscene), identity rows at the origin, FOV +0x88 = 65, near 0.5, far 600 (FUN_0031EC58); only the scene
+      callback FUN_0026C550 writes it, while the manager is active (+0x18), which FUN_0026CFE8 sets only after a
+      load; so without `cast.ian` it keeps the constructor's (or the `racestart_13l_puffy` intro's last frame). Nothing
+      found re-cuts the view in states 9..11, but whether the player's camera update (FUN_00515xxx) replaces +0x1C's
+      camera is not traced, so the port keeps the finishing camera (live check pending on a race with a
+      `FinishingCutScene`, e.g. `atl_blitz_easy_thereandback_race01`: a view from the world origin, or the finishing
+      camera). Live check pending:
       a race end that clears the pedestrians round the finishing grid (the spawner refills them from the next
       update) and a window broken during the race whole again at the finishing camera.
 - [ ] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;

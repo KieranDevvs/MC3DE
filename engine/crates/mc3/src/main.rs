@@ -403,6 +403,9 @@ struct Args {
     cruise_start: Option<(Vec3, f32)>,
     /// The career cruise's hookman cars (`cruise::hookman_cars`) and the career order the hookmen mediator keys on.
     hookman_cars: Option<(u8, Vec<cruise::HookmanCar>)>,
+    /// The career cruise's running tournament tasks: each may make one start marker (FUN_004A7400), drawn after the
+    /// 16 offer markers.
+    tour_markers: usize,
     /// FUN_001B91F8's hookman speech pools (city, hookman, name) for the career cruise.
     hookman_speech: Option<Vec<(i32, i32, String)>>,
     /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
@@ -536,6 +539,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         cruise_base: None,
         cruise_start: None,
         hookman_cars: None,
+        tour_markers: 0,
         hookman_speech: None,
         opponents: None,
         race_setup: None,
@@ -2115,6 +2119,9 @@ struct Game {
     /// The career cruise's 16 offer markers (`cruise::Mark`; their part states and looks are `marker_parts` /
     /// `marker_looks`); empty outside the cruise.
     cruise_marks: Vec<cruise::Mark>,
+    /// The tournaments' start markers (FUN_004A84D0) and their parts, this frame's; at most `tour_slots` drawn.
+    tour_marks: Vec<(Vec3, markers::Part)>,
+    tour_slots: usize,
     marker_models: Vec<(Scene, Option<ModelId>)>,
     /// The racers' world icons (FUN_002FF480): the `mcIconGlobal` colours and `fx_opponent_icon` (one copy per icon
     /// slot, sized at the upload).
@@ -2701,6 +2708,8 @@ impl Game {
             marker_looks: Vec::new(),
             marker_blinks: Vec::new(),
             cruise_marks: Vec::new(),
+            tour_marks: Vec::new(),
+            tour_slots: 0,
             marker_models: Vec::new(),
             icon_params: icons::Params::default(),
             icon_model: None,
@@ -3003,7 +3012,11 @@ impl Game {
             }
             // Capture the flag / trial / bomb tag draw their flag and base columns (FUN_003CA320) with the same
             // flare models: one instance slot each after the checkpoints'.
-            let slots = count + if matches!(kind, 10 | 11 | 15) { ctf::COLUMNS } else { 0 };
+            // The career cruise's tournament start markers (look 11) take one slot each after the offers'.
+            if race.is_none() {
+                game.tour_slots = args.tour_markers;
+            }
+            let slots = count + game.tour_slots + if matches!(kind, 10 | 11 | 15) { ctf::COLUMNS } else { 0 };
             // The marker draw sets the defaults (FUN_002A4EF0) and fog off (state 2 = 0, FUN_0052EE00(0)); the flares'
             // templates (`cp_flarebg`, `cp_flaretop`: alphafunc less 0, failalpha rgbaonly) blend every texel without
             // depth, the arrow's pass 1 (`blendset add`, alphafunc always) adds with depth.
@@ -9142,28 +9155,36 @@ impl Game {
         // The career cruise's markers (race type 1) are drawn as the race's: the outer disc radius is marker +0x34 =
         // `BeaconGlowRadius` (FUN_003E6DE0).
         let beacon = self.cruise.as_ref().map_or(0.0, |c| c.tune.beacon_radius);
+        // The tournaments' start markers follow in look 11 (`tournamentcp`) with radius +0x34 = race +0x1398.
+        let tours = || self.tour_marks.iter().take(self.tour_slots);
         let marks: Option<Vec<(Vec3, f32)>> = match &self.race {
             Some((progress, _)) => Some(progress.checkpoints.iter().map(|c| (c.position, c.radius)).collect()),
-            None => (!self.cruise_marks.is_empty()).then(|| self.cruise_marks.iter().map(|m| (m.position, beacon)).collect()),
+            None => (!self.cruise_marks.is_empty()).then(|| self.cruise_marks.iter().map(|m| (m.position, beacon)).chain(tours().map(|t| (t.0, beacon))).collect()),
+        };
+        let (parts, looks): (Vec<markers::Part>, Vec<usize>) = if self.race.is_some() {
+            (self.marker_parts.clone(), self.marker_looks.clone())
+        } else {
+            (self.marker_parts.iter().copied().chain(tours().map(|t| t.1)).collect(), self.marker_looks.iter().copied().chain(tours().map(|_| 11)).collect())
         };
         if let Some(marks) = marks {
             let progress = self.race.as_ref().map(|(p, _)| p);
             let camera = view.inverse().w_axis.truncate();
             let n = marks.len();
-            let slots = n + if self.ctf.is_some() { ctf::COLUMNS } else { 0 };
+            // The instance slots made at the load: the checkpoints, or the cruise's 16 and its tournament slots.
+            let slots = if self.race.is_some() { n } else { self.cruise_marks.len() + self.tour_slots } + if self.ctf.is_some() { ctf::COLUMNS } else { 0 };
             let mut mats = vec![vec![glam::Mat4::ZERO; slots]; 5];
             let mut cols = vec![vec![[0.0f32; 4]; slots]; 5];
             let mut discs = Vec::new();
             for (k, &(position, radius)) in marks.iter().enumerate() {
                 let cp = race::Checkpoint { position, height: markers::FLARE_HEIGHT, radius };
                 let cp = &cp;
-                let Some(part) = self.marker_parts.get(k) else { continue };
+                let Some(part) = parts.get(k) else { continue };
                 // FUN_003CB6E8 skips a marker whose +0xF1 is clear (a blink's off phase).
                 if part.state == 3 || !self.marker_blinks.get(k).is_none_or(|b| b.shown) {
                     continue;
                 }
                 // The marker's style +0x64 (DAT_007141B0[look +0x68]).
-                let style = self.marker_looks.get(k).and_then(|l| self.marker_styles.get(*l)).unwrap_or(&self.marker_style);
+                let style = looks.get(k).and_then(|l| self.marker_styles.get(*l)).unwrap_or(&self.marker_style);
                 let f = markers::distance_fade(cp.position.distance_squared(camera));
                 let p = markers::place(style, cp.position, markers::FLARE_HEIGHT, camera, part.alpha());
                 // The icon (FUN_003CB6E8): not for race types 21 / 22, nor on the last checkpoint of the final lap;
@@ -13155,7 +13176,7 @@ impl App {
         let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none();
         // The tasks' update (FUN_004D3508 from the race update FUN_003DE5C8): the tournaments' announcements and their
         // start at the marker.
-        let tick = taskmgr::CruiseTick { busy, flashing, car: at.to_array(), radius: cr.tune.activation_radius, session_city: city as i32 };
+        let tick = taskmgr::CruiseTick { busy, flashing, car: at.to_array(), radius: cr.tune.activation_radius, session_city: city as i32, dt: self.game.step };
         let mut tour_started = false;
         for ev in c.tournament_cruise(&tick) {
             match ev {
@@ -13300,6 +13321,10 @@ impl App {
             }
             _ => Vec::new(),
         };
+        // FUN_004A84D0 (after the race's draw, through the tasks' FUN_004D3560): the tournaments' start markers.
+        let views = self.hook_views();
+        let busy = self.game.hookmen.busy(&views);
+        self.game.tour_marks = self.career.as_ref().map(|c| c.tasks.cruise_markers(busy).into_iter().map(|(m, p)| (Vec3::from_array(m), p)).collect()).unwrap_or_default();
         let g = &mut self.game;
         cruise::place_marks(&mut g.cruise_marks, &mut g.marker_parts, &shown);
         for (l, m) in g.marker_looks.iter_mut().zip(&g.cruise_marks) {
@@ -16980,6 +17005,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             c.kb.open.iter().chain(c.kb.put_aside.iter().map(|p| &p.o)).filter(|o| o.cruise_name != -1).count()
         );
         self.args.hookman_cars = Some((c.kb.p.career_order, cars));
+        self.args.tour_markers = c.tasks.tournament_count();
         // FUN_001B91F8: the open races in the session's city (record +4 = `CurrentCareerCity` +0x50) and the put-aside
         // ones of purpose 2 (FUN_004CA648; any city), each with a hookman (+5 ≠ −1), name from the city's list.
         let open = c.kb.open.iter().filter(|o| o.r.city as i32 == c.kb.city);

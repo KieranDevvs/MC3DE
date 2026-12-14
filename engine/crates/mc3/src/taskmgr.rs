@@ -698,6 +698,9 @@ pub struct TournamentTask {
     /// +0x18: the cruise's start marker (FUN_004A7400: the first race's start beacon, `.loc` record +0x14..+0x1C),
     /// None when not made (FUN_004A7A70 frees it at the deactivation).
     pub marker: Option<[f32; 3]>,
+    /// The marker's part state for the local player (+0x74 / +0x94): 2 (fading in) at its making, stepped by
+    /// FUN_003CA058 in the cruise update.
+    pub part: crate::markers::Part,
     /// +0x86: the city of the first race (FUN_004B9548), −1 before an activation found it.
     pub city: i32,
 }
@@ -724,6 +727,8 @@ pub struct CruiseTick {
     pub radius: f32,
     /// The session's city (DAT_00619B10 +0).
     pub session_city: i32,
+    /// The game step (DAT_00618E20) the markers' parts step by (FUN_003C9D80).
+    pub dt: f32,
 }
 
 /// A tournament's start label (FUN_004A84D0's cruise branch).
@@ -762,7 +767,7 @@ pub enum SeriesEnd {
 impl TournamentTask {
     fn new(def: TournamentDef) -> TournamentTask {
         let n = def.sequence.len();
-        TournamentTask { t: Tournament::new(def), uids: vec![0; n], announced: false, armed: false, marker: None, city: -1 }
+        TournamentTask { t: Tournament::new(def), uids: vec![0; n], announced: false, armed: false, marker: None, part: crate::markers::Part { state: 2, timer: 0.0 }, city: -1 }
     }
 
     /// FUN_004A7A70 (+0x20, the deactivation at the game state's teardown): the marker and the label style freed.
@@ -786,6 +791,7 @@ impl TournamentTask {
             let fits = (self.t.def.group == crate::tasks::ANY_GROUP || g == self.t.def.group) && (self.t.def.class == crate::tasks::ANY_CLASS || c == self.t.def.class);
             if fits && let Some(r) = t.recs.get(city).and_then(|l| l.get(race)) {
                 self.marker = Some(r.start);
+                self.part = crate::markers::Part { state: 2, timer: 0.0 };
                 self.armed = false;
             }
         }
@@ -796,8 +802,8 @@ impl TournamentTask {
     /// FUN_004A7B60's cruise branch (+0x24): outside the knowledge base's city a tournament across the Tokyo
     /// boundary (either city 3) does nothing. With FUN_003E97A0 clear the map record is added (FUN_0028A570, U-04)
     /// and a tournament not yet announced is (`TourEvent::Announce`; +0x108 / +0x10C the city and `NameShort` for the
-    /// map's callback FUN_0027AAF0, U-04). Then with a marker and FUN_003E97A0 clear: the marker steps (FUN_003CA058,
-    /// its look not drawn here) and while the headlights are held a hit (FUN_003DC4A0(300, radius): horizontal
+    /// map's callback FUN_0027AAF0, U-04). Then with a marker and FUN_003E97A0 clear: the marker steps (FUN_003CA058)
+    /// and while the headlights are held a hit (FUN_003DC4A0(300, radius): horizontal
     /// distance ≤ radius + 0.9, −1 < dy < 300) starts the series when armed and not started (`enter_marker`); any
     /// other update arms it.
     fn cruise_update(&mut self, c: &mut Ctx, tick: &CruiseTick, out: &mut Vec<TourEvent>) {
@@ -812,6 +818,7 @@ impl TournamentTask {
         if tick.busy {
             return;
         }
+        self.part.update(tick.dt);
         if tick.flashing {
             let cp = crate::race::Checkpoint { position: glam::Vec3::from_array(m), height: 300.0, radius: tick.radius };
             if crate::race::hit(&cp, glam::Vec3::from_array(tick.car), false, false).0 {
@@ -1382,6 +1389,26 @@ impl TaskMgr {
         narrator
     }
 
+    /// FUN_004A84D0's cruise branch: each tournament's start marker (look 11, `tournamentcp`) and its part while
+    /// FUN_003E97A0 is clear (`busy`), drawn by FUN_003CB6E8 as the race's markers.
+    pub fn cruise_markers(&self, busy: bool) -> Vec<([f32; 3], crate::markers::Part)> {
+        if busy {
+            return Vec::new();
+        }
+        self.running
+            .iter()
+            .filter_map(|r| match &r.task {
+                Task::Tournament(s) => s.marker.map(|m| (m, s.part)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The running tournament tasks (each makes at most one cruise marker).
+    pub fn tournament_count(&self) -> usize {
+        self.running.iter().filter(|r| matches!(r.task, Task::Tournament(_))).count()
+    }
+
     /// FUN_004D3508 (the race's update FUN_003DE5C8 in career; vt+0x24 on every running task in order) in the
     /// cruise: the tournaments' cruise branch.
     pub fn cruise_update(&mut self, c: &mut Ctx, tick: &CruiseTick) -> Vec<TourEvent> {
@@ -1396,7 +1423,7 @@ impl TaskMgr {
 
     /// FUN_004D3560 (the race's vt+0x48 FUN_003DEA60 in career; vt+0x28 on every running task) in the cruise: a
     /// label per tournament marker while FUN_003E97A0 is clear (`busy`; FUN_004A84D0 also draws the marker,
-    /// FUN_003CB6E8, not drawn here).
+    /// FUN_003CB6E8, `cruise_markers`).
     pub fn cruise_labels(&self, busy: bool) -> Vec<TourLabel> {
         if busy {
             return Vec::new();
@@ -1717,12 +1744,29 @@ mod tests {
         assert_eq!((s.marker, s.city, s.armed), (Some(start), 0, false));
         assert_eq!(mgr.cruise_labels(false).len(), 1);
         assert!(mgr.cruise_labels(true).is_empty());
+        // The marker starts fading in (2) and is drawn only while FUN_003E97A0 is clear.
+        assert_eq!(mgr.cruise_markers(false), vec![(start, crate::markers::Part { state: 2, timer: 0.0 })]);
+        assert!(mgr.cruise_markers(true).is_empty());
+        assert_eq!(mgr.tournament_count(), 1);
         // Flashing inside at the first update neither starts nor arms it; the announcement is made once.
         let at = |dx: f32| [start[0] + dx, start[1] + 0.5, start[2]];
-        let mut tick = CruiseTick { busy: false, flashing: true, car: at(0.0), radius: 8.0, session_city: 0 };
+        let mut tick = CruiseTick { busy: false, flashing: true, car: at(0.0), radius: 8.0, session_city: 0, dt: 0.0 };
         assert_eq!(mgr.cruise_update(&mut c, &tick), vec![TourEvent::Announce { name_long: "TM_SDAutoX_Tournament_Name_Long".into(), city: 0 }]);
         let Task::Tournament(s) = &mgr.running[k].task else { unreachable!() };
         assert!(s.announced && !s.armed && !s.t.started);
+        // A busy update does not step the part; a clear one does (FUN_003CA058: 4/s fading in).
+        tick.busy = true;
+        tick.dt = 0.1;
+        mgr.cruise_update(&mut c, &tick);
+        assert_eq!(mgr.cruise_markers(false)[0].1.timer, 0.0);
+        tick.busy = false;
+        tick.flashing = false;
+        mgr.cruise_update(&mut c, &tick);
+        assert!((mgr.cruise_markers(false)[0].1.timer - 0.4).abs() < 1e-6);
+        tick.flashing = true;
+        tick.dt = 0.0;
+        let Task::Tournament(s) = &mgr.running[k].task else { unreachable!() };
+        assert!(s.armed);
         // Away from it the start arms; back inside with the flash the series starts (state 6, its races set up).
         tick.car = at(9.0);
         assert!(mgr.cruise_update(&mut c, &tick).is_empty());
@@ -1809,7 +1853,7 @@ mod tests {
         assert!(matches!(&mgr.running[k].task, Task::Tournament(s) if s.marker.is_some()));
         // Cruising San Diego, the Tokyo tournament neither announces nor starts.
         c.kb.set_city(0);
-        let tick = CruiseTick { busy: false, flashing: false, car: [0.0; 3], radius: 8.0, session_city: 0 };
+        let tick = CruiseTick { busy: false, flashing: false, car: [0.0; 3], radius: 8.0, session_city: 0, dt: 0.0 };
         assert!(mgr.cruise_update(&mut c, &tick).is_empty());
         assert!(matches!(&mgr.running[k].task, Task::Tournament(s) if !s.announced && !s.armed));
     }
