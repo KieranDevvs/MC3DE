@@ -104,7 +104,7 @@ pub struct Frame {
 
 impl Frame {
     /// FUN_0023F1A0: turn the frame about its own x row by `a` (right-handed).
-    fn rot_own_x(&mut self, a: f32) {
+    pub(crate) fn rot_own_x(&mut self, a: f32) {
         let (s, c) = a.sin_cos();
         let (y, z) = (self.y, self.z);
         self.z = z * c - y * s;
@@ -118,7 +118,7 @@ impl Frame {
         self.x = x * c + y * s;
     }
     /// FUN_0023F0F8: M = M · RotY(a) on the rotation rows (FUN_0023F7B8, right-handed about world y).
-    fn rot_world_y(&mut self, a: f32) {
+    pub(crate) fn rot_world_y(&mut self, a: f32) {
         let q = glam::Quat::from_rotation_y(a);
         self.x = q * self.x;
         self.y = q * self.y;

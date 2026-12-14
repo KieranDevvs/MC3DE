@@ -7,6 +7,8 @@ use glam::Vec3;
 use mc3_assets::race::Race;
 use mc3_assets::roadgraph::RoadGraph;
 
+use crate::camfx::Frame;
+
 /// The records saved (15 per city page).
 pub const COUNT: usize = 75;
 /// One record's size.
@@ -240,7 +242,8 @@ pub fn to_race(race: &UserRace, graph: &RoadGraph) -> Option<Race> {
 
 /// The race editor's editing state (race.md "The editor's editing mode"): the selected entry (e+0x1A), the cursor's
 /// checkpoint (edge e+0x1C, position e+0x1E, a e+0x1F, c e+0x20), its free point e+0x24 and road point e+0x30, the
-/// move flag DAT_0061646C and the view e+0x13. The constructor's values are not traced (the caller gives the cursor).
+/// move flag DAT_0061646C, the view e+0x13, the HUD message e+0x14, the map e+0x15 / e+0x16 and the camera blend
+/// DAT_00616464. The constructor's values are not traced (the caller gives the cursor).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Editor {
     pub selected: Option<usize>,
@@ -249,7 +252,128 @@ pub struct Editor {
     pub snapped: Vec3,
     pub moving: bool,
     pub close_view: bool,
+    /// e+0x14: a HUD message (slot 0x17) is up.
+    pub message: bool,
+    /// e+0x15: the map is shown.
+    pub map: bool,
+    /// e+0x16: select's map (square leaves the map alone while set).
+    pub map_held: bool,
+    /// DAT_00616464: the camera turns toward the view's angle (set by triangle, cleared at 0.99).
+    pub blend: bool,
 }
+
+/// One frame's input to [`Editor::update`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EditorInput {
+    /// The newly pressed buttons of the editor's pad (`(DAT_006BB588 ^ DAT_006BB57C) & DAT_006BB57C`, pad word bits).
+    pub pressed: u32,
+    /// The stick bytes (pad +0x544..+0x547: left x, left y, right x, right y).
+    pub sticks: [u8; 4],
+    /// The HUD map's +0x28 byte (player +0x70 → +0x1C; what sets it is not traced): the cursor speed 400, not 75.
+    pub fast: bool,
+    /// The front end's screen +0x128 has +0x44 bit 0: R2 / L2 change no song.
+    pub songs_locked: bool,
+    /// DAT_00619958 +9 or the pause (FUN_00338FF0): no editing this frame.
+    pub blocked: bool,
+    /// FUN_00296A50(HUD +0x50, 0x17): the HUD message is still running.
+    pub message_running: bool,
+    /// The frame step DAT_00618E20.
+    pub dt: f32,
+}
+
+/// What [`Editor::update`] asks of the caller besides the edits and the camera it changed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UpdateOutcome {
+    /// The sounds started (DAT_006B50C0 + offset, through e+0xB4, FUN_00318AF0), in order.
+    pub sounds: Vec<u32>,
+    /// The song step: audio event 0x23 (next, R2) or 0x22 (previous, L2).
+    pub song: Option<u32>,
+    /// FUN_00272BF8(player HUD, 1): the HUD's elements shown.
+    pub show_hud: bool,
+    /// FUN_00317348 at 0x1F checkpoints: the HUD message (slot 0x18, string 0x64C397).
+    pub full: bool,
+    /// Square closed the map: the HUD map's vt+0x40(1).
+    pub map_closed: bool,
+    /// e+0x10 is set: the frame goes to the sub-menu FUN_003181E8 (not ported here).
+    pub submenu: bool,
+}
+
+/// FUN_00243A00: a 3 × 3 (rows, `m[r * 3 + c]`) as a quaternion (x, y, z, w), the branch by the largest of the trace
+/// and the diagonal (FUN_0041D800, ties to the earlier).
+fn quat_of(m: [f32; 9]) -> [f32; 4] {
+    let tr = m[0] + m[4] + m[8];
+    let mut k = if tr < m[0] { if m[0] < m[4] { 2 } else { 1 } } else if tr < m[4] { 2 } else { 0 };
+    if [tr, m[0], m[4]][k] < m[8] {
+        k = 3;
+    }
+    let root = |v: f32| if 0.0 < v { v.sqrt() } else { 0.0 };
+    match k {
+        0 => {
+            let w = root(tr + 1.0) * 0.5;
+            let f = 0.25 / w;
+            [(m[5] - m[7]) * f, (m[6] - m[2]) * f, (m[1] - m[3]) * f, w]
+        }
+        1 => {
+            let x = root(m[0] + m[0] - tr + 1.0) * 0.5;
+            let f = 0.25 / x;
+            [x, (m[1] + m[3]) * f, (m[2] + m[6]) * f, (m[5] - m[7]) * f]
+        }
+        2 => {
+            let y = root(m[4] + m[4] - tr + 1.0) * 0.5;
+            let f = 0.25 / y;
+            [(m[1] + m[3]) * f, y, (m[7] + m[5]) * f, (m[6] - m[2]) * f]
+        }
+        _ => {
+            let z = root(m[8] + m[8] - tr + 1.0) * 0.5;
+            let f = 0.25 / z;
+            [(m[6] + m[2]) * f, (m[5] + m[7]) * f, z, (m[1] - m[3]) * f]
+        }
+    }
+}
+
+/// FUN_002436B8: the slerp from `a` to `b` by `t` (θ = acos |a·b|, none outside ±1), normalised; `a` itself when
+/// sin θ is 0.
+fn slerp(t: f32, a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    let th = if dot <= -1.0 || 1.0 <= dot { 0.0 } else { dot.abs().acos() };
+    let s = th.sin();
+    if s == 0.0 {
+        return a;
+    }
+    let (wa, wb) = ((th - t * th).sin() * (1.0 / s), (t * th).sin() * (1.0 / s));
+    let q: [f32; 4] = std::array::from_fn(|i| wa * a[i] + wb * b[i]);
+    let l2 = q.iter().map(|v| v * v).sum::<f32>();
+    let k = if 0.0 < l2 { 1.0 / l2.sqrt() } else { 0.0 };
+    q.map(|v| v * k)
+}
+
+/// FUN_002406D8: a quaternion as the 3 × 3 rows.
+fn rows_of(q: [f32; 4]) -> [f32; 9] {
+    let [a, b, c, d] = q.map(|v| v * std::f32::consts::SQRT_2);
+    [
+        1.0 - (b * b + c * c), a * b + c * d, a * c - b * d,
+        a * b - c * d, 1.0 - (c * c + a * a), b * c + a * d,
+        a * c + b * d, b * c - a * d, 1.0 - (b * b + a * a),
+    ]
+}
+
+/// FUN_00241918(t, cam, cam, target) on the rotation rows: the slerp from the camera's to the target's, the camera's
+/// quaternion negated when their dot is negative (the translation the caller overwrites).
+fn blend_rows(cam: &mut Frame, t: f32, target: [f32; 9]) {
+    let m = [cam.x, cam.y, cam.z].map(|r| r.to_array()).concat();
+    let mut a = quat_of(m.try_into().unwrap());
+    let b = quat_of(target);
+    if a.iter().zip(&b).map(|(x, y)| x * y).sum::<f32>() < 0.0 {
+        a = a.map(|v| -v);
+    }
+    let r = rows_of(slerp(t, a, b));
+    cam.x = Vec3::new(r[0], r[1], r[2]);
+    cam.y = Vec3::new(r[3], r[4], r[5]);
+    cam.z = Vec3::new(r[6], r[7], r[8]);
+}
+
+/// The overhead view's target rows (stored at 0x317B94..0x317BE4: (0.5, 0, 0), (0, 0, −0.7), (0, 0.7, 0), not orthonormal).
+const OVERHEAD: [f32; 9] = [0.5, 0.0, 0.0, 0.0, 0.0, -0.7, 0.0, 0.7, 0.0];
 
 /// What an edit asks of the caller: the camera's new place (FUN_00317ED0 / FUN_00316370 jump it to a checkpoint more
 /// than 100 m away in the close view or with the map shown, e+0x15) and the sound (DAT_006B50C0 + offset).
@@ -263,7 +387,222 @@ pub struct EditOutcome {
 
 impl Editor {
     pub fn new(cursor: Checkpoint, at: Vec3) -> Self {
-        Editor { selected: None, cursor, cursor_point: at, snapped: at, moving: false, close_view: false }
+        Editor {
+            selected: None,
+            cursor,
+            cursor_point: at,
+            snapped: at,
+            moving: false,
+            close_view: false,
+            message: false,
+            map: false,
+            map_held: false,
+            blend: false,
+        }
+    }
+
+    /// FUN_00318360, the editing mode's pad update (the label 0x64C414 it draws is not here). R2 / L2 step the song
+    /// unless `songs_locked` (R2 first; both show the HUD); L3 toggles the move flag, from clear first taking the
+    /// nearest checkpoint. With the sub-menu (e+0x10) the frame goes there; blocked frames stop here. Else no
+    /// checkpoints clear the selection; a finished message (`message_running` false while e+0x14) clears e+0x14 and
+    /// the map; the cursor moves and snaps; then R1 / L1 (step, or the nearest without a selection; sound +0xC8 /
+    /// +0xC0), cross (add, or clear the move flag), circle (remove), triangle (the view, the blend; +0xB8), up / down
+    /// (height), left / right (width), select (the map held: e+0x15 = 1, e+0x16 flips; +0xD4) and square (unless held,
+    /// the map flips and shows the HUD, closing calls the map's vt+0x40(1); +0xC8), in that order. The camera's jumps
+    /// are applied to `cam`.
+    pub fn update(&mut self, input: &EditorInput, race: &mut UserRace, graph: &RoadGraph, cam: &mut Frame, submenu: bool) -> UpdateOutcome {
+        let mut out = UpdateOutcome::default();
+        let b = input.pressed;
+        if b & 2 != 0 && !input.songs_locked {
+            out.show_hud = true;
+            out.song = Some(0x23);
+        } else if b & 1 != 0 && !input.songs_locked {
+            out.show_hud = true;
+            out.song = Some(0x22);
+        }
+        let jump = |cam: &mut Frame, p: Option<Vec3>| {
+            if let Some(p) = p {
+                cam.pos = p;
+            }
+        };
+        if b & 0x200 != 0 {
+            if !self.moving {
+                let o = self.nearest(race, graph, cam.pos, self.map);
+                jump(cam, o.camera);
+            }
+            self.moving = !self.moving;
+        }
+        if submenu {
+            out.submenu = true;
+            return out;
+        }
+        if input.blocked {
+            return out;
+        }
+        if race.checkpoints.is_empty() {
+            self.selected = None;
+        }
+        if self.message {
+            out.show_hud = true;
+            if !input.message_running {
+                self.message = false;
+                self.map = false;
+            }
+        }
+        self.cursor_move(input.sticks, input.fast, input.dt, cam);
+        self.snap(race, graph, cam);
+        for (bit, back, sound) in [(8, false, 0xC8), (4, true, 0xC0)] {
+            if b & bit != 0 {
+                let p = if self.selected.is_none() {
+                    self.nearest(race, graph, cam.pos, self.map).camera
+                } else {
+                    self.step(race, graph, back, cam.pos, self.map)
+                };
+                jump(cam, p);
+                out.sounds.push(sound);
+            }
+        }
+        if b & 0x40 != 0 {
+            if !self.moving {
+                let o = self.add(race);
+                out.full |= o.full;
+                out.sounds.extend(o.sound);
+            } else {
+                self.moving = false;
+            }
+        }
+        if b & 0x20 != 0 && !race.checkpoints.is_empty() {
+            let o = self.remove(race, graph, cam.pos, self.map);
+            jump(cam, o.camera);
+            out.sounds.extend(o.sound);
+        }
+        if b & 0x10 != 0 {
+            self.close_view = !self.close_view;
+            self.blend = true;
+            out.sounds.push(0xB8);
+        }
+        for (bit, f) in [(0x1000, true), (0x4000, false)] {
+            if b & bit != 0 {
+                out.sounds.extend(self.height(race, f).sound);
+            }
+        }
+        for (bit, f) in [(0x8000, false), (0x2000, true)] {
+            if b & bit != 0 {
+                out.sounds.extend(self.width(race, f).sound);
+            }
+        }
+        if b & 0x100 != 0 {
+            self.map = true;
+            self.map_held = !self.map_held;
+            out.sounds.push(0xD4);
+        }
+        if b & 0x80 != 0 && !self.map_held {
+            self.map = !self.map;
+            out.show_hud = true;
+            out.map_closed = !self.map;
+            out.sounds.push(0xC8);
+        }
+        out
+    }
+
+    /// FUN_00317480: the cursor's stick move. Each stick byte b gives dz((b − 127.5) / 127.5 clamped to ±1, 0.3)
+    /// (FUN_0058EF38) × the speed (75, or 400 when `fast`) × `dt`. The overhead view moves the cursor by the right
+    /// stick (x by x, z by y). The close view adds the left x to the turn and: turns the camera about its own x by
+    /// the left y in degrees, undone when asin of its z row's y leaves ±0.75; moves the cursor along the camera's z
+    /// row by the right y (× 0.25 when fast); turns the camera about the world y by −turn / 40 (/ 160 when fast).
+    /// The cursor then goes back to the snapped point when it is more than 20 m from it in the close view, or when
+    /// neither scaled move passes ±0.5; else without the move flag the selection clears.
+    pub fn cursor_move(&mut self, sticks: [u8; 4], fast: bool, dt: f32, cam: &mut Frame) {
+        let speed = if fast { 400.0 } else { 75.0 };
+        let s = |b: u8| speed * crate::garage::dead_zone(((b as f32 - 127.5) * 0.007_843_138).clamp(-1.0, 1.0), 0.3) * dt;
+        let [lx, ly, rx, ry] = sticks;
+        let mut turn = s(rx);
+        let mut fwd = s(ry);
+        if self.close_view {
+            turn += s(lx);
+            let pitch = s(ly);
+            if fast {
+                turn /= 160.0;
+                fwd *= 0.25;
+            } else {
+                turn /= 40.0;
+            }
+            let pi = std::f32::consts::PI;
+            cam.rot_own_x(pitch * pi / 180.0);
+            let k = cam.z.y.asin();
+            if k < -0.75 || 0.75 < k {
+                cam.rot_own_x(-pitch * pi / 180.0);
+            }
+            self.cursor_point += fwd * cam.z;
+            cam.rot_world_y(-turn);
+        } else {
+            self.cursor_point.x += turn;
+            self.cursor_point.z += fwd;
+        }
+        let d = self.cursor_point.distance(self.snapped);
+        if (20.0 < d && self.close_view) || (turn.abs() <= 0.5 && fwd.abs() <= 0.5) {
+            self.cursor_point = self.snapped;
+        } else if !self.moving {
+            self.selected = None;
+        }
+    }
+
+    /// FUN_003179B0: the cursor's road snap and the camera. The query is the cursor's x / z at the last snapped
+    /// height; its nearest edge (FUN_00501BD8 overhead, FUN_00501880 close; none does nothing), the parameter
+    /// (FUN_00502410) and point give the snapped point, the cursor's edge and position (t × 255), copied to the
+    /// selection with the move flag. The camera eases 0.1 of the way to (x, road y + 70, z + 3) overhead (the snapped
+    /// point then sits 3 m up), or (x, road y + 4, z) close; with the blend its rows slerp (FUN_00241918) toward the
+    /// overhead rows by camera y / (road y + 70), or toward Rx(k · π/2 − π/2) close with k = 1 − (camera y − (road
+    /// y + 4)) / (road y + 70), until k reaches 0.99 (the blend ends). Close, the camera stays 0.5 m above the road
+    /// point of the snapped point. The caller then centres traffic view 0 on the camera with +8 = 50
+    /// (FUN_00502D98).
+    pub fn snap(&mut self, race: &mut UserRace, graph: &RoadGraph, cam: &mut Frame) {
+        let q = Vec3::new(self.cursor_point.x, self.snapped.y, self.cursor_point.z);
+        let edge = if self.close_view { graph.nearest_edge_3d(q) } else { graph.nearest_edge(q) };
+        let Some(edge) = edge.filter(|&e| (e as usize) < graph.edges.len()) else { return };
+        let t = graph.nearest_t(edge, q);
+        let road = graph.edge_point(edge, t);
+        self.snapped = road;
+        self.cursor.edge = edge;
+        self.cursor.pos = (t * 255.0) as u8;
+        if self.moving {
+            if let Some(c) = self.selected.and_then(|i| race.checkpoints.get_mut(i)) {
+                c.edge = edge;
+                c.pos = self.cursor.pos;
+            }
+        }
+        let ease = |cam: &Frame, to: Vec3| cam.pos + (to - cam.pos) * 0.1;
+        if !self.close_view {
+            self.snapped.y += 3.0;
+            let to = Vec3::new(road.x, road.y + 70.0, road.z + 3.0);
+            let p = ease(cam, to);
+            if self.blend {
+                let k = p.y / (road.y + 70.0);
+                if 0.99 <= k {
+                    self.blend = false;
+                } else {
+                    blend_rows(cam, k, OVERHEAD);
+                }
+            }
+            cam.pos = p;
+        } else {
+            let to = Vec3::new(road.x, road.y + 4.0, road.z);
+            let p = ease(cam, to);
+            if self.blend {
+                let k = 1.0 - (p.y - to.y) / (road.y + 70.0);
+                if 0.99 <= k {
+                    self.blend = false;
+                } else {
+                    let (s, c) = (k * std::f32::consts::FRAC_PI_2 - std::f32::consts::FRAC_PI_2).sin_cos();
+                    blend_rows(cam, k, [1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c]);
+                }
+            }
+            cam.pos = p;
+            let y = graph.edge_point(edge, graph.nearest_t(edge, self.snapped)).y;
+            if cam.pos.y < y + 0.5 {
+                cam.pos.y = y + 0.5;
+            }
+        }
     }
 
     /// The cursor takes entry `i` (its fields, and both points at the entry's point); the camera jump.
@@ -480,6 +819,81 @@ mod tests {
         assert_eq!(ed.selected, None);
         r.checkpoints = vec![at(0); 0x1F];
         assert!(ed.add(&mut r).full);
+    }
+
+    #[test]
+    fn camera_blend() {
+        // An orthonormal matrix survives the quaternion round trip in every branch.
+        for m in [Mat3Rows::IDENTITY, Mat3Rows::rx(2.5), Mat3Rows::ry(3.0), Mat3Rows::rz(-2.9)] {
+            let r = rows_of(quat_of(m.0));
+            assert!(r.iter().zip(m.0).all(|(a, b)| (a - b).abs() < 1e-5), "{r:?} {m:?}");
+        }
+        // The full blend reaches the overhead rows' quaternion normalised: (−0.682, 0, 0, 0.731), about 86° about x,
+        // so the camera looks nearly straight down (the stored rows are not orthonormal).
+        let mut cam = Frame { x: Vec3::X, y: Vec3::Y, z: Vec3::Z, pos: Vec3::ZERO };
+        blend_rows(&mut cam, 1.0, OVERHEAD);
+        assert!((cam.z - Vec3::new(0.0, 0.9977, 0.0688)).length() < 1e-3, "{cam:?}");
+        assert!((cam.y - Vec3::new(0.0, 0.0688, -0.9977)).length() < 1e-3, "{cam:?}");
+        // t = 0 keeps the camera.
+        let mut cam = Frame { x: Vec3::X, y: Vec3::Y, z: Vec3::Z, pos: Vec3::ZERO };
+        blend_rows(&mut cam, 0.0, OVERHEAD);
+        assert!((cam.z - Vec3::Z).length() < 1e-6);
+    }
+
+    #[derive(Debug)]
+    struct Mat3Rows([f32; 9]);
+    impl Mat3Rows {
+        const IDENTITY: Self = Mat3Rows([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+        fn of(m: glam::Mat3) -> Self {
+            Mat3Rows([m.x_axis, m.y_axis, m.z_axis].map(|c| c.to_array()).concat().try_into().unwrap())
+        }
+        fn rx(a: f32) -> Self {
+            Self::of(glam::Mat3::from_rotation_x(a))
+        }
+        fn ry(a: f32) -> Self {
+            Self::of(glam::Mat3::from_rotation_y(a))
+        }
+        fn rz(a: f32) -> Self {
+            Self::of(glam::Mat3::from_rotation_z(a))
+        }
+    }
+
+    #[test]
+    fn editor_pad_update() {
+        let Some(g) = sd_graph() else { return };
+        let e = (0..g.edges.len() as u16).find(|&e| 60.0 < g.edges[e as usize].length()).unwrap();
+        let p0 = g.edge_point(e, 0.5);
+        let mut r = UserRace::blank("T".into(), 0);
+        let mut ed = Editor::new(Checkpoint { edge: e, pos: 128, width: 25, height: 150 }, p0);
+        let mut cam = Frame { x: Vec3::X, y: Vec3::Y, z: Vec3::Z, pos: p0 + Vec3::new(0.0, 70.0, 3.0) };
+        let idle = EditorInput { sticks: [128; 4], dt: 1.0 / 60.0, ..EditorInput::default() };
+        // A still frame snaps the cursor to its own edge; overhead, the snapped point sits 3 m up.
+        let o = ed.update(&idle, &mut r, &g, &mut cam, false);
+        assert_eq!(o, UpdateOutcome::default());
+        assert_eq!(ed.cursor.edge, g.nearest_edge(p0).unwrap());
+        assert!((ed.snapped.y - (g.edge_point(ed.cursor.edge, ed.cursor.pos as f32 / 255.0).y + 3.0)).abs() < 0.5);
+        // Cross adds, R1 steps (with a selection), triangle turns to the close view and starts the blend.
+        let o = ed.update(&EditorInput { pressed: 0x40 | 0x10, ..idle }, &mut r, &g, &mut cam, false);
+        assert_eq!(o.sounds, [0xAC, 0xB8]);
+        assert_eq!(r.checkpoints.len(), 1);
+        assert!(ed.close_view && ed.blend);
+        // A full right push overhead moves the cursor 75 / 60 m along x... then snaps back (the small-move rule
+        // only spares moves over 0.5 m).
+        ed.close_view = false;
+        let x0 = ed.cursor_point.x;
+        ed.cursor_move([128, 128, 255, 128], false, 1.0 / 60.0, &mut cam);
+        assert!((ed.cursor_point.x - x0 - 1.25).abs() < 1e-3);
+        assert_eq!(ed.selected, None);
+        // The sub-menu takes the frame; songs.
+        let o = ed.update(&EditorInput { pressed: 2, ..idle }, &mut r, &g, &mut cam, true);
+        assert!(o.submenu && o.show_hud && o.song == Some(0x23));
+        let o = ed.update(&EditorInput { pressed: 1, songs_locked: true, ..idle }, &mut r, &g, &mut cam, false);
+        assert_eq!(o.song, None);
+        // Select holds the map; square is then ignored.
+        let o = ed.update(&EditorInput { pressed: 0x100, ..idle }, &mut r, &g, &mut cam, false);
+        assert!(ed.map && ed.map_held && o.sounds == [0xD4]);
+        let o = ed.update(&EditorInput { pressed: 0x80, ..idle }, &mut r, &g, &mut cam, false);
+        assert!(ed.map && o.sounds.is_empty());
     }
 
     #[test]

@@ -646,7 +646,7 @@ pub struct GarageCar {
 }
 
 /// FUN_0058EF38: the dead zone `dz` taken off and the rest scaled back to 0..1.
-fn dead_zone(v: f32, dz: f32) -> f32 {
+pub(crate) fn dead_zone(v: f32, dz: f32) -> f32 {
     if dz < v {
         (v - dz) / (1.0 - dz)
     } else if -dz <= v {

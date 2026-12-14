@@ -5153,8 +5153,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-14: the editing mode is traced, race.md "The editor's editing mode": the pad update FUN_00318360 with
       every button's action, add / remove / step / nearest, the cursor's stick move and road snap, the camera, the
       random fill FUN_00316DA0, load / save and the race start FUN_00315FE0; not traced: the editor object's
-      constructor, draw and labels, its sub-menu FUN_003181E8, the snap's FUN_00501BD8 / FUN_00501880 / FUN_00502410,
-      the menu screens and the app state that loads it) (2026-12-14: the edits are ported, `userraces::Editor`)
+      constructor, draw and labels, its sub-menu FUN_003181E8, the menu screens and the app state that loads it) (2026-12-14: the edits are ported, `userraces::Editor`; the pad
+      update, cursor move, road snap and camera too, `Editor::update` / `cursor_move` / `snap`, the snap's 3-D search
+      FUN_00501880 as `RoadGraph::nearest_edge_3d`)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

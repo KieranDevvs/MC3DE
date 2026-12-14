@@ -907,9 +907,9 @@ more than 40 m (straight) from the first (`userraces::raceable`).
 ### The editor's editing mode (traced 2026-12-14)
 
 The editor object (its fields below as e+…) edits the working copy's packed checkpoints DAT_006C2D20 in the city,
-with a cursor on the road graph and the player's camera (player +0x6C → +0x70) above it. Ported so far: the edits (`userraces::Editor`:
-add, remove, step, nearest, height, width, with the camera jump and the sounds as outcomes); not yet the pad
-update, cursor move, snap, camera or drawing. Its pad update
+with a cursor on the road graph and the player's camera (player +0x6C → +0x70) above it. Ported: the edits
+(`userraces::Editor`: add, remove, step, nearest, height, width), the pad update (`Editor::update`), the cursor move
+(`cursor_move`), the snap and camera (`snap`, `RoadGraph::nearest_edge_3d`); not yet the drawing and labels. Its pad update
 FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly pressed buttons of pad DAT_00619B08
 (`(DAT_006BB588 ^ DAT_006BB57C) & DAT_006BB57C`, movies.md's bits) and draws the label 0x64C414 (FUN_003207F8):
 
@@ -950,12 +950,23 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   (× 0.25 at speed 400) and turns about y (FUN_0023F088) by −(right x + left x) / 40 (/ 160 at speed 400). The
   cursor goes back to the snapped point when it is more than 20 m from it in view 1 or no stick passes ±0.5; else
   without the move flag the selection clears.
-- FUN_003179B0 (snap): the nearest edge to the cursor (FUN_00501BD8 in view 0, FUN_00501880 in view 1; none or
-  out of range does nothing), its parameter FUN_00502410 → the snapped point e+0x30 (FUN_00501EB8), e+0x1C the
-  edge, e+0x1E the parameter × 255; with the move flag and a selection the entry takes them. The camera eases 0.1 of
-  the way to (snap.x, snap.y + 70, snap.z + 3) in view 0 (e+0x34 += 3), or to (snap.x, snap.y + 4, snap.z) in view 1
-  (kept 0.5 m above the road there), with DAT_00616464's blend turning it (FUN_00241918 / FUN_0023F0C0) until
-  0.99; then FUN_00502D98(50, graph, 0, camera).
+- FUN_003179B0 (snap): the query is (cursor x, the last snapped y e+0x34, cursor z); the nearest edge to it
+  (FUN_00501BD8 in view 0, FUN_00501880 in view 1; none or out of range does nothing), its parameter FUN_00502410
+  (= FUN_005021D8) → the snapped point e+0x30 (FUN_00501EB8), e+0x1C the edge, e+0x1E the parameter × 255; with
+  the move flag and a selection the entry takes them. The camera (a 4 × 3 at camera +0x10: rows +0x10 / +0x1C /
+  +0x28, position +0x34) eases 0.1 of the way to (snap.x, snap.y + 70, snap.z + 3) in view 0 (e+0x34 += 3), or to
+  (snap.x, snap.y + 4, snap.z) in view 1 (then kept 0.5 m above the road point of e+0x30). With DAT_00616464 its rows
+  blend by FUN_00241918(k, cam, cam, target): view 0 k = new y / (road y + 70) toward the rows stored at
+  0x317B94.. ((0.5, 0, 0), (0, 0, −0.7), (0, 0.7, 0), not orthonormal); view 1 k = 1 − (new y − (road y + 4)) /
+  (road y + 70) toward FUN_0023F0C0's Rx(k · π/2 − π/2) (FUN_0023F738: rows (1, 0, 0), (0, c, s), (0, −s, c)); k ≥
+  0.99 ends the blend instead. Then FUN_00502D98(50, graph, 0, camera) (traffic view 0 at the camera, +8 = 50).
+- FUN_00241918(t, out, in, target): quaternions of both (FUN_00243A00: the branch by the largest of the trace and
+  the diagonal, FUN_0041D800 with ties to the earlier), `in`'s negated when their dot is negative, FUN_002436B8's
+  slerp (θ = acos |dot| (FUN_0041CB50), `in` when sin θ = 0, else sin((1 − t)θ) / sin θ, sin(tθ) / sin θ, then
+  normalised), back to rows (FUN_002406D8), the translation lerped by t.
+- FUN_00501880 is FUN_00501BD8 in 3-D: y joins the end tests' dot products and an edge only wins when the query's y
+  is within its vertices' y range ± 3.1 (`RoadGraph::nearest_edge_3d`). Both start from FLT_MAX (DAT_0066DECC /
+  DAT_0066DEC8).
 - FUN_00316DA0 (random, from 0x359F80): the seed DAT_006D5558 = DAT_00618E3C, FUN_00317178, then a count by
   e+0x19: 1 → rand % 9 + 2, 2 → % 11 + 10, 3 → % 11 + 20, else % 23 + 8; type 7 uses the generator FUN_003167B0
   (`RoadGraph::random_race`), others random edges (rand % edge count, graph +0x38) and positions (rand % 256), the

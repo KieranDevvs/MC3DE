@@ -659,6 +659,37 @@ impl RoadGraph {
         found
     }
 
+    /// FUN_00501880, [`Self::nearest_edge`] in 3-D: the end tests take y in their dot products (the middle case is
+    /// the same x-z cross product), and an edge only wins when p.y lies within 3.1 of its vertices' y range
+    /// (min − 3.1 ..= max + 3.1). The race editor's close-view snap (FUN_003179B0).
+    pub fn nearest_edge_3d(&self, p: Vec3) -> Option<u16> {
+        let mut best = f32::MAX;
+        let mut found = None;
+        for &road in self.routing.roads_near(p).iter().take(32) {
+            let Some(r) = self.roads.get(road as usize) else { continue };
+            for &edge in &r.edges {
+                let e = &self.edges[edge as usize];
+                let a = self.vertices[e.from as usize].position;
+                let b = self.vertices[e.to as usize].position;
+                let d = b - a;
+                let d2 = if d.dot(p - a) < 0.0 {
+                    (p - a).length_squared()
+                } else if 0.0 < d.dot(p - b) {
+                    (p - b).length_squared()
+                } else {
+                    let inv = 1.0 / e.length();
+                    let c = d.z * inv * (p.x - a.x) - d.x * inv * (p.z - a.z);
+                    c * c
+                };
+                if d2 < best && a.y.min(b.y) - 3.1 <= p.y && p.y <= a.y.max(b.y) + 3.1 {
+                    best = d2;
+                    found = Some(edge);
+                }
+            }
+        }
+        found
+    }
+
     /// FUN_00505750(radius, routing, p, include rail): the road with an edge nearest to `p`, searched over the routing
     /// grid in square rings around the cell (x, z) = ((p − min + cell / 2) / cell) (the corner nearest p): ring k
     /// covers the 2k × 2k cells from (−k, −k); after ring k it stops when the best distance is within k · cell, or
