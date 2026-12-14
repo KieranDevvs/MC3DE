@@ -574,7 +574,9 @@ manager never hands them out).
 - Ported (2026-12-14, `mc3::ctf`, GU-146): flag mode 0 without teams on one machine: the spawn table, the three
   placings at the load, the update (ground timer, re-pick block, pickup, carry, the wreck's drop, delivery and the
   limit, the shot-type steal, the time limit through racer +8), the bump hand-on, the end, vt+0x8C's splashes, the
-  messages (splashes 18..20 and their sounds), the arrow and the cops' point, `Drops` with the score and limit.
+  messages (splashes 18..20 and their sounds), the arrow and the cops' point, `Drops` with the score and limit;
+  FUN_003E2B60 (bomb tag's carrier damage mode, the 10 m respawn copies; FUN_0025F918 = the number of wheels whose
+  +0x171 contact byte is set, so "every wheel down"), skipped in a frame whose ground timer moved the flag.
 
 ### Paint (type 20, class 0x630268; traced and ported 2026-12-14, `mc3::paint`)
 

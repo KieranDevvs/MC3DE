@@ -1015,11 +1015,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         `Player #%d`, the carrier the `ctf_flag` type 3 colour 0: ported 2026-12-14, `icons::ctf_icon`, with GU-145's
         shader interim) and the local map's flags and bases (FUN_00282A10 / FUN_00282828), the HUD flag element (manager +0x64,
         FUN_002794A0, untraced).
-      - The respawn point FUN_003E2B60 (the car's matrix copies every 10 m while FUN_0025F918(car) = car +0x18) is
-        not ported: FUN_0025F918 is untraced; a wrecked car recovers where the port's wreck puts it.
-      - Bomb tag (15, 3 shipped races): the carrier's damage mode 1 (FUN_002D2860 / FUN_002D2888, impact × 4.8 /
-        × 10) and the set-up's damage +0x44 (FUN_002C31D8) are not applied; its rules run as capture the flag's
-        without the steal, with message 5.
+      - Bomb tag (15, 3 shipped races): the set-up's damage +0x44 = 1 (FUN_002C31D8, untraced) is not applied; its
+        rules run as capture the flag's without the steal, with message 5. (The respawn point FUN_003E2B60 and bomb
+        tag's carrier damage mode 1 are ported, 2026-12-14: `Ctf::track` / `Ctf::bomb_mode`; FUN_0025F918 counts the
+        wheels on the ground, wheel +0x171.)
       - Flag modes 1 / 2 (FUN_003E18F8's paired flags, two bases), the team branches (+0x12C0: the team scores, the
         team messages 25 / 26, vt+0x8C's team result) and the network paths wait for MenuCustom's flag mode and team
         sessions (GU-56, GU-60).

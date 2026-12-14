@@ -2,7 +2,7 @@
 //! flag, trial and bomb tag"): one machine, without teams, in flag mode 0 (the race set-up's default: one flag, one
 //! base), over the vehicle list (DAT_0070E584: the local players, then the competing AI racers).
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use mc3_assets::race::PowerUp;
 
 /// FUN_003E0C90: the pickup / delivery radius +0x1374 (x / z).
@@ -82,6 +82,9 @@ pub struct Ctf {
     pub over: bool,
     /// Type 15 (+0x139C clear): no steal, the bomb's messages.
     pub bomb: bool,
+    /// +0x12C8 / +0x12CC: per vehicle the older and the newer copy of its matrix (vt+0xEC: both the car's matrix at
+    /// the load).
+    pub saved: Vec<(Mat4, Mat4)>,
 }
 
 /// What one update did.
@@ -91,6 +94,9 @@ pub struct CtfStep {
     pub messages: Vec<(usize, u8)>,
     /// FUN_003E3000 ran.
     pub over: bool,
+    /// The per-vehicle steps ran (FUN_003E2930 and FUN_003E2B60): not when the ground timer moved the flag, which
+    /// ends the update.
+    pub vehicles: bool,
 }
 
 /// vt+0xEC FUN_003E0EF0: the spawn table from the race's pickup records in file order. A `Flag` adds an entry; a
@@ -158,6 +164,7 @@ impl Ctf {
             limit,
             over: false,
             bomb,
+            saved: Vec::new(),
         };
         c.place(0);
         c
@@ -338,6 +345,7 @@ impl Ctf {
         } else {
             self.blocked = None;
         }
+        step.vehicles = true;
         // FUN_003E2930: each vehicle's pickup FUN_003E26F8, then its carry FUN_003E23C8.
         for (i, r) in racers.iter().enumerate() {
             if self.on_ground && self.carrier != Some(i) && self.blocked != Some(i) && within(r.pos, self.flag) {
@@ -364,6 +372,33 @@ impl Ctf {
             self.end(&mut step);
         }
         step
+    }
+
+    /// vt+0xEC's matrix copies (+0x12C8 / +0x12CC = the car's matrix), one per vehicle.
+    pub fn save_poses(&mut self, poses: &[Mat4]) {
+        self.saved = poses.iter().map(|m| (*m, *m)).collect();
+    }
+
+    /// FUN_003E2B60's bomb part for vehicle `i`: in bomb tag (+0x139C clear), when the damage object's static impact
+    /// scale (+0x10) is above 0, the carrier gets the damage mode 1 (FUN_002D2860: impacts × 4.8 / × 10) and the
+    /// others lose it (FUN_002D2888). Returns the mode to set, if any.
+    pub fn bomb_mode(&self, i: usize, static_scale: f32) -> Option<bool> {
+        (self.bomb && 0.0 < static_scale).then_some(self.carrier == Some(i))
+    }
+
+    /// FUN_003E2B60's respawn part for vehicle `i` with its matrix `pose`, `settled` = the car in free driving
+    /// (vt+0x34) with every wheel on the ground (FUN_0025F918 = the wheel count +0x18): once the car is more than 10 m
+    /// (3-D) from the newer copy, the older copy takes the newer one and becomes the car's respawn point
+    /// (FUN_005611D8 with its position, the angles (0, its "zxy" yaw, 0)), and the newer copy takes `pose`.
+    pub fn track(&mut self, i: usize, pose: Mat4, settled: bool) -> Option<(Vec3, f32)> {
+        let (old, new) = self.saved.get_mut(i)?;
+        if !settled || (new.w_axis - pose.w_axis).truncate().length_squared() <= 100.0 {
+            return None;
+        }
+        *old = *new;
+        *new = pose;
+        let z = old.z_axis.truncate();
+        Some((old.w_axis.truncate(), z.x.atan2(z.z)))
     }
 
     /// vt+0xF0 FUN_003E43D0 for racer `p`: carrying, the base; else the flag.
@@ -459,6 +494,24 @@ mod tests {
         let mut c = Ctf::new(t, 1, LIMIT, false);
         c.update(GROUND_TIME + 1.0, &[racer(2000.0)], false, &mut || 0);
         assert_eq!(c.spawn, 1);
+    }
+
+    #[test]
+    fn respawn_copies_trail_by_ten_metres() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 100.0)], false);
+        let mut c = Ctf::new(t, 1, LIMIT, true);
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        c.save_poses(&[at(0.0)]);
+        assert_eq!(c.track(0, at(10.0), true), None);
+        assert_eq!(c.track(0, at(11.0), false), None);
+        // Past 10 m: the respawn point is the older copy (the load's), the copies move on.
+        assert_eq!(c.track(0, at(11.0), true), Some((Vec3::ZERO, 0.0)));
+        assert_eq!(c.track(0, at(22.0), true), Some((Vec3::new(11.0, 0.0, 0.0), 0.0)));
+        // Bomb tag: the carrier's damage mode 1, cleared on the others; nothing with a zero impact scale.
+        c.carrier = Some(0);
+        assert_eq!((c.bomb_mode(0, 1.0), c.bomb_mode(1, 1.0), c.bomb_mode(0, 0.0)), (Some(true), Some(false), None));
+        c.bomb = false;
+        assert_eq!(c.bomb_mode(0, 1.0), None);
     }
 
     #[test]

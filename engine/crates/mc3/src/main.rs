@@ -3902,6 +3902,9 @@ impl Game {
                 let racers = ctf_racers(&list, w, car, &game.opponents, &game.holders);
                 let mut lcg = engine_sound::Lcg::default();
                 c.start(&racers, &mut || lcg.next());
+                // vt+0xEC: every vehicle's two matrix copies (+0x12C8 / +0x12CC).
+                let poses: Vec<glam::Mat4> = list.iter().map(|v| v.map_or(car.pose(w), |k| game.opponents[k].car.pose(w))).collect();
+                c.save_poses(&poses);
                 log::info!("ctf: {} flag spawns, the flag at entry {} ({:.1}, {:.1}, {:.1}), its base ({:.1}, {:.1}, {:.1})", c.entries.len(), c.spawn, c.flag.x, c.flag.y, c.flag.z, c.base.x, c.base.y, c.base.z);
             }
             game.use_chase = true;
@@ -6382,6 +6385,25 @@ impl Game {
                 // A timed race ends once player 0's racer time (+8) is out (FUN_003DE380 below ran last frame).
                 let step = c.update(dt, &racers, progress.timed && progress.racer.time_left <= 0.0, &mut || lcg.next());
                 c.cool(dt);
+                // FUN_003E2B60 per vehicle: bomb tag's damage mode 1 on the carrier, then the respawn point trailing the
+                // car by the 10 m matrix copies.
+                if step.vehicles {
+                    for (i, v) in list.iter().enumerate() {
+                        let vc = match v {
+                            None => &mut *car,
+                            Some(k) => &mut self.opponents[*k].car,
+                        };
+                        if let Some(h) = vc.health.as_mut()
+                            && let Some(on) = c.bomb_mode(i, h.static_scale)
+                        {
+                            h.set_mode(1, on);
+                        }
+                        let settled = vc.free() && vc.sim.as_ref().is_none_or(|s| s.wheels.iter().all(|w| w.on_ground));
+                        if let Some(r) = c.track(i, vc.pose(world), settled) {
+                            vc.respawn = Some(r);
+                        }
+                    }
+                }
                 for &(i, m) in &step.messages {
                     log::info!("ctf {:.2} s: racer {} {} (scores {:?})", clock.time, i + 1, ctf::TEXTS_OTHER[usize::from(m).min(6)], c.scores);
                     ctf_splash(&self.strings, &list, &self.opponents, i, m, self.clock, &mut self.splashes, &mut self.local_splashes);
