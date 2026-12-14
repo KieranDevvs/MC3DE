@@ -205,9 +205,14 @@ pub fn start_direction(graph: &RoadGraph, c0: &Checkpoint, c1: &Checkpoint) -> V
 /// 5.0, type Normal. `RespawnAllowed` (+0x131) is not written there (the array comes from FUN_003B15E0, not
 /// cleared): the port takes 1, the `.rac` default (GU-155). With fewer than two checkpoints the game starts at the
 /// origin with no checkpoints; None here (the menus offer such a race to no one, `raceable`).
-/// Not here: the opponents (min(session +0x40, 4), none in a network game) placed around the start (FUN_003D3878),
-/// and the network game's copy of the working copy into the `N` slots (online only, DAT_00619D5C +0x10 ≥ 0).
-pub fn to_race(race: &UserRace, graph: &RoadGraph) -> Option<Race> {
+/// `opponents`: the session's +0x40, of which FUN_003D3A68 makes at most 4 racers (none in a network game): records
+/// from the constructor FUN_003D1060 / FUN_003D1148 (throttle limit 1, the rubber band unset, `RamsPlayer` −1, a
+/// competitor, no route) with +1 = 1 (enabled at the start), placed at checkpoint 0's point plus
+/// [`grid_offset`] of the start direction, facing atan2(−x, −z) of it; their cars are the session's slots' (the
+/// caller's), else 0x65FBA9 `vp_SRT4_04`. The height ray (from y + 3 down to y − 3, the hit + 1) needs the world: the
+/// caller's. Not here: the network game's copy of the working copy into the `N` slots (online only, DAT_00619D5C
+/// +0x10 ≥ 0).
+pub fn to_race(race: &UserRace, graph: &RoadGraph, opponents: usize) -> Option<Race> {
     let n = race.checkpoints.len();
     if n < 2 || race.checkpoints.iter().any(|c| graph.edges.len() <= c.edge as usize) {
         return None;
@@ -230,7 +235,24 @@ pub fn to_race(race: &UserRace, graph: &RoadGraph) -> Option<Race> {
         })
         .collect();
     let k = checkpoints.len();
+    let opponents = (0..opponents.min(OPPONENTS))
+        .map(|i| mc3_assets::race::Opponent {
+            car: DEFAULT_CAR.to_string(),
+            position: p0 + grid_offset(dir, i),
+            direction: dir,
+            throttle_limit: 1.0,
+            upgrade: 0.0,
+            rubber_band: Default::default(),
+            route: Default::default(),
+            enabled_at_start: true,
+            cop: Default::default(),
+            early_start: 0.0,
+            rams_player: -1,
+            competitor: true,
+        })
+        .collect();
     Some(Race {
+        opponents,
         race_type: kind.to_string(),
         laps: Some(laps),
         start_time: 0.0,
@@ -244,6 +266,107 @@ pub fn to_race(race: &UserRace, graph: &RoadGraph) -> Option<Race> {
         checkpoint_different: vec![false; k],
         ..Race::default()
     })
+}
+
+/// FUN_003D3A68: at most this many opponents (min(session +0x40, 4)).
+pub const OPPONENTS: usize = 4;
+/// 0x65FBA9: an opponent's car when neither the session's nor the set-up's slot names one (FUN_004AF780).
+pub const DEFAULT_CAR: &str = "vp_srt4_04";
+
+/// FUN_003D3878(d, i): opponent i's offset from the start for the start direction d = (x, y, z): 4·(x − z, 2y,
+/// z + x), 4·(x + z, 2y, z − x), 4·(−x + z, 2y, −z − x), 4·(−x − z, 2y, −z + x) for i = 0..3; zero for others.
+pub fn grid_offset(d: Vec3, i: usize) -> Vec3 {
+    let (x, y, z) = (d.x, d.y, d.z);
+    let v = match i {
+        0 => Vec3::new(x - z, y + y, z + x),
+        1 => Vec3::new(x + z, y + y, z - x),
+        2 => Vec3::new(-x + z, y + y, -z - x),
+        3 => Vec3::new(-x - z, y + y, -z + x),
+        _ => return Vec3::ZERO,
+    };
+    v * 4.0
+}
+
+/// A user race's opponent path (FUN_00415CF8, vtable 0x6314E8, racer +0x84 = 7; race.md "Racing a user race"): the
+/// chase (behaviour 5, its lead and done-test flags off / on: FUN_0040B950(0) / FUN_0040B958(0); FUN_0040B940(1)'s
+/// shortcut lookup finds none, as FUN_003D3A68 frees the race's shortcuts) at the target object +0x1D4 standing on
+/// the picked checkpoint (its position, zero velocity, range a = +0x120).
+#[derive(Clone, Debug, Default)]
+pub struct RacerAi {
+    /// +0x1E8: the picked checkpoint (None = −1 / +0x1E4 null).
+    pub target: Option<usize>,
+    /// +0x1C0: the race is ordered (FUN_00415DF0: 0 for types 4..6).
+    pub ordered: bool,
+    /// +0x1C1: no checkpoint was left to pick.
+    pub finished: bool,
+    /// +0x1C4: the race clock of the last nitro request.
+    pub nitro_clock: f32,
+    chase: crate::hookman::PointChase,
+}
+
+impl RacerAi {
+    /// The set-up vt+0x0C FUN_00415DF0 after the reset FUN_00415EB0 (+0x1C4 = 0, +0x1E8 = −1, +0x1C1 = 0).
+    pub fn new(race_type: usize) -> RacerAi {
+        RacerAi { ordered: !(4..=6).contains(&race_type), ..Default::default() }
+    }
+
+    /// FUN_00416150 (vt+0x44, every path frame): with no target, or the chase done (vt+0x30 FUN_005C7ED8: +0x158 and
+    /// +4, set on arrival and cleared by a new plan), FUN_00415F48 picks; else every 20 s of race clock (past +0x1C4
+    /// + 20) FUN_003FB8C0, the nitro request FUN_003FD9D8(path, 2) (outside career; in career only with
+    /// FUN_004D4908), returned as true. `next` is the racer record's +0x30, `passed` its bits +0x48, `pos` the car.
+    /// The personality reactions FUN_003FC940 that follow are the race path's.
+    pub fn frame(&mut self, next: Option<usize>, passed: u64, checkpoints: &[crate::race::Checkpoint], pos: Vec3, clock: f32) -> bool {
+        if self.target.is_none() || self.chase.done {
+            self.pick(next, passed, checkpoints, pos);
+            return false;
+        }
+        if self.nitro_clock + 20.0 < clock {
+            self.nitro_clock = clock;
+            return true;
+        }
+        false
+    }
+
+    /// FUN_00415F48: the record's next checkpoint when set; else the first not passed (ordered) or the nearest not
+    /// passed to the car (squared 3-D, strictly nearer, from FLT_MAX); none sets +0x1C1 and keeps the target.
+    fn pick(&mut self, next: Option<usize>, passed: u64, checkpoints: &[crate::race::Checkpoint], pos: Vec3) {
+        let open = |k: &usize| passed >> (*k).min(63) & 1 == 0;
+        let pick = match next.filter(|&k| k < checkpoints.len()) {
+            Some(k) => Some(k),
+            None if self.ordered => (0..checkpoints.len()).find(open),
+            None => {
+                let mut best = (None, f32::MAX);
+                for k in (0..checkpoints.len()).filter(open) {
+                    let d = (checkpoints[k].position - pos).length_squared();
+                    if d < best.1 {
+                        best = (Some(k), d);
+                    }
+                }
+                best.0
+            }
+        };
+        match pick {
+            Some(k) => {
+                self.finished = false;
+                self.target = Some(k);
+                self.chase.retarget(checkpoints[k].position, checkpoints[k].radius);
+            }
+            None => self.finished = true,
+        }
+    }
+
+    /// The path frame's goal (behaviour 5's vt+0x1C / vt+0x18 on the target object).
+    pub fn drive(&mut self, g: Option<&RoadGraph>, me: &crate::cop::CopCar) -> crate::cop::CopDrive {
+        if self.target.is_none() {
+            return crate::cop::CopDrive::Stop;
+        }
+        self.chase.drive(g, me)
+    }
+
+    /// The chase planner's route, driven for `CopDrive::Route`.
+    pub fn route_mut(&mut self) -> &mut Option<crate::ai_route::AiRoute> {
+        &mut self.chase.planner.route
+    }
 }
 
 /// The race editor's editing state (race.md "The editor's editing mode"): the selected entry (e+0x1A), the cursor's
@@ -1631,7 +1754,7 @@ mod tests {
             Checkpoint { edge: e, pos: 255, width: 10, height: 150 },
         ];
         assert!(raceable(&r, &g));
-        let race = to_race(&r, &g).unwrap();
+        let race = to_race(&r, &g, 0).unwrap();
         assert_eq!(race.race_type, "cp_ordered");
         assert_eq!(race.checkpoints.len(), 1);
         let (p0, d) = race.player.unwrap();
@@ -1642,13 +1765,43 @@ mod tests {
         assert_eq!(race.checkpoints[0][3..6], [10.0, 10.0 + 10.0 / 3.0, 150.0]);
         // Laps: the start is the last checkpoint.
         r.laps = 3;
-        let race = to_race(&r, &g).unwrap();
+        let race = to_race(&r, &g, 0).unwrap();
         assert_eq!(race.checkpoints.len(), 2);
         assert_eq!(race.checkpoints[1][..3], p0.to_array());
         assert_eq!(race.checkpoints[1][3..5], [25.0, 30.0]);
         r.checkpoints.truncate(1);
-        assert!(to_race(&r, &g).is_none());
+        assert!(to_race(&r, &g, 0).is_none());
         assert!(!raceable(&r, &g));
+    }
+
+    #[test]
+    fn opponents_grid_and_pick() {
+        // FUN_003D3878 for d = (0, 0, −1): (4, 0, −4), (−4, 0, −4), (−4, 0, 4), (4, 0, 4).
+        let d = Vec3::new(0.0, 0.0, -1.0);
+        assert_eq!(grid_offset(d, 0), Vec3::new(4.0, 0.0, -4.0));
+        assert_eq!(grid_offset(d, 1), Vec3::new(-4.0, 0.0, -4.0));
+        assert_eq!(grid_offset(d, 2), Vec3::new(-4.0, 0.0, 4.0));
+        assert_eq!(grid_offset(d, 3), Vec3::new(4.0, 0.0, 4.0));
+        assert_eq!(grid_offset(d, 4), Vec3::ZERO);
+        let cps: Vec<crate::race::Checkpoint> = [0.0, 100.0, 50.0].iter().map(|&x| crate::race::Checkpoint { position: Vec3::new(x, 0.0, 0.0), height: 10.0, radius: 8.0 }).collect();
+        // The record's next checkpoint first.
+        let mut a = RacerAi::new(7);
+        assert!(!a.frame(Some(1), 0, &cps, Vec3::ZERO, 0.0));
+        assert_eq!(a.target, Some(1));
+        // Then the nitro request every 20 s of race clock.
+        assert!(!a.frame(Some(2), 0, &cps, Vec3::ZERO, 20.0));
+        assert!(a.frame(Some(2), 0, &cps, Vec3::ZERO, 20.5));
+        assert_eq!((a.target, a.nitro_clock), (Some(1), 20.5));
+        // No next: ordered takes the first not passed, unordered (types 4..6) the nearest not passed.
+        let mut a = RacerAi::new(7);
+        a.frame(None, 0b001, &cps, Vec3::new(90.0, 0.0, 0.0), 0.0);
+        assert_eq!(a.target, Some(1));
+        let mut a = RacerAi::new(5);
+        a.frame(None, 0b010, &cps, Vec3::new(90.0, 0.0, 0.0), 0.0);
+        assert_eq!(a.target, Some(2));
+        let mut a = RacerAi::new(5);
+        a.frame(None, 0b111, &cps, Vec3::ZERO, 0.0);
+        assert!(a.finished && a.target.is_none());
     }
 
     #[test]

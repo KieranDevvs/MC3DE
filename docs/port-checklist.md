@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 334 / 412 items checked (81%)**
+**Progress: 334 / 413 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-159 A user race's opponents (G-07, `userraces::to_race` / `RacerAi`, `Arcade::race_setup`; opened 2026-12-14;
+      race.md "Racing a user race"). Interims: the arcade's mediator set-up for a user race takes the race index −1
+      (no record; what FUN_004BE668 returns for the set-up of a user race is not traced); the personality bytes
+      +0x5C / +0x5D / +0x61 (0xFB / 0xFC / 0xFC with the profile's FUN_004D4930 / FUN_004D4908 / FUN_004D4958) are
+      not kept, as the port's personality reactions read none of them; the height ray hits every body (the
+      collision's vt+0x60 mask is not traced). Live check pending (PCSX2): an arcade user race with opponents; in a
+      headless run (`--user-race scratch/file01_test:0 --opponents 3,0`, sd) the racer ahead-left of the start reaches
+      its checkpoints, while the two right of the start, next to the player's car, stall near the start.
 - [ ] GU-158 Restart / Next Race reload scope (E-05 / G-07, `App::begin_loading`, `Loading::start`; opened 2026-12-14;
       frontend.md "Restart"): Restart (FUN_00358088) and Next Race (FUN_00358418) request 6 LoadRace, app state 2:
       FUN_001A6798 tears down game states 4..8 always and states 0..3 only when they are not loaded or the set-up
@@ -5219,7 +5227,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `--race-editor`, GU-157: the editor's frame, EditorPause and its screens, the confirms and the save; the
       entries from the main menu and the pause) (2026-12-14: the opponents' frame test is traced, race.md "Racing a
       user race": the chase's arrival (vt+0x30 FUN_005C7ED8) picks the next checkpoint, every 20 s the nitro request
-      FUN_003FB8C0; their port through the chase in cop.rs is left) (2026-12-14: the editor's 3-D draw is hosted:
+      FUN_003FB8C0; their port through the chase in cop.rs is left) (2026-12-14: the opponents are ported:
+      min(session +0x40, 4) racers on FUN_003D3878's grid with the session's slot cars, each on the user-race path
+      (`userraces::RacerAi`: the pick FUN_00415F48, the 20 s nitro request, behaviour 5 through
+      `hookman::PointChase`); GU-159) (2026-12-14: the editor's 3-D draw is hosted:
       `draw_list` through FUN_003CA320's flares, discs and light-glow reflections in 33 instance slots made at the
       editor's load, `activecp` for k 2 as app state 6 runs with DAT_00619B00 = 4 (FUN_001A6050, race.md), and the
       labels FUN_003EFB88 over the view)

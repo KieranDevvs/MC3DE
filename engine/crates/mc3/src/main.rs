@@ -2930,12 +2930,15 @@ impl Game {
                 let city = career::CITIES.get(u.city as usize).copied().unwrap_or("sd");
                 let aib = tune_root.parent().unwrap_or(&tune_root).join("city").join(city).join(format!("{city}_city.aib"));
                 let graph = mc3_assets::roadgraph::RoadGraph::load(&aib).with_context(|| aib.display().to_string())?;
-                let r = userraces::to_race(u, &graph).with_context(|| format!("user race {}: {} checkpoints, type {}", u.name, u.checkpoints.len(), u.race_type))?;
+                // The session's +0x40 (MenuCustom's opponents, or `--opponents N,M`'s N).
+                let opponents = args.opponents.map_or(0, |(n, _)| n.max(0) as usize);
+                let r = userraces::to_race(u, &graph, opponents).with_context(|| format!("user race {}: {} checkpoints, type {}", u.name, u.checkpoints.len(), u.race_type))?;
                 log::info!("user race {} ({city}): {} with {} checkpoints, {} laps", u.name, r.race_type, r.checkpoints.len(), u.laps);
                 Some(r)
             }
             _ => None,
         };
+        let is_user = user.is_some();
         let loaded = args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()?.map(|(r, p)| (r, Some(p)));
         let (race, race_path) = match loaded.or(user.map(|r| (r, None))) {
             // The race +0x664 takes DAT_00619D84 when it is non-zero (race.md "Laps").
@@ -2946,7 +2949,8 @@ impl Game {
                 // FUN_003D6E88 keeps an `Opponent` block only when its bit of the session mask is set (+0x3D4,
                 // FUN_004CD2B0; the arcade's opponent count clears the competitors past it).
                 let kept = args.race_setup.as_ref().map_or_else(|| race::opponent_mask(args.opponents), |s| s.mask);
-                if kept != u32::MAX {
+                // A user race makes its racers itself (FUN_003D3A68), without the mask.
+                if kept != u32::MAX && !is_user {
                     let total = r.opponents.len();
                     r.opponents = std::mem::take(&mut r.opponents).into_iter().enumerate().filter(|&(i, _)| kept >> i.min(31) & 1 != 0).map(|(_, o)| o).collect();
                     log::info!("opponents: mask {kept:#x} ({} of {total} blocks kept)", r.opponents.len());
@@ -3941,7 +3945,13 @@ impl Game {
                     };
                     scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
                     let heading = (-o.direction.x).atan2(-o.direction.z);
-                    let start = mc3_assets::reset::ResetPoint { position: o.position, heading, name: String::new() };
+                    // A user race's racer (FUN_003D3A68): the collision ray (DAT_00619EEC vt+0x60) from y + 3 down to
+                    // y − 3; on a hit the point is 1 m above it.
+                    let mut position = o.position;
+                    if is_user && let Some((y, _)) = world.ground_hit(position.x, position.z, position.y + 3.0).filter(|(y, _)| position.y - 3.0 <= *y) {
+                        position.y = y + 1.0;
+                    }
+                    let start = mc3_assets::reset::ResetPoint { position, heading, name: String::new() };
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                     // The opponent's carcfg (customisation.md "Opponent configs"): a default one (0x3D701C), then,
                     // for every race type but 1..3 (find_hook, hookman_cruise, follow), FUN_003D7760 loads
@@ -3952,7 +3962,12 @@ impl Game {
                     let named = args.race_setup.as_ref().and_then(|s| s.slots.get(slot)?.as_ref()).map(|s| s.1.clone()).filter(|n| !n.is_empty());
                     let dir = tune_root.join("vehicle").join("customdata");
                     let hook = hook_cars.get(slot).filter(|_| race.is_none());
-                    let cfg_name = loads.then(|| named.clone().into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).is_file())).flatten();
+                    // A user race's racer takes only its slot's config (FUN_004BE900 / FUN_004BE8D0 → FUN_004AFE60).
+                    let cfg_name = if is_user {
+                        named.clone().filter(|n| dir.join(format!("{n}.carcfg")).is_file())
+                    } else {
+                        loads.then(|| named.clone().into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).is_file())).flatten()
+                    };
                     // FUN_003E8718: a hookman car's `CarConfig` (FUN_004BB5A8, applied by FUN_004AFE60).
                     let cfg_name = cfg_name.or_else(|| hook.and_then(|h| h.0.config.clone()).filter(|n| dir.join(format!("{n}.carcfg")).is_file()));
                     let cfg = cfg_name.as_ref().and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok());
@@ -4021,7 +4036,7 @@ impl Game {
                                 // not follow the route.
                                 let class = classes.get(&vp).copied();
                                 let cop = matches!(class, Some(9 | 10));
-                                let route = if cop || hook.is_some() { None } else { game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g)) };
+                                let route = if cop || hook.is_some() || is_user { None } else { game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g)) };
                                 // A hookman car (record type 1): its driver on the cruise route, the race's laps its own.
                                 let hook_ai = hook.map(|(h, laps, f)| {
                                     let follow = f.as_ref().map(|(r, l, sc, _)| (r.clone(), *l, sc.clone()));
@@ -4029,7 +4044,9 @@ impl Game {
                                     (ai.uid, ai.hookman) = (h.uid, h.hookman);
                                     ai
                                 });
-                                if route.is_none() && !cop && hook.is_none() {
+                                // A user race's racer: the user-race path FUN_00415CF8 (racer +0x84 = 7).
+                                let user_ai = is_user.then(|| userraces::RacerAi::new(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0)));
+                                if route.is_none() && !cop && hook.is_none() && user_ai.is_none() {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
                                 // The light groups with its carcfg's part kits (0 with the default carcfg).
@@ -4054,7 +4071,7 @@ impl Game {
                                         h.rearm(&mut r);
                                     }
                                     h
-                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false, lead: f32::MAX, hook: hook_ai });
+                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false, lead: f32::MAX, hook: hook_ai, user: user_ai });
                                 if let Some(o) = game.opponents.last_mut() {
                                     o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &vp, cfg.as_ref());
                                 }
@@ -4104,7 +4121,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None, user: None });
                 if let Some(o) = game.opponents.last_mut() {
                     o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &sound::vp_name(car_path), cfg.as_ref());
                 }
@@ -7697,6 +7714,29 @@ impl Game {
                     let next = || engine_sound::Lcg::default().next();
                     cop_drive = Some(h.step(self.ai_graph.as_ref(), &me, &near, &mut || next() as f32 * (1.0 / 32768.0)));
                 }
+                // A user race's racer's path frame (vt+0x44 FUN_00416150, then behaviour 5's goal).
+                if let (Some(u), false, false) = (&mut o.user, held || recovering, kill) {
+                    let pose = o.car.pose(world);
+                    let body = &world.physics.bodies[o.car.chassis];
+                    let (half_width, half_length, _) = o.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
+                    let me = cop::CopCar {
+                        pos: at,
+                        rot: glam::Mat3::from_mat4(pose),
+                        vel: body.linvel(),
+                        speed: body.linvel().length(),
+                        steer: o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer),
+                        width: half_width,
+                        length: half_length,
+                    };
+                    let target = u.target;
+                    if u.frame(o.progress.racer.next, o.progress.passed_bits(), &o.progress.checkpoints, at, time) {
+                        o.path_nitro = 2;
+                    }
+                    if target != u.target {
+                        log::debug!("user race racer {} t {time:.1}: checkpoint {:?}", o.id, u.target);
+                    }
+                    cop_drive = Some(u.drive(self.ai_graph.as_ref(), &me));
+                }
                 // The AI's draws: the shared simulation stream DAT_006D5550 ((x >> 16) & 0x7FFF over 32768).
                 let mut sim_rand = engine_sound::Lcg::default();
                 let mut rand = || sim_rand.next01();
@@ -7750,6 +7790,16 @@ impl Game {
                     match cop_drive {
                         None if !o.cop => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram),
                         Some(cop::CopDrive::Goal(g)) => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, Some(g), &mut ram),
+                        Some(cop::CopDrive::Route) if o.user.is_some() => {
+                            // A user race's racer's chase route (behaviour 5's planner).
+                            let planned = o.user.as_mut().and_then(|u| u.route_mut().take());
+                            o.route = planned;
+                            let out = o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram);
+                            if let Some(u) = &mut o.user {
+                                *u.route_mut() = o.route.take();
+                            }
+                            out
+                        }
                         Some(cop::CopDrive::Route) if o.hook.is_some() => {
                             // A hookman car's follow route (behaviour 1) or its point drive's planned route (5).
                             let planned = o.hook.as_mut().and_then(|h| h.route_mut().take());
@@ -12796,7 +12846,8 @@ impl Arcade {
     /// The race set-up block for the arcade race (FUN_0033E850 → FUN_004CD108, `Mediator::arcade_setup`): the
     /// opponents the career mediator picks at the player car's career order (FUN_004C3330 on its `vehicle.lst`
     /// AiCORange, stock upgrade), all of MenuCustom's opponent car when one is chosen. The knowledge base is the
-    /// loaded profile's; its `Seed` (and the selector's) start from the clock, as the career reset seeds it.
+    /// loaded profile's; its `Seed` (and the selector's) start from the clock, as the career reset seeds it. A user race
+    /// (set-up +0x48) has no race record: its index is taken as −1 (GU-159) and the mediator's cops +0x78 is 1.
     fn race_setup(&self, game: &Game, tune: &std::path::Path, weather: u32) -> Option<ArcadeRaceSetup> {
         let o = self.custom?;
         if matches!(self.setup.race_type, 0 | 13) {
@@ -12817,7 +12868,9 @@ impl Arcade {
         let ranges = mc3_assets::overlay::read_to_string(tune.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
         let car_order = ranges.get(&vp.to_ascii_lowercase()).map_or(p.career_order as i32, |&(s, e)| difficulty::arcade_key(s, e, -1));
         let mut e = mediator::Env { t, u, kb: &mut kb, sel_seed: &mut sel_seed, players: self.setup.players, skill: 1.0 };
-        let (_, s) = m.arcade_setup(&mut e, self.setup.city as i32, self.setup.race as i32, o.opponents, o.opponent_car, car_order, false, weather);
+        let user = self.user_race().is_some();
+        let race = if user { -1 } else { self.setup.race as i32 };
+        let (_, s) = m.arcade_setup(&mut e, self.setup.city as i32, race, o.opponents, o.opponent_car, car_order, user, weather);
         let slots: Vec<_> = s.slots.iter().map(|s| s.as_ref().and_then(|s| Some((t.vehicles.get(s.car as usize)?.clone(), s.config.clone(), (s.upgrade.max(0) as f32) / 100.0)))).collect();
         log::info!("arcade opponents: {:?} (mask {:#x}, order {car_order})", slots, s.mask);
         Some(ArcadeRaceSetup { mask: s.mask, slots })
@@ -17897,7 +17950,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             let laps = a.laps();
             log::info!("arcade: {race:?} ({scene}), laps {laps}");
             self.args.race = race;
-            // A user race (set-up +0x48) is set up from its record (FUN_003D3A68); its opponents are not ported (G-07).
+            // A user race (set-up +0x48) is set up from its record (FUN_003D3A68), its racers from the session's +0x40
+            // and slots.
             self.args.user_race = a.user_race().cloned();
             self.args.laps = Some(laps);
             self.args.last_man_out = a.race_type.is_some_and(|t| t.last_man_out);
@@ -17923,9 +17977,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
             self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));
             if let Some(u) = a.user_race() {
-                // The record's traffic and pedestrians where MenuCustom keeps the race's (4).
-                self.args.opponents = None;
-                self.args.race_setup = None;
+                // The record's traffic and pedestrians where MenuCustom keeps the race's (4). Its racers: MenuCustom's
+                // opponents (+0x40; there is no record count).
+                self.args.opponents = a.custom.map(|o| (o.opponents, 0));
                 self.args.traffic = Some(a.custom.map_or(4, |o| o.traffic)).filter(|&t| t != 4).or(Some(u.traffic as i32));
                 self.args.peds = Some(a.custom.map_or(4, |o| o.pedestrians)).filter(|&p| p != 4).or(Some(u.peds as i32));
             }
@@ -19176,6 +19230,8 @@ struct OpponentCar {
     lead: f32,
     /// A career cruise hookman car's driver (record type 1, `hookman`).
     hook: Option<hookman::HookmanAi>,
+    /// A user race's racer's path (FUN_00415CF8, `userraces::RacerAi`).
+    user: Option<userraces::RacerAi>,
     /// A local player's racer +0x5D (won) as its finish left it (as `Game::player_won`).
     won: bool,
 }

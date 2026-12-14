@@ -49,12 +49,12 @@ pub struct Player {
 /// Behaviour 5 aimed at a point (+0x1F0, its position +0x224 and range +0x230; FUN_0040B950(0) / FUN_0040B958(0): no
 /// lead and the done test on).
 #[derive(Clone, Debug, Default)]
-struct PointChase {
+pub struct PointChase {
     point: Vec3,
     radius: f32,
-    /// +0x158 / +4: done.
-    done: bool,
-    planner: ChasePlanner,
+    /// +0x158 / +4: done (set on arrival; a new plan clears both, FUN_0040ED98).
+    pub done: bool,
+    pub planner: ChasePlanner,
     remembered: Option<(Vec3, Vec3)>,
 }
 
@@ -64,18 +64,27 @@ impl PointChase {
         PointChase { point, radius, ..Default::default() }
     }
 
-    /// The path frame with behaviour 5: FUN_0040BA58's waypoints beyond 1 + 79·k m (as the cop's chase), else
+    /// A new target object (its position and range) under the running behaviour: no enter, so the planner and the
+    /// done flags stay.
+    pub fn retarget(&mut self, point: Vec3, radius: f32) {
+        (self.point, self.radius) = (point, radius);
+    }
+
+    /// The path frame with behaviour 5: FUN_0040BA58's waypoints once the x-z distance reaches both the range and
+    /// 1 + 79·k m (as the cop's chase; nothing below either), else
     /// FUN_0040BD20: within the range in x-z done (FUN_0040E9F0 clears the planner's roads), the stop; within 80 m the
     /// point, the unit direction to it, factor 1; beyond, the remembered goal, window or road fallback.
-    fn drive(&mut self, g: Option<&RoadGraph>, me: &CopCar) -> CopDrive {
+    pub fn drive(&mut self, g: Option<&RoadGraph>, me: &CopCar) -> CopDrive {
         let to = self.point - me.pos;
         let d = (to.x * to.x + to.z * to.z).sqrt();
         let k = ((me.speed * 2.2369 - 10.0) / 90.0).clamp(0.0, 1.0);
         if let Some(g) = g
-            && 1.0 + 79.0 * k < d
+            && self.radius <= d
+            && 1.0 + 79.0 * k <= d
         {
             if self.planner.replan(g, me.pos, me.rot.z_axis, self.point) {
                 self.remembered = None;
+                self.done = false;
             }
             if self.planner.route.is_some() {
                 return CopDrive::Route;

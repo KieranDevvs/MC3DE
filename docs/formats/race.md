@@ -879,7 +879,7 @@ pedestrian options as the set-up's [0..4]):
   +0x68C = 5.0; the `RacePreAudio` bytes +0x678..+0x67D = 0, 0, 0, 0, 1, 0 and `RaceDurAudio` +0x67E..+0x684 = 1
   (the `.rac` keys FUN_003D49D0 reads into those bytes at 0x3D4C1C..0x3D4D58); then vt+0xC4 and vt+0xC8, and the
   shortcuts +0x4C are freed (count 0).
-- Opponents +0x18 = min(session +0x40, 4), 0 in a network game (FUN_004B7218). Not ported yet (G-07).
+- Opponents +0x18 = min(session +0x40, 4), 0 in a network game (FUN_004B7218). Ported (`userraces::to_race`, below).
 - With two checkpoints or more (and DAT_00616466 clear) reset point 0 (race +0x784) is entry 0's road point
   (FUN_00501EB8) with heading atan2(−x, −z) (FUN_0041CC00) of a direction d: FUN_00506AD0(routing, r0, r1) gives the
   second road of the expanded route (FUN_00505B48 → FUN_005060A8, 20) from entry 0's road to entry 1's (r1 itself
@@ -899,7 +899,11 @@ pedestrian options as the set-up's [0..4]):
   4·(x + z, 2y, z − x), 4·(−x + z, 2y, −z − x), 4·(−x − z, 2y, −z + x) for i = 0..3; y from a ray (mask by
   DAT_00619EEC vt+0x60) from y + 3 to y − 3, the hit's y + 1 on a hit; heading atan2(−x, −z); flags +1 = 1, +2..+7
   = 0, +0x10 = 0; bytes +0x5C / +0x5D / +0x61 = 0xFB / 0xFC / 0xFC when the profile's FUN_004D4930 / FUN_004D4908 /
-  FUN_004D4958 are set. Their routes are not traced.
+  FUN_004D4958 are set. The records come from FUN_003D1060 → FUN_003D1148 (throttle limit +0x0C 1, the rubber band
+  +0x14..+0x34 −1, the personality bytes +0x58..+0x61 −1, +9 = 1 a competitor, no route) and take no mask (the
+  session's +0x3D4 is the `.rac` parser's). Ported 2026-12-14 (`userraces::to_race` / `grid_offset` /
+  `DEFAULT_CAR`, the ray and the slot's config in the opponent load; MenuCustom's opponents and the mediator's slots
+  from the arcade, `--opponents N,M` from the command line; GU-159).
 - Their path (traced 2026-12-14, opponent-ai.md "Racer creation and path classes"): with session +0x48 every racer
   gets the user-race path FUN_00415CF8 (vtable 0x6314E8, racer +0x84 = 7) on the base FUN_003F99E8: the target
   object at +0x1D4 (FUN_004FE1E0, its vtable 0x631448 at +0x1E0, the checkpoint at +0x1E4, its index +0x1E8 = −1),
@@ -921,7 +925,10 @@ pedestrian options as the set-up's [0..4]):
   +0x158 and +4 both set, which the chase's goal FUN_0040BD20 sets together (0x40BFD8 / 0x40BFE0, after the planner's
   FUN_0040E9F0) once the xz distance is within the target's vt+0x18 range, so an arrival picks the next checkpoint.
   FUN_003FB8C0 is FUN_003FD9D8(path, 2), the nitro request (path +0x132 = 2, opponent-ai.md; race.md
-  "Racer events"): a user race's opponents ask for nitro every 20 s of race clock while chasing.
+  "Racer events"): a user race's opponents ask for nitro every 20 s of race clock while chasing. FUN_0040BA58 (the
+  chase's waypoint mode) does nothing while the x-z distance is below the target's range or below 1 + 79·k m.
+  Ported (`userraces::RacerAi` on `hookman::PointChase`, driven like the hookman's point chase; a new plan clears
+  the done flags).
 
 FUN_0031AB48 (the arcade's race type −1 and the editor) accepts the working copy with 2..=32 checkpoints when one lies
 more than 40 m (straight) from the first (`userraces::raceable`).
