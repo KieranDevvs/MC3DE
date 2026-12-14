@@ -2,8 +2,9 @@
 //! test FUN_004FE270, the box corners FUN_004FE670, the segment test FUN_004076D8 and the goal choice FUN_00404FE8
 //! with its scoring FUN_00405888.
 //!
-//! The truck split FUN_00407258 (cab and trailer boxes for a towing traffic car, +0xF8) does not apply: ambient
-//! traffic never tows.
+//! The truck split FUN_00407258 (cab and trailer boxes for a towing traffic car, +0xF8) is not ported: the packed
+//! pools hold no 18-wheeler, but scripted 18-wheelers (pool category 6, run-time pools FUN_0021A510) get a trailer
+//! from FUN_00224230 (V-07).
 
 use glam::Vec3;
 

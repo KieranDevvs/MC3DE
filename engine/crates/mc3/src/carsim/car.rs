@@ -75,6 +75,12 @@ pub struct CarSim {
     /// The bound's CG offset in model space: (ModelOffset x, y, axle-midpoint z); the rigid body's position.
     pub cg_offset: Vec3,
     pub airtime: f32,
+    /// car +0x170..+0x178: the take-off point, the phInst's position (owner +0x18 → +0x34..+0x3C) stored on every
+    /// frame on the ground that is not a landing (FUN_002DF0C8, 0x2DF500..0x2DF520); zeroed by the car reset.
+    pub takeoff: Vec3,
+    /// A landing after more than 0.5 s in the air (FUN_002DF0C8's player-only statistics, taken by the caller):
+    /// (airtime, the x-z distance from the take-off point, 0 when that point is (0, 0, 0)).
+    pub landing: Option<(f32, f32)>,
     /// car +0x158: time at ≤ 10 m/s (+0xB0) with all four inputs (+0x6C..+0x78) zero (FUN_002DF0C8).
     pub idle_time: f32,
     /// aero (car +8) +0x04: the aero scale (1.0 at reset, FUN_0026B418).
@@ -243,7 +249,7 @@ impl CarSim {
             [tune.aero.ang_c_damp[1], tune.aero.ang_vel2_damp[1]],
         ];
         let tracks = crate::tyre_tracks::CarTracks::new(&wheels);
-        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, idle_time: 0.0, aero_scale: 1.0, cg_offset }
+        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, takeoff: Vec3::ZERO, landing: None, idle_time: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -295,8 +301,9 @@ impl CarSim {
     /// `up_y` is owner +0x18 +0x20: the phInst matrix (+0x10, rows of 12 bytes; FUN_004DB030 copies it) row 1 y,
     /// i.e. the body's up vector y. Returns the bound material's (friction, elasticity) for this frame (written to
     /// owner +0x4C → +0x10 by FUN_003A3240 / FUN_003A3248). Not ported: the CoM y/z ramp (a no-op unless something
-    /// moves them), stats, the burnout engine floor.
-    pub fn wrapper_kinematics(&mut self, arcade_blocks: bool, up_y: f32) -> (f32, f32) {
+    /// moves them), the burnout engine floor. `pos`: the phInst's position (owner +0x18 → +0x34), for the take-off
+    /// point and the jump statistics' distance.
+    pub fn wrapper_kinematics(&mut self, arcade_blocks: bool, up_y: f32, pos: Vec3) -> (f32, f32) {
         // Bound material: blended from the tune's toward (1, 0.25) as the car tips over; elasticity is WD4 while
         // airborne for over 0.25 s (vtable +0x38 = the airtime before this frame's update) or the aero scale is > 1.
         let (friction, elasticity) =
@@ -306,12 +313,19 @@ impl CarSim {
         if n == 0 {
             self.airtime += DT;
         } else if 0.0 < self.airtime {
+            // The landing: past 0.5 s the statistics (for the player, owner +0x5E clear; the caller's test).
+            if 0.5 < self.airtime {
+                let t = self.takeoff;
+                let d = if t == Vec3::ZERO { 0.0 } else { ((t.x - pos.x) * (t.x - pos.x) + (t.z - pos.z) * (t.z - pos.z)).sqrt() };
+                self.landing = Some((self.airtime, d));
+            }
             if 0.25 < self.airtime {
                 self.aero_scale = self.tune.wcc;
             }
             self.airtime = -1.0;
         } else {
             self.airtime = 0.0;
+            self.takeoff = pos;
         }
         // car +0x158: the time parked (≤ 10 m/s, steer / throttle / brake / handbrake all 0).
         let i = &self.inputs;
@@ -711,10 +725,12 @@ impl CarSim {
         self.tune.aero.ang_vel2_damp[1] = a[1] * k(grip[2]);
     }
 
-    /// The parts of the car reset FUN_002DC140 the port models: the airtime (+0x154) 0, the centre of mass back to the
+    /// The parts of the car reset FUN_002DC140 the port models: the airtime (+0x154) and take-off point (+0x170) 0, the centre of mass back to the
     /// tune's (FUN_002DDB98(car, tune +0x18), dropping the arcade lean shift) and the aero scale (car +8 → +4) 1.
     pub fn car_reset(&mut self) {
         self.airtime = 0.0;
+        // +0x170..+0x178, the take-off point.
+        self.takeoff = Vec3::ZERO;
         // +0x158, the time parked.
         self.idle_time = 0.0;
         self.cog -= Vec3::X * self.com_lean_shift;

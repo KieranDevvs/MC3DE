@@ -397,15 +397,21 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   increase by the struck object's type (4 / 5 PropStrikeIncrease, 6 / 7 AmbientStrikeIncrease, 8
   OpponentStrikeIncrease, 10 PedStrikeIncrease); the shown value follows.
 - **Contact callback** FUN_002C4720 (the car's vt+0x48, slot 0x627678; the pair listener's vt+0x20 FUN_004F2318
-  calls it for both objects of every contact list before the solve, so once per physics step while touching; it
-  returns at once for an AI-owned car, owner +0x5E). The other object's type is its vt+0x0C (the city props: 4,
+  calls it for both objects of every contact list before the solve, so once per physics step while touching). First,
+  for every racer (0x2C47C4, before the AI return): when the other object is traffic (6 / 7) or a racer (8) with
+  this car as the pair's object 1, the pair's normals flatten by f = 1 − |upA.y · upB.y| (the y of each side's matrix
+  y row, list +0x2040 / +0x2044 → +0x20): y' = y · f, x and z × √((1 − y'²) / (1 − y²)) when 1 − y² > 0, nothing
+  when f ≥ 1 (`props::flatten_normal`). It then returns for an AI-owned car (owner +0x5E). The other object's type is its vt+0x0C (the city props: 4,
   FUN_005C2B98 in vtables 0x62CAE8 / 0x62C9D8). Zone (kind 0) while not active: touching traffic (6 / 7) subtracts
   AmbientStrikeIncrease (player +0x244), a type-4 prop PropStrikeIncrease (+0x240) from the value, clamped to 0..1,
-  and the shown value follows. Agro (kind 1) active against traffic or a body with flags +0x10 & 0xC: the strike
-  forces FUN_002C4BE8 (`Force`, `StrikeTorque`, `StrikeTorqueVariant`, `RandomSide`, `ScaleAgroBasedOnSpeed`), and
-  with `ImpactAffectsPlayer` (+0x232) clear FUN_004A3AC8(pair, 1). Then any Agro contact with an object strikes
-  (FUN_00511F78 with its type). Ported: `Gauge::contact`, per physics step for the player's car against props (4)
-  and opponents (8); ambient traffic and peds have no bodies in the port.
+  and the shown value follows. Agro (kind 1) active against traffic or a racer (the other archetype's TypeFlags
+  +0x10 & 0xC, argument 5): when both sides have level records (an active object; a traffic car without an archetype
+  flag uses the car's trailer +0xF8, a type 7 its instance +0x40) the strike forces FUN_002C4BE8 (`Force`,
+  `StrikeTorque`, `StrikeTorqueVariant`, `RandomSide`, `ScaleAgroBasedOnSpeed`), and with `ImpactAffectsPlayer`
+  (+0x232) clear FUN_004A3AC8(pair, 1) whatever the records. Props (type 4) are neither pushed nor ghosted. Then any
+  Agro contact with an object strikes (FUN_00511F78 with its type). Ported: `Gauge::contact`, per physics step for
+  the player's car against props (4), traffic bodies (6) and opponents (8); peds are never physics objects (no
+  object's vt+0x0C returns 10).
 - **Strike push** FUN_002C4BE8(car, player body, struck body, contact, active, trailer) (traced 2026-12-07): skipped
   when the struck object is in the player's ring +0x14C (FUN_0050F948: 16 (object, time) slots, cursor +0x80; an
   entry older than `DelayBetweenAgroStrikes` (tune +0x5C) or from the future is cleared, a live one for the same
@@ -425,8 +431,8 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   vibration object's vt+0x24(3)), and the statistic `gAGH` (the recorder DAT_00619DF8; ported, `stats`). With
   `ImpactAffectsPlayer` clear the callback then gives every contact of the pair a fixed zero impulse
   (FUN_004A3AC8(pair, 1): +0x50 = 1, +0x54.. = DAT_006BBC20 = 0), so the player drives through the struck body.
-  Ported (`Gauge::strike_push`, main.rs; the suppression in `props::ContactHooks`): for dynamic bodies (props once
-  activated, opponents), applied after the step's solve rather than before it.
+  Ported (`Gauge::strike_push`, main.rs; the suppression in `props::ContactHooks`): for opponents and physical
+  traffic cars, applied after the step's solve rather than before it (GU-139); the trailer's push is open (V-07).
 - **Reset** (FUN_00510200; the player setup and the racer finish FUN_003F4D10): charges 0, state 0, the shown value,
   value, rate, hold-off, Agro timer, blend and FOV offset 0, distance scale 1, the warper re-initialised (FUN_0051C150),
   the +0xD8 table and +0xE0 cleared, the charge-up object stopped. Ported (`Gauge::reset`, called on the player's

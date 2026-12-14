@@ -693,9 +693,17 @@ FUN_002DCEA0(car) = car +4 (the owner).
   (FUN_003A3240 friction, FUN_003A3248 elasticity). `carsim::car::bound_material`.
 - CoM y/z (car +0x60/+0x64) ramp toward the tune's at 2·target per second (FUN_002DDB98).
 - **Airtime car +0x154:** while no wheel is in contact (FUN_0025F918) and no hitch is attached it grows by dt. On
-  touching down with airtime > 0 (stats keys "air..." recorded above 0.5 s): when it exceeded 0.25 the aero scale
-  (car +8 → +4) = tune +0xCC (WCC); airtime = −1 for that frame, and the transmission's time-since-shift (+0x1C) is
-  cleared. Otherwise airtime = 0 and the position is stored.
+  touching down with airtime > 0: for the player (owner +0x5E clear) above 0.5 s the statistics `gsAT` (mode 2, the
+  airtime), `gsJT` (mode 0, the airtime), `gmJD` (mode 2, the x-z distance from the take-off point +0x170..+0x178
+  to the phInst position owner +0x18 → +0x34..+0x3C; 0 when the take-off point is (0, 0, 0)) and the same as
+  `nsAT` / `nsJT` / `nmJD` (strings 0x6496B4..0x6496CD); when it exceeded 0.25 the aero scale (car +8 → +4) = tune
+  +0xCC (WCC); airtime = −1 for that frame, and the transmission's time-since-shift (+0x1C) is cleared. Otherwise
+  airtime = 0 and the phInst position is stored as the take-off point (0x2DF500..0x2DF520). The car reset
+  FUN_002DC140 zeroes +0x154, +0x158, +0x170..+0x17C. `CarSim::takeoff` / `landing`, main.rs records the stats.
+- **Wheel-probe tables car +0xC0** (15 at 0x25D5C4): the level-table mask the ground probe FUN_0025FEB8 passes to
+  the batch probe FUN_004E8040 (level vt+0x64, argument 11; also 0x2603E4 / 0x260A40): bit 0 static (city bounds,
+  static props), 1 active, 2 inactive, 3 state 3. FUN_0025FA30(car, bit, on) sets / clears it: (car, 1, 0) on a
+  death surface (0x1BB760), (car, 1, 1) in the car reset FUN_002DC140 (0x2DC210). `Car::probe_static`.
 - car +0x158: time spent at ≤ 10 m/s with no input.
 - **Aero scale:** unless in fluid (car +0xC, FUN_00263588), with the arcade controller idle (V +0x10 = V +0x12 = 0)
   and (airtime > 0.25 or up y < 0, i.e. upside down) it is set to tune +0xD0 (WD0); otherwise it returns to 1 at 2 per second. The aero

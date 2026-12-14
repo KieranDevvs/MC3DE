@@ -5,10 +5,10 @@
 //!
 //! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`), the
 //! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`), Agro's strike push on active
-//! bodies (FUN_002C4BE8, `Gauge::strike_push`), Agro's strike mode (FUN_002D2860 / FUN_005145B8, `agro_mode`).
-//! Roar's push on the other vehicles (FUN_0021C8E8, `Gauge::roar_push`). Not ported: the traffic paths (no traffic
-//! bodies, V-07), Roar's shockwave effect FUN_001C2430 (an explosion-pool object, F-17). The charge sound (component
-//! +0x5C) is `charge_sound`.
+//! racers and physical traffic (FUN_002C4BE8, `Gauge::strike_push`), Agro's strike mode (FUN_002D2860 /
+//! FUN_005145B8, `agro_mode`). Roar's push on the other racers (FUN_0021C8E8, `Gauge::roar_push`). Not ported: Roar's
+//! traffic branch (FUN_0021C7A0, V-07), the push on a struck car's trailer (V-07), Roar's shockwave effect
+//! FUN_001C2430 (an explosion-pool object, F-17). The charge sound (component +0x5C) is `charge_sound`.
 
 use glam::{Mat3, Vec3};
 use mc3_assets::tune::Tune;
@@ -273,7 +273,7 @@ impl TimeWarper {
 
 /// What a strike hit (FUN_00510F80's type argument: 4 / 5 props, 6 / 7 ambient cars, 8 opponents, 10 peds). The city
 /// props are type 4 (vtables 0x62CAE8 / 0x62C9D8, vt+0x0C FUN_005C2B98).
-#[allow(dead_code)] // ambient traffic and peds have no physics bodies yet
+#[allow(dead_code)] // peds are never physics objects (no level object answers type 10)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strike {
     Prop,
@@ -514,13 +514,16 @@ impl Gauge {
         self.kind == Kind::Agro && self.state == 3
     }
 
-    /// FUN_002C4BE8 for an active body (argument 5 = 1; traffic, argument 5 = 0, has no bodies in the port): unless
-    /// `key` was struck lately (FUN_0050F948), the struck body takes the player's velocity plus `Force` (x, y; the z
-    /// term is 0 for active bodies) along the player's axes / 30, and an angular velocity change of `StrikeTorque` ±
-    /// `StrikeTorqueVariant` (three draws on the simulation seed; the y term takes the sign of the struck body's
-    /// ω.y when that is negative), all × min(speed / ThresholdSpeed, 1) with `ScaleAgroBasedOnSpeed`, as is the shake
-    /// scale. `RandomSide` only flips the traffic push.
-    pub fn strike_push(&mut self, key: u64, now: f64, speed: f32, player_rot: Mat3, player_vel: Vec3, struck_wy: f32, rng: &mut crate::engine_sound::Lcg) -> Option<StrikePush> {
+    /// FUN_002C4BE8: unless `key` was struck lately (FUN_0050F948), the struck body takes the player's velocity plus
+    /// `Force` along the player's axes / 30 (FUN_0057C108, then the impulse mass / 30 · force through FUN_0057AC80).
+    /// For a racer (`racer`, argument 5 = archetype TypeFlags & 0xC) the z term is 0 and the body also turns by
+    /// `StrikeTorque` ± `StrikeTorqueVariant` (three draws on the simulation seed; the y term takes the sign of the
+    /// struck body's ω.y when that is negative). For traffic (argument 5 = 0) there is no turn and no draw, the z term
+    /// is `Force.z` − max(speed − ThresholdSpeed, 1) · `SpeedAndForceScale` (speed: car +4 → +0xB0) and, after the
+    /// speed scaling, `RandomSide` takes one draw and an odd one negates the x term. With `ScaleAgroBasedOnSpeed`
+    /// force, turn and shake scale are × min(speed / ThresholdSpeed, 1).
+    #[allow(clippy::too_many_arguments)]
+    pub fn strike_push(&mut self, key: u64, now: f64, speed: f32, player_rot: Mat3, player_vel: Vec3, struck_wy: f32, racer: bool, rng: &mut crate::engine_sound::Lcg) -> Option<StrikePush> {
         if self.struck.recent(key, now, self.tune.delay_between_strikes) {
             return None;
         }
@@ -528,16 +531,24 @@ impl Gauge {
         let k = if speed <= 0.0 { 0.0 } else if t.threshold_speed <= speed { 1.0 } else { speed / t.threshold_speed };
         let draw = |rng: &mut crate::engine_sound::Lcg, v: f32| rng.next01() * (v + v) - v;
         let (v, st) = (t.strike_torque_variant, t.strike_torque);
-        let mut spin = Vec3::new(0.0, if struck_wy < 0.0 { -st.y } else { st.y }, 0.0);
-        spin.x = st.x + draw(rng, v.x);
-        spin.y += draw(rng, v.y);
-        spin.z = st.z + draw(rng, v.z);
+        let mut spin = Vec3::ZERO;
         let mut force = Vec3::new(t.force.x, t.force.y, 0.0);
+        if racer {
+            spin.y = if struck_wy < 0.0 { -st.y } else { st.y };
+            spin.x = st.x + draw(rng, v.x);
+            spin.y += draw(rng, v.y);
+            spin.z = st.z + draw(rng, v.z);
+        } else {
+            force.z = t.force.z - (speed - t.threshold_speed).max(1.0) * t.speed_and_force_scale;
+        }
         let mut shake = (t.shake_time, t.shake_scale);
         if t.scale_by_speed {
             force *= k;
             spin *= k;
             shake.1 *= k;
+        }
+        if !racer && t.random_side && rng.next() % 2 != 0 {
+            force.x = -force.x;
         }
         let push = player_rot * force / 30.0;
         Some(StrikePush {
@@ -855,16 +866,29 @@ mod tests {
         let Some(a) = tune("agro.specialability") else { return };
         let mut g = Gauge::new(Kind::Agro, a.clone(), true);
         let mut rng = crate::engine_sound::Lcg::new(1);
-        let p = g.strike_push(7, 10.0, 30.0, Mat3::IDENTITY, Vec3::new(0.0, 0.0, 20.0), -1.0, &mut rng).unwrap();
+        let p = g.strike_push(7, 10.0, 30.0, Mat3::IDENTITY, Vec3::new(0.0, 0.0, 20.0), -1.0, true, &mut rng).unwrap();
         // Force (245.75, 100, −500): x and y along the player's axes / 30; no z term for an active body.
         assert!((p.velocity - Vec3::new(a.force.x / 30.0, a.force.y / 30.0, 20.0)).length() < 1e-4);
         // StrikeTorque y (70) follows the struck body's negative yaw rate; no variant.
         assert_eq!(p.spin, Vec3::new(0.0, -a.strike_torque.y, 0.0));
         assert_eq!(p.shake, (a.shake_time, a.shake_scale));
         // The same object again within DelayBetweenAgroStrikes (3 s) is skipped; another one is not; later it is again.
-        assert!(g.strike_push(7, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_none());
-        assert!(g.strike_push(8, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
-        assert!(g.strike_push(7, 13.5, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
+        assert!(g.strike_push(7, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, true, &mut rng).is_none());
+        assert!(g.strike_push(8, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, true, &mut rng).is_some());
+        assert!(g.strike_push(7, 13.5, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, true, &mut rng).is_some());
+    }
+
+    #[test]
+    fn agro_push_on_traffic() {
+        let Some(a) = tune("agro.specialability") else { return };
+        let mut g = Gauge::new(Kind::Agro, a.clone(), true);
+        // Seed 1: the first draw (1 · 0x343FD + 0x269EC3 = 0x29E2C0 → 41) is odd, so RandomSide negates x.
+        let mut rng = crate::engine_sound::Lcg::new(1);
+        let p = g.strike_push(9, 0.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, -1.0, false, &mut rng).unwrap();
+        // Force.z (−500) less max(speed − ThresholdSpeed, 1) · SpeedAndForceScale (0); no turn.
+        assert_eq!(a.speed_and_force_scale, 0.0);
+        assert!((p.velocity - Vec3::new(-a.force.x, a.force.y, a.force.z) / 30.0).length() < 1e-4, "{:?}", p.velocity);
+        assert_eq!(p.spin, Vec3::ZERO);
     }
 
     #[test]

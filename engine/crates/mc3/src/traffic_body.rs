@@ -466,6 +466,16 @@ impl TrafficBodies {
         self.bodies.get(&slot).map(|b| b.handle)
     }
 
+    /// Every car's body (the contact hooks' type-6 side).
+    pub fn handles(&self) -> Vec<RigidBodyHandle> {
+        self.bodies.values().map(|b| b.handle).collect()
+    }
+
+    /// The slot of a body, and whether it is physical (an active level object, FUN_002C4720's both-records test).
+    pub fn slot_of(&self, h: RigidBodyHandle) -> Option<(usize, bool)> {
+        self.bodies.iter().find(|(_, b)| b.handle == h).map(|(&s, b)| (s, b.physical.is_some()))
+    }
+
     /// A physical car's wheel compressions (wheel +0x08), by body slot; None for a static or missing body.
     pub fn compressions(&self, slot: usize) -> Option<Vec<f32>> {
         self.bodies.get(&slot)?.physical.as_ref().map(|(w, _)| w.iter().map(|w| w.compression).collect())

@@ -368,6 +368,11 @@ pub struct Car {
     /// vt+0x18 with the level = the contacts' mean point; cleared by vt+0x10 in the wreck recovery (FUN_002C35F8,
     /// 0x2C3B94). The tyre sound then forces the water surface (id 6, audWheel FUN_00570638).
     pub in_fluid: bool,
+    /// Car +0xC0 bit 0 (FUN_0025FA30(car, 1, on); +0xC0 starts at 15, 0x25D5C4): the level-table mask of the wheel
+    /// probes (FUN_0025FEB8 → level vt+0x64 FUN_004E8040, argument 11), bit 0 the static table (the city's bounds and
+    /// the static props). Cleared on entering fluid (0x1BB760), set again by the car reset FUN_002DC140 (0x2DC210;
+    /// from FUN_002DC090 and the wreck recovery 0x2C3BA8), so a sinking car's wheels no longer find the ground.
+    pub probe_static: bool,
     /// The last wreck recovery found the car in fluid (FUN_00263588): it was not righted, and the caller runs
     /// FUN_003460A0 or FUN_0025D978.
     pub fluid_recovery: bool,
@@ -736,6 +741,7 @@ impl Car {
                 wreck: None,
                 wipeout: None,
                 in_fluid: false,
+                probe_static: true,
                 fluid_recovery: false,
                 burn_state: 0,
                 input_override: 0,
@@ -828,6 +834,7 @@ impl Car {
             wreck: None,
             wipeout: None,
             in_fluid: false,
+            probe_static: true,
             fluid_recovery: false,
             burn_state: 0,
             input_override: 0,
@@ -1166,7 +1173,7 @@ impl Car {
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);
         let up_y = (body.rotation() * Vec3::Y).y;
-        let (friction, elasticity) = sim.wrapper_kinematics(arcade_blocks, up_y);
+        let (friction, elasticity) = sim.wrapper_kinematics(arcade_blocks, up_y, body.translation());
         let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
         for h in colliders {
             if let Some(c) = world.physics.colliders.get_mut(h) {
@@ -1177,7 +1184,11 @@ impl Car {
         let body = &world.physics.bodies[chassis];
         sim.step_inputs(body);
         let probes = sim.probes(body);
-        let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
+        let skip_static = |_: ColliderHandle, c: &Collider| !c.collision_groups().memberships.intersects(GROUP_CITY | GROUP_STATIC_PROP);
+        let mut filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
+        if !self.probe_static {
+            filter = filter.predicate(&skip_static);
+        }
         let raw: Vec<Option<(ColliderHandle, f32, Vec3)>> = probes
             .iter()
             .map(|&(o, d, len)| world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter).map(|(h, hit)| (h, hit.time_of_impact, hit.normal)))
@@ -1309,7 +1320,8 @@ impl Car {
     }
 
     pub fn reset(&mut self, world: &mut World) {
-        // The car reset FUN_002DC090 refills the nitro (FUN_002DA428).
+        // The car reset FUN_002DC090 refills the nitro (FUN_002DA428); its FUN_002DC140 (0x2DC0F4) sets car +0xC0 bit 0.
+        self.probe_static = true;
         if let Some(n) = &mut self.nitro {
             n.reset();
         }
@@ -1974,8 +1986,8 @@ impl Car {
     /// result of no flags, the damage raised by 1e7 × the static scale +0x10 but held below MaxDamage) and the
     /// response FUN_002D41E8 with the impulse (0, 1e8, 0), arguments 6 = 1 and 7 = 1 (a blast: no lift is taken off;
     /// no explosion, as the car is now in fluid), which wrecks it. Returns whether the car entered fluid this step
-    /// (the caller shows the player's splash and sound). FUN_0025FA30(car, 1, 0), a wheel-probe filter, has no port
-    /// counterpart (V-07). `damage`: the car's damage is modelled (the player and the local players; the AI cars'
+    /// (the caller shows the player's splash and sound). FUN_0025FA30(car, 1, 0) takes the static table out of the
+    /// wheel probes (`probe_static`). `damage`: the car's damage is modelled (the player and the local players; the AI cars'
     /// contact callback is not ported), else only the flag is set.
     pub fn fluid_contacts(&mut self, world: &World, damage: bool) -> bool {
         if self.in_fluid {
@@ -2008,6 +2020,7 @@ impl Car {
             return false;
         }
         self.in_fluid = true;
+        self.probe_static = false;
         self.rumble |= 1 << crate::rumble::FLUID;
         let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
         let v = body.linvel();
@@ -2231,8 +2244,10 @@ impl Car {
             log::info!("damage: wreck over, car repaired");
             self.place_on_ground(world, at, heading);
         }
-        // The recovery's buoyancy reset (car +0x0C vt+0x10, 0x2C3B94).
+        // The recovery's buoyancy reset (car +0x0C vt+0x10, 0x2C3B94); FUN_002DC140 (0x2C3BA8) puts the static table
+        // back in the wheel probes.
         self.in_fluid = false;
+        self.probe_static = true;
         self.start_line = None;
         self.finish_steer = None;
         // FUN_002DC140: the burnout state +0x14E (and +0x14F) and amount +0x150 back to 0.
@@ -2649,9 +2664,11 @@ mod wreck_tests {
         let tilt = Quat::from_rotation_z(1.5);
         world.physics.bodies[car.chassis].set_rotation(tilt, true);
         car.in_fluid = true;
+        car.probe_static = false;
         car.wreck = Some(Wreck { steer: 1.0, dir: Vec3::X, delay: 1.0 });
         assert!(car.update_wreck(&mut world, 1.0));
-        assert!(car.fluid_recovery && !car.in_fluid);
+        // FUN_002DC140 (0x2C3BA8) puts the static table back in the wheel probes.
+        assert!(car.fluid_recovery && !car.in_fluid && car.probe_static);
         assert!(world.physics.bodies[car.chassis].rotation().angle_between(tilt) < 1e-4);
     }
 }

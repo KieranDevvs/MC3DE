@@ -6929,6 +6929,8 @@ impl Game {
             let before = props::saved(world);
             let mut hooks = props::ContactHooks {
                 ghost: self.ability.as_ref().filter(|g| g.agro_active() && !g.tune.impact_affects_player).map(|_| car.chassis),
+                racers: std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect(),
+                traffic: self.traffic_bodies.as_ref().map(|b| b.handles()).unwrap_or_default(),
                 ..Default::default()
             };
             world.physics.step_with_events(&hooks, &());
@@ -7139,8 +7141,8 @@ impl Game {
                 }
             }
             // The car's contact callback FUN_002C4720 (local player only: owner +0x5E clear) per touching object: props
-            // are type 4, opponents 8 (ambient traffic and peds have no bodies here). Zone loses value on props, Agro
-            // strikes (ability.rs `Gauge::contact`).
+            // are type 4, traffic 6, opponents 8 (peds are never physics objects: no level object answers type 10).
+            // Zone loses value on props and traffic, Agro strikes (ability.rs `Gauge::contact`).
             if let Some(g) = &mut self.ability {
                 let speed = car.speed(world);
                 let (player_rot, player_vel, player_mass) = {
@@ -7150,11 +7152,25 @@ impl Game {
                 let mut touching = car.touching(world);
                 touching.extend(ghosted.iter().filter(|h| !touching.contains(h)).copied().collect::<Vec<_>>());
                 for h in touching {
-                    // Agro active against an active (dynamic) body: the strike push FUN_002C4BE8, the hit sound with
-                    // its impulse, the camera shake and, with AgroFeedback, rumble effect 3.
+                    let traffic = self.traffic_bodies.as_ref().and_then(|b| b.slot_of(h));
+                    let what = if self.props.as_ref().is_some_and(|p| p.contains(h)) || self.race_props.as_ref().is_some_and(|p| p.contains(h)) {
+                        ability::Strike::Prop
+                    } else if self.opponents.iter().any(|o| o.car.chassis == h) {
+                        ability::Strike::Opponent
+                    } else if traffic.is_some() {
+                        ability::Strike::Ambient
+                    } else {
+                        continue;
+                    };
+                    // Agro active against a racer (archetype TypeFlags & 0xC, argument 5 = 1) or a traffic car
+                    // (argument 5 = 0), both sides active level objects (a physical traffic car): the strike push
+                    // FUN_002C4BE8, the hit sound with its impulse, the camera shake and, with AgroFeedback, rumble
+                    // effect 3. Props are neither pushed nor ghosted.
+                    let racer = what == ability::Strike::Opponent;
                     if g.agro_active()
+                        && (racer || traffic.is_some_and(|(_, physical)| physical))
                         && let Some(b) = world.physics.bodies.get(h).filter(|b| b.is_dynamic())
-                        && let Some(p) = g.strike_push(h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32, self.clock as f64, speed, player_rot, player_vel, b.angvel().y, &mut engine_sound::Lcg::default())
+                        && let Some(p) = g.strike_push(h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32, self.clock as f64, speed, player_rot, player_vel, b.angvel().y, racer, &mut engine_sound::Lcg::default())
                     {
                         let b = &mut world.physics.bodies[h];
                         b.set_linvel(p.velocity, true);
@@ -7173,14 +7189,20 @@ impl Game {
                         self.stats.count("gAGH");
                         log::info!("agro: pushed a body ({:.1} m/s)", p.velocity.length());
                     }
-                    let what = if self.props.as_ref().is_some_and(|p| p.contains(h)) || self.race_props.as_ref().is_some_and(|p| p.contains(h)) {
-                        ability::Strike::Prop
-                    } else if self.opponents.iter().any(|o| o.car.chassis == h) {
-                        ability::Strike::Opponent
-                    } else {
-                        continue;
-                    };
                     g.contact(what, speed);
+                }
+            }
+            // FUN_002DF0C8's landing statistics for the player (owner +0x5E clear) after more than 0.5 s in the air: the
+            // airtime as gsAT (largest) / gsJT (added), the take-off distance as gmJD (largest), and the same as nsAT /
+            // nsJT / nmJD (kept networked or in mode 3 only). The AI cars' landings are dropped.
+            if let Some((t, d)) = car.sim.as_mut().and_then(|s| s.landing.take()) {
+                for (k, mode, v) in [("gsAT", stats::Mode::Max, t), ("gsJT", stats::Mode::Add, t), ("gmJD", stats::Mode::Max, d), ("nsAT", stats::Mode::Max, t), ("nsJT", stats::Mode::Add, t), ("nmJD", stats::Mode::Max, d)] {
+                    self.stats.record(k, mode, stats::Value::Float(v));
+                }
+            }
+            for o in &mut self.opponents {
+                if let Some(s) = o.car.sim.as_mut() {
+                    s.landing = None;
                 }
             }
             for o in &mut self.opponents {

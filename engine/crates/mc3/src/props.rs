@@ -664,21 +664,54 @@ fn elasticity_of(user_data: u128) -> Option<f32> {
 /// here collider 2's.
 ///
 /// `ghost`: the player's chassis while Agro is active with `ImpactAffectsPlayer` clear. The car's contact callback
-/// (FUN_002C4720) then sets every contact of its pairs with active bodies to a fixed zero impulse (FUN_004A3AC8(pair,
-/// 1): contact +0x50 = 1, +0x54.. = DAT_006BBC20 = 0), so neither body gets a contact response; the bodies met that
-/// way are kept in `ghosted` (their pairs then hold no active contact).
+/// (FUN_002C4720) then sets every contact of its pairs with racers (archetype TypeFlags & 0xC) and traffic (types 6 /
+/// 7) to a fixed zero impulse (FUN_004A3AC8(pair, 1): contact +0x50 = 1, +0x54.. = DAT_006BBC20 = 0), so neither
+/// body gets a contact response; props (type 4) keep theirs. The bodies met that way are kept in `ghosted`.
+///
+/// `racers` (every racer's chassis) and `traffic` (the traffic bodies): the same callback, run for every racer car
+/// (0x2C47C4, before the AI return at +0x5E), first flattens the pair's contact normals when the other side is a
+/// traffic car (type 6 / 7) or a racer (type 8) with this car as the pair's object 1, so once per racer pair:
+/// f = 1 − |upA.y · upB.y| (the y component of each side's matrix y row, list +0x2040 / +0x2044 → +0x20); when f < 1
+/// each normal's y becomes y · f and x, z are scaled by √((1 − y'²) / (1 − y²)) when 1 − y² > 0 (`flatten_normal`).
 #[derive(Default)]
 pub struct ContactHooks {
     pub ghost: Option<RigidBodyHandle>,
     pub ghosted: std::sync::Mutex<Vec<RigidBodyHandle>>,
+    pub racers: Vec<RigidBodyHandle>,
+    pub traffic: Vec<RigidBodyHandle>,
+}
+
+/// FUN_002C4720's normal flattening (0x2C47C4..): `f` = 1 − |upA.y · upB.y|.
+pub fn flatten_normal(n: Vec3, f: f32) -> Vec3 {
+    if 1.0 <= f {
+        return n;
+    }
+    let y = n.y * f;
+    let d = 1.0 - n.y * n.y;
+    if 0.0 < d {
+        let s = ((1.0 - y * y) / d).sqrt();
+        Vec3::new(n.x * s, y, n.z * s)
+    } else {
+        Vec3::new(n.x, y, n.z)
+    }
 }
 
 impl PhysicsHooks for ContactHooks {
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        let (b1, b2) = (context.rigid_body1, context.rigid_body2);
+        let racer = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.racers.contains(&b));
+        let traffic = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.traffic.contains(&b));
+        if (racer(b1) && (racer(b2) || traffic(b2))) || (traffic(b1) && racer(b2)) {
+            let up = |b: Option<RigidBodyHandle>| b.and_then(|b| context.bodies.get(b)).map_or(1.0, |b| (*b.rotation() * Vec3::Y).y);
+            let f = 1.0 - (up(b1) * up(b2)).abs();
+            if let Some(m) = context.rigid_mut() {
+                *m.normal = flatten_normal(*m.normal, f);
+            }
+        }
         if let Some(g) = self.ghost {
-            for (a, b) in [(context.rigid_body1, context.rigid_body2), (context.rigid_body2, context.rigid_body1)] {
+            for (a, b) in [(b1, b2), (b2, b1)] {
                 if a == Some(g)
-                    && let Some(b) = b.filter(|&b| context.bodies.get(b).is_some_and(|b| b.is_dynamic()))
+                    && let Some(b) = b.filter(|&b| self.racers.contains(&b) || self.traffic.contains(&b))
                 {
                     if let Some(m) = context.rigid_mut() {
                         m.solver_contacts.clear();
@@ -1627,5 +1660,25 @@ mod tests {
         let r = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
         let (f, _) = d.forces(10.0, Vec3::ONE, r, Vec3::new(2.0, 0.0, 0.0), Vec3::ZERO, dt);
         assert!((f - Vec3::new(-15.0, 0.0, 0.0)).length() < 1e-3, "{f}");
+    }
+}
+
+#[cfg(test)]
+mod flatten_tests {
+    use super::flatten_normal;
+    use glam::Vec3;
+
+    #[test]
+    fn contact_normals_flatten_by_the_pair_s_uprightness() {
+        // Both upright: f = 1 − 1 = 0, the normal loses its y and x, z grow to keep it unit length.
+        let n = Vec3::new(0.6, 0.8, 0.0);
+        let m = flatten_normal(n, 0.0);
+        assert!((m - Vec3::X).length() < 1e-6, "{m}");
+        // f = 0.5: y 0.4, x √(0.84 / 0.36) · 0.6.
+        let m = flatten_normal(n, 0.5);
+        assert!((m.y - 0.4).abs() < 1e-6 && (m.length() - 1.0).abs() < 1e-5, "{m}");
+        // One side lying on its side (up.y = 0, f = 1): unchanged; a vertical normal keeps x, z (1 − y² = 0).
+        assert_eq!(flatten_normal(n, 1.0), n);
+        assert_eq!(flatten_normal(Vec3::Y, 0.25), Vec3::new(0.0, 0.25, 0.0));
     }
 }
