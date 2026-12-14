@@ -696,6 +696,10 @@ pub struct Props {
     hidden: std::collections::HashSet<usize>,
     /// The instance transforms need uploading (parts hidden, a prop broke).
     dirty: bool,
+    /// Every library instance's city scene instances, by (class, index).
+    keyed: HashMap<(u32, u32), Vec<usize>>,
+    /// The animated props' moves this frame (`set_animated`).
+    animated: HashMap<(u32, u32), Mat4>,
     /// The R* logo bits collected since the caller last took them (`take_logos`), with the logo's position (its
     /// matrix's translation, vt+0x24 → +0x24).
     logos: Vec<(u32, Vec3)>,
@@ -878,6 +882,7 @@ impl Props {
                 }
             }
         }
+        let keyed = by_key.clone();
         let mut hidden = std::collections::HashSet::new();
         let mut bodies = Vec::with_capacity(file.bodies.len());
         for b in &file.bodies {
@@ -945,7 +950,15 @@ impl Props {
             fx: Vec::new(),
             window_hits: Vec::new(),
             clock: 0.0,
+            keyed,
+            animated: HashMap::new(),
         }
+    }
+
+    /// The animated props' moves (`pose · placement⁻¹`, by (class, index); `PropGlows::animate`) for the next
+    /// `update`: their city instances are drawn moved, unless a body of theirs has moved or broken.
+    pub fn set_animated(&mut self, moves: HashMap<(u32, u32), Mat4>) {
+        self.animated = moves;
     }
 
     /// Binds each body to its type's effects object and its instance's packed origin, by (class, index) (the library
@@ -1280,6 +1293,24 @@ impl Props {
             });
             for &i in &b.instances {
                 list[i] = pose * b.placement_inv * self.rest[i];
+            }
+        }
+        if !self.animated.is_empty() {
+            let list = out.get_or_insert_with(|| {
+                let mut l = self.rest.clone();
+                for &i in &self.hidden {
+                    l[i] = Mat4::ZERO;
+                }
+                l
+            });
+            let taken: std::collections::HashSet<(u32, u32)> = self.bodies.iter().filter(|b| b.moved || b.broken).map(|b| b.key).collect();
+            for (key, m) in &self.animated {
+                if taken.contains(key) {
+                    continue;
+                }
+                for &i in self.keyed.get(key).into_iter().flatten() {
+                    list[i] = *m * self.rest[i];
+                }
             }
         }
         if let Some(list) = &mut out {

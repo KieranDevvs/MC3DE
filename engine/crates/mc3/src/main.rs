@@ -123,6 +123,7 @@ mod pickups;
 mod powerups;
 mod propglow;
 mod propfx;
+mod propanim;
 mod props;
 mod reflectors;
 mod traffic;
@@ -8294,6 +8295,19 @@ impl Game {
             let cols: Vec<[f32; 4]> = colors.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
             renderer.set_instances_colored(queue, *id, &mats, &cols);
         }
+        // FUN_00392190 (App_UpdateWorld): with a player's car, the sweep of the props listed with light trails
+        // (FUN_0038CE88: in the last collection), then vt+0x44 for the class lists 15..28 (the animations,
+        // `PropGlows::animate`); the rest of their vt+0x44 (FUN_0038D9C0) runs below with the collected props'.
+        let mut animated_ran = Vec::new();
+        if let (Some((pg, _)), Some(w), Some(c)) = (&mut self.prop_glows, &self.world, &self.car) {
+            let car = c.pose(w).w_axis.truncate();
+            self.light_trails.sweep(|k| pg.was_collected(k));
+            let (ran, moves) = pg.animate(self.frame_dt, car, 1 + self.local_controls.len(), !self.local_controls.is_empty());
+            animated_ran = ran;
+            if let Some(props) = &mut self.props {
+                props.set_animated(moves);
+            }
+        }
         if let (Some(props), Some(world), Some(id)) = (&mut self.props, &mut self.world, self.city_model)
             && let Some(transforms) = props.update(world)
         {
@@ -8537,10 +8551,9 @@ impl Game {
             if let (Some(p), Some(w)) = (&self.race_props, &self.world) {
                 moved.extend(p.moved(w));
             }
-            // FUN_00392190's sweep of the props listed with light trails, before the walks (FUN_0038CE88: in the last
-            // collection).
-            self.light_trails.sweep(|k| pg.was_collected(k));
-            let ran = pg.follow(&moved, !self.local_controls.is_empty());
+            // FUN_00392190's class 15..28 props (above), then FUN_0038CEF0's walk.
+            let mut ran = std::mem::take(&mut animated_ran);
+            ran.extend(pg.follow(&moved, !self.local_controls.is_empty()));
             // W-04: the same vt+0x44 runs the effects (FUN_0038D9C0's vt+0x3C / +0x40 for a drawn prop, then for an
             // activated one of classes 9 / 10 / 11 / 23 / 24 FUN_00387F18's tail; `propfx`).
             let mut running: HashMap<(u32, u32), props::FxRunning> = HashMap::new();

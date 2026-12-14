@@ -169,7 +169,7 @@ impl PropType {
                 PlacedLight { position: x * p.x + y * p.y + z * p.z + o, direction: x * v.x + y * v.y + z * v.z, cell: -1, flags, def: *d }
             })
             .collect();
-        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights, effects: self.effects.clone(), origin: o, extras: self.extras.clone() }
+        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights, effects: self.effects.clone(), origin: o, extras: self.extras.clone(), anim: None }
     }
 }
 
@@ -425,6 +425,55 @@ pub struct LitProp {
     pub origin: Vec3,
     /// The type's [`Extras`], shared by its instances (the pointer identifies the type's voices).
     pub extras: std::sync::Arc<Extras>,
+    /// The class vt+0x48 animation object, when the class has one and its type a state-0 track.
+    pub anim: Option<Anim>,
+}
+
+/// An animation track (FUN_00394C68's record, the type's +0x64 + 4 · state): +0x00 the rate (FUN_0038FCF0 copies it to
+/// the object's +0x30), +0x04 the key count, +0x05 the loop flag (to +0x4A; FUN_00394C68 also returns key 0 past the
+/// end with it), +0x08 the keys of 0x1C bytes: the time, XYZ Euler angles and a translation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub rate: f32,
+    pub looped: bool,
+    pub keys: Vec<[f32; 7]>,
+}
+
+/// A prop's animation object (the class vt+0x48: classes 15 / 16 instance +0x30, 19 / 20 +0x60, 23 / 24 +0x70):
+/// +0x00..+0x2C the base frame (rows x, y, z and the origin), +0x38 the phase offset, and the type's state-0 track
+/// that the level entry FUN_0038D588 → FUN_0038D6B8 → FUN_0038D730(prop, 0) sets (the time +0x34 starts at 0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Anim {
+    pub base: [Vec3; 4],
+    pub offset: f32,
+    pub track: std::sync::Arc<Track>,
+}
+
+/// The class vt+0x48 object's offset (FUN_00392D48's vtables: 0x62DB30 / 0x62DBA0 return +0x30, 0x62D220 /
+/// 0x62D300 +0x60, 0x62C858 / 0x62C968 +0x70; classes 9..12 return 0). Classes 17 / 18 / 25 / 26 also have one, but
+/// the shipped libraries place none.
+fn anim_offset(class: usize) -> Option<usize> {
+    match class {
+        15 | 16 => Some(0x30),
+        19 | 20 => Some(0x60),
+        23 | 24 => Some(0x70),
+        _ => None,
+    }
+}
+
+fn track(img: &Image, at: usize) -> Result<Track> {
+    let n = img.byte(at + 4)? as usize;
+    let keys = img.at(img.u32(at + 8)?)?;
+    let keys = (0..n)
+        .map(|k| {
+            let mut key = [0.0; 7];
+            for (j, v) in key.iter_mut().enumerate() {
+                *v = img.f32(keys + 0x1C * k + 4 * j)?;
+            }
+            Ok(key)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Track { rate: img.f32(at)?, looped: img.byte(at + 5)? != 0, keys })
 }
 
 impl LitProp {
@@ -607,6 +656,7 @@ pub fn library(data: &[u8]) -> Result<Library> {
     let mut index = std::collections::HashMap::new();
     let mut type_effects: std::collections::HashMap<u32, Option<std::sync::Arc<Effects>>> = std::collections::HashMap::new();
     let mut type_extras: std::collections::HashMap<u32, std::sync::Arc<Extras>> = std::collections::HashMap::new();
+    let mut type_tracks: std::collections::HashMap<u32, std::sync::Arc<Track>> = std::collections::HashMap::new();
     let mut max_cell = -1i32;
     for class in 0..29 {
         let count = img.u32(root + 0x10 + 4 * class)? as i32;
@@ -677,6 +727,21 @@ pub fn library(data: &[u8]) -> Result<Library> {
                 (_, Placement::Fixed(rows)) => rows[3],
                 _ => Vec3::ZERO,
             };
+            let anim = match (anim_offset(class), img.u32(t + 0x64)?) {
+                (Some(o), tr) if tr != 0 => {
+                    let track = match type_tracks.get(&tr) {
+                        Some(t) => t.clone(),
+                        None => {
+                            let t = std::sync::Arc::new(track(&img, img.at(tr)?)?);
+                            type_tracks.insert(tr, t.clone());
+                            t
+                        }
+                    };
+                    let o = inst + o;
+                    Some(Anim { base: [img.vec3(o)?, img.vec3(o + 0x0C)?, img.vec3(o + 0x18)?, img.vec3(o + 0x24)?], offset: img.f32(o + 0x38)?, track })
+                }
+                _ => None,
+            };
             props.push(LitProp {
                 placement,
                 class: class as u32,
@@ -691,6 +756,7 @@ pub fn library(data: &[u8]) -> Result<Library> {
                 effects,
                 origin,
                 extras,
+                anim,
             });
         }
     }

@@ -1018,6 +1018,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         the port's cuts to the chosen camera, LOOKBACK, the results / over cinematic and the wipeout cut, not by the
         replay's; FUN_0039C9C0's depth is the view-space depth; the update runs in the port's frame build with the
         frame time, also while paused (the paused branch at 0x1A38A8 runs it too).
+      - Prop animation (`propanim.rs`): FUN_00392190's loop runs in the port's frame build with the frame time
+        (DAT_00618E20), before the props' instance upload; its player is the port's car (none: no loop, as with no
+        player); classes 15 / 16 keep the stepped rows (their vt+0x54 FUN_003978B8 stores them as Euler angles and
+        FUN_003977C0 rebuilds the rows, equal up to rounding); the city instances are drawn at the move from the
+        library placement, except while a body of the prop has moved or broken; the props without a state-0 track
+        are taken as those without the `anim` object (type +0x64 is the state-0 track).
 - [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
       - The balance's lateral acceleration (FUN_0057BF70(0), the body's force so far ÷ mass) reads the port's
         accumulated force at the bike update, which holds no gravity (added in the velocity step, GU-06) and the
@@ -4610,9 +4616,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         (FUN_001D0190 / FUN_001D2000, reset on a camera cut), and the view draw (one local player) turns the queue
         into head points with their copies into the 64 × 64 `led` target and draws each busy trail as an additive
         strip (FUN_001D0420 / FUN_001D0878 / FUN_001D0EA0). Interims in GU-142.
-      - left: the per-frame loop over the class 15..28 lists
-        (FUN_00392190 from 0x392378, which runs vt+0x44 for those instances within range: FUN_0038D9C0's vt+0x48
-        animation object FUN_0038FA30 for the garage doors, cranes and signs; city.md "Prop animation"))
+      - ported 2026-12-14 (`propanim.rs`, `PropGlows::animate`): the class 15..28 loop of FUN_00392190 (0x392378,
+        the range gate from the first player's car) and the animation objects' state-0 tracks (the cranes, gas and
+        Coke signs, buoys, the San Diego rides; city.md "Prop animation"): FUN_0038FA30 with the track evaluator
+        FUN_00394C68 moves the city instances, the lights' glows and their light trails. Interims in GU-142.
+      - left: the other states' tracks (FUN_0038D730(prop, state, …): the signal groups' FUN_00507EC0 sets states 2..5
+        on its props, the train-crossing gates among them; FUN_005A3168 sets state 4, the garage doors and
+        drawbridges' only tracks are states 2 / 4 / 5) and the animation voices (object +0x44: the type's +0x7C +
+        4 · state sound record, `…_DEF` / `_TRG` / `_RED` / `_YEL` / `_GRN` / `_R2G`, played at the base origin by
+        FUN_0038FCF0 / FUN_0038FE18 and moved by FUN_0038FA30's FUN_0044BD40).
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)

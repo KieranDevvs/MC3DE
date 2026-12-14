@@ -928,7 +928,29 @@ dt · +0x30 (a loop flag +0x4A wraps it, else it stops at 1 with +0x49 set and i
 FUN_00394C68 at +0x34 + +0x38 gives a rotation (Euler, +0x04) and a translation (+0x10) applied to the base
 frame (+0x00..+0x2C) and set as the prop's matrix (vt+0x54); the voice follows. Classes 15..29 are not in
 FUN_0038CEF0's walk: FUN_00392190 runs their vt+0x44 from its own loop over class lists 15..28 (0x392378..0x3924BC,
-by distance). Not ported (W-04).
+by distance). The object's offset per vtable (FUN_00392D48): 0x62DB30 / 0x62DBA0 (classes 15 / 16) +0x30, 0x62D220 / 0x62D300
+(19 / 20) +0x60, 0x62C858 / 0x62C968 (23 / 24) +0x70, and two more return +0x40 (0x62D8F8 / 0x62D990) and +0x90
+(0x62C3A0 / 0x62C4D8), for classes the shipped libraries do not place; classes 9..12 return 0. Its fields: +0x00..+0x2C the base frame, +0x30 the rate, +0x34 the time, +0x38 the
+phase offset, +0x3C the output key (0x1C bytes), +0x40 the track, +0x44 the voice, +0x48 / +0x49 / +0x4A flags
+(+0x49 stopped, +0x4A loop). The states: FUN_0038D730(prop, state, reset) takes the type's +0x64 + 4 · state track
+(FUN_0038FCF0: rate = the track's +0x00, loop = its +0x05; when stopped (+0x49) the time is 0 and the output key 0,
+else FUN_00394E68(track, output) gives the time, not traced further) or, without one, the +0x7C + 4 · state
+sound alone (FUN_0038FE18), or neither (FUN_0038FEC8: loop off, voice stopped); the voice (vt+0x28 with the sound
+record, FUN_0044BD40 at +0x24, FUN_0044A868, vt+0x10 play) restarts with each. The level entry FUN_0038D588 →
+FUN_0038D6B8 (FUN_0038F9A8: stopped, rate 0.1, no track) → FUN_0038D730(prop, 0, 0) starts state 0; the signal
+groups' FUN_00507EC0 sets states 2 / 3 / 4 / 5 on their props by their light bits, FUN_005A3168 state 4. The track
+FUN_00394C68(t, track, out): a one-key track, t ≤ 0, and t ≥ 1 with the loop flag give key 0, t ≥ 1 without it the
+last key; else t · the last key's time falls in key 0's segment unless past key 1, then in the segment ending at the
+first key ≥ it, and both triples (Euler angles +0x04, translation +0x10) are interpolated. FUN_0041C688's sin / cos
+take an angle beyond ±3.15 as its 16-bit binary angle. The loop's gate: a prop whose type has a state-0 track
+runs vt+0x44 only while its sphere centre (vt+0x10, FUN_0038EDE0) is nearer the first player's vehicle (FUN_0051B808
++0x24) than min(type +0x9C + radius (vt+0x14 → type vt+0x1C), 300), that sum quartered with two or more local
+players; the others always. vt+0x54 (FUN_005C4260 / FUN_005C3220: the 4 × 3 matrix at +0x30; FUN_003978B8 for
+15 / 16: FUN_0038EF00 then Euler angles +0x20 and position +0x14) files the prop again and places its lights
+(FUN_0038EF00), not its collider. The shipped state-0 tracks: Atlanta's crane, gas sign and Coke sign, Detroit's gas
+sign, rail crane and crane, San Diego's gas sign, Belmont coaster, carousel, SeaWorld ride, crane and buoys; the
+garage doors, drawbridges and train-crossing gates only have tracks for later states. Ported (`propanim.rs`,
+`PropGlows::animate`; the states after 0 and the voices are not, W-04).
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0

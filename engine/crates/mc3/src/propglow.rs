@@ -154,6 +154,8 @@ pub struct PropGlows {
     pub grid: Grid,
     rest: Vec<Option<[Vec3; 4]>>,
     last: Vec<usize>,
+    /// The animation objects' running state, by prop index (`propanim`).
+    anims: Vec<(usize, crate::propanim::State)>,
 }
 
 /// FUN_00259A10: a light instance from its definition's local position (+0x18) and direction (+0x24) through the
@@ -175,7 +177,49 @@ impl PropGlows {
             mc3_assets::prop::Placement::Fixed(m) => Some(m),
             mc3_assets::prop::Placement::FirstLight => None,
         });
-        PropGlows { rest: rest.collect(), last: Vec::new(), lib, grid }
+        let anims = lib.props.iter().enumerate().filter_map(|(k, p)| Some((k, crate::propanim::State::new(p.anim.as_ref()?)))).collect();
+        PropGlows { rest: rest.collect(), last: Vec::new(), lib, grid, anims }
+    }
+
+    /// FUN_00392190's loop over the class lists 15..28 (0x392378..0x3924BC), in list order: a prop whose type has a
+    /// state-0 track (+0x64) runs vt+0x44 only while its sphere centre (vt+0x10, FUN_0038EDE0) is within min(type
+    /// +0x9C + radius, 300) m of `car` (the first player's vehicle, FUN_0051B808 +0x24), the sum quartered with two
+    /// local players; the others always. vt+0x44 steps the animation (FUN_0038FA30) and moves the prop (vt+0x54:
+    /// re-filed and its lights placed, FUN_0038EF00). Returns the props whose vt+0x44 ran, for the rest of FUN_0038D9C0,
+    /// and the animated props' moves (`pose · placement⁻¹`) by (class, index) for their city instances.
+    pub fn animate(&mut self, dt: f32, car: Vec3, players: usize, split: bool) -> (Vec<usize>, std::collections::HashMap<(u32, u32), Mat4>) {
+        let mut ran = Vec::new();
+        let mut moves = std::collections::HashMap::new();
+        let mut a = 0;
+        for k in 0..self.lib.props.len() {
+            let p = &self.lib.props[k];
+            if !(15..=28).contains(&p.class) {
+                continue;
+            }
+            while a < self.anims.len() && self.anims[a].0 < k {
+                a += 1;
+            }
+            if p.anim.is_some() {
+                let reach = (p.draw_distance + p.radius) * if players < 2 { 1.0 } else { 0.25 };
+                let reach = reach.min(300.0);
+                if reach * reach <= p.world_centre().distance_squared(car) {
+                    continue;
+                }
+            }
+            ran.push(k);
+            let (Some(anim), Some((_, state))) = (&p.anim, self.anims.get_mut(a).filter(|(j, _)| *j == k)) else { continue };
+            let rows = crate::propanim::step(anim, state, dt);
+            let mat = |[x, y, z, o]: [Vec3; 4]| Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), o.extend(1.0));
+            if let Some(rest) = self.rest[k] {
+                moves.insert((p.class, p.index), mat(rows) * mat(rest).inverse());
+            }
+            self.lib.props[k].placement = mc3_assets::prop::Placement::Fixed(rows);
+            self.refile(k, split);
+            for l in &mut self.lib.props[k].lights {
+                place_light(l, rows);
+            }
+        }
+        (ran, moves)
     }
 
     /// FUN_00257B98 for a position: the light-grid cell index, −1 outside.
@@ -400,7 +444,7 @@ mod tests {
     use mc3_assets::prop::{LightDef, Placement, PlacedLight};
 
     fn prop(draw: f32, radius: f32) -> LitProp {
-        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), class: 9, index: 0, kind: 0, cell: -1, centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new(), effects: None, origin: Vec3::ZERO, extras: Default::default() }
+        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), class: 9, index: 0, kind: 0, cell: -1, centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new(), effects: None, origin: Vec3::ZERO, extras: Default::default(), anim: None }
     }
 
     #[test]
