@@ -1223,8 +1223,12 @@ type name and the prize (FUN_003240B0); line 4 `circle_to_begin` when FUN_0050B2
 (DVC 6, KEY 0x20), else `flash_to_begin`. Not ported (G-04): the hookman cars' labels FUN_003E8D98 (vt+0x10C; with the
 view's car +0x70 → +0x98 and the session's +0x10D set, per racer with car +0x24 → +8 → +0x139 set, its +0x78 state 2
 and FUN_003FE6B8: at the car's position raised by its model's +0x18 + 0.25, radius DAT_00618B14, variant 1, offset
-(−0.15, −0.3); the hookman's name (city record +0x2C), `CM_<race>`, the type / prize and the prompt) and the
-Tournament task's start label FUN_004A84D0 (vtable 0x6338E8 vt+0x28; variant 0, offset (0, −0.3)). The base class's
+(−0.15, −0.3); the hookman's name (city record +0x2C), `CM_<race>`, the type / prize and the prompt). The
+Tournament task's start label FUN_004A84D0 (vtable 0x6338E8 vt+0x28, from the race's vt+0x48 FUN_003DEA60; ported,
+`worldlabel::tournament_label`): in the cruise with a marker (+0x18) and FUN_003E97A0 clear, at the marker +0x24 for
+the player's car with the radius +0x1394, the task's style +0x1C, variant 0, offset (0, −0.3); line 1 the `NameLong`
+text, line 2 empty (0x6683D2), line 3 the prize (FUN_003240B0) as `%s` or with a `Reward` `%s / %s` and the reward's
+text, line 4 the prompt as above (progress.md "Tournament task"). The base class's
 vt+0x10C FUN_003DAEC0 (network names) is M-03's.
 
 ## `.srac` (3 files, `tune/race/detroit/`)

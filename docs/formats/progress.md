@@ -231,6 +231,33 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
   first race and that step started, FUN_004AD098: state 4 with the race, or 5 with a movie); 4 quit
   (FUN_004A8DF8); 5 the ending done (the task left; won → retired, else reset); 6 the task left and reset; 2 and
   any other number hang the game.
+- **In the cruise** (traced 2026-12-14; ported, `TaskMgr::activate_cruise` / `cruise_update` / `cruise_labels`).
+  The task manager's fan-outs reach every running task: FUN_004D3458 (vt+0x1C) at a game state's build in career
+  (0x1AA15C, before the audio set-up at 0x1AA268), FUN_004D34B0 (vt+0x20) at its teardown, FUN_004D3508 (vt+0x24)
+  from the race update FUN_003DE5C8 and FUN_004D3560 (vt+0x28) from the race's vt+0x48 FUN_003DEA60; each only
+  with DAT_00619B00 = 2. Of the other classes only CareerStart has an activation (FUN_004AB348).
+  - Activate FUN_004A7400 without flow control (+0x0C) in the cruise (race +0x10 = 1): the first race's name
+    (FUN_004ACC48) found in a city's list (FUN_004B9548) keeps its city in +0x86. In the knowledge base's city
+    (+0x50), when the player's vehicle record (DAT_006E0170 + type · 0x1C) matches `PerformanceGroup` (+4) and
+    `VehicleClass` (+8), 4 / 11 meaning any, a marker (FUN_003C9670, 0x100 bytes) is made at the race's `.loc`
+    start (+0x14..+0x1C) with height +0x30 = 300, +0x34 = race +0x1398, look +0x68 = 11, +0x64 = DAT_007141DC,
+    +0x74 = 2, +0x94 = 0, the label style +0x1C (FUN_003EEB58) and +0xE5 cleared. Not yet announced (+0xF4), the
+    speech's narrator name +0xE4 becomes `AudioAnnounce` (FUN_001A4578 → FUN_001B88B0), which the speech set-up's
+    FUN_001B88B8 then loads as `narrator/<name>` (+0xE0). The map record +0x78 gets the short name, the
+    description (copied to +0x100), the image, the start, the city and the two rewards' texts. With flow control
+    the activation is the race's (`ContinueTournament`, `TournamentInput`, `TournamentResultsMenu`; not ported).
+  - Deactivate FUN_004A7A70: the marker, the label style, the description copy and the two menus freed.
+  - Update FUN_004A7B60's cruise branch: nothing when the knowledge base's city is not +0x86 and either is 3
+    (Tokyo). With FUN_003E97A0 clear the map record is added (FUN_0028A570) and, not yet announced: the text
+    `TournamentAnnouncement` with the `NameLong` text, after `<city>_colon` and a line break ("%s\n%s") when +0x86
+    is not the session's city; +0x108 = the city, +0x10C = the `NameShort` text; FUN_003E6BF8 (splash 28 with the
+    map callback FUN_0027AAF0 on +0x104), audio event 0x35, announced. Then, with a marker and FUN_003E97A0 clear,
+    the marker steps (FUN_003CA058) and with the headlights held (car +0x13E) a hit (FUN_003DC4A0(300, race
+    +0x1394)) starts the series when not started and armed (+0xE5): +0xE4, FUN_004A90C8, the tutorial skip, root
+    state 6, FUN_003E7EA8 with `Prepare_For_Tournament`, announced; a hit otherwise does nothing; every other
+    update arms it.
+  - Draw FUN_004A84D0's cruise branch: with a marker and FUN_003E97A0 clear the marker (FUN_003CB6E8) and its label
+    (race.md "World labels").
 
 ## Task manager (FUN_004D18D0, vtable 0x634258; ported, `taskmgr`)
 

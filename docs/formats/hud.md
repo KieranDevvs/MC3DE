@@ -289,8 +289,9 @@ stretched to the display.
     writers fill the list: the career map element (vtable 0x625E18, constructor FUN_00288C78, its vt+0x38
     FUN_00288EA0 adds its seven 0x54-byte records +0x190..+0x388, two gated by the unlock FUN_004D42E8(…, 1) and one
     by (…, 2), only while FUN_001A3A50 is false: not paused, a race manager, and session DAT_00619D5C +0x10 < 0 (no
-    race chosen) or +0x24 = 7), and the find_hook (type 1) location objects (vtable 0x6338E8, constructor
-    FUN_004A7008, update FUN_004A7B60 adds record +0x78). So in a chosen race of any other type the list is empty
+    race chosen) or +0x24 = 7), and the Tournament tasks in the cruise (vtable 0x6338E8, constructor FUN_004A7008;
+    the update FUN_004A7B60 adds record +0x78, filled by the activation FUN_004A7400; progress.md "Tournament
+    task"). So in a chosen race of any other type the list is empty
     and these passes draw nothing; the icons belong with free roam / career (G-01, X-13).
   - Other local players FUN_0027E7A8: every player of DAT_0061B1E0 but this one (split-screen, U-06), through
     FUN_0027F708(…, 0, 1, 0) in the racer colour (+0x40), or by team (+0x70 / +0x80) when FUN_004BE048 and session

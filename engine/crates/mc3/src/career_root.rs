@@ -156,6 +156,15 @@ impl Career {
         self.effects();
     }
 
+    /// The tasks' cruise update (FUN_004D3508 from the race update FUN_003DE5C8) and the effects a tournament's start
+    /// asked for (its races' set-up, FUN_004A90C8).
+    pub fn tournament_cruise(&mut self, tick: &crate::taskmgr::CruiseTick) -> Vec<crate::taskmgr::TourEvent> {
+        let (mut c, tasks) = self.ctx();
+        let out = tasks.cruise_update(&mut c, tick);
+        self.effects();
+        out
+    }
+
     /// The career's part of the root's requests; the rest goes to `out`.
     fn effects(&mut self) {
         let effects = std::mem::take(&mut self.root.effects);

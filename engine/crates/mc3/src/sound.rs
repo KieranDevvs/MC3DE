@@ -1308,6 +1308,8 @@ pub mod speech_event {
     pub const PRERACE: u8 = 0x07;
     /// FUN_001BA4D0: a hookman's pre-race line, the argument city | hookman << 8 (`GameAudio::hookman_speech`).
     pub const HOOKMAN: u8 = 0x34;
+    /// FUN_001B8938: the narrator pool +0xE0 (`GameAudio::narrator_speech`), raised by a tournament's announcement.
+    pub const NARRATOR: u8 = 0x35;
     /// FUN_001BABE0: the speech manager's pause flag +0x08 (FUN_001A4660 case 9, from the Race Over pause list).
     pub const RACE_OVER_PAUSE: u8 = 0x09;
     /// The career's post-race reward speech (FUN_003DD9B8): 0x2F / 0x30 `unlock_parts` (FUN_001BA690), 0x31
@@ -1318,6 +1320,9 @@ pub mod speech_event {
     /// FUN_001BA708: the `upgrade` pool (also called by the speech update's garage lines).
     pub const UPGRADE: u8 = 0x33;
 }
+
+/// `Speech::play`'s id of the narrator pool +0xE0 (outside the other pools' ranges).
+const NARRATOR_POOL: usize = 500;
 
 /// FUN_001B89B0's nine garage / result pools (+0x14 + 4 · i), by situation.
 pub mod garage_pool {
@@ -1487,6 +1492,8 @@ struct Speech {
     prerace: [Playlist; 3],
     /// FUN_001B91F8: the hookmen's pre-race pools (+0x10, count +0x0C, 12-byte {city, hookman, pool}).
     hookmen: Vec<(i32, i32, Playlist)>,
+    /// +0xE0: the narrator pool (FUN_001B88B8), `NARRATOR_POOL` in `play`.
+    narrator: Option<Playlist>,
     /// FUN_001B95B8's `city/<city>/ped/ped_{male,female}_drastic{,_quick}` (+0x38 / +0x3C / +0x58 / +0x5C), the
     /// pools event 0x24 reads; no `_quick` playlist ships, so those stay empty (a failed load leaves the slot 0).
     peds: [Playlist; 4],
@@ -1539,6 +1546,7 @@ impl Speech {
             pools,
             prerace,
             hookmen: Vec::new(),
+            narrator: None,
             peds,
             garage: Vec::new(),
             rand: GameRand::shared(),
@@ -1573,6 +1581,10 @@ impl Speech {
                 None => return false,
             },
             100..=102 => &mut self.prerace[pool - 100],
+            NARRATOR_POOL => match self.narrator.as_mut() {
+                Some(l) => l,
+                None => return false,
+            },
             300..=303 => &mut self.peds[pool - 300],
             200.. => match self.hookmen.get_mut(pool - 200) {
                 Some(h) => &mut h.2,
@@ -2890,6 +2902,24 @@ impl GameAudio {
         log::info!("speech: {} hookman pre-race pools", self.speech.hookmen.len());
     }
 
+    /// FUN_001B88B8 (the end of the speech set-up FUN_001B9778): with a narrator name (+0xE4, FUN_001B88B0: a
+    /// tournament's `AudioAnnounce`, set at its activation), the pool +0xE0 from `narrator/<name>` (0x63B267).
+    pub fn load_narrator_speech(&mut self, name: Option<&str>) {
+        let dir = self.speech.root.join("tune").join("playlist").join("narrator");
+        self.speech.narrator = name.and_then(|n| mc3_assets::overlay::read_to_string(dir.join(format!("{}.play", n.to_lowercase()))).ok()).map(|t| Playlist::parse(&t));
+        log::info!("speech: narrator pool {name:?} ({} lines)", self.speech.narrator.as_ref().map_or(0, |p| p.songs.len()));
+    }
+
+    /// Event 0x35 (FUN_001B8938): with the narrator pool +0xE0 and the speech volume (manager +0x14 → +0x0C) not 0,
+    /// the `Speech` mix event (FUN_00206880(manager, 7)) and FUN_001BABF8(gap −1, delay 0.75, …, channel 0).
+    pub fn narrator_speech(&mut self) {
+        if self.speech.narrator.is_none() || option_voice() == 0.0 {
+            return;
+        }
+        self.speech_mix_start();
+        self.speech.play(-1.0, 0.75, NARRATOR_POOL, 0);
+    }
+
     /// Event 0x34 (FUN_001BA4D0, city and hookman): the first matching hookman pool; when the speech volume (manager
     /// +0x14 → +0x0C) is not 0, the `Speech` mix event (FUN_00206880(manager, 7)) and FUN_001BABF8(gap 1.0, delay
     /// 0.5, …, channel 0).
@@ -3223,6 +3253,10 @@ impl GameAudio {
         let line = match id {
             speech_event::HOOKMAN => {
                 self.hookman_speech((arg & 0xFF) as i8 as i32, ((arg >> 8) & 0xFF) as i8 as i32);
+                return;
+            }
+            speech_event::NARRATOR => {
+                self.narrator_speech();
                 return;
             }
             // FUN_001BA690 / FUN_001BA618: gap 1, delay 0.5.

@@ -1909,6 +1909,8 @@ struct Game {
     ped_speech: Vec<(bool, f32)>,
     /// FUN_001B91F8's hookman pools to load into the speech manager (city, hookman, name), set at a career cruise load.
     hookman_speech: Option<Vec<(i32, i32, String)>>,
+    /// The narrator name a tournament's activation set (FUN_001B88B0), for the speech set-up's pool (FUN_001B88B8).
+    narrator_speech: Option<Option<String>>,
     /// The HUD reset FUN_00272690 ran this step (the lost follower): its sound part on the next audio update.
     hud_reset: bool,
     /// The death surface's `Impacts_2:SPLASH` (FUN_001BB508) is due on the next audio update.
@@ -2569,6 +2571,7 @@ impl Game {
             garage_speech_loaded: false,
             ped_speech: Vec::new(),
             hookman_speech: None,
+            narrator_speech: None,
             hud_reset: false,
             death_sound: false,
             race_lost: false,
@@ -12984,6 +12987,12 @@ impl App {
         let now = self.game.clock;
         if !std::mem::replace(&mut cr.scheduled, true) {
             cr.schedule(&mut c.kb, city as i8, now, true);
+            // The tasks' activation at the cruise's build (FUN_004D3458; here at its first update, before anything
+            // reads it): the tournaments' start markers and the narrator name the speech set-up then loads.
+            let car = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map(|r| (r.group, r.class));
+            if let Some(name) = c.tasks.activate_cruise(&c.t, &c.kb, car) {
+                self.game.narrator_speech = Some(name);
+            }
         }
         // The update's first part: a put-aside race activated (FUN_003E67B0), announced (FUN_003E6980) and the next
         // activation drawn (FUN_003E6628(race, 0)).
@@ -13037,6 +13046,53 @@ impl App {
             self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
             cr.schedule(&mut c.kb, city as i8, now, false);
         }
+        // Car +0x13E: HEADLIGHTS held, written outside the wreck / finish modes (FUN_002F7608).
+        let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none();
+        // The tasks' update (FUN_004D3508 from the race update FUN_003DE5C8): the tournaments' announcements and their
+        // start at the marker.
+        let tick = taskmgr::CruiseTick { busy, flashing, car: at.to_array(), radius: cr.tune.activation_radius, session_city: city as i32 };
+        let mut tour_started = false;
+        for ev in c.tournament_cruise(&tick) {
+            match ev {
+                // FUN_004A7B60: `TournamentAnnouncement` (%s the `NameLong` text), after `<city>_colon` and a line
+                // break ("%s\n%s", 0x6682F4) for another city; splash 28 (FUN_003E6BF8; the map callback FUN_0027AAF0
+                // with the city and `NameShort` is U-04's) and audio event 0x35 (the narrator pool).
+                taskmgr::TourEvent::Announce { name_long, city: at_city } => {
+                    let strings = &self.game.strings;
+                    let line = strings.get("TournamentAnnouncement").replacen("%s", strings.get(&name_long), 1);
+                    let text = if at_city == city as i32 {
+                        line
+                    } else {
+                        let colon = career::CITIES.get(at_city.max(0) as usize).map_or(String::new(), |n| strings.get(&format!("{n}_colon")).to_owned());
+                        format!("{colon}\n{line}")
+                    };
+                    log::info!("career cruise: tournament {name_long} announced: {text:?}");
+                    self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
+                    self.game.speech_events.push((sound::speech_event::NARRATOR, 0));
+                }
+                taskmgr::TourEvent::Start => tour_started = true,
+            }
+        }
+        if tour_started {
+            // FUN_003E7EA8(race, `Prepare_For_Tournament`): the player's car in the finish mode (FUN_0051A7A8(…, 4)),
+            // event 0x21, the racer's +0x5D (won) and +0x00 set, splash 22 with the text, race state 6. The race
+            // +0x0D is not set, so state 6's enter FUN_003EE308 reports (FUN_003DD8A8, FUN_003DDBB8(0) with the
+            // statistics FUN_003DDC70: the cruise's trip flush).
+            log::info!("career cruise: tournament started at its marker");
+            let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+            car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+            cr.picked = true;
+            self.game.player_won = true;
+            let text = self.game.strings.get("Prepare_For_Tournament").to_owned();
+            self.game.splashes.push(hud::SplashEvent { index: 22, at: now, text });
+            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0 });
+            if !self.game.race_reported {
+                self.race_pay();
+                self.race_result(0);
+                self.game.flush_trips();
+            }
+            return;
+        }
         let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
         let offers = cruise::offers(&c.kb.open, city as i8, class, &starts, &carried, active, raced);
         // FUN_003E91B8 (race vt+0x110, drawn by FUN_003DB350 in race state 4): the offers' labels while
@@ -13052,7 +13108,9 @@ impl App {
             // FUN_0050B218: HEADLIGHTS (map action 16) on circle alone (DVC 6, KEY 0x20).
             let circle = self.input.pad_map().is_some_and(|m| m.bindings.get("HEADLIGHTS") == Some(&(6, 0x20)));
             let tokyo_done = c.t.generic("TokyoRacesComplete").is_some_and(|id| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::GENERIC), id, false));
-            let labels = worldlabel::cruise_labels(&offers, &c.kb.open, &c.t, &self.game.strings, cr.tune.activation_radius, color, at, circle, tokyo_done);
+            let mut labels = worldlabel::cruise_labels(&offers, &c.kb.open, &c.t, &self.game.strings, cr.tune.activation_radius, color, at, circle, tokyo_done);
+            // The tasks' draw (FUN_004D3560): the tournaments' start labels (FUN_004A84D0).
+            labels.extend(c.tasks.cruise_labels(busy).iter().map(|l| worldlabel::tournament_label(l, &self.game.strings, cr.tune.activation_radius, color, at, circle)));
             self.game.world_labels = labels;
         }
         if cr.shown != Some(offers.len()) {
@@ -13060,8 +13118,6 @@ impl App {
             let nearest = offers.iter().map(|o| (o.start - at).length()).fold(f32::MAX, f32::min);
             log::info!("career cruise: {} races offered in city {city} (nearest {nearest:.0} m)", offers.len());
         }
-        // Car +0x13E: HEADLIGHTS held, written outside the wreck / finish modes (FUN_002F7608).
-        let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none();
         let picked = cr.update(&offers, at, flashing);
         // The raced hookman car's marker entered (FUN_003DC3A8): FUN_003E7D40(uid, won = the hookman's race to the
         // start not done): car mode 4, event 0x1C (not posted), racer +0 / +0x5D / +0xC, the race picked,
@@ -15455,6 +15511,9 @@ impl App {
             }
             if let Some(list) = self.game.hookman_speech.take() {
                 sound.load_hookman_speech(&list);
+            }
+            if let Some(name) = self.game.narrator_speech.take() {
+                sound.load_narrator_speech(name.as_deref());
             }
             // The career's speech set-up and update inputs (FUN_001B9778 / FUN_001B9B34, career and offline).
             if self.game.career_session {

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 403 items checked (82%)**
+**Progress: 332 / 404 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-150 The tournaments in the cruise (G-04, `TaskMgr::activate_cruise` / `cruise_update` / `cruise_labels`,
+      `worldlabel::tournament_label`; opened 2026-12-14; progress.md "Tournament task", "In the cruise"). Interims:
+      the activation runs at the cruise's first update rather than at the game state's build (nothing reads the
+      marker before), and only the cruise's load builds the narrator pool (the game's speech set-up builds it at
+      every load, but only the cruise's announcement plays it); the marker itself (FUN_003C9670's look 11, drawn by
+      FUN_003CB6E8 and stepped by FUN_003CA058) is not drawn, as the cruise's race markers are not; the map record
+      +0x78 (FUN_0028A570) and the announcement's map callback FUN_0027AAF0 wait on the career map (U-04); event
+      0x21 is not posted (as for the race picks). Live check pending: a career cruise in San Diego with the
+      `SDAutoX` tournament unlocked shows `TournamentAnnouncement` once with the narrator line, the label at the
+      first autocross race's start, and a flash there starts the series (`Prepare_For_Tournament`).
 - [ ] GU-149 The race end's resets (G-04, `Props::reset_all`, `Game::race_outro` / `finishing_camera`; opened
       2026-12-14; race.md "The finishing grid"). Ported: the props' reset FUN_003920C8 at the outro and the finishing
       camera. Open: the racers' hand-over FUN_003DF6D8(race, 0) cuts every local player's camera to the cutscene
@@ -5003,6 +5013,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-14: the free-roam start from `CruiseStartData` is ported: the player's crumb FUN_00514080 keeps it
       (with the session city at +0x30) and the player reset FUN_00513758 starts the career cruise there when +0x30 is
       the set-up's city, race.md "Cruise start", GU-148)
+      (2026-12-14: the tournaments in the cruise are ported: the task manager's activation / update / draw fan-outs
+      FUN_004D3458 / FUN_004D3508 / FUN_004D3560 reach the Tournament task's cruise branches, its start marker at the
+      first race's start for a matching car, the announcement with the narrator line (event 0x35), the start label
+      FUN_004A84D0 and the flash start into root state 6, progress.md "Tournament task", GU-150. Open: the task's race
+      branches: the activation with flow control (`ContinueTournament`, `TournamentInput`, `TournamentResultsMenu`),
+      the update's scoring FUN_004A9420 / FUN_004A9570, prize FUN_004A9908 and results menu, and the draw's menu)
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`

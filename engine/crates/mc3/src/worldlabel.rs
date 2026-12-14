@@ -204,6 +204,29 @@ pub fn cruise_labels(
         .collect()
 }
 
+/// FUN_004A84D0's cruise branch (the Tournament task's vt+0x28): the label at its start marker (+0x18 → +0x24) for
+/// the player's car at `player`, with the fade radius `RaceActivationRadius` (race +0x1394), the task's style +0x1C
+/// and the colour 0x6D4EF0, centred (variant 0) at the offset (0, −0.3). The lines: the `NameLong` text, an empty
+/// line (0x6683D2), the prize (FUN_003240B0) as `%s` (0x6682CE) or, with a `Reward`, `%s / %s` (0x6683A2) with the
+/// reward's text, and the prompt (`circle_to_begin` / `flash_to_begin` by FUN_0050B218).
+pub fn tournament_label(l: &crate::taskmgr::TourLabel, strings: &crate::strings::Strings, radius: f32, color: [f32; 3], player: glam::Vec3, circle: bool) -> Label {
+    let prize = crate::loadscreen::money(l.prize as i32);
+    let detail = match &l.reward {
+        Some(r) => format!("{prize} / {}", strings.get(r)),
+        None => prize,
+    };
+    let prompt = strings.get(if circle { "circle_to_begin" } else { "flash_to_begin" }).to_owned();
+    Label {
+        marker: glam::Vec3::from_array(l.marker),
+        player,
+        radius,
+        color,
+        leader: false,
+        offset: (0.0, -0.3),
+        lines: [Some(strings.get(&l.name_long).to_owned()), Some(String::new()), Some(detail), Some(prompt)],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
