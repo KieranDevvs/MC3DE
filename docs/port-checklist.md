@@ -4980,6 +4980,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       session +0x10D and FUN_003FE6B8, are not traced to the port's hookman cars) and the Tournament task's start
       label FUN_004A84D0 (vt+0x28 of 0x6338E8; the task's scripts are not run yet). Both need only their content:
       `worldlabel::layout` and the 2D layer's line strips draw them.)
+      (from G-03, 2026-12-14: career autocross: the slots' times from their own cars and the session byte +0x29C,
+      and the autocross mediator's vt+0x34 FUN_003F7140 difficulty step are ported, race.md "Autocross")
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`

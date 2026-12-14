@@ -384,9 +384,10 @@ struct Args {
     /// default; GU-99).
     powerups: Option<bool>,
     /// The career set-up's session fields (FUN_004CD2B0): +0x20 the race starter (FUN_004BDDE0's default 1) and, for
-    /// autocross, +0x40 the slot count with the slots' cars (−1 = random).
+    /// autocross, +0x40 the slot count with the slots' cars (−1 = random) and, with the flag +0x278, their byte
+    /// +0x29C (the record's opponent upgrade).
     starter: bool,
-    autocross_cars: Option<Vec<i32>>,
+    autocross_cars: Option<Vec<(i32, Option<i8>)>>,
     /// +0x45: the cops (0 none, 1 one, 2 several; 100 from the session constructor outside career).
     session_cops: u8,
     /// The session's AI nitro level +0x44 (FUN_004BDDE0: 100; a career race's FUN_004CDB58), the AI racers' nitro cap.
@@ -1827,6 +1828,8 @@ struct Game {
     rewards_done: bool,
     /// The career difficulty ratio the load's mediator realised (FUN_003F65B8), for the race record.
     career_realised: Option<f32>,
+    /// The autocross mediator's career vt+0x34 (FUN_003F7140): per slot its car's range and the session byte.
+    autocross_steps: Option<Vec<(f32, i8)>>,
     /// The rewards object's found list (+0x74) and paid flags (+0x9C) from the last `race_rewards`.
     reward_pages: Vec<(usize, bool)>,
     /// Race state 7's results screen was opened (FUN_003EE598 → race vt+0x100(1), once per state 7 entry).
@@ -2517,6 +2520,7 @@ impl Game {
             race_reported: false,
             rewards_done: false,
             career_realised: None,
+            autocross_steps: None,
             reward_pages: Vec::new(),
             results_shown: false,
             cruise: None,
@@ -3109,11 +3113,27 @@ impl Game {
             let text = race_path.as_ref().and_then(|rp| mc3_assets::overlay::read_to_string(rp.with_extension("autox")).map_err(|e| log::warn!("autocross {}: {e}", rp.display())).ok()).unwrap_or_default();
             let rows = autocross::parse_autox(&text, &names, n);
             let mut rand = engine_sound::Lcg::default();
-            let cars = args.autocross_cars.clone().unwrap_or_else(|| vec![-1; autocross::SLOTS]);
+            let session = args.autocross_cars.clone().unwrap_or_else(|| vec![(-1, None); autocross::SLOTS]);
+            let cars: Vec<i32> = session.iter().map(|s| s.0).collect();
             let mut a = autocross::Autocross::new(n, &cars, names.len(), &mut rand);
             let car = args.car.as_deref().map(sound::vp_name).and_then(|vp| names.iter().position(|c| c.eq_ignore_ascii_case(&vp)));
             let rainy = game.variant.as_ref().is_some_and(|v| v.2 == "rainy");
-            a.set_target(&rows, car, rainy, &mut rand);
+            a.set_target(&rows, car, &session, rainy, &mut rand);
+            // In career the autocross mediator's vt+0x34 (FUN_003F7140) steps the race record's difficulty by the
+            // slots' cars' ranges (FUN_003F69B0 on slot +0x58) and the session slots' bytes +0x29C (0 unset).
+            if args.career_difficulty.is_some() {
+                let ranges = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
+                game.autocross_steps = Some(
+                    a.slots
+                        .iter()
+                        .enumerate()
+                        .map(|(j, sl)| {
+                            let (start, end) = names.get(sl.car).and_then(|vp| ranges.get(&vp.to_ascii_lowercase()).copied()).unwrap_or((0, 0xFF));
+                            (autocross::Autocross::slot_range(start, end), session.get(j).and_then(|s| s.1).unwrap_or(0))
+                        })
+                        .collect(),
+                );
+            }
             a.names = a.slots.iter().map(|s| names.get(s.car).cloned().unwrap_or_default()).collect();
             a.reset();
             log::info!("autocross: target {:.2} s (slot {:?}), {} splits", a.target, a.target_slot, n);
@@ -16359,7 +16379,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.hookman_cars = None;
         self.args.hookman_speech = None;
         self.args.hookman_difficulty = None;
-        self.args.autocross_cars = (s.race_type == 21).then(|| (0..s.racers.clamp(0, 8) as usize).map(|j| s.slots.get(j).and_then(|x| x.as_ref()).map_or(-1, |x| x.car)).collect());
+        self.args.autocross_cars = (s.race_type == 21).then(|| (0..s.racers.clamp(0, 8) as usize).map(|j| s.slots.get(j).and_then(|x| x.as_ref()).map_or((-1, None), |x| (x.car, Some(x.upgrade)))).collect());
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
@@ -17400,6 +17420,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                             let o = &mut c.kb.open[i];
                             if !o.r.adjusted {
                                 let d = o.r.default_difficulty * f;
+                                o.set_difficulty(d);
+                                o.r.adjusted = true;
+                            }
+                        }
+                        // FUN_003F7140 (autocross): the same once-only write with the slots' step.
+                        if let (Some(steps), Some(i)) = (&game.autocross_steps, c.kb.current_index()) {
+                            let o = &mut c.kb.open[i];
+                            if !o.r.adjusted {
+                                let d = autocross::Autocross::career_difficulty(o.r.difficulty, o.r.default_difficulty, steps);
                                 o.set_difficulty(d);
                                 o.r.adjusted = true;
                             }

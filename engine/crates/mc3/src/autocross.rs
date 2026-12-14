@@ -109,20 +109,27 @@ impl Autocross {
     }
 
     /// FUN_003F20F0 (race vt+0xEC, at load) → FUN_003F2D28: the slots' times and the target. Each slot's times come
-    /// from car `car`'s rows: the session slot's car is still −1, so FUN_004AF820 resolves the session's own car (the
-    /// player's). Skill p = rand() % 101 (the slot's flag +0x278 is clear in arcade), r = (rand() & 0x7FFF) / 32768;
+    /// from the session slot's car (FUN_004BE838, `session[j].0`); when that is −1 (every arcade slot) FUN_004AF820
+    /// resolves the session's own car `car` (the player's). Skill p = the session slot's byte +0x29C (FUN_004BE870,
+    /// `session[j].1`) when its flag +0x278 is set (FUN_004BE900: a career slot, FUN_004CD2B0), else rand() % 101;
+    /// r = (rand() & 0x7FFF) / 32768;
     /// split k = (lo_k + (hi_k − lo_k) · p · 0.01 + (k / n) · (r − 0.5)) · s, s = 1.1 in rain (session +8 = 2, the
     /// weather) else 1.05. The smallest last split is the target, its splits the best splits; then each other slot
     /// (in order, with the earlier ones already scaled) is scaled by 1 + 0.01 · the slots with a smaller last split.
-    pub fn set_target(&mut self, rows: &[AutoxRow], car: Option<usize>, rainy: bool, rand: &mut Lcg) {
+    pub fn set_target(&mut self, rows: &[AutoxRow], car: Option<usize>, session: &[(i32, Option<i8>)], rainy: bool, rand: &mut Lcg) {
         let n = self.n;
         let s = if rainy { 1.1 } else { 1.05 };
         self.target = NO_TARGET;
         self.target_slot = None;
         let empty = [[PRESET; MAX_SPLITS]; 2];
-        let row = car.and_then(|c| rows.get(c)).unwrap_or(&empty);
         for j in 0..self.slots.len() {
-            let p = (rand.next() % 101) as f32;
+            let (c, skill) = session.get(j).copied().unwrap_or((-1, None));
+            let c = if c < 0 { car } else { Some(c as usize) };
+            let row = c.and_then(|c| rows.get(c)).unwrap_or(&empty);
+            let p = match skill {
+                Some(u) => f32::from(u),
+                None => (rand.next() % 101) as f32,
+            };
             let r = rand.next() as f32 * 3.051_757_8e-5;
             for k in 0..n {
                 let (lo, hi) = (row[0][k], row[1][k]);
@@ -149,6 +156,48 @@ impl Autocross {
                 *t *= faster as f32 * 0.01 + 1.0;
             }
         }
+    }
+
+    /// The autocross mediator's career vt+0x34 FUN_003F7140 (vtable 0x6308B8) → FUN_003F71E0(ratio, mediator): the
+    /// step the slots allow toward the record's difficulty ratio (record +0x10 / +0x14). `steps` holds, per slot j
+    /// (j < the racer list's count vt+0x60 − 1: the slots, one local player), the slot car's range
+    /// s_j = FUN_003F69B0 = (`AiCORangeEnd` u8 +0x0F − `AiCORangeStart` s16 +0x10) / 100 · 0.4 (the vehicle table
+    /// DAT_006E0170 at slot +0x58) and the session slot's byte p_j +0x29C (FUN_004BE870, without the flag test). For
+    /// each s_j > 0: q = (ratio − 1) · 100 / s_j ± 0.5 (+ when q ≥ 0), v = clamp(trunc(q) + p_j, 0, 100) (`pminw` /
+    /// `pmaxw`), w = (v − p_j) · s_j / 100; the result is 1 + the largest w (above 0), 1 with no slot. FUN_003F2B58
+    /// stores v at slot +0x54, which nothing reads (2026-12-14).
+    pub fn career_step(ratio: f32, steps: &[(f32, i8)]) -> f32 {
+        if steps.is_empty() {
+            return 1.0;
+        }
+        let x = ratio - 1.0;
+        let mut best = 0.0f32;
+        for &(s, p) in steps {
+            if 0.0 < s {
+                let mut q = x * 100.0 / s;
+                q = if 0.0 <= q { q + 0.5 } else { q - 0.5 };
+                let p = i32::from(p);
+                let v = (q as i32).wrapping_add(p).clamp(0, 100);
+                let w = (v - p) as f32 * s / 100.0;
+                if best < w {
+                    best = w;
+                }
+            }
+        }
+        best + 1.0
+    }
+
+    /// FUN_003F7140: a car's range s = FUN_003F69B0 (vehicle-list `AiCORangeStart` / `AiCORangeEnd`).
+    pub fn slot_range(start: i32, end: i32) -> f32 {
+        (end - start) as f32 / 100.0 * 0.4
+    }
+
+    /// FUN_003F7140: the record's difficulty, once (+0x07): +0x14 · ((r − ((r − f) + 1)) + 1), r = +0x10 / +0x14,
+    /// f = `career_step(r, …)`, through the record's vt+0x0C.
+    pub fn career_difficulty(difficulty: f32, default: f32, steps: &[(f32, i8)]) -> f32 {
+        let r = difficulty / default;
+        let f = Self::career_step(r, steps);
+        default * ((r - ((r - f) + 1.0)) + 1.0)
     }
 
     /// FUN_003F23A8 (race vt+0x30, the race start): the personal best from the profile (none here: 0) and the
@@ -229,7 +278,7 @@ mod tests {
         let mut rand = Lcg::new(1);
         let mut a = Autocross::new(2, &[-1; SLOTS], cars.len(), &mut rand);
         assert_eq!(a.slots.len(), SLOTS);
-        a.set_target(&rows, Some(13), false, &mut rand);
+        a.set_target(&rows, Some(13), &[], false, &mut rand);
         let t = a.target_slot.unwrap();
         assert_eq!(a.target, a.slots[t].splits[1]);
         assert_eq!(a.best_splits, a.slots[t].splits);
@@ -239,6 +288,35 @@ mod tests {
             assert!(s.splits[1] >= 22.0 * 1.05 - 0.3 && s.splits[1] <= 23.0 * 1.05 * 1.06 + 0.3, "{s:?}");
             assert!(j == t || a.target < s.splits[1]);
         }
+    }
+
+    #[test]
+    fn career_slots_use_their_cars_and_skills() {
+        let mut rows = vec![[[120.0; MAX_SPLITS]; 2]; 3];
+        rows[1][0][..2].copy_from_slice(&[10.0, 20.0]);
+        rows[1][1][..2].copy_from_slice(&[8.0, 16.0]);
+        let mut rand = Lcg::new(1);
+        let mut a = Autocross::new(2, &[1], 3, &mut rand);
+        // Slot 0: car 1 at skill 50 (no rand for p), so 18 + (r − 0.5) / 2 before × 1.05.
+        a.set_target(&rows, Some(2), &[(1, Some(50))], false, &mut rand);
+        let t = a.slots[0].splits[1] / 1.05;
+        assert!((17.75..=18.25).contains(&t), "{t}");
+    }
+
+    #[test]
+    fn career_step_by_slot_ranges() {
+        // No slot, or a ratio of 1: no step.
+        assert_eq!(Autocross::career_step(1.3, &[]), 1.0);
+        assert_eq!(Autocross::career_step(1.0, &[(0.4, 20)]), 1.0);
+        // s = 0.4 (range 100): q = 0.1 · 100 / 0.4 + 0.5 = 25.5 → 25; v = 45; w = 25 · 0.4 / 100 = 0.1.
+        assert!((Autocross::career_step(1.1, &[(0.4, 20)]) - 1.1).abs() < 1e-6);
+        // Capped at 100: p = 90 only allows 10 → w = 0.04; the best slot counts (s = 0.2: 50 → w = 0.1).
+        assert!((Autocross::career_step(1.1, &[(0.4, 90)]) - 1.04).abs() < 1e-6);
+        assert!((Autocross::career_step(1.1, &[(0.4, 90), (0.2, 0)]) - 1.1).abs() < 1e-6);
+        // Below 1 the steps are negative and the largest w stays 0.
+        assert_eq!(Autocross::career_step(0.8, &[(0.4, 50)]), 1.0);
+        assert!((Autocross::slot_range(0, 255) - 1.02).abs() < 1e-6);
+        assert!((Autocross::career_difficulty(0.55, 0.5, &[(0.4, 20)]) - 0.55).abs() < 1e-6);
     }
 
     #[test]

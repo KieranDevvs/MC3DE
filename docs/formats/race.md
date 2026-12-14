@@ -773,6 +773,16 @@ FUN_003F24C0, +0x140 the won flag FUN_003F29D0.
   weather (`.rinf` reader; the arcade record byte +0x0C in FUN_004BE370), so s = 1.1 in rain.
 - Start FUN_003F23A8 (vt+0x30, after the set-up): the personal best from the profile (`r:TI` + the race id), else 0,
   and the splits −1.
+- In career (FUN_004CD2B0 fills the session slots: car, the flag +0x278 and byte +0x29C = the record opponent's
+  upgrade), FUN_003F2D28 draws each slot's times from its own car's rows with p = that byte (no rand() for p).
+  The mediator (`autocross`, vtable 0x6308B8) career vt+0x34 FUN_003F7140 steps the race record's difficulty once
+  (+0x07) through vt+0x0C: d = +0x14 · ((r − ((r − f) + 1)) + 1), r = +0x10 / +0x14, f = FUN_003F71E0(r): over the
+  racer list's count − 1 slots, s_j = FUN_003F69B0 = (`AiCORangeEnd` +0x0F − `AiCORangeStart` +0x10) / 100 · 0.4
+  of slot car +0x58, p_j = FUN_004BE870 (+0x29C, signed, no flag test); for s_j > 0, q = (r − 1) · 100 / s_j ±
+  0.5 (+ when q ≥ 0), v = clamp(trunc(q) + p_j, 0, 100), w = (v − p_j) · s_j / 100; f = 1 + the largest w above 0
+  (1 with no slot). FUN_003F2B58 stores v at slot +0x54, which nothing reads. Ported 2026-12-14
+  (`Autocross::career_step` / `career_difficulty`, `set_target`'s session slots; applied at the race swap with the
+  checkpoint mediator's write).
 - FUN_003F26C8 also gives every racer of +0x15D0 its results place (1 + the racers with a smaller +0x24, ties per
   FUN_0035CB18 for earlier entries) and then runs the base FUN_003F32C0, whose live place FUN_003DBD20 rewrites the
   local players' (1 for one player); the rank display skips type 21.
