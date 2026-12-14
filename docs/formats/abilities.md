@@ -216,6 +216,41 @@ flag, detonate, paint and tag races.
     2 to the glow +0x190; per frame the glow adds min(damage +0x34 / 10000, 1) (an impact ≥ 0.9 of that also
     sprays FUN_001D5410 sparks at the damage object's contact point), a hit above 0.1 records a ring at most every
     0.25 s, the glow decays by +0x19C · dt and is clamped to [0.1, 1], and each ring's age +0xD8 counts up);
+    **Shield's draw** (traced 2026-12-14): the constructor FUN_002F39D8 (0x1C4 bytes, sub-vtable 0x627D40 at +0xC8)
+    sets the eight ring records +0xCC.. to direction (0, 0, 1), age +0xD8 = 100, length +0xDC = 1, deflection byte
+    +0xE0 = 0, and +0x18C (the next ring) 0, +0x190 (the glow) 0.1, +0x198 −0.033 (0xBD072B02), +0x19C 1.8 (the glow's
+    decay rate), +0x1A0 0.313, +0x1A4 0.113, +0x1A8 1, +0x1AC 0, +0x1B0 3, +0x1B4 4 (int), +0x1B8 0.8, +0x1BC 0.7,
+    +0x1C0 1.358; the start FUN_002F5A68 sets the glow to 1. The glow FUN_002F3E80 and FUN_002F3B38 are above (a
+    hit's ring: +0xD8 = 0, +0xDC = the impact, +0xE0 = 0, the direction the damage object's contact point +0x38..
+    normalised (car frame); a deflection's: +0xDC = 2.5, +0xE0 = 1, the direction from the car to the shot with y
+    + 0.5, renormalised and turned into the car's frame by the inverse of its rotation (FUN_00240E80); +0x194 the
+    clock at the last ring). The draw FUN_002F4788(this, owner): the place p = the instance's (owner +0x18) matrix ×
+    its bound's (instance +4 → +0xC) centroid +0x20.. when the bound's byte +6 is set, else the matrix position
+    (FUN_0046BD48); s = |the car bound's AABB max z (FUN_0025D950(owner +4) +0x1C)|; the local matrix L = the car's
+    rotation rows × (s · 0.8, s · 0.7, s · 1.358) (+0x1B8..+0x1C0), no translation; the bubble's matrix = rotY(t) ×
+    L (FUN_0023F0F8 / FUN_0023F7B8, t the clock DAT_0070E524, so it turns about the car's y at 1 rad/s) at p. A first
+    matrix with rotY(−0.35 t) is built and overwritten unused. g = clamp(glow, 0, 1). The view is copied into the
+    256 × 256 `__metalflake__` texture DAT_00616220 as Stealth's (FUN_002F4550: target DAT_0061462C, vt+0x70, the
+    viewport DAT_0070E50C +0x16C..+0x178 into (0, 0, 256, 256) by FUN_002AE670, vt+0x74, the viewport restored);
+    then a light rig as Roar's ring (FUN_002A68F0 / FUN_002A69E0 / PTR_FUN_00615D08, direction (0, −1, 0) words);
+    VU1 0x35 = (0.5 sin(t · +0x1B0) + 0.5 lerped from +0x1AC to +0x1A8, 0, +0x1A4 + (+0x1A0 − +0x1A4) · g, 1)
+    (FUN_003B5FF0; FUN_0041C8B0 is the sine), the GS colour DAT_70000080 = (0.25 + 0.35 g, 0.25 + 0.35 g, 1) with
+    alpha ((int)(g · 255) + 1) >> 1, 0x34 = (0, 1, 0, 0) and sixteen (0, 0, 1, 0) at 0x318.. (FUN_002F42E0), 0x33 =
+    +0x198 · glow (FUN_002F4250, −0.033 · glow); depth test on, ZMSK 1 (no depth write); the model DAT_00622FDC
+    vt+0x20(0, matrix, 0, 0, 0, 0). That model is `fx/powerup_shield` / `powerup_shield` (FUN_003B1768, set up at
+    0x553738 beside `hud_powerup` and Ice's `fx/powerup_icecube`): `pSphere3.mesh` (radius 1) with
+    `distort.shadert 3 __metalflake__ fx_no_alpha fx_shield_tex.tex`, so the cloak's three passes with the shield
+    texture in the env-map pass. Then FUN_00526D00(0x61C2B8) and the rings FUN_002F50B8(this, owner, L) (state:
+    FUN_0052ECB8(2, 0x80), FUN_0052EE80(0), FUN_0052EC98(2), FUN_0052E8A0(0), FUN_0052EF40(1, 1), FUN_0052EEC0(1),
+    FUN_0052EC30(1), restored after): each record with age a < length l, f = a / l, from the direction d (car
+    frame): a hit's ring (+0xE0 = 0) draws a lightning bolt FUN_001D2CD8(f, 1, d, d', L, colours (0.25, 0.25, 1, 1)
+    → (0.25, 0.25, 1, 0), depth 4, a rand, 2 branches) to a random unit d' (three draws 2r − 1); a deflection's throws
+    int(15 k²) sparks, k = clamp(1 − f − 0.5, 0, 1), at d · L (L has no translation), moving at the unit d scaled by
+    6 + 3r through the car's rotation × (1 − f) (+ 2 + 2 on y) + the body velocity (owner +4 → +0x68 → +0xC +0x40..)
+    × 0.8, spread (0.2, 0.2, 1), and a bolt FUN_001D2CD8(f, 1, 1.6 d, d', the instance matrix, …, 5, a rand, 3)
+    to a random d' (6r − 3, r, 6r − 3). The bolt (FUN_001D2CD8) is a recursive midpoint subdivision
+    (FUN_001D2248 / FUN_001D2B28 / FUN_001D2590, branches by FUN_001D2B40, its own LCG DAT_00694E00), shared with the
+    shot's draw; not traced further.
     Quad mode 0x10 (× 16); Stealth FUN_002F3860 / 38C0 the ghost (race.md, Last Man Out) with +0x281 flickering
     while less than 1 s is left (FUN_002F37B0, rand < time left); the flag is the cloaked draw (traced 2026-12-08; ported as `Car::cloaked` / `Renderer::set_cloak`, GU-103): the car's
     light setup FUN_002FB1B8 is skipped and FUN_002FB3B0 zeroes the three light colours with ambient 0.5, the
