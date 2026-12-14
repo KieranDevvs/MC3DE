@@ -276,6 +276,54 @@ impl BoxQuads {
     }
 }
 
+/// A bound part as a blast meets it, in its own frame: a capsule along y, or polygons (vertices, normal, area word).
+#[derive(Clone, Debug)]
+pub enum Part {
+    Capsule { radius: f32, length: f32 },
+    Polygons(Vec<(Vec<Vec3>, Vec3, f32)>),
+}
+
+impl Part {
+    /// A box of `size` about `centroid`: its inline quads ([`BoxQuads`]).
+    pub fn boxed(size: Vec3, centroid: Vec3) -> Part {
+        let b = BoxQuads::new(size, centroid);
+        Part::Polygons((0..6).map(|i| (b.quads[i].to_vec(), b.normals[i], b.areas[i])).collect())
+    }
+
+    /// A polygon bound's polygons by vertex indices, each with its stored normal and area word or, without one,
+    /// FUN_003A8380's with the material byte `material` in the area word's low byte.
+    pub fn polygons<'a>(vertices: &[Vec3], polygons: impl Iterator<Item = (&'a [u32], Option<(Vec3, f32)>, Option<u8>)>) -> Part {
+        Part::Polygons(
+            polygons
+                .filter_map(|(idx, stored, material)| {
+                    let v: Vec<Vec3> = idx.iter().filter_map(|&i| vertices.get(i as usize).copied()).collect();
+                    if v.len() < 3 {
+                        return None;
+                    }
+                    let (n, a) = stored.unwrap_or_else(|| {
+                        let (n, a) = polygon_plane(&v);
+                        (n, material.map_or(a, |m| f32::from_bits(a.to_bits() & !0xFF | m as u32)))
+                    });
+                    Some((v, n, a))
+                })
+                .collect(),
+        )
+    }
+
+    /// The blast's force contacts (point, force on the blast) on this part placed at `m` (no scale).
+    pub fn forces(&self, blast: &Blast, m: glam::Mat4) -> Vec<(Vec3, Vec3)> {
+        match self {
+            Part::Capsule { radius, length } => {
+                forces(blast, &Target::Capsule { origin: m.w_axis.truncate(), axis: m.y_axis.truncate(), radius: *radius, length: *length })
+            }
+            Part::Polygons(list) => {
+                let polys: Vec<Polygon> = list.iter().map(|(v, n, a)| Polygon { vertices: v, normal: *n, area: *a }).collect();
+                forces(blast, &Target::Polygons { position: m.w_axis.truncate(), rotation: Mat3::from_mat4(m), polygons: &polys })
+            }
+        }
+    }
+}
+
 /// An object of the explosion pool DAT_006145C8 (0x60 bytes).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Explosion {

@@ -188,64 +188,39 @@ struct Shape {
     areas: Vec<f32>,
 }
 
-/// A shape as a blast's sphere meets it (`explosion::Target`), in the prop frame.
-enum BlastShape {
-    Capsule { local: Mat4, radius: f32, length: f32 },
-    /// A box's inline quads (`explosion::BoxQuads`) or a type-3 bound's polygons: vertices, normal and area word.
-    Polygons { local: Mat4, polygons: Vec<(Vec<Vec3>, Vec3, f32)> },
+/// A shape as a blast's sphere meets it (`explosion::Part`), with its matrix in the prop frame.
+struct BlastShape {
+    local: Mat4,
+    part: crate::explosion::Part,
 }
 
 impl BlastShape {
     fn new(shape: &Shape) -> Option<BlastShape> {
+        use crate::explosion::Part;
         let local = matrix(&shape.matrix);
         let verts: Vec<Vec3> = shape.vertices.iter().map(|v| Vec3::from(*v)).collect();
-        match shape.kind {
-            1 => Some(BlastShape::Capsule { local, radius: shape.radius, length: shape.length }),
+        let part = match shape.kind {
+            1 => Part::Capsule { radius: shape.radius, length: shape.length },
             // FUN_0046DB00's vertices are corner × size + centroid: both from the exported vertices' extent.
             2 if !verts.is_empty() => {
                 let (lo, hi) = verts.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(a, b), v| (a.min(*v), b.max(*v)));
-                let b = crate::explosion::BoxQuads::new(hi - lo, (hi + lo) * 0.5);
-                Some(BlastShape::Polygons { local, polygons: (0..6).map(|i| (b.quads[i].to_vec(), b.normals[i], b.areas[i])).collect() })
+                Part::boxed(hi - lo, (hi + lo) * 0.5)
             }
-            3 => {
-                let polygons = shape
-                    .polygons
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(k, p)| {
-                        let v: Vec<Vec3> = p.iter().filter_map(|&i| verts.get(i as usize).copied()).collect();
-                        if v.len() < 3 {
-                            return None;
-                        }
-                        let (n, a) = match (shape.normals.get(k), shape.areas.get(k)) {
-                            (Some(n), Some(&a)) => (Vec3::from(*n), a),
-                            _ => crate::explosion::polygon_plane(&v),
-                        };
-                        Some((v, n, a))
-                    })
-                    .collect();
-                Some(BlastShape::Polygons { local, polygons })
-            }
-            _ => None,
-        }
+            3 => Part::polygons(
+                &verts,
+                shape.polygons.iter().enumerate().map(|(k, p)| {
+                    let stored = shape.normals.get(k).zip(shape.areas.get(k)).map(|(n, &a)| (Vec3::from(*n), a));
+                    (p.as_slice(), stored, None)
+                }),
+            ),
+            _ => return None,
+        };
+        Some(BlastShape { local, part })
     }
 
     /// The blast's force contacts on this shape of a prop at `pose` (point, force on the blast).
     fn forces(&self, blast: &crate::explosion::Blast, pose: Mat4) -> Vec<(Vec3, Vec3)> {
-        use crate::explosion::{Polygon, Target};
-        match self {
-            BlastShape::Capsule { local, radius, length } => {
-                let m = pose * *local;
-                let target = Target::Capsule { origin: m.w_axis.truncate(), axis: m.y_axis.truncate(), radius: *radius, length: *length };
-                crate::explosion::forces(blast, &target)
-            }
-            BlastShape::Polygons { local, polygons } => {
-                let m = pose * *local;
-                let polys: Vec<Polygon> = polygons.iter().map(|(v, n, a)| Polygon { vertices: v, normal: *n, area: *a }).collect();
-                let target = Target::Polygons { position: m.w_axis.truncate(), rotation: glam::Mat3::from_mat4(m), polygons: &polys };
-                crate::explosion::forces(blast, &target)
-            }
-        }
+        self.part.forces(blast, pose * self.local)
     }
 }
 

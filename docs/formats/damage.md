@@ -143,7 +143,7 @@ each lit face's outward normal. The impulse sums (FUN_004A2D60, used by FUN_004A
 FUN_004DF520) count a force contact as F · dt with dt the frame time DAT_00618E20, so the car's contact callback
 FUN_002D2CC8 sees an impulse of Σ F · dt and argument 7 set (the other's type is 11).
 
-**The other pair tests (traced 2026-12-14; ported for the props, `explosion::forces`, `Props::blast`).** All take the blast's centre c, radius r (+0x38), S (+0x5C)
+**The other pair tests (traced 2026-12-14; ported for the props and traffic, `explosion::forces` / `Part`, `Props::blast`, `TrafficBodies::blast`).** All take the blast's centre c, radius r (+0x38), S (+0x5C)
 and floor m (+0x68), and in the default mode (+0x8C = 0) give F = S · π · r_o² / D² along n; mode 1 and the
 direction flag +0x88 are as in FUN_004A07C0 (nothing sets them). Each contact goes through FUN_004A1E78(list, point,
 point, n, 1, 0, index, force).

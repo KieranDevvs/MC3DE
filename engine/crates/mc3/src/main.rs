@@ -8164,6 +8164,16 @@ impl Game {
                     p.clock = self.clock;
                     p.blast(world, &self.explosions, PHYSICS_DT, &local_cars);
                 }
+                // The traffic: a static car past its `ImpulseLimit` becomes physical as by a contact (FUN_00229988).
+                if let (Some(b), Some(t)) = (&mut self.traffic_bodies, &mut self.traffic) {
+                    for slot in b.blast(world, &self.explosions, PHYSICS_DT, &traffic_cars) {
+                        if let Some(c) = traffic_cars.iter().find(|c| c.slot == slot) {
+                            let (_, r, _) = c.matrix.to_scale_rotation_translation();
+                            t.clear_roar(slot);
+                            t.set_physical(slot, r);
+                        }
+                    }
+                }
             }
             world.snapshot();
             let before = props::saved(world);
@@ -8250,6 +8260,9 @@ impl Game {
             }
             for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
                 p.unblast(world);
+            }
+            if let Some(b) = &mut self.traffic_bodies {
+                b.unblast(world);
             }
             // Frozen props are solved with their mass but not integrated: back to their frozen poses (GU-78).
             for p in [&self.props, &self.race_props].into_iter().flatten() {

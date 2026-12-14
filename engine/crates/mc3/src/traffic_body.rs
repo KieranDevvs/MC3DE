@@ -832,6 +832,39 @@ pub struct TrafficBodies {
     /// Forces and torques added between steps (Roar's push, FUN_0057AFB0 / FUN_0057B018..): the body's accumulators,
     /// taken by the next step's integration.
     pending: HashMap<usize, (Vec3, Vec3)>,
+    /// Per pool, pool +0x294 = 6 (the 18-wheelers).
+    towing: Vec<bool>,
+    /// Per pool, its bound's parts as a blast meets them, in the car frame ([`blast_parts`]); with a split, the cab's
+    /// and the trailer's.
+    blast_parts: Vec<Vec<(Mat4, crate::explosion::Part)>>,
+    split_parts: Vec<Option<(Vec<(Mat4, crate::explosion::Part)>, Vec<(Mat4, crate::explosion::Part)>)>>,
+    /// The blasts' force and torque on each body for this step (`blast`), taken back after it (`unblast`).
+    blasted: Vec<(RigidBodyHandle, Vec3, Vec3)>,
+}
+
+/// A traffic bound's parts as a blast's sphere meets them (`explosion::Part`), each with its matrix in the bound's
+/// frame, walked as [`colliders`]: a box's inline quads about its centroid, a hotdog's capsule at its centroid and a
+/// polygon bound's polygons with FUN_003A8380's normal and area word (its material byte the polygon's).
+pub fn blast_parts(bound: &Bound) -> Vec<(Mat4, crate::explosion::Part)> {
+    use crate::explosion::Part;
+    fn walk(b: &Bound, at: Mat4, out: &mut Vec<(Mat4, Part)>) {
+        match &b.shape {
+            Shape::Box { size } => out.push((at, Part::boxed(*size, b.centroid))),
+            Shape::Hotdog { length, radius } => out.push((at * Mat4::from_translation(b.centroid), Part::Capsule { radius: *radius, length: *length })),
+            Shape::Geometry { vertices, polygons } => {
+                out.push((at, Part::polygons(vertices, polygons.iter().map(|p| (p.vertices.as_slice(), None, Some(p.material as u8))))));
+            }
+            Shape::Composite { children } => {
+                for (child, m) in children {
+                    let rot = Mat3::from_cols(m[0], m[1], m[2]).transpose();
+                    walk(child, at * Mat4::from_mat3_translation(rot, m[3]), out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(bound, Mat4::IDENTITY, &mut out);
+    out
 }
 
 fn kinematic_groups() -> InteractionGroups {
@@ -899,8 +932,10 @@ struct Step {
 impl TrafficBodies {
     /// `towing`: per pool, pool +0x294 = 6 (FUN_00224230 gives its cars a trailer).
     pub fn new(pools: Vec<Option<(PoolPhysics, Bound)>>, towing: &[bool]) -> TrafficBodies {
-        let splits = pools.iter().enumerate().map(|(k, p)| p.as_ref().filter(|_| towing.get(k).copied().unwrap_or(false)).and_then(|(p, b)| trailer_split(p, b))).collect();
-        TrafficBodies { pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new() }
+        let splits: Vec<Option<TrailerSplit>> = pools.iter().enumerate().map(|(k, p)| p.as_ref().filter(|_| towing.get(k).copied().unwrap_or(false)).and_then(|(p, b)| trailer_split(p, b))).collect();
+        let parts = pools.iter().map(|p| p.as_ref().map(|(_, b)| blast_parts(b)).unwrap_or_default()).collect();
+        let split_parts = splits.iter().map(|s| s.as_ref().map(|s| (blast_parts(&s.cab), blast_parts(&s.trailer)))).collect();
+        TrafficBodies { pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new(), towing: towing.to_vec(), blast_parts: parts, split_parts, blasted: Vec::new() }
     }
 
     pub fn remove_all(&mut self, world: &mut World) {
@@ -1074,6 +1109,109 @@ impl TrafficBodies {
             }
         }
         self.pending.clear();
+    }
+
+    /// The blasts against the traffic, before the step (F-17, damage.md "The other pair tests"): each live blast's
+    /// force contacts on each car's bound parts, a static 18-wheeler's trailer at its trailer matrix. A static car
+    /// whose pair's summed impulse Σ F · `dt` (FUN_004A2D60) passes √ pool +0x290 (FUN_004DF520, unscaled) becomes
+    /// physical as by a contact ([`Self::activate`]); returns those slots. Then every awake physical body takes −F at
+    /// each contact point for this step (FUN_004DDE20), an 18-wheeler's cab × 0.45 (its contact callback FUN_00227FC8
+    /// scales the contacts against a type-11 object before), taken back by [`Self::unblast`] after it.
+    pub fn blast(&mut self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32, cars: &[CarPose]) -> Vec<usize> {
+        self.blasted.clear();
+        let mut out = Vec::new();
+        if blasts.live_blasts().next().is_none() {
+            return out;
+        }
+        for c in cars.iter().filter(|c| !c.physical) {
+            let Some(b) = self.bodies.get(&c.slot).filter(|b| b.physical.is_none() && b.stamp == c.stamp) else { continue };
+            let Some(Some((phys, _))) = self.pools.get(b.pool) else { continue };
+            let limit = phys.impulse_sq.max(0.0).sqrt();
+            let objs = self.blast_objects(world, c);
+            let hit = blasts.live_blasts().any(|blast| {
+                objs.iter().any(|(_, _, parts)| {
+                    let j = parts.iter().flat_map(|(m, p)| p.forces(blast, *m)).map(|(_, f)| f).sum::<Vec3>() * dt;
+                    limit < j.length()
+                })
+            });
+            if hit {
+                log::debug!("traffic car {} physical: a blast past {limit:.0} N·s", c.slot);
+                if self.go_physical(world, c, c.velocity) {
+                    out.push(c.slot);
+                }
+            }
+        }
+        let mut done = Vec::new();
+        for c in cars {
+            let Some(b) = self.bodies.get(&c.slot).filter(|b| b.physical.is_some() && b.stamp == c.stamp) else { continue };
+            let towing = self.towing.get(b.pool).copied().unwrap_or(false);
+            let awake = |h: RigidBodyHandle| {
+                if h == b.handle {
+                    b.held.is_none()
+                } else {
+                    b.trailer.as_ref().is_some_and(|t| t.held.is_none())
+                }
+            };
+            for (h, cab, parts) in self.blast_objects(world, c) {
+                if !awake(h) {
+                    continue;
+                }
+                let scale = if cab && towing { 0.45 } else { 1.0 };
+                let Some(body) = world.physics.bodies.get_mut(h) else { continue };
+                let com = body.center_of_mass();
+                let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
+                for blast in blasts.live_blasts() {
+                    for (at, f) in parts.iter().flat_map(|(m, p)| p.forces(blast, *m)) {
+                        force -= f * scale;
+                        torque += (at - com).cross(-f * scale);
+                    }
+                }
+                if force != Vec3::ZERO {
+                    body.add_force(force, true);
+                    body.add_torque(torque, true);
+                    done.push((h, force, torque));
+                }
+            }
+        }
+        self.blasted = done;
+        out
+    }
+
+    /// A car's objects as a blast meets them: its body's (an 18-wheeler's cab with `true`, and while static its trailer
+    /// at the trailer matrix) and a physical trailer's, each with its parts at their world matrices.
+    #[allow(clippy::type_complexity)]
+    fn blast_objects<'a>(&'a self, world: &World, c: &CarPose) -> Vec<(RigidBodyHandle, bool, Vec<(Mat4, &'a crate::explosion::Part)>)> {
+        fn place(m: Mat4, parts: &[(Mat4, crate::explosion::Part)]) -> Vec<(Mat4, &crate::explosion::Part)> {
+            parts.iter().map(|(l, p)| (m * *l, p)).collect()
+        }
+        let pose = |h: RigidBodyHandle| world.physics.bodies.get(h).map(|b| Mat4::from_rotation_translation(*b.rotation(), b.translation()));
+        let Some(b) = self.bodies.get(&c.slot).filter(|b| b.stamp == c.stamp) else { return Vec::new() };
+        let Some(at) = pose(b.handle) else { return Vec::new() };
+        match self.split_parts.get(b.pool).and_then(|s| s.as_ref()) {
+            None => vec![(b.handle, false, place(at, self.blast_parts.get(b.pool).map_or(&[][..], |v| &v[..])))],
+            Some((cab, trailer)) => match b.trailer.as_ref().and_then(|t| pose(t.handle).map(|m| (t.handle, m))) {
+                Some((th, tm)) => vec![(b.handle, true, place(at, cab)), (th, false, place(tm, trailer))],
+                None => {
+                    let mut all = place(at, cab);
+                    let tm = c.trailer.map_or(at, |m| {
+                        let (_, r, t) = m.to_scale_rotation_translation();
+                        Mat4::from_rotation_translation(r, t)
+                    });
+                    all.extend(place(tm, trailer));
+                    vec![(b.handle, true, all)]
+                }
+            },
+        }
+    }
+
+    /// After the step(s): the blasts' forces of [`Self::blast`] taken off the bodies again.
+    pub fn unblast(&mut self, world: &mut World) {
+        for (h, f, t) in self.blasted.drain(..) {
+            if let Some(body) = world.physics.bodies.get_mut(h) {
+                body.add_force(-f, false);
+                body.add_torque(-t, false);
+            }
+        }
     }
 
     /// Adds a force and a torque to the body of the car in `slot` for its next awake step (GU-139: a push on a frozen
@@ -1622,6 +1760,40 @@ mod tests {
         assert_eq!(theta, 0.0);
         // φ comes out −0.2 (atan2 of w · p with w = v × u); B takes +τ, back about −z.
         assert!((phi + 0.2).abs() < 1e-4 && tau.z < 0.0, "{tau:?} {phi}");
+    }
+
+    /// A strong blast beside a static 18-wheeler makes it physical; its cab takes 0.45 of the cab parts' force.
+    #[test]
+    fn a_blast_makes_an_18_wheeler_physical_and_pushes_its_cab_at_045() {
+        let (p, bound) = rig();
+        let s = trailer_split(&p, &bound).unwrap();
+        let mut world = World::flat();
+        let mut bodies = TrafficBodies::new(vec![Some((p, bound))], &[true]);
+        let at = Vec3::new(0.0, 0.05, 0.0);
+        let car = CarPose {
+            slot: 0,
+            stamp: 1,
+            pool: 0,
+            matrix: Mat4::from_translation(at),
+            velocity: Vec3::ZERO,
+            physical: false,
+            steer: 0,
+            speed: 0.0,
+            roar: false,
+            trailer: Some(Mat4::from_translation(at)),
+        };
+        bodies.pre_step(&mut world, std::slice::from_ref(&car));
+        let mut blasts = crate::explosion::Explosions::default();
+        let mut b = crate::explosion::Blast::new(1.0e7, -1.0, -1.0, -1.0, -1.0, Vec3::new(4.0, 1.0, 0.0), true);
+        b.radius = 20.0;
+        blasts.start_blast(b);
+        assert_eq!(bodies.blast(&mut world, &blasts, 1.0 / 60.0, std::slice::from_ref(&car)), vec![0]);
+        let (cab, _) = bodies.hitch(0).unwrap();
+        let expected: Vec3 = blast_parts(&s.cab).iter().flat_map(|(m, part)| part.forces(&b, Mat4::from_translation(at) * *m)).map(|(_, f)| -f * 0.45).sum();
+        let f = world.physics.bodies[cab].user_force();
+        assert!(1.0 < expected.length() && (f - expected).length() < expected.length() * 1e-4, "{f:?} {expected:?}");
+        bodies.unblast(&mut world);
+        assert!(world.physics.bodies[cab].user_force().length() < 1e-2 * expected.length());
     }
 
     /// A forced 18-wheeler on flat ground: two bodies, the hitch keeps the anchors within the slack and both sit on
