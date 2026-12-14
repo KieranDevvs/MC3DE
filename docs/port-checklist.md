@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 326 / 395 items checked (83%)**
+**Progress: 327 / 395 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1003,20 +1003,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         Rapier's velocity-level contacts (FUN_002E5898's friction 0.5, restitution 0.05, multiply rule) stand for the game's, where
         the held root's contact entry FUN_0057E2B0 applies no impulse (+0x1F0 = 0, +499 = 0) and only the collision
         phase's push (body vt+0x2C) moves it, so the game's body is not slowed by the ground (whether it then sinks
-        through needs a live check). It collides with the city, the static props and the props' group, not with cars
-        (its archetype's type / include flags are not traced; its own bike would hold it at the start). Gravity is
+        through needs a live check). Gravity is
         Rapier's at scale 1 (FUN_004DB7C8 with the archetype's gravity factor, none in `rider_ragdoll.phys`), the
         damping (FUN_004DB818) is set before each physics step and the upright step and the capsules' move once a
         frame after the bike update. The start's sound (rider +0x178 vt+0x28 with FUN_00204878(DAT_006B50C0 +
-        0x14)) is not played: the rider has no sound object in the port. The holder takes the composite's cg as 0;
-        FUN_002E5898 fills a zero cg (archetype vt+0x2C) through (archetype +0xC) vt+0x60 on +0x1C and vt+0x40, not
-        traced, which would move the body's origin by −R · cg. The articulated step FUN_004449B8 /
+        0x14)) is not played: the rider has no sound object in the port. The articulated step FUN_004449B8 /
         FUN_0057D930 and the joint classes are not ported: only the contact handler's ragdoll branch frees the root,
-        and FUN_002C5308 never calls the handler during a crash (V-09); a live read of rider +0x11C → +0x10 +499
-        during a PCSX2 bike crash would confirm it.
+        and FUN_002C5308 never calls the handler during a crash (V-09); live PCSX2 check pending: a read of rider
+        +0x11C → +0x10 +499 (and the body's height over the ground) during a PCSX2 bike crash.
       - The fork bone (M+0x2DA4) stays at rest: its wheel-part update FUN_00263F20 has no caller found (V-09, 2026-12-14:
         only 0x625448 in vtable 0x625438 holds it, and no indirect call through vt+0x10 reaches the parts at car +0x34
-        / +0xF8..+0x11C); a live read of part 0 +0x10 over a PCSX2 bike ride would settle it.
+        / +0xF8..+0x11C); live PCSX2 check pending: a read of part 0 +0x10 (the fork's M+0x2DA4 source) over a PCSX2
+        bike ride would settle it.
       - The rider's clip frames advance once per update (FUN_002E5BC0's frame step), and the port updates once per
         rendered frame, so above the PS2's 25 Hz race frames the clips play faster.
       - The request pose's scratch buffers (FUN_00459070: not cleared, the stack's old values) start at 0; only
@@ -4253,7 +4251,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       at trailer +0x00), so FUN_0059AE78's FUN_002644F8 (0x59AF5C) and the owner update's FUN_002646B8 (0x59AFA8) never
       run for a racer; the traffic hitch is V-07's (`traffic_body::Hitch`). The manager reset FUN_0059BAD8 and the
       owner reset reach a player's watch only at a race (re)start, where the port builds the cars anew. Interims GU-140.
-- [ ] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
+- [x] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
       along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
       is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
       traced (vehicle-physics.md); the bike wheels (whl_l0 / whl_l1 bones) and tyres (tire.ppf 88..97) are located
@@ -4395,6 +4393,27 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         rest local, +0x28 ω, +0x34 the drive to the skeleton's target) and the modes (0x7080C8 FUN_0057E9A0 /
         FUN_0057EC60 frozen PD, 0x7080D0 FUN_0057EF20 / FUN_0057F4A8 integrators, 0x7080D8 FUN_0057F8B0 /
         FUN_0057FBF0 cone / hinge limits, 0x7080E0 / 0x7080F0) are named, not ported (the free root never happens).
+      Closed 2026-12-14 (live PCSX2 check pending: rider +0x11C → +0x10 +499 during a bike crash, and part 0 +0x10
+      for the fork M+0x2DA4, both GU-141 interims with their evidence):
+      - FUN_002E5898's fill-in is the archetype's angular inertia, not a centre of mass: archetype vt+0x2C is
+        0x5E4E40 (returns +0x24) in the DAMP vtable 0x634398 (and the PHYS one 0x6343E8), vt+0x40 FUN_004D92D8 sets
+        +0x24 (each component raised to a twentieth of the largest, FUN_003A77A0) and its inverses +0x30. The
+        archetype comes from FUN_004D9EE0, which loads `rider_ragdoll.bnd` (FUN_0047E058) and hands it to the `.phys`
+        reader (FUN_004DA038 → FUN_004D8748 → FUN_004D8838 → vt+0x18 FUN_004D95B8 → FUN_004D9020 → FUN_004D8B20
+        storing the bound at +0xC first), so with no `angInertia:` the load already takes the composite's vt+0x60
+        FUN_004763E0 (density = mass ÷ the children's volumes; FUN_00476478 sums each hotdog's FUN_003A7A48 inertia and
+        its parallel-axis term about the composite's cg) and the fill-in never finds it zero. Ported:
+        `ragdoll::archetype_inertia` on the body. The holder's cg (bound +0x2C) is exactly 0: the composite
+        constructor FUN_00475550 / FUN_0046B9D0 zeroes it, its reader FUN_00475838 sets it only from `cg:` or a
+        non-zero `centroid:` (byte +6, FUN_0046BC48), the file has neither at the top, and FUN_00475E10 writes only
+        the box and radius. GU-141's cg interim removed.
+      - The collision flags: FUN_002E5898 writes archetype +0x10 (type) = 0x2000; no `IncludeFlags:`, so the
+        include is FUN_004D8A70's DAT_00619ED8 = 0xFFFFFFFF (never written). The broad phase FUN_004E5118 pairs two
+        instances when each include meets the other's type, and its callback FUN_004E9D98 filters nothing more. Every
+        other archetype includes 0x2000 (the props' packed 0x315C / 0x311C / all, traffic's all / 0xFFFFFFBF, the
+        city's all, the cars' FUN_004D8F48 default all; FUN_004D8EF0 clears only 0x40 / 0x80 elsewhere) but an
+        eliminated Last Man Out car (0x800). Ported: `ragdoll::rider_groups` (all but `GROUP_GHOST`, its own bike
+        included) and the ragdoll as a frozen prop's mover. GU-141's group interim removed.
 - [x] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (2026-12-08: a carcfg
       whose blend level +0xDD stays −1 (the player's; every shipped opponent sets `ModValue`) is tuned per part by
       FUN_002E2300: the pack's `vehMods` rows (root +0xC8, now exported as `Mods`) turn the levels +0x52..+0x5E into

@@ -13,14 +13,25 @@
 //! drives) is not reached and not ported.
 
 use crate::props::Damping;
-use crate::vehicle::{GROUP_CITY, GROUP_PROP, GROUP_STATIC_PROP, World, groups};
+use crate::vehicle::{GROUP_GHOST, World, groups};
 use anyhow::{Context, Result, bail};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use mc3_assets::packclip::Clip;
 use rapier3d::prelude::*;
 
-/// The ragdoll's collision group (its archetype's type / include flags are not traced: GU-141).
+/// The ragdoll's collision group. FUN_002E5898 types its archetype 0x2000 (type +0 → archetype +0x10); its
+/// `rider_ragdoll.phys` gives no `IncludeFlags:`, so the include stays FUN_004D8A70's default DAT_00619ED8 =
+/// 0xFFFFFFFF (only read there). A pair collides when each side's include meets the other's type (the broad phase
+/// FUN_004E5118, the pair callback FUN_004E9D98 has no other filter), and every other archetype's include holds 0x2000:
+/// the city's (all), the props' packed ones (0x315C, 0x311C or all), traffic's (all, 0xFFFFFFBF), the cars' (FUN_004D8F48's
+/// default all; the include setter FUN_004D8EF0 only clears 0x40 / 0x80 on other objects). Only an eliminated Last Man
+/// Out car (include 0x800, FUN_002F3860) misses it. So the ragdoll meets everything else, its own bike included.
 pub const GROUP_RIDER: Group = Group::GROUP_9;
+
+/// The ragdoll's groups: every group but the ghosts.
+pub fn rider_groups() -> InteractionGroups {
+    groups(GROUP_RIDER, Group::ALL.difference(GROUP_GHOST))
+}
 
 /// One bound of the composite (type +0x24, 0x40 bytes each) with its hotdog.
 #[derive(Clone, Debug)]
@@ -51,6 +62,8 @@ pub struct Type {
     bounds: Vec<Bound>,
     /// `.phys` mass and damping.
     mass: f32,
+    /// The archetype's angular inertia (+0x24, [`archetype_inertia`]).
+    inertia: Vec3,
     damping: Option<Damping>,
     /// The material FUN_002E5898 gives the composite (rider +0x124 through bound vt+0x38): friction 0.5
     /// (FUN_003A3240), elasticity 0.05 (FUN_003A3248), over the `.bnd`'s own `ragdoll` (0.4 / 0.05).
@@ -159,6 +172,7 @@ impl Type {
             mc3_assets::phys::Mass::Given(m) => m,
             _ => bail!("rider_ragdoll.phys gives no mass"),
         };
+        let inertia = archetype_inertia(children, mass);
         Ok(Type {
             skel,
             ics,
@@ -166,6 +180,7 @@ impl Type {
             ics_offset: rag.ics_offset,
             bounds,
             mass,
+            inertia,
             damping: phys.damping.as_ref().map(Damping::from_phys),
             friction: 0.5,
             elasticity: 0.05,
@@ -182,6 +197,50 @@ impl Type {
         let model = pose(&self.skel, &c).ok()?;
         Some(self.bounds.iter().map(|b| frame(model[b.bone], b)).collect())
     }
+}
+
+/// The archetype's angular inertia. `rider_ragdoll.phys` gives none, so its loader FUN_004D9020 (from FUN_004D9EE0,
+/// which loads `rider_ragdoll.bnd` first and passes it on) takes the composite's vt+0x60 FUN_004763E0 with the mass:
+/// with the density mass ÷ the summed child volumes (vt+0x5C, a hotdog's FUN_005CDC80 = r²π(length + 4r/3)),
+/// FUN_00476478 adds each child's own inertia (vt+0x60 FUN_0047ACF8 → FUN_003A7A48 with its mass) and its mass times
+/// the parallel-axis terms of (child cg + its matrix position − the composite's cg), the child inertias not turned
+/// by the matrices. A child's cg is its `cg:`, else its `centroid:` when that is not zero (FUN_0047DC88, byte +6 from
+/// FUN_0046BC48), else 0; the composite's is 0 (no `cg:` and no `centroid:`, FUN_00475838; its constructor zeroes it).
+/// The archetype's vt+0x40 FUN_004D92D8 then raises each component to at least a twentieth of the largest
+/// (FUN_003A77A0). FUN_002E5898's fill-in (archetype vt+0x2C, the getter 0x5E4E40 of +0x24, all zero → the same
+/// composite call through archetype +0xC and vt+0x40) is for this inertia, and with the bound given at the load it
+/// is never zero, so it does not run.
+fn archetype_inertia(children: &[(mc3_assets::bnd::Bound, [Vec3; 4])], mass: f32) -> Vec3 {
+    let hotdog = |b: &mc3_assets::bnd::Bound| match b.shape {
+        mc3_assets::bnd::Shape::Hotdog { length, radius } => Some((length, radius)),
+        _ => None,
+    };
+    let volume = |(l, r): (f32, f32)| r * r * std::f32::consts::PI * (l + r * (4.0 / 3.0));
+    let total: f32 = children.iter().filter_map(|(b, _)| hotdog(b)).map(volume).sum();
+    if total <= 0.0 {
+        return Vec3::ZERO;
+    }
+    let density = mass / total;
+    let mut sum = Vec3::ZERO;
+    for (b, m) in children {
+        let Some((l, r)) = hotdog(b) else { continue };
+        let mi = density * volume((l, r));
+        let cg = b.cg.unwrap_or(if b.centroid != Vec3::ZERO { b.centroid } else { Vec3::ZERO });
+        let o = cg + m[3];
+        let (x, y, z) = (o.x * o.x, o.y * o.y, o.z * o.z);
+        sum += capsule_inertia(mi, r, l) + mi * Vec3::new(y + z, x + z, x + y);
+    }
+    // FUN_003A77A0: FUN_0041D788 picks the largest (the first of equals), the others are raised to a twentieth of it.
+    let big = if sum.x < sum.y { if sum.y < sum.z { sum.z } else { sum.y } } else if sum.x < sum.z { sum.z } else { sum.x };
+    Vec3::new(sum.x.max(big / 20.0), sum.y.max(big / 20.0), sum.z.max(big / 20.0))
+}
+
+/// FUN_003A7A48: a capsule's inertia about its centre (axis y) for mass `m`, radius `r` and cylinder length `l`.
+fn capsule_inertia(m: f32, r: f32, l: f32) -> Vec3 {
+    let r2 = r * r;
+    let k = 1.0 / (l + r * 1.333_333_4);
+    let side = m * 0.333_333_34 * (l * 0.25 * l * l + r * l * l + l * 2.25 * r2 + r * 1.6 * r2) * k;
+    Vec3::new(side, m * 0.5 * r2 * (l + r * 1.066_666_7) * k, side)
 }
 
 /// A bound's capsule frame (rotation, centre) for its anchor's model matrix `m`.
@@ -234,7 +293,7 @@ impl Ragdoll {
     /// clip's [`launch`] and the bike body's point velocity `point_velocity`.
     ///
     /// The holder (FUN_00444410 with its last argument set) = type +0x30 · the ics bone's world, re-orthonormalised
-    /// (FUN_002416B0), less R · the composite's cg (0: `rider_ragdoll.bnd` gives none); the world probe before it
+    /// (FUN_002416B0), less R · the composite's cg (bound +0x2C: 0, see [`archetype_inertia`]); the world probe before it
     /// (vt+0x68 from the ics point, result +0x10 direction, +0x20 distance) only fed rider +0x190, which this
     /// overwrites. FUN_002EA4C0 then orthonormalises the rows again (y, z = x × y, x = y × z; identity when one is
     /// zero). The velocity: the launch × (+0x20, +0x10, +0x20) turned into the bike frame, plus the bike's point
@@ -259,13 +318,14 @@ impl Ragdoll {
         let mut v = point_velocity(t) + bike_rows * (launch * Vec3::new(ty.launch_xz, ty.launch_y, ty.launch_xz));
         v.y = v.y.max(1.0);
         // The spin starts at 0 and nothing turns it: the impulse is linear, the held root's contact entry applies
-        // none and the damping of a zero spin is zero, so only the upright step turns the body (rotations locked).
+        // none and the damping of a zero spin is zero, so only the upright step turns the body (rotations locked;
+        // the archetype's inertia is kept on the body all the same).
         let body = RigidBodyBuilder::dynamic()
             .can_sleep(false)
             .pose(Pose::from_parts(t, rot))
             .linvel(v)
             .lock_rotations()
-            .additional_mass_properties(MassProperties::new(Vec3::ZERO, ty.mass, Vec3::ZERO));
+            .additional_mass_properties(MassProperties::new(Vec3::ZERO, ty.mass, ty.inertia));
         let body = world.physics.insert_body(body);
         let frames = ty.frames(channels)?;
         let colliders = ty
@@ -280,7 +340,7 @@ impl Ragdoll {
                     .restitution(ty.elasticity)
                     .friction_combine_rule(CoefficientCombineRule::Multiply)
                     .restitution_combine_rule(CoefficientCombineRule::Multiply)
-                    .collision_groups(groups(GROUP_RIDER, GROUP_CITY | GROUP_STATIC_PROP | GROUP_PROP));
+                    .collision_groups(rider_groups());
                 world.physics.insert_collider(collider, Some(body))
             })
             .collect();
@@ -394,6 +454,7 @@ mod tests {
         let ty = Type::load(&joints, &rag, &bnd, &phys, &anim.frames[0], Some([0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])).unwrap();
         assert_eq!(ty.bounds.len(), 12);
         assert_eq!((ty.mass, ty.launch_y, ty.launch_xz), (100.0, 0.5, 1.0));
+        assert!(ty.inertia.min_element() > 0.0 && ty.inertia.min_element() * 20.0 >= ty.inertia.max_element() * 0.999, "{}", ty.inertia);
         assert!((ty.friction, ty.elasticity) == (0.5, 0.05));
         let mut c = anim.frames[0].clone();
         c[..3].fill(0.0);

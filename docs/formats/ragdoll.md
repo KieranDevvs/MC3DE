@@ -69,3 +69,14 @@ the game runs during a crash frees it (port-checklist V-09). So the articulated 
 follow the playing fly / loop clip on one rigid body (`rider_ragdoll.phys`: mass 100 and its damping; FUN_002E5898's
 material, friction 0.5 and elasticity 0.05), launched along the eject clip's root travel and eased upright each frame.
 Ported as `ragdoll.rs`.
+
+- The archetype's angular inertia (+0x24): `rider_ragdoll.phys` gives none, so its loader (FUN_004D9020, the bound
+  already at +0xC) takes the composite's FUN_004763E0 with the mass: density = mass ÷ Σ the hotdogs' volumes
+  r²π(length + 4r/3) (FUN_005CDC80), and per hotdog its own inertia FUN_003A7A48 (m_i / 3 · (l³/4 + r·l² + 2.25·l·r²
+  + 1.6·r³) / (l + 4r/3) about x and z, m_i / 2 · r²(l + 1.0667r) / (l + 4r/3) about y) plus m_i times the
+  parallel-axis terms of its cg (its `cg:`, else a non-zero `centroid:`) + its position; then each component is
+  raised to a twentieth of the largest (FUN_004D92D8 → FUN_003A77A0). FUN_002E5898 recomputes it only when it is
+  zero, which it never is. The composite's own cg is 0, so the holder sits at the ics frame.
+- Collision: type 0x2000 (FUN_002E5898, archetype +0x10), include all (the default). Every archetype but an
+  eliminated Last Man Out car includes 0x2000, so the ragdoll meets the city, props, traffic and cars, its own bike
+  included.

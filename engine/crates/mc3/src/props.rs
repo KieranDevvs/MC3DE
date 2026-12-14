@@ -455,11 +455,11 @@ pub(crate) fn awake_groups() -> InteractionGroups {
 /// +0x10 is clear), so they meet only the movers that query them: cars and awake props, not the city, inactive props
 /// or other frozen ones. A big one (`queries_frozen`, +0x10 set by the prop's vt+0x50) still queries with mask 8, the
 /// level's active objects, keeping those whose matrix an instance drives (FUN_004DF048): also frozen props
-/// (`GROUP_6`).
+/// (`GROUP_6`). The rider's crash ragdoll is an active instance too, so it is a mover.
 const GROUP_FROZEN: Group = Group::GROUP_4;
 const GROUP_FROZEN_BIG: Group = Group::GROUP_6;
 pub(crate) fn frozen_groups(big: bool) -> InteractionGroups {
-    let movers = crate::vehicle::GROUP_CAR | GROUP_ACTIVE;
+    let movers = crate::vehicle::GROUP_CAR | GROUP_ACTIVE | crate::ragdoll::GROUP_RIDER;
     if big {
         crate::vehicle::groups(GROUP_FROZEN | GROUP_FROZEN_BIG, movers | GROUP_FROZEN)
     } else {
