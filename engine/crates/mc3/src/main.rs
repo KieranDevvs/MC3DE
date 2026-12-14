@@ -256,6 +256,10 @@ struct Args {
     /// `--carcfg NAME`: the customisation preset (`tune/vehicle/customdata/NAME.carcfg`, e.g. `vp_350z_04_8`) the car's
     /// vinyl comes from; default the car's stock `<vp>.carcfg`.
     carcfg: Option<String>,
+    /// The player's car config's +0xDE: set when it is a garage slot's (every slot has it: the showroom purchase
+    /// FUN_00333D28 / FUN_00334E80 and the rewards FUN_0032EE98 set it, the config copy FUN_004ADD90 keeps it), clear
+    /// for a showroom car's (the carcfg reset FUN_004ADC38 clears it). Read by the garage doors (FUN_003D2CF0).
+    car_copy: bool,
     /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1) and queued for
     /// the vinyl's damage copy.
     dent: Option<f32>,
@@ -457,6 +461,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         data: None,
         vinyl: None,
         carcfg: None,
+        car_copy: false,
         dent: None,
         settings,
         overlay: false,
@@ -2991,7 +2996,7 @@ impl Game {
             let mut t = triggers::Triggers::new(&no_cops(&r.triggers), &no_cops(&r.timer_triggers));
             // FUN_003D2CF0 (0x3D3460), offline with one local player and not in the race editor: each garage door
             // (`anim_garagedoor`) whose destination's `C` rule passes (FUN_004D42E8) and that is the session city's own
-            // or the car's config is a garage slot's (+0xDE; taken as clear, GU-142) adds its line and its circle.
+            // or the car's config is a garage slot's (+0xDE, `Args::car_copy`) adds its line and its circle.
             let race_type = race::RACE_TYPES.iter().position(|ty| ty.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
             if args.players == 1
                 && let (Some((pg, _)), Some((city, ..))) = (&game.prop_glows, &game.variant)
@@ -3004,7 +3009,7 @@ impl Game {
                     let rows = p.rows();
                     let dest = triggers::garage_destination(city, rows[3]);
                     let unlocked = game.career.as_ref().is_none_or(|(_, u, profile)| career::city_rule(u, profile, dest));
-                    if unlocked && dest == city {
+                    if unlocked && (dest == city || args.car_copy) {
                         t.add_garage_door(triggers::GarageDoor { prop: k, at: rows[3], x_row: rows[0], radius: p.radius, city: dest });
                     }
                 }
@@ -11822,6 +11827,16 @@ impl App {
         let career = self.career_session && self.career.is_some();
         log::info!("garage: exit{}", if career { " (career)" } else { "" });
         if !career {
+            // DAT_0070E568 = 4 (entered from a race): request 6, the race's reload (FUN_001A6050) with the session's car
+            // config now the shown one (FUN_004AE0A8 into set-up +0x120), the garage's current slot.
+            if let Some(race) = self.garage_return.take() {
+                self.args = race;
+                let scene = self.args.scene.clone();
+                self.career_car(&scene);
+                log::info!("garage: back to the race ({})", self.args.scene);
+                self.begin_loading(self.args.clone(), true);
+                return;
+            }
             self.front_end();
             return;
         }
@@ -12250,7 +12265,7 @@ impl App {
         };
         if city == self.game.city_id as usize {
             if !career {
-                log::info!("garage line: the garage outside the career is not ported (app state 0x12)");
+                self.arcade_garage();
             } else if race_type == 1 {
                 log::info!("garage line: the career's garage");
                 self.career_leave_race(pause::Action::Garage);
@@ -12761,6 +12776,7 @@ impl App {
 
     /// App state 0x16: the front end over the frozen race, the audio started afresh, at the main menu.
     fn front_end(&mut self) {
+        self.garage_return = None;
         self.discard_replay();
         self.input.set_motors([0, 0]);
         if self.sound.is_some() {
@@ -13005,7 +13021,12 @@ impl App {
     /// end's garage, 0x12), not ported.
     fn career_leave_race(&mut self, act: pause::Action) {
         if !self.game.career_session {
-            log::info!("pause message box: {act:?} outside career is not ported yet");
+            if act == pause::Action::Garage {
+                self.pause = None;
+                self.arcade_garage();
+            } else {
+                log::info!("pause message box: {act:?} outside career is not ported yet");
+            }
             return;
         }
         if self.career.is_none() {
@@ -13914,6 +13935,9 @@ struct App {
     career_movie: bool,
     /// The next load is the career's (`Game::career_session`).
     career_session: bool,
+    /// DAT_0070E568 = 4 (the garage load FUN_001A6470's FUN_00334F68 keeps the session mode, an arcade race's 4):
+    /// the garage was entered from a race outside the career, whose set-up its exit FUN_00332220 reloads (request 6).
+    garage_return: Option<Args>,
     /// The replay (X-22): DAT_00614540 (paused by Cross, frame advance or its end) and DAT_00614541 (a frame advance
     /// pending), the recording waiting for the replay's reload, the `EndReplay` menu's idle time (front end +0x140)
     /// and the keyboard's replay presses (as pad bits) since the last frame.
@@ -15318,6 +15342,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if let Some(s) = &slot {
             self.args.carcfg = s.config.clone();
         }
+        self.args.car_copy = slot.is_some();
         if let Some(vp) = slot.map(|s| s.car) {
             let dir = std::path::Path::new(scene).parent().unwrap_or(std::path::Path::new(""));
             let path = data::resolve_glb(Some(dir), &vp);
@@ -15461,6 +15486,32 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.career_car(&scene);
         self.args.scene = scene;
         self.career_session = true;
+        self.begin_loading(self.args.clone(), false);
+    }
+
+    /// The garage entry FUN_00353F38 outside the career: request 0x12, app state 5 (FUN_001A6470: the session mode
+    /// kept in DAT_0070E568 by FUN_00334F68, `garage_return`; DAT_00619B00 = 5, the game states reloaded) over the
+    /// session's city in its time and weather, with the garage's current car at the garage spot (`--garage`).
+    fn arcade_garage(&mut self) {
+        let scene = self.args.scene.clone();
+        log::info!("garage in {scene} (outside the career)");
+        self.garage_return = Some(self.args.clone());
+        self.args.race = None;
+        self.args.race_setup = None;
+        self.args.laps = None;
+        self.args.last_man_out = false;
+        self.args.point_limit = None;
+        self.args.traffic = None;
+        self.args.powerups = None;
+        self.args.autocross_cars = None;
+        self.args.career_cruise = false;
+        self.args.hookman_cars = None;
+        self.args.hookman_difficulty = None;
+        self.args.opponents = None;
+        self.args.garage = true;
+        self.args.garage_view = None;
+        self.career_car(&scene);
+        self.career_session = false;
         self.begin_loading(self.args.clone(), false);
     }
 
@@ -15627,6 +15678,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             if let Some(car) = a.car_path(&scene) {
                 log::info!("arcade car {car}");
                 self.args.carcfg = a.car_config();
+                self.args.car_copy = matches!(a.cars.first(), Some(frontend::CarChoice::Garage(_)));
                 if self.args.collision.is_none() {
                     self.args.collision = data::collision_for(&scene).filter(|c| std::path::Path::new(c).is_file());
                 }
@@ -17740,7 +17792,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, loading: Some(loading), pending_switch: None, args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

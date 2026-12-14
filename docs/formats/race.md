@@ -1141,8 +1141,12 @@ destination is the session city, two triggers join the positional list (FUN_005A
   FUN_004C0930(root, 3), FUN_004BFB88; with race +0x10 = 1 (the cruise) FUN_003E7EA8(race, `Changing_City`). The arcade
   restart clears the set-up's race name +0x68 (FUN_004BE760 → FUN_00432E08 on +0x68), so the reload's FUN_003E9FF0
   finds no name (strlen 0, not the editor) and returns 0, which its caller FUN_001A9C38 (0x1A9E38) ignores: the
-  session runs a roam race with nothing loaded. Ported (`App::garage_line`; the garage outside the career is not;
-  GU-144).
+  session runs a roam race with nothing loaded. Outside the career the garage (request 0x12, FUN_001A6470) keeps the
+  session mode (an arcade race's 4) in DAT_0070E568, and its exit FUN_00332220 then requests 6: the race's set-up
+  reloads with the session's car config now the garage's shown one. The +0xDE flag is set in every garage slot
+  (writers: the purchases FUN_00333D28 / FUN_00334E80 and the reward FUN_0032EE98 set 1, the reset FUN_004ADC38
+  clears, the copy FUN_004ADD90 keeps), so the other cities' lines exist whenever the car comes from the garage.
+  Ported (`App::garage_line`, `App::arcade_garage`, `Args::car_copy`; GU-144).
 - FUN_003EFF68 (0x48 bytes, vtable 0x630578 on the `Circle` 0x6362B8): radius 20 at the prop's position, the same
   flags; its test (vt+0x18 FUN_003F0108) runs the circle test only with one local player (FUN_004B7138) and race
   type (session +0x18) 0 or 1. One event (0x20 bytes, vtable 0x636148; +0x14 = −1, +0x18 the prop, +0x1C = 1):

@@ -990,18 +990,35 @@ values below are interim placeholders that keep the engine runnable; each must b
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
 - [ ] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14; race.md "Garage doors"):
-      - Outside the career the session city's garage (app state 0x12) is not ported (as the pause's Go to Garage
-        outside the career). The roam race's city change reloads the new city's scene of the same time and weather
+      - Outside the career the session city's line (and the pause's Go to Garage) loads the garage (FUN_00353F38's
+        request 0x12, `App::arcade_garage`) over the race's scene with the garage's current slot's car, and its exit
+        (FUN_00332220 with DAT_0070E568 = 4, the arcade race's session mode) reloads the race's set-up (request 6) with
+        that slot's car. Interims: with no garage slots the race's own car stands in the garage (the game's garage
+        with an empty garage is not traced); DAT_006179B5 (FUN_00334F68's gate) is taken as clear outside the career;
+        DAT_0070E568 is kept only as `garage_return` (its value 3, the front end's exit 0x16, is the port's
+        fallback). The roam race's city change reloads the new city's scene of the same time and weather
         with no race: the game's reload finds the cleared race name (FUN_003E9FF0 returns 0, which FUN_001A9C38
         ignores), so its session runs a roam race with nothing loaded; that race's states and the player's start in
         it are not traced (the port's no-race free roam, reset point 0).
-      - The other cities' lines are set up only when the car config's +0xDE is set, which the port takes as clear
-        (GU-142: no per-slot flag is kept), so both city-change branches are unreachable in the port until the garage
-        slots carry +0xDE (1 for the showroom's copies and the rewards' configs, garage.rs `duplicate` / `add`).
+      - The car config's +0xDE (the other cities' lines, traced 2026-12-14): every garage slot has it (its writers are
+        the purchases FUN_00333D28 / FUN_00334E80 and the reward FUN_0032EE98, setting 1; the reset FUN_004ADC38,
+        clearing; the copy FUN_004ADD90, keeping), so the port's player config has it when taken from a slot
+        (`Args::car_copy`) and the PS2 export writes 1 in every slot. A showroom car's config (DAT_006E2778) is taken
+        as clear: the purchases copy the new slot (flag set) back into the shown config and the sale (0x333FAC)
+        clears it, but the port keeps no per-vehicle config and its showroom purchase is not wired (C-02). Its other
+        readers are not ported: FUN_00334690 (the garage's random paint for a shown car without it, C-02),
+        FUN_003475C8 / FUN_003790B0 (online, M-04) and FUN_001A6798's car compare (the port reloads everything,
+        E-05).
       - DAT_0070E568 (FUN_00334F68's store of the session mode) has no port counterpart; nothing that reads it is
         traced.
       - The `CruiseStartData` written for the new city is kept in the knowledge base (and saved) but the port's
-        cruise does not start from it: its reader is G-04's open free-roam start.
+        cruise does not start from it. Its reader (traced 2026-12-14) is the player controller's reset FUN_00513758:
+        in the career with session race type 1 and knowledge base +0x30 not 5 and equal to the set-up's city
+        (*DAT_00619B14), the car's reset point becomes (+0x20, +0x24, +0x28) with yaw +0x2C° (FUN_005611D8,
+        +0x90 = yaw · 0.017453292), it is dropped onto the ground (FUN_002DCFD8) and reset (vt+0x0C). +0x30 is set
+        to 5 by FUN_004C9808 and read back by the career load; no other writer was found (FUN_003F0328 and
+        FUN_003DE5C8 / FUN_00349370 / FUN_00332220 write only +0x20..+0x2C), so the gate looks never to pass: to
+        confirm (a writer search through Ghidra's references, or a PCSX2 watch on the field) with G-04.
       - In the career cruise the `Changing_City` finish does not report a result (the port reports race state 6 only
         for races, as for the cruise's picks); whether FUN_003EE308 reports one here (race +0x0D unset) is not
         checked.
@@ -4769,7 +4786,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (AI-05), the roam race class's own vtable behaviour, the garage lines' fire (race.md "Garage doors":
       FUN_003F0328, entering the city's garage or moving to another city; 2026-12-14: ported (the career's garage
       entry during the cruise, its move to another city with `Changing_City`, the roam race's reload in the new city;
-      not the garage outside the career), but the other cities' lines wait for the slots' +0xDE, GU-144));
+      2026-12-14: the garage outside the career and the slots' +0xDE for the other cities' lines, GU-144));
       the port's free roam without a `.rac` pauses as race type 0, state 0, a
       port-only mode: the game always runs a roam race (GU-68)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,

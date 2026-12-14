@@ -93,7 +93,8 @@ error states have no PC cause (a failed file write is logged).
 `DIR/BESLES-53717<profile>` (savegame.md): the career file (`ps2save::career_file`: the stamp from the first four
 cities' `.loc` race counts, a new profile's options (`ps2save::default_options`, FUN_004BB5F8) with the profile name
 +0x2E8, the nickname +0x4F4, the garage slots (+0x564 count, +0x565 current; a stock car's slot copies its vehicle's
-configuration, a reward's is a new configuration with its `.carcfg` and +0xDE = 1) and the car records, then the
+configuration, a reward's is a new configuration with its `.carcfg`; every slot has +0xDE = 1, as all the game's
+slot writers set it) and the car records, then the
 career stream (`careerstream::encode`; a profile whose career never ran gets a new career's) and the percentage /
 city bytes), `file01` (the default user races), `icon.sys` (`ps2save::icon_sys`) and `iconview.ico` (the disc's
 `psx2icon/iconview.psi`). The export picks English (language 0), DAT_0061C4A4 clear, the PAL region (DAT_00619AF4 =

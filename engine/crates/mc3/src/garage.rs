@@ -353,6 +353,10 @@ pub fn update_money(fortune: Option<&str>, rec: &mut CarRecord, money: &mut i32)
 /// One garage slot: a car configuration (0x104 bytes) known by its vehicle (`TypeName`, config +0xDF, which also
 /// picks the profile's car record: FUN_004AF820 → FUN_004B2A90) and its profile name (`ProfileName1..13`, +0xF5,
 /// at most 12 characters: FUN_004AF750 copies 13 bytes and zeroes +0x101). An emptied slot is named `blank`.
+/// Every slot's config has +0xDE = 1 (the garage copy flag: its only writers are the purchases FUN_00333D28 /
+/// FUN_00334E80 and the reward FUN_0032EE98, which set it, the carcfg reset FUN_004ADC38 which clears it and the
+/// copy FUN_004ADD90 which keeps it), so no per-slot field holds it: a car taken from a slot has it
+/// (main.rs `Args::car_copy`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slot {
     pub car: String,

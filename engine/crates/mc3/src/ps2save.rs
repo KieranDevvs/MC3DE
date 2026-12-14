@@ -147,8 +147,9 @@ pub fn put_profile(o: &mut [u8], profile: &str, nickname: &str) {
 }
 
 /// The garage slots (+0x568, count +0x564, current +0x565): a stock car's slot is its vehicle's configuration (+0x23E0,
-/// as the dealership copies the shown one), a reward's a new configuration with its `.carcfg` read on top and +0xDE = 1 (FUN_0032EE98);
-/// each takes the slot's name (FUN_004AF750). `slots`: (vehicle index, the reward's carcfg, name).
+/// as the dealership copies the shown one), a reward's a new configuration with its `.carcfg` read on top (FUN_0032EE98);
+/// each has +0xDE = 1 (the only slot writers, the purchase FUN_00333D28 / FUN_00334E80 and the reward, set it) and takes
+/// the slot's name (FUN_004AF750). `slots`: (vehicle index, the reward's carcfg, name).
 pub fn put_garage(o: &mut [u8], slots: &[(Option<usize>, Option<mc3_assets::tune::Tune>, String)], current: u8, seed: &mut i32) {
     let n = slots.len().min(30);
     for (k, (vehicle, cfg, name)) in slots.iter().take(30).enumerate() {
@@ -156,12 +157,12 @@ pub fn put_garage(o: &mut [u8], slots: &[(Option<usize>, Option<mc3_assets::tune
             (Some(t), _) => {
                 let mut c = crate::carconfig::default_config(seed);
                 crate::carconfig::apply_carcfg(&mut c, t);
-                c[0xDE] = 1;
                 c
             }
             (None, Some(i)) => o[0x23E0 + i * 0x104..0x23E0 + (i + 1) * 0x104].try_into().unwrap(),
             (None, None) => crate::carconfig::default_config(seed),
         };
+        c[0xDE] = 1;
         let ty = read_str(&c[0xDF..0xF5]);
         crate::carconfig::set_names(&mut c, &ty, name);
         o[0x568 + k * 0x104..0x568 + (k + 1) * 0x104].copy_from_slice(&c);
@@ -335,6 +336,7 @@ mod tests {
         put_garage(&mut o, &[(Some(3), None, "Mine".into()), (Some(7), None, "Two".into())], 1, &mut seed);
         let r = crate::garage::CarRecord { spent: 500, perf_owned: 6 };
         put_car_record(&mut o, 7, &r);
+        assert!((0..2).all(|k| o[0x568 + k * 0x104 + 0xDE] == 1));
         let p = read_profile(&o);
         assert_eq!((p.profile.as_str(), p.nickname.as_str(), p.current), ("KID", "Kiddo", 1));
         assert_eq!(p.slots, vec![("vp_car_3".to_string(), "Mine".to_string()), ("vp_car_7".to_string(), "Two".to_string())]);
