@@ -226,12 +226,50 @@ pub struct Tournament {
     pub paid: bool,
     /// Won and its ending done: the task is retired (FUN_004D16D0 removes it from the open tasks).
     pub retired: bool,
+    /// +0xF0: the results menu's step in race state 8 (0 the music, 1 the race's results, 2 the standings, 3 done).
+    pub menu_step: u8,
+    /// +0xF5: the series' end handled at the standings (once past the last race).
+    pub ended: bool,
+}
+
+/// A racer of a tournament's race as the task reads it (race vt+0x5C(i)): finished (+0), its place (+0x10), the
+/// results time (+0x24 in autocross, else +0x0C) and its name (racer +0x58 vt+0x18).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Racer {
+    pub finished: bool,
+    pub place: i32,
+    pub time: f32,
+    pub name: String,
+}
+
+/// A row of `TournamentResultsMenu` (FUN_004AAAF8): rank, name, time (negative: none), points; the player's row is
+/// marked (+0x450[row], drawn (1, 0.68, 0, 1) by FUN_004AADB8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub rank: i32,
+    pub name: String,
+    pub time: f32,
+    pub points: i32,
+    pub player: bool,
+}
+
+/// FUN_004AAAF8's time column: `%i:%02i:%02i` of the minutes, the whole seconds mod 60 and the hundredths, at most
+/// 99:59:99; empty for a negative time.
+pub fn time_text(t: f32) -> String {
+    if t < 0.0 {
+        return String::new();
+    }
+    let (mut m, mut s, mut c) = ((t / 60.0) as i32, (t as i32) % 60, ((t * 100.0) as i32) % 100);
+    if 99 < m {
+        (m, s, c) = (99, 59, 99);
+    }
+    format!("{m}:{s:02}:{c:02}")
 }
 
 impl Tournament {
     pub fn new(def: TournamentDef) -> Tournament {
         let n = def.opponents.len();
-        let mut t = Tournament { def, active: false, started: false, index: 0, points: 0, scored: false, opponents: vec![(0, false); n], racing: 0, paid: false, retired: false };
+        let mut t = Tournament { def, active: false, started: false, index: 0, points: 0, scored: false, opponents: vec![(0, false); n], racing: 0, paid: false, retired: false, menu_step: 0, ended: false };
         t.reset_series();
         t.index = 0;
         t
@@ -243,6 +281,8 @@ impl Tournament {
         self.scored = false;
         self.points = 0;
         self.paid = false;
+        self.ended = false;
+        self.menu_step = 0;
         self.opponents.iter_mut().for_each(|o| *o = (0, false));
     }
 
@@ -297,12 +337,59 @@ impl Tournament {
         1 + self.opponents[..self.racing.min(self.opponents.len())].iter().filter(|o| self.points < o.0).count() as i32
     }
 
-    /// FUN_004A7400 at the start of a race: `racing` opponents take part (the racers past the player's), and none
-    /// has been counted.
+    /// FUN_004A7400 at the start of a race: `racing` opponents take part (the racers past the player's), none has
+    /// been counted and the results menu is at its first step. The game keeps the count in a byte (+0x45) and walks
+    /// the opponents' array with it; the port keeps it within the defined opponents.
     pub fn race_start(&mut self, racing: usize) {
-        self.racing = racing.min(self.opponents.len());
+        self.racing = (racing & 0xFF).min(self.opponents.len());
         self.opponents.iter_mut().for_each(|o| o.1 = false);
         self.scored = false;
+        self.menu_step = 0;
+    }
+
+    /// FUN_004A9FE8's rows (`TournamentRaceResults`): for each place from 1 to the racing count + 1, the player when
+    /// it is the player's place, else the first racing opponent finished at that place (FUN_004AA838; none ends the
+    /// list), each with the points for the place (`Points[place − 1]`).
+    pub fn race_rows(&self, player: &Racer, opponents: &[Racer]) -> Vec<Row> {
+        let mut rows = Vec::new();
+        let racing = &opponents[..self.racing.min(opponents.len())];
+        for k in 1..=self.racing as i32 + 1 {
+            let (r, me) = if k == player.place {
+                (player, true)
+            } else {
+                match racing.iter().find(|o| o.finished && o.place == k) {
+                    Some(o) => (o, false),
+                    None => break,
+                }
+            };
+            rows.push(Row { rank: k, name: r.name.clone(), time: r.time, points: self.def.points_for(k), player: me });
+        }
+        rows
+    }
+
+    /// FUN_004AA330's heading: `TournamentResults` when the race just run (the entry before the index) is the last,
+    /// else `TournamentStandings`.
+    pub fn standings_heading(&self) -> &'static str {
+        let last = self.def.race_count().checked_sub(1).and_then(|n| self.def.race_index(n)).map_or(-1, |i| i as i64);
+        if last == self.index as i64 - 1 { "TournamentResults" } else { "TournamentStandings" }
+    }
+
+    /// FUN_004AA330's rows: the player (+0xDC) and every defined opponent (+0x48 entries' +4) sorted by points, most
+    /// first, ties kept in that order (a stable sort with FUN_005D1A60, b < a); the rank is the row's position, no
+    /// time. `names[i]` is opponent i's racer name (vt+0x5C(i + 1)).
+    pub fn standings_rows(&self, player: &str, names: &[String]) -> Vec<Row> {
+        let mut e: Vec<(Option<usize>, i32)> = std::iter::once((None, self.points)).chain(self.opponents.iter().enumerate().map(|(i, o)| (Some(i), o.0))).collect();
+        e.sort_by(|a, b| b.1.cmp(&a.1));
+        e.into_iter()
+            .enumerate()
+            .map(|(k, (who, points))| Row {
+                rank: k as i32 + 1,
+                name: who.map_or_else(|| player.to_string(), |i| names.get(i).cloned().unwrap_or_default()),
+                time: -1.0,
+                points,
+                player: who.is_none(),
+            })
+            .collect()
     }
 
     /// FUN_004A9420 (each frame of the race): a finished racer scores the points for its place, once. `player` and
@@ -466,6 +553,39 @@ mod tests {
         t.score_rest(3, &[1, 2]);
         t.event(3, seen);
         assert_eq!((t.index, t.points, t.opponents[0].0), (1, 0, 0));
+    }
+
+    #[test]
+    fn the_results_pages_list_the_race_and_the_standings() {
+        let mut t = Tournament::new(TournamentDef::parse(SCRIPT));
+        t.active = true;
+        t.started = true;
+        t.index = 1;
+        t.race_start(2);
+        let r = |finished: bool, place: i32, time: f32, name: &str| Racer { finished, place, time, name: name.into() };
+        let me = r(true, 2, 61.25, "Me");
+        let opps = [r(true, 1, 60.5, "O1"), r(false, 3, 0.0, "O2")];
+        t.score_finishers(Some(2), &[Some(1), None]);
+        // The race's page: place 1 an opponent, place 2 the player, place 3 unfinished ends the list.
+        let rows = t.race_rows(&me, &opps);
+        assert_eq!(rows.iter().map(|x| (x.rank, x.name.as_str(), x.points, x.player)).collect::<Vec<_>>(), vec![(1, "O1", 8, false), (2, "Me", 6, true)]);
+        assert_eq!(time_text(rows[1].time), "1:01:25");
+        assert_eq!((time_text(-1.0), time_text(7000.0)), (String::new(), "99:59:99".to_string()));
+        // The standings: most points first, ties in the player-first order.
+        t.score_rest(2, &[1, 3]);
+        t.index = 2;
+        assert_eq!(t.standings_heading(), "TournamentStandings");
+        let names = ["O1".to_string(), "O2".to_string()];
+        let rows = t.standings_rows("Me", &names);
+        assert_eq!(rows.iter().map(|x| (x.rank, x.name.as_str(), x.points)).collect::<Vec<_>>(), vec![(1, "O1", 8), (2, "Me", 6), (3, "O2", 4)]);
+        t.opponents[0].0 = 6;
+        assert_eq!(t.standings_rows("Me", &names)[0].name, "Me", "a tie keeps the player first");
+        t.index = 3;
+        assert_eq!(t.standings_heading(), "TournamentResults");
+        t.ended = true;
+        t.menu_step = 2;
+        t.reset_series();
+        assert!(!t.ended && t.menu_step == 0);
     }
 
     #[test]

@@ -1812,6 +1812,14 @@ struct Game {
     last_ram: f32,
     /// The race object's +0xF0: audio event 10 (the race-over music) has been sent.
     race_over_music: bool,
+    /// The race-flags object (DAT_00617ADC +0x98), built with the front end at each game state's build
+    /// (FUN_00341D70 from 0x1AA018) and changed by a tournament's race.
+    race_flags: pause::RaceFlags,
+    /// A tournament's race (FUN_004A7400 with flow control): race state +0x32 (the rewards screen at state 9),
+    /// the results menu's page up (1 the race's results, 2 the standings) and audio event 10 asked again (+0xF0 0).
+    tour_rewards: Option<bool>,
+    tour_page: u8,
+    tour_music: bool,
     /// A career session (DAT_00619B00 = 2): the race or cruise the career root asked for.
     career_session: bool,
     /// The career's city and logo word at the load (`Args::career_logos`): the R* logos left to collect.
@@ -2525,6 +2533,10 @@ impl Game {
             prerace_shared: prerace::Shared::default(),
             last_ram: 0.0,
             race_over_music: false,
+            race_flags: pause::RaceFlags::default(),
+            tour_rewards: None,
+            tour_page: 0,
+            tour_music: false,
             career_session: false,
             career_logos: None,
             logos_collected: Vec::new(),
@@ -13085,7 +13097,7 @@ impl App {
             self.game.player_won = true;
             let text = self.game.strings.get("Prepare_For_Tournament").to_owned();
             self.game.splashes.push(hud::SplashEvent { index: 22, at: now, text });
-            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0 });
+            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false });
             if !self.game.race_reported {
                 self.race_pay();
                 self.race_result(0);
@@ -13153,7 +13165,7 @@ impl App {
         self.game.player_won = true;
         let text = self.game.strings.get("Prepare_To_Race").to_owned();
         self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0 });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false });
         self.career_call(|c| c.race_picked(uid));
         self.game.flush_trips();
         self.game.race_reported = true;
@@ -13278,7 +13290,7 @@ impl App {
         self.game.player_won = true;
         let text = self.game.strings.get(text).to_owned();
         self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0 });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false });
         if let Some(cr) = &mut self.game.cruise {
             cr.picked = true;
         }
@@ -13454,6 +13466,199 @@ impl App {
         }
     }
 
+    /// FUN_004A7400 with flow control, at a career race's build: the racers past the players named with the
+    /// tournament's opponents (autocross: its slots, vt+0x60 less the players; else the competing AI racers,
+    /// FUN_003D9FE0), the race flags (label `ContinueTournament`, +5 restart 0, +7 `RestartTournament` 1, +6 1, +8 0,
+    /// +9 replay 0), race state +0x31 / +0x30 set and +0x32 the series' last race (`Career::tournament_race`).
+    fn tournament_activate(&mut self) {
+        self.game.tour_rewards = None;
+        self.game.tour_page = 0;
+        if !self.game.career_session || self.game.race.is_none() {
+            return;
+        }
+        let racing = match &self.game.autocross {
+            Some(a) => a.names.len(),
+            None => self.game.opponents.iter().filter(|o| o.local.is_none() && o.competitor).count(),
+        };
+        let Some(tr) = self.career.as_mut().and_then(|c| c.tournament_race(racing)) else { return };
+        if let Some(a) = &mut self.game.autocross {
+            for (n, key) in a.names.iter_mut().zip(&tr.names) {
+                *n = key.clone();
+            }
+        } else {
+            let strings = &self.game.strings;
+            for (o, key) in self.game.opponents.iter_mut().filter(|o| o.local.is_none() && o.competitor).zip(&tr.names) {
+                o.name = strings.get(key).to_string();
+            }
+        }
+        let f = &mut self.game.race_flags;
+        f.label = Some("ContinueTournament");
+        f.restart = false;
+        f.restart_tournament = true;
+        f.career_continue = true;
+        f.flag8 = false;
+        f.replay = false;
+        if let Some((_, clock)) = &mut self.game.race {
+            clock.skip_results = true;
+            clock.hold = true;
+        }
+        self.game.tour_rewards = Some(tr.rewards);
+        log::info!("tournament: race with {racing} opponents {:?}, rewards screen {}", tr.names, tr.rewards);
+    }
+
+    /// The tournament's racers (race vt+0x5C): the player (place +0x10 from the live places, FUN_003DBD20; its time
+    /// the finish, which autocross makes the best lap) and the racers past it: the competing AI racers in the vehicle
+    /// list's order, or autocross's slots, which the player's finish marks finished (FUN_003F29D0) with their last
+    /// split as the time and the places FUN_003F26C8 gives the racer list (the player, then the slots): 1 + each
+    /// racer with a smaller time, an earlier one also when FUN_0035CB18 shows the same time.
+    fn tour_racers(&self) -> Option<(tasks::Racer, Vec<tasks::Racer>)> {
+        let (p, _) = self.game.race.as_ref()?;
+        let g = &self.game;
+        let finished = p.racer.finished;
+        let player = tasks::Racer { finished: finished.is_some(), place: g.places.first().copied().unwrap_or(1), time: finished.unwrap_or(0.0), name: g.player_name.clone() };
+        let others = if let Some(a) = &g.autocross {
+            let times: Vec<f32> = std::iter::once(finished.unwrap_or(0.0)).chain(a.slot_times()).collect();
+            let place = |j: usize| 1 + (0..times.len()).filter(|&i| i != j && if i < j && autocross::same_shown(times[j], times[i]) { true } else { times[i] < times[j] }).count() as i32;
+            a.names.iter().zip(a.slot_times()).enumerate().map(|(k, (n, t))| tasks::Racer { finished: finished.is_some(), place: place(k + 1), time: t, name: g.strings.get(n).to_string() }).collect()
+        } else {
+            g.opponents
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| o.local.is_none() && o.competitor)
+                .map(|(k, o)| tasks::Racer { finished: o.progress.racer.finished.is_some(), place: g.places.get(k + 1).copied().unwrap_or(0), time: o.progress.racer.finished.unwrap_or(0.0), name: o.name.clone() })
+                .collect()
+        };
+        Some((player, others))
+    }
+
+    /// FUN_004A7B60's race branch (the race update's fan-out FUN_004D3508, each frame of a tournament's race):
+    /// FUN_004A9420's scoring, then in race state 8 (with no pause request, +0x21E) the results menu's steps (+0xF0):
+    /// 0 the section `Tournament` and audio event 10; 1 the page `TournamentRaceResults` (FUN_004A9FE8); 2 the rest
+    /// scored, the prize and the series' end (`Career::tournament_standings`) and the page `TournamentResults` /
+    /// `TournamentStandings` (FUN_004AA330); each page's `Accept` (FUN_004AA7B0) steps on; 3 race state 9
+    /// (FUN_003EDAD8).
+    fn tournament_frame(&mut self) {
+        if self.game.tour_rewards.is_none() || self.game.replaying {
+            return;
+        }
+        let Some((player, others)) = self.tour_racers() else { return };
+        let Some(c) = &mut self.career else { return };
+        c.kb.stats = std::mem::take(&mut self.game.stats);
+        c.tournament_score(&player, &others);
+        let state = self.game.race.as_ref().map_or(0, |(_, clock)| clock.state);
+        let step = c.tasks.flow_tournament().map(|s| s.t.menu_step);
+        let strings = &self.game.strings;
+        let mut end = None;
+        if state == 8 && step == Some(2) && self.game.tour_page != 2 && self.pause.is_none() {
+            end = c.tournament_standings(&player, &others, &|id: &str| strings.get(id).to_string()).flatten();
+            log::info!("tournament: standings, prize {}, money {}, end {end:?}", c.race_prize, c.kb.money);
+        }
+        self.game.stats = std::mem::take(&mut c.kb.stats);
+        self.game.career_changed = c.root.changed;
+        let Some(step) = step.filter(|_| state == 8) else { return };
+        match end {
+            Some(taskmgr::SeriesEnd::Lost) => self.game.race_flags.career_continue = false,
+            Some(taskmgr::SeriesEnd::Won(label)) => {
+                let f = &mut self.game.race_flags;
+                if label == "Continue" {
+                    f.garage = false;
+                    f.menus = false;
+                } else {
+                    f.career_continue = false;
+                }
+                f.label = Some(label);
+                f.restart_tournament = false;
+                f.look_for_racers = false;
+            }
+            None => {}
+        }
+        match step {
+            0 => {
+                self.game.tour_music = true;
+                if let Some(s) = self.career.as_mut().and_then(|c| c.tasks.flow_tournament()) {
+                    s.t.menu_step = 1;
+                }
+            }
+            1 | 2 if self.game.tour_page != step && self.pause.is_none() => {
+                let Some(c) = &mut self.career else { return };
+                let Some(s) = c.tasks.flow_tournament() else { return };
+                let (heading, rows) = if step == 1 {
+                    ("TournamentRaceResults", s.t.race_rows(&player, &others))
+                } else {
+                    let names: Vec<String> = s.t.def.opponents.iter().enumerate().map(|(i, key)| others.get(i).map_or_else(|| self.game.strings.get(key).to_string(), |o| o.name.clone())).collect();
+                    (s.t.standings_heading(), s.t.standings_rows(&player.name, &names))
+                };
+                self.open_tour_page(step, heading, &rows);
+            }
+            3 if self.pause.is_none() => {
+                if let Some((_, clock)) = &mut self.game.race {
+                    log::info!("tournament: results menu done, race state 9");
+                    clock.state = 9;
+                    clock.timer = 0.0;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `TournamentResultsMenu` (FUN_004AAA58: 4 columns, 15 rows, laid out by `tournamentresultsmenu.ui`) on the pause
+    /// movie with the section `Tournament`: the heading across the columns (FUN_004AAD00) and a blank row, the column
+    /// headers `TournamentRankHeader`, `TournamentRacerNameHeader`, `TournamentTimeHeader` (the race's page only),
+    /// `TournamentPointsHeader` (FUN_004AAEE0) and a blank row, the rows (FUN_004AAAF8), a blank row and `Accept`
+    /// across the columns, selected.
+    fn open_tour_page(&mut self, page: u8, heading: &str, rows: &[tasks::Row]) {
+        let Some(mut paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
+        let strings = &self.game.strings;
+        let t = |id: &str| strings.get(id).to_string();
+        let header = |label: String| pause::Item { label: label.into(), action: pause::Action::Header, value: false };
+        let tab = pause::TAB;
+        let mut items = vec![header(format!("={}", t(heading))), header(String::new())];
+        let time_header = if page == 1 { t("TournamentTimeHeader") } else { String::new() };
+        items.push(header(format!("={}{tab}={}{tab}={time_header}{tab}={}", t("TournamentRankHeader"), t("TournamentRacerNameHeader"), t("TournamentPointsHeader"))));
+        items.push(header(String::new()));
+        let mut kinds = vec![0u8; items.len()];
+        for r in rows {
+            items.push(header(format!("={}{tab}={}{tab}={}{tab}={}", r.rank, r.name, tasks::time_text(r.time), r.points)));
+            kinds.push(if r.player { 4 } else { 0 });
+        }
+        items.push(header(String::new()));
+        items.push(pause::Item { label: "Accept".into(), action: pause::Action::Accept, value: false });
+        kinds.extend([0, 0]);
+        let mut spans = vec![1u8; items.len()];
+        spans[0] = 4;
+        *spans.last_mut().unwrap() = 4;
+        if let Some(tune) = self.game.tune_dir.as_deref() {
+            let tn = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(std::path::Path::new(tune), true, self.args.settings.lang(), "tournamentresultsmenu.ui")).map_err(|e| log::warn!("tournament: {e:#}")).unwrap_or_default();
+            let col = |n: u8, k: &str, d: f32| tn.f32(&format!("Column_{n}.{k}"), d);
+            let mut style = pause::Style::from_tunes(&tn, &tn);
+            style.x = tn.f32("TournamentResultsMenu.PosX", 0.0);
+            style.y = tn.f32("TournamentResultsMenu.PosY", 0.0);
+            style.vert_offset = col(0, "OffsetY", 0.0);
+            style.width = col(0, "Width", 0.0);
+            style.align = col(0, "AlignmentH", 1.0) as i32;
+            paused.menu = pause::PauseMenu::new(style, items);
+            let mut x = 0.0;
+            paused.menu.columns = (0..3u8)
+                .map(|n| {
+                    x += col(n, "Width", 0.0);
+                    (x, col(n + 1, "Width", 0.0), col(n + 1, "AlignmentH", 1.0) as i32)
+                })
+                .collect();
+        } else {
+            paused.menu = pause::PauseMenu::new(paused.menu.style, items);
+        }
+        paused.menu.selected = paused.menu.items.len() - 1;
+        paused.menu.row_colors = kinds.into_iter().map(pause::results_row_color).collect();
+        paused.menu.spans = spans;
+        paused.heading = self.game.strings.get("Tournament").to_string();
+        if let Some(player) = &mut paused.player {
+            player.set_global("highlightOff", flash::Value::Int(1));
+        }
+        log::info!("tournament: page {page} {heading}: {:?}", rows.iter().map(|r| (r.rank, r.name.as_str(), r.points)).collect::<Vec<_>>());
+        self.game.tour_page = page;
+        self.open_pause_screen(paused);
+    }
+
     /// Race state 7's enter FUN_003EE598 (race +0x31, only ever cleared): race vt+0x100(1), which for every race class
     /// is FUN_003DE270 offline (FUN_003F5810 calls it when offline or racer +0x98 is set): nothing for the session
     /// types 1, 3 and 16 (their state 7 moves on to 8 by itself after 3.1 s), else FUN_00345600 opens front-end screen
@@ -13468,6 +13673,14 @@ impl App {
             return;
         }
         if std::mem::replace(&mut self.game.results_shown, true) || matches!(clock.race_type, 1 | 3 | 16) || self.pause.is_some() {
+            return;
+        }
+        // Race state +0x31 (a tournament's race): no results screen, state 8 at once.
+        if clock.skip_results {
+            if let Some((_, clock)) = &mut self.game.race {
+                clock.state = 8;
+                clock.timer = 0.0;
+            }
             return;
         }
         let scored = race::ranks_by_score(p.race_type);
@@ -13610,7 +13823,7 @@ impl App {
         // FUN_0035E4C0: no screen up, career (race state +0x32), FUN_0035E488 clear (not the session types 0..3 /
         // 16), offline, not the replay; the manager's MenuRewards object +0x44 exists in career only, and the pause
         // request +0x21E is covered by the no-screen test (the port's pause opens at once).
-        if self.game.career_session && self.pause.is_none() && !matches!(race_type, 0..=3 | 16) && self.open_rewards() {
+        if self.game.tour_rewards.unwrap_or(self.game.career_session) && self.pause.is_none() && !matches!(race_type, 0..=3 | 16) && self.open_rewards() {
             return;
         }
         self.race_state_10();
@@ -13796,6 +14009,15 @@ impl App {
             // FUN_00357F68: back to the replay as it was paused (DAT_00614540) or running.
             Some(pause::Action::ContinueReplay) => self.close_pause(),
             Some(pause::Action::RestartReplay) => self.start_replay(),
+            // A tournament's page: its `Accept` (FUN_004AA7B0) moves the results menu on.
+            Some(pause::Action::Accept) if self.game.tour_page != 0 => {
+                self.close_pause();
+                self.game.tour_page = 0;
+                if let Some(s) = self.career.as_mut().and_then(|c| c.tasks.flow_tournament()) {
+                    s.t.menu_step = (s.t.menu_step + 1).min(3);
+                    log::info!("tournament: results menu step {}", s.t.menu_step);
+                }
+            }
             Some(pause::Action::Accept) => {
                 if let Some(player) = self.pause.as_mut().and_then(|p| p.player.as_mut()) {
                     player.set_global("transition", flash::Value::Int(1));
@@ -14185,7 +14407,7 @@ impl Paused {
             Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some() || game.race_lost),
             None => (0, 0, game.race_lost),
         };
-        let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..Default::default() }, ..Default::default() };
+        let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
         // In the replay (pause-manager state 3) the menu is FUN_0035A9C0's `Replay` list (FUN_0035A6A0).
         let items = if game.replaying {
             replay::menu_items(&replay::MenuContext { ended: game.replay_ended, career: game.career_session, flags: context.flags, ..Default::default() })
@@ -14840,8 +15062,8 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
             font::Align::Left
         } else {
             match style.align {
-                0 => font::Align::Centre(style.width),
-                2 => font::Align::Right(style.width),
+                0 => font::Align::Centre(r.width),
+                2 => font::Align::Right(r.width),
                 _ => font::Align::Left,
             }
         };
@@ -15280,6 +15502,7 @@ impl App {
             self.cruise_hookmen();
             self.cruise_crumb();
             self.race_results();
+            self.tournament_frame();
             self.race_state_9();
             if std::mem::take(&mut self.game.career_save_due) {
                 self.career_save("race end");
@@ -15369,7 +15592,13 @@ impl App {
             }
             // Race state 6's enter FUN_003EE308 (every race type, the cruise's picks too, also in the replay): audio
             // event 10, once. Won: the local player's place by finish time is 1 (FUN_001A4DC8). (A tournament's race
-            // update FUN_004A7B60 sends it again at state 8, +0xF0; not ported.)
+            // update FUN_004A7B60 sends it again at state 8, +0xF0 0: `tour_music` above.)
+            // A tournament's results menu at its step 0 (FUN_004A7B60) sends audio event 10 again.
+            if std::mem::take(&mut self.game.tour_music) {
+                let finished = self.game.race.as_ref().and_then(|(p, _)| p.racer.finished);
+                let others: Vec<Option<f32>> = self.game.opponents.iter().filter(|o| !o.cop).map(|o| o.progress.racer.finished).collect();
+                sound.race_over(race::finish_place(finished, &others) == 1);
+            }
             if !self.game.race_over_music {
                 let player = match (&self.game.race, &self.game.cruise_clock) {
                     (Some((p, c)), _) if 6 <= c.state => Some(p.racer.finished),
@@ -17565,6 +17794,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     game.career_session = self.career_session;
                     game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
                     self.game = game;
+                    let activate = replay.is_none();
                     if let Some(rec) = replay
                         && self.game.replay_loaded(rec)
                     {
@@ -17586,6 +17816,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     }
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
                     g.huds = load_huds(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings, self.args.players);
+                    // The tasks' activation at the race's build (FUN_004D3458): a tournament in flow control.
+                    if activate {
+                        self.tournament_activate();
+                    }
                     self.last = Instant::now();
                 }
             }

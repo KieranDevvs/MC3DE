@@ -160,6 +160,14 @@ pub struct Item {
 /// (+0x0B) and FUN_0037E018 (+0x0C); +0x0A has no setter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RaceFlags {
+    /// +0: the career's continue label (FUN_0037DFE0; the tournaments' `ContinueTournament` / `ContinueCareer` /
+    /// `ContinueTokyoChallenge` / `Continue`), read by the replay menu FUN_0035A9C0's career branch; None the
+    /// constructor's.
+    pub label: Option<&'static str>,
+    /// +6 (FUN_0037DFE8) and +8 (FUN_0037DFF8): set / cleared by the tournaments; +6 opens the replay menu's career
+    /// branch with the label, +8 has no reader found.
+    pub career_continue: bool,
+    pub flag8: bool,
     pub look_for_racers: bool,
     pub restart: bool,
     pub restart_tournament: bool,
@@ -172,7 +180,7 @@ pub struct RaceFlags {
 
 impl Default for RaceFlags {
     fn default() -> Self {
-        RaceFlags { look_for_racers: true, restart: true, restart_tournament: false, replay: true, quit_run: false, garage: true, menus: true, replay_ready: true }
+        RaceFlags { label: None, career_continue: false, flag8: true, look_for_racers: true, restart: true, restart_tournament: false, replay: true, quit_run: false, garage: true, menus: true, replay_ready: true }
     }
 }
 
@@ -330,6 +338,8 @@ impl Style {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub text: String,
+    /// The first cell's width: its column's, or the summed widths of the columns it spans (`PauseMenu::spans`).
+    pub width: f32,
     pub x: f32,
     pub y: f32,
     pub zoom_x: f32,
@@ -401,6 +411,9 @@ pub struct PauseMenu {
     /// +0x44 bit 0: by its row byte +0x22E[row], 4 (1, 0.68, 0, 1) a local player's row, 2 (0.3, 0.5, 0.95, 1)
     /// the blue team's heading, 1 (0.8, 0.3, 0.19, 1) the red team's). Empty for the other lists.
     pub row_colors: Vec<Option<[f32; 4]>>,
+    /// Per row, the columns its first cell spans (the cell's byte +4, FUN_005885E8; the row draw FUN_00589858 sums
+    /// the widths of the columns it covers). Empty (or 1) for one column.
+    pub spans: Vec<u8>,
 }
 
 /// FUN_003401A8's results-screen row colours by the row byte (MenuResults +0x22E[row]).
@@ -419,7 +432,7 @@ const FLASH_COLOR: [f32; 4] = [0.8, 0.3, 0.3, 0.9];
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None, dim: None, flash: 0, down_move: false, row_colors: Vec::new() }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None, dim: None, flash: 0, down_move: false, row_colors: Vec::new(), spans: Vec::new() }
     }
 
     /// The rows replaced in place (the list rebuilt, as FUN_00383140), the selection kept within them.
@@ -695,8 +708,10 @@ impl PauseMenu {
                 let zoom = self.zoom[i];
                 // A two-column label is measured by its first column.
                 let w = measure(text.split(TAB).next().unwrap_or(""), zoom);
-                let zoom_x = if w > s.width && s.width > 0.0 { zoom * (s.width / w) } else { zoom };
-                Row { text, x: s.x, y: top + (i - first) as f32 * s.row + s.vert_offset, zoom_x, zoom_y: zoom, color: self.color(i) }
+                let span = self.spans.get(i).copied().unwrap_or(1).max(1) as usize;
+                let width = s.width + self.columns.iter().take(span - 1).map(|c| c.1).sum::<f32>();
+                let zoom_x = if w > width && width > 0.0 { zoom * (width / w) } else { zoom };
+                Row { text, width, x: s.x, y: top + (i - first) as f32 * s.row + s.vert_offset, zoom_x, zoom_y: zoom, color: self.color(i) }
             })
             .collect()
     }

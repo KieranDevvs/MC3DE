@@ -736,6 +736,29 @@ pub struct TourLabel {
     pub reward: Option<String>,
 }
 
+/// What a tournament's activation in its race (FUN_004A7400 with flow control) asks of the race.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TourRace {
+    /// The racers past the players are named (racer +0x58 vt+0x14) with the opponents' `Name` texts, in order
+    /// (string-table keys).
+    pub names: Vec<String>,
+    /// Race state +0x32 = FUN_004A97B0(0): at the series' last race (or past it), so the rewards screen follows
+    /// race state 9.
+    pub rewards: bool,
+}
+
+/// What the standings step (FUN_004A7B60, +0xF0 = 2) does once past the series' last race (+0xF5).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SeriesEnd {
+    /// Lost (FUN_004A9710 clear): the pause object's +0x21C and race flag +6 cleared.
+    Lost,
+    /// Won: the race flags' label (+0): `ContinueTokyoChallenge` in Tokyo (knowledge base +0x50 = 3) or
+    /// `ContinueCareer` when there is no `EndingMovieIfWon` and the sequence is done (+0x10 count ≤ +0xE0; flag +6
+    /// cleared), else `Continue` (flags +0x0B / +0x0C cleared); then flags +7 / +4 cleared, the pause object's
+    /// +0x21C set, `kTOU`, the percentages, the flow's generation and the career changed.
+    Won(&'static str),
+}
+
 impl TournamentTask {
     fn new(def: TournamentDef) -> TournamentTask {
         let n = def.sequence.len();
@@ -1387,6 +1410,16 @@ impl TaskMgr {
             .collect()
     }
 
+    /// The tournament in flow control (+0x74; its +0x0C set), whose race branches FUN_004A7400 / FUN_004A7B60 /
+    /// FUN_004A84D0 run in its races.
+    pub fn flow_tournament(&mut self) -> Option<&mut TournamentTask> {
+        let k = self.flow?;
+        match &mut self.running.get_mut(k)?.task {
+            Task::Tournament(s) if s.t.active => Some(s),
+            _ => None,
+        }
+    }
+
     /// FUN_004D2460: retired and running cleared, the reward states zeroed.
     pub fn reset(&mut self) {
         self.retired.clear();
@@ -1705,6 +1738,57 @@ mod tests {
         assert_eq!(mgr.activate_cruise(&t, c.kb, None), None);
         let Task::Tournament(s) = &mgr.running[k].task else { unreachable!() };
         assert_eq!(s.marker, None);
+    }
+
+    #[test]
+    fn a_tournament_race_scores_its_racers_and_the_last_standings_end_the_series() {
+        let tune = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
+        let Ok(mut car) = crate::career_root::Career::load(&tune, 777) else { return };
+        let ty = car.tasks.type_id("Tournament").unwrap();
+        let inst = car.tasks.instance(ty, "SDDub").unwrap();
+        let k = {
+            let mut c = Ctx { root: &mut car.root, kb: &mut car.kb, t: &car.t, u: &car.u, rewards: &car.rewards, world: World::default() };
+            let k = car.tasks.launch(ty, inst, true, &mut c);
+            car.tasks.flow = Some(k);
+            car.tasks.set_flow(k, true, c.root);
+            k
+        };
+        let Task::Tournament(s) = &mut car.tasks.running[k].task else { unreachable!() };
+        s.t.started = true;
+        let n = s.t.def.opponents.len();
+        let last = s.t.def.race_count() - 1;
+        let first_race = s.t.def.race_index(0).unwrap();
+        s.t.index = first_race;
+        // The activation: every opponent named, the rewards screen only at the last race, the root held.
+        let tr = car.tournament_race(n).unwrap();
+        assert_eq!((tr.names.len(), tr.rewards, car.root.menu_hold, car.root.hold), (n, last == 0, true, true));
+        let r = |finished: bool, place: i32| crate::tasks::Racer { finished, place, time: 60.0, name: String::new() };
+        // The player finishes second; an opponent first; the rest unfinished.
+        let mut opps: Vec<_> = (0..n).map(|i| r(i == 0, i as i32 + if i == 0 { 1 } else { 2 })).collect();
+        car.tournament_score(&r(true, 2), &opps);
+        car.tournament_score(&r(true, 2), &opps);
+        let Some(s) = car.tasks.flow_tournament() else { unreachable!() };
+        let (p1, p2) = (s.t.def.points[0], s.t.def.points[1]);
+        assert_eq!((s.t.points, s.t.opponents[0].0), (p2, p1), "scored once");
+        // Past the race (the state-6 report's event 0), the standings score the rest; not the last race: no end.
+        s.t.index += 1;
+        let text = |id: &str| id.to_string();
+        assert_eq!(car.tournament_standings(&r(true, 2), &opps, &text), Some(None));
+        // The last race: the player wins it and the series; the prize is paid once and the series ends won.
+        let Some(s) = car.tasks.flow_tournament() else { unreachable!() };
+        s.t.index = s.t.def.race_index(last).unwrap();
+        s.t.points = 1000;
+        assert!(car.tournament_race(n).unwrap().rewards);
+        opps[0].place = 2;
+        let money = car.kb.money;
+        let Some(Some(SeriesEnd::Won(label))) = ({
+            car.tasks.flow_tournament().unwrap().t.index += 1;
+            car.tournament_standings(&r(true, 1), &opps, &text)
+        }) else { panic!("won") };
+        assert_eq!(label, "Continue", "an ending movie follows");
+        assert!(car.kb.money > money && car.race_rank == 1 && car.race_title == "TM_SDDub_Tournament_Name");
+        assert_eq!(car.tournament_standings(&r(true, 1), &opps, &text), Some(None), "once");
+        assert_eq!(car.kb.money - money, car.race_prize);
     }
 
     #[test]

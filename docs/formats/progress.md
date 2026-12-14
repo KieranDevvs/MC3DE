@@ -258,7 +258,12 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
     update arms it.
   - Draw FUN_004A84D0's cruise branch: with a marker and FUN_003E97A0 clear the marker (FUN_003CB6E8) and its label
     (race.md "World labels").
-- **In its races** (traced 2026-12-14; not ported, G-04). The racers are the race's vt+0x5C(i): 0 the player, the
+- **In its races** (traced 2026-12-14; ported 2026-12-14, `Career::tournament_race` / `tournament_score` /
+  `tournament_standings`, `App::tournament_frame`, GU-151; the pages are `TournamentResultsMenu`, FUN_004AAA58: 4
+  columns (rank, name, time `%i:%02i:%02i`, points; FUN_004AAAF8), 15 rows, `tournamentresultsmenu.ui`; rows heading
+  across the 4 columns (the cell byte +4 is its column span, FUN_005885E8 / FUN_00589858), blank, headers, blank,
+  the racers, blank, `Accept` across the columns; the player's row (+0x450[row]) drawn (1, 0.68, 0, 1) by
+  FUN_004AADB8; the standings sort is stable, most points first (FUN_005D1A60).) The racers are the race's vt+0x5C(i): 0 the player, the
   opponents from FUN_004B7138 (the local players) on; racer +0 is its finished flag and +0x10 its place.
   - Activate FUN_004A7400 with flow control: the race flags DAT_00617ADC +0x98 get the label `ContinueTournament`
     (+0), +5 = 0, +7 = 1 (`RestartTournament`), +6 = 1, +8 = 0, +9 = 0; the root's holds +0x56 / +0x57 = 1

@@ -49,6 +49,10 @@ pub struct RaceClock {
     pub race_type: usize,
     /// +0x10: this frame's step (FUN_003ECB40: dt, 0 while paused), which the HUD timer's flash adds.
     pub step: f32,
+    /// +0x30: state 8 holds (its clock and timer count) until the tournament's results menu moves it to 9.
+    pub hold: bool,
+    /// +0x31: state 7's enter goes straight to 8 (no results screen; set by a tournament's race).
+    pub skip_results: bool,
 }
 
 impl RaceClock {
@@ -58,7 +62,7 @@ impl RaceClock {
     pub fn new(race: &Race, camera_length: f32, cutscene_length: f32) -> RaceClock {
         let countdown = race.countdown.unwrap_or(3.0);
         let pre_race = race.before_countdown.unwrap_or(0.5).max(camera_length).max(cutscene_length);
-        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, step: 0.0, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
+        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, step: 0.0, hold: false, skip_results: false, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
     }
 
     /// FUN_003F4D10 with every local player finished: state 6 (the finish wait; its update counts timer / clock and
@@ -122,8 +126,13 @@ impl RaceClock {
                 }
                 false
             }
-            // State 8: on to 9 (race state +0x30, which would hold it, is never set). State 9's enter (FUN_003EE668)
-            // is the caller's (`App::race_state_9`); its update counts timer and clock (FUN_003ED608).
+            // State 8: on to 9 unless +0x30 holds it (a tournament's race), when clock and timer count. State 9's enter
+            // (FUN_003EE668) is the caller's (`App::race_state_9`); its update counts timer and clock (FUN_003ED608).
+            8 if self.hold => {
+                self.time += dt;
+                self.timer += dt;
+                false
+            }
             8 => {
                 self.state = 9;
                 self.timer = 0.0;
@@ -940,6 +949,22 @@ mod tests {
         }
         // 6 for 3.1 s, 7 for 3.1 s, then 8 → 9 at once (the caller's enter moves 9 on to 10).
         assert_eq!(seen, vec![6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn a_held_state_8_waits_with_its_clock_running() {
+        let mut c = RaceClock::new(&Race { race_type: "follow".into(), ..Default::default() }, 0.0, 0.0);
+        c.state = 8;
+        c.hold = true;
+        let t = c.time;
+        for _ in 0..60 {
+            c.update(1.0 / 60.0);
+        }
+        assert_eq!(c.state, 8);
+        assert!((c.time - t - 1.0).abs() < 1e-3 && (c.timer - 1.0).abs() < 1e-3);
+        c.hold = false;
+        c.update(1.0 / 60.0);
+        assert_eq!(c.state, 9);
     }
 
     #[test]

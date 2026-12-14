@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 404 items checked (82%)**
+**Progress: 332 / 405 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-151 The tournaments' races (G-04, `Career::tournament_race` / `tournament_score` / `tournament_standings`,
+      `App::tournament_activate` / `tournament_frame` / `open_tour_page`; opened 2026-12-14; progress.md "In its
+      races"). Interims: the activation runs once the race's load is done (the game's FUN_004D3458 at the build),
+      and only for a race (not the replay's re-simulation); the racing count is kept within the defined opponents
+      (the game walks its +0x48 array with the byte +0x45 unchecked); in autocross the slots are taken as finished
+      and placed (FUN_003F26C8's ranking) from the player's finish on (FUN_003F29D0 marks them; which frame
+      FUN_003F26C8 runs in is not traced) and the standings name an opponent past the racers (SDAutoX's seventh,
+      autocross has six slots; the game reads vt+0x5C(i + 1) past the list) by its `Name` text; each page opens once
+      when its step starts (the game refills it each frame while `menuOn`) and its `Accept` steps on (the menu's
+      shown / busy tests of FUN_004AA7B0, vt+0xB0 / vt+0xAC, and the `TournamentInput` press FUN_00421258 are not
+      modelled); the pause request +0x21E (a controller's disconnect, `Controller_<n>_Disconnect`) is taken as clear;
+      the pause object's +0x21C is not kept (only the replay menu's career branch reads it, not ported); the list is
+      drawn with the pause font, not `smallspace`. Open: the race-over menu (the front end's vt+0xD8 at race state
+      10, FUN_0035A9C0's career branch: the label item, DAT_00656BC4 with FUN_0035B5F8 / FUN_0035B778), through which
+      a tournament goes on to its next race, and `RestartTournament` (FUN_0033B480(7)) are not ported. Live check
+      pending: a career tournament race (e.g. SDDub's first) skips the results screen, holds race state 8 with the
+      `Tournament` section, shows `TournamentRaceResults` (the player's row amber) then `TournamentStandings`, and
+      the last race's `TournamentResults` pays the prize on the rewards screen.
 - [ ] GU-150 The tournaments in the cruise (G-04, `TaskMgr::activate_cruise` / `cruise_update` / `cruise_labels`,
       `worldlabel::tournament_label`; opened 2026-12-14; progress.md "Tournament task", "In the cruise"). Interims:
       the activation runs at the cruise's first update rather than at the game state's build (nothing reads the
@@ -5021,6 +5039,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race state's +0x30 / +0x31 / +0x32, `TournamentInput`, `TournamentResultsMenu`, the racers' names), the update's
       scoring FUN_004A9420 / FUN_004A9570, the prize FUN_004A9908 and the results menu's steps +0xF0 holding race
       state 8, and the draw's menu; until then a tournament's races score nothing)
+      (2026-12-14: the tournaments' races are ported: the activation with flow control (the racers named, the race
+      flags, race state +0x30 / +0x31 / +0x32, the root's holds), the scoring FUN_004A9420 / FUN_004A9570, the prize
+      FUN_004A9908 on the rewards screen, the series' end (`kTOU`, the percentages, the flow's generation), the
+      `TournamentResultsMenu` pages on race state 8's hold, progress.md "In its races", GU-151. Open: the race-over
+      menu (front end vt+0xD8 at race state 10, FUN_0035A9C0's career branch with the race flags' label), through
+      which a tournament goes on to its next race, and `RestartTournament`)
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`

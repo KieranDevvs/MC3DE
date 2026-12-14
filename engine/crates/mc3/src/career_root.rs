@@ -165,6 +165,70 @@ impl Career {
         out
     }
 
+    /// FUN_004A7400 with flow control (the tournament's activation at its race's build, FUN_004D3458): the root's
+    /// holds +0x56 / +0x57 set (FUN_004C0820 / FUN_004C0828), the series' race started with `racing` racers past the
+    /// players (autocross: the racer list's count less the players, vt+0x60; else FUN_003D9FE0, the AI vehicles),
+    /// every counted flag cleared and the results menu at step 0. The race flags and the race state's +0x30 / +0x31
+    /// are the caller's. None without a tournament in flow control.
+    pub fn tournament_race(&mut self, racing: usize) -> Option<crate::taskmgr::TourRace> {
+        let s = self.tasks.flow_tournament()?;
+        s.t.race_start(racing);
+        let names = s.t.def.opponents.iter().take(s.t.racing).cloned().collect();
+        let rewards = s.t.races_done(false);
+        self.root.menu_hold = true;
+        self.root.hold = true;
+        Some(crate::taskmgr::TourRace { names, rewards })
+    }
+
+    /// FUN_004A9420 (each frame of the tournament's race, FUN_004A7B60): the player once finished scores the points
+    /// for its place, and so does each racing opponent once finished.
+    pub fn tournament_score(&mut self, player: &crate::tasks::Racer, opponents: &[crate::tasks::Racer]) {
+        let Some(s) = self.tasks.flow_tournament() else { return };
+        let places: Vec<Option<i32>> = opponents.iter().map(|o| o.finished.then_some(o.place)).collect();
+        s.t.score_finishers(player.finished.then_some(player.place), &places);
+    }
+
+    /// FUN_004A7B60's standings step (+0xF0 = 2): the rest scored (FUN_004A9570), the prize (FUN_004A9908: once past
+    /// the last race and with a `Prize`, the money for the player's standing among the racers + 1, truncated, kept as
+    /// the race's prize +0xAC with the standing +0x15C and the `NameShort` text as the title +0xB0, added to the money
+    /// +0xAC0 and to `k$CE`), then once (+0xF5) past the last race the series' end (`SeriesEnd`; won: `kTOU` (mode 2)
+    /// = the Tournament and TokyoTournament conditions (FUN_004AA8E8), the percentages (FUN_004C0C80), the flow's
+    /// generation (FUN_004C3D48) and root +0x20). Returns None without a tournament in flow control, Some(None) when
+    /// the end is not (or already) handled.
+    pub fn tournament_standings(&mut self, player: &crate::tasks::Racer, opponents: &[crate::tasks::Racer], text: &dyn Fn(&str) -> String) -> Option<Option<crate::taskmgr::SeriesEnd>> {
+        use crate::taskmgr::SeriesEnd;
+        let tokyo = self.kb.city == 3;
+        let s = self.tasks.flow_tournament()?;
+        let places: Vec<i32> = opponents.iter().map(|o| o.place).collect();
+        s.t.score_rest(player.place, &places);
+        if let Some(m) = s.t.prize(&self.rewards) {
+            self.race_prize = m;
+            self.race_rank = s.t.standing();
+            self.race_title = text(&s.t.def.name_short).chars().take(84).collect();
+            self.kb.money += m;
+            self.kb.stats.record("k$CE", Mode::Add, Value::Int(m));
+        }
+        if s.t.ended || !s.t.races_done(true) {
+            return Some(None);
+        }
+        s.t.ended = true;
+        if !s.t.won() {
+            return Some(Some(SeriesEnd::Lost));
+        }
+        let label = if s.t.def.if_won.is_none() && s.t.def.sequence.len() <= s.t.index {
+            if tokyo { "ContinueTokyoChallenge" } else { "ContinueCareer" }
+        } else {
+            "Continue"
+        };
+        let tasks = &self.tasks;
+        let n: usize = ["Tournament", "TokyoTournament"].iter().filter_map(|ty| tasks.type_id(ty)).map(|ty| tasks.retired_count(ty)).sum();
+        self.kb.stats.record("kTOU", Mode::Max, Value::Int(n as i32));
+        self.percentages();
+        self.flow.generate(&self.t, &self.u, &mut self.kb);
+        self.root.changed = true;
+        Some(Some(SeriesEnd::Won(label)))
+    }
+
     /// The career's part of the root's requests; the rest goes to `out`.
     fn effects(&mut self) {
         let effects = std::mem::take(&mut self.root.effects);
