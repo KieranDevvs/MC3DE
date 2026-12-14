@@ -535,6 +535,67 @@ pub fn library_instance(data: &[u8], name: &str) -> Result<Option<LibraryInstanc
     Ok(None)
 }
 
+/// A breakable window's definition (prop type +0x60; city.md "Breakable windows"; only `a_prop_breakwin_02x`):
+/// +0x00..+0x2C a local frame (rows x, y, z and the origin), +0x30 the texture (`a_prop_window`, exported beside the
+/// world as `<library>_window.png`), +0x34 / +0x38 the width / height, +0x44 / +0x48 the u / v scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowDef {
+    pub frame: [Vec3; 4],
+    pub width: f32,
+    pub height: f32,
+    pub u_scale: f32,
+    pub v_scale: f32,
+}
+
+/// A placed prop whose type has a window: its class and index (the physics bodies' key), its matrix (vt+0x24) and
+/// the type's window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedWindow {
+    pub class: u32,
+    pub index: u32,
+    pub rows: [Vec3; 4],
+    pub def: WindowDef,
+}
+
+/// Every placed prop of a props library whose type has a window (+0x60), in class order (FUN_0038B8A8 adds a
+/// window object for each at the fixup).
+pub fn library_windows(data: &[u8]) -> Result<Vec<PlacedWindow>> {
+    let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());
+    let img = Image { data, base };
+    let root = 0x80;
+    let mut out = Vec::new();
+    for class in 0..29 {
+        let count = img.u32(root + 0x10 + 4 * class)? as i32;
+        let array = img.u32(root + 0x84 + 4 * class)?;
+        if count <= 0 || array == 0 {
+            continue;
+        }
+        let array = img.at(array)?;
+        for i in 0..count as usize {
+            let inst = img.at(img.u32(array + 4 * i)?)?;
+            let ty = img.u32(inst + 0x0C)?;
+            if ty == 0 {
+                continue;
+            }
+            let w = img.u32(img.at(ty)? + 0x60)?;
+            if w == 0 {
+                continue;
+            }
+            let Some(Placement::Fixed(rows)) = placement(&img, class, inst)? else { continue };
+            let w = img.at(w)?;
+            let def = WindowDef {
+                frame: [img.vec3(w)?, img.vec3(w + 0x0C)?, img.vec3(w + 0x18)?, img.vec3(w + 0x24)?],
+                width: img.f32(w + 0x34)?,
+                height: img.f32(w + 0x38)?,
+                u_scale: img.f32(w + 0x44)?,
+                v_scale: img.f32(w + 0x48)?,
+            };
+            out.push(PlacedWindow { class: class as u32, index: i as u32, rows, def });
+        }
+    }
+    Ok(out)
+}
+
 /// Reads a props library (see `Library`).
 pub fn library(data: &[u8]) -> Result<Library> {
     let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());

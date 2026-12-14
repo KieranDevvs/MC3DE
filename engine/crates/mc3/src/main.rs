@@ -24,6 +24,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod breakwin;
 mod rider;
 mod ragdoll;
 mod senseofspeed;
@@ -1843,6 +1844,13 @@ struct Game {
     /// The shared particle pool DAT_00617F6C (the props' effect entries) and its draw lists (normal, additive).
     shared_pool: particles::SharedPool,
     shared_pool_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// The breakable windows of the props library (W-04, `breakwin`), the manager's emitter as loaded (FUN_001D9980(
+    /// `tune/vehicle/ambientWindowGlass`, 96)), the window texture (`<library>_window.png`) and the layers (pane,
+    /// shards, sheen, glass).
+    windows: Option<breakwin::Windows>,
+    window_texture: Option<(u32, u32, Vec<u8>)>,
+    window_glass_texture: Option<(u32, u32, Vec<u8>)>,
+    window_layers: Option<[mc3_render::DynLayerId; 4]>,
     /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
     rig_params: Option<(lightrig::RigParams, f32)>,
     /// The player car rig's own parFileIO values: `m_ambientScale` (root +0x144), `m_staticLightYOffset` (+0x134),
@@ -2398,6 +2406,10 @@ impl Game {
             prop_fx_city: HashMap::new(),
             prop_fx_race: HashMap::new(),
             shared_pool: particles::SharedPool::default(),
+            windows: None,
+            window_texture: None,
+            window_glass_texture: None,
+            window_layers: None,
             shared_pool_layers: None,
             rig_params: None,
             car_rig_par: None,
@@ -4247,9 +4259,35 @@ impl Game {
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
         let library = self.prop_library(&stem);
-        let lit = mc3_assets::overlay::read(assets.join("resources").join("prop").join(&library))
+        let library_bytes = mc3_assets::overlay::read(assets.join("resources").join("prop").join(&library)).ok();
+        let lit = library_bytes.as_ref().and_then(|b| mc3_assets::prop::library(b).map_err(|e| log::warn!("{stem} props: {e:#}")).ok());
+        // The breakable windows (FUN_0038B8A8's window objects) and their texture (`mc3de propwindows`).
+        let placed = library_bytes.as_ref().map(|b| mc3_assets::prop::library_windows(b).unwrap_or_else(|e| {
+            log::warn!("{stem} windows: {e:#}");
+            Vec::new()
+        }));
+        // The manager's emitter (FUN_001C2D70): FUN_001D9980(`tune/vehicle/ambientWindowGlass`, 96), `fx_ambient_glass`.
+        let glass = Tune::load(assets.join("tune").join("vehicle").join("ambientwindowglass.ptx"))
+            .map_err(|e| log::warn!("window glass ptx: {e}"))
             .ok()
-            .and_then(|b| mc3_assets::prop::library(&b).map_err(|e| log::warn!("{stem} props: {e:#}")).ok());
+            .map(|t| particles::Emitter::new(particles::Ptx::from_tune(&t), 96));
+        self.windows = placed.as_deref().and_then(|p| breakwin::Windows::new(p, glass));
+        self.window_texture = None;
+        self.window_glass_texture = None;
+        if self.windows.is_some() {
+            let load = |png: std::path::PathBuf| match image::open(&png) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    Some((img.width(), img.height(), img.into_raw()))
+                }
+                Err(e) => {
+                    log::warn!("{}: {e}", png.display());
+                    None
+                }
+            };
+            self.window_texture = load(self.scene_dir.join(library.replace(".pck", "_window.png")));
+            self.window_glass_texture = assets.parent().and_then(|p| load(p.join("png").join("texture").join("fx_ambient_glass.png")));
+        }
         self.light_grid = lit.as_ref().map(|lib| lightrig::LightGrid::new(lib.props.iter().flat_map(|p| p.lights.iter().copied()).collect()));
         let glow_par = Tune::load(assets.join("tune").join(format!("{stem}.parfileio")))
             .ok()
@@ -5433,6 +5471,9 @@ impl Game {
             Ok(mut p) => {
                 p.set_effects(|k| self.prop_fx_city.get(&k).cloned());
                 self.props = Some(p);
+                if let Some(w) = &mut self.windows {
+                    w.reset();
+                }
             }
             Err(e) => log::warn!("props: {e:#}"),
         }
@@ -7116,6 +7157,12 @@ impl Game {
                         propfx::apply(out, &mut self.sparks, self.debris.as_mut().map(|d| &mut d.papers), ev.ty, ev.voice.as_ref(), &mut sounds, &mut rand);
                         self.prop_sounds.extend(sounds.into_iter().map(|e| (source, e)));
                     }
+                    // FUN_00388FB0's window part (`breakwin`): the library's window objects.
+                    for h in p.take_window_hits() {
+                        if let (0, Some(w)) = (source, &mut self.windows) {
+                            w.hit(&h);
+                        }
+                    }
                 }
             }
             // A traffic car past its pool's `ImpulseLimit` becomes physical and the step is solved again, as a prop.
@@ -7264,8 +7311,10 @@ impl Game {
                 if let Some(p) = p {
                     p.contact_sounds(world, &cars);
                     self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
-                    // The same callback breaks an active prop with break parts into them (city.md "Break parts").
+                    // The same callback breaks an active prop with break parts into them (city.md "Break parts"), and
+                    // hands a window back to the level inactive.
                     p.break_parts(world);
+                    p.hand_back(world);
                 }
             }
             let ghosted = std::mem::take(hooks.ghosted.get_mut().unwrap());
@@ -7760,6 +7809,9 @@ impl Game {
             if let Some(g) = &mut self.glass {
                 g.update(1.0 / 60.0, &mut sound::GameRand::shared());
             }
+            if let Some(e) = self.windows.as_mut().and_then(|w| w.emitter.as_mut()) {
+                e.update(1.0 / 60.0, &mut sound::GameRand::shared());
+            }
             if let Some(g) = &mut self.tyre_smoke {
                 g.update(1.0 / 60.0, &mut sound::GameRand::shared());
             }
@@ -7992,6 +8044,18 @@ impl Game {
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
                 )
             });
+            // The breakable windows (FUN_001C2FC0's state: ZTST GEQUAL, z write, fog, ATST GEQUAL AREF 100 with AFAIL
+            // RGB only): the pane and the shards on the window texture, the shards' second pass on the renderer's
+            // white texture, and the glass burst (BlendSet 0) on `fx_ambient_glass`.
+            self.window_layers = match (&self.window_texture, &self.window_glass_texture) {
+                (Some((w, h, rgba)), Some((gw, gh, glass))) => Some([
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowPane, breakwin::ALPHA_REF, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowShard, breakwin::ALPHA_REF, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::WindowSheen, 0.0, 1, 1, &[255, 255, 255, 255]),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *gw, *gh, glass),
+                ]),
+                _ => None,
+            };
             // The tyre particles: normal blend on the city's shared particle sheet (the debris texture).
             self.wheel_fx_layer = match (&self.wheel_fx, &self.debris_texture) {
                 (Some(_), Some((w, h, rgba))) => Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)),
@@ -8573,6 +8637,23 @@ impl Game {
             let (n, a) = self.shared_pool.sprites(self.frame_dt);
             renderer.set_dynamic_triangles(device, normal, &propfx::triangles(&n, right, up));
             renderer.set_dynamic_triangles(device, additive, &propfx::triangles(&a, right, up));
+        }
+        // The breakable windows (FUN_001C2FC0 from the view draw at 0x511BCC).
+        if let (Some(w), Some([pane, shard, sheen, glass])) = (&mut self.windows, self.window_layers) {
+            let vp = proj * view;
+            let occ = &self.occluder_view;
+            // FUN_00531B68 (the sphere in the view, its depth at most 220) and FUN_0039E8E0 (not occluded).
+            let visible = |c: Vec3, r: f32| (view * c.extend(1.0)).z.abs() <= 220.0 && sphere_in_frustum(&vp, c, r) && !occ.occluded(c, r);
+            let d = w.draw(self.clock, self.frame_dt, visible, &mut sound::GameRand::shared());
+            renderer.set_dynamic_triangles(device, pane, &d.panes);
+            renderer.set_dynamic_triangles(device, shard, &d.shards);
+            renderer.set_dynamic_triangles(device, sheen, &d.sheen);
+            let inv = view.inverse();
+            let mut tris = Vec::new();
+            if let Some(e) = &w.emitter {
+                exhaust::billboards(&e.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            }
+            renderer.set_dynamic_triangles(device, glass, &tris);
         }
         if let (Some(fx), Some(layer)) = (&self.wheel_fx, self.wheel_fx_layer) {
             let inv = view.inverse();

@@ -999,6 +999,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         its prop draw with DAT_00618E20), including while the race is paused.
       - Props without a body (the class 1 / 2 users) play no slot-3 voice: the voice's sound record is read from the
         physics export's archetypes, which hold only bodies' types.
+      - Breakable windows (`breakwin.rs`): the contact list's point (+0x2C, contact 0's second point, whose side is
+        not traced) is the activating pair's first contact point on the prop's collider; the hand-back (FUN_003889D0,
+        state 2) puts the body back at its instance's placement (the active step's pose is taken not to reach the
+        inactive object's matrix) and only the window's +0x92 = 1 archetype is activated (the trees keep GU-30's
+        never-activating interim); the immediate renderer's ATE that FUN_001C2FC0 inherits is taken as on, the
+        sheen pass writes no depth (the first pass wrote the same) and the frame alpha as the port's additive
+        pipelines do; the layers draw in the port's dynamic-layer order (not at 0x511BCC among the view draw's
+        calls); the glass emitter steps in the port's 60 Hz particle loop with the traffic glass; race props naming
+        `a_prop_breakwin_02x` get no window object (FUN_00392D48's path not traced).
 - [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
       - The balance's lateral acceleration (FUN_0057BF70(0), the body's force so far ÷ mass) reads the port's
         accumulated force at the bike update, which holds no gravity (added in the velocity step, GU-06) and the
@@ -4573,9 +4582,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         `Prop Whoosh Bys`, one local player, within the voice's near distance in x / z, the player's speed in mph at
         least the record's +0x0C) and the slot-2 ambient voice (FUN_0038EA20, group 5), heard from the first local
         player's car (FUN_0051B808), one voice per type.
-      - left: the breakable window's DAT_006145F8 object (traced in full 2026-12-14: city.md "Breakable windows",
-        FUN_001C3290's 168-shard web and FUN_001C4E70's pane and shard draw; to port it the window texture
-        `a_prop_window`, embedded in the props pack at the type's +0x60 → +0x30, needs an exporter), the light trails
+      - ported 2026-12-14 (`breakwin.rs`, `mc3_assets::prop::library_windows`, `mc3de propwindows`): the breakable
+        window's DAT_006145F8 objects. The exporter decodes the engine texture object (FUN_0052C838's layout, shared
+        with the Flash bitmaps as `EngineTexture`) at the type's +0x60 → +0x30 (`a_prop_window`: Atlanta / Detroit /
+        San Diego a 64 × 64 PSMT4 pane with a 2-texel black frame and glass of alpha 0x24, Tokyo its own) as
+        `<library>_window.png`; the engine places a window per placed instance (the prop's matrix + 1.5 m), draws the
+        pane (sphere in view at depth ≤ 220, not occluded; ATST GEQUAL AREF 100, AFAIL RGB only, fogged, z written),
+        and on the activation (FUN_00388FB0's +0x60 part: velocity × 0.8 and the contact point in the window's frame,
+        radius 1.5) shatters it with the windows' own LCG DAT_0068B9A8 (seeded 1 at 0x1C66C8, stepped once a draw)
+        into 168 shards in one of four slots, draws them for 3 s (both passes, blend preset 7 = Cs + Cd for the
+        second) and bursts `ambientWindowGlass` (96, `fx_ambient_glass`) from the manager's emitter. The window's
+        archetype (kind 3, +0x92 = 1) is handed back inactive after each activation (FUN_003889D0, `Props::hand_back`),
+        so a car drives through, re-shattering it each step it touches the pane. Interims in GU-142.
+      - left: the light trails
         (pool DAT_00614640, traced: city.md "Light trails"), and the per-frame loop over the class 15..28 lists
         (FUN_00392190 from 0x392378, which runs vt+0x44 for those instances within range: FUN_0038D9C0's vt+0x48
         animation object FUN_0038FA30 for the garage doors, cranes and signs; city.md "Prop animation"))

@@ -253,6 +253,8 @@ struct Body {
     fx_sound: Option<SoundDef>,
     /// The game clock at the last activation (the stamp +0x2C = clock · 30).
     stamp: f32,
+    /// The type has a breakable window (+0x60, `type_frame`): the activation shatters it (`breakwin`).
+    window: bool,
 }
 
 /// An activation's effects to run (FUN_00388FB0 after FUN_003887D8; `propfx::activation`).
@@ -266,6 +268,51 @@ pub struct FxEvent {
     /// The striking body's velocity (the contact list's other object, +0x0C → +0x40; zero without one).
     pub hit_v: Vec3,
     pub voice: Option<SoundDef>,
+}
+
+/// A breakable window's activation (FUN_00388FB0's +0x60 part, `breakwin::Windows::hit`).
+pub struct WindowHit {
+    pub key: (u32, u32),
+    /// The prop's matrix rows (x, y, z, origin) at the activation.
+    pub rows: [Vec3; 4],
+    /// The striking body's velocity (the contact list's other object +0x0C → +0x40; zero without one).
+    pub velocity: Vec3,
+    /// The contact list's point (+0x2C), when the activation has a list.
+    pub point: Option<Vec3>,
+    /// The game clock at the activation (the stamp +0x2C).
+    pub clock: f32,
+}
+
+/// FUN_00388620: the seconds since an activation stamped at `stamp` (the stamp a u16 of clock · 30, read back / 30),
+/// the difference wrapped at 2180 s.
+pub fn since_activation(stamp: f32, clock: f32) -> f32 {
+    let stamp = (stamp * 30.0) as i32 as u16 as f32 * 0.033333335;
+    let d = clock - stamp;
+    d - (d / 2180.0).trunc() * 2180.0
+}
+
+/// The world point of the first contact of `body`'s pairs with `other` (None: the static world), on the prop's
+/// collider; None without one.
+fn first_contact(world: &World, body: &RigidBody, other: Option<RigidBodyHandle>) -> Option<Vec3> {
+    for &h in body.colliders() {
+        for pair in world.physics.narrow_phase.contact_pairs_with(h) {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            let o = if pair.collider1 == h { pair.collider2 } else { pair.collider1 };
+            if world.physics.colliders.get(o).and_then(|c| c.parent()) != other {
+                continue;
+            }
+            let c = world.physics.colliders.get(h)?;
+            for m in pair.manifolds() {
+                if let Some(p) = m.points.first() {
+                    let local = if pair.collider1 == h { p.local_p1 } else { p.local_p2 };
+                    return Some(c.position().transform_point(local));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// An activated prop with effects, for the per-frame tail (`propfx::active`).
@@ -654,6 +701,8 @@ pub struct Props {
     logos: Vec<(u32, Vec3)>,
     /// Activations with effects since the caller last took them (`take_fx`).
     fx: Vec<FxEvent>,
+    /// Breakable windows' activations since the caller last took them (`take_window_hits`).
+    window_hits: Vec<WindowHit>,
     /// The game clock (DAT_0070E524), set by the caller before `activate`.
     pub clock: f32,
 }
@@ -877,6 +926,7 @@ impl Props {
                 fx: None,
                 fx_sound: arch.sounds.iter().find(|s| s.slot == 3).cloned(),
                 stamp: 0.0,
+                window: arch.type_frame,
             });
             if b.logo.is_some() {
                 bodies.last_mut().unwrap().moved = true;
@@ -893,6 +943,7 @@ impl Props {
             dirty,
             logos: Vec::new(),
             fx: Vec::new(),
+            window_hits: Vec::new(),
             clock: 0.0,
         }
     }
@@ -916,6 +967,29 @@ impl Props {
         std::mem::take(&mut self.fx)
     }
 
+    /// FUN_003889D0's tail for the windows (after the solve): a kind-3 archetype with +0x92 = 1 sets state 2 and is
+    /// handed back to the level as inactive, at its instance's placement (GU-142), so the next hit activates it again.
+    pub fn hand_back(&mut self, world: &mut World) {
+        for b in self.bodies.iter_mut().filter(|b| b.window && b.stays && b.active) {
+            let (t, r) = pose_of(b.placement_inv.inverse());
+            if let Some(body) = world.physics.bodies.get_mut(b.handle) {
+                body.set_body_type(RigidBodyType::Fixed, true);
+                body.set_position(Pose::from_parts(t, r), true);
+                body.set_linvel(Vec3::ZERO, false);
+                body.set_angvel(Vec3::ZERO, false);
+            }
+            set_groups(world, b.handle, inactive_groups());
+            b.active = false;
+            b.moved = false;
+            b.sleep = None;
+        }
+    }
+
+    /// The breakable windows' activations since the last call.
+    pub fn take_window_hits(&mut self) -> Vec<WindowHit> {
+        std::mem::take(&mut self.window_hits)
+    }
+
     /// The activated props with effects (state +0x2F set: activated, not disabled or broken), each frame's input to
     /// FUN_00387F18's tail.
     pub fn fx_running(&self, world: &World) -> Vec<FxRunning> {
@@ -925,12 +999,7 @@ impl Props {
             .filter_map(|b| {
                 b.fx.as_ref()?;
                 let body = world.physics.bodies.get(b.handle)?;
-                let since = {
-                    // FUN_00388620: clock − stamp / 30 (the stamp a u16 of clock · 30), wrapped at 2180 s.
-                    let stamp = (b.stamp * 30.0) as i32 as u16 as f32 * 0.033333335;
-                    let d = self.clock - stamp;
-                    d - (d / 2180.0).trunc() * 2180.0
-                };
+                let since = since_activation(b.stamp, self.clock);
                 Some(FxRunning { key: b.key, since, linvel: body.linvel(), angvel: body.angvel(), com: body.center_of_mass() })
             })
             .collect()
@@ -1078,7 +1147,9 @@ impl Props {
     /// FUN_004DFC80; no active record, no sound), unless its type's +0x60 is set.
     pub fn activate(&mut self, world: &mut World, players: &[Vec3]) -> bool {
         let mut any = false;
-        for b in self.bodies.iter_mut().filter(|b| !b.active && !b.stays && !b.broken) {
+        // A kind-3 archetype with +0x92 = 1 (`stays`) is handed back after each activation (`hand_back`); only the
+        // window's activation is ported (its shatter and sound), the trees keep the GU-30 interim of never activating.
+        for b in self.bodies.iter_mut().filter(|b| !b.active && (!b.stays || b.window) && !b.broken) {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let per_body = pair_impulses(world, body);
             let Some(j) = per_body.iter().map(|(_, j)| j.length()).find(|&j| b.threshold < j && 1e-3 < j) else { continue };
@@ -1114,6 +1185,13 @@ impl Props {
                 let other = per_body.iter().find(|(_, j)| b.threshold < j.length()).and_then(|(o, _)| *o);
                 let hit_v = other.and_then(|h| world.physics.bodies.get(h)).map_or(Vec3::ZERO, |o| o.linvel());
                 self.fx.push(FxEvent { ty: b.ty, effects: fx.clone(), rows: rows_of(body), origin: *origin, hit_v, voice: b.fx_sound.clone() });
+            }
+            // With the type's +0x60: the window object (FUN_001C2E68) takes the striking body's velocity and the
+            // contact list's point, then shatters (FUN_001C3290).
+            if b.window {
+                let other = per_body.iter().find(|(_, j)| b.threshold < j.length()).and_then(|(o, _)| *o);
+                let velocity = other.and_then(|h| world.physics.bodies.get(h)).map_or(Vec3::ZERO, |o| o.linvel());
+                self.window_hits.push(WindowHit { key: b.key, rows: rows_of(body), velocity, point: first_contact(world, body, other), clock: self.clock });
             }
             // The new active record's sleep object starts awake with the body's pose (FUN_004F26F8 → FUN_004F2748).
             b.sleep = Some(Sleep::new(Sleep::pose(body)));
@@ -1281,6 +1359,7 @@ impl Props {
                     fx: None,
                     fx_sound: None,
                     stamp: 0.0,
+                    window: false,
                 });
             }
             world.physics.remove_body(b.handle);

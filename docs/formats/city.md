@@ -898,8 +898,17 @@ local x (FUN_0023F088), offset ((+0x48 + (2u₁ − 1) · 5) · t, (+0x4C + (u�
 ½) τ), no turn; before it the shard stays. The shard matrix (the turn, at c + offset) times the object's matrix
 (FUN_0023E2B8) places the corners; two triangles (P₀, Q₀, P₁), (Q₀, Q₁, P₁) (FUN_00530200(3, 6)) drawn twice: the
 window texture with colour +0x34 and normal blend, then DAT_006F4864 with blend preset 7 and grey g = 1 − m₁₁⁴ (the
-placed shard's row 1 y): rgb = g / 2 halved into the GS 0..128 range, alpha g. Not ported (W-04: the window texture
-`a_prop_window` lives only in the props pack and no exporter writes it yet).
+placed shard's row 1 y): rgb = g / 2 halved into the GS 0..128 range, alpha g. The state FUN_001C2FC0 sets: ZTST
+GEQUAL, z write, lighting off, fog on, AREF 100 (FUN_0052EEE0, raw), ATST 5 GEQUAL, AFAIL 3 RGB only, blend 0, and
+around the windows the LCG steps once (seed = seed · 0x343FD + 0x269EC3) and is reset to (that seed >> 16) & 0x7FFF
+after them; DAT_0068B9A8 starts at 1 (the static initialiser 0x1C66C8), and only the window code uses it. The texture
+`a_prop_window` is an engine texture object (FUN_0052C838: TEX0 +0x40, CLUT record +0x90, image record +0x94 with its
+texels at +8, swizzled when its u16 +0x30 is 0x0101), in Atlanta's library a 64 × 64 PSMT4 pane: a 2-texel black
+frame (alpha 0x80) around glass (RGB 0x43, 0x45, 0x4F, alpha 0x24). FUN_001C64B0's burst: the emitter's `Velocity` (+0x64) =
+(+0x48, +0x4C + 1, +0x50), `PositionVar` (+0x58) = (|w| / 2, |h| / 2, 0), its position the object's translation, n =
+clamp(int(|w| · |h| · burst / 255 · 1.5 · 46), 1, 50) through vt+0x1C (FUN_001F49A8) with the object's matrix, then
+burst −= int(dt · 50 · 30), clamped to 0..255. Ported (`breakwin.rs`, W-04; the texture through `mc3de
+propwindows`).
 
 **Prop animation (traced 2026-12-14).** FUN_0038D9C0 first runs the class vt+0x48 object (classes 16, 19, 20, 23,
 24; their instances +0x30 / +0x40 / +0x60 / +0x70 / +0x80) through FUN_0038FA30: with a track (+0x40), +0x34 +=

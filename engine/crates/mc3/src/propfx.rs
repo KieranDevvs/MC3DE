@@ -139,7 +139,7 @@ fn size(e: &EffectEntry) -> f32 {
 /// entry as a paper spray (FUN_001F1780, count +0x188, from the point, its velocity plus the striking body's `hit_v`
 /// with +0x162) coloured 0.15 · the rig's three light colours + 0.4 · its ambient (the object rig at the point,
 /// `paper_rgb`); then every entry through [`entry`] with `hit_v` in the prop's frame added to its velocity when
-/// +0x162. The explosion of flag bit 1 and the breakable window's push object (type +0x60) are not ported.
+/// +0x162. The explosion of flag bit 1 is F-17's; the breakable window (type +0x60) is `breakwin`.
 #[allow(clippy::too_many_arguments)]
 pub fn activation(pool: &mut SharedPool, fx: &Effects, rows: &Rows, origin: Vec3, hit_v: Vec3, light: Option<Light>, paper_rgb: impl Fn(Vec3) -> Vec3, players: usize, out: &mut Requests, rand: &mut GameRand) {
     if let (true, Some(m)) = (fx.flags & 1 != 0, &fx.main) {

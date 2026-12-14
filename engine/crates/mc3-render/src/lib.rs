@@ -376,6 +376,11 @@ struct Pipelines {
     /// Dynamic sprites without alpha test and depth write (particle fog), normal / additive blend.
     sprite_blend: wgpu::RenderPipeline,
     sprite_additive: wgpu::RenderPipeline,
+    /// The breakable window's layers ([`DynKind::WindowPane`], [`DynKind::WindowShard`], [`DynKind::WindowSheen`]).
+    window_pass: wgpu::RenderPipeline,
+    window_fail: wgpu::RenderPipeline,
+    shard_pass: wgpu::RenderPipeline,
+    window_sheen: wgpu::RenderPipeline,
     color_filter: wgpu::RenderPipeline,
     /// The non-city models' passes with back faces culled (the car sweeps' cull 2, `Batch::cull`).
     culled: CulledPipelines,
@@ -447,6 +452,15 @@ pub enum DynKind {
     Blend,
     /// Additive blend (Cs·As + Cd), no depth write.
     Additive,
+    /// The breakable window's pane (FUN_001C4E70 under FUN_001C2FC0's state): fogged, normal blend, alpha test
+    /// against `alpha_ref` (passing texels write depth, failing ones colour only, AFAIL RGB_ONLY), frame alpha not
+    /// written (FUN_0052EF40(1, 0)).
+    WindowPane,
+    /// The window's shards, pass 1: as [`DynKind::WindowPane`] with the passing texels' alpha written
+    /// (FUN_0052EF40(1, 1)).
+    WindowShard,
+    /// The window's shards, pass 2: blend preset 7 (ALPHA 0x68, FIX 0x80: Cs + Cd), fogged, no depth write.
+    WindowSheen,
 }
 
 /// Handle to a dynamic-quad layer.
@@ -1180,6 +1194,10 @@ impl Renderer {
             dynamic_fail: make_with("dynamic-fail", "vs_unfogged", "fs_alpha_fail", Some(normal), false),
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
+            window_pass: make_full("window-pass", "vs_main", "fs_blend_pass", Some(normal), true, None, wgpu::ColorWrites::COLOR),
+            window_fail: make_full("window-fail", "vs_main", "fs_alpha_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
+            shard_pass: make("shard-pass", "fs_blend_pass", Some(normal), true),
+            window_sheen: make("window-sheen", "fs_blend_always", Some(add_one), false),
             color_filter,
             culled: {
                 let back = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_full(label, "vs_main", entry, blend, depth_write, Some(wgpu::Face::Back), wgpu::ColorWrites::ALL);
@@ -2408,6 +2426,16 @@ impl Renderer {
                     }
                     DynKind::Additive => {
                         pass.set_pipeline(&p.sprite_additive);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::WindowPane | DynKind::WindowShard => {
+                        pass.set_pipeline(if layer.kind == DynKind::WindowPane { &p.window_pass } else { &p.shard_pass });
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                        pass.set_pipeline(&p.window_fail);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::WindowSheen => {
+                        pass.set_pipeline(&p.window_sheen);
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
                 }

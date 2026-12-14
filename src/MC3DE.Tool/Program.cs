@@ -513,6 +513,24 @@ racePropPhysics.SetAction(r =>
     Console.WriteLine(WriteRacePropPhysics(archive, r.GetValue(racePropDir)!.FullName));
 });
 
+// mc3de propwindows <ASSETS.DAT> <out>   the breakable window's texture of each props library (city.md "Breakable windows")
+var propWindowDir = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine)." };
+var propWindows = new Command("propwindows", "Export each props library's breakable-window texture (type +0x60 -> +0x30, `a_prop_window`) as <library>_window.png.") { archiveArg, propWindowDir };
+propWindows.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var outDir = r.GetValue(propWindowDir)!; outDir.Create();
+    int written = 0;
+    foreach (var e in archive.Entries.Where(e => e.Name.StartsWith("resources/prop/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith("_props.pck", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name.ToLowerInvariant()))
+    {
+        if (MC3DE.Formats.Textures.EngineTexture.PropWindow(archive.Read(e)) is not { } t) continue;
+        string file = Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant() + "_window.png");
+        MC3DE.Formats.Imaging.PngWriter.Write(file, t.Tex0.Width, t.Tex0.Height, t.Rgba);
+        written++;
+    }
+    Console.WriteLine($"propwindows: {written} window textures -> {outDir.FullName}");
+});
+
 // mc3de world <ASSETS.DAT> <out>   every city x time x weather (+ collision) as engine glTF
 var worldOut = new Argument<DirectoryInfo>("out") { Description = "Output directory for the engine assets." };
 var forceOpt = new Option<bool>("--force") { Description = "Re-export everything, ignoring the up-to-date stamps." };
@@ -995,6 +1013,8 @@ setup.SetAction(r =>
     // Their physics archetypes (props/<pack>_physics.json, no bodies): the engine makes a body per banger.
     using (var assets = GameArchive.Open(assetsDat))
         Console.WriteLine(WriteRacePropPhysics(assets, Path.Combine(outDir.FullName, "props")));
+    // The breakable windows' texture (W-04): <library>_window.png beside the world's exports.
+    rc |= Step("propwindows", outDir.FullName, "propwindows", assetsDat, outDir.FullName);
     if (propFailures > 0) Console.WriteLine($"{propFailures} of {propPacks.Count} prop packs exported nothing (no mesh)");
     // The HUD's 3D arrows (hud.md "3D arrow", FUN_0029C040): the Middle and Classic models.
     foreach (var m in new[] { "hud_arrow_04x_h", "hud_arrow_classic_04x_h" })
@@ -1090,7 +1110,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, riders, peds, collision, propPhysics, racePropPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 
