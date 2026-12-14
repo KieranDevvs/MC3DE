@@ -2016,6 +2016,9 @@ struct Game {
     /// slot, sized at the upload).
     icon_params: icons::Params,
     icon_model: Option<(Scene, Option<ModelId>)>,
+    /// The type-3 world icon `ctf_flag` (DAT_00711C0C): capture the flag's carrier (FUN_003E4580) and tag's it car
+    /// (FUN_003CE540).
+    flag_icon_model: Option<(Scene, Option<ModelId>)>,
     /// The race's props (`numBangers`, W-04) and their models per pack (`<scene>/props/<stem>_<pack>.glb`), placed.
     race_bangers: Vec<mc3_assets::race::Banger>,
     /// The race's `FinishingGrid` places (race +0x714, `Race::finish_spot`): position and heading per racer.
@@ -2574,6 +2577,7 @@ impl Game {
             marker_models: Vec::new(),
             icon_params: icons::Params::default(),
             icon_model: None,
+            flag_icon_model: None,
             race_bangers: Vec::new(),
             finishing_grid: Vec::new(),
             banger_models: Vec::new(),
@@ -2901,6 +2905,21 @@ impl Game {
                 game.icon_model = Some((scene, None));
             }
             Err(e) => log::warn!("world icons: {e:#}"),
+        }
+        // The `ctf_flag` icon (type 3) for capture the flag / trial / bomb tag and tag: the same draw state as the
+        // racers' icons; its `flag_icon.shadert` passes are not ported (GU-146): the model's first texture
+        // (`fx_ctf_flag_noise`) × mem 42.
+        if race.as_ref().is_some_and(|r| matches!(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)), Some(10 | 11 | 13 | 15))) {
+            match Scene::load(game.scene_dir.join("ctf_flag.glb")) {
+                Ok(mut scene) => {
+                    let pass = if args.settings.icon_transparency { mc3_assets::Pass::IconAlways } else { mc3_assets::Pass::Icon };
+                    for i in &mut scene.instances {
+                        i.pass = pass;
+                    }
+                    game.flag_icon_model = Some((scene, None));
+                }
+                Err(e) => log::warn!("flag icon: {e:#}"),
+            }
         }
         // The HUD's 3D arrow (FUN_0029C040): `hud_arrow_04x_h` (Middle) or `hud_arrow_classic_04x_h` (Classic) with
         // the tune `arrow[_classic]_<players>_player_<slot>` (one player, slot 0), every texture slot bound to
@@ -3946,13 +3965,17 @@ impl Game {
             *id = Some(renderer.add_model(device, queue, scene));
             scene.instances.truncate(per);
         }
-        // One icon slot per racer car (the opponents, AI and local players).
-        if let Some((scene, id)) = &mut self.icon_model {
-            let per = scene.instances.len();
-            let one: Vec<_> = scene.instances[..per].to_vec();
-            scene.instances = (0..self.opponents.len().max(1)).flat_map(|_| one.iter().cloned()).collect();
-            *id = Some(renderer.add_model(device, queue, scene));
-            scene.instances.truncate(per);
+        // One icon slot per racer car (the opponents, AI and local players); the flag icon one per flag (+0x1394, at
+        // most 3: FUN_003E4580's carriers +0x1328..+0x1330).
+        let slots = self.opponents.len().max(1);
+        for (model, n) in [(&mut self.icon_model, slots), (&mut self.flag_icon_model, 3)] {
+            if let Some((scene, id)) = model {
+                let per = scene.instances.len();
+                let one: Vec<_> = scene.instances[..per].to_vec();
+                scene.instances = (0..n).flat_map(|_| one.iter().cloned()).collect();
+                *id = Some(renderer.add_model(device, queue, scene));
+                scene.instances.truncate(per);
+            }
         }
         self.upload_bangers(renderer, device, queue);
         if let Some((_, scene, id)) = &mut self.hud_arrow {
@@ -8950,38 +8973,65 @@ impl Game {
         // The racers' world icons (race slot +0x11C, FUN_003DB3E8, before the markers): unless paused (DAT_00616330,
         // cleared by the pause state's FUN_001A3AA8) or the HUD is off (manager +0x98), `fx_opponent_icon` (type 1)
         // over each AI racer whose car is not a ghost (+0x139), then over every other local player (colour 0, no
-        // team session). Split-screen views share player 0's set.
-        if let (Some((scene, Some(id))), Some(w)) = (&self.icon_model, &self.world) {
+        // team session). Split-screen views share player 0's set. Capture the flag (FUN_003E4810 → FUN_003E4580) and
+        // tag (FUN_003CE540) have their own slots, with the `ctf_flag` (type 3) over a carrier / the it car.
+        if let Some(w) = &self.world {
             let eye = view.inverse().w_axis.truncate();
-            let per = scene.instances.len();
-            let slots = self.opponents.len().max(1);
-            let mut mats = vec![glam::Mat4::ZERO; slots];
-            let mut cols = vec![[0.0f32; 4]; slots];
-            // Tag's slot +0x11C is its own FUN_003CE540 (the `ctf_flag` over the it car, GU-145): no racer icons.
-            if self.hud_on && !self.hud_paused && self.tag.is_none() {
-                // Paint's slot +0x11C FUN_003EB2E0 colours both by team: 3 for team 1, else 1.
-                let paint = self.paint.as_ref();
-                let by_team = |i: usize| paint.map(|pt| if pt.teams.get(i) == Some(&1) { 3 } else { 1 });
-                let ai = self
-                    .opponents
-                    .iter()
-                    .filter(|o| o.local.is_none())
-                    .enumerate()
-                    .filter(|(_, o)| !o.car.ghost)
-                    .map(|(i, o)| (&o.car, by_team(paint.map_or(0, |pt| pt.locals) + i).unwrap_or_else(|| icons::racer_color(o.cop))));
-                let locals = self.opponents.iter().filter(|o| o.local.is_some()).enumerate().map(|(i, o)| (&o.car, by_team(1 + i).unwrap_or(0)));
-                for (k, (car, color)) in ai.chain(locals).enumerate().take(slots) {
-                    let pos = car.pose(w).w_axis.truncate();
-                    let d = pos.distance(eye);
-                    mats[k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale(d, tan_half));
-                    let c = self.icon_params.colors[color];
-                    cols[k] = markers::mem42(glam::Vec4::new(c.x, c.y, c.z, c.w * icons::fade(d)), 1.0);
+            let mut icons_drawn: Vec<(&vehicle::Car, icons::Icon)> = Vec::new();
+            if self.hud_on {
+                let list = vehicle_list(&self.opponents);
+                let car_of = |v: &Option<usize>| match v {
+                    None => self.car.as_ref(),
+                    Some(k) => Some(&self.opponents[*k].car),
+                };
+                if let Some(t) = &self.tag {
+                    if let Some(car) = t.it.and_then(|i| list.get(i)).and_then(car_of) {
+                        icons_drawn.push((car, icons::tag_icon(t.it.and_then(|i| t.cooldown.get(i).copied()).unwrap_or(0.0))));
+                    }
+                } else if let Some(c) = &self.ctf {
+                    // The AI racers, then the local players (the viewer's own car only while it carries).
+                    let ai = list.iter().enumerate().filter(|(_, v)| v.is_some_and(|k| self.opponents[k].local.is_none()));
+                    let locals = list.iter().enumerate().filter(|(_, v)| v.is_none_or(|k| self.opponents[k].local.is_some()));
+                    for (i, v) in ai.chain(locals) {
+                        let icon = icons::ctf_icon(c.carrier == Some(i), v.is_none(), c.bomb, c.cooldown.get(i).copied().unwrap_or(0.0));
+                        if let (Some(icon), Some(car)) = (icon, car_of(v)) {
+                            icons_drawn.push((car, icon));
+                        }
+                    }
+                } else {
+                    // Paint's slot +0x11C FUN_003EB2E0 colours both by team: 3 for team 1, else 1.
+                    let paint = self.paint.as_ref();
+                    let by_team = |i: usize| paint.map(|pt| if pt.teams.get(i) == Some(&1) { 3 } else { 1 });
+                    let plain = |colour| icons::Icon { colour, kind: 1, pulse: false, immune: false, always: false };
+                    let ai = self
+                        .opponents
+                        .iter()
+                        .filter(|o| o.local.is_none())
+                        .enumerate()
+                        .map(|(i, o)| (&o.car, plain(by_team(paint.map_or(0, |pt| pt.locals) + i).unwrap_or_else(|| icons::racer_color(o.cop)))));
+                    let locals = self.opponents.iter().filter(|o| o.local.is_some()).enumerate().map(|(i, o)| (&o.car, plain(by_team(1 + i).unwrap_or(0))));
+                    icons_drawn.extend(ai.chain(locals));
                 }
             }
-            let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
-            let m: Vec<glam::Mat4> = mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
-            let c: Vec<[f32; 4]> = cols.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
-            renderer.set_instances_colored(queue, *id, &m, &c);
+            // FUN_002FF480: car +0x139 (not a ghost) and, unless `always`, not paused.
+            icons_drawn.retain(|(car, icon)| !car.ghost && (icon.always || !self.hud_paused));
+            for (kind, model, slots) in [(1u8, &self.icon_model, self.opponents.len().max(1)), (3, &self.flag_icon_model, 3)] {
+                let Some((scene, Some(id))) = model else { continue };
+                let per = scene.instances.len();
+                let mut mats = vec![glam::Mat4::ZERO; slots];
+                let mut cols = vec![[0.0f32; 4]; slots];
+                for (k, (car, icon)) in icons_drawn.iter().filter(|(_, i)| i.kind == kind).enumerate().take(slots) {
+                    let pos = car.pose(w).w_axis.truncate();
+                    let d = pos.distance(eye);
+                    mats[k] = icons::matrix(pos, car.bound_top(), self.clock, icons::scale_of(kind, d, tan_half));
+                    let fade = if kind == 1 { icons::fade(d) } else { 1.0 };
+                    cols[k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, fade), 1.0);
+                }
+                let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
+                let m: Vec<glam::Mat4> = mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
+                let c: Vec<[f32; 4]> = cols.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
+                renderer.set_instances_colored(queue, *id, &m, &c);
+            }
         }
         // The body chunks (FUN_001BF960 → vt+0xC FUN_001C0128 per buffer, skipped with no live chunk).
         for (k, (scene, id)) in self.chunk_models.iter().enumerate() {

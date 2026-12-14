@@ -1012,8 +1012,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       bomb tag"):
       - Not drawn yet: the flag and base columns (draw FUN_003E4918 → FUN_003CA320 with the height 300 and size 6),
         the bar over the carrier (FUN_003E4A90), the world icons (vt+0x11C FUN_003E4810: every racer type 1 colour 1
-        `Player #%d`, the carrier the `ctf_flag` type 3 colour 0; the port draws its ordinary racer icons) and the
-        local map's flags and bases (FUN_00282A10 / FUN_00282828), the HUD flag element (manager +0x64,
+        `Player #%d`, the carrier the `ctf_flag` type 3 colour 0: ported 2026-12-14, `icons::ctf_icon`, with GU-145's
+        shader interim) and the local map's flags and bases (FUN_00282A10 / FUN_00282828), the HUD flag element (manager +0x64,
         FUN_002794A0, untraced).
       - The respawn point FUN_003E2B60 (the car's matrix copies every 10 m while FUN_0025F918(car) = car +0x18) is
         not ported: FUN_0025F918 is untraced; a wrecked car recovers where the port's wreck puts it.
@@ -1030,11 +1030,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The FUN_003DE380 time-out of a capture-the-flag racer (vt+0x12C FUN_003DE548: racer +2 / +0, no message)
         is the port's `tick_time` without its finish events; the race ends on the next frame's class update.
 - [ ] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
-      - The race class's world icon slot +0x11C (FUN_003CE540: the `ctf_flag` model, DAT_00711C00[3], over the it car
-        through FUN_002FF480(car +8, colour 0, type 3, no name, no pulse, immune = holder +0x34 > 0, always), the
-        immune flash `m_flagImmuneFlashRate`) is not drawn: the port draws no world icons in a tag race (the base
-        FUN_003DB3E8's racer icons are replaced by it). With capture the flag's FUN_003E4580 it needs the `ctf_flag`
-        model and the type-3 scale (0.015, 0.01, 0.9).
+      - The `ctf_flag` world icon (FUN_003CE540, ported 2026-12-14 with capture the flag's, `icons::tag_icon`) is drawn
+        with the racers' icon state (FUN_002FF480: Cs·As + Cd, no z write) and the model's first texture
+        (`fx_ctf_flag_noise`) × mem 42; its `flag_icon.shadert` passes (the noise's linear slides 8.52435 / −13.73
+        and scale 4, the scanlines pass `ps2blend Cd 0 As Cd` with basecolor 0 0 0 64, the stripe pass with basecolor
+        0 0 0 128, the alpha-only pass 255 255 255 192, each with its own `blendset`) are not ported. Live check
+        pending (PCSX2): the flag icon's look over a carrier.
       - The IT handicap (session +0x34, MenuCustomRaceType's `RO_ITHandicap_On`; off by tag's set-up default): the
         holder update FUN_002DAEC8 (0x2DB114..) writes 0.0025 (else 0) to car +8 (the aero object) +0x28 for a racer
         whose holder +0x38 is set and +0x31 clear (with +0x38 clear: +0x31 set); no reader of aero +0x28 was found
@@ -4862,8 +4863,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       +0x12C4 is not −1) (and any others found in F-70; the race classes by type are mapped, race.md
       "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,
       race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67; tag too, race.md "Tag", `mc3::tag`, 2026-12-14, with
-      its clock, points, map icon / border, it message and bump hand-on, GU-145; capture the flag / trial / bomb tag
-      traced, race.md "Capture the flag, trial and bomb tag", and its rules ported, `mc3::ctf`, 2026-12-14, GU-146;
+      its clock, points, map icon / border, it message, bump hand-on and `ctf_flag` world icon, GU-145; capture the flag / trial / bomb tag
+      traced, race.md "Capture the flag, trial and bomb tag", and its rules and world icons ported, `mc3::ctf`, 2026-12-14, GU-146;
       paint traced and ported, race.md "Paint", `mc3::paint`, 2026-12-14, with its teams (FUN_00519B78 /
       FUN_00401D70), looks, blink, end, splashes, arrow / cops' point and drop counter, GU-147). Done: the start countdown and the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by
       car-tune +0xAC · dt; vehicle-arcade.md §2.1 / §5) are ported (X-12 / GU-45, d65e9e7), with the arcade branches
