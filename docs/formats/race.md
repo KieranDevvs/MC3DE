@@ -998,12 +998,12 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
 - Requests for LoadRaceEditor: the pause's Exit to Race Editor FUN_00358318 (after FUN_00339200; career
   DAT_00619B00 = 2 first FUN_004BFD60(DAT_00619E00, 5); offline FUN_00315B40 unless session +0x48, and
   DAT_00619DB8 vt+0x0C(4) unless the app state is 7; online DAT_00619D5C vt+0x1C(1); then set-up +0x108 = 0 and
-  +0x54 = 0); loading a race of another city (FUN_0031A598 at 0x31A774 with the slot's city, and the load screen's
-  FUN_0035C0E8, which for the session's city loads in place with FUN_0031A7A8 and otherwise sets the set-up's city
-  DAT_00619B14 +0, picks the record FUN_0031A370 and reloads the editor there).
-- FUN_0031A598(e, slot): the record → the working copy, DAT_00616465 = slot; in the session's city the HUD
-  message slot 0x17 (FUN_00296968 / FUN_00296BA8 with `RaceLoaded` / FUN_00296758) and e+0x14 = e+0x15 = 1, e+0x16 =
-  0; else the set-up's city = the record's and LoadRaceEditor.
+  +0x54 = 0); loading a race of another city (FUN_0031A598 at 0x31A774 with the received race's city, and the load
+  screen's FUN_0035C0E8, which for the session's city loads in place with FUN_0031A7A8 and otherwise sets the
+  set-up's city DAT_00619B14 +0, picks the record FUN_0031A370 and reloads the editor there).
+- FUN_0031A598(e, n): the network slot n (record 60 + n, 0x6C201E) → the working copy, DAT_00616465 = n; in the
+  session's city the HUD message slot 0x17 (FUN_00296968 / FUN_00296BA8 with `RaceLoaded` / FUN_00296758) and
+  e+0x14 = e+0x15 = 1, e+0x16 = 0; else the set-up's city = the record's and LoadRaceEditor.
 - The editor object (0xC0 bytes, DAT_00616468, vtable 0x6284B0, built on FUN_0055F268 with the sound bank
   `raceeditor\editor` FUN_0031AD58): FUN_00315810 sets e+0xB0 the label style FUN_003EEB58 at scale 1.3, a = 25, c
   = 150, e+0x10 = 0, the cursor's points (e+0x24, e+0x30) at the page city's first `.loc` record's start beacon

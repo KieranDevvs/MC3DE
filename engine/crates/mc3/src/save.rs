@@ -87,6 +87,10 @@ pub struct Save {
     /// The car records with anything in them (the PS2 keeps one per vehicle-list entry; an absent car's is zero).
     #[serde(default)]
     pub cars: Vec<SavedCar>,
+    /// The race editor's 75 user races (the PS2's `file01` beside the career file, race.md "User races"); absent
+    /// until the editor saves one, which stands for `file01`'s defaults (FUN_00315D00).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_races: Option<Vec<crate::userraces::UserRace>>,
 }
 
 /// A profile found in the saves folder (the save game select's card entries, FUN_001AFC68).
@@ -99,7 +103,7 @@ pub struct Listed {
 
 impl Save {
     pub fn new(profile: &str) -> Save {
-        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new(), cars: Vec::new() }
+        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new(), cars: Vec::new(), user_races: None }
     }
 
     /// The statistics table as the engine holds it.
@@ -199,6 +203,18 @@ impl Save {
     }
 
     /// The garage as the engine models it (`garage::Garage`), the slot count capped at 30 (FUN_0032EE98's limit).
+    /// The user races: the saved 75, or the defaults (FUN_00315D00) when absent or not 75.
+    pub fn user_races(&self) -> crate::userraces::UserRaces {
+        match &self.user_races {
+            Some(v) if v.len() == crate::userraces::COUNT => crate::userraces::UserRaces(v.clone()),
+            _ => crate::userraces::UserRaces::default(),
+        }
+    }
+
+    pub fn set_user_races(&mut self, u: &crate::userraces::UserRaces) {
+        self.user_races = Some(u.0.clone());
+    }
+
     pub fn garage(&self) -> Garage {
         let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone() }).collect();
         let current = if slots.is_empty() { 0 } else { self.current.min(slots.len() as u8 - 1) };
@@ -338,6 +354,19 @@ mod tests {
         assert_eq!((s.percent, s.city), (37, 2));
         s.set_slot(100.0, 3);
         assert_eq!((s.percent, s.city), (100, 3));
+    }
+
+    #[test]
+    fn user_races_round_trip() {
+        let mut s = Save::new("P");
+        assert_eq!(s.user_races(), crate::userraces::UserRaces::default());
+        assert!(!serde_json::to_string(&s).unwrap().contains("user_races"));
+        let mut u = crate::userraces::UserRaces::default();
+        u.0[7].checkpoints = vec![crate::userraces::Checkpoint { edge: 513, pos: 128, width: 25, height: 150 }; 3];
+        u.0[7].laps = 3;
+        s.set_user_races(&u);
+        let back = Save::parse(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.user_races(), u);
     }
 
     #[test]

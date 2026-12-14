@@ -11858,7 +11858,7 @@ fn stats_by_hand(text: &str) -> stats::Stats {
 
 /// `--export-ps2-save DIR --profile NAME`: the saved profile as the PS2 writes it (savegame.md): the folder
 /// `BESLES-53717<name>` with the career file (a new profile's options, FUN_004BB5F8, with the profile's names, garage
-/// and car records; the career stream; the slot bytes), `file01` (the default user races: the engine keeps none),
+/// and car records; the career stream; the slot bytes), `file01` (the profile's user races, or the defaults),
 /// `icon.sys` and the icon `iconview.ico`.
 /// The export's own choices: English (language 0), DAT_0061C4A4 clear, the PAL region (DAT_00619AF4 = 2) and `rand`
 /// seed 1 for the plates; a profile whose career never ran gets a new career's stream.
@@ -11901,7 +11901,7 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
     let root = out.join(&folder);
     std::fs::create_dir_all(&root)?;
     std::fs::write(root.join(&folder), &file)?;
-    std::fs::write(root.join("file01"), userraces::UserRaces::default().to_file())?;
+    std::fs::write(root.join("file01"), s.user_races().to_file())?;
     std::fs::write(root.join("icon.sys"), ps2save::icon_sys(s.percent as f32, &s.profile))?;
     // FUN_00236120 copies the icon from the disc.
     std::fs::write(root.join("iconview.ico"), mc3_assets::overlay::read(&tune_dir.parent().unwrap_or(&tune_dir).join("psx2icon").join("iconview.psi"))?)?;
@@ -11913,7 +11913,8 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
 /// the saves folder. The file must carry this data's stamp (the game's error −10 otherwise); the career stream is read
 /// through the career (FUN_004BF990's order) and written back in the PC form with its statistics; the profile name,
 /// nickname, garage slots (vehicle and name; the slots' visual configuration is not kept by the PC save) and car
-/// records come from the options; the percentage and city from the slot bytes. An existing profile is not replaced.
+/// records come from the options; the percentage and city from the slot bytes; the user races from `file01`. An
+/// existing profile is not replaced.
 /// A card image or archive (`.ps2`, `.max`, `.psu`) needs the folder taken out of it first.
 fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     let name = folder.file_name().and_then(|n| n.to_str()).context("save folder name")?;
@@ -11945,6 +11946,12 @@ fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     s.set_career(&c.save(0.0));
     s.percent = file[0x12928] as i32;
     s.city = file[0x12929] as u32;
+    // The user races: the folder's `file01` when it is there and reads (the defaults otherwise).
+    match std::fs::read(folder.join("file01")).map_err(anyhow::Error::from).and_then(|f| userraces::UserRaces::from_file(&f)) {
+        Ok(u) if u != userraces::UserRaces::default() => s.set_user_races(&u),
+        Ok(_) => {}
+        Err(e) => log::warn!("file01: {e:#}"),
+    }
     let dir = save::Save::dir().context("no per-user folder")?;
     let path = save::Save::file(&dir, &profile);
     if path.exists() {

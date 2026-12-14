@@ -19,7 +19,7 @@ pub const CHECKPOINTS: usize = 32;
 pub const FILE_SIZE: usize = 6 + COUNT * RECORD;
 
 /// One packed checkpoint (6 bytes; the sixth is unused).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Checkpoint {
     /// The road edge (DAT_0061B170 +0x3C + 0x14 · edge).
     pub edge: u16,
@@ -32,7 +32,7 @@ pub struct Checkpoint {
 }
 
 /// One user race (0xDC bytes).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UserRace {
     /// +0x00, at most 17 characters.
     pub name: String,
@@ -855,6 +855,24 @@ impl Default for UserRaces {
 }
 
 impl UserRaces {
+    /// FUN_0031A370(page, slot): record page · 15 + slot as the working copy (the caller keeps the slot,
+    /// DAT_00616465).
+    pub fn pick(&self, page: usize, slot: usize) -> Option<UserRace> {
+        self.0.get(page * 15 + slot).cloned()
+    }
+
+    /// FUN_0031A978(e, slot): the working copy's type put right (`saved_type`) and all of it copied into record
+    /// page · 15 + slot (the page is DAT_00619B10's city). The game then writes `file01` (SaveRaceEditorData,
+    /// FUN_001B0C20(manager, 1, 0, 0, 0)) when a save is loaded (manager +0x293E0), the editor's e+0x10 set while it
+    /// runs (FUN_003181E8), the front end's +0x21A = 0 and FUN_003466E0; without a save only the pause closes
+    /// (FUN_0033B2A8). The port keeps the records in the profile's save (`Save::user_races`).
+    pub fn store(&mut self, page: usize, slot: usize, working: &mut UserRace) {
+        working.race_type = saved_type(working.race_type);
+        if let Some(r) = self.0.get_mut(page * 15 + slot) {
+            *r = working.clone();
+        }
+    }
+
     pub fn to_file(&self) -> Vec<u8> {
         let mut f = Vec::with_capacity(FILE_SIZE);
         for w in [5u16, RECORD as u16, 1] {
@@ -1081,5 +1099,13 @@ mod tests {
         assert_eq!(&f[r + 0x1A..r + 0x1F], &[1, 2, 128, 25, 150]);
         assert_eq!(f[r + 0xDA], 10);
         assert_eq!(UserRaces::from_file(&f).unwrap(), u);
+        // The editor's save and pick: the type put right, page · 15 + slot.
+        let mut w = u.pick(2, 4).unwrap();
+        assert_eq!(w.name, "DET 4");
+        w.race_type = 9;
+        w.laps = 5;
+        u.store(1, 3, &mut w);
+        assert_eq!(w.race_type, 7);
+        assert_eq!(u.0[18], w);
     }
 }

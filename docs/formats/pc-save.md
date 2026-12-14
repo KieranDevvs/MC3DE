@@ -20,6 +20,7 @@ named after their PS2 sources:
 | `percent`, `city` | save file bytes 0x12928 / 0x12929 (FUN_001AFC88 → card entry +0x38 / +0x34) | the save game select's slot text (`%s ( %d%%-%s )`): the career's overall percentage +0x60 truncated, and `CurrentCareerCity` (0 San Diego .. 3 Tokyo); 0 / 0 for a new career; optional |
 | `nickname` | options +0x4F4 (DAT_006E088C) | the nickname (MenuNickname, frontend.md): a new save's is its profile name; optional, a save without it keeps the profile name |
 | `stats` | the statistics table career +0xAC8 (written in the career stream by FUN_004C7318) | `[{"key": "gHTR", "sid": 0, "value": {"t": "Int", "v": 3}, "mode": 0}, …]`: the key's four characters, its `sId`, the value (Int / Float) and the combine mode 0..4 (`stats::Mode`); optional. Loaded with the save; a new save's is empty (a new career clears the table) |
+| `user_races` | the card's `file01` (16,506 bytes: the 6-byte header and 75 × 0xDC records, race.md "User races") | the race editor's 75 user races in record order, each `{"name", "city", "time", "weather", "race_type", "traffic", "peds", "checkpoints": [{"edge", "pos", "width", "height"}, …], "laps"}`; optional: absent stands for `file01`'s defaults (FUN_00315D00), and a list that is not 75 long is read as them. The editor's save (FUN_0031A978, `UserRaces::store`) writes it |
 | `career` | the `XJ97` career stream (FUN_004BFB10) | the stream's typed fields in write order as `[label, {"t": Int/Bool/Str/Float/Bytes, "v": …}]`; empty until the career runs in the engine (`CareerRoot::save` / `load_save`) |
 
 Example:
@@ -33,7 +34,7 @@ the newest by file time selected; choosing one loads it for the session), MenuCa
 select (the garage slots before the showroom; a slot's car model is loaded for the race). Open: the slots' own
 configuration records beyond their source `.carcfg` (the garage's changes to upgrades, paint and vinyls, C-03 / C-05), the options (controls, audio, camera:
 settings.json holds the engine's), writing the file from the game (the dealership, rewards, the career's save
-points), and the race editor's `file01`. A new save is made by the save game select's name keyboard (frontend.md "Keyboard").
+points). A new save is made by the save game select's name keyboard (frontend.md "Keyboard").
 
 ## Save points
 
@@ -96,7 +97,7 @@ cities' `.loc` race counts, a new profile's options (`ps2save::default_options`,
 configuration, a reward's is a new configuration with its `.carcfg`; every slot has +0xDE = 1, as all the game's
 slot writers set it) and the car records, then the
 career stream (`careerstream::encode`; a profile whose career never ran gets a new career's) and the percentage /
-city bytes), `file01` (the default user races), `icon.sys` (`ps2save::icon_sys`) and `iconview.ico` (the disc's
+city bytes), `file01` (the profile's user races, or the defaults), `icon.sys` (`ps2save::icon_sys`) and `iconview.ico` (the disc's
 `psx2icon/iconview.psi`). The export picks English (language 0), DAT_0061C4A4 clear, the PAL region (DAT_00619AF4 =
 2) and `rand` seed 1 for the default plates; the game would use its boot values. The folder is the card's file
 layout; putting it on a `.ps2` card image is left to a card tool (or a PCSX2 folder memory card).
@@ -110,4 +111,5 @@ garage slots (count +0x564, current +0x565, each slot's TypeName and profile nam
 configuration, so a slot's paint and parts are not imported) and the non-zero car records (+0x845C, by `vehicle.lst`
 index); the career stream is read through a new career (`Career::load_save`, the game's FUN_004BF990 order, which must
 use every byte) and stored as the profile's career fields with its statistics and money; the slot bytes 0x12928 /
-0x12929 give the percentage and city. The profile is written to the saves folder unless one of that name exists.
+0x12929 give the percentage and city; the folder's `file01`, when it reads and differs from the defaults, gives
+`user_races`. The profile is written to the saves folder unless one of that name exists.

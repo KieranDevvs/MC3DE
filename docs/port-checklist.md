@@ -5158,7 +5158,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00501880 as `RoadGraph::nearest_edge_3d`) (2026-12-14: the editor object, its draw, panel, saving
       sub-menu and app state (RaceEditor 6, request LoadRaceEditor 21) are traced, race.md "The editor object, its
       draw and its app state"; the constructor and the 3-D draw / labels are ported as `Editor::start` /
-      `draw_list`; no app state hosts the editor yet)
+      `draw_list`; no app state hosts the editor yet) (2026-12-14: the user races are kept in the PC save,
+      `Save::user_races` (pc-save.md), with the editor's save / pick FUN_0031A978 / FUN_0031A370 as
+      `UserRaces::store` / `pick`; the PS2 export writes them as `file01` and the import reads it)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`
