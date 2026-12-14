@@ -7,9 +7,9 @@
 //! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`), Agro's strike push on active
 //! racers and physical traffic (FUN_002C4BE8, `Gauge::strike_push`), Agro's strike mode (FUN_002D2860 /
 //! FUN_005145B8, `agro_mode`). Roar's push on the other racers (FUN_0021C8E8, `Gauge::roar_push`) and on the traffic
-//! (`Gauge::roar_traffic_push`, with FUN_0021C7A0's side in `traffic`). Not ported: the push on a struck car's trailer
-//! (V-07), Roar's shockwave effect
-//! FUN_001C2430 (an explosion-pool object, F-17). The charge sound (component +0x5C) is `charge_sound`.
+//! (`Gauge::roar_traffic_push`, with FUN_0021C7A0's side in `traffic`), and the strike's push on a struck
+//! 18-wheeler's trailer (`Gauge::trailer_push`). Not ported: Roar's shockwave effect FUN_001C2430 (an explosion-pool
+//! object, F-17). The charge sound (component +0x5C) is `charge_sound`.
 
 use glam::{Mat3, Vec3};
 use mc3_assets::tune::Tune;
@@ -559,6 +559,17 @@ impl Gauge {
             shake,
             player_accel: player_rot.col(2) * -t.player_accel,
         })
+    }
+
+    /// FUN_002C4BE8's argument 6, a struck 18-wheeler's trailer body (the hitch's B, after the cab's push): unless the
+    /// strike ring holds `key` (FUN_0050F948, which records it), its velocity becomes the player's (FUN_0057C108) plus
+    /// the cab's impulse (FUN_0057AC80 with the same J = m_cab · push) over its own mass. `push` is the cab's
+    /// velocity change ([`StrikePush::velocity`] less the player's velocity).
+    pub fn trailer_push(&mut self, key: u64, now: f64, player_vel: Vec3, push: Vec3, cab_mass: f32, trailer_mass: f32) -> Option<Vec3> {
+        if self.struck.recent(key, now, self.tune.delay_between_strikes) || trailer_mass <= 0.0 {
+            return None;
+        }
+        Some(player_vel + push * (cab_mass / trailer_mass))
     }
 
     /// Roar active (kind 2, state 3): the traffic update's push FUN_0021C8E8 runs each frame.

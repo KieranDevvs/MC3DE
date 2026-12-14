@@ -644,6 +644,20 @@ coupling from that body's point inverse-mass matrix: K −= C·(K_A + K_B)⁻¹�
 then zeroes K[9..11]. Reading this as a Schur complement for contact solving is inferred, and it is not decoded line
 by line.
 
+### 5.6 The traffic 18-wheeler's hitch (traced 2026-12-14, ported in `traffic_body::Hitch`)
+- FUN_00229C78 builds it for a car with a trailer (+0xF8): FUN_002642C8(trailer, cab body, trailer body, −cab CG,
+  −trailer CG). A is the cab and B the trailer. Both anchors are the model origin, so the hitch point is where the
+  cab's and the trailer's origins meet. +0x90 = the mean of the trailer's model wheel positions + anchor B.
+- The base init FUN_0057C890 clears the joint's state. FUN_002644F8 is called again at the release FUN_00229FC8.
+- The traffic tick FUN_00226FD8 calls FUN_002646B8 once a frame while the trailer has its vehicle (trailer +0xC0).
+- The body helpers it uses:
+  - FUN_0057AF60 adds to J_ang (+0xB4), FUN_0057A728 to the force (+0x90), FUN_0057AC30 to the torque (+0x9C).
+  - FUN_003A7828 is the world inverse inertia R·diag(+0x14..)·Rᵀ.
+  - FUN_00579870 integrates position += dt·v + push (+0xC0), and the rotation by (+0xCC + dt·ω) through FUN_0057A318.
+    FUN_0057C610 then clears the accumulators.
+  - FUN_0057B150(B, d, p, q) writes the push +0xC0 and the rotation push +0xCC that move B's point p by d about q.
+- The rest of §5.2..§5.4 holds as written. The steps marked "inferred" there are confirmed by these helpers.
+
 ## 6. Constants (static image unless noted)
 
 | Address | Value | Use |
@@ -663,7 +677,7 @@ by line.
 | DAT_00615B9C | 0.05 | twist dead zone (rad) |
 | DAT_006BDA80 | 7.136497 (0x40E45E2E, runtime) | bend/twist damping factor |
 | body +0x20 / +0x24 | 111.75 / 2π | max linear / angular speed (FUN_0025DCE8) |
-| DAT_006BBC20/30/40/50 | BSS | default vectors; values set at runtime, not traced |
+| DAT_006BBC20/30/40/50/60 | BSS | (0,0,0), (1,0,0), (0,1,0), (0,0,1), (1,1,1): written by the static initialiser at 0x2451C0 |
 
 ## 7. Answers to items 1–5 in short
 
@@ -696,15 +710,15 @@ by line.
 - **Q1.** What calls the car-sim slots +0x10/+0x14/+0x18/+0x1C/+0x20 and the component update slots, and in what
   order? The rigid step FUN_00579870 is called from 0x579C7C. Trace upward from there and from 0x59AF78 (the
   joint's owner method).
-- **Q2.** Which joint body is the tractor and which the trailer (A or B)? Who sets joint +0x80/+0x84/+0x90 and
-  calls init FUN_002642C8?
-- **Q3.** What do inst.vt+0x30/+0x38/+0x3C/+0x40/+0x44 do exactly? Only their use pattern is known (impulse at
-  point, gravity scale get/set, point inverse mass, point velocity). Also FUN_0057B150, FUN_0023E2B8 (VU0 macro),
-  FUN_00238A30 and FUN_003A7B90.
+- **Q2.** Answered (§5.6): A is the cab, B the trailer; the traffic's FUN_00229C78 calls FUN_002642C8 and sets
+  +0x90. Who sets +0x80 / +0x84 for a player car with a trailer is still open.
+- **Q3.** Partly answered (§5.6): vt+0x30 adds an impulse at a point (J_lin += J, J_ang += r × J), vt+0x3C is the
+  point inverse-mass matrix, vt+0x40 the point velocity, FUN_0057B150 the position fix. Still open: vt+0x38 / +0x44
+  beyond the gravity scale, FUN_0023E2B8, FUN_00238A30 and FUN_003A7B90.
 - **Q4.** Sign conventions: which side is +x, so which wheel is "inner" for SteeringOffset and the handbrake split?
   Why does the core gate whl2 on whl3 and give whl4 whl3's rule? Both are as coded, not typos in these notes.
 - **Q5.** Where is AirGravity (+0x4C) read? Grep the disassembly for `lwc1 …,76(` on the tune pointer.
-- **Q6.** What are the runtime values of the BSS vectors DAT_006BBC20/30/40/50?
+- **Q6.** Answered: §6 (0x2451C0).
 - **Q7.** The wrapper's FUN_0026AC00 calls for whl1 and whl3..5 are mangled in the decompile. Confirm their
   arguments in asm (0x2DE15C–0x2DE1D4).
 

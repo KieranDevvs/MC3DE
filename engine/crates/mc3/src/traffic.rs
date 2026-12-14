@@ -202,6 +202,9 @@ pub struct TrafficModel {
     /// Per template instance: on the `drop_shadow` bonetag's bone (FUN_0021F98C keeps its index at +0x360), the
     /// node FUN_0022AEC8's pass 0x10 lays on the ground (`CityTraffic::drop_shadows`).
     shadows: Vec<bool>,
+    /// Per template instance: on the `trailer` bonetag's bone or one under it (model +0x364), which the draw poses
+    /// at the trailer matrix (`instance_transforms`).
+    trailer_nodes: Vec<bool>,
     /// The scripted cars drawn with this model (indices into `CityTraffic::scripted`), after the pool's slots.
     scripted: Vec<usize>,
     /// The packed pool's physics constants and the bound (`vehicle/<va>/bound/*.bnd`), for the physical car (V-07);
@@ -319,6 +322,10 @@ impl Scripted {
         self.point = self.rec.position;
         self.car.heading = heading;
         self.car.position = self.point - heading * axle;
+        // FUN_00224418's end: the trailer at the car's matrix.
+        if let Some(t) = &mut self.car.trailer {
+            *t = basis(heading, self.car.position);
+        }
         self.car.speed = STOP_SPEED * 4.0;
         // 0x224050 / 0x224058: +0xBA and +0x15B.
         self.car.side = 0;
@@ -508,6 +515,10 @@ struct Car {
     burst: u8,
     /// +0x168..+0x174: its loose parts' records (`traffic_parts`; −1 none), given by FUN_00228E00.
     parts: [Option<u8>; 4],
+    /// +0xF8 → +0x160: an 18-wheeler's trailer matrix (FUN_00224230 gives a pool category 6 car its trailer). The
+    /// placement FUN_00224418 sets it to the car's matrix, the driving step's FUN_00227938 drags it behind the car
+    /// (`follow_trailer`), and while the trailer has its vehicle it is the trailer body's pose.
+    trailer: Option<Mat4>,
     /// +0x15B: set by Roar's traffic push (0x21CBAC) on a car without a vehicle, read by the vehicle set-up's velocity
     /// FUN_00217A88 (`traffic_body::roar_velocity`); cleared by a car start / placement / the manager reset, by the
     /// impulse activation FUN_00229988, for the braking car of FUN_002297B8 and by FUN_00224D70 when a stuck car (+0x15A)
@@ -524,6 +535,8 @@ pub struct ReflectionCar {
     pub matrix: Mat4,
     pub signal: u8,
     pub parked: bool,
+    /// The tail lights' matrix: the car's, or a towing car's trailer matrix (+0xF8 → +0x160).
+    pub tail: Mat4,
     pub position: Vec3,
     pub radius: f32,
     pub draw: f32,
@@ -733,7 +746,8 @@ impl TrafficModel {
         let packed_pool = packed.iter().find(|p| p.name.eq_ignore_ascii_case(name));
         let skel = assets.join("vehicle").join(name).join(format!("{name}.skel"));
         let type_text = mc3_assets::overlay::read_to_string(assets.join("vehicle").join(name).join(format!("{name}.type"))).unwrap_or_default();
-        let tag_wheels = tag_wheels(&type_text, &mc3_assets::overlay::read_to_string(&skel).unwrap_or_default());
+        let skel_text = mc3_assets::overlay::read_to_string(&skel).unwrap_or_default();
+        let tag_wheels = tag_wheels(&type_text, &skel_text);
         // +0x298: the packed pool's (the run-time value, every pool has one); without the pack, −z of the first wheel
         // (+0x374) as FUN_0021F988 sets it (0 when the model has no wheel tags).
         let axle = match packed_pool {
@@ -750,6 +764,7 @@ impl TrafficModel {
         let template = std::mem::take(&mut scene.instances);
         let wheels = wheel_roles(&type_text, template.iter().map(|i| i.name.as_str()));
         let shadows = drop_shadow_nodes(&type_text, template.iter().map(|i| i.name.as_str()));
+        let trailer_nodes = trailer_nodes(&type_text, &skel_text, template.iter().map(|i| i.name.as_str()));
         // +0x278 from the pack, else as FUN_0021F988 computes it: 128 / (2π · the first wheel's height) when non-zero.
         let wheel_phase = packed_pool.map(|p| p.wheel_phase).unwrap_or_else(|| tag_wheels.first().filter(|w| w[1] != 0.0).map_or(0.0, |w| 128.0 / (w[1] * std::f32::consts::TAU)));
         // +0x294: the packed pool's, else FUN_0021F728 from the name.
@@ -787,7 +802,7 @@ impl TrafficModel {
             std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
         });
         let (paint, draw_distance) = packed_pool.map_or((None, 0.0), |p| (Some(p.body_colours), p.draw_distance));
-        Ok(Some(TrafficModel { category, windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        Ok(Some(TrafficModel { category, windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, trailer_nodes, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -824,7 +839,8 @@ impl CityTraffic {
             m.first_slot = cars.len();
             let pool = models.len();
             // The slot constructor (FUN_002234A8) draws +0xC8 once per slot.
-            cars.extend((0..size).map(|_| Car { pool, offset: rand.next01(), ..Default::default() }));
+            let trailer = (m.category == 6).then_some(Mat4::IDENTITY);
+            cars.extend((0..size).map(|_| Car { pool, offset: rand.next01(), trailer, ..Default::default() }));
             models.push(m);
         }
         let edge_occupied = vec![0; graph.edges.len()];
@@ -910,7 +926,8 @@ impl CityTraffic {
             };
             let m = &mut self.models[pool];
             let stamp = list_stamp();
-            let car = Car { active: true, added: stamp, stamp, pool, offset, scripted: true, ..Default::default() };
+            let trailer = (m.category == 6).then_some(Mat4::IDENTITY);
+            let car = Car { active: true, added: stamp, stamp, pool, offset, scripted: true, trailer, ..Default::default() };
             m.scripted.push(self.scripted.len());
             let copy = m.template.clone();
             m.scene.instances.extend(copy);
@@ -1207,6 +1224,8 @@ impl CityTraffic {
                     s.car.phase = wheel_phase(s.car.phase, s.car.speed, dt, per_metre);
                     s.cruise(dt, brake.is_some());
                     s.drive(dt, axle);
+                    // FUN_00226C80's pose (FUN_002276F0) and FUN_00227938.
+                    follow_trailer(&mut s.car, axle);
                 }
             }
         } else if s.road && !s.refused && !s.wrecked {
@@ -1873,6 +1892,10 @@ impl CityTraffic {
         let c = &mut self.cars[i];
         c.heading = dir;
         c.position = p - dir * axle;
+        // The trailer at the car's matrix.
+        if let Some(t) = &mut c.trailer {
+            *t = basis(dir, c.position);
+        }
     }
 
     /// FUN_00223A90: the car's length onto the edge (+0x06, decimetres) and its road (+0x24, FUN_00504250).
@@ -1962,6 +1985,11 @@ impl CityTraffic {
         }
         self.advance(i, dt);
         self.lamp_state(i, braking, dt);
+        // The pose FUN_002276F0 and FUN_00227938 (0x226E88), for a car the advance kept.
+        if self.cars.get(i).is_some_and(|c| c.active) {
+            let axle = self.models[self.cars[i].pool].axle;
+            follow_trailer(&mut self.cars[i], axle);
+        }
     }
 
     /// FUN_00225450 / FUN_00225648 / FUN_00225750 for a car at `pos` looking along `dir` at speed `v`: the
@@ -2078,23 +2106,24 @@ impl CityTraffic {
         }
     }
 
-    /// The active cars' lamps: (model, world matrix, +0x152 bits, +0x17A tint, tail lights drawn) in the traffic
+    /// The active cars' lamps: (model, world matrix, +0x152 bits, +0x17A tint, the tail lights' matrix: the car's or a
+    /// towing car's trailer matrix +0xF8 → +0x160, None when they are not drawn) in the traffic
     /// renderer's list order, the latest started first (the glow queue's order, glow.md); the pooled and scripted cars (a `Parked` record's car has no tail lights: FUN_0022AEC8's car +0xB4 → +4 → +0x82
     /// test; tint 0 from the slot constructor FUN_002234A8).
-    pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8, bool)> {
+    pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8, Option<Mat4>)> {
         let pooled = self.cars.iter().filter(|c| c.active).map(|c| {
             let m = match c.body {
                 Some(r) => Mat4::from_rotation_translation(r, c.position),
                 None => basis(c.heading, c.position),
             };
-            (c.pool, m, c.signal, c.tint, true, c.added)
+            (c.pool, m, c.signal, c.tint, Some(c.trailer.unwrap_or(m)), c.added)
         });
         let scripted = self.scripted.iter().filter(|s| s.car.active).map(|s| {
             let m = match s.car.body {
                 Some(r) => Mat4::from_rotation_translation(r, s.car.position),
                 None => basis(s.car.heading, s.car.position),
             };
-            (s.car.pool, m, s.car.signal, s.car.tint, !s.parked, s.car.added)
+            (s.car.pool, m, s.car.signal, s.car.tint, (!s.parked).then(|| s.car.trailer.unwrap_or(m)), s.car.added)
         });
         let mut cars: Vec<_> = pooled.chain(scripted).collect();
         cars.sort_by_key(|&(_, _, _, _, _, added)| std::cmp::Reverse(added));
@@ -2138,7 +2167,7 @@ impl CityTraffic {
                         ground = ground.min(matrix.transform_point3(Vec3::new(w[0], 0.0, w[2])).y);
                     }
                 }
-                let r = ReflectionCar { pool: c.pool, matrix, signal: c.signal, parked: !tail, position: c.position, radius: m.radius, draw, ground_y: ground };
+                let r = ReflectionCar { pool: c.pool, matrix, tail: c.trailer.unwrap_or(matrix), signal: c.signal, parked: !tail, position: c.position, radius: m.radius, draw, ground_y: ground };
                 (c.added, r)
             })
             .collect();
@@ -2310,6 +2339,22 @@ impl CityTraffic {
             .collect()
     }
 
+    /// [`Self::grid_objects`]' trailer box centres (FUN_00407258): for a towing car the trailer matrix (+0xF8 →
+    /// +0x160) × the midpoint of the model wheels 8 / 9 (pool +0x3CC / +0x3D8) with z + 0.1; None otherwise.
+    pub fn grid_trailers(&self) -> Vec<Option<Vec3>> {
+        self.cars
+            .iter()
+            .filter(|c| c.active)
+            .chain(self.scripted.iter().map(|s| &s.car).filter(|c| c.active))
+            .map(|c| {
+                let t = c.trailer?;
+                let w = &self.models[c.pool].physics.as_ref()?.0.wheels;
+                let (a, b) = (w.get(8)?, w.get(9)?);
+                Some(t.transform_point3(Vec3::new((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5 + 0.1)))
+            })
+            .collect()
+    }
+
     /// The active cars' slots (stable while a car lives, as the game's object pointers) and positions.
     pub fn car_positions(&self) -> Vec<(usize, Vec3)> {
         self.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(i, c)| (i, c.position)).collect()
@@ -2399,12 +2444,15 @@ impl CityTraffic {
             .map(|i| &self.cars[i])
             .chain(m.scripted.iter().map(|&k| &self.scripted[k].car))
             .flat_map(|c| {
-                let near = c.active && view.transform_point3(c.position).z.abs() < 75.0;
+                // FUN_0022AEC8: a car with a trailer is always posed as a near one (iStack_84).
+                let near = c.active && (view.transform_point3(c.position).z.abs() < 75.0 || c.trailer.is_some());
                 let mut world = match (c.active, c.body) {
                     (false, _) => Mat4::ZERO,
                     (true, Some(r)) => Mat4::from_rotation_translation(r, c.position),
                     (true, None) => basis(c.heading, c.position),
                 };
+                // The trailer bone's local matrix trailer × car⁻¹ (before the lean, which goes on the root).
+                let towing = c.trailer.filter(|_| c.active).map(|t| world.inverse() * t);
                 let (mut spin, mut steer) = (Mat4::IDENTITY, Mat4::IDENTITY);
                 if near {
                     let lean = (c.speed * sin_cos(c.steer).0).clamp(-3.0, 3.0);
@@ -2416,11 +2464,17 @@ impl CityTraffic {
                     let (sn, cs) = sin_cos(c.steer);
                     steer = rows(Vec3::new(cs, 0.0, -sn), Vec3::Y, Vec3::new(sn, 0.0, cs));
                 }
-                m.base.iter().zip(&m.wheels).map(move |(b, w)| match (c.active, near, w) {
-                    (false, ..) => Mat4::ZERO,
-                    (true, true, Some(true)) => world * *b * steer * spin,
-                    (true, true, Some(false)) => world * *b * spin,
-                    _ => world * *b,
+                m.base.iter().zip(&m.wheels).zip(&m.trailer_nodes).map(move |((b, w), &on_trailer)| {
+                    let world = match towing {
+                        Some(t) if on_trailer => world * t,
+                        _ => world,
+                    };
+                    match (c.active, near, w) {
+                        (false, ..) => Mat4::ZERO,
+                        (true, true, Some(true)) => world * *b * steer * spin,
+                        (true, true, Some(false)) => world * *b * spin,
+                        _ => world * *b,
+                    }
                 })
             })
             .collect()
@@ -2446,6 +2500,7 @@ impl CityTraffic {
                 steer: c.steer,
                 speed: c.speed,
                 roar: c.roar,
+                trailer: c.trailer,
             })
             .chain(self.scripted.iter().enumerate().filter(|(_, s)| s.car.active && self.models[s.car.pool].physics.is_some()).map(|(k, s)| {
                 let c = &s.car;
@@ -2462,6 +2517,7 @@ impl CityTraffic {
                     steer: c.steer,
                     speed: c.speed,
                     roar: c.roar,
+                    trailer: c.trailer,
                 }
             }))
             .collect()
@@ -2470,6 +2526,11 @@ impl CityTraffic {
     /// Each pool's physics constants and bound, for `traffic_body::TrafficBodies`.
     pub fn body_pools(&self) -> Vec<Option<(mc3_assets::traffic::PoolPhysics, mc3_assets::bnd::Bound)>> {
         self.models.iter().map(|m| m.physics.clone()).collect()
+    }
+
+    /// Per pool: its cars tow a trailer (pool +0x294 = 6, FUN_00224230).
+    pub fn body_towing(&self) -> Vec<bool> {
+        self.models.iter().map(|m| m.category == 6).collect()
     }
 
     /// The car in a body slot: the pool cars by slot, then the race's scripted cars (`cars.len() + k`, as
@@ -2550,6 +2611,12 @@ impl CityTraffic {
             return false;
         }
         let up_y = (r.rotation * Vec3::Y).y;
+        // The trailer's instance matrix follows its body (trailer +0x160).
+        if let (Some(c), Some((q, o))) = (self.car_at_mut(r.slot), r.trailer)
+            && let Some(t) = &mut c.trailer
+        {
+            *t = Mat4::from_rotation_translation(q, o);
+        }
         // The lamps: a car mid lane change keeps its indicator (+0x158 2 / 3: bits 1 / 2), the blink counter +0x153
         // toggles bit 0 when it wraps (FUN_0021DBC8), and a frozen or asleep car upright that cannot drive (+0x15A,
         // or +0x157 ≥ 0x7F) shows its hazards (|= 6).
@@ -3057,6 +3124,39 @@ fn registered_vehicle(d: &Density, name: &str, register: [bool; 2], rand: &mut L
 /// A bone's model-space position in a `.skel` file, for the bone numbered `index` (`bone<index> <name> {`, the
 /// numbering the `.type` file's `bonetag` and `lodgroup` lines use): the sum of the `offset` lines of the bone and its
 /// parents (the traffic skeletons' eulers are 0 along these chains).
+fn bone_subtree(text: &str, index: i64) -> Vec<i64> {
+    let head = format!("bone{index}");
+    let mut stack: Vec<bool> = Vec::new();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let l = line.trim();
+        if let Some(h) = l.strip_suffix('{') {
+            let h = h.split_whitespace().next().unwrap_or("");
+            let inside = h == head || stack.last().copied().unwrap_or(false);
+            if inside && let Some(n) = h.strip_prefix("bone").and_then(|n| n.parse().ok()) {
+                out.push(n);
+            }
+            stack.push(inside);
+        } else if l == "}" {
+            stack.pop();
+        }
+    }
+    out
+}
+
+/// The instances bound to the `trailer` bonetag's bone or a bone under it in the `.skel` (FUN_0022AEC8 sets that
+/// bone's local matrix to trailer × car⁻¹, so its subtree follows the trailer).
+fn trailer_nodes<'a>(type_text: &str, skel_text: &str, names: impl Iterator<Item = &'a str>) -> Vec<bool> {
+    let (mesh_bone, tags) = type_bindings(type_text);
+    let bones = tags.iter().find(|(t, _)| t == "trailer").map(|&(_, b)| bone_subtree(skel_text, b)).unwrap_or_default();
+    names
+        .map(|n| {
+            let file = n.rsplit('/').next().unwrap_or(n).to_ascii_lowercase();
+            mesh_bone.iter().find(|(m, _)| *m == file).is_some_and(|(_, b)| bones.contains(b))
+        })
+        .collect()
+}
+
 fn bone_offset_at(text: &str, index: i64) -> Option<Vec3> {
     let head = format!("bone{index}");
     bone_offset_where(text, |h, _| h == head)
@@ -3266,6 +3366,32 @@ fn drop_shadow_nodes<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) 
         .collect()
 }
 
+/// FUN_00227938: the trailer dragged behind the car. With a = 2 · pool +0x298, d = car position − (trailer position +
+/// a · trailer z row): z = −d / |d|, x = d̂ × the car's up row (normalised when its length² is in (0, 1), (1, 0, 0) at
+/// 0), y = z × x, the position the car's; then FUN_00227C50 (the bound's children at trailer × car⁻¹, `traffic_body`).
+fn follow_trailer(c: &mut Car, axle: f32) {
+    let car = match c.body {
+        Some(r) => Mat4::from_rotation_translation(r, c.position),
+        None => basis(c.heading, c.position),
+    };
+    let Some(t) = &mut c.trailer else { return };
+    let a = 2.0 * axle;
+    let at = car.w_axis.truncate();
+    let d = at - (t.w_axis.truncate() + t.z_axis.truncate() * a);
+    let l2 = d.length_squared();
+    let d = d * if 0.0 < l2 { 1.0 / l2.sqrt() } else { 0.0 };
+    let z = -d;
+    let mut x = d.cross(car.y_axis.truncate());
+    let l2 = x.length_squared();
+    if l2 <= 0.0 {
+        x = Vec3::X;
+    } else if l2 < 1.0 {
+        x /= l2.sqrt();
+    }
+    let y = z.cross(x);
+    *t = Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), at.extend(1.0));
+}
+
 fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
     let z = (-dir).try_normalize().unwrap_or(Vec3::Z);
     let x = Vec3::new(z.z, 0.0, -z.x).try_normalize().unwrap_or(Vec3::X);
@@ -3360,7 +3486,7 @@ mod tests {
         assert!(t.scripted[k].car.body.is_some() && t.strikable(slot));
         // Asleep and upright 10 m from its curve point: back off the vehicle, speed 0, refused (moved > 6.5 m).
         let origin = t.scripted[k].point + Vec3::new(10.0, 0.0, 0.0);
-        let r = crate::traffic_body::Report { slot, rotation: Quat::IDENTITY, origin, velocity: Vec3::ZERO, asleep: true, still: true, time: 0.0 };
+        let r = crate::traffic_body::Report { slot, rotation: Quat::IDENTITY, origin, velocity: Vec3::ZERO, asleep: true, still: true, time: 0.0, trailer: None };
         assert!(t.physical_tick(&r, STEP));
         let s = &t.scripted[k];
         assert!(s.car.body.is_none() && s.refused && s.car.speed == 0.0 && s.car.position == origin);
@@ -3525,6 +3651,13 @@ va_odessey_sh	5	1").unwrap();
         let plain = TrafficModel::load(&assets, &data, "va_18wheeler_sh", &[], false).unwrap().unwrap();
         assert_eq!((truck.category, truck.physics.as_ref().unwrap().0.wheels.len()), (6, 10));
         assert!((truck.radius - plain.radius * 1.5).abs() < 1e-4);
+        // Its trailer: the `trailer` bone's subtree is drawn at the trailer matrix, the bound splits into the cab and
+        // the trailer (FUN_00217F00 / FUN_00218380), and wheels 8 / 9 (pool +0x3CC / +0x3D8) are the rear axle.
+        assert!(truck.trailer_nodes.iter().any(|&t| t) && !truck.trailer_nodes.iter().all(|&t| t));
+        let (p, bound) = truck.physics.as_ref().unwrap();
+        let split = crate::traffic_body::trailer_split(p, bound).unwrap();
+        assert_eq!((split.first, split.cab_mass, split.trailer_mass), (6, p.mass * 0.6, p.mass * 0.4));
+        assert!(p.wheels[8][2] > 10.0 && p.wheels[8][0] < 0.0 && p.wheels[9][0] > 0.0, "{:?}", &p.wheels[8..]);
     }
 
     #[test]
@@ -3560,7 +3693,7 @@ va_odessey_sh	5	1").unwrap();
         t.cars[0].burst = 0xFF;
         t.cars[0].speed = 0.0;
         t.models[0].windows = vec![mc3_assets::traffic::AmbientWindowQuad { pos: Vec3::new(0.0, 1.0, 0.0), width: 0.5, height: 0.4, rot: Vec3::ZERO }];
-        let r = crate::traffic_body::Report { slot: 0, rotation: Quat::IDENTITY, origin: Vec3::new(1.0, 2.0, 3.0), velocity: Vec3::ZERO, asleep: false, still: false, time: 0.0 };
+        let r = crate::traffic_body::Report { slot: 0, rotation: Quat::IDENTITY, origin: Vec3::new(1.0, 2.0, 3.0), velocity: Vec3::ZERO, asleep: false, still: false, time: 0.0, trailer: None };
         assert!(!t.physical_tick(&r, STEP));
         let b = t.take_bursts();
         assert_eq!(b, vec![Burst { position: Vec3::new(1.0, 2.75, 3.0), velocity: Vec3::new(0.0, 6.0, 0.0), count: 12 }]);

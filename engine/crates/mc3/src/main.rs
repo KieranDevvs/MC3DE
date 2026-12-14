@@ -6272,15 +6272,15 @@ impl Game {
                 let ob = |c: &Car, kind: u8| {
                     let m = c.pose(world);
                     let (half_width, half_length, radius) = c.bound_extents().unwrap_or((0.0, 0.0, 1.0));
-                    avoid::Obstacle { pos: m.w_axis.truncate(), z_row: m.z_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), half_width, half_length, radius, kind }
+                    avoid::Obstacle { pos: m.w_axis.truncate(), z_row: m.z_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), half_width, half_length, radius, kind, trailer: None }
                 };
                 let mut objects = vec![(None, ob(car, 0))];
                 objects.extend(self.opponents.iter().map(|o| (Some(o.id), ob(&o.car, 1))));
                 if let Some(t) = &self.traffic {
-                    objects.extend(t.grid_objects().into_iter().map(|(t, vel)| (None, avoid::Obstacle { pos: t.position, z_row: -t.forward, vel, half_width: t.half_width, half_length: t.half_length, radius: t.radius, kind: 2 })));
+                    objects.extend(t.grid_objects().into_iter().zip(t.grid_trailers()).map(|((t, vel), trailer)| (None, avoid::Obstacle { pos: t.position, z_row: -t.forward, vel, half_width: t.half_width, half_length: t.half_length, radius: t.radius, kind: 2, trailer })));
                 }
                 if let Some(tr) = &self.trains {
-                    objects.extend(tr.grid_objects().into_iter().map(|(t, vel)| (None, avoid::Obstacle { pos: t.position, z_row: -t.forward, vel, half_width: t.half_width, half_length: t.half_length, radius: t.radius, kind: 5 })));
+                    objects.extend(tr.grid_objects().into_iter().map(|(t, vel)| (None, avoid::Obstacle { pos: t.position, z_row: -t.forward, vel, half_width: t.half_width, half_length: t.half_length, radius: t.radius, kind: 5, trailer: None })));
                 }
                 AvoidGrid { origin: self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin), objects }
             };
@@ -6896,7 +6896,7 @@ impl Game {
             if let Some(t) = &self.traffic
                 && self.traffic_bodies.is_none()
             {
-                self.traffic_bodies = Some(traffic_body::TrafficBodies::new(t.body_pools()));
+                self.traffic_bodies = Some(traffic_body::TrafficBodies::new(t.body_pools(), &t.body_towing()));
             }
             // The loose parts' records (FUN_0022D070): one archetype from agro_chunk0's bound, 32 inactive objects.
             if self.traffic.is_some() && self.traffic_parts.is_none() {
@@ -6931,6 +6931,7 @@ impl Game {
                 ghost: self.ability.as_ref().filter(|g| g.agro_active() && !g.tune.impact_affects_player).map(|_| car.chassis),
                 racers: std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect(),
                 traffic: self.traffic_bodies.as_ref().map(|b| b.handles()).unwrap_or_default(),
+                hitches: self.traffic_bodies.as_ref().map(|b| b.hitches()).unwrap_or_default(),
                 ..Default::default()
             };
             world.physics.step_with_events(&hooks, &());
@@ -6967,6 +6968,10 @@ impl Game {
                         t.set_physical(slot, r);
                     }
                 }
+            }
+            if let Some(b) = &self.traffic_bodies {
+                hooks.traffic = b.handles();
+                hooks.hitches = b.hitches();
             }
             if race_props | city_props | !physical.is_empty() {
                 before.restore(world);
@@ -7169,11 +7174,24 @@ impl Game {
                     // FUN_002C4BE8, the hit sound with its impulse, the camera shake and, with AgroFeedback, rumble
                     // effect 3. Props are neither pushed nor ghosted.
                     let racer = what == ability::Strike::Opponent;
+                    // An 18-wheeler's cab or trailer (type 6 / 7) strikes the hitch's pair: the cab (A) as the struck
+                    // body, then its trailer (B).
+                    let key = |h: rapier3d::prelude::RigidBodyHandle| h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32;
+                    let (h, trailer) = match traffic.and_then(|(s, _)| self.traffic_bodies.as_ref().and_then(|b| b.hitch(s))) {
+                        Some((cab, trailer)) => (cab, Some(trailer)),
+                        None => (h, None),
+                    };
                     if g.agro_active()
                         && (racer || traffic.is_some_and(|(_, physical)| physical))
                         && let Some(b) = world.physics.bodies.get(h).filter(|b| b.is_dynamic())
-                        && let Some(p) = g.strike_push(h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32, self.clock as f64, speed, player_rot, player_vel, b.angvel().y, racer, &mut engine_sound::Lcg::default())
+                        && let Some(p) = g.strike_push(key(h), self.clock as f64, speed, player_rot, player_vel, b.angvel().y, racer, &mut engine_sound::Lcg::default())
                     {
+                        if let Some(t) = trailer {
+                            let (ma, mb) = (world.physics.bodies[h].mass(), world.physics.bodies.get(t).map_or(0.0, |b| b.mass()));
+                            if let Some(v) = g.trailer_push(key(t), self.clock as f64, player_vel, p.velocity - player_vel, ma, mb) {
+                                world.physics.bodies[t].set_linvel(v, true);
+                            }
+                        }
                         let b = &mut world.physics.bodies[h];
                         b.set_linvel(p.velocity, true);
                         // FUN_0057C2B8 caps the angular speed at the body's +0x24 (4π for every body, 0x5789CC).
@@ -8378,7 +8396,7 @@ impl Game {
                     continue;
                 }
                 let Some(lamps) = self.traffic_lamps.get(c.pool) else { continue };
-                for s in lamps.reflections(c.matrix, c.ground_y, c.signal, c.parked, &road_view) {
+                for s in lamps.reflections(c.matrix, c.tail, c.ground_y, c.signal, c.parked, &road_view) {
                     glow::push_reflection(&mut road_list, pass4_full, Some(s));
                 }
             }

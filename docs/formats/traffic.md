@@ -809,7 +809,46 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   manager's (not traced further; the port does not limit it).
 - **Destructor** (vt+8 FUN_002179B0): frees the four trails and the wheels, resets the sleep object's vtable, the body
   (FUN_00578A70) and the record base.
+- **Trailers** (traced and ported 2026-12-14, `traffic_body`, `traffic::follow_trailer`). FUN_00224230 gives a
+  pool category 6 car a trailer (FUN_0021E508, 0x1B0 bytes, car +0xF8), with trailer +0xC4 = 0.4 as the trailer's
+  share of the mass.
+  - **The matrix +0x160.** The placement FUN_00224418 sets it to the car's matrix. On the graph, FUN_00226C80
+    calls FUN_00227938 after the pose FUN_002276F0, except for a wrecked car or one removed by FUN_00225C98:
+    - a = 2 · pool +0x298;
+    - d = the car's position − (the trailer's position + a · its z row);
+    - z = −d̂;
+    - x = d̂ × the car's up row (normalised only when 0 < |x|² < 1; (1, 0, 0) at 0);
+    - y = z × x;
+    - the position is the car's.
+  - **The static car.** FUN_00227C50 sets the composite bound's children 1.. to trailer × car⁻¹, so the trailer
+    collides with the car while it has no vehicle.
+  - **The cab** (FUN_00217F00). Bound: the composite's child 0. Mass × 0.6. Inertia: the child box's (FUN_0046DFD8),
+    clamped by FUN_003A77A0, which raises each component below a twentieth of the largest. CG: the child's centroid
+    x / z with y = pool +0x29C. Wheels i < (n − 2) / 2 + 2; the rest are flagged +0x11.
+  - **The trailer** (FUN_00218380). Bound: children 1.. with identity matrices (DAT_006BBB70). Mass × 0.4. Inertia:
+    FUN_00476478's sum of each child's box plus m_i · the parallel-axis terms about the CG, clamped. CG: child 1's
+    centroid x / z, y = +0x29C. The remaining wheels, on the trailer's matrix. Its body starts at +0x160 with the
+    cab body's velocity. Its level object is trailer +0x150 (type 7), whose instance +0x40 is the car.
+  - **The hitch** (vehicle-setup.md §5.6): A is the cab, B the trailer, both anchors at the model origin.
+  - **Wheels and loads.** Both vehicles' wheels run while upright or not. Each spring force is applied at hit +
+    up · model +0x370. The static loads (FUN_00224BA8), with k = (n − 2) / 2:
+    - the cab's wheels: g · m_cab · 9.8 / (k + 2);
+    - the cab's rear wheels, in addition: g · 0.5 · m_trl · 9.8 / k;
+    - the trailer's wheels: g · 0.5 · m_trl · 9.8 / (n − k − 2).
+  - **Contacts.** The car's contact callback FUN_00227FC8 zeroes the pair with its own trailer. An Agro strike on the
+    car or its trailer pushes the cab, then the trailer (FUN_002C4BE8 argument 6) unless the strike ring holds it:
+    the player's velocity plus the cab's impulse over the trailer's mass.
+  - **The draw** (FUN_0022AEC8).
+    - The bone tagged `trailer` (model +0x364) gets the local matrix trailer × car⁻¹.
+    - A car with a trailer is always drawn as a near one.
+    - Each wheel's compression is the cab's plus the trailer vehicle's.
+    - The tail lights (+0x450) take the trailer's matrix, both their glow and their road reflection.
+  - **The avoidance** (FUN_00407258, `avoid::truck_split`) splits a towing car that crosses a racer's sweep into a
+    cab box and a trailer box. The trailer box's centre is +0x160 × the midpoint of the model's wheels 8 / 9 (pool
+    +0x3CC / +0x3D8, z + 0.1).
+  - **The release** (FUN_00229FC8), in order: FUN_00218310 puts child 0 back; FUN_002187D8 removes the trailer
+    object and frees its vehicle; FUN_002644F8 resets the hitch; then FUN_00227C50.
 - Not traced: the level-side caller at 0x4E8970 / 0x4EB0D8 beyond the shared prop path (city.md "Activation"),
-  FUN_00227D60 / FUN_00227C50, FUN_0022A278, and `CollideFriction` / `CollideElasticity` (+0x94 / +0x98), which no
+  FUN_00227D60, FUN_0022A278, and `CollideFriction` / `CollideElasticity` (+0x94 / +0x98), which no
   function on this path reads; the bound's own material (`va_civic_sh`: friction 0.5, elasticity 0.1) is the
   contact's.

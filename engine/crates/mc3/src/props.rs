@@ -673,12 +673,16 @@ fn elasticity_of(user_data: u128) -> Option<f32> {
 /// traffic car (type 6 / 7) or a racer (type 8) with this car as the pair's object 1, so once per racer pair:
 /// f = 1 − |upA.y · upB.y| (the y component of each side's matrix y row, list +0x2040 / +0x2044 → +0x20); when f < 1
 /// each normal's y becomes y · f and x, z are scaled by √((1 − y'²) / (1 − y²)) when 1 − y² > 0 (`flatten_normal`).
+///
+/// `hitches`: each 18-wheeler's cab and trailer bodies; the cab's contact callback FUN_00227FC8 zeroes the contact
+/// count of its pair with its own trailer's object, so the two never collide.
 #[derive(Default)]
 pub struct ContactHooks {
     pub ghost: Option<RigidBodyHandle>,
     pub ghosted: std::sync::Mutex<Vec<RigidBodyHandle>>,
     pub racers: Vec<RigidBodyHandle>,
     pub traffic: Vec<RigidBodyHandle>,
+    pub hitches: Vec<(RigidBodyHandle, RigidBodyHandle)>,
 }
 
 /// FUN_002C4720's normal flattening (0x2C47C4..): `f` = 1 − |upA.y · upB.y|.
@@ -699,6 +703,14 @@ pub fn flatten_normal(n: Vec3, f: f32) -> Vec3 {
 impl PhysicsHooks for ContactHooks {
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
         let (b1, b2) = (context.rigid_body1, context.rigid_body2);
+        if let (Some(x), Some(y)) = (b1, b2)
+            && self.hitches.iter().any(|&(a, b)| (a, b) == (x, y) || (a, b) == (y, x))
+        {
+            if let Some(m) = context.rigid_mut() {
+                m.solver_contacts.clear();
+            }
+            return;
+        }
         let racer = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.racers.contains(&b));
         let traffic = |b: Option<RigidBodyHandle>| b.is_some_and(|b| self.traffic.contains(&b));
         if (racer(b1) && (racer(b2) || traffic(b2))) || (traffic(b1) && racer(b2)) {

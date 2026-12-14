@@ -497,7 +497,7 @@ mod tests {
         let l = TrafficLamps::new(&tags);
         // Seen from ahead (−z) the headlight and the left indicator face the eye; the tail light faces away.
         let v = RoadView { eye: Vec3::new(0.0, 2.0, -20.0), eye_z_y: 0.0, cut: 0.4, road: (0.0, 3.6, 0.48) };
-        let s = l.reflections(glam::Mat4::IDENTITY, 0.1, 1 | 2, false, &v);
+        let s = l.reflections(glam::Mat4::IDENTITY, glam::Mat4::IDENTITY, 0.1, 1 | 2, false, &v);
         assert_eq!(s.len(), 2);
         // The indicator: a1 1 → w 3.6, s = 10 · 0.48; alpha × shininess 0 → 0. The headlight: t 1 keeps alpha 1.
         assert_eq!((s[0].color.truncate(), s[0].color.w), (Vec3::new(0.8, 0.6, 0.1), 0.0));
@@ -505,9 +505,9 @@ mod tests {
         assert_eq!(s[1].color.truncate(), Vec3::new(1.0, 0.9, 0.6));
         assert!(0.99 < s[1].color.w, "alpha 1 × the facing intensity");
         // Parked: only the indicators. From behind, braking: the tail light with t 0.15 (alpha 0.15 at shininess 0).
-        assert_eq!(l.reflections(glam::Mat4::IDENTITY, 0.1, 1 | 2, true, &v).len(), 1);
+        assert_eq!(l.reflections(glam::Mat4::IDENTITY, glam::Mat4::IDENTITY, 0.1, 1 | 2, true, &v).len(), 1);
         let back = RoadView { eye: Vec3::new(0.0, 2.0, 20.0), ..v };
-        let s = l.reflections(glam::Mat4::IDENTITY, 0.1, 8, false, &back);
+        let s = l.reflections(glam::Mat4::IDENTITY, glam::Mat4::IDENTITY, 0.1, 8, false, &back);
         assert_eq!(s.len(), 1);
         assert!((0.148..0.15).contains(&s[0].color.w) && s[0].color.x == 0.6);
     }
@@ -606,20 +606,20 @@ mod tests {
             ..Default::default()
         };
         // No flags: tail, head (tint 1) and the two beacons; no indicators.
-        let r = l.lamps(glam::Mat4::IDENTITY, 0, 1, 0.0, &lamp, true);
+        let r = l.lamps(glam::Mat4::IDENTITY, 0, 1, 0.0, &lamp, Some(glam::Mat4::IDENTITY));
         assert_eq!(r.len(), 4);
         let head = r.iter().find(|(x, _)| x.position.z < -2.0).unwrap();
         assert_eq!((head.0.colors[0], head.1), (Vec4::new(0.69, 0.69, 1.0, 1.0), 0.4));
         assert!((head.0.star_size - 0.95 * 0.75).abs() < 1e-6);
         // Braking (bit 3) swaps the tail for the brake values; the blink with bit 2 lights the right indicator.
-        let r = l.lamps(glam::Mat4::IDENTITY, 8 | 1 | 4, 0, 0.0, &lamp, true);
+        let r = l.lamps(glam::Mat4::IDENTITY, 8 | 1 | 4, 0, 0.0, &lamp, Some(glam::Mat4::IDENTITY));
         let tail = r.iter().find(|(x, _)| x.flags == 3 && x.position.z > 3.45).unwrap().0;
         assert_eq!((tail.colors[0], tail.star_size, tail.second), (lamp.amb_brake_star, 0.9, 0.02));
         let ind: Vec<_> = r.iter().filter(|(x, _)| (x.star_size - 0.35).abs() < 1e-6).collect();
         assert_eq!(ind.len(), 1);
         assert!(ind[0].0.position.x > 0.0);
         // The beacons turn by clock·15 plus their base k·π/2.
-        let r = l.lamps(glam::Mat4::IDENTITY, 0, 0, 0.1, &lamp, true);
+        let r = l.lamps(glam::Mat4::IDENTITY, 0, 0, 0.1, &lamp, Some(glam::Mat4::IDENTITY));
         let b1 = r.iter().filter(|(x, _)| x.colors[3] == Vec4::new(0.3, 0.3, 1.0, 1.0)).next().unwrap().0;
         assert!((b1.z_row.x - (std::f32::consts::FRAC_PI_2 + 1.5).sin()).abs() < 1e-5);
     }
@@ -772,9 +772,10 @@ impl TrafficLamps {
     /// - headlights (FUN_00255640): the tint (+0x190 + 16·tint), sizes the ambient head sizes × 0.75, +0xA8 0.04, flags
     ///   7, cut 0.4;
     /// - beacons (FUN_00255458(1.0, …, 1, 3, …)): the light turned by clock · 15 about its y, sizes 1, flags 3.
-    /// All directional. `tail` false skips the tail / brake lights (a parked controlled ambient).
-    pub fn lamps(&self, car: glam::Mat4, signal: u8, tint: u8, clock: f32, lamp: &LampTune, tail: bool) -> Vec<(Record, f32)> {
-        let rec = |m: &[f32; 12], c0: Vec4, c1: Vec4, star: f32, soft: f32, second: f32, flags: u8| Record {
+    /// All directional. `tail` is the tail / brake lights' matrix: the car's, or a towing car's trailer matrix
+    /// (+0xF8 → +0x160); None skips them (a parked controlled ambient).
+    pub fn lamps(&self, car: glam::Mat4, signal: u8, tint: u8, clock: f32, lamp: &LampTune, tail: Option<glam::Mat4>) -> Vec<(Record, f32)> {
+        let rec_at = |car: glam::Mat4, m: &[f32; 12], c0: Vec4, c1: Vec4, star: f32, soft: f32, second: f32, flags: u8| Record {
             colors: [c0, c1, Vec4::ONE, Vec4::ONE],
             position: car.transform_point3(Vec3::new(m[9], m[10], m[11])),
             star_size: star,
@@ -786,6 +787,7 @@ impl TrafficLamps {
             directional: true,
             ..Default::default()
         };
+        let rec = |m: &[f32; 12], c0: Vec4, c1: Vec4, star: f32, soft: f32, second: f32, flags: u8| rec_at(car, m, c0, c1, star, soft, second, flags);
         let mut out = Vec::new();
         if signal & 1 != 0 {
             let amber = Vec4::new(0.8, 0.6, 0.1, 1.0);
@@ -800,8 +802,8 @@ impl TrafficLamps {
         } else {
             (lamp.amb_tail_glow, lamp.amb_tail_star, lamp.amb_tail, 0.01)
         };
-        if tail {
-            out.extend(self.tail.iter().map(|m| (rec(m, star, glow, ss, gs, second, 3), lamp.fov)));
+        if let Some(at) = tail {
+            out.extend(self.tail.iter().map(|m| (rec_at(at, m, star, glow, ss, gs, second, 3), lamp.fov)));
         }
         let c = TRAFFIC_TINTS[tint as usize % 4];
         out.extend(self.head.iter().map(|m| (rec(m, c, c, lamp.amb_head.0 * 0.75, lamp.amb_head.1 * 0.75, 0.04, 7), 0.4)));
@@ -821,9 +823,10 @@ impl TrafficLamps {
     /// `parked`, the tail lights +0x450 (0.5, t 0, DAT_006B9D30 = (0.4, 0, 0, 1); braking, bit 3: 1, t 0.15,
     /// DAT_006B9D40 = (0.6, 0, 0, 1)) and the headlights +0x3F0 (1, t 1, DAT_006B9D20 = (1, 0.9, 0.6, 1)). The
     /// colours are set at the traffic init (0x22DBB8..0x22DC58). A group the model lacks (+0x570 bit clear) adds
-    /// nothing. The tail lights would take a towing car's trailer matrix (+0xF8 → +0x160); the port has no trailers.
-    pub fn reflections(&self, car: glam::Mat4, ground_y: f32, signal: u8, parked: bool, v: &RoadView) -> Vec<crate::particles::Sprite> {
-        let group = |lights: &[[f32; 12]], a1: f32, t: f32, color: Vec4| -> Vec<crate::particles::Sprite> {
+    /// nothing. The tail lights take `tail`: the car's matrix, or a towing car's trailer matrix (+0xF8 → +0x160).
+    #[allow(clippy::too_many_arguments)]
+    pub fn reflections(&self, car: glam::Mat4, tail: glam::Mat4, ground_y: f32, signal: u8, parked: bool, v: &RoadView) -> Vec<crate::particles::Sprite> {
+        let group_at = |car: glam::Mat4, lights: &[[f32; 12]], a1: f32, t: f32, color: Vec4| -> Vec<crate::particles::Sprite> {
             lights
                 .iter()
                 .filter_map(|m| {
@@ -833,6 +836,7 @@ impl TrafficLamps {
                 })
                 .collect()
         };
+        let group = |lights: &[[f32; 12]], a1: f32, t: f32, color: Vec4| group_at(car, lights, a1, t, color);
         let mut out = Vec::new();
         if signal & 1 != 0 {
             let amber = Vec4::new(0.8, 0.6, 0.1, 1.0);
@@ -847,9 +851,9 @@ impl TrafficLamps {
             return out;
         }
         if signal & 8 == 0 {
-            out.extend(group(&self.tail, 0.5, 0.0, Vec4::new(0.4, 0.0, 0.0, 1.0)));
+            out.extend(group_at(tail, &self.tail, 0.5, 0.0, Vec4::new(0.4, 0.0, 0.0, 1.0)));
         } else {
-            out.extend(group(&self.tail, 1.0, 0.15, Vec4::new(0.6, 0.0, 0.0, 1.0)));
+            out.extend(group_at(tail, &self.tail, 1.0, 0.15, Vec4::new(0.6, 0.0, 0.0, 1.0)));
         }
         out.extend(group(&self.head, 1.0, 1.0, Vec4::new(1.0, 0.9, 0.6, 1.0)));
         out

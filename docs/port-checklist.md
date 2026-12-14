@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 324 / 393 items checked (82%)**
+**Progress: 325 / 393 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -668,8 +668,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       car's, resolved 2026-12-06), the grid origin follows FUN_004FEB48 (the union of the root's +0x250 box and its
       bounds, i.e. the bounds, grown 20 m along the diagonal; `avoid::grid_origin`, resolved 2026-12-06), overlapping candidates are merged (FUN_00406E78, ported 2026-12-06; the time slots +0x288 persist per
       racer, 2026-12-07, starting at 0 where the game's are uninitialised heap memory, a documented divergence),
-      the truck split (FUN_00407258) needs a towing car (+0xF8), which ambient traffic never is (GU-38), so it does not
-      apply, the wall penalty is ported (corridor vt+0x18 FUN_005AB230 / FUN_005B14B8,
+      the truck split (FUN_00407258) needs a towing car (+0xF8), which pooled ambient traffic never is (GU-38); the
+      scripted 18-wheelers are, and it is ported with their trailers (2026-12-14, V-07, `avoid::truck_split`), the wall penalty is ported (corridor vt+0x18 FUN_005AB230 / FUN_005B14B8,
       `spline::corridor_wall_distance`, 2026-12-06), the racer heading
       +0xEC is ported (`avoid::racer_heading`, 2026-12-06), and a time slot the sweep did not write keeps its value;
       the stuck reaction FUN_003FD3F0 is the powerup use, idle without powerups (G-10); the remaining Bucktown stalls
@@ -999,9 +999,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         which also orders the draws on DAT_006D5550.
       - A Roar push on a physical traffic car is held for its next awake step (`TrafficBodies::push`); one on a frozen
         or asleep body is dropped (whether the game's accumulated force reaches the sleep test is not traced).
-      - An 18-wheeler (pool category 6) has no trailer vehicle: one body with the composite bound, the whole archetype
-        mass and all ten wheels, until the cab / trailer pair and the hitch (FUN_00217F00 / FUN_00218380 /
-        FUN_002642C8 / FUN_002646B8) are ported (V-07).
+      - The hitch (FUN_002646B8) runs once per physics step, before Rapier's step. Its predicted accelerations hold
+        the wheels' forces, gravity and a held push, but not the step's contact impulses: Rapier solves those inside
+        its step, so they reach the joint only as the next step's velocities. The limit impulses (J_ang) and λ · dt
+        are applied as Rapier impulses.
+      - The position fix's push and turn (FUN_0057B150 → +0xC0 / +0xCC) move the trailer's pose at once, about its
+        centre of mass, before the step. The game integrates them in FUN_00579870.
+      - The wheel rays of an 18-wheeler skip its own trailer body as well as the car's. The game's rays exclude only
+        the car object (+0x30).
+      - The trailer's own contact callback FUN_0021E450 (type-11 pairs × 0.25) is not ported. The trailer body's
+        contacts do not feed the car's callback paths (knock, damage bits, sparks), which read the cab's pairs.
 
 - [ ] GU-138 Hydraulics map interims (V-05; opened 2026-12-14):
       - FUN_0050CD28 replaces a player's whole live map; the port swaps only the pad's PS2 map (`Input::
@@ -4110,7 +4117,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traffic bodies; Roar's shockwave effect (FUN_001C2430(0.4, 3, strength 0, car matrix, type 8, −1, owner):
       an explosion-pool object, DAT_006145C8, no force sphere since the strength is 0) → F-17's explosion pool;
       the `gAGH` statistic → X-13)
-- [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against
+- [x] V-07 Collisions with world, traffic, props, peds (no injuries), cops (done 2026-12-14; the car's hull bound against
       the city collision, library props as bodies (W-04, GU-30), the pool traffic cars (`traffic_body`, traffic.md
       "Physical traffic cars", 2026-12-07); 2026-12-14: the contact callback FUN_002C4720 for every racer flattens
       its pairs' normals against traffic (types 6 / 7) and other racers (type 8, once per pair: f = 1 − |upA.y ·
@@ -4137,23 +4144,27 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traffic.md "Pool sizes"): the wheels are the `whl_l%d` / `whl_r%d` bone *tags* (every traffic model has them;
       the earlier reading of bone names, which only three models match, is corrected, and with it the axle +0x298 and
       the wheel phase of the scripted models), the archetype the `tune/phys/<model>_bound.phys` file or the box bound's
-      mass and inertia, gravity factor 2, the 18-wheeler's radius × 1.5. Still open, traced:
-      - Trailers: FUN_00224230 for pool category 6 allocates a 0x1B0 trailer (FUN_0021E508), car +0xF8, trailer
-        +0xC4 = 0.4, the model's `trailer` bone (0x6401F0, bone 10 of va_18wheeler_sh) drawn rigid in the port; the
-        contact callback pushes a type-7 trailer through its instance +0x40 and Agro's push gives the car's trailer
-        (FUN_002C4BE8 argument 6, unless in the strike ring) the same velocity and impulse; the avoidance's truck
-        split FUN_00407258 (avoid.rs). Traced 2026-12-14: FUN_00229C78 with +0xF8 takes two vehicles (none for the
-        second → the first back, FUN_0021C180, not physical): the cab FUN_00217F00 (bound: the composite's first child
-        `**(type bound +0x54)`; mass × (1 − trailer +0xC4 = 0.4); the wheels i < (n − 2) / 2 + 2, the others flagged
-        +0x11) and the trailer FUN_00218380 (its bound trailer +0x1A0 → +0x0C with the children's matrices reset from
-        DAT_006BBB70; mass × 0.4; the remaining wheels; velocity the cab body's +0xE0; level object trailer +0x150
-        added with mask 0xF); the hitch FUN_002642C8(trailer, cab body, trailer body, −(cab archetype +0x2C..),
-        −(trailer archetype +0x2C..)): FUN_0057C890 plus gains from the two bodies' inverse masses (12.732395 /
-        DAT_006BDA80 / 10 ×), solved each tick by FUN_002646B8 (a 0x300-byte joint step, not yet decompiled in full);
-        the trailer's +0x90.. = the mean of the trailer wheels + the second hitch point, +0xD8 / +0x118 = archetype
-        +0x10..+0x18; release FUN_00218310 / FUN_002187D8 (the trailer bound back into the composite, FUN_0021C180) and
-        FUN_002644F8. Interim until then (GU-139): an 18-wheeler is one body with its whole composite bound, mass and ten
-        wheels.
+      mass and inertia, gravity factor 2, the 18-wheeler's radius × 1.5. 2026-12-14 (third): trailers ported
+      (traffic.md "Physical traffic cars" → Trailers, vehicle-setup.md §5.6):
+      - the trailer matrix: FUN_00224418 sets it at the placement, and the driving step drags it behind the car
+        (FUN_00227938);
+      - a static 18-wheeler's trailer children follow that matrix (FUN_00227C50);
+      - the split into a cab and a trailer vehicle (FUN_00217F00 / FUN_00218380), with masses 0.6 / 0.4, the box and
+        parallel-axis inertias FUN_0046DFD8 / FUN_00476478, the clamp FUN_003A77A0, and the hitched static loads
+        FUN_00224BA8;
+      - the hitch: FUN_002642C8 / FUN_0057C890, the joint step FUN_002646B8 with its limits FUN_002655B8, the limit
+        impulses FUN_00265CE8 and the position fix FUN_0057B150; DAT_006BBC20..60 were read from the static
+        initialiser at 0x2451C0;
+      - the release FUN_00218310 / FUN_002187D8 / FUN_002644F8;
+      - the type-7 contact (a struck trailer is the car's, through its instance +0x40), and the car's own pair
+        dropped (FUN_00227FC8);
+      - Agro's push on the trailer (FUN_002C4BE8 argument 6, its own strike-ring key);
+      - the draw of the `trailer` bone's subtree at trailer × car⁻¹, with near forced and the compressions summed
+        (FUN_0022AEC8);
+      - the tail lights' glow and reflections at the trailer matrix;
+      - the avoidance's truck split FUN_00407258 (`avoid::truck_split`: pool +0x3CC / +0x3D8 are model wheels 8 / 9;
+        the records' vtable is 0x630EA0, type 7).
+      GU-139 holds the new interims.
 - [ ] V-08 Damage (visual and handling where applicable), resets (from GU-106: the owner reset FUN_0059AE78's trailer
       hitch +0x30 FUN_002644F8 and position watch +0x24 vt+0x14; wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
       FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported)

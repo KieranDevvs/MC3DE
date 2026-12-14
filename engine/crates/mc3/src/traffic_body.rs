@@ -79,6 +79,435 @@ fn static_load(p: &PoolPhysics) -> f32 {
     p.weight / p.wheels.len().max(1) as f32
 }
 
+/// FUN_00224230: trailer +0xC4, the trailer's share of the archetype's mass (0x3ECCCCCD).
+pub const TRAILER_SHARE: f32 = 0.4;
+
+/// FUN_003A77A0 (the archetype's inertia setter FUN_004D92D8): each component below a twentieth of the largest
+/// (FUN_0041D788: the first largest) is raised to it.
+pub fn clamp_inertia(i: Vec3) -> Vec3 {
+    let a = i.to_array();
+    let m = if a[0] < a[1] {
+        if a[1] < a[2] { 2 } else { 1 }
+    } else if a[0] < a[2] {
+        2
+    } else {
+        0
+    };
+    let mut out = a;
+    for (k, v) in out.iter_mut().enumerate() {
+        if k != m && *v * 20.0 < a[m] {
+            *v = a[m] / 20.0;
+        }
+    }
+    Vec3::from(out)
+}
+
+/// FUN_003A7B90: a box's inertia about its centre, m / 12 · (y² + z², x² + z², x² + y²).
+fn box_inertia(m: f32, s: Vec3) -> Vec3 {
+    m / 12.0 * Vec3::new(s.y * s.y + s.z * s.z, s.x * s.x + s.z * s.z, s.x * s.x + s.y * s.y)
+}
+
+/// An 18-wheeler's two vehicles (pool category 6: FUN_00224230 gives the car a trailer, +0xF8; FUN_00229C78 then
+/// takes two pooled vehicles). The cab (FUN_00217F00): the archetype copy +0xC8 takes the composite's child 0 (the
+/// composite's slot cleared, FUN_00475D70(composite, 0, 0)), its CG (child 0's centroid x, pool +0x29C, its centroid z),
+/// the gravity factor and the mass M · (1 − share), whose inertia the box gives (vt+0x3C FUN_005E4DA0 → bound vt+0x60
+/// FUN_0046DFD8 → FUN_003A7B90 on the box's extent, clamped by FUN_003A77A0); its wheels are those below
+/// (n − 2) / 2 + 2, the others flagged (wheel +0x11). The trailer (FUN_00218380): the archetype +0x108 takes the rest
+/// of the composite, every child's matrix reset to DAT_006BBB70 (the identity, set at 0x2428AC), its centroid child
+/// 1's (vt+0x20), its CG (that centroid's x, +0x29C, its z) and the mass M · share, whose inertia the composite gives
+/// (FUN_004763E0 → FUN_00476478 with density m / volume: each box's own plus its mass · the parallel-axis terms of its
+/// CG and matrix offset from the composite's CG, then clamped); it keeps the wheels from (n − 2) / 2 + 2.
+#[derive(Clone, Debug)]
+pub struct TrailerSplit {
+    pub first: usize,
+    pub cab: Bound,
+    pub trailer: Bound,
+    pub cab_mass: f32,
+    pub cab_inertia: Vec3,
+    pub cab_cg: Vec3,
+    pub trailer_mass: f32,
+    pub trailer_inertia: Vec3,
+    pub trailer_cg: Vec3,
+    /// The hitch's pivot +0x90 in trailer model space: the trailer wheels' mean model position (FUN_00229C78).
+    pub pivot: Vec3,
+}
+
+/// The split of a category-6 pool's composite of boxes ([`TrailerSplit`]); None for any other bound.
+pub fn trailer_split(p: &PoolPhysics, bound: &Bound) -> Option<TrailerSplit> {
+    let Shape::Composite { children } = &bound.shape else { return None };
+    let size = |b: &Bound| match b.shape {
+        Shape::Box { size } => Some(size),
+        _ => None,
+    };
+    if children.len() < 2 || children.iter().any(|(c, _)| size(c).is_none()) {
+        return None;
+    }
+    let n = p.wheels.len() as i32;
+    let first = ((n - 2) / 2 + 2).max(0) as usize;
+    let cab = children[0].0.clone();
+    let cab_cg = Vec3::new(cab.centroid.x, p.cg_height, cab.centroid.z);
+    let cab_mass = p.mass * (1.0 - TRAILER_SHARE);
+    let cab_inertia = clamp_inertia(box_inertia(cab_mass, size(&cab)?));
+    let identity = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO];
+    let rest: Vec<(Bound, [Vec3; 4])> = children[1..].iter().map(|(c, _)| (c.clone(), identity)).collect();
+    let centroid = rest[0].0.centroid;
+    let trailer_cg = Vec3::new(centroid.x, p.cg_height, centroid.z);
+    let trailer_mass = p.mass * TRAILER_SHARE;
+    let volume: f32 = rest.iter().filter_map(|(c, _)| size(c)).map(|s| s.x * s.y * s.z).sum();
+    let mut trailer_inertia = Vec3::ZERO;
+    if 0.0 < volume {
+        for (c, m) in &rest {
+            let s = size(c)?;
+            let mi = trailer_mass / volume * (s.x * s.y * s.z);
+            let d = c.cg.unwrap_or(c.centroid) + m[3] - trailer_cg;
+            let d2 = d * d;
+            trailer_inertia += box_inertia(mi, s) + mi * Vec3::new(d2.y + d2.z, d2.x + d2.z, d2.x + d2.y);
+        }
+    }
+    let trailer_inertia = clamp_inertia(trailer_inertia);
+    let wheels = &p.wheels[first.min(p.wheels.len())..];
+    let pivot = if wheels.is_empty() { Vec3::ZERO } else { wheels.iter().map(|w| Vec3::from(*w)).sum::<Vec3>() / wheels.len() as f32 };
+    let trailer = Bound { shape: Shape::Composite { children: rest }, centroid, cg: Some(trailer_cg), materials: bound.materials.clone() };
+    let cab = Bound { cg: Some(cab_cg), materials: bound.materials.clone(), ..cab };
+    Some(TrailerSplit { first, cab, trailer, cab_mass, cab_inertia, cab_cg, trailer_mass, trailer_inertia, trailer_cg, pivot })
+}
+
+/// FUN_00224BA8 with a trailer: a cab wheel g · m_cab · 9.8 / ((n − 2) / 2 + 2), a cab wheel behind the front pair
+/// plus g · m_trailer · 4.9 / ((n − 2) / 2), a trailer wheel g · m_trailer · 4.9 / (n − ((n − 2) / 2 + 2)) (g each
+/// archetype's gravity factor, the pool's).
+pub fn hitched_load(p: &PoolPhysics, s: &TrailerSplit, front: bool, trailer: bool) -> f32 {
+    let n = p.wheels.len() as i32;
+    let k = (n - 2) / 2;
+    if trailer {
+        return p.gravity * 0.5 * s.trailer_mass * 9.8 / (n - (k + 2)) as f32;
+    }
+    let cab = p.gravity * s.cab_mass * 9.8 / (k + 2) as f32;
+    if front { cab } else { cab + p.gravity * 0.5 * s.trailer_mass * 9.8 / k as f32 }
+}
+
+/// One side of the hitch as the joint step reads it (the body at +0x00..+0xCC): inverse mass +0x04, inverse inertia
+/// +0x14, the matrix rows +0x60 (columns here), the centre of mass +0x84, velocity +0x40, spin +0x4C, and the pending
+/// force and torque the next integration takes (+0x90 + 60 · +0xA8, +0x9C + 60 · +0xB4: FUN_0057BF70 / FUN_0057BFE8).
+#[derive(Clone, Copy, Debug)]
+pub struct HitchBody {
+    pub inv_mass: f32,
+    pub inv_inertia: Vec3,
+    pub rot: Mat3,
+    pub com: Vec3,
+    pub linvel: Vec3,
+    pub angvel: Vec3,
+    pub force: Vec3,
+    pub torque: Vec3,
+}
+
+impl HitchBody {
+    /// FUN_0057B530 → FUN_003A7828: the world inverse inertia, rowsᵀ · diag · rows.
+    fn inv_world(&self) -> Mat3 {
+        self.rot * Mat3::from_diagonal(self.inv_inertia) * self.rot.transpose()
+    }
+
+    /// +0x34, the angular momentum.
+    fn momentum(&self) -> Vec3 {
+        let i = self.inv_inertia.to_array().map(|v| if v != 0.0 { 1.0 / v } else { 0.0 });
+        self.rot * Mat3::from_diagonal(Vec3::from(i)) * self.rot.transpose() * self.angvel
+    }
+
+    /// Body vt+0x3C FUN_0057B5A0: the point's inverse mass matrix, 1/m · I + Σ invI_i (e_i × r)(e_i × r)ᵀ.
+    fn point_mass(&self, p: Vec3) -> Mat3 {
+        let r = p - self.com;
+        let mut k = Mat3::from_diagonal(Vec3::splat(self.inv_mass));
+        for i in 0..3 {
+            let c = self.rot.col(i).cross(r);
+            k += Mat3::from_cols(c * c.x, c * c.y, c * c.z) * self.inv_inertia[i];
+        }
+        k
+    }
+
+    /// Body vt+0x40 FUN_0057B868.
+    fn point_velocity(&self, p: Vec3) -> Vec3 {
+        self.linvel + self.angvel.cross(p - self.com)
+    }
+
+    /// The acceleration of the point `com + r` the pending force and torque give (FUN_002646B8's two blocks):
+    /// F / m + ω × (ω × r) + α × r, α = I⁻¹ (τ − ω × L).
+    fn accel(&self, r: Vec3) -> Vec3 {
+        let alpha = self.inv_world() * (self.torque - self.angvel.cross(self.momentum()));
+        self.force * self.inv_mass + self.angvel.cross(self.angvel.cross(r)) + alpha.cross(r)
+    }
+}
+
+/// What the joint step adds to each body (A the cab, B the trailer): forces (+0x90), torques (+0x9C), impulses at the
+/// centre of mass (+0xA8) and angular impulses (+0xB4); and B's push (+0xC0) and turn (+0xCC).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HitchOut {
+    pub force: [Vec3; 2],
+    pub torque: [Vec3; 2],
+    pub impulse: [Vec3; 2],
+    pub angular: [Vec3; 2],
+    pub push: Vec3,
+    pub turn: Vec3,
+}
+
+/// DAT_00615B6C / DAT_00615B70: the bend and twist limits (rad); DAT_00615B7C..B90 the gains' scales; DAT_00615B94
+/// the anchors' slack (m); DAT_00615B98 / B9C the bend and twist dead zones. DAT_00615B68 (the break impulse) and
+/// DAT_00615B74 / B78 (the limit impulses' extra share) are 0, and no code writes any of them.
+const BEND: f32 = 1.396;
+const TWIST: f32 = 0.5235;
+const SCALE: f32 = 0.1;
+const SLACK: f32 = 0.075;
+const DEAD: f32 = 0.05;
+/// DAT_00618E20 / DAT_00618E28.
+const HITCH_DT: f32 = 1.0 / 60.0;
+const HITCH_RATE: f32 = 60.0;
+
+/// The trailer's hitch (trailer +0x00, vtable 0x625450; the joint FUN_0057C7D0 base): A the cab's body, B the
+/// trailer's, each anchor at the other's model origin (−CG in each body), the shared point +0x20.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hitch {
+    /// +0x20: the joint's point.
+    pub point: Vec3,
+    /// +0x08 / +0x14: the anchors in each body (about its centre of mass).
+    anchor: [Vec3; 2],
+    /// +0x90: B's pivot for the position fix.
+    pivot: Vec3,
+    /// +0x9C..+0xB0: the bend gains (12.732395, 2√12.732395, 10) · the linear share and the twist gains · the
+    /// angular share.
+    gains: [f32; 6],
+}
+
+impl Hitch {
+    /// FUN_002642C8: bit 0 (broken) cleared, bit 1 (limits) set by FUN_002645F8 (DAT_00615B7C ≠ 0), FUN_0057C890 (the
+    /// bodies, the anchors, +0x2C = A's anchor in the world, then FUN_0057C9A8: +0x20 = +0x2C), then the gains: with
+    /// la = |anchor A| and lb = |anchor B| (a length² ≤ 1e-6 counts 1 with no mass term), f = la · lb / (la / m_A +
+    /// lb / m_B) (1 when the sum ≤ 1e-6), h = 1 / (A's + B's inverse inertia z) (1 when ≤ 1e-6); DAT_006BDA80 =
+    /// 2 · √12.732395 is set at 0x266B20.
+    pub fn new(a: &HitchBody, b: &HitchBody, anchor_a: Vec3, anchor_b: Vec3, pivot: Vec3) -> Hitch {
+        let side = |v: Vec3, inv_mass: f32| {
+            let l2 = v.length_squared();
+            if 1e-6 < l2 { (l2.sqrt(), l2.sqrt() * inv_mass) } else { (1.0, 0.0) }
+        };
+        let (la, ma) = side(anchor_a, a.inv_mass);
+        let (lb, mb) = side(anchor_b, b.inv_mass);
+        let f = if 1e-6 < ma + mb { la * lb / (ma + mb) } else { 1.0 };
+        let h = a.inv_inertia.z + b.inv_inertia.z;
+        let h = if 1e-6 < h { 1.0 / h } else { 1.0 };
+        let k = 2.0 * 12.732395f32.sqrt();
+        Hitch { point: a.rot * anchor_a + a.com, anchor: [anchor_a, anchor_b], pivot, gains: [f * 12.732395, f * k, f * 10.0, h * 12.732395, h * k, h * 10.0] }
+    }
+
+    /// FUN_002655B8: the bend and twist springs. Returns the torque on B (A takes its negative) and (bend angle θ, its
+    /// rate, the twist φ, its rate, the bend axis n).
+    fn limits(&self, a: &HitchBody, b: &HitchBody) -> (Vec3, [f32; 4], Vec3) {
+        let (a0, a1, a2) = (a.rot.col(0), a.rot.col(1), a.rot.col(2));
+        let (b0, b1, b2) = (b.rot.col(0), b.rot.col(1), b.rot.col(2));
+        let v = Vec3::new(a0.dot(b2), a1.dot(b2), a2.dot(b2));
+        let mut tau = Vec3::ZERO;
+        let mut n = a1;
+        let mut u = Vec3::Y;
+        let (mut theta, mut theta_dot, mut phi_dot) = (0.0, 0.0, 0.0);
+        if v.z.abs() < DEAD.cos() {
+            theta = if v.z <= -1.0 {
+                std::f32::consts::PI
+            } else if 1.0 <= v.z {
+                0.0
+            } else {
+                v.z.acos()
+            };
+            if 1e-5 < theta {
+                let l2 = v.x * v.x + v.y * v.y;
+                let k = if 0.0 < l2 { 1.0 / l2.sqrt() } else { 0.0 };
+                u = Vec3::new(v.y * k, -v.x * k, 0.0);
+                n = a0 * u.x + a1 * u.y;
+            }
+            let dw = b.angvel - a.angvel;
+            theta_dot = -dw.dot(n);
+            phi_dot = -dw.dot(b2);
+            let perp = dw + b2 * phi_dot;
+            let m = if 1e-12 < perp.length_squared() { perp / perp.length() } else { Vec3::ZERO };
+            tau = n * (SCALE * self.gains[0] * theta) - m * (SCALE * self.gains[2]) - perp * (SCALE * self.gains[1]);
+        }
+        let p = Vec3::new(b0.dot(n), b1.dot(n), b2.dot(n));
+        let w = v.cross(u);
+        let phi = atan2(w.dot(p), u.dot(p));
+        if DEAD < phi.abs() {
+            let sg = if 1e-5 < phi_dot {
+                1.0
+            } else if phi_dot < -1e-5 {
+                -1.0
+            } else {
+                0.0
+            };
+            tau += b2 * (SCALE * self.gains[3] * phi + SCALE * self.gains[5] * sg + SCALE * self.gains[4] * phi_dot);
+        }
+        (tau, [theta, theta_dot, phi, phi_dot], n)
+    }
+
+    /// FUN_002646B8, once a frame from the traffic tick (FUN_00226FD8) while the trailer has its vehicle: the limits'
+    /// torques; the impulse λ that holds the point's relative acceleration (plus 20 · its relative velocity) at 0
+    /// through the summed point masses (FUN_00240B20 leaves a singular sum uninverted); past a limit the limit
+    /// impulses (FUN_00265CE8); λ · dt on A and −λ · dt on B at the point; then, past the slack, B pushed and turned
+    /// (FUN_0057B150) so that its anchor comes within the slack of A's, and the point midway.
+    pub fn step(&mut self, a: &HitchBody, b: &HitchBody) -> HitchOut {
+        let mut out = HitchOut::default();
+        let mut a = *a;
+        let mut b = *b;
+        let p = self.point;
+        let (ra, rb) = (p - a.com, p - b.com);
+        let (tau, [theta, theta_dot, phi, phi_dot], n) = self.limits(&a, &b);
+        a.torque -= tau;
+        b.torque += tau;
+        out.torque = [-tau, tau];
+        let mut d = b.accel(rb) - a.accel(ra);
+        d += (b.point_velocity(p) - a.point_velocity(p)) * (HITCH_RATE * 0.33333334);
+        let k = a.point_mass(p) + b.point_mass(p);
+        let kinv = invert(k);
+        let lambda = kinv.transpose() * d;
+        let mut jb = 0.0;
+        let mut active = false;
+        if BEND <= theta {
+            jb = theta_dot + (theta - BEND) * 3.0;
+            if jb <= 0.0 {
+                jb = 0.0;
+            } else {
+                active = true;
+            }
+        }
+        let mut jt = 0.0;
+        if TWIST < phi {
+            jt = phi_dot + (phi - TWIST) * 3.0;
+            if 0.0 < jt {
+                active = true;
+            } else {
+                jt = 0.0;
+            }
+        } else if phi < -TWIST {
+            jt = phi_dot + (phi + TWIST) * 3.0;
+            if 0.0 <= jt {
+                jt = 0.0;
+            } else {
+                active = true;
+            }
+        }
+        if active {
+            let (j, f) = limit_impulse(jb, jt, n, b.rot.col(2), lambda, kinv, &a, &b, ra, rb);
+            out.angular[0] -= j;
+            out.angular[1] += j;
+            out.force[0] += f;
+            out.force[1] -= f;
+        }
+        let jl = lambda * HITCH_DT;
+        out.impulse[0] += jl;
+        out.angular[0] += ra.cross(jl);
+        out.impulse[1] -= jl;
+        out.angular[1] -= rb.cross(jl);
+        let pa = a.rot * self.anchor[0] + a.com;
+        let mut pb = b.rot * self.anchor[1] + b.com;
+        let mut dd = pa - pb;
+        let l2 = dd.length_squared();
+        if (SLACK + 1e-6) * (SLACK + 1e-6) < l2 {
+            let l = l2.sqrt();
+            dd *= (l - SLACK) / l;
+            let q = b.rot * self.pivot + b.com;
+            let (push, turn) = fix_push(b.com, dd, pb, q);
+            out.push = push;
+            out.turn = turn;
+            pb += dd;
+        }
+        self.point = (pa + pb) * 0.5;
+        out
+    }
+}
+
+/// FUN_0041D650: atan2(y, x) with 0 when both are within 1e-12 of 0.
+fn atan2(y: f32, x: f32) -> f32 {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    if 1e-12 < x {
+        if 1e-12 < y.abs() { (y / x).atan() } else { 0.0 }
+    } else if x < -1e-12 {
+        if 1e-12 < y {
+            PI - (-y / x).atan()
+        } else if y < -1e-12 {
+            (y / x).atan() - PI
+        } else {
+            PI
+        }
+    } else if 1e-12 < y {
+        FRAC_PI_2
+    } else if y < -1e-12 {
+        -FRAC_PI_2
+    } else {
+        0.0
+    }
+}
+
+/// FUN_00240B20: the inverse, or the matrix itself when |det| ≤ its largest entry · 3.6e-7 (the caller keeps its
+/// copy).
+fn invert(m: Mat3) -> Mat3 {
+    let largest = m.to_cols_array().iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    if m.determinant().abs() <= largest * 3.6e-7 { m } else { m.inverse() }
+}
+
+/// FUN_00265CE8: the limit impulses. With P_X's rows I_X's rows × r_X, S = P_A + P_B and E = S K⁻¹ S + I_A + I_B;
+/// h_A = τ_A · dt + r_A × λdt, h_B = τ_B · dt − r_B × λdt, Δ = I_A h_A − I_B h_B. The bend target jb (when ≠ 0) grows by
+/// Δ · n when that is positive, the twist target jt by Δ · t (t = B's z row) when of its sign; each gives the
+/// angular impulse axis · target / (axisᵀ E axis) (the quotient kept as the denominator when that is within 1e-12 of
+/// 0; DAT_00615B74 / B78 add 0). Returns J (B takes +J, A −J) and the force (S J · 60) K⁻¹ (A +, B −).
+#[allow(clippy::too_many_arguments)]
+fn limit_impulse(mut jb: f32, mut jt: f32, n: Vec3, t: Vec3, lambda: Vec3, kinv: Mat3, a: &HitchBody, b: &HitchBody, ra: Vec3, rb: Vec3) -> (Vec3, Vec3) {
+    let (ia, ib) = (a.inv_world(), b.inv_world());
+    // Row i of P is I's row i × r; as columns of the transpose.
+    let rows = |m: Mat3, r: Vec3| Mat3::from_cols(m.row(0).cross(r), m.row(1).cross(r), m.row(2).cross(r)).transpose();
+    let s = rows(ia, ra) + rows(ib, rb);
+    let e = s * kinv * s + ia + ib;
+    let ldt = lambda * HITCH_DT;
+    let ha = a.torque * HITCH_DT + ra.cross(ldt);
+    let hb = b.torque * HITCH_DT - rb.cross(ldt);
+    let delta = ia.transpose() * ha - ib.transpose() * hb;
+    let quotient = |target: f32, axis: Vec3| {
+        let e = axis.dot(e * axis);
+        if 1e-12 < e.abs() { target / e } else { e }
+    };
+    let mut j = Vec3::ZERO;
+    if 1e-6 < jb.abs() {
+        let d = delta.dot(n);
+        if 0.0 < d {
+            jb += d;
+        }
+        j = n * quotient(jb, n);
+    }
+    if 1e-6 < jt.abs() {
+        let d = delta.dot(t);
+        if jt.is_sign_negative() == d.is_sign_negative() {
+            jt += d;
+        }
+        j += t * quotient(jt, t);
+    }
+    let w = s.transpose() * j * HITCH_RATE;
+    (j, kinv.transpose() * w)
+}
+
+/// FUN_0057B150(B, d, p, q): move B's point `p` by `d` turning about the pivot `q`: with a = p − q and b = a + d (each
+/// past 1e-6 squared), c = a × b / (|a| |b|); past 1e-6 squared the turn is c · asin |c| / |c| (into +0xCC through
+/// FUN_002450F0) and the push d − turn × (p − B's centre of mass); otherwise the push is d alone.
+fn fix_push(com: Vec3, d: Vec3, p: Vec3, q: Vec3) -> (Vec3, Vec3) {
+    let a = p - q;
+    let a2 = a.length_squared();
+    if 1e-6 < a2 {
+        let b = a + d;
+        let b2 = b.length_squared();
+        if 1e-6 < b2 {
+            let c = a.cross(b) * (1.0 / (a2 * b2).sqrt());
+            let s2 = c.length_squared();
+            if 1e-6 < s2 {
+                let s = s2.sqrt();
+                let turn = c * (s.min(1.0).asin() / s);
+                return (d - turn.cross(p - com), turn);
+            }
+        }
+    }
+    (d, Vec3::ZERO)
+}
+
 /// The wheel's base point (FUN_002188B0): the model wheel position's x / z on the car's axes (its y is ignored).
 pub fn wheel_point(frame: &Frame, wheel: [f32; 3]) -> Vec3 {
     frame.right * wheel[0] + frame.back * wheel[2] + frame.origin
@@ -120,9 +549,12 @@ pub struct WheelInput<'a> {
     pub steer: u16,
     pub speed: f32,
     pub dt: f32,
+    /// With a trailer (car +0xF8): the static load ([`hitched_load`]) and the pool's wheel 0 height (+0x370), the
+    /// spring's force then going in at the hit lifted by up · that height (FUN_0057A778).
+    pub hitched: Option<(f32, f32)>,
 }
 
-/// FUN_0022DD90 (no trailer): one wheel's spring, damper and tyre forces into `acc`.
+/// FUN_0022DD90: one wheel's spring, damper and tyre forces into `acc`.
 pub fn wheel(w: &mut Wheel, i: &WheelInput, acc: &mut Accum) {
     let (p, f) = (i.phys, &i.frame);
     let travel = p.travel;
@@ -151,11 +583,19 @@ pub fn wheel(w: &mut Wheel, i: &WheelInput, acc: &mut Accum) {
     w.compression = x;
     let xdot = if x0 == 0.0 { 0.0 } else { (x - x0) / i.dt };
     let mut force = n * (f.up.dot(n) * (p.spring * x + p.damper * xdot));
-    force.y += static_load(p);
-    // Linear at the centre of mass; the moment about the car's origin lifted by up.y · +0x2A0.
-    acc.force += force;
-    let lever = hit.point - f.origin + f.up * (f.up.y * p.sim_height);
-    acc.torque += lever.cross(force);
+    match i.hitched {
+        None => {
+            force.y += static_load(p);
+            // Linear at the centre of mass; the moment about the car's origin lifted by up.y · +0x2A0.
+            acc.force += force;
+            let lever = hit.point - f.origin + f.up * (f.up.y * p.sim_height);
+            acc.torque += lever.cross(force);
+        }
+        Some((load, lift)) => {
+            force.y += load;
+            acc.at(force, hit.point + f.up * lift, i.com);
+        }
+    }
     if travel < x {
         acc.push(n * (x - travel));
     }
@@ -282,6 +722,21 @@ struct Body {
     held: Option<Pose>,
     /// Vehicle +0x2B0 (0 at FUN_00217BC8).
     time: f32,
+    /// A static 18-wheeler's trailer colliders on the car's body, each with its pose in the trailer: the composite's
+    /// children from 1, which FUN_00227C50 places at trailer × car⁻¹.
+    parts: Vec<(ColliderHandle, Pose)>,
+    /// The physical trailer (FUN_00218380's vehicle, trailer +0xC0) and its hitch (trailer +0x00).
+    trailer: Option<Trailer>,
+}
+
+/// The trailer's vehicle: its body, wheels (those from (n − 2) / 2 + 2), sleep object, held pose and +0x2B0.
+struct Trailer {
+    handle: RigidBodyHandle,
+    wheels: Vec<Wheel>,
+    sleep: Sleep,
+    held: Option<Pose>,
+    time: f32,
+    hitch: Hitch,
 }
 
 /// A traffic car as the bodies see it (`CityTraffic::bodies`).
@@ -296,6 +751,8 @@ pub struct CarPose {
     pub speed: f32,
     /// +0x15B, Roar's flag ([`roar_velocity`]).
     pub roar: bool,
+    /// An 18-wheeler's trailer matrix (trailer +0x160).
+    pub trailer: Option<Mat4>,
 }
 
 /// FUN_00217A88, the velocity a vehicle set-up FUN_00217BC8 gives the body: the car's (`v`), and with Roar's +0x15B
@@ -360,11 +817,15 @@ pub struct Report {
     pub still: bool,
     /// Vehicle +0x2B0: seconds its wheels have run (FUN_002188B0 adds dt each awake step).
     pub time: f32,
+    /// The trailer's body pose (its instance matrix, trailer +0x160) while it has its vehicle.
+    pub trailer: Option<(Quat, Vec3)>,
 }
 
 /// The traffic cars' bodies, per pool its physics constants and colliders.
 pub struct TrafficBodies {
     pools: Vec<Option<(PoolPhysics, Bound)>>,
+    /// Per pool, an 18-wheeler's cab and trailer (pool category 6).
+    splits: Vec<Option<TrailerSplit>>,
     /// By slot, in slot order: the removals, the contact and report lists and so Rapier's handles and solver order
     /// follow the slots, not a hash order, which a replay must meet again (X-22).
     bodies: std::collections::BTreeMap<usize, Body>,
@@ -377,31 +838,100 @@ fn kinematic_groups() -> InteractionGroups {
     crate::props::inactive_groups()
 }
 
+/// Adds `bound`'s colliders to `handle`, each at `at` × its own pose; returns them with their own poses.
+fn insert_colliders(world: &mut World, handle: RigidBodyHandle, bound: &Bound, materials: &Bound, at: Pose, groups: InteractionGroups, hooks: bool) -> Vec<(ColliderHandle, Pose)> {
+    let friction = materials.materials.first().and_then(|m| m.friction).unwrap_or(0.5);
+    let elasticity = materials.materials.first().and_then(|m| m.elasticity).unwrap_or(0.0);
+    let mut out = Vec::new();
+    for col in colliders(bound) {
+        let own = *col.build().position();
+        let mut col = col
+            .position(at * own)
+            .density(0.0)
+            .friction(friction)
+            .restitution(elasticity)
+            .friction_combine_rule(CoefficientCombineRule::Multiply)
+            .restitution_combine_rule(CoefficientCombineRule::Multiply)
+            .collision_groups(groups);
+        // The hitch's pair is dropped in the contact hooks (FUN_00227FC8 zeroes its contact count).
+        if hooks {
+            col = col.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
+        }
+        out.push((world.physics.insert_collider(col, Some(handle)), own));
+    }
+    out
+}
+
+/// A body as the joint step reads it, with the pending force and torque.
+fn hitch_body(body: &RigidBody, mass: f32, inertia: Vec3, force: Vec3, torque: Vec3) -> HitchBody {
+    let inv = |v: f32| if v != 0.0 { 1.0 / v } else { 0.0 };
+    HitchBody {
+        inv_mass: inv(mass),
+        inv_inertia: Vec3::new(inv(inertia.x), inv(inertia.y), inv(inertia.z)),
+        rot: Mat3::from_quat(*body.rotation()),
+        com: body.center_of_mass(),
+        linvel: body.linvel(),
+        angvel: body.angvel(),
+        force,
+        torque,
+    }
+}
+
+/// The trailer matrix's place on the car's body (FUN_00227C50: trailer × car⁻¹).
+fn trailer_on_car(car: Pose, trailer: Pose) -> Pose {
+    car.inverse() * trailer
+}
+
+fn pose_of(m: Mat4) -> Pose {
+    let (_, r, t) = m.to_scale_rotation_translation();
+    Pose::from_parts(t, r)
+}
+
+/// One vehicle's step state: what its wheels and the hitch add before Rapier integrates it.
+#[derive(Default)]
+struct Step {
+    acc: Accum,
+    impulse: Vec3,
+    angular: Vec3,
+    turn: Vec3,
+}
+
 impl TrafficBodies {
-    pub fn new(pools: Vec<Option<(PoolPhysics, Bound)>>) -> TrafficBodies {
-        TrafficBodies { pools, bodies: std::collections::BTreeMap::new(), pending: HashMap::new() }
+    /// `towing`: per pool, pool +0x294 = 6 (FUN_00224230 gives its cars a trailer).
+    pub fn new(pools: Vec<Option<(PoolPhysics, Bound)>>, towing: &[bool]) -> TrafficBodies {
+        let splits = pools.iter().enumerate().map(|(k, p)| p.as_ref().filter(|_| towing.get(k).copied().unwrap_or(false)).and_then(|(p, b)| trailer_split(p, b))).collect();
+        TrafficBodies { pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new() }
     }
 
     pub fn remove_all(&mut self, world: &mut World) {
         for (_, b) in std::mem::take(&mut self.bodies) {
             world.physics.remove_body(b.handle);
+            if let Some(t) = b.trailer {
+                world.physics.remove_body(t.handle);
+            }
         }
     }
 
     /// Before a step: a body for every car (removed with the car), the static ones moved to the car's pose (their
-    /// velocity is the car's, the instance's vt+0x20 FUN_0022A1F0); the physical ones' wheels (FUN_002188B0, after
-    /// the previous step's solve) and sleep objects (FUN_004E9820, which sees those forces and the contact impulses).
+    /// velocity is the car's, the instance's vt+0x20 FUN_0022A1F0), a static 18-wheeler's trailer children at its
+    /// trailer matrix; the physical ones' wheels (FUN_002188B0, after the previous step's solve), an 18-wheeler's
+    /// hitch (FUN_002646B8 from the traffic tick FUN_00226FD8) and the sleep objects (FUN_004E9820, which sees those
+    /// forces and the contact impulses).
     pub fn pre_step(&mut self, world: &mut World, cars: &[CarPose]) {
         let live: HashMap<usize, &CarPose> = cars.iter().map(|c| (c.slot, c)).collect();
         let gone: Vec<usize> = self.bodies.iter().filter(|(k, b)| live.get(k).is_none_or(|c| c.stamp != b.stamp)).map(|(&k, _)| k).collect();
         for k in gone {
             if let Some(b) = self.bodies.remove(&k) {
                 world.physics.remove_body(b.handle);
+                if let Some(t) = b.trailer {
+                    world.physics.remove_body(t.handle);
+                }
             }
         }
         let dt = world.physics.integration_parameters.dt;
         for c in cars {
             let Some(Some((phys, bound))) = self.pools.get(c.pool) else { continue };
+            let split = self.splits.get(c.pool).and_then(|s| s.as_ref());
             let (_, r, t) = c.matrix.to_scale_rotation_translation();
             if !self.bodies.contains_key(&c.slot) {
                 let body = RigidBodyBuilder::kinematic_position_based()
@@ -410,78 +940,138 @@ impl TrafficBodies {
                     .gravity_scale(phys.gravity)
                     .additional_mass_properties(MassProperties::new(Vec3::new(0.0, phys.cg_height, 0.0), phys.mass, Vec3::from(phys.inertia)));
                 let handle = world.physics.insert_body(body);
-                let friction = bound.materials.first().and_then(|m| m.friction).unwrap_or(0.5);
-                let elasticity = bound.materials.first().and_then(|m| m.elasticity).unwrap_or(0.0);
-                for col in colliders(bound) {
-                    let col = col
-                        .density(0.0)
-                        .friction(friction)
-                        .restitution(elasticity)
-                        .friction_combine_rule(CoefficientCombineRule::Multiply)
-                        .restitution_combine_rule(CoefficientCombineRule::Multiply)
-                        .collision_groups(kinematic_groups());
-                    world.physics.insert_collider(col, Some(handle));
+                let mut parts = Vec::new();
+                match split {
+                    Some(s) => {
+                        insert_colliders(world, handle, &s.cab, bound, Pose::IDENTITY, kinematic_groups(), true);
+                        let at = c.trailer.map_or(Pose::IDENTITY, |m| trailer_on_car(Pose::from_parts(t, r), pose_of(m)));
+                        parts = insert_colliders(world, handle, &s.trailer, bound, at, kinematic_groups(), true);
+                    }
+                    None => {
+                        insert_colliders(world, handle, bound, bound, Pose::IDENTITY, kinematic_groups(), false);
+                    }
                 }
-                self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0 });
+                self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0, parts, trailer: None });
             }
             let b = self.bodies.get_mut(&c.slot).expect("inserted");
-            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
-            let (rot, origin, com, linvel, angvel) = (*body.rotation(), body.translation(), body.center_of_mass(), body.linvel(), body.angvel());
-            let pose = Sleep::pose(body);
-            let (j, jw) = crate::props::contact_impulse(world, body, com);
             let handle = b.handle;
-            let Some((wheels, sleep)) = &mut b.physical else {
+            if b.physical.is_none() {
                 if let Some(body) = world.physics.bodies.get_mut(handle) {
                     body.set_next_kinematic_position(Pose::from_parts(t, r));
                 }
+                // FUN_00227C50 each frame of the driving step (FUN_00227938): the trailer's children follow its matrix.
+                if let Some(m) = c.trailer {
+                    let at = trailer_on_car(Pose::from_parts(t, r), pose_of(m));
+                    for &(h, own) in &b.parts {
+                        if let Some(col) = world.physics.colliders.get_mut(h) {
+                            col.set_position_wrt_parent(at * own);
+                        }
+                    }
+                }
                 continue;
+            }
+            let (mass, inertia) = match split {
+                Some(s) => (s.cab_mass, s.cab_inertia),
+                None => (phys.mass, Vec3::from(phys.inertia)),
             };
-            let mass = phys.mass.max(1e-6);
+            let Some(body) = world.physics.bodies.get(handle) else { continue };
+            let (rot, origin, com, linvel, angvel) = (*body.rotation(), body.translation(), body.center_of_mass(), body.linvel(), body.angvel());
+            let pose = Sleep::pose(body);
+            let (j, jw) = crate::props::contact_impulse(world, body, com);
+            let trailer = b.trailer.as_ref().and_then(|tr| world.physics.bodies.get(tr.handle).map(|tb| (tb, tr.handle)));
+            let trailer_state = trailer.map(|(tb, h)| {
+                let com = tb.center_of_mass();
+                let (j, jw) = crate::props::contact_impulse(world, tb, com);
+                (h, *tb.rotation(), tb.translation(), com, tb.linvel(), tb.angvel(), Sleep::pose(tb), j, jw)
+            });
+            let n = phys.wheels.len();
+            let first = split.map_or(n, |s| s.first.min(n));
+            let lift = phys.wheels.first().map_or(0.0, |w| w[1]);
+            let trailer_handle = trailer_state.as_ref().map(|s| s.0);
+            let cast = |world: &World, frame: &Frame, k: usize| {
+                let point = wheel_point(frame, phys.wheels[k]);
+                let (from, to) = wheel_ray(frame, point, phys.travel);
+                let len = (to - from).length();
+                let dir = (to - from) / len;
+                // The probe skips the car's object (FUN_002188B0's argument 8); the trailer's own body too (GU-139).
+                let skip = trailer_handle;
+                let pred = move |_: ColliderHandle, c: &Collider| c.parent().is_none_or(|p| Some(p) != skip);
+                let filter = QueryFilter::default().exclude_rigid_body(handle).predicate(&pred);
+                let hit = world.physics.cast_ray_and_get_normal(&Ray::new(from, dir), len, true, filter).map(|(_, h)| Hit { point: from + dir * h.time_of_impact, normal: h.normal });
+                (point, hit)
+            };
+            let gravity = world.physics.gravity * phys.gravity;
+            let Some((wheels, sleep)) = &mut b.physical else { continue };
+            // The cab's (or the lone car's) wheels: with a trailer they run lying over too (FUN_002188B0).
+            let mut cab = Step::default();
+            let frame = Frame::of(rot, origin);
+            if sleep.state == 1 && (0.0 < frame.up.y || split.is_some()) {
+                for k in 0..first {
+                    let (point, hit) = cast(world, &frame, k);
+                    let hitched = split.map(|s| (hitched_load(phys, s, k < 2, false), lift));
+                    let input = WheelInput { phys, frame, com, linvel, angvel, point, hit, front: k < 2, steer: c.steer, speed: c.speed, dt, hitched };
+                    wheel(&mut wheels[k], &input, &mut cab.acc);
+                }
+            }
+            let pending = self.pending.remove(&c.slot).unwrap_or_default();
+            // The trailer's wheels, on its own matrix (trailer +0x160), then the hitch.
+            let mut trl = Step::default();
+            if let (Some(s), Some(tr), Some((_, trot, torigin, tcom, tlin, tang, ..))) = (split, &mut b.trailer, trailer_state.as_ref()) {
+                let tframe = Frame::of(*trot, *torigin);
+                if tr.sleep.state == 1 {
+                    for k in first..n {
+                        let (point, hit) = cast(world, &tframe, k);
+                        let input = WheelInput { phys, frame: tframe, com: *tcom, linvel: *tlin, angvel: *tang, point, hit, front: k < 2, steer: c.steer, speed: c.speed, dt, hitched: Some((hitched_load(phys, s, false, true), lift)) };
+                        wheel(&mut tr.wheels[k], &input, &mut trl.acc);
+                    }
+                    tr.time += dt;
+                }
+                let (Some(cb), Some(tb)) = (world.physics.bodies.get(handle), world.physics.bodies.get(tr.handle)) else { continue };
+                let awake = |state: u8, f: Vec3, m: f32| if state == 1 { f + gravity * m } else { Vec3::ZERO };
+                let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, awake(sleep.state, cab.acc.force + pending.0, s.cab_mass), if sleep.state == 1 { cab.acc.torque + pending.1 } else { Vec3::ZERO });
+                let hb = hitch_body(tb, s.trailer_mass, s.trailer_inertia, awake(tr.sleep.state, trl.acc.force, s.trailer_mass), if tr.sleep.state == 1 { trl.acc.torque } else { Vec3::ZERO });
+                let out = tr.hitch.step(&ha, &hb);
+                cab.acc.force += out.force[0];
+                cab.acc.torque += out.torque[0];
+                cab.impulse = out.impulse[0];
+                cab.angular = out.angular[0];
+                trl.acc.force += out.force[1];
+                trl.acc.torque += out.torque[1];
+                trl.impulse = out.impulse[1];
+                trl.angular = out.angular[1];
+                trl.acc.push(out.push);
+                trl.turn = out.turn;
+            }
+            // The cab.
             if sleep.state != 1 {
                 // Frozen or asleep: no wheels (FUN_004F24E8 skips a record whose sleep object is not awake), no
                 // integration; the impulses alone can wake it.
-                let action = sleep.update(Vec3::ZERO, Vec3::ZERO, j / mass, j / mass, Vec3::ZERO, pose);
-                apply_sleep(world, handle, &mut b.held, action, phys, rot, j / mass, jw);
-                continue;
+                let jj = j + cab.impulse;
+                let action = sleep.update(Vec3::ZERO, Vec3::ZERO, jj / mass, jj / mass, Vec3::ZERO, pose);
+                apply_sleep(world, handle, &mut b.held, action, phys.gravity, inertia, rot, jj / mass, jw + cab.angular);
+            } else {
+                b.time += dt;
+                // The sleep test with this step's forces (the wheels, the hitch and gravity), the contact and hitch
+                // impulses and the wheels' push (+0xC0; +0xD8 is 0 there, FUN_005792E0 clears it after each
+                // integration).
+                let dv = ((cab.acc.force + gravity * mass) * dt + j + cab.impulse) / mass;
+                let action = sleep.update(linvel, angvel, dv, (j + cab.impulse) / mass, cab.acc.push, pose);
+                apply_step(world, handle, &cab, pending);
+                apply_sleep(world, handle, &mut b.held, action, phys.gravity, inertia, rot, dv, jw + cab.angular);
             }
-            // The wheels, from the body as the last step left it.
-            let frame = Frame::of(rot, origin);
-            let mut acc = Accum::default();
-            if 0.0 < frame.up.y {
-                let filter = QueryFilter::default().exclude_rigid_body(handle);
-                for (k, w) in wheels.iter_mut().enumerate() {
-                    let point = wheel_point(&frame, phys.wheels[k]);
-                    let (from, to) = wheel_ray(&frame, point, phys.travel);
-                    let len = (to - from).length();
-                    let dir = (to - from) / len;
-                    let hit = world.physics.cast_ray_and_get_normal(&Ray::new(from, dir), len, true, filter).map(|(_, h)| Hit { point: from + dir * h.time_of_impact, normal: h.normal });
-                    let input = WheelInput { phys, frame, com, linvel, angvel, point, hit, front: k < 2, steer: c.steer, speed: c.speed, dt };
-                    wheel(w, &input, &mut acc);
+            if let (Some(s), Some(tr), Some((th, trot, _, _, tlin, tang, tpose, tj, tjw))) = (split, &mut b.trailer, trailer_state) {
+                let m = s.trailer_mass;
+                if tr.sleep.state != 1 {
+                    let jj = tj + trl.impulse;
+                    let action = tr.sleep.update(Vec3::ZERO, Vec3::ZERO, jj / m, jj / m, Vec3::ZERO, tpose);
+                    apply_sleep(world, th, &mut tr.held, action, phys.gravity, s.trailer_inertia, trot, jj / m, tjw + trl.angular);
+                } else {
+                    let dv = ((trl.acc.force + gravity * m) * dt + tj + trl.impulse) / m;
+                    let action = tr.sleep.update(tlin, tang, dv, (tj + trl.impulse) / m, trl.acc.push, tpose);
+                    apply_step(world, th, &trl, (Vec3::ZERO, Vec3::ZERO));
+                    apply_sleep(world, th, &mut tr.held, action, phys.gravity, s.trailer_inertia, trot, dv, tjw + trl.angular);
                 }
             }
-            b.time += dt;
-            // The sleep test with this step's forces (the wheels and gravity), the contact impulses and the wheels'
-            // push (+0xC0; +0xD8 is 0 there, FUN_005792E0 clears it after each integration).
-            let gravity = world.physics.gravity * phys.gravity * phys.mass;
-            let dv = ((acc.force + gravity) * dt + j) / mass;
-            let action = sleep.update(linvel, angvel, dv, j / mass, acc.push, pose);
-            if let Some(body) = world.physics.bodies.get_mut(handle) {
-                body.reset_forces(false);
-                body.reset_torques(false);
-                body.add_force(acc.force, true);
-                body.add_torque(acc.torque, true);
-                if let Some((f, t)) = self.pending.remove(&c.slot) {
-                    body.add_force(f, true);
-                    body.add_torque(t, true);
-                }
-                // The integration (FUN_00579870 → FUN_0057C610) moves the body by the push and clears it: a position
-                // shift, not a velocity.
-                if acc.push != Vec3::ZERO {
-                    let t = body.translation() + acc.push;
-                    body.set_translation(t, true);
-                }
-            }
-            apply_sleep(world, handle, &mut b.held, action, phys, rot, dv, jw);
         }
         self.pending.clear();
     }
@@ -494,36 +1084,103 @@ impl TrafficBodies {
         e.1 += torque;
     }
 
-    /// The body of a car, by slot (`CarPose::slot`).
+    /// The body of a car, by slot (`CarPose::slot`): an 18-wheeler's cab.
     pub fn handle(&self, slot: usize) -> Option<RigidBodyHandle> {
         self.bodies.get(&slot).map(|b| b.handle)
     }
 
-    /// Every car's body (the contact hooks' type-6 side).
+    /// An 18-wheeler's two bodies while its trailer has its vehicle (the hitch's A and B, FUN_002C4720's pair).
+    pub fn hitch(&self, slot: usize) -> Option<(RigidBodyHandle, RigidBodyHandle)> {
+        let b = self.bodies.get(&slot)?;
+        b.trailer.as_ref().map(|t| (b.handle, t.handle))
+    }
+
+    /// Every hitch's pair of bodies (the contact hooks drop their contacts).
+    pub fn hitches(&self) -> Vec<(RigidBodyHandle, RigidBodyHandle)> {
+        self.bodies.values().filter_map(|b| b.trailer.as_ref().map(|t| (b.handle, t.handle))).collect()
+    }
+
+    /// Every car's body and every trailer's (the contact hooks' type-6 / type-7 side).
     pub fn handles(&self) -> Vec<RigidBodyHandle> {
-        self.bodies.values().map(|b| b.handle).collect()
+        self.bodies.values().flat_map(|b| std::iter::once(b.handle).chain(b.trailer.as_ref().map(|t| t.handle))).collect()
     }
 
-    /// The slot of a body, and whether it is physical (an active level object, FUN_002C4720's both-records test).
+    /// The slot of a body (a car's, or its trailer's: FUN_002C4720 reaches the trailer through object +0x40), and
+    /// whether it is physical (an active level object, FUN_002C4720's both-records test).
     pub fn slot_of(&self, h: RigidBodyHandle) -> Option<(usize, bool)> {
-        self.bodies.iter().find(|(_, b)| b.handle == h).map(|(&s, b)| (s, b.physical.is_some()))
+        self.bodies.iter().find(|(_, b)| b.handle == h || b.trailer.as_ref().is_some_and(|t| t.handle == h)).map(|(&s, b)| (s, b.physical.is_some()))
     }
 
-    /// A physical car's wheel compressions (wheel +0x08), by body slot; None for a static or missing body.
+    /// A physical car's wheel compressions (wheel +0x08), by body slot; None for a static or missing body. An
+    /// 18-wheeler's are the cab's and the trailer's vehicle's summed (FUN_0022AEC8; each wheel runs on one of them).
     pub fn compressions(&self, slot: usize) -> Option<Vec<f32>> {
-        self.bodies.get(&slot)?.physical.as_ref().map(|(w, _)| w.iter().map(|w| w.compression).collect())
+        let b = self.bodies.get(&slot)?;
+        let mut out: Vec<f32> = b.physical.as_ref()?.0.iter().map(|w| w.compression).collect();
+        if let Some(t) = &b.trailer {
+            for (o, w) in out.iter_mut().zip(&t.wheels) {
+                *o += w.compression;
+            }
+        }
+        Some(out)
     }
 
     /// After the step(s): frozen and sleeping cars back at their held poses and at rest.
     pub fn hold(&self, world: &mut World) {
-        for b in self.bodies.values() {
-            let Some(pose) = b.held else { continue };
-            if let Some(body) = world.physics.bodies.get_mut(b.handle) {
+        let held = self.bodies.values().flat_map(|b| std::iter::once((b.handle, b.held)).chain(b.trailer.as_ref().map(|t| (t.handle, t.held))));
+        for (h, pose) in held {
+            let Some(pose) = pose else { continue };
+            if let Some(body) = world.physics.bodies.get_mut(h) {
                 body.set_position(pose, false);
                 body.set_linvel(Vec3::ZERO, false);
                 body.set_angvel(Vec3::ZERO, false);
             }
         }
+    }
+
+    /// FUN_00229C78: the car takes its vehicle (FUN_00217BC8, or with a trailer FUN_00217F00 for the cab and
+    /// FUN_00218380 for the trailer, whose body starts at the trailer matrix with the cab's velocity, then the hitch
+    /// FUN_002642C8 with the anchors at −CG and the pivot at the trailer wheels' mean + anchor B).
+    fn go_physical(&mut self, world: &mut World, c: &CarPose, velocity: Vec3) -> bool {
+        let Some(b) = self.bodies.get_mut(&c.slot).filter(|b| b.physical.is_none() && b.stamp == c.stamp) else { return false };
+        let Some(Some((phys, bound))) = self.pools.get(b.pool) else { return false };
+        let split = self.splits.get(b.pool).and_then(|s| s.as_ref());
+        let Some(body) = world.physics.bodies.get(b.handle) else { return false };
+        b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
+        b.time = 0.0;
+        let handle = b.handle;
+        let car_pose = *body.position();
+        if split.is_some() {
+            for (h, _) in std::mem::take(&mut b.parts) {
+                world.physics.remove_collider(h);
+            }
+        }
+        if let Some(body) = world.physics.bodies.get_mut(handle) {
+            body.set_body_type(RigidBodyType::Dynamic, true);
+            if let Some(s) = split {
+                body.set_additional_mass_properties(MassProperties::new(s.cab_cg, s.cab_mass, s.cab_inertia), true);
+            }
+            body.set_linvel(velocity, true);
+            body.set_angvel(Vec3::ZERO, true);
+        }
+        crate::props::set_groups(world, handle, crate::props::awake_groups());
+        if let Some(s) = split {
+            let at = c.trailer.map_or(car_pose, pose_of);
+            let tb = RigidBodyBuilder::dynamic()
+                .can_sleep(false)
+                .pose(at)
+                .gravity_scale(phys.gravity)
+                .additional_mass_properties(MassProperties::new(s.trailer_cg, s.trailer_mass, s.trailer_inertia))
+                .linvel(velocity);
+            let th = world.physics.insert_body(tb);
+            insert_colliders(world, th, &s.trailer, bound, Pose::IDENTITY, crate::props::awake_groups(), true);
+            let (Some(cb), Some(tb)) = (world.physics.bodies.get(handle), world.physics.bodies.get(th)) else { return true };
+            let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, Vec3::ZERO, Vec3::ZERO);
+            let hb = hitch_body(tb, s.trailer_mass, s.trailer_inertia, Vec3::ZERO, Vec3::ZERO);
+            let hitch = Hitch::new(&ha, &hb, -s.cab_cg, -s.trailer_cg, s.pivot - s.trailer_cg);
+            let sleep = Sleep::new(Sleep::pose(tb));
+            b.trailer = Some(Trailer { handle: th, wheels: vec![Wheel::default(); phys.wheels.len()], sleep, held: None, time: 0.0, hitch });
+        }
+        true
     }
 
     /// After a step: every static car whose summed contact impulse with one other body passes √ pool +0x290 becomes
@@ -533,35 +1190,33 @@ impl TrafficBodies {
     pub fn activate(&mut self, world: &mut World, cars: &[CarPose]) -> Vec<usize> {
         let mut out = Vec::new();
         for c in cars.iter().filter(|c| !c.physical) {
-            let Some(b) = self.bodies.get_mut(&c.slot).filter(|b| b.physical.is_none() && b.stamp == c.stamp) else { continue };
+            let Some(b) = self.bodies.get(&c.slot).filter(|b| b.physical.is_none() && b.stamp == c.stamp) else { continue };
             let Some(Some((phys, _))) = self.pools.get(b.pool) else { continue };
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let limit = phys.impulse_sq.max(0.0).sqrt();
             let Some(j) = crate::props::pair_impulses(world, body).iter().map(|(_, j)| j.length()).find(|&j| limit < j) else { continue };
             log::debug!("traffic car {} physical: pair impulse {j:.0} > {limit:.0} N·s", c.slot);
-            b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
-            b.time = 0.0;
-            let handle = b.handle;
-            if let Some(body) = world.physics.bodies.get_mut(handle) {
-                body.set_body_type(RigidBodyType::Dynamic, true);
-                body.set_linvel(c.velocity, true);
-                body.set_angvel(Vec3::ZERO, true);
+            if self.go_physical(world, c, c.velocity) {
+                out.push(c.slot);
             }
-            crate::props::set_groups(world, handle, crate::props::awake_groups());
-            out.push(c.slot);
         }
         out
     }
 
     /// The contact callback's input (the instance's vt+0x54 FUN_00227FC8, per contact pair after the solve): each
     /// car's summed impulse with each other body (FUN_004A3B30), whether that body is `player`, the contact point,
-    /// and the other body's slot when it is a traffic car.
+    /// and the other body's slot when it is a traffic car. The pair with the car's own trailer is dropped (its
+    /// contact count zeroed).
     pub fn contacts(&self, world: &World, player: Option<RigidBodyHandle>) -> Vec<(usize, f32, bool, Vec3, Option<usize>)> {
         let mut out = Vec::new();
         for (&slot, b) in &self.bodies {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let own = b.trailer.as_ref().map(|t| t.handle);
             for (other, j, point) in crate::props::pair_contacts(world, body) {
-                // The other body's traffic slot, for the type-6 test (FUN_00227FC8's knock).
+                if other.is_some() && other == own {
+                    continue;
+                }
+                // The other body's traffic slot, for the type-6 test (FUN_00227FC8's knock; a trailer is type 7).
                 let car = other.and_then(|h| self.bodies.iter().find(|(_, o)| o.handle == h).map(|(&s, _)| s));
                 out.push((slot, j.length(), other.is_some() && other == player, point, car));
             }
@@ -577,6 +1232,7 @@ impl TrafficBodies {
         let mut out = Vec::new();
         for (&slot, b) in &self.bodies {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let own = b.trailer.as_ref().map(|t| t.handle);
             let up_y = (*body.rotation() * Vec3::Y).y;
             for &col in body.colliders() {
                 for pair in world.physics.narrow_phase.contact_pairs_with(col) {
@@ -586,6 +1242,10 @@ impl TrafficBodies {
                     let first = pair.collider1 == col;
                     let other = if first { pair.collider2 } else { pair.collider1 };
                     let (Some(co), Some(oc)) = (world.physics.colliders.get(col), world.physics.colliders.get(other)) else { continue };
+                    let other_body = oc.parent();
+                    if other_body.is_some() && other_body == own {
+                        continue;
+                    }
                     let mut points = Vec::new();
                     let mut normal = Vec3::ZERO;
                     for m in pair.manifolds() {
@@ -597,7 +1257,6 @@ impl TrafficBodies {
                     if points.is_empty() {
                         continue;
                     }
-                    let other_body = oc.parent();
                     out.push(SparkPair {
                         slot,
                         normal: normal.normalize_or_zero(),
@@ -618,20 +1277,8 @@ impl TrafficBodies {
     /// a braking car's touch); false when it has no body or is physical already. The body takes FUN_00217A88's
     /// velocity (Roar's rule with +0x15B set).
     pub fn force(&mut self, world: &mut World, car: &CarPose) -> bool {
-        let Some(b) = self.bodies.get_mut(&car.slot).filter(|b| b.physical.is_none() && b.stamp == car.stamp) else { return false };
-        let Some(Some((phys, _))) = self.pools.get(b.pool) else { return false };
-        let Some(body) = world.physics.bodies.get(b.handle) else { return false };
-        b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
-        b.time = 0.0;
-        let handle = b.handle;
         let velocity = if car.roar { roar_velocity(car.velocity, car.matrix.z_axis.truncate()).0 } else { car.velocity };
-        if let Some(body) = world.physics.bodies.get_mut(handle) {
-            body.set_body_type(RigidBodyType::Dynamic, true);
-            body.set_linvel(velocity, true);
-            body.set_angvel(Vec3::ZERO, true);
-        }
-        crate::props::set_groups(world, handle, crate::props::awake_groups());
-        true
+        self.go_physical(world, car, velocity)
     }
 
     /// After the step(s): the physical cars' poses, velocities and sleep states for the traffic tick.
@@ -641,7 +1288,8 @@ impl TrafficBodies {
             .filter_map(|(&slot, b)| {
                 let (_, sleep) = b.physical.as_ref()?;
                 let body = world.physics.bodies.get(b.handle)?;
-                Some(Report { slot, rotation: *body.rotation(), origin: body.translation(), velocity: body.linvel(), asleep: sleep.state == 2, still: sleep.state != 1, time: b.time })
+                let trailer = b.trailer.as_ref().and_then(|t| world.physics.bodies.get(t.handle)).map(|t| (*t.rotation(), t.translation()));
+                Some(Report { slot, rotation: *body.rotation(), origin: body.translation(), velocity: body.linvel(), asleep: sleep.state == 2, still: sleep.state != 1, time: b.time, trailer })
             })
             .collect()
     }
@@ -667,12 +1315,25 @@ impl TrafficBodies {
         tyre_smoke(&frame, body.center_of_mass(), body.linvel(), body.angvel(), wheels, &phys.wheels)
     }
 
-    /// FUN_00229FC8's release: the vehicle back to the pool, the car a static object again at its pose.
+    /// FUN_00229FC8's release: the vehicle back to the pool, the car a static object again at its pose. With a
+    /// trailer (FUN_00218310 / FUN_002187D8 / FUN_002644F8): its body goes, its children back into the car's
+    /// composite at trailer × car⁻¹ (FUN_00227C50).
     pub fn release(&mut self, world: &mut World, slot: usize) {
         let Some(b) = self.bodies.get_mut(&slot) else { return };
         b.physical = None;
         b.held = None;
         let handle = b.handle;
+        if let Some(t) = b.trailer.take() {
+            let trailer = world.physics.bodies.get(t.handle).map(|tb| *tb.position());
+            world.physics.remove_body(t.handle);
+            let car = world.physics.bodies.get(handle).map(|cb| *cb.position());
+            if let (Some(Some((phys, bound))), Some(Some(s)), Some(car), Some(trailer)) = (self.pools.get(b.pool), self.splits.get(b.pool), car, trailer) {
+                b.parts = insert_colliders(world, handle, &s.trailer, bound, trailer_on_car(car, trailer), kinematic_groups(), true);
+                if let Some(body) = world.physics.bodies.get_mut(handle) {
+                    body.set_additional_mass_properties(MassProperties::new(Vec3::new(0.0, phys.cg_height, 0.0), phys.mass, Vec3::from(phys.inertia)), false);
+                }
+            }
+        }
         if let Some(body) = world.physics.bodies.get_mut(handle) {
             body.set_body_type(RigidBodyType::KinematicPositionBased, true);
             body.set_linvel(Vec3::ZERO, false);
@@ -684,11 +1345,33 @@ impl TrafficBodies {
     }
 }
 
+/// A physical vehicle's step into Rapier: the accumulated force and torque (plus `pending`), the hitch's impulses,
+/// and the integration's push (+0xC0, FUN_00579870 → FUN_0057C610: a position shift, not a velocity) and turn
+/// (+0xCC, about the centre of mass).
+fn apply_step(world: &mut World, h: RigidBodyHandle, s: &Step, pending: (Vec3, Vec3)) {
+    let Some(body) = world.physics.bodies.get_mut(h) else { return };
+    body.reset_forces(false);
+    body.reset_torques(false);
+    body.add_force(s.acc.force + pending.0, true);
+    body.add_torque(s.acc.torque + pending.1, true);
+    if s.impulse != Vec3::ZERO || s.angular != Vec3::ZERO {
+        body.apply_impulse(s.impulse, true);
+        body.apply_torque_impulse(s.angular, true);
+    }
+    if s.acc.push != Vec3::ZERO || s.turn != Vec3::ZERO {
+        let com = body.center_of_mass();
+        let q = Quat::from_scaled_axis(s.turn);
+        let origin = q * (body.translation() - com) + com + s.acc.push;
+        let rot = (q * *body.rotation()).normalize();
+        body.set_position(Pose::from_parts(origin, rot), true);
+    }
+}
+
 /// The sleep object's transitions on a physical car's body (as the props' `pre_step`): frozen or asleep stops it and
 /// holds it in place (gravity off); a wake integrates it again from rest with the impulses (momentum `dv` · mass,
 /// angular momentum `jw` through the archetype's body-frame inertia).
 #[allow(clippy::too_many_arguments)]
-fn apply_sleep(world: &mut World, h: RigidBodyHandle, held: &mut Option<Pose>, action: SleepAction, phys: &PoolPhysics, rot: Quat, dv: Vec3, jw: Vec3) {
+fn apply_sleep(world: &mut World, h: RigidBodyHandle, held: &mut Option<Pose>, action: SleepAction, gravity: f32, inertia: Vec3, rot: Quat, dv: Vec3, jw: Vec3) {
     let Some(body) = world.physics.bodies.get_mut(h) else { return };
     match action {
         SleepAction::None => {}
@@ -701,8 +1384,8 @@ fn apply_sleep(world: &mut World, h: RigidBodyHandle, held: &mut Option<Pose>, a
             *held = Some(*body.position());
         }
         SleepAction::Wake => {
-            let inertia = Vec3::from(phys.inertia).max(Vec3::splat(1e-6));
-            body.set_gravity_scale(phys.gravity, false);
+            let inertia = inertia.max(Vec3::splat(1e-6));
+            body.set_gravity_scale(gravity, false);
             body.set_linvel(dv, true);
             body.set_angvel(rot * ((rot.inverse() * jw) / inertia), true);
             *held = None;
@@ -779,6 +1462,205 @@ mod tests {
         }
     }
 
+    /// va_18wheeler_sh: the `.vehicle` tune, `tune/phys/va_18wheeler_sh_bound.phys`, the `.skel`'s wheel bones and
+    /// the composite bound's three boxes.
+    fn rig() -> (PoolPhysics, Bound) {
+        let wheels = vec![
+            [-0.959715, 0.547077, -5.244539],
+            [0.960005, 0.55452, -5.244539],
+            [-0.872169, 0.549016, -0.494732],
+            [0.874341, 0.549016, -0.494732],
+            [-0.872169, 0.549016, 0.673671],
+            [0.874341, 0.549016, 0.67367],
+            [-0.927134, 0.553408, 9.057745],
+            [0.928386, 0.553408, 9.057745],
+            [-0.927134, 0.553408, 10.34111],
+            [0.928386, 0.553408, 10.34111],
+        ];
+        let (mass, gravity) = (10000.0f32, 2.0f32);
+        let weight = mass * gravity * 9.8;
+        let load = weight / 10.0;
+        let spring = load / 0.1;
+        let tire_spring = 2.0 * load / 0.15;
+        let p = PoolPhysics {
+            grip: 0.5,
+            travel: 0.1,
+            stretch: 0.15,
+            weight,
+            spring,
+            damper: 2.0 * 0.05 * (spring * load).sqrt(),
+            tire_spring,
+            tire_damper: 2.0 * 0.05 * (tire_spring * load).sqrt(),
+            impulse_sq: 2000.0 * 2000.0,
+            cg_height: 0.0,
+            sim_height: 0.0,
+            wheels,
+            mass,
+            inertia: [418014.375, 360064.66, 97503.94],
+            gravity,
+        };
+        let child = |size: Vec3, centroid: Vec3| (Bound { shape: Shape::Box { size }, centroid, cg: None, materials: Vec::new() }, [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]);
+        let bound = Bound {
+            shape: Shape::Composite {
+                children: vec![
+                    child(Vec3::new(2.306, 3.435, 8.771), Vec3::new(0.0, 2.002, -1.861)),
+                    child(Vec3::new(2.46, 2.288, 13.196), Vec3::new(0.0, 2.692, 5.848)),
+                    child(Vec3::new(2.46, 1.263, 4.091), Vec3::new(0.0, 0.916, 10.401)),
+                ],
+            },
+            centroid: Vec3::ZERO,
+            cg: None,
+            materials: Vec::new(),
+        };
+        (p, bound)
+    }
+
+    /// FUN_003A77A0 raises the components below a twentieth of the largest.
+    #[test]
+    fn inertia_clamps_to_a_twentieth_of_the_largest() {
+        assert_eq!(clamp_inertia(Vec3::new(100.0, 2.0, 50.0)), Vec3::new(100.0, 5.0, 50.0));
+        assert_eq!(clamp_inertia(Vec3::new(1.0, 1.0, 1.0)), Vec3::ONE);
+        assert_eq!(clamp_inertia(Vec3::ZERO), Vec3::ZERO);
+    }
+
+    /// FUN_00217F00 / FUN_00218380 on the 18-wheeler: 6 cab wheels, 6000 kg on child 0's box, 4000 kg on the rest
+    /// with the parallel-axis terms, the CGs at the centroids' x / z and +0x29C (0), the pivot at the trailer wheels'
+    /// mean; the static loads add up to the whole weight.
+    #[test]
+    fn an_18_wheeler_splits_into_cab_and_trailer() {
+        let (p, bound) = rig();
+        let s = trailer_split(&p, &bound).unwrap();
+        assert_eq!(s.first, 6);
+        assert_eq!((s.cab_mass, s.trailer_mass), (6000.0, 4000.0));
+        assert_eq!(s.cab_cg, Vec3::new(0.0, 0.0, -1.861));
+        assert_eq!(s.trailer_cg, Vec3::new(0.0, 0.0, 5.848));
+        let i = box_inertia(6000.0, Vec3::new(2.306, 3.435, 8.771));
+        assert!((s.cab_inertia - i).length() < 1e-2, "{:?}", s.cab_inertia);
+        // By hand: the two boxes share 4000 kg by volume, each about its own centre plus m · d² from the CG.
+        let (v1, v2) = (2.46 * 2.288 * 13.196f32, 2.46 * 1.263 * 4.091f32);
+        let (m1, m2) = (4000.0 * v1 / (v1 + v2), 4000.0 * v2 / (v1 + v2));
+        let d1 = Vec3::new(0.0, 2.692, 0.0);
+        let d2 = Vec3::new(0.0, 0.916, 10.401 - 5.848);
+        let pa = |m: f32, d: Vec3| m * Vec3::new(d.y * d.y + d.z * d.z, d.x * d.x + d.z * d.z, d.x * d.x + d.y * d.y);
+        let want = box_inertia(m1, Vec3::new(2.46, 2.288, 13.196)) + pa(m1, d1) + box_inertia(m2, Vec3::new(2.46, 1.263, 4.091)) + pa(m2, d2);
+        assert!((s.trailer_inertia - clamp_inertia(want)).length() < 1.0, "{:?} {:?}", s.trailer_inertia, want);
+        assert!((s.pivot - Vec3::new(0.000626, 0.553408, 9.699428)).length() < 1e-4, "{:?}", s.pivot);
+        let total: f32 = (0..10).map(|k| hitched_load(&p, &s, k < 2, 6 <= k)).sum();
+        assert!((total - p.weight).abs() < 1.0, "{total} vs {}", p.weight);
+        assert!((hitched_load(&p, &s, true, false) - 19600.0).abs() < 0.1);
+        assert!((hitched_load(&p, &s, false, false) - 29400.0).abs() < 0.1);
+        assert!((hitched_load(&p, &s, false, true) - 9800.0).abs() < 0.1);
+        // Not a composite: no split.
+        assert!(trailer_split(&p, &bound_box()).is_none());
+    }
+
+    fn bound_box() -> Bound {
+        mc3_assets::bnd::parse("version: 1.10\ntype: box\nsize: 2 1 4\ncentroid: 0 0.5 0\nmaterials: 1\ntype: BASE\nmtl default {\n\telasticity: 0.1\n\tfriction: 0.5\n}\n").unwrap()
+    }
+
+    fn still(mass: f32, inertia: Vec3, com: Vec3) -> HitchBody {
+        HitchBody { inv_mass: 1.0 / mass, inv_inertia: Vec3::ONE / inertia, rot: Mat3::IDENTITY, com, linvel: Vec3::ZERO, angvel: Vec3::ZERO, force: Vec3::ZERO, torque: Vec3::ZERO }
+    }
+
+    /// FUN_002642C8's gains and FUN_002646B8: at rest in line nothing acts; a pull on the trailer alone is met by an
+    /// equal and opposite impulse on the cab at the point; an anchor gap past the slack pushes the trailer back.
+    #[test]
+    fn the_hitch_holds_the_trailer_at_the_cab() {
+        let (p, bound) = rig();
+        let s = trailer_split(&p, &bound).unwrap();
+        let a = still(s.cab_mass, s.cab_inertia, s.cab_cg);
+        let b = still(s.trailer_mass, s.trailer_inertia, s.trailer_cg);
+        let mut h = Hitch::new(&a, &b, -s.cab_cg, -s.trailer_cg, s.pivot - s.trailer_cg);
+        assert_eq!(h.point, Vec3::ZERO);
+        // f = la · lb / (la / m_A + lb / m_B).
+        let (la, lb) = (1.861f32, 5.848f32);
+        let f = la * lb / (la / 6000.0 + lb / 4000.0);
+        assert!((h.gains[0] - f * 12.732395).abs() < 1.0);
+        let out = h.step(&a, &b);
+        assert_eq!(out, HitchOut::default());
+        // Gravity on both: the same acceleration, no impulse.
+        let ga = HitchBody { force: Vec3::new(0.0, -9.8 * 6000.0, 0.0), ..a };
+        let gb = HitchBody { force: Vec3::new(0.0, -9.8 * 4000.0, 0.0), ..b };
+        let out = h.step(&ga, &gb);
+        assert!(out.impulse[0].length() < 1e-2 && out.impulse[1].length() < 1e-2, "{out:?}");
+        // The trailer pulled back: the cab is pulled after it, the trailer held.
+        let pulled = HitchBody { force: Vec3::new(0.0, 0.0, 40000.0), ..b };
+        let out = h.step(&a, &pulled);
+        assert!(0.0 < out.impulse[0].z && out.impulse[1].z < 0.0, "{out:?}");
+        assert!((out.impulse[0] + out.impulse[1]).length() < 1e-3);
+        // The trailer 0.5 m behind: pushed 0.425 m forward (the slack is 0.075), the point midway.
+        let behind = HitchBody { com: b.com + Vec3::new(0.0, 0.0, 0.5), ..b };
+        let out = h.step(&a, &behind);
+        let moved = out.push + out.turn.cross(Vec3::new(0.0, 0.0, 0.5) - behind.com);
+        assert!((moved - Vec3::new(0.0, 0.0, -0.425)).length() < 1e-3, "{out:?}");
+        assert!((h.point - Vec3::new(0.0, 0.0, 0.0375)).length() < 1e-4, "{:?}", h.point);
+    }
+
+    /// FUN_002655B8: a trailer folded past the bend limit, or twisted past the twist limit, is sprung back.
+    #[test]
+    fn the_hitch_limits_bend_and_twist() {
+        let (p, bound) = rig();
+        let s = trailer_split(&p, &bound).unwrap();
+        let a = still(s.cab_mass, s.cab_inertia, s.cab_cg);
+        let b = still(s.trailer_mass, s.trailer_inertia, s.trailer_cg);
+        let h = Hitch::new(&a, &b, -s.cab_cg, -s.trailer_cg, s.pivot - s.trailer_cg);
+        // Turned 0.3 rad about y: a bend torque about y on B back towards the cab, its negative on A.
+        let turned = HitchBody { rot: Mat3::from_rotation_y(0.3), ..b };
+        let (tau, [theta, ..], _) = h.limits(&a, &turned);
+        assert!((theta - 0.3).abs() < 1e-4);
+        assert!(tau.y < 0.0, "{tau:?}");
+        // Rolled 0.2 rad about z: the twist spring along B's z row.
+        let rolled = HitchBody { rot: Mat3::from_rotation_z(0.2), ..b };
+        let (tau, [theta, _, phi, _], _) = h.limits(&a, &rolled);
+        assert_eq!(theta, 0.0);
+        // φ comes out −0.2 (atan2 of w · p with w = v × u); B takes +τ, back about −z.
+        assert!((phi + 0.2).abs() < 1e-4 && tau.z < 0.0, "{tau:?} {phi}");
+    }
+
+    /// A forced 18-wheeler on flat ground: two bodies, the hitch keeps the anchors within the slack and both sit on
+    /// their wheels; the release puts the trailer back on the car's body.
+    #[test]
+    fn a_physical_18_wheeler_stays_hitched() {
+        let (p, bound) = rig();
+        let mut world = World::flat();
+        let mut bodies = TrafficBodies::new(vec![Some((p, bound))], &[true]);
+        let car = CarPose {
+            slot: 0,
+            stamp: 1,
+            pool: 0,
+            matrix: Mat4::from_translation(Vec3::new(0.0, 0.05, 0.0)),
+            velocity: Vec3::new(0.0, 0.0, -8.0),
+            physical: false,
+            steer: 0,
+            speed: 8.0,
+            roar: false,
+            trailer: Some(Mat4::from_translation(Vec3::new(0.0, 0.05, 0.0))),
+        };
+        bodies.pre_step(&mut world, std::slice::from_ref(&car));
+        assert_eq!(bodies.handles().len(), 1);
+        assert!(bodies.force(&mut world, &car));
+        let (cab, trailer) = bodies.hitch(0).unwrap();
+        assert_eq!(bodies.slot_of(trailer), Some((0, true)));
+        let physical = CarPose { physical: true, ..car };
+        for _ in 0..120 {
+            bodies.pre_step(&mut world, std::slice::from_ref(&physical));
+            let hooks = crate::props::ContactHooks { traffic: bodies.handles(), hitches: bodies.hitches(), ..Default::default() };
+            world.physics.step_with_events(&hooks, &());
+            bodies.hold(&mut world);
+        }
+        let (c, t) = (&world.physics.bodies[cab], &world.physics.bodies[trailer]);
+        let gap = c.translation() - t.translation();
+        assert!(gap.length() < 0.2, "anchors {gap:?}");
+        assert!((-0.3..0.3).contains(&c.translation().y) && (-0.3..0.3).contains(&t.translation().y), "{:?} {:?}", c.translation(), t.translation());
+        assert!(0.95 < (*t.rotation() * Vec3::Y).y);
+        let r = bodies.reports(&world);
+        assert!(r[0].trailer.is_some());
+        bodies.release(&mut world, 0);
+        assert!(bodies.hitch(0).is_none());
+        assert_eq!(world.physics.bodies[cab].colliders().len(), 3);
+        assert!(world.physics.bodies.get(trailer).is_none());
+    }
+
     fn level() -> Frame {
         Frame { right: Vec3::X, up: Vec3::Y, back: Vec3::Z, origin: Vec3::ZERO }
     }
@@ -798,6 +1680,7 @@ mod tests {
             steer: 0,
             speed: 0.0,
             dt: 1.0 / 60.0,
+            hitched: None,
         }
     }
 

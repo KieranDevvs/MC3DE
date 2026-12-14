@@ -2,9 +2,8 @@
 //! test FUN_004FE270, the box corners FUN_004FE670, the segment test FUN_004076D8 and the goal choice FUN_00404FE8
 //! with its scoring FUN_00405888.
 //!
-//! The truck split FUN_00407258 (cab and trailer boxes for a towing traffic car, +0xF8) is not ported: the packed
-//! pools hold no 18-wheeler, but scripted 18-wheelers (pool category 6, run-time pools FUN_0021A510) get a trailer
-//! from FUN_00224230 (V-07).
+//! A towing traffic car (an 18-wheeler, +0xF8) crossing the sweep is split into a cab and a trailer box by
+//! FUN_00407258 (`truck_split`).
 
 use glam::Vec3;
 
@@ -19,6 +18,23 @@ pub struct Obstacle {
     pub half_length: f32,
     pub radius: f32,
     pub kind: u8,
+    /// A towing traffic car's trailer box centre (FUN_00407258): the trailer matrix (+0xF8 → +0x160) × the midpoint of
+    /// the model's wheels 8 and 9 (pool +0x3CC / +0x3D8, `whl_l4` / `whl_r4`) with z + 0.1.
+    pub trailer: Option<Vec3>,
+}
+
+/// FUN_00407258(racer, obj, s): a traffic car (type 2) with a trailer whose z row is within 0.4 of square to the
+/// sweep (|z.x · s.x + z.z · s.z| ≤ 0.4) becomes two grid records (the racer's +0x3B0 / +0x410, vtable 0x630EA0: matrix
+/// +0x10, velocity +0x48, half width / length +0x40 / +0x44, radius √(w² + l²) (FUN_005C7CA8), type 7): the cab at the
+/// car's matrix moved −2.3 along its z row, half length 3.95; the trailer at the trailer box centre with the car's
+/// rows, half length 2.6; both with the car's velocity and half width.
+pub fn truck_split(ob: &Obstacle, s: Vec3) -> Option<[Obstacle; 2]> {
+    let centre = ob.trailer.filter(|_| ob.kind == 2)?;
+    if 0.4 < (ob.z_row.x * s.x + ob.z_row.z * s.z).abs() {
+        return None;
+    }
+    let part = |pos: Vec3, half_length: f32| Obstacle { pos, half_length, radius: (ob.half_width * ob.half_width + half_length * half_length).sqrt(), kind: 7, trailer: None, ..*ob };
+    Some([part(ob.pos - ob.z_row * 2.3, 3.95), part(centre, 2.6)])
 }
 
 /// The racer's view for one avoidance pass.
@@ -163,6 +179,7 @@ pub fn collect(r: &Racer, nearby: &[Obstacle], times: &mut [f32; 24]) -> Vec<(Ob
         cands.truncate(10);
     }
     let mut out = Vec::new();
+    let mut split = false;
     for (i, ob) in cands.into_iter().enumerate() {
         if 8 < out.len() {
             break;
@@ -185,7 +202,14 @@ pub fn collect(r: &Racer, nearby: &[Obstacle], times: &mut [f32; 24]) -> Vec<(Ob
             hit
         };
         if keep {
-            out.push((ob, t));
+            // FUN_00407258, once a pass (racer +0x3AC, cleared at the loop's start): both records with this slot's time.
+            match truck_split(&ob, s).filter(|_| !split) {
+                Some(parts) => {
+                    split = true;
+                    out.extend(parts.map(|p| (p, t)));
+                }
+                None => out.push((ob, t)),
+            }
         }
     }
     out
@@ -205,7 +229,7 @@ fn touches(a: &Obstacle, b: &Obstacle) -> bool {
 fn grow(bx: &mut Obstacle, ob: &Obstacle, t: f32, init: bool, f: (f32, f32)) {
     let p = (ob.pos.x + t * ob.vel.x, ob.pos.z + t * ob.vel.z);
     if init {
-        *bx = Obstacle { pos: ob.pos, z_row: Vec3::new(f.0, 0.0, f.1), vel: Vec3::ZERO, half_width: 0.0, half_length: 0.0, radius: 0.0, kind: 7 };
+        *bx = Obstacle { pos: ob.pos, z_row: Vec3::new(f.0, 0.0, f.1), vel: Vec3::ZERO, half_width: 0.0, half_length: 0.0, radius: 0.0, kind: 7, trailer: None };
     }
     let s = (-f.1, f.0);
     let dot = |a: (f32, f32), b: (f32, f32)| a.0 * b.0 + a.1 * b.1;
@@ -472,7 +496,21 @@ mod tests {
     use super::*;
 
     fn car(pos: Vec3, vel: Vec3) -> Obstacle {
-        Obstacle { pos, z_row: Vec3::Z, vel, half_width: 0.9, half_length: 2.1, radius: 2.3, kind: 0 }
+        Obstacle { pos, z_row: Vec3::Z, vel, half_width: 0.9, half_length: 2.1, radius: 2.3, kind: 0, trailer: None }
+    }
+
+    #[test]
+    fn a_truck_across_the_sweep_splits_into_cab_and_trailer() {
+        let truck = Obstacle { kind: 2, half_width: 1.2, trailer: Some(Vec3::new(0.0, 0.5, 10.4)), z_row: Vec3::Z, ..car(Vec3::new(0.0, 0.0, 0.0), Vec3::ZERO) };
+        // Sweep along x: square to the truck's z row.
+        let [cab, trailer] = truck_split(&truck, Vec3::X).unwrap();
+        assert_eq!((cab.pos, cab.half_length, cab.kind), (Vec3::new(0.0, 0.0, -2.3), 3.95, 7));
+        assert_eq!((trailer.pos, trailer.half_length, trailer.z_row), (Vec3::new(0.0, 0.5, 10.4), 2.6, Vec3::Z));
+        assert!((trailer.radius - (1.2f32 * 1.2 + 2.6 * 2.6).sqrt()).abs() < 1e-6);
+        // Along the sweep, or without a trailer, or not traffic: whole.
+        assert!(truck_split(&truck, Vec3::Z).is_none());
+        assert!(truck_split(&Obstacle { trailer: None, ..truck }, Vec3::X).is_none());
+        assert!(truck_split(&Obstacle { kind: 1, ..truck }, Vec3::X).is_none());
     }
 
     #[test]
