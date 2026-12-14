@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 408 items checked (81%)**
+**Progress: 333 / 408 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5014,7 +5014,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       passes' own containers (FUN_002B1BA0 → FUN_002AF440 → FUN_002AE128, VU mem 16..19) before any vertex reads it,
       race.md "Marker draw". Out of reach and not blocking: the results update FUN_0035D0B0's network branch (M-04,
       deferred) and the racer-out flag (no single-player writer, GU-60), race.md "The results screen".)
-- [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
+- [x] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19) (from X-13: drive `career_root::Career` from the game: the cruise and race entries, the race session reading
       `Career::session` (DAT_00619B14) for its opponents, cops, starter and autocross slots, the results into
@@ -5071,8 +5071,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-14: the tournaments in the cruise are ported: the task manager's activation / update / draw fan-outs
       FUN_004D3458 / FUN_004D3508 / FUN_004D3560 reach the Tournament task's cruise branches, its start marker at the
       first race's start for a matching car, the announcement with the narrator line (event 0x35), the start label
-      FUN_004A84D0 and the flash start into root state 6, progress.md "Tournament task", GU-150. Open, traced in
-      progress.md "In its races": the task's race branches: the activation with flow control (the race flags, the
+      FUN_004A84D0 and the flash start into root state 6, progress.md "Tournament task", GU-150. Then open, traced in
+      progress.md "In its races" and ported in the next note: the task's race branches: the activation with flow control (the race flags, the
       race state's +0x30 / +0x31 / +0x32, `TournamentInput`, `TournamentResultsMenu`, the racers' names), the update's
       scoring FUN_004A9420 / FUN_004A9570, the prize FUN_004A9908 and the results menu's steps +0xF0 holding race
       state 8, and the draw's menu; until then a tournament's races score nothing)
@@ -5105,6 +5105,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       step vt+0x124, drawn by the race markers' FUN_003CB6E8 path in 16 slots; the race type is 1 (FUN_003E5398 →
       FUN_003D1EB0(race, 1) → +0x10) and the player's current checkpoint stays −1, so no arrow and no fade-back,
       race.md "The offers' markers", GU-154)
+      (closed 2026-12-14: every part the item names is ported: the career flow and its states (X-13), the cruise's
+      offers, markers, activations, one-shot races and hookman cars, the tournaments in the cruise and their races,
+      the race end's states, menus, rewards and resets, and the free-roam start; what is left is interim with live
+      checks pending (GU-104, GU-148..GU-154; GU-149's camera hand-over) or waits on the career map (U-04:
+      the map record, the waypoint and named start, FUN_003E97A0's `navsys` callers))
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`
