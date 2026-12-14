@@ -310,6 +310,32 @@ pub struct Instance {
     /// `.type` parts: the material template's first-pass render states (`extras.mc3.states`: [id, value] pairs as the
     /// template parser FUN_002B0AC0 compiles them; `gs::RenderState`). Empty: none exported.
     pub states: Vec<(u8, u32)>,
+    /// Cars: the skeleton bone the part is drawn with (`extras.mc3.bone`; `Scene::skeleton`, R-19). None: the car's
+    /// body frame (wheels, brakes and parts not bound to a bone).
+    pub bone: Option<u16>,
+}
+
+/// A car's bone writer tables (`extras.mc3.boneRig`, CarDefinition.ReadBoneRig; car-definition.md "Other bone
+/// writers"). Bone indices are skeleton indices, −1 none; matrices are rows x, y, z then the position.
+#[derive(Clone, Debug, Default)]
+pub struct BoneRig {
+    /// FUN_002FC288's exhaust tips: (rear bumper, outlet, bone, rest position +0xE8, bone data corners +0x18 / +0x24).
+    pub tips: Vec<(u8, u8, i32, [f32; 3], [f32; 3], [f32; 3])>,
+    /// FUN_002FA328's kit roots (+0x2CDC) and valves (+0x2D3C) with the valves' matrices (+0x31C0), by kit.
+    pub blowers: Vec<i32>,
+    pub valves: Vec<i32>,
+    pub valve_rest: Vec<[f32; 12]>,
+    /// FUN_002FA600's trunk bone (+0x2D9C).
+    pub trunk: i32,
+    /// FUN_002FBA60's pop-up headlight bones (+0x2DD4) and raised angle (+0x3640).
+    pub popups: Vec<i32>,
+    pub popup_angle: f32,
+    /// FUN_002FBBB0's aero parts: (index 0..4, bone, turn +0x36A0, raised position +0x36DC, rest matrix +0x3720).
+    pub aero: Vec<(u8, i32, [f32; 3], [f32; 3], [f32; 12])>,
+    /// FUN_002FC628's side exhaust bones (+0x2F54), by ExhaustSide.
+    pub side_exhausts: Vec<i32>,
+    /// Render object +0x131 (`vp_slr_mclaren_04` only): FUN_002FBBB0 raises the aero part halfway unless braking.
+    pub half_raise: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -346,6 +372,13 @@ pub struct Scene {
     /// Cars: the wheel bone positions the volume kinds 18..21 gate (`extras.mc3.volumeWheels`: `whl_l0`, `whl_l1`,
     /// `whl_r0`, `whl_r1`, model +0x3824 / +0x3828 / +0x3844 / +0x3848).
     pub volume_wheels: Vec<Option<[f32; 3]>>,
+    /// Cars: the skeleton (`extras.mc3.skeleton`): each bone's parent (−1 the root) and rest local matrix (rows x, y, z,
+    /// position; car-definition.md "Skeleton").
+    pub skeleton: Vec<(i32, [f32; 12])>,
+    /// Cars: the bone writers' tables (`extras.mc3.boneRig`).
+    pub bone_rig: Option<BoneRig>,
+    /// Cars: the bone of each exhaust tag (`extras.mc3.exhaustBones`).
+    pub exhaust_bones: std::collections::HashMap<String, usize>,
 }
 
 impl Scene {
@@ -612,6 +645,53 @@ impl Scene {
                     .collect()
             })
             .unwrap_or_default();
+        let floats = |v: &serde_json::Value| -> Vec<f32> { v.as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_default() };
+        let ints = |v: &serde_json::Value| -> Vec<i32> { v.as_array().map(|a| a.iter().map(|x| x.as_i64().unwrap_or(-1) as i32).collect()).unwrap_or_default() };
+        fn arr<const N: usize>(f: Vec<f32>) -> Option<[f32; N]> {
+            f.try_into().ok()
+        }
+        let skeleton = mc3["skeleton"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|b| {
+                        let f = floats(b);
+                        (f.len() == 13).then(|| (f[0] as i32, std::array::from_fn(|i| f[i + 1])))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let r = &mc3["boneRig"];
+        let bone_rig = r.is_object().then(|| BoneRig {
+            tips: r["tips"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|t| Some((t[0].as_u64()? as u8, t[1].as_u64()? as u8, t[2].as_i64()? as i32, arr(floats(&t[3]))?, arr(floats(&t[4]))?, arr(floats(&t[5]))?)))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            blowers: ints(&r["blowers"]),
+            valves: ints(&r["valves"]),
+            valve_rest: r["valveRest"].as_array().map(|a| a.iter().filter_map(|m| arr(floats(m))).collect()).unwrap_or_default(),
+            trunk: r["trunk"].as_i64().unwrap_or(-1) as i32,
+            popups: ints(&r["popups"]),
+            popup_angle: r["popupAngle"].as_f64().unwrap_or(0.0) as f32,
+            aero: r["aero"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|t| Some((t[0].as_u64()? as u8, t[1].as_i64()? as i32, arr(floats(&t[2]))?, arr(floats(&t[3]))?, arr(floats(&t[4]))?)))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            side_exhausts: ints(&r["sideExhausts"]),
+            half_raise: r["halfRaise"].as_bool().unwrap_or(false),
+        });
+        let exhaust_bones = mc3["exhaustBones"]
+            .as_object()
+            .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_u64()? as usize))).collect())
+            .unwrap_or_default();
         let mut scene = Scene {
             meshes,
             materials,
@@ -627,6 +707,9 @@ impl Scene {
             camera_volumes,
             popup_bound,
             volume_wheels,
+            skeleton,
+            bone_rig,
+            exhaust_bones,
         };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
@@ -728,7 +811,8 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
             .iter()
             .filter_map(|p| Some((p[0].as_u64()? as u8, p[1].as_u64()? as u32)))
             .collect();
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere, pvs, states });
+        let bone = extras.as_ref().and_then(|v| v["mc3"]["bone"].as_u64()).map(|b| b as u16);
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere, pvs, states, bone });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);
@@ -953,7 +1037,7 @@ mod data_tests {
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
         let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
-        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None, states: vec![] };
+        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None, states: vec![], bone: None };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
         s.scale_pass_colors(Pass::Additive, [0.5, 0.5, 0.5, 1.0]);
         assert_eq!(s.instances[0].mesh, 0);

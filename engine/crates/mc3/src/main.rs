@@ -56,6 +56,7 @@ mod exhaust;
 mod glow;
 mod wheel_fx;
 mod wheel_pose;
+mod car_bones;
 mod water;
 mod tyre_tracks;
 mod prerace;
@@ -1151,7 +1152,7 @@ fn build_exhaust(scene: &Scene, cfg: Option<&Tune>, tune_dir: &std::path::Path, 
     let bumper = cfg.map_or(0, |c| c.f32("RearBumperIdx", 0.0) as i32);
     let use_side = cfg.is_some_and(|c| c.f32("UseSideExhaust", 0.0) != 0.0);
     let side = cfg.map_or(0, |c| c.f32("ExhaustSide", 0.0) as i32);
-    let outlets = exhaust::ExhaustFx::outlets_for(&scene.exhaust, scene.exhaust_rule.as_deref(), bumper, use_side, side);
+    let outlets = exhaust::ExhaustFx::outlets_for(&scene.exhaust, &scene.exhaust_bones, scene.exhaust_rule.as_deref(), bumper, use_side, side);
     if outlets.is_empty() {
         return Ok(None);
     }
@@ -3091,7 +3092,10 @@ impl Game {
             // The light groups (FUN_0030EF58) with the carcfg's part kits (0 without one).
             let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
             let kits = glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") };
-            let lights = glow::CarLights::new(&car_scene.exhaust, kits);
+            let mut lights = glow::CarLights::new(&car_scene.exhaust, kits);
+            if let Some(b) = &car.bones {
+                lights.bind_bones(&car_scene.exhaust, &car_scene.exhaust_bones, |k| b.moves(k));
+            }
             let custom = Tune::load(tune_dir.join("vehicle").join("customdata").join(sound::vp_name(car_path)).join("default.mccarcustom")).ok();
             game.head_color = glow::headlight_color(custom.is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0));
             log::info!("car lights: {} fog, {} brake, {} side (kits {kits:?})", lights.fog.len(), lights.brake.len(), lights.side.len());
@@ -3318,7 +3322,10 @@ impl Game {
                                 }
                                 // The light groups with its carcfg's part kits (0 with the default carcfg).
                                 let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
-                                let lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
+                                let mut lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
+                                if let Some(b) = &c.bones {
+                                    lights.bind_bones(&scene.exhaust, &scene.exhaust_bones, |k| b.moves(k));
+                                }
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );
@@ -3362,7 +3369,10 @@ impl Game {
                 c.vinyl = car.vinyl.clone();
                 c.keep_parts(&car);
                 let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
-                let lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
+                let mut lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
+                if let Some(b) = &c.bones {
+                    lights.bind_bones(&scene.exhaust, &scene.exhaust_bones, |k| b.moves(k));
+                }
                 if let Some(player_chase) = &game.chase {
                     let mut chase = match player_chase.pov.clone() {
                         Some(pov) => ChaseCamera::pov(player_chase.tune.clone(), pov),
@@ -5489,6 +5499,9 @@ impl Game {
                 fx.torque_ratio = d.torque_ratio;
                 fx.flame_chance = d.backfire_chance;
             }
+            if let Some(b) = &car.bones {
+                fx.pose_outlets(&b.worlds);
+            }
             // FUN_002ED6C8 skips the whole effect (FUN_002ED808) while the car's body is hidden in the POV view.
             if !body_hidden {
                 fx.update(car.pose(world), v, dt, &mut self.debris_rand);
@@ -5512,6 +5525,9 @@ impl Game {
                     fx.torque_ratio = d.torque_ratio;
                     fx.flame_chance = d.backfire_chance;
                 }
+                if let Some(b) = &car.bones {
+                    fx.pose_outlets(&b.worlds);
+                }
                 if !o.local.and_then(|k| self.local_chase.get(k - 1)).is_some_and(|ch| ch.pov.is_some()) {
                     fx.update(car.pose(world), v, dt, &mut self.debris_rand);
                 }
@@ -5533,6 +5549,22 @@ impl Game {
             for o in &mut self.opponents {
                 if let (Some(fx), Some(c)) = (&mut o.water, water_car(&o.car, world)) {
                     fx.update(&c, &frame, &mut self.water_shared, &mut self.debris_rand);
+                }
+            }
+        }
+        // The rest of the car update FUN_002FC880 after its effect call: the bone writers, the pose rebuild and the
+        // tips' shake (car_bones.rs), for the player and every racer.
+        if let Some(world) = &self.world {
+            if let Some(car) = &mut self.car {
+                car.update_bones(world, dt);
+                if let (Some(l), Some(b)) = (&mut self.car_lights, &car.bones) {
+                    l.pose(&b.worlds);
+                }
+            }
+            for o in &mut self.opponents {
+                o.car.update_bones(world, dt);
+                if let Some(b) = &o.car.bones {
+                    o.lights.pose(&b.worlds);
                 }
             }
         }

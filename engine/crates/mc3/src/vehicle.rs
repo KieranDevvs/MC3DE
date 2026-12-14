@@ -260,6 +260,9 @@ struct WheelVisual {
     parts: Vec<usize>,
     /// The brake caliper instances (`brake.ppf`): steered with the wheel but not spun.
     brakes: Vec<usize>,
+    /// The rim's spinner insert instances (`rim.ppf#N@spinner`: the rim sub-meshes on matrix 1, drawn with the parts
+    /// draw's second matrix; car_bones::Spinner).
+    spinners: Vec<usize>,
     centre: Vec3,
     front: bool,
 }
@@ -408,6 +411,12 @@ pub struct Car {
     pub sparks: Vec<crate::sparks::Scatter>,
     /// A camera shake the slipstream fire asked for (duration, scale), taken by the camera update.
     pub shake: Option<(f32, f32)>,
+    /// The skeleton the car update poses besides the wheels (car_bones.rs, R-19), with each instance's bone
+    /// (Instance::bone); None for a scene without a skeleton.
+    pub bones: Option<crate::car_bones::Bones>,
+    part_bones: Vec<Option<u16>>,
+    /// The spinner inserts' entries (render object +0x134), per simulation wheel.
+    spinners: Vec<crate::car_bones::Spinner>,
 }
 
 /// Car mode 2 (the wreck) and the damage object's delay +0x2C.
@@ -626,7 +635,7 @@ impl Car {
 
         // Rims belong to the nearest tyre.
         // The game's cars face -Z (like a right-handed camera): front wheels have z < 0.
-        let mut wheels: Vec<WheelVisual> = tyres.iter().map(|&(i, c, _)| WheelVisual { parts: vec![i], brakes: Vec::new(), centre: c, front: c.z < 0.0 }).collect();
+        let mut wheels: Vec<WheelVisual> = tyres.iter().map(|&(i, c, _)| WheelVisual { parts: vec![i], brakes: Vec::new(), spinners: Vec::new(), centre: c, front: c.z < 0.0 }).collect();
         // Calipers belong to the nearest tyre too.
         for (i, inst) in scene.instances.iter().enumerate() {
             if is_brake(&inst.name) {
@@ -642,7 +651,7 @@ impl Car {
                 let (lo, hi) = bounds(i);
                 let c = (lo + hi) * 0.5;
                 if let Some(w) = wheels.iter_mut().min_by(|a, b| a.centre.distance(c).total_cmp(&b.centre.distance(c))) {
-                    w.parts.push(i);
+                    if inst.name.ends_with("@spinner") { w.spinners.push(i) } else { w.parts.push(i) }
                 }
             }
         }
@@ -689,6 +698,7 @@ impl Car {
                 world.apply_surfaces(&sim.tune.surfaces);
             }
             let controller = DynamicRayCastVehicleController::new(chassis);
+            let spinners = vec![crate::car_bones::Spinner::default(); sim.wheels.len()];
             return Ok(Car {
                 chassis,
                 no_damage: false,
@@ -702,6 +712,9 @@ impl Car {
                 volumes: scene.camera_volumes.clone(),
                 popup_bound: scene.popup_bound,
                 volume_wheels: scene.volume_wheels.clone(),
+                bones: Car::bones_of(scene),
+                part_bones: scene.instances.iter().map(|i| i.bone).collect(),
+                spinners,
                 spawn: (position, rotation),
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
@@ -788,6 +801,9 @@ impl Car {
             volumes: scene.camera_volumes.clone(),
             popup_bound: scene.popup_bound,
             volume_wheels: scene.volume_wheels.clone(),
+            bones: Car::bones_of(scene),
+            part_bones: scene.instances.iter().map(|i| i.bone).collect(),
+            spinners: Vec::new(),
             spawn: (position, rotation),
             steer_angle: 0.0,
             sim: None,
@@ -1415,7 +1431,42 @@ impl Car {
             for (k, &part) in w.parts.iter().enumerate() {
                 self.rest[part] = about(if k == 0 { tyre } else { rim }) * self.rest[part];
             }
+            for &part in &w.spinners {
+                self.rest[part] = about(rim) * self.rest[part];
+            }
         }
+    }
+
+    /// The posable skeleton of an exported car (`Scene::skeleton` / `bone_rig`).
+    fn bones_of(scene: &Scene) -> Option<crate::car_bones::Bones> {
+        (!scene.skeleton.is_empty()).then(|| crate::car_bones::Bones::new(crate::car_bones::Skeleton::new(&scene.skeleton), scene.bone_rig.clone().unwrap_or_else(|| mc3_assets::BoneRig { trunk: -1, ..Default::default() })))
+    }
+
+    /// One car update's bone writers (FUN_002FC880; car_bones.rs) and the spinner inserts (FUN_002F8580's tail), with
+    /// the frame step `dt`. Run after the exhaust effect, which reads the previous frame's bones as the game's does.
+    pub fn update_bones(&mut self, world: &World, dt: f32) {
+        if let Some(sim) = &self.sim {
+            for (sp, w) in self.spinners.iter_mut().zip(&sim.wheels) {
+                sp.step(w.spin, w.mount.x < 0.0, dt);
+            }
+        }
+        let Some(bones) = &mut self.bones else { return };
+        let sim = self.sim.as_ref();
+        let zones = self.zones.as_ref();
+        let inputs = crate::car_bones::Inputs {
+            dt,
+            throttle: sim.map_or(0.0, |s| s.inputs.throttle),
+            brake: sim.map_or(0.0, |s| s.inputs.brake),
+            speed: sim.map_or(0.0, |s| s.speed),
+            vibration: sim.map_or(0.0, |s| s.engine.vibration),
+            damage: self.health.as_ref().map(|h| h.fraction()),
+            rear_dents: [6, 7, 8].map(|k| zones.map_or(0.0, |z| z.dent(k))),
+            trunk_drawn: zones.is_some_and(|z| z.applied.get(9).copied().unwrap_or(false)),
+            garage_raised: None,
+        };
+        let body = &world.physics.bodies[self.chassis];
+        let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
+        bones.update(&inputs, |p| body.velocity_at_point(pose.transform_point3(p)).y);
     }
 
     /// The wheel count (the game's model M+0x3814, FUN_002DC5B8: 2 for a bike's `whl_l0` / `whl_l1` only).
@@ -1435,6 +1486,16 @@ impl Car {
     /// only when its index in every slot table on its path is the car's (customisation.md "Body parts").
     pub fn select_parts(&mut self, value: impl Fn(&str) -> i32) {
         // The side exhaust also needs `UseSideExhaust` (FUN_002F94C8 tests car +0x11EC with +0x11E8).
+        if let Some(b) = &mut self.bones {
+            // The car object's +0x118C, +0x11EC / +0x11E8 and +0x1200 (`BlowerIdx` − 1) for the bone writers.
+            b.config = crate::car_bones::Config {
+                rear_bumper: value("RearBumperIdx"),
+                use_side: value("UseSideExhaust") != 0,
+                side: value("ExhaustSide"),
+                kit: value("BlowerIdx") - 1,
+                half_raise: b.rig.half_raise,
+            };
+        }
         let value = |k: &str| if k == "ExhaustSide" && value("UseSideExhaust") == 0 { -1 } else { value(k) };
         self.hidden = self.parts.iter().map(|p| hide_part(p, &value)).collect();
     }
@@ -1470,7 +1531,7 @@ impl Car {
             }) else {
                 continue;
             };
-            for &i in w.parts.iter().chain(&w.brakes) {
+            for &i in w.parts.iter().chain(&w.brakes).chain(&w.spinners) {
                 if let Some(t) = transforms.get_mut(i) {
                     *t = Mat4::ZERO;
                 }
@@ -1512,7 +1573,7 @@ impl Car {
             let centre = t.transform_point3(self.rest[tyre].inverse().transform_point3(w.centre));
             let q = if w.front { centre + row0.normalize_or_zero() * 0.3 } else { centre };
             if (q - eye).normalize_or_zero().dot(row0) < -0.05 {
-                for &i in w.parts[1..].iter().chain(&w.brakes) {
+                for &i in w.parts[1..].iter().chain(&w.brakes).chain(&w.spinners) {
                     transforms[i] = Mat4::ZERO;
                 }
             }
@@ -1554,7 +1615,12 @@ impl Car {
     }
 
     fn instance_transforms_all(&self, _world: &World, chassis: Mat4) -> Vec<Mat4> {
-        let mut out: Vec<Mat4> = self.rest.iter().map(|t| chassis * *t).collect();
+        // A part bound to a bone moves with it (the draw takes the pose's world matrices): the export placed it at
+        // the bone's rest world.
+        let mut out: Vec<Mat4> = match &self.bones {
+            Some(b) => self.rest.iter().zip(&self.part_bones).map(|(t, bone)| chassis * bone.map_or(Mat4::IDENTITY, |k| b.moved(k as usize)) * *t).collect(),
+            None => self.rest.iter().map(|t| chassis * *t).collect(),
+        };
         if let Some(sim) = &self.sim {
             // The wheel bones (FUN_002F8580, wheel_pose.rs): the export places each wheel's parts at its rest pose, so a
             // part is moved by the posed bone times the rest bone's inverse.
@@ -1575,6 +1641,13 @@ impl Car {
                 let local = posed.wheel * rest.wheel.inverse();
                 for &part in &visual.parts {
                     out[part] = chassis * local * self.rest[part];
+                }
+                // The spinner insert: the parts draw's second matrix, the axle turned by the spinner's angle.
+                if let Some(sp) = self.spinners.get(i) {
+                    let spun = posed.axle * sp.local(input.left) * rest.wheel.inverse();
+                    for &part in &visual.spinners {
+                        out[part] = chassis * spun * self.rest[part];
+                    }
                 }
                 // The caliper rides the axle bone (no spin); drawn only when `show_brakes` (FUN_00304278's flag).
                 let fixed = crate::wheel_pose::brake(&input, &params) * Mat4::from_translation(-visual.centre);

@@ -897,6 +897,9 @@ pub struct CarLights {
     pub fade_b: f32,
     pub fade_rev: f32,
     pub fade_hi: f32,
+    /// The entries whose tag bone the car update poses (`bind_bones`): (group, index, bone). The draw reads the pose's
+    /// world matrices (car +0xD0 → +8), so a light on a pop-up headlight rises with it.
+    pub posed: Vec<(u8, usize, u16)>,
 }
 
 /// The customisation kits the tag patterns use: car +0x1184 / +0x118C / +0x119C / +0x12BC, copied by FUN_002C6678 from
@@ -911,6 +914,59 @@ pub struct Kits {
 }
 
 impl CarLights {
+    fn group(&mut self, g: u8) -> Option<&mut Vec<[f32; 12]>> {
+        Some(match g {
+            0 => &mut self.head,
+            1 => &mut self.hibeam,
+            2 => &mut self.fog,
+            3 => &mut self.tail,
+            4 => &mut self.brake,
+            5 => &mut self.third,
+            6 => &mut self.reverse,
+            7 => &mut self.side,
+            8 => &mut self.hibeam_l,
+            9 => &mut self.hibeam_r,
+            _ => return None,
+        })
+    }
+
+    /// Binds every entry to its tag's bone (`Scene::exhaust_bones`) when a moving bone (`moving(bone)`, an ancestor
+    /// posed by the car update) carries it; the entries are matched back to their tags by their rest frames.
+    pub fn bind_bones(&mut self, tags: &[(String, [f32; 12])], bones: &std::collections::HashMap<String, usize>, moving: impl Fn(usize) -> bool) {
+        self.posed.clear();
+        let bone_of = |m: &[f32; 12]| tags.iter().filter(|(_, t)| t == m).find_map(|(n, _)| bones.get(n).copied().filter(|&b| moving(b)));
+        for g in 0..10u8 {
+            let frames = self.group(g).cloned().unwrap_or_default();
+            for (k, m) in frames.iter().enumerate() {
+                if let Some(b) = bone_of(m) {
+                    self.posed.push((g, k, b as u16));
+                }
+            }
+        }
+        let colored: Vec<(u8, usize, u16)> = [(10u8, &self.cop), (11, &self.lflash), (12, &self.rflash)]
+            .iter()
+            .flat_map(|(g, list)| list.iter().enumerate().filter_map(move |(k, (m, _))| bone_of(m).map(|b| (*g, k, b as u16))).collect::<Vec<_>>())
+            .collect();
+        self.posed.extend(colored);
+    }
+
+    /// The bound entries' frames from the posed bones (car space).
+    pub fn pose(&mut self, worlds: &[glam::Mat4]) {
+        for (g, k, b) in self.posed.clone() {
+            let Some(w) = worlds.get(b as usize) else { continue };
+            let m = [w.x_axis.x, w.x_axis.y, w.x_axis.z, w.y_axis.x, w.y_axis.y, w.y_axis.z, w.z_axis.x, w.z_axis.y, w.z_axis.z, w.w_axis.x, w.w_axis.y, w.w_axis.z];
+            let slot = match g {
+                10 => self.cop.get_mut(k).map(|e| &mut e.0),
+                11 => self.lflash.get_mut(k).map(|e| &mut e.0),
+                12 => self.rflash.get_mut(k).map(|e| &mut e.0),
+                _ => self.group(g).and_then(|v| v.get_mut(k)),
+            };
+            if let Some(e) = slot {
+                *e = m;
+            }
+        }
+    }
+
     /// FUN_0030EF58: each pattern tried for indices 0..n in order, a found tag appended to its group.
     pub fn new(tags: &[(String, [f32; 12])], k: Kits) -> CarLights {
         let find = |n: String| tags.iter().find(|(t, _)| *t == n).map(|(_, m)| *m);

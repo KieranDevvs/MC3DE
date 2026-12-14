@@ -299,6 +299,12 @@ public static class GltfExporter
                 if (node["extras"]?["mc3"] is not JsonObject pvsMc3) node["extras"] = new JsonObject { ["mc3"] = pvsMc3 = new JsonObject() };
                 pvsMc3["pvs"] = new JsonArray(pvs.Kind, pvs.Index);
             }
+            if (part.Bone is int bone)
+            {
+                // Cars: the skeleton bone the part is drawn with (R-19; `extras.mc3.skeleton`).
+                if (node["extras"]?["mc3"] is not JsonObject boneMc3) node["extras"] = new JsonObject { ["mc3"] = boneMc3 = new JsonObject() };
+                boneMc3["bone"] = bone;
+            }
             if (!t.IsIdentity)
                 node["matrix"] = new JsonArray(t.M11, t.M12, t.M13, t.M14, t.M21, t.M22, t.M23, t.M24,
                                                t.M31, t.M32, t.M33, t.M34, t.M41, t.M42, t.M43, t.M44);
@@ -343,6 +349,16 @@ public static class GltfExporter
             // The wheels kinds 18..21 gate (left front / rear, right front / rear bone positions; null when missing).
             if (model.CameraVolumes is { Count: > 0 } && model.VolumeWheels is { } vw)
                 mc3["volumeWheels"] = new JsonArray(vw.Select(w => w is { } p ? (JsonNode)new JsonArray(p.X, p.Y, p.Z) : null).ToArray());
+            // The skeleton: [parent, rows x, y, z, position] per bone (R-19); the bone writers' tables; each outlet's bone.
+            if (model.Skeleton is { Count: > 0 } sk)
+                mc3["skeleton"] = new JsonArray(sk.Select(b => (JsonNode)new JsonArray(Rows(b.Local).Prepend(b.Parent).ToArray())).ToArray());
+            if (model.BoneRig is { } rig) mc3["boneRig"] = BoneRig(rig);
+            if (model.ExhaustBones is { Count: > 0 } eb)
+            {
+                var o = new JsonObject();
+                foreach (var (name, bone) in eb.OrderBy(e => e.Key, StringComparer.Ordinal)) o[name] = bone;
+                mc3["exhaustBones"] = o;
+            }
             ((JsonObject)root["extras"]!)["mc3"] = mc3;
         }
         if (model.CityBounds is { } b)
@@ -350,6 +366,27 @@ public static class GltfExporter
         if (images.Count > 0) { root["images"] = images; root["textures"] = textures; }
         WriteGlb(path, Encoding.UTF8.GetBytes(root.ToJsonString()), bin);
     }
+
+    private static JsonNode[] Rows(Matrix4x4 m) =>
+        new[] { m.M11, m.M12, m.M13, m.M21, m.M22, m.M23, m.M31, m.M32, m.M33, m.M41, m.M42, m.M43 }.Select(v => (JsonNode)v).ToArray();
+
+    private static JsonArray Floats(IEnumerable<float> v) => new(v.Select(f => (JsonNode)f).ToArray());
+    private static JsonArray Ints(IEnumerable<int> v) => new(v.Select(f => (JsonNode)f).ToArray());
+
+    /// <summary>`extras.mc3.boneRig` (CarDefinition.ReadBoneRig; car-definition.md "Other bone writers").</summary>
+    private static JsonObject BoneRig(CarBoneRig rig) => new()
+    {
+        ["tips"] = new JsonArray(rig.Tips.Select(t => (JsonNode)new JsonArray(t.Bumper, t.Outlet, t.Bone, Floats(t.Position), Floats(t.Lo), Floats(t.Hi))).ToArray()),
+        ["blowers"] = Ints(rig.Blowers),
+        ["valves"] = Ints(rig.Valves),
+        ["valveRest"] = new JsonArray(rig.ValveRest.Select(m => (JsonNode)Floats(m)).ToArray()),
+        ["trunk"] = rig.Trunk,
+        ["popups"] = Ints(rig.Popups),
+        ["popupAngle"] = rig.PopupAngle,
+        ["aero"] = new JsonArray(rig.Aero.Select(a => (JsonNode)new JsonArray(a.Index, a.Bone, Floats(a.Turn), Floats(a.Position), Floats(a.Matrix))).ToArray()),
+        ["sideExhausts"] = Ints(rig.SideExhausts),
+        ["halfRaise"] = rig.HalfRaise,
+    };
 
     private static Vector3 SafeNormal(Vector3 n) => float.IsFinite(n.X) && n.LengthSquared() > 1e-8f ? Vector3.Normalize(n) : Vector3.UnitY;
 

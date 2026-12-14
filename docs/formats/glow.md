@@ -495,7 +495,9 @@ car +0xD0 → +8, 0x30 bytes per bone; the bones are the car's `glow_*` bone tag
 | +0x1D0 / +0x1D4 | (0.8, 0.8, 0.2) | fadeA / 2 | 0.25, 2.5 |
 
 Groups are drawn only above 0.01. The groups are filled at setup by FUN_0030EF58 from the car's bone tags
-(FUN_00302418 looks a name up; patterns at 0x64BCE6..):
+(FUN_00302418 looks a name up; patterns at 0x64BCE6..). Since the draw reads the posed worlds, a light whose bone
+hangs from a moving bone (the pop-up headlights' `glow_headlight*` / `glow_hibeam*`) follows it (car-definition.md
+"Other bone writers"; `CarLights::pose`):
 
 | Group | Tags | Drawn by FUN_00310BE8 |
 |---|---|---|

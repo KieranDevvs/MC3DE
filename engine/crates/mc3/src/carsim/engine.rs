@@ -146,9 +146,11 @@ impl Engine {
         self.omega_engage = self.tune.engage_rpm * RPM_TO_RAD;
     }
 
-    /// End of FUN_00262AF0: power, then the boost countdown.
-    pub fn finish(&mut self, dt: f32) {
+    /// End of FUN_00262AF0: power, the vibration angle, then the boost countdown. Returns the vibration drive f =
+    /// AngInertia · T / T_opt (0 when T_opt ≤ 0), which the reaction torque also scales by.
+    pub fn finish(&mut self, dt: f32) -> f32 {
         self.power = self.torque * self.omega * 0.001_340_482_6;
+        let f = self.vibrate(dt, &mut crate::engine_sound::Lcg::default());
         if 0.0 < self.boost_timer {
             self.boost_timer -= dt;
             if self.boost_timer <= 0.0 {
@@ -156,11 +158,32 @@ impl Engine {
                 self.boost_blocked = false;
             }
         }
+        f
+    }
+
+    /// The vibration angle +0x28 (0x262EA0..0x262FE4; the car update's blower kit FUN_002FA328 and exhaust tips
+    /// FUN_002FC628 read it): f = AngInertia · T / T_opt when T_opt > 0, else 0; the angle moves towards 0.05 · f by
+    /// 0.5 · dt (stopping there), and while running adds a draw r of the shared seed DAT_006D5550 as
+    /// r · 2⁻¹⁵ · 0.034906585 − 0.0174533 (±1°). Returns f.
+    pub fn vibrate(&mut self, dt: f32, rand: &mut crate::engine_sound::Lcg) -> f32 {
+        let f = if 0.0 < self.torque_opt { self.tune.ang_inertia * (self.torque / self.torque_opt) } else { 0.0 };
+        let target = f * 0.05;
+        let a = self.vibration;
+        if a < target {
+            self.vibration = (a + dt * 0.5).min(target);
+        } else if target < a {
+            self.vibration = (a - dt * 0.5).max(target);
+        }
+        if self.running {
+            self.vibration += rand.next() as f32 * 3.0517578e-05 * 0.034_906_585 + -0.017_453_3;
+        }
+        f
     }
 
     /// FUN_00262AF0, the engine's per-frame update, with the transmission and the driven axle.
-    /// Not ported: the vibration angle (visual only). Returns the body roll acceleration for FUN_0057B080
-    /// (0x26302C: −AngInertia in neutral or with the trans +0x20 flag set, when ω > 1.25·ωidle; otherwise 0).
+    /// Returns the body roll acceleration for FUN_0057B080 (0x26302C: −AngInertia · f, f the vibration drive of
+    /// [`Engine::finish`] (the delay slot 0x263040 multiplies it in), in neutral or with the trans +0x20 flag set,
+    /// when ω > 1.25·ωidle; otherwise 0).
     pub fn step(&mut self, trans: &mut Transmission, axle: &mut Axle, dt: f32) -> f32 {
         // Shift handling.
         let request = trans.shift_request;
@@ -231,9 +254,9 @@ impl Engine {
                 self.omega_engage = (self.omega_engage - rate).max(0.0);
             }
         }
-        self.finish(dt);
+        let f = self.finish(dt);
         if (trans.gear == 1 || trans.block_up_flag()) && self.omega_idle * 1.25 < self.omega {
-            -self.tune.ang_inertia
+            -self.tune.ang_inertia * f
         } else {
             0.0
         }
@@ -261,6 +284,29 @@ pub(crate) mod tests {
             boost_duration: 1.3,
             boost_hp: 170.0,
         }
+    }
+
+    #[test]
+    fn vibration_follows_0x262ea0() {
+        let mut e = Engine::new(tune_350z());
+        e.torque = e.torque_opt * 0.5;
+        // Stopped engine: no jitter; the angle steps 0.5 · dt towards 0.05 · AngInertia · T / T_opt = 0.02.
+        e.running = false;
+        let mut r = crate::engine_sound::Lcg::new(1);
+        let f = e.vibrate(1.0 / 60.0, &mut r);
+        assert!((f - 0.4).abs() < 1e-6);
+        assert!((e.vibration - 0.5 / 60.0).abs() < 1e-7);
+        e.vibrate(1.0, &mut r);
+        assert!((e.vibration - 0.02).abs() < 1e-7, "clamped at the target");
+        // Running: plus r · 2⁻¹⁵ · 0.034906585 − 0.0174533 from the LCG (seed 1 → 0x0029E2C0 → r = 0x29).
+        e.running = true;
+        let mut r = crate::engine_sound::Lcg::new(1);
+        e.vibrate(1.0, &mut r);
+        let jitter = 0x29 as f32 * 3.0517578e-05 * 0.034_906_585 - 0.017_453_3;
+        assert!((e.vibration - (0.02 + jitter)).abs() < 1e-7);
+        // No T_opt: no drive.
+        e.torque_opt = 0.0;
+        assert_eq!(e.vibrate(0.0, &mut crate::engine_sound::Lcg::new(1)), 0.0);
     }
 
     #[test]

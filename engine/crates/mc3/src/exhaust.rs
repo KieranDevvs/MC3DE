@@ -22,6 +22,8 @@ use mc3_render::DynTri;
 pub struct Outlet {
     pub rows: [Vec3; 3],
     pub position: Vec3,
+    /// The outlet's skeleton bone (`Scene::exhaust_bones`), whose posed world the effect reads (car_bones.rs).
+    pub bone: Option<u16>,
 }
 
 /// The damaged-engine smoke (FUN_002EFD98, per-car effect +0x20 = the library's `engineSmoke` instance): puffs at
@@ -164,13 +166,14 @@ impl ExhaustFx {
     /// (+0x2E94 + 8·bumper; no fallback); with it, side list `ExhaustSide` (+0x2970 + 16·side, count +0x1710[side]),
     /// exported as `side<s>_exhaust<k>`. Without the rule (older exports) the first case applies with the bumper pair
     /// first.
-    pub fn outlets_for(tags: &[(String, [f32; 12])], rule: Option<&[i32]>, rear_bumper: i32, use_side: bool, side: i32) -> Vec<Outlet> {
+    pub fn outlets_for(tags: &[(String, [f32; 12])], bones: &std::collections::HashMap<String, usize>, rule: Option<&[i32]>, rear_bumper: i32, use_side: bool, side: i32) -> Vec<Outlet> {
         let pick = |prefix: String, n: usize| -> Vec<Outlet> {
             (0..n)
                 .filter_map(|k| tags.iter().find(|(name, _)| *name == format!("{prefix}{k}")))
-                .map(|(_, m)| Outlet {
+                .map(|(name, m)| Outlet {
                     rows: [Vec3::new(m[0], m[1], m[2]), Vec3::new(m[3], m[4], m[5]), Vec3::new(m[6], m[7], m[8])],
                     position: Vec3::new(m[9], m[10], m[11]),
+                    bone: bones.get(name).map(|&b| b as u16),
                 })
                 .collect()
         };
@@ -186,6 +189,17 @@ impl ExhaustFx {
         } else {
             let s = side.clamp(0, 15) as usize;
             pick(format!("side{s}_exhaust"), counts[s].clamp(0, 4) as usize)
+        }
+    }
+
+    /// The outlets' frames from the car's posed bones (car space; the pose's world matrices, which the effect reads
+    /// before the car update rebuilds them: the previous frame's).
+    pub fn pose_outlets(&mut self, worlds: &[Mat4]) {
+        for o in &mut self.outlets {
+            if let Some(w) = o.bone.and_then(|b| worlds.get(b as usize)) {
+                o.rows = [w.x_axis.truncate(), w.y_axis.truncate(), w.z_axis.truncate()];
+                o.position = w.w_axis.truncate();
+            }
         }
     }
 
@@ -345,7 +359,7 @@ mod tests {
     fn exhaust_emitters_follow_the_traced_rules() {
         let (Some(s), Some(f), Some(n), Some(p)) = (ptx("exhaustsmoke.ptx"), ptx("exhaustbackfire.ptx"), ptx("exhaustnitro.ptx"), ptx("exhaustnitropuff.ptx")) else { return };
         let tags = vec![("b0_exhaust0".to_string(), [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, -0.4, 0.26, 2.1]), ("b0_exhaust1".to_string(), [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.4, 0.26, 2.1])];
-        let outlets = ExhaustFx::outlets_for(&tags, None, 0, false, 0);
+        let outlets = ExhaustFx::outlets_for(&tags, &Default::default(), None, 0, false, 0);
         assert_eq!(outlets.len(), 2);
         // FUN_002ED808 with tables: variants → the bumper pair, no carexhaust fallback; side exhaust on → side list.
         let side = ("side1_exhaust0".to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -0.9, 0.3, 0.0]);
@@ -353,13 +367,13 @@ mod tests {
         all.push(side);
         all.push(("carexhaust0".to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.3, 2.0]));
         let mut rule = vec![0i32; 18];
-        assert_eq!(ExhaustFx::outlets_for(&all, Some(&rule), 0, false, 0).len(), 1, "no variants, no side list 0: carexhaust");
+        assert_eq!(ExhaustFx::outlets_for(&all, &Default::default(), Some(&rule), 0, false, 0).len(), 1, "no variants, no side list 0: carexhaust");
         rule[0] = 3;
-        assert_eq!(ExhaustFx::outlets_for(&all, Some(&rule), 0, false, 0).len(), 2);
-        assert_eq!(ExhaustFx::outlets_for(&all, Some(&rule), 5, false, 0).len(), 0, "missing pair: no fallback");
+        assert_eq!(ExhaustFx::outlets_for(&all, &Default::default(), Some(&rule), 0, false, 0).len(), 2);
+        assert_eq!(ExhaustFx::outlets_for(&all, &Default::default(), Some(&rule), 5, false, 0).len(), 0, "missing pair: no fallback");
         rule[1] = 2;
         rule[3] = 1;
-        let o = ExhaustFx::outlets_for(&all, Some(&rule), 0, true, 1);
+        let o = ExhaustFx::outlets_for(&all, &Default::default(), Some(&rule), 0, true, 1);
         assert_eq!(o.len(), 1);
         assert!((o[0].position.x + 0.9).abs() < 1e-6);
         let mut fx = ExhaustFx::new(outlets, s, f, n, p);

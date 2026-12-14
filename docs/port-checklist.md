@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 317 / 387 items checked (82%)**
+**Progress: 318 / 387 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1001,6 +1001,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The tyre's and rim's rest scale is the export's (`CarConfig` widths and diameters, or `rescale_wheels`); the
         engine divides the posed bone by a rest bone with the carcfg's (2 · width, diameter, diameter), so the two
         must agree for the camber turn to land on the scaled rows as the game's does.
+      - The spinner inserts (`rim.ppf#N@spinner`) are placed and mirrored like the rim and moved by the axle × the
+        spinner turn ÷ the rim's rest; the export takes the rim model's level 0 only (as for the rim). The +0x16B kick
+        (FUN_002C6678 setting the rims on a car with a render object) is not raised: the engine has no rim change on a
+        built car, and whether the race setup's apply runs after the render object exists is not traced.
+      - The other bone writers (car-definition.md "Other bone writers", `mc3::car_bones`) pose in car space once per
+        frame after the exhaust effect, from the sim's throttle / brake / speed and the engine's vibration of that
+        frame; the trunk spring samples the body's velocity (Rapier's `velocity_at_point`) at the previous frame's
+        trunk world position, both in the current physics pose. The exhaust outlets and the car lights read the posed
+        worlds (the lights matched back to their tags by rest frame).
+      - The garage's aero flag (DAT_006179B0 +0x7C0, toggled every 5 s by FUN_003375C0) and the garage menus' lights
+        flag writes (render +0x1C0, 0x3321BC / 0x338498) are not wired: the engine always takes the race values
+        (speed above 90 mph; lights on) (C-05).
+      - FUN_002F94C8's recapture of the trunk and hood locals (render +0x250 / +0x220) on a part change (car +0x1814)
+        is not ported; the engine keeps the rest locals, which is what the constructor's capture holds.
 - [ ] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the
       R* logo's scatter and the contact sparks are ported as particles.md "Car exhaust effect" / "Sparks" / "Contact
       sparks" trace them, with these interims:
@@ -3658,8 +3672,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       but the SndFx 2 / 3 surfaces while the rain object DAT_00623088 exists, i.e. in the `rainy` weather) and the
       spray FUN_002EEED0; the mist for every racer, the rest for the local players (+0x95), the statics
       DAT_006162CC / DAT_006162D0 shared. Checked in Tokyo on its `water` surface (y −4.1). Interims GU-132.
-- [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
-      (audit 2026-12-14. Done elsewhere: the pedestrians' skinning and animation are F-21 / X-11 / AI-05 (`mc3::peds`,
+- [x] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
+      (closed 2026-12-14. Done elsewhere: the pedestrians' skinning and animation are F-21 / X-11 / AI-05 (`mc3::peds`,
       the skinned draw FUN_00460350, interims GU-118); the cutscene actors are F-51 (`CutsceneActor`: a `cast.ian`
       actor is a ped instance posed by FUN_00458C88); the riders' models, clips and posing are F-19 (`RiderModel`,
       `PackClip.Pose`) and drawing them needs a running bike, V-09. The car skeleton is F-15 (bones, rest pose, mesh →
@@ -3670,11 +3684,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       wheel frame it reads: FUN_00268D60's steering pivot +0x108 (FUN_00267B90; also now the probe origin and force
       point), FUN_00269E48's camber +0x164 and its visual offsets (−0.1·clamp(d_lat), travel − squash)
       (`Wheel::frame`, vehicle-physics.md steps 8 / 9); the suspension arms have no writer (they keep the rest pose).
-      Interims GU-133. Left: the spinner inserts (FUN_002F8580's tail on render +0x134, the rim's second matrix in
-      FUN_00304278, the axle copy turned by FUN_0023F1A0; FUN_002F78A0); the other bone writers of the car update FUN_002FC880: the exhaust
-      tips FUN_002FC288 / FUN_002FC628, the engine kit parts FUN_002FA328, the trunk spring FUN_002FA600, the pop-up
-      headlights FUN_002FBA60, the moving aero parts FUN_002FBBB0; the bike bones M+0x2DA0 / +0x2DA4 / +0x2DAC
-      (FUN_002FC880, FUN_002FD818) wait for V-09)
+      Interims GU-133. Ported 2026-12-14 (second sitting): the spinner inserts (FUN_002F8580's tail on render +0x134;
+      the rim's second matrix in FUN_00304278, the axle turned by FUN_0023F1A0, π about y first on the right; the
+      lodgroup draw FUN_002A7EF8 picks a sub-mesh's matrix by its header byte +6, so the export writes the rim's
+      matrix-1 sub-meshes as `rim.ppf#N@spinner`, eight rims) and the other bone writers of the car update
+      FUN_002FC880 (car-definition.md "Other bone writers", `mc3::car_bones`): the exhaust tips FUN_002FC288 /
+      FUN_002FC628, the blower kit FUN_002FA328, the trunk spring FUN_002FA600, the pop-up headlights FUN_002FBA60,
+      the moving aero parts FUN_002FBBB0, the pose rebuild (FUN_0058E8E8 / FUN_0058EA28), with the engine's vibration
+      angle (0x262EA0..; its reaction torque now −AngInertia · f, the delay-slot multiply) they read; the export
+      writes the skeleton, the tables and each part's bone, places the package's `.mesh.pck` parts on their bone's
+      rest (the hoods were at the origin) and the car lights and exhaust outlets follow the posed bones. Left for
+      V-09: FUN_002F78A0 (M+0xC2 is −1 on every car, set only on the bikes and choppers) and the bike bones M+0x2DA0
+      / +0x2DA4 / +0x2DAC (FUN_002FC880, FUN_002FD818))
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")
 - [x] R-21 Rear-view mirror render, split-screen viewports (2 players) (closed 2026-12-07: the mirror is GU-62 /

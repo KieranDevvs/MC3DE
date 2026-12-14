@@ -11,6 +11,30 @@ namespace MC3DE.Formats.Models;
 /// `glow_…`) use index = bone + 1.</summary>
 public sealed record CarBone(string Name, int Parent, System.Numerics.Vector3 Offset, System.Numerics.Vector3 Rotation, System.Numerics.Vector3 ModelPosition);
 
+/// <summary>
+/// The vehicle model object's tables the car update FUN_002FC880 poses bones from (car-definition.md "Other bone
+/// writers", R-19). Bone indices are skeleton indices, −1 none; matrices are 12 floats (rows 0..2, then the position).
+/// </summary>
+/// <param name="Tips">FUN_002FC288: per rear-bumper index n and outlet k (+0x2E94 + 8n + 4k) the bone, its rest
+/// position (+0xE8 + 0x18n + 0xCk) and the two corners of its bone data (+0x40 → +0x18 / +0x24; zeros without data,
+/// the static 0x708258 / 0x708268).</param>
+/// <param name="Blowers">FUN_002FA328: the kit roots +0x2CDC[24].</param>
+/// <param name="Valves">The kit valves +0x2D3C[24], with their matrices +0x31C0[24].</param>
+/// <param name="Trunk">FUN_002FA600: +0x2D9C.</param>
+/// <param name="Popups">FUN_002FBA60: +0x2DD4[4], raised to the angle +0x3640.</param>
+/// <param name="Aero">FUN_002FBBB0: +0x2DC0[5], each with its turn +0x36A0 (x, y, z angles), raised position +0x36DC and
+/// rest matrix +0x3720.</param>
+/// <param name="SideExhausts">FUN_002FC628's side-exhaust bones +0x2F54[24].</param>
+public sealed record CarBoneRig(
+    IReadOnlyList<(int Bumper, int Outlet, int Bone, float[] Position, float[] Lo, float[] Hi)> Tips,
+    int[] Blowers, int[] Valves, float[][] ValveRest, int Trunk, int[] Popups, float PopupAngle,
+    IReadOnlyList<(int Index, int Bone, float[] Turn, float[] Position, float[] Matrix)> Aero, int[] SideExhausts)
+{
+    /// <summary>Render object +0x131: the car setup FUN_002F6BF8 sets it only when the car's name stricmp-equals
+    /// `vp_slr_mclaren_04` (FUN_00432850); FUN_002FBBB0 then raises the aero part halfway unless braking.</summary>
+    public bool HalfRaise { get; init; }
+}
+
 public static class CarDefinition
 {
     /// <summary>Vtable of the compiled mesh class (embedded mesh headers).</summary>
@@ -580,6 +604,52 @@ public static class CarDefinition
             if (idx > 0 && idx < 4096) tags.TryAdd(name, idx - 1);
         }
         return tags;
+    }
+
+    /// <summary>
+    /// The bone tables of the vehicle model object (pack root +0x08) that FUN_002FC880's bone writers read (see
+    /// <see cref="CarBoneRig"/>). Null when the object or the skeleton is missing.
+    /// </summary>
+    public static CarBoneRig? ReadBoneRig(byte[] data)
+    {
+        if (data.Length < 0x90) return null;
+        uint baseAddr = U32(data, 0);
+        int Ptr(long at)
+        {
+            if (at < 0 || at + 4 > data.Length) return -1;
+            uint p = U32(data, (int)at);
+            long o = (long)p - baseAddr + 0x80;
+            return p == 0 || o < 0x80 || o >= data.Length ? -1 : (int)o;
+        }
+        int m = Ptr(0x88);
+        if (m < 0 || m + 0x3888 > data.Length) return null;
+        int dc = Ptr(m + 0xDC), arr = dc < 0 ? -1 : Ptr(dc + 8);
+        if (arr < 0) return null;
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(dc));
+        int I(int at) => BitConverter.ToInt32(data, m + at);
+        float[] F(int at, int n) => Enumerable.Range(0, n).Select(k => BitConverter.ToSingle(data, at + 4 * k)).ToArray();
+        int Bone(int at) { int b = I(at); return b >= 0 && b < count ? b : -1; }
+        int[] Table(int at, int n) => Enumerable.Range(0, n).Select(k => Bone(at + 4 * k)).ToArray();
+        var tips = new List<(int, int, int, float[], float[], float[])>();
+        for (int n = 0; n < 24; n++)
+            for (int k = 0; k < 2; k++)
+            {
+                int bone = Bone(0x2E94 + 8 * n + 4 * k);
+                if (bone < 0) continue;
+                int obj = Ptr(arr + bone * 0x44 + 0x40);
+                var lo = obj >= 0 && obj + 0x30 <= data.Length ? F(obj + 0x18, 3) : new float[3];
+                var hi = obj >= 0 && obj + 0x30 <= data.Length ? F(obj + 0x24, 3) : new float[3];
+                tips.Add((n, k, bone, F(m + 0xE8 + 0x18 * n + 0xC * k, 3), lo, hi));
+            }
+        // Entries without a bone keep the build tool's 0xCD filler; only the bound ones go out.
+        var aero = new List<(int, int, float[], float[], float[])>();
+        for (int i = 0; i < 5; i++)
+            if (Bone(0x2DC0 + 4 * i) is var b and >= 0)
+                aero.Add((i, b, F(m + 0x36A0 + 0xC * i, 3), F(m + 0x36DC + 0xC * i, 3), F(m + 0x3720 + 0x30 * i, 12)));
+        var popups = Table(0x2DD4, 4);
+        var valves = Table(0x2D3C, 24);
+        return new CarBoneRig(tips, Table(0x2CDC, 24), valves, Enumerable.Range(0, 24).Select(k => valves[k] >= 0 ? F(m + 0x31C0 + 0x30 * k, 12) : new float[12]).ToArray(),
+            Bone(0x2D9C), popups, popups.Any(b => b >= 0) ? BitConverter.ToSingle(data, m + 0x3640) : 0, aero, Table(0x2F54, 24));
     }
 
     public static System.Numerics.Matrix4x4[] RestPose(IReadOnlyList<CarBone> skeleton)

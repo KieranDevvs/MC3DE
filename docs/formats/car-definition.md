@@ -212,12 +212,23 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   - **Wheel bone** = the identity turned about x by the spin angle +0x13C (FUN_0023F0C0), and on the right then
     about y by π (FUN_0023F2D0); its world is the axle's × it.
   - (Bikes, model +0xE4 set: the scale goes on the wheel bone instead and the arch push is two-sided; V-09.)
-  - **Spinners**: the record's spin entry (render object +0x134 + 0x10 · index: +0x00 rate, +0x04 angle, +0x0C
-    target) gets target = ±wheel spin +0x188 · dt · 0.9 (− on the right); then for every wheel the rate approaches a
-    target above 0.001 in magnitude by dt · 0.05, decays by rate · 0.1 · dt, is clamped to ±3π · dt, and the angle
-    adds it (mod 2π); flag +0x16B resets the rates to ∓1.5π · dt. FUN_002F78A0 gets |rate| of the first right-hand
-    record (a shader value). The parts draw gives the rim model a second matrix, the axle bone turned about x by the
-    spinner angle (FUN_0023F1A0), the spinner insert. Not ported yet.
+  - **Spinners** (ported 2026-12-14, `mc3::car_bones::Spinner`): the record's spin entry (render object +0x134 +
+    0x10 · index: +0x00 rate, +0x04 angle, +0x0C target) gets target = wheel spin +0x188 · dt · 0.9, negated on the
+    right; then for every record of M+0x3810 the rate moves towards a target above 0.001 in magnitude by dt · 0.05
+    (only while short of it), decays by rate · 0.1 · dt, is clamped to ±3π · dt, and the angle adds it, less its
+    truncated turns (angle − (int)(angle / 2π) · 2π). Flag +0x16B (set by the configuration apply FUN_002C6678,
+    0x2C681C, when it sets the rims on a car with a render object; cleared by the constructor and FUN_002F94C8) sets
+    the rates to −1.5π · dt on the left and +1.5π · dt on the right once. The parts draw FUN_00304278 hands the rim's
+    lodgroup draw two consecutive matrices: the wheel bone's (rim-scaled) and the axle bone turned about x by the
+    spinner angle (FUN_0023F1A0; on the right after turning about y by π, FUN_0023F2D0), its rows 1 and 2 × the same
+    profile ratio. The lodgroup draw FUN_002A7EF8 loads each sub-mesh's matrix by its mesh header's byte +6 (× 0x30,
+    FUN_002ADAF8): rim sub-meshes with byte +6 = 1 are the spinner insert. In `rim.ppf` the lodgroup is the slot's tag
+    0x7AA728 object (+0x10.. the high / medium / low mesh lists { u16 0, u16 count, tag 0x7A2228, ptr headers }); eight
+    rims have a matrix-1 sub-mesh on every level (slots 25, 26, 27, 28, 30, 31, 33, 37). The export writes a rim's
+    level-0 matrix-0 sub-meshes as the rim and its matrix-1 ones as `rim.ppf#N@spinner` (placed like the rim); the
+    engine draws the latter with the axle × the spinner turn. FUN_002F78A0 takes |target| of the left rear record
+    (M+0x3828) and writes it at the short index M+0xC2 of the model's +0x2C array; M+0xC2 is −1 on every car and set
+    only on the bikes and choppers (V-09).
 
   The parts draw FUN_00304278 reads the posed world matrices (render object +0xD0 → +8, 0x30 each): the tyre and
   the rim on the wheel bone (the rim's two radial rows × the profile ratio), the brake caliper on a copy of the axle
@@ -225,14 +236,56 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   export places the wheel parts at the rest pose (mount, unturned) and mirrors the right side in x; the engine moves
   them by posed × rest⁻¹ (`Car::instance_transforms_with`); the differences are GU-133.
 
-  The other per-frame bone writers of FUN_002FC880 (not yet ported, R-19): the exhaust tips FUN_002FC288 /
-  FUN_002FC628 (bones M+0x2E94 + 8 · exhaust choice +0x118C, or M+0x2F54 for the side exhaust), the engine kit's
-  parts FUN_002FA328 (M+0x2CDC / M+0x2D3C by kit +0x1200), the trunk FUN_002FA600 (M+0x2D9C, a spring on the
-  vertical motion when carcfg +0x2709 is set; M+0x2C7C by +0x11F8), the pop-up headlights FUN_002FBA60 (M+0x2DD4,
-  four bones turned about x towards M+0x3640 while the lights are on), the moving aero parts FUN_002FBBB0
-  (M+0x2DC0, five bones blended to their raised pose above 90 mph), and for bikes M+0x2DA0 (FUN_002FC880),
-  M+0x2DA4 and the handlebars M+0x2DAC (the car draw FUN_002FD818) (V-09). The pose's world matrices are rebuilt by
-  its vt+0x10 / vt+0x14 at the end of FUN_002FC880.
+- **Other bone writers** (traced and ported 2026-12-14, R-19; `mc3::car_bones`). The pose object (FUN_0058E470,
+  vtable 0x635938: +4 locals 0x40 each, +8 worlds 0x30 each, +0xC the root matrix, +0x10 the parent table) is rebuilt
+  by vt+0x10 / vt+0x14 (FUN_0058E8E8 / FUN_0058EA28): world[0] = local[0] · root, world[i] = local[i] · world[parent],
+  with the root the car matrix render +0xA0 (FUN_002FC880 stores it at +0xC first), so the worlds are in world space.
+  The car update FUN_002FC880 writes, in order: the wheels (above); the exhaust tips FUN_002FC288; the pop-ups
+  FUN_002FBA60; the aero FUN_002FBBB0; the blower kit FUN_002FA328; the trunk FUN_002FA600; then the effect call
+  FUN_002F8280 → FUN_002ED6C8 (the exhaust outlets read the worlds, still the previous frame's); then the rebuild and
+  FUN_002FC628. M is the vehicle model object (pack root +0x08); the car object is render +0x304.
+  - **Exhaust tips** FUN_002FC288, only without the side exhaust (car +0x11EC `UseSideExhaust` 0): for k = 0, 1 the
+    bone M+0x2E94 + 8 · `RearBumperIdx` (+0x118C) + 4k; f = the mean of the zone dents FUN_002C7730(car, 6 / 7 / 8);
+    P = M+0xE8 + 0x18 · bumper + 0xC · k (the bone's rest offset); A / B = the bone data's +0x18 / +0x24 (M+0xDC →
+    +8, 0x44 per bone, +0x40 → object; without one the statics 0x708258 / 0x708268, which the static initialiser at 0x58DA38 zeroes); per
+    component the target is A when |P − B| < |P − A|, else B (the farther corner), and the local position = P +
+    (target − P) · f. So a dented rear pushes the tips to their bound's far side.
+  - **Pop-up headlights** FUN_002FBA60: target = M+0x3640 while the lights flag render +0x1C0 is set (the constructor
+    sets it; only the garage menus 0x3321BC / 0x338498 write it), else 0; with the angle +0x198 more than 0.03 from it
+    the rate +0x1A8 += (sign · 1.5 − rate) · 0.5, else += (0 − rate) · 0.5; angle += rate · dt; each of the four
+    bones M+0x2DD4 (−1 none) has its local turned about x by rate · dt (FUN_0023F1A0), so it sits at rest · Rx(angle).
+    M+0x3640: Charger 69, GTO 68, Lancer and Super Hemi π, Corvette 63 2.6885, Corvette 68 0.8378, Corvette Z06 and
+    Diablo 0.698, Esprit 0.653, F355 0.611; the Saleen's is 0.
+  - **Aero parts** FUN_002FBBB0: d = min((damage / MaxDamage − 0.5) / 0.3, 1) (−0.5 / 0.3 without a damage object);
+    raised = speed +0xB0 · 2.237 > 90 (mph), in the garage (DAT_00619B00 = 5) the garage's flag DAT_006179B0 +0x7C0
+    instead (FUN_003375C0 flips it every 5 s, timer +0x7C4; the menus set it); target = 1, or with render +0x131 0.5
+    unless the brake +0x74 is above 0.5; 0 when not raised. Each part i < 5 − (int)(max(d, 0) · 5) with a bone
+    M+0x2DC0[i]: the blend +0x1AC[i] += dt · (target − blend); local = the matrix M+0x3720 + 0x30i turned about its
+    own x, y, z (FUN_0023F1A0 / F2D0 / F3F0) by M+0x36A0 + 0xCi · blend, its position lerped to M+0x36DC + 0xCi by
+    the blend. A wrecked car's parts stop where they are. Render +0x131 is set by the car setup FUN_002F6BF8 only for
+    `vp_slr_mclaren_04` (stricmp FUN_00432850). Cars: Cien (`splr` and four flaps), Gallardo, Gemballa, ME 4-12,
+    Murciélago (`popup_spoilers0..4`), SLR (`spoiler`). The reset FUN_002F7530 zeroes the blends.
+  - **Blower kit** FUN_002FA328, kit = car +0x1200 (`BlowerIdx` − 1; −1 none): the root bone M+0x2CDC[kit] gets the
+    identity turned about z by the engine's vibration angle (+0x10 → +0x28) · 0.5 (FUN_0023F130), its position kept;
+    the valve +0x1D0 moves towards the throttle +0x70 when more than 0.01 away, by at most 10 · dt; the valve bone
+    M+0x2D3C[kit] gets the matrix M+0x31C0 + 0x30 · kit turned about its own row 0 by valve · π/2 (FUN_0023F088, an
+    axis-angle rotation FUN_0023F578 → FUN_0023F8B8 applied on the left).
+  - **Trunk** FUN_002FA600: the spring runs when zone 9 is drawn (car +0x2709) and damage > MaxDamage · 0.5: with p the
+    trunk bone's (M+0x2D9C) world position, vy the body's velocity at p (rigid body +0x1AC vt+0x40), k = min((vy −
+    +0x12C) · +0x120, 0.03), +0x12C = vy; rate +0x124 = clamp(rate + (max(k, 0) − angle) · +0x11C, ±+0x118); angle
+    +0x128 += rate, and below 0 it is 0 with rate = −rate · 0.25 (the constructor FUN_002F63C0: +0x118 = 0.2, +0x11C =
+    0.08, +0x120 = −0.5; the reset FUN_002F7530 zeroes the angle and rate). The local is always render +0x250 ·
+    Rx(−angle), +0x250 the trunk's local FUN_002F94C8 captured (at construction the rest); the hood bone
+    M+0x2C7C[car +0x11F8] gets its captured +0x220 · Rx(0), i.e. stays.
+  - **Tip shake** FUN_002FC628, after the rebuild: each tip bone's world (or with the side exhaust the bone
+    M+0x2F54[`ExhaustSide`]) moves along its own row 0 by the vibration angle · 0.25; its children keep theirs.
+  - (Bikes: M+0x2DA0 (FUN_002FC880), M+0x2DA4 and the handlebars M+0x2DAC (the car draw FUN_002FD818); V-09.)
+
+  The export writes the skeleton (`extras.mc3.skeleton`: [parent, rows x, y, z, position] per bone), these tables
+  (`extras.mc3.boneRig`), each part's bone (`extras.mc3.bone`) and each outlet's (`extras.mc3.exhaustBones`); the
+  package's `.mesh.pck` files are modelled in their bone's space too and placed on its rest (the 350Z's hoods on
+  `hd_*` under `hood`). The engine moves a bone's parts by posed world × rest world⁻¹ and reads the outlets from the
+  posed worlds.
 - Rim batches use an `UNPACK S-32` header (`[scale, runtime address]`) instead of `V4-32`; otherwise the
   same compiled-mesh format.
 - Without a config, the rim slot whose texture names contain the car ID (e.g. `whld_rm_cobalt_05_M`) is used.

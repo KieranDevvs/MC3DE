@@ -170,10 +170,13 @@ MaxHP + BoostHP·(timer/BoostDuration).
 - **Free revving:** with the clutch disengaged, ω += T/AngInertia·dt, clamped to [0, ωmax]. Not running: ω = T = 0.
   While engaged, the drivetrain sets ω.
 - **Power:** +0x0C = T·ω/746.
-- **Vibration:** the angle approaches 0.05·AngInertia·T/T_opt at 0.5 rad/s, plus random jitter of ±1° (MSVC LCG).
-- **Reaction torque:** in neutral (gear 1) or with the trans flag set, when ω > 1.25·ωidle, FUN_0057B080(−AngInertia,
-  body) adds a roll acceleration −AngInertia·Iz about the body z axis (verified at 0x26302C: Ghidra shows an extra
-  factor that the disassembly does not have).
+- **Vibration** (0x262EA0..0x262FE4; `Engine::vibrate`): f = AngInertia·T/T_opt when T_opt (+0x14) > 0, else 0; the
+  angle +0x28 moves towards 0.05·f by 0.5·dt, stopping at it; while running (+0x2E) it adds r·2⁻¹⁵·0.034906585 −
+  0.0174533 (±1°), r = (seed >> 16) & 0x7FFF of the shared seed DAT_006D5550 (MSVC LCG). The car update's blower kit
+  and exhaust tips read it (car-definition.md "Other bone writers").
+- **Reaction torque:** in neutral (gear 1) or with the trans flag set, when ω > 1.25·ωidle, FUN_0057B080(−AngInertia·f,
+  body) adds a roll acceleration −AngInertia·f·Iz about the body z axis (0x26302C: the f multiply sits in the jal's
+  delay slot 0x263040, so it runs; corrected 2026-12-14, earlier read as −AngInertia alone).
 - **Boost:** the timer counts down and the boost ends at 0.
 
 ## Transmission

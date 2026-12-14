@@ -578,4 +578,71 @@ public class CarTests(ITestOutputHelper output)
         Assert.Equal(94, cars);
         Assert.Equal("30/50/100/110", Assert.Single(seen).Key);
     }
+
+    /// <summary>
+    /// The bone writers' tables (CarDefinition.ReadBoneRig, R-19): the 350Z's trunk and first exhaust pair with its
+    /// bone data corners, the Diablo's pop-up angle M+0x3640, the Cien's five aero parts and the SLR's half-raise flag.
+    /// </summary>
+    [GameFact]
+    public void Bone_rig_reads_the_model_tables()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var z = loader.LoadCar("vp_350z_04.dat");
+        var rig = Assert.IsType<CarBoneRig>(z.BoneRig);
+        Assert.Equal(16, rig.Trunk);
+        Assert.False(rig.HalfRaise);
+        Assert.All(rig.Popups, b => Assert.Equal(-1, b));
+        Assert.Empty(rig.Aero);
+        var tip = rig.Tips.Single(t => t.Bumper == 0 && t.Outlet == 0);
+        Assert.Equal(114, tip.Bone);
+        Assert.Equal(-0.400264f, tip.Position[0], 5);
+        Assert.Equal(2.071635f, tip.Lo[2], 5);
+        Assert.Equal(-0.380573f, tip.Hi[0], 5);
+        Assert.Equal(114, z.ExhaustBones!["b0_exhaust0"]);
+        // The skeleton's rest locals rebuild the exported part placement (hood bone 41 under `hood`).
+        var sk = z.Skeleton!;
+        System.Numerics.Matrix4x4 World(int b) => sk[b].Parent < 0 ? sk[b].Local : sk[b].Local * World(sk[b].Parent);
+        Assert.Equal(new System.Numerics.Vector3(0, 1.240f, 0.767f), World(16).Translation, new Vec3Near(1e-3f));
+        // The package's hoods are modelled in their bone's space and placed on its rest (the stock one on bone 41).
+        var hood = z.Parts.First(p => p.MeshPath.Contains("hd_stk_350z") && p.Bone is not null);
+        Assert.Equal(41, hood.Bone);
+        Assert.Equal(World(41).Translation, hood.Transform.Translation, new Vec3Near(1e-4f));
+        Assert.Equal(new System.Numerics.Vector3(0, 0.913f, -0.695f), hood.Transform.Translation, new Vec3Near(1e-3f));
+
+        var diablo = loader.LoadCar("vp_d_diablo_98.dat").BoneRig!;
+        Assert.Equal(0.698f, diablo.PopupAngle, 3);
+        Assert.Contains(diablo.Popups, b => b >= 0);
+        var cien = loader.LoadCar("vp_cien_02.dat").BoneRig!;
+        Assert.Equal(5, cien.Aero.Count);
+        Assert.Equal(-0.056549f, cien.Aero[0].Turn[0], 5);
+        Assert.Equal(0.876f, cien.Aero[0].Position[1], 3);
+        var slr = loader.LoadCar("vp_slr_mclaren_04.dat").BoneRig!;
+        Assert.True(slr.HalfRaise);
+        Assert.Single(slr.Aero);
+    }
+
+    /// <summary>
+    /// The rim models' level-0 sub-meshes and their matrix bytes (header +6, read by the lodgroup draw FUN_002A7EF8):
+    /// eight rims carry a spinner insert on matrix 1.
+    /// </summary>
+    [GameFact]
+    public void Rim_spinners_are_the_matrix_one_sub_meshes()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var pack = loader.Ppf("resources/vehicle/rim.ppf");
+        var spinners = Enumerable.Range(0, pack.Slots.Count).Where(s => ModelLoader.SlotLevel0(pack, s)?.Any(m => m.Matrix == 1) == true).ToList();
+        output.WriteLine("spinner rims: " + string.Join(", ", spinners));
+        Assert.Equal(new[] { 25, 26, 27, 28, 30, 31, 33, 37 }, spinners);
+        var level0 = ModelLoader.SlotLevel0(pack, 28)!;
+        Assert.Equal(2, level0.Count);
+        Assert.All(level0, m => Assert.Contains(pack.Meshes(28), x => x.Header == m.Header));
+    }
+
+    private sealed class Vec3Near(float eps) : IEqualityComparer<System.Numerics.Vector3>
+    {
+        public bool Equals(System.Numerics.Vector3 a, System.Numerics.Vector3 b) => System.Numerics.Vector3.Distance(a, b) <= eps;
+        public int GetHashCode(System.Numerics.Vector3 v) => 0;
+    }
 }
