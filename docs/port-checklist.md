@@ -3957,7 +3957,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       "Event slots"; open: those triggers and the remaining groups' sounds; from A-05: the global reverb, which the
       siren requests through FUN_00207FF0 (channel 4, kept unless below the stored +0x98 level) and the manager's
       update applies at 0x206EDC (flag 1: FUN_0044AF60(+0x8C depth), flag 2: FUN_003C8510(1, +0x90 type, 0, 0)),
-      audio.md "Siren")
+      audio.md "Siren") (2026-12-14: the Speech start runs with A-07's handlers; the volume options, their categories
+      and the stereo / surround / mono output modes were already ported (audio.md "Audio options", "SCREAM voice
+      volume and pan"); the global reverb is traced, audio.md "Global reverb": the player's surface SndFx picks a
+      preset (0x615718: room 0.86, studio A 0.32, studio C 0.59) each frame at level 2, the siren's request loses to
+      it, the depth goes to core 0's effect return (IOP 0x100E) and the type to core 1 (0x100F), and the smoothed
+      depth to the Player Car / Car Impacts / Impacts / Traffic groups' +0x18 (flag 4); open: the voices' effect
+      routing from that flag, AUDVAG's apply 0x7414 and libsd's presets, and a mixer reverb checked against PCSX2;
+      the Garage (C-01), race-editor Frontend (G-07) and Explosion (F-17) triggers)
 
 ## 7. Engine — input and controls (`I`)
 

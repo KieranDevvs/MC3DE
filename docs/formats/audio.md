@@ -647,6 +647,31 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   `Game::explosion_warp`'s state; the wipeout camera starts that warper, camera.md). Its
   groups are 0 and 9.
 
+### Global reverb (traced 2026-12-14; not ported, the mixer has no reverb)
+
+- Requests: FUN_00207FF0(level, manager, (depth, type)) keeps the request when `level` is not below this frame's
+  stored level +0x98 (the manager's update zeroes +0x98 each frame): a depth that differs from +0x84 goes to +0x8C
+  (flag 1), a type that differs from +0x88 to +0x90 (flag 2). FUN_00207FB0(level, manager, preset) takes (depth,
+  type) from the table at 0x615718: preset 0 (0, 0), 1 (0.86, 1), 2 (0.32, 2), 3 (0.59, 4).
+- Callers: the players' update FUN_0051A100 (0x51A444), each frame while the game is not paused and the player has a
+  car (FUN_0051A060), requests level 2.0 with the preset = the player's tyre object's SndFx (vehAudio → +0x5C
+  audWheel → +0x68, FUN_002D1C58: the largest SndFx byte of the contacted surfaces, city.md `SndFx:` +0x50,
+  "Tyre sounds"); the siren (FUN_00209C20) requests depth and level min(1, ReverbFurthest + (ReverbClosest −
+  ReverbFurthest) · voice +0x60) with type 4, so the player's request (level 2) wins whenever it is made; the set-up
+  FUN_002079F0 requests (0, 0) at level 100 and sends a depth of 0.01.
+- The manager's update FUN_00206DB8 (0x206EDC), with sound on (+4): flag 1 → +0x84 = depth and FUN_0044AF60(depth)
+  (once per change, DAT_00619330) → IOP command 0x100E (core 0, (depth − 1)·5000 for both sides; AUDVAG 0x170C
+  turns it back into depth · 0x7FFF and stores it in the core record 0x1FEA0 +0 / +4, then applies it, 0x7414);
+  flag 2 → +0x88 = type and FUN_003C8510(1, type, 0, 0) → command 0x100F (AUDVAG 0xC28: core 1's record +8 type,
+  +0xC delay, +0x10 feedback, applied later through the pending flag 0x7CB4; types 6..8 are refused with a message).
+  The types are libsd's effect modes (1 room, 2 studio A, 4 studio C).
+- The send: +0x94 moves toward +0x84 by the frame step (1 per second) and is written each frame to the groups
+  `Player Car` (+0x18), `Car Impacts` (+0x20), `Impacts` (+0x24) and `Traffic` (+0x30) as their group +0x18
+  (FUN_0044DD98, which marks the group's sounds dirty with flag 4).
+- Open (A-08): what the voices do with flag 4 / group +0x18 (the per-voice effect routing, SPU2 VMIXEL / VMIXER),
+  AUDVAG's apply 0x7414 (the EVOL / ESA / effect registers it writes) and libsd's preset tables, then a reverb in
+  the mixer checked against PCSX2.
+
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 
 The music manager loads six channels × three situations of playlists (`.play`, FUN_00208AB0: `num_songs: n`, then a
