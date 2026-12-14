@@ -1140,8 +1140,9 @@ destination is the session city, two triggers join the positional list (FUN_005A
   −320.4, 313.6)) into the root's knowledge base +0x20..+0x2C (`CruiseStartData`), then FUN_004C0940(root, city),
   FUN_004C0930(root, 3), FUN_004BFB88; with race +0x10 = 1 (the cruise) FUN_003E7EA8(race, `Changing_City`). The arcade
   restart clears the set-up's race name +0x68 (FUN_004BE760 → FUN_00432E08 on +0x68), so the reload's FUN_003E9FF0
-  finds no name (strlen 0, not the editor) and returns 0: what the session does with that failed race load is not
-  traced. Ported for the career (`App::garage_line`; GU-144).
+  finds no name (strlen 0, not the editor) and returns 0, which its caller FUN_001A9C38 (0x1A9E38) ignores: the
+  session runs a roam race with nothing loaded. Ported (`App::garage_line`; the garage outside the career is not;
+  GU-144).
 - FUN_003EFF68 (0x48 bytes, vtable 0x630578 on the `Circle` 0x6362B8): radius 20 at the prop's position, the same
   flags; its test (vt+0x18 FUN_003F0108) runs the circle test only with one local player (FUN_004B7138) and race
   type (session +0x18) 0 or 1. One event (0x20 bytes, vtable 0x636148; +0x14 = −1, +0x18 the prop, +0x1C = 1):

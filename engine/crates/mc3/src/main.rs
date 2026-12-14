@@ -12240,7 +12240,8 @@ impl App {
     /// update (FUN_004BFB88), and in the cruise FUN_003E7EA8 with `Changing_City` (the player's car in the finish mode,
     /// the racer +0x5D / +0x00, splash 22, race state 6), so the race-over states leave for that city's cruise.
     /// Outside the career with one local player in a roam race (type 0) the set-up's city is set, its race name
-    /// cleared (FUN_004BE760) and the session restarted (app state 6): not ported (GU-144).
+    /// cleared (FUN_004BE760) and the session restarted (app state 6): the port reloads that city's scene of the same
+    /// time and weather without a race (GU-144).
     fn garage_line(&mut self, city: usize) {
         let career = self.game.career_session && self.career.is_some();
         let race_type = match (&self.game.race, &self.game.cruise_clock) {
@@ -12257,7 +12258,20 @@ impl App {
             return;
         }
         if !career {
-            log::info!("garage line: city {city} outside the career is not ported (the set-up's city and a restart, GU-144)");
+            if self.args.players != 1 || race_type != 0 {
+                return;
+            }
+            // The set-up's city, its race name cleared and app state 6: the reload's race load finds no name
+            // (FUN_003E9FF0 returns 0, ignored by FUN_001A9C38), so the city is loaded with an empty roam race; the
+            // set-up's time and weather are kept.
+            let stem = std::path::Path::new(&self.args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            let mut parts = stem.splitn(3, '_').skip(1);
+            let (Some(time), Some(weather), Some(name)) = (parts.next(), parts.next(), career::CITIES.get(city)) else { return };
+            let mut args = self.args.clone();
+            args.scene = variant_scene(&self.args.scene, name, time, weather);
+            args.race = None;
+            log::info!("garage line: restart in {name} ({})", args.scene);
+            self.begin_loading(args, true);
             return;
         }
         let Some(start) = triggers::CITY_CRUISE_STARTS.get(city).copied() else { return };

@@ -990,9 +990,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
 - [ ] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14; race.md "Garage doors"):
-      - Outside the career the line does nothing in the port: the session city's garage (app state 0x12) is not
-        ported (as the pause's Go to Garage outside the career), and the roam race's city change restarts the session
-        with the set-up's race name cleared, whose failed race load (FUN_003E9FF0 returns 0) is not traced.
+      - Outside the career the session city's garage (app state 0x12) is not ported (as the pause's Go to Garage
+        outside the career). The roam race's city change reloads the new city's scene of the same time and weather
+        with no race: the game's reload finds the cleared race name (FUN_003E9FF0 returns 0, which FUN_001A9C38
+        ignores), so its session runs a roam race with nothing loaded; that race's states and the player's start in
+        it are not traced (the port's no-race free roam, reset point 0).
+      - The other cities' lines are set up only when the car config's +0xDE is set, which the port takes as clear
+        (GU-142: no per-slot flag is kept), so both city-change branches are unreachable in the port until the garage
+        slots carry +0xDE (1 for the showroom's copies and the rewards' configs, garage.rs `duplicate` / `add`).
       - DAT_0070E568 (FUN_00334F68's store of the session mode) has no port counterpart; nothing that reads it is
         traced.
       - The `CruiseStartData` written for the new city is kept in the knowledge base (and saved) but the port's
@@ -4762,8 +4767,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       skips the corner speed — and runs wide into the kerb at (622, 217): driver / physics parity, AI-03). Open: the cruise race
       offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
       (AI-05), the roam race class's own vtable behaviour, the garage lines' fire (race.md "Garage doors":
-      FUN_003F0328, entering the city's garage or moving to another city; 2026-12-14: ported for the career (the
-      garage entry during the cruise, the move to another city with `Changing_City`), not outside it, GU-144));
+      FUN_003F0328, entering the city's garage or moving to another city; 2026-12-14: ported (the career's garage
+      entry during the cruise, its move to another city with `Changing_City`, the roam race's reload in the new city;
+      not the garage outside the career), but the other cities' lines wait for the slots' +0xDE, GU-144));
       the port's free roam without a `.rac` pauses as race type 0, state 0, a
       port-only mode: the game always runs a roam race (GU-68)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
