@@ -316,16 +316,18 @@ flag, detonate, paint and tag races.
     (z 0) with UV (s, t) + (0 / 1, 0 / 1) and the colour (rgb · 255 halved, alpha (a · 255 + 1) >> 1), FUN_0052F058(0)
     around them. Then the view is copied into `__metalflake__` (DAT_00616220 through DAT_0061462C, FUN_0052AFB0 0, 0,
     256, 256 from the frame W × H, blend 0xE) and, with one local player, the Shield's sphere DAT_00622FDC is drawn
-    in front of the camera: rows x · (+0x14 · f), y · (+0x18 · f), z at c, turned about its z by DAT_00614614 (+= dt,
-    kept in [0, 2π), FUN_0023F2D0), Roar's light rig, VU1 0x33 = +0xC (−0.011), 0x34 / 0x318.. as the Shield, 0x35 =
+    in front of the camera: rows x · (+0x14 · f), y · (+0x18 · f), z (unscaled) at c, turned about its y by
+    DAT_00614614 (+= dt, kept in [0, 2π); FUN_0023F2D0 turns the x and z rows: x' = x cos a − z sin a, z' = x sin a +
+    z cos a), Roar's light rig, VU1 0x33 = +0xC (−0.011), 0x34 / 0x318.. as the Shield, 0x35 =
     (1, 0, 0, 1), ZMSK 1, colour 0x80FFFFFF, depth test 5, material 0x614618; then FUN_00526D00(0x61C2B8).
     Ported 2026-12-14: the three quads (`powerups::DisruptorOverlay`, a `DynKind::AdditiveAlways` layer after the
-    pickups', GU-161); the copy and the sphere wait on the Shield's bubble draw.
+    pickups', GU-161); the sphere 2026-12-14 (`DisruptorOverlay::sphere`, the Shield's model through
+    `mc3_render::Distort` with word 0x33 −0.011 and 0x35 (1, 0, 0, 1), so its third pass adds nothing; GU-162).
   - The AI's use: opponent-ai.md "Powerup use" (FUN_003FD3F0 / FUN_003FD130, fired through the driver's flags).
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
     with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
-    Swap Position, Pulse, the AI's use. The Disruptor's overlay quads (GU-161). Not ported: the Disruptor's sphere,
+    Swap Position, Pulse, the AI's use. The Disruptor's overlay quads (GU-161). Not ported:
     the Shield's deflection and rings (its glow and bubble ported, GU-162), the shot and effect draws. `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture

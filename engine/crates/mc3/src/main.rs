@@ -4496,7 +4496,8 @@ impl Game {
             *id = Some(renderer.add_model(device, queue, scene));
         }
         if let Some((scene, ids)) = &mut self.shield_models {
-            *ids = (0..=self.opponents.len()).map(|_| renderer.add_model(device, queue, scene)).collect();
+            // One per racer car, then the Disruptor's sphere.
+            *ids = (0..self.opponents.len() + 2).map(|_| renderer.add_model(device, queue, scene)).collect();
             for &id in ids.iter() {
                 renderer.set_visible(id, false);
             }
@@ -10329,6 +10330,18 @@ impl Game {
             };
             renderer.set_dynamic_quads(device, layer, &quads);
         }
+        // Its sphere (the Shield's model) with one local player, through `distort.shadert` (GU-162).
+        if let Some(&id) = self.shield_models.as_ref().and_then(|(_, ids)| ids.last()) {
+            let on = self.disruptor.on && !self.hud_paused && !self.opponents.iter().any(|o| o.local.is_some());
+            renderer.set_visible(id, on);
+            if on && let Some((scene, _)) = &self.shield_models {
+                let fov = (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees();
+                let at = self.disruptor.sphere(view.inverse(), fov, self.frame_dt);
+                let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| at * i.transform).collect();
+                renderer.set_instances(queue, id, &m);
+                renderer.set_distort(id, Some(mc3_render::Distort { normal_scale: powerups::DisruptorOverlay::SPHERE_NORMAL_SCALE, second: [1.0, 0.0, 0.0, 1.0], color: [1.0; 4], own_texture: true, depth_write: false }));
+            }
+        }
         // Flag 8's smoke (the roarPtx emitter's FUN_001F5770 sprites).
         if let (Some(layer), Some(g)) = (self.roar_smoke_layer, &self.roar_smoke) {
             let inv = view.inverse();
@@ -10594,7 +10607,7 @@ impl Game {
         // bound's AABB max z| · (0.8, 0.7, 1.358) at the bound's centroid, through `distort.shadert` with
         // `fx_shield_tex` in the third pass, no depth write.
         if let (Some((scene, ids)), Some(world)) = (&self.shield_models, &self.world) {
-            for (i, &id) in ids.iter().enumerate() {
+            for (i, &id) in ids.iter().enumerate().take(ids.len().saturating_sub(1)) {
                 let car = self.racer_car_ref(i).filter(|_| self.holders.get(i).is_some_and(|h| h.active_kind() == powerups::SHIELD));
                 renderer.set_visible(id, car.is_some());
                 let Some(car) = car else { continue };

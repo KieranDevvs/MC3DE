@@ -375,6 +375,8 @@ pub struct DisruptorOverlay {
     pub on: bool,
     /// +0x78.. / +0x84..: each layer's U / V offset, kept to its fraction.
     pub offsets: [[f32; 2]; 3],
+    /// DAT_00614614: the sphere's turn, += dt as it is drawn and kept to [0, 2π).
+    pub turn: f32,
 }
 
 /// One overlay quad: corners in the strip order (−1, −1), (−1, 1), (1, −1), (1, 1), their UVs, and the GS colour
@@ -399,6 +401,24 @@ impl DisruptorOverlay {
     pub const RATES: [[f32; 2]; 3] = [[0.08, 0.15], [0.14, 0.2], [0.4, 0.159]];
     /// +0x90.. / +0x93..: whether a layer's U / V offset goes through sin(2π ·).
     pub const SINE: [[bool; 2]; 3] = [[false, false], [true, false], [false, true]];
+
+    /// +0x14 / +0x18: the sphere's x / y scales.
+    pub const SPHERE_SCALE: [f32; 2] = [2.33, 2.33];
+    /// +0xC: the sphere's VU1 word 0x33.
+    pub const SPHERE_NORMAL_SCALE: f32 = -0.011;
+
+    /// FUN_001C70E0's sphere with one local player (the Shield's model DAT_00622FDC): rows x · 2.33 f, y · 2.33 f and
+    /// z at the quads' centre, turned about its y (FUN_0023F2D0) by the turn, which advances by `dt` first. Word 0x35 =
+    /// (1, 0, 0, 1) (the third pass's Fresnel term 0), colour 0x80FFFFFF.
+    pub fn sphere(&mut self, camera: Mat4, fov: f32, dt: f32) -> Mat4 {
+        let (x, y, z, pos) = (camera.x_axis, camera.y_axis, camera.z_axis, camera.w_axis.truncate());
+        let centre = pos + z.truncate() * Self::DISTANCE;
+        let f = (Self::FOV_FACTOR - 1.0) * ((fov - 40.0) / 30.0) + 1.0;
+        let tau = std::f32::consts::TAU;
+        self.turn += dt;
+        self.turn -= (self.turn / tau).trunc() * tau;
+        Mat4::from_cols(x * (Self::SPHERE_SCALE[0] * f), y * (Self::SPHERE_SCALE[1] * f), z, centre.extend(1.0)) * Mat4::from_rotation_y(self.turn)
+    }
 
     /// FUN_001C70E0's quads: `camera` the camera's world matrix (rows x / y / z and its position), `fov` the view's
     /// angle in degrees (DAT_0070E50C +0x19C), `dt` the frame time (DAT_00618E20). One local player and a frame
@@ -540,6 +560,21 @@ impl ShieldFx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FUN_0023F2D0 turns the x and z rows: x' = x cos a − z sin a, z' = x sin a + z cos a.
+    #[test]
+    fn disruptor_sphere() {
+        let mut d = DisruptorOverlay::default();
+        let m = d.sphere(Mat4::IDENTITY, 40.0, 0.5);
+        assert_eq!(d.turn, 0.5);
+        let (s, c) = 0.5f32.sin_cos();
+        // x = (2.33, 0, 0), z = (0, 0, 1) (unscaled) before the turn.
+        assert!((m.x_axis.truncate() - Vec3::new(2.33 * c, 0.0, -s)).length() < 1e-5);
+        assert!((m.z_axis.truncate() - Vec3::new(2.33 * s, 0.0, c)).length() < 1e-5);
+        assert_eq!(m.w_axis, glam::Vec4::new(0.0, 0.0, -3.237, 1.0));
+        d.sphere(Mat4::IDENTITY, 40.0, 6.0);
+        assert!((d.turn - (6.5 - std::f32::consts::TAU)).abs() < 1e-5);
+    }
 
     #[test]
     fn shield_glow_and_bubble() {
