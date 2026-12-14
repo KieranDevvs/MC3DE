@@ -2,8 +2,9 @@
 //!
 //! Ported: the marker states (FUN_003C9C98 activation, the draw's fade-in for the racer's next checkpoint, the pass
 //! fade-out, FUN_003C9D80 ramps), the distance fade, the billboard frame and the flare / flare-top / short-flare
-//! placement and scale, the ground discs and the arrow icon, and their occluder tests (FUN_0039E8E0). Not yet: the smoke
-//! particles and the icon's UV scroll.
+//! placement and scale, the ground discs and the arrow icon, and their occluder tests (FUN_0039E8E0). The marker
+//! "smoke" is a glow (`glow.rs`); the icon's 0.25 / 0.2·t texture matrix is overwritten by the arrow passes' own
+//! matrices before use (race.md "Marker draw"), so it has nothing to port.
 
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::tune::Tune;

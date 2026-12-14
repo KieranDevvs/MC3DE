@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 331 / 401 items checked (83%)**
+**Progress: 332 / 401 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3394,8 +3394,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_003E1F88 (each player moved to its grid matrix, reset, then given back its matrix and gear) and by the
       all-players reset FUN_0051A618 (from 0x1A3B64): a search of every `lw +0xC` / `lw +0x24` / `jalr` call site (16)
       finds no other caller, so MC3 has no in-play reset trigger for the player (2026-12-06); the checkpoint markers' fade states and flare
-      models, ground discs and arrow icon are ported (`markers.rs`; smoke, the icon's UV
-      scroll open, GU-48; the occluder tests of the icon and discs are ported, occlusion.md); the HUD and positions are ported (hud.md); the race-type lap overrides are traced (race.md "Laps": the menu byte DAT_00619D84, the setup default 0x6C2DE2,
+      models, ground discs and arrow icon are ported (`markers.rs`; the smoke is the glow, GU-48; the icon's UV
+      scroll is overwritten by the arrow's own pass matrices, G-03; the occluder tests of the icon and discs are ported, occlusion.md); the HUD and positions are ported (hud.md); the race-type lap overrides are traced (race.md "Laps": the menu byte DAT_00619D84, the setup default 0x6C2DE2,
       FUN_003F24C0 / FUN_003F7640 / FUN_003F8728, the autocross, frenzy and (likely) last-man-out classes,
       2026-12-06), not ported with those classes; MC3 has no wrong-way warning
       (no string, HUD element or test in the executable, 2026-12-06); out-of-bounds: the AI racers respawn below the
@@ -4917,7 +4917,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the three-team ranking +0x5C4; GU-56, GU-60) (from G-10, 2026-12-08: the bump transfer of tag's "it" and capture
       the flag's carrier through the holder's +0x31 / +0x34, abilities.md "Bump transfer": FUN_002DBAC0 from the
       contact handler → race vt+0xAC, tag FUN_003CF538, capture the flag FUN_003E3970)
-- [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
+- [x] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
       object vt+0xF8, race.md "Autocross", GU-67) (2026-12-14: the results screen's score lists for the team / score
       types, with the team headings, and its row colours (local players' rows, team headings) are ported, race.md
       "The results screen"; autocross's results list the slots' records of +0x15D0, race.md "Autocross"; the
@@ -4926,7 +4926,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_003F70A8, vtable 0x6308B8, a subclass of the checkpoint mediator's base FUN_003F5F50); its vt+0x30 does
       nothing and its career vt+0x34 FUN_003F7140 sets the career race record's difficulty once (+0x07: +0x14 ·
       FUN_003F71E0(+0x10 / +0x14) through the record's +0x18 vt+0x0C), which goes with GU-95's career difficulty
-      (G-04). The slots' places +0x10 (FUN_003F26C8) follow the same finish-time order the results list sorts by.)
+      (G-04). The slots' places +0x10 (FUN_003F26C8) follow the same finish-time order the results list sorts by.
+      Closed 2026-12-14: the markers' "smoke" is the glow, ported 2026-12-06 (GU-48, `glow.rs`); the smoke pulse
+      DAT_00618AD4 (`m_smokeRate`) has no reader; the icon's 0.25 / 0.2·t texture matrix is overwritten by the arrow
+      passes' own containers (FUN_002B1BA0 → FUN_002AF440 → FUN_002AE128, VU mem 16..19) before any vertex reads it,
+      race.md "Marker draw". Out of reach and not blocking: the results update FUN_0035D0B0's network branch (M-04,
+      deferred) and the racer-out flag (no single-player writer, GU-60), race.md "The results screen".)
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19) (from X-13: drive `career_root::Career` from the game: the cruise and race entries, the race session reading

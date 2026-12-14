@@ -894,7 +894,9 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
 - Cull: the segment from the base to base + (0, c/2·k, 0) against the view frustum with radius b
   (FUN_00243470 on the two plane sets 0x70000790 / 0x700007D0). Distance fade f from the camera: 1 within 255 m,
   1 − (d² − 65025)/10600 out to 275 m, 0 beyond.
-- Pulse: DAT_00618AD4 moves by style `m_smokeRate` (+0x90)·dt and reverses (DAT_00618AD8) outside (0, 2].
+- Pulse: DAT_00618AD4 moves by style `m_smokeRate` (+0x90)·dt and reverses (DAT_00618AD8) outside (0, 2]. Nothing
+  reads it (2026-12-14): its only loads (0x3CBBF4, 0x3CBC18, 0x3CBC2C) are this update's, and no address of it is
+  built anywhere else, so it changes nothing on screen.
 - Billboard frame: z = the horizontal direction from the marker to the camera, y = up, at the marker position.
 - Flare: alpha = part alpha k, colour `m_smoke1Color` (+0x30); h = clamp(c, 0, 350). If h < 56 the short flare
   (`checkpoint_flare_short`) is drawn scaled (cpScaleX, c, cpScaleX); otherwise `checkpoint_flare` scaled
@@ -918,7 +920,17 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
   FUN_003DA000; the last one aims at checkpoint 0 (z = direction to it, FUN_002410D8) and spun by the game
   time (−t, or −6t / −4t for unordered races)); scaled by
   `m_iconScale` (+0x94) (half for linked objects); occluder-tested (FUN_0039E8E0, radius 2.2); colour `m_iconColor`
-  (+0xA0..+0xAC) × alpha min(a, 1) (1 when not linked) × f, drawn with a quarter-scale UV scroll of 0.2·t.
+  (+0xA0..+0xAC) × alpha min(a, 1) (1 when not linked) × f. Before the model the draw sets up immediate-mode state
+  that the model never uses (2026-12-14): blend preset FUN_0052ECB8(0xB or 7, 0x80), texgen FUN_0052E678(0, 2, 0,
+  0, 0), the colour FUN_0052F5A8, and a texture matrix FUN_0052E808(0, M) (`UNPACK` 0x6C040010: VU mem 16..19), M =
+  the identity (FUN_00242968) with rows 0..2 × 0.25 and row 3 = (0, frac(0.2·t), 0, 0), t the game clock
+  DAT_0070E524. The model draw then binds each pass of `checkpoint_arrow.shadert` through FUN_002B1BA0 (0x2B2078,
+  a0 = pass record + 8), and both passes have a texture-matrix container (record +0x14: pass 1 `scales` / `scalet`
+  / `slides` / `slidet` 0.5, pass 2 `scales` 1 and the `slides` sine). For a pass with a container FUN_002AF440
+  always ends in FUN_002AE128 (0x2AF740), which uploads that pass's matrix to the same VU mem 16..19 before its
+  vertices. So the 0.25 / 0.2·t matrix is overwritten before any arrow vertex reads it and is never seen. The
+  template's commented-out `scales constant 0.25` and `slides waveform -1.0 sine 0.2` lines look like the same
+  scroll, later moved into the shader. FUN_0052E678(0, 0, 0, 0, 0) turns the texgen off again before the discs.
 - Discs (when f > 0.003 and the base sphere passes the occluder test): at y + 0.1 around the marker, a 33-vertex
   fan (FUN_00530200(5, …)): centre `m_innerDiscColor1` (+0x50) with alpha (a + k)·f, rim (circle table × b)
   `m_innerDiscColor2` (+0x60) with alpha a·k·f; then a 64-vertex strip (FUN_00530200(4, …)) from radius b
