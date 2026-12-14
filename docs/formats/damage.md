@@ -104,7 +104,7 @@ impact object's (vehAudio +0x60) byte +0x2A (FUN_002D1A68); it needs a blast (ar
 pool spawns. A wipeout records `gWIP` / `nWIP`, sets mode bit 8 and the delay = WipeoutDelay (+0x2C).
 
 **Blasts (traced 2026-12-14).** The explosion pool DAT_006145C8 holds 8 objects of 0x60 bytes (FUN_001C2B28:
-FUN_001C29B0 allocates the parts, +0x4C fireball, +0x50, +0x54 light, +0x58 sparks, +0x5C sound emitter; FUN_001C2880
+FUN_001C29B0 allocates the parts, +0x4C fireball, +0x50, +0x54 light, +0x58 sparks, +0x5C flag 8's object (0x50 bytes, FUN_001C0478); FUN_001C2880
 sets +0x40 = 5.0 (the life unit), +0x34 = 4, +0x38 = 0.125, +0x44 = 0, +0x48 = 0; one shared sound emitter
 DAT_006145F4, 50 / 250 m). FUN_001C2430(scale, rate, strength, matrix, flags, owner, …) takes the first object with
 +0x48 clear (none: nothing), and with strength > 0 first starts a blast at the matrix origin lowered 5 m
@@ -113,7 +113,7 @@ DAT_006145F4, 50 / 250 m). FUN_001C2430(scale, rate, strength, matrix, flags, ow
 +0x44 += dt · +0x34 and past +0x40 · 4 = 20 the object is freed (5 s at rate 4); flag 4's light (FUN_001C1830) has
 intensity u / 0.15 for u = +0x44 / +0x40 below 0.15, then 1 − (u − 0.15) / 1.05 to 0 at u = 1.2, radius 50 ·
 intensity · scale. FUN_001C2AF8 frees all eight (the race reset). The draw FUN_001C2700 (flags 1 / 4 / 2 / 8:
-FUN_001C2278, FUN_001C1190, FUN_001C1930, FUN_001C0698) is not traced.
+FUN_001C2278, FUN_001C1190, FUN_001C1930, FUN_001C0698) is traced below ("Explosion draws").
 
 The blast FUN_002BF9F0(S, m, r₀, r₁, rate, …, centre, harmful, owner) takes a free slot of the 12-slot pool
 DAT_006160A8 (0x110 bytes from +0x10; FUN_002BF9B0), adds it to the physics world (DAT_00619EEC +0x18 vt+0x88, mask
@@ -150,11 +150,41 @@ its wreck and explode results (`Car::blast_hit`: every zone damaged, +0x46, Expl
 the upward part for a blast, argument 7); +0x46 feeds the wipeout camera's damaged-out branch. Also flag 2's sparks
 and body chunks (FUN_001C1938, particles.md "Sparks": `Explosion::throws`, after the chunks' update as at 0x1A390C /
 0x1A3914) and Roar's shockwave object (abilities.md, flag 8 only: it holds a pool slot and draws nothing ported).
-The draws FUN_001C2700 are not ported: the fireball FUN_001C2278 (an immediate mesh of +0x9C0 vertices from +0x300
-/ +0x700 / +0x780 under the matrix scaled by +0x9CC, raised by +0x44 · 3 · +0x9C4) with its growth FUN_001C1F58, the
-light's flare FUN_001C1190 (a camera-facing quad of half-size +0x14 from the view's rows at the light's point, colour
-0x3F7F7F with alpha (intensity · 255 + 1) / 2, texture +0x04) and flag 8's FUN_001C0698; flag 2's draw FUN_001C1930
-is empty. Interims: GU-160.
+
+**Explosion draws (traced and ported 2026-12-14, `Explosion::fireball` / `flare`).** FUN_001C2D10 (0x511CE0, after the
+snow, before the sparks) runs FUN_001C2700 for each live object: fog off, ZTST GEQUAL (FUN_0052EC98(2)), no z write,
+FUN_0052ECB8(0, 0x80) normal blend, then flag 1's fireball, flag 4's flare, flag 2's FUN_001C1930 (empty) and flag 8's
+FUN_001C0698.
+- **Fireball** (+0x4C, 0xA00 bytes, set up by FUN_001C1C78 at the race load): +0x9C0 = 64 puffs, +0x9C4 = 2, the matrix
+  +0x990 identity, texture +0x980 `fx_explosion_particle`. Three Halton generators (FUN_001C6788(g, 1, b): value 1 / b,
+  step 1 / b; FUN_001C6840 the incremental next) of bases 2, 3, 5 give each puff (u, v, w): the disc point +0 =
+  √v · (cos 2πu, sin 2πu) (FUN_001C6C50), the angle +8 = 2πw, then `rand()` · 0.25 / 32768 into +0x880; +0x30C = 1,
+  the bytes +0x700 / +0x701 = 0, the colour +0x780 = 0x08FFFFFF. The ramp DAT_00679A28 is `tune/effects/expl` (raw,
+  0x400 bytes: 256 RGBA). Update FUN_001C1F58, with u = +0x44 / +0x40: the growth +0x9CC = 5 · (2 · (3u² − 2u³) +
+  6 · (u³ − 2u² + u) + 1 · (u³ − u²)) for u ≤ 1 (DAT_006145BC = 6, DAT_006145C0 = 1, read only), else 5 · (2 + (u − 1));
+  per puff the colour index (y + 1) / 2 + 1 − (2 · +0x44 + offset) / +0x40 clamped to 0..1 (× 255 into the ramp; y is
+  the stack vector's y, which holds the previous puff's turned y; the first takes DAT_006BBC20's 0), alpha 127 below
+  u = 1, then (1 − (u − 1)) · 127 to 0 at u = 2, packed RGB | ((a + 1) >> 1) << 24; the position: (x, y, 0) turned about
+  z by −0.75 · +0x44 (FUN_00244F90), x + 1, turned about y by the angle (FUN_00244F20) into +0x300; +0x30C = +0x9CC ·
+  the scale. Draw FUN_001C2278: the matrix's 3 × 3 × +0x9CC, its y offset 3 · +0x44 · +0x9C4, all 12 × the scale, then
+  under the object's matrix (FUN_0023E2B8); the sprite drawer FUN_0052CD60(1, +0x300, +0x700, +0x780, 64) (VU1 program
+  21, vu1.md: half-size 0.25 · w, RGB halved).
+- **Flare** (+0x54, 0x1C bytes: +0 intensity, +4 texture `fx_hlight_glow`, +8.. the point, +0x14 half-size, +0x18 the
+  object): FUN_001C1830 sets the point's y to 6 · +0x44, × the scale (x and z stay 0), and the intensity ramp above,
+  +0x14 = 50 · intensity · scale. FUN_001C1190 puts the point under the object's matrix and draws a strip along the
+  camera rows r (0x70000610) and u (0x70000620) of half-size +0x14: P + r − u, P + r + u, P − r − u, P − r + u, UVs
+  (0, 0), (0, 1), (1, 0), (1, 1), colour 0x3F7F7F with alpha (int(intensity · 255) + 1) >> 1, FUN_0052ECB8(2, 0x80)
+  additive. Nothing else reads the object: flag 4's "light" is this flare alone (no light list).
+- **Sound**: one shared voice DAT_006145F4 (FUN_001C2B28: FUN_0044B008, the props' positional class, volume 1, rolloff
+  2, near / far 50 / 250 m) on `common.txt` entry 11 `kAudSfx_Explosion` (DAT_006B50C0 + 0x2C, FUN_00204878's "%s:%s"
+  with the HUD bank DAT_006B5178: `Hud_MC3:EXPLOSION`); FUN_001C2430 moves it to the matrix origin (FUN_0044BD40),
+  puts it in group 5 `Impacts` (DAT_00619318 + 0x24) and plays it (vt+0x10 FUN_0044B1B0), for every explosion started
+  (the gas pumps' and Roar's).
+- **Flag 8** FUN_001C0698 (Roar's shockwave, +0x5C): the model `fx_shockwave_roar_2` (DAT_006145A8) and the
+  `tune/vehicle/roarPtx` particles (DAT_006145B4, `fx_smoke_particle`), set up by FUN_001C04C8.
+
+Ported: the fireball's sprites and the flares (`Explosions::draws`, two layers between the snow and the sparks) and the
+sound (`GameAudio::play_explosion`). Interims: GU-160.
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333

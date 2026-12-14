@@ -2588,6 +2588,28 @@ impl GameAudio {
         PLAY_PAN.with(|c| c.set(0));
     }
 
+    /// The explosion pool's shared voice DAT_006145F4 (FUN_001C2B28: FUN_0044B008, a positional voice of the props'
+    /// class, volume 1, rolloff 2, near / far 50 / 250 m (FUN_0044BC80), on `common.txt` entry 11 `kAudSfx_Explosion`
+    /// (DAT_006B50C0 + 0x2C) formatted "%s:%s" with the HUD bank DAT_006B5178: `Hud_MC3:EXPLOSION`): each explosion
+    /// started (FUN_001C2430) moves it to the origin (FUN_0044BD40), puts it in group 5 `Impacts` (FUN_0044A868 with
+    /// manager +0x24) and plays it (vt+0x10). Its gain then follows the nearest listener with the prop voices'.
+    pub fn play_explosion(&mut self, at: glam::Vec3, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        let key = (u8::MAX, 0, 0, "Hud_MC3:EXPLOSION".to_owned());
+        if !self.prop_voices.contains_key(&key) {
+            let mut set = self.banks.tones(&key.3, "Hud_MC3");
+            set.mix = 5;
+            self.prop_voices.insert(key.clone(), PropVoice { set, group: self.impacts_volume, position: at, volume: 1.0, near: 50.0, far: 250.0, exponent: 2.0 });
+        }
+        let Some(v) = self.prop_voices.get_mut(&key) else { return };
+        v.position = at;
+        let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, at) };
+        let gain = positional_gain(distance, v.near, v.far, v.exponent) * v.group;
+        v.set.stop(&self.audio);
+        PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
+        v.set.drive(&self.audio, v.volume, gain, 1.0);
+        PLAY_PAN.with(|c| c.set(0));
+    }
+
     /// Per frame: the playing prop voices' gain from the nearest listener (FUN_0044B6E8 → FUN_0044B270).
     pub fn update_props(&mut self, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
         for v in self.prop_voices.values_mut() {

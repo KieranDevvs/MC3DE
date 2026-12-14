@@ -2,12 +2,11 @@
 //! pumps' flag bit 1, Roar's shockwave, Pulse) and the blast spheres FUN_002BF9F0 starts for them, which push the
 //! cars' hulls with force contacts (FUN_004A07C0) and reach their damage as a type-11 blow.
 //!
-//! Flag 2's sparks and body chunks (FUN_001C1938) are [`Explosion::throws`]. Not ported here: the objects' draws
-//! (FUN_001C2700: the fireball FUN_001C2278 and its growth FUN_001C1F58, the light's flare FUN_001C1190, flag 8's
-//! FUN_001C0698), the light itself (FUN_001C1830's ramp is [`Explosion::light`], unused until R-13 takes point
-//! lights) and the shared sound emitter DAT_006145F4.
+//! Flag 2's sparks and body chunks (FUN_001C1938) are [`Explosion::throws`]; the draws FUN_001C2700 are the fireball
+//! (flag 1, FUN_001C1F58 / FUN_001C2278: [`Explosion::fireball`]) and the light's flare (flag 4, FUN_001C1830 /
+//! FUN_001C1190: [`Explosion::flare`]). The flag-4 "light" is only that flare: FUN_001C1830 feeds no light list.
 
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Vec2, Vec3};
 
 /// A blast sphere (the 12-slot pool DAT_006160A8, instance type 11, bound type 0x0E).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -197,6 +196,8 @@ pub struct Explosion {
     pub flags: u32,
     /// The matrix's origin (+0x24..).
     pub origin: Vec3,
+    /// The matrix's rows +0x00..+0x20 as columns (the local axes in the world).
+    pub rotation: Mat3,
     /// +0x44: the clock.
     pub t: f32,
 }
@@ -220,9 +221,7 @@ impl Explosion {
     }
 
     /// FUN_001C1830 (flag 4): with u = t / +0x40 the intensity rises as u / 0.15, then falls by (u − 0.15) / 1.05 to 0
-    /// at u = 1.2; the radius is 50 · intensity · scale. Returns (intensity, radius). Unused until the point lights
-    /// (R-13) take it.
-    #[allow(dead_code)]
+    /// at u = 1.2; the flare's half-size (+0x14) is 50 · intensity · scale. Returns (intensity, half-size).
     pub fn light(&self) -> (f32, f32) {
         let u = self.t / LIFE;
         let i = if u < 0.15 {
@@ -236,6 +235,135 @@ impl Explosion {
     }
 }
 
+impl Explosion {
+    /// The world point of a point in the object's frame (FUN_0023E2B8 with the object's matrix).
+    fn world(&self, p: Vec3) -> Vec3 {
+        self.rotation * p + self.origin
+    }
+
+    /// The fireball's growth +0x9CC (FUN_001C1F58): with u = t / +0x40, below 1 the Hermite shape 2 · (3u² − 2u³) +
+    /// DAT_006145BC (6) · (u³ − 2u² + u) + DAT_006145C0 (1) · (u³ − u²), past it 2 + (u − 1); × 5.
+    pub fn growth(&self) -> f32 {
+        let u = self.t / LIFE;
+        let (f8, f9) = if u <= 1.0 {
+            let (u2, u3) = (u * u, u * u * u);
+            let h = u3 * -2.0 + u2 * 3.0;
+            (h + h, FIREBALL_A * ((u3 - (u2 + u2)) + u) + FIREBALL_B * (u3 - u2))
+        } else {
+            (2.0, FIREBALL_B * (u - 1.0))
+        };
+        (f9 + f8) * 5.0
+    }
+
+    /// Flag 1's fireball (FUN_001C1F58's update, FUN_001C2278's draw), one sprite per puff: the world centre, the
+    /// sprite size w (+0x30C = +0x9CC · scale; VU1 program 21 draws a view-aligned square of half-size 0.25 · w) and
+    /// the packed colour (ramp RGB, alpha (a + 1) >> 1). Each puff's disc point (x, y, 0) is turned about z by
+    /// −0.75 · t, moved 1 along x and turned about y by its angle; the colour index is (y + 1) / 2 + 1 − (2t + its
+    /// offset) / +0x40 clamped to 0..1, with y the previous puff's turned y (the first takes DAT_006BBC20's 0: the
+    /// update reuses its stack vector); the alpha a is 127, past u = 1 fading as (1 − (u − 1)) · 127 to 0 at u = 2. The
+    /// draw's matrix scales the points by +0x9CC, raises them by 3 · t · +0x9C4 (2), scales all by the object's scale
+    /// and puts them under the object's matrix.
+    pub fn fireball(&self, puffs: &[Puff], ramp: &[u8]) -> Vec<(Vec3, f32, [u8; 4])> {
+        let size = self.growth();
+        let u = self.t / LIFE;
+        let a = if u < 1.0 {
+            127
+        } else {
+            let f = u - 1.0;
+            let f = if 1.0 < f { 0.0 } else { 1.0 - f };
+            (f * 127.0) as i32 & 0xFF
+        };
+        let alpha = ((a + 1) >> 1) as u8;
+        let mut prev_y = 0.0;
+        let mut out = Vec::with_capacity(puffs.len());
+        for p in puffs {
+            let c = ((prev_y + 1.0) * 0.5 + (1.0 - (self.t + self.t + p.offset) / LIFE)).min(1.0).max(0.0);
+            let k = (c * 255.0) as usize * 4;
+            let rgb = ramp.get(k..k + 3).map_or([255; 3], |b| [b[0], b[1], b[2]]);
+            let (s, cs) = (-self.t * 0.75).sin_cos();
+            let (x, y) = (p.disc.x * cs - p.disc.y * s, p.disc.x * s + p.disc.y * cs);
+            let x = x + 1.0;
+            let (s, cs) = p.turn.sin_cos();
+            let local = Vec3::new(x * cs, y, -x * s);
+            prev_y = y;
+            let at = self.world((local * size + Vec3::Y * (self.t * 3.0 * 2.0)) * self.scale);
+            out.push((at, size * self.scale, [rgb[0], rgb[1], rgb[2], alpha]));
+        }
+        out
+    }
+
+    /// Flag 4's flare (FUN_001C1190 with FUN_001C1830's values): the world point (0, 6t · scale, 0) in the object's
+    /// frame, the half-size and the colour 0x3F7F7F with alpha (int(intensity · 255) + 1) >> 1. The draw is a strip of
+    /// `fx_hlight_glow` along the camera's rows (right r, up u): P + r − u, P + r + u, P − r − u, P − r + u with UVs
+    /// (0, 0), (0, 1), (1, 0), (1, 1), additive (FUN_0052ECB8(2, 0x80)).
+    pub fn flare(&self) -> (Vec3, f32, [u8; 4]) {
+        let (i, half) = self.light();
+        let at = self.world(Vec3::Y * (self.t * 3.0 * 2.0 * self.scale));
+        (at, half, [0x7F, 0x7F, 0x3F, ((((i * 255.0) as i32 & 0xFF) + 1) >> 1) as u8])
+    }
+}
+
+/// DAT_006145BC / DAT_006145C0: the fireball growth's Hermite tangents (read only).
+const FIREBALL_A: f32 = 6.0;
+const FIREBALL_B: f32 = 1.0;
+
+/// A fireball puff (FUN_001C1C78, 64 per fireball +0x9C0): the disc point +0 (FUN_001C6C50 of the base-2 and base-3
+/// Halton values), the angle +8 (2π × the base-5 value) and the colour offset +0x880 (rand · 0.25).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Puff {
+    pub disc: Vec2,
+    pub turn: f32,
+    pub offset: f32,
+}
+
+/// FUN_001C6788 / FUN_001C6840: an incremental Halton sequence of base b started at index 1 (value 1 / b).
+struct Halton {
+    x: f32,
+    step: f32,
+}
+
+impl Halton {
+    fn new(base: u32) -> Halton {
+        let step = 1.0 / base as f32;
+        Halton { x: step, step }
+    }
+
+    fn next(&mut self) -> f32 {
+        let mut r = 0.9999999 - self.x;
+        if r <= 0.0 {
+            r = 0.1;
+        }
+        if self.step < r {
+            self.x += self.step;
+        } else {
+            let mut h = self.step;
+            let mut hh = h * self.step;
+            while r <= hh {
+                h = hh;
+                hh = h * self.step;
+            }
+            self.x += (h + hh) - 1.0;
+        }
+        self.x
+    }
+}
+
+/// FUN_001C1C78's 64 puffs (the explosion pool's set-up FUN_001C2B28, at the race load): Halton generators of bases 2,
+/// 3 and 5, per puff (u, v, w) from them, then a `rand()` draw for the colour offset; the disc point is √v · (cos 2πu,
+/// sin 2πu) (FUN_001C6C50).
+pub fn puffs(rand: &mut impl FnMut() -> u32) -> Vec<Puff> {
+    let (mut g2, mut g3, mut g5) = (Halton::new(2), Halton::new(3), Halton::new(5));
+    (0..64)
+        .map(|_| {
+            let (u, v, w) = (g2.next(), g3.next(), g5.next());
+            let offset = rand() as f32 * 3.0517578e-05 * 0.25;
+            let r = if 0.0 < v { v.sqrt() } else { 0.0 };
+            let a = u * std::f32::consts::TAU;
+            Puff { disc: Vec2::new(r * a.cos(), r * a.sin()), turn: w * std::f32::consts::PI + w * std::f32::consts::PI, offset }
+        })
+        .collect()
+}
+
 /// FUN_001C1938's first throw's velocity and spread.
 pub const THROW_VELOCITY: (Vec3, Vec3) = (Vec3::new(0.0, 20.0, 0.0), Vec3::new(30.0, 20.0, 30.0));
 
@@ -246,18 +374,43 @@ pub struct Explosions {
     pub objects: [Option<Explosion>; 8],
     /// DAT_006160A8: 12 blasts.
     pub blasts: [Option<Blast>; 12],
+    /// Each object's fireball puffs (+0x4C, built once by FUN_001C2B28; empty: no fireball drawn).
+    pub puffs: Vec<Vec<Puff>>,
 }
 
 impl Explosions {
     /// FUN_001C2430(scale, rate, strength, matrix, flags, …): the first free object (none: nothing); with strength > 0
     /// first a blast at the origin lowered 5 m with the defaults (FUN_002BF9F0(strength, −1, −1, −1, −1), harmful).
-    pub fn start(&mut self, scale: f32, rate: f32, strength: f32, origin: Vec3, flags: u32) -> bool {
+    /// Returns false when no object was free; otherwise the shared voice DAT_006145F4 was moved to the origin and
+    /// played (the caller plays it).
+    pub fn start(&mut self, scale: f32, rate: f32, strength: f32, rotation: Mat3, origin: Vec3, flags: u32) -> bool {
         let Some(slot) = self.objects.iter().position(|o| o.is_none()) else { return false };
         if 0.0 < strength {
             self.start_blast(Blast::new(strength, -1.0, -1.0, -1.0, -1.0, origin - Vec3::Y * 5.0, true));
         }
-        self.objects[slot] = Some(Explosion { scale, rate, flags, origin, t: 0.0 });
+        self.objects[slot] = Some(Explosion { scale, rate, flags, origin, rotation, t: 0.0 });
         true
+    }
+
+    /// FUN_001C2B28's eight objects' fireballs, in pool order, each with its 64 `rand()` draws.
+    pub fn build_puffs(&mut self, rand: &mut impl FnMut() -> u32) {
+        self.puffs = (0..8).map(|_| puffs(rand)).collect();
+    }
+
+    /// The draws (FUN_001C2D10 → FUN_001C2700 per live object, pool order): the fireballs' sprites (flag 1) and the
+    /// flares (flag 4).
+    pub fn draws(&self, ramp: &[u8]) -> (Vec<(Vec3, f32, [u8; 4])>, Vec<(Vec3, f32, [u8; 4])>) {
+        let (mut fire, mut flares) = (Vec::new(), Vec::new());
+        for (k, o) in self.objects.iter().enumerate() {
+            let Some(o) = o else { continue };
+            if o.flags & 1 != 0 {
+                fire.extend(o.fireball(self.puffs.get(k).map_or(&[][..], |p| &p[..]), ramp));
+            }
+            if o.flags & 4 != 0 {
+                flares.push(o.flare());
+            }
+        }
+        (fire, flares)
     }
 
     /// FUN_002BF9F0's slot: the first free one of 12 (none: no blast).
@@ -313,7 +466,7 @@ mod tests {
     #[test]
     fn a_gas_pump_blast_grows_for_its_life_and_leaves() {
         let mut e = Explosions::default();
-        assert!(e.start(0.2, 4.0, 30000.0, Vec3::new(1.0, 2.0, 3.0), 7));
+        assert!(e.start(0.2, 4.0, 30000.0, Mat3::IDENTITY, Vec3::new(1.0, 2.0, 3.0), 7));
         let b = e.blasts[0].unwrap();
         assert_eq!(b.centre, Vec3::new(1.0, -3.0, 3.0));
         assert_eq!((b.floor, b.radius, b.max_radius, b.rate), (1.0, 1.0, 20.0, 160.0));
@@ -374,7 +527,7 @@ mod tests {
     #[test]
     fn flag_2_throws_for_the_first_half_unit() {
         let mut e = Explosions::default();
-        e.start(0.2, 4.0, 0.0, Vec3::ZERO, 7);
+        e.start(0.2, 4.0, 0.0, Mat3::IDENTITY, Vec3::ZERO, 7);
         assert!(e.blasts.iter().all(|b| b.is_none()));
         let t = e.update_objects(0.1);
         assert_eq!(t.len(), 1);
@@ -384,12 +537,50 @@ mod tests {
 
     #[test]
     fn the_light_ramps_up_then_fades() {
-        let mut e = Explosion { scale: 0.2, rate: 4.0, flags: 7, origin: Vec3::ZERO, t: 0.375 };
+        let mut e = Explosion { scale: 0.2, rate: 4.0, flags: 7, origin: Vec3::ZERO, rotation: Mat3::IDENTITY, t: 0.375 };
         assert!((e.light().0 - 0.5).abs() < 1e-6);
         e.t = 0.75;
         assert!((e.light().0 - 1.0).abs() < 1e-5);
         assert!((e.light().1 - 10.0).abs() < 1e-4);
         e.t = 6.0;
         assert_eq!(e.light().0, 0.0);
+    }
+
+    #[test]
+    fn halton_runs_in_its_base() {
+        let mut h = Halton::new(2);
+        let v: Vec<f32> = (0..4).map(|_| h.next()).collect();
+        assert!((v[0] - 0.25).abs() < 1e-6 && (v[1] - 0.75).abs() < 1e-6 && (v[2] - 0.125).abs() < 1e-6 && (v[3] - 0.625).abs() < 1e-6, "{v:?}");
+        let mut h = Halton::new(3);
+        assert!((h.next() - 2.0 / 3.0).abs() < 1e-6 && (h.next() - 1.0 / 9.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_fireball_grows_then_fades() {
+        let mut e = Explosion { scale: 0.2, rate: 4.0, flags: 7, origin: Vec3::ZERO, rotation: Mat3::IDENTITY, t: 0.0 };
+        assert_eq!(e.growth(), 0.0);
+        e.t = 5.0;
+        assert!((e.growth() - 10.0).abs() < 1e-5);
+        e.t = 10.0;
+        assert!((e.growth() - 15.0).abs() < 1e-5);
+        let mut seed = 1u32;
+        let puffs = puffs(&mut || {
+            seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+            (seed >> 16) & 0x7FFF
+        });
+        assert_eq!(puffs.len(), 64);
+        assert!(puffs.iter().all(|p| p.disc.length() <= 1.0 && (0.0..0.25).contains(&p.offset)));
+        let ramp: Vec<u8> = (0..256u32).flat_map(|i| [i as u8, 0, 0, 0]).collect();
+        e.t = 5.0;
+        let f = e.fireball(&puffs, &ramp);
+        assert_eq!(f.len(), 64);
+        assert!(f.iter().all(|s| s.1 == 2.0 && s.2[3] == 64));
+        // Every puff lies within the ring of radius 2 (around x = 1) scaled by 10 · 0.2, raised by 6t · 0.2 = 6.
+        assert!(f.iter().all(|s| (s.0 - Vec3::Y * 6.0).length() <= 4.0 + 1e-4));
+        e.t = 7.5;
+        assert!(e.fireball(&puffs, &ramp).iter().all(|s| s.2[3] == 32));
+        let (at, half, c) = e.flare();
+        assert_eq!(at, Vec3::Y * 9.0);
+        assert_eq!((half, c[3]), (e.light().1, ((((e.light().0 * 255.0) as i32 & 0xFF) + 1) >> 1) as u8));
     }
 }

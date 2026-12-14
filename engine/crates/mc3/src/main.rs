@@ -1845,6 +1845,14 @@ struct Game {
     explosion_warp: Option<(ability::TimeWarper, ability::WarpTune)>,
     /// The explosion pool DAT_006145C8 and the blast pool DAT_006160A8 (F-17, damage.md "Blasts").
     explosions: explosion::Explosions,
+    /// The explosion draws' resources: the fireball's `fx_explosion_particle` (FUN_001C1C78, +0x980) and the colour
+    /// ramp DAT_00679A28 (`tune/effects/expl.raw`, 256 RGBA entries, FUN_001C2B28), and their layers (fireball,
+    /// flare).
+    explosion_texture: Option<(u32, u32, Vec<u8>)>,
+    explosion_ramp: Vec<u8>,
+    explosion_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// Explosions started this step: the shared voice DAT_006145F4 moved there and played (FUN_001C2430).
+    explosion_sounds: Vec<Vec3>,
     /// The opponent the player drafted last step (its slipstream +0x48), for the trails' visibility.
     player_leader: Option<usize>,
     /// The slipstream trails' layer (`fx_ssttrail_smoke`, additive) and texture.
@@ -2656,6 +2664,10 @@ impl Game {
             lookback_warp: None,
             explosion_warp: None,
             explosions: explosion::Explosions::default(),
+            explosion_texture: None,
+            explosion_ramp: Vec::new(),
+            explosion_layers: None,
+            explosion_sounds: Vec::new(),
             player_leader: None,
             trail_layer: None,
             trail_texture: None,
@@ -3748,6 +3760,18 @@ impl Game {
                     game.track_texture = Some((img.width(), img.height(), img.into_raw()));
                 }
                 Err(e) => log::warn!("tyre track texture: {e}"),
+            }
+            // The explosion pool's set-up (FUN_001C2B28, in the race load): the ramp `tune/effects/expl` (raw, 0x400
+            // bytes into DAT_00679A28), then the eight objects, each fireball's 64 puffs drawing `rand()` (FUN_001C1C78)
+            // with its texture `fx_explosion_particle`.
+            game.explosion_ramp = std::fs::read(tune_dir.join("effects").join("expl.raw")).unwrap_or_default();
+            game.explosions.build_puffs(&mut || sound::GameRand::shared().next());
+            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_explosion_particle.png")).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.explosion_texture = Some((img.width(), img.height(), img.into_raw()));
+                }
+                Err(e) => log::warn!("explosion texture: {e}"),
             }
             // The sparks' texture (FUN_001D6360: `fx_spark`).
             match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_spark.png")).unwrap_or_default()) {
@@ -8176,8 +8200,8 @@ impl Game {
                         propfx::activation(&mut self.shared_pool, &ev.effects, &ev.rows, ev.origin, ev.hit_v, light, paper_rgb, players, &mut out, &mut rand);
                         // Flag bit 1 (the gas pumps): FUN_001C2430(0.2, 4, 30000, the prop's matrix, 7, −1, 0), an
                         // explosion with a blast 5 m below the matrix origin (F-17, damage.md "Blasts").
-                        if ev.effects.flags & 2 != 0 {
-                            self.explosions.start(0.2, 4.0, 30000.0, ev.rows[3], 7);
+                        if ev.effects.flags & 2 != 0 && self.explosions.start(0.2, 4.0, 30000.0, glam::Mat3::from_cols(ev.rows[0], ev.rows[1], ev.rows[2]), ev.rows[3], 7) {
+                            self.explosion_sounds.push(ev.rows[3]);
                         }
                         let mut sounds = Vec::new();
                         propfx::apply(out, &mut self.sparks, self.debris.as_mut().map(|d| &mut d.papers), ev.ty, ev.voice.as_ref(), &mut sounds, &mut rand);
@@ -8726,8 +8750,10 @@ impl Game {
             body.add_torque(r0 * (g.tune.player_accel * ix), true);
             log::info!("roar: pitch push {}", g.tune.player_accel);
             // The activation's shockwave FUN_001C2430(0.4, 3, 0, the car's matrix, 8, −1, owner): an explosion object
-            // of flag 8 only (its update FUN_001C0690 is empty; its draw FUN_001C0698 is not traced), no blast.
-            self.explosions.start(0.4, 3.0, 0.0, body.translation(), 8);
+            // of flag 8 only (its update FUN_001C0690 is empty; its draw FUN_001C0698 is not ported), no blast.
+            if self.explosions.start(0.4, 3.0, 0.0, glam::Mat3::from_quat(*body.rotation()), body.translation(), 8) {
+                self.explosion_sounds.push(body.translation());
+            }
         }
         // The wipeout camera (FUN_00515C80's first part), for the player and then the other local players.
         self.wipeout_update();
@@ -9227,6 +9253,15 @@ impl Game {
             // FUN_00453440: blend preset 0 ((Cs − Cd)·As + Cd), no depth write.
             self.track_layer = self.track_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             self.spark_layer = self.spark_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
+            // FUN_001C2700: fog off, ZTST GEQUAL, no z write; the fireball under FUN_0052ECB8(0, 0x80) normal blend,
+            // the flare (`fx_hlight_glow`) under FUN_0052ECB8(2, 0x80) additive.
+            self.explosion_layers = match (&self.explosion_texture, self.glow_textures.first()) {
+                (Some((w, h, rgba)), Some((gw, gh, glow))) => Some((
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *gw, *gh, glow),
+                )),
+                _ => None,
+            };
             self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
@@ -9288,6 +9323,7 @@ impl Game {
                 .flatten()
                 .chain(self.rain_layer)
                 .chain(self.snow_layer)
+                .chain(self.explosion_layers.into_iter().flat_map(|(a, b)| [a, b]))
                 .chain(self.spark_layer)
                 .chain(self.pickup_layers.iter().flatten().copied())
                 .collect();
@@ -10043,6 +10079,34 @@ impl Game {
                 sim.tracks.triangles(&mut tris);
             }
             renderer.set_dynamic_triangles(device, layer, &tris);
+        }
+        // The explosion objects (FUN_001C2D10 at 0x511CE0, after the snow and before the sparks): the fireballs'
+        // sprites (VU1 program 21: a view-aligned square of half-size 0.25 · w, the RGB halved) and the flares.
+        if let Some((fire, flare)) = self.explosion_layers {
+            let inv = view.inverse();
+            let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+            let (sprites, flares) = self.explosions.draws(&self.explosion_ramp);
+            let gs = |c: [u8; 4]| [c[0] as f32 / 128.0, c[1] as f32 / 128.0, c[2] as f32 / 128.0, c[3] as f32 / 128.0];
+            let quads: Vec<mc3_render::DynQuad> = sprites
+                .into_iter()
+                .map(|(p, w, c)| {
+                    let (r, u) = (right * (0.25 * w), up * (0.25 * w));
+                    mc3_render::DynQuad {
+                        corners: [p - r + u, p + r + u, p - r - u, p + r - u],
+                        uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+                        color: gs(particlefog::sprite_color(c, c[3])),
+                    }
+                })
+                .collect();
+            renderer.set_dynamic_quads(device, fire, &quads);
+            let quads: Vec<mc3_render::DynQuad> = flares
+                .into_iter()
+                .map(|(p, s, c)| {
+                    let (r, u) = (right * s, up * s);
+                    mc3_render::DynQuad { corners: [p + r - u, p + r + u, p - r - u, p - r + u], uv: [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]], color: gs(c) }
+                })
+                .collect();
+            renderer.set_dynamic_quads(device, flare, &quads);
         }
         if let Some(layer) = self.spark_layer {
             let inv = view.inverse();
@@ -16581,6 +16645,9 @@ impl App {
             let listeners = self.game.listeners();
             for (source, e) in prop_sounds {
                 sound.play_prop(source, &e, &listeners);
+            }
+            for at in std::mem::take(&mut self.game.explosion_sounds) {
+                sound.play_explosion(at, &listeners);
             }
             sound.update_props(&listeners);
             sound.update_traffic(&mut self.game.traffic_sound, &listeners);
