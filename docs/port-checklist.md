@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 319 / 388 items checked (82%)**
+**Progress: 319 / 389 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-135 2D layer interims (R-24; opened 2026-12-14):
+      - The layer's own textures (`UiLayer::add_texture`: HUD sprites, the game fonts, the overlay) sample nearest
+        with clamp. Their GS TEX1 / CLAMP are not traced per texture (tex.md gives TEX1 bilinear for every `.tex`;
+        the sprite draws' flag path FUN_0052BDD0 is traced only for glow.md's textures).
+      - Flash textures use wgpu's bilinear filter for the GS's (TEX1_1 MMAG 1). The two have not been compared
+        texel for texel against PCSX2.
 - [ ] GU-134 Traffic loose-part interims (R-20; opened 2026-12-14): the parts are ported as traffic.md "Loose
       parts" traces them (`traffic_parts.rs`), with these interims:
       - Drawn unlit: `ambient_chunk`'s `lighting dir` (the car's rig, DAT_00615D08 on +0x1A0, uploaded before the
@@ -3776,7 +3782,26 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph
       rectangles, as FUN_002BC8A0's two passes. Monospace mode (cell = widest w + b, glyphs centred) and the
-      blank/backspace rules ported. Open: vector shapes / Flash front end (X-15))
+      blank/backspace rules ported. 2026-12-14 audit of every immediate primitive (FUN_00530200 callers by type):
+      - Flash (X-15's player): the shape draw FUN_0020F1B8 (fills, gradients, bitmap fills) was ported; its strokes
+        are now FUN_0020F050's capped 6-vertex fans, and Flash textures take their own CLAMP_1 / TEX1_1 (repeat,
+        bilinear; flash.md "Texture sampling", interims GU-135). The vector glyph outline FUN_00210480 is unreached:
+        every static-text run and edit text of the 756 packs has a font page of its height.
+      - Triangles, strips and fans (prim 3 / 4 / 5) the 2D layer already draws; the HUD's (the map icons
+        FUN_00283148) are U-05's and drawn.
+      - Open, GS lines (prim 1) and line strips (prim 2), which the 2D layer cannot draw yet (triangles only):
+        - The world label FUN_003EED00: up to four HUD-font lines (FUN_002BC8A0 / FUN_002BD9F0) at a projected
+          point, with distance fades and line-strip leaders (FUN_00530200(2, 2) / (2, 3)). Callers: the career cruise's race labels FUN_003E91B8
+          (find_hook class 0x630120 vt+0x110; `CM_<race>`, the distance, `nv_cityRaceMiniBoxMsg` /
+          `nv_tokyoRaceMiniBoxMsg` or `nv_<culture>`, `flash_to_begin` / `circle_to_begin`); its hookman-car labels
+          FUN_003E8D98 (vt+0x10C, session +0x10D); the Tournament task's start label FUN_004A84D0 (vt+0x28). The base
+          race class's vt+0x10C FUN_003DAEC0 (`Player #%d` / the online names) is network (M-03).
+        - FUN_00502DC0 from App_Draw (0x1A2ED0, app state DAT_00619958 +4 = 6): the road graph DAT_0061B170's roads
+          within 150 of the camera as GS lines, colour 0x722A18. Gated by DAT_0061B178 (initially 1; cleared at
+          0x316018 and 0x338A38). Its screen is not traced.
+        - No other line draws: the prim 1 / 2 calls are FUN_00210480 (above), FUN_003EED00 (0x3EF5E8, 0x3EF74C,
+          0x3EF9C4), FUN_00502DC0, FUN_00530670 / FUN_00530958 (no callers, no references) and FUN_005B4108 (vt+0x24 of
+          the opponent AI's spline vtables 0x630F5C / 0x636754, opponent-ai.md; a world draw, not UI).)
 - [x] R-25 Video playback surface (F-110): `UiLayer::add_dynamic_texture` / `update_texture`; frames drawn 4:3 on black
 - [x] R-27 Car parts hidden while the camera is inside them (opened and closed 2026-12-13, customisation.md "Camera
       volumes"): the model's +0x3888 list of convex volumes (94 cars). FUN_002F94C8 binds six kinds to the selected
