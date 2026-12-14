@@ -294,7 +294,9 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
     +0x34 [0]). The wheel parts (class 0x625438, FUN_00263BB0) are built by FUN_002DC910 for each wheel record M+0x3824
     / +0x3844 / +0x3828 / +0x3848 with a bone (+0xC ≥ 0): the bikes' fork and rear fork, the cars' suspension arms
     (the 350Z's bones 2..5); FUN_002C2FF0 sets parts 1..3's +0x44 = x · +0x48 + 1 (FUN_00263F00). The part update
-    vt+0x10 FUN_00263F20 (V-09's note) has no caller found, so the port leaves these bones at rest.
+    vt+0x10 FUN_00263F20 (V-09's note) has no caller found (the vtable slot 0x625448 is the only word holding it; a
+    register-flow scan of the indirect calls through vt+0x10 finds none on these parts, V-09), so the port leaves
+    these bones at rest.
 
   The export writes `neonShadow`, `fork`, `handlebars` and `wheelParts` ([record 0..3, bone]) in `boneRig`.
 

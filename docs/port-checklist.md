@@ -4272,7 +4272,18 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       instance's frame; FUN_002DC910's tail sets a two-wheeler's front wheel +0xFC = that axis when part 0 is type 2;
       no caller of vt+0x10 is found: not the car vtable 0x6252F0's slots, the car reset FUN_0025D978 (vt+0x0C, empty
       0x263C80, over +0x34), the HUD FUN_00271988 or the manager FUN_0059BAD8; the same parts are the cars'
-      suspension arms, R-19's "no writer"). 2026-12-14: owner +0x48 is the Zone handling blend (abilities.md "Zone
+      suspension arms, R-19's "no writer". Searched further 2026-12-14 (scratch/alldis.txt and the image's data):
+      the only word holding 0x263F20 is the vtable slot 0x625448 (vtable 0x625438: +8 FUN_00263C28, +0xC 0x263C80,
+      +0x10 FUN_00263F20), no other vtable copies it, and only the constructor FUN_00263BB0 (0x263BB8 / 0x263C2C)
+      forms 0x625438; the parts are built only by FUN_002DC910 (bike vtable 0x627938 +0x20) and FUN_0025E6A8 (the
+      shock / arm / shaft parts, FUN_00263C88) and held only at car +0x34 (count +0x30) and +0xF8..+0x11C; a
+      register-flow scan of every `jalr` / indirect `jr` whose target is loaded from vt+0x10 finds none whose
+      object comes from those fields, from a +0x34 element (indexed, unrolled or pointer-stepped) or from a
+      thin wrapper taking the part as its argument. What touches the parts: FUN_00263F00 (from FUN_002C31F0 /
+      FUN_002C2FF0) sets +0x44 = x · +0x48 + 1, car vt+0x60 FUN_00260EA8 shifts each part's +0x10 matrix by a
+      translation, the reset calls vt+0x0C (empty) and the draw copies part 0's +0x10 to the fork. So the fork keeps
+      its rest pose in the port; a live read (part 0 +0x10 over a bike ride in PCSX2) would settle whether anything
+      updates it, but the emulator's menus cannot be driven from here. 2026-12-14: owner +0x48 is the Zone handling blend (abilities.md "Zone
       handling", `carsim::zone_handling`, exported as `ZoneHandling`; its reset FUN_002E1A88 runs in both
       recoveries, GU-64); the arcade blend FUN_002D8200 → FUN_0059D6E0 also blends Turn .. Wheelie (the port's
       `blend_tune` kept them stock); the neon shadow M+0x2DA0 and the handlebars M+0x2DAC are exported and posed
