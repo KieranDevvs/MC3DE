@@ -126,6 +126,51 @@ impl Part {
     }
 }
 
+/// A marker's blink (FUN_003C9C98 resets it: shown +0xF1 = 1, blinking +0xF0 = 0, timer +0xF8 = 0). The marker update
+/// FUN_003CA058 runs FUN_003CA098 while it blinks: the timer adds dt and past the period +0xF4 (0.3, FUN_003C9670)
+/// flips the shown flag and restarts. The draw FUN_003CB6E8 skips a marker that is not shown (0x3CB738). Paint
+/// (FUN_003EBF18) starts the blink; its record's end (FUN_003EB7A8) and the race end (FUN_003EC500) show the marker
+/// and stop it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blink {
+    pub on: bool,
+    pub shown: bool,
+    pub timer: f32,
+}
+
+/// Marker +0xF4 (FUN_003C9670): the blink's half period.
+pub const BLINK_PERIOD: f32 = 0.3;
+
+impl Default for Blink {
+    fn default() -> Blink {
+        Blink { on: false, shown: true, timer: 0.0 }
+    }
+}
+
+impl Blink {
+    pub fn update(&mut self, dt: f32) {
+        if self.on {
+            self.timer += dt;
+            if BLINK_PERIOD < self.timer {
+                self.shown = !self.shown;
+                self.timer = 0.0;
+            }
+        }
+    }
+
+    /// FUN_003EBF18: +0xF0 = 1, +0xF8 = 0.
+    pub fn start(&mut self) {
+        self.on = true;
+        self.timer = 0.0;
+    }
+
+    /// FUN_003EB7A8 / FUN_003EC500: +0xF1 = 1, +0xF0 = 0.
+    pub fn stop(&mut self) {
+        self.on = false;
+        self.shown = true;
+    }
+}
+
 /// Marker +0x6C / +0x70 (FUN_003C9670 defaults; no writer found): the inner disc radius and the flare height h.
 pub const INNER_RADIUS: f32 = 5.0;
 pub const FLARE_HEIGHT: f32 = 300.0;

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 330 / 400 items checked (82%)**
+**Progress: 330 / 401 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-147 Paint interims (G-02, `mc3::paint`; opened 2026-12-14; race.md "Paint"):
+      - The local players' team wishes (session player record +0x114 + i·0x2C +0x20, read by FUN_00519B78) have no
+        offline writer found (the record reset FUN_004BD8E0 leaves +0x20; the network lobby writes the slot bytes'
+        team, multiplayer.md): the port takes 0 (no wish), which with one player gives team 2 in both offline team
+        modes. Live check pending (PCSX2): session +0x134 and player +0x30 in an arcade paint race.
+      - The team mode is the set-up's default 2 (`RO_Team_Mode_Balanced`, FUN_0033EB28); MenuCustomRaceType's
+        Cooperative (1) is not reachable from the port's command line, and the neutral option (+0x34) stays off.
+      - Not drawn yet: the world icons by team (vt+0x11C FUN_003EB2E0: colour 3 for team 1, else 1; the port draws its
+        ordinary racer icons), the local map's checkpoint icons by team (FUN_00282610) and team racer icons
+        (TeamRed / TeamBlue, GU-56), the three-team ranking (+0x5C4, FUN_003DBD20).
+      - The drop counter's three texts (label, own team, other team) share the text box's pen (box +4 / +8, which
+        FUN_002BC8A0 writes back after each text; flag 0x100 starts a new line): the port draws each at the element
+        position. Event 0x15 (a local player's paint, FUN_003EC0A8) has no sound in the port, as for a checkpoint.
+      - The AI racers have no paint code of their own beyond the wide pass test: the shipped races' routes are empty
+        (`numWaypoints 0`), so the port's opponents have nothing to head for. Live check pending (PCSX2): what the AI
+        racers do in an arcade paint race.
+      - The FUN_003DE380 time-out (no message) is the port's `tick_time` without its finish events, as capture the
+        flag's; the class update ends the race on the next frame.
 - [ ] GU-146 Capture the flag interims (G-02, `mc3::ctf`; opened 2026-12-14; race.md "Capture the flag, trial and
       bomb tag"):
       - Not drawn yet: the flag and base columns (draw FUN_003E4918 → FUN_003CA320 with the height 300 and size 6),
@@ -4844,16 +4862,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,
       race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67; tag too, race.md "Tag", `mc3::tag`, 2026-12-14, with
       its clock, points, map icon / border, it message and bump hand-on, GU-145; capture the flag / trial / bomb tag
-      traced, race.md "Capture the flag, trial and bomb tag", and its rules ported, `mc3::ctf`, 2026-12-14, GU-146).
-      Done: the start countdown and the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by
+      traced, race.md "Capture the flag, trial and bomb tag", and its rules ported, `mc3::ctf`, 2026-12-14, GU-146;
+      paint traced and ported, race.md "Paint", `mc3::paint`, 2026-12-14, with its teams (FUN_00519B78 /
+      FUN_00401D70), looks, blink, end, splashes, arrow / cops' point and drop counter, GU-147). Done: the start countdown and the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by
       car-tune +0xAC · dt; vehicle-arcade.md §2.1 / §5) are ported (X-12 / GU-45, d65e9e7), with the arcade branches
       that read it (A1 burnout yaw, G burnout wobble, the A2 / A3 / C / F burnout gates, `Arcade::burnout`; E, the
       wheelie, with V-05); the race starts' rewrites of reset point 0 (GU-19): FUN_003D49D0's `PlayerPosDir` (the
       race's start, `spawn_point`'s `race_start`) and FUN_003DFA68's (the career cruise's base race, `cruise_base`)
       are ported; FUN_003D3A68's (0x3D43D4) is the user race's set-up (FUN_003E9FF0 calls it only with session
       +0x48: the race editor's working copy 0x6C2D08 and its packed checkpoints DAT_006C2D20), so it moves to G-07.
-      Remaining: the cop relocation point vt+0xF0 (V-05, GU-63) of find_hook FUN_003E8050, capture_the_flag / trial /
-      bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0; destroy's
+      Remaining: the cop relocation point vt+0xF0 (V-05, GU-63) of find_hook FUN_003E8050 (capture_the_flag / trial /
+      bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0 are ported with their classes); destroy's
       eliminations, race +0x1300, which FUN_003E0808 skips (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
       FUN_00282610, GU-57); team sessions (DAT_00619B10 +0x24: the local map's TeamRed / TeamBlue racer icons,
       the three-team ranking +0x5C4; GU-56, GU-60) (from G-10, 2026-12-08: the bump transfer of tag's "it" and capture

@@ -569,7 +569,7 @@ manager never hands them out).
   limit, the shot-type steal, the time limit through racer +8), the bump hand-on, the end, vt+0x8C's splashes, the
   messages (splashes 18..20 and their sounds), the arrow and the cops' point, `Drops` with the score and limit.
 
-### Paint (type 20, class 0x630268; partly traced 2026-12-14, not ported)
+### Paint (type 20, class 0x630268; traced and ported 2026-12-14, `mc3::paint`)
 
 Constructor FUN_003EB138 (0x12E0 bytes on FUN_003D1EB0(race, 0x14)): +0x12C0 the checkpoint records (0x18 bytes
 each, count +0x12C4 / capacity +0x12C6), +0x12CC = 100, +0x12D0 = 3.0, +0x12D4 = −1. Slots against 0x62FCE8: +0x08
@@ -601,9 +601,40 @@ each +0 team 0, +4 −1.0, +8 0, +0x0C..+0x0E cleared, +0x10 −1, +0x14 −1.0)
 - vt+0xF0 FUN_003EC7F0: the nearest checkpoint (3-D) whose record's team is not the player's team, none without.
 - World icons FUN_003EB2E0: the AI racers (with session +0x10D) and the other local players by team (colour 3 for team
   1, else 1).
-- Open (G-02): the racers' team assignment (vehicle +0x30 / AI list entry +0x40; the writer is not found yet),
-  FUN_003EC018 / FUN_003EBAB0 / FUN_003EBCA8 / FUN_003EBF18 / FUN_003EC500, the checkpoint looks 7..9, and team
-  sessions (GU-56, GU-60).
+- Teams. A local player's team is player +0x30 (the player object FUN_00514528 / FUN_0051A050 returns), written by
+  the player list's constructor FUN_00519900 from FUN_00519B78 over the active players (FUN_00519A98): each session
+  player record's wish (+0x114 + i·0x2C +0x20: 2, 1, else none) and the team mode +0x24. Mode 0 puts every player in
+  team 0; mode 1 wants every player on the side the wishes favour (team 2 on a tie); mode 3 fills each side up to its
+  share; other modes take the shares FUN_00519E88(n) = ((n + (n & 1)·((n & 2) >> 1)) / 2 for team 1, (n + (n & 1)·
+  ((~n & 2) >> 1)) / 2 for team 2), swapped toward the favoured side. Each player then moves: a team-1 wish over
+  team 1's share goes to 2, a team-2 wish over team 2's goes to 1, no wish takes 2 while it is under its share, else 1
+  while that is. An AI racer's team is its list entry +0x40 (DAT_00618B68, 0x470 each), written by FUN_00401D70
+  (0x401EC8..0x401F3C) from the set-up's mode DAT_00619B14 +0x24: mode 1 → 2 while i + the local count is below half
+  of the local count + the racer count, else 1; mode 0 → 1; otherwise 1 for an odd i + the local count, else 2. A
+  racer built from the race's cop records (a cop car's record while they last) keeps the constructor's 0. Every
+  shipped paint race has 7 opponents and no cops: with one player and the default mode 2 the player and opponents
+  1, 3, 5 are team 2, opponents 0, 2, 4, 6 team 1.
+- Helpers. FUN_003EC018 (the AI gate) and FUN_003EC050 (vt+0x74, the player gate) call the repaint gate FUN_003EBF58
+  with the racer's team; FUN_003EBAB0 (the AI paint) and FUN_003EC0A8 (vt+0x78, the player paint, then event 0x15
+  for the player) call FUN_003EBDB8 with the painter (the local count + the AI index, or the player index) and its
+  team. FUN_003EBCA8 offline runs vt+0x74 then vt+0x78; online the host's paint goes through the network session's
+  vt+0xD8 (once per 2 s, record +0x14). FUN_003EBF18 starts the paint's blink: record +8 = +0x12D0 (3 s), the
+  checkpoint's marker +0xF0 = 1 (blinking) and +0xF8 = 0. The gate FUN_003EBF58(time, k, team): past the record's
+  time, only with its blink over (≤ 0.0001) and another team's; at or before it, only within +0x12D0 before; either
+  way not in the second before the end delay +0x12D4. FUN_003EB7A8 ends a blink by showing the marker steadily
+  (+0xF1 = 1, +0xF0 = 0). The end FUN_003EC500: every vehicle-list car's finish mode (FUN_002DD890(car, 4)) and racer
+  +0 = 1, every marker shown and steady, +0x12C9 = 1 and race state 6 (online the session's vt+0x130(6)).
+  FUN_003EC140 passes its winner to FUN_003EC460.
+- Looks: 7 `redcp`, 8 `bluecp`, 9 `greencp` (the style names at 0x618A98, "Checkpoint looks"): team 1 is red, team 2
+  blue, as the drop counter's colours (FUN_002783D0: the other team's `%d/%d` in 0x4C4CB2 for team 1, 0xBF5935 for
+  team 2, R | G << 8 | B << 16).
+- HUD (FUN_002783D0, type 20): `Painted`, the player's team score and the need (vt+0x104 FUN_005C79C8), then the
+  other team's score in its colour; for paint and tag the value keeps DescScale (the box's scale is set to MainScale
+  only for the other types).
+- Ported (2026-12-14, `mc3::paint`, GU-147): one machine, teams by FUN_00519B78 / FUN_00401D70 (mode 2, no wishes),
+  the records, the gate, the AI and player paints, the blink and looks, the recount, the end and the time-out,
+  vt+0x8C's splashes, vt+0xF0 (the HUD arrow and the cops), the drop counter's values. Not ported: the world icons,
+  the local map's checkpoint and team racer icons, the three-team ranking.
 
 ## `.autox` (FUN_003F1CC0)
 
@@ -778,7 +809,8 @@ cull none) adds with depth (`Pass::MarkerAdd`) and its stripe pass (Cs·As + Cd,
 Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= marker +9..+0xB as floats of
 `pfVar15`), radius b +0x44 (pf[0x11] ... read as pf[0x1B] after the copy below), height c +0x40, style tune +0x64
 (pf[0x19]), part states +0x74.. / timers +0x94.. (FUN_003CA0D0(k): state 1 → 1 − timer, 2 → timer, else 1).
-- Skips: the marker system off (DAT_00618A94), the marker hidden (+0xF1); part state 3 (hidden) is turned into 1
+- Skips: the marker system off (DAT_00618A94), a marker not shown (+0xF1 clear, 0x3CB738: the blink's off phase,
+  FUN_003CA098 flips +0xF1 every +0xF4 = 0.3 s while +0xF0 is set; FUN_003C9C98 sets +0xF1 = 1); part state 3 (hidden) is turned into 1
   (fade in) for race types 16 / 20, and for the racer's current checkpoint (FUN_003CA138) or the last one in an
   unordered race on its last lap, unless DAT_00618A95 forces drawing.
 - Cull: the segment from the base to base + (0, c/2·k, 0) against the view frustum with radius b

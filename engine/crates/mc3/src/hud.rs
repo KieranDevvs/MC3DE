@@ -750,6 +750,9 @@ pub struct RaceTimes {
     /// frenzy, `Painted` for paint, else `Drops`; FUN_00278258), the racer's score (+0x40) and race vt+0x104 (frenzy:
     /// the target +0x13E4).
     pub points: Option<(String, i32, i32)>,
+    /// Paint's second value (FUN_002783D0, type 20): the other team's score (+0x5C4 + 0x30·team) as `%d/%d` and its
+    /// colour (team 1 0x4C4CB2 red, team 2 0xBF5935 blue, as R | G << 8 | B << 16, with the element's alpha).
+    pub points_other: Option<(i32, [f32; 3])>,
     /// Autocross (type 21): the target, the personal best and the split delta.
     pub autocross: Option<AutocrossTimes>,
     /// Tag (type 13): the clock's value race +0x12DC − the clock while no racer is it (else −clock), and whether the
@@ -853,6 +856,9 @@ const LAP_MAIN_SCALE: f32 = 1.0;
 /// both `.mchudclocksharednumviewports` and `.huddropcountersharednumviewports`): DescScale 0.45, MainScale 1.0.
 const DROP_DESC_SCALE: f32 = 0.45;
 const DROP_MAIN_SCALE: f32 = 1.0;
+/// FUN_002783D0: paint's other-team colours (team 1, team 2) as R, G, B bytes.
+pub const PAINT_RED: [f32; 3] = [178.0, 76.0, 76.0];
+pub const PAINT_BLUE: [f32; 3] = [53.0, 89.0, 191.0];
 /// FUN_00278DA0: the box width +0x68 = 200, flag 4 (right) (+0x60 = 300 is not the width: the rank's FUN_002927D8 puts
 /// its 140 at +0x68 too).
 const DROP_BOX: crate::font::Align = crate::font::Align::Right(200.0);
@@ -944,13 +950,19 @@ impl RaceText {
 
     /// FUN_002783D0 (one machine): the label (+0x98, `spaceout-bold`, DescScale) then the score as `%d/%d` with race
     /// vt+0x104 (MainScale), both at the element position through the box (FUN_00278DA0), in the element colour.
-    /// Frenzy's and tag's. The `%d %s` form (vt+0x104 = 0, a limit of 0: drawn here as `%d/0`, GU-145), paint's two
-    /// team values and tag's network leader are not drawn.
+    /// Frenzy's, tag's, capture the flag's and paint's (the player's team, then the other team in its colour). The
+    /// `%d %s` form (vt+0x104 = 0, a limit of 0: drawn here as `%d/0`, GU-145) and tag's network leader are not drawn.
     fn draw_points(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], out: &mut Vec<Sprite>) {
         let Some((label, score, of)) = &r.points else { return };
         let color = text_color(elem);
         Self::text(&self.bold, label, self.drop_pos, DROP_DESC_SCALE, color, DROP_BOX, sx, sy, out);
-        Self::text(&self.bold, &format!("{score}/{of}"), self.drop_pos, DROP_MAIN_SCALE, color, DROP_BOX, sx, sy, out);
+        // The box's scales (+0x80 / +0x84) become MainScale for the value only outside paint (20) and tag (13).
+        let scale = if r.race_type == 20 || r.race_type == 13 { DROP_DESC_SCALE } else { DROP_MAIN_SCALE };
+        Self::text(&self.bold, &format!("{score}/{of}"), self.drop_pos, scale, color, DROP_BOX, sx, sy, out);
+        if let Some((other, rgb)) = r.points_other {
+            let c = text_color([rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, elem[3]]);
+            Self::text(&self.bold, &format!("{other}/{of}"), self.drop_pos, scale, c, DROP_BOX, sx, sy, out);
+        }
     }
 
     fn draw_timer_or_clock(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {

@@ -72,6 +72,7 @@ mod race;
 mod racestats;
 mod cruise;
 mod ctf;
+mod paint;
 mod hookman;
 mod console;
 mod carsim;
@@ -1725,6 +1726,8 @@ struct Game {
     tag: Option<tag::Tag>,
     /// Capture the flag / trial / bomb tag (10 / 11 / 15, `ctf::Ctf`).
     ctf: Option<ctf::Ctf>,
+    /// Paint (20, `paint::Paint`).
+    paint: Option<paint::Paint>,
     /// Last Man Out's elimination state (`lastman`): the lap flag race +0x12E0 and the racers in +0x12E4.
     last_man: Option<lastman::LastMan>,
     /// The roads' +0x20 the race's parse leaves (`traffic::race_road_density`); none without a race (the load's 0.08).
@@ -2003,6 +2006,11 @@ struct Game {
     /// (one slot per checkpoint each).
     marker_style: markers::Style,
     marker_parts: Vec<markers::Part>,
+    /// The 14 `mcCP` styles DAT_007141B0 (FUN_003C9758) and each marker's look +0x68 (paint's FUN_003EBDB8 changes it).
+    marker_styles: Vec<markers::Style>,
+    marker_looks: Vec<usize>,
+    /// Each marker's blink (+0xF0 / +0xF1 / +0xF8, FUN_003CA098).
+    marker_blinks: Vec<markers::Blink>,
     marker_models: Vec<(Scene, Option<ModelId>)>,
     /// The racers' world icons (FUN_002FF480): the `mcIconGlobal` colours and `fx_opponent_icon` (one copy per icon
     /// slot, sized at the upload).
@@ -2415,6 +2423,7 @@ impl Game {
             frenzy: None,
             tag: None,
             ctf: None,
+            paint: None,
             last_man: None,
             road_density: None,
             autocross: None,
@@ -2559,6 +2568,9 @@ impl Game {
             pre_race_blend: None,
             marker_style: markers::Style::default(),
             marker_parts: Vec::new(),
+            marker_styles: Vec::new(),
+            marker_looks: Vec::new(),
+            marker_blinks: Vec::new(),
             marker_models: Vec::new(),
             icon_params: icons::Params::default(),
             icon_model: None,
@@ -2825,9 +2837,12 @@ impl Game {
         if let Some(r) = &race {
             // FUN_003C9758 / FUN_003C9C98: style 9 for race type 20, else 0; every marker starts fading out (1).
             let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
-            let name = markers::STYLE_NAMES[if kind == 20 { 9 } else { 0 }];
-            game.marker_style = Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default();
+            let look = if kind == 20 { 9 } else { 0 };
+            game.marker_styles = markers::STYLE_NAMES.iter().map(|name| Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default()).collect();
+            game.marker_style = game.marker_styles[look].clone();
             game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
+            game.marker_looks = vec![look; r.checkpoints.len()];
+            game.marker_blinks = vec![markers::Blink::default(); r.checkpoints.len()];
             // The marker draw sets the defaults (FUN_002A4EF0) and fog off (state 2 = 0, FUN_0052EE00(0)); the flares'
             // templates (`cp_flarebg`, `cp_flaretop`: alphafunc less 0, failalpha rgbaonly) blend every texel without
             // depth, the arrow's pass 1 (`blendset add`, alphafunc always) adds with depth.
@@ -3796,6 +3811,32 @@ impl Game {
                 for o in game.opponents.iter_mut().filter(|o| o.local.is_some()) {
                     o.progress.timed = true;
                     o.progress.racer.time_left = ctf::TIME;
+                }
+            }
+            // Paint (20): the constructor FUN_003EB138, vt+0xEC FUN_003EB558 (a record per checkpoint) and the set-up
+            // FUN_003EB1A0: the session time +0x30 · 60 (600 s) into race +0x668 with +0x690 (timed), the need +0x12CC =
+            // the checkpoint count · the limit +0x2C / 100. The teams: the local players' (FUN_00519B78; the session
+            // records' wishes +0x20 are taken as 0, GU-147) and the AI racers' (FUN_00401D70), team mode +0x24 = 2.
+            game.paint = match (race_kind, race.as_ref()) {
+                (Some(20), Some(r)) => {
+                    let locals = 1 + game.opponents.iter().filter(|o| o.local.is_some()).count();
+                    let ai = game.opponents.iter().filter(|o| o.local.is_none()).count();
+                    let mut teams = paint::player_teams(paint::TEAMS, &vec![0; locals]);
+                    teams.extend((0..ai).map(|i| paint::ai_team(paint::TEAMS, i, locals, ai)));
+                    let p = paint::Paint::new(r.checkpoints.len(), args.point_limit.unwrap_or(paint::LIMIT), false, teams, locals);
+                    log::info!("paint: {} checkpoints, {} to win, teams {:?}", p.records.len(), p.need, p.teams);
+                    Some(p)
+                }
+                _ => None,
+            };
+            if game.paint.is_some() {
+                if let Some((p, _)) = &mut game.race {
+                    p.timed = true;
+                    p.racer.time_left = paint::TIME;
+                }
+                for o in game.opponents.iter_mut().filter(|o| o.local.is_some()) {
+                    o.progress.timed = true;
+                    o.progress.racer.time_left = paint::TIME;
                 }
             }
             // The race load's pickup set-up (FUN_003D49D0 → FUN_00550F00, offline): `SwapPosition` stays only with two
@@ -6342,10 +6383,71 @@ impl Game {
                     }
                 }
             }
+            // Paint (20): the class update FUN_003EB760 after the base update, unless over (+0x12C9).
+            if let Some(pt) = &mut self.paint {
+                let locals: Vec<Option<usize>> = std::iter::once(None).chain(self.opponents.iter().enumerate().filter(|(_, o)| o.local.is_some()).map(|(k, _)| Some(k))).collect();
+                let pos = |v: &Option<usize>| match v {
+                    None => car.pose(world).w_axis.truncate(),
+                    Some(k) => self.opponents[*k].car.pose(world).w_axis.truncate(),
+                };
+                let players: Vec<paint::PaintRacer> = locals.iter().enumerate().map(|(i, v)| paint::PaintRacer { team: pt.teams[i], pos: pos(v) }).collect();
+                let ai: Vec<paint::PaintRacer> = self
+                    .opponents
+                    .iter()
+                    .filter(|o| o.local.is_none())
+                    .enumerate()
+                    .map(|(i, o)| paint::PaintRacer { team: pt.teams[pt.locals + i], pos: o.car.pose(world).w_axis.truncate() })
+                    .collect();
+                let cps = &progress.checkpoints;
+                let n = cps.len();
+                let hit = |k: usize, at: Vec3, wide: bool| race::hit(&cps[k], at, wide, k + 1 == n).0;
+                // FUN_003EB8A0: a timed race whose player-0 racer time (+8) is out (FUN_003DE380 below ran last frame).
+                let step = pt.update(clock.timer, dt, &players, &ai, &hit, progress.timed && progress.racer.time_left <= 0.0);
+                for k in step.shown {
+                    if let Some(b) = self.marker_blinks.get_mut(k) {
+                        b.stop();
+                    }
+                }
+                for &(k, racer, look) in &step.painted {
+                    if let (Some(l), Some(b)) = (self.marker_looks.get_mut(k), self.marker_blinks.get_mut(k)) {
+                        *l = look;
+                        b.start();
+                    }
+                    log::info!("paint {:.2} s: racer {} paints checkpoint {k} (teams {:?})", clock.timer, racer + 1, pt.team_scores);
+                }
+                // FUN_003EC460 (each local player's +0x5D: its team won) and FUN_003EC500 (one machine): every car's
+                // finish mode (FUN_002DD890(car, 4)), every racer +0 = 1, every marker shown and steady, race state 6.
+                if let Some(winner) = step.over {
+                    log::info!("paint {:.2} s: over, team {winner} wins ({:?} of {} needed)", clock.timer, pt.team_scores, pt.need);
+                    self.player_won = pt.teams[0] == winner;
+                    for (i, v) in locals.iter().enumerate().skip(1) {
+                        if let Some(o) = v.and_then(|k| self.opponents.get_mut(k)) {
+                            o.won = pt.teams[i] == winner;
+                        }
+                    }
+                    let sign = |c: &vehicle::Car| if c.sim.as_ref().map_or(0.0, |s| s.inputs.steer) < 0.0 { -1.0 } else { 1.0 };
+                    car.finish_steer = Some(sign(car));
+                    if progress.racer.finished.is_none() {
+                        progress.racer.finished = Some(0.0);
+                    }
+                    for o in self.opponents.iter_mut().filter(|o| o.local.is_some() || o.competitor) {
+                        o.car.finish_steer = Some(sign(&o.car));
+                        if o.progress.racer.finished.is_none() {
+                            o.progress.racer.finished = Some(0.0);
+                        }
+                    }
+                    for b in &mut self.marker_blinks {
+                        b.stop();
+                    }
+                    if clock.state < 6 {
+                        clock.finish();
+                    }
+                }
+            }
             // FUN_003DE380 after the race update: the timed races' clock.
-            // Capture the flag's time-out is the base FUN_003DE548 (racer +2 / +0 set, no finish mode or message):
-            // its class update ends the race on the next frame.
-            let ctf_race = self.ctf.is_some();
+            // Capture the flag's and paint's time-out is the base FUN_003DE548 (racer +2 / +0 set, no finish mode or
+            // message): the class update ends the race on the next frame.
+            let ctf_race = self.ctf.is_some() || self.paint.is_some();
             events.extend(progress.tick_time(clock.state, dt, clock.time).filter(|_| !ctf_race));
             // …for every local player (M-01): a time-out puts its car in the finish mode, as FUN_003F4D10.
             let mut timed_out = false;
@@ -6389,6 +6491,9 @@ impl Game {
             }
             for part in &mut self.marker_parts {
                 part.update(dt);
+            }
+            for b in &mut self.marker_blinks {
+                b.update(dt);
             }
             // Last Man Out's lap handler FUN_003F8980: an active racer's lap or finish sets the lap flag.
             if let Some(m) = &mut self.last_man
@@ -6842,6 +6947,11 @@ impl Game {
                 // Capture the flag / trial / bomb tag (FUN_003E43D0): `ctf::Ctf::point`.
                 if let Some(c) = &self.ctf {
                     return Some(c.point(0));
+                }
+                // Paint (FUN_003EC7F0): `paint::Paint::point` for player 0.
+                if let Some(pt) = &self.paint {
+                    let cps: Vec<Vec3> = p.checkpoints.iter().map(|c| c.position).collect();
+                    return pt.point(pt.teams[0], car.pose(world).w_axis.truncate(), &cps);
                 }
                 let n = p.checkpoints.len();
                 if n == 0 || !matches!(c.race_type, 4..=9 | 16 | 18 | 22) {
@@ -8717,11 +8827,14 @@ impl Game {
             let mut discs = Vec::new();
             for (k, cp) in progress.checkpoints.iter().enumerate() {
                 let Some(part) = self.marker_parts.get(k) else { continue };
-                if part.state == 3 {
+                // FUN_003CB6E8 skips a marker whose +0xF1 is clear (a blink's off phase).
+                if part.state == 3 || !self.marker_blinks.get(k).is_none_or(|b| b.shown) {
                     continue;
                 }
+                // The marker's style +0x64 (DAT_007141B0[look +0x68]).
+                let style = self.marker_looks.get(k).and_then(|l| self.marker_styles.get(*l)).unwrap_or(&self.marker_style);
                 let f = markers::distance_fade(cp.position.distance_squared(camera));
-                let p = markers::place(&self.marker_style, cp.position, markers::FLARE_HEIGHT, camera, part.alpha());
+                let p = markers::place(style, cp.position, markers::FLARE_HEIGHT, camera, part.alpha());
                 // The icon (FUN_003CB6E8): not for race types 21 / 22, nor on the last checkpoint of the final lap;
                 // aimed at the next checkpoint (checkpoint 0 for the last); colour `m_iconColor` × a', a' =
                 // clamp(icon alpha, 0, 1) (1 on the last checkpoint) × f; alpha × the part alpha (GU-48).
@@ -8732,9 +8845,9 @@ impl Game {
                 // The icon is occluder-tested at the marker position with radius 2.2.
                 if shown && 0.0 < f && !self.occluder_view.occluded(cp.position, 2.2) {
                     let target = if last { progress.checkpoints[0].position } else { progress.checkpoints[k + 1].position };
-                    let ic = self.marker_style.icon_color;
+                    let ic = style.icon_color;
                     let a = if last { 1.0 } else { ic.w.clamp(0.0, 1.0) } * f;
-                    mats[3][k] = markers::arrow(&self.marker_style, cp.position, target, self.clock, progress.unordered());
+                    mats[3][k] = markers::arrow(style, cp.position, target, self.clock, progress.unordered());
                     cols[3][k] = [ic.x * a * 255.0 / 128.0, ic.y * a * 255.0 / 128.0, ic.z * a * 255.0 / 128.0, ic.w * a * part.alpha()];
                     // Pass 2: `basecolor 255` (GS 0x80 after the halving, ×1 under modulate), no fade.
                     mats[4][k] = mats[3][k];
@@ -8749,10 +8862,10 @@ impl Game {
                             .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 2.0, true, rapier3d::prelude::QueryFilter::exclude_dynamic())
                             .map(|(_, h)| h.normal)
                     });
-                    discs.extend(markers::discs(&self.marker_style, markers::ground_rows(normal), cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
+                    discs.extend(markers::discs(style, markers::ground_rows(normal), cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
                 }
                 // The flares: DAT_70000080 = `m_smoke1Color`, DAT_70000098 alpha = the part alpha (no distance fade).
-                let c = markers::mem42(self.marker_style.smoke1, p.alpha);
+                let c = markers::mem42(style.smoke1, p.alpha);
                 for (slot, m) in [p.flare, p.top, p.short].into_iter().enumerate() {
                     if let Some(m) = m {
                         mats[slot][k] = m;
@@ -8767,7 +8880,7 @@ impl Game {
                 let x_row = Vec3::new(-to_eye.z, 0.0, to_eye.x);
                 let pos = cp.position + x_row * jitter;
                 let size = self.debris_rand.next() as f32 * 3.0517578e-05 * 0.2 + 0.4;
-                let col = (self.marker_style.inner_disc1 * 3.0).min(glam::Vec4::ONE).truncate().extend(1.0);
+                let col = (style.inner_disc1 * 3.0).min(glam::Vec4::ONE).truncate().extend(1.0);
                 let mut rec = glow::Record { colors: [col; 4], position: pos, star_size: size, soft_size: size, star_raise: 0.0, soft_raise: 0.0, intensity: 1.0, distance: pos.distance(camera), fixed: false, flags: 3, second: 0.02, ..Default::default() };
                 glow::face(&mut rec, camera, 0.4);
                 marker_glows.push(rec);
@@ -9443,6 +9556,12 @@ impl Game {
                 // Capture the flag (FUN_003E43D0): player 0's base while it carries the flag, else the flag.
                 _ => self.ctf.as_ref().map(|c| Some(c.point(0)).map(|v| (v.x, v.y, v.z))),
             };
+            // Paint (FUN_003EC7F0): the nearest checkpoint not of player 0's team.
+            let tag_point = tag_point.or_else(|| {
+                let (pt, car, w) = (self.paint.as_ref()?, self.car.as_ref()?, self.world.as_ref()?);
+                let cps: Vec<Vec3> = p.checkpoints.iter().map(|c| c.position).collect();
+                Some(pt.point(pt.teams[0], car.pose(w).w_axis.truncate(), &cps).map(|v| (v.x, v.y, v.z)))
+            });
             let target = tag_point.unwrap_or_else(|| hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some())).filter(|_| shown);
             if let Some((tx, ty, tz)) = target {
                 let (_, view, _) = self.camera_matrices(aspect);
@@ -10526,6 +10645,18 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         }).or_else(|| {
             // Capture the flag: `Drops` with the racer's score and vt+0x104 FUN_005C7950, the limit +0x13A0.
             game.ctf.as_ref().zip(tag_index).map(|(c, i)| (game.strings.get("Drops").to_owned(), c.scores.get(i).copied().unwrap_or(0), c.limit))
+        }).or_else(|| {
+            // Paint (a team session): `Painted` with the player's team's score (+0x5C4 + 0x30·team) and vt+0x104
+            // FUN_005C79C8, the need +0x12CC.
+            game.paint.as_ref().zip(tag_index).map(|(pt, i)| {
+                let team = pt.teams.get(i).copied().unwrap_or(0);
+                (game.strings.get("Painted").to_owned(), pt.team_scores.get(team as usize).copied().unwrap_or(0), pt.need)
+            })
+        }),
+        // Paint: the other team's score (team 2 for a team-1 player, else team 1) in its colour.
+        points_other: game.paint.as_ref().zip(tag_index).map(|(pt, i)| {
+            let other = if pt.teams.get(i) == Some(&1) { 2 } else { 1 };
+            (pt.team_scores[other], if other == 1 { hud::PAINT_RED } else { hud::PAINT_BLUE })
         }),
         autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
         // FUN_003CE908 shows the clock (vt+0x40) while no racer is it and the clock is in 0..=60; once one is, the
@@ -10552,6 +10683,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
                 lap_start: 0.0,
                 last_lap: 0.0,
                 points: None,
+                points_other: None,
                 autocross: None,
                 tag_clock: None,
                 labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
@@ -14526,6 +14658,32 @@ impl App {
                         }
                     }
                     log::info!("ctf: winners {:?} with {:?}", winners.iter().map(|i| i + 1).collect::<Vec<_>>(), c.scores);
+                }
+                // Paint's FUN_003EC670: the winner by the team scores (+0x5F4 against +0x624, 0 on a tie), FUN_003EC460
+                // (+0x5D for the local players of that team), and on each local player's HUD 9 `TIE`, 9 `hud_you_win`
+                // (its team) or 10 `hud_you_lose`.
+                if let Some(pt) = &self.game.paint {
+                    let winner = pt.winner();
+                    let at = self.game.clock;
+                    let splash = |team: i32, strings: &strings::Strings| {
+                        let (index, id) = if winner == 0 { (9, "TIE") } else if team == winner { (9, "hud_you_win") } else { (10, "hud_you_lose") };
+                        hud::SplashEvent { index, at, text: strings.get(id).to_owned() }
+                    };
+                    self.game.player_won = pt.teams[0] == winner;
+                    let e = splash(pt.teams[0], &self.game.strings);
+                    self.game.splashes.push(e);
+                    let mut i = 0;
+                    for o in self.game.opponents.iter_mut() {
+                        let Some(s) = o.local else { continue };
+                        i += 1;
+                        let team = pt.teams.get(i).copied().unwrap_or(0);
+                        o.won = team == winner;
+                        let e = splash(team, &self.game.strings);
+                        if let Some(q) = self.game.local_splashes.get_mut(s - 1) {
+                            q.push(e);
+                        }
+                    }
+                    log::info!("paint: team {winner} wins with {:?}", pt.team_scores);
                 }
             }
             for city in std::mem::take(&mut self.game.garage_lines) {
