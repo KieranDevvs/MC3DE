@@ -1172,6 +1172,13 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
                 o["vertices"] = new System.Text.Json.Nodes.JsonArray(g.Vertices.Select(v => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray(v.X, v.Y, v.Z)).ToArray());
                 // Each polygon's vertex indices (a triangle when the fourth is 0, as the game's polygon layout).
                 o["polygons"] = new System.Text.Json.Nodes.JsonArray(g.Polygons.Select(q => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray((q.IsTriangle ? new[] { q.A, q.B, q.C } : new[] { q.A, q.B, q.C, q.D }).Select(i => (System.Text.Json.Nodes.JsonNode)(int)i).ToArray())).ToArray());
+                // A hull's stored normals and area words (+0x00 / +0x0C), for a blast's force (FUN_004A07C0); a box's
+                // inline quads are rebuilt by the engine (FUN_0046DB00).
+                if (sh.Type == 3)
+                {
+                    o["normals"] = new System.Text.Json.Nodes.JsonArray(g.Polygons.Select(q => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray(q.Normal.X, q.Normal.Y, q.Normal.Z)).ToArray());
+                    o["areas"] = new System.Text.Json.Nodes.JsonArray(g.Polygons.Select(q => (System.Text.Json.Nodes.JsonNode)q.Area).ToArray());
+                }
                 if (g.Materials.Length > 0 && g.Polygons.Length > 0)
                     o["surface"] = Surface(g.Polygons.GroupBy(g.MaterialOf).OrderByDescending(x => x.Count()).First().Key);
             }

@@ -180,6 +180,73 @@ struct Shape {
     polygons: Vec<Vec<u32>>,
     #[serde(default)]
     surface: Option<String>,
+    /// Type 3: each polygon's stored normal (+0x00) and area word (+0x0C), for a blast's force (FUN_004A07C0);
+    /// older exports have none (FUN_003A8380's are computed, GU-160).
+    #[serde(default)]
+    normals: Vec<[f32; 3]>,
+    #[serde(default)]
+    areas: Vec<f32>,
+}
+
+/// A shape as a blast's sphere meets it (`explosion::Target`), in the prop frame.
+enum BlastShape {
+    Capsule { local: Mat4, radius: f32, length: f32 },
+    /// A box's inline quads (`explosion::BoxQuads`) or a type-3 bound's polygons: vertices, normal and area word.
+    Polygons { local: Mat4, polygons: Vec<(Vec<Vec3>, Vec3, f32)> },
+}
+
+impl BlastShape {
+    fn new(shape: &Shape) -> Option<BlastShape> {
+        let local = matrix(&shape.matrix);
+        let verts: Vec<Vec3> = shape.vertices.iter().map(|v| Vec3::from(*v)).collect();
+        match shape.kind {
+            1 => Some(BlastShape::Capsule { local, radius: shape.radius, length: shape.length }),
+            // FUN_0046DB00's vertices are corner × size + centroid: both from the exported vertices' extent.
+            2 if !verts.is_empty() => {
+                let (lo, hi) = verts.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(a, b), v| (a.min(*v), b.max(*v)));
+                let b = crate::explosion::BoxQuads::new(hi - lo, (hi + lo) * 0.5);
+                Some(BlastShape::Polygons { local, polygons: (0..6).map(|i| (b.quads[i].to_vec(), b.normals[i], b.areas[i])).collect() })
+            }
+            3 => {
+                let polygons = shape
+                    .polygons
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(k, p)| {
+                        let v: Vec<Vec3> = p.iter().filter_map(|&i| verts.get(i as usize).copied()).collect();
+                        if v.len() < 3 {
+                            return None;
+                        }
+                        let (n, a) = match (shape.normals.get(k), shape.areas.get(k)) {
+                            (Some(n), Some(&a)) => (Vec3::from(*n), a),
+                            _ => crate::explosion::polygon_plane(&v),
+                        };
+                        Some((v, n, a))
+                    })
+                    .collect();
+                Some(BlastShape::Polygons { local, polygons })
+            }
+            _ => None,
+        }
+    }
+
+    /// The blast's force contacts on this shape of a prop at `pose` (point, force on the blast).
+    fn forces(&self, blast: &crate::explosion::Blast, pose: Mat4) -> Vec<(Vec3, Vec3)> {
+        use crate::explosion::{Polygon, Target};
+        match self {
+            BlastShape::Capsule { local, radius, length } => {
+                let m = pose * *local;
+                let target = Target::Capsule { origin: m.w_axis.truncate(), axis: m.y_axis.truncate(), radius: *radius, length: *length };
+                crate::explosion::forces(blast, &target)
+            }
+            BlastShape::Polygons { local, polygons } => {
+                let m = pose * *local;
+                let polys: Vec<Polygon> = polygons.iter().map(|(v, n, a)| Polygon { vertices: v, normal: *n, area: *a }).collect();
+                let target = Target::Polygons { position: m.w_axis.truncate(), rotation: glam::Mat3::from_mat4(m), polygons: &polys };
+                crate::explosion::forces(blast, &target)
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -265,6 +332,13 @@ struct Body {
     window: bool,
 }
 
+impl Body {
+    /// Inactive props that a pair can activate (not the trees' `stays`, but the window; not broken).
+    fn can_activate(&self) -> bool {
+        !self.active && (!self.stays || self.window) && !self.broken
+    }
+}
+
 /// An activation's effects to run (FUN_00388FB0 after FUN_003887D8; `propfx::activation`).
 #[derive(Clone, Debug)]
 pub struct FxEvent {
@@ -289,6 +363,8 @@ pub struct WindowHit {
     pub point: Option<Vec3>,
     /// The game clock at the activation (the stamp +0x2C).
     pub clock: f32,
+    /// Struck by a blast's sphere (a type-0x0E bound of a type-11 object): its centre (the blast's matrix origin).
+    pub blast: Option<Vec3>,
 }
 
 /// FUN_00388620: the seconds since an activation stamped at `stamp` (the stamp a u16 of clock · 30, read back / 30),
@@ -717,6 +793,10 @@ pub struct Props {
     window_hits: Vec<WindowHit>,
     /// The game clock (DAT_0070E524), set by the caller before `activate`.
     pub clock: f32,
+    /// Each archetype's shapes as a blast meets them.
+    blast_shapes: Vec<Vec<BlastShape>>,
+    /// The blasts' force and torque on each body for this step (`blast`), taken back after it (`unblast`).
+    blasted: Vec<(RigidBodyHandle, Vec3, Vec3)>,
 }
 
 /// A tooling matrix (row vectors, row-major) as a glam matrix.
@@ -947,7 +1027,10 @@ impl Props {
             }
         }
         let dirty = !hidden.is_empty();
+        let blast_shapes = file.archetypes.iter().map(|a| a.shapes.iter().filter_map(BlastShape::new).collect()).collect();
         Props {
+            blast_shapes,
+            blasted: Vec::new(),
             bodies,
             sounds: Vec::new(),
             armed: Default::default(),
@@ -1215,59 +1298,134 @@ impl Props {
         let mut any = false;
         // A kind-3 archetype with +0x92 = 1 (`stays`) is handed back after each activation (`hand_back`); only the
         // window's activation is ported (its shatter and sound), the trees keep the GU-30 interim of never activating.
-        for b in self.bodies.iter_mut().filter(|b| !b.active && (!b.stays || b.window) && !b.broken) {
+        for i in 0..self.bodies.len() {
+            let b = &self.bodies[i];
+            if !b.can_activate() {
+                continue;
+            }
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let per_body = pair_impulses(world, body);
             let Some(j) = per_body.iter().map(|(_, j)| j.length()).find(|&j| b.threshold < j && 1e-3 < j) else { continue };
             log::debug!("prop {:?} activated: pair impulse {j:.0} > {:.0} N·s", b.handle, b.threshold);
-            b.moved = true;
-            b.active = true;
+            // The striking body: the pair's other object (FUN_004A1AF8 / FUN_004A1B28), its velocity +0x40, and the
+            // contact list's point.
+            let other = per_body.iter().find(|(_, j)| b.threshold < j.length()).and_then(|(o, _)| *o);
+            let velocity = other.and_then(|h| world.physics.bodies.get(h)).map_or(Vec3::ZERO, |o| o.linvel());
+            let point = if b.window { first_contact(world, body, other) } else { None };
+            self.activate_body(i, world, players, velocity, point, None);
             any = true;
-            // An R* logo's vt+0x74 FUN_00397EC8 collects it before the base activation FUN_00388FB0, on every
-            // activation: a logo its sleep object put back (state 2) and hit again plays the effect, the sound and the
-            // splash again, while FUN_004C9468 leaves a set bit (and its statistics) alone (`KnowledgeBase::collect`).
-            let p = body.translation();
-            if let Some(bit) = b.logo {
-                self.logos.push((bit, p));
-            }
-            if b.near_check && !players.iter().any(|q| (q.x - p.x).powi(2) + (q.z - p.z).powi(2) < ACTIVATION_RANGE2) {
-                log::debug!("prop {:?} disabled: no player within 150 m", b.handle);
-                world.physics.remove_body(b.handle);
-                b.broken = true;
-                b.active = false;
-                self.dirty = true;
-                continue;
-            }
-            // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
-            // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
-            if let Some(def) = &b.sound {
-                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true, stop: false });
-                self.armed.insert(b.ty);
-            }
-            // FUN_00388FB0: the state +0x2F = 1 and the stamp +0x2C = clock · 30, then the effects object's parts.
-            b.stamp = self.clock;
-            if let Some((fx, origin)) = &b.fx {
-                // The striking body: the pair's other object (FUN_004A1AF8 / FUN_004A1B28), its velocity +0x40.
-                let other = per_body.iter().find(|(_, j)| b.threshold < j.length()).and_then(|(o, _)| *o);
-                let hit_v = other.and_then(|h| world.physics.bodies.get(h)).map_or(Vec3::ZERO, |o| o.linvel());
-                self.fx.push(FxEvent { ty: b.ty, effects: fx.clone(), rows: rows_of(body), origin: *origin, hit_v, voice: b.fx_sound.clone() });
-            }
-            // With the type's +0x60: the window object (FUN_001C2E68) takes the striking body's velocity and the
-            // contact list's point, then shatters (FUN_001C3290).
-            if b.window {
-                let other = per_body.iter().find(|(_, j)| b.threshold < j.length()).and_then(|(o, _)| *o);
-                let velocity = other.and_then(|h| world.physics.bodies.get(h)).map_or(Vec3::ZERO, |o| o.linvel());
-                self.window_hits.push(WindowHit { key: b.key, rows: rows_of(body), velocity, point: first_contact(world, body, other), clock: self.clock });
-            }
-            // The new active record's sleep object starts awake with the body's pose (FUN_004F26F8 → FUN_004F2748).
-            b.sleep = Some(Sleep::new(Sleep::pose(body)));
-            if let Some(body) = world.physics.bodies.get_mut(b.handle) {
-                body.set_body_type(RigidBodyType::Dynamic, true);
-            }
-            // Active: it collides with the world and other props too.
-            set_groups(world, b.handle, awake_groups());
         }
         any
+    }
+
+    /// The activation of body `i` (the prop's vt+0x70 past the threshold, then FUN_00388FB0) struck by a body of
+    /// velocity `velocity` with the contact list's `point`, or by a blast centred at `blast`.
+    fn activate_body(&mut self, i: usize, world: &mut World, players: &[Vec3], velocity: Vec3, point: Option<Vec3>, blast: Option<Vec3>) {
+        let b = &mut self.bodies[i];
+        let Some(body) = world.physics.bodies.get(b.handle) else { return };
+        b.moved = true;
+        b.active = true;
+        // An R* logo's vt+0x74 FUN_00397EC8 collects it before the base activation FUN_00388FB0, on every
+        // activation: a logo its sleep object put back (state 2) and hit again plays the effect, the sound and the
+        // splash again, while FUN_004C9468 leaves a set bit (and its statistics) alone (`KnowledgeBase::collect`).
+        let p = body.translation();
+        if let Some(bit) = b.logo {
+            self.logos.push((bit, p));
+        }
+        if b.near_check && !players.iter().any(|q| (q.x - p.x).powi(2) + (q.z - p.z).powi(2) < ACTIVATION_RANGE2) {
+            log::debug!("prop {:?} disabled: no player within 150 m", b.handle);
+            world.physics.remove_body(b.handle);
+            b.broken = true;
+            b.active = false;
+            self.dirty = true;
+            return;
+        }
+        // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
+        // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
+        if let Some(def) = &b.sound {
+            self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true, stop: false });
+            self.armed.insert(b.ty);
+        }
+        // FUN_00388FB0: the state +0x2F = 1 and the stamp +0x2C = clock · 30, then the effects object's parts.
+        b.stamp = self.clock;
+        if let Some((fx, origin)) = &b.fx {
+            self.fx.push(FxEvent { ty: b.ty, effects: fx.clone(), rows: rows_of(body), origin: *origin, hit_v: velocity, voice: b.fx_sound.clone() });
+        }
+        // With the type's +0x60: the window object (FUN_001C2E68) takes the striking body's velocity and the
+        // contact list's point (or the blast's centre), then shatters (FUN_001C3290).
+        if b.window {
+            self.window_hits.push(WindowHit { key: b.key, rows: rows_of(body), velocity, point, clock: self.clock, blast });
+        }
+        // The new active record's sleep object starts awake with the body's pose (FUN_004F26F8 → FUN_004F2748).
+        b.sleep = Some(Sleep::new(Sleep::pose(body)));
+        if let Some(body) = world.physics.bodies.get_mut(b.handle) {
+            body.set_body_type(RigidBodyType::Dynamic, true);
+        }
+        // Active: it collides with the world and other props too.
+        set_groups(world, b.handle, awake_groups());
+    }
+
+    /// The blasts against the props, before the step (F-17, damage.md "The other pair tests"): each live blast's
+    /// force contacts on each prop's shapes (`explosion::forces`). An inactive prop activates when the pair's summed
+    /// impulse, the forces × `dt` (FUN_004A2D60 for force contacts), exceeds its threshold (FUN_004DF520), as by a
+    /// contact (the blast's own velocity is 0; a window takes the blast's case). Every awake active prop then takes
+    /// −F at each contact point for this step (FUN_004DDE20), taken back by [`Self::unblast`] after it.
+    pub fn blast(&mut self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32, players: &[Vec3]) {
+        self.blasted.clear();
+        if blasts.live_blasts().next().is_none() {
+            return;
+        }
+        for i in 0..self.bodies.len() {
+            if self.bodies[i].broken {
+                continue;
+            }
+            let (handle, ty) = (self.bodies[i].handle, self.bodies[i].ty);
+            let Some(shapes) = self.blast_shapes.get(ty) else { continue };
+            let Some(body) = world.physics.bodies.get(handle) else { continue };
+            let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
+            let pairs: Vec<(Vec3, Vec<(Vec3, Vec3)>)> = blasts
+                .live_blasts()
+                .map(|blast| (blast.centre, shapes.iter().flat_map(|s| s.forces(blast, pose)).collect::<Vec<_>>()))
+                .filter(|(_, c)| !c.is_empty())
+                .collect();
+            if pairs.is_empty() {
+                continue;
+            }
+            for (centre, contacts) in &pairs {
+                let b = &self.bodies[i];
+                if !b.active && b.can_activate() {
+                    let j = contacts.iter().map(|(_, f)| *f).sum::<Vec3>() * dt;
+                    if b.threshold < j.length() && 1e-3 < j.length() {
+                        log::debug!("prop {:?} activated by a blast: {:.0} > {:.0} N·s", b.handle, j.length(), b.threshold);
+                        self.activate_body(i, world, players, Vec3::ZERO, None, Some(*centre));
+                    }
+                }
+            }
+            let b = &self.bodies[i];
+            if !b.active || b.held.is_some() {
+                continue;
+            }
+            let Some(body) = world.physics.bodies.get_mut(handle) else { continue };
+            let com = body.center_of_mass();
+            let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
+            for (at, f) in pairs.iter().flat_map(|(_, c)| c) {
+                force -= *f;
+                torque += (*at - com).cross(-*f);
+            }
+            body.add_force(force, true);
+            body.add_torque(torque, true);
+            self.blasted.push((handle, force, torque));
+        }
+    }
+
+    /// After the step(s): the blasts' forces of [`Self::blast`] taken off the bodies again.
+    pub fn unblast(&mut self, world: &mut World) {
+        for (h, f, t) in self.blasted.drain(..) {
+            if let Some(body) = world.physics.bodies.get_mut(h) {
+                body.add_force(-f, false);
+                body.add_torque(-t, false);
+            }
+        }
     }
 
     /// After a step (the contact lists' post-solve callback vt+0x4C, FUN_003889D0): for each prop whose type is armed
@@ -1466,11 +1624,11 @@ mod tests {
     #[test]
     fn capsule_and_hull_colliders() {
         let id = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.5, 0.0, 1.0];
-        let cap = Shape { kind: 1, matrix: id, radius: 0.15, length: 7.0, vertices: vec![], polygons: vec![], surface: None };
+        let cap = Shape { kind: 1, matrix: id, radius: 0.15, length: 7.0, vertices: vec![], polygons: vec![], surface: None, normals: vec![], areas: vec![] };
         let c = collider(&cap).unwrap().build();
         let aabb = c.compute_aabb();
         assert!((aabb.maxs.y - 7.15).abs() < 1e-4 && (aabb.mins.y + 0.15).abs() < 1e-4);
-        let hull = Shape { kind: 3, matrix: id, radius: 0.0, length: 0.0, vertices: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], polygons: vec![], surface: None };
+        let hull = Shape { kind: 3, matrix: id, radius: 0.0, length: 0.0, vertices: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], polygons: vec![], surface: None, normals: vec![], areas: vec![] };
         assert!(collider(&hull).is_some());
         assert!(collider(&Shape { kind: 9, ..hull }).is_none());
     }
@@ -1519,6 +1677,32 @@ mod tests {
         assert_eq!(t, Vec3::new(5.0, 2.0, -3.0));
         // Local +X maps to the first row, (0, 0, -1).
         assert!((r * Vec3::X - Vec3::new(0.0, 0.0, -1.0)).length() < 1e-5);
+    }
+
+    #[test]
+    fn a_blast_activates_a_box_prop_and_pushes_it_away_for_one_step() {
+        let mut world = World::flat();
+        let corners: Vec<serde_json::Value> = crate::explosion::BOX_CORNERS.iter().map(|c| serde_json::json!([c[0], c[1] + 0.5, c[2]])).collect();
+        let json = serde_json::json!({"archetypes":[{"name":"crate","kind":1,"mass":50,"inertia":[4,4,4],
+            "shapes":[{"type":2,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"vertices":corners}]}],
+            "bodies":[{"archetype":0,"class":9,"index":0,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        let h = props.bodies[0].handle;
+        let mut blasts = crate::explosion::Explosions::default();
+        // A weak blast 2.5 m off the +z face: about 4.4 kN · 1/60 s, under 30 · √50 ≈ 212 N·s.
+        let mut b = crate::explosion::Blast::new(30000.0, -1.0, -1.0, -1.0, -1.0, Vec3::new(10.0, 0.5, 3.0), true);
+        b.radius = 5.0;
+        blasts.start_blast(b);
+        props.blast(&mut world, &blasts, 1.0 / 60.0, &[Vec3::ZERO]);
+        assert!(!props.bodies[0].active);
+        // Ten times as strong: activated, pushed along −z.
+        blasts.blasts[0].as_mut().unwrap().strength = 300000.0;
+        props.blast(&mut world, &blasts, 1.0 / 60.0, &[Vec3::ZERO]);
+        assert!(props.bodies[0].active);
+        let f = world.physics.bodies[h].user_force();
+        assert!(f.z < -1000.0 && f.x.abs() < 1e-2, "{f:?}");
+        props.unblast(&mut world);
+        assert!(world.physics.bodies[h].user_force().length() < 1e-2);
     }
 
     #[test]

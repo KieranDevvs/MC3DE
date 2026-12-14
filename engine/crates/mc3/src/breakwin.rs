@@ -131,21 +131,29 @@ impl Windows {
     /// FUN_00388FB0's window part for an activated prop: the striking body's velocity × 0.8 and the window's world
     /// frame W = the prop's matrix then the definition's frame (FUN_0023E2B8); with a contact list, +0x38 = its point
     /// (+0x2C) in W (FUN_00240B20's inverse), +0x48 = the velocity turned into W and +0x44 = 1.5; without one both
-    /// zero and +0x44 = 0.5. Then FUN_001C3290. (The blast-sphere branch, a type-0x0E bound of a type-11 object, is
-    /// F-17's explosion pool.)
+    /// zero and +0x44 = 0.5. Then FUN_001C3290. Struck by a blast's sphere (a type-0x0E bound of a type-11 object):
+    /// d = |the prop's matrix origin − the blast's centre|, the velocity (prop − centre) / d · 17 · clamp(1 − d / 20,
+    /// 0, 1) turned into W (no × 0.8), +0x38 = 0 and +0x44 = 5.
     pub fn hit(&mut self, h: &WindowHit) {
         let Some(k) = self.list.iter().position(|w| w.key == h.key) else { return };
         let w = compose(&h.rows, &self.def.frame);
         let local = |v: Vec3| Vec3::new(v.dot(w[0]), v.dot(w[1]), v.dot(w[2]));
         let v = h.velocity * 0.8;
         let win = &mut self.list[k];
-        match h.point {
-            Some(p) => {
+        match (h.blast, h.point) {
+            (Some(c), _) => {
+                let to = h.rows[3] - c;
+                let d = to.length();
+                win.impact = Vec3::ZERO;
+                win.velocity = local(to / d * (17.0 * (1.0 - d / 20.0).clamp(0.0, 1.0)));
+                win.radius = 5.0;
+            }
+            (None, Some(p)) => {
                 win.impact = local(p - w[3]);
                 win.velocity = local(v);
                 win.radius = 1.5;
             }
-            None => {
+            (None, None) => {
                 win.impact = Vec3::ZERO;
                 win.velocity = Vec3::ZERO;
                 win.radius = 0.5;
@@ -335,7 +343,7 @@ mod tests {
         let mut w = one();
         let rows = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(10.0, 0.15, 20.0)];
         // A hit at the window's centre (world origin + 1.5 up), at 10 m/s along x.
-        w.hit(&WindowHit { key: (9, 3), rows, velocity: Vec3::new(10.0, 0.0, 0.0), point: Some(Vec3::new(10.0, 1.65, 20.0)), clock: 5.0 });
+        w.hit(&WindowHit { key: (9, 3), rows, velocity: Vec3::new(10.0, 0.0, 0.0), point: Some(Vec3::new(10.0, 1.65, 20.0)), clock: 5.0, blast: None });
         assert_eq!(w.broken(), 1);
         let s = &w.shards[0];
         assert_eq!(s.len(), SHARDS);
@@ -359,6 +367,18 @@ mod tests {
         assert_eq!((w.shards[0].len(), w.burst[0], w.next_slot), (SHARDS, 255, 1));
     }
 
+    /// A blast 10 m off the prop: the velocity away from its centre at 17 · (1 − 10 / 20), no impact point, radius 5.
+    #[test]
+    fn a_blast_breaks_the_window_outward() {
+        let mut w = one();
+        let rows = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(10.0, 0.15, 20.0)];
+        w.hit(&WindowHit { key: (9, 3), rows, velocity: Vec3::new(50.0, 0.0, 0.0), point: Some(Vec3::ONE), clock: 1.0, blast: Some(Vec3::new(10.0, 0.15, 10.0)) });
+        let win = &w.list[0];
+        assert_eq!((win.impact, win.radius), (Vec3::ZERO, 5.0));
+        assert!((win.velocity - Vec3::new(0.0, 0.0, 8.5)).length() < 1e-5);
+        assert_eq!(w.broken(), 1);
+    }
+
     /// The pane is a two-triangle quad 1.5 m above the prop while whole; broken, the shards fly for 3 s.
     #[test]
     fn draw_pane_then_shards() {
@@ -370,7 +390,7 @@ mod tests {
         let none = w.draw(0.0, 1.0 / 60.0, |_, _| false, &mut rand);
         assert!(none.panes.is_empty());
         let rows = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(10.0, 0.15, 20.0)];
-        w.hit(&WindowHit { key: (9, 3), rows, velocity: Vec3::ZERO, point: None, clock: 1.0 });
+        w.hit(&WindowHit { key: (9, 3), rows, velocity: Vec3::ZERO, point: None, clock: 1.0, blast: None });
         let d = w.draw(1.5, 1.0 / 60.0, |_, _| true, &mut rand);
         assert_eq!((d.panes.len(), d.shards.len(), d.sheen.len()), (0, 2 * SHARDS, 2 * SHARDS));
         // The burst falls by int(1/60 · 1500) = 25 a frame.

@@ -8153,6 +8153,18 @@ impl Game {
                     }
                 }
             }
+            // The blasts against the props (F-17): activation past the threshold and −F at each contact for this
+            // step (FUN_004EACC0 → FUN_004DDE20), taken back after it.
+            if self.explosions.live_blasts().next().is_some() {
+                let local_cars: Vec<Vec3> = std::iter::once(car.chassis)
+                    .chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis))
+                    .filter_map(|h| world.physics.bodies.get(h).map(|b| b.translation()))
+                    .collect();
+                for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+                    p.clock = self.clock;
+                    p.blast(world, &self.explosions, PHYSICS_DT, &local_cars);
+                }
+            }
             world.snapshot();
             let before = props::saved(world);
             let mut hooks = props::ContactHooks {
@@ -8235,6 +8247,9 @@ impl Game {
                 before.restore(world);
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
+            }
+            for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+                p.unblast(world);
             }
             // Frozen props are solved with their mass but not integrated: back to their frozen poses (GU-78).
             for p in [&self.props, &self.race_props].into_iter().flatten() {

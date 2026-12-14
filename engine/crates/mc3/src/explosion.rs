@@ -185,6 +185,97 @@ pub fn hull_forces(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Po
     out
 }
 
+/// A bound a blast's sphere meets, by the other's type (FUN_0046C8D0), in world space.
+pub enum Target<'a> {
+    /// Type 0 (FUN_004A00A8): its centre (the matrix origin, FUN_0046BCD0) and radius (+0x38). No exported prop or
+    /// traffic bound is a sphere yet.
+    #[allow(dead_code)]
+    Sphere { centre: Vec3, radius: f32 },
+    /// Type 1 (FUN_004A0368): the matrix origin (+0x24), its y row (+0x0C), the radius +0x4C and length +0x50.
+    Capsule { origin: Vec3, axis: Vec3, radius: f32, length: f32 },
+    /// Types 2 (through FUN_004A0798) and 3: FUN_004A07C0 on the polygons, at `position` with `rotation`.
+    Polygons { position: Vec3, rotation: Mat3, polygons: &'a [Polygon<'a>] },
+}
+
+/// The sphere's contact with d = c − the other's centre (FUN_004A00A8, default mode): none when |d|² is 0; D² =
+/// max(|d|², r_o², m²), n = d / D, F = S · π · r_o² / D² along n at c − r · n.
+fn sphere_contact(blast: &Blast, d: Vec3, r_o: f32) -> Option<(Vec3, Vec3)> {
+    let d2 = d.length_squared();
+    if d2 <= 0.0 {
+        return None;
+    }
+    let big = d2.max(r_o * r_o).max(blast.floor * blast.floor);
+    let n = d / big.sqrt();
+    let f = blast.strength * std::f32::consts::PI * r_o * r_o / big;
+    Some((blast.centre - n * blast.radius, n * f))
+}
+
+/// The blast's force contacts on `target` in the default mode (+0x8C = 0): (point, force on the blast); the other
+/// body takes the opposite (FUN_004DDE20). The sphere has no overlap test of its own; the capsule takes each end
+/// p₀ / p₁ = origin ∓ y · length / 2 with 0 < |c − p|² < (r + r_o)² as a sphere's contact (index 0 / 1).
+pub fn forces(blast: &Blast, target: &Target) -> Vec<(Vec3, Vec3)> {
+    match *target {
+        Target::Sphere { centre, radius } => sphere_contact(blast, blast.centre - centre, radius).into_iter().collect(),
+        Target::Capsule { origin, axis, radius, length } => {
+            let reach = (blast.radius + radius) * (blast.radius + radius);
+            [origin - axis * (length * 0.5), origin + axis * (length * 0.5)]
+                .into_iter()
+                .filter_map(|p| {
+                    let d = blast.centre - p;
+                    let d2 = d.length_squared();
+                    (0.0 < d2 && d2 < reach).then(|| sphere_contact(blast, d, radius)).flatten()
+                })
+                .collect()
+        }
+        Target::Polygons { position, rotation, polygons } => hull_forces(blast, position, rotation, polygons),
+    }
+}
+
+/// FUN_003A8380: a polygon's normal unit((v₂ − v₁) × (v₀ − v₁)) and area |(v₂ − v₁) × (v₀ − v₁)| / 2, plus
+/// |(v₀ − v₃) × (v₂ − v₃)| / 2 for a quad (the area word before its low byte takes the material).
+pub fn polygon_plane(v: &[Vec3]) -> (Vec3, f32) {
+    let c = (v[2] - v[1]).cross(v[0] - v[1]);
+    let mut area = c.length() * 0.5;
+    if v.len() == 4 {
+        area += (v[0] - v[3]).cross(v[2] - v[3]).length() * 0.5;
+    }
+    (c.normalize_or_zero(), area)
+}
+
+/// The corner table DAT_006D9138 (filled at start-up by 0x475174).
+pub const BOX_CORNERS: [[f32; 3]; 8] = [
+    [0.5, 0.5, 0.5],
+    [-0.5, 0.5, 0.5],
+    [-0.5, -0.5, 0.5],
+    [0.5, -0.5, 0.5],
+    [0.5, 0.5, -0.5],
+    [-0.5, 0.5, -0.5],
+    [-0.5, -0.5, -0.5],
+    [0.5, -0.5, -0.5],
+];
+
+/// The box's quads, the constant index table 0x667840.
+pub const BOX_QUADS: [[usize; 4]; 6] = [[4, 0, 3, 7], [2, 1, 5, 6], [1, 0, 4, 5], [7, 3, 2, 6], [3, 0, 1, 2], [5, 4, 7, 6]];
+
+/// A box bound's inline polygon layout (FUN_0046DB00): vertex i = corner i × size + centroid, the six quads with
+/// FUN_003A8380's outward normal and area word, its low byte the material byte 0 (0x46D784).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoxQuads {
+    pub quads: [[Vec3; 4]; 6],
+    pub normals: [Vec3; 6],
+    pub areas: [f32; 6],
+}
+
+impl BoxQuads {
+    /// The layout of a box of `size` about `centroid`.
+    pub fn new(size: Vec3, centroid: Vec3) -> BoxQuads {
+        let v = BOX_CORNERS.map(|c| Vec3::from(c) * size + centroid);
+        let quads = BOX_QUADS.map(|q| q.map(|i| v[i]));
+        let planes = quads.map(|q| polygon_plane(&q));
+        BoxQuads { quads, normals: planes.map(|p| p.0), areas: planes.map(|p| f32::from_bits(p.1.to_bits() & !0xFF)) }
+    }
+}
+
 /// An object of the explosion pool DAT_006145C8 (0x60 bytes).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Explosion {
@@ -462,6 +553,42 @@ impl Explosions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_box_has_outward_quads_of_its_face_areas() {
+        let b = BoxQuads::new(Vec3::new(2.0, 4.0, 6.0), Vec3::new(1.0, 0.0, 0.0));
+        let out = [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z];
+        let area = [24.0, 24.0, 12.0, 12.0, 8.0, 8.0];
+        for i in 0..6 {
+            assert!((b.normals[i] - out[i]).length() < 1e-6, "quad {i}: {:?}", b.normals[i]);
+            assert!((b.areas[i] - area[i]).abs() < 1e-4, "quad {i}: {}", b.areas[i]);
+            assert_eq!(b.areas[i].to_bits() & 0xFF, 0);
+        }
+        // A blast 2 m off the +x face (at x = 2) pushes it along −x on the blast's side only.
+        let mut blast = Blast::new(1000.0, -1.0, -1.0, -1.0, -1.0, Vec3::new(4.0, 0.0, 0.0), true);
+        blast.radius = 3.0;
+        let polys: Vec<Polygon> = (0..6).map(|i| Polygon { vertices: &b.quads[i], normal: b.normals[i], area: b.areas[i] }).collect();
+        let f = forces(&blast, &Target::Polygons { position: Vec3::ZERO, rotation: Mat3::IDENTITY, polygons: &polys });
+        assert_eq!(f.len(), 1);
+        assert!(0.0 < f[0].1.x && f[0].1.y.abs() < 1e-3 && f[0].1.z.abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_sphere_and_capsule_forces_fall_with_the_squared_distance() {
+        let blast = Blast::new(1000.0, 2.0, 5.0, -1.0, -1.0, Vec3::new(10.0, 0.0, 0.0), true);
+        // A unit sphere 10 m away: F = S · π / 100 along +x, at c − r · n.
+        let f = forces(&blast, &Target::Sphere { centre: Vec3::ZERO, radius: 1.0 });
+        let n = Vec3::X;
+        assert!((f[0].1 - n * (1000.0 * std::f32::consts::PI / 100.0)).length() < 1e-3);
+        assert!((f[0].0 - Vec3::new(5.0, 0.0, 0.0)).length() < 1e-5);
+        // Within the floor m = 2: D² = 4, n shorter than unit.
+        let f = forces(&blast, &Target::Sphere { centre: Vec3::new(9.0, 0.0, 0.0), radius: 1.0 });
+        assert!((f[0].1 - Vec3::X * 0.5 * (1000.0 * std::f32::consts::PI / 4.0)).length() < 1e-3);
+        // A capsule: only the end within r + r_o (6 m) has a contact.
+        let f = forces(&blast, &Target::Capsule { origin: Vec3::new(10.0, -5.0, 0.0), axis: Vec3::Y, radius: 1.0, length: 6.0 });
+        assert_eq!(f.len(), 1);
+        assert!((f[0].1 - Vec3::Y * (1000.0 * std::f32::consts::PI / 4.0)).length() < 1e-2);
+    }
 
     #[test]
     fn a_gas_pump_blast_grows_for_its_life_and_leaves() {
