@@ -181,6 +181,19 @@ the upward part for a blast, argument 7); +0x46 feeds the wipeout camera's damag
 and body chunks (FUN_001C1938, particles.md "Sparks": `Explosion::throws`, after the chunks' update as at 0x1A390C /
 0x1A3914) and Roar's shockwave object (abilities.md, flag 8 only: it holds a pool slot and draws nothing ported).
 
+**The peds and the loose parts (traced 2026-12-14).** The pedestrians are no physics objects, so no blast reaches
+them: the pedestrian code (0x45D000..0x46C000, the manager, its instances and walkers) calls the level DAT_00619EEC
++0x18 only for queries, the ground ray vt+0x6C at 0x45EFE4 and the escape probe vt+0x6C at 0x4668D0 (FUN_00466860),
+and the obstacle refill's sphere vt+0xC8 / vt+0xCC at 0x464F6C / 0x465028; it never adds an object (vt+0x78 active,
+vt+0x84 static, vt+0x88 inactive) and calls nothing in the rigid body or level code but the surface lookup
+FUN_004DEFE8. A pedestrian lives in the AI object grid DAT_0061B164 (FUN_004FF8F0), which only the avoidance reads,
+and no pedestrian ragdoll is loaded (ragdoll.md). The traffic's loose parts (traffic.md "Loose parts") are plain
+phInsts: FUN_0022D070's records are built by FUN_00228A50 → FUN_004DEE28 (vtable 0x6344D8), whose activation test
+vt+0x28 FUN_005E4F88 returns 0 (the props' vt+0x28 FUN_005E5020 asks the threshold, vt+0x68 / vt+0x6C), so the pair
+handler FUN_004EACC0 never wakes an inactive record, by a blast or by a contact: only a thrown (active) record meets a
+blast, through its polygon bound (FUN_004A07C0), and takes −F at each contact in FUN_004DDE20. Its contact callback
+vt+0x4C is the base's FUN_004DF308. Ported: `PartBodies::blast` / `unblast`.
+
 **Explosion draws (traced and ported 2026-12-14, `Explosion::fireball` / `flare`).** FUN_001C2D10 (0x511CE0, after the
 snow, before the sparks) runs FUN_001C2700 for each live object: fog off, ZTST GEQUAL (FUN_0052EC98(2)), no z write,
 FUN_0052ECB8(0, 0x80) normal blend, then flag 1's fireball, flag 4's flare, flag 2's FUN_001C1930 (empty) and flag 8's

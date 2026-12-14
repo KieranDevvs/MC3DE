@@ -189,6 +189,10 @@ pub struct PartBodies {
     handles: Vec<RigidBodyHandle>,
     sleep: Vec<Option<Sleep>>,
     held: Vec<Option<Pose>>,
+    /// The archetype's bound as a blast's sphere meets it (a polygon bound, FUN_004A07C0).
+    blast_parts: Vec<(Mat4, crate::explosion::Part)>,
+    /// The blasts' force and torque on each record for this step (`blast`), taken back after it (`unblast`).
+    blasted: Vec<(RigidBodyHandle, Vec3, Vec3)>,
 }
 
 fn pose_of(m: Mat4) -> Pose {
@@ -220,7 +224,8 @@ impl PartBodies {
             }
             handles.push(h);
         }
-        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS] }
+        let blast_parts = crate::traffic_body::blast_parts(&arch.bound);
+        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS], blast_parts, blasted: Vec::new() }
     }
 
     /// The records out of the world (the traffic unloads).
@@ -323,6 +328,49 @@ impl PartBodies {
         }
     }
 
+    /// The blasts against the records, before the step (F-17, damage.md "The other pair tests"): every awake active
+    /// record takes −F at each of its force contacts (FUN_004A07C0 on the bound's polygons) for this step
+    /// (FUN_004DDE20), taken back by [`Self::unblast`] after it. An inactive record never activates: the records are
+    /// plain phInsts (FUN_004DEE28, vtable 0x6344D8), whose activation test vt+0x28 (FUN_005E4F88) returns 0, so
+    /// the pair handler FUN_004EACC0 never wakes one, by a blast or by a contact. A frozen record (sleep state 0)
+    /// takes no force, as a frozen prop (GU-160).
+    pub fn blast(&mut self, world: &mut World, blasts: &crate::explosion::Explosions) {
+        self.blasted.clear();
+        if blasts.live_blasts().next().is_none() || self.handles.len() < RECORDS {
+            return;
+        }
+        for k in 0..RECORDS {
+            if self.sleep[k].is_none() || self.held[k].is_some() {
+                continue;
+            }
+            let Some(body) = world.physics.bodies.get_mut(self.handles[k]) else { continue };
+            let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
+            let com = body.center_of_mass();
+            let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
+            for blast in blasts.live_blasts() {
+                for (at, f) in self.blast_parts.iter().flat_map(|(m, p)| p.forces(blast, pose * *m)) {
+                    force -= f;
+                    torque += (at - com).cross(-f);
+                }
+            }
+            if force != Vec3::ZERO {
+                body.add_force(force, true);
+                body.add_torque(torque, true);
+                self.blasted.push((self.handles[k], force, torque));
+            }
+        }
+    }
+
+    /// After the step(s): the blasts' forces of [`Self::blast`] taken off the bodies again.
+    pub fn unblast(&mut self, world: &mut World) {
+        for (h, f, t) in self.blasted.drain(..) {
+            if let Some(body) = world.physics.bodies.get_mut(h) {
+                body.add_force(-f, false);
+                body.add_torque(-t, false);
+            }
+        }
+    }
+
     /// After the step(s): frozen records back at their poses (as `Props::hold`).
     pub fn hold(&self, world: &mut World) {
         for (k, pose) in self.held.iter().enumerate() {
@@ -376,6 +424,36 @@ mod tests {
         assert!((m - 45.03).abs() < 0.02, "{m}");
         let want = Vec3::new(y * y + z * z, x * x + z * z, x * x + y * y) * (mass / 12.0);
         assert!((i - want).abs().max_element() < 1e-3, "{i} vs {want}");
+    }
+
+    /// A thrown record next to a blast takes −F at its polygons' contacts for the step and gives it back after; an
+    /// inactive one takes nothing.
+    #[test]
+    fn blast_pushes_only_awake_records() {
+        let (v, p) = box_bound();
+        let polygons = p.into_iter().map(|v| mc3_assets::bnd::Polygon { vertices: v, material: 0, edges: Vec::new() }).collect();
+        let bound = Bound { shape: Shape::Geometry { vertices: v, polygons }, centroid: Vec3::ZERO, cg: Some(Vec3::new(0.061677, -0.034355, 0.0)), materials: Vec::new() };
+        let mut world = World::flat();
+        let mut bodies = PartBodies::new(&mut world, Archetype::new(bound).unwrap());
+        let mut ring = PartRing::default();
+        let mut slots = [None; 4];
+        let at = Mat4::from_translation(Vec3::new(0.0, 2.0, 0.0));
+        ring.attach(0, &mut slots, &[Mat4::IDENTITY, Mat4::IDENTITY]);
+        assert!(ring.detach(0, 0, Mat4::IDENTITY, at));
+        let events = ring.take_events();
+        bodies.apply(&mut world, &ring, &events, &|_, _, _| (Vec3::ZERO, Vec3::ZERO));
+        let mut blasts = crate::explosion::Explosions::default();
+        let mut b = crate::explosion::Blast::new(1.0e6, -1.0, -1.0, -1.0, -1.0, Vec3::new(3.0, 2.0, 0.0), true);
+        b.radius = 20.0;
+        blasts.start_blast(b);
+        bodies.blast(&mut world, &blasts);
+        let expected: Vec3 = bodies.blast_parts.iter().flat_map(|(m, part)| part.forces(&b, at * *m)).map(|(_, f)| -f).sum();
+        let f = world.physics.bodies[bodies.handles[0]].user_force();
+        assert!(1.0 < expected.length() && expected.x < 0.0 && (f - expected).length() < expected.length() * 1e-4, "{f:?} {expected:?}");
+        assert_eq!(world.physics.bodies[bodies.handles[1]].user_force(), Vec3::ZERO);
+        assert_eq!(bodies.blasted.len(), 1);
+        bodies.unblast(&mut world);
+        assert!(world.physics.bodies[bodies.handles[0]].user_force().length() < 1e-2 * expected.length());
     }
 
     #[test]

@@ -8174,6 +8174,10 @@ impl Game {
                         }
                     }
                 }
+                // The loose parts: the awake thrown ones only (a plain phInst never activates).
+                if let Some(Some(p)) = &mut self.traffic_parts {
+                    p.blast(world, &self.explosions);
+                }
             }
             world.snapshot();
             let before = props::saved(world);
@@ -8263,6 +8267,9 @@ impl Game {
             }
             if let Some(b) = &mut self.traffic_bodies {
                 b.unblast(world);
+            }
+            if let Some(Some(p)) = &mut self.traffic_parts {
+                p.unblast(world);
             }
             // Frozen props are solved with their mass but not integrated: back to their frozen poses (GU-78).
             for p in [&self.props, &self.race_props].into_iter().flatten() {
