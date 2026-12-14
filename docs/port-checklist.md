@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 330 / 401 items checked (82%)**
+**Progress: 331 / 401 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1065,7 +1065,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         with `RO_ITHandicap_On` drives any differently.
       - Team sessions (+0x12C1 = session +0x24) are ported since 2026-12-14 (`Tag::with_teams`: FUN_003CF858's team
         scores through FUN_003DD0F0, FUN_003CE868's team limit test, FUN_003CFCF0's team branch, the drop counter's
-        team score and the map's team colours). As in the game the result names team 1 whenever its score reached
+        team score; the map's racer icons keep their colours, FUN_0027F208's team colours being for types 10, 11, 15
+        and 20 only). As in the game the result names team 1 whenever its score reached
         the limit, so with no limit (0) team 1 always wins. Live check pending (PCSX2): an arcade tag race with
         teams.
       - The AI racers have no tag behaviour of their own (no AI code reads race +0x12C4, holder +0x31 or +0x38; the
@@ -4880,7 +4881,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-14: the garage outside the career and the slots' +0xDE for the other cities' lines, GU-144));
       the port's free roam without a `.rac` pauses as race type 0, state 0, a
       port-only mode: the game always runs a roam race (GU-68)
-- [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
+- [x] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (the race splashes each type queues, hud.md "Splashes": cop race 5..7 with the
       translated-text class, 22 `hud_brought_cops_and_lost`, the result's elimination 27 / `hud_arrested` branches,
       flags 18..20 / 25 / 26, hookman 14 / 16 / 17, target time 4; GU-61), tag (type 13, 91 shipped races: its class's race +0x12DC / +0x12C4 also feed
@@ -4898,7 +4899,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race's start, `spawn_point`'s `race_start`) and FUN_003DFA68's (the career cruise's base race, `cruise_base`)
       are ported; FUN_003D3A68's (0x3D43D4) is the user race's set-up (FUN_003E9FF0 calls it only with session
       +0x48: the race editor's working copy 0x6C2D08 and its packed checkpoints DAT_006C2D20), so it moves to G-07.
-      Remaining: the cop relocation point vt+0xF0 (V-05, GU-63) of find_hook FUN_003E8050 (capture_the_flag / trial /
+      Closed 2026-12-14: find_hook's point FUN_003E8050 is ported (the followed hookman car, the raced car's start
+      beacon; the map waypoint and the named start are the career map screen's, U-04); capture the flag's flag modes
+      and team sessions and tag's team sessions are ported (GU-145, GU-146); the three-team ranking (FUN_003DBD20's
+      team places +0x5C0 + 0x30·team, teams 1 and 2 by +0x5C4) has no reader (the only uses of race +0x5C0.. are the
+      constructor 0x3D1F50, the destructor 0x3D26B0, the reset 0x3DEBCC, the place pass itself and the score add
+      0x3DD098; no load at +0x5F0 / +0x620), so it has nothing to show; destroy (17, eliminations +0x1300) and
+      lose_the_cops (16, its splashes 5..7 and 22) have no shipped race (race.md "Race classes"), the arrested
+      branch needs racer +1, which no single-player code sets (GU-60), and splash 4 (`splash_target_time`) has no
+      queue call (none of the 42 FUN_00296758 calls passes index 4); tournaments, club races and side quests are
+      career events running the types above (G-04). Live checks stay in GU-145 / GU-146 / GU-147.
+      Earlier notes: the cop relocation point vt+0xF0 (V-05, GU-63) of find_hook FUN_003E8050 (capture_the_flag / trial /
       bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0 are ported with their classes); destroy's
       eliminations, race +0x1300, which FUN_003E0808 skips (destroy and lose_the_cops have no shipped race, race.md
       "Race classes", 2026-12-14: nothing to port against) (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,

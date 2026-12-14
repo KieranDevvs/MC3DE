@@ -696,7 +696,7 @@ each +0 team 0, +4 −1.0, +8 0, +0x0C..+0x0E cleared, +0x10 −1, +0x14 −1.0)
   TeamBlueIconColor +0x80; FUN_0027E7A8 likewise by player +0x30 with FUN_004BE048, which is 1 for type 20). The
   HUD colour's team override (FUN_00271E30: with DAT_00619B00 = 1 and session +0x24, team 1 (0.7, 0.3, 0.3), team
   2 (0.21, 0.35, 0.75), the alpha kept) is the network game's (DAT_00619B00 = 1 from the network join; an arcade
-  race loads with 4). Not ported: the three-team ranking.
+  race loads with 4). The three-team ranking (FUN_003DBD20's team places) has no reader (G-02), so it is not kept.
 
 ## `.autox` (FUN_003F1CC0)
 

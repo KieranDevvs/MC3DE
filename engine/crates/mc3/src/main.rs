@@ -10862,11 +10862,11 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     // is set, as FUN_00283148's bare triangle in CopColor2; a watching cop draws none.
     // Paint (a team session, types 10 / 11 / 15 / 20): the AI racers in TeamRed for team 1 (entry +0x40), else
     // TeamBlue; the other local players likewise by player +0x30 (FUN_0027E7A8, FUN_004BE048 is 1 for type 20).
-    // Capture the flag / trial / bomb tag and tag with teams likewise (vehicle +0x30).
+    // Capture the flag / trial / bomb tag with teams likewise (vehicle +0x30; FUN_0027F208's types 10, 11, 15, 20:
+    // not tag).
     let paint_team = |i: usize| {
         game.paint.as_ref().map(|pt| pt.teams.get(i) == Some(&1))
             .or_else(|| game.ctf.as_ref().filter(|c| c.teams_on).map(|c| c.team(i) == 1))
-            .or_else(|| game.tag.as_ref().filter(|t| t.teams_on).map(|t| t.team.get(i) == Some(&1)))
     };
     input.opponent_teams.clear();
     input.opponents = game
