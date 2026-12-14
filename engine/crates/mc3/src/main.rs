@@ -292,6 +292,8 @@ struct Args {
     /// `--control PORT`: the agent control channel on 127.0.0.1:PORT (`control`, docs/engine/runtime-model.md "Agent control
     /// channel"); off by default.
     control: Option<u16>,
+    /// DAT_00616467: the race is the race editor's test race (`App::editor_test_race`).
+    editor_test: bool,
     /// `--confirm` (with --main-menu): the selected item's MenuConfirm question over the menu (Quit Game with
     /// `--menu-select 5`).
     confirm: bool,
@@ -547,6 +549,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         main_menu: false,
         input_script: Vec::new(),
         control: None,
+        editor_test: false,
         confirm: false,
         options: false,
         audio_options: false,
@@ -2281,6 +2284,9 @@ struct Game {
     /// An editor session (session +0x48, a user race, with one local player, +0x50 < 2): the pause offers
     /// `GE_EXIT_TO_RE`.
     editor_session: bool,
+    /// Started from the race editor's test race (DAT_00616467: set by FUN_00359FE0, cleared by the editor's start
+    /// FUN_00315810): no Next Race or replay in the pause, no garage line in the vehicle select.
+    from_editor: bool,
     /// The props library's lit props and the parFileIO sizes their glows use (R-15, `propglow`).
     prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
     /// The props' effects objects and packed origins (W-04, `propfx`): the library's by (class, index), the race
@@ -2730,6 +2736,7 @@ impl Game {
             garage_cam: None,
             editor: None,
             editor_session: args.user_race.is_some() && !args.race_editor && args.race.is_none() && args.players < 2,
+            from_editor: args.editor_test,
             city,
             car_scene: None,
             world: None,
@@ -12429,7 +12436,7 @@ fn vehicle_select_items(game: &Game, sel: &mut CarSelect, editor: bool) -> Vec<p
         }
     }
     let race_type = game.race.as_ref().map_or(0, |(_, c)| c.race_type);
-    frontend::vehicle_items(&labels, game.career_session, sel.garage.len(), editor, race_type as i32, true, game.editor_session)
+    frontend::vehicle_items(&labels, game.career_session, sel.garage.len(), editor, race_type as i32, true, game.from_editor)
 }
 
 /// The players' cars (DAT_006F2CF0 / F2) and what the car select FUN_00348018 steps over (MenuArcade's car items,
@@ -13862,7 +13869,8 @@ impl App {
                     p.push_race_screen(&tune, lang, EditorLive::ui(screen), items, heading);
                 }
             }
-            EditorAction::TestRace => log::info!("race editor: the vehicle select (screen 0x0B, `CM_RestartNewCar`) is not ported (U-04)"),
+            // `RE_TEST_RACE`: FUN_00339D58(0x0B), the vehicle select with `CM_RestartNewCar`.
+            EditorAction::TestRace => self.open_vehicle_select(true),
             EditorAction::Confirm(n) => {
                 let question = userraces::confirm_question(n, race_state < 6 && self.game.race.is_some()).unwrap_or("PM_AreYouSure");
                 if let Some(p) = &mut self.pause {
@@ -14169,7 +14177,10 @@ impl App {
         if pressed & 0x10 != 0
             && let Some((menu, heading)) = p.back.pop()
         {
-            if let Some(e) = self.game.editor.as_deref_mut() {
+            // The vehicle select is not one of the editor's own screens.
+            if p.vehicles.is_none()
+                && let Some(e) = self.game.editor.as_deref_mut()
+            {
                 e.screens.pop();
             }
             // Back from a screen with values keeps them (the settings file); the tuner's deactivation (FUN_00352CA8)
@@ -14310,6 +14321,40 @@ impl App {
             }
         }
         log::info!("vehicle select: restart with {:?}", sel.cars);
+        self.begin_loading(self.args.clone(), true);
+    }
+
+    /// MenuRaceEditor's `CM_RestartNewCar` (FUN_00359FE0): the sound manager's vt+0x10, the front end's vt+0xD8(1),
+    /// DAT_00616467 = 1 (an editor session: `Game::editor_session`), FUN_00315FE0 (the session a user race with the
+    /// working copy, `UserRace::raced`; its traffic / pedestrians the record's; the player's car the chosen one), the
+    /// set-up's time / weather the working copy's, DAT_00619DB1 = 1, four opponents through FUN_004CD108(…, 4, 0) (no
+    /// presets), Last Man Out off, the menu's time / weather −1 and traffic / pedestrians 4, the laps (DAT_00619D84)
+    /// the working copy's; then FadeToBlack and LoadRace.
+    fn editor_test_race(&mut self) {
+        let Some(sel) = self.pause.as_mut().and_then(|p| p.vehicles.take()) else { return };
+        let Some(u) = self.game.editor.as_deref().map(|e| e.race.raced(false)) else { return };
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        self.pause = None;
+        let city = career::CITIES.get(u.city as usize).copied().unwrap_or("sd");
+        let time = career::TIMES.get(u.time as usize).copied().unwrap_or("midnight");
+        let weather = career::WEATHERS.get(u.weather as usize).copied().unwrap_or("clear");
+        let scene = variant_scene(&self.args.scene, city, time, weather);
+        self.car_choices = Some(sel.cars.clone());
+        sel.apply(&mut self.args, &scene);
+        let call = OpponentCall { city: u.city as i32, race: -1, count: 4, opponent_car: -1, user: true, players: 1, weather: if weather == "rainy" { 2 } else { 0 } };
+        self.args.race_setup = sel.vp().and_then(|vp| arcade_race_setup(&self.game, std::path::Path::new(&tune), vp, call));
+        self.args.opponent_call = self.args.race_setup.as_ref().map(|_| call);
+        self.args.opponents = Some((4, 0));
+        self.args.traffic = Some(u.traffic as i32);
+        self.args.peds = Some(u.peds as i32);
+        self.args.laps = Some(u.laps as i32);
+        self.args.last_man_out = false;
+        self.args.race = None;
+        self.args.race_editor = false;
+        self.args.user_race = Some(u);
+        self.args.editor_test = true;
+        self.args.scene = scene;
+        log::info!("race editor: test race with {:?}", sel.cars);
         self.begin_loading(self.args.clone(), true);
     }
 
@@ -15614,6 +15659,8 @@ impl App {
             tokyo: self.game.tokyo(),
             hookman,
             side_quest,
+            editor: self.game.from_editor,
+            editor_session: self.game.editor_session,
             flags: pause::RaceFlags { replay_ready: self.game.replay_ready, ..self.game.race_flags },
             ..Default::default()
         };
@@ -15729,6 +15776,7 @@ impl App {
             // FUN_00339D58(0x0B): MenuVehicle.
             Some(pause::Action::ChangeVehicle) => self.open_vehicle_select(false),
             Some(pause::Action::VehicleRestart) => self.vehicle_restart(),
+            Some(pause::Action::RestartNewCar) => self.editor_test_race(),
             Some(pause::Action::Screen(n @ (8 | 9 | 0x3C | 0x41))) => self.open_race_option_screen(n),
             Some(pause::Action::Screen(0x0C)) => self.open_race_ctrl_config(),
             Some(pause::Action::IgTune(3)) => {
@@ -16087,7 +16135,7 @@ impl Paused {
             Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some() || game.race_lost),
             None => (0, 0, game.race_lost),
         };
-        let context = pause::Context { race_type, race_state, race_over, career: game.career_session, editor_session: game.editor_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
+        let context = pause::Context { race_type, race_state, race_over, career: game.career_session, editor: game.from_editor, editor_session: game.editor_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
         // In the replay (pause-manager state 3) the menu is FUN_0035A9C0's `Replay` list (FUN_0035A6A0).
         let items = if let Some(e) = editor {
             e.items(userraces::EditorScreen::Pause, game.save.is_some())
@@ -18659,6 +18707,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
         let scene = self.args.scene.clone();
         log::info!("race editor in {scene}");
+        // FUN_00315810 clears DAT_00616467.
+        self.args.editor_test = false;
         self.pause = None;
         self.pause_closing = None;
         self.title = None;

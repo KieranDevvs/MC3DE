@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 339 / 417 items checked (81%)**
+**Progress: 340 / 417 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5444,14 +5444,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 13. Front end, UI and HUD (`U`)
 
-- [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation (partial,
+- [x] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation (closed
+      2026-12-14: every non-network screen of the menu set is ported or, MenuVideo, never opened; the network
+      screens are deferred with M-04 (multiplayer.md); partial notes:
       2026-12-06: the Flash packs play and draw in the engine, mc3::flash; the menu framework's classes are mapped,
       docs/formats/frontend.md, FUN_00341DA8; the menus themselves are not ported; from F-90: the game-side `_global`
       values each screen reads and writes, 1,003 members over the 767 packs, flash.md; 2026-12-14: of the menu set's
       screens, Reset_Confirmation (MenuConfirm's box), MenuIGTune, MenuSaveMessage (traced; a PC save has no card
       wait, pc-save.md), MenuRaceOver, MenuResults, MenuRacename, MenuRaceEditor and MenuGenRandom are ported with
-      their items; MenuVehicle (screen 0x0B) ported, frontend.md "Vehicle select" (open: the editor's
-      `CM_RestartNewCar`); MenuVideo (0x0A) is never opened by the PS2 code, frontend.md "MenuVideo"; the network
+      their items; MenuVehicle (screen 0x0B) ported with the editor's `CM_RestartNewCar` test race, frontend.md
+      "Vehicle select"; MenuVideo (0x0A) is never opened by the PS2 code, frontend.md "MenuVideo"; the network
       screens wait for M-04)
 - [x] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (closed 2026-12-07: the legal screens are Flash packs `flash/legal_<lang>[_x].pck` (FUN_001AB138,
       `legal_%s`), so they wait for the Flash UI runtime U-01 / X-15; `--intro` plays
@@ -5512,8 +5514,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with its loads (a `Loading` of type 3 / 5 over them))
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
-      `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; it is ported with
-      the vehicle select)
+      `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14
+      with the vehicle select, frontend.md "Vehicle select")
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
       the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57; the location passes FUN_0027D768 draw nothing in a chosen race of the ported types, their list being filled only in free roam and find_hook races, G-01 / X-13; the other local players' FUN_0027E7A8 icons are drawn with M-01; the flags FUN_00282A10 belong to the unported types 10 / 11 / 15; hud.md, traced 2026-12-07), lap/position (the lap counter and rank display are drawn, GU-60), timers (the race timer and clock are drawn, GU-58),

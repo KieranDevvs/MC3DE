@@ -1020,9 +1020,14 @@ Ported (`frontend::vehicle_items`, `App::open_vehicle_select`, `vehicle_step`, `
 garage line (the pause's garage confirm) and the restart: the car into the race arguments and, for an arcade race
 (whose FUN_004CD108 call the port keeps, `Args::opponent_call`), the opponents picked again with the race's AI car
 count. A command-line race had no mediator pick, so its opponents stay. The career branches are not reached (the
-port's career pause shows `SD_Garage` in place of Change Vehicle, item 8 below), and the race editor's
-`CM_RestartNewCar` (the test race FUN_00359FE0) is not ported yet. Checked in a windowed run (2026-12-14): pause →
-Change Vehicle → right twice (vp_350z_04 → scion tC → eclipse) → Restart Race reloads with the eclipse.
+port's career pause shows `SD_Garage` in place of Change Vehicle, item 8 below). The race editor's
+`CM_RestartNewCar` (the test race FUN_00359FE0, race.md "The editor's menus") is ported as `App::editor_test_race`:
+the working copy raced as FUN_00315FE0 sets the session (`UserRace::raced`), four opponents picked with no presets,
+DAT_00616467 kept as `Args::editor_test` (cleared only by the editor's start), which drops Next Race, the replay
+and the garage line. Checked in a windowed run (2026-12-14): pause →
+Change Vehicle → right twice (vp_350z_04 → scion tC → eclipse) → Restart Race reloads with the eclipse. The editor's test race checked through the control channel (2026-12-14): a random
+race (27 checkpoints), RE_TEST_RACE, right (scion tC), CM_RestartNewCar: the race loads in Atlanta with the scion and
+four eclipse opponents at state 4.
 
 ## MenuVideo (screen 0x0A)
 

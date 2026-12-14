@@ -1199,7 +1199,10 @@ its screens over it (the screens' `.ui` files are the classes' names: `menuracee
 items, MenuConfirm's yes actions, and the save into the profile (`Save::user_races`); MenuConfirm 9's yes from the
 main menu and the race pause enters it (`App::enter_race_editor`).
 
-Leads: the select map FUN_00319140, MenuVehicle's other rows in the editor, and the vtable 0x628360.. (methods
+The vehicle select and its `CM_RestartNewCar` are ported (frontend.md "Vehicle select"; FUN_00315FE0's type rule is
+if / else: below two checkpoints type 0 unless DAT_00616466, else a type other than 7 / 4 / 0x14 becomes 7).
+
+Leads: the select map FUN_00319140, and the vtable 0x628360.. (methods
 0x315028..0x315660).
 
 ## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)

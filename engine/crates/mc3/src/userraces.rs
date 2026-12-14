@@ -66,6 +66,21 @@ impl UserRace {
         *self = UserRace { traffic: 1, ..UserRace::blank(std::mem::take(&mut self.name), self.city) };
     }
 
+    /// The session FUN_00315FE0 races (`keep_type`: DAT_00616466, set only by the editor's own load): type 0 below
+    /// two checkpoints unless `keep_type`, else a type other than 7 / 4 / 0x14 becomes 7; no laps become 1.
+    pub fn raced(&self, keep_type: bool) -> UserRace {
+        let mut u = self.clone();
+        if u.checkpoints.len() < 2 && !keep_type {
+            u.race_type = 0;
+        } else if !matches!(u.race_type, 7 | 4 | 0x14) {
+            u.race_type = 7;
+        }
+        if u.laps == 0 {
+            u.laps = 1;
+        }
+        u
+    }
+
     pub fn to_bytes(&self) -> [u8; RECORD] {
         let mut b = [0u8; RECORD];
         let n = self.name.as_bytes();
@@ -1477,6 +1492,19 @@ pub fn name_free(races: &UserRaces, city: usize, slot: usize, name: &str) -> boo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_raced_session_follows_fun_00315fe0() {
+        let mut u = UserRace::blank("a".into(), 1);
+        u.laps = 0;
+        u.race_type = 9;
+        assert_eq!(u.raced(false).race_type, 0);
+        assert_eq!(u.raced(true).race_type, 7);
+        assert_eq!(u.raced(true).laps, 1);
+        u.checkpoints = vec![Checkpoint::default(); 2];
+        u.race_type = 4;
+        assert_eq!(u.raced(false).race_type, 4);
+    }
+
     use super::*;
 
     fn sd_graph() -> Option<RoadGraph> {
