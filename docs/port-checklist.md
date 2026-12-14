@@ -4260,7 +4260,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`packclip::read_cloth`, `Clips::with_cloth`, loaded by the rider set-up); a placeholder block's clip has no
       frames, so its state ends in the update that starts it (the frame step's last frame is −1). Left: the crash
       ragdoll FUN_002EA4C0 (FUN_00445780 from `tune/rider` posed from `rider_stand`, the fly / loop states
-      0x15..0x28 and the ragdoll's contact branch of FUN_002E9D98) and the fork
+      0x15..0x28 and the ragdoll's contact branch of FUN_002E9D98; traced so far, 2026-12-14, below) and the fork
       bone M+0x2DA4 (car-definition.md "Other bone writers": FUN_002FD818 0x2FDE4C copies the first wheel part's
       +0x10; FUN_002DC910 builds a part, class 0x625438, per wheel record M+0x3824 / +0x3844 / +0x3828 / +0x3848 with
       a bone, and FUN_00263DC0 binds it: +4 the wrapper, +0x40 the wheel, +8 the bone's matrix, +0x48 = 1 / (bone row
@@ -4289,7 +4289,55 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `blend_tune` kept them stock); the neon shadow M+0x2DA0 and the handlebars M+0x2DAC are exported and posed
       (`car_bones::Bones::update`) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
       FUN_002EFD98's fire branch, particles.md "Damaged-engine smoke": its fire / sparks / smoke at the rider's frame
-      (owner +0x20 → FUN_002E9058) wait for bikes and their rider)
+      (owner +0x20 → FUN_002E9058) wait for bikes and their rider). The crash ragdoll, traced 2026-12-14 (not
+      ported: its own articulated-body code is ~250 functions, 0x443E40..0x446958, 0x57C060..0x581F68 and the
+      link / joint classes 0x1E6108..0x1EDB10; decompiles ghidra/out/rag1..3.c):
+      - Start, FUN_002EA4C0 (from the rider update at an eject state 0xD..0x11's last frame, once per crash: rider
+        +0x120 the ragdoll type from FUN_002E5898, +0x11C the instance): FUN_00445E58(DAT_00619310, type, 0x7FFF)
+        takes an instance from the pool; the point = the type's icsOffset (+0x54..+0x5C) through the skeleton's
+        world of bone [type +0x60] (rider +0xB0 → +8), moved by the world probe vt+0x68 (1.0, the point, rider
+        +0x190 excluded, −1, −1, 1) when it hits; rider +0x190 gets the bike's rotation and that point;
+        FUN_00444410 poses the links from the skeleton; collider +0x1F0 = 0; the root link's matrix is
+        re-orthonormalised (identity when degenerate); FUN_004DEF50 binds it; instance vt+0x44(2.3); the velocity =
+        (the playing clip's root translation at its last frame − at frame 0, FUN_00457BE0 / FUN_00458FD8) · 30 /
+        (frames − 1, or frames with flag bit 0) (× 0.5 in step mode 1), x / z × bike +0x20 and y × +0x10, turned
+        into the bike frame, plus the body's point velocity at the root (FUN_004DB650), y raised to ≥ 1, × the
+        root link's mass → the impulse FUN_0057AC80; rider +0xC = (instance +4) +0x10, +0x1B8..+0x1C0 = (0, 1,
+        0); the rider's sound +0x178 vt+0x28(FUN_00204878(DAT_006B50C0 + 0x14)) and vt+0x10.
+      - The instance (FUN_00443E40): +0 the type, +4 the physics instance, +8 the matrix holder, +0x10 the
+        articulated collider (0x210 bytes, FUN_0057D6A8: the car collider FUN_005788D0 with vtable 0x635388;
+        +0x1B0 the body FUN_0057D100 (+0 joints, +4 per-link modes, +0x10 bound → link map, +0x14 links), +0x1B4
+        the 0xB0-byte link states FUN_001E8E58, +0x1F0 on, +0x1F1 / +0x1F2 frozen, +499 the root is free,
+        +0x204 15.0, +0x208 10, +0x20C 5), +0x14 the composite bound (`rider_ragdoll.bnd`), +0x18 / +0x1C a
+        matrix per bound (current, previous: FUN_00445328).
+      - Joints (FUN_00446958 from `rider.rag`, ragdoll.md): ball FUN_0057D2C0 (0x5C bytes, FUN_001E92F0; +0x3C /
+        +0x4C the initOrient / centOrient quaternions FUN_002438E0), elbow FUN_0057D458 (0x44 bytes,
+        FUN_001EA708; +0x3C / +0x40 two angles); both FUN_0057D588: the link's mode DAT_007080D0 (argument 11 = 1)
+        else DAT_00708110; joint +0x1C = (2a)² of its float argument 3, +4..+0xC a vector, +0x14 / +0x18 two
+        values, +0 the joint at argument 12 (≥ 0); which `.rag` fields feed them is FUN_00446958's, not read yet. The modes (static init FUN_0057E780): 0x708110 = {0x7080C8,
+        0x7080D0, 0x7080D8, 0x7080F0 = FUN_005806B8(0.1, 0.2, 2, 3, 0, 0x7080E0)}, 0x708128 = {0x7080D0,
+        0x7080E0}; FUN_0057DF68(1) switches every link to 0x708128 (frozen).
+      - The step FUN_004449B8 (the instance update): the animated links' targets from the skeleton, then
+        FUN_0057D930(dt): −9.8 · (body +8, 1.0) · dt when the root is free; a link whose parent is frozen
+        (+0x88) is frozen through its mode's vt+0x14; with the root fixed and the link not frozen the joint's
+        vt+0x34 drives it to the skeleton's target, else the joint's vt+0x10 (with its mode) steps it, its
+        result summed into +0x1F8; FUN_0057DF68(0) at the end when +0x1F1 was set. Mode functions seen:
+        FUN_0057E9A0 (a quaternion PD FUN_003A61C0(0.5, 1 / dt) on a frozen link, Δω capped at 20) and
+        FUN_0057EC60 (a hinge-angle PD FUN_003A6100 when more than 0.1 off); then
+        FUN_00444BB0 writes the link frames back and FUN_00444FD8 poses the skeleton from them (FUN_0058ECC8,
+        FUN_00240FC8, FUN_0058C8B0).
+      - Contacts: the collider's impulse entry FUN_0057E2B0 counts +0x1FC, adds |r × J|² to +0x1F8 and hands
+        the impulse to the link of the struck bound (map +0x10) through its joint's vt+0x14, else the rigid
+        FUN_0057ACD0; the force entry FUN_0057E610, the point velocity FUN_0057E1D8 (each axis clamped to ±20).
+      - The rider with a ragdoll (FUN_002E5BC0's ragdoll branch): the instance's matrix from the body
+        (vt+0x60 / vt+0x40), the collider's vt+0x20 update; with the root not free, +0x1B8 eased toward
+        0x6BBC40 (FUN_002447F8(1.0, dt)) and the root link's y row toward +0x1B8 at 2.5 (re-orthonormalised);
+        fly 0x15..0x19 → loop 0x24..0x28 (mode 2) at the last frame; 0x1A..0x1E → 0x1F..0x23 (mode 1) at the
+        last frame once the root link's +0x40 and +0x4C vectors are both below √5. The drop FUN_002EADE0
+        (FUN_00444E90, FUN_004440B8(0, 1), FUN_00444058(0), +0x11C = 0) runs in the reset.
+      Not traced yet: the link / joint solvers (vt+0x10 / +0x14 / +0x2C / +0x30 of the joint classes in
+      0x1E8E58..0x1EB948, 0x57EF20..0x581F68), the type loader's bounds (FUN_00445878 / FUN_00445C80 /
+      FUN_00446570) and the probe vt+0x68's result layout.
 - [x] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (2026-12-08: a carcfg
       whose blend level +0xDD stays −1 (the player's; every shipped opponent sets `ModValue`) is tuned per part by
       FUN_002E2300: the pack's `vehMods` rows (root +0xC8, now exported as `Mods`) turn the levels +0x52..+0x5E into
