@@ -149,7 +149,10 @@ H. if (car+0x14C & 1)==0 && (V+0x14 & 0x40000)                -- AIR CONTROL (ya
      else return early (H is last, so the effect is only skipping H)
 ```
 
-**Bitmask summary for V+0x14:**
+**Bitmask summary for V+0x14** (base FUN_0059CEE8 0x70001; the player's arcade set-up FUN_0050C280 adds 0x80000
+and, when the car object's +0x11A8 `WheelieBarIdx` is below 1 (no wheelie bar), 0x100000, else clears it; the AI's
+FUN_00416BB8 does the same and also clears 0x10000. A two-wheeler instead gets the bike arcade object FUN_00308F60
+(vtable 0x628100, update FUN_00309070, flags |= 0x180000), not ported while bikes do not load, F-19):
 
 | Bit | Enables |
 |---|---|
@@ -405,6 +408,7 @@ Points to note:
   computed against the asin value.
 - With no rear contact, A = 0, so the torque is zero, but V+0x34 still updates.
 - WheelieRate (+0x78), WheelieBoostAcc (+0x94) and WheelieBoostDuration (+0x98) are **not read** in this function.
+- Ported (V-05): `Arcade::wheelie`, the flag from `Arcade::set_wheelie_bar` (`Car::select_parts`).
 
 ### 2.8 F: yaw torques (gate `T.Turn(+0xC) > 0`)
 

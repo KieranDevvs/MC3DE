@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 323 / 391 items checked (83%)**
+**Progress: 324 / 392 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -987,6 +987,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-138 Hydraulics map interims (V-05; opened 2026-12-14):
+      - FUN_0050CD28 replaces a player's whole live map; the port swaps only the pad's PS2 map (`Input::
+        set_hydraulics_map`): the PC keyboard and mouse maps (`pc_controls_*.map`, not in the PS2 executable) keep
+        their bindings, WHEEL_* included (unbound), so on the keyboard a toggle only raises and settles the car.
+      - The port has one pad map for all local players, switched by player 1's flag; the game keeps one per player.
 - [ ] GU-137 Global reverb interims (A-08; opened 2026-12-14):
       - The SPU2 runs its reverb at half rate behind a down-sampling filter on the input and an up-sampling one on
         the output; the port holds the input across each output frame and the output between half-rate samples, with
@@ -2405,7 +2410,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x3094; the side exhaust also needs `UseSideExhaust`, car +0x11EC; the blowers, `BlowerIdx` − 1 over table
       +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109; mudflaps and louvers are inside
       the one-shot kits and grills; closed 2026-12-13 with GU-108..110 open and the garage's live changes under C-05)
-- [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
+- [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from V-05: the bikes'
+      wheelies / stoppies, the bike arcade object FUN_00308F60 (vtable 0x628100, update FUN_00309070, flags 0x180000)
+      the two-wheelers get in place of vehCarSim's, vehicle-arcade.md "Bitmask summary") (from G-12: the
       novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md, with its sound, the vehAudio +0x7C bike loop (from A-05, audio.md "Cheat-only bike loop"); traced 2026-12-13: the rider model. FUN_002E53E8 (the rider object's setup) takes record [profile +0x1214]
       (×0xC0) of the list at `decal.pck`'s root +0x40 (two levels of pointer), whose +0x00 → a pair of stream records
       { tag 0x7AA718 / 0x7AA6C8, loaded pointer, block offset, handle }. A handle is pack (bits 23+) and slot (low 23
@@ -4048,7 +4055,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_00269148 / FUN_00268440) and surfaces (physicslib, per polygon material) on every city's collision mesh,
       with each car's own wheel tune (vehicle-physics.md); bikes' extra probes are traced but bikes are not run (V-09)
 - [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
-- [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics (started: the
+- [x] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics (started: the
       nitro is car +0x180 (`vehZone`, tune = car-sim tune +0x80, NitrosMax charges refilled by the car reset) and is
       ported (`carsim::nitro`: NITRO fires a charge, the push along the car for NitroBoostTime, the chase camera's
       FOV add; abilities.md "Run-time object"; its HUD bar and the HUD colour are ported, hud.md "Nitro bar"); the car +0x184 object traced in vehicle-physics.md "Nitrous" is the
@@ -4065,7 +4072,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ride height, the centre-of-mass drop); the burnout (hold throttle and handbrake, release to
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,
       vehicle-arcade.md "Burnout"; the wrapper's shift block and boost refill replace the core's boost rule,
-      vehicle-arcade.md "Shift block and boost")
+      vehicle-arcade.md "Shift block and boost") (2026-12-14, ticked: the hydraulics' demo modes 1..5 (FUN_002D9800's
+      patterns FUN_002D8C80..FUN_002D91C8, `Hydraulics::set_mode`) and the AI pre-race wiggle (FUN_00417218 at the
+      start of every AI driver update: the wiggle → mode 2 / 1, else mode 0 and back to the base; AI cars build both
+      the hydraulics (0x416660) and the air suspension (0x416654), which now step for opponents too); the "HUD side"
+      FUN_0050CD28 is the controller's map switch: on, the live map becomes FUN_004BA430's hydraulics map (the
+      WHEEL_* buttons on L1 / R1 / L2 / R2, D-pad down HYDRAULICS), off, the profile's map comes back (controls.md
+      "The hydraulics map"; `controlmap::hydraulics_bindings`, `Input::set_hydraulics_map`, the wheel press / release
+      edges into hyd +0x18..; GU-138); the car wheelie, arcade branch E, is ported: FUN_0050C280 / FUN_00416BB8 set
+      flag 0x100000 for a car without a wheelie bar (`WheelieBarIdx` < 1), the AI also losing Spin180 / Reverse180
+      (0x10000) (`Arcade::wheelie`, vehicle-arcade.md §2.7). Moved: the bikes' wheelies / stoppies (their arcade
+      object FUN_00308F60, update FUN_00309070) to F-19; the garage / movie demo-mode callers (0x331098..) to C-01)
 - [x] V-06 Special abilities: Agro, Roar, Zone (time slow) (done 2026-12-07; `mc3::ability`, abilities.md): the gauge,
       activation and Zone's time warp; Roar's activation pitch push (FUN_0057B018) and its per-frame push on the other
       vehicles while active (FUN_0021C8E8: ThresholdDist × blend, ahead of −5 m, forces / torques along the struck
@@ -4274,7 +4291,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150
-      remain; E (wheelie) needs flag 0x100000, which the player flags 0xF0001 never set (cops, GU-63: the cop relocation point vt+0xF0 of find_hook FUN_003E8050,
+      remain; E (wheelie, flag 0x100000 for a car without a wheelie bar) is ported with V-05 (cops, GU-63: the cop relocation point vt+0xF0 of find_hook FUN_003E8050,
       capture_the_flag / trial / bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0, untraced; destroy's
       eliminations, race +0x1300, which FUN_003E0808 skips) (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
       FUN_00282610, GU-57); team sessions (DAT_00619B10 +0x24: the local map's TeamRed / TeamBlue racer icons,
@@ -4428,7 +4445,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`; from A-08: the Garage mix event's start on entering the
-      garage and its stop on leaving still have to be called from the port's garage scene, audio.md "Event slots")
+      garage and its stop on leaving still have to be called from the port's garage scene, audio.md "Event slots";
+      from V-05: the garage / movie code's hydraulics demo modes, FUN_002D8C60 at 0x331098 / 0x33112C / 0x331164,
+      `Hydraulics::set_mode`, vehicle-setup.md "Hydraulics")
 - [x] C-02 Dealerships: buy/sell cars, car classes (2026-12-08: `garage::Garage` slots with profile names; buying is
       the movie's charge plus `readytoduplicate` (FUN_00333D28) with the rating FUN_0032F578 (`garage::rating`),
       rename / `DeleteProfile` (FUN_004BB6A0), selling at 80 %; reward cars FUN_003DD9B8 → FUN_0032EE98 (`add`);

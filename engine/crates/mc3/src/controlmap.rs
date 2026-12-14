@@ -276,6 +276,39 @@ pub const MAP_ACTIONS: [&str; 40] = [
 /// One map (0x140 bytes): (DVC, KEY) per action of `MAP_ACTIONS`; (0, 0) is unbound.
 pub type Bindings = [(i32, i32); 40];
 
+/// FUN_004BA430: the pad map a player's controller switches to while its HYDRAULICS flag is on (FUN_0050CD28; cleared
+/// by FUN_004B9FA0, then these): the left stick steers (DVC 9 KEY 0 / 1), the right stick's Y is REDUNDANT_GAS,
+/// cross GAS, square BRAKE, triangle CAM_UP, D-pad up MAP, circle HEADLIGHTS, R3 HORN, select TALK, D-pad left /
+/// right CAM_PAN_LEFT / RIGHT, D-pad down HYDRAULICS, L3 IN_ZONE, and the wheels L1 front left, R1 front right, L2
+/// back left, R2 back right. Everything else (handbrake, nitro, shifts, look back, pause, music, the popups) is
+/// unbound while it is in use.
+pub fn hydraulics_bindings() -> Bindings {
+    let mut b: Bindings = [(0, 0); 40];
+    for (action, dvc, key) in [
+        (0, 9, 0),
+        (1, 9, 1),
+        (2, 6, 0x40),
+        (3, 6, 0x80),
+        (4, 9, 3),
+        (11, 6, 0x10),
+        (13, 6, 0x1000),
+        (16, 6, 0x20),
+        (17, 6, 0x400),
+        (19, 6, 0x100),
+        (22, 6, 0x8000),
+        (23, 6, 0x2000),
+        (26, 6, 0x4000),
+        (35, 6, 0x200),
+        (36, 6, 0x4),
+        (37, 6, 0x8),
+        (38, 6, 0x1),
+        (39, 6, 0x2),
+    ] {
+        b[action] = (dvc, key);
+    }
+    b
+}
+
 /// A map file's `map0` as the loader FUN_004BA020 reads it (`<name>_DVC` / `<name>_KEY` for each of the 40 names).
 pub fn bindings_from_tune(tune: &Tune) -> Bindings {
     std::array::from_fn(|i| {
@@ -670,5 +703,23 @@ mapping {
         assert_eq!(m.value("STEER_AXIS", &at(1.0, 0)), 1.0);
         assert_eq!(m.value("STEER_AXIS", &at(0.0, 0)), -1.0);
         assert_eq!((m.value("GAS", &at(0.5, 1)), m.value("BRAKE", &at(0.5, 1)), m.value("HANDBRAKE", &at(0.5, 6))), (1.0, 0.0, 1.0));
+    }
+}
+
+#[cfg(test)]
+mod hydraulics_map_tests {
+    use super::*;
+
+    #[test]
+    fn hydraulics_map_binds_the_wheels_to_the_shoulder_buttons() {
+        let b = hydraulics_bindings();
+        let name = |a: &str| MAP_ACTIONS.iter().position(|n| *n == a).and_then(|i| control_name(b[i].0, b[i].1));
+        assert_eq!(
+            [name("WHEEL_FRONT_LEFT"), name("WHEEL_FRONT_RIGHT"), name("WHEEL_BACK_LEFT"), name("WHEEL_BACK_RIGHT")],
+            [Some("L1"), Some("R1"), Some("L2"), Some("R2")]
+        );
+        assert_eq!(name("HYDRAULICS"), Some("DPad Down"));
+        assert_eq!((name("HANDBRAKE"), name("NITRO")), (None, None));
+        assert_eq!(b.iter().filter(|x| **x != (0, 0)).count(), 18);
     }
 }

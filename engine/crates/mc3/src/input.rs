@@ -37,6 +37,8 @@ pub struct Input {
     /// and scaled by gain; the motor bytes last applied.
     ff: Option<(gilrs::GamepadId, gilrs::ff::Effect, gilrs::ff::Effect)>,
     motors: [u8; 2],
+    /// The pad map in use when the hydraulics map replaced it (Some while the hydraulics flag is on).
+    hydraulics_saved: Option<Option<PadMap>>,
     /// `--input-script`'s pad buttons for pad 0 (OR-ed in; Some once a script pressed one, so a pad is present
     /// even with none connected).
     pub script_pad: Option<u32>,
@@ -63,6 +65,22 @@ impl Input {
         self.pad_map = Some(m);
     }
 
+    /// FUN_0050CD28 for the pad on a change of the controller's HYDRAULICS flag: on → the live map becomes the
+    /// built-in hydraulics map (FUN_004BA430, `controlmap::hydraulics_bindings`), the map in use kept; off → the kept
+    /// map back (FUN_0050AEC0 copies the profile's); either way the controller is rebound and polled at once
+    /// (FUN_0050B428 / FUN_0050B088). The PC keyboard and mouse maps are not switched (GU-138).
+    pub fn set_hydraulics_map(&mut self, on: bool) {
+        if on == self.hydraulics_saved.is_some() {
+            return;
+        }
+        if on {
+            self.hydraulics_saved = Some(self.pad_map.take());
+            self.pad_map = Some(PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()));
+        } else if let Some(saved) = self.hydraulics_saved.take() {
+            self.pad_map = saved;
+        }
+    }
+
     pub fn set_sensitivity(&mut self, g: f32) {
         self.sensitivity = g;
     }
@@ -80,7 +98,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], script_pad: None }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_saved: None, script_pad: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -219,6 +237,7 @@ impl Input {
         c.headlights = a("HEADLIGHTS") != 0.0;
         c.nitro = a("NITRO") != 0.0;
         c.hydraulics = a("HYDRAULICS") != 0.0;
+        c.wheels = WHEEL_ACTIONS.map(|n| a(n) != 0.0);
         let cam = a("CAM_UP") != 0.0;
         c.cam_up = cam && !self.pad_cam_held[slot];
         self.pad_cam_held[slot] = cam;
@@ -250,6 +269,7 @@ impl Input {
             in_zone: false,
             nitro: action("NITRO", &[]),
             hydraulics: action("HYDRAULICS", &[]),
+            wheels: WHEEL_ACTIONS.map(|n| action(n, &[])),
             music_up: false,
             music_down: false,
             ai: None,
@@ -306,6 +326,9 @@ impl Input {
             md |= a("MUSIC_DOWN") != 0.0;
             c.nitro |= a("NITRO") != 0.0;
             c.hydraulics |= a("HYDRAULICS") != 0.0;
+            for (w, n) in c.wheels.iter_mut().zip(WHEEL_ACTIONS) {
+                *w |= a(n) != 0.0;
+            }
             cam |= a("CAM_UP") != 0.0;
             pan |= a("CAM_PAN_LEFT") != 0.0 || a("CAM_PAN_RIGHT") != 0.0;
         }
@@ -323,3 +346,6 @@ impl Input {
         c
     }
 }
+
+/// WHEEL_FRONT_LEFT..BACK_RIGHT (map actions 36..39), in the hydraulics' slot order.
+const WHEEL_ACTIONS: [&str; 4] = ["WHEEL_FRONT_LEFT", "WHEEL_FRONT_RIGHT", "WHEEL_BACK_LEFT", "WHEEL_BACK_RIGHT"];

@@ -2,7 +2,7 @@
 //! clock has not reached, FUN_004031D0): the idle wiggle (+0x15D, FUN_003FA3E8), the launch (+0x134, FUN_003FA318),
 //! the revs from the `tune/audio/prerace/prerace.data` curves (+0x14C..+0x158, FUN_003FA4E8) and the stop flag
 //! (+0x15C). FUN_004032A8 hands them to the AI driver: +0x11C launch, +0x11E stop with throttle +0x124, +0x11D the
-//! wiggle (the driver figure's animation, FUN_00417218, not ported).
+//! wiggle, which FUN_00417218 turns into the car's hydraulics demo modes (`Hydraulics::ai_wiggle`).
 
 use crate::audio_mix::MixCurve;
 

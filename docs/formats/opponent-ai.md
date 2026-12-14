@@ -14,7 +14,8 @@
   The race path's vt+0x18 FUN_00414B28 runs, unless the current behaviour is the pre-race path (+0x184, chosen by the
   path reset FUN_004149D0 when path +0x14 ≠ 0), the hold FUN_003FA660 (ported, `prerace.rs`):
   1. FUN_003FB670: the goal is the car itself, scale and floor 0 (target speed 0).
-  2. FUN_003FA3E8, the wiggle +0x15D (to the driver's +0x11D, the driver figure's animation FUN_00417218): after
+  2. FUN_003FA3E8, the wiggle +0x15D (to the driver's +0x11D; FUN_00417218, first in every driver update
+     FUN_00417300, turns it into the hydraulics' demo modes, vehicle-setup.md "Hydraulics"): after
      clock −2.5 it is −1; before, the wait +0x148 (FUN_003F9688: 0.5 + 9.5r, +10 when a second draw < 0.6) runs
      out into a wiggle of +0x144 = 0.8 + 2.2r seconds (FUN_003F9768) with the value r mod 3 (FUN_003F97F0).
   3. FUN_003FA318, the launch +0x134: set while the clock is past +0x168 (−2.6 + 0.8r, drawn by the path reset
@@ -89,7 +90,7 @@ Racer fields:
    | +0x11E | stop |
    | +0x11F, +0x120 | not traced |
    | +0x124, +0x128 | values for the forced modes |
-   | +0x11D | not traced |
+   | +0x11D | the pre-race wiggle (path +0x15D by FUN_004032A8, −1 from the reset 0x416E58; FUN_00417218) |
 
    The throttle cap +0x114 = path +0x28 when that is ≥ 0.
 

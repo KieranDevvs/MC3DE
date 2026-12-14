@@ -5,8 +5,10 @@
 //!
 //! car +0x150 (burnout, `Arcade::burnout`) is ramped by FUN_002DDBD8 on the start line (car +0x15C bit 0) and by a
 //! held burnout in free driving (throttle with the handbrake at low speed), and falls after the release while the
-//! launch pushes the car (`Car::burnout_step`); the other modes zero it. E (wheelie, flag 0x100000) is not ported: the player flags (0xF0001) never set
-//! that bit. car +0x148 = −(driven axle ω)·(its first wheel's radius) (FUN_002DDBD8).
+//! launch pushes the car (`Car::burnout_step`); the other modes zero it. E (wheelie, flag 0x100000) is set by the
+//! player's and the AI's arcade set-up (FUN_0050C280 / FUN_00416BB8) for a car without a wheelie bar (car object
+//! +0x11A8, the carcfg's `WheelieBarIdx`, below 1) and lifts the nose while a burnout runs out with the handbrake
+//! released (`Arcade::wheelie`). car +0x148 = −(driven axle ω)·(its first wheel's radius) (FUN_002DDBD8).
 
 use super::car::CarSim;
 use glam::{Mat3, Quat, Vec3};
@@ -51,6 +53,11 @@ pub struct ArcadeTune {
     pub burnout_grip: f32,
     pub wobble_frequency: f32,
     pub wobble_amplitude: f32,
+    /// E: `Wheelie` +0x2C (spring), `WheelieAngle` +0x74, `WheelieLimit` +0x7C, `WheelieDamp` +0x80.
+    pub wheelie: f32,
+    pub wheelie_angle: f32,
+    pub wheelie_limit: f32,
+    pub wheelie_damp: f32,
 }
 
 /// FUN_003A6100(t, x0, v0, x1, v1): the kinematic acceleration solve (vehicle-arcade.md).
@@ -95,6 +102,7 @@ pub struct ArcadeInputs {
 pub const FLAG_SPIN180: u32 = 0x10000;
 pub const FLAG_DRIFT: u32 = 0x20000;
 pub const FLAG_LEAN: u32 = 0x80000;
+pub const FLAG_WHEELIE: u32 = 0x100000;
 pub const PLAYER_FLAGS: u32 = 0x70001 | 0x80000;
 
 #[derive(Clone, Debug)]
@@ -116,6 +124,8 @@ pub struct Arcade {
     pub airtime: f32,
     /// V +0x40 air-control previous roll angle.
     pub air_roll: f32,
+    /// V +0x34 the wheelie's previous error (asin of the forward row's y while inactive).
+    pub wheelie_prev: f32,
     /// car +0x150 burnout amount (0..1, FUN_002DDBD8: the start line and the held burnout); V +0x3C wobble phase.
     pub burnout: f32,
     pub wobble_phase: f32,
@@ -137,6 +147,7 @@ impl Arcade {
             lean_prev: 0.0,
             airtime: 0.0,
             air_roll: 0.0,
+            wheelie_prev: 0.0,
             burnout: 0.0,
             wobble_phase: 0.0,
             inputs: ArcadeInputs::default(),
@@ -156,6 +167,68 @@ impl Arcade {
         self.lean_target = 0.0;
         self.lean_prev = 0.0;
         self.airtime = 0.0;
+    }
+
+    /// The wheelie bit from the car object's +0x11A8 (`WheelieBarIdx`): set below 1 (no wheelie bar), else cleared
+    /// (FUN_0050C280 0x50C32C.., FUN_00416BB8).
+    pub fn set_wheelie_bar(&mut self, bar: i32) {
+        if bar < 1 {
+            self.flags |= FLAG_WHEELIE;
+        } else {
+            self.flags &= !FLAG_WHEELIE;
+        }
+    }
+
+    /// FUN_00416BB8, the AI car's arcade set-up: as the player's, but Spin180 / Reverse180 (0x10000) cleared.
+    pub fn ai_flags(&mut self) {
+        self.flags &= !FLAG_SPIN180;
+    }
+
+    /// Branch E, the wheelie (vehicle-arcade.md §2.7, flag 0x100000): active while the burnout (car +0x150) is above
+    /// 0 with the handbrake released; the nose is pitched about the rear axle toward the throttle's WheelieAngle,
+    /// less on a slope and more with speed and the forward pull, by a spring-damper on the forward row's y.
+    pub fn wheelie(&mut self, sim: &CarSim, body: &mut RigidBody) {
+        // (The vehCarSim arcade object is built for four-wheelers only; bikes take FUN_00308F60's.)
+        if self.flags & FLAG_WHEELIE == 0 || sim.wheels.len() != 4 {
+            return;
+        }
+        let rot: Quat = *body.rotation();
+        let r = Mat3::from_quat(rot);
+        let (r1, r2y) = (r.col(1), r.col(2).y);
+        if !(0.0 < self.burnout && sim.inputs.handbrake == 0.0) {
+            self.wheelie_prev = r2y.clamp(-1.0, 1.0).asin();
+            return;
+        }
+        let t = &self.tune;
+        // The rear pair: W1 (+0xDC) and W3 (+0xE4), the port's wheels 2 and 3.
+        let (w1, w3) = (&sim.wheels[2], &sim.wheels[3]);
+        let (a, sl) = match (w1.on_ground, Some(w3).filter(|w| w.on_ground)) {
+            (true, Some(w3)) => ((w3.centre - w1.centre).normalize_or_zero(), (w3.long_axis.y + w1.long_axis.y) * 0.5),
+            (true, None) => (w1.lat_axis, w1.long_axis.y),
+            (false, Some(w3)) => (w3.lat_axis, w3.long_axis.y),
+            (false, None) => (Vec3::ZERO, 0.0),
+        };
+        let nrm = a.cross(r1);
+        let g = -super::car::GRAVITY * sim.tune.bound_gravity;
+        let th = sim.inputs.throttle * t.wheelie_angle;
+        let t1 = -th * (sim.speed * sim.speed).atan2(-g);
+        let mass = sim.tune.mass;
+        let acc = Vec3::from(body.user_force()) / mass;
+        let an = acc.dot(nrm);
+        let t2 = if an < 0.0 { an.atan2(-g) * th } else { 0.0 };
+        let mut e = (r2y - sl) - (t1 * 0.75 + t2 * 0.25).sin();
+        let de = (e - self.wheelie_prev) * 60.0;
+        self.wheelie_prev = e;
+        let mut k = t.wheelie;
+        if 0.0 < t.wheelie_limit {
+            e = e.clamp(-t.wheelie_limit, t.wheelie_limit);
+            k = t.wheelie / t.wheelie_limit;
+        }
+        let sq = if 0.0 < k { k.sqrt() } else { 0.0 };
+        let mag = (k * e + 2.0 * t.wheelie_damp * sq * de) * mass;
+        let p = (w1.centre + w3.centre) * 0.5;
+        let inertia = sim.mass_properties().principal_inertia();
+        pivot_torque(sim, body, a * mag, p - sim.body_pos(body), rot, inertia);
     }
 
     /// Branch B: airtime (V +0x44) and landing cooldown.

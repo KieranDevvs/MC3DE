@@ -435,6 +435,26 @@ HANDBRAKE 64, WEIGHT_XFER 32, NITRO 128, LOOKBACK 16 and has no REDUNDANT_GAS. T
 of `DAT_006BB57C` is ~(data[2] << 8 | data[3]) of the libpad report (movies.md: start 0x800, cross 0x40, …),
 which fits these maps (GAS cross, BRAKE square, HANDBRAKE R1, HORN R3, IN_ZONE L3).
 
+### 4.4.1 The hydraulics map (FUN_0050CD28)
+
+A HYDRAULICS press that toggles the controller's flag 0x8000 (FUN_0050CDB0) calls FUN_0050CD28(C, on). On: the
+player's live map 0x6F40D8 + p · 0x140 is cleared (FUN_004B9FA0) and filled by FUN_004BA430; off: the profile's map
+is copied back (FUN_0050AEC0). Either way the controller is rebound (FUN_0050B428) and polled (FUN_0050B088). The
+built-in map:
+
+| Action | Binding |
+|---|---|
+| 0 STEER_AXIS / 1 STEER_AXIS_UP_DN | DVC 9 KEY 0 / 1 (left stick) |
+| 2 GAS / 3 BRAKE | cross (0x40) / square (0x80) |
+| 4 REDUNDANT_GAS | DVC 9 KEY 3 (right stick Y) |
+| 11 CAM_UP / 13 MAP / 16 HEADLIGHTS / 17 HORN / 19 TALK | triangle / D-pad up / circle / R3 / select |
+| 22 CAM_PAN_LEFT / 23 CAM_PAN_RIGHT | D-pad left / right |
+| 26 HYDRAULICS / 35 IN_ZONE | D-pad down / L3 |
+| 36..39 WHEEL_FRONT_LEFT / FRONT_RIGHT / BACK_LEFT / BACK_RIGHT | L1 (4) / R1 (8) / L2 (1) / R2 (2) |
+
+Everything else is unbound while it is in use (no handbrake, nitro, shifts, look back, pause or music). The engine:
+`controlmap::hydraulics_bindings`, swapped in for the pad by `Input::set_hydraulics_map` (GU-138).
+
 ### 4.5 The saved maps (options +p · 0x140)
 
 The profile (options structure 0x6E0398, savegame.md) begins with one 0x140-byte map per player, the same

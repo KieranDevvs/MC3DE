@@ -49,6 +49,8 @@ pub struct Controls {
     pub nitro: bool,
     /// HYDRAULICS held (the press edge is taken by `Car::hydraulics_controls`).
     pub hydraulics: bool,
+    /// WHEEL_FRONT_LEFT / FRONT_RIGHT / BACK_LEFT / BACK_RIGHT (actions 36..39) held.
+    pub wheels: [bool; 4],
     /// MUSIC_UP / MUSIC_DOWN press edges (FUN_0050E3F8's caller 0x50E37C..: audio events 35 / 34).
     pub music_up: bool,
     pub music_down: bool,
@@ -399,6 +401,8 @@ pub struct Car {
     /// The controller's HYDRAULICS flag (C+0x28 bit 0x8000) and the button's previous state (the press edge).
     hyd_flag: bool,
     hyd_held: bool,
+    /// WHEEL_FRONT_LEFT..BACK_RIGHT held at the last frame (for Press / Rel, FUN_0050B3A8 / FUN_0050B3E8).
+    wheel_held: [bool; 4],
     /// Set when the nitro (0) or the slipstream turbo (1) fired: the value its fire writes to vehAudio +0x44
     /// (FUN_002DA940 / FUN_002E12F0), taken by the sound update.
     pub boost_fired: Option<u8>,
@@ -748,6 +752,7 @@ impl Car {
                 }),
                 hyd_flag: false,
                 hyd_held: false,
+                wheel_held: [false; 4],
                 boost_fired: None,
                 locks: 0,
                 rumble: 0,
@@ -837,6 +842,7 @@ impl Car {
             air_ride: None,
             hyd_flag: false,
             hyd_held: false,
+            wheel_held: [false; 4],
             boost_fired: None,
             locks: 0,
             rumble: 0,
@@ -1200,6 +1206,8 @@ impl Car {
             {
                 sim.cog = com;
             }
+            // E follows D's exit (or comes straight here with the `2WD` lock).
+            arcade.wheelie(sim, body);
             arcade.turn(sim, body);
             arcade.wobble(sim, body);
             if self.locks & locks::IAC == 0 {
@@ -1496,6 +1504,10 @@ impl Car {
                 half_raise: b.rig.half_raise,
             };
         }
+        // The car object's +0x11A8 (`WheelieBarIdx`) decides the arcade wheelie (FUN_0050C280 / FUN_00416BB8).
+        if let Some(a) = &mut self.arcade {
+            a.set_wheelie_bar(value("WheelieBarIdx"));
+        }
         let value = |k: &str| if k == "ExhaustSide" && value("UseSideExhaust") == 0 { -1 } else { value(k) };
         self.hidden = self.parts.iter().map(|p| hide_part(p, &value)).collect();
     }
@@ -1764,14 +1776,23 @@ impl Car {
     /// slipstream trail, FUN_002E0CA8).
     /// Per frame, the controller's hydraulics: FUN_0050CDB0 (a HYDRAULICS press toggles the flag when the car has no
     /// hydraulics or they are usable) and FUN_0050E3F8 (a usable car's hydraulics follow the flag, re-applying the
-    /// suspension on a change; the wheel buttons WHEEL_FRONT_LEFT..BACK_RIGHT are unbound in every shipped map, so 0).
-    pub fn hydraulics_controls(&mut self, held: bool) {
+    /// suspension on a change; then the wheel buttons from WHEEL_FRONT_LEFT..BACK_RIGHT (`wheels` held): 1 on a press,
+    /// 2 on a release, else 0 — bound only in the hydraulics map FUN_0050CD28 switches to, `controlmap::
+    /// hydraulics_bindings`). Returns the flag (controller +0x28 bit 0x8000), which picks that map.
+    pub fn hydraulics_controls(&mut self, held: bool, wheels: [bool; 4]) -> bool {
         let press = held && !self.hyd_held;
         self.hyd_held = held;
         if press && self.hydraulics.as_ref().is_none_or(|h| h.usable) {
             self.hyd_flag = !self.hyd_flag;
         }
-        let (Some(h), Some(sim)) = (&mut self.hydraulics, &mut self.sim) else { return };
+        let edges: [i32; 4] = std::array::from_fn(|k| match (wheels[k], self.wheel_held[k]) {
+            (true, false) => 1,
+            (false, true) => 2,
+            _ => 0,
+        });
+        self.wheel_held = wheels;
+        let flag = self.hyd_flag;
+        let (Some(h), Some(sim)) = (&mut self.hydraulics, &mut self.sim) else { return flag };
         let offsets: Vec<f32> = sim.wheels.iter().map(|w| w.offset).collect();
         let mut o = [0.0; 4];
         for (k, v) in offsets.iter().take(4).enumerate() {
@@ -1781,7 +1802,27 @@ impl Car {
             log::info!("hydraulics {}", if h.on { "on" } else { "off" });
             sim.hydraulics_reapply(h.on);
         }
-        h.buttons = [0; 4];
+        if h.usable {
+            h.buttons = edges;
+        }
+        flag
+    }
+
+    /// The controller's HYDRAULICS flag (C+0x28 bit 0x8000).
+    pub fn hydraulics_flag(&self) -> bool {
+        self.hyd_flag
+    }
+
+    /// An AI car's FUN_00417218 (each AI driver update, FUN_00417300): the pre-race wiggle drives the hydraulics'
+    /// demo modes (`Hydraulics::ai_wiggle`); the re-apply bit it sets re-applies the suspension with the flag +0x10,
+    /// which an AI car never sets (so the normal suspension: the port re-applies only on a change of mode).
+    pub fn ai_hydraulics(&mut self, wiggle: i8) {
+        let (Some(h), Some(sim)) = (&mut self.hydraulics, &mut self.sim) else { return };
+        let o: [f32; 4] = std::array::from_fn(|k| sim.wheels.get(k).map_or(0.0, |w| w.offset));
+        let was = h.mode;
+        if h.ai_wiggle(wiggle, o) && was != h.mode {
+            sim.hydraulics_reapply(h.on);
+        }
     }
 
     /// Per step, the car update's tail (FUN_002DF0C8 0x2DF7B4..): the air suspension (when usable, outside game state
@@ -1809,7 +1850,8 @@ impl Car {
             a.update(&tune, base, dt);
         }
         if let (Some(h), Some(tune)) = (&mut self.hydraulics, sim.tune.hydraulics.clone()) {
-            h.update(&tune, base, dt);
+            let ground: Vec<bool> = sim.wheels.iter().map(|w| w.on_ground).collect();
+            h.update(&tune, base, &ground, dt);
         }
         if let Some(h) = self.hydraulics.as_ref().filter(|h| h.active()) {
             for (w, &o) in sim.wheels.iter_mut().zip(h.offset.iter()) {
@@ -2658,6 +2700,44 @@ mod burnout_tests {
             world.physics.step();
         }
         assert_eq!(car.burn_state, 0);
+    }
+}
+
+#[cfg(test)]
+mod wheelie_tests {
+    use super::*;
+
+    /// A car without a wheelie bar lifts its nose when a burnout is released (arcade branch E); with one it does not.
+    #[test]
+    fn burnout_release_lifts_the_nose_without_a_wheelie_bar() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
+        let Ok(scene) = Scene::load(root.join("vp_gallardo_04.glb")) else { return };
+        let Ok(phys) = crate::carsim::tune::CarPhysics::load(&root.join("audio/vehicles/vp_gallardo_04.physics.json")) else { return };
+        let pitch = |bar: i32| {
+            let mut tune = phys.stock.clone();
+            tune.driver = phys.driver.clone();
+            tune.bound = phys.bound.clone();
+            let mut world = World::flat();
+            let mut car = Car::new(&mut world, &scene, Vec3::new(0.0, 0.5, 0.0), 0.0, None, Some(tune)).unwrap();
+            car.select_parts(|k| if k == "WheelieBarIdx" { bar } else { 0 });
+            let held = Controls { throttle: 1.0, handbrake: true, ..Default::default() };
+            for _ in 0..120 {
+                car.update(&mut world, held, 1.0 / 60.0);
+                world.physics.step();
+            }
+            let go = Controls { throttle: 1.0, ..Default::default() };
+            let mut lowest = f32::MAX;
+            for _ in 0..40 {
+                car.update(&mut world, go, 1.0 / 60.0);
+                world.physics.step();
+                // The forward row's y (R2.y): negative with the nose up (the car faces −z).
+                let r = Mat3::from_quat((*world.physics.bodies[car.chassis].rotation()).into());
+                lowest = lowest.min(r.col(2).y);
+            }
+            lowest
+        };
+        let (free, barred) = (pitch(0), pitch(1));
+        assert!(free < barred - 0.01, "wheelie {free} vs wheelie bar {barred}");
     }
 }
 

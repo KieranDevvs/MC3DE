@@ -3329,6 +3329,10 @@ impl Game {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
                                 // The body parts its carcfg selects (stock without one).
                                 c.select_parts(|k| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32));
+                                // FUN_00416BB8: the AI's arcade flags (no Spin180 / Reverse180).
+                                if let Some(a) = &mut c.arcade {
+                                    a.ai_flags();
+                                }
                                 c.vinyl = opponent_vinyl.take();
                                 // The export sized the tyres for the stock `<vp>.carcfg`; with the default carcfg the
                                 // game draws the default's sizes.
@@ -6203,7 +6207,7 @@ impl Game {
         self.pending_shift.1 |= controls.shift_down;
         let mut step_controls = Controls { shift_up: self.pending_shift.0, shift_down: self.pending_shift.1, ..controls };
         // The controller's hydraulics switch (FUN_0050CDB0 / FUN_0050E3F8, once a frame).
-        car.hydraulics_controls(controls.hydraulics);
+        car.hydraulics_controls(controls.hydraulics, controls.wheels);
         // The calipers show on the player's car outside the POV camera (index 0 clears car +0x13C; the wipeout
         // camera's cut sets it).
         car.show_brakes = self.cam_index != 0 || self.chase.as_ref().is_some_and(|c| c.wipeout);
@@ -6418,7 +6422,7 @@ impl Game {
                         o.car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                         local_done = true;
                     }
-                    o.car.hydraulics_controls(c.hydraulics);
+                    o.car.hydraulics_controls(c.hydraulics, c.wheels);
                     o.car.hydraulics_step(PHYSICS_DT);
                     let leaders: Vec<carsim::slipstream::Leader> = draftable
                         .iter()
@@ -6692,6 +6696,10 @@ impl Game {
                     // select reverse, FUN_0050EC10; GU-54).
                     None => Controls { ai: Some(ai_driver::Output { brake: 1.0, handbrake: 1.0, ..Default::default() }), ..Default::default() },
                 };
+                // The AI driver update's FUN_00417218: the pre-race wiggle (driver +0x11D = path +0x15D) runs the
+                // hydraulics' demo modes; then the car update's FUN_002D9800 and the owner's FUN_002D9B78.
+                o.car.ai_hydraulics(o.hold.wiggle);
+                o.car.hydraulics_step(PHYSICS_DT);
                 // The slipstream turbo's update (FUN_002E0CA8; the opponent fires it from its AI step above).
                 let leaders: Vec<carsim::slipstream::Leader> = draftable
                     .iter()
@@ -13456,6 +13464,8 @@ impl App {
                 return;
             }
         }
+        // FUN_0050CD28: player 1's HYDRAULICS flag picks the pad's map (the built-in hydraulics map while on).
+        self.input.set_hydraulics_map(self.game.car.as_ref().is_some_and(|c| c.hydraulics_flag()));
         let controls = self.input.controls(&self.keys, dt);
         self.last_controls = controls;
         // Players 2..N: gamepads 2..N (M-01, I-05).

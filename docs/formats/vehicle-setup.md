@@ -254,17 +254,18 @@ the TypeName `%s` from the vehicle list; `WheelSettings::opponent_default`).
 
 ### Hydraulics (car +0x18C)
 
-Built by the player setup FUN_002DCE28 (0x50BF04): a 0x60-byte object (FUN_002D8BA8, vtable 0x627870), +4 = the
+Built by FUN_002DCE28 for the player (0x50BF04) and for an AI car (0x416660, the AI car set-up FUN_00416558): a 0x60-byte object (FUN_002D8BA8, vtable 0x627870), +4 = the
 car-sim tune +0x8C (11 floats, defaults FUN_002D9D58: +0x00 0.5, +0x04..+0x10 0, +0x14 2, +0x18 2, +0x1C 0.1,
 +0x20 1, +0x24 0.5, +0x28 0.5; blended by FUN_002D9DB0), +8 = the owner. +0x0C usable, +0x10 on (the HYDRAULICS
 toggle 0x8000, FUN_0050CDB0 / FUN_0050E3F8: FUN_002D9C88 on / FUN_002D9C50 off, both set the re-apply bit 0x80),
-+0x14 a demo mode 1..5 (FUN_002D8C60, set by the garage / movie code 0x331098.., 0x417260..), +0x18..+0x24 the four
++0x14 a demo mode 1..5 (FUN_002D8C60, which also marks every wheel moving; set by the garage / movie code
+0x331098.. and the AI driver's FUN_00417218 0x417260..), +0x18..+0x24 the four
 wheel buttons (1 pressed, 2 released, else 0; WHEEL_FRONT_LEFT..BACK_RIGHT), +0x28..+0x34 per-wheel direction (1 up,
 −1 down, 0), +0x38..+0x44 per-wheel offsets, +0x48.. timers, +0x58..+0x5B per-wheel moving flags, +0x5C.. latches.
 Per step (car update 0x2DF914 → FUN_002D9800): the mode's pattern (FUN_002D8C80 / 8CA0 / 8DF0 / 8F58 / 91C8), the
 buttons (FUN_002D9650), then each wheel's offset moves (FUN_002D9428, dt DAT_00618E20) toward the front / rear up
 limit tune +0x04 / +0x0C, the down limit −tune +0x08 / −0x10, or the wheel tune's SuspensionOffset, at tune +0x14
-(rise) / +0x18 (drop) per second. While on, the re-apply uses FUN_002D9A00 instead (wheel tunes: TravelExtent =
+(rise) / +0x18 (drop) per second. FUN_002D9650 and FUN_002D9B78 also run for a demo mode with nothing moving. While on, the re-apply uses FUN_002D9A00 instead (wheel tunes: TravelExtent =
 0.8 · tune +0x1C, SuspensionExtent = +0x1C, DampCoef = 0.1 · +0x20, DampFactor = +0x20; CenterOfMass.y ×= +0x28,
 .z = +0x24) and the owner update ends with FUN_002D9B78 writing the offsets into the wheels.
 
@@ -274,12 +275,25 @@ latched wheel goes down on the next press, and a release (2) within the timer cl
 hold stays up). Then every timer −= dt. FUN_002D9428: direction 1 rises to the up limit, −1 drops to the down
 limit, 0 eases to the base (rise speed below it, drop speed above), returning whether it moved. Turning on clears the
 state, takes the offsets from the wheels and sends every wheel up (FUN_002D95D8); turning off sends them back to the
-base (FUN_002D9618). The WHEEL_* buttons are unbound in every shipped control map, so in play a toggle raises the car
-to the up limits and settles it at the down limits.
+base (FUN_002D9618). The WHEEL_* buttons are unbound in every shipped control map, but turning the hydraulics on
+switches the player's live map to a built-in one (FUN_0050CDB0 → FUN_0050CD28 → FUN_004BA430, controls.md "The
+hydraulics map") that binds them to L1 / R1 / L2 / R2; turning them off copies the profile's map back (FUN_0050AEC0).
+Without a press a toggle raises the car to the up limits and settles it at the down limits.
+
+Demo modes (FUN_002D9800's switch, before the buttons; "bounce" = direction 0 → −1, −1 at the down limit with the
+named contacts (+0x171) → 1, 1 at the up limit → −1; slots 0 / 1 use the front limits, 2 / 3 the rear): 1
+FUN_002D8C80 front left and rear right up, the others down; 2 FUN_002D8CA0 the fronts bounce on the front-left
+contact, the rears held up; 3 FUN_002D8DF0 every wheel bounces once all are on the ground (FUN_0025F918 = +0x18);
+4 FUN_002D8F58 the front pair on both front contacts, the rear pair on both rear ones; 5 FUN_002D91C8 the left pair
+(front left, rear left) on both left contacts, the right pair on both right ones. The AI driver update FUN_00417300
+starts with FUN_00417218: for usable hydraulics, a wiggle (driver +0x11D) of −1 sets mode 0 and FUN_002D9C50;
+otherwise FUN_002D9C88 when nothing is moving (the flag +0x10 untouched, so the re-apply keeps the normal suspension)
+and mode 2 for a wiggle of 0 / 1, else 1. So an AI lowrider bounces its front (or rocks diagonally) while it waits
+on the start line, and the wheels sit at their base the rest of the race.
 
 ### Air suspension (car +0x188)
 
-Built by the player setup FUN_002DCDD4 (0x50BEF8..): a 0x34-byte object (FUN_002CECD8, vtable 0x627760), +4 = the
+Built by FUN_002DCDC0 for the player (0x50BEF8..) and an AI car (0x416654): a 0x34-byte object (FUN_002CECD8, vtable 0x627760), +4 = the
 car-sim tune +0x88 (6 floats, blended FUN_002CF488; every pack: +0x00..+0x0C limits 0, +0x10 / +0x14 speeds 0.1),
 +8 the owner; +0x0C usable (FUN_002E3C08: carcfg +0x5F `HydraulicsState0`, which also scales the front wheel
 tune's SteeringLimit +0x24 by 0.66), +0x0D on, +0x0E the pattern (DAT_006E08F6), +0x10..+0x1C per-wheel direction
@@ -308,8 +322,10 @@ when neither of its wheels is lowering, else a second (f2b front then rear, b2f 
 patterns; the default 0, as no garage UI exists), `Car::hydraulics_step`.
 
 Ported (`carsim::hydraulics`, `Car::hydraulics_controls` / `hydraulics_step`, `CarSim::hydraulics_reapply`; tune
-exported as `Hydraulics` `H00`..`H28`), with their sounds (audio.md "Suspension"). Open: the demo modes 1..5,
-and FUN_0050CD28's HUD / status side.
+exported as `Hydraulics` `H00`..`H28`), with their sounds (audio.md "Suspension"), the demo modes
+(`Hydraulics::set_mode` / `ai_wiggle`, `Car::ai_hydraulics`) and the hydraulics map (`controlmap::
+hydraulics_bindings`, `Input::set_hydraulics_map`). The garage / movie callers of FUN_002D8C60 (0x331098..) wait on
+C-01.
 
 ## 2.8 Bike wheels: extra probes (FUN_002678A8 mode, FUN_00268A68)
 
