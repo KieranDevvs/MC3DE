@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 335 / 413 items checked (81%)**
+**Progress: 335 / 414 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-160 Blast interims (F-17, `explosion.rs`, `Car::blast_forces` / `blast_hit`; opened 2026-12-14; damage.md
+      "Blasts"). The blasts reach only the racers' hulls (player and opponents): not the props (FUN_00388FB0's blast
+      case of the breakable windows, `breakwin`), the traffic, the loose parts or the peds, whose bounds take the
+      sphere, capsule and box tests. The force is the step's user force on the chassis, which the car sim integrates
+      (`CarSim::integrate`), computed before the car update from the pose at the step's start (the game applies the
+      contacts' forces in the pair handler FUN_004DDE20 during the collision step). The blast pair's callback runs only
+      the response and its wreck / explode results (`Car::blast_hit`): its contact sparks, scrape, jolt and zone
+      selection from the force contacts' points are not run, and the explode result's impact sound flag (vehAudio
+      +0x60 byte +0x2A, FUN_002D1A68) is not raised. The pools update once a physics step with its dt, as the game's
+      frame (FUN_002BF8F0 / FUN_001C2CB0 at 0x1A38F4 / 0x1A3914; whether they also run while paused is not checked).
+      The explosion objects are not drawn (FUN_001C2700 not traced) and make no light or sound. Live check pending
+      (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
+      d² ≈ 2.4 kN on a 2 m² face).
 - [ ] GU-159 A user race's opponents (G-07, `userraces::to_race` / `RacerAi`, `Arcade::race_setup`; opened 2026-12-14;
       race.md "Racing a user race"). Interims: the arcade's mediator set-up for a user race takes the race index −1
       (no record; what FUN_004BE668 returns for the set-up of a user race is not traced); the personality bytes
@@ -2819,7 +2832,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the player's and the racers' vehicle setups, forced on with the cop flags: bikes and cops never draw damage
       into their vinyl, and the engine loads no bikes yet, F-19), the wreck's stat records (X-13) and its rider throw (bikes, F-19), the explosion path (2026-12-13: it needs a blast, argument 7, and blasts come only from the
       Pulse powerup's pool FUN_002BF9F0, itself open under the powerups item with the solver's use of a force contact;
-      so it waits for Pulse; 2026-12-14: not only Pulse: FUN_001C2430 with a strength (the gas pumps' flag bit 1) starts one too. Traced (damage.md "Blasts"): the explosion pool's object (+0x40 = 5, freed past 20 = 4 · 5 of +0x44 += dt · rate), the blast's parameters and per-frame growth, the sphere's pair tests by bound type (a car's type-3 hull: FUN_004A07C0's per-polygon force with FUN_002390A8's nearest feature), and the solver's force contacts (left out of the collision solve, applied as −F on the car at the world point, counted as F · dt in the impulse sums the damage callback reads); from R-18 2026-12-13: the explosion pool's per-frame FUN_001C1938 (from 0x1C2850) throws
+      so it waits for Pulse; 2026-12-14: not only Pulse: FUN_001C2430 with a strength (the gas pumps' flag bit 1) starts one too. Traced (damage.md "Blasts"): the explosion pool's object (+0x40 = 5, freed past 20 = 4 · 5 of +0x44 += dt · rate), the blast's parameters and per-frame growth, the sphere's pair tests by bound type (a car's type-3 hull: FUN_004A07C0's per-polygon force with FUN_002390A8's nearest feature), and the solver's force contacts (left out of the collision solve, applied as −F on the car at the world point, counted as F · dt in the impulse sums the damage callback reads); ported 2026-12-14: `explosion.rs`, the gas pumps' explosions, the forces on the racers' hulls and the blast pair's response with its wreck and explode results (`Car::blast_forces` / `blast_hit`, +0x46 for the wipeout camera), GU-160; left: Roar's shockwave and Pulse's (V-06 / G-10), the explosion's draw, light and sound, the blasts against props, traffic and peds); from R-18 2026-12-13: the explosion pool's per-frame FUN_001C1938 (from 0x1C2850) throws
       sparks and 64 body chunks twice a frame while its +0x44 is below 0.5, particles.md "Sparks", to port with the
       pool; from W-04 2026-12-14: the prop effects' flag bit 1 (the gas pumps, city.md "Prop effects"): FUN_00388FB0 →
       FUN_001C2430(0.2, 4, 30000, the prop's matrix, 7, −1, 0), a type-7 explosion-pool object: +0x38 0.2 (scale),

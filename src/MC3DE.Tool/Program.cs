@@ -667,6 +667,10 @@ audio.SetAction(r =>
                 {
                     ["Vertices"] = bound.Vertices.Select(v => new[] { v.X, v.Y, v.Z }).ToArray(),
                     ["Polygons"] = bound.Polygons.Select(p => p.IsTriangle ? new[] { (int)p.A, p.B, p.C } : new[] { (int)p.A, p.B, p.C, p.D }).ToArray(),
+                    // Each polygon's stored normal and area word (+0x00 / +0x0C): a blast's force on the hull
+                    // (FUN_004A07C0, damage.md "Blasts").
+                    ["Normals"] = bound.Polygons.Select(p => new[] { p.Normal.X, p.Normal.Y, p.Normal.Z }).ToArray(),
+                    ["Areas"] = bound.Polygons.Select(p => p.Area).ToArray(),
                     // The AABB max (+0x14) and bounding radius (+0x38): the player car's extents and radius as an
                     // obstacle for traffic (vt+0x14 of the player object, 0x51B8A8).
                     ["Max"] = new[] { bound.Max.X, bound.Max.Y, bound.Max.Z },

@@ -487,7 +487,7 @@ the tune (constructor, set-up, post-load and FUN_00514668 values), the trigger o
 0.5 s blend, the body target (Rapier centre of mass), the end cut with the look-back warper eased out, the gates
 (LOOKBACK, CAM_UP, the cinematic triggers, the DrivingRumble update), +0x13C (the calipers), the damaged-out branch
 (ReverseOn −1, the jolt shake, the explosion warper with the time scale and the `Explosion` mix event), for the player
-and the other local players. Owner +0x46 needs a blast (F-17), so the damaged-out branch does not run yet; the rider
+and the other local players. Owner +0x46 is set by a blast's explode result (F-17, damage.md "Blasts", `Car::blast_hit`); the rider
 target needs bikes (F-19). Interims: GU-121.
 
 ## Camera director (player +0x44)

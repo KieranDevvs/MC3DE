@@ -2277,6 +2277,100 @@ impl Car {
         }
     }
 
+    /// The blasts' force contacts on this car's type-3 hull (FUN_004A07C0, `explosion::hull_forces`), applied as the
+    /// solver's FUN_004DDE20 does: −F at each contact's world point on the chassis, a force for this step (the car
+    /// sim's integration takes the body's user force). Returns, per harmful blast that touched the hull, the pair's
+    /// impulse sum Σ −F · `dt` (FUN_004A2D60 counts a force contact as F · DAT_00618E20) for [`Self::blast_hit`].
+    pub fn blast_forces(&self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32) -> Vec<Vec3> {
+        let Some(bound) = self.sim.as_ref().and_then(|s| s.tune.bound.as_ref()) else { return Vec::new() };
+        if bound.normals.len() != bound.polygons.len() || bound.areas.len() != bound.polygons.len() {
+            return Vec::new();
+        }
+        let verts: Vec<Vec<Vec3>> = bound.polygons.iter().map(|p| p.iter().filter_map(|&i| bound.vertices.get(i as usize).map(|v| Vec3::from(*v))).collect()).collect();
+        let polygons: Vec<crate::explosion::Polygon> = verts
+            .iter()
+            .zip(&bound.normals)
+            .zip(&bound.areas)
+            .map(|((v, n), &area)| crate::explosion::Polygon { vertices: v, normal: Vec3::from(*n), area })
+            .collect();
+        let Some(body) = world.physics.bodies.get_mut(self.chassis) else { return Vec::new() };
+        let (position, rotation) = (body.translation(), glam::Mat3::from_quat(*body.rotation()));
+        let mut hits = Vec::new();
+        for b in blasts.live_blasts() {
+            let contacts = crate::explosion::hull_forces(b, position, rotation, &polygons);
+            if contacts.is_empty() {
+                continue;
+            }
+            let mut sum = Vec3::ZERO;
+            for (at, f) in contacts {
+                body.add_force_at_point(-f, at, true);
+                sum -= f;
+            }
+            if b.harmful {
+                hits.push(sum * dt);
+            }
+        }
+        hits
+    }
+
+    /// The contact callback FUN_002D2CC8 against a blast (type 11, argument 7 set): below MaxDamage and without the
+    /// `ontheroad` cheat, the response FUN_002D41E8 with the pair's impulse `j` and the static scale +0x10 (the blast
+    /// is added to the level inactive, DAT_00619EEC +0x18 vt+0x88, so FUN_002D4DF8 does not take a mass), then
+    /// FUN_002D49D8: a wreck as in [`Self::collide`]; an explode result (a wreck by more than ExplodeThreshold, the
+    /// car neither in fluid nor already damaged out) damages every zone (FUN_002C7818), sets +0x46 and the hold to
+    /// ExplosionDelay. Returns whether the car exploded.
+    pub fn blast_hit(&mut self, world: &World, j: Vec3, player: bool) -> bool {
+        let two_wheeler = self.wheels.len() == 2;
+        if self.no_damage {
+            return false;
+        }
+        let (Some(health), Some(body)) = (self.health.as_mut(), world.physics.bodies.get(self.chassis)) else { return false };
+        if health.tune.max_damage <= health.damage {
+            return false;
+        }
+        let rows = glam::Mat3::from_quat(*body.rotation());
+        let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
+        let blow = crate::carsim::damage::Blow { blast: true, two_wheeler, player, racer: false };
+        let r = health.respond(j, rows.y_axis, health.static_scale, lean != 0, blow);
+        if r.drag_reset && let Some(sim) = self.sim.as_mut() {
+            sim.aero_scale = sim.tune.wd0;
+        }
+        if r.end_lean && let Some(a) = self.arcade.as_mut() {
+            a.lean_state = 99;
+        }
+        if r.flipped && let Some(z) = &mut self.zones {
+            z.damage_group(4);
+        }
+        let explode = r.wreck && health.tune.explode_threshold < r.impact && !self.in_fluid && !health.damaged_out;
+        if r.wreck && self.finish_steer.is_none() {
+            let v = body.linvel();
+            let dir = if 1.0 < v.length() { v.normalize() } else { *body.rotation() * -Vec3::Z };
+            let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+            self.wreck = Some(Wreck { steer: if steer < 0.0 { -1.0 } else { 1.0 }, dir, delay: health.tune.damage_out_delay });
+            log::info!("damage: wrecked by a blast, held {:.1} s", health.tune.damage_out_delay);
+            if let Some(rider) = &mut self.rider {
+                rider.throw(rows, Some(Vec3::new(j.x, j.y.max(0.0), j.z)), &mut crate::engine_sound::Lcg::default());
+            }
+            self.rumble |= 1 << crate::rumble::WRECK;
+        }
+        if 0.0 < r.impact {
+            // FUN_002D41E8's pad branch for an impact above ImpactThreshold: effect 1.
+            self.rumble |= 1 << crate::rumble::IMPACT;
+            log::info!("damage: blast impact {:.0}", r.impact);
+        }
+        if explode {
+            health.damaged_out = true;
+            if let Some(z) = &mut self.zones {
+                z.damage_all();
+            }
+            if let Some(w) = &mut self.wreck {
+                w.delay = health.tune.explosion_delay;
+            }
+            log::info!("damage: exploded, held {:.1} s", health.tune.explosion_delay);
+        }
+        explode
+    }
+
     /// The wreck's per-frame part: FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has
     /// run out the vehicle update FUN_002C35F8 clears the modes (FUN_002DD860), resets the damage (FUN_002D2A68:
     /// damage 0, every zone like new) and rebuilds the body upright where it is, x = unit(+0x160 × up), z = x × up,

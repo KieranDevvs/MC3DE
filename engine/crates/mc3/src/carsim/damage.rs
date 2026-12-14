@@ -84,11 +84,13 @@ pub struct Health {
     /// (FUN_002D4DF8), recomputed from the modes by FUN_002D28B8.
     pub static_scale: f32,
     pub dynamic_scale: f32,
+    /// +0x46: damaged out by an explosion (FUN_002D49D8's explode result), cleared by the reset FUN_002D2A68.
+    pub damaged_out: bool,
 }
 
 impl Health {
     pub fn new(tune: super::tune::DamageTune) -> Health {
-        Health { tune, damage: 0.0, modes: 0, static_scale: 1.0, dynamic_scale: 1.0 }
+        Health { tune, damage: 0.0, modes: 0, static_scale: 1.0, dynamic_scale: 1.0, damaged_out: false }
     }
 
     /// FUN_002D2860 / FUN_002D2888: set or clear mode bits, then FUN_002D28B8.
@@ -130,7 +132,7 @@ impl Health {
     /// body's mass × +0x14 when it is a dynamic instance, else +0x10; both 1.0 from the reset FUN_002D2A68). The
     /// impact is |impulse| less its upward part when that is positive, unless the owner's +0x28 record (the arcade
     /// controller V) has its lean state +0x12 or its s16 +0x10 set (`leaning`; +0x10 is never written by the ported
-    /// code) or argument 7 is set (a blast object, never present in the port), × scale × 0.33333, tripled above 500
+    /// code) or argument 7 is set (a blast object, `explosion`; the death surface's call), × scale × 0.33333, tripled above 500
     /// when the car is upside down (up.y < −0.7). Above ImpactThreshold it adds to the damage, and an impact above
     /// WeightxferThreshold while leaning ends the lean (V +0x12 = 99); reaching MaxDamage with an impact at or below
     /// FatalBlow leaves the damage at MaxDamage − 1, a larger one wrecks the car (result byte +9; FUN_002D49D8 sets
@@ -143,7 +145,7 @@ impl Health {
     pub fn respond(&mut self, impulse: Vec3, up: Vec3, scale: f32, leaning: bool, blow: Blow) -> Response {
         let mut s = impulse.length();
         let lift = impulse.dot(up);
-        if !leaning && 0.0 < lift {
+        if !leaning && !blow.blast && 0.0 < lift {
             s = (s - lift).max(0.0);
         }
         s *= scale * 0.33333;
@@ -186,6 +188,7 @@ impl Health {
     /// Part of FUN_002D2A68: the damage, the modes +0x4A cleared, the scales +0x10 / +0x14 = 1.
     pub fn reset(&mut self) {
         self.damage = 0.0;
+        self.damaged_out = false;
         self.modes = 0;
         self.static_scale = 1.0;
         self.dynamic_scale = 1.0;

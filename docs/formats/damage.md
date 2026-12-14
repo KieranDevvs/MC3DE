@@ -82,7 +82,7 @@ impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags th
 window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40, called once a frame after the physics steps by the owner update FUN_002C35F8 from the vehicle manager's last loop (FUN_0051A100 tail → FUN_002DA1C0 → FUN_0059BE80, after the pad vibration list). Ported: `carsim::damage::Health`,
 `Car::collide` (exported as `Damage` in the car's physics JSON); the wreck as below (`Car::wreck`,
 `Car::update_wreck`, without its stat records, siren flag and rumble); the wipeout as below ("Wipeout"); the jolt
-and explosion paths are not.
+below ("Jolt"); the explosion path with the blasts ("Blasts", `explosion.rs`, `Car::blast_forces` / `blast_hit`, GU-160).
 
 **Result flags and their handling (traced 2026-12-06).** FUN_002D41E8 fills a result record: +0 the impact, +4 the
 new damage, byte +8 *wipeout*, +9 *wreck*, +10 *explode*. Wreck: damage at MaxDamage with an impact above FatalBlow
@@ -142,6 +142,12 @@ FUN_004DE818 → FUN_004DB690 → FUN_0057AA18 (the rigid body's force at a poin
 each lit face's outward normal. The impulse sums (FUN_004A2D60, used by FUN_004A3B30 and the prop threshold
 FUN_004DF520) count a force contact as F · dt with dt the frame time DAT_00618E20, so the car's contact callback
 FUN_002D2CC8 sees an impulse of Σ F · dt and argument 7 set (the other's type is 11).
+
+Ported (2026-12-14): `explosion.rs` (both pools, the blast's growth, FUN_002390A8, FUN_004A07C0's mode 0, the
+object's clock and light ramp), the gas pumps' explosion (propfx flag bit 1 → `Explosions::start(0.2, 4, 30000, the
+prop's origin, 7)`), the forces on the racers' hulls (`Car::blast_forces`) and the blast pair's damage response with
+its wreck and explode results (`Car::blast_hit`: every zone damaged, +0x46, ExplosionDelay; the response now keeps
+the upward part for a blast, argument 7); +0x46 feeds the wipeout camera's damaged-out branch. Interims: GU-160.
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333

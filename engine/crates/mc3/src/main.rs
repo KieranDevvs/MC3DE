@@ -25,6 +25,7 @@
 
 mod ability;
 mod breakwin;
+mod explosion;
 mod lighttrail;
 mod rider;
 mod ragdoll;
@@ -1842,6 +1843,8 @@ struct Game {
     /// started by the wipeout camera's switch with the car damaged out (FUN_0051C190, 0x515E50) and stopped at the race
     /// end (FUN_00517808).
     explosion_warp: Option<(ability::TimeWarper, ability::WarpTune)>,
+    /// The explosion pool DAT_006145C8 and the blast pool DAT_006160A8 (F-17, damage.md "Blasts").
+    explosions: explosion::Explosions,
     /// The opponent the player drafted last step (its slipstream +0x48), for the trails' visibility.
     player_leader: Option<usize>,
     /// The slipstream trails' layer (`fx_ssttrail_smoke`, additive) and texture.
@@ -2652,6 +2655,7 @@ impl Game {
             reverse_tune: None,
             lookback_warp: None,
             explosion_warp: None,
+            explosions: explosion::Explosions::default(),
             player_leader: None,
             trail_layer: None,
             trail_texture: None,
@@ -5896,9 +5900,8 @@ impl Game {
             mode: car.wreck.is_some() || car.wipeout.is_some(),
             current: self.wipeout_current(),
             index: self.cam_index,
-            // Owner +0x10 +0x46 is set by an explosion (FUN_002D49D8), which needs a blast object (the explosion
-            // pool, F-17); the port spawns none, so it is clear.
-            exploded: false,
+            // Owner +0x10 +0x46: damaged out by an explosion (FUN_002D49D8, `Car::blast_hit`).
+            exploded: car.health.as_ref().is_some_and(|h| h.damaged_out),
         };
         match wipeout::action(&state) {
             wipeout::Action::None => {}
@@ -6094,6 +6097,8 @@ impl Game {
         if let Some(w) = &mut self.windows {
             w.reset();
         }
+        // FUN_001C2AF8 right after (0x1A3CB0): every explosion object freed.
+        self.explosions.clear();
         let Some(world) = &mut self.world else { return };
         for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
             p.reset_all(world);
@@ -7364,6 +7369,10 @@ impl Game {
                     Some((i, carsim::slipstream::Leader { position: b.translation(), rotation: *b.rotation(), speed: o.car.sim.as_ref().map_or(0.0, |s| s.speed), tune }))
                 })
                 .unzip();
+            // The blasts' force contacts on the racers' hulls (FUN_004A07C0 → FUN_004DDE20), taken by this step's
+            // integration; their impulses go to the contact callbacks after the step.
+            let player_blasts = car.blast_forces(world, &self.explosions, PHYSICS_DT);
+            let opponent_blasts: Vec<Vec<Vec3>> = self.opponents.iter().map(|o| o.car.blast_forces(world, &self.explosions, PHYSICS_DT)).collect();
             car.hydraulics_step(PHYSICS_DT);
             let drafted = car.nitro_step(world, step_controls.nitro, PHYSICS_DT, &leaders);
             // The best leader's trail takes the factor (its slipstream +0x3C → +0x828); the player keeps the leader
@@ -8165,6 +8174,11 @@ impl Game {
                         // The paper's colour: the object rig at the point (FUN_00258750, intensity 1, 3 lights).
                         let paper_rgb = |at: Vec3| light.map_or(Vec3::ZERO, |l| lightrig::debris_node_color(&l.grid.rig(l.params, at, 1.0, 3)));
                         propfx::activation(&mut self.shared_pool, &ev.effects, &ev.rows, ev.origin, ev.hit_v, light, paper_rgb, players, &mut out, &mut rand);
+                        // Flag bit 1 (the gas pumps): FUN_001C2430(0.2, 4, 30000, the prop's matrix, 7, −1, 0), an
+                        // explosion with a blast 5 m below the matrix origin (F-17, damage.md "Blasts").
+                        if ev.effects.flags & 2 != 0 {
+                            self.explosions.start(0.2, 4.0, 30000.0, ev.rows[3], 7);
+                        }
                         let mut sounds = Vec::new();
                         propfx::apply(out, &mut self.sparks, self.debris.as_mut().map(|d| &mut d.papers), ev.ty, ev.voice.as_ref(), &mut sounds, &mut rand);
                         self.prop_sounds.extend(sounds.into_iter().map(|e| (source, e)));
@@ -8349,6 +8363,17 @@ impl Game {
                 self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut o.car.sparks), 1.0 / 60.0);
             }
             car.collide(world, v_before, &racers, true, shot(0));
+            // The blast pairs' callbacks (argument 7 set).
+            for j in player_blasts {
+                car.blast_hit(world, j, true);
+            }
+            for (o, hits) in self.opponents.iter_mut().zip(opponent_blasts) {
+                for j in hits {
+                    o.car.blast_hit(world, j, o.local.is_some());
+                }
+            }
+            // The pools' frame updates (FUN_002BF8F0 and FUN_001C2CB0 from the game loop, 0x1A38F4 / 0x1A3914).
+            self.explosions.update(PHYSICS_DT);
             car.rider_contacts(world);
             // Tag: the it car's contact callback (FUN_002D2CC8 at 0x2D3D7C → FUN_002DBAC0 → race vt+0xAC FUN_003CF440 →
             // FUN_003CF538) hands "it" to the racer it touches, then FUN_003CED40's splash.

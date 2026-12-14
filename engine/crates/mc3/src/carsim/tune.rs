@@ -256,6 +256,8 @@ pub struct DamageTune {
     pub wipeout_threshold: f32,
     /// +0x1C: an impact above this (and above ImpactThreshold) ends a two-wheel lean (V +0x12 = 99).
     pub weightxfer_threshold: f32,
+    /// +0x20: a wreck by a blast above this explodes (FUN_002D41E8's result +10; damage.md "Result flags").
+    pub explode_threshold: f32,
     /// +0x24: the jolt's threshold at standing speed (FUN_002D2CC8 0x2D3174; damage.md "Jolt").
     pub jolt_threshold: f32,
     /// +0x28: an impact above this may take the car past MaxDamage.
@@ -264,6 +266,8 @@ pub struct DamageTune {
     pub wipeout_delay: f32,
     /// +0x30: how long a wrecked car is held (FUN_002D49D8 → damage +0x2C), in real seconds.
     pub damage_out_delay: f32,
+    /// +0x34: the hold after an explosion (FUN_002D49D8 → damage +0x2C), in real seconds.
+    pub explosion_delay: f32,
     /// +0x40 / +0x50: the contact sparks' colours A / B (FUN_002D2CC8 → FUN_001D5410; particles.md "Car contact
     /// sparks").
     pub spark_start_color: [f32; 4],
@@ -302,6 +306,10 @@ pub struct CarPhysics {
 pub struct BoundTune {
     pub vertices: Vec<[f32; 3]>,
     pub polygons: Vec<Vec<u32>>,
+    /// Each polygon's stored normal (+0x00) and area word (+0x0C, its low byte the material index), for a blast's
+    /// force on the hull (FUN_004A07C0, `explosion::hull_forces`).
+    pub normals: Vec<[f32; 3]>,
+    pub areas: Vec<f32>,
     /// The AABB max (+0x14) and the bounding radius (+0x38).
     pub max: [f32; 3],
     pub radius: f32,
