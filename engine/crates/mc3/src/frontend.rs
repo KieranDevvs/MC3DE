@@ -894,6 +894,29 @@ impl CustomOptions {
     }
 }
 
+/// FUN_0034B598: MenuCustom's opponent car stepped by `dir` from `current` (slot 0's car, FUN_004BE838; −1 the
+/// default) over the showroom positions (`order`, DAT_006E0178; a car's position is its vehicle entry's +0x12, which
+/// FUN_004B1D88 fills), −1 standing before position 0 and the steps wrapping over −1..count − 1, skipping cars
+/// `allowed` refuses (FUN_004D4678: `IsUnlocked(VAI, car, 1)`) until a car passes or −1 is reached. The result goes
+/// into all eight slots (FUN_004BE808) and the menu's +0x120.
+pub fn step_opponent_car(current: i32, dir: i32, order: &[usize], allowed: &dyn Fn(usize) -> bool) -> i32 {
+    let n = order.len() as i32;
+    let mut pos = if current < 0 { -1 } else { order.iter().position(|&v| v as i32 == current).map_or(-1, |p| p as i32) };
+    loop {
+        let i = pos + dir;
+        pos = if n == 0 {
+            -1
+        } else {
+            let t = (i + 1) % (n + 1);
+            if i < -1 { t + n } else { t - 1 }
+        };
+        if pos < 0 || allowed(order[pos as usize]) {
+            break;
+        }
+    }
+    if pos < 0 { -1 } else { order[pos as usize] as i32 }
+}
+
 /// DAT_00617AF0: MenuCustomRaceType's lap choices; index 0 keeps the race's own laps (`RE_LAP_DEFAULT`).
 pub const LAP_CHOICES: [i32; 13] = [0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 50, 75, 99];
 
@@ -1802,6 +1825,23 @@ mod tests {
         assert_eq!(s.city, 0);
         let labels: Vec<String> = s.items("sd", "x", 1, &["car".to_string()]).iter().map(|i| i.label.to_string()).collect();
         assert_eq!(labels[0], "CM_sd");
+    }
+
+    #[test]
+    fn the_opponent_car_steps_over_the_allowed_showroom_cars() {
+        // Showroom positions 0..3 hold vehicles 2, 0, 3, 1; vehicle 3 is not allowed.
+        let order = [2, 0, 3, 1];
+        let ok = |v: usize| v != 3;
+        assert_eq!(step_opponent_car(-1, 1, &order, &ok), 2);
+        assert_eq!(step_opponent_car(2, 1, &order, &ok), 0);
+        assert_eq!(step_opponent_car(0, 1, &order, &ok), 1);
+        assert_eq!(step_opponent_car(1, 1, &order, &ok), -1);
+        assert_eq!(step_opponent_car(-1, -1, &order, &ok), 1);
+        assert_eq!(step_opponent_car(1, -1, &order, &ok), 0);
+        assert_eq!(step_opponent_car(2, -1, &order, &ok), -1);
+        // Nothing allowed: back to the default.
+        assert_eq!(step_opponent_car(-1, 1, &order, &|_| false), -1);
+        assert_eq!(step_opponent_car(-1, 1, &[], &ok), -1);
     }
 
     #[test]

@@ -556,7 +556,11 @@ pedestrians +0x10 = FUN_004B9998(record +0x08; below 0 → 4, 0 → 0, then 1 / 
   follow) gives each kept competitor its slot's car (FUN_004BE838 ≠ −1 → FUN_004AF7B0), loads the slot's config
   name before the stock `<vp>.carcfg`, and applies the slot's upgrade byte (FUN_004BE870 → FUN_004ADD20). The
   pedestrians: the race's ped density +0x670 or the session's +0x10 goes to the peds (FUN_0045E180,
-  `Peds::apply_density`, traffic.md "Race density"). Open: the power-ups and the opponent-car step.
+  `Peds::apply_density`, traffic.md "Race density"). The opponent car (FUN_0034B598, ported 2026-12-14,
+  `frontend::step_opponent_car`): from slot 0's car (FUN_004BE838; −1 the default) its showroom position (vehicle
+  entry +0x12, filled by FUN_004B1D88) steps by the direction, wrapping over −1..count − 1 (−1 before position 0),
+  over the cars FUN_004D4678 allows (`IsUnlocked(VAI, car, 1)`, progress.md) until one passes or −1; the car
+  (FUN_004B2B28 of the position) goes into all eight slots (FUN_004BE808) and +0x120. Open: the power-ups (G-10).
 
 ## Options (MenuGeneral)
 

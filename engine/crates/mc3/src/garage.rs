@@ -455,7 +455,8 @@ impl Garage {
 /// FUN_0032F578: the config's performance rating +0xDC (FUN_004ADD60) from its `vehMods` stats
 /// (carsim::upgrade::stats) and levels: (6 · `EngineHP` + `AngDamp` + `ShiftTime` + 33 · tire level + 50 · gear-kit
 /// level + `BrakeCoef`) / 11, truncated, stored as a byte. Set when a car is duplicated, by the performance menu
-/// (FUN_00330A70) and by FUN_00334E80; nothing found reads it but the config copy.
+/// (FUN_00330A70) and by FUN_00334E80; read by the config copy and by the arcade difficulty key FUN_004C3330
+/// (`difficulty::arcade_key`), which the port feeds −1 until the slots keep their configuration records (C-05).
 pub fn rating(mods: &crate::carsim::upgrade::Mods, state: &[u8; 15]) -> i8 {
     use crate::carsim::upgrade::stats;
     let p = stats(&mods.power, &state[0..7], 9);

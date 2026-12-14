@@ -5121,7 +5121,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       when their bit is clear, spin, and are collected on activation: `kb.collect`, ROCKSTAR_ICON and splash 29
       `splash_collectable`, GU-105)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
-      preset's key reads the player config's upgrade +0xDC (FUN_004C3330), −1 / 0 on the stock config the port uses) (from G-12: the unlock cheats'
+      preset's key reads the player config's upgrade +0xDC (FUN_004C3330), −1 / 0 on the stock config the port uses;
+      the rating is set by the garage's purchase / performance screens (`garage::rating`) and lives in the slot's
+      configuration record, which waits on C-05's per-car configs) (2026-12-14: the pedestrians' density
+      FUN_0045E180 and MenuCustom's opponent-car step FUN_0034B598 ported) (from G-12: the unlock cheats'
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)

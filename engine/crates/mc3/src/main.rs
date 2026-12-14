@@ -11505,6 +11505,9 @@ struct Arcade {
     vehicles: Vec<String>,
     order: Vec<usize>,
     car_unlocked: Vec<bool>,
+    /// Per vehicle, FUN_004D4678's `IsUnlocked(VAI, car, 1)`: MenuCustom's opponent car takes only these. Without a
+    /// profile the port has no unlock rows, so every car passes (the default).
+    car_ai_allowed: Vec<bool>,
 }
 
 /// The on-screen keyboard as the save game select opens it (FUN_0037E4D8: heading `KB_EnterSaveName`, the name at
@@ -12257,13 +12260,14 @@ impl Arcade {
         // MenuArcade's constructor: the help box `MenuArcade_Help` at 125, 300, 360 wide.
         let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, false, args.settings.lang(), "menuarcade.ui")).unwrap_or_default();
         screen.help = Some((frontend::HelpBox::from_ui(&ui, "MenuArcade", (125.0, 300.0, 360.0)), None));
-        let (vehicles, order, car_unlocked) = match &game.career {
+        let (vehicles, order, car_unlocked, car_ai_allowed) = match &game.career {
             Some((t, u, p)) => (
                 t.vehicles.clone(),
                 career::showroom_order(&t.vehicle_recs.iter().map(|r| r.ui_order).collect::<Vec<_>>()),
                 (0..t.vehicles.len()).map(|v| career::vehicle_unlocked(u, p, v as i32)).collect(),
+                (0..t.vehicles.len()).map(|v| u.is_unlocked(p, career::Kind::Builtin(career::reward::VAI), v as i32, true)).collect(),
             ),
-            None => (Vec::new(), Vec::new(), Vec::new()),
+            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
         };
         // The profile's garage (S-01): player 1 starts on its current slot (DAT_006F2CF0 0, F2 the slot). Without
         // one the command line's car stands for the player's as its showroom car, else the first unlocked one.
@@ -12293,6 +12297,7 @@ impl Arcade {
             vehicles,
             order,
             car_unlocked,
+            car_ai_allowed,
         };
         a.rebuild();
         Ok(a)
@@ -12305,7 +12310,7 @@ impl Arcade {
         let items = match (&self.custom, &mut self.race_type) {
             (Some(_), Some(_)) if frontend::takes_battle_items(s.race_type) => self.battle.items(s.race_type),
             (Some(o), Some(t)) => t.items(s.race_type, laps, o.opponents),
-            (Some(o), None) => o.items(s.race_type, s.city, None),
+            (Some(o), None) => o.items(s.race_type, s.city, usize::try_from(o.opponent_car).ok().and_then(|v| self.vehicles.get(v)).map(|n| n.as_str())),
             _ => {
                 let cars: Vec<String> = self.cars.iter().enumerate().map(|(i, &c)| frontend::car_label(i, c, &self.garage_names, &self.vehicles)).collect();
                 s.items(career::CITIES[s.city], &name, laps, &cars)
@@ -12353,7 +12358,12 @@ impl Arcade {
                 } else if let Some(t) = &mut self.race_type {
                     t.change(a, dir, self.setup.race_type);
                 } else if let Some(o) = &mut self.custom {
-                    o.change(a, dir);
+                    if a == pause::Action::CustomOpponentCar {
+                        let allowed = |v: usize| self.car_ai_allowed.get(v).copied().unwrap_or(true);
+                        o.opponent_car = frontend::step_opponent_car(o.opponent_car, dir, &self.order, &allowed);
+                    } else {
+                        o.change(a, dir);
+                    }
                 }
             }
         }
