@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 316 / 386 items checked (82%)**
+**Progress: 317 / 386 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -998,6 +998,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         car-effects library's shared instances (FUN_002ECDE8 copies the library's +0x58 / +0x4C / +0x50 / +0x54 /
         +0x48), so one car's reset FUN_002ED0B8 frees every car's particles in them; the port gives each car its own,
         and a reset frees only that car's.
+      - The water parts (particles.md "Water", 2026-12-14): their emitters, like the exhaust's, are stepped right
+        after the effect's spawns in the car's frame (`WaterFx::update`); the game steps the library's instances in
+        FUN_001D97E0 (App_Update). The wake ring's slots not yet written (the first three frames after the build)
+        start at zero; the game's hold whatever the allocator FUN_003B1480 left (its fill is not traced). A
+        `rainParticle` drawn at an age of exactly 1 reads record 127 (the game's index 128 would read past the
+        table). DAT_00623088 is the port's rain object (`Game::rain`, built for the `rainy` weather as FUN_00511258
+        does, but also left out when `fx_splash` is missing).
       - The contact sparks (2026-12-13): each contact's point is taken on the car's own side (the game's contact
         +0x20 is the pair's first instance's point, a few centimetres apart); the racers' scrape test uses the pair's
         summed impulse direction as `Car::collide`'s scratch does, the traffic's the manifolds' summed normals from the
@@ -3602,7 +3609,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `CityTraffic::drop_shadows`; `ambient_shadow` with the black `vp_shadow_ambient`). The `.em` hulls stay undrawn
       (no code draws them); no pedestrian or prop has a drop shadow (no other model names a shadow template; the
       trains' `train_shadow` is part of their port))
-- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the body chunks thrown
+- [x] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the body chunks thrown
       by traffic hits, `chunks.rs`; the car exhaust effect's smoke, backfire-flame, nitro and nitro-puff emitters at
       the exhaust outlets, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) on the city's
       shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at `engine_smk_0/1`; the sparks, `mc3::sparks`;
@@ -3628,12 +3635,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       reads it; FUN_002F0880 (the car's window glass) never runs (nothing sets effect +0x96); the effect's +0x95 is
       the player set-up's (offline local players); the wheel surface particles are built for every racer and reset by
       the lost hookman's owner re-apply (FUN_002C2FF0 0x2C3108, `OpponentCar::wheel_fx`).
-      Left: the effect's water and wet-road parts (FUN_002EE8B8 the wakes, FUN_002EF7C0 the wheel splashes,
-      FUN_002EEED0 the spray, particles.md "Water"), for the local players' cars. Their logic is traced; what they
-      drive is not: the `rainParticle` params class (FUN_001F0C08, its own getter vtable 0x624378 in place of
-      0x6243D0, with the 128-pair table FUN_002EE800 fills at +0x160), which the splashes and the spray emit through,
-      and the wake ribbons (FUN_001DA1E8, 0x1F0 bytes, vt +0x0C / +0x10). The `mistParticle` / `shallowWaterParticle`
-      / `deepWaterParticle` emitters are plain ptx emitters (`particles::Emitter`).
+      2026-12-14: the effect's water and wet-road parts (particles.md "Water", `mc3::water`): the `rainParticle`
+      params class FUN_001F0C08 (vtable 0x624378: the radius / colour / acceleration / damping getters read the
+      128-record table FUN_001F0850 builds at +0x160, whose radii FUN_002EE800 overwrites; `Emitter::radius_table`),
+      the wake object FUN_001DA1E8 (vtable 0x624028: a `waterTrail` emitter spawned through FUN_001F49A8 at a ring of
+      the last four frames' wheel positions; its colours and ribbon pairs are written and never read, vt+0x0C is
+      empty), the wakes FUN_002EE8B8 with the deep burst, the wheel splashes FUN_002EF7C0 (wet on water, or anywhere
+      but the SndFx 2 / 3 surfaces while the rain object DAT_00623088 exists, i.e. in the `rainy` weather) and the
+      spray FUN_002EEED0; the mist for every racer, the rest for the local players (+0x95), the statics
+      DAT_006162CC / DAT_006162D0 shared. Checked in Tokyo on its `water` surface (y −4.1). Interims GU-132.
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")

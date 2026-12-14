@@ -232,11 +232,7 @@ whose wheel object's skid flag (+0x10, body +0x94 + 0x14·i; traffic.md "One whe
 `TrafficBodies::tyre_smoke` (the frame as the body's pose, the point velocity linvel + ω × (p − com)), drawn like the
 glass on a normal-blend layer.
 
-## Water (car effect +0x95; traced 2026-12-13, not ported)
-
-Not ported: the splashes and the spray emit through the `rainParticle` params (FUN_001F0C08: the ptx params base
-FUN_001EF7F0 with the getter vtable 0x624378, whose +0x28..+0x38 and +0x44..+0x50 slots differ from 0x6243D0's;
-not traced), and the wakes are ribbons (FUN_001DA1E8; not traced).
+## Water (car effect +0x95; traced and ported 2026-12-14)
 
 The effect's water parts run only with +0x95 set (FUN_002ECDE8's fourth argument: the car setup FUN_002F6BF8's
 seventh, t2 → s0, passed at 0x2F6DBC). The AI racer set-up (0x41683C) passes 0; the player set-up (0x50C140) passes 1
@@ -244,23 +240,75 @@ when FUN_004B7248() equals the player's index (+0x5D) or the game is offline (FU
 player's car offline, which also builds the wakes +4 / +8 (two 0x1F0-byte FUN_001DA1E8(library +0x14)
 objects) and the emitters +0x18 (library +0x18, 0x80), +0x0C (+0x20, 0x100) and +0x10 (+0x24, 0x80); +0x14
 (+0x1C, 0x80) is built always. FUN_002EE800 then fills 128 (x, y) pairs at the +0x18 params +0x160: x = 0.86 i/128,
-y = 0.6 (5 (t³ − 2t² + t) − 5 (t³ − t²)), t = i / 128.
+y = 0.6 (5 (t³ − 2t² + t) − 5 (t³ − t²)) = 3t(1 − t), t = i / 128. The constructor also sets +0x3C = 1.0 and
++0x40 = 0.8 (the splash velocity's weights) and zeroes the per-wheel carries +0x44.. / +0x54... So the emitters are:
++0x14 `mistParticle` (every car with the effect), +0x18 `rainParticle`, +0x0C `shallowWaterParticle`, +0x10
+`deepWaterParticle`, all on `fx_carparticles_4x4` (4 × 4) with BlendSet 0; the wakes' `waterTrail` is bound to
+`fx_trailparticle` as one tile (FUN_002ED250: FUN_001EFAB8(.., 1, 1)), BlendSet 0.
 
-- **Wakes** (FUN_002EE8B8, every frame): k = clamp((speed +0xB0 − 3) / 10, 0, 1); the left and right wake (+4 /
-  +8) get vt(+0x1E8)+0x10(k, the car frame with x negated for the left, wet) and vt+0x0C, wet = a wheel (+0xD8, or
-  +0xE0) on the ground (+0x171) on a `ptxindex` 6 surface and the library flag. With +0x10 and the car in fluid
-  (FUN_00263588) or a rear wheel on a splash surface: n = (|v.y| · 1.05 − 0.5) · 3 (≥ 0) plus the carry
-  DAT_006162CC, at most 10, particles of +0x10 with Velocity (1.05 vx, 4, 1.05 vz) at the car's position.
-- **Wheel splashes** (FUN_002EF7C0, with the library flag): per wheel (the four wheel pointers +0xD8..+0xE4, the
-  rear pair falling back to the front), wet when on the ground and DAT_00623088 (written at 0x5649C0 / 0x564CA0,
-  not identified) or the surface's `ptxindex` is 6, not on a surface whose +0x50 is 2 or 3 unless splash; with
-  a = speed / 75: above 10 m/s b = a / 4, else a = b = 1 while the wheel slips over 0.2 (else 0); b (at most 10)
-  into the per-wheel carry +0x44.. for +0x18 and 0.75 a into +0x54.. for +0x14, each divided by the local player
-  count; +0x18 spawns (with +0x95) with Velocity = +0x40 (0.8) × the body velocity + +0x3C (1.0) × the wheel's,
-  +0x14 with 0.5 × the body velocity, stepped back along one frame's motion.
-- **Spray** (FUN_002EEED0, with the library flag and +0x95): +0x0C, k = clamp((speed − 10) / 25, 0, 1), n = ⌊k⌋
-  plus the carry DAT_006162D0 (at most 10), at each wheel on a splash surface, the velocity from the car's rows
-  scaled by 4k.
+**`rainParticle` params** (FUN_001F0C08, cached by name in 0x6B0A38 like FUN_001EFC68): a 0x1960-byte ptx params
+object (base FUN_001EF7F0) with the getter vtable 0x624378 and, after the tune is read, FUN_001F0850 filling 128
+records of 0x30 bytes at +0x160 for t = i / 128: +0 the radius (`RadiusBirth` + (`RadiusBirth` × `RadiusDeathPercent`
+− `RadiusBirth`) t), +8 the packed colour (lerp(`ColorBirth`, `ColorDeath`, t) packed as 0x5B9B98 packs it; with
+`ColorRamp` (+0xD4) set, birth → death over the first 64 and back over the rest; `m_fadeInTime` is not read), +0xC
+the acceleration (0, `Gravity`, 0), +0x18 `VelocityDamping`, +0x24 the rotation `Life` (1 − t) `RotateSpeed` and its
+two trigonometric values (FUN_0041C8B0 / FUN_0041C790). The vtable differs from 0x6243D0 only in the slots that read
+the table: +0x28 / +0x2C (0x5B9ED0 (t) / 0x5B9F18 (i)) the acceleration, +0x30 / +0x34 (0x5B9F48 / 0x5B9F70) a
+pointer to the damping, +0x38 (0x5BA028) a pointer to record 0's radius, +0x44 / +0x48 (0x5B9F88 / 0x5B9FC0) the
+radius, +0x4C / +0x50 (0x5B9FE8 / 0x5BA010) the colour, each at record ⌊t · 128⌋ or i (+8 0x5B9EB0 is the
+destructor). The emitter's spawn, update and draw are the plain ones ("Emitter runtime"). On the disc
+(`rainparticle.ptx`: ColorRamp 0, no fade-in, Gravity −0.0235, damping 0) only the radius differs from the base
+class, and FUN_002EE800 overwrites it: the drop grows to 0.86 wide while its height rises to 0.75 and falls back.
+Ported: `Emitter::radius_table` (`water::rain_radius_table`).
+
+**Wake object** (FUN_001DA1E8, vtable 0x624028 at +0x1E8: +8 the destructor 0x1DA320, +0x0C 0x1DA398 empty, +0x10
+FUN_001DA3A0): +0 an emitter instance of its params (library +0x14 `waterTrail`, 240 particles, FUN_001D9A20), a ring
+of four frames (+0x40 + 0x30·k the 3 × 4 matrices, +0x150 + 0xC·k the positions, index +0x1E0), +0x1E4 a spawn carry,
+and fields the update writes but no code reads: +0x110 a tune object (vtable 0x624040, FUN_001DA168: +0x11C 1, +0x120
+/ +0x124 3, +0x130.. colour (1, 1, 1, 1), +0x140.. rate (0, 0, 0, −1)), the pairs +0x180 (zeroed on insert, growing by
+3 · dt) and the colours +0x1A0 (rgb 1, alpha 1 when wet else 0, then + rate · dt, clamped at 0). The constructor's
+loops construct nothing (the ring is the allocator's until written). **Update** FUN_001DA3A0(k, matrix, wet): the
+matrix into the ring slot +0x1E0 with its position y + 0.4, the index advanced (mod 4); the params' Velocity (+0x64)
+and VelocityVar (+0x70) scaled by k; while wet, n = int(2k) plus the carry (its fraction kept), and for each ring
+slot from the newest back, n particles at the slot's position, each through vt+0x1C (FUN_001F49A8) with the slot's
+rows; then Velocity / VelocityVar restored. So a wake is a burst of `waterTrail` particles at the last four frames'
+wheel positions, thrown along the wheel side's x row.
+
+- **Wakes** (FUN_002EE8B8, every frame, with +0x95): k = clamp((speed +0xB0 − 3) / 10, 0, 1); the left wake (+4)
+  gets FUN_001DA3A0(k, the car's rows with row 0 negated and the front-left wheel's (+0xD8) +0x34 position, wet),
+  the right (+8) the car's rows and the front-right wheel's (+0xE0, else +0xD8) position; wet = that wheel on the
+  ground (+0x171) on a surface (+0x138) whose `ptxindex` (+0x44 / +0x46) has a 6, and the library flag. Then vt+0x0C
+  on both (empty). Then the **deep burst** (+0x10), when the car is in fluid (FUN_00263588) or the front-left wheel
+  is on the ground on a splash surface and the front-right wheel exists (0x2EE948 loads its +0x171 and does not
+  test it): n = max((|1.05 vy| − 0.5) · 3, 0) plus the static carry DAT_006162CC (every car's), at most 10, particles
+  with the params' Velocity (+0x64, not restored) = (1.05 vx, 4, 1.05 vz) at the car's position (+0xC4), v the body
+  velocity (body +0x40).
+- **Wheel splashes** (FUN_002EF7C0, with the library flag): per wheel of [+0xD8, +0xDC, +0xE0 (else +0xD8), +0xE4
+  (else +0xDC)], wet when it has a surface, is on the ground and either DAT_00623088 (the view's rain object, built
+  only in the `rainy` weather, weather.md) is set or the surface's `ptxindex` has a 6; a surface without a 6 whose
+  `SndFx` (+0x50, read as s16) is 2 or 3 (`interior`, `interior_small`, `alley`, `snow_reverb`) is never
+  wet. With a = speed / 75: wet above 10 m/s, b = a / 4; wet at or below 10 m/s with the wheel's slip (+0x168) above
+  0.2, a = b = 1; otherwise a = b = 0. The carries +0x44 + 4i += max(min(b, 10), 0) and +0x54 + 4i +=
+  max(min(0.75 a, 10), 0), each divided by the local player count (DAT_00619B10 +0x50); a carry above 1 spawns its
+  integer part. The splashes (+0x18, only with +0x95): Velocity = +0x40 (0.8) × the body velocity + +0x3C (1.0) ×
+  the wheel's +0x10 (its axle row); the mist (+0x14, every car with the effect): Velocity = 0.5 × the body velocity;
+  the j-th of n at the wheel's +0x34 − v·dt + v·dt·j / n (vt+0x18, one at a time). (vt+0x38 of the mist's params is
+  called and its result dropped.) So in the rain every car throws mist off its wheels, and a local player's car
+  also the rain splashes; on water both at any speed.
+- **Spray** (FUN_002EEED0, with the library flag and +0x95): +0x0C (`shallowWaterParticle`), k = clamp((speed −
+  10) / 25, 0, 1), n = int(k) plus the static carry DAT_006162D0 (every car's), at most 10; velocity A = v + (row 1 −
+  row 0) · 4k, B = v + (row 0 + row 1) · 4k (the car's rows); for i < n, one particle (Velocity overwritten) at each
+  of +0xDC and +0xD8 with A and +0xE4 (else +0xDC) and +0xE0 (else +0xD8) with B, each only when that wheel is on the
+  ground on a splash surface, at its +0x34 + v·dt·i / k. (The +0x18 emitter's position is set to the car's and its
+  vt+0x38 called twice, unused.)
+
+The effect's reset FUN_002ED0B8 frees +0x14 and, with +0x95, +0x0C / +0x18 / +0x10; not the wakes, the carries or
+the statics. Ported: `mc3::water` (`WaterFx`: the mist for the player, every AI racer and every local player; the
+rest for the player and the local players; the statics as `SharedCarry`; wheel +0x10 / +0x34 as `CarSim::step`'s
+steered x row and `rot · hub + pos`; the four ptx emitters drawn with the exhaust smoke on `fx_carparticles_4x4`, the
+wakes on `fx_trailparticle`, both normal blend; interims GU-132). In Tokyo (whose collision has a `water` surface at
+y −4.1 and `sewer` under the roads) a car driven on the water (`--spawn -192,-278,0`) throws the wakes from 3 m/s and
+the mist and spray above 10 m/s.
 
 ## Body chunks (manager DAT_0061458C; traced 2026-12-07)
 

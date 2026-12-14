@@ -188,11 +188,14 @@ pub struct Emitter {
     pub particles: Vec<Particle>,
     capacity: usize,
     carry: f32,
+    /// The `rainParticle` class (FUN_001F0C08, getter vtable 0x624378): its radius getters (vt +0x44 / +0x48) read a
+    /// 128-entry table (params +0x160 + 0x30·i) instead of computing `RadiusBirth` .. × `RadiusDeathPercent`.
+    pub radius_table: Option<Box<[Vec2; 128]>>,
 }
 
 impl Emitter {
     pub fn new(ptx: Ptx, capacity: usize) -> Emitter {
-        Emitter { ptx, position: Vec3::ZERO, velocity: Vec3::ZERO, particles: Vec::with_capacity(capacity), capacity, carry: 0.0 }
+        Emitter { ptx, position: Vec3::ZERO, velocity: Vec3::ZERO, particles: Vec::with_capacity(capacity), capacity, carry: 0.0, radius_table: None }
     }
 
     /// FUN_001F4528 for each new particle, capped by `NumInitialParticles` and the pool (FUN_001F4C40; the
@@ -286,7 +289,10 @@ impl Emitter {
                 } else {
                     q.tile as i32
                 };
-                let radius = if p.use_death_percent {
+                let radius = if let (true, Some(t)) = (p.use_death_percent, &self.radius_table) {
+                    // 0x5B9FC0: entry i (an age of exactly 1 would index past the table; clamped).
+                    t[i.clamp(0, 127) as usize]
+                } else if p.use_death_percent {
                     p.radius_at(i as f32 / 128.0)
                 } else {
                     p.radius_birth + Vec2::splat(p.radius_change_rate * dt * (q.age / q.inv_life))

@@ -24,7 +24,9 @@ Constructor (FUN_00564960) defaults: `m_color` (0.75, 0.75, 0.75, 0.16), `m_emit
 `m_splashStartAlpha` 0.155, `m_cameraVelocityMax` 100, `m_moveForward` 15, splashes on (+0x1480) and textured
 (+0x1481) with `fx_splash` (+0x14C4). `m_active` = the session weather is `rainy` (string 0x6741C6); then the
 tune `<city>_<time>_<weather>` is read (the shipped files set none of the splash size / alpha / y-scale /
-camera fields except those listed in them). Each view gets its own object (FUN_00511258, view +0x84). The
+camera fields except those listed in them). Each view gets its own object (FUN_00511258, view +0x84), built (with the
+snow object) only when the session weather (+8) is 2, `rainy` (0x511320); its pointer is the static DAT_00623088
+(cleared by the destructor at 0x564CA0), which the car effect's wheel splashes test (particles.md "Water"). The
 constructor also loads the sound bank `rain` (FUN_002081A8 on the sound manager) and makes the loop `rain:rain`
 (+0x1424, FUN_00449AF8) in the manager's +0x2C group (FUN_0044A868: group 7 `Ambient Effects`, audio.md "Mix
 events"), when the weather is `rainy`. **BANKS.DAT has no `rain.bnk`** (its 283 banks hold no name containing "rain"

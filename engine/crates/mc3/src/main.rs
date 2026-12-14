@@ -55,6 +55,7 @@ mod occlusion;
 mod exhaust;
 mod glow;
 mod wheel_fx;
+mod water;
 mod tyre_tracks;
 mod prerace;
 mod recovery;
@@ -1192,6 +1193,27 @@ fn exhaust_texture(assets: &std::path::Path) -> Result<(u32, u32, Vec<u8>)> {
     Ok((img.width(), img.height(), img.into_raw()))
 }
 
+/// What the effect's water parts read of a car (particles.md "Water"): its matrix, body velocity, speed +0xB0, the
+/// in-fluid flag and its wheels in the game's order +0xD8 / +0xDC / +0xE0 / +0xE4 (the port's wheels 0 / 2 / 1 / 3),
+/// each with its axle +0x10 (the steered x row, as `CarSim::step` sets the contact) and mount point +0x34.
+fn water_car(car: &Car, world: &World) -> Option<water::CarIn> {
+    let sim = car.sim.as_ref()?;
+    let body = &world.physics.bodies[car.chassis];
+    let (rot, pos) = (*body.rotation(), body.translation());
+    let wheel = |k: usize| {
+        sim.wheels.get(k).map(|w| water::WheelIn {
+            on_ground: w.on_ground,
+            ptx_index: w.ptx_index,
+            // The game reads +0x50 as a short; the shipped surfaces' SndFx (0, 2, 3) fit the byte the wheel keeps.
+            sndfx: w.sound_fx as i16,
+            skid: w.skid,
+            axle: rot * glam::Quat::from_rotation_y(w.steer) * Vec3::X,
+            mount: rot * w.hub() + pos,
+        })
+    };
+    Some(water::CarIn { pose: car.pose(world), velocity: body.linvel(), speed: car.speed(world), in_fluid: car.in_fluid, wheels: [wheel(0), wheel(2), wheel(1), wheel(3)] })
+}
+
 use sound::nearest_listener;
 
 /// The split-screen layout (session +0x54, `mc3_render::split_viewport`) for `players` local players.
@@ -1789,6 +1811,14 @@ struct Game {
     /// The tyre surface particles (FUN_001F5E50) and their layer (the white fallback texture).
     wheel_fx: Option<wheel_fx::WheelFx>,
     wheel_fx_layer: Option<mc3_render::DynLayerId>,
+    /// The car effect's water parts (particles.md "Water"): the player's (built with +0x95, a local player offline),
+    /// the `tune/vehicle` params every car's copy is built from, the statics DAT_006162CC / DAT_006162D0 and the wakes'
+    /// sheet `fx_trailparticle` and layer.
+    water: Option<water::WaterFx>,
+    water_tunes: Option<water::WaterTunes>,
+    water_shared: water::SharedCarry,
+    water_trail_texture: Option<(u32, u32, Vec<u8>)>,
+    water_trail_layer: Option<mc3_render::DynLayerId>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -2277,6 +2307,11 @@ impl Game {
             exhaust_smoke_layer: None,
             wheel_fx: None,
             wheel_fx_layer: None,
+            water: None,
+            water_tunes: None,
+            water_shared: Default::default(),
+            water_trail_texture: None,
+            water_trail_layer: None,
             debris_texture: None,
             fog: None,
             occluders: None,
@@ -3010,6 +3045,22 @@ impl Game {
                 Err(e) => log::warn!("window glass texture: {e}"),
             }
             game.wheel_fx = Some(wheel_fx::WheelFx::load(&assets.join("tune").join("effects")));
+            // The effect's water params (FUN_002ED250: `waterTrail` on `fx_trailparticle`, the others on
+            // `fx_carparticles_4x4`); the player's set-up passes +0x95 = 1 offline (0x50C140).
+            match water::WaterTunes::load(&tune_dir.join("vehicle")) {
+                Ok(t) => {
+                    game.water = Some(water::WaterFx::new(&t, true));
+                    game.water_tunes = Some(t);
+                }
+                Err(e) => log::warn!("water ptx: {e:#}"),
+            }
+            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_trailparticle.png")).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.water_trail_texture = Some((img.width(), img.height(), img.into_raw()));
+                }
+                Err(e) => log::warn!("water trail texture: {e}"),
+            }
             game.layers_dirty = true;
             // The exhaust effect (FUN_002ECDE8, built by the car setup FUN_002F6BF8 for the player and every AI racer).
             match build_exhaust(&car_scene, cfg.as_ref(), tune_dir, &assets) {
@@ -3275,7 +3326,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust, wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust, water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, false)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -3326,7 +3377,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -4201,8 +4252,9 @@ impl Game {
         }
     }
 
-    /// The view's rain object (FUN_00564960, built for every view by FUN_00511258): `m_active` only in the `rainy`
-    /// weather, the tune `tune/effects/<city>_<time>_<weather>.mcrain` and the texture `fx_splash`.
+    /// The view's rain object (FUN_00564960, built by FUN_00511258 for every view, but only in the `rainy` weather:
+    /// the session's +8 = 2 test at 0x511320 skips it and the snow object otherwise), the tune
+    /// `tune/effects/<city>_<time>_<weather>.mcrain` and the texture `fx_splash`.
     fn load_rain(&mut self, city: &str, time: &str, weather: &str) {
         self.rain = None;
         self.rain_texture = None;
@@ -5465,6 +5517,21 @@ impl Game {
                 if let Some(e) = &mut fx.engine_smoke {
                     let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
                     e.update(car.pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+                }
+            }
+        }
+        // The rest of FUN_002ED6C8 for every car with the effect: the water parts (with the library flag the splashes
+        // FUN_002EF7C0 and the spray FUN_002EEED0, then the wakes FUN_002EE8B8), whatever the view.
+        if let Some(world) = &self.world {
+            let frame = water::FrameIn { dt, flag: self.particle_flag.set, raining: self.rain.is_some(), players: (self.local_controls.len() + 1) as u32 };
+            if let (Some(fx), Some(car)) = (&mut self.water, &self.car) {
+                if let Some(c) = water_car(car, world) {
+                    fx.update(&c, &frame, &mut self.water_shared, &mut self.debris_rand);
+                }
+            }
+            for o in &mut self.opponents {
+                if let (Some(fx), Some(c)) = (&mut o.water, water_car(&o.car, world)) {
+                    fx.update(&c, &frame, &mut self.water_shared, &mut self.debris_rand);
                 }
             }
         }
@@ -7511,6 +7578,8 @@ impl Game {
                 (Some(_), Some((w, h, rgba))) => Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)),
                 _ => None,
             };
+            // The wakes' `waterTrail` (BlendSet 0) on `fx_trailparticle`.
+            self.water_trail_layer = self.water_trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             // The smoke has BlendSet 0 (FUN_0052ECB8(0): (Cs − Cd)·As + Cd).
             self.exhaust_smoke_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)
@@ -8107,8 +8176,15 @@ impl Game {
             let tris: Vec<_> = all().flat_map(|f| f.triangles(self.frame_dt, right, up)).collect();
             renderer.set_dynamic_triangles(device, layer, &tris);
             if let Some(smoke) = self.exhaust_smoke_layer {
-                let tris: Vec<_> = all().flat_map(|f| f.smoke_triangles(self.frame_dt, right, up)).collect();
+                let mut tris: Vec<_> = all().flat_map(|f| f.smoke_triangles(self.frame_dt, right, up)).collect();
+                // The water emitters (BlendSet 0, the same sheet).
+                let water = || self.water.iter().chain(self.opponents.iter().filter_map(|o| o.water.as_ref()));
+                tris.extend(water().flat_map(|w| w.triangles(self.frame_dt, right, up)));
                 renderer.set_dynamic_triangles(device, smoke, &tris);
+                if let Some(trail) = self.water_trail_layer {
+                    let tris: Vec<_> = water().flat_map(|w| w.wake_triangles(self.frame_dt, right, up)).collect();
+                    renderer.set_dynamic_triangles(device, trail, &tris);
+                }
             }
         }
         // The traffic renderer's pass 4 (FUN_0022AEC8, slot 6): the lamps' reflections of each car pass 1 drew in this
@@ -11466,6 +11542,9 @@ impl App {
                 // reset FUN_002ED0B8 (car +0x214).
                 if let Some(fx) = &mut self.game.opponents[i].exhaust {
                     fx.reset(&mut sound::GameRand::shared());
+                }
+                if let Some(w) = &mut self.game.opponents[i].water {
+                    w.reset();
                 }
                 // Then (FUN_002C2FF0 at 0x2C3108, after the audio's and the skid trails' resets): owner +0x40 vt+0x18,
                 // the tyre surface particles' reset FUN_001F5E10.
@@ -15674,6 +15753,8 @@ struct OpponentCar {
     audio_levels: engine_sound::AudioLevels,
     /// Its exhaust effect (car +0x214, FUN_002ECDE8 from the car setup FUN_002F6BF8).
     exhaust: Option<exhaust::ExhaustFx>,
+    /// Its effect's water parts (the mist for every racer; the rest for a local player, +0x95).
+    water: Option<water::WaterFx>,
     /// Its tyre surface particles (owner +0x40, built by the AI set-up at 0x416AA4 and the player set-up at 0x50C8CC).
     wheel_fx: Option<wheel_fx::WheelFx>,
     car: Car,
