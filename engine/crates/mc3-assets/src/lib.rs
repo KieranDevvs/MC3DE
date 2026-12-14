@@ -338,6 +338,10 @@ pub struct BoneRig {
     pub side_exhausts: Vec<i32>,
     /// Render object +0x131 (`vp_slr_mclaren_04` only): FUN_002FBBB0 raises the aero part halfway unless braking.
     pub half_raise: bool,
+    /// The bikes' bones (−1 elsewhere, car-definition.md "Bikes"): FUN_002FC880's neon shadow (M+0x2DA0, also set on
+    /// some cars) and FUN_002FD818's handlebars (M+0x2DAC).
+    pub neon_shadow: i32,
+    pub handlebars: i32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -689,6 +693,8 @@ impl Scene {
                 .unwrap_or_default(),
             side_exhausts: ints(&r["sideExhausts"]),
             half_raise: r["halfRaise"].as_bool().unwrap_or(false),
+            neon_shadow: r["neonShadow"].as_i64().unwrap_or(-1) as i32,
+            handlebars: r["handlebars"].as_i64().unwrap_or(-1) as i32,
         });
         let exhaust_bones = mc3["exhaustBones"]
             .as_object()

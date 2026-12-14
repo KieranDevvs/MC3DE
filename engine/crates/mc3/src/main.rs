@@ -5701,13 +5701,13 @@ impl Game {
         // tips' shake (car_bones.rs), for the player and every racer.
         if let Some(world) = &self.world {
             if let Some(car) = &mut self.car {
-                car.update_bones(world, dt);
+                car.update_bones(world, dt, |c| car_ground_hit(world, c));
                 if let (Some(l), Some(b)) = (&mut self.car_lights, &car.bones) {
                     l.pose(&b.worlds);
                 }
             }
             for o in &mut self.opponents {
-                o.car.update_bones(world, dt);
+                o.car.update_bones(world, dt, |c| car_ground_hit(world, c));
                 if let Some(b) = &o.car.bones {
                     o.lights.pose(&b.worlds);
                 }
@@ -7475,6 +7475,17 @@ impl Game {
             if let Some(c) = self.chase.as_mut().filter(|c| c.pov.is_some()) {
                 c.fov_offset = g.fov_offset;
             }
+        }
+        // FUN_00510500's tail (0x510590..0x5105C4) writes owner +0x48 (+8 the active blend, +4 state 3); the owner
+        // update FUN_002C35F8 (offline, 0x2C4140) then moves the car's tunes toward the Zone handling block while the
+        // ability is Zone (component +0x30 = 0) in state 3, and re-blends them once it is not (`carsim::zone_handling`).
+        if let Some(car) = &mut self.car {
+            let (blend, state, zone) = self.ability.as_ref().map_or((0.0, 0, false), |g| (g.blend, g.state, g.kind == ability::Kind::Zone));
+            if let Some((z, ..)) = &mut car.zone_handling {
+                z.blend = blend;
+                z.active = state == 3;
+            }
+            car.zone_handling_step(zone && state == 3);
         }
         // FUN_001DC108's Agro blend (once a frame on the world step).
         let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
@@ -17164,6 +17175,7 @@ fn car_tune_with(
             tune.bound = p.bound;
             tune.damage = p.damage;
             tune.stuck = p.stuck;
+            tune.zone_handling = p.zone_handling;
             match crate::carsim::surface::Surfaces::load(&root.join("physicslib")) {
                 Ok(s) => tune.surfaces = s,
                 Err(e) => log::warn!("physics surfaces unavailable ({e:#}); wheels use grip 1 everywhere"),

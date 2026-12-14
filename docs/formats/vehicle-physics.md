@@ -22,7 +22,8 @@ car's own copy as stock + (max − stock) · t, field by field:
   (+0x84, FUN_002E16C8), +0x88 (FUN_002CF488), +0x8C (FUN_002D9DB0) and the AI tune (+0x90, FUN_0030C4C0);
 - Trans (FUN_00267618): every field, with ManualNumGears (+0x00) and MaxDownshifts (+0x1C) as ints (cvt.w.s);
 - the wheels (FUN_0026AE18): +0x0C..+0x6C; Radius / HalfWidth (+0x04 / +0x08) are not blended;
-- Arcade (FUN_002D8200): +0x30..+0xC0; Turn .. Wheelie (+0x0C..+0x2C) are not blended.
+- Arcade (FUN_002D8200): +0x30..+0xC0, then its tail call FUN_0059D6E0 (same arguments, 0x2D858C) blends Turn ..
+  Wheelie (+0x0C..+0x2C): every field (corrected 2026-12-14; the earlier note had those five unblended).
 
 Ported as `carsim::tune::blend_tune` (on the exported JSON). Opponents use their `.rac` `ModValue`.
 

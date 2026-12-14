@@ -82,6 +82,11 @@ pub struct Inputs {
     /// In the garage (DAT_00619B00 == 5) the aero parts follow the garage's flag DAT_006179B0 +0x7C0 instead of the
     /// speed; None elsewhere.
     pub garage_raised: Option<bool>,
+    /// The render object's ground frame +0xE0 (FUN_002F7F80, `neon::ground_frame`; on a miss the car's matrix with y
+    /// = −10000) times the car matrix's inverse: the neon shadow bone's local.
+    pub ground: Mat4,
+    /// FUN_002EB110(rider): the handlebar turn, None without a rider (owner +0x20).
+    pub handlebar: Option<f32>,
 }
 
 /// The writers' state on the render object.
@@ -329,12 +334,25 @@ impl Bones {
             }
             self.locals[b] = self.skeleton.rest[b] * Mat4::from_rotation_x(-self.state.trunk_angle);
         }
+        // FUN_002FC880 0x2FCD1C: the neon shadow bone M+0x2DA0 (the bikes' and some cars') takes the ground frame,
+        // local = +0xE0 · car⁻¹ (FUN_00240B20, FUN_0023E2B8); its world is written too, and the rebuild below
+        // recomputes it from the local.
+        if let Some(b) = self.bone(self.rig.neon_shadow) {
+            self.locals[b] = i.ground;
+        }
         // The rebuild, then FUN_002FC628: each tip's world moves along its own x row by vibration · 0.25.
         self.worlds = self.skeleton.worlds(&self.locals);
         for b in self.tip_bones() {
             let w = &mut self.worlds[b];
             let shift = w.x_axis.truncate() * (i.vibration * 0.25);
             w.w_axis += shift.extend(0.0);
+        }
+        // The draw FUN_002FD818 (0x2FDF00..): with a rider and unpaused, the handlebars' world M+0x2DAC turns about
+        // its own z by −FUN_002EB110 (FUN_0023F3F0: x' = x·c + y·s, y' = y·c − x·s), after the rebuild, so the bones
+        // under it do not follow. The draw turns the stored world in place once a draw and skips it while paused (no
+        // rebuild then); turning once an update, after the rebuild, is the same.
+        if let (Some(h), Some(b)) = (i.handlebar, self.bone(self.rig.handlebars)) {
+            self.worlds[b] *= Mat4::from_rotation_z(-h);
         }
     }
 
@@ -350,7 +368,7 @@ impl Bones {
             .chain(self.rig.popups.iter().copied())
             .chain(self.rig.aero.iter().map(|a| a.1))
             .chain(self.rig.side_exhausts.iter().copied())
-            .chain([self.rig.trunk])
+            .chain([self.rig.trunk, self.rig.neon_shadow, self.rig.handlebars])
             .filter(|&x| 0 <= x)
             .collect();
         let mut k = b as i32;
@@ -499,6 +517,8 @@ mod tests {
             tips: vec![(0, 0, 2, [0.4, 0.25, 2.1], [0.4, 0.25, 2.0], [0.4, 0.25, 2.1]), (1, 0, 3, [0.0; 3], [0.0; 3], [0.0; 3])],
             trunk: 1,
             popups: vec![-1, -1, -1, -1],
+            neon_shadow: -1,
+            handlebars: -1,
             ..Default::default()
         };
         let mut b = Bones::new(skeleton, rig);
@@ -519,5 +539,22 @@ mod tests {
         let mut b2 = b.clone();
         b2.update(&Inputs { trunk_drawn: false, ..inputs }, |_| panic!("not asked"));
         assert_eq!(b2.state.trunk_angle, b.state.trunk_angle);
+    }
+
+    #[test]
+    fn bike_bones() {
+        let id = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+        let skeleton = Skeleton::new(&[(-1, id), (0, id), (0, id), (2, id)]);
+        let rig = BoneRig { trunk: -1, neon_shadow: 1, handlebars: 2, ..Default::default() };
+        let mut b = Bones::new(skeleton, rig);
+        let ground = Mat4::from_translation(Vec3::new(0.0, -0.4, 0.0));
+        b.update(&Inputs { ground, handlebar: Some(0.3), ..Default::default() }, |_| 0.0);
+        assert!(near(b.worlds[1], ground));
+        // x' = x·cos 0.3 − y·sin 0.3 for the turn by −0.3; the child keeps the rebuild's world.
+        assert!((b.worlds[2].x_axis.truncate() - Vec3::new(0.3f32.cos(), -0.3f32.sin(), 0.0)).length() < 1e-6);
+        assert_eq!(b.worlds[3], Mat4::IDENTITY);
+        assert!(b.moves(1) && b.moves(3) && !b.moves(0));
+        b.update(&Inputs { ground, handlebar: None, ..Default::default() }, |_| 0.0);
+        assert_eq!(b.worlds[2], Mat4::IDENTITY);
     }
 }

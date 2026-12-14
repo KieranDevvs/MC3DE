@@ -13,7 +13,7 @@ namespace MC3DE.Formats.Vehicles;
 public static class VehiclePhysics
 {
     public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178, DamageTag = 0x007A1AB8,
-        ModsTag = 0x007A2590, GeometryTag = 0x007A22F0, StuckTag = 0x007A25C8;
+        ModsTag = 0x007A2590, GeometryTag = 0x007A22F0, StuckTag = 0x007A25C8, ZoneHandlingTag = 0x007A1C78;
 
     /// <summary>vehMods row lists: (name, pointer offset, rows, row bytes): power 7 × 0x1E (exhaust, headers, intake,
     /// turbo, engine, computer, nitrous), transmission 2 × 0x14, chassis 2 × 0x20, brakes 1 × 0x10, tires 1 × 0x12.</summary>
@@ -39,6 +39,16 @@ public static class VehiclePhysics
     [
         ("TimeThresh", 0x0C, 1), ("PosThresh", 0x10, 1), ("MoveThresh", 0x14, 1), ("Turn", 0x18, 1), ("Rotation", 0x1C, 1),
         ("Translation", 0x20, 1), ("TimeFlipThresh", 0x24, 1), ("StuckMinDropRetriggerTime", 0x28, 1),
+    ];
+
+    /// <summary>The Zone handling block (pack root +0x44, tag 0x7A1C78; registration FUN_002E1D60, keywords at
+    /// 0x649953..): the tunes the owner update moves toward while Zone is active (FUN_002E1AE8, abilities.md).</summary>
+    private static readonly (string Name, int Offset, int Count)[] ZoneHandling =
+    [
+        ("CenterOfMass", 0x0C, 3), ("SSSValue", 0x18, 1), ("StaticFric", 0x1C, 1), ("SlidingFric", 0x20, 1),
+        ("OptSlipPercent", 0x24, 1), ("SteeringLimit", 0x28, 1), ("TurnBias", 0x2C, 1), ("TurnFactor", 0x30, 1),
+        ("TurnTorque", 0x34, 1), ("TurnLimit", 0x38, 1), ("TurnDamp", 0x3C, 1), ("LeanFactor", 0x40, 1),
+        ("LeanTorque", 0x44, 1), ("LeanLimit", 0x48, 1), ("LeanDamp", 0x4C, 1), ("LeanRate", 0x50, 1),
     ];
 
     private static readonly (string Name, int Offset, int Count)[] Driver =
@@ -212,6 +222,9 @@ public static class VehiclePhysics
         // vehStuck (pack root +0x94): the stuck watch's thresholds (the player set-up 0x50C218 hands it to FUN_0030DF40).
         int stk = Ptr(0x94);
         if (IsTag(stk, StuckTag)) result["Stuck"] = Block(data, stk, Stuck);
+        // The Zone handling block (pack root +0x44).
+        int zone = Ptr(0xC4);
+        if (IsTag(zone, ZoneHandlingTag)) result["ZoneHandling"] = Block(data, zone, ZoneHandling);
         // The body geometry (pack root +0xA4, tag 0x7A22F0; the car model keeps it at +0x314, FUN_002F6BF8): its
         // registration is not found, so the floats go out by offset ("G0C" = +0x0C). Readers: the wheel-arch clearance
         // FUN_00301398 (+0x1C front / +0x20 rear) and the upgraded air suspension's depths FUN_002E2300 (+0x0C front /

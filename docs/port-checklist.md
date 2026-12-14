@@ -515,7 +515,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       offsets read from the code): owner +0x20 vt+0x0C (the bike rider FUN_002E4AE0, bikes only) → V-09; owner +0x24
       vt+0x14 (class 0x628210 on base FUN_0059EF10: the stuck watch, update FUN_0030DFE8 with states 0..4 against
       the body position +0x84 and its tune's radii / times; corrected 2026-12-14: vt+0x14 is its reset FUN_0030DF78,
-      time / state / retrigger time 0, and vt+0x18 FUN_0030DFB0 the latch) → V-08, ported (damage.md "Stuck watch"); owner +0x48 FUN_002E1A88 (zeroes +4 / +8; its update FUN_002E1A98 is empty) → V-09; owner
+      time / state / retrigger time 0, and vt+0x18 FUN_0030DFB0 the latch) → V-08, ported (damage.md "Stuck watch"); owner +0x48 FUN_002E1A88 (zeroes +4 / +8; its update FUN_002E1A98 is empty) → V-09, ported (abilities.md "Zone
+      handling": the owner update's Zone handling blend reads its +8); owner
       +0x44 FUN_002DADE8 (the powerup holder: type +0x3C = 0x10 none, timers and the held effects cleared) → G-10;
       the player's FUN_005173C0 (player +0x6C, the camera controller: +0x78 = 5, the camera choice +0x48 from the
       session, FUN_00517490(−1, 4) re-selection) and FUN_001C6C08 (player +0x90) → X-17; car +0x170..+0x178 (the
@@ -1006,6 +1007,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         eldiablo_r's 102-channel impact_legflail leaves channels unwritten.
       - The rider's contact impulse is the Rapier pair's total impulse on the bike (as the damage path), and its
         contacts are taken once per physics step after the solve.
+      - The Zone handling blend (owner +0x48) runs once a frame after the port's ability update, where the game's owner
+        update FUN_002C35F8 runs it once a game update with the blend FUN_00510500 wrote that frame; the re-blend
+        without Zone restores the stock W94 and arcade tune snapshots and re-applies the hydraulics (`hydraulics_reapply`:
+        the stock wheel tunes and centre of mass) in place of the whole FUN_002E2290 / FUN_002E2300 / FUN_002E01F8 /
+        FUN_002E3C08 chain; the centre of mass's new loads come from `set_com_and_loads` there.
+      - The neon shadow bone's ground frame takes `neon::ground_frame`'s + 0.05 in the garage too (FUN_002F7F80 uses
+        + 0.0025 there when FUN_002C31D8(owner) = 0).
       - The draw: the opponents' riders are unskinned-lit (the port has no rig for an opponent's car); the cinematic
         mode's × 0.333 LOD distance is not applied; the player's rider hides with the car body (POV, the replay's
         hidden-car shots), and FUN_0039E8E0's sphere test (+0x64, radius 1.5) is the renderer's culling.
@@ -4247,22 +4255,23 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       reset, the draw). Left: the crash ragdoll FUN_002EA4C0 (FUN_00445780 from `tune/rider` posed from
       `rider_stand`, the fly / loop states 0x15..0x28 and the ragdoll's contact branch of FUN_002E9D98), the cloth
       states 0x12..0x14 (the record's three 0x7AA6C8 stream records, e.g. record 24's +4 list → offsets 0x11C90 /
-      0x12190 / 0x12690 = slow / med / fast; the writer of rider +0x184..+0x18C is not in FUN_002E53E8), owner +0x48
-      FUN_002E1A88, and the bike's own draw bones (car-definition.md "Bikes"; none exported yet, so the fork, the
-      handlebars and the neon shadow stay at rest): M+0x2DA0 (FUN_002FC880 at 0x2FCD14: world = the render object's
-      +0xE0 ground frame FUN_002F7F80, `neon::ground_frame`; local = world × car⁻¹); M+0x2DAC (when the rider exists
-      and DAT_00619958 +9 is clear: its world turned about its own z by −FUN_002EB110(rider), FUN_0023F3F0;
-      `Rider::handlebar` is ported); M+0x2DA4 (FUN_002FD818 at 0x2FDE40: world = the first wheel part's +0x10 matrix,
-      (B +0x34)[0]; FUN_002DC910 builds a part (class 0x625438, FUN_00263BB0) per wheel record M+0x3824 / +0x3844 /
-      +0x3828 / +0x3848 whose +0xC bone ≥ 0 — the Ducati's front record bone 9 fork_joint, rear 6 — and FUN_00263DC0
-      binds it: +4 the wrapper, +0x40 the wheel, +8 the bone's matrix, +0x48 = 1 / (bone row +0x18 · (wheel +0xF0 −
-      bone +0x24)), type +0x4C = 1 when |row y| ≥ 0.5, else 2 for a wheel whose tyre +0x24 > 0 with |wheel +0xF0 x| <
-      0.1, else 0; the part update vt+0x10 FUN_00263F20: f = FUN_00268418(wheel) less min(wheel +0x10C · 0.05 · +0x154
-      / +0x114, +0x10C · 0.2) when positive; type 1: bone +0x1C = f · +0x48 + 1; types 0 / 2: bone +0x1C = f · +0x48
-      and +0x18 = sign · +0x44 when +0x44 > 0; type 2 then turns the bone's matrix about unit(wheel +0xF0 − bone
-      +0x24) by −wheel +0x14C (FUN_0023F168) before FUN_0023E2B8 puts it in the instance's frame; the caller of
-      vt+0x10 and FUN_00268418 are not traced) (wreck recovery, GU-64: owner +0x48's FUN_002E1A88, which zeroes its
-      +4 / +8) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
+      0x12190 / 0x12690 = slow / med / fast; the writer of rider +0x184..+0x18C is not in FUN_002E53E8) and the fork
+      bone M+0x2DA4 (car-definition.md "Other bone writers": FUN_002FD818 0x2FDE4C copies the first wheel part's
+      +0x10; FUN_002DC910 builds a part, class 0x625438, per wheel record M+0x3824 / +0x3844 / +0x3828 / +0x3848 with
+      a bone, and FUN_00263DC0 binds it: +4 the wrapper, +0x40 the wheel, +8 the bone's matrix, +0x48 = 1 / (bone row
+      +0x18 · (wheel +0xF0 − bone +0x24)), type +0x4C = 1 when |row y| ≥ 0.5, else 2 for a wheel whose tyre +0x24 > 0
+      with |wheel +0xF0 x| < 0.1, else 0; the update vt+0x10 FUN_00263F20: f = FUN_00268418(wheel) (`Wheel::height`)
+      less min(wheel +0x10C · 0.05 · +0x154 / +0x114, +0x10C · 0.2) when positive; type 1: bone +0x1C = f · +0x48 + 1;
+      types 0 / 2: bone +0x1C = f · +0x48 and +0x18 = sign · +0x44 when +0x44 > 0; type 2 then turns the bone's
+      matrix about unit(wheel +0xF0 − bone +0x24) by −wheel +0x14C (FUN_0023F168) before FUN_0023E2B8 puts it in the
+      instance's frame; FUN_002DC910's tail sets a two-wheeler's front wheel +0xFC = that axis when part 0 is type 2;
+      no caller of vt+0x10 is found: not the car vtable 0x6252F0's slots, the car reset FUN_0025D978 (vt+0x0C, empty
+      0x263C80, over +0x34), the HUD FUN_00271988 or the manager FUN_0059BAD8; the same parts are the cars'
+      suspension arms, R-19's "no writer"). 2026-12-14: owner +0x48 is the Zone handling blend (abilities.md "Zone
+      handling", `carsim::zone_handling`, exported as `ZoneHandling`; its reset FUN_002E1A88 runs in both
+      recoveries, GU-64); the arcade blend FUN_002D8200 → FUN_0059D6E0 also blends Turn .. Wheelie (the port's
+      `blend_tune` kept them stock); the neon shadow M+0x2DA0 and the handlebars M+0x2DAC are exported and posed
+      (`car_bones::Bones::update`) (from R-18 2026-12-13: the `trythisathome` fire of a two-wheeler,
       FUN_002EFD98's fire branch, particles.md "Damaged-engine smoke": its fire / sparks / smoke at the rider's frame
       (owner +0x20 → FUN_002E9058) wait for bikes and their rider)
 - [x] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (2026-12-08: a carcfg

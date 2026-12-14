@@ -54,4 +54,27 @@ public class VehiclePhysicsTests
         Assert.Equal(1.05f, stuck["Turn"]);
         Assert.Equal(5f, stuck["StuckMinDropRetriggerTime"]);
     }
+    [Fact]
+    public void Reads_the_zone_handling_block_at_root_0x44()
+    {
+        // Pack root +0x44 (image offset 0xC4), tag 0x7A1C78: CenterOfMass +0x0C, SSSValue +0x18 .. LeanRate +0x50.
+        const uint base0 = 0x06800000;
+        var d = new byte[0x400];
+        void U32(int o, uint v) => BitConverter.TryWriteBytes(d.AsSpan(o), v);
+        void F(int o, float v) => BitConverter.TryWriteBytes(d.AsSpan(o), v);
+        uint Addr(int off) => (uint)(off - 0x80) + base0;
+        U32(0, base0);
+        U32(0xB4, Addr(0x100));
+        U32(0xB8, Addr(0x100));
+        U32(0x100, VehiclePhysics.CarSimTag);
+        U32(0xC4, Addr(0x200));
+        U32(0x200, VehiclePhysics.ZoneHandlingTag);
+        F(0x200 + 0x10, 0.25f);
+        F(0x200 + 0x18, 0.9f);
+        F(0x200 + 0x50, 7f);
+        var z = (Dictionary<string, object>)VehiclePhysics.Read(d)!["ZoneHandling"];
+        Assert.Equal(0.25f, ((float[])z["CenterOfMass"])[1]);
+        Assert.Equal(0.9f, z["SSSValue"]);
+        Assert.Equal(7f, z["LeanRate"]);
+    }
 }

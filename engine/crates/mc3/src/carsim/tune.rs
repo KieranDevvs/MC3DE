@@ -205,6 +205,9 @@ pub struct CarTune {
     /// The pack's vehStuck tune (root +0x94), attached by the loader.
     #[serde(skip)]
     pub stuck: Option<super::stuck::StuckTune>,
+    /// The pack's Zone handling block (root +0x44), attached by the loader.
+    #[serde(skip)]
+    pub zone_handling: Option<super::zone_handling::ZoneHandlingTune>,
     /// The physics surface list (physicslib/), attached by the loader.
     #[serde(skip)]
     pub surfaces: super::surface::Surfaces,
@@ -288,6 +291,9 @@ pub struct CarPhysics {
     pub damage: Option<DamageTune>,
     #[serde(default)]
     pub stuck: Option<super::stuck::StuckTune>,
+    /// The Zone handling block (pack root +0x44, `carsim::zone_handling`).
+    #[serde(default)]
+    pub zone_handling: Option<super::zone_handling::ZoneHandlingTune>,
 }
 
 /// The car's collision bound (type-3 polygon hull from the main pack, model space; VehicleBound.cs).
@@ -355,7 +361,8 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 ///   and `Ai` (FUN_0030C4C0): every field;
 /// - `Trans` (FUN_00267618): every field, `ManualNumGears` and `MaxDownshifts` as truncated ints;
 /// - `WheelFront` / `WheelBack` (FUN_0026AE18): every field but `Radius` and `HalfWidth` (+0x04 / +0x08, kept);
-/// - `Arcade` (FUN_002D8200): +0x30 `TurnFactor` onward; `Turn` .. `Wheelie` (+0x0C..+0x2C) kept.
+/// - `Arcade` (FUN_002D8200: +0x30 `TurnFactor` onward, then its tail call FUN_0059D6E0 with the same arguments:
+///   `Turn` .. `Wheelie`, +0x0C..+0x2C): every field.
 ///
 /// Anything else is kept from stock.
 pub fn blend_tune(stock: &serde_json::Value, max: &serde_json::Value, t: f32) -> serde_json::Value {
@@ -409,7 +416,7 @@ pub fn blend_tune(stock: &serde_json::Value, max: &serde_json::Value, t: f32) ->
     keys(&[], &["ManualNumGears", "MaxDownshifts"], "Trans", &mut out);
     keys(&["Radius", "HalfWidth"], &[], "WheelFront", &mut out);
     keys(&["Radius", "HalfWidth"], &[], "WheelBack", &mut out);
-    keys(&["Turn", "Drift", "Spin180", "Reverse180", "Yaw", "Pitch", "RollTorque", "Lean", "Wheelie"], &[], "Arcade", &mut out);
+    keys(&[], &[], "Arcade", &mut out);
     out
 }
 
@@ -436,7 +443,8 @@ mod tests {
         assert_eq!(b["WheelFront"]["SteeringLimit"], 1.0);
         assert_eq!(b["Trans"]["ManualNumGears"], 5);
         assert_eq!(b["Trans"]["High"], 2.0);
-        assert_eq!(b["Arcade"]["Turn"], 1.0);
+        // FUN_0059D6E0 blends Turn .. Wheelie too.
+        assert_eq!(b["Arcade"]["Turn"], 3.0);
         assert_eq!(b["Arcade"]["TurnFactor"], 3.0);
     }
 

@@ -283,7 +283,20 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
     M+0x2C7C[car +0x11F8] gets its captured +0x220 · Rx(0), i.e. stays.
   - **Tip shake** FUN_002FC628, after the rebuild: each tip bone's world (or with the side exhaust the bone
     M+0x2F54[`ExhaustSide`]) moves along its own row 0 by the vibration angle · 0.25; its children keep theirs.
-  - (Bikes: M+0x2DA0 (FUN_002FC880), M+0x2DA4 and the handlebars M+0x2DAC (the car draw FUN_002FD818); V-09.)
+  - **Neon shadow** M+0x2DA0 (FUN_002FC880 0x2FCD1C, on the bikes and some cars, e.g. the 350Z's bone 15): after
+    FUN_002F7F80 the bone's world is the render object's ground frame +0xE0 and its local +0xE0 · car⁻¹ (FUN_00240B20,
+    FUN_0023E2B8), before the rebuild. The draw clears the bone's bit in its draw mask (0x2FE714..); no exported
+    part sits on it.
+  - **Handlebars** M+0x2DAC (the car draw FUN_002FD818 0x2FDF00..): with a rider (owner +0x20) and DAT_00619958 +9
+    clear, the bone's world turns in place about its own z by −FUN_002EB110(rider) (FUN_0023F3F0), after the
+    rebuild, so the bones under it keep theirs.
+  - **Fork** M+0x2DA4 (FUN_002FD818 0x2FDE4C): the bone's world is the first wheel part's +0x10 matrix (car sim
+    +0x34 [0]). The wheel parts (class 0x625438, FUN_00263BB0) are built by FUN_002DC910 for each wheel record M+0x3824
+    / +0x3844 / +0x3828 / +0x3848 with a bone (+0xC ≥ 0): the bikes' fork and rear fork, the cars' suspension arms
+    (the 350Z's bones 2..5); FUN_002C2FF0 sets parts 1..3's +0x44 = x · +0x48 + 1 (FUN_00263F00). The part update
+    vt+0x10 FUN_00263F20 (V-09's note) has no caller found, so the port leaves these bones at rest.
+
+  The export writes `neonShadow`, `fork`, `handlebars` and `wheelParts` ([record 0..3, bone]) in `boneRig`.
 
   The export writes the skeleton (`extras.mc3.skeleton`: [parent, rows x, y, z, position] per bone), these tables
   (`extras.mc3.boneRig`), each part's bone (`extras.mc3.bone`) and each outlet's (`extras.mc3.exhaustBones`); the
@@ -387,7 +400,8 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   the contact line toward a steering / lateral-acceleration lean (its branch D) and reads the bike-only Arcade fields.
   Ported (`carsim::bike`); the search below predates it. Earlier: nothing found so far keeps a bike upright on the ground. The owner update has only the
   fall / recover state machine (vehicle-physics.md); the car arcade FUN_002D53E0 levels the roll only in the air
-  (H) and runs its two-wheel lean only with four wheels; owner +0x48's update FUN_002E1A98 is an empty function;
+  (H) and runs its two-wheel lean only with four wheels; owner +0x48's update FUN_002E1A98 is an empty function (the owner update's Zone handling blend reads it,
+  abilities.md);
   the Turn* / Lean* names at 0x6499A6.. belong to the upgrade-blend tune (FUN_002E1D60 / FUN_002E1AE8 lerp the
   arcade and wheel values between the stock and max sets). The bikes' Arcade blocks carry the fields the car arcade
   never reads (`LeanFactor` +0x44, `LeanAngle` +0x48, `LeanAngleMax` +0x4C, `WheelieRate` +0x78, `NosieAngle` +0x70,

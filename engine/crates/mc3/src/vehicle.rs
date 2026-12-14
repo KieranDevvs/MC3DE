@@ -396,6 +396,10 @@ pub struct Car {
     /// The stuck watch (owner +0x24, class 0x628210): built by the player set-up 0x50C218 for a local player's car
     /// only ([`Car::player_setup`]); started by the contact callback, stepped by [`Car::update_stuck`].
     pub stuck: Option<crate::carsim::stuck::Stuck>,
+    /// Owner +0x48, the Zone handling blend (`carsim::zone_handling`): built by the player set-up FUN_0050BDF8
+    /// (0x50BF88) only ([`Car::player_setup`]), with the loaded tunes its re-apply restores (W94 and the arcade tune;
+    /// the wheels and centre of mass come back through [`CarSim::hydraulics_reapply`]).
+    pub zone_handling: Option<(crate::carsim::zone_handling::ZoneHandling, f32, Option<crate::carsim::arcade::ArcadeTune>)>,
     /// The bike rider (owner +0x20, `rider.rs`): built by the player's and the AI's set-ups for a two-wheeler with
     /// its pack's clip table ([`Car::attach_rider`]); thrown by the wreck and the wipeout, reset by their recoveries.
     pub rider: Option<crate::rider::Rider>,
@@ -763,6 +767,7 @@ impl Car {
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 stuck: None,
+                zone_handling: None,
                 rider: None,
                 rider_input: Default::default(),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
@@ -859,6 +864,7 @@ impl Car {
             respawn: None,
             health: None,
             stuck: None,
+            zone_handling: None,
             rider: None,
             rider_input: Default::default(),
             zones: None,
@@ -1503,17 +1509,36 @@ impl Car {
 
     /// The posable skeleton of an exported car (`Scene::skeleton` / `bone_rig`).
     fn bones_of(scene: &Scene) -> Option<crate::car_bones::Bones> {
-        (!scene.skeleton.is_empty()).then(|| crate::car_bones::Bones::new(crate::car_bones::Skeleton::new(&scene.skeleton), scene.bone_rig.clone().unwrap_or_else(|| mc3_assets::BoneRig { trunk: -1, ..Default::default() })))
+        (!scene.skeleton.is_empty()).then(|| crate::car_bones::Bones::new(crate::car_bones::Skeleton::new(&scene.skeleton), scene.bone_rig.clone().unwrap_or_else(|| mc3_assets::BoneRig { trunk: -1, neon_shadow: -1, handlebars: -1, ..Default::default() })))
     }
 
     /// One car update's bone writers (FUN_002FC880; car_bones.rs) and the spinner inserts (FUN_002F8580's tail), with
     /// the frame step `dt`. Run after the exhaust effect, which reads the previous frame's bones as the game's does.
-    pub fn update_bones(&mut self, world: &World, dt: f32) {
+    /// `ground_hit` is the draw object's ground probe (FUN_002F7F80), asked only for a car with a neon shadow bone.
+    pub fn update_bones(&mut self, world: &World, dt: f32, ground_hit: impl FnOnce(&Car) -> Option<(Vec3, Vec3, f32)>) {
         if let Some(sim) = &self.sim {
             for (sp, w) in self.spinners.iter_mut().zip(&sim.wheels) {
                 sp.step(w.spin, w.mount.x < 0.0, dt);
             }
         }
+        let body = &world.physics.bodies[self.chassis];
+        let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
+        // FUN_002F7F80's +0xE0: the ground frame, or on a miss the car's matrix with y = −10000.
+        let ground = if self.bones.as_ref().is_some_and(|b| 0 <= b.rig.neon_shadow) {
+            let rot = glam::Mat3::from_quat(*body.rotation());
+            let frame = match crate::neon::ground_frame(rot, ground_hit(self)) {
+                Some((m, p, _)) => Mat4::from_cols(m.x_axis.extend(0.0), m.y_axis.extend(0.0), m.z_axis.extend(0.0), p.extend(1.0)),
+                None => {
+                    let mut m = pose;
+                    m.w_axis.y = -10000.0;
+                    m
+                }
+            };
+            pose.inverse() * frame
+        } else {
+            Mat4::IDENTITY
+        };
+        let handlebar = self.rider.as_ref().map(|r| r.handlebar());
         let Some(bones) = &mut self.bones else { return };
         let sim = self.sim.as_ref();
         let zones = self.zones.as_ref();
@@ -1527,9 +1552,9 @@ impl Car {
             rear_dents: [6, 7, 8].map(|k| zones.map_or(0.0, |z| z.dent(k))),
             trunk_drawn: zones.is_some_and(|z| z.applied.get(9).copied().unwrap_or(false)),
             garage_raised: None,
+            ground,
+            handlebar,
         };
-        let body = &world.physics.bodies[self.chassis];
-        let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
         bones.update(&inputs, |p| body.velocity_at_point(pose.transform_point3(p)).y);
     }
 
@@ -2346,6 +2371,10 @@ impl Car {
         if let Some(s) = &mut self.stuck {
             s.reset();
         }
+        // 0x2C3C34: owner +0x48's FUN_002E1A88.
+        if let Some((z, ..)) = &mut self.zone_handling {
+            z.reset();
+        }
         true
     }
 
@@ -2385,7 +2414,7 @@ impl Car {
     ///   is cleared (FUN_002DD860(car, 8)), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360) and the bike set
     ///   upright where it is, x = unit(+0x160 × up), z = x × up, placed on the ground (FUN_002DD6E8; no fluid check,
     ///   no repair), the drag scale (car +8 → +4) = 1, the rider reset (owner +0x20 vt+0x0C) and the stuck watch reset
-    ///   (+0x24 vt+0x14). Owner +0x48 (FUN_002E1A88) has no port (V-09). Returns true then; for the player the
+    ///   (+0x24 vt+0x14) and owner +0x48's FUN_002E1A88. Returns true then; for the player the
     ///   caller re-initialises the look-back warper and resets the ability keeping its charges (+0xF4).
     /// - outside every mode (car vt+0x34), a two-wheeler (FUN_002C31D8) with damage +0x24 below MaxDamage, lying over
     ///   (owner +0x18 up y < 0.1) and on the ground (car vt+0x38, the airtime, ≤ 0), not finished (+0x15C bit 4):
@@ -2419,6 +2448,10 @@ impl Car {
             }
             if let Some(s) = &mut self.stuck {
                 s.reset();
+            }
+            // 0x2C3D2C: owner +0x48's FUN_002E1A88.
+            if let Some((z, ..)) = &mut self.zone_handling {
+                z.reset();
             }
             return true;
         }
@@ -2501,6 +2534,42 @@ impl Car {
     /// player's car; the AI set-up builds none.
     pub fn player_setup(&mut self) {
         self.stuck = self.sim.as_ref().and_then(|s| s.tune.stuck.clone()).map(crate::carsim::stuck::Stuck::new);
+        self.zone_handling = self.sim.as_ref().map(|s| (Default::default(), s.tune.w94, self.arcade.as_ref().map(|a| a.tune.clone())));
+    }
+
+    /// The owner update's Zone handling part (FUN_002C35F8 0x2C4140..0x2C43C4, offline): while the player's ability
+    /// is Zone in state 3 (`zone`), FUN_002E1AE8 at owner +0x48's blend and the config's re-apply bit set; otherwise a
+    /// set bit re-blends the tunes from the pack (FUN_002E2290 → the arcade tune and W94 as loaded; FUN_002E01F8 /
+    /// FUN_002E3C08 → the wheel tunes and centre of mass, with the hydraulics' FUN_002D9A00 when they are on or in a
+    /// demo mode). Both paths then give a four-wheeler in a two-wheel lean (arcade V +0x12 ≠ 0) the arcade tune's
+    /// LeanSteerLimit as its front SteeringLimit.
+    pub fn zone_handling_step(&mut self, zone: bool) {
+        let bike = self.wheels.len() == 2;
+        let (Some((z, w94, arcade_base)), Some(sim)) = (self.zone_handling.as_mut(), self.sim.as_mut()) else { return };
+        let mut changed = false;
+        if zone {
+            if let Some(t) = sim.tune.zone_handling.clone() {
+                crate::carsim::zone_handling::apply(&t, z.blend, sim, self.arcade.as_mut().map(|a| &mut a.tune));
+            }
+            z.reapply = true;
+            changed = true;
+        } else if z.reapply {
+            z.reapply = false;
+            sim.tune.w94 = *w94;
+            if let (Some(a), Some(base)) = (self.arcade.as_mut(), arcade_base.as_ref()) {
+                a.tune = base.clone();
+            }
+            let on = self.hydraulics.as_ref().is_some_and(|h| h.usable && (h.on || h.mode != 0));
+            sim.hydraulics_reapply(on);
+            changed = true;
+        }
+        if let Some(a) = self.arcade.as_ref().filter(|a| changed && !bike && a.lean_state != 0) {
+            let limit = a.tune.lean_steer_limit;
+            sim.tune.wheel_front.steering_limit = limit;
+            for w in sim.wheels.iter_mut().filter(|w| w.front) {
+                w.tune.steering_limit = limit;
+            }
+        }
     }
 
     /// The stuck watch's step (vehicle manager list +0x54 → vt+0x10 FUN_0030DFE8) on the game step `dt`, and what it

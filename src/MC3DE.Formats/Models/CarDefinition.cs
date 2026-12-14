@@ -33,6 +33,17 @@ public sealed record CarBoneRig(
     /// <summary>Render object +0x131: the car setup FUN_002F6BF8 sets it only when the car's name stricmp-equals
     /// `vp_slr_mclaren_04` (FUN_00432850); FUN_002FBBB0 then raises the aero part halfway unless braking.</summary>
     public bool HalfRaise { get; init; }
+
+    /// <summary>The bike draw bones (V-09; −1 none): M+0x2DA0 the neon-shadow bone (FUN_002FC880 sets its world to the
+    /// render object's ground frame +0xE0), M+0x2DA4 the fork (the car draw FUN_002FD818: world = the first wheel part's
+    /// +0x10) and M+0x2DAC the handlebars (FUN_002FD818: its world turned about its own z by −FUN_002EB110).</summary>
+    public int NeonShadow { get; init; } = -1;
+    public int Fork { get; init; } = -1;
+    public int Handlebars { get; init; } = -1;
+
+    /// <summary>The wheel parts FUN_002DC910 builds (class 0x625438): per wheel record M+0x3824 (front), +0x3844, +0x3828
+    /// (rear), +0x3848 in that order, the record's +0x0C bone when ≥ 0, as (record index 0..3, bone).</summary>
+    public IReadOnlyList<(int Record, int Bone)> WheelParts { get; init; } = [];
 }
 
 public static class CarDefinition
@@ -654,8 +665,18 @@ public static class CarDefinition
                 aero.Add((i, b, F(m + 0x36A0 + 0xC * i, 3), F(m + 0x36DC + 0xC * i, 3), F(m + 0x3720 + 0x30 * i, 12)));
         var popups = Table(0x2DD4, 4);
         var valves = Table(0x2D3C, 24);
+        var parts = new List<(int, int)>();
+        int[] records = [0x3824, 0x3844, 0x3828, 0x3848];
+        for (int k = 0; k < records.Length; k++)
+        {
+            int rec = Ptr(m + records[k]);
+            if (rec < 0 || rec + 0x10 > data.Length) continue;
+            int b = BitConverter.ToInt32(data, rec + 0x0C);
+            if (b >= 0 && b < count) parts.Add((k, b));
+        }
         return new CarBoneRig(tips, Table(0x2CDC, 24), valves, Enumerable.Range(0, 24).Select(k => valves[k] >= 0 ? F(m + 0x31C0 + 0x30 * k, 12) : new float[12]).ToArray(),
-            Bone(0x2D9C), popups, popups.Any(b => b >= 0) ? BitConverter.ToSingle(data, m + 0x3640) : 0, aero, Table(0x2F54, 24));
+            Bone(0x2D9C), popups, popups.Any(b => b >= 0) ? BitConverter.ToSingle(data, m + 0x3640) : 0, aero, Table(0x2F54, 24))
+        { NeonShadow = Bone(0x2DA0), Fork = Bone(0x2DA4), Handlebars = Bone(0x2DAC), WheelParts = parts };
     }
 
     public static System.Numerics.Matrix4x4[] RestPose(IReadOnlyList<CarBone> skeleton)

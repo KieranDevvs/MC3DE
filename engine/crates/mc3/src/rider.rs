@@ -19,7 +19,6 @@ use mc3_assets::packclip::{self, Clip};
 const DUCK: i16 = 4;
 
 /// The handlebar turn per request (DAT_00616278, 17 floats; FUN_002EB110).
-#[allow(dead_code, reason = "the bike's handlebar bone M+0x2DAC is not exported yet (V-09)")]
 const HANDLEBAR: [f32; 17] = [0.43625, 0.43625, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.43625, 0.0, 0.0, 0.0, 0.5235, 0.5235, 0.5235];
 
 /// Input controller +0x28 flags.
@@ -285,9 +284,8 @@ impl Rider {
     }
 
     /// FUN_002EB110: the handlebar turn, the lean clamped to ±0.5 × the request's DAT_00616278 entry (cross-faded
-    /// toward the pending one's), for the bike's handlebar bone M+0x2DAC (not exported yet, V-09).
-    #[allow(dead_code, reason = "the bike's handlebar bone M+0x2DAC is not exported yet (V-09)")]
-    pub fn handlebar(&self) -> f32 {
+    /// toward the pending one's), for the bike's handlebar bone M+0x2DAC (`car_bones::Bones::update`).
+        pub fn handlebar(&self) -> f32 {
         let k = |r: i16| HANDLEBAR.get(r as usize).copied().unwrap_or(0.0);
         let f = if self.pending == -1 { k(self.request) } else { k(self.request) + (self.fade * k(self.pending) - k(self.request)) * self.fade };
         self.lean.clamp(-0.5, 0.5) * f

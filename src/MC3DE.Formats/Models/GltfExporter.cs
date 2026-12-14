@@ -386,6 +386,10 @@ public static class GltfExporter
         ["aero"] = new JsonArray(rig.Aero.Select(a => (JsonNode)new JsonArray(a.Index, a.Bone, Floats(a.Turn), Floats(a.Position), Floats(a.Matrix))).ToArray()),
         ["sideExhausts"] = Ints(rig.SideExhausts),
         ["halfRaise"] = rig.HalfRaise,
+        ["neonShadow"] = rig.NeonShadow,
+        ["fork"] = rig.Fork,
+        ["handlebars"] = rig.Handlebars,
+        ["wheelParts"] = new JsonArray(rig.WheelParts.Select(w => (JsonNode)new JsonArray(w.Record, w.Bone)).ToArray()),
     };
 
     private static Vector3 SafeNormal(Vector3 n) => float.IsFinite(n.X) && n.LengthSquared() > 1e-8f ? Vector3.Normalize(n) : Vector3.UnitY;

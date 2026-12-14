@@ -385,7 +385,7 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   value > 0 → 2. Agro (filled by strikes only): with a value > 0, speed ≥ ThresholdSpeed or `DecreaseWhenSlow` clear →
   0, else 2. Then an empty value (≤ 1e-5) with +0x18 = 0, a negative rate and a state ≠ 0 → 0.
 - **Update** (FUN_00510500, dt = DAT_00618E20; the blends use DAT_00618E54): blend += dt / InTime while active, else
-  −= dt / OutTime (0..1), written to the camera object (owner +0x14 → +0x48: +8 blend, +4 active). Zone: the warper
+  −= dt / OutTime (0..1), written to the car owner's +0x48 (component +4 → +0x14 → +0x48: +8 blend, +4 state 3; the Zone handling object below). Zone: the warper
   update; its falling state ends an active Zone. Agro: active with the value at or below MinGaugeThreshold holds it
   there (with MinGaugeThreshold 0 the +0x18 timer starts at MaxTimeWarpDuration + TimeWarpStart; below
   |MaxTimeWarpDuration − TimeWarpStart| the warper starts; at 0 the value empties and the rate is −1e-5). Roar: an
@@ -489,3 +489,32 @@ DAT_00619B00 ≠ 2, overrides `Force` = (800, 800, −6000) and `PlayerAccel` = 
 `Group` → +0x04, `TurboCharged` → +0x0D, `ForceITZ` (flag) → +0x0E = 1, `SpecialEdition` (flag) → +0x14 = 1. Three
 LUXURY cars set `ForceITZ` (`vp_sc430_04`, `vp_sl500_04`, `vp_sl55_amg_04`), so they get Zone.
 
+## Zone handling (owner +0x48)
+
+The player set-up FUN_0050BDF8 builds a 12-byte object at the car owner's +0x48 (0x50BF88: constructor 0x2E1A30 →
+reset FUN_002E1A88, +0 = the owner by 0x2E1A80; update FUN_002E1A98 is empty; destructor 0x2E1A58). FUN_00510500
+writes +8 = the ability's active blend (component +0x28) and +4 = (state = 3) each frame; nothing reads +4. The reset
+FUN_002E1A88 (+4 = +8 = 0) runs from the owner re-apply FUN_002C2FF0 (0x2C3158) and both recoveries (wreck 0x2C3C34,
+wipeout 0x2C3D2C).
+
+The owner update FUN_002C35F8 (0x2C4140..) offline (DAT_00619D5C +0x10 < 0), when the player's ability is Zone
+(component +0x30 = 0) in state 3: FUN_002E1AE8(blend, pack root +0x44, owner) moves the live tunes a fraction `blend`
+of the way to the pack's Zone handling block (tag 0x7A1C78, registration FUN_002E1D60 in the vtable 0x627980; its
+type-name slot returns `tune/vehicle`, no class name), then a four-wheeler in a two-wheel lean (arcade V +0x12 ≠ 0)
+gets the arcade tune's LeanSteerLimit (+0x68) as its front SteeringLimit, and the car config's re-apply bit (+4 |=
+0x80) is set. Otherwise that bit re-blends everything from the pack (FUN_002E2290, FUN_002E2300 for a per-part car,
+FUN_002E01F8, the hydraulics' FUN_002D9A00 when on, FUN_002E3C08) and the lean's SteeringLimit follows. Online, an
+active Zone returns before all of this.
+
+| Block | Keyword | Target (owner +0x50 = the car tune, +0x54 = the arcade tune) |
+|---|---|---|
+| +0x0C | CenterOfMass | car tune +0x18 (copied); then car +0x5C = (car +0x5C x, y, z) (FUN_002DDB98, no new loads) |
+| +0x18 | SSSValue | car tune +0x94 (`W94`, the steering factor at speed) |
+| +0x1C / +0x20 | StaticFric / SlidingFric | both wheel tunes' +0x68 / +0x6C |
+| +0x24 / +0x28 | OptSlipPercent / SteeringLimit | the front wheel tune's +0x64 / +0x24 |
+| +0x2C | TurnBias | arcade +0x40 (only when > 0) |
+| +0x30..+0x3C | TurnFactor, TurnTorque, TurnLimit, TurnDamp | arcade +0x30, +0x0C (Turn), +0x38, +0x3C |
+| +0x40..+0x50 | LeanFactor, LeanTorque, LeanLimit, LeanDamp, LeanRate | arcade +0x44, +0x28 (Lean), +0x54, +0x58, +0x50 (each only when > 0) |
+
+Each target becomes x + (k − x) · blend once per owner update, so a held blend closes in geometrically. Ported:
+`carsim::zone_handling`, `Car::zone_handling_step`; exported as the physics file's `ZoneHandling`.
