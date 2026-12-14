@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 334 / 409 items checked (82%)**
+**Progress: 334 / 410 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
+      `frontend::walk_user_races`; opened 2026-12-14; frontend.md "Arcade"). Interim: FUN_0031AB48 measures the 40 m
+      test only with a road graph (DAT_0061B170, a singleton the graph's constructor FUN_00501568 sets and nothing
+      clears); whether the front end (app state 7) holds the city's graph then is not traced, so the port's arcade
+      offers every record with 2..=32 checkpoints. Also interim: the arcade start of a user race takes MenuCustom's
+      time, weather, traffic and pedestrians where chosen and the record's otherwise (FUN_0033E298's set-up load for
+      the empty name is not traced). Live checks pending: in the arcade a user race whose checkpoints all lie within
+      40 m of the first (2+ checkpoints) is offered (no graph) or skipped (graph); a user race started with MenuCustom
+      on "any" time / weather runs in the record's.
 - [ ] GU-155 A user race's checkpoints' `RespawnAllowed` (G-07, `userraces::to_race`; opened 2026-12-14; race.md
       "Racing a user race"). Interim: FUN_003D3A68 / FUN_003161F0 never write checkpoint +0x131 and the array comes
       from FUN_003B15E0 (not cleared), so the byte is whatever the heap held; the port takes 1, the `.rac` parser's
@@ -5160,7 +5169,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       draw and its app state"; the constructor and the 3-D draw / labels are ported as `Editor::start` /
       `draw_list`; no app state hosts the editor yet) (2026-12-14: the user races are kept in the PC save,
       `Save::user_races` (pc-save.md), with the editor's save / pick FUN_0031A978 / FUN_0031A370 as
-      `UserRaces::store` / `pick`; the PS2 export writes them as `file01` and the import reads it)
+      `UserRaces::store` / `pick`; the PS2 export writes them as `file01` and the import reads it) (2026-12-14: the
+      arcade's type −1 is ported: FUN_0033DBB0 / FUN_0033DDE0 / FUN_0033D6F8's user-race walk over the city page's
+      15 records (`ArcadeSetup::user`, `walk_user_races`), the items `GE_EXIT_TO_RE` and the record's name, and the
+      start racing the profile's record (no opponents yet); GU-156)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

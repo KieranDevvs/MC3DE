@@ -695,8 +695,8 @@ pub fn race_type_label(t: i32, one_lap: bool) -> Option<&'static str> {
 }
 
 /// The arcade race set-up (DAT_00619B18 +0 city, +0x18 race type, +0x68 the race's name, +0x4C racers) as
-/// MenuArcade (screen 0x19, FUN_0033C750) edits it. The user races of the race editor (type −1, set-up +0x48) are
-/// not offered: with no saved user race (S-01) FUN_0033DBB0 steps past them.
+/// MenuArcade (screen 0x19, FUN_0033C750) edits it. Type −1 offers the race editor's user races of the city's page
+/// (set-up +0x48 set, +0x47 the slot, race.md "User races"): the race type is then the record's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArcadeSetup {
     pub city: usize,
@@ -706,6 +706,8 @@ pub struct ArcadeSetup {
     /// The screen's +0x131: the `cp_ordered` entry is the one-lap one.
     pub one_lap: bool,
     pub players: i32,
+    /// +0x48 / +0x47: a user race, its slot on the city's page (record city · 15 + slot; DAT_00616465).
+    pub user: Option<usize>,
 }
 
 /// What the arcade set-up reads: per city (game order, `career::CITIES`) its races `(type, laps)`, whether the city
@@ -714,11 +716,37 @@ pub trait ArcadeWorld {
     fn races(&self, city: usize) -> &[(i32, i32)];
     fn city_unlocked(&self, city: usize) -> bool;
     fn available(&self, city: usize, race: usize) -> bool;
+    /// The user race in record city · 15 + slot (slot 0..15): its type (+0x15) and whether FUN_0031AB48 accepts it.
+    fn user_race(&self, _city: usize, _slot: usize) -> Option<(i32, bool)> {
+        None
+    }
+}
+
+/// FUN_0033D6F8's user-race walk (set-up +0x48) from `start` on the city's page: a city below 4 whose record
+/// FUN_0031AB48 accepts, the record's type equal to the set-up's or the app state 7 (MC3Frontend, where the arcade
+/// runs: always); else the next slot in `dir` (mod 15), picked (FUN_0031A370) and its type taken, failing when the walk
+/// comes back to `start`. Returns the slot reached and whether it succeeded.
+pub fn walk_user_races(w: &impl ArcadeWorld, city: usize, start: usize, dir: i32) -> (usize, bool) {
+    let mut u = start;
+    loop {
+        let ok = city < 4 && w.user_race(city, u).is_some_and(|(_, r)| r);
+        if !ok {
+            u = (u as i32 + dir).rem_euclid(15) as usize;
+        }
+        if ok {
+            return (u, true);
+        }
+        if u == start {
+            return (u, false);
+        }
+    }
 }
 
 impl ArcadeSetup {
     /// FUN_0033DBB0(setup, dir): steps the race type until the city has a race of it (naming its first race and
     /// walking forward from there).
+    /// From a user race the next type is 0 forward, 22 back. Type −1 (FUN_0033DBB0's −1 branch: the set-up's name
+    /// cleared, FUN_0031A370(city, 0)) walks the city's user races from slot 0 ([`walk_user_races`]).
     pub fn step_type(&mut self, w: &impl ArcadeWorld, dir: i32) {
         let races = w.races(self.city);
         if races.is_empty() {
@@ -726,10 +754,17 @@ impl ArcadeSetup {
         }
         let mut t = self.race_type;
         for _ in 0..64 {
-            t = step_race_type(t, dir, &mut self.one_lap);
+            t = if self.user.is_some() { if 0 < dir { 0 } else { 22 } } else { step_race_type(t, dir, &mut self.one_lap) };
             if t == -1 {
+                let (u, ok) = walk_user_races(w, self.city, 0, 1);
+                self.user = Some(u);
+                self.race_type = w.user_race(self.city, u).map_or(7, |(ty, _)| ty);
+                if ok {
+                    return;
+                }
                 continue;
             }
+            self.user = None;
             let (u, ok) = walk_races(races, 0, t, 1, self.one_lap, |r| w.available(self.city, r));
             if ok {
                 self.race_type = t;
@@ -758,6 +793,15 @@ impl ArcadeSetup {
         self.step_type(w, 1);
         self.step_type(w, -1);
         for _ in 0..64 {
+            if let Some(slot) = self.user {
+                let (u, ok) = walk_user_races(w, c, slot, 1);
+                self.user = Some(u);
+                if ok {
+                    return;
+                }
+                self.step_type(w, dir);
+                continue;
+            }
             let (u, ok) = walk_races(w.races(c), 0, self.race_type, 1, self.one_lap, |r| w.available(c, r));
             self.race = u;
             if ok {
@@ -768,7 +812,15 @@ impl ArcadeSetup {
     }
 
     /// FUN_0033DDE0(dir): the next race in the city's list, then the walk from it in `dir` (its result unchecked).
+    /// With a user race: the slot after the current in `dir` (mod 15) picked, then the walk from it.
     pub fn step_race(&mut self, w: &impl ArcadeWorld, dir: i32) {
+        if let Some(slot) = self.user {
+            let next = (slot as i32 + dir).rem_euclid(15) as usize;
+            let (u, _) = walk_user_races(w, self.city, next, dir);
+            self.user = Some(u);
+            self.race_type = w.user_race(self.city, u).map_or(self.race_type, |(ty, _)| ty);
+            return;
+        }
         let races = w.races(self.city);
         let n = races.len() as i32;
         if n == 0 {
@@ -797,11 +849,18 @@ impl ArcadeSetup {
     /// (FUN_0033DF48); then one vehicle entry per player (FUN_0033E520, the label built from `Player0_Vehicle` and the
     /// garage car, not ported). All are value items.
     /// `cars`: each player's car item label ([`car_label`]; offline, front-end mode 0, one per racer).
+    /// With a user race the type reads `GE_EXIT_TO_RE` and the race item is the record's name (`%s` of the working
+    /// copy, 0x33EF98), given as `race_name`.
     pub fn items(&self, city_name: &str, race_name: &str, laps: i32, cars: &[String]) -> Vec<Item> {
         let mut v = vec![Item { label: format!("CM_{city_name}").into(), action: Action::ArcadeCity, value: true }];
-        v.push(Item { label: race_type_label(self.race_type, laps == 1).unwrap_or_default().into(), action: Action::ArcadeType, value: true });
-        if self.race_type != 0 {
-            v.push(Item { label: format!("CM_{race_name}").into(), action: Action::ArcadeRace, value: true });
+        if self.user.is_some() {
+            v.push(Item { label: "GE_EXIT_TO_RE".into(), action: Action::ArcadeType, value: true });
+            v.push(Item { label: race_name.to_string().into(), action: Action::ArcadeRace, value: true });
+        } else {
+            v.push(Item { label: race_type_label(self.race_type, laps == 1).unwrap_or_default().into(), action: Action::ArcadeType, value: true });
+            if self.race_type != 0 {
+                v.push(Item { label: format!("CM_{race_name}").into(), action: Action::ArcadeRace, value: true });
+            }
         }
         v.push(Item { label: format!("CM_{}_Players", self.players).into(), action: Action::ArcadePlayers, value: true });
         for (i, c) in cars.iter().enumerate().take(self.players.max(0) as usize) {
@@ -1810,7 +1869,7 @@ mod tests {
         let w = World(vec![vec![(7, 1), (7, 3), (13, 1)], vec![(7, 1)], vec![(21, 1), (21, 1)], vec![]], vec![true, false, true, true]);
         assert_eq!(walk_races(w.races(0), 0, 13, 1, false, |_| true), (2, true));
         assert_eq!(walk_races(w.races(0), 2, 9, 1, false, |_| true), (2, false));
-        let mut s = ArcadeSetup { city: 0, race_type: 7, race: 0, one_lap: true, players: 1 };
+        let mut s = ArcadeSetup { city: 0, race_type: 7, race: 0, one_lap: true, players: 1, user: None };
         s.step_type(&w, 1);
         assert_eq!((s.race_type, s.race, s.one_lap), (7, 1, false));
         s.step_type(&w, 1);
@@ -1825,6 +1884,52 @@ mod tests {
         assert_eq!(s.city, 0);
         let labels: Vec<String> = s.items("sd", "x", 1, &["car".to_string()]).iter().map(|i| i.label.to_string()).collect();
         assert_eq!(labels[0], "CM_sd");
+    }
+
+    /// A world with user races: city 0's slots 3 and 9 raceable (types 4 and 7).
+    struct Users(World);
+    impl ArcadeWorld for Users {
+        fn races(&self, c: usize) -> &[(i32, i32)] {
+            self.0.races(c)
+        }
+        fn city_unlocked(&self, c: usize) -> bool {
+            self.0.city_unlocked(c)
+        }
+        fn available(&self, c: usize, r: usize) -> bool {
+            self.0.available(c, r)
+        }
+        fn user_race(&self, city: usize, slot: usize) -> Option<(i32, bool)> {
+            Some(match (city, slot) {
+                (0, 3) => (4, true),
+                (0, 9) => (7, true),
+                _ => (7, false),
+            })
+        }
+    }
+
+    #[test]
+    fn the_arcade_offers_user_races() {
+        let w = Users(World(vec![vec![(0, 1), (7, 1)], vec![(0, 1)], vec![], vec![]], vec![true, true, true, true]));
+        assert_eq!(walk_user_races(&w, 0, 0, 1), (3, true));
+        assert_eq!(walk_user_races(&w, 0, 4, -1), (3, true));
+        assert_eq!(walk_user_races(&w, 1, 0, 1), (0, false));
+        // Back from cruise: type −1 picks the first raceable slot, its type the record's.
+        let mut s = ArcadeSetup { city: 0, race_type: 0, race: 0, one_lap: false, players: 1, user: None };
+        s.step_type(&w, -1);
+        assert_eq!((s.user, s.race_type), (Some(3), 4));
+        let labels: Vec<String> = s.items("sd", "SD 3", 1, &[]).iter().map(|i| i.label.to_string()).collect();
+        assert_eq!(labels[..3], ["CM_sd", "GE_EXIT_TO_RE", "SD 3"]);
+        s.step_race(&w, 1);
+        assert_eq!((s.user, s.race_type), (Some(9), 7));
+        s.step_race(&w, 1);
+        assert_eq!(s.user, Some(3));
+        // Forward from a user race: cruise.
+        s.step_type(&w, 1);
+        assert_eq!((s.user, s.race_type), (None, 0));
+        // City 1 has none: back from cruise the type passes −1 to 22, then down to the first type it has.
+        let mut s = ArcadeSetup { city: 1, race_type: 0, race: 0, one_lap: false, players: 1, user: None };
+        s.step_type(&w, -1);
+        assert_eq!((s.user, s.race_type), (None, 0));
     }
 
     #[test]

@@ -321,7 +321,14 @@ profile; the race editor's and garage's yes are not ported and close the box. `m
 - Race type (FUN_0033DBB0): types −1 ..= 22 in steps of dir, skipping 15 (`bomb_tag`); `cp_ordered` (7) comes twice,
   one lap then circuit forward (the screen's +0x131); type −1 is the race editor's user races (FUN_0031AB48,
   FUN_0031A370), skipped when there are none. Each step names the city's first race and walks forward
-  (FUN_0033D6F8); it repeats until the walk succeeds.
+  (FUN_0033D6F8); it repeats until the walk succeeds. From a user race (set-up +0x48) the next type is 0 forward,
+  22 back. Type −1 clears the set-up's name (0x652566, empty), +0x47 = DAT_00616465, +0x48 = (it ≠ 0xFF), picks
+  record city · 15 + 0 (FUN_0031A370(city, 0)) and walks: FUN_0033D6F8 with +0x48 starts at DAT_00616465 and
+  accepts the working copy when the city is below 4, FUN_0031AB48 accepts it and its type equals the set-up's or
+  the app state is 7 (MC3Frontend); else the slot steps by dir mod 15 and is picked (+0x47 the slot, +0x18 its
+  type), failing back at the start. The race step FUN_0033DDE0 with +0x48 picks slot (DAT_00616465 + dir) mod 15 and
+  walks from it. The items (FUN_0033ECC0) then read `GE_EXIT_TO_RE` for the type and `%s` of the working copy's
+  name for the race (0x33EED8 / 0x33EF98). (`ArcadeSetup::user`, `walk_user_races`; GU-156.)
 - The walk (FUN_0033D6F8(set-up, dir, one lap)): from the named race, in steps of dir, the first race whose type is
   the set-up's, allowed (FUN_0033D9A0), a `cp_ordered` with laps == 1 as the flag, and available (FUN_004D43B0),
   naming it; coming back to the start it fails, except for a cruise (type 0), which succeeds there.

@@ -12235,6 +12235,8 @@ struct ArcadeLists {
     pairs: Vec<Vec<(i32, i32)>>,
     unlocked: Vec<bool>,
     available: Vec<Vec<bool>>,
+    /// The profile's user races (`Save::user_races`, the defaults without a profile).
+    users: userraces::UserRaces,
 }
 
 impl frontend::ArcadeWorld for ArcadeLists {
@@ -12246,6 +12248,12 @@ impl frontend::ArcadeWorld for ArcadeLists {
     }
     fn available(&self, city: usize, race: usize) -> bool {
         self.available[city].get(race).copied().unwrap_or(false)
+    }
+    /// FUN_0031AB48 on the record: 2..=32 checkpoints; the 40 m test needs the city's road graph (DAT_0061B170),
+    /// which the front end is taken not to hold (GU-156).
+    fn user_race(&self, city: usize, slot: usize) -> Option<(i32, bool)> {
+        let r = self.users.0.get(city * 15 + slot)?;
+        Some((r.race_type as i32, (2..=32).contains(&r.checkpoints.len())))
     }
 }
 
@@ -12272,7 +12280,8 @@ impl Arcade {
         let available = (0..4)
             .map(|c| (0..lists[c].len()).map(|r| game.career.as_ref().is_none_or(|(t, u, p)| career::race_available(u, p, t, c, r, roadtrip))).collect())
             .collect();
-        let world = ArcadeLists { lists, pairs, unlocked, available };
+        let users = game.save.as_ref().map(|s| s.user_races()).unwrap_or_default();
+        let world = ArcadeLists { lists, pairs, unlocked, available, users };
         let stem = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
         let scene_city = career::CITIES[..4].iter().position(|c| stem.starts_with(&format!("{c}_"))).unwrap_or(0);
         let from_race = args.race.as_deref().and_then(|name| {
@@ -12284,7 +12293,7 @@ impl Arcade {
         });
         let (city, race) = from_race.unwrap_or((scene_city, 0));
         let (race_type, laps) = world.pairs[city].get(race).copied().unwrap_or((0, 1));
-        let mut setup = frontend::ArcadeSetup { city, race_type, race, one_lap: laps == 1, players: 1 };
+        let mut setup = frontend::ArcadeSetup { city, race_type, race, one_lap: laps == 1, players: 1, user: None };
         setup.validate(&world);
         let title = game.strings.get("CM_Arcade").to_string();
         let mut screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
@@ -12337,7 +12346,10 @@ impl Arcade {
     /// FUN_0033ECC0 (vt+0xE4) after every change: the items again, the selection kept.
     fn rebuild(&mut self) {
         let s = &self.setup;
-        let (name, laps) = self.world.lists[s.city].get(s.race).map_or((String::new(), 1), |r| (r.name.clone(), r.laps));
+        let (name, laps) = match self.user_race() {
+            Some(u) => (u.name.clone(), u.laps as i32),
+            None => self.world.lists[s.city].get(s.race).map_or((String::new(), 1), |r| (r.name.clone(), r.laps)),
+        };
         let items = match (&self.custom, &mut self.race_type) {
             (Some(_), Some(_)) if frontend::takes_battle_items(s.race_type) => self.battle.items(s.race_type),
             (Some(o), Some(t)) => t.items(s.race_type, laps, o.opponents),
@@ -12472,6 +12484,11 @@ impl Arcade {
         }
     }
 
+    /// The set-up's user race (+0x48, record city · 15 + slot +0x47).
+    fn user_race(&self) -> Option<&userraces::UserRace> {
+        self.world.users.0.get(self.setup.city * 15 + self.setup.user?)
+    }
+
     /// The lap override FUN_0034C870 puts in DAT_00619D84 (0 keeps the race's).
     fn laps(&self) -> i32 {
         self.race_type.map_or(0, |t| t.laps())
@@ -12536,10 +12553,17 @@ impl Arcade {
     /// The race file and the scene of its `Time` / `Weather` for the set-up's race, MenuCustom's time and weather
     /// replacing the race's when set (FUN_0034BAC0: set-up +4 / +8 unless −1).
     fn race(&self, scene: &str) -> Option<(Option<String>, String)> {
+        let pick = |v: i32, names: &[&'static str]| (0..3).contains(&v).then(|| names[v as usize].to_string());
+        if let Some(u) = self.user_race() {
+            // A user race: no race file; its record's city, and its time and weather unless MenuCustom chose them.
+            let city = career::CITIES.get(u.city as usize).copied().unwrap_or("sd");
+            let time = self.custom.and_then(|o| pick(o.time, &career::TIMES)).or_else(|| career::TIMES.get(u.time as usize).map(|t| t.to_string()));
+            let weather = self.custom.and_then(|o| pick(o.weather, &career::WEATHERS)).or_else(|| career::WEATHERS.get(u.weather as usize).map(|w| w.to_string()));
+            return Some((None, variant_scene(scene, city, time.as_deref().unwrap_or("midnight"), weather.as_deref().unwrap_or("clear"))));
+        }
         let r = self.world.lists[self.setup.city].get(self.setup.race)?;
         let city = career::CITIES[self.setup.city];
         let file = r.name.rsplit(['\\', '/']).next().unwrap_or(&r.name).to_string();
-        let pick = |v: i32, names: &[&'static str]| (0..3).contains(&v).then(|| names[v as usize].to_string());
         let time = self.custom.and_then(|o| pick(o.time, &career::TIMES)).or_else(|| r.time.clone());
         let weather = self.custom.and_then(|o| pick(o.weather, &career::WEATHERS)).or_else(|| r.weather.clone());
         let scene = match (time, weather) {
@@ -13460,6 +13484,7 @@ impl App {
             let mut args = self.args.clone();
             args.scene = variant_scene(&self.args.scene, name, time, weather);
             args.race = None;
+            args.user_race = None;
             log::info!("garage line: restart in {name} ({})", args.scene);
             self.begin_loading(args, true);
             return;
@@ -17043,6 +17068,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.career_logos = Self::career_logos(c, city);
         self.args.career_load = None;
         self.args.race = None;
+        self.args.user_race = None;
         self.args.race_setup = None;
         self.args.laps = None;
         self.args.last_man_out = false;
@@ -17102,6 +17128,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.career_logos = None;
         self.args.career_load = None;
         self.args.race = None;
+        self.args.user_race = None;
         self.args.race_setup = None;
         self.args.laps = None;
         self.args.last_man_out = false;
@@ -17131,6 +17158,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         log::info!("garage in {scene} (outside the career)");
         self.garage_return = Some(self.args.clone());
         self.args.race = None;
+        self.args.user_race = None;
         self.args.race_setup = None;
         self.args.laps = None;
         self.args.last_man_out = false;
@@ -17291,6 +17319,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             let laps = a.laps();
             log::info!("arcade: {race:?} ({scene}), laps {laps}");
             self.args.race = race;
+            // A user race (set-up +0x48) is set up from its record (FUN_003D3A68); its opponents are not ported (G-07).
+            self.args.user_race = a.user_race().cloned();
             self.args.laps = Some(laps);
             self.args.last_man_out = a.race_type.is_some_and(|t| t.last_man_out);
             // FUN_0034C870 copies the set-up (its limit +0x2C) to the session.
@@ -17313,6 +17343,13 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
             self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));
+            if let Some(u) = a.user_race() {
+                // The record's traffic and pedestrians where MenuCustom keeps the race's (4).
+                self.args.opponents = None;
+                self.args.race_setup = None;
+                self.args.traffic = Some(a.custom.map_or(4, |o| o.traffic)).filter(|&t| t != 4).or(Some(u.traffic as i32));
+                self.args.peds = Some(a.custom.map_or(4, |o| o.pedestrians)).filter(|&p| p != 4).or(Some(u.peds as i32));
+            }
             if let Some(car) = a.car_path(&scene) {
                 log::info!("arcade car {car}");
                 self.args.carcfg = a.car_config();
