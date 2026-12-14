@@ -1238,6 +1238,21 @@ fn lap_messages(progress: &race::RaceProgress, lap_text: &mut (i32, f32), string
 /// FUN_003F4D10's result splash for a local player's finish or time-out: (index, text), index 0 for none.
 /// The vehicle list DAT_0070E584 (FUN_0051B290): the player (None), the other local players, then the competing AI
 /// racers (Some(opponent index)).
+/// The career cruise class's vt+0xF0 FUN_003E8050 (`find_hook`, the HUD arrow and the cops' destination): the
+/// followed hookman car's position (+0x12C8: the car's matrix +0x34..+0x3C), else the start beacon of the raced car's
+/// race (+0x12CC: FUN_003E88A0's open race, its `.loc` record +0x14..+0x1C, `hook_start`), else the map waypoint
+/// DAT_00615C1C (FUN_00281200: that open race's beacon, FUN_003E89A0) or the knowledge base's named start +0x40 (the
+/// location named in the player's map list, FUN_0028A718, position +0x38..+0x40); none without. The waypoint and the
+/// named start are set only by the career map screen (FUN_00289B00 / FUN_00289B60, U-04) and the map's own update
+/// FUN_0027D2F0 / FUN_00289A30, which follows a chased hookman's race (only while +0x12C8 / +0x12CC is set, the first
+/// two branches) and is cleared on its loss (FUN_00281578), so the port has neither.
+fn find_hook_point(opponents: &[OpponentCar], hookmen: &hookman::Hookmen, hook_start: Option<Vec3>, world: &vehicle::World) -> Option<Vec3> {
+    if let Some(k) = hookmen.followed {
+        return opponents.iter().filter(|o| o.hook.is_some()).nth(k).map(|o| o.car.pose(world).w_axis.truncate());
+    }
+    hookmen.raced.and(hook_start)
+}
+
 fn vehicle_list(opponents: &[OpponentCar]) -> Vec<Option<usize>> {
     let locals = opponents.iter().enumerate().filter(|(_, o)| o.local.is_some()).map(|(k, _)| Some(k));
     let ai = opponents.iter().enumerate().filter(|(_, o)| o.local.is_none() && o.competitor).map(|(k, _)| Some(k));
@@ -1774,6 +1789,9 @@ struct Game {
     cruise_clock: Option<race::RaceClock>,
     /// The cruise class's hookman fields (+0x12C8.., the flash latch DAT_00618B1C; `hookman::Hookmen`).
     hookmen: hookman::Hookmen,
+    /// The start beacon of the race the raced hookman car (+0x12CC) carries, for FUN_003E8050 (`find_hook_point`);
+    /// set by `App::cruise_offers`.
+    hook_start: Option<Vec3>,
     /// The race type the player's car's ability locks were computed with (FUN_002DF9A0 reads the current race's
     /// type, DAT_00619B10 +0x18), for the hookman's re-applies (`HookmanAi::relock`).
     locks_race_kind: Option<usize>,
@@ -2449,6 +2467,7 @@ impl Game {
             cruise: None,
             cruise_clock: None,
             hookmen: hookman::Hookmen::default(),
+            hook_start: None,
             locks_race_kind: None,
             relock: false,
             step: 0.0,
@@ -6982,13 +7001,15 @@ impl Game {
             // 0 by squared 3-D distance (below FLT_MAX, strictly) among those whose race +0x1300 byte is clear and not
             // in Stealth (powerup 4), over the racer list DAT_00618B68 +8 whose entry 0 is player 0 itself, at
             // distance 0: with one player the point is the player's own position (destroy's eliminations, which set
-            // +0x1300, are not ported, G-02). Tag (FUN_003CFFF0): `tag::Tag::point`. The unported classes' points
-            // (find_hook, capture_the_flag / trial / bomb_tag, paint) go with those classes (G-02).
+            // +0x1300, are not ported, G-02). Tag (FUN_003CFFF0): `tag::Tag::point`; capture the flag / trial / bomb
+            // tag (FUN_003E43D0), paint (FUN_003EC7F0) and the career cruise (find_hook, FUN_003E8050) below.
             let tag_point = self.tag.as_ref().map(|t| {
                 let list = vehicle_list(&self.opponents);
                 t.point(0, &tag_racers(&list, world, car, &self.opponents, &self.holders), self.race.as_ref().and_then(|(p, _)| p.checkpoints.first()).map(|c| c.position))
             });
-            let cop_destination = self.race.as_ref().and_then(|(p, c)| {
+            // The career cruise (find_hook, FUN_003E8050): `find_hook_point`.
+            let hook_point = (self.race.is_none() && self.cruise.is_some()).then(|| find_hook_point(&self.opponents, &self.hookmen, self.hook_start, world)).flatten();
+            let cop_destination = hook_point.or_else(|| self.race.as_ref().and_then(|(p, c)| {
                 if c.race_type == 17 {
                     return Some(player_pos);
                 }
@@ -7014,7 +7035,7 @@ impl Game {
                     _ => n - 1,
                 };
                 Some(p.checkpoints[k].position)
-            });
+            }));
             let cop_world = cop::CopWorld { players: &cop_players, destination: cop_destination, immune: &self.cop_immune };
             // The racers' reactions see the local player (DAT_0061B1E0: its matrix and velocity) and share the last ram's
             // clock (DAT_00618BFC).
@@ -9734,6 +9755,20 @@ impl Game {
                 let (_, view, _) = self.camera_matrices(aspect);
                 let c = view.inverse();
                 let m = hud::arrow_matrix((c.x_axis.truncate(), c.y_axis.truncate(), c.z_axis.truncate(), c.w_axis.truncate()), tune, Vec3::new(tx, ty, tz));
+                renderer.set_instances(queue, *id, &[m]);
+                self.hud_arrow_matrix = Some(m);
+            }
+            renderer.set_visible(*id, target.is_some());
+        } else if let (Some((tune, _, Some(id))), Some(_), Some(w)) = (&self.hud_arrow, &self.cruise, &self.world) {
+            // The career cruise (no race loaded; its race state is 4 until a pick, then the pick's clock):
+            // FUN_003E8050, `find_hook_point`.
+            let state = self.cruise_clock.as_ref().map_or(4, |c| c.state);
+            let shown = self.hud_on && !self.hud_paused && !matches!(state, 1 | 2 | 7..=11);
+            let target = find_hook_point(&self.opponents, &self.hookmen, self.hook_start, w).filter(|_| shown);
+            if let Some(t) = target {
+                let (_, view, _) = self.camera_matrices(aspect);
+                let c = view.inverse();
+                let m = hud::arrow_matrix((c.x_axis.truncate(), c.y_axis.truncate(), c.z_axis.truncate(), c.w_axis.truncate()), tune, t);
                 renderer.set_instances(queue, *id, &[m]);
                 self.hud_arrow_matrix = Some(m);
             }
@@ -12732,6 +12767,14 @@ impl App {
         let active = self.game.hookmen.followed.is_some() || self.game.hookmen.raced.is_some();
         let raced = self.game.hookmen.raced;
         let raced_done = raced.and_then(|k| self.game.opponents.iter().filter_map(|o| o.hook.as_ref()).nth(k)).is_some_and(|h| h.done());
+        // FUN_003E8050's +0x12CC branch: the raced car's race (FUN_003E88A0 → its open race) and that race's start
+        // beacon (`.loc` record +0x14..+0x1C).
+        self.game.hook_start = raced.and_then(|k| {
+            let uid = self.game.opponents.iter().filter_map(|o| o.hook.as_ref()).nth(k)?.uid;
+            let c = self.career.as_ref()?;
+            let o = c.kb.open[c.kb.find_open(uid)?];
+            c.t.recs.get(o.r.city as usize)?.get(o.r.race as usize).map(|r| Vec3::from_array(r.start))
+        });
         let (Some(cr), Some(c), Some(world), Some(car)) = (&mut self.game.cruise, &mut self.career, &self.game.world, &mut self.game.car) else { return };
         if !self.game.career_session || self.game.cruise_clock.is_some() {
             return;
@@ -12747,7 +12790,8 @@ impl App {
         let at = world.physics.bodies[car.chassis].translation();
         let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
         // FUN_003E5B48: a reopened one-shot race (+0x24 bit 2) runs FUN_003E5FA0 (its timed run to the start, announced
-        // only when it starts); vt+0xF0 has no point for the port (no hookman chase, map waypoint or named start).
+        // only when it starts); vt+0xF0 (FUN_003E8050, `find_hook_point`) has no point here: activations run only with
+        // no hookman chased (FUN_003E97A0), and the map waypoint / named start come from the career map screen (U-04).
         let activation = activation.filter(|&i| {
             let o = c.kb.open[i];
             if !cruise::one_shot(&o) {

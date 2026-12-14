@@ -989,6 +989,22 @@ MSVC draw (seed +0xAE4) / 32768, with the one-shot range (+0x12F0 / +0x12F4) whe
 of the session's city, else the activation range (+0x12E8 / +0x12EC); the set-up's call (param 1) uses the first
 range (+0x12E0 / +0x12E4). Constructor defaults: 8 / 12, 15 / 45, 180 / 240.
 
+**The point vt+0xF0 FUN_003E8050** (traced 2026-12-14; the HUD arrow and the cops' destination): with +0x12C8 ≥ 0
+the followed car's position (racer list DAT_00618B68 +8 + 0x470 · +0x12C8 → +0x24 → +0x18, +0x34..+0x3C); else with
++0x12CC ≥ 0 the start beacon of the raced car's race (FUN_003E88A0: the hookman car table +0x1350 + 0xC · k, a race
+uid, FUN_004C7CD8 → the open race FUN_004C7CF8; its `.loc` record DAT_00619D4C + city · 0x4C → +0x20 + race · 0x30,
++0x14..+0x1C); else the map waypoint DAT_00615C1C when ≥ 0 (FUN_00281200: FUN_00281240 re-finds the open race
+matching the start block in the session's city (FUN_00281358: uid +0x38, hookman +0x3C, city +0x34) unless
+DAT_00615C20 = 1 or the named start +0x40 resolves, clearing the name when none matches; FUN_003E89A0: the race's
+hookman car's position (FUN_003E8848) or its start beacon); else the knowledge base's named start +0x40 found in the
+player's map location list (FUN_0028A718 → FUN_0028A630 over six lists, FUN_00432EC8 name compare; position
++0x38..+0x40); else none. The waypoint and the name are set by the career map screen (FUN_00289B00(index) /
+FUN_00289B60(name), callers 0x26DB08.. in the map menu) and by the map elements' update FUN_0027D2F0 / FUN_00289A30
+(career, cruise race states 4..6, vtables 0x625EBC / 0x625F74 / 0x626054 / 0x626134): while +0x12C8 or +0x12CC is set
+the waypoint follows that car's race (FUN_003E88A0) with the start block (FUN_004C7A40); the loss clears both
+(FUN_00281578). Ported 2026-12-14 (`find_hook_point`: the arrow in the cruise, the cops' destination) for the two
+hookman branches; the waypoint and the named start wait on the map screen (U-04).
+
 **One-shot races** (traced 2026-12-08). FUN_003E5FA0(race, open index) sets the timed flag +0x690 = 1 and +0x1314 =
 the race's uid; when vt+0xF0 (FUN_003E8050: a point to go to — a hookman chased +0x12C8 or followed +0x12CC, the map
 waypoint DAT_00615C1C (FUN_00281200), or the knowledge base's named start +0x40 found by FUN_0028A718) is 0 and the
@@ -1013,7 +1029,8 @@ put-aside 3; the shipped file has 5, 10.07, 80 / 45, 5, 15, 3.
 Ported (`mc3::cruise`, `App::cruise_offers`; live 2026-12-08: a flash in Tokyo picked race 0x6, saved, and the
 career loaded `ordered_easy04_chopsuey_race02`; with only purpose-4 races put aside the activations stop at the first
 draw, 13 s in). The one-shot run is ported (`Cruise::start_one_shot` / `tick` / `end_one_shot`, the HUD timer as
-race type 1; vt+0xF0 is 0 in the port, which has none of its points; event 0xD's countdown voice is not posted, as
+race type 1; vt+0xF0 is 0 there, activations running only with no hookman chased and the waypoint / named start
+coming from the career map screen, U-04; event 0xD's countdown voice is not posted, as
 in the races). The hookman cars are ported (`cruise::hookman_cars`, `mc3::hookman`; traced below, "the hookman
 cars"): they load and patrol their cruise route; the update FUN_003FDDD8 (the 40 m sweep FUN_0040FBC8 and the 5 s
 contact time, the flash test, states 1..6, the follow countdown), the behaviours 5 (to a point) and 1 (the follow
