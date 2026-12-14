@@ -2378,6 +2378,33 @@ impl Car {
         true
     }
 
+    /// The racers (indices into `racers`, the racers' chassis) this car's body touches this step: the contact callback
+    /// FUN_002D2CC8's bump hand-on (0x2D3D7C: FUN_002DBAC0 on this car's holder with the other body's racer index,
+    /// archetype flags 8 / 4) runs for each pair unless this car's damage has reached MaxDamage (the callback's head
+    /// returns).
+    pub fn racer_contacts(&self, world: &World, racers: &[RigidBodyHandle]) -> Vec<usize> {
+        if self.health.as_ref().is_some_and(|h| h.tune.max_damage <= h.damage) {
+            return vec![];
+        }
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return vec![] };
+        let mut out = Vec::new();
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                let Some(o) = world.physics.colliders.get(other).and_then(|c| c.parent()) else { continue };
+                if let Some(k) = racers.iter().position(|&h| h == o && h != self.chassis) {
+                    if !out.contains(&k) {
+                        out.push(k);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// The jolt of this car's contact callback FUN_002D2CC8 (run by every racer's damage object: the player's base class
     /// 0x6277C8 directly, the AI's 0x631658 through FUN_0041C420): for each touching pair whose other body is a player's
     /// car (archetype flag 8, no 0x80 on the index; `players`), the blend t of [`jolt`] from this car's JoltThreshold and

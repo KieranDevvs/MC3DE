@@ -265,7 +265,8 @@ flag, detonate, paint and tag races.
     other car's index, 0x80 set for an AI racer, mapped past the player slots) runs when the other car has a holder,
     this holder has +0x31 and its cooldown is out and its effect is neither Shield nor Stealth: race vt+0xAC(this
     index, other index): tag FUN_003CF538 and capture the flag FUN_003E3970 move +0x31 to the other car (its 3 s
-    cooldown), set race +0x12C4 or the carrier, and update the HUD (FUN_003CED40 / FUN_003E3EE8). FUN_002DBC10 (from
+    cooldown), set race +0x12C4 or the carrier, and update the HUD (FUN_003CED40 / FUN_003E3EE8). Tag's is ported
+    (race.md "Tag", `mc3::tag`). FUN_002DBC10 (from
     0x1B5ED8 and itself) ends a shot and forces a held type (FUN_002DB538 argument 3).
 
 Behaviour (gauge fill, strikes, time warp) is X-10.

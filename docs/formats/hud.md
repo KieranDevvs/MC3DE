@@ -713,5 +713,5 @@ FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `fon
   fonts `spaceout-bold` (FUN_00274480); `TARGET TIME` (RegularColor of `clock.mchudclockshared`, DescScale) at the
   position, then, when the personal best is above 0, the target (element colour, MainScale), `PERSONAL BEST` and the
   personal best, else the target, each line below the last by its measured height (the box centred, as the clock's).
-  Ported (`hud.rs` `RaceTimers`), but type 13 (GU-58).
+  Ported (`hud.rs` `RaceTimers`; type 13 with the tag race, race.md "Tag", 2026-12-14).
 

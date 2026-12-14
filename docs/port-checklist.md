@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 330 / 398 items checked (83%)**
+**Progress: 330 / 399 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,26 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
+      - The race class's world icon slot +0x11C (FUN_003CE540: the `ctf_flag` model, DAT_00711C00[3], over the it car
+        through FUN_002FF480(car +8, colour 0, type 3, no name, no pulse, immune = holder +0x34 > 0, always), the
+        immune flash `m_flagImmuneFlashRate`) is not drawn: the port draws no world icons in a tag race (the base
+        FUN_003DB3E8's racer icons are replaced by it). With capture the flag's FUN_003E4580 it needs the `ctf_flag`
+        model and the type-3 scale (0.015, 0.01, 0.9).
+      - The IT handicap (session +0x34, MenuCustomRaceType's `RO_ITHandicap_On`; off by tag's set-up default): the
+        holder update FUN_002DAEC8 (0x2DB114..) writes 0.0025 (else 0) to car +8 (the aero object) +0x28 for a racer
+        whose holder +0x38 is set and +0x31 clear (with +0x38 clear: +0x31 set); no reader of aero +0x28 was found
+        (FUN_0026B480 reads its data's +0x28 Drag through +8), so the effect is untraced and the option does nothing.
+      - Team sessions (+0x12C1 = session +0x24): the team scores (FUN_003DD0F0 into race +0x5C4 + 0x30·team), the
+        team limit test (+0x5F4 / +0x624) and vt+0x8C's team branch (`TIE` / win / lose by team) wait for team
+        sessions (GU-56, GU-60).
+      - The AI racers have no tag behaviour of their own (no AI code reads race +0x12C4, holder +0x31 or +0x38; the
+        racers' path class is the ordinary 0x631470 with the shipped races' empty routes); the port's AI without a
+        route heads for the checkpoints. Live check pending (PCSX2): what the AI racers do in an arcade tag race.
+      - The drop counter's `%d %s` form with a glyph (FUN_002783D0 when vt+0x104 is 0: a limit of 0, `GP_None`) is not
+        traced; the port draws `%d/0`.
+      - Online-only parts not ported: the network it pick (DAT_00619D5C vt+0xE4), scoring (vt+0x120), the racer
+        count's absent slots, `GM_IT_%s` with the player's name, the `nTAG` record (vt+0x130 FUN_003CFCB8).
 - [ ] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14; race.md "Garage doors"):
       - Outside the career the session city's line (and the pause's Go to Garage) loads the garage (FUN_00353F38's
         request 0x12, `App::arcade_garage`) over the race's scene with the garage's current slot's car, and its exit
@@ -4801,7 +4821,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the HUD clock's value, hud.md "Race timer and clock", and the map's checkpoint icons, which it hides while
       +0x12C4 is not −1) (and any others found in F-70; the race classes by type are mapped, race.md
       "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,
-      race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67); includes the start countdown with the cars'
+      race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67; tag too, race.md "Tag", `mc3::tag`, 2026-12-14, with
+      its clock, points, map icon / border, it message and bump hand-on, GU-145); includes the start countdown with the cars'
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150

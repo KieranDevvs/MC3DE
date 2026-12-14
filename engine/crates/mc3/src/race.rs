@@ -406,6 +406,26 @@ impl RaceProgress {
         self.racer.bits
     }
 
+    /// Tag's per-player marker calls on checkpoint 0 (the meeting point): FUN_003CEF10 (`open`, when racer +0x48 bit 0
+    /// is set: the bit cleared, +0x44 − 1, +0x30 = 0) and FUN_003CEFD8 (not `open`, when the bit is clear: the bit
+    /// set, +0x44 + 1, +0x30 = −1). Returns whether anything changed.
+    pub fn set_meeting(&mut self, open: bool) -> bool {
+        let set = self.racer.bits & 1 != 0;
+        if open == !set {
+            return false;
+        }
+        if open {
+            self.racer.bits &= !1;
+            self.racer.passed = self.racer.passed.saturating_sub(1);
+            self.racer.next = Some(0);
+        } else {
+            self.racer.bits |= 1;
+            self.racer.passed += 1;
+            self.racer.next = None;
+        }
+        true
+    }
+
     pub fn ordered(&self) -> bool {
         matches!(self.race_type, 7 | 8 | 9 | 17 | 18 | 19 | 21 | 22)
     }

@@ -278,7 +278,7 @@ Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unord
 | 4..6, 8, 9 (and 7 / 22 without session +0x46) | FUN_003F3100 (0x12E0) | 0x630770 | FUN_003F40C8: the next checkpoint |
 | 7 cp_ordered / 22 ordered_track with session +0x46 | FUN_003F8678 (0x12F0) on FUN_003F3100 | 0x630B20 | FUN_003F40C8 |
 | 10 capture_the_flag, 11 trial, 15 bomb_tag | FUN_003E0988 (0x1400) | 0x62FFE8 | FUN_003E43D0 |
-| 13 tag | FUN_003CE208 (0x1350) | 0x62FB90 | FUN_003CFFF0 |
+| 13 tag | FUN_003CE208 (0x1350) | 0x62FB90 | FUN_003CFFF0 (see "Tag") |
 | 16 lose_the_cops | FUN_003F9128 (0x1310) on FUN_003F3100 | 0x630C68 | FUN_003F40C8 |
 | 17 destroy | FUN_003E04A8 (0x1310) on FUN_003F3100 | 0x62FEA0 | FUN_003E0808: the nearest racer |
 | 18 frenzy | FUN_003F74A0 (0x1DF0) on FUN_003F3100 | 0x6309D8 | FUN_003F84F0 → FUN_003F40C8 |
@@ -406,6 +406,73 @@ FUN_003F4D10), +0x138 FUN_003F8980, +0x13C FUN_003F8A00.
   `race::name_hash`.
 - Port: an eliminated car gets `vehicle::ghost_groups` (meets the city bounds and the static props, typed 0x800, and nothing else; GU-91), finishes with the
   finish steering, and is ranked as timed out at the elimination time.
+
+### Tag (type 13, class 0x62FB90; traced and ported 2026-12-14, `mc3::tag`)
+
+Constructor FUN_003CE208 (0x1350 bytes on the base FUN_003D1EB0): +0x12C4 = −1 (the it racer), +0x12DC = 60 (the
+meeting time), +0x12E0 = 3 (the scoring period), +0x12E8..+0x12F4 = 30, 75, 120, FLT_MAX (the distance bands),
++0x12F8..+0x1304 = 10, 5, 3, 0 (a chaser's points by band), +0x1310..+0x134C four RGBA colours (0.8, 0.1, 0.1,
+0.4), (0.1, 0.1, 0.8, 0.33), (0.1, 0.8, 0.1, 0.25), (0.8, 0.8, 0.8, 0) (the local map's border, below), +0x12D0 =
+session +0x2C (FUN_0033EB28: 500 for tag), +0x12C0 / +0x12C1 / +0x12C8 = 0. Slots against the base 0x62FCE8: +0x30
+set-up FUN_003CE390, +0x34 FUN_003CE538 (empty), +0x3C FUN_003CE5F0, +0x40 update FUN_003CE720, +0x8C FUN_003CFCF0,
++0xAC FUN_003CF440, +0xB0 FUN_003CF538, +0xB4 FUN_003CEC18, +0xB8 FUN_003CF858, +0xEC FUN_003CF348, +0xF0
+FUN_003CFFF0, +0x104 FUN_005C6C80 (+0x12D0), +0x11C FUN_003CE540, +0x128 `RaceSpecificParams` FUN_003D0258
+(`GoalScore` → +0x12D0; no shipped tag race has the block), +0x130 FUN_003CFCB8 (the network `nTAG` record). Every
+shipped tag race (91) has one checkpoint, `RaceStartTime` 0 and opponents with empty routes.
+
+- Set-up FUN_003CE390 (after FUN_003DEAB8): +0x12C4 = −1; per vehicle (DAT_0070E584) score 0 (FUN_003DD0C0),
+  arrival time +0x12D4[i] = FLT_MAX, racer +0x30 = 0 (the meeting point is its checkpoint), holder +0x38 = 0, and
+  +0x12CC counts the racers present (offline all); +0x12C0 = 0, +0x12DC = 60, the timer +0x12E4 = 0, +0x12C8 = 0,
+  +0x12D0 = session +0x2C; each local player's HUD clock and timer (HUD manager +0x4C / +0x48) hidden (vt+0x40(0)).
+  FUN_003CF348 (vt+0xEC, after FUN_003D2CF0) sizes +0x12D4 to the racer count and sets +0x12C1 = session +0x24 ≠ 0.
+- Update FUN_003CE720 (after the base FUN_003DD108), unless +0x12C0: without an it FUN_003CE908, else FUN_003CF5B8 and
+  the end test (FUN_003CE868: a limit ≥ 1 reached by some racer's score, or the team scores +0x5F4 / +0x624 with
+  +0x12C1; or a timed race's player 0 out of time) → FUN_003CFBA0. Then per local player: no it and no arrival time
+  → FUN_003CEF10 (when racer +0x48 bit 0 is set: the marker part state +0x84[p] = 2 with its timer 0 when the
+  marker has its look, FUN_003CA188; bit 0 cleared, +0x44 − 1, +0x30 = 0), else FUN_003CEFD8 (when bit 0 is clear:
+  state 1 unless 3, bit 0 set, +0x44 + 1, +0x30 = −1).
+- The meeting FUN_003CE908: in time = race clock ≤ +0x12DC. Each racer without an arrival time whose car passes the
+  checkpoint-0 test (FUN_003DC3A8 with the matrix position; wide = the vehicle's vt+0x20 = 0, moot for the last
+  checkpoint) arrives: +0x12C8 + 1, its time = the clock. When +0x12C8 ≥ +0x12CC − 1 or not in time, and no it,
+  FUN_003CF0B8 picks the it racer (offline: everyone arrived → FUN_003CF210, the largest arrival time above 0 and
+  below FLT_MAX, else the last racer; otherwise FUN_003CF120, from the simulation LCG's draw (DAT_006D5550) % count
+  onwards, wrapping, the first without an arrival time) and vt+0xB4 FUN_003CEC18 makes it it: +0x12C4, its holder
+  +0x31 = 1 with the cooldown +0x34 = 3 (FUN_002DBD58), every arrival time FLT_MAX, every holder +0x38 = 1, the
+  message FUN_003CED40. Then each local player's HUD clock and timer are shown while in time and the clock ≥ 0, else
+  hidden; once there is an it this no longer runs, and the clock's value (below) is not above 0.
+- Scoring FUN_003CF5B8: the timer −= dt; at or below 0 it gains +0x12E0 and every racer but the it scores (offline)
+  its band's points (FUN_003CF698: FUN_003CFAA8 = the first band whose square exceeds the squared 3-D distance to
+  the it car, 3 without one; points +0x12F8[band] when not 0), then the it car (FUN_003CF760) (int)(r + 0.5) for r =
+  FUN_003CF940, the mean over the other racers of 0 / 0 / 1 / 3 by band, when r ≠ 0. Scores go through vt+0xB8
+  FUN_003CF858: += n, not below 0 nor (limit > 0) above the limit; with +0x12C1 the team's score likewise
+  (FUN_003DD0F0).
+- The end FUN_003CFBA0 (offline): +0x12C0 = 1, every vehicle's finish mode (FUN_002DD890(car, 4)) and racer +0 = 1
+  (the finish time +0x0C stays the racer init's 0), race state 6. State 6's enter reports the result with racer
+  +0x5D still clear, then vt+0x8C FUN_003CFCF0: without teams the first racer with the highest score (racer 0 when
+  all are 0) wins: each local player's +0x5D = it is that racer, and splash 9 `hud_you_win` or 10 `hud_you_lose`
+  on its HUD; with teams `TIE` / the team's result.
+- The hand-on: the contact callback FUN_002D2CC8 (0x2D3D7C, unless this car's damage is at MaxDamage) calls
+  FUN_002DBAC0(holder, the other racer's index) for each pair: when the other has a holder, this holder has +0x31
+  set, its cooldown +0x34 ≤ 0 and its applied powerup is neither Stealth (4) nor Shield (6), race vt+0xAC
+  FUN_003CF440(this, other): offline, the other's applied powerup neither 4 nor 6 → vt+0xB0 FUN_003CF538: this
+  holder's +0x31 cleared, the other's set with its 3 s cooldown (FUN_002DBD70), +0x12C4 = other, FUN_003CED40. The
+  holder update FUN_002DAEC8 counts +0x34 down by dt while above 0.
+- The message FUN_003CED40: splash 19 (`splash_flagmsg_big`, a mover, sound entry 19 HUD_FLAG_PICKUP) on every
+  local player's HUD: `GM_IT_You` ("You Are \", the table's text) for the it player, else offline `GM_IT_%d` with +0x12C4 + 1.
+- vt+0xF0 FUN_003CFFF0 (cops' relocation, the HUD arrow): nothing with one racer; for the it player the nearest
+  other racer not in Stealth (squared 3-D distance below FLT_MAX), else nothing; without an it checkpoint 0's
+  +0x110; else the it car unless in Stealth.
+- HUD: the clock (FUN_002745E8) shows +0x12DC − the clock while +0x12C4 = −1, else −clock, nothing at or below 0;
+  the drop counter `Points` with the score and the limit (vt+0x104); the local map draws checkpoint 0 while
+  +0x12C4 = −1 and racer +0x48 bit 0 is clear (FUN_0027FED0, as the unordered races); the map border
+  (FUN_00286D78) in a tag race with an it: the it player's by r (above 2 the colour +0x1320, above 0 +0x1330, else
+  RegularBorderColor), another player's by its band (below 3: +0x1310 + 0x10·band), each with RegularBorderColor's
+  alpha (+0x6C), the constructor's alphas unused. The world icons: slot +0x11C FUN_003CE540 replaces the racers'
+  icons with the `ctf_flag` (type 3, colour 0) over the it car, its immune flag = cooldown > 0 (GU-145).
+- The IT handicap (session +0x34) and the AI: GU-145.
+- Ported (`mc3::tag`, `vehicle_list`, `Car::racer_contacts`, `RaceProgress::set_meeting`): the rules above for the
+  vehicle list (the player, the other local players, the competing AI racers), the it message, the result splashes,
+  the clock, points, map icon and border, the arrow and the cops' point; the world icons are left out in tag.
 
 ## `.autox` (FUN_003F1CC0)
 
@@ -654,8 +721,8 @@ over the racer +0x12C4, always drawn) and capture the flag's FUN_003E4580 (not p
 Ported (`icons`, 2026-12-08): FUN_003DB3E8's icons over the AI racers (cops colour 0, the rest 1: no team modes)
 and the other local players (colour 0), hidden while paused or with the HUD off and for Last Man Out's ghosts
 (`Car::ghost`); `fx_opponent_icon` untextured and lit (GU-94); the depth test is chosen at the load. Not ported:
-colour 2 (career hookmen, type-1 records), the team colours, the other classes' slots (find_hook, paint, tag,
-capture the flag) and per-view sets in split screen (every view shows player 0's: the other local players' icons
+colour 2 (career hookmen, type-1 records), the team colours, the other classes' slots (find_hook, paint, tag (no
+icons drawn in a tag race, GU-145), capture the flag) and per-view sets in split screen (every view shows player 0's: the other local players' icons
 over their own cars too).
 
 ## Cruise race offers: `tune/race/careercruise.race` (`race`, fields FUN_003E9A18)

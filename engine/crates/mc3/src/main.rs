@@ -87,6 +87,7 @@ mod flow;
 mod frontend;
 mod stats;
 mod statsscreen;
+mod tag;
 #[allow(dead_code)] // The career flow that runs the tasks waits for the front end (X-13 / X-15).
 mod tasks;
 #[allow(dead_code)] // Run by the career root (X-13), which waits for the front end and the profile (X-15 / X-21).
@@ -1233,6 +1234,42 @@ fn lap_messages(progress: &race::RaceProgress, lap_text: &mut (i32, f32), string
 }
 
 /// FUN_003F4D10's result splash for a local player's finish or time-out: (index, text), index 0 for none.
+/// The vehicle list DAT_0070E584 (FUN_0051B290): the player (None), the other local players, then the competing AI
+/// racers (Some(opponent index)).
+fn vehicle_list(opponents: &[OpponentCar]) -> Vec<Option<usize>> {
+    let locals = opponents.iter().enumerate().filter(|(_, o)| o.local.is_some()).map(|(k, _)| Some(k));
+    let ai = opponents.iter().enumerate().filter(|(_, o)| o.local.is_none() && o.competitor).map(|(k, _)| Some(k));
+    std::iter::once(None).chain(locals).chain(ai).collect()
+}
+
+/// The tag rules' view of the vehicle list: each car's matrix position and its holder's Stealth / Shield
+/// (FUN_002DB4A0 on owner +0x44; holder 0 the player's, k + 1 opponent k's).
+fn tag_racers(list: &[Option<usize>], world: &vehicle::World, player: &vehicle::Car, opponents: &[OpponentCar], holders: &[powerups::Holder]) -> Vec<tag::TagRacer> {
+    list.iter()
+        .map(|v| {
+            let (car, h) = match v {
+                None => (player, 0),
+                Some(k) => (&opponents[*k].car, k + 1),
+            };
+            let kind = holders.get(h).map(|h| h.active_kind());
+            tag::TagRacer { pos: car.pose(world).w_axis.truncate(), stealth: kind == Some(powerups::STEALTH), shield: kind == Some(powerups::SHIELD) }
+        })
+        .collect()
+}
+
+/// FUN_003CED40: splash 19 (`splash_flagmsg_big`) on every local player's HUD naming the it racer: `GM_IT_You` for
+/// that player, else (one machine) `GM_IT_%d` with the racer's index + 1.
+fn tag_splash(strings: &strings::Strings, list: &[Option<usize>], opponents: &[OpponentCar], it: usize, at: f32, player: &mut Vec<hud::SplashEvent>, locals: &mut [Vec<hud::SplashEvent>]) {
+    let other = strings.get("GM_IT_%d").replace("%d", &(it + 1).to_string());
+    let mine = |v: Option<usize>| if list.get(it) == Some(&v) { strings.get("GM_IT_You").to_owned() } else { other.clone() };
+    player.push(hud::SplashEvent { index: 19, at, text: mine(None) });
+    for (k, o) in opponents.iter().enumerate() {
+        if let Some(q) = o.local.and_then(|s| locals.get_mut(s - 1)) {
+            q.push(hud::SplashEvent { index: 19, at, text: mine(Some(k)) });
+        }
+    }
+}
+
 fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won: bool, timeout: bool, place: i32) -> (u8, String) {
     if progress.race_type == 21 {
         (0, String::new())
@@ -1645,6 +1682,8 @@ struct Game {
     /// Race state 10 was entered this frame (its enter FUN_003EE418 is the race's save point).
     save_point: bool,
     frenzy: Option<frenzy::Frenzy>,
+    /// A tag race's state (type 13, `tag`).
+    tag: Option<tag::Tag>,
     /// Last Man Out's elimination state (`lastman`): the lap flag race +0x12E0 and the racers in +0x12E4.
     last_man: Option<lastman::LastMan>,
     /// The roads' +0x20 the race's parse leaves (`traffic::race_road_density`); none without a race (the load's 0.08).
@@ -2333,6 +2372,7 @@ impl Game {
             start_saving: false,
             save_point: false,
             frenzy: None,
+            tag: None,
             last_man: None,
             road_density: None,
             autocross: None,
@@ -3685,6 +3725,17 @@ impl Game {
                 car.locks = career::player_locks(u, p, race_kind);
             }
             game.locks_race_kind = race_kind;
+            // Tag (13): the constructor FUN_003CE208 and set-up FUN_003CE390 over the vehicle list (the player, then the
+            // opponents): the limit +0x12D0 = session +0x2C, every racer's checkpoint +0x30 = 0 (the meeting point).
+            game.tag = (race_kind == Some(13)).then(|| tag::Tag::new(1 + game.opponents.len(), args.point_limit.unwrap_or(tag::LIMIT)));
+            if game.tag.is_some() {
+                if let Some((p, _)) = &mut game.race {
+                    p.racer.next = Some(0);
+                }
+                for o in game.opponents.iter_mut().filter(|o| o.local.is_some()) {
+                    o.progress.racer.next = Some(0);
+                }
+            }
             // The race load's pickup set-up (FUN_003D49D0 → FUN_00550F00, offline): `SwapPosition` stays only with two
             // players, no opponents (race +0x18) and capture the flag (10 / 11); `+1 Nitro` only with reward 12
             // `NITRO` unlocked (FUN_004D4708, default unlocked). The grid is the city manager's (propglow::Grid).
@@ -6133,6 +6184,61 @@ impl Game {
                     }
                 }
             }
+            // Tag (13): the class update FUN_003CE720 after the base update: the meeting, the it pick, the scoring and the
+            // limit, then each local player's meeting marker (FUN_003CEF10 / FUN_003CEFD8).
+            if let Some(t) = &mut self.tag {
+                let list = vehicle_list(&self.opponents);
+                let racers = tag_racers(&list, world, car, &self.opponents, &self.holders);
+                let meeting = progress.checkpoints.first().copied();
+                // FUN_003DC3A8(race, 0, the car's position, …): the only checkpoint is the last, so no wide test.
+                let at_meeting = |i: usize| meeting.is_some_and(|c| race::hit(&c, racers[i].pos, false, true).0);
+                let mut lcg = engine_sound::Lcg::default();
+                let step = t.update(clock.time, dt, &racers, &at_meeting, &mut || lcg.next());
+                // The holder update FUN_002DAEC8's cooldown +0x34.
+                t.cool(dt);
+                for i in &step.arrived {
+                    log::info!("tag {:.2} s: racer {} reached the meeting point", clock.time, i + 1);
+                }
+                if let Some(i) = step.picked {
+                    log::info!("tag {:.2} s: racer {} is it", clock.time, i + 1);
+                    tag_splash(&self.strings, &list, &self.opponents, i, self.clock, &mut self.splashes, &mut self.local_splashes);
+                }
+                if step.scored {
+                    log::info!("tag {:.2} s: scores {:?}", clock.time, t.scores);
+                }
+                // The player's marker: FUN_003CEF10 fades it in (state 2) and FUN_003CEFD8 out (state 1 unless hidden),
+                // each only when the marker has its look (FUN_003CA188, marker +0x64: every port marker has one).
+                let open = t.open(0);
+                if progress.set_meeting(open) {
+                    if let Some(part) = self.marker_parts.get_mut(0) {
+                        if open {
+                            *part = markers::Part { state: 2, timer: 0.0 };
+                        } else if part.state != 3 {
+                            *part = markers::Part { state: 1, timer: 0.0 };
+                        }
+                    }
+                }
+                for (i, v) in list.iter().enumerate().skip(1) {
+                    let Some(o) = v.and_then(|k| self.opponents.get_mut(k)).filter(|o| o.local.is_some()) else { continue };
+                    o.progress.set_meeting(t.open(i));
+                }
+                // FUN_003CFBA0 (one machine): every car's finish mode (FUN_002DD890(car, 4)), racer +0 = 1 (its finish
+                // time +0x0C stays the racer init's 0), race state 6.
+                if step.over {
+                    log::info!("tag {:.2} s: the limit {} is reached: scores {:?}", clock.time, t.limit, t.scores);
+                    let sign = |c: &vehicle::Car| if c.sim.as_ref().map_or(0.0, |s| s.inputs.steer) < 0.0 { -1.0 } else { 1.0 };
+                    car.finish_steer = Some(sign(car));
+                    progress.racer.finished = Some(0.0);
+                    for v in list.iter().skip(1) {
+                        let Some(o) = v.and_then(|k| self.opponents.get_mut(k)) else { continue };
+                        o.car.finish_steer = Some(sign(&o.car));
+                        o.progress.racer.finished = Some(0.0);
+                    }
+                    if clock.state < 6 {
+                        clock.finish();
+                    }
+                }
+            }
             // FUN_003DE380 after the race update: the timed races' clock.
             events.extend(progress.tick_time(clock.state, dt, clock.time));
             // …for every local player (M-01): a time-out puts its car in the finish mode, as FUN_003F4D10.
@@ -6613,11 +6719,19 @@ impl Game {
             // 0 by squared 3-D distance (below FLT_MAX, strictly) among those whose race +0x1300 byte is clear and not
             // in Stealth (powerup 4), over the racer list DAT_00618B68 +8 whose entry 0 is player 0 itself, at
             // distance 0: with one player the point is the player's own position (destroy's eliminations, which set
-            // +0x1300, are not ported, G-02). The unported classes' points (find_hook, capture_the_flag / trial /
-            // bomb_tag, tag, paint) go with those classes (G-02).
+            // +0x1300, are not ported, G-02). Tag (FUN_003CFFF0): `tag::Tag::point`. The unported classes' points
+            // (find_hook, capture_the_flag / trial / bomb_tag, paint) go with those classes (G-02).
+            let tag_point = self.tag.as_ref().map(|t| {
+                let list = vehicle_list(&self.opponents);
+                t.point(0, &tag_racers(&list, world, car, &self.opponents, &self.holders), self.race.as_ref().and_then(|(p, _)| p.checkpoints.first()).map(|c| c.position))
+            });
             let cop_destination = self.race.as_ref().and_then(|(p, c)| {
                 if c.race_type == 17 {
                     return Some(player_pos);
+                }
+                // Tag (13, FUN_003CFFF0): `tag::Tag::point`.
+                if let Some(t) = tag_point {
+                    return t;
                 }
                 let n = p.checkpoints.len();
                 if n == 0 || !matches!(c.race_type, 4..=9 | 16 | 18 | 22) {
@@ -7127,9 +7241,12 @@ impl Game {
             if let Some((p, _)) = &self.race {
                 self.places = if race::ranks_by_score(p.race_type) {
                     // The score +0x40: the player's is frenzy's (vt+0xB8 FUN_003DD030, from the per-player pass
-                    // counter); nothing writes an AI racer's in the ported classes, so theirs stay 0.
-                    let mine = self.frenzy.as_ref().map_or(0, |f| f.score);
-                    let scores: Vec<i32> = std::iter::once(mine).chain(self.opponents.iter().filter(|o| !o.cop).map(|_| 0)).collect();
+                    // counter); tag's (FUN_003CF858) every racer's; nothing else writes an AI racer's in the ported
+                    // classes, so theirs stay 0.
+                    let list = vehicle_list(&self.opponents);
+                    let tag_score = |k: Option<usize>| self.tag.as_ref().and_then(|t| list.iter().position(|v| *v == k).and_then(|i| t.scores.get(i).copied()));
+                    let mine = self.frenzy.as_ref().map(|f| f.score).or_else(|| tag_score(None)).unwrap_or(0);
+                    let scores: Vec<i32> = std::iter::once(mine).chain(self.opponents.iter().enumerate().filter(|(_, o)| !o.cop).map(|(k, _)| tag_score(Some(k)).unwrap_or(0))).collect();
                     let mut it = race::rank_by_score(&scores).into_iter();
                     let mut places = vec![it.next().unwrap_or(1)];
                     places.extend(self.opponents.iter().map(|o| if o.cop { 0 } else { it.next().unwrap_or(0) }));
@@ -7426,6 +7543,27 @@ impl Game {
             }
             car.collide(world, v_before, &racers, true, shot(0));
             car.rider_contacts(world);
+            // Tag: the it car's contact callback (FUN_002D2CC8 at 0x2D3D7C → FUN_002DBAC0 → race vt+0xAC FUN_003CF440 →
+            // FUN_003CF538) hands "it" to the racer it touches, then FUN_003CED40's splash.
+            if let Some(t) = &mut self.tag
+                && let Some(it) = t.it
+            {
+                let list = vehicle_list(&self.opponents);
+                let chassis: Vec<_> = list.iter().map(|v| v.map_or(car.chassis, |k| self.opponents[k].car.chassis)).collect();
+                let it_car = match list.get(it) {
+                    Some(None) => Some(&*car),
+                    Some(Some(k)) => Some(&self.opponents[*k].car),
+                    None => None,
+                };
+                let touched = it_car.map(|c| c.racer_contacts(world, &chassis)).unwrap_or_default();
+                if !touched.is_empty() {
+                    let tag_view = tag_racers(&list, world, car, &self.opponents, &self.holders);
+                    if let Some(&b) = touched.iter().find(|&&b| t.contact(it, b, &tag_view)) {
+                        log::info!("tag: racer {} tags racer {}", it + 1, b + 1);
+                        tag_splash(&self.strings, &list, &self.opponents, b, self.clock, &mut self.splashes, &mut self.local_splashes);
+                    }
+                }
+            }
             self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut car.sparks), 1.0 / 60.0);
             // The jolt (FUN_002D2CC8 0x2D3134..): every racer's contact with a player's car shakes that player's camera.
             let players: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis)).collect();
@@ -8570,7 +8708,8 @@ impl Game {
             let slots = self.opponents.len().max(1);
             let mut mats = vec![glam::Mat4::ZERO; slots];
             let mut cols = vec![[0.0f32; 4]; slots];
-            if self.hud_on && !self.hud_paused {
+            // Tag's slot +0x11C is its own FUN_003CE540 (the `ctf_flag` over the it car, GU-145): no racer icons.
+            if self.hud_on && !self.hud_paused && self.tag.is_none() {
                 let ai = self.opponents.iter().filter(|o| o.local.is_none() && !o.car.ghost).map(|o| (&o.car, icons::racer_color(o.cop)));
                 let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0));
                 for (k, (car, color)) in ai.chain(locals).enumerate().take(slots) {
@@ -9159,7 +9298,15 @@ impl Game {
             // FUN_002721E8 draws it only unpaused and outside race states 1, 2 (intro) and 7..11 (finish / results).
             let state = self.race.as_ref().map_or(0, |(_, c)| c.state);
             let shown = self.hud_on && !self.hud_paused && !matches!(state, 1 | 2 | 7..=11);
-            let target = hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some()).filter(|_| shown);
+            // Tag (13): FUN_003CFFF0 for player 0.
+            let tag_point = match (&self.tag, &self.car, &self.world) {
+                (Some(t), Some(car), Some(w)) => {
+                    let list = vehicle_list(&self.opponents);
+                    Some(t.point(0, &tag_racers(&list, w, car, &self.opponents, &self.holders), p.checkpoints.first().map(|c| c.position)).map(|v| (v.x, v.y, v.z)))
+                }
+                _ => None,
+            };
+            let target = tag_point.unwrap_or_else(|| hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some())).filter(|_| shown);
             if let Some((tx, ty, tz)) = target {
                 let (_, view, _) = self.camera_matrices(aspect);
                 let c = view.inverse();
@@ -10213,7 +10360,13 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         laps_left: p.racer.laps_left,
         passed: p.passed_bits(),
         finished: p.racer.finished.is_some(),
+        meeting: game.tag.as_ref().is_some_and(|t| t.it.is_none()),
     });
+    // Tag: this HUD's racer in the vehicle list, the rules' view of the racers, and the map border (FUN_00286D78).
+    let tag_list = vehicle_list(&game.opponents);
+    let tag_index = if player == 0 { Some(0) } else { tag_list.iter().position(|v| v.is_some_and(|k| game.opponents[k].local == Some(player))) };
+    let tag_view = game.tag.as_ref().map(|_| tag_racers(&tag_list, w, game.car.as_ref().unwrap_or(c), &game.opponents, &game.holders));
+    input.map_border = game.tag.as_ref().zip(tag_view.as_ref()).zip(tag_index).and_then(|((t, v), i)| t.border_tint(i, v));
     input.race_times = own_progress.zip(game.race.as_ref().map(|(_, c)| c)).map(|(p, clock)| hud::RaceTimes {
         race_type: p.race_type,
         timed: p.timed,
@@ -10230,8 +10383,14 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         laps_left: p.racer.laps_left,
         lap_start: p.racer.lap_start,
         last_lap: p.racer.last_lap,
-        points: game.frenzy.as_ref().map(|f| (game.strings.get("Points").to_owned(), f.score, f.target)),
+        // Tag: the racer's score and vt+0x104 FUN_005C6C80, the limit +0x12D0.
+        points: game.frenzy.as_ref().map(|f| (game.strings.get("Points").to_owned(), f.score, f.target)).or_else(|| {
+            game.tag.as_ref().zip(tag_index).map(|(t, i)| (game.strings.get("Points").to_owned(), t.scores.get(i).copied().unwrap_or(0), t.limit))
+        }),
         autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
+        // FUN_003CE908 shows the clock (vt+0x40) while no racer is it and the clock is in 0..=60; once one is, the
+        // value −clock is not above 0.
+        tag_clock: game.tag.as_ref().filter(|t| t.it.is_none() && 0.0 <= clock.time && clock.time <= tag::MEET_TIME).map(|_| tag::MEET_TIME - clock.time),
         labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
     });
     // The career cruise (race type 1) is timed while a one-shot race runs (+0x690): the timer (FUN_0028E380) shows the
@@ -10254,6 +10413,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
                 last_lap: 0.0,
                 points: None,
                 autocross: None,
+                tag_clock: None,
                 labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
             });
         }
@@ -14177,6 +14337,31 @@ impl App {
             if !self.game.race_reported && self.game.race.as_ref().is_some_and(|(_, c)| c.state == 6) {
                 self.race_pay();
                 self.race_result(if self.game.player_won { 0 } else { 1 });
+                // Then for the types 10, 11, 13, 15 and 20 race vt+0x8C: tag's FUN_003CFCF0 (no teams) sets each local
+                // player's +0x5D when it is the first racer with the highest score and queues splash 9 `hud_you_win`
+                // or 10 `hud_you_lose` on its HUD (after the report, which saw +0x5D clear).
+                if let Some(t) = &self.game.tag {
+                    let list = vehicle_list(&self.game.opponents);
+                    let winner = list.get(t.winner()).copied().flatten();
+                    let at = self.game.clock;
+                    let splash = |won: bool, strings: &strings::Strings| {
+                        let (index, id) = if won { (9, "hud_you_win") } else { (10, "hud_you_lose") };
+                        hud::SplashEvent { index, at, text: strings.get(id).to_owned() }
+                    };
+                    let won = t.winner() == 0;
+                    self.game.player_won = won;
+                    let e = splash(won, &self.game.strings);
+                    self.game.splashes.push(e);
+                    for (k, o) in self.game.opponents.iter_mut().enumerate() {
+                        let Some(s) = o.local else { continue };
+                        o.won = winner == Some(k);
+                        let e = splash(o.won, &self.game.strings);
+                        if let Some(q) = self.game.local_splashes.get_mut(s - 1) {
+                            q.push(e);
+                        }
+                    }
+                    log::info!("tag: racer {} wins with {:?}", t.winner() + 1, t.scores);
+                }
             }
             for city in std::mem::take(&mut self.game.garage_lines) {
                 self.garage_line(city);
@@ -14305,6 +14490,8 @@ impl App {
                     (8, 1) => "Hud_MC3:HUD_TIME_ADD_DISAPPEAR",
                     (9, 0) => "Hud_MC3:HUD_YOU_WIN",
                     (10, 0) => "Hud_MC3:HUD_YOU_LOSE",
+                    // Splash 19 (`splash_flagmsg_big`): entry 19, `kAudSfx_MsgFlagPickup` HUD_FLAG_PICKUP.
+                    (19, 0) => "Hud_MC3:HUD_FLAG_PICKUP",
                     _ => continue,
                 };
                 sound.play_splash(player, name);

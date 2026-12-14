@@ -752,6 +752,10 @@ pub struct RaceTimes {
     pub points: Option<(String, i32, i32)>,
     /// Autocross (type 21): the target, the personal best and the split delta.
     pub autocross: Option<AutocrossTimes>,
+    /// Tag (type 13): the clock's value race +0x12DC − the clock while no racer is it (else −clock), and whether the
+    /// clock is visible (vt+0x40: hidden by the set-up FUN_003CE390, shown by FUN_003CE908 while the clock is in
+    /// 0..=60 with no it).
+    pub tag_clock: Option<f32>,
     /// The string-table texts of `TARGET TIME`, `PERSONAL BEST` and `LAP TIMES` (the ids stand in when missing).
     pub labels: [String; 3],
 }
@@ -940,8 +944,8 @@ impl RaceText {
 
     /// FUN_002783D0 (one machine): the label (+0x98, `spaceout-bold`, DescScale) then the score as `%d/%d` with race
     /// vt+0x104 (MainScale), both at the element position through the box (FUN_00278DA0), in the element colour.
-    /// The `%d %s` form (vt+0x104 = 0), paint's two team values and tag's network leader are not drawn (no such race
-    /// class is ported).
+    /// Frenzy's and tag's. The `%d %s` form (vt+0x104 = 0, a limit of 0: drawn here as `%d/0`, GU-145), paint's two
+    /// team values and tag's network leader are not drawn.
     fn draw_points(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], out: &mut Vec<Sprite>) {
         let Some((label, score, of)) = &r.points else { return };
         let color = text_color(elem);
@@ -993,9 +997,15 @@ impl RaceText {
             Self::text(&self.bold, &race_time_text(t, 1e-8), (x, y), CLOCK_MAIN_SCALE, value, CLOCK_BOX, sx, sy, out);
             return;
         }
-        // FUN_002745E8: not in timed races nor types 0..3; type 13 (tag) has its own value (GU-58). Otherwise the race
-        // clock, or the finish time once finished.
-        if r.race_type <= 3 || r.race_type == 13 {
+        // FUN_002745E8: not in timed races nor types 0..3; type 13 (tag): race +0x12DC − the clock while no racer is
+        // it, else −clock, nothing at or below 0. Otherwise the race clock, or the finish time once finished.
+        if r.race_type <= 3 {
+            return;
+        }
+        if r.race_type == 13 {
+            if let Some(t) = r.tag_clock.filter(|&t| 0.0 < t) {
+                Self::text(&self.bold, &race_time_text(t, 1e-8), self.clock_pos, CLOCK_MAIN_SCALE, text_color(elem), CLOCK_BOX, sx, sy, out);
+            }
             return;
         }
         let t = r.finished.unwrap_or(r.clock);
@@ -1281,8 +1291,10 @@ impl Mover {
 /// The text splashes with the mover animation (FUN_00295830): 8 `splash_time_changed` (10 characters, sounds 29 / 30
 /// HUD_TIME_ADD_APPEAR / _DISAPPEAR) and 22 `splash_prepare` (manager +0x64, 100 characters, channel 0, sound +0x68 =
 /// entry 26 `kAudSfx_MsgPrepareToRace`, `no_sfx`; the career cruise's race picks) and 28 `splash_race_announcement`
-/// (manager +0x7C, 60 characters, channel 0, no sound; the cruise's race activations).
-const SPLASH_MOVERS: [(usize, &str); 3] = [(8, "splash_time_changed"), (22, "splash_prepare"), (28, "splash_race_announcement")];
+/// (manager +0x7C, 60 characters, channel 0, no sound; the cruise's race activations) and 19 `splash_flagmsg_big`
+/// (manager +0x58, 50 characters, channel 0, sound +0x40 = entry 19 `kAudSfx_MsgFlagPickup` HUD_FLAG_PICKUP and no
+/// second; tag's it message FUN_003CED40).
+const SPLASH_MOVERS: [(usize, &str); 4] = [(8, "splash_time_changed"), (19, "splash_flagmsg_big"), (22, "splash_prepare"), (28, "splash_race_announcement")];
 
 /// The splash tunes of the image splashes 0..3 (FUN_00295830).
 const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")];
@@ -1688,6 +1700,8 @@ pub struct MapCheckpoints {
     pub laps_left: i32,
     pub passed: u64,
     pub finished: bool,
+    /// Tag (13): no racer is it yet (race +0x12C4 = −1), when the meeting point is drawn as the unordered races' are.
+    pub meeting: bool,
 }
 
 /// A checkpoint icon's foreground colour slot (map.hudmapsharedalltypes +0x380 + 0x10·slot).
@@ -1708,8 +1722,8 @@ pub enum CheckpointColor {
 /// last lap or a single-lap race only while it exists, else modulo the count; SecondNext, or the last-checkpoint
 /// colour when it is the lap's last) and then the next one (Active, or the last-checkpoint colour), whose alpha
 /// pulses. Unordered races (FUN_004B9F08: 4..6) and types 16 / 18 draw every unpassed checkpoint, Active but the
-/// last. The last-checkpoint colour is Last with fewer than two laps remaining, LastLap otherwise. Type 13 (only
-/// while race +0x12C4 is −1) and type 20 (FUN_00282610) are not drawn here (GU-57).
+/// last; so does type 13 while race +0x12C4 is −1 (`meeting`). The last-checkpoint colour is Last with fewer than
+/// two laps remaining, LastLap otherwise. Type 20 (FUN_00282610) is not drawn here (GU-57).
 pub fn checkpoint_icons(m: &MapCheckpoints) -> Vec<(usize, CheckpointColor, bool)> {
     use CheckpointColor::*;
     let n = m.positions.len();
@@ -1725,7 +1739,7 @@ pub fn checkpoint_icons(m: &MapCheckpoints) -> Vec<(usize, CheckpointColor, bool
             out.push((s, if next + 2 == n { last } else { SecondNext }, false));
         }
         out.push((next % n, if next + 1 == n { last } else { Active }, true));
-    } else if matches!(m.race_type, 4..=6 | 16 | 18) {
+    } else if matches!(m.race_type, 4..=6 | 16 | 18) || (m.race_type == 13 && m.meeting) {
         for k in 0..n {
             if k < 64 && m.passed & (1 << k) != 0 {
                 continue;
@@ -1866,7 +1880,8 @@ impl LocalMap {
             texture: self.damage,
             dst: [0.0; 4],
             uv: [bx / tw, by / th, (bx + w) / tw, (by + h) / th],
-            color: self.border_color,
+            // Tag (FUN_00286D78, type 13): the band / rate colour with RegularBorderColor's alpha.
+            color: car.map_border.map_or(self.border_color, |c| [c[0], c[1], c[2], self.border_color[3]]),
             corners: Some([local(-hb, hb), local(hb, hb), local(-hb, -hb), local(hb, -hb)]),
             mask: None,
         });
@@ -2059,6 +2074,8 @@ pub struct HudInput {
     pub opponents: Vec<((f32, f32), (f32, f32), bool)>,
     /// The race's checkpoints and the player's progress, while racing.
     pub checkpoints: Option<MapCheckpoints>,
+    /// The local map border's colour in a tag race (`tag::Tag::border_tint`; RegularBorderColor's alpha kept).
+    pub map_border: Option<[f32; 3]>,
     /// The race timer / clock values, while racing.
     pub race_times: Option<RaceTimes>,
     /// Every HUD splash queued this race, in order.
@@ -2276,8 +2293,9 @@ pub const ARROW_FAR: f32 = 10.0;
 /// The race's point for the arrow (race vt+0xF0 with the player's racer): the checkpoint classes' FUN_003F40C8 (types
 /// 4..9, 16, 18 through FUN_003F84F0, and 7) give the racer's next checkpoint (+0x30 modulo the count), or the last
 /// one when the racer is finished (+0) or has none; no point with no checkpoints. Type 22 draws no arrow
-/// (FUN_0029C2D0 tests race +0x10 ≠ 0x16); the roam / follow class (0, 2, 3) and autocross (21) return none. The
-/// other classes' points (find_hook, the team types, tag, destroy, paint) are not ported: no arrow.
+/// (FUN_0029C2D0 tests race +0x10 ≠ 0x16); the roam / follow class (0, 2, 3) and autocross (21) return none. Tag's
+/// FUN_003CFFF0 is `tag::Tag::point` (the caller's). The other classes' points (find_hook, the team types, destroy,
+/// paint) are not ported: no arrow.
 pub fn arrow_target(race_type: usize, checkpoints: &[(f32, f32, f32)], next: Option<usize>, finished: bool) -> Option<(f32, f32, f32)> {
     if !matches!(race_type, 4..=9 | 16 | 18) || checkpoints.is_empty() {
         return None;
