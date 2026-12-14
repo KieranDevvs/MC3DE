@@ -1541,6 +1541,22 @@ career the AI racers carry 1..3 nitros (or their own NitrosMax from the fourth l
 (found 2026-12-08 by a scan for byte loads at +0x44 in the functions loading DAT_00619B10). Ported
 (`Args::starter`, `session_cops`, `session_nitros`, `autocross_cars`, `traffic`).
 
+**Cruise start** (traced 2026-12-14). The knowledge base's `CruiseStartData` (+0x20..+0x33: x, y, z, yaw in degrees,
+the city; FUN_004C9808 resets it to 0, 0, 0, 0, 5) has two writers: the garage line's city move (FUN_003F0328,
++0x20..+0x2C only) and the player's crumb FUN_00514080. The player update FUN_00511FC0 runs the crumb in the career
+(DAT_00619B00 = 2) while the car is in free driving (car vt+0x34) with every wheel on the ground (FUN_0025F918, the
+wheels' +0x171, equal to car +0x18): when the controller's +0x40..+0x48 (the car instance matrix's translation from the
+previous frame, FUN_00513EF0) is more than 10 m from the crumb +0xA0..+0xA8, the crumb (when +0xB0 is set) goes to
++0x20..+0x2C with the yaw +0xAC and FUN_004C7A38 puts the session's city (*DAT_00619B10) at +0x30; then the crumb is
++0x40..+0x4C and +0xB0 = 1. FUN_00513EF0's yaw: the car's z row (x +0x18, z +0x20) normalised in xz, acos of z ·
+57.295776 (0 at ≥ 1, 180 at ≤ −1), 360 − that for x < 0. The player reset FUN_00513758 (every play-state start,
+FUN_001A3AA8 → FUN_0051A618, and the grids FUN_003DD5F0 / FUN_003E1F88) clears the crumb and, in the career with
+session race type 1 (the cruise, FUN_004C0270: B14 +0 = the city, +0x18 = 1), when +0x30 is not 5 and equals the
+set-up's city (*DAT_00619B14), stores (+0x20, +0x24, +0x28) as the car's respawn (FUN_005611D8), the angles (0, +0x2C
+· 0.017453292, 0), drops it (FUN_002DCFD8: ray y + 1 → y − 3, ground-aligned) and resets the car (vt+0x0C), with no
+reset-point shift. The saved block is the career save's `CruiseStartData`. Ported (`cruise::crumb_step`,
+`start_from`, `App::cruise_crumb`, `Args::cruise_start`; GU-148).
+
 **Signal events (kind 22, traced 2026-12-07).** The fire FUN_005A6FE8: with the event's mode (+0x00) 0 and a
 controller whose +0x26 is not −1 (a group controller of 2..4 signals, as it stands before the reset) FUN_00507328,
 with mode 0 on a single controller or mode 1 FUN_005072A0, other modes nothing. Both reset the controller

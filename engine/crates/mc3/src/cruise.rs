@@ -356,9 +356,83 @@ pub fn hookman_cars(t: &Tables, kb: &Kb, city: i8) -> Vec<HookmanCar> {
         .collect()
 }
 
+/// The knowledge base's `CruiseStartData` city +0x30 that marks no saved start (FUN_004C9808; `nocity`).
+pub const NO_START_CITY: i32 = 5;
+
+/// The player reset FUN_00513758 in the career with session race type 1 (the cruise): when the knowledge base's
+/// `CruiseStartData` city (+0x30) is not 5 and is the set-up's city (*DAT_00619B14, FUN_004C0270's city), the car
+/// starts at (+0x20, +0x24, +0x28) with yaw +0x2C (degrees). `data` is the block as stored (f32 bits, then the city).
+pub fn start_from(data: &[i32; 5], city: i32) -> Option<(Vec3, f32)> {
+    (data[4] != NO_START_CITY && data[4] == city).then(|| (Vec3::new(f32::from_bits(data[0] as u32), f32::from_bits(data[1] as u32), f32::from_bits(data[2] as u32)), f32::from_bits(data[3] as u32)))
+}
+
+/// FUN_00513EF0: the yaw in degrees the crumb keeps for the car's local z axis (matrix row 2, x +0x18 / z +0x20):
+/// acos of the normalised z (FUN_0041CB50) · 57.295776, 0 at ≥ 1 and 180 at ≤ −1, mirrored to 360 − a when x < 0.
+pub fn crumb_yaw(z: Vec3) -> f32 {
+    let l = z.x * z.x + z.z * z.z;
+    let k = if 0.0 < l { 1.0 / l.sqrt() } else { 0.0 };
+    let c = z.z * k;
+    let mut a = if 1.0 <= c {
+        0.0
+    } else if c <= -1.0 {
+        180.0
+    } else {
+        c.acos() * 57.295_776
+    };
+    if z.x * k < 0.0 {
+        a = 360.0 - a;
+    }
+    a
+}
+
+/// FUN_00514080 (from the player update FUN_00511FC0 in the career, DAT_00619B00 = 2, while the car is in free
+/// driving, car vt+0x34, with every wheel on the ground, FUN_0025F918 = car +0x18): `last` is the controller's
+/// +0x40..+0x4C (the car's position and yaw as the previous frame left them). When it is more than 10 m from the
+/// crumb +0xA0..+0xA8 (0 after the reset) the crumb moves there (+0xB0 = 1); the crumb it replaces, if +0xB0 was
+/// already set, is returned for the knowledge base's `CruiseStartData` (+0x20..+0x2C, with the session's city
+/// *DAT_00619B10 at +0x30 through FUN_004C7A38).
+pub fn crumb_step(crumb: &mut Option<(Vec3, f32)>, last: (Vec3, f32)) -> Option<(Vec3, f32)> {
+    let at = crumb.map_or(Vec3::ZERO, |c| c.0);
+    let d = at - last.0;
+    let l = d.length_squared();
+    let dist = if 0.0 < l { l.sqrt() } else { 0.0 };
+    if dist <= 10.0 {
+        return None;
+    }
+    crumb.replace(last)
+}
+
+/// The block FUN_00514080 writes: the crumb's position and yaw as f32 bits and the city.
+pub fn start_data(crumb: (Vec3, f32), city: i32) -> [i32; 5] {
+    [crumb.0.x.to_bits() as i32, crumb.0.y.to_bits() as i32, crumb.0.z.to_bits() as i32, crumb.1.to_bits() as i32, city]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cruise_start_crumbs_and_gate() {
+        // The reset's block (5) and another city never start the car there.
+        assert_eq!(start_from(&[0, 0, 0, 0, 5], 5), None);
+        let d = start_data((Vec3::new(1.0, 2.0, 3.0), 90.0), 1);
+        assert_eq!(start_from(&d, 0), None);
+        assert_eq!(start_from(&d, 1), Some((Vec3::new(1.0, 2.0, 3.0), 90.0)));
+        // The yaw: +z is 0, +x 90, −z 180, −x 270.
+        assert_eq!(crumb_yaw(Vec3::Z), 0.0);
+        assert!((crumb_yaw(Vec3::X) - 90.0).abs() < 1e-3);
+        assert_eq!(crumb_yaw(-Vec3::Z), 180.0);
+        assert!((crumb_yaw(-Vec3::X) - 270.0).abs() < 1e-3);
+        // The first move past 10 m from the reset's zero crumb only sets it; later ones hand the old crumb over.
+        let mut c = None;
+        assert_eq!(crumb_step(&mut c, (Vec3::new(5.0, 0.0, 5.0), 0.0)), None);
+        assert_eq!(c, None);
+        assert_eq!(crumb_step(&mut c, (Vec3::new(100.0, 0.0, 0.0), 10.0)), None);
+        assert_eq!(c, Some((Vec3::new(100.0, 0.0, 0.0), 10.0)));
+        assert_eq!(crumb_step(&mut c, (Vec3::new(109.0, 0.0, 0.0), 20.0)), None);
+        assert_eq!(crumb_step(&mut c, (Vec3::new(111.0, 0.0, 0.0), 30.0)), Some((Vec3::new(100.0, 0.0, 0.0), 10.0)));
+        assert_eq!(c, Some((Vec3::new(111.0, 0.0, 0.0), 30.0)));
+    }
 
     fn race(uid: u16, city: i8, race: i16) -> OpenRace {
         let mut o = OpenRace::new(city, race);

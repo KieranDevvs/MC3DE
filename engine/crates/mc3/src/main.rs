@@ -398,6 +398,9 @@ struct Args {
     /// The career cruise's base race (FUN_004B7A98: the city's first roam race), whose player start, pre-race cameras
     /// and bangers FUN_003DFA68 reads (vt+0xF4 of the cruise's load FUN_003E9FF0).
     cruise_base: Option<String>,
+    /// The player reset FUN_00513758's career cruise start (session type 1): the knowledge base's `CruiseStartData`
+    /// (+0x20..+0x28, yaw +0x2C in degrees) when its city +0x30 is not 5 and is the set-up's city (*DAT_00619B14).
+    cruise_start: Option<(Vec3, f32)>,
     /// The career cruise's hookman cars (`cruise::hookman_cars`) and the career order the hookmen mediator keys on.
     hookman_cars: Option<(u8, Vec<cruise::HookmanCar>)>,
     /// FUN_001B91F8's hookman speech pools (city, hookman, name) for the career cruise.
@@ -531,6 +534,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         session_nitros: 100,
         career_cruise: false,
         cruise_base: None,
+        cruise_start: None,
         hookman_cars: None,
         hookman_speech: None,
         opponents: None,
@@ -1830,6 +1834,11 @@ struct Game {
     career_realised: Option<f32>,
     /// The autocross mediator's career vt+0x34 (FUN_003F7140): per slot its car's range and the session byte.
     autocross_steps: Option<Vec<(f32, i8)>>,
+    /// The player controller's cruise crumb (FUN_00514080): +0xA0..+0xAC (position, yaw in degrees), Some when +0xB0
+    /// is set (cleared by the player reset FUN_00513758), and +0x40..+0x4C, the car's position and yaw from the last
+    /// frame (FUN_00513EF0, written after the crumb's test).
+    crumb: Option<(Vec3, f32)>,
+    crumb_last: Option<(Vec3, f32)>,
     /// The rewards object's found list (+0x74) and paid flags (+0x9C) from the last `race_rewards`.
     reward_pages: Vec<(usize, bool)>,
     /// Race state 7's results screen was opened (FUN_003EE598 → race vt+0x100(1), once per state 7 entry).
@@ -2521,6 +2530,8 @@ impl Game {
             rewards_done: false,
             career_realised: None,
             autocross_steps: None,
+            crumb: None,
+            crumb_last: None,
             reward_pages: Vec::new(),
             results_shown: false,
             cruise: None,
@@ -3291,6 +3302,17 @@ impl Game {
                 // The garage floor is under the building's roof: probed from 2 m above the spot.
                 _ if let Some(((x, y, z), heading)) = garage.as_ref().map(|g| g.0) => (x, world.ground_height(x, z, y + 2.0).unwrap_or(y), z, heading, None),
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
+                // FUN_00513758 in the career cruise: the saved start (FUN_005611D8 stores it as the car's respawn
+                // +0x80, angles (0, yaw · 0.017453292, 0)), dropped by FUN_002DCFD8 (a ray from y + 1 to y − 3,
+                // ground-aligned on a hit), without the reset point's shift.
+                None if let Some((p, yaw)) = args.cruise_start.filter(|_| args.career_cruise && args.reset_point == 0) => {
+                    let heading = yaw * 0.017_453_292;
+                    log::info!("career cruise: start from CruiseStartData ({:.1}, {:.1}, {:.1}) yaw {yaw:.1}", p.x, p.y, p.z);
+                    match world.ground_hit(p.x, p.z, p.y + 1.0).filter(|(g, _)| *g >= p.y - 3.0) {
+                        Some((y, n)) => (p.x, y, p.z, heading, Some(n)),
+                        None => (p.x, p.y, p.z, heading, None),
+                    }
+                }
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                     spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point, race_start.as_ref(), (0, args.players))?
@@ -13069,6 +13091,31 @@ impl App {
         self.game.race_reported = true;
     }
 
+    /// The player update FUN_00511FC0's crumb (in the career, DAT_00619B00 = 2): while the car is in free driving
+    /// (vt+0x34) with every wheel on the ground (FUN_0025F918 = car +0x18), FUN_00514080 keeps the start the next
+    /// cruise uses (`cruise::crumb_step`), then FUN_00513EF0 takes this frame's position and yaw (+0x40..+0x4C).
+    fn cruise_crumb(&mut self) {
+        let (Some(world), Some(car)) = (&self.game.world, &self.game.car) else { return };
+        // The garage (session mode 5, `Args::garage`) is not the career's mode 2.
+        if !(self.game.career_session && self.career.is_some()) || self.args.garage {
+            return;
+        }
+        let grounded = car.sim.as_ref().is_some_and(|s| s.wheels.iter().all(|w| w.on_ground));
+        let body = &world.physics.bodies[car.chassis];
+        let now = (body.translation(), cruise::crumb_yaw(body.rotation() * Vec3::Z));
+        if car.free() && grounded {
+            if let Some(last) = self.game.crumb_last {
+                if let Some(old) = cruise::crumb_step(&mut self.game.crumb, last) {
+                    let city = i32::from(self.game.city_id);
+                    if let Some(c) = &mut self.career {
+                        c.kb.cruise_start = cruise::start_data(old, city);
+                    }
+                }
+            }
+        }
+        self.game.crumb_last = Some(now);
+    }
+
     /// A garage line's fire (FUN_003F0328, after the base fire; race.md "Garage doors"). To the session's city: outside
     /// the career, or in it during the cruise (race +0x10 = 1), FUN_00353F38 enters the garage (in career the root's
     /// garage state FUN_004C05C8, event 6, the update and the leave, as the pause's Go to Garage; outside it app state
@@ -15163,6 +15210,7 @@ impl App {
             }
             self.cruise_offers();
             self.cruise_hookmen();
+            self.cruise_crumb();
             self.race_results();
             self.race_state_9();
             if std::mem::take(&mut self.game.career_save_due) {
@@ -16416,6 +16464,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.career_cruise = true;
         // The `.loc` name (`cruise\easy\…`) by its file, as `career_race` loads.
         self.args.cruise_base = c.t.cruise_race(city as usize).map(|n| n.rsplit(['\\', '/']).next().unwrap_or(n).to_string());
+        self.args.cruise_start = cruise::start_from(&c.kb.cruise_start, city);
         self.args.garage = false;
         let cars = cruise::hookman_cars(&c.t, &c.kb, city as i8);
         log::info!(

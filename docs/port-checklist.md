@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 401 items checked (83%)**
+**Progress: 332 / 402 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;
+      opened 2026-12-14; race.md "Cruise start"). Interims: the crumb's +0x40..+0x4C before the first frame is taken
+      as nothing to test (the controller's constructor value is not traced; a zero vector gives the same no-op); the
+      crumb is not kept while a replay plays (whether FUN_00511FC0 runs in app state 3 is not traced); the position
+      is the car body's translation (the game's car instance matrix, vehicle +0x18 → +0x34, the model origin). Live
+      check pending: a career cruise after a race in the same city starts about 10 m short of where the car last
+      drove on all wheels.
 - [ ] GU-147 Paint interims (G-02, `mc3::paint`; opened 2026-12-14; race.md "Paint"):
       - The local players' team wishes (session player record +0x114 + i·0x2C +0x20, read by FUN_00519B78) have no
         offline writer found (the record reset FUN_004BD8E0 leaves +0x20; the network lobby writes the slot bytes'
@@ -1107,9 +1114,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         in the career with session race type 1 and knowledge base +0x30 not 5 and equal to the set-up's city
         (*DAT_00619B14), the car's reset point becomes (+0x20, +0x24, +0x28) with yaw +0x2C° (FUN_005611D8,
         +0x90 = yaw · 0.017453292), it is dropped onto the ground (FUN_002DCFD8) and reset (vt+0x0C). +0x30 is set
-        to 5 by FUN_004C9808 and read back by the career load; no other writer was found (FUN_003F0328 and
-        FUN_003DE5C8 / FUN_00349370 / FUN_00332220 write only +0x20..+0x2C), so the gate looks never to pass: to
-        confirm (a writer search through Ghidra's references, or a PCSX2 watch on the field) with G-04.
+        to 5 by FUN_004C9808 and read back by the career load. Corrected 2026-12-14 (G-04): the player's crumb
+        FUN_00514080 (FUN_004C7A38 at 0x514148) writes +0x30 = the session's city with +0x20..+0x2C, so the gate passes
+        in the city the car last drove in; ported, race.md "Cruise start", GU-148. A city move leaves +0x30 at the old
+        city, so the new city's cruise starts at its base race's `PlayerPosDir` unless a crumb is written there.
       - In the career cruise the `Changing_City` finish does not report a result (the port reports race state 6 only
         for races, as for the cruise's picks); whether FUN_003EE308 reports one here (race +0x0D unset) is not
         checked.
@@ -4984,6 +4992,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and the autocross mediator's vt+0x34 FUN_003F7140 difficulty step are ported, race.md "Autocross"; the
       set-up block B14 → session B10 copy they rely on is traced, FUN_004B6CE8 → FUN_004BDB00 / FUN_004BEA30 at app
       state 5, race.md "Career set-up fields")
+      (2026-12-14: the free-roam start from `CruiseStartData` is ported: the player's crumb FUN_00514080 keeps it
+      (with the session city at +0x30) and the player reset FUN_00513758 starts the career cruise there when +0x30 is
+      the set-up's city, race.md "Cruise start", GU-148)
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`
