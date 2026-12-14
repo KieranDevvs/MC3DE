@@ -19026,6 +19026,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         // FUN_002079F0, from the race-loading state FUN_001A99C0.
                         s.reverb_setup();
                     }
+                    // The old game's models leave the renderer (only a kept city stays): without this the last
+                    // game's city, cars and traffic were still drawn over the new one, so after the front end's
+                    // city a race in another city showed both, only one of them solid.
+                    let before = g.renderer.model_count();
+                    self.game.city_model = g.renderer.keep_only(self.game.city_model);
+                    log::info!("renderer: {before} old models dropped{}", if self.game.city_model.is_some() { ", the city kept" } else { "" });
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
                     g.huds = load_huds(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings, self.args.players);
                     // The tasks' activation at the race's build (FUN_004D3458): a tournament in flow control.

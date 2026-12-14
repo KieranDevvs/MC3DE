@@ -1950,6 +1950,21 @@ impl Renderer {
         m.masks[view] = mask.map(|k| m.order.iter().map(|&i| k.get(i).copied().unwrap_or(true)).collect());
     }
 
+    /// Drops every model but `keep` (a load's new game replaces the old one's models; a kept city stays). Returns
+    /// the kept model's new id.
+    pub fn keep_only(&mut self, keep: Option<ModelId>) -> Option<ModelId> {
+        let kept = keep.filter(|id| id.0 < self.models.len()).map(|id| self.models.swap_remove(id.0));
+        self.models.clear();
+        kept.map(|m| {
+            self.models.push(m);
+            ModelId(0)
+        })
+    }
+
+    pub fn model_count(&self) -> usize {
+        self.models.len()
+    }
+
     pub fn set_visible(&mut self, model: ModelId, visible: bool) {
         self.models[model.0].visible = visible;
     }
