@@ -120,6 +120,7 @@ mod peds;
 mod pickups;
 mod powerups;
 mod propglow;
+mod propfx;
 mod props;
 mod reflectors;
 mod traffic;
@@ -137,7 +138,7 @@ use camera::{ChaseCamera, ChaseTune, FlyCamera, PovTune};
 use glam::Vec3;
 use mc3_assets::{Scene, tune::Tune};
 use mc3_render::{ModelId, Renderer};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -1835,6 +1836,13 @@ struct Game {
     garage_cam: Option<GarageLive>,
     /// The props library's lit props and the parFileIO sizes their glows use (R-15, `propglow`).
     prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
+    /// The props' effects objects and packed origins (W-04, `propfx`): the library's by (class, index), the race
+    /// props' by banger.
+    prop_fx_city: HashMap<(u32, u32), (std::sync::Arc<mc3_assets::prop::Effects>, Vec3)>,
+    prop_fx_race: HashMap<u32, (std::sync::Arc<mc3_assets::prop::Effects>, Vec3)>,
+    /// The shared particle pool DAT_00617F6C (the props' effect entries) and its draw lists (normal, additive).
+    shared_pool: particles::SharedPool,
+    shared_pool_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
     rig_params: Option<(lightrig::RigParams, f32)>,
     /// The player car rig's own parFileIO values: `m_ambientScale` (root +0x144), `m_staticLightYOffset` (+0x134),
@@ -2387,6 +2395,10 @@ impl Game {
             debris: None,
             light_grid: None,
             prop_glows: None,
+            prop_fx_city: HashMap::new(),
+            prop_fx_race: HashMap::new(),
+            shared_pool: particles::SharedPool::default(),
+            shared_pool_layers: None,
             rig_params: None,
             car_rig_par: None,
             car_rig: lightrig::CarRig::default(),
@@ -3752,6 +3764,7 @@ impl Game {
     fn load_bangers(&mut self, assets: &std::path::Path, stem: &str) {
         self.banger_models.clear();
         self.race_body_json = None;
+        self.prop_fx_race.clear();
         // The bodies: kinds 5 / 6 enter the level static (vt+0x38 FUN_0038D588 → vt+0x5C FUN_00390A08 → level
         // vt+0x84), kinds 9 / 10 inactive (FUN_00388230 → level vt+0x88, then vt+0x50 FUN_00388318), activating like
         // the library's; other kinds (the R* logo 13) are not made here.
@@ -3795,6 +3808,9 @@ impl Game {
                 let n = from_library.len();
                 from_library.extend(self.city.instances.iter().filter(|i| i.name.contains(&key)).map(|i| mc3_assets::Instance { transform: to * i.transform, name: race_name(k, &i.name), ..i.clone() }));
                 add_body(&mut archetypes, library_physics.as_ref().map(|j| &j["archetypes"]), &b.name, li.ty.kind, k, rows, None);
+                if let Some(fx) = &li.ty.effects {
+                    self.prop_fx_race.insert(k as u32, (fx.clone(), rows[3]));
+                }
                 if n == from_library.len() {
                     log::warn!("race prop {}: library instance {key} has no mesh", b.name);
                 }
@@ -3858,6 +3874,9 @@ impl Game {
                 placed.instances.extend(parts.into_iter().map(|i| mc3_assets::Instance { transform: m * i.transform, name: race_name(k, &i.name), ..i.clone() }));
                 if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name)) {
                     add_body(&mut archetypes, physics.as_ref().map(|j| &j["archetypes"]), &b.name, t.kind, k, rows, logo);
+                    if let Some(fx) = &t.effects {
+                        self.prop_fx_race.insert(k as u32, (fx.clone(), rows[3]));
+                    }
                 }
                 if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name))
                     && !t.lights.is_empty()
@@ -3892,8 +3911,9 @@ impl Game {
         }
         let (Some(json), Some(world), Some((scene, _))) = (self.race_body_json.clone(), &mut self.world, self.banger_models.first()) else { return };
         match props::Props::from_json(json, world, scene) {
-            Ok(p) => {
+            Ok(mut p) => {
                 log::info!("race props: {} bodies", p.len());
+                p.set_effects(|k| self.prop_fx_race.get(&k.1).cloned());
                 self.race_props = Some(p);
             }
             Err(e) => log::warn!("race prop bodies: {e:#}"),
@@ -4237,6 +4257,12 @@ impl Game {
         let grid = mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{stem}.pck")))
             .ok()
             .and_then(|b| propglow::Grid::read(&b));
+        self.prop_fx_city = lit
+            .iter()
+            .flat_map(|lib| lib.props.iter())
+            .filter_map(|p| Some(((p.class, p.index), (p.effects.clone()?, p.origin))))
+            .collect();
+        self.shared_pool = particles::SharedPool::default();
         self.prop_glows = lit.zip(glow_par).zip(grid).map(|((lib, par), grid)| (propglow::PropGlows::new(lib, grid), par));
         self.load_bangers(&assets, &stem);
         self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
@@ -5404,7 +5430,10 @@ impl Game {
             return;
         }
         match props::Props::load(&path, world, &self.city) {
-            Ok(p) => self.props = Some(p),
+            Ok(mut p) => {
+                p.set_effects(|k| self.prop_fx_city.get(&k).cloned());
+                self.props = Some(p);
+            }
             Err(e) => log::warn!("props: {e:#}"),
         }
     }
@@ -7054,6 +7083,9 @@ impl Game {
                 .chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis))
                 .filter_map(|h| world.physics.bodies.get(h).map(|b| b.translation()))
                 .collect();
+            for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+                p.clock = self.clock;
+            }
             let city_props = self.props.as_mut().is_some_and(|p| p.activate(world, &local_cars));
             let race_props = self.race_props.as_mut().is_some_and(|p| p.activate(world, &local_cars));
             if let (Some(p), Some((city, _))) = (&mut self.race_props, self.career_logos) {
@@ -7068,6 +7100,22 @@ impl Game {
             for (source, p) in [(0u8, &mut self.props), (1, &mut self.race_props)] {
                 if let Some(p) = p {
                     self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
+                    // FUN_00388FB0's effects (propfx, W-04), after the activation sound.
+                    let players = 1 + self.local_controls.len();
+                    let light = match (&self.light_grid, &self.rig_params) {
+                        (Some(grid), Some((params, _))) => Some(propfx::Light { grid, params }),
+                        _ => None,
+                    };
+                    for ev in p.take_fx() {
+                        let mut out = propfx::Requests::default();
+                        let mut rand = sound::GameRand::shared();
+                        // The paper's colour: the object rig at the point (FUN_00258750, intensity 1, 3 lights).
+                        let paper_rgb = |at: Vec3| light.map_or(Vec3::ZERO, |l| lightrig::debris_node_color(&l.grid.rig(l.params, at, 1.0, 3)));
+                        propfx::activation(&mut self.shared_pool, &ev.effects, &ev.rows, ev.origin, ev.hit_v, light, paper_rgb, players, &mut out, &mut rand);
+                        let mut sounds = Vec::new();
+                        propfx::apply(out, &mut self.sparks, self.debris.as_mut().map(|d| &mut d.papers), ev.ty, ev.voice.as_ref(), &mut sounds, &mut rand);
+                        self.prop_sounds.extend(sounds.into_iter().map(|e| (source, e)));
+                    }
                 }
             }
             // A traffic car past its pool's `ImpulseLimit` becomes physical and the step is solved again, as a prop.
@@ -7718,6 +7766,16 @@ impl Game {
             if let Some(g) = &mut self.body_bits {
                 g.update(1.0 / 60.0, &mut sound::GameRand::shared());
             }
+            // The shared particle pool (FUN_001F3800 from the particle library's update): its settling records meet
+            // the vehicle list DAT_0070E584 (the local players, then the competing AI racers).
+            let cars: Vec<Vec3> = match (&self.world, &self.car) {
+                (Some(world), Some(car)) => std::iter::once(car.chassis)
+                    .chain(self.opponents.iter().filter(|o| o.local.is_some() || o.competitor).map(|o| o.car.chassis))
+                    .filter_map(|h| world.physics.bodies.get(h).map(|b| b.translation()))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            self.shared_pool.update(1.0 / 60.0, &cars);
         }
         // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
         // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
@@ -7922,6 +7980,13 @@ impl Game {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AlphaTest, 5.0 / 128.0, *w, *h, rgba)
             });
             self.fog_layers = self.fog_texture.as_ref().map(|(w, h, rgba)| {
+                (
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
+                )
+            });
+            // The shared particle pool's two lists (FUN_001F3170: FUN_0052ECB8(0) then preset 2) on the same sheet.
+            self.shared_pool_layers = self.debris_texture.as_ref().map(|(w, h, rgba)| {
                 (
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
@@ -8392,7 +8457,43 @@ impl Game {
             if let (Some(p), Some(w)) = (&self.race_props, &self.world) {
                 moved.extend(p.moved(w));
             }
-            pg.follow(&moved, !self.local_controls.is_empty());
+            let ran = pg.follow(&moved, !self.local_controls.is_empty());
+            // W-04: the same vt+0x44 runs the effects (FUN_0038D9C0's vt+0x3C / +0x40 for a drawn prop, then for an
+            // activated one of classes 9 / 10 / 11 / 23 / 24 FUN_00387F18's tail; `propfx`).
+            let mut running: HashMap<(u32, u32), props::FxRunning> = HashMap::new();
+            for (p, w) in [(&self.props, &self.world), (&self.race_props, &self.world)] {
+                if let (Some(p), Some(w)) = (p, w) {
+                    running.extend(p.fx_running(w).into_iter().map(|r| (r.key, r)));
+                }
+            }
+            let players = 1 + self.local_controls.len();
+            let light = match (&self.light_grid, &self.rig_params) {
+                (Some(grid), Some((params, _))) => Some(propfx::Light { grid, params }),
+                _ => None,
+            };
+            let mut rand = sound::GameRand::shared();
+            for k in ran {
+                let lp = &pg.lib.props[k];
+                let Some(fx) = &lp.effects else { continue };
+                let rows = lp.rows();
+                let class = if lp.class == u32::MAX { lp.kind } else { lp.class as u8 };
+                let run = running.get(&(lp.class, lp.index));
+                let still = |_: Vec3| Vec3::ZERO;
+                let moving = |at: Vec3| run.map_or(Vec3::ZERO, |r| r.linvel + r.angvel.cross(at - r.com));
+                let velocity: &dyn Fn(Vec3) -> Vec3 = if run.is_some() { &moving } else { &still };
+                let mut out = propfx::Requests::default();
+                propfx::drawn(&mut self.shared_pool, fx, class, &rows, lp.origin, velocity, self.frame_dt, light, players, &mut out, &mut rand);
+                if let Some(r) = run.filter(|_| !matches!(class, 1 | 2)) {
+                    let state = propfx::Running { since: r.since, point_velocity: velocity };
+                    propfx::active(&mut self.shared_pool, fx, &rows, lp.origin, &state, self.clock, self.frame_dt, light, players, &mut out, &mut rand);
+                }
+                let source = if lp.class == u32::MAX { 1 } else { 0 };
+                let bodies = if source == 1 { &self.race_props } else { &self.props };
+                let (ty, voice) = bodies.as_ref().and_then(|b| b.fx_voice((lp.class, lp.index))).map_or((usize::MAX, None), |(t, d)| (t, Some(d)));
+                let mut sounds = Vec::new();
+                propfx::apply(out, &mut self.sparks, self.debris.as_mut().map(|d| &mut d.papers), ty, voice.as_ref(), &mut sounds, &mut rand);
+                self.prop_sounds.extend(sounds.into_iter().map(|e| (source, e)));
+            }
             let vp = proj * view;
             let occ = &self.occluder_view;
             let v = propglow::View {
@@ -8457,6 +8558,14 @@ impl Game {
             let cond = self.env.map(|e| e.glow).unwrap_or_default();
             renderer.set_dynamic_triangles(device, soft_layer, &glow::soft(&glow_entries, &glow_far, &cond, right, up));
             renderer.set_dynamic_triangles(device, star_layer, &glow::star(&glow_entries, &cond, right, up));
+        }
+        // The shared particle pool (FUN_001F3170, the particle library's draw): camera-facing sprites in ring order.
+        if let Some((normal, additive)) = self.shared_pool_layers {
+            let inv = view.inverse();
+            let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+            let (n, a) = self.shared_pool.sprites(self.frame_dt);
+            renderer.set_dynamic_triangles(device, normal, &propfx::triangles(&n, right, up));
+            renderer.set_dynamic_triangles(device, additive, &propfx::triangles(&a, right, up));
         }
         if let (Some(fx), Some(layer)) = (&self.wheel_fx, self.wheel_fx_layer) {
             let inv = view.inverse();

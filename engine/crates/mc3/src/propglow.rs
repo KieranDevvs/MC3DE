@@ -218,12 +218,15 @@ impl PropGlows {
     /// FUN_0038CEF0: each prop collected last time, unless its type's +0x4D is 15..29, follows its current matrix
     /// (FUN_00387F18 → FUN_0038EF00: re-filed, then each light placed by FUN_00259A10). `moved` holds the physics
     /// props' transforms relative to their placements, by (class, index); props not in it keep their placement.
-    pub fn follow(&mut self, moved: &std::collections::HashMap<(u32, u32), Mat4>, split: bool) {
+    /// Returns the props whose vt+0x44 ran (for their effects, `propfx`), in order.
+    pub fn follow(&mut self, moved: &std::collections::HashMap<(u32, u32), Mat4>, split: bool) -> Vec<usize> {
+        let mut ran = Vec::new();
         for k in std::mem::take(&mut self.last) {
             let p = &self.lib.props[k];
             if (15..30).contains(&p.kind) {
                 continue;
             }
+            ran.push(k);
             let (Some(rest), Some(m)) = (self.rest[k], moved.get(&(p.class, p.index))) else { continue };
             let w = *m * Mat4::from_cols(rest[0].extend(0.0), rest[1].extend(0.0), rest[2].extend(0.0), rest[3].extend(1.0));
             let rows = [w.x_axis.truncate(), w.y_axis.truncate(), w.z_axis.truncate(), w.w_axis.truncate()];
@@ -233,6 +236,7 @@ impl PropGlows {
                 place_light(l, rows);
             }
         }
+        ran
     }
 
     /// FUN_0038CB68 for one cell list: props in list order while fewer than 512 are collected; each must be enabled,
@@ -391,7 +395,7 @@ mod tests {
     use mc3_assets::prop::{LightDef, Placement, PlacedLight};
 
     fn prop(draw: f32, radius: f32) -> LitProp {
-        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), class: 9, index: 0, kind: 0, cell: -1, centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new() }
+        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), class: 9, index: 0, kind: 0, cell: -1, centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new(), effects: None, origin: Vec3::ZERO }
     }
 
     #[test]

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 328 / 395 items checked (83%)**
+**Progress: 328 / 396 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-142 Prop effects interims (W-04, `propfx.rs`; opened 2026-12-14):
+      - The striking body's velocity (FUN_00388FB0: the contact list's other object, +0x0C → +0x40) is the linear
+        velocity of the first other body whose pair impulse passed the threshold (`pair_impulses` order), zero for the
+        static world.
+      - The race props' packed origin (classes 9 / 10 made by FUN_00392D48) is the banger's matrix translation, not
+        the u16 height the factory packs (+0x62 · 0.01 − 200, at most 0.01 m off).
+      - The per-frame effects run in the port's draw pass with the frame's real dt (the game's FUN_0038CEF0 runs from
+        its prop draw with DAT_00618E20), including while the race is paused.
+      - Props without a body (the class 1 / 2 users) play no slot-3 voice: the voice's sound record is read from the
+        physics export's archetypes, which hold only bodies' types.
 - [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
       - The balance's lateral acceleration (FUN_0057BF70(0), the body's force so far ÷ mass) reads the port's
         accumulated force at the bike update, which holds no gravity (added in the velocity step, GU-06) and the
@@ -4532,10 +4542,25 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         DAT_00614640 flare pool FUN_001D00D8 / FUN_001D0140 / FUN_001D0E48 per light point vt+0x2C / vt+0x30 / vt+0x58,
         added within the pool's +0x30 of view 0 when FUN_0039C9C0 / FUN_0039E8E0 pass (not traced), all released
         beyond it) and, while DAT_00619B10 +0x50 is 1, a hit at ≥ (+0x44) +0xC mph (speed × 2.2369) within the
-        sound object's +0x54 in x / z places and plays it (FUN_0044BD40 / FUN_0044A868, vt+0x10). Left to port: the effects
-        objects' export (type +0x5C, 152 library types and the race flares / snowman), the camera shake, the
-        fragments and voice through `Sparks`, the sprays through `particles` (FUN_001F4288 / FUN_001F1780), the
-        lighting tint, and FUN_0038D9C0's flares)
+        sound object's +0x54 in x / z places and plays it (FUN_0044BD40 / FUN_0044A868, vt+0x10).
+      - ported 2026-12-14 (`propfx.rs`, `particles::SharedPool`, `mc3_assets::prop::Effects`): the effects objects are
+        read from the packs (type +0x5C: entries +0x64.., count +0x84, main +0x88, flags +0x8C; each entry a `ptx`
+        block plus +0x160..+0x188, city.md "Prop effects"; 157 types in the four cities' libraries), bound to the
+        library bodies by (class, index) with the instance's packed origin and to the race props by banger. The
+        activation runs bit 0 (the main entry's sparks through `Sparks::scatter` and the slot-3 voice), bit 4 (the
+        paper spray into the roadside debris' paper system, coloured by the object rig) and every entry through
+        FUN_0038A0B8 (frame, count through FUN_00397250, the lit tint, the settle flag) into the shared pool
+        DAT_00617F6C (FUN_001F2FE0's 256-record ring: spawn FUN_001F3D10, the frame turn FUN_001F4288, the update
+        FUN_001F3800 with its settling on the vehicle list's cars, the two draw lists of FUN_001F3170 on the shared
+        sheet's 8 × 8 tiles, particles.md "Shared particle pool"). Each frame the props FUN_0038CEF0 follows run their
+        vt+0x44's effects: the +0x170 entries (FUN_0038A028 / FUN_0038E050 with its 1.4 light factor and the matrix
+        frame; the fountains, steam, fires and race flares), FUN_0038AD30's sparks, and for an activated class 9..
+        prop FUN_00387F18's tail (the +0x161 entries until their +0x184 seconds pass, then FUN_0038E9D8 stops the
+        voice; FUN_0038A838's paper; FUN_0038AD98's sparks along the body's travel). Interims in GU-142. Left: bit 1
+        (FUN_001C2430's type-7 explosion-pool object, not a plain camera shake: its blast sphere FUN_002BF9F0, sound
+        DAT_006145F4 and update FUN_001C27B8, F-17's pool), the breakable window's DAT_006145F8 object, and
+        FUN_0038D9C0's own parts (the type +0x44 sound object, the slot-2 ambient voice FUN_0038EA20, and the light
+        trails of the DAT_00614640 pool, whose FUN_0039C9C0 / FUN_0039E8E0 gates and draw are not traced))
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)

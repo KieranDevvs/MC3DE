@@ -2454,6 +2454,15 @@ impl GameAudio {
     /// types apart. With no listener the voice still starts, silent.
     pub fn play_prop(&mut self, source: u8, ev: &crate::props::SoundEvent, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
         let key = (source, ev.ty, ev.def.slot, ev.def.name.clone());
+        if ev.stop {
+            // FUN_0038E9D8: vt+0x20 when the voice is playing.
+            if let Some(v) = self.prop_voices.get_mut(&key)
+                && v.set.playing(&self.audio)
+            {
+                v.set.stop(&self.audio);
+            }
+            return;
+        }
         if !self.prop_voices.contains_key(&key) {
             let mut set = self.banks.tones(&ev.def.name, "Impacts_1");
             set.mix = 5;

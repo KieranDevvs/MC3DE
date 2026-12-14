@@ -767,7 +767,7 @@ flashing barrel (C 0.4, V2 0.1, angular C 0.3, angular V2 0.4), linearC-only kin
 type. Ported: `PropPhysics.ReadDamping` → the archetype's `damping`, `props::Damping`
 (set as the body's force and torque before each step).
 
-**Prop effects (type +0x5C; traced 2026-12-07, not ported).** A prop type's +0x5C points to an effects object:
+**Prop effects (type +0x5C; traced 2026-12-07; ported 2026-12-14 in `propfx.rs` but for the explosion and FUN_0038D9C0's own parts, W-04).** A prop type's +0x5C points to an effects object:
 +0x64 + 4·i the effect entries (count +0x84), +0x88 the main entry, +0x8C flags. An entry (a particle emitter
 definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its variation), +0x163 a lit flag,
 +0x164 "scale the count by the hit", +0x168 the impulse threshold, +0x16C a brightness floor, +0x170 a disabled flag,
@@ -786,15 +786,38 @@ definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its va
   FUN_0038AD30 / FUN_0038AD98; the class 1 / 2 users at FUN_0038D9C0 / FUN_0038E050 / FUN_0038E720 are not
   traced): flag bit 1 a camera shake (FUN_001C2430(0.2, 4, 30000, the prop's matrix, 7, −1, 0)), bit 0 the main
   entry's fragments (FUN_001D5410) and the slot-3 voice, bit 4 a spray lit by the object light rig (FUN_00258750 →
-  FUN_001F1780 with pool DAT_00614638 +0x38), then each entry through FUN_0038A0B8. Porting them needs the fragment
-  and particle drawing (R-18); W-04 tracks it.
+  FUN_001F1780 with pool DAT_00614638 +0x38), then each entry through FUN_0038A0B8.
+- **The entry** (fixup FUN_00390748, tag 0x7A8250) is a `ptx` params block (particles.md, the same offsets: `Life`
+  +0x50 .. `BlendSet` +0x13C; texture +0x150 the city's shared sheet DAT_00617F70) followed by: +0x160 frame flag
+  (the prop matrix, else the identity at the instance's packed origin x +0x64, y u16 +0x62 · 0.01 − 200, z +0x68),
+  +0x161 repeat while active (up to +0x184 seconds since the activation, 0 = no limit), +0x162 add the striking
+  body's velocity, +0x163 lit, +0x164 scale by hit, +0x168 threshold, +0x16C tint floor, +0x170 emit every frame
+  while drawn, +0x178 local point, +0x188 count (float). Flags +0x8C: bit 0 main sparks, bit 1 explosion
+  (FUN_001C2430: a type-7 explosion-pool object with a blast sphere FUN_002BF9F0(30000, 1, 20, 160) 5 m below the
+  prop, sound DAT_006145F4 and the update FUN_001C27B8, F-17's pool; not ported), bit 2 the shared pool's settle flag
+  around each spawn, bit 4 the main entry as a paper spray. On the disc: street and traffic lights bit 0 (repeating
+  for 1.75 s), gas pumps bit 1, hydrants and the cola fountain bit 2 (hydrants repeating for 10.1 s at the packed
+  origin), newspaper stands, the ATM and pay boxes bit 4; the fountains, steam, fires, splashes and race flares emit
+  every frame (+0x170).
+- **Lit tint** (FUN_0038A0B8; FUN_0038E050 with a 1.4 factor): `mAmbientLight` plus, for the two lights FUN_00258B90
+  finds at the point, colour · min(1, 1 − d² / `mAmbientTweakRadius`²) · `mAmbientTweakConstant` · 0.02 when
+  positive; clamped at 1 per channel, then t + (1 − t) · floor; birth and death rgb are multiplied by it for the
+  spawn (alpha kept).
+- **Per frame** (FUN_0038CEF0's vt+0x44 for each collected prop, not types 15..29): FUN_0038D9C0, whose vt+0x3C runs
+  the +0x170 entries (class 9.. FUN_0038A028 → FUN_0038A0B8; class 1 / 2 FUN_0038E050: the instance matrix, no hit
+  scaling) and, with bit 0 and the main entry's +0x170, vt+0x40 (FUN_0038AD30 → FUN_0038AD98(1)); then for an
+  activated class 9.. prop (state +0x2F set) FUN_00387F18's tail: the +0x161 entries through FUN_0038A0B8 until
+  FUN_00388620 (clock − stamp / 30, mod 2180) reaches +0x184 (then FUN_0038E9D8 stops the slot-3 voice), with bit 4
+  and the main +0x161 FUN_0038A838 (one paper each int(30 / (count · dt · 30)) clock frames, grey 0.5, the body's
+  point velocity · dt added), with bit 0 and the main +0x161 FUN_0038AD98(0.5). FUN_0038D9C0's own sound object, the
+  slot-2 voice FUN_0038EA20 and the light trails (pool DAT_00614640) are not ported.
 - **The main entry's sparks** (FUN_0038AD98 at 0x38B184; FUN_0038E720 at 0x38E924 likewise; traced 2026-12-13):
   FUN_001D4ED0(life = entry +0x50, floor = the prop matrix's translation y (vt+0x24 → +0x28), size = entry vt+0x48's
   output, count FUN_00397250(int(+0x188 · h)), from = the entry's local position +0x178 through the prop's matrix
   (the body's, +0x14 → +8 → +0x30.., when it has one), to = from − the body's velocity at that point (vt+0x20 /
   FUN_004DB650, else DAT_006BBC20..28) × DAT_00618E20, velocity +0x64, spread +0x70, colours (1, 1, 1, 1) → (1, 1, 1,
-  0)). So the effects' sparks are `mc3::sparks` (particles.md "Sparks"), drawable now; the sprays (FUN_00390AE8,
-  FUN_001F1780) are what W-04 still needs a renderer for.
+  0)). So the effects' sparks are `mc3::sparks` (particles.md "Sparks"); the sprays go to the shared pool
+  (`particles::SharedPool`) and the roadside debris' paper system.
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0

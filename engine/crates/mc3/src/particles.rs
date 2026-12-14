@@ -778,6 +778,224 @@ impl PaperSystem {
     }
 }
 
+impl Ptx {
+    /// A prop effect entry's `ptx` part (`mc3_assets::prop::EffectEntry`, the same field offsets). Its texture is the
+    /// city's shared particle sheet (+0x150 set by FUN_001EFAE8 at the type fixup).
+    pub fn from_entry(e: &mc3_assets::prop::EffectEntry) -> Ptx {
+        Ptx {
+            life: e.life,
+            life_var: e.life_var,
+            position_var: e.position_var,
+            velocity: e.velocity,
+            velocity_var: e.velocity_var,
+            velocity_damping: e.velocity_damping,
+            start_tile: e.start_tile,
+            end_tile: e.end_tile,
+            cycle_frames: e.cycle_frames,
+            radius_birth: e.radius_birth,
+            radius_death_percent: e.radius_death_percent,
+            radius_change_rate: e.radius_change_rate,
+            use_death_percent: e.use_death_percent,
+            gravity: e.gravity,
+            color_birth: e.color_birth,
+            color_death: e.color_death,
+            rotate_speed: e.rotate_speed,
+            rotate_var: e.rotate_var,
+            fade_in_time: e.fade_in_time,
+            rate: 0.0,
+            num_initial_particles: 0,
+            texture_name: String::new(),
+            blend_set: e.blend_set,
+        }
+    }
+}
+
+/// FUN_001F3D10's colour pack: each channel's byte (int)(c · 255) & 0xFF, the alpha byte's (b + 1) >> 1 (the PS2
+/// scale, 0x80 = 1.0); r in the low byte.
+pub fn pack_pool_color(c: Vec4) -> u32 {
+    let b = |x: f32| (x * 255.0) as i32 as u32 & 0xFF;
+    b(c.x) | b(c.y) << 8 | b(c.z) << 16 | ((b(c.w) + 1) >> 1) << 24
+}
+
+/// FUN_001F2E28(t, k, a, b): per byte, the float 1 + byte / 256 (the byte in mantissa bits 15..22) lerped by `t`, and
+/// the byte read back from the mantissa (floor of 256 · (x − 1)); the alpha's lerp is scaled by `k` about 1 first.
+pub fn lerp_pool_color(t: f32, k: f32, a: u32, b: u32) -> u32 {
+    let f = |c: u32, shift: u32| f32::from_bits((c >> shift & 0xFF) << 15 | 0x3F80_0000);
+    let back = |x: f32| (x.to_bits() & 0x7F_FFFF) >> 15;
+    let ch = |shift: u32| {
+        let (x, y) = (f(a, shift), f(b, shift));
+        x + t * (y - x)
+    };
+    let alpha = (ch(24) - 1.0) * k + 1.0;
+    back(ch(0)) | back(ch(8)) << 8 | back(ch(16)) << 16 | back(alpha) << 24
+}
+
+/// One shared-pool particle (the 0x34-byte record).
+#[derive(Clone, Debug)]
+pub struct PoolParticle {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    /// +0x18 / +0x1C.
+    pub inv_life: f32,
+    pub age: f32,
+    /// +0x20.
+    pub rotation: f32,
+    /// +0x24: the params it was spawned from.
+    pub params: std::sync::Arc<Ptx>,
+    /// +0x28 / +0x2C: the packed birth and death colours at the spawn.
+    pub birth: u32,
+    pub death: u32,
+    /// +0x30.
+    pub tile: u8,
+    /// +0x31: settles on the cars (the pool's +0x34 at the spawn).
+    pub settle: bool,
+}
+
+/// The shared particle pool (particles.md "Shared particle pool"; DAT_00617F6C, built at 0x392738 by FUN_001F2FE0
+/// with 256 records and listed in the particle library DAT_00614704, which updates it once a frame; its texture
+/// +0x2C is the city's shared particle sheet DAT_00617F70 cut into 8 × 8 tiles (+0x30 = 8, set at 0x391F6C)). The
+/// props' effect entries spawn into it (FUN_001F4288).
+#[derive(Clone, Debug)]
+pub struct SharedPool {
+    /// The ring (+4), the next slot +0x14 (the oldest is overwritten).
+    pub ring: Vec<Option<PoolParticle>>,
+    pub next: usize,
+    /// +0x34: copied into each spawn's settle flag.
+    pub settle: bool,
+}
+
+/// FUN_001F2FE0's size at 0x39273C.
+pub const POOL_SIZE: usize = 256;
+/// The shared sheet's tiles per row and column (pool +0x30, FUN_0031E7D8).
+pub const POOL_TILES: u32 = 8;
+/// The params' +0x8C (30, set by the constructor FUN_001EF7F0 and never by a tune): tiles a second with `cycleFrames`.
+pub const TILE_RATE: f32 = 30.0;
+
+impl Default for SharedPool {
+    fn default() -> SharedPool {
+        SharedPool { ring: vec![None; POOL_SIZE], next: 0, settle: false }
+    }
+}
+
+/// What the pool's draw (FUN_001F3170) emits per particle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PoolSprite {
+    pub position: Vec3,
+    pub tile: u32,
+    /// The packed colour (PS2 scale).
+    pub color: u32,
+    pub radius: Vec2,
+    pub angle: f32,
+}
+
+impl SharedPool {
+    /// FUN_001F3D10(pool, from, count, params): `count` records at the ring's next slots.
+    pub fn spawn(&mut self, from: Vec3, count: usize, params: &std::sync::Arc<Ptx>, rand: &mut GameRand) {
+        let p = &**params;
+        for _ in 0..count {
+            let mut life = p.life + rand.next() as f32 * (1.0 / 32768.0) * (p.life_var - -p.life_var) + -p.life_var;
+            if life < 0.0 {
+                life = -life;
+            } else if life == 0.0 {
+                life += p.life_var * 0.5;
+            }
+            let position = Vec3::new(from.x + spread(rand, p.position_var.x), from.y + spread(rand, p.position_var.y), from.z + spread(rand, p.position_var.z));
+            let velocity = Vec3::new(p.velocity.x + spread(rand, p.velocity_var.x), p.velocity.y + spread(rand, p.velocity_var.y), p.velocity.z + spread(rand, p.velocity_var.z));
+            let rotation = spread(rand, p.rotate_var);
+            // The tile-sequence flag +0x90 is 0 in every entry (as in every tune), so the tile is random in the range.
+            let range = p.end_tile as i32 - p.start_tile as i32 + 1;
+            let tile = if range == 0 { p.start_tile as u8 } else { ((rand.next() as i32 % range) as u8).wrapping_add(p.start_tile as u8) };
+            self.ring[self.next] = Some(PoolParticle {
+                position,
+                velocity,
+                inv_life: 1.0 / life,
+                age: 0.0,
+                rotation,
+                params: params.clone(),
+                birth: pack_pool_color(p.color_birth),
+                death: pack_pool_color(p.color_death),
+                tile,
+                settle: self.settle,
+            });
+            self.next = (self.next + 1) % self.ring.len();
+        }
+    }
+
+    /// FUN_001F4288(pool, from, count, frame, params): `PositionVar`, `Velocity` and `VelocityVar` turned by the 3 × 3
+    /// `rows` (v' = Σ vᵢ · rowᵢ) for the spawn.
+    pub fn spawn_rotated(&mut self, from: Vec3, count: usize, rows: [Vec3; 3], params: &Ptx, rand: &mut GameRand) {
+        let turn = |v: Vec3| rows[0] * v.x + rows[1] * v.y + rows[2] * v.z;
+        let p = std::sync::Arc::new(Ptx { position_var: turn(params.position_var), velocity: turn(params.velocity), velocity_var: turn(params.velocity_var), ..params.clone() });
+        self.spawn(from, count, &p, rand);
+    }
+
+    /// FUN_001F3800 (once a frame, `dt` = DAT_00618E20): each record ages by dt / life; a living one (age ≤ 1) with the
+    /// settle flag that is within 3 m of a car in x / z and between its height and 1 m above stops when rising and is
+    /// put at the car's height (`cars`: the vehicle list's matrix positions, the first in list order that matches);
+    /// then v.y += `Gravity` · dt, v ·= 1 − `VelocityDamping` · dt per axis, p += v · dt.
+    pub fn update(&mut self, dt: f32, cars: &[Vec3]) {
+        for slot in self.ring.iter_mut() {
+            let Some(q) = slot else { continue };
+            q.age += dt * q.inv_life;
+            if 1.0 < q.age {
+                *slot = None;
+                continue;
+            }
+            if q.settle {
+                for c in cars {
+                    let (dx, dz) = (q.position.x - c.x, q.position.z - c.z);
+                    if dx * dx + dz * dz <= 9.0 && c.y <= q.position.y && q.position.y <= c.y + 1.0 {
+                        if 0.0 < q.velocity.y {
+                            q.velocity = Vec3::ZERO;
+                        }
+                        if c.y < q.position.y {
+                            q.position.y = c.y;
+                        }
+                        break;
+                    }
+                }
+            }
+            q.velocity.y += q.params.gravity * dt;
+            q.velocity *= Vec3::ONE - q.params.velocity_damping * dt;
+            q.position += q.velocity * dt;
+        }
+    }
+
+    /// FUN_001F3170: the two draw lists (normal blend for `BlendSet` ≠ 2, additive for 2), each in ring order. The
+    /// rotation index r = −(rotation · age · 128) wrapped into [0, 128), angle `RotateSpeed` · `Life` · (1 − r / 128)
+    /// (vt+0x40); the tile with `cycleFrames` and a range: stored + seconds alive · 30, past the end wrapped into the
+    /// range; the colour the birth → death lerp by age (FUN_001F2E28 with k = 1); the radius in the normal list
+    /// `RadiusBirth` + `radiusChangeRate` · `dt` without `useDeathPercent`, else (and always in the additive list) the
+    /// death-percent radius at ⌊age · 128⌋ / 128 (vt+0x48).
+    pub fn sprites(&self, dt: f32) -> (Vec<PoolSprite>, Vec<PoolSprite>) {
+        let (mut normal, mut additive) = (Vec::new(), Vec::new());
+        for q in self.ring.iter().flatten() {
+            let p = &q.params;
+            let add = p.blend_set == 2;
+            let mut r = (-(q.rotation * q.age * 128.0)) as i32;
+            if r > 127 {
+                r -= 128;
+            }
+            if r < 0 {
+                r += 128;
+            }
+            let (start, end) = (p.start_tile as i32, p.end_tile as i32);
+            let mut tile = q.tile as i32;
+            if p.cycle_frames && start != end {
+                tile = (q.tile as f32 + q.age / q.inv_life * TILE_RATE) as i32;
+                if end < tile {
+                    tile = (tile - start) % (end - start) + start;
+                }
+            }
+            let i = (q.age * 128.0) as i32;
+            let radius = if !add && !p.use_death_percent { p.radius_birth + Vec2::splat(p.radius_change_rate * dt) } else { p.radius_at(i as f32 / 128.0) };
+            let s = PoolSprite { position: q.position, tile: tile as u32, color: lerp_pool_color(q.age, 1.0, q.birth, q.death), radius, angle: p.rotation_at(r) };
+            if add { additive.push(s) } else { normal.push(s) }
+        }
+        (normal, additive)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

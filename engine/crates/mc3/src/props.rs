@@ -146,6 +146,8 @@ pub struct SoundEvent {
     pub position: Vec3,
     /// Slot 0 stops the voice if it is playing and starts it again; slot 1 starts it only when it is not playing.
     pub restart: bool,
+    /// Stop the voice if it is playing, nothing else (the effects' FUN_0038E9D8).
+    pub stop: bool,
 }
 
 fn one() -> f32 {
@@ -245,6 +247,42 @@ struct Body {
     /// Its activation is the base FUN_00388FB0 (the sub-object vt+0x74 thunk 0x5C2C60 of classes 9..12 / 23..26, and
     /// the logo's FUN_00397EC8 after its collection) with the player-distance check (the type's +0x60 clear).
     near_check: bool,
+    /// The type's effects object and the instance's packed origin (`set_effects`).
+    fx: Option<(std::sync::Arc<mc3_assets::prop::Effects>, Vec3)>,
+    /// The type's slot-3 sound (the effects' voice, FUN_0038E968).
+    fx_sound: Option<SoundDef>,
+    /// The game clock at the last activation (the stamp +0x2C = clock · 30).
+    stamp: f32,
+}
+
+/// An activation's effects to run (FUN_00388FB0 after FUN_003887D8; `propfx::activation`).
+#[derive(Clone, Debug)]
+pub struct FxEvent {
+    pub ty: usize,
+    pub effects: std::sync::Arc<mc3_assets::prop::Effects>,
+    /// The prop's matrix rows (x, y, z, origin): the body's pose.
+    pub rows: [Vec3; 4],
+    pub origin: Vec3,
+    /// The striking body's velocity (the contact list's other object, +0x0C → +0x40; zero without one).
+    pub hit_v: Vec3,
+    pub voice: Option<SoundDef>,
+}
+
+/// An activated prop with effects, for the per-frame tail (`propfx::active`).
+pub struct FxRunning {
+    pub key: (u32, u32),
+    /// FUN_00388620: seconds since the activation.
+    pub since: f32,
+    /// The body's velocity, spin and centre of mass (its point velocity, FUN_004DB650).
+    pub linvel: Vec3,
+    pub angvel: Vec3,
+    pub com: Vec3,
+}
+
+/// A body's pose as row-vector rows.
+fn rows_of(body: &RigidBody) -> [Vec3; 4] {
+    let r = *body.rotation();
+    [r * Vec3::X, r * Vec3::Y, r * Vec3::Z, body.translation()]
 }
 
 /// The active record's sleep object (vtable 0x6348F0, FUN_004F27F0; constants DAT_00619EFC..DAT_00619F20).
@@ -614,6 +652,10 @@ pub struct Props {
     /// The R* logo bits collected since the caller last took them (`take_logos`), with the logo's position (its
     /// matrix's translation, vt+0x24 → +0x24).
     logos: Vec<(u32, Vec3)>,
+    /// Activations with effects since the caller last took them (`take_fx`).
+    fx: Vec<FxEvent>,
+    /// The game clock (DAT_0070E524), set by the caller before `activate`.
+    pub clock: f32,
 }
 
 /// A tooling matrix (row vectors, row-major) as a glam matrix.
@@ -832,6 +874,9 @@ impl Props {
                 // The logo spins from the start (FUN_003980C0), so it is drawn at its body.
                 logo: b.logo,
                 near_check: matches!(b.kind.unwrap_or(b.class), 9..=13 | 23..=26) && !arch.type_frame,
+                fx: None,
+                fx_sound: arch.sounds.iter().find(|s| s.slot == 3).cloned(),
+                stamp: 0.0,
             });
             if b.logo.is_some() {
                 bodies.last_mut().unwrap().moved = true;
@@ -847,7 +892,48 @@ impl Props {
             hidden,
             dirty,
             logos: Vec::new(),
+            fx: Vec::new(),
+            clock: 0.0,
         }
+    }
+
+    /// Binds each body to its type's effects object and its instance's packed origin, by (class, index) (the library
+    /// instances; the race props are keyed (u32::MAX, banger)). Break parts keep none.
+    pub fn set_effects(&mut self, find: impl Fn((u32, u32)) -> Option<(std::sync::Arc<mc3_assets::prop::Effects>, Vec3)>) {
+        for b in self.bodies.iter_mut().filter(|b| !b.part) {
+            b.fx = find(b.key);
+        }
+    }
+
+    /// The body keyed `key`'s type and its slot-3 sound (the effects' voice), when it has one.
+    pub fn fx_voice(&self, key: (u32, u32)) -> Option<(usize, SoundDef)> {
+        let b = self.bodies.iter().find(|b| b.key == key && !b.part)?;
+        Some((b.ty, b.fx_sound.clone()?))
+    }
+
+    /// The activations with effects since the last call.
+    pub fn take_fx(&mut self) -> Vec<FxEvent> {
+        std::mem::take(&mut self.fx)
+    }
+
+    /// The activated props with effects (state +0x2F set: activated, not disabled or broken), each frame's input to
+    /// FUN_00387F18's tail.
+    pub fn fx_running(&self, world: &World) -> Vec<FxRunning> {
+        self.bodies
+            .iter()
+            .filter(|b| b.moved && !b.broken && b.logo.is_none())
+            .filter_map(|b| {
+                b.fx.as_ref()?;
+                let body = world.physics.bodies.get(b.handle)?;
+                let since = {
+                    // FUN_00388620: clock − stamp / 30 (the stamp a u16 of clock · 30), wrapped at 2180 s.
+                    let stamp = (b.stamp * 30.0) as i32 as u16 as f32 * 0.033333335;
+                    let d = self.clock - stamp;
+                    d - (d / 2180.0).trunc() * 2180.0
+                };
+                Some(FxRunning { key: b.key, since, linvel: body.linvel(), angvel: body.angvel(), com: body.center_of_mass() })
+            })
+            .collect()
     }
 
     /// The pedestrians' obstacles by body index (peds.rs `Peds::update`; GU-118): the type-4 objects the level's
@@ -1018,8 +1104,16 @@ impl Props {
             // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
             // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
             if let Some(def) = &b.sound {
-                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true });
+                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true, stop: false });
                 self.armed.insert(b.ty);
+            }
+            // FUN_00388FB0: the state +0x2F = 1 and the stamp +0x2C = clock · 30, then the effects object's parts.
+            b.stamp = self.clock;
+            if let Some((fx, origin)) = &b.fx {
+                // The striking body: the pair's other object (FUN_004A1AF8 / FUN_004A1B28), its velocity +0x40.
+                let other = per_body.iter().find(|(_, j)| b.threshold < j.length()).and_then(|(o, _)| *o);
+                let hit_v = other.and_then(|h| world.physics.bodies.get(h)).map_or(Vec3::ZERO, |o| o.linvel());
+                self.fx.push(FxEvent { ty: b.ty, effects: fx.clone(), rows: rows_of(body), origin: *origin, hit_v, voice: b.fx_sound.clone() });
             }
             // The new active record's sleep object starts awake with the body's pose (FUN_004F26F8 → FUN_004F2748).
             b.sleep = Some(Sleep::new(Sleep::pose(body)));
@@ -1042,7 +1136,7 @@ impl Props {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let hit = pair_impulses(world, body).into_iter().any(|(other, j)| !other.is_some_and(|h| cars.contains(&h)) && def.threshold <= j.length());
             if hit {
-                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false });
+                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false, stop: false });
             }
         }
     }
@@ -1184,6 +1278,9 @@ impl Props {
                     level_static: false,
                     logo: None,
                     near_check: false,
+                    fx: None,
+                    fx_sound: None,
+                    stamp: 0.0,
                 });
             }
             world.physics.remove_body(b.handle);

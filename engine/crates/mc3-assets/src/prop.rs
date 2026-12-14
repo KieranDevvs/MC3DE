@@ -50,6 +50,79 @@ pub struct PropType {
     pub radius: f32,
     pub draw_distance: f32,
     pub kind: u8,
+    /// The effects object (+0x5C; city.md "Prop effects"), when the type has one.
+    pub effects: Option<std::sync::Arc<Effects>>,
+}
+
+/// One effect entry of a prop type's effects object (tag 0x7A8250, fixed up by FUN_00390748): a `ptx` params
+/// object (particles.md, the field offsets of the `ptx` tune) whose texture +0x150 the type fixup FUN_003972E0 sets
+/// to FUN_00392908 = DAT_00617F70, the city's shared particle sheet (FUN_001EFAE8), followed by the prop fields
+/// +0x160..+0x188.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EffectEntry {
+    /// `Life` +0x50, `LifeVar` +0x54.
+    pub life: f32,
+    pub life_var: f32,
+    /// `PositionVar` +0x58, `Velocity` +0x64, `VelocityVar` +0x70, `VelocityDamping` +0x7C.
+    pub position_var: Vec3,
+    pub velocity: Vec3,
+    pub velocity_var: Vec3,
+    pub velocity_damping: Vec3,
+    /// `StartTextureTile` / `EndTextureTile` +0x88 / +0x8A.
+    pub start_tile: i16,
+    pub end_tile: i16,
+    /// +0x8C (30: tiles a second with `cycleFrames`) and the tile-sequence flag +0x90.
+    pub tile_rate: f32,
+    pub tile_sequence: bool,
+    /// `RadiusBirth` +0x98, `RadiusDeathPercent` +0xA0, `radiusChangeRate` +0xA4, `useDeathPercent` +0xA8.
+    pub radius_birth: glam::Vec2,
+    pub radius_death_percent: f32,
+    pub radius_change_rate: f32,
+    pub use_death_percent: bool,
+    /// `Gravity` +0xAC.
+    pub gravity: f32,
+    /// `ColorBirth` +0xB0, `ColorDeath` +0xC0.
+    pub color_birth: Vec4,
+    pub color_death: Vec4,
+    /// `RotateSpeed` +0xD0, `RotateVar` +0xFC, `cycleFrames` +0x100, `m_fadeInTime` +0x104.
+    pub rotate_speed: f32,
+    pub rotate_var: f32,
+    pub cycle_frames: bool,
+    pub fade_in_time: f32,
+    /// `BlendSet` +0x13C (2: the shared pool's additive list).
+    pub blend_set: i32,
+    /// +0x160: spawn in the prop's matrix (FUN_0038A0B8), else at the instance's packed origin, unrotated.
+    pub prop_frame: bool,
+    /// +0x161: keep emitting each frame while the prop is active (FUN_00387F18), up to `duration` seconds.
+    pub continuous: bool,
+    /// +0x162: the striking body's velocity is added to `velocity` for the activation's spawn.
+    pub add_velocity: bool,
+    /// +0x163: the colours are tinted by the ambient light and the two nearest point lights.
+    pub lit: bool,
+    /// +0x164: the count is scaled by the hit (FUN_0038A0B8's first argument, 1.0 from every caller).
+    pub scale_by_hit: bool,
+    /// +0x168: an impulse threshold (read only by the contact callback FUN_003911F0, never active on the disc).
+    pub threshold: f32,
+    /// +0x16C: the tint's floor (the tint is lifted toward 1 by it).
+    pub floor: f32,
+    /// +0x170: emit each frame while the prop is drawn (FUN_0038A028 / FUN_0038E050).
+    pub always: bool,
+    /// +0x178: the spawn point in the prop's frame.
+    pub local: Vec3,
+    /// +0x184: `continuous`'s duration in seconds since the activation (0: no limit).
+    pub duration: f32,
+    /// +0x188: the particle count (a float).
+    pub count: f32,
+}
+
+/// A prop type's effects object (type +0x5C, fixup FUN_00397670): entries at +0x64 + 4 · i (count +0x84, up to 8),
+/// the main entry +0x88 and the flags +0x8C (bit 0 the main entry's sparks and the slot-3 voice, bit 1 the explosion,
+/// bit 2 the shared pool's settle flag around each spawn, bit 4 the main entry as a paper spray).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Effects {
+    pub entries: Vec<EffectEntry>,
+    pub main: Option<EffectEntry>,
+    pub flags: u32,
 }
 
 impl PropType {
@@ -68,7 +141,7 @@ impl PropType {
                 PlacedLight { position: x * p.x + y * p.y + z * p.z + o, direction: x * v.x + y * v.y + z * v.z, cell: -1, flags, def: *d }
             })
             .collect();
-        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights }
+        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights, effects: self.effects.clone(), origin: o }
     }
 }
 
@@ -142,8 +215,69 @@ fn prop_type(img: &Image, t: usize) -> Result<PropType> {
                 lights.push(light_def(&img, d)?);
             }
         }
-        Ok(PropType { name, lights, centre: img.vec3(t + 0xA4)?, radius: img.f32(t + 0xA0)?, draw_distance: img.f32(t + 0x9C)?, kind: img.byte(t + 0x4D)? })
+        Ok(PropType { name, lights, centre: img.vec3(t + 0xA4)?, radius: img.f32(t + 0xA0)?, draw_distance: img.f32(t + 0x9C)?, kind: img.byte(t + 0x4D)?, effects: effects(img, t)?.map(std::sync::Arc::new) })
     }
+}
+
+/// The effects object of the type at file offset `t` (+0x5C), or None.
+fn effects(img: &Image, t: usize) -> Result<Option<Effects>> {
+    let p = img.u32(t + 0x5C)?;
+    if p == 0 {
+        return Ok(None);
+    }
+    let x = img.at(p)?;
+    let n = (img.u32(x + 0x84)? as i32).clamp(0, 8) as usize;
+    let mut entries = Vec::with_capacity(n);
+    for i in 0..n {
+        let e = img.u32(x + 0x64 + 4 * i)?;
+        if e != 0 {
+            entries.push(effect_entry(img, img.at(e)?)?);
+        }
+    }
+    let main = match img.u32(x + 0x88)? {
+        0 => None,
+        e => Some(effect_entry(img, img.at(e)?)?),
+    };
+    Ok(Some(Effects { entries, main, flags: img.u32(x + 0x8C)? }))
+}
+
+fn effect_entry(img: &Image, e: usize) -> Result<EffectEntry> {
+    let half = |o: usize| -> Result<i16> { Ok(i16::from_le_bytes([img.byte(e + o)?, img.byte(e + o + 1)?])) };
+    Ok(EffectEntry {
+        life: img.f32(e + 0x50)?,
+        life_var: img.f32(e + 0x54)?,
+        position_var: img.vec3(e + 0x58)?,
+        velocity: img.vec3(e + 0x64)?,
+        velocity_var: img.vec3(e + 0x70)?,
+        velocity_damping: img.vec3(e + 0x7C)?,
+        start_tile: half(0x88)?,
+        end_tile: half(0x8A)?,
+        tile_rate: img.f32(e + 0x8C)?,
+        tile_sequence: img.byte(e + 0x90)? != 0,
+        radius_birth: glam::Vec2::new(img.f32(e + 0x98)?, img.f32(e + 0x9C)?),
+        radius_death_percent: img.f32(e + 0xA0)?,
+        radius_change_rate: img.f32(e + 0xA4)?,
+        use_death_percent: img.byte(e + 0xA8)? != 0,
+        gravity: img.f32(e + 0xAC)?,
+        color_birth: img.vec4(e + 0xB0)?,
+        color_death: img.vec4(e + 0xC0)?,
+        rotate_speed: img.f32(e + 0xD0)?,
+        rotate_var: img.f32(e + 0xFC)?,
+        cycle_frames: img.byte(e + 0x100)? != 0,
+        fade_in_time: img.f32(e + 0x104)?,
+        blend_set: img.u32(e + 0x13C)? as i32,
+        prop_frame: img.byte(e + 0x160)? != 0,
+        continuous: img.byte(e + 0x161)? != 0,
+        add_velocity: img.byte(e + 0x162)? != 0,
+        lit: img.byte(e + 0x163)? != 0,
+        scale_by_hit: img.byte(e + 0x164)? != 0,
+        threshold: img.f32(e + 0x168)?,
+        floor: img.f32(e + 0x16C)?,
+        always: img.byte(e + 0x170)? != 0,
+        local: img.vec3(e + 0x178)?,
+        duration: img.f32(e + 0x184)?,
+        count: img.f32(e + 0x188)?,
+    })
 }
 
 /// Read one 0xB0-byte definition at file offset `d`.
@@ -229,6 +363,11 @@ pub struct LitProp {
     pub draw_distance: f32,
     pub enabled: bool,
     pub lights: Vec<PlacedLight>,
+    /// The type's effects object (+0x5C), shared by its instances.
+    pub effects: Option<std::sync::Arc<Effects>>,
+    /// The instance's packed origin (FUN_0038A0B8's frame without the matrix flag): x +0x64, y the u16 +0x62 ·
+    /// 0.01 − 200, z +0x68 for classes 9 / 10 / 11 / 23 / 24; the matrix's translation otherwise.
+    pub origin: Vec3,
 }
 
 impl LitProp {
@@ -348,6 +487,7 @@ pub fn library(data: &[u8]) -> Result<Library> {
     let mut props = Vec::new();
     // Instance address → prop index, for the cell lists.
     let mut index = std::collections::HashMap::new();
+    let mut type_effects: std::collections::HashMap<u32, Option<std::sync::Arc<Effects>>> = std::collections::HashMap::new();
     let mut max_cell = -1i32;
     for class in 0..29 {
         let count = img.u32(root + 0x10 + 4 * class)? as i32;
@@ -393,6 +533,23 @@ pub fn library(data: &[u8]) -> Result<Library> {
             let cell = i16::from_le_bytes([img.byte(inst + 0x0A)?, img.byte(inst + 0x0B)?]);
             max_cell = max_cell.max(i32::from(cell));
             index.insert(addr, props.len());
+            // One effects object per type, shared.
+            let effects = match type_effects.get(&ty) {
+                Some(e) => e.clone(),
+                None => {
+                    let e = effects(&img, t)?.map(std::sync::Arc::new);
+                    type_effects.insert(ty, e.clone());
+                    e
+                }
+            };
+            let origin = match (class, &placement) {
+                (9 | 10 | 11 | 23 | 24, _) => {
+                    let y = u16::from_le_bytes([img.byte(inst + 0x62)?, img.byte(inst + 0x63)?]);
+                    Vec3::new(img.f32(inst + 0x64)?, y as f32 * 0.01 - 200.0, img.f32(inst + 0x68)?)
+                }
+                (_, Placement::Fixed(rows)) => rows[3],
+                _ => Vec3::ZERO,
+            };
             props.push(LitProp {
                 placement,
                 class: class as u32,
@@ -404,6 +561,8 @@ pub fn library(data: &[u8]) -> Result<Library> {
                 draw_distance: img.f32(t + 0x9C)?,
                 enabled: img.byte(inst + 8)? & 0x80 != 0,
                 lights,
+                effects,
+                origin,
             });
         }
     }
@@ -504,6 +663,28 @@ mod tests {
             }
         }
         assert!(seen.iter().all(|&n| n == 1), "{} props in no list or twice", seen.iter().filter(|&&n| n != 1).count());
+    }
+
+    /// Against the extracted data when present: the effects objects (city.md "Prop effects"). Atlanta's hydrant has
+    /// one unframed entry (tiles 43, 5 particles, emitting for 10.1 s), flag bit 2; the street light a main entry
+    /// (flag bit 0) at (0, 6.1, 0) in its frame; the hydrant's packed origin is its placement.
+    #[test]
+    fn library_effects() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/prop");
+        let Ok(d) = crate::overlay::read(dir.join("atlanta_midnight_clear_props.pck")) else { return };
+        let lib = library(&d).unwrap();
+        let hydrant = lib.props.iter().find(|p| p.class == 9 && p.index == 15).unwrap();
+        let fx = hydrant.effects.as_ref().unwrap();
+        assert_eq!((fx.flags, fx.entries.len(), fx.main.is_none()), (4, 1, true));
+        let e = &fx.entries[0];
+        assert_eq!((e.start_tile, e.end_tile, e.count, e.prop_frame, e.continuous, e.duration), (43, 43, 5.0, false, true, f32::from_bits(0x4121997F)));
+        let [.., o] = hydrant.rows();
+        assert!((hydrant.origin - o).length() < 0.01, "{:?} vs {o:?}", hydrant.origin);
+        let n = lib.props.iter().filter(|p| p.effects.is_some()).count();
+        assert!(100 < n, "{n}");
+        let light = PropType::all(&crate::overlay::read(dir.join("atlanta_midnight_clear_a_prop_race_flare_01x.pck")).unwrap()).unwrap();
+        let e = &light[0].effects.as_ref().unwrap().entries[0];
+        assert!(e.always && e.blend_set == 2 && e.start_tile == 39);
     }
 
     /// Against the extracted data when present: a race layout pack's types (13 in the uptown autocross) and a lit

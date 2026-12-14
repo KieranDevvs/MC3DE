@@ -88,7 +88,14 @@ pool.
 ### Shared particle pool (records of 0x34)
 
 A ring buffer (FUN_001F2FE0) used by world effects: position +0, velocity +0xC, 1/life +0x18, age +0x1C,
-rotation +0x20, params +0x24, packed birth / death colours +0x28 / +0x2C, tile +0x30, settle flag +0x31.
+rotation +0x20, params +0x24, packed birth / death colours +0x28 / +0x2C, tile +0x30, settle flag +0x31. The props'
+pool DAT_00617F6C is made at 0x392738 with 256 records, its texture +0x2C the city's shared particle sheet
+DAT_00617F70 in 8 × 8 tiles (+0x30), and is listed in the particle library DAT_00614704 (updated and drawn once a
+frame). Ported as `particles::SharedPool` (W-04): colours packed as (int)(c · 255) & 0xFF per rgb byte and
+((int)(a · 255) & 0xFF + 1) >> 1 for alpha; the settling cars are the vehicle list DAT_0070E584 (players, then the
+competing AI racers); the draw list 0 uses FUN_0052ECB8(0, 0x80), list 1 preset 2 (additive), the rotation index
+−(rotation · age · 128) wrapped into [0, 128), list 0's radius `RadiusBirth` + `radiusChangeRate` · dt unless
+`useDeathPercent`.
 
 - **Spawn** (FUN_001F3D10; FUN_001F4288 rotates `PositionVar` / `Velocity` / `VelocityVar` by a matrix first):
   as above but without a system velocity, writing the next ring slot (oldest overwritten).
