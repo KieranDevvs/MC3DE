@@ -2257,9 +2257,10 @@ impl Renderer {
                 (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),
             ]),
             // Pass 0x20 (FUN_0024A810's slot order): slot 4 the props without lod flags, slot 5 the traffic, slot 6
-            // the trains.
+            // the trains. The traffic's `ambient_body` / opaque nodes (Pass::BaseColor / Pass::Opaque) draw here too,
+            // among the model's other materials (the main steps skip pass-0x20 models).
             main(one(Pass::PropDefault, &[&p.prop_default])),
-            (Draws::Pass0x20, [models_group(), one(Pass::Train, &[&p.train_pass])].concat()),
+            (Draws::Pass0x20, [models_group(), one(Pass::Opaque, &[&p.opaque]), one(Pass::BaseColor, &[&p.base_color]), one(Pass::Train, &[&p.train_pass])].concat()),
             // Pass 0x40: the city's blend slot (slots 2, 3), then the props with `alpha` (slot 4, FUN_00396DA8).
             main(vec![
                 (Pass::Blend, vec![&p.city_blend_pass, &p.city_blend_fail]),
