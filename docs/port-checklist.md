@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 334 / 413 items checked (81%)**
+**Progress: 335 / 413 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1002,9 +1002,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       94 behind it). The port dropped such a route (`AiRoute::new`'s ended walk) and fell back to the road vertex
       under the player's car, where they parked; FUN_0040ED98 keeps a route of any length (FUN_00408410), and
       FUN_0040BA58 uses the window only with both roads found and the behaviour not done (+4), as now ported
-      (`AiRoute::planned`, `PointChase::drive`). They now leave the grid but head straight for that intersection
-      across the blocks: how the window of a one-node route fills (FUN_004191B0's first plan through the planner
-      FUN_0040F040) is not traced against the game.
+      (`AiRoute::planned`, `PointChase::drive`). The window's first fill is traced (2026-12-14, opponent-ai.md
+      "Chase replan"): FUN_004191B0(…, 1, 1) drops each first waypoint while the car is farther than
+      max(r0 + 4, r1 + 4) from the first segment, and all of them when it never comes near one, so a one-intersection
+      plan's window is empty, FUN_0040E1B8's update sets +4 and FUN_0040BA58 leaves the chase to FUN_0040BD20; ported
+      (`AiRoute::chase_fill`, the cop's behaviour 5 now also reads +4). In the run (`mc3 sd --car vp_SRT4_04
+      --user-race scratch/file01_test:0 --opponents 3,0`; without the positional scene the racers fell through the
+      ground) all three racers now drive by FUN_0040BD20: the ahead-left one reaches checkpoints 0 and 1 and then
+      follows edge goals west, away from checkpoint 2; the two right of the start stay near their grid spots, as
+      FUN_00506718's plan from road 228 to road 228 has fewer than two intersections, so the goal is the midpoint of
+      the edge under the car. Live checks pending (PCSX2): whether the game's racers hold there too (the goal drive
+      FUN_003FA988 at an edge midpoint) and a cop chase with an empty first window (no cop chase came up in a run of
+      `sd_cruise_easy_cruise_race01`).
 - [ ] GU-158 Restart / Next Race reload scope (E-05 / G-07, `App::begin_loading`, `Loading::start`; opened 2026-12-14;
       frontend.md "Restart"): Restart (FUN_00358088) and Next Race (FUN_00358418) request 6 LoadRace, app state 2:
       FUN_001A6798 tears down game states 4..8 always and states 0..3 only when they are not loaded or the set-up
@@ -5202,7 +5211,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       so keeping every cop is the game's offline behaviour. Moved on: the config rating +0xDC the arcade key reads
       → C-05 (per-car configs); MenuCustom's power-ups option (set-up +0x1C) already
       turns the race's pickups on / off (`--powerups`, the pickup set-up); the powerups themselves are G-10.)
-- [ ] G-07 Race editor (from A-08: the race editor's start of the `Frontend` mix event, audio.md "Event slots", runs
+- [x] G-07 Race editor (from A-08: the race editor's start of the `Frontend` mix event, audio.md "Event slots", runs
       with the editor) (from G-02, 2026-12-14: the user race's set-up FUN_003D3A68, run by the race load FUN_003E9FF0 only with
       session +0x48, works on the working copy 0x6C2D08 and rewrites reset point 0 from its packed checkpoints
       DAT_006C2D20 at 0x3D43D4: the road-graph point of entry 0 (FUN_00501EB8), heading toward entry 1)
@@ -5247,7 +5256,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       MenuRacename (screen 0x40) is hosted: the save slot's cross opens it on the record's name, accept checks the
       page's other names (FUN_00315F40, the duplicate warning) and asks MenuConfirm 0x0F, whose yes stores the typed
       name; GU-157) (2026-12-14: the right-hand racers' stall is traced to one-intersection chase plans, which
-      FUN_0040ED98 keeps as a one-node route; ported, their window's fill left open, GU-159)
+      FUN_0040ED98 keeps as a one-node route; ported, their window's fill left open, GU-159) (2026-12-14: the window's
+      first fill FUN_004191B0(…, 1, 1) is traced and ported, `AiRoute::chase_fill`: a car near no segment of its plan
+      gets an empty window and drives by FUN_0040BD20; the racers' remaining stalls are FUN_0040BD20's edge goals,
+      GU-159. Ticked: the editor, its menus, saves and the user races with opponents are hosted; Select's help list
+      FUN_00319140, FUN_0033BA28 and the editor's sound bank stay in GU-157, the racers' live behaviour in GU-159)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

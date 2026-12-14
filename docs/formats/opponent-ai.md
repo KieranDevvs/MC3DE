@@ -337,8 +337,17 @@ the remembered goal is cleared and FUN_0040ED98 plans (FUN_00506800 with the hea
 intersections into +0x18C, `RoadGraph::plan_route`); with a plan FUN_00408410 builds the planner's route object
 (+0x15C, FUN_00407AC0 with 20 nodes): node i = intersection i, its speed scale and speed 1, each linked to the next
 (through a race shortcut found by FUN_003DBCD8 when +0x1B4 is set), one lap; FUN_00407D80 resets its walk, the
-behaviour's +4 / +0x158 are cleared and FUN_004191B0(behaviour, 1, 1) restarts the window. From there the route is
-driven like a `.rac` route (`ai_route`: the walk, planner, window and navigator). The engage behaviour 6 (FUN_0040A470 on the
+behaviour's +4 / +0x158 are cleared and FUN_004191B0(behaviour, 1, 1) restarts the window (its only caller with the
+third argument set): FUN_004190F8 empties the window and the planner's vt+0x0C FUN_0040EEF8 resets it (FUN_0041A178)
+and plans the first node (vt+0x20 FUN_0040F040 with 1); then the window fills (FUN_00419368 until it takes none, at
+most 7) under a first-plan test: each take that leaves two or more waypoints drops the first (FUN_00419C30) when the
+car's x / z (FUN_003FC4A0) lies farther than max(r0 + 4, r1 + 4) from the segment between the first two
+(FUN_0023A648), and the first take that does not ends the test. When the test never ended, every waypoint left is
+dropped too, so the window comes out empty when the car is near no segment of the plan, and always for a plan of one
+intersection (`AiRoute::chase_fill`). FUN_0040BA58 then runs the path's vt+0x34 FUN_0040E1B8 (vtable 0x631178),
+whose window update FUN_004198F0 sets +4 on an empty window, and returns not +4: with an empty window the chase
+drives by FUN_0040BD20 (the remembered goal, the edge goals) until a replan. Otherwise the route is driven like a
+`.rac` route (`ai_route`: the walk, planner, window and navigator). The engage behaviour 6 (FUN_0040A470 on the
 base FUN_00418F08, vtable 0x630F98: +0x0C FUN_0040A4E0 reset, +0x10 FUN_0040A508 enter, +0x18 FUN_0040A5B0 the
 goal): enter sets the lead +0x14 = 1, or with flag 0x10 a random 5..15 m (the simulation LCG). The goal (target t,
 its heading h = its velocity normalised, or its −z row below 1 m/s; u = the unit xz direction to it, d = the xz

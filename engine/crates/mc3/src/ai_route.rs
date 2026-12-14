@@ -540,6 +540,42 @@ impl AiRoute {
         r
     }
 
+    /// FUN_004191B0(…, 1, 1), which FUN_0040B960 runs after FUN_0040ED98's new chase plan (its one caller with the
+    /// third argument set; FUN_004190F8 has emptied the window and the planner's vt+0x0C FUN_0040EEF8 reset it and
+    /// planned the first node, as `planned` does). The window fills (FUN_00419368 until it takes none); while the
+    /// first-plan test holds, each take that leaves two or more waypoints drops the first (FUN_00419C30) when the car
+    /// (x / z, FUN_003FC4A0) is farther than max(r0 + 4, r1 + 4) from the segment between the first two (FUN_0023A648),
+    /// and the first take that is not ends the test. When the test never ended, every waypoint left is dropped as
+    /// well, so a one-waypoint window (a one-node route) ends empty. FUN_0040BA58 then runs the path's vt+0x34
+    /// FUN_0040E1B8, whose window update FUN_004198F0 sets +4 (done) on an empty window, before it reads +4: `done`
+    /// is set here for that. (FUN_00419C30 also stamps +0x13C with the race clock; a chase route has no respawn test
+    /// in the port, so `last_advance` stays unset.)
+    pub fn chase_fill(&mut self, graph: &RoadGraph, car: Vec3) {
+        let mut testing = true;
+        let mut rand = || 0.5;
+        while self.window.waypoints.len() < 7 {
+            let Some(w) = self.planner.take() else { break };
+            self.window.waypoints.push_back(w);
+            self.plan(graph, false, &mut rand);
+            self.planner.advance();
+            if testing && 1 < self.window.waypoints.len() {
+                let (w0, w1) = (self.window.waypoints[0], self.window.waypoints[1]);
+                let r = (w0.radius + 4.0).max(w1.radius + 4.0);
+                if r * r < segment_d2((w0.x, w0.z), (w1.x, w1.z), (car.x, car.z)) {
+                    self.window.last_passed = self.window.waypoints.pop_front();
+                } else {
+                    testing = false;
+                }
+            }
+        }
+        if testing {
+            while let Some(w) = self.window.waypoints.pop_front() {
+                self.window.last_passed = Some(w);
+            }
+        }
+        self.done = self.window.waypoints.is_empty();
+    }
+
     /// FUN_0040F040 (planner vt+0x20): with `first`, emit the current node; then, while fewer than three steps are
     /// planned (FUN_0041A698) and the walk has more (FUN_004089D0: not a node without edges on the last lap), walk on
     /// (FUN_00408AE0) and emit the new node with the taken edge's shortcut.

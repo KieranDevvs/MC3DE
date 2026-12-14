@@ -630,7 +630,10 @@ impl ChasePlanner {
         };
         self.plan = plan;
         // FUN_0040ED98 keeps the route whatever its length: a plan of one intersection is a route of one node.
-        self.route = Some(AiRoute::planned(chase_route(&self.plan), 1, Vec::new(), graph));
+        // FUN_0040B960 then fills the window with FUN_004191B0's first-plan test (`chase_fill`).
+        let mut route = AiRoute::planned(chase_route(&self.plan), 1, Vec::new(), graph);
+        route.chase_fill(graph, cop);
+        self.route = Some(route);
         true
     }
 }
@@ -1294,7 +1297,8 @@ impl CopAi {
                         if self.planner.replan(g, me.pos, z_row, t.pos) {
                             self.chase_goal = None;
                         }
-                        self.planner.route.is_some()
+                        // The window only with both roads found (+0x188 / +0x18A) and the behaviour not done (+4).
+                        self.planner.start.is_some() && self.planner.end.is_some() && self.planner.route.as_ref().is_some_and(|r| !r.done)
                     }
                     _ => false,
                 };
@@ -1598,9 +1602,18 @@ mod tests {
         assert!(made, "{:?} {:?}", p.start, p.end);
         assert!(2 <= p.plan.len());
         let route = p.route.as_mut().unwrap();
+        // FUN_004191B0's first-plan test keeps the window: the cop stands on the plan's first intersection.
+        assert!(!route.done && !route.window.waypoints.is_empty());
         assert!(route.update(&g, centre(a), 0.0, &mut || 0.5).is_some());
         assert!(!route.path_list().is_empty());
         // The same target again: no replan.
         assert!(!p.replan(&g, centre(a), Vec3::Z, centre(b)));
+        // A plan of one intersection: its one waypoint is dropped (the test never ends), so the window is empty and
+        // the behaviour done, and FUN_0040BA58 leaves the drive to FUN_0040BD20.
+        let mut q = ChasePlanner::default();
+        if q.replan(&g, centre(b), Vec3::Z, centre(b)) && q.plan.len() == 1 {
+            let r = q.route.as_ref().unwrap();
+            assert!(r.done && r.window.waypoints.is_empty());
+        }
     }
 }
