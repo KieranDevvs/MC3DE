@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 407 items checked (82%)**
+**Progress: 332 / 408 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-154 The cruise offers' markers (G-04, `cruise::look` / `Mark` / `place_marks`, `App::cruise_markers`; opened
+      2026-12-14; race.md "The offers' markers"). No interims: the 16 markers start hidden (FUN_003C9670's state 3),
+      each shown offer's marker sits at its start beacon in look 7 / 10 / 12 / 13, the rest fade out, and the draw is
+      the race markers' with the outer disc radius `BeaconGlowRadius`, no arrow (race type 1) and no fade-back of a
+      hidden marker (player block +0x30 stays −1). Live check pending: a career cruise in San Diego shows a `fillercp`
+      flare and discs at each open race's start (a hookman's in `redcp`, a side quest's in `sideracecp`), fading in
+      when offered and out when a hookman car is followed.
 - [ ] GU-153 The hookman cars' world labels (G-04, `worldlabel::hookman_label`, `App::cruise_offers`; opened 2026-12-14;
       race.md "World labels"). Interims: a car whose uid has no open or put-aside record gets no label (FUN_003E8900's
       miss is not traced). Live check pending: a career cruise in San Diego after CareerStart shows, over a cruising
@@ -5080,10 +5087,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with `CruiseInGivenCity` / `MovieInNewCity` / `Movie *Unlocked` tasks (taskmgr); the world championship is the
       hookman `WorldChamp_1` (parts 1..5 in `unlockingrules.csv`) with `Movie WorldChampUnlocked` / `WorldChampBeaten`,
       and the loading screens' `worldchamp` game (+0x18 = 4) is never set by FUN_001AB138; the side quests are the
-      flow's (X-13) with the race-over menu's `ContinueWithSideQuest` (GU-152). Open: the cruise offers' markers
-      (FUN_003E62F0 / FUN_003E64A8 / FUN_003E6560 → FUN_003CB6E8, traced in race.md "The offers' markers"; the
-      session's race type and the player's current checkpoint in the cruise are not traced), the cop check
+      flow's (X-13) with the race-over menu's `ContinueWithSideQuest` (GU-152). Open: the cop check
       FUN_003E97A0 and event 0x21, race.md "Career cruise")
+      (2026-12-14: the cruise offers' markers are ported: FUN_003E62F0 / FUN_003E64A8 / FUN_003E6560 and the parts'
+      step vt+0x124, drawn by the race markers' FUN_003CB6E8 path in 16 slots; the race type is 1 (FUN_003E5398 →
+      FUN_003D1EB0(race, 1) → +0x10) and the player's current checkpoint stays −1, so no arrow and no fade-back,
+      race.md "The offers' markers", GU-154)
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`

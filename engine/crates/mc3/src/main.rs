@@ -2112,6 +2112,9 @@ struct Game {
     marker_looks: Vec<usize>,
     /// Each marker's blink (+0xF0 / +0xF1 / +0xF8, FUN_003CA098).
     marker_blinks: Vec<markers::Blink>,
+    /// The career cruise's 16 offer markers (`cruise::Mark`; their part states and looks are `marker_parts` /
+    /// `marker_looks`); empty outside the cruise.
+    cruise_marks: Vec<cruise::Mark>,
     marker_models: Vec<(Scene, Option<ModelId>)>,
     /// The racers' world icons (FUN_002FF480): the `mcIconGlobal` colours and `fx_opponent_icon` (one copy per icon
     /// slot, sized at the upload).
@@ -2697,6 +2700,7 @@ impl Game {
             marker_styles: Vec::new(),
             marker_looks: Vec::new(),
             marker_blinks: Vec::new(),
+            cruise_marks: Vec::new(),
             marker_models: Vec::new(),
             icon_params: icons::Params::default(),
             icon_model: None,
@@ -2979,18 +2983,27 @@ impl Game {
                 let i = i.to_rgba8();
                 (i.width(), i.height(), i.into_raw())
             });
-        if let Some(r) = &race {
-            // FUN_003C9758 / FUN_003C9C98: style 9 for race type 20, else 0; every marker starts fading out (1).
-            let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+        // The race's checkpoints, or the career cruise's 16 (FUN_003E5620, race type 1: the constructor FUN_003C9670
+        // leaves every part hidden, 3, which FUN_003C9C98 and the set-up FUN_003E6DE0 keep).
+        let marker_set = match (&race, &game.cruise) {
+            (Some(r), _) => Some((race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0), r.checkpoints.len(), 1)),
+            (None, Some(_)) => Some((1, cruise::MARKERS, 3)),
+            _ => None,
+        };
+        if let Some((kind, count, state)) = marker_set {
+            // FUN_003C9758 / FUN_003C9C98: style 9 for race type 20, else 0; every race marker starts fading out (1).
             let look = if kind == 20 { 9 } else { 0 };
             game.marker_styles = markers::STYLE_NAMES.iter().map(|name| Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default()).collect();
             game.marker_style = game.marker_styles[look].clone();
-            game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
-            game.marker_looks = vec![look; r.checkpoints.len()];
-            game.marker_blinks = vec![markers::Blink::default(); r.checkpoints.len()];
+            game.marker_parts = vec![markers::Part { state, timer: 0.0 }; count];
+            game.marker_looks = vec![look; count];
+            game.marker_blinks = vec![markers::Blink::default(); count];
+            if race.is_none() {
+                game.cruise_marks = vec![cruise::Mark::default(); count];
+            }
             // Capture the flag / trial / bomb tag draw their flag and base columns (FUN_003CA320) with the same
             // flare models: one instance slot each after the checkpoints'.
-            let slots = r.checkpoints.len() + if matches!(kind, 10 | 11 | 15) { ctf::COLUMNS } else { 0 };
+            let slots = count + if matches!(kind, 10 | 11 | 15) { ctf::COLUMNS } else { 0 };
             // The marker draw sets the defaults (FUN_002A4EF0) and fog off (state 2 = 0, FUN_0052EE00(0)); the flares'
             // templates (`cp_flarebg`, `cp_flaretop`: alphafunc less 0, failalpha rgbaonly) blend every texel without
             // depth, the arrow's pass 1 (`blendset add`, alphafunc always) adds with depth.
@@ -9126,14 +9139,24 @@ impl Game {
         let mut column_flags: Vec<(glam::Mat4, [f32; 4])> = Vec::new();
         let mut column_reflections = Vec::new();
         // Checkpoint markers (FUN_003CB6E8): hidden markers get a zero matrix; the colours follow mem 42 (markers::mem42).
-        if let Some((progress, _)) = &self.race {
+        // The career cruise's markers (race type 1) are drawn as the race's: the outer disc radius is marker +0x34 =
+        // `BeaconGlowRadius` (FUN_003E6DE0).
+        let beacon = self.cruise.as_ref().map_or(0.0, |c| c.tune.beacon_radius);
+        let marks: Option<Vec<(Vec3, f32)>> = match &self.race {
+            Some((progress, _)) => Some(progress.checkpoints.iter().map(|c| (c.position, c.radius)).collect()),
+            None => (!self.cruise_marks.is_empty()).then(|| self.cruise_marks.iter().map(|m| (m.position, beacon)).collect()),
+        };
+        if let Some(marks) = marks {
+            let progress = self.race.as_ref().map(|(p, _)| p);
             let camera = view.inverse().w_axis.truncate();
-            let n = progress.checkpoints.len();
+            let n = marks.len();
             let slots = n + if self.ctf.is_some() { ctf::COLUMNS } else { 0 };
             let mut mats = vec![vec![glam::Mat4::ZERO; slots]; 5];
             let mut cols = vec![vec![[0.0f32; 4]; slots]; 5];
             let mut discs = Vec::new();
-            for (k, cp) in progress.checkpoints.iter().enumerate() {
+            for (k, &(position, radius)) in marks.iter().enumerate() {
+                let cp = race::Checkpoint { position, height: markers::FLARE_HEIGHT, radius };
+                let cp = &cp;
                 let Some(part) = self.marker_parts.get(k) else { continue };
                 // FUN_003CB6E8 skips a marker whose +0xF1 is clear (a blink's off phase).
                 if part.state == 3 || !self.marker_blinks.get(k).is_none_or(|b| b.shown) {
@@ -9145,17 +9168,20 @@ impl Game {
                 let p = markers::place(style, cp.position, markers::FLARE_HEIGHT, camera, part.alpha());
                 // The icon (FUN_003CB6E8): not for race types 21 / 22, nor on the last checkpoint of the final lap;
                 // aimed at the next checkpoint (checkpoint 0 for the last); colour `m_iconColor` × a', a' =
-                // clamp(icon alpha, 0, 1) (1 on the last checkpoint) × f; alpha × the part alpha (GU-48).
-                let kind = progress.race_type;
+                // clamp(icon alpha, 0, 1) (1 on the last checkpoint) × f; alpha × the part alpha (GU-48). Never in the
+                // career cruise (race type 1, not unordered).
                 let last = k + 1 == n;
-                let final_lap = progress.racer.passed + 1 >= n && progress.racer.laps_left < 2;
-                let shown = !(kind == 21 || kind == 22) && (!last || !final_lap) && (progress.unordered() || kind != 1);
+                let shown = progress.is_some_and(|progress| {
+                    let kind = progress.race_type;
+                    let final_lap = progress.racer.passed + 1 >= n && progress.racer.laps_left < 2;
+                    !(kind == 21 || kind == 22) && (!last || !final_lap) && (progress.unordered() || kind != 1)
+                });
                 // The icon is occluder-tested at the marker position with radius 2.2.
                 if shown && 0.0 < f && !self.occluder_view.occluded(cp.position, 2.2) {
-                    let target = if last { progress.checkpoints[0].position } else { progress.checkpoints[k + 1].position };
+                    let target = if last { marks[0].0 } else { marks[k + 1].0 };
                     let ic = style.icon_color;
                     let a = if last { 1.0 } else { ic.w.clamp(0.0, 1.0) } * f;
-                    mats[3][k] = markers::arrow(style, cp.position, target, self.clock, progress.unordered());
+                    mats[3][k] = markers::arrow(style, cp.position, target, self.clock, progress.is_some_and(|p| p.unordered()));
                     cols[3][k] = [ic.x * a * 255.0 / 128.0, ic.y * a * 255.0 / 128.0, ic.z * a * 255.0 / 128.0, ic.w * a * part.alpha()];
                     // Pass 2: `basecolor 255` (GS 0x80 after the halving, ×1 under modulate), no fade.
                     mats[4][k] = mats[3][k];
@@ -13245,6 +13271,40 @@ impl App {
         self.game.race_reported = true;
     }
 
+    /// FUN_003E5B48's markers (every unpaused update, also after the pick): each shown offer's marker at its start
+    /// beacon with its look (FUN_003E62F0 / FUN_003E64A8), the rest hidden (FUN_003E6560), then the parts stepped
+    /// (vt+0x124 FUN_003DFF78). The draw (FUN_003CB6E8, race type 1) fades no hidden marker back in: the player
+    /// block's current checkpoint +0x30 stays −1 in this class (FUN_003D1508; only the checkpoint classes write it),
+    /// so FUN_003CA138 is 0; and it draws no arrow.
+    fn cruise_markers(&mut self) {
+        if self.game.cruise_marks.is_empty() {
+            return;
+        }
+        let shown: Vec<(Vec3, usize, u16)> = match &self.career {
+            Some(c) if self.game.career_session => {
+                let carried: Vec<i8> = self.game.opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| h.hookman)).collect();
+                let active = self.game.hookmen.followed.is_some() || self.game.hookmen.raced.is_some();
+                let city = self.game.city_id as usize;
+                let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
+                let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
+                let tokyo_done = c.t.generic("TokyoRacesComplete").is_some_and(|id| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::GENERIC), id, false));
+                cruise::offers(&c.kb.open, city as i8, class, &starts, &carried, active, self.game.hookmen.raced)
+                    .iter()
+                    .filter_map(|o| c.kb.find_open(o.uid).map(|i| (o.start, cruise::look(&c.kb.open[i].r, tokyo_done), o.uid)))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let g = &mut self.game;
+        cruise::place_marks(&mut g.cruise_marks, &mut g.marker_parts, &shown);
+        for (l, m) in g.marker_looks.iter_mut().zip(&g.cruise_marks) {
+            *l = m.look;
+        }
+        for part in &mut g.marker_parts {
+            part.update(g.step);
+        }
+    }
+
     /// The player update FUN_00511FC0's crumb (in the career, DAT_00619B00 = 2): while the car is in free driving
     /// (vt+0x34) with every wheel on the ground (FUN_0025F918 = car +0x18), FUN_00514080 keeps the start the next
     /// cruise uses (`cruise::crumb_step`), then FUN_00513EF0 takes this frame's position and yaw (+0x40..+0x4C).
@@ -15635,6 +15695,7 @@ impl App {
                 self.garage_line(city);
             }
             self.cruise_offers();
+            self.cruise_markers();
             self.cruise_hookmen();
             self.cruise_crumb();
             self.race_results();

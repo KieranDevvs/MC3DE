@@ -1097,9 +1097,9 @@ route), the class outcomes FUN_003E6F90 with their texts (splash 14 `splash_hook
 `splash_hookman_timer`), the picks FUN_003E7C08 / FUN_003E7950 / FUN_003E7D40, the markers by FUN_003E8848 and the
 activations held while FUN_003E97A0 holds (GU-106 lists what is not as the game; by unit test, not checked live).
 Not ported: the
-cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
+cop check FUN_003E97A0 and event 0x21 (the markers are ported, below).
 
-**The offers' markers** (traced 2026-12-14, G-04; not ported). The class's 16 checkpoints (FUN_003E5620: +0x24 =
+**The offers' markers** (traced 2026-12-14, G-04; ported 2026-12-14, `cruise::place_marks`, GU-154). The class's 16 checkpoints (FUN_003E5620: +0x24 =
 16, a 0x1410-byte block of 0x140-byte records from +0x28, each with its marker object at record +0x10 built by
 FUN_003C9670 and dropped onto the ground, FUN_003C9E30) are reset by the set-up FUN_003E6DE0 (from FUN_003E6D08):
 for the local player (FUN_004B7248) each record's bit in the player block's hidden set (+0x98 + p · 0xA4, bits at
@@ -1114,10 +1114,17 @@ beacon (identity rows, +0x34..+0x3C = the `.loc` record's +0x14..+0x1C; FUN_003C
 is cleared, the count lowered and the part state set to 2 (fading in, timer 0). After the loop FUN_003E6560 hides
 each remaining checkpoint (bit set, count raised, state 1 unless 3, timer 0) and clears its uid slot. The race draw
 vt+0x118 FUN_003DB608 then runs vt+0x11C and FUN_003DEF58 → the marker draw FUN_003CB6E8 for each of the +0x24
-records (above, "Marker draw"), with these looks' `mcCP` styles. Open before the port: the careercruise session's
-race type and the player's current checkpoint (player block +0x30, s16; FUN_003CA138 compares it with the marker
-for the state 3 → 1 turn and the icon tests), which decide whether a hidden marker 0 fades back in and whether the
-arrow is drawn.
+records (above, "Marker draw"), with these looks' `mcCP` styles. The race type the draw reads (race +0x10) is 1: FUN_003E5398 calls the
+base constructor FUN_003D1EB0(race, 1), which stores its second argument at +0x10 (0x3D2078). The player's current
+checkpoint (player block +0x30, s16, read by FUN_003CA138 against record + cp · 0x140 + 0x10) is −1 throughout:
+the block's reset FUN_003D1508 (vt 0x62FE50 +0x2C, also from +0x0C FUN_003D1658 at construction) writes −1, and
+no code of the base class (0x3D1400..0x3E5398) or of this class (0x3E5398..0x3E9B00) writes the field (only the
+checkpoint classes from 0x3F3100 do). So FUN_003CA138 is 0 and, the type being neither 16 / 20 nor unordered (4..6),
+a hidden marker (state 3) is never faded back in by the draw; and the arrow is skipped (not unordered, type 1). The
+constructor FUN_003C9670 leaves all eight part states at 3 after FUN_003C9C98, and the reset's FUN_003C9C98 (from
+FUN_003DEAB8, called by the set-up FUN_003E6D08) and FUN_003E6DE0 keep a 3, so a marker never shown stays hidden.
+The parts step in vt+0x124 FUN_003DFF78 (FUN_003CA058 for each record) after the marker loop, in every unpaused
+update, also after the pick.
 
 ### Career cruise: the hookman cars (traced 2026-12-08)
 

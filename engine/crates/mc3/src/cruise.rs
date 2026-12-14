@@ -20,6 +20,8 @@ const HEIGHT: f32 = 300.0;
 pub struct Tune {
     /// `RaceActivationRadius` +0x1394 (8): the markers' radius +0x124 (FUN_003E6DE0).
     pub activation_radius: f32,
+    /// `BeaconGlowRadius` +0x1398 (8): the markers' disc radius (marker +0x34, record +0x44; FUN_003E6DE0).
+    pub beacon_radius: f32,
     /// `Min/MaxDelayForFirstRaceActivation` +0x12E0 / +0x12E4 (8, 12), `Min/MaxDelayForRaceActivation` +0x12E8 /
     /// +0x12EC (15, 45), `Min/MaxDelayForOneShotRace` +0x12F0 / +0x12F4 (180, 240).
     pub first: (f32, f32),
@@ -45,6 +47,7 @@ impl Default for Tune {
     fn default() -> Tune {
         Tune {
             activation_radius: 8.0,
+            beacon_radius: 8.0,
             first: (8.0, 12.0),
             delay: (15.0, 45.0),
             one_shot: (180.0, 240.0),
@@ -64,6 +67,7 @@ impl Tune {
         let pair = |k: &str, (lo, hi): (f32, f32)| (t.f32(&format!("MinDelayFor{k}"), lo), t.f32(&format!("MaxDelayFor{k}"), hi));
         Tune {
             activation_radius: t.f32("RaceActivationRadius", d.activation_radius),
+            beacon_radius: t.f32("BeaconGlowRadius", d.beacon_radius),
             first: pair("FirstRaceActivation", d.first),
             delay: pair("RaceActivation", d.delay),
             one_shot: pair("OneShotRace", d.one_shot),
@@ -296,6 +300,69 @@ pub fn entered(c: &Cruise, offers: &[Offer], car: Vec3) -> Option<u16> {
     hit(&cp, car, false, i == MARKERS - 1).0.then_some(o.uid)
 }
 
+/// FUN_003E62F0's look for an offered race (marker +0x78, its style +0x74 = DAT_007141B0[look]): 7 (`redcp`) for a
+/// hookman's race (+0x05 ≠ −1), 10 (`sideracecp`) for a side quest (+0x06 ≥ 0), else 13 (`tokyoracecp`) for a race
+/// in Tokyo (+0x04 = 3) while `TokyoRacesComplete` (FUN_004C89C8, `tokyo_done`) is not unlocked, else 12
+/// (`fillercp`).
+pub fn look(r: &crate::kb::Record, tokyo_done: bool) -> usize {
+    if r.hookman != -1 {
+        7
+    } else if 0 <= r.side_quest {
+        10
+    } else if r.city == 3 && !tokyo_done {
+        13
+    } else {
+        12
+    }
+}
+
+/// One of the class's 16 checkpoint markers (FUN_003E5620; race.md "The offers' markers"): its position (marker
+/// +0x24..+0x2C, the start beacon FUN_003E62F0 last put it at; 0 from the constructor FUN_003C9670), its look, the
+/// local player's hidden bit (player block +0x48, set for every record by the set-up FUN_003E6DE0) and the race's
+/// uid slot (+0x1370 + 2k). The part state (constructor 3, kept by FUN_003C9C98 / FUN_003E6DE0) is the game's
+/// `markers::Part` beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    pub position: Vec3,
+    pub look: usize,
+    pub hidden: bool,
+    pub uid: u16,
+}
+
+impl Default for Mark {
+    fn default() -> Mark {
+        Mark { position: Vec3::ZERO, look: 0, hidden: true, uid: 0 }
+    }
+}
+
+/// FUN_003E5B48's marker pass over the shown offers `(start beacon, look, uid)` in order: the k-th is put at its start
+/// with its look and uid (FUN_003E62F0) and shown (FUN_003E64A8: a hidden one unhidden and fading in, state 2, timer
+/// 0); every remaining marker is hidden (FUN_003E6560: a shown one hidden and fading out, state 1 unless 3, timer 0)
+/// and its uid cleared. Then vt+0x124 (FUN_003DFF78) steps every part (FUN_003CA058 → FUN_003C9D80), here the
+/// caller's `Part::update`.
+pub fn place_marks(marks: &mut [Mark], parts: &mut [crate::markers::Part], shown: &[(Vec3, usize, u16)]) {
+    for (k, (m, p)) in marks.iter_mut().zip(parts.iter_mut()).enumerate() {
+        match shown.get(k) {
+            Some(&(position, look, uid)) => {
+                *m = Mark { position, look, uid, ..*m };
+                if m.hidden {
+                    m.hidden = false;
+                    *p = crate::markers::Part { state: 2, timer: 0.0 };
+                }
+            }
+            None => {
+                if !m.hidden {
+                    m.hidden = true;
+                    if p.state != 3 {
+                        *p = crate::markers::Part { state: 1, timer: 0.0 };
+                    }
+                }
+                m.uid = 0;
+            }
+        }
+    }
+}
+
 /// At most this many hookman cars load (FUN_003E83C8 tests vt+0x64, the car count +0x18, below 3).
 pub const MAX_HOOKMAN_CARS: usize = 3;
 
@@ -459,6 +526,42 @@ mod tests {
         let c = Cruise::new(Tune { activation_radius: 8.0, ..Tune::default() });
         assert_eq!(entered(&c, &raced, Vec3::new(3.0, 0.5, 4.0)), Some(3));
         assert_eq!(entered(&c, &raced, Vec3::new(30.0, 0.5, 4.0)), None);
+    }
+
+    #[test]
+    fn the_offers_markers_fade_in_and_out_by_slot() {
+        use crate::markers::Part;
+        // The looks: hookman 7, side quest 10, Tokyo 13 until `TokyoRacesComplete`, else 12.
+        let mut r = race(1, 3, 0).r;
+        assert_eq!(look(&r, false), 13);
+        assert_eq!(look(&r, true), 12);
+        r.side_quest = 2;
+        assert_eq!(look(&r, false), 10);
+        r.hookman = 1;
+        assert_eq!(look(&r, false), 7);
+        // The constructor's markers are hidden (state 3); two offers fade in at their starts.
+        let mut marks = [Mark::default(); MARKERS];
+        let mut parts = [Part { state: 3, timer: 0.0 }; MARKERS];
+        let a = (Vec3::new(1.0, 0.0, 2.0), 12, 5);
+        let b = (Vec3::new(3.0, 0.0, 4.0), 7, 6);
+        place_marks(&mut marks, &mut parts, &[a, b]);
+        assert_eq!((marks[0].position, marks[0].look, marks[0].uid, marks[0].hidden), (a.0, 12, 5, false));
+        assert_eq!(parts[0], Part { state: 2, timer: 0.0 });
+        assert_eq!(parts[2], Part { state: 3, timer: 0.0 });
+        assert!(marks[2].hidden);
+        // Shown again: no restart; the first gone, the second moves into slot 0 and slot 1 fades out.
+        parts[0].update(0.1);
+        place_marks(&mut marks, &mut parts, &[a, b]);
+        assert_eq!(parts[0].state, 2);
+        assert!(0.0 < parts[0].timer);
+        place_marks(&mut marks, &mut parts, &[b]);
+        assert_eq!((marks[0].position, marks[0].look, marks[0].uid), (b.0, 7, 6));
+        assert_eq!(parts[1], Part { state: 1, timer: 0.0 });
+        assert_eq!((marks[1].hidden, marks[1].uid), (true, 0));
+        // A hidden marker's state 3 stays.
+        parts[1] = Part { state: 3, timer: 0.0 };
+        place_marks(&mut marks, &mut parts, &[b]);
+        assert_eq!(parts[1].state, 3);
     }
 
     fn aside(city: i8, race: i16, purpose: u8, priority: u8) -> PutAside {
