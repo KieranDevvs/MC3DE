@@ -258,6 +258,31 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
     update arms it.
   - Draw FUN_004A84D0's cruise branch: with a marker and FUN_003E97A0 clear the marker (FUN_003CB6E8) and its label
     (race.md "World labels").
+- **In its races** (traced 2026-12-14; not ported, G-04). The racers are the race's vt+0x5C(i): 0 the player, the
+  opponents from FUN_004B7138 (the local players) on; racer +0 is its finished flag and +0x10 its place.
+  - Activate FUN_004A7400 with flow control: the race flags DAT_00617ADC +0x98 get the label `ContinueTournament`
+    (+0), +5 = 0, +7 = 1 (`RestartTournament`), +6 = 1, +8 = 0, +9 = 0; the root's holds +0x56 / +0x57 = 1
+    (FUN_004C0820 / FUN_004C0828); the race state DAT_00619DB8 +0x31 = 1 (no results screen in state 7), +0x30 = 1
+    (state 8 waits) and +0x32 = FUN_004A97B0(0) (the rewards screen only at the last race); the input `TournamentInput`
+    (+0xE8, FUN_004208C8, 0x158 bytes) and `TournamentResultsMenu` (+0xEC, FUN_004AAA58, 0x490 bytes, given the input
+    by FUN_00587D58; vt+0x2C, vt+0x30); +0xF0 = 0. +0x45 = the racers past the players (autocross, type 0x15:
+    vt+0x60 less them; else FUN_003D9FE0), each named (racer +0x58 vt+0x14) with its opponent's `Name` text; every
+    opponent's counted flag and the player's (+0xD9) cleared.
+  - Update FUN_004A7B60's race branch (with flow control): FUN_004A9420 each frame (the player once finished scores
+    `Points[place − 1]`, each racing opponent likewise). In race state 8 with the pause request +0x21E clear
+    (FUN_003DE348) the results menu steps on +0xF0: 0 the pause's `sectionName` = `Tournament`, audio event 10,
+    → 1; 1 the menus shown (`highlightOff`, `showMenus`) and, with `menuOn`, FUN_004A9FE8 the page
+    `TournamentRaceResults` (rank, name, time (autocross +0x24, else +0x0C), points; the player's row marked,
+    `Accept`); 2 FUN_004A9570 (the rest scored) and FUN_004A9908 (the prize), then once (+0xF5) past the last race:
+    lost → the pause's +0x21C = 0 and flag +6 = 0; won → with no `EndingMovieIfWon` and the sequence index past
+    its count flag +6 = 0 and the label `ContinueTokyoChallenge` (Tokyo) / `ContinueCareer`, else +0x0B = +0x0C = 0
+    and `Continue`; +7 = 0, +4 = 0, +0x21C = 1, `kTOU` (FUN_004AA8E8), the percentages (FUN_004C0C80), the flow's
+    generation (FUN_004C3D48) and root +0x20; with `menuOn` FUN_004AA330 the page `TournamentResults` (at the last
+    race) or `TournamentStandings`, the player and the opponents sorted by points; 3 when the menu is done (vt+0xB0)
+    race state 9 (FUN_003EDAD8). FUN_004AA7B0 moves +0xF0 on (to 3 at most) once the menu is neither shown nor
+    busy. With the pause request set, the menu is paused (`Controller_<n>_Disconnect`, `Disconnected`) until
+    FUN_004A7B10 clears it. Both menus' vt+0x6C run every frame.
+  - Draw FUN_004A84D0's race branch: with +0xF0 at 1 or 2 and `menuOn`, FUN_0052F678 and the menu's draw.
 
 ## Task manager (FUN_004D18D0, vtable 0x634258; ported, `taskmgr`)
 

@@ -5016,9 +5016,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-14: the tournaments in the cruise are ported: the task manager's activation / update / draw fan-outs
       FUN_004D3458 / FUN_004D3508 / FUN_004D3560 reach the Tournament task's cruise branches, its start marker at the
       first race's start for a matching car, the announcement with the narrator line (event 0x35), the start label
-      FUN_004A84D0 and the flash start into root state 6, progress.md "Tournament task", GU-150. Open: the task's race
-      branches: the activation with flow control (`ContinueTournament`, `TournamentInput`, `TournamentResultsMenu`),
-      the update's scoring FUN_004A9420 / FUN_004A9570, prize FUN_004A9908 and results menu, and the draw's menu)
+      FUN_004A84D0 and the flash start into root state 6, progress.md "Tournament task", GU-150. Open, traced in
+      progress.md "In its races": the task's race branches: the activation with flow control (the race flags, the
+      race state's +0x30 / +0x31 / +0x32, `TournamentInput`, `TournamentResultsMenu`, the racers' names), the update's
+      scoring FUN_004A9420 / FUN_004A9570, the prize FUN_004A9908 and the results menu's steps +0xF0 holding race
+      state 8, and the draw's menu; until then a tournament's races score nothing)
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`
