@@ -1521,7 +1521,15 @@ which FUN_004BDB00 copies to the session DAT_00619B10: the slots (car, config, u
 (the record's opponents past the slot count cleared, its cop opponents FUN_004B9C10 set or cleared by the record's
 +0x24 bit 0x10), +0x45 the cops (0 / 1 / several), +0x40 the slot count for autocross or a race without a record
 (else 100; at most 5 in the rain, +8 = 2), +0x20 the starter (record +0x24 bit 0x08) and +0x44 the AI nitro level
-(FUN_004CDB58). The session constructor FUN_004BDDE0's defaults: +0x0C / +0x10 = 4, +0x20 = 1, +0x40 = 100, +0x44 /
+(FUN_004CDB58). The copy is traced (2026-12-14): the career's race entry FUN_004C03B0 (dispatched at 0x4BFC78)
+passes *DAT_00619B14 (0x4C03E8) as FUN_004CD2B0's block, and app state 5 (FUN_001A6470, at 0x1A6558 / 0x1A6630)
+runs FUN_004B6CE8, which zeroes B14 +0x108 / +0x10B / +0x10C, sets +0x4C = +0x50 = 1 and player record 0's +0x26 = 1,
++0x10 / +0x14 / +0x18 = 0, then FUN_004BDB00(B10, B14) and B10 +0x54 = 0. FUN_004BDB00 copies +0x00..+0x54 (with
++0x40 / +0x44 / +0x45), the eight player records +0x114 (FUN_004BD840) and the eight opponent slots +0x274 + j·0x2C
+through FUN_004BEA30 (car +0x00, flag +0x04 = +0x278, config name +0x05, byte +0x28 = +0x29C), +0x3D4 and +0x3DC;
+so the race's reads of B10's slots (FUN_004BE838 / FUN_004BE900 / FUN_004BE870 from FUN_003F2D28, which loads
+DAT_00619B10 at 0x3F2D68) see FUN_004CD2B0's values, as the port's `Career::session` → `Args` hand-over assumes.
+The session constructor FUN_004BDDE0's defaults: +0x0C / +0x10 = 4, +0x20 = 1, +0x40 = 100, +0x44 /
 +0x45 = 100. Readers: +0x20 picks the race's intro (FUN_003D49D0 at 0x3D56B8: with a starter and an intro
 cutscene +0x6CC the cutscene, else the pre-race camera +0x6AC; FUN_003D2CF0 also streams one more character slot
 with it); +0x45 clamps `maxRoadblockOpponentCops` (FUN_003D9788; no shipped race sets it) and gates the `va_cop`
