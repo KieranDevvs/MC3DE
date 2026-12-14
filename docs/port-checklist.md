@@ -1039,8 +1039,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       manager's camera (+4) after the finishing camera, also when the outro's scene did not load (no `cast.ian` on
       the disc); what that camera shows then is not traced, so the port keeps the finishing camera (live check
       pending on a race with a `FinishingCutScene`, e.g. `atl_blitz_easy_thereandback_race01`); FUN_0038D330's two
-      cleared tables (DAT_006237B0 +0x3C / +0x2C) have no traced reader; the peds' FUN_0045E7C8 / FUN_0045EB20 are not
-      traced; a shattered window's glass (the window object FUN_001C2E68) is not reset with its prop.
+      cleared tables (DAT_006237B0 +0x3C, 0x2000 bytes, and +0x2C, 0x10 bytes, zeroed) have no traced reader; the
+      peds' FUN_0045E7C8 / FUN_0045EB20 are traced in peds.md "The race-end reset" (the pool, lists and polygon counts
+      reset and the placed pedestrians re-placed; the roles of root +0x88 / +0xE4 / +0x68 / +0x7C are open), not
+      ported; a shattered window's glass (the window object FUN_001C2E68) is not reset with its prop.
 - [ ] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;
       opened 2026-12-14; race.md "Cruise start"). Interims: the crumb's +0x40..+0x4C before the first frame is taken
       as nothing to test (the controller's constructor value is not traced; a zero vector gives the same no-op); the

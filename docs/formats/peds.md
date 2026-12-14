@@ -250,6 +250,26 @@ takes the freed place (and is tested next), then total = the count (FUN_00590EE0
 the end is recomputed (FUN_00590F10). Ported (`Peds::slices`, `Range::take` / `next`; the engine's pedestrian list
 keeps the game's order).
 
+### The race-end reset (FUN_0045E7C8 / FUN_0045EB20, traced 2026-12-14; not ported, G-04 / GU-149)
+
+The race outro FUN_003DF7B0 resets the pedestrians. FUN_0045E7C8 (root +0xFC and +0xFD set): the spawner FUN_00469658
+(+0x2C / +0x28 = 0, the zone object FUN_005007E0, the candidate range FUN_00590E38 then FUN_00590E60(…, 0, 20)); the
+instance pool FUN_00465868 (root +0x60: the free list +0x10 emptied, every instance of the first array (+0x00, count
+u16 +0x04, 0x1A0 bytes each) reset by FUN_0045F350(inst, 0) and put back on the free list when FUN_0045F918 says it is
+not live, every instance of the second array (+0x08, count +0x0C) reset with FUN_0045F350(inst, 1), which keeps its
+placed matrix (+0x114.. from +0x138.., +0x120.. from +0x12C..); DAT_006194A8 = 0); root +0x88 FUN_00462C68 (each
+0x28-byte record of both arrays: FUN_0046B938 on each 0x10-byte entry of its list); root +0xE4 FUN_00463FB8 (each
+0x3C-byte record cleared by FUN_0046A028, its +0 = DAT_00619850); the lists FUN_00464D18 (root +0x98: the active list
+and the ten lists emptied, the obstacle table's 20 records set to (0, 100000.0), the lists re-sized with
+DAT_006672B4 / 6672BC / 6672B8, the list +0x28 sized by the pool's +0x0C and emptied); FUN_005A0708 (empty); the
+polygons' 3-byte records (root +0x1C, count u16 +0x20) set to { 0, …, 0xFF }; then FUN_0045ED50 → FUN_0045EC18 (with
++0xFD): each of the root's +0x68 instances (count u16 +0x6C) re-placed (FUN_0045F720, FUN_0045F538 with the look
+FUN_00462C30(its type +0xC8 → +0x40, 4), FUN_0045FA50(…, 1)) and appended to the list +0xC0 (FUN_004648F0), and the
+first +0x7C + 1 instances of the pool likewise re-placed, taken from the pool (FUN_00465B68) and appended to the
+active list (FUN_00464E58). FUN_0045EB20 (with +0xFC): the list +0xC0 re-sized to +0x6C and emptied. Open: the roles
+of root +0x88 / +0xE4 / +0x68 / +0x7C (and their values in the packs), FUN_0045F350's sub-resets (+0xD8 FUN_004634E8,
++0xD0 FUN_004677A0, +0xDC FUN_00465310, +0xE0 FUN_00463888 / FUN_004638A0, +0x168 FUN_00461760) and FUN_005007E0.
+
 ### Avoidance (traced 2026-12-13, X-11; ported, `Peds::avoid`)
 
 The move FUN_00460AF8 stores the step as the instance's velocity +0x144 (vtable 0x632C80 vt+0x10) and runs the
