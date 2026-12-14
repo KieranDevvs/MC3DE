@@ -833,8 +833,8 @@ fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queu
 /// The rider set-up for a two-wheeler (FUN_00416B00 / 0x50C49C → FUN_002E53E8): its clips from the bike pack
 /// `resources/vehicle/<vp>/<vp>_g.pck` (table T at root +0x4C) and its model, the `rider.ppf` slot of the rider record
 /// the profile's +0x1214 names (decal.pck root +0x40, 0xC0 bytes each, record i streaming slot i): the carcfg's
-/// `RiderIdx` (+0x2D, FUN_002C6678 at 0x2C69E0) when the carcfg has one, else the car constructor's 0 (0x2C587C).
-/// Returns the model for the draw; nothing for a car.
+/// `RiderIdx` (+0x2D, FUN_002C6678 at 0x2C69E0) when the carcfg has one, else the car constructor's 0 (0x2C587C);
+/// that record's cloth clips (FUN_002E91B0, `packclip::read_cloth`). Returns the model for the draw; nothing for a car.
 fn rider_setup(car: &mut Car, scene_dir: &std::path::Path, tune_root: &std::path::Path, vp: &str, cfg: Option<&Tune>) -> Option<CutsceneActor> {
     if car.wheel_count() != 2 {
         return None;
@@ -843,7 +843,14 @@ fn rider_setup(car: &mut Car, scene_dir: &std::path::Path, tune_root: &std::path
     let idx = cfg.map_or(0.0, |c| c.f32("RiderIdx", 0.0)).max(0.0) as usize;
     let load = || -> Result<(rider::Clips, CutsceneActor)> {
         let pack = mc3_assets::overlay::read(assets.join("resources").join("vehicle").join(vp).join(format!("{vp}_g.pck")))?;
-        let clips = rider::Clips::read(&pack)?;
+        let mut clips = rider::Clips::read(&pack)?;
+        // FUN_002E91B0: the record's cloth stream records (rider +0x184..+0x18C), from `decal.pck` and `rider.ppf`.
+        let vehicle = assets.join("resources").join("vehicle");
+        let cloth = (|| mc3_assets::packclip::read_cloth(&mc3_assets::overlay::read(vehicle.join("decal.pck"))?, &mc3_assets::overlay::read(vehicle.join("rider.ppf"))?, idx))();
+        match cloth {
+            Ok(c) => clips = clips.with_cloth(c),
+            Err(e) => log::warn!("{vp}: no rider cloth ({e:#})"),
+        }
         let actor = skinned_actor("rider", &scene_dir.join("riders").join(format!("rider_{idx:02}.glb")), tune_root)?;
         Ok((clips, actor))
     };

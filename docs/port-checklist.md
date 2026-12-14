@@ -999,8 +999,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The balance's filter takes DAT_0061C31C = 2 (the driving step mode, 0.1); the garage's mode 1 (0.05) never runs
         a bike update in the port.
       - The rider (2026-12-14): no crash ragdoll (FUN_002EA4C0 builds none), so an eject state 0xD..0x11 holds its last
-        frame on the bike and the fly / loop states never start; the cloth states 0x12..0x14 play nothing (the
-        engine does not read the rider's streamed cloth blocks), as for the riders whose blocks are empty.
+        frame on the bike and the fly / loop states never start.
       - The rider's clip frames advance once per update (FUN_002E5BC0's frame step), and the port updates once per
         rendered frame, so above the PS2's 25 Hz race frames the clips play faster.
       - The request pose's scratch buffers (FUN_00459070: not cleared, the stack's old values) start at 0; only
@@ -2483,9 +2482,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       bits) into the pack table DAT_00714CC0, filled by FUN_002CADB0: 1 `decal` (`decal_g` when DAT_00619B00 = 5),
       2 `exhaust`, 3 `tire`, 4 `brake`, 5 `rim`, 6 `rider`, 7 `shared_tex` (`$/resources/vehicle/%s`); FUN_0042CC30 →
       FUN_0042CA40 sets loaded = the streamed slot + block offset, or queues the slot (FUN_0042AAA8). In `decal.pck`
-      (base 0x6800000) the rider stream records run from 0x682F5A0 (rider slot 0) in 0x50-byte steps, held by 0xC0-byte
-      records 0x6806320 + 0xC0·n (n = slot 0..67; the two records before them point at exhaust slots 56 / 60 and the
-      list base is not settled); block offset 0x4500 for slots 0..4, 0xEBE0..0x121E0 for the rest. FUN_003B2248 then
+      (base 0x6800000) the rider stream records run from 0x682F520 (rider slot 0) in 0x50-byte steps, held by 0xC0-byte
+      records 0x6806120 + 0xC0·n (n = slot 0..69; the list base is root +0x40 → 0x6805D88 → 0x6806120, settled
+      2026-12-14 from FUN_002E91B0; record n's +0 → the model's 0x7AA718 record, +4 → its three cloth records); block offset 0x4500 for slots 0..4, 0xEBE0..0x121E0 for the rest. FUN_003B2248 then
       fixes the block up once: FUN_003B2AD0 → FUN_003B2B18 on block + 0x20 with delta = (block + 0x20) − block +0 (the
       block's stored address), so a stored pointer A is at slot offset A − (block +0) + block offset + 0x20 (for
       slot 0: A − 0x682D830 + 0x4520 = A − 0x6829310). FUN_003B2B18 runs the base fixup FUN_002A6760, sets vtable 0x62E4C0 (the tags have no
@@ -4252,10 +4251,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `Car::new` takes two tyres, so bikes now load and ride (`--car vp_ducati_999r_04`: upright to 241 km/h, leaning
       into a turn). Interims GU-141. 2026-12-14: the rider object is ported without its ragdoll (`rider.rs`, F-19's
       note: set-up, reset, pose machine, throw at the wreck / wipeout / tip-over, contact handler, both recoveries'
-      reset, the draw). Left: the crash ragdoll FUN_002EA4C0 (FUN_00445780 from `tune/rider` posed from
-      `rider_stand`, the fly / loop states 0x15..0x28 and the ragdoll's contact branch of FUN_002E9D98), the cloth
-      states 0x12..0x14 (the record's three 0x7AA6C8 stream records, e.g. record 24's +4 list → offsets 0x11C90 /
-      0x12190 / 0x12690 = slow / med / fast; the writer of rider +0x184..+0x18C is not in FUN_002E53E8) and the fork
+      reset, the draw). 2026-12-14: the cloth states 0x12..0x14 are ported: the writer of rider +0x184..+0x18C is
+      FUN_002E91B0 (the model's stream-in, once rider +0x1B5 is set: with FUN_002E93C0 done it stores the three stream
+      records of the rider record [profile +0x1214] +4, then restarts with no clip); `decal.pck` root +0x40 → 0x6805D88
+      → the record list 0x6806120 (0xC0 bytes each), record i's +0 the model's stream record and +4 → three 0x7AA6C8
+      records (block offsets ascending: slow / med / fast) of `rider.ppf` slot i (handle 0x3000000 + i, checked on
+      records 0..69); FUN_002E5AC8 plays the block's clip at +0x20 when FUN_003B29A8 finds it streamed in
+      (`packclip::read_cloth`, `Clips::with_cloth`, loaded by the rider set-up); a placeholder block's clip has no
+      frames, so its state ends in the update that starts it (the frame step's last frame is −1). Left: the crash
+      ragdoll FUN_002EA4C0 (FUN_00445780 from `tune/rider` posed from `rider_stand`, the fly / loop states
+      0x15..0x28 and the ragdoll's contact branch of FUN_002E9D98) and the fork
       bone M+0x2DA4 (car-definition.md "Other bone writers": FUN_002FD818 0x2FDE4C copies the first wheel part's
       +0x10; FUN_002DC910 builds a part, class 0x625438, per wheel record M+0x3824 / +0x3844 / +0x3828 / +0x3848 with
       a bone, and FUN_00263DC0 binds it: +4 the wrapper, +0x40 the wheel, +8 the bone's matrix, +0x48 = 1 / (bone row

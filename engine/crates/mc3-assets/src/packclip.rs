@@ -15,6 +15,10 @@ use anyhow::{bail, Context, Result};
 
 pub const TAG: u32 = 0x7AE048;
 pub const TABLE_TAG: u32 = 0x7A1CD8;
+/// A streamed clip block's object (the rider's cloth clips in `rider.ppf`, F-19).
+pub const STREAMED_TAG: u32 = 0x7AF350;
+/// The rider cloth stream records' tag in `decal.pck` (FUN_002E91B0's rider +0x184..+0x18C).
+pub const CLOTH_RECORD_TAG: u32 = 0x7AA6C8;
 /// FUN_002E5B90 / FUN_002E5BA8: the table holds 17 request clips (+4 + 4·r) then 41 state clips (+0x48 + 4·s).
 pub const REQUESTS: usize = 17;
 pub const STATES: usize = 41;
@@ -47,14 +51,29 @@ fn f32_at(d: &[u8], o: usize) -> Result<f32> {
 
 /// The file offset a stored pointer at `o` names, when it lies in the file.
 fn points(d: &[u8], o: usize) -> Option<usize> {
-    let p = u32_at(d, o).ok()? as i64;
-    let at = p - u32_at(d, 0).ok()? as i64 + 0x80;
-    (0x80..d.len() as i64).contains(&at).then_some(at as usize)
+    points_biased(d, o, u32_at(d, 0).ok()? as i64 - 0x80).filter(|&at| 0x80 <= at)
+}
+
+/// The offset a stored pointer at `o` names as stored − `bias`, when it lies in `d`.
+fn points_biased(d: &[u8], o: usize, bias: i64) -> Option<usize> {
+    let at = u32_at(d, o).ok()? as i64 - bias;
+    (0..d.len() as i64).contains(&at).then_some(at as usize)
 }
 
 impl Clip {
     /// The clip object at file offset `o`.
     pub fn read(d: &[u8], o: usize) -> Result<Clip> {
+        Clip::read_biased(d, o, u32_at(d, 0)? as i64 - 0x80)
+    }
+
+    /// The clip object at offset `o`, its pointers resolved as stored − `bias` (a `.pck`: word 0 − 0x80; a streamed
+    /// rider block: the block's first word − (block + 0x20)). A clip with no data and no name (the empty cloth
+    /// placeholders: 0x50-byte blocks) reads as zero frames and channels.
+    pub fn read_biased(d: &[u8], o: usize, bias: i64) -> Result<Clip> {
+        if u32_at(d, o + 0x18)? == 0 && u32_at(d, o + 0x24)? == 0 {
+            return Ok(Clip { offset: o, ..Default::default() });
+        }
+        let points = |d: &[u8], o: usize| points_biased(d, o, bias);
         let frames = u16_at(d, o + 4)? as usize;
         let channels = u16_at(d, o + 6)? as usize;
         if u16_at(d, o + 8)? >> 12 & 1 != 0 {
@@ -120,6 +139,51 @@ pub fn read_table(d: &[u8], clips: &[Clip]) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// The rider cloth clips (FUN_002E91B0 → rider +0x184 / +0x188 / +0x18C, played as states 0x12..0x14): `decal.pck`'s
+/// root +0x40 → → the rider record list (0xC0 bytes each), record `record` +4 → three stream records { tag 0x7AA6C8,
+/// loaded pointer, block offset, handle: pack (bits 23+, 6 = `rider`) and slot }, each block's clip at block + 0x20
+/// (tag 0x7AF350) in the `rider.ppf` slot. In order slow, med, fast; the placeholders read as zero frames.
+pub fn read_cloth(decal: &[u8], rider_ppf: &[u8], record: usize) -> Result<[Clip; 3]> {
+    const RIDER_PACK: u32 = 6;
+    let at = |o: usize| -> Result<usize> { points(decal, o).with_context(|| format!("decal.pck pointer at {o:#x}")) };
+    let list = at(at(0x80 + 0x40)?)?;
+    let rec = list + 0xC0 * record;
+    let streams = at(rec + 4)?;
+    let slots = ppf_slots(rider_ppf)?;
+    let mut out: [Clip; 3] = Default::default();
+    for (k, clip) in out.iter_mut().enumerate() {
+        let sr = at(streams + 4 * k)?;
+        let (tag, block, handle) = (u32_at(decal, sr)?, u32_at(decal, sr + 8)? as usize, u32_at(decal, sr + 12)?);
+        if tag != CLOTH_RECORD_TAG || handle >> 23 != RIDER_PACK {
+            bail!("rider record {record}: stream {k} is not a rider cloth block");
+        }
+        let (off, len) = *slots.get((handle & 0x7F_FFFF) as usize).context("rider.ppf slot")?;
+        let slot = rider_ppf.get(off..off + len).context("short rider.ppf")?;
+        let o = block + 0x20;
+        if u32_at(slot, o)? != STREAMED_TAG {
+            bail!("rider record {record}: block {block:#x} holds no streamed clip");
+        }
+        *clip = Clip::read_biased(slot, o, u32_at(slot, block)? as i64 - o as i64)?;
+    }
+    Ok(out)
+}
+
+/// A `pf05` pack's slots (offset, length): u32 count at +4, entries from +0xC (low 19 bits the 2048-byte sector,
+/// bits 20+ the sector count), clipped to the file.
+fn ppf_slots(d: &[u8]) -> Result<Vec<(usize, usize)>> {
+    if d.get(..4) != Some(b"pf05".as_slice()) {
+        bail!("not a pf05 pack");
+    }
+    let count = u32_at(d, 4)? as usize;
+    (0..count)
+        .map(|i| {
+            let e = u32_at(d, 12 + 4 * i)? as usize;
+            let off = (e & 0x7FFFF) * 2048;
+            Ok((off, ((e >> 20) * 2048).min(d.len().saturating_sub(off))))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +206,18 @@ mod tests {
         let mut v = vec![0.0; 105];
         clips[0].sample_into(0, &mut v);
         assert!(v.iter().all(|x| x.is_finite() && x.abs() < 8.5));
+    }
+
+    #[test]
+    fn rider_records_hold_the_cloth_clips() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");
+        let (Ok(decal), Ok(ppf)) = (std::fs::read(dir.join("decal.pck")), std::fs::read(dir.join("rider.ppf"))) else { return };
+        let c = read_cloth(&decal, &ppf, 0).unwrap();
+        assert_eq!(c.each_ref().map(|c| (c.name.as_str(), c.frames, c.channels)), [("cjrider_cloth_slow", 16, 105), ("cjrider_cloth_med", 10, 105), ("cjrider_cloth_fast", 8, 105)]);
+        let mut v = vec![0.0; 105];
+        c[2].sample_into(7, &mut v);
+        assert!(v.iter().all(|x| x.is_finite()));
+        // Slot 3's blocks are the empty placeholders.
+        assert!(read_cloth(&decal, &ppf, 3).unwrap().iter().all(|c| c.frames == 0 && c.channels == 0));
     }
 }

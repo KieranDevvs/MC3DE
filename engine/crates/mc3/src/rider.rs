@@ -67,6 +67,9 @@ pub struct Bike {
 pub struct Clips {
     pub clips: Vec<Clip>,
     pub table: Vec<Option<usize>>,
+    /// The rider's streamed cloth clips (rider +0x184 / +0x188 / +0x18C: slow, med, fast; `packclip::read_cloth`),
+    /// indices into `clips`; None until [`Clips::with_cloth`].
+    pub cloth: [Option<usize>; 3],
 }
 
 impl Clips {
@@ -74,7 +77,16 @@ impl Clips {
         let clips = packclip::read_all(pack)?;
         let table = packclip::read_table(pack, &clips);
         anyhow::ensure!(table.len() == packclip::REQUESTS + packclip::STATES, "no rider clip table");
-        Ok(Clips { clips, table })
+        Ok(Clips { clips, table, cloth: [None; 3] })
+    }
+
+    /// FUN_002E91B0: the rider record's three cloth stream records, once the model has streamed in.
+    pub fn with_cloth(mut self, cloth: [Clip; 3]) -> Clips {
+        for (k, c) in cloth.into_iter().enumerate() {
+            self.cloth[k] = Some(self.clips.len());
+            self.clips.push(c);
+        }
+        self
     }
 
     /// FUN_002E5B90: T[+4 + 4r].
@@ -171,10 +183,15 @@ impl Rider {
     }
 
     /// FUN_002E5AC8: the state and its clip. States 0x12..0x14 play the rider's streamed cloth blocks (rider
-    /// +0x184..+0x18C), which the engine does not read (GU-141): no clip, as for the riders whose blocks are empty.
+    /// +0x184..+0x18C: the block's clip at +0x20, FUN_003B29A8 checking it has streamed in); a placeholder block's
+    /// clip has no frames, so its state ends in the same update (the frame step's last frame is −1).
     fn set_state(&mut self, state: i16, mode: i32) {
         self.state = state;
-        let clip = if state == -1 || (0x12..=0x14).contains(&state) { None } else { self.clips.state(state) };
+        let clip = match state {
+            -1 => None,
+            0x12..=0x14 => self.clips.cloth[(state - 0x12) as usize],
+            _ => self.clips.state(state),
+        };
         // FUN_002E5A98: frame 0 (the last frame backwards), the mode, sub-frame 0; no clip → mode 0.
         self.clip = clip;
         self.mode = if clip.is_some() { mode } else { 0 };
@@ -911,6 +928,31 @@ mod tests {
         assert!((r.lean - 0.25).abs() < 1e-5, "{}", r.lean);
         // Request 2 (med) turns no handlebar.
         assert_eq!(r.handlebar(), 0.0);
+    }
+
+    #[test]
+    fn riding_plays_the_cloth_clip_by_speed() {
+        let Some(clips) = ducati() else { return };
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");
+        let (Ok(decal), Ok(ppf)) = (std::fs::read(dir.join("decal.pck")), std::fs::read(dir.join("rider.ppf"))) else { return };
+        let cloth = |record| packclip::read_cloth(&decal, &ppf, record).unwrap();
+        let mut r = Rider::new(clips.with_cloth(cloth(0)), partners());
+        let mut b = Bike { gear: 2, rows: Mat3::IDENTITY, wobble: -1.0, velocity: Vec3::new(0.0, 0.0, -30.0), speed: 30.0, throttle: 1.0, ..Default::default() };
+        let input = Input::default();
+        for _ in 0..40 {
+            r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+        }
+        // 22.35 < 30 m/s ≤ 44.7: the med cloth (10 frames), played once and picked again.
+        assert_eq!(r.state, 0x13);
+        assert_eq!(r.clips.clips[r.clip.unwrap()].name, "cjrider_cloth_med");
+        // A placeholder (rider 3) starts and ends in the same update.
+        let Some(clips) = ducati() else { return };
+        let mut r = Rider::new(clips.with_cloth(cloth(3)), partners());
+        b.velocity.z = -10.0;
+        for _ in 0..40 {
+            r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+            assert_ne!(r.state, 0x12);
+        }
     }
 
     #[test]
