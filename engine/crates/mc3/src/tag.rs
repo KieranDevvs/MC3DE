@@ -79,6 +79,11 @@ pub struct Tag {
     pub scores: Vec<i32>,
     /// Each racer's holder +0x34: the it car's hand-on cooldown.
     pub cooldown: Vec<f32>,
+    /// +0x12C1 (session +0x24 ≠ 0, FUN_003CF348), each vehicle's team (vehicle +0x30) and the teams' scores
+    /// (+0x5C4 + 0x30·team).
+    pub teams_on: bool,
+    pub team: Vec<i32>,
+    pub team_scores: [i32; 3],
 }
 
 impl Tag {
@@ -95,7 +100,17 @@ impl Tag {
             timer: 0.0,
             scores: vec![0; racers],
             cooldown: vec![0.0; racers],
+            teams_on: false,
+            team: vec![0; racers],
+            team_scores: [0; 3],
         }
+    }
+
+    /// FUN_003CF348's +0x12C1 = session +0x24 ≠ 0, with the vehicles' teams.
+    pub fn with_teams(mut self, team: Vec<i32>, on: bool) -> Tag {
+        self.team = team;
+        self.teams_on = on;
+        self
     }
 
     /// Whether racer `i` still has the meeting point ahead (FUN_003CE720's per-player test: no it and no arrival
@@ -125,18 +140,52 @@ impl Tag {
         if n == 0 { sum } else { sum / n as f32 }
     }
 
-    /// Race vt+0xB8 (FUN_003CF858, offline without teams): racer `i`'s score += `n`, kept at 0 or above and at most
-    /// the limit when there is one. The team score (+0x12C1, a team session) is not kept (no team sessions, GU-56).
+    /// Race vt+0xB8 (FUN_003CF858): racer `i`'s score += `n`, kept at 0 or above and at most the limit when there
+    /// is one; with +0x12C1 its team's score (FUN_003DD0F0) += `n` − (limit − the racer's sum) when the limit cut
+    /// the racer's (the game adds the overshoot again; a cut at 0 is not counted), kept within 0 and the limit.
     pub fn add(&mut self, i: usize, n: i32) {
-        if let Some(s) = self.scores.get_mut(i) {
-            let v = *s + n;
-            *s = if v < 0 { 0 } else if 0 < self.limit && self.limit < v { self.limit } else { v };
+        let Some(s) = self.scores.get_mut(i) else { return };
+        let v = *s + n;
+        let (v, cut) = if v < 0 {
+            (0, 0)
+        } else if 0 < self.limit && self.limit < v {
+            (self.limit, self.limit - v)
+        } else {
+            (v, 0)
+        };
+        *s = v;
+        if self.teams_on {
+            let t = self.team.get(i).copied().unwrap_or(0).clamp(0, 2) as usize;
+            let w = self.team_scores[t] + n - cut;
+            self.team_scores[t] = if w < 0 { 0 } else if 0 < self.limit && self.limit < w { self.limit } else { w };
         }
     }
 
-    /// FUN_003CE868: a limit above 0 that some racer's score has reached.
+    /// FUN_003CE868: a limit above 0 that some racer's score (with +0x12C1: team 1's +0x5F4 or team 2's +0x624) has
+    /// reached.
     pub fn limit_reached(&self) -> bool {
-        0 < self.limit && self.scores.iter().any(|&s| self.limit <= s)
+        if self.limit <= 0 {
+            return false;
+        }
+        if self.teams_on {
+            return self.limit <= self.team_scores[1] || self.limit <= self.team_scores[2];
+        }
+        self.scores.iter().any(|&s| self.limit <= s)
+    }
+
+    /// FUN_003CFCF0's team branch (+0x12C1): team 1 when its score reached the limit, else team 2 when its did, else 0
+    /// (`TIE`); each local player's +0x5D = its team (player +0x30) is that team, splash 9 `TIE` / 9 `hud_you_win` /
+    /// 10 `hud_you_lose`. None without teams.
+    pub fn team_winner(&self) -> Option<i32> {
+        self.teams_on.then(|| {
+            if self.limit <= self.team_scores[1] {
+                1
+            } else if self.limit <= self.team_scores[2] {
+                2
+            } else {
+                0
+            }
+        })
     }
 
     /// Race vt+0xB4 (FUN_003CEC18) on racer `i`: it becomes it, its holder +0x31 is set with the 3 s cooldown
@@ -452,5 +501,22 @@ mod tests {
         assert_eq!(t.border_tint(0, &racers), Some([0.1, 0.8, 0.1]));
         assert_eq!(t.border_tint(1, &racers), Some([0.1, 0.8, 0.1]));
         assert_eq!(t.border_tint(2, &racers), None);
+    }
+
+    #[test]
+    fn team_scores_and_result() {
+        let mut t = Tag::new(3, 10).with_teams(vec![2, 1, 2], true);
+        t.add(0, 8);
+        t.add(2, 5);
+        // Racer 2's 5 counts in full, team 2's 13 is held at the limit.
+        assert_eq!((t.scores[2], t.team_scores[2]), (5, 10));
+        assert!(t.limit_reached());
+        assert_eq!(t.team_winner(), Some(2));
+        // Racer 0 at the limit: its next 4 are cut, and so are the team's.
+        t.add(0, 4);
+        assert_eq!((t.scores[0], t.team_scores[2]), (10, 10));
+        // A loss below 0 for a racer still comes off its team in full.
+        t.add(1, -3);
+        assert_eq!((t.scores[1], t.team_scores[1]), (0, 0));
     }
 }

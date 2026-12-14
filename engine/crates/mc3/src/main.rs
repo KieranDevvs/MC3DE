@@ -3877,7 +3877,14 @@ impl Game {
             game.locks_race_kind = race_kind;
             // Tag (13): the constructor FUN_003CE208 and set-up FUN_003CE390 over the vehicle list (the player, then the
             // opponents): the limit +0x12D0 = session +0x2C, every racer's checkpoint +0x30 = 0 (the meeting point).
-            game.tag = (race_kind == Some(13)).then(|| tag::Tag::new(vehicle_list(&game.opponents).len(), args.point_limit.unwrap_or(tag::LIMIT)));
+            // The session's battle fields (FUN_0033EB28's defaults, or MenuCustomRaceType's / the command line's).
+            let battle = race_kind.map(|k| battle_options(args, k as i32));
+            let battle_time = battle.map_or(0.0, |b| (b.time * 60) as f32);
+            // Tag: FUN_003CF348's +0x12C1 = session +0x24 ≠ 0 with the vehicles' teams (+0x30).
+            game.tag = (race_kind == Some(13)).then(|| {
+                let b = battle.unwrap_or_else(|| frontend::BattleOptions::defaults(13));
+                tag::Tag::new(vehicle_list(&game.opponents).len(), args.point_limit.unwrap_or(tag::LIMIT)).with_teams(race_teams(&game.opponents, b.teams), b.teams != 0)
+            });
             if game.tag.is_some() {
                 if let Some((p, _)) = &mut game.race {
                     p.racer.next = Some(0);
@@ -3889,9 +3896,6 @@ impl Game {
             // Capture the flag / trial / bomb tag (10 / 11 / 15): the constructor FUN_003E0988, vt+0xEC's spawn table
             // (one machine: no `DisableInAIGame` skip) and the set-up FUN_003E0C90: the session limit +0x2C (3) and the
             // time +0x30 · 60 (600 s) into race +0x668 with +0x690 (timed), which the racers' time +8 takes.
-            // The session's battle fields (FUN_0033EB28's defaults, or MenuCustomRaceType's / the command line's).
-            let battle = race_kind.map(|k| battle_options(args, k as i32));
-            let battle_time = battle.map_or(0.0, |b| (b.time * 60) as f32);
             game.ctf = match (race_kind, race.as_ref()) {
                 (Some(k @ (10 | 11 | 15)), Some(r)) => {
                     let n = vehicle_list(&game.opponents).len();
@@ -10858,8 +10862,12 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     // is set, as FUN_00283148's bare triangle in CopColor2; a watching cop draws none.
     // Paint (a team session, types 10 / 11 / 15 / 20): the AI racers in TeamRed for team 1 (entry +0x40), else
     // TeamBlue; the other local players likewise by player +0x30 (FUN_0027E7A8, FUN_004BE048 is 1 for type 20).
-    // Capture the flag / trial / bomb tag with teams likewise (vehicle +0x30).
-    let paint_team = |i: usize| game.paint.as_ref().map(|pt| pt.teams.get(i) == Some(&1)).or_else(|| game.ctf.as_ref().filter(|c| c.teams_on).map(|c| c.team(i) == 1));
+    // Capture the flag / trial / bomb tag and tag with teams likewise (vehicle +0x30).
+    let paint_team = |i: usize| {
+        game.paint.as_ref().map(|pt| pt.teams.get(i) == Some(&1))
+            .or_else(|| game.ctf.as_ref().filter(|c| c.teams_on).map(|c| c.team(i) == 1))
+            .or_else(|| game.tag.as_ref().filter(|t| t.teams_on).map(|t| t.team.get(i) == Some(&1)))
+    };
     input.opponent_teams.clear();
     input.opponents = game
         .opponents
@@ -10929,7 +10937,11 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         last_lap: p.racer.last_lap,
         // Tag: the racer's score and vt+0x104 FUN_005C6C80, the limit +0x12D0.
         points: game.frenzy.as_ref().map(|f| (game.strings.get("Points").to_owned(), f.score, f.target)).or_else(|| {
-            game.tag.as_ref().zip(tag_index).map(|(t, i)| (game.strings.get("Points").to_owned(), t.scores.get(i).copied().unwrap_or(0), t.limit))
+            game.tag.as_ref().zip(tag_index).map(|(t, i)| {
+                // With a team session (+0x24) the player's team's score, as capture the flag's.
+                let score = if t.teams_on { t.team_scores[t.team.get(i).copied().unwrap_or(0).clamp(0, 2) as usize] } else { t.scores.get(i).copied().unwrap_or(0) };
+                (game.strings.get("Points").to_owned(), score, t.limit)
+            })
         }).or_else(|| {
             // Capture the flag: `Drops` with the racer's score and vt+0x104 FUN_005C7950, the limit +0x13A0.
             // With a team session (+0x24) the player's team's score (+0x5C4 + 0x30 · player +0x30).
@@ -14918,24 +14930,30 @@ impl App {
                 if let Some(t) = &self.game.tag {
                     let list = vehicle_list(&self.game.opponents);
                     let winner = list.get(t.winner()).copied().flatten();
+                    // With teams (+0x12C1): the team that reached the limit (`TIE` with none), +0x5D by team.
+                    let team = t.team_winner();
                     let at = self.game.clock;
                     let splash = |won: bool, strings: &strings::Strings| {
-                        let (index, id) = if won { (9, "hud_you_win") } else { (10, "hud_you_lose") };
+                        let (index, id) = if team == Some(0) { (9, "TIE") } else if won { (9, "hud_you_win") } else { (10, "hud_you_lose") };
                         hud::SplashEvent { index, at, text: strings.get(id).to_owned() }
                     };
-                    let won = t.winner() == 0;
+                    let won = team.map_or(t.winner() == 0, |w| t.team.first() == Some(&w));
                     self.game.player_won = won;
                     let e = splash(won, &self.game.strings);
                     self.game.splashes.push(e);
                     for (k, o) in self.game.opponents.iter_mut().enumerate() {
                         let Some(s) = o.local else { continue };
-                        o.won = winner == Some(k);
+                        let i = list.iter().position(|v| *v == Some(k));
+                        o.won = match team {
+                            Some(w) => i.and_then(|i| t.team.get(i)) == Some(&w),
+                            None => winner == Some(k),
+                        };
                         let e = splash(o.won, &self.game.strings);
                         if let Some(q) = self.game.local_splashes.get_mut(s - 1) {
                             q.push(e);
                         }
                     }
-                    log::info!("tag: racer {} wins with {:?}", t.winner() + 1, t.scores);
+                    log::info!("tag: racer {} wins with {:?}, team result {team:?} with {:?}", t.winner() + 1, t.scores, t.team_scores);
                 }
                 // Capture the flag's FUN_003E3C10: FUN_003E3A90 sets +0x5D for the local players among the highest
                 // scores; without teams each local player gets 10 `hud_you_lose` without it, else 9 `hud_you_win`, or

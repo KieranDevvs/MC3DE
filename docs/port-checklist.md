@@ -1063,9 +1063,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         past the object, in whatever the heap holds next: the game's effect depends on heap layout and is not
         reproducible; the port keeps the option without effect. Live check pending (PCSX2): whether an arcade tag race
         with `RO_ITHandicap_On` drives any differently.
-      - Team sessions (+0x12C1 = session +0x24): the team scores (FUN_003DD0F0 into race +0x5C4 + 0x30·team), the
-        team limit test (+0x5F4 / +0x624) and vt+0x8C's team branch (`TIE` / win / lose by team) wait for team
-        sessions (GU-56, GU-60).
+      - Team sessions (+0x12C1 = session +0x24) are ported since 2026-12-14 (`Tag::with_teams`: FUN_003CF858's team
+        scores through FUN_003DD0F0, FUN_003CE868's team limit test, FUN_003CFCF0's team branch, the drop counter's
+        team score and the map's team colours). As in the game the result names team 1 whenever its score reached
+        the limit, so with no limit (0) team 1 always wins. Live check pending (PCSX2): an arcade tag race with
+        teams.
       - The AI racers have no tag behaviour of their own (no AI code reads race +0x12C4, holder +0x31 or +0x38; the
         racers' path class is the ordinary 0x631470 with the shipped races' empty routes); the port's AI without a
         route heads for the checkpoints. Live check pending (PCSX2): what the AI racers do in an arcade tag race.

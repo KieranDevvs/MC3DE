@@ -457,7 +457,10 @@ shipped tag race (91) has one checkpoint, `RaceStartTime` 0 and opponents with e
   (the finish time +0x0C stays the racer init's 0), race state 6. State 6's enter reports the result with racer
   +0x5D still clear, then vt+0x8C FUN_003CFCF0: without teams the first racer with the highest score (racer 0 when
   all are 0) wins: each local player's +0x5D = it is that racer, and splash 9 `hud_you_win` or 10 `hud_you_lose`
-  on its HUD; with teams `TIE` / the team's result.
+  on its HUD; with teams (+0x12C1) team 1 when +0x5F4 ≥ the limit, else team 2 when +0x624 ≥ the limit, else 0:
+  each local player's +0x5D = its team (+0x30) is that team, splash 9 `TIE` (0), 9 `hud_you_win` or 10
+  `hud_you_lose` (with no limit, 0, team 1 always wins). vt+0xB8's team part: the team's score += n − (limit − sum)
+  when the limit cut the racer's sum (so n plus the overshoot), else n, kept within 0 and the limit (FUN_003DD0F0).
 - The hand-on: the contact callback FUN_002D2CC8 (0x2D3D7C, unless this car's damage is at MaxDamage) calls
   FUN_002DBAC0(holder, the other racer's index) for each pair: when the other has a holder, this holder has +0x31
   set, its cooldown +0x34 ≤ 0 and its applied powerup is neither Stealth (4) nor Shield (6), race vt+0xAC
