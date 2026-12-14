@@ -428,7 +428,7 @@ pub fn pool_category(name: &str) -> u32 {
 /// `TireDamping` · √(k_t · L), +0x290 = `ImpulseLimit`², +0x29C / +0x2A0 = `CenterOfGravity` / `CenterOfSim` × the
 /// bound's centroid y (bound +0x24). With no wheels the game divides by 0; the springs are then never read (the wheel
 /// loop FUN_002188B0 runs over none), so they are left 0 here.
-pub fn pool_physics(tune: &VehicleTune, wheels: Vec<[f32; 3]>, mass: f32, inertia: [f32; 3], gravity: f32, centroid_y: f32) -> PoolPhysics {
+pub fn pool_physics(tune: &VehicleTune, wheels: Vec<[f32; 3]>, mass: f32, inertia: [f32; 3], gravity: f32, centroid_y: f32, type_flags: u32) -> PoolPhysics {
     let weight = -gravity * -9.8 * mass;
     let mut p = PoolPhysics {
         grip: tune.tire_grip,
@@ -441,6 +441,7 @@ pub fn pool_physics(tune: &VehicleTune, wheels: Vec<[f32; 3]>, mass: f32, inerti
         mass,
         inertia,
         gravity,
+        type_flags,
         ..Default::default()
     };
     if !wheels.is_empty() {
@@ -480,6 +481,9 @@ pub struct PoolPhysics {
     pub mass: f32,
     pub inertia: [f32; 3],
     pub gravity: f32,
+    /// The archetype's +0x10 `TypeFlags` (the level probes' type masks): 0x1280 in every packed pool; a run-time
+    /// pool's `.phys` value, else the archetype default 1 (DAT_00619ED4).
+    pub type_flags: u32,
 }
 
 /// The packed traffic manager (`resources/city/<city>_traffic.pck`, traffic.md "The manager is packed data"): the
@@ -525,6 +529,7 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
             mass: a(0x1C)?,
             inertia: [a(0x24)?, a(0x28)?, a(0x2C)?],
             gravity: a(0x3C)?,
+            type_flags: u32_at(arch + 0x10)?,
         };
         let text_at = |o: usize| -> anyhow::Result<String> {
             let t = pck.get(o..o + 0x20).context("name past the end")?;
@@ -695,7 +700,7 @@ mcAmbientWindow {
         let assets = path.parent().unwrap().parent().unwrap().parent().unwrap();
         let tune = VehicleTune::parse(&String::from_utf8_lossy(&crate::overlay::read(assets.join("tune/traffic/va_civic_sh.vehicle")).unwrap())).unwrap();
         let bound = crate::bnd::parse(&crate::overlay::read_to_string(assets.join("vehicle/va_civic_sh/bound/bound.bnd")).unwrap()).unwrap();
-        let rt = pool_physics(&tune, ph.wheels.clone(), ph.mass, ph.inertia, ph.gravity, bound.centroid.y);
+        let rt = pool_physics(&tune, ph.wheels.clone(), ph.mass, ph.inertia, ph.gravity, bound.centroid.y, ph.type_flags);
         for (a, b) in [(rt.weight, ph.weight), (rt.spring, ph.spring), (rt.damper, ph.damper), (rt.tire_spring, ph.tire_spring), (rt.tire_damper, ph.tire_damper), (rt.impulse_sq, ph.impulse_sq), (rt.cg_height, ph.cg_height), (rt.sim_height, ph.sim_height), (rt.grip, ph.grip), (rt.travel, ph.travel), (rt.stretch, ph.stretch)] {
             assert!((a - b).abs() <= 1e-3 * b.abs().max(1.0), "{a} vs {b}: {rt:?} {ph:?}");
         }
@@ -706,6 +711,8 @@ mcAmbientWindow {
             let pools = packed_pools(&crate::overlay::read(&path).unwrap()).unwrap();
             for p in &pools {
                 assert!(!p.physics.wheels.is_empty() && p.physics.mass > 0.0 && p.physics.impulse_sq > 0.0, "{city} {}: {:?}", p.name, p.physics);
+                // Every packed pool's archetype is typed 0x1280 (the stuck watch's push-out probes type 0x1000).
+                assert_eq!(p.physics.type_flags, 0x1280, "{city} {}", p.name);
             }
         }
     }

@@ -782,7 +782,7 @@ impl TrafficModel {
                 None
             }
             (None, Ok(b)) if runtime => match (&tune, pool_archetype(assets, name, &b)) {
-                (Some(t), Some((mass, inertia, gravity))) => Some((mc3_assets::traffic::pool_physics(t, tag_wheels.clone(), mass, inertia, gravity, b.centroid.y), b)),
+                (Some(t), Some((mass, inertia, gravity, flags))) => Some((mc3_assets::traffic::pool_physics(t, tag_wheels.clone(), mass, inertia, gravity, b.centroid.y, flags), b)),
                 _ => {
                     log::warn!("traffic: {name}: no tune or archetype for a run-time pool");
                     None
@@ -3209,19 +3209,20 @@ fn tag_wheels(type_text: &str, skel_text: &str) -> Vec<[f32; 3]> {
 /// mass x · y · z · 0.15 · 1000 (FUN_003A7B70) and inertia m / 12 · (y² + z², x² + z², x² + y²) (FUN_003A7B90). The
 /// gravity factor is the constructor's DAT_00619EE4 (2) unless the file gives one. Every traffic model without a file
 /// has a box bound; other shapes without a file are not traced (None).
-fn pool_archetype(assets: &Path, name: &str, bound: &mc3_assets::bnd::Bound) -> Option<(f32, [f32; 3], f32)> {
+/// With the archetype's `TypeFlags` (default 1, DAT_00619ED4, which the archetype constructor FUN_004D8A70 copies to +0x10).
+fn pool_archetype(assets: &Path, name: &str, bound: &mc3_assets::bnd::Bound) -> Option<(f32, [f32; 3], f32, u32)> {
     let file = assets.join("tune").join("phys").join(format!("{}_bound.phys", name.to_ascii_lowercase()));
     if let Ok(text) = mc3_assets::overlay::read_to_string(&file) {
         let a = mc3_assets::phys::parse(&text).ok()?;
         let mc3_assets::phys::Mass::Given(mass) = a.mass else { return None };
         let inertia = a.inertia.resolve(mass)?;
-        return Some((mass, inertia.to_array(), a.gravity_factor.unwrap_or(crate::traffic_parts::GRAVITY)));
+        return Some((mass, inertia.to_array(), a.gravity_factor.unwrap_or(crate::traffic_parts::GRAVITY), a.type_flags.unwrap_or(1)));
     }
     match bound.shape {
         mc3_assets::bnd::Shape::Box { size } => {
             let mass = size.x * size.y * size.z * crate::traffic_parts::DENSITY * 1000.0;
             let i = mass / 12.0 * Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
-            Some((mass, i.to_array(), crate::traffic_parts::GRAVITY))
+            Some((mass, i.to_array(), crate::traffic_parts::GRAVITY, 1))
         }
         _ => None,
     }

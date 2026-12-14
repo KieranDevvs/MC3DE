@@ -13,7 +13,7 @@ namespace MC3DE.Formats.Vehicles;
 public static class VehiclePhysics
 {
     public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178, DamageTag = 0x007A1AB8,
-        ModsTag = 0x007A2590, GeometryTag = 0x007A22F0;
+        ModsTag = 0x007A2590, GeometryTag = 0x007A22F0, StuckTag = 0x007A25C8;
 
     /// <summary>vehMods row lists: (name, pointer offset, rows, row bytes): power 7 × 0x1E (exhaust, headers, intake,
     /// turbo, engine, computer, nitrous), transmission 2 × 0x14, chassis 2 × 0x20, brakes 1 × 0x10, tires 1 × 0x12.</summary>
@@ -30,6 +30,15 @@ public static class VehiclePhysics
         // 8 (vec3) / 6 (float) in the registration.
         ("SparkStartColor", 0x40, 4), ("SparkEndColor", 0x50, 4), ("SparkVelVar", 0x60, 3), ("RoofSparkVelVar", 0x6C, 3),
         ("SparkLifeTime", 0x78, 1), ("SparkEmitMod", 0x7C, 1), ("SparkSize", 0x80, 1),
+    ];
+
+    /// <summary>vehStuck (pack root +0x94, tag 0x7A25C8): the player's stuck watch (owner +0x24, damage.md "Stuck
+    /// watch"). Registration FUN_0030EB30: the base FUN_0059F848 names +0x0C..+0x20 (keywords at 0x6765B9..), then
+    /// +0x24 / +0x28 (0x64BBFB / 0x64BC0A).</summary>
+    private static readonly (string Name, int Offset, int Count)[] Stuck =
+    [
+        ("TimeThresh", 0x0C, 1), ("PosThresh", 0x10, 1), ("MoveThresh", 0x14, 1), ("Turn", 0x18, 1), ("Rotation", 0x1C, 1),
+        ("Translation", 0x20, 1), ("TimeFlipThresh", 0x24, 1), ("StuckMinDropRetriggerTime", 0x28, 1),
     ];
 
     private static readonly (string Name, int Offset, int Count)[] Driver =
@@ -200,6 +209,9 @@ public static class VehiclePhysics
         // vehDamage (pack root +0xA0): the collision damage accumulator's limits (damage.md "Collision damage").
         int dmg = Ptr(0xA0);
         if (IsTag(dmg, DamageTag)) result["Damage"] = Block(data, dmg, Damage);
+        // vehStuck (pack root +0x94): the stuck watch's thresholds (the player set-up 0x50C218 hands it to FUN_0030DF40).
+        int stk = Ptr(0x94);
+        if (IsTag(stk, StuckTag)) result["Stuck"] = Block(data, stk, Stuck);
         // The body geometry (pack root +0xA4, tag 0x7A22F0; the car model keeps it at +0x314, FUN_002F6BF8): its
         // registration is not found, so the floats go out by offset ("G0C" = +0x0C). Readers: the wheel-arch clearance
         // FUN_00301398 (+0x1C front / +0x20 rear) and the upgraded air suspension's depths FUN_002E2300 (+0x0C front /

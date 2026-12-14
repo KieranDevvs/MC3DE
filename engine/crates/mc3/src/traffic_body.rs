@@ -1105,6 +1105,11 @@ impl TrafficBodies {
         self.bodies.values().flat_map(|b| std::iter::once(b.handle).chain(b.trailer.as_ref().map(|t| t.handle))).collect()
     }
 
+    /// The cars' bodies whose pool archetype's `TypeFlags` meet `mask` (the level probes' type mask, FUN_004E8408).
+    pub fn handles_typed(&self, mask: u32) -> Vec<RigidBodyHandle> {
+        self.bodies.values().filter(|b| self.pools.get(b.pool).and_then(|p| p.as_ref()).is_some_and(|(p, _)| p.type_flags & mask != 0)).map(|b| b.handle).collect()
+    }
+
     /// The slot of a body (a car's, or its trailer's: FUN_002C4720 reaches the trailer through object +0x40), and
     /// whether it is physical (an active level object, FUN_002C4720's both-records test).
     pub fn slot_of(&self, h: RigidBodyHandle) -> Option<(usize, bool)> {
@@ -1459,6 +1464,7 @@ mod tests {
             mass: 897.104,
             inertia: [1501.2, 1624.7, 1195.7],
             gravity: 2.0,
+            type_flags: 0x1280,
         }
     }
 
@@ -1498,6 +1504,7 @@ mod tests {
             mass,
             inertia: [418014.375, 360064.66, 97503.94],
             gravity,
+            type_flags: 1,
         };
         let child = |size: Vec3, centroid: Vec3| (Bound { shape: Shape::Box { size }, centroid, cg: None, materials: Vec::new() }, [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]);
         let bound = Bound {

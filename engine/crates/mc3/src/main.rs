@@ -2867,6 +2867,7 @@ impl Game {
                 }
             };
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
+            car.player_setup();
             if let (Some(g), Some(sim)) = (args.grip, car.sim.as_mut()) {
                 sim.set_grip(g);
             }
@@ -3417,6 +3418,7 @@ impl Game {
                         continue;
                     }
                 };
+                c.player_setup();
                 c.zones = car.zones.clone();
                 c.vinyl = car.vinyl.clone();
                 c.keep_parts(&car);
@@ -4518,6 +4520,7 @@ impl Game {
             car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1))?;
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
+            car.player_setup();
             car.hill_cam = Some(self.hill_cam);
             if let Some(old) = &self.car {
                 car.keep_parts(old);
@@ -7442,6 +7445,18 @@ impl Game {
         }
         // The cinematic camera's views (FUN_00517808, the end of FUN_00515C80).
         self.cinematic_update(&controls, dt);
+        // The stuck watches (carsim/stuck.rs): the vehicle manager FUN_0059BE80 steps its list +0x54 (vt+0x10
+        // FUN_0030DFE8) after the arcade controllers' list +0x5C and before the vibration list +0x6C, on the game step;
+        // only the local players' cars have one (the player set-up 0x50C218).
+        if let Some(world) = &mut self.world {
+            let traffic = self.traffic_bodies.as_ref().map(|b| b.handles_typed(0x1000)).unwrap_or_default();
+            if let Some(car) = &mut self.car {
+                car.update_stuck(world, &traffic, dt);
+            }
+            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
+                o.car.update_stuck(world, &traffic, dt);
+            }
+        }
         // Pad vibration (rumble.rs): once a frame after the physics steps, as the game's App_UpdateWorld runs it
         // (0x1A3900 FUN_0051A100, after the world step 0x1A38C8 → object manager FUN_00560D80 vt+0x18 FUN_002DA1C0 →
         // FUN_0059BE80's list +0x6C → vt+0x2C FUN_005A10F0; PCSX2 call stack, GU-71): the frame's events from the
@@ -17014,6 +17029,7 @@ fn car_tune_with(
             tune.driver = p.driver;
             tune.bound = p.bound;
             tune.damage = p.damage;
+            tune.stuck = p.stuck;
             match crate::carsim::surface::Surfaces::load(&root.join("physicslib")) {
                 Ok(s) => tune.surfaces = s,
                 Err(e) => log::warn!("physics surfaces unavailable ({e:#}); wheels use grip 1 everywhere"),

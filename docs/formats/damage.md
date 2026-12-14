@@ -141,8 +141,8 @@ owner +0x48 FUN_002E1A88, for the player the look-back warper (FUN_0051C150) and
 charges (+0xF4) and the camera calls (+0x6C FUN_005173C0, +0x90 FUN_001C6C08), then the body rebuilt upright from
 +0x160 and placed on the ground (FUN_002DD6E8; no fluid check, no repair, no engine or car reset) and the drag
 scale = 1. The inputs in mode 8: vehicle-arcade.md. Ported (`Health::respond`'s `Blow` / `Response`,
-`Car::collide`, `Car::update_wipeout`, `Car::wipeout`), without the rider (V-09), the position watch (V-08) and
-the stats (X-13); bikes do not load in the port yet, so it is exercised by tests only.
+`Car::collide`, `Car::update_wipeout`, `Car::wipeout`; the stuck watch's reset, "Stuck watch" below), without the
+rider (V-09) and the stats (X-13); bikes do not load in the port yet, so it is exercised by tests only.
 
 The `g…` / `n…` keys are game statistics: the recorder DAT_00619DF8 (4 bytes, vtable 0x623880, built by 0x1A7D08 /
 FUN_001A7D80) takes a record from FUN_004BF040(record, key, mode, value 1); its add method (vt+0x24, FUN_001A8190)
@@ -176,7 +176,7 @@ slipstream (+0x184), hydraulics (+0x188) and +0x18C / owner +0x48 resets, and fo
 outside network play with one local player (and further conditions on the race and player) the game state is set
 to 1 and FUN_003460A0 runs, else FUN_0025D978(car); the stat `gDIP` (0x64819D) is recorded. Ported in
 `Car::update_wreck` (the engine, arcade, nitro and `CarSim::car_reset` parts; the resets of objects the port lacks are noted with their items, GU-64: the
-position watch owner +0x24 V-08, the powerup holder owner +0x44 G-10, the rider and owner +0x48 V-09, the player's
+stuck watch owner +0x24 is ported ("Stuck watch" below), the powerup holder owner +0x44 G-10, the rider and owner +0x48 V-09, the player's
 camera X-17). So a wreck holds the
 car braking for DamageOutDelay, then repairs and rights it where it stopped. FUN_002DD6E8 passes the body matrix
 (body +0x60), so the placement point is its position +0x84 (the port's centre of mass). +0x46 is set by the explode
@@ -236,6 +236,49 @@ Record +4 → texture, +0x20 its image (+4 palette object with 256 RGBA entries 
   then recolours that CLUT from the car's vinyl colours (+0x13C0.., or the record's own +0x10.. when +0x1208).
 - +0x08, the damaged vinyl (streamed by FUN_003B2708): the source of the zone copy above, so damage swaps the vinyl's
   texel indices for the damaged variant's inside the hit zones, keeping the recoloured palette.
+
+**Stuck watch (vehStuck; traced and ported 2026-12-14, `carsim::stuck`).** Owner +0x24 is not a damage object
+but an unstick assist: a 0x38-byte object of class 0x628210 (base FUN_0059EF10, constructor FUN_0030DF08; vtable
++0x0C init FUN_0059EFA0, +0x10 update FUN_0030DFE8, +0x14 reset FUN_0030DF78, +0x18 start FUN_0030DFB0). Only the
+player set-up (slot 0x50C218 of vtable 0x634A00) builds it, with FUN_0030DF40(watch, car = owner +4, driver = owner
++0 → +0x30, tune = set-up +0x4C → +0x14): +0x28 the car, +0x24 the rigid body (car +0x68 → +0xC: rows +0x60..,
+position +0x84), +0x1C / +0x20 = PosThresh² / MoveThresh² (FUN_0059EFD0). The AI set-up has no such slot, so AI
+cars have none (owner +0x24 = 0). Its tune is the pack's `vehStuck` (root +0x14, tag 0x7A25C8; registration
+FUN_0030EB30 over FUN_0059F848): +0x0C `TimeThresh`, +0x10 `PosThresh`, +0x14 `MoveThresh`, +0x18 `Turn`,
++0x1C `Rotation`, +0x20 `Translation`, +0x24 `TimeFlipThresh`, +0x28 `StuckMinDropRetriggerTime`; 66 of the 94
+packs hold 0.3 / 3.5 / 5 / 1.05 / 0 / 0.3 / 0.3 / 5, the rest differ in the radii, `Turn` and `Translation`
+(exported as `Stuck` in `<vp>.physics.json`). The vehicle manager adds every owner's +0x24 to its list +0x54
+(0x59B734) and its update FUN_0059BE80 steps that list (vt+0x10) after the arcade controllers' list +0x5C and before
+the vibration list +0x6C; its reset FUN_0059BAD8, the owner reset FUN_0059AE78 and the wreck and wipeout recoveries
+(0x2C37D0 / 0x2C3CE4) call the reset: time +0x0C and state +0x2C = 0 (FUN_0059EF90), retrigger time +0x34 = 0.
+- **Start**: the contact callback FUN_002D2CC8's head (0x2D2D48..0x2D2DD8, after the MaxDamage return): when the
+  other instance's level index (u16 +8) is 0xFFFF or its level state (DAT_00619EEC +0x20 [index]) is neither 1 nor 5
+  (the city and the static or inactive objects), vt+0x18: in state 0 the body position +0x84 is latched (+0x10..+0x18)
+  and the state set to 1.
+- **Update** (dt = the game step DAT_00618E20; verified against the disassembly 0x30E038..0x30E768): the retrigger time
+  counts down while positive; d² = |latched − body position|²; "driving" (FUN_0059F030) = gear (car +0x14 → +0x14)
+  other than neutral (1) and throttle +0x70 > 0. Outside state 2, d² > MoveThresh² resets time and state. State 1:
+  time += dt; then (A) d² ≤ PosThresh², time ≥ TimeThresh, driving and a wheel on the ground (FUN_0025F918, wheel
+  +0x171) → state 2; (B) d² ≤ PosThresh², time ≥ TimeFlipThresh, body up row y (+0x70) < 0.5, `Translation` or
+  `Rotation` non-zero and the retrigger time ≤ 0 → state 4; else, once time has reached both TimeFlipThresh and
+  TimeThresh, time and state 0. State 4, not in the wipeout (car +0x15C bit 3): the **drop**: x = unit(up × the body's
+  z row), y = up, z = x × up; p = the body position pushed out by FUN_0030E788, which runs the level's sphere test
+  (vt+0x68 FUN_004E8408, the deepest hit, depth > −0.1, the car's own instance owner +0x18 skipped) three times from
+  p: radius 2, type mask 0x1000, the active and inactive lists (6) — the traffic cars, whose packed archetypes are all
+  typed 0x1280; radius 2, type 0x10, the static list (1) — the props (0x810 / 0x910); radius 1, type 0x800, static —
+  the city (0x900) and the props; each hit moves p by depth along its normal, a downward normal first flattened to the
+  horizontal and renormalised ((1, 0, 0) when |xz|² ≤ 1e-5). Then p.y += `Translation`, a gear above neutral → first
+  (FUN_002674F0(trans, 2)), FUN_004DAD30 zeroes the body's momenta and velocities, FUN_004DAA88 sets the matrix as the
+  instance's (the body point then at p + R·ModelOffset, FUN_004DA8C0), the reset, and the retrigger time =
+  `StuckMinDropRetriggerTime`. `Rotation` is only tested, never applied. State 2, the **turn**: leaving MoveThresh,
+  no longer driving or the handbrake (+0x78) on resets; else f = driver +0x18 (the controller's smoothed steer, + right)
+  × `Turn`, negated in reverse (gear 0), and the body rows are turned about the world up (0x6BBC40) by −f · dt
+  (FUN_0023F088 → FUN_0023F578 / FUN_0023F7B8, M = M × R, position +0x84 kept), so pushing into a wall with the
+  steering held turns the car on the spot. State 3 is the base class's (FUN_0059F068) and never entered here.
+- Port: `Car::player_setup` builds it for every local player's car, `Car::collide` starts it against a body that is
+  not dynamic, `Car::update_stuck` steps it once a frame on the game step before the vibration and applies the turn
+  (about the centre of mass) and the drop (the traffic probe takes the traffic bodies from `TrafficBodies::handles_typed`
+  (0x1000), the static probes the props' and the city's groups); interims in GU-140.
 
 **Deformation (traced 2026-12-02).** The player car's draw FUN_002FD2E8 uploads VU mem 792..807 (vu1.md, program 13):
 entry k = (0, 0, 1, min(dent_k · 1.25, 1) / 255) for zone k (dent from FUN_002C7730). The carpaint program adds each

@@ -30,4 +30,28 @@ public class VehiclePhysicsTests
         Assert.Equal(695f, ((Dictionary<string, object>)stock["Engine"])["MaxHorsePower"]);
         Assert.Equal(1500f, ((Dictionary<string, object>)p["Max"])["Mass"]);
     }
+
+    [Fact]
+    public void Reads_the_stuck_watch_tune_at_root_0x94()
+    {
+        // vehStuck (pack root +0x14, image offset 0x94): tag, then TimeThresh +0x0C .. StuckMinDropRetriggerTime +0x28.
+        const uint base0 = 0x06800000;
+        var d = new byte[0x400];
+        void U32(int o, uint v) => BitConverter.TryWriteBytes(d.AsSpan(o), v);
+        void F(int o, float v) => BitConverter.TryWriteBytes(d.AsSpan(o), v);
+        uint Addr(int off) => (uint)(off - 0x80) + base0;
+        U32(0, base0);
+        U32(0xB4, Addr(0x100));
+        U32(0xB8, Addr(0x100));
+        U32(0x100, VehiclePhysics.CarSimTag);
+        U32(0x94, Addr(0x200));
+        U32(0x200, VehiclePhysics.StuckTag);
+        F(0x200 + 0x10, 3.5f);
+        F(0x200 + 0x18, 1.05f);
+        F(0x200 + 0x28, 5f);
+        var stuck = (Dictionary<string, object>)VehiclePhysics.Read(d)!["Stuck"];
+        Assert.Equal(3.5f, stuck["PosThresh"]);
+        Assert.Equal(1.05f, stuck["Turn"]);
+        Assert.Equal(5f, stuck["StuckMinDropRetriggerTime"]);
+    }
 }

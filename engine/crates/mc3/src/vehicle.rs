@@ -209,7 +209,12 @@ impl World {
     /// The deepest overlap of a sphere with the static world (the camera's sphere test, collision vt+0x68):
     /// (normal pointing out of the surface toward the centre, depth).
     pub fn sphere_contact(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> Option<(Vec3, f32)> {
-        let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(skip);
+        self.sphere_contact_with(centre, radius, QueryFilter::exclude_dynamic().exclude_rigid_body(skip))
+    }
+
+    /// The deepest penetration of a sphere into the colliders `filter` passes: (the normal out of the geometry, the
+    /// depth), as the level's sphere test (vt+0x68 FUN_004E8408) keeps the deepest hit over its objects.
+    pub fn sphere_contact_with(&self, centre: Vec3, radius: f32, filter: QueryFilter) -> Option<(Vec3, f32)> {
         let ball = rapier3d::parry::shape::Ball::new(radius);
         let pose = Pose::from_translation(centre);
         let mut best: Option<(Vec3, f32)> = None;
@@ -388,6 +393,9 @@ pub struct Car {
     pub respawn: Option<(Vec3, f32)>,
     /// The collision damage accumulator (FUN_002D41E8) and the body zones (`.damage`) it dents.
     pub health: Option<crate::carsim::damage::Health>,
+    /// The stuck watch (owner +0x24, class 0x628210): built by the player set-up 0x50C218 for a local player's car
+    /// only ([`Car::player_setup`]); started by the contact callback, stepped by [`Car::update_stuck`].
+    pub stuck: Option<crate::carsim::stuck::Stuck>,
     pub zones: Option<crate::carsim::damage::DamageState>,
     /// The vinyl texture the damaged zones are copied into (FUN_002C8858), when the car has a vinyl.
     pub vinyl: Option<crate::carsim::damage::VinylTexture>,
@@ -747,6 +755,7 @@ impl Car {
                 input_override: 0,
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
+                stuck: None,
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
                 show_brakes: false,
@@ -840,6 +849,7 @@ impl Car {
             input_override: 0,
             respawn: None,
             health: None,
+            stuck: None,
             zones: None,
             vinyl: None,
             nitro: None,
@@ -2083,6 +2093,15 @@ impl Car {
                 let other = if first { pair.collider2 } else { pair.collider1 };
                 let other_handle = world.physics.colliders.get(other).and_then(|c| c.parent());
                 let other_body = other_handle.and_then(|h| bodies.get(h));
+                // The callback's head (0x2D2D48..0x2D2DD8), after its MaxDamage return: against an instance that is not
+                // active in the level (index 0xFFFF, or a level state other than 1 / 5: the city, the static and the
+                // inactive objects; here a body that is not dynamic) the stuck watch starts (owner +0x24 vt+0x18).
+                if health.damage < health.tune.max_damage
+                    && !other_body.is_some_and(|b| b.is_dynamic())
+                    && let Some(s) = self.stuck.as_mut()
+                {
+                    s.start(body.center_of_mass());
+                }
                 // FUN_002D4DF8: mass × +0x14 against an active body, else +0x10 (both 0 in Agro's mode 4).
                 let scale = other_body.filter(|b| b.is_dynamic() && 0.0 < b.mass()).map_or(health.static_scale, |b| b.mass() * health.dynamic_scale);
                 let Some(co) = world.physics.colliders.get(col) else { continue };
@@ -2276,6 +2295,10 @@ impl Car {
         if let Some(h) = &mut self.hydraulics {
             h.reset();
         }
+        // FUN_002C35F8's recovery (0x2C37D0): the stuck watch's reset (owner +0x24 vt+0x14).
+        if let Some(s) = &mut self.stuck {
+            s.reset();
+        }
         true
     }
 
@@ -2314,8 +2337,8 @@ impl Car {
     /// - in mode 8, FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has run out the mode
     ///   is cleared (FUN_002DD860(car, 8)), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360) and the bike set
     ///   upright where it is, x = unit(+0x160 × up), z = x × up, placed on the ground (FUN_002DD6E8; no fluid check,
-    ///   no repair), and the drag scale (car +8 → +4) = 1. The rider reset (owner +0x20 vt+0x0C), the position watch
-    ///   (+0x24 vt+0x14) and owner +0x48 (FUN_002E1A88) have no port (V-09, V-08). Returns true then; for the player the
+    ///   no repair), the drag scale (car +8 → +4) = 1 and the stuck watch reset (+0x24 vt+0x14). The rider reset
+    ///   (owner +0x20 vt+0x0C) and owner +0x48 (FUN_002E1A88) have no port (V-09). Returns true then; for the player the
     ///   caller re-initialises the look-back warper and resets the ability keeping its charges (+0xF4).
     /// - outside every mode (car vt+0x34), a two-wheeler (FUN_002C31D8) with damage +0x24 below MaxDamage, lying over
     ///   (owner +0x18 up y < 0.1) and on the ground (car vt+0x38, the airtime, ≤ 0), not finished (+0x15C bit 4):
@@ -2343,6 +2366,10 @@ impl Car {
             if let Some(sim) = &mut self.sim {
                 sim.aero_scale = 1.0;
             }
+            // 0x2C3CE4: the stuck watch's reset (owner +0x24 vt+0x14).
+            if let Some(s) = &mut self.stuck {
+                s.reset();
+            }
             return true;
         }
         let Some(h) = &self.health else { return false };
@@ -2355,6 +2382,78 @@ impl Car {
             self.enter_wipeout(v, fwd, delay);
         }
         false
+    }
+
+    /// The player set-up 0x50C218's stuck watch (FUN_0030DF08 / FUN_0030DF40 with the pack's `vehStuck`), for a local
+    /// player's car; the AI set-up builds none.
+    pub fn player_setup(&mut self) {
+        self.stuck = self.sim.as_ref().and_then(|s| s.tune.stuck.clone()).map(crate::carsim::stuck::Stuck::new);
+    }
+
+    /// The stuck watch's step (vehicle manager list +0x54 → vt+0x10 FUN_0030DFE8) on the game step `dt`, and what it
+    /// asks for: the turn about the world up through the body point (FUN_0023F088 on the body rows, +0x84 kept), or
+    /// the drop (0x30E250..0x30E460) with the traffic bodies `traffic` typed 0x1000 for its push-out.
+    pub fn update_stuck(&mut self, world: &mut World, traffic: &[RigidBodyHandle], dt: f32) {
+        use crate::carsim::stuck::{StuckAction, StuckInput};
+        let (Some(stuck), Some(sim)) = (self.stuck.as_mut(), self.sim.as_mut()) else { return };
+        let body = &world.physics.bodies[self.chassis];
+        let com = body.center_of_mass();
+        let rot = *body.rotation();
+        let input = StuckInput {
+            pos: com,
+            up_y: (rot * Vec3::Y).y,
+            wipeout: self.wipeout.is_some(),
+            gear: sim.trans.gear as i32,
+            throttle: sim.inputs.throttle,
+            handbrake: sim.inputs.handbrake,
+            wheel_contact: sim.wheels.iter().any(|w| w.on_ground),
+            // Driver +0x18 in the game's sign (+ right).
+            steer: -self.steer_out,
+        };
+        match stuck.step(&input, dt) {
+            StuckAction::None => {}
+            StuckAction::Turn(angle) => {
+                let body = &mut world.physics.bodies[self.chassis];
+                let turned = Quat::from_rotation_y(angle) * rot;
+                // M = M × R on the rows keeps the body point: the origin moves with the turn about it.
+                let origin = com + turned * (rot.inverse() * (body.translation() - com));
+                body.set_position(Pose::from_parts(origin, turned), true);
+            }
+            StuckAction::Drop => {
+                // The frame: x = unit(up × the body's z row), y = up, z = x × up (a z row along up leaves x = 0 and the
+                // game a degenerate matrix; the port keeps the rotation then, GU-140).
+                let (x, y, z) = crate::carsim::stuck::upright_axes(rot * Vec3::Z);
+                let upright = if x == Vec3::ZERO { rot } else { Quat::from_mat3(&glam::Mat3::from_cols(x, y, z)) };
+                // FUN_0030E788: the level's sphere test (vt+0x68 FUN_004E8408, the deepest hit) from the body point,
+                // each hit pushing it out: radius 2 against the active and inactive objects typed 0x1000 (the traffic
+                // cars), radius 2 against the static objects typed 0x10 (the props), radius 1 against the static
+                // objects typed 0x800 (the city and the props); the car's own instance skipped.
+                let own = self.chassis;
+                let typed = |_: ColliderHandle, c: &Collider| c.parent().is_some_and(|h| h != own && traffic.contains(&h));
+                let mut p = com;
+                let probes = [
+                    (2.0, QueryFilter::default().predicate(&typed)),
+                    (2.0, QueryFilter::exclude_dynamic().exclude_rigid_body(own).groups(groups(Group::ALL, GROUP_STATIC_PROP))),
+                    (1.0, QueryFilter::exclude_dynamic().exclude_rigid_body(own).groups(groups(Group::ALL, GROUP_CITY | GROUP_STATIC_PROP))),
+                ];
+                for (radius, filter) in probes {
+                    if let Some((n, depth)) = world.sphere_contact_with(p, radius, filter) {
+                        p = crate::carsim::stuck::push_out(p, n, depth);
+                    }
+                }
+                p.y += stuck.tune.translation;
+                // FUN_002674F0(trans, 2) above neutral; FUN_004DAD30 the momentum and velocities 0; FUN_004DAA88 the
+                // matrix set as the instance's (the body point then at + R·ModelOffset, FUN_004DA8C0).
+                if 2 <= sim.trans.gear {
+                    sim.trans.set_gear(2);
+                }
+                let body = &mut world.physics.bodies[self.chassis];
+                body.set_position(Pose::from_parts(p, upright), true);
+                body.set_linvel(Vec3::ZERO, true);
+                body.set_angvel(Vec3::ZERO, true);
+                log::info!("stuck: dropped upright at ({:.1}, {:.1}, {:.1})", p.x, p.y, p.z);
+            }
+        }
     }
 
     /// The zone dents for the carpaint deformation (FUN_002C7730 per zone, 0 without zones).

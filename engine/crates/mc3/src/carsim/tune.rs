@@ -202,6 +202,9 @@ pub struct CarTune {
     /// The pack's vehDamage tune (root +0xA0), attached by the loader.
     #[serde(skip)]
     pub damage: Option<DamageTune>,
+    /// The pack's vehStuck tune (root +0x94), attached by the loader.
+    #[serde(skip)]
+    pub stuck: Option<super::stuck::StuckTune>,
     /// The physics surface list (physicslib/), attached by the loader.
     #[serde(skip)]
     pub surfaces: super::surface::Surfaces,
@@ -283,6 +286,8 @@ pub struct CarPhysics {
     pub bound: Option<BoundTune>,
     #[serde(default)]
     pub damage: Option<DamageTune>,
+    #[serde(default)]
+    pub stuck: Option<super::stuck::StuckTune>,
 }
 
 /// The car's collision bound (type-3 polygon hull from the main pack, model space; VehicleBound.cs).
@@ -448,6 +453,9 @@ mod tests {
             let t = CarPhysics::load(&p).unwrap_or_else(|e| panic!("{e:#}"));
             assert!((50.0..20000.0).contains(&t.stock.mass), "{}: mass {}", p.display(), t.stock.mass);
             assert!(t.stock.size.iter().all(|&s| 0.0 < s), "{}: size {:?}", p.display(), t.stock.size);
+            // Every pack has its vehStuck (root +0x94).
+            let stuck = t.stuck.as_ref().unwrap_or_else(|| panic!("{}: no Stuck", p.display()));
+            assert!(0.0 < stuck.pos_thresh && stuck.pos_thresh < stuck.move_thresh && 0.0 < stuck.stuck_min_drop_retrigger_time, "{}: {stuck:?}", p.display());
             n += 1;
         }
         assert!(n == 0 || 80 <= n, "only {n} tunes");

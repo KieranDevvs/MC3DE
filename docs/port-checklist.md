@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 325 / 393 items checked (83%)**
+**Progress: 326 / 394 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -513,9 +513,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       restored COM, which is the tune's, as the port's once-computed loads; checked 2026-12-06) and car +0x148 (the
       drive-wheel speed, rewritten each step). The recovery's notifications (owner update at 0x2C3CC8..0x2C3D2C,
       offsets read from the code): owner +0x20 vt+0x0C (the bike rider FUN_002E4AE0, bikes only) → V-09; owner +0x24
-      vt+0x14 (class 0x628210 on base FUN_0059EF10: a position watch, update FUN_0030DFE8 with states 0..4 against
-      the body position +0x84 and its tune's radii / times, vt+0x14 FUN_0030DFB0 latching the position once,
-      +0x2C) → V-08; owner +0x48 FUN_002E1A88 (zeroes +4 / +8; its update FUN_002E1A98 is empty) → V-09; owner
+      vt+0x14 (class 0x628210 on base FUN_0059EF10: the stuck watch, update FUN_0030DFE8 with states 0..4 against
+      the body position +0x84 and its tune's radii / times; corrected 2026-12-14: vt+0x14 is its reset FUN_0030DF78,
+      time / state / retrigger time 0, and vt+0x18 FUN_0030DFB0 the latch) → V-08, ported (damage.md "Stuck watch"); owner +0x48 FUN_002E1A88 (zeroes +4 / +8; its update FUN_002E1A98 is empty) → V-09; owner
       +0x44 FUN_002DADE8 (the powerup holder: type +0x3C = 0x10 none, timers and the held effects cleared) → G-10;
       the player's FUN_005173C0 (player +0x6C, the camera controller: +0x78 = 5, the camera choice +0x48 from the
       session, FUN_00517490(−1, 4) re-selection) and FUN_001C6C08 (player +0x90) → X-17; car +0x170..+0x178 (the
@@ -988,6 +988,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-140 Stuck watch interims (V-08; opened 2026-12-14):
+      - The start's test "not active in the level" (level index 0xFFFF or a state other than 1 / 5) is "the other body
+        is not dynamic": the city, fixed props, and the traffic cars held kinematic or asleep.
+      - The drop's sphere tests use Rapier's deepest contact over the colliders a filter passes
+        (`World::sphere_contact_with`) for the level's vt+0x68 FUN_004E8408 (its depth > −0.1 rule and its per-bound
+        tests are not reproduced); the type masks map to the traffic bodies of pools typed 0x1000 (the car bodies; the
+        18-wheelers' physical trailers are not probed, their archetype's flags untraced), the props' group
+        (GROUP_STATIC_PROP, not dynamic) and the city's group.
+      - A body z row along world up gives the game's drop frame x = 0 (a degenerate matrix); the port keeps the car's
+        rotation then.
+      - The watch steps once a frame on the frame's game step after all the frame's physics steps; the game's manager
+        list runs once per game update.
 - [ ] GU-139 Collision interims (V-07; opened 2026-12-14):
       - The wheel probes take the game's level-table mask only for the static table (car +0xC0 bit 0,
         `Car::probe_static`); they still skip every dynamic body (`QueryFilter::exclude_dynamic`), where the game's
@@ -1745,8 +1757,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       body's velocities zeroed, and from FUN_0059AE78 (read from the disassembly; Ghidra's listing is shifted by the
       branch-likely delay slots) the damage reset (owner +0x10 vt+0x0C, skipped while the owner byte +0x34 is set: only
       the base constructor FUN_0059AD58 and FUN_0059AE78 itself write it, both 0) and the arcade reset (owner +0x28
-      vt+0x10 = FUN_002D5360). FUN_0059AE78's others: owner +0 vt+0x0C, +0x24 vt+0x14 (the position watch's latch,
-      V-08), +0x20 vt+0x0C (rider, V-09), +0x2C FUN_0059F9B8 (zeroes +0x08..+0x24), +0x30 FUN_002644F8, +0x34 = 0.
+      vt+0x10 = FUN_002D5360). FUN_0059AE78's others: owner +0 vt+0x0C, +0x24 vt+0x14 (the stuck watch's reset
+      FUN_0030DF78, V-08; a hookman is an AI car, which has no watch), +0x20 vt+0x0C (rider, V-09), +0x2C FUN_0059F9B8 (zeroes +0x08..+0x24), +0x30 FUN_002644F8, +0x34 = 0.
       FUN_002C31F0 rebuilds the axle factors from the model (unchanged values); FUN_002DADB8 (owner +0x44) is
       FUN_002DADE8 plus +0x34 = 0 / +0x31 = 0 (G-10). Identified 2026-12-13 from the set-up builders (0x50BD68..0x50C90C): owner +0 is the
       driver, for the hookman the AI driver (vtable 0x631590), whose vt+0x0C FUN_00416DC8 is ported (`Driver::reset`);
@@ -4165,9 +4177,21 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - the avoidance's truck split FUN_00407258 (`avoid::truck_split`: pool +0x3CC / +0x3D8 are model wheels 8 / 9;
         the records' vtable is 0x630EA0, type 7).
       GU-139 holds the new interims.
-- [ ] V-08 Damage (visual and handling where applicable), resets (from GU-106: the owner reset FUN_0059AE78's trailer
+- [x] V-08 Damage (visual and handling where applicable), resets (from GU-106: the owner reset FUN_0059AE78's trailer
       hitch +0x30 FUN_002644F8 and position watch +0x24 vt+0x14; wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
-      FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported)
+      FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported). Closed 2026-12-14: the damage model, its visual
+      (zones, dents, scratches, windows, vinyl) and its handling (the wreck and wipeout modes; damage changes nothing
+      else in the car's handling) were ported earlier (damage.md); the explosion path stays with F-17. The position
+      watch is the stuck watch (vehStuck), traced and ported (`carsim::stuck`, damage.md "Stuck watch"): its tune
+      exported (`Stuck`, root +0x94 tag 0x7A25C8), built for the local players' cars only, started by the contact
+      callback against inactive instances, stepped by the manager's list +0x54 (the turn on the spot, the righting
+      drop with its push-out probes; packed traffic archetypes typed 0x1280, `PoolPhysics::type_flags`), reset by the
+      wreck and wipeout recoveries; vt+0x14 is its reset FUN_0030DF78 and vt+0x18 FUN_0030DFB0 the latch (GU-64 /
+      GU-106 corrected). The hitch: owner +0x30 is zeroed by the owner constructor (0x59AD8C) and never written again
+      (hitches, vtable 0x625450, constructor FUN_002641F8, are built only by traffic at 0x21E528 / 0x21E6F8 and stored
+      at trailer +0x00), so FUN_0059AE78's FUN_002644F8 (0x59AF5C) and the owner update's FUN_002646B8 (0x59AFA8) never
+      run for a racer; the traffic hitch is V-07's (`traffic_body::Hitch`). The manager reset FUN_0059BAD8 and the
+      owner reset reach a player's watch only at a race (re)start, where the port builds the cars anew. Interims GU-140.
 - [ ] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
       along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
       is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
