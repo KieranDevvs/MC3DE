@@ -5150,6 +5150,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `MenuEditorRaceOptions`, `EditorPause`), the editing mode FUN_00315D00..FUN_0031AEB8 (checkpoint placement
       FUN_003167B0, labels FUN_00318B58), saving / loading `file01` with the PC save, the arcade's type −1, the pause's
       Exit to Race Editor and the editor loading screen)
+      (2026-12-14: the editing mode is traced, race.md "The editor's editing mode": the pad update FUN_00318360 with
+      every button's action, add / remove / step / nearest, the cursor's stick move and road snap, the camera, the
+      random fill FUN_00316DA0, load / save and the race start FUN_00315FE0; not traced: the editor object's
+      constructor, draw and labels, its sub-menu FUN_003181E8, the snap's FUN_00501BD8 / FUN_00501880 / FUN_00502410,
+      the menu screens and the app state that loads it)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

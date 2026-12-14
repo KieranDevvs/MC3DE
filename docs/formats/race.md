@@ -904,6 +904,76 @@ pedestrian options as the set-up's [0..4]):
 FUN_0031AB48 (the arcade's race type −1 and the editor) accepts the working copy with 2..=32 checkpoints when one lies
 more than 40 m (straight) from the first (`userraces::raceable`).
 
+### The editor's editing mode (traced 2026-12-14, not ported)
+
+The editor object (its fields below as e+…) edits the working copy's packed checkpoints DAT_006C2D20 in the city,
+with a cursor on the road graph and the player's camera (player +0x6C → +0x70) above it. Its pad update
+FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly pressed buttons of pad DAT_00619B08
+(`(DAT_006BB588 ^ DAT_006BB57C) & DAT_006BB57C`, movies.md's bits) and draws the label 0x64C414 (FUN_003207F8):
+
+- R2 / L2: the next / previous song (audio events 0x23 / 0x22, audio.md), unless the front end's screen +0x128 has
+  +0x44 bit 0; both first FUN_00272BF8(player HUD, 1).
+- L3: toggles the move flag DAT_0061646C (from clear it first selects the nearest checkpoint, FUN_00316370).
+- With e+0x10 set the update goes to the sub-menu FUN_003181E8 instead. Else, unless DAT_00619958 +9 or the pause
+  (FUN_00338FF0) holds: no checkpoints clears the selection (e+0x1A = −1); a running message (HUD +0x50 slot 0x17
+  while e+0x14) is closed when FUN_00296A50 reports it done (e+0x14 = e+0x15 = 0). Then the cursor moves
+  (FUN_00317480) and snaps (FUN_003179B0), and:
+  - R1 / L1 (8 / 4): the next / previous checkpoint (FUN_00317ED0(e, 0 / 1), wrapping; from no selection the first
+    for both), or with no selection the nearest (FUN_00316370); sound DAT_006B50C0 +0xC8 / +0xC0.
+  - cross (0x40): adds the cursor's checkpoint (FUN_00317348) unless the move flag is set (then it clears it).
+  - circle (0x20), with checkpoints: removes the selected one (FUN_003171E0).
+  - triangle (0x10): toggles the view e+0x13 (0 overhead, 1 close) and sets the camera blend DAT_00616464; sound
+    +0xB8.
+  - up / down (0x1000 / 0x4000): the cursor's height c e+0x20 += 5 while below 200 / −= 5 while above 15, copied to
+    the selected checkpoint's byte 6; sound +0xC8.
+  - left / right (0x8000 / 0x2000): the width a e+0x1F −= 1 from 4 / += 1 below 25, copied to byte 5; sound +0xC8.
+  - select (0x100): e+0x15 = 1 and toggles e+0x16 (sound +0xD4); square (0x80) with e+0x16 clear toggles e+0x15
+    (the map; when it clears, the HUD +0x1C vt+0x40(1)).
+- FUN_00317348 (add): below 0x1F checkpoints the cursor's edge / position / a / c (e+0x1C, +0x1E, +0x1F, +0x20)
+  become entry `count`, selected, count + 1 (sound +0xAC); at 0x1F a HUD message (slot 0x18, string 0x64C397)
+  when HUD +0x50 +0x84 is set.
+- FUN_003171E0 (remove; no selection first takes the nearest): the last entry is overwritten with edge 10000,
+  position 0x80, a 25, c 150; any other is removed by shifting the later ones down; then selection −1, count − 1
+  (sound +0xB0).
+- FUN_00317ED0 (step): the selection ± 1 wrapping over the count; the cursor takes the entry's fields and point
+  (e+0x24 and the snapped e+0x30); the camera jumps there when more than 100 m away (view 1, or view 0 with e+0x15).
+- FUN_00316370 (nearest): from the selected entry's distance (10000 without one), the entries within that + 0.1 m
+  of the cursor e+0x24, in order; with a selection the first such entry after it is taken at once; else the last
+  nearer one (with a selection and none after it, the first found). The camera jump and the cursor as in the step.
+- FUN_00317480 (cursor move): the speed is 75, or 400 when the player's camera +0x1C +0x28 is set; each stick byte
+  (pad +0x1C0 block: +0x546 / +0x547 the right stick x / y, +0x544 / +0x545 the left) maps to (b − 127.5) / 127.5
+  clamped to ±1, shaped by FUN_0058EF38(v, 0.3) and × speed × DAT_00618E20 (the frame step). View 0: the cursor
+  x += right x, z += right y. View 1 adds the left stick: the camera turns (FUN_0023F1A0) by the left y in degrees
+  (undone when the camera's +0x2C axis leaves ±0.75), moves the cursor along the camera's +0x28.. axis by the right y
+  (× 0.25 at speed 400) and turns about y (FUN_0023F088) by −(right x + left x) / 40 (/ 160 at speed 400). The
+  cursor goes back to the snapped point when it is more than 20 m from it in view 1 or no stick passes ±0.5; else
+  without the move flag the selection clears.
+- FUN_003179B0 (snap): the nearest edge to the cursor (FUN_00501BD8 in view 0, FUN_00501880 in view 1; none or
+  out of range does nothing), its parameter FUN_00502410 → the snapped point e+0x30 (FUN_00501EB8), e+0x1C the
+  edge, e+0x1E the parameter × 255; with the move flag and a selection the entry takes them. The camera eases 0.1 of
+  the way to (snap.x, snap.y + 70, snap.z + 3) in view 0 (e+0x34 += 3), or to (snap.x, snap.y + 4, snap.z) in view 1
+  (kept 0.5 m above the road there), with DAT_00616464's blend turning it (FUN_00241918 / FUN_0023F0C0) until
+  0.99; then FUN_00502D98(50, graph, 0, camera).
+- FUN_00316DA0 (random, from 0x359F80): the seed DAT_006D5558 = DAT_00618E3C, FUN_00317178, then a count by
+  e+0x19: 1 → rand % 9 + 2, 2 → % 11 + 10, 3 → % 11 + 20, else % 23 + 8; type 7 uses the generator FUN_003167B0
+  (`RoadGraph::random_race`), others random edges (rand % edge count, graph +0x38) and positions (rand % 256), the
+  first from e+0x1C / +0x1E unless e+0x18; every entry a = 25, c = 150; selection −1 and the HUD message slot 0x17
+  (string 0x64C38A).
+- FUN_0031A7A8(e, slot) (load, from 0x35C110): slot (page DAT_00619B10's city · 15 + slot) → working copy,
+  DAT_00616465 = slot, message 0x64C5D2. FUN_0031A978 (save, from 0x359FBC) as above.
+- FUN_00315FE0 (race it, from 0x1A62C4 / 0x35A044): the arcade session (FUN_004BFB50; DAT_0061B178 = 0) with +0x47
+  the slot, +0x48 = 1, the race name 0x64C18F, FUN_00315B48 unless DAT_00616467; +0x0C / +0x10 the record's traffic
+  / pedestrians; +0x18 the type (0 with fewer than two checkpoints unless DAT_00616466; a type other than 7 / 4 /
+  0x14 becomes 7; laps 0 become 1); DAT_00619B00 = 1; players +0x4C = +0x50 = 1, +0x54 = 0; the player's car from
+  the garage slot DAT_006F2CF2 (DAT_006E0900, or the showroom DAT_006E2778 with DAT_006F2CF0); paint (0x14) has no
+  opponents (+0x40 = 0); +0x34 = 0, +0x3C = 1, +0x2C = 100, +0x1C = 0, +0x30 = 0, +0x124 = the pad, +0x128 =
+  +0x12C = 0.
+
+Leads: the editor object's constructor and draw (FUN_00318ED8 / FUN_00319840 from the renderer 0x511E98 /
+0x511F34, the labels FUN_00318B58), its sub-menu FUN_003181E8, the menu screens round 0x359DC8..0x35C110
+(MenuRaceEditor FUN_00359DC8 is the `EditorPause` list), the vtable 0x628360.. (methods 0x315028..0x315660), and
+the app state that loads the editor (`LoadRaceEditor`).
+
 ## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)
 
 `m_topHeight` +0x10, `m_cpScaleX` +0x14, `m_cpScaleY` +0x18, `m_lightGlowColor` vec4 +0x20, `m_smoke1Color` vec4
