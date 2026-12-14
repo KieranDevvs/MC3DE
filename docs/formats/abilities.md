@@ -356,10 +356,19 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   else 1, a mass-scaled force (FUN_0057AFB0) of s·Force.x along its x row + Force.z along its z row, FUN_0057B000
   with Force.y (the world-y force), one draw u on DAT_006D5550 with k = 2u − 1, t = (StrikeTorque + k ·
   StrikeTorqueVariant) × SpeedAndForceScale and the inertia-scaled torques FUN_0057B0E8(s·t.y),
-  FUN_0057B018(s·t.x), FUN_0057B080(−s·t.z) about its y / x / z rows. Traffic (type 6) instead goes through
-  FUN_0021C7A0 (it sets +0x15B and needs the car's physics form), then the same push with the car's side byte +0xBA
-  in place of s once its speed +0xEC is over 10. Any push with `AgroFeedback`, for a local human player, rumbles
-  (FUN_0045AB80 100 on a wheel, else vt+0x24(7)). Ported for the opponents (`Gauge::roar_push`, main.rs).
+  FUN_0057B018(s·t.x), FUN_0057B080(−s·t.z) about its y / x / z rows. Traffic (type 6, car = object − 0x30;
+  traced and ported 2026-12-14): bVar1 = its pool category +0x294 ∈ {0, 2, 3}; with no vehicle (+0x148 = 0) +0x15B = 1
+  and FUN_0021C7A0(manager, car, player position, −z row of the car's matrix): offset = player − car position, dir =
+  −z turned by FUN_00244F20(−π/2) (x' = z · sin θ + x · cos θ, z' = z · cos θ − x · sin θ), t = 1 when the road
+  graph's flags (DAT_0061B170 +0x24) have bit 0, else −1, side +0xBA = −1 when t < offset · dir, else 1; then
+  FUN_0021DC08 (level state 2 → FUN_00229C78, whose set-up takes FUN_00217A88's velocity: with +0x15B, below 4.47 m/s
+  the z row × −4.47 and speed 11.175, below 22.35 m/s speed |v| + 11.175); still no vehicle → next object. With a
+  vehicle and speed +0xEC over 10 and its body (vehicle +0xA0) not in the ring: for bVar1 the same forces with +0xBA
+  in place of s, one draw, and torques t = StrikeTorque + k · StrikeTorqueVariant with **no** SpeedAndForceScale
+  (0x21CD5C..0x21CE60; only the racers' branch multiplies by +0x228), × +0xBA; any category counts for the rumble.
+  Any push with `AgroFeedback`, for a local human player, rumbles (FUN_0045AB80 100 on a wheel, else vt+0x24(7)).
+  Ported (`Gauge::roar_push` for the racers, `Gauge::roar_traffic_push` and `CityTraffic::roar_side` for the
+  traffic, main.rs; GU-139 for the order and a push on a sleeping body).
 - **Roar's shockwave** (FUN_00510B98 → FUN_001C2430(f12 0.4, f13 3.0, f14 0, car +0x14 → +0x18 + 0x10 the matrix,
   8, −1, owner)): FUN_001C2430 takes a free object of the 8-slot explosion pool DAT_006145C8 (+0x48 busy), copies
   the matrix, stores 0.4 / 3.0 / 8 / the owner (+0x38 / +0x34 / +0x3C / +0x30) and starts its sound emitter

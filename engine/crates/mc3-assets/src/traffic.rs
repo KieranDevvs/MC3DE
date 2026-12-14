@@ -338,6 +338,8 @@ pub struct PackedPool {
     pub axle: f32,
     /// Pool +0x278: the wheel phase per metre.
     pub wheel_phase: f32,
+    /// Pool +0x294: the category (FUN_0021F728, [`pool_category`]).
+    pub category: u32,
     /// The physical car's constants (traffic.md "Physical traffic cars").
     pub physics: PoolPhysics,
     /// The traffic voices' data (traffic.md "Traffic sounds").
@@ -410,6 +412,46 @@ pub struct PoolSounds {
     pub skid_volume_max: f32,
     /// +0x6B0: the pool's audImpact (runtime vtable 0x632A80, pack tag 0x7AED60), shared by its cars.
     pub impact: Option<PoolImpact>,
+}
+
+/// FUN_0021F728: a pool's category +0x294 from its name, the first of `bus` 1, `taxi` 2, `truck` 3, `ambulance` 4,
+/// `fire` 5, `18wheeler` 6 it contains (FUN_00432F10, strstr; strings 0x6401BD..0x6401DB), else 0. So
+/// `va_firetruck_sh` is a truck (3).
+pub fn pool_category(name: &str) -> u32 {
+    ["bus", "taxi", "truck", "ambulance", "fire", "18wheeler"].iter().position(|k| name.contains(k)).map_or(0, |i| i as u32 + 1)
+}
+
+/// FUN_00222498, the derived constants of a pool built at run time (FUN_0021A510 → FUN_0021F988 for a race's
+/// controlled ambients of a model without a packed pool): W = +0x27C = mass · gravity · 9.8 from the archetype
+/// (vt+0x24 / vt+0x38), L = W / n_wheels (+0x334), k = +0x280 = `SuspensionTension` · L / `SuspensionTravel`, c =
+/// +0x284 = 2 · `SuspensionDamping` · √(k · L), k_t = +0x288 = 2 · `TireTension` · L / `TireStretch`, c_t = +0x28C = 2 ·
+/// `TireDamping` · √(k_t · L), +0x290 = `ImpulseLimit`², +0x29C / +0x2A0 = `CenterOfGravity` / `CenterOfSim` × the
+/// bound's centroid y (bound +0x24). With no wheels the game divides by 0; the springs are then never read (the wheel
+/// loop FUN_002188B0 runs over none), so they are left 0 here.
+pub fn pool_physics(tune: &VehicleTune, wheels: Vec<[f32; 3]>, mass: f32, inertia: [f32; 3], gravity: f32, centroid_y: f32) -> PoolPhysics {
+    let weight = -gravity * -9.8 * mass;
+    let mut p = PoolPhysics {
+        grip: tune.tire_grip,
+        travel: tune.suspension_travel,
+        stretch: tune.tire_stretch,
+        weight,
+        impulse_sq: tune.impulse_limit * tune.impulse_limit,
+        cg_height: tune.center_of_gravity * centroid_y,
+        sim_height: tune.center_of_sim * centroid_y,
+        mass,
+        inertia,
+        gravity,
+        ..Default::default()
+    };
+    if !wheels.is_empty() {
+        let load = weight / wheels.len() as f32;
+        p.spring = tune.suspension_tension * weight / wheels.len() as f32 / tune.suspension_travel;
+        p.damper = (tune.suspension_damping + tune.suspension_damping) * (p.spring * load).max(0.0).sqrt();
+        p.tire_spring = (tune.tire_tension + tune.tire_tension) * load / tune.tire_stretch;
+        p.tire_damper = (tune.tire_damping + tune.tire_damping) * (p.tire_spring * load).max(0.0).sqrt();
+    }
+    p.wheels = wheels;
+    p
 }
 
 /// A pool's physics constants, as the packer's FUN_00222498 left them (traffic.md "Physical traffic cars").
@@ -562,7 +604,7 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
         // The `.mcambientwindow` object at +0x2F0: +0x14 m_forceChunkColor (byte), +0x20 m_chunkColor.
         let force_chunk_colour = u32_at(p + 0x304)? & 0xFF != 0;
         let chunk_colour = [f(0x310)?, f(0x314)?, f(0x318)?, f(0x31C)?];
-        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics, sounds, body_colours, draw_distance: f(0x1F8)?, force_chunk_colour, chunk_colour });
+        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, category: u32_at(p + 0x294)?, physics, sounds, body_colours, draw_distance: f(0x1F8)?, force_chunk_colour, chunk_colour });
     }
     Ok(out)
 }
@@ -649,6 +691,15 @@ mcAmbientWindow {
         assert!((ph.spring - load / ph.travel).abs() / ph.spring < 1e-3);
         assert!((ph.damper - 2.0 * 0.05 * (ph.spring * load).sqrt()).abs() / ph.damper < 1e-3);
         assert!((ph.wheels[0][2] + 1.362).abs() < 1e-3 && (ph.cg_height - 0.9 * 0.87486).abs() < 1e-3);
+        // The run-time set-up FUN_00222498 from the civic's tune, archetype and bound centroid gives the packed constants.
+        let assets = path.parent().unwrap().parent().unwrap().parent().unwrap();
+        let tune = VehicleTune::parse(&String::from_utf8_lossy(&crate::overlay::read(assets.join("tune/traffic/va_civic_sh.vehicle")).unwrap())).unwrap();
+        let bound = crate::bnd::parse(&crate::overlay::read_to_string(assets.join("vehicle/va_civic_sh/bound/bound.bnd")).unwrap()).unwrap();
+        let rt = pool_physics(&tune, ph.wheels.clone(), ph.mass, ph.inertia, ph.gravity, bound.centroid.y);
+        for (a, b) in [(rt.weight, ph.weight), (rt.spring, ph.spring), (rt.damper, ph.damper), (rt.tire_spring, ph.tire_spring), (rt.tire_damper, ph.tire_damper), (rt.impulse_sq, ph.impulse_sq), (rt.cg_height, ph.cg_height), (rt.sim_height, ph.sim_height), (rt.grip, ph.grip), (rt.travel, ph.travel), (rt.stretch, ph.stretch)] {
+            assert!((a - b).abs() <= 1e-3 * b.abs().max(1.0), "{a} vs {b}: {rt:?} {ph:?}");
+        }
+        assert_eq!((pools[1].category, pools[0].category, pool_category("va_firetruck_sh"), pool_category("va_18wheelertanker_sh")), (0, 1, 3, 6));
         // Every city's pools read, each with wheels and a positive mass.
         for city in ["atlanta", "detroit", "sd"] {
             let path = path.with_file_name(format!("{city}_traffic.pck"));

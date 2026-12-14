@@ -995,6 +995,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Agro's traffic push (FUN_002C4BE8 argument 5 = 0) is applied after the solve, as the racer push already was:
         the game's callback runs in the collision pass before its solve (FUN_002C4720 is car vt+0x48).
       - Agro's push and the Zone drain run only for the player car; the normal flattening runs for every racer.
+      - Roar's push takes the racers, then the traffic cars in slot order; the game takes its sphere query's order,
+        which also orders the draws on DAT_006D5550.
+      - A Roar push on a physical traffic car is held for its next awake step (`TrafficBodies::push`); one on a frozen
+        or asleep body is dropped (whether the game's accumulated force reaches the sleep test is not traced).
+      - An 18-wheeler (pool category 6) has no trailer vehicle: one body with the composite bound, the whole archetype
+        mass and all ten wheels, until the cab / trailer pair and the hitch (FUN_00217F00 / FUN_00218380 /
+        FUN_002642C8 / FUN_002646B8) are ported (V-07).
 
 - [ ] GU-138 Hydraulics map interims (V-05; opened 2026-12-14):
       - FUN_0050CD28 replaces a player's whole live map; the port swaps only the pad's PS2 map (`Input::
@@ -4117,38 +4124,36 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       closed: no level object's type getter (vt+0x0C) returns 10, so peds are never physics
       objects; they dodge (X-11) and PedStrikeIncrease is 0.0 in every tune. Cops closed: race cops are opponents
       (type 8, GU-63) and collide as racers. The contact callback's parts / effects / sounds are R-20 / F-17 / R-18
-      (GU-80). GU-139 holds the interims. Still open, traced:
-      - Roar's traffic branch (FUN_0021C8E8, type 6, the same 5 m-behind / ThresholdDist × blend tests, query r + 10
-        mask 0xE): car = object − 0x30; bVar1 = pool category (car +0x144 → +0x294) ∈ {0, 2, 3}; with no vehicle
-        (+0x148 = 0) +0x15B = 1 and FUN_0021C7A0(mgr, car, player position, −z row): offset = player − car position,
-        dir = the −z row turned by FUN_00244F20(−π/2) = (−z, y, x), t = +1 when the road graph's flags (DAT_0061B170
-        +0x24) bit 0 is set else −1, side byte +0xBA = −1 if t < offset · dir else 1, then FUN_0021DC08 → in level
-        state 2 FUN_00229C78 (made physical); still no vehicle: skipped. Speed +0xEC > 10 and not in the strike ring
-        (key the vehicle +0xA0 body): with bVar1, mass-scaled forces Force.x · side along the object's x row + Force.z
-        along its z row (FUN_0057AFB0) and Force.y up (FUN_0057B000), one draw u, k = 2u − 1, t = (StrikeTorque + k ·
-        Variant) · SAFS, inertia-scaled torques t.y · side about y (FUN_0057B0E8), t.x · side about x (FUN_0057B018),
-        −t.z · side about z (FUN_0057B080); either category: rumble 7 (wheel 100) with AgroFeedback, DAT_00619958 +8
-        clear and the player's +0x5E clear. The activation velocity FUN_00217A88 with +0x15B: |v|² < 19.980898 → v =
-        the car's z row × −4.47 and speed +0xEC = 11.175; else |v|² < 499.52252 → speed = |v| + 11.175. +0xBA is
-        cleared at 0x22367C (FUN_002235C0), 0x224050 (FUN_00223F08), 0x22489C (FUN_00224748); +0x15B also at
-        0x224F94 (FUN_00224D70), 0x2298F8 (FUN_002297B8), 0x2299C8 (FUN_00229988). With +0xBA set the physical tick's
-        steer base is × side only (no graph negation, no turn term). Needs the category (FUN_0021F728: name contains
-        bus 1, taxi 2, truck 3, ambulance 4, fire 5, 18wheeler 6, else 0; strings 0x6401BD..0x6401DB) on the pools.
-      - Scripted cars of models without a packed pool (explorer, cops, 18-wheelers, taxis, trucks: about 1,800
-        records) have no body: FUN_0021A678 → FUN_0021A510 builds run-time pools (FUN_0021E7D0, FUN_0021F810(pool,
-        name, 0), FUN_00220B10, FUN_0021F988) for the density rows such records use. FUN_0021F988: wheels from the
-        bones `whl_l%d` / `whl_r%d` (0x6401F8 / 0x640200, K = 0..4, count +0x334), +0x278 = 128 / (2π · +0x370) when
-        non-zero, +0x298 = −(+0x374), the archetype FUN_004DA038(DAT_00619EE0, dictionary, model +0x78, name +
-        `_BOUND`, 1, 1): an existing one by name (the `tune/phys/<model>_bound.phys` files), else kind 1 from the
-        bound (FUN_004DA3B0: box mass FUN_003A7B70 = x·y·z · 0.15 · 1000, inertia FUN_003A7B90 = m / 12 · (y² + z²,
-        x² + z², x² + y²); composite: the children's volume · 0.15 · 1000); the 18-wheeler's +0x270 × 1.5 and +0x25C
-        × 2.5 with a trailer; then FUN_00222498, the same constants as the packed pools (+0x27C W = m · g · 9.8,
-        springs and dampers from it, +0x290 = ImpulseLimit², the CG / sim heights, the bounding box +0x40..+0x58).
+      (GU-80). GU-139 holds the interims. 2026-12-14 (second): Roar's traffic branch ported (abilities.md "Roar's
+      push"): a car in reach without a vehicle gets +0x15B and FUN_0021C7A0's side +0xBA (`CityTraffic::roar_side`) and
+      is made physical (FUN_0021DC08) with FUN_00217A88's Roar velocity (`traffic_body::roar_velocity`, the speed
+      through `set_physical`); one with a vehicle over 10 m/s, not in the ring (keyed on its body), is pushed when its
+      pool category (+0x294, FUN_0021F728, `mc3_assets::traffic::pool_category`, the packed pools' own) is 0 / 2 / 3,
+      with torques not scaled by SpeedAndForceScale (0x21CD5C..0x21CE60; the earlier note had them scaled); any push
+      rumbles. +0xBA / +0x15B are cleared at a car start, a placement, by the impulse activation (FUN_00229988), for
+      FUN_002297B8's braking car and by FUN_00224D70 on a stuck car that finds an edge; the physical tick's steer is
+      −base · side with +0xBA set (0x227434..0x227468). The scripted cars of models without a packed pool now have
+      run-time pools with physics (FUN_0021A510 → FUN_0021F988 / FUN_00222498, `TrafficModel::load(…, runtime)`,
+      traffic.md "Pool sizes"): the wheels are the `whl_l%d` / `whl_r%d` bone *tags* (every traffic model has them;
+      the earlier reading of bone names, which only three models match, is corrected, and with it the axle +0x298 and
+      the wheel phase of the scripted models), the archetype the `tune/phys/<model>_bound.phys` file or the box bound's
+      mass and inertia, gravity factor 2, the 18-wheeler's radius × 1.5. Still open, traced:
       - Trailers: FUN_00224230 for pool category 6 allocates a 0x1B0 trailer (FUN_0021E508), car +0xF8, trailer
         +0xC4 = 0.4, the model's `trailer` bone (0x6401F0, bone 10 of va_18wheeler_sh) drawn rigid in the port; the
         contact callback pushes a type-7 trailer through its instance +0x40 and Agro's push gives the car's trailer
         (FUN_002C4BE8 argument 6, unless in the strike ring) the same velocity and impulse; the avoidance's truck
-        split FUN_00407258 (avoid.rs).
+        split FUN_00407258 (avoid.rs). Traced 2026-12-14: FUN_00229C78 with +0xF8 takes two vehicles (none for the
+        second → the first back, FUN_0021C180, not physical): the cab FUN_00217F00 (bound: the composite's first child
+        `**(type bound +0x54)`; mass × (1 − trailer +0xC4 = 0.4); the wheels i < (n − 2) / 2 + 2, the others flagged
+        +0x11) and the trailer FUN_00218380 (its bound trailer +0x1A0 → +0x0C with the children's matrices reset from
+        DAT_006BBB70; mass × 0.4; the remaining wheels; velocity the cab body's +0xE0; level object trailer +0x150
+        added with mask 0xF); the hitch FUN_002642C8(trailer, cab body, trailer body, −(cab archetype +0x2C..),
+        −(trailer archetype +0x2C..)): FUN_0057C890 plus gains from the two bodies' inverse masses (12.732395 /
+        DAT_006BDA80 / 10 ×), solved each tick by FUN_002646B8 (a 0x300-byte joint step, not yet decompiled in full);
+        the trailer's +0x90.. = the mean of the trailer wheels + the second hitch point, +0xD8 / +0x118 = archetype
+        +0x10..+0x18; release FUN_00218310 / FUN_002187D8 (the trailer bound back into the composite, FUN_0021C180) and
+        FUN_002644F8. Interim until then (GU-139): an 18-wheeler is one body with its whole composite bound, mass and ten
+        wheels.
 - [ ] V-08 Damage (visual and handling where applicable), resets (from GU-106: the owner reset FUN_0059AE78's trailer
       hitch +0x30 FUN_002644F8 and position watch +0x24 vt+0x14; wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
       FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported)

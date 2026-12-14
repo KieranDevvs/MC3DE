@@ -294,6 +294,23 @@ pub struct CarPose {
     pub physical: bool,
     pub steer: u16,
     pub speed: f32,
+    /// +0x15B, Roar's flag ([`roar_velocity`]).
+    pub roar: bool,
+}
+
+/// FUN_00217A88, the velocity a vehicle set-up FUN_00217BC8 gives the body: the car's (`v`), and with Roar's +0x15B
+/// set: below 4.47 m/s (|v|² < 19.980898) the matrix's z row × −4.47 with speed +0xEC = 11.175 (FUN_00229418), else
+/// below 22.35 m/s (|v|² < 499.52252) the same velocity with speed |v| + 11.175. Returns the velocity and the new
+/// speed, if any.
+pub fn roar_velocity(v: Vec3, z_row: Vec3) -> (Vec3, Option<f32>) {
+    let s = v.length_squared();
+    if s < 19.980898 {
+        (z_row * -4.47, Some(11.175))
+    } else if s < 499.52252 {
+        (v, Some(s.sqrt() + 11.175))
+    } else {
+        (v, None)
+    }
 }
 
 /// One contact pair of a traffic car, as FUN_001D4628 reads it ([`TrafficBodies::spark_pairs`]).
@@ -351,6 +368,9 @@ pub struct TrafficBodies {
     /// By slot, in slot order: the removals, the contact and report lists and so Rapier's handles and solver order
     /// follow the slots, not a hash order, which a replay must meet again (X-22).
     bodies: std::collections::BTreeMap<usize, Body>,
+    /// Forces and torques added between steps (Roar's push, FUN_0057AFB0 / FUN_0057B018..): the body's accumulators,
+    /// taken by the next step's integration.
+    pending: HashMap<usize, (Vec3, Vec3)>,
 }
 
 fn kinematic_groups() -> InteractionGroups {
@@ -359,7 +379,7 @@ fn kinematic_groups() -> InteractionGroups {
 
 impl TrafficBodies {
     pub fn new(pools: Vec<Option<(PoolPhysics, Bound)>>) -> TrafficBodies {
-        TrafficBodies { pools, bodies: std::collections::BTreeMap::new() }
+        TrafficBodies { pools, bodies: std::collections::BTreeMap::new(), pending: HashMap::new() }
     }
 
     pub fn remove_all(&mut self, world: &mut World) {
@@ -450,6 +470,10 @@ impl TrafficBodies {
                 body.reset_torques(false);
                 body.add_force(acc.force, true);
                 body.add_torque(acc.torque, true);
+                if let Some((f, t)) = self.pending.remove(&c.slot) {
+                    body.add_force(f, true);
+                    body.add_torque(t, true);
+                }
                 // The integration (FUN_00579870 → FUN_0057C610) moves the body by the push and clears it: a position
                 // shift, not a velocity.
                 if acc.push != Vec3::ZERO {
@@ -459,6 +483,15 @@ impl TrafficBodies {
             }
             apply_sleep(world, handle, &mut b.held, action, phys, rot, dv, jw);
         }
+        self.pending.clear();
+    }
+
+    /// Adds a force and a torque to the body of the car in `slot` for its next awake step (GU-139: a push on a frozen
+    /// or asleep body is dropped).
+    pub fn push(&mut self, slot: usize, force: Vec3, torque: Vec3) {
+        let e = self.pending.entry(slot).or_default();
+        e.0 += force;
+        e.1 += torque;
     }
 
     /// The body of a car, by slot (`CarPose::slot`).
@@ -494,8 +527,8 @@ impl TrafficBodies {
     }
 
     /// After a step: every static car whose summed contact impulse with one other body passes √ pool +0x290 becomes
-    /// physical (FUN_00229988 → FUN_00229C78; +0x15B clear, so FUN_00217A88 gives the body the car's velocity: its only setter
-    /// is Roar's traffic push, never in the same session as Agro, checklist GU-80).
+    /// physical (FUN_00229988 → FUN_00229C78; FUN_00229988 clears +0x15B first, so FUN_00217A88 gives the body the
+    /// car's velocity; the caller clears the car's flag, `CityTraffic::clear_roar`).
     /// Returns the slots that did, so the caller solves the step again.
     pub fn activate(&mut self, world: &mut World, cars: &[CarPose]) -> Vec<usize> {
         let mut out = Vec::new();
@@ -581,8 +614,9 @@ impl TrafficBodies {
         out
     }
 
-    /// Makes the car in `slot` physical whatever the impulse (FUN_0021DC08 → FUN_00229C78, an Agro strike); false
-    /// when it has no body or is physical already.
+    /// Makes the car in `slot` physical whatever the impulse (FUN_0021DC08 → FUN_00229C78: an Agro strike, Roar's push,
+    /// a braking car's touch); false when it has no body or is physical already. The body takes FUN_00217A88's
+    /// velocity (Roar's rule with +0x15B set).
     pub fn force(&mut self, world: &mut World, car: &CarPose) -> bool {
         let Some(b) = self.bodies.get_mut(&car.slot).filter(|b| b.physical.is_none() && b.stamp == car.stamp) else { return false };
         let Some(Some((phys, _))) = self.pools.get(b.pool) else { return false };
@@ -590,9 +624,10 @@ impl TrafficBodies {
         b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
         b.time = 0.0;
         let handle = b.handle;
+        let velocity = if car.roar { roar_velocity(car.velocity, car.matrix.z_axis.truncate()).0 } else { car.velocity };
         if let Some(body) = world.physics.bodies.get_mut(handle) {
             body.set_body_type(RigidBodyType::Dynamic, true);
-            body.set_linvel(car.velocity, true);
+            body.set_linvel(velocity, true);
             body.set_angvel(Vec3::ZERO, true);
         }
         crate::props::set_groups(world, handle, crate::props::awake_groups());
@@ -681,6 +716,17 @@ mod tests {
 
     /// FUN_001D4628: out of range beyond 300 m; roof sparks only on a car lying over; scrape sparks from the graph
     /// velocity against the other body's.
+    #[test]
+    fn roars_velocity_rule() {
+        // Below 4.47 m/s: −4.47 × the z row (forward × 4.47) at speed 11.175; below 22.35 m/s the velocity with speed
+        // |v| + 11.175; faster, unchanged.
+        let z = Vec3::new(0.0, 0.0, 1.0);
+        assert_eq!(roar_velocity(Vec3::new(0.0, 0.0, -2.0), z), (Vec3::new(0.0, 0.0, -4.47), Some(11.175)));
+        let (v, s) = roar_velocity(Vec3::new(10.0, 0.0, 0.0), z);
+        assert_eq!((v, s), (Vec3::new(10.0, 0.0, 0.0), Some(21.175)));
+        assert_eq!(roar_velocity(Vec3::new(30.0, 0.0, 0.0), z), (Vec3::new(30.0, 0.0, 0.0), None));
+    }
+
     #[test]
     fn traffic_contact_sparks() {
         let pair = SparkPair {

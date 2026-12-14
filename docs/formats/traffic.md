@@ -530,12 +530,16 @@ category +0x294 comes from the name (FUN_0021F728): `bus` 1, `taxi` 2, `truck` 3
 `18wheeler` 6, else 0. FUN_0021F988 builds the instances and, from the collision bound's box (bound +0x08 min,
 +0x14 max, via +0x698): +0x25C = max z, **+0x260 = −min z** (the front overhang; cars face −z), +0x264 = half width,
 **+0x268 = half length**, +0x26C = height, +0x274 / **+0x270 = √(half length² + half width²)** (the radius used by
-the spawn clearance and the braking gap); category 6 with a trailer: +0x270 × 1.5, +0x25C × 2.5. The bones
-`whl_l0..4` / `whl_r0..4` (exact names, FUN_0021F888) fill +0x36C.. (positions, stride 0xC); **+0x298 = −z of
-`whl_l0`** (the offset from the curve point back to the model origin) and +0x278 = 128 / (2π · its y) (the wheel
-phase per metre). Only `va_18wheeler_sh`, `va_18wheelertanker_sh` and `va_cementtruck_sh` have `whl_l` bones (the
-others name them `whl_0`..); for those this set-up would leave +0x36C.. unwritten (+0x278 / +0x298 zeroed at
-0x21F03C, +0x368 at 0x21EDB4 only). **But the game never runs the set-up**: the traffic start (0x1BDDF4..) creates
+the spawn clearance and the braking gap); category 6 with a trailer: +0x270 × 1.5, +0x25C × 2.5. The bone
+tags `whl_l0..4` / `whl_r0..4` (FUN_0021F888 looks the name up in the `.type`'s `bonetag` block, type +0x80; corrected
+2026-12-14: every traffic model has them, e.g. `va_cop_a`'s `whl_l0 3` is its bone `whl_0`) fill +0x36C..: the left
+list's bones at +0x36C + 0x18·k, the right's at +0x378 + 0x18·k (L0, R0, L1, R1, …; the bone matrix's translation
++0x24), +0x334 counting both; **+0x298 = −z of the first** (the offset from the curve point back to the model
+origin) and +0x278 = 128 / (2π · its y) when that is non-zero (the wheel phase per metre). The packed civic's wheels
+are its tags' bones. **The game runs this set-up only for a race's controlled ambients** (FUN_0021A678 →
+FUN_0021A510: per density row used by its records, a pool FUN_0021E7D0 + FUN_0021F810(pool, name, 0) when the row has
+none, the instances FUN_00220B10, and FUN_0021F988(pool, count) when +0x60 is clear; ported 2026-12-14,
+`TrafficModel::load(…, runtime)`, with the archetype and FUN_00222498 below). For the density's own pools the traffic start (0x1BDDF4..) creates
 the holder (FUN_0021DE00), loads `<city>_traffic.pck` with `Pck_LoadFile` and its fixup only (FUN_0021DF38 →
 FUN_0021E280 → FUN_0021E090), and nothing calls the manager's vt+0x10 (FUN_0021A9F8, the density / tune reader:
 the packer's path). The packed pools hold every field: e.g. `va_civic_sh` +0x298 = 1.362, +0x278 = 66.42, wheels
@@ -686,7 +690,7 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   body +0x2B0 > 0.75 FUN_002293F8(car, 1) and FUN_00229418(0, car); the speed +0xEC follows the body speed at
   ±10 m/s² (0 below 1 m/s; −0.3 m/s² more when upside down); the wheel phase +0x14C and spin +0x14E from the body's
   velocity along its axis × pool +0x278; the steer index +0x150 from body +0x2B0 (≤ 0.75: × 0.5235, else 0.5235 −
-  (x − 0.75) · 0.43625); with the Agro side +0xBA set, × that side and nothing more, else negated when the road
+  (x − 0.75) · 0.43625); with Roar's side +0xBA set, −base × that side and nothing more (0x227434..0x227468), else negated when the road
   graph's flags (DAT_0061B170 +0x24, chunk 0x4108) have bit 0 (Atlanta, Detroit, San Diego; not Tokyo) and
   then plus 0.75 · the turn from +0xE0 to the body's −z (0x227434..0x2274AC); clamped ±π/4, × 20.37 mod 128; the trailer hitch (FUN_002646B8); +0x156 → FUN_00229018,
   +0x155 → FUN_00228758; with the particle library's frame flag (*DAT_00614704) set, the tyre smoke (particles.md
@@ -717,7 +721,15 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   - s' = |u| · dt; past ±`TireStretch` (+0x88) it is held at ±`TireGrip` (+0x70) · stretch and the skid flag set;
     the tyre force (up.y · (k_t · s' − (s' − s) / dt · c_t)) · û (k_t = +0x288, c_t = +0x28C) at h (FUN_0057A778).
   - x is held to ±travel.
-- **The pool's derived constants** (FUN_00222498, in the packer's path only: the packed pools hold them):
+- **A run-time pool's archetype** (FUN_0021F988 → FUN_004DA038(DAT_00619EE0, dictionary, model +0x78, name +
+  `_BOUND`, 1, 1)): FUN_004D8748 loads `<name>_BOUND.phys` (the `tune/phys/<model>_bound.phys` files: mass and
+  `angInertia` given, the constructor FUN_004D8F48's gravity factor DAT_00619EE4 = 2); without one, kind 1 from the
+  bound (FUN_004DA3B0: a box's mass FUN_003A7B70 = x · y · z · 0.15 · 1000 and inertia FUN_003A7B90 = m / 12 · (y² +
+  z², x² + z², x² + y²); a composite from its children's volume; the models without a file, the ambulances,
+  `va_cargotruck_t`, `va_cranetruck_sh`, `va_firetruck_sh`, `va_military_s`, all have a box). +0x694 archetypes
+  (the pool size for category 6, else 1), copies of the first. Ported: `pool_archetype`, `mc3_assets::traffic::
+  pool_physics`.
+- **The pool's derived constants** (FUN_00222498, run for the run-time pools; the packed pools hold them):
   W = +0x27C = mass · gravity · 9.8 from the model's archetype (model +0x698 → +0 → vt+0x24 / vt+0x38: the
   packed archetype's +0x1C mass and +0x3C gravity, `va_civic_sh` 897.1 kg × 2.0); L = W / n_wheels; k = +0x280 =
   `SuspensionTension` · L / travel; c = +0x284 = 2 · `SuspensionDamping` · √(k · L); k_t = +0x288 = 2 · `TireTension`

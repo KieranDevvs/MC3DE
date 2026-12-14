@@ -161,6 +161,8 @@ pub struct PlayerObstacle {
 
 pub struct TrafficModel {
     pub name: String,
+    /// Pool +0x294 (FUN_0021F728): 1 bus, 2 taxi, 3 truck, 4 ambulance, 5 fire, 6 18-wheeler, else 0.
+    pub category: u32,
     /// The window panes of `tune/traffic/<name>.mcambientwindow` (the model's tune +0x2F0, FUN_00220F90; none
     /// without a file, the constructor's count).
     pub windows: Vec<mc3_assets::traffic::AmbientWindowQuad>,
@@ -318,6 +320,9 @@ impl Scripted {
         self.car.heading = heading;
         self.car.position = self.point - heading * axle;
         self.car.speed = STOP_SPEED * 4.0;
+        // 0x224050 / 0x224058: +0xBA and +0x15B.
+        self.car.side = 0;
+        self.car.roar = false;
         if !self.car.active {
             self.car.added = list_stamp();
         }
@@ -503,6 +508,13 @@ struct Car {
     burst: u8,
     /// +0x168..+0x174: its loose parts' records (`traffic_parts`; −1 none), given by FUN_00228E00.
     parts: [Option<u8>; 4],
+    /// +0x15B: set by Roar's traffic push (0x21CBAC) on a car without a vehicle, read by the vehicle set-up's velocity
+    /// FUN_00217A88 (`traffic_body::roar_velocity`); cleared by a car start / placement / the manager reset, by the
+    /// impulse activation FUN_00229988, for the braking car of FUN_002297B8 and by FUN_00224D70 when a stuck car (+0x15A)
+    /// finds an edge.
+    roar: bool,
+    /// +0xBA: Roar's side (FUN_0021C7A0: −1 or 1; 0 unset), cleared with +0x15B at a car start / placement / reset.
+    side: i8,
 }
 
 /// A traffic car as the renderer's pass 4 sees it (`CityTraffic::reflection_cars`).
@@ -688,7 +700,10 @@ pub struct CityTraffic {
 impl TrafficModel {
     /// `<data>/<va>.glb` with its bound (`vehicle/<va>/bound/*.bnd`), skeleton and `.vehicle` tune, sized as the pool
     /// set-up FUN_0021F988 does; no instances yet. None when the model was not exported.
-    fn load(assets: &Path, data: &Path, name: &str, packed: &[mc3_assets::traffic::PackedPool]) -> anyhow::Result<Option<TrafficModel>> {
+    /// `runtime`: a race's controlled ambients build a pool for a model without a packed one (FUN_0021A510 →
+    /// FUN_0021E7D0 / FUN_0021F810 / FUN_0021F988 / FUN_00222498), with its physics; the density's own rows only ever
+    /// have the packed pools (the manager's set-up vt+0x10 never runs).
+    fn load(assets: &Path, data: &Path, name: &str, packed: &[mc3_assets::traffic::PackedPool], runtime: bool) -> anyhow::Result<Option<TrafficModel>> {
         use anyhow::Context;
         let glb = data.join(format!("{name}.glb"));
         let Ok(mut scene) = mc3_assets::Scene::load(&glb) else {
@@ -714,39 +729,50 @@ impl TrafficModel {
             .with_context(|| format!("no .bnd in {}", dir.display()))?;
         let text = mc3_assets::overlay::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
         let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
-        // +0x298: the packed pool's (the run-time value, every pool has one); without the pack, −z of the skeleton's
-        // `whl_l0` as the set-up FUN_0021F888 computes it (0 when the model has no such bone; only the 18-wheelers
-        // and the cement truck have one, GU-38).
-        let skel = assets.join("vehicle").join(name).join(format!("{name}.skel"));
+        // The wheels of a pool built at run time (FUN_0021F988): the `whl_l%d` / `whl_r%d` bone tags.
         let packed_pool = packed.iter().find(|p| p.name.eq_ignore_ascii_case(name));
+        let skel = assets.join("vehicle").join(name).join(format!("{name}.skel"));
+        let type_text = mc3_assets::overlay::read_to_string(assets.join("vehicle").join(name).join(format!("{name}.type"))).unwrap_or_default();
+        let tag_wheels = tag_wheels(&type_text, &mc3_assets::overlay::read_to_string(&skel).unwrap_or_default());
+        // +0x298: the packed pool's (the run-time value, every pool has one); without the pack, −z of the first wheel
+        // (+0x374) as FUN_0021F988 sets it (0 when the model has no wheel tags).
         let axle = match packed_pool {
             Some(p) => p.axle,
-            None => mc3_assets::overlay::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z),
+            None => tag_wheels.first().map_or(0.0, |w| -w[2]),
         };
         // The packed pool's SpeedCoeff (+0x8C, the value the game runs with; Tokyo's va_bus_t has no .vehicle file
         // but its pool holds 1.0), else the tune file's.
-        let tune = assets.join("tune").join("traffic").join(format!("{name}.vehicle"));
-        let speed_coeff = packed_pool.map(|p| p.speed_coeff).or_else(|| {
-            mc3_assets::overlay::read(&tune).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok()).map(|t| t.speed_coeff)
-        });
+        let tune_path = assets.join("tune").join("traffic").join(format!("{name}.vehicle"));
+        let tune = mc3_assets::overlay::read(&tune_path).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok());
+        let speed_coeff = packed_pool.map(|p| p.speed_coeff).or_else(|| tune.as_ref().map(|t| t.speed_coeff));
         let Some(speed_coeff) = speed_coeff else { anyhow::bail!("{name}: no packed pool and no tune") };
         let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
         let template = std::mem::take(&mut scene.instances);
-        let type_text = mc3_assets::overlay::read_to_string(assets.join("vehicle").join(name).join(format!("{name}.type"))).unwrap_or_default();
         let wheels = wheel_roles(&type_text, template.iter().map(|i| i.name.as_str()));
         let shadows = drop_shadow_nodes(&type_text, template.iter().map(|i| i.name.as_str()));
-        // +0x278 from the pack, else as the set-up FUN_0021F888 computes it: 128 / (2π · whl_l0's height).
-        let wheel_phase = packed_pool.map(|p| p.wheel_phase).unwrap_or_else(|| {
-            mc3_assets::overlay::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).filter(|o| o.y > 0.0).map_or(0.0, |o| 128.0 / (std::f32::consts::TAU * o.y))
-        });
+        // +0x278 from the pack, else as FUN_0021F988 computes it: 128 / (2π · the first wheel's height) when non-zero.
+        let wheel_phase = packed_pool.map(|p| p.wheel_phase).unwrap_or_else(|| tag_wheels.first().filter(|w| w[1] != 0.0).map_or(0.0, |w| 128.0 / (w[1] * std::f32::consts::TAU)));
+        // +0x294: the packed pool's, else FUN_0021F728 from the name.
+        let category = packed_pool.map_or_else(|| mc3_assets::traffic::pool_category(name), |p| p.category);
         let (half_length, half_width) = ((hi.z - lo.z) * 0.5, (hi.x - lo.x) * 0.5);
-        let radius = (half_length * half_length + half_width * half_width).sqrt();
+        let mut radius = (half_length * half_length + half_width * half_width).sqrt();
+        // FUN_0021F988 for an 18-wheeler pool built with cars (category 6, count > 0): +0x270 × 1.5 (and +0x25C × 2.5).
+        if runtime && packed_pool.is_none() && category == 6 {
+            radius *= 1.5;
+        }
         let physics = match (packed_pool, mc3_assets::bnd::parse(&text)) {
             (Some(p), Ok(b)) => Some((p.physics.clone(), b)),
             (_, Err(e)) => {
                 log::warn!("traffic: {name}'s bound: {e:#}");
                 None
             }
+            (None, Ok(b)) if runtime => match (&tune, pool_archetype(assets, name, &b)) {
+                (Some(t), Some((mass, inertia, gravity))) => Some((mc3_assets::traffic::pool_physics(t, tag_wheels.clone(), mass, inertia, gravity, b.centroid.y), b)),
+                _ => {
+                    log::warn!("traffic: {name}: no tune or archetype for a run-time pool");
+                    None
+                }
+            },
             _ => None,
         };
         let window_set = mc3_assets::overlay::read(assets.join("tune").join("traffic").join(format!("{name}.mcambientwindow")))
@@ -761,7 +787,7 @@ impl TrafficModel {
             std::array::from_fn(|i| if p.force_chunk_colour { Vec4::from_array(p.chunk_colour) } else { p.body_colours[i].extend(1.0) })
         });
         let (paint, draw_distance) = packed_pool.map_or((None, 0.0), |p| (Some(p.body_colours), p.draw_distance));
-        Ok(Some(TrafficModel { windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
+        Ok(Some(TrafficModel { category, windows, chunks, chunk_forced: packed_pool.is_some_and(|p| p.force_chunk_colour), bit_colours, paint, draw_distance, name: name.to_owned(), scene, base, template, wheels, wheel_phase, shadows, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -791,7 +817,7 @@ impl CityTraffic {
         let mut models = Vec::new();
         let mut cars = Vec::new();
         for row in density.vehicles.iter().filter(|v| v.pool_size > 0) {
-            let Some(mut m) = TrafficModel::load(assets, data, &row.name, &packed)? else { continue };
+            let Some(mut m) = TrafficModel::load(assets, data, &row.name, &packed, false)? else { continue };
             let size = row.pool_size as usize;
             m.scene.instances = (0..size).flat_map(|_| m.template.iter().cloned()).collect();
             m.size = size;
@@ -876,7 +902,7 @@ impl CityTraffic {
             let pool = match self.models.iter().position(|m| m.name.eq_ignore_ascii_case(&a.vehicle)) {
                 Some(p) => p,
                 None => {
-                    let Some(mut m) = TrafficModel::load(assets, data, &a.vehicle, &packed)? else { continue };
+                    let Some(mut m) = TrafficModel::load(assets, data, &a.vehicle, &packed, true)? else { continue };
                     m.first_slot = self.cars.len();
                     self.models.push(m);
                     self.models.len() - 1
@@ -1095,6 +1121,9 @@ impl CityTraffic {
         s.car.next = Some(next);
         s.car.t = 1.0;
         s.car.speed = speed;
+        if s.refused {
+            s.car.roar = false;
+        }
         s.refused = false;
         log::debug!("{}: handed over to edge {edge} at {:.1?}, {:.1} m/s", s.rec.vehicle, pos, speed);
     }
@@ -1159,7 +1188,12 @@ impl CityTraffic {
                     let target = if s.path_done() { None } else { s.rec.nodes.get(s.cur.max(0) as usize).map(|n| n.position) };
                     let dir = target.and_then(|t| (t - pos).try_normalize()).unwrap_or(heading);
                     let mut touched = std::mem::take(&mut self.touched);
+                    let before = touched.len();
                     let brake = self.obstacle_brake(pos, dir, v, pool, (true, k), &mut touched);
+                    // FUN_002297B8 clears the braking car's +0x15B before it activates the obstacle (0x2298F8).
+                    if before < touched.len() {
+                        self.scripted[k].car.roar = false;
+                    }
                     self.touched = touched;
                     let axle = self.models[pool].axle;
                     let per_metre = self.models[pool].wheel_phase;
@@ -1768,6 +1802,9 @@ impl CityTraffic {
         c.stuck = false;
         c.damage = 0;
         c.tint = tint;
+        // 0x22489C / 0x2248A4: +0xBA and +0x15B.
+        c.side = 0;
+        c.roar = false;
         // +0x178: the byte % 8, one of the pool's eight `BodyColorTune` colours.
         c.colour = byte % 8;
         c.brake_frames = 0;
@@ -1903,7 +1940,11 @@ impl CityTraffic {
         let dir = self.look_direction(i);
         let mut braking = false;
         let mut touched = std::mem::take(&mut self.touched);
+        let before = touched.len();
         let brake = self.obstacle_brake(pos, dir, v, pool, (false, i), &mut touched);
+        if before < touched.len() {
+            self.cars[i].roar = false;
+        }
         self.touched = touched;
         if let Some(a) = brake {
             braking = true;
@@ -2404,6 +2445,7 @@ impl CityTraffic {
                 physical: c.body.is_some(),
                 steer: c.steer,
                 speed: c.speed,
+                roar: c.roar,
             })
             .chain(self.scripted.iter().enumerate().filter(|(_, s)| s.car.active && self.models[s.car.pool].physics.is_some()).map(|(k, s)| {
                 let c = &s.car;
@@ -2419,6 +2461,7 @@ impl CityTraffic {
                     physical: c.body.is_some(),
                     steer: c.steer,
                     speed: c.speed,
+                    roar: c.roar,
                 }
             }))
             .collect()
@@ -2447,12 +2490,50 @@ impl CityTraffic {
         if slot < n { self.cars.get_mut(slot) } else { self.scripted.get_mut(slot - n).map(|s| &mut s.car) }
     }
 
-    /// FUN_00229C78 took a vehicle for the car in `slot`: it is physical from now on.
+    /// FUN_00229C78 took a vehicle for the car in `slot`: it is physical from now on. Its set-up FUN_00217BC8 reads
+    /// the velocity through FUN_00217A88, which with +0x15B set also sets the speed (`traffic_body::roar_velocity`).
     pub fn set_physical(&mut self, slot: usize, rotation: Quat) {
         if let Some(c) = self.car_at_mut(slot).filter(|c| c.active) {
+            if c.roar
+                && let Some(speed) = crate::traffic_body::roar_velocity(c.heading * c.speed, -c.heading).1
+            {
+                c.speed = speed;
+            }
             c.body = Some(rotation);
             c.awake = true;
         }
+    }
+
+    /// FUN_00229988 (the impulse activation) clears +0x15B before FUN_00229C78.
+    pub fn clear_roar(&mut self, slot: usize) {
+        if let Some(c) = self.car_at_mut(slot) {
+            c.roar = false;
+        }
+    }
+
+    /// Roar's side +0xBA of the car in `slot` (0 unset).
+    pub fn roar_side_of(&self, slot: usize) -> Option<i8> {
+        self.car_at(slot).filter(|c| c.active).map(|c| c.side)
+    }
+
+    /// The pool category +0x294 of the car in `slot`, its speed +0xEC and whether it has a vehicle (+0x148).
+    pub fn roar_view(&self, slot: usize) -> Option<(u32, f32, bool)> {
+        let c = self.car_at(slot).filter(|c| c.active)?;
+        Some((self.models[c.pool].category, c.speed, c.body.is_some()))
+    }
+
+    /// Roar's push on a car without a vehicle (FUN_0021C8E8 at 0x21CBAC): +0x15B = 1 and FUN_0021C7A0(player
+    /// position, −z row of the car's matrix): offset = player − car position, dir = −z turned by FUN_00244F20(−π/2)
+    /// (x' = z · sin θ + x · cos θ, z' = z · cos θ − x · sin θ), t = 1 when the road graph's flags (DAT_0061B170 +0x24)
+    /// have bit 0, else −1; +0xBA = −1 when t < offset · dir, else 1. The caller then runs FUN_0021DC08.
+    pub fn roar_side(&mut self, slot: usize, player: Vec3) {
+        let t = if self.graph.flags & 1 != 0 { 1.0 } else { -1.0 };
+        let Some(c) = self.car_at_mut(slot).filter(|c| c.active && c.body.is_none()) else { return };
+        c.roar = true;
+        let v = c.heading;
+        let (sin, cos) = (-std::f32::consts::FRAC_PI_2).sin_cos();
+        let dir = Vec3::new(v.z * sin + v.x * cos, v.y, v.z * cos - v.x * sin);
+        c.side = if t < (player - c.position).dot(dir) { -1 } else { 1 };
     }
 
     /// The pool cars that a braking car's FUN_002297B8 found touching it this tick and that FUN_00229C78 is to make
@@ -2526,13 +2607,20 @@ impl CityTraffic {
             }
         }
         // The steer index from the time physical: t · 0.5235 to 0.75 s, then back at 0.43625 rad/s; with +0xBA clear
-        // (no Agro side), negated when the graph's +0x24 (chunk 0x4108) has bit 0 set (Atlanta, Detroit, San Diego;
+        // (no Roar side), negated when the graph's +0x24 (chunk 0x4108) has bit 0 set (Atlanta, Detroit, San Diego;
         // Tokyo's is clear), plus 0.75 · the turn from the heading the car had (+0xE0) to the body's −z; within ±π/4.
+        // With Roar's side +0xBA set the base is −base · side and nothing more (0x227434..0x227468: the delay slot's
+        // negation runs on both paths).
         let t = r.time;
         let base = if t <= 0.75 { t * 0.5235 } else { 0.5235 - (t - 0.75) * 0.43625 };
-        let base = if self.graph.flags & 1 != 0 { -base } else { base };
         let z = r.rotation * Vec3::Z;
-        let angle = (base + (c.heading.z * z.x - c.heading.x * z.z) * 0.75).clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
+        let angle = if c.side != 0 {
+            -base * f32::from(c.side)
+        } else {
+            let base = if self.graph.flags & 1 != 0 { -base } else { base };
+            base + (c.heading.z * z.x - c.heading.x * z.z) * 0.75
+        };
+        let angle = angle.clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
         c.steer = ((angle * 20.371832) as i32 as u16) & 0x7F;
         // +0x156 → FUN_00229018: each window of the model's `.mcambientwindow` sprays glass (emitter DAT_00615834,
         // `ambientWindowGlass`) through FUN_001F49A8 with the window's world matrix (window × car, FUN_0023E2B8):
@@ -2672,6 +2760,9 @@ impl CityTraffic {
         c.next = Some(next);
         c.t = 1.0;
         c.speed = speed;
+        if c.stuck {
+            c.roar = false;
+        }
         c.stuck = false;
         log::debug!("traffic car {slot} back on edge {edge} at {:.1} m/s", speed);
     }
@@ -2943,7 +3034,6 @@ fn type_bindings(type_text: &str) -> (Vec<(String, i64)>, Vec<(String, i64)>) {
     (mesh_bone, tags)
 }
 
-/// A bone's model-space position in a `.skel` file: the sum of the `offset` lines of the bone and its parents (the
 /// FUN_0021B1C8 (from the record parse FUN_003D06B8) → FUN_00230C60 on the density list (manager +0x38, rows of
 /// 0x68: +0x00 the pool size, +0x04 the name; +0x18 / +0x1C the rows before the `Large` / `Small` markers,
 /// FUN_00231688): with neither integer set the row named exactly so (FUN_002309E0, strcmp); with the first a row
@@ -2964,28 +3054,77 @@ fn registered_vehicle(d: &Density, name: &str, register: [bool; 2], rand: &mut L
     row.filter(|&r| (0..n).contains(&r)).map_or_else(|| name.to_owned(), |r| d.vehicles[r as usize].name.clone())
 }
 
+/// A bone's model-space position in a `.skel` file, for the bone numbered `index` (`bone<index> <name> {`, the
+/// numbering the `.type` file's `bonetag` and `lodgroup` lines use): the sum of the `offset` lines of the bone and its
+/// parents (the traffic skeletons' eulers are 0 along these chains).
+fn bone_offset_at(text: &str, index: i64) -> Option<Vec3> {
+    let head = format!("bone{index}");
+    bone_offset_where(text, |h, _| h == head)
+}
 
-/// traffic skeletons' eulers are 0 along these chains).
-fn bone_offset(text: &str, name: &str) -> Option<Vec3> {
-    let mut stack: Vec<(String, Vec3)> = Vec::new();
+fn bone_offset_where(text: &str, found: impl Fn(&str, &str) -> bool) -> Option<Vec3> {
+    let mut stack: Vec<(String, String, Vec3)> = Vec::new();
     for line in text.lines() {
         let l = line.trim();
         if let Some(head) = l.strip_suffix('{') {
-            let bone = head.split_whitespace().nth(1).unwrap_or("").to_owned();
-            stack.push((bone, Vec3::ZERO));
+            let mut w = head.split_whitespace();
+            let (h, bone) = (w.next().unwrap_or("").to_owned(), w.next().unwrap_or("").to_owned());
+            stack.push((h, bone, Vec3::ZERO));
         } else if l == "}" {
             stack.pop();
         } else if let Some(rest) = l.strip_prefix("offset") {
             let v: Vec<f32> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
             if let (Some(top), [x, y, z, ..]) = (stack.last_mut(), v.as_slice()) {
-                top.1 = Vec3::new(*x, *y, *z);
+                top.2 = Vec3::new(*x, *y, *z);
             }
-            if stack.last().is_some_and(|(b, _)| b == name) {
-                return Some(stack.iter().map(|(_, o)| *o).sum());
+            if stack.last().is_some_and(|(h, b, _)| found(h, b)) {
+                return Some(stack.iter().map(|(_, _, o)| *o).sum());
             }
         }
     }
     None
+}
+
+/// FUN_0021F988's wheels (pool +0x334 / +0x36C..): the bone tags `whl_l%d` / `whl_r%d` (0x6401F8 / 0x640200, K =
+/// 0..4, looked up by FUN_0021F888 in the `.type` file's `bonetag` block) give the left list (+0x338) and the right
+/// list (+0x34C); their bones' positions go to +0x36C + 0x18·k (left) and +0x378 + 0x18·k (right), so the wheels run
+/// L0, R0, L1, R1, … The bone matrix's translation is the bone's offset from its parent; every traffic skeleton's
+/// wheel parents sit at the origin, so it is the chain's sum here.
+fn tag_wheels(type_text: &str, skel_text: &str) -> Vec<[f32; 3]> {
+    let (_, tags) = type_bindings(type_text);
+    let at = |name: String| tags.iter().find(|(t, _)| *t == name).and_then(|&(_, b)| bone_offset_at(skel_text, b));
+    let mut out = Vec::new();
+    for k in 0..5 {
+        for side in ['l', 'r'] {
+            if let Some(o) = at(format!("whl_{side}{k}")) {
+                out.push(o.to_array());
+            }
+        }
+    }
+    out
+}
+
+/// FUN_004DA038(DAT_00619EE0, …, the model's bound, `<name>_BOUND`, 1, 1) for a run-time pool: the archetype file
+/// `tune/phys/<name>_bound.phys` when there is one (FUN_004D8748), else kind 1 from the bound (FUN_004DA3B0): a box's
+/// mass x · y · z · 0.15 · 1000 (FUN_003A7B70) and inertia m / 12 · (y² + z², x² + z², x² + y²) (FUN_003A7B90). The
+/// gravity factor is the constructor's DAT_00619EE4 (2) unless the file gives one. Every traffic model without a file
+/// has a box bound; other shapes without a file are not traced (None).
+fn pool_archetype(assets: &Path, name: &str, bound: &mc3_assets::bnd::Bound) -> Option<(f32, [f32; 3], f32)> {
+    let file = assets.join("tune").join("phys").join(format!("{}_bound.phys", name.to_ascii_lowercase()));
+    if let Ok(text) = mc3_assets::overlay::read_to_string(&file) {
+        let a = mc3_assets::phys::parse(&text).ok()?;
+        let mc3_assets::phys::Mass::Given(mass) = a.mass else { return None };
+        let inertia = a.inertia.resolve(mass)?;
+        return Some((mass, inertia.to_array(), a.gravity_factor.unwrap_or(crate::traffic_parts::GRAVITY)));
+    }
+    match bound.shape {
+        mc3_assets::bnd::Shape::Box { size } => {
+            let mass = size.x * size.y * size.z * crate::traffic_parts::DENSITY * 1000.0;
+            let i = mass / 12.0 * Vec3::new(size.y * size.y + size.z * size.z, size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
+            Some((mass, i.to_array(), crate::traffic_parts::GRAVITY))
+        }
+        _ => None,
+    }
 }
 
 /// FUN_0023D898: do two x-z rectangles overlap? Each is (centre, forward, half extent along forward, half extent
@@ -3363,10 +3502,39 @@ va_odessey_sh	5	1").unwrap();
     }
 
     #[test]
+    fn a_model_without_a_packed_pool_gets_a_run_time_pool() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let (assets, data) = (root.join("assets"), root.join("engine"));
+        let Ok(Some(cop)) = TrafficModel::load(&assets, &data, "va_cop_a", &[], true) else { return };
+        // The archetype file's mass and inertia, the constructor's gravity 2, the wheel tags' bones (L0, R0, L1, R1).
+        let (p, _) = cop.physics.as_ref().unwrap();
+        assert_eq!((cop.category, p.wheels.len(), p.gravity, p.mass.round()), (0, 4, 2.0, 2004.0));
+        assert_eq!(p.wheels[0], [-0.751142, 0.356518, -1.57331]);
+        assert!((cop.axle - 1.57331).abs() < 1e-5 && (p.weight - 2004.053833 * 2.0 * 9.8).abs() < 0.1);
+        // A density row never builds one (the manager's set-up does not run).
+        assert!(TrafficModel::load(&assets, &data, "va_cop_a", &[], false).unwrap().unwrap().physics.is_none());
+        // No archetype file: the box bound's mass (x · y · z · 0.15 · 1000) and inertia; `firetruck` is a truck (3).
+        let fire = TrafficModel::load(&assets, &data, "va_firetruck_sh", &[], true).unwrap().unwrap();
+        let (p, _) = fire.physics.as_ref().unwrap();
+        let size = Vec3::new(2.954977512, 2.769178152, 9.466676235);
+        assert_eq!(fire.category, 3);
+        assert!((p.mass - size.x * size.y * size.z * 150.0).abs() < 0.5, "{}", p.mass);
+        assert!((p.inertia[1] - p.mass / 12.0 * (size.x * size.x + size.z * size.z)).abs() < 1.0);
+        // The 18-wheeler: ten wheels and the radius × 1.5 of a pool built with cars.
+        let truck = TrafficModel::load(&assets, &data, "va_18wheeler_sh", &[], true).unwrap().unwrap();
+        let plain = TrafficModel::load(&assets, &data, "va_18wheeler_sh", &[], false).unwrap().unwrap();
+        assert_eq!((truck.category, truck.physics.as_ref().unwrap().0.wheels.len()), (6, 10));
+        assert!((truck.radius - plain.radius * 1.5).abs() < 1e-4);
+    }
+
+    #[test]
     fn skeleton_bone_offsets_sum_down_the_chain() {
         let skel = "NumBones 3\nbone0 vroot {\n\toffset 0 1 0\n\tbone1 wheels {\n\t\toffset 0 0 0\n\t\tbone2 whl_l0 {\n\t\t\toffset -0.9 0.5 -5.2\n\t\t}\n\t}\n}\n";
-        assert_eq!(bone_offset(skel, "whl_l0"), Some(Vec3::new(-0.9, 1.5, -5.2)));
-        assert_eq!(bone_offset(skel, "whl_0"), None);
+        assert_eq!(bone_offset_at(skel, 2), Some(Vec3::new(-0.9, 1.5, -5.2)));
+        assert_eq!(bone_offset_at(skel, 3), None);
+        // The wheels come from the `whl_l%d` / `whl_r%d` bone tags, left then right per K.
+        let ty = "bonetag {\n\twhl_r0\t1\n\twhl_l0\t2\n}\n";
+        assert_eq!(tag_wheels(ty, skel), vec![[-0.9, 1.5, -5.2], [0.0, 1.0, 0.0]]);
     }
 
     #[test]

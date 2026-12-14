@@ -6962,6 +6962,8 @@ impl Game {
                 for &slot in &physical {
                     if let Some(c) = traffic_cars.iter().find(|c| c.slot == slot) {
                         let (_, r, _) = c.matrix.to_scale_rotation_translation();
+                        // FUN_00229988 clears +0x15B before FUN_00229C78.
+                        t.clear_roar(slot);
                         t.set_physical(slot, r);
                     }
                 }
@@ -7568,6 +7570,40 @@ impl Game {
                     b.add_torque(rot.col(0) * (p.spin.x * i.x) + rot.col(1) * (p.spin.y * i.y) + rot.col(2) * (p.spin.z * i.z), true);
                     pushed = true;
                     log::info!("roar: pushed an opponent");
+                }
+            }
+            // The traffic (type 6, after the racers here; the game takes the query's order): a car without a vehicle
+            // gets +0x15B and Roar's side (FUN_0021C7A0) and is made physical (FUN_0021DC08, the body with FUN_00217A88's
+            // Roar velocity); one with a vehicle and over 10 m/s is pushed unless in the strike ring.
+            if let (Some(t), Some(b)) = (&mut self.traffic, &mut self.traffic_bodies) {
+                for c in t.body_cars() {
+                    let (_, r, pos) = c.matrix.to_scale_rotation_translation();
+                    if !g.roar_reach(player_pos, player_rot, pos) {
+                        continue;
+                    }
+                    let Some((category, _, physical)) = t.roar_view(c.slot) else { continue };
+                    if !physical {
+                        t.roar_side(c.slot, player_pos);
+                        let roared = traffic_body::CarPose { roar: true, ..c };
+                        if !b.force(world, &roared) {
+                            continue;
+                        }
+                        t.set_physical(c.slot, r);
+                    }
+                    let Some((_, speed, _)) = t.roar_view(c.slot) else { continue };
+                    let (Some(h), Some(side)) = (b.handle(c.slot), t.roar_side_of(c.slot)) else { continue };
+                    if !(10.0 < speed) {
+                        continue;
+                    }
+                    let key = h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32;
+                    let rot = glam::Mat3::from_quat(r);
+                    let Some(p) = g.roar_traffic_push(key, self.clock as f64, f32::from(side), rot, matches!(category, 0 | 2 | 3), &mut engine_sound::Lcg::default()) else { continue };
+                    pushed = true;
+                    if let (Some(p), Some(body)) = (p, world.physics.bodies.get(h)) {
+                        let (m, i) = (body.mass(), body.mass_properties().local_mprops.principal_inertia());
+                        b.push(c.slot, p.accel * m, rot.col(0) * (p.spin.x * i.x) + rot.col(1) * (p.spin.y * i.y) + rot.col(2) * (p.spin.z * i.z));
+                        log::info!("roar: pushed traffic car {}", c.slot);
+                    }
                 }
             }
             if pushed && g.tune.agro_feedback {

@@ -6,8 +6,9 @@
 //! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`), the
 //! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`), Agro's strike push on active
 //! racers and physical traffic (FUN_002C4BE8, `Gauge::strike_push`), Agro's strike mode (FUN_002D2860 /
-//! FUN_005145B8, `agro_mode`). Roar's push on the other racers (FUN_0021C8E8, `Gauge::roar_push`). Not ported: Roar's
-//! traffic branch (FUN_0021C7A0, V-07), the push on a struck car's trailer (V-07), Roar's shockwave effect
+//! FUN_005145B8, `agro_mode`). Roar's push on the other racers (FUN_0021C8E8, `Gauge::roar_push`) and on the traffic
+//! (`Gauge::roar_traffic_push`, with FUN_0021C7A0's side in `traffic`). Not ported: the push on a struck car's trailer
+//! (V-07), Roar's shockwave effect
 //! FUN_001C2430 (an explosion-pool object, F-17). The charge sound (component +0x5C) is `charge_sound`.
 
 use glam::{Mat3, Vec3};
@@ -565,8 +566,7 @@ impl Gauge {
         self.kind == Kind::Roar && self.state == 3
     }
 
-    /// FUN_0021C8E8 for one other vehicle (type 8; traffic, type 6, goes through FUN_0021C7A0 and needs traffic
-    /// bodies): within ThresholdDist × the active blend of the player car (3-D distance; the query reaches 10 m
+    /// FUN_0021C8E8 for one other vehicle (type 8; traffic, type 6, is [`Self::roar_traffic_push`]): within ThresholdDist × the active blend of the player car (3-D distance; the query reaches 10 m
     /// further), no more than 5 m behind it (−z row · the x-z offset > −5), and not pushed within
     /// `DelayBetweenAgroStrikes` (the ring FUN_0050F948): s = −1 when its yaw rate ω.y is negative, else 1; one draw
     /// r = 2u − 1 on the simulation seed; the result's accelerations go to the struck body as mass-scaled forces
@@ -575,10 +575,7 @@ impl Gauge {
     /// t = (StrikeTorque + r · StrikeTorqueVariant) × SpeedAndForceScale).
     #[allow(clippy::too_many_arguments)]
     pub fn roar_push(&mut self, key: u64, now: f64, player_pos: Vec3, player_rot: Mat3, pos: Vec3, rot: Mat3, wy: f32, rng: &mut crate::engine_sound::Lcg) -> Option<RoarPush> {
-        let r = self.tune.threshold_dist * self.blend;
-        let d = pos - player_pos;
-        let z = player_rot.col(2);
-        if !(-5.0 < -(z.x * d.x + z.z * d.z)) || r * r < d.length_squared() {
+        if !self.roar_reach(player_pos, player_rot, pos) {
             return None;
         }
         if self.struck.recent(key, now, self.tune.delay_between_strikes) {
@@ -593,6 +590,40 @@ impl Gauge {
             accel: rot.col(0) * (t.force.x * s) + rot.col(2) * t.force.z + Vec3::Y * t.force.y,
             spin: Vec3::new(tq.x * s, tq.y * s, -tq.z * s),
         })
+    }
+
+    /// FUN_0021C8E8's tests for any vehicle: within ThresholdDist × the active blend of the player car (3-D) and no
+    /// more than 5 m behind it (−z row · the x-z offset > −5).
+    pub fn roar_reach(&self, player_pos: Vec3, player_rot: Mat3, pos: Vec3) -> bool {
+        let r = self.tune.threshold_dist * self.blend;
+        let d = pos - player_pos;
+        let z = player_rot.col(2);
+        -5.0 < -(z.x * d.x + z.z * d.z) && d.length_squared() <= r * r
+    }
+
+    /// FUN_0021C8E8's traffic branch (type 6) for a car in reach with a vehicle and speed +0xEC over 10 m/s: None when
+    /// its body (vehicle +0xA0, `key`) was pushed within `DelayBetweenAgroStrikes` (the ring FUN_0050F948); else the
+    /// push, which only a car of pool category 0, 2 or 3 (`strike`) gets: mass-scaled forces Force.x · side along its
+    /// x row + Force.z along its z row (FUN_0057AFB0) and Force.y up (FUN_0057B000), one draw u on the simulation seed,
+    /// k = 2u − 1, t = StrikeTorque + k · StrikeTorqueVariant (not scaled by SpeedAndForceScale here, unlike the racers'
+    /// branch: 0x21CD5C..0x21CE60), inertia-scaled torques t.y · side about y, t.x · side about x, −t.z · side about z.
+    /// Either way the push counts for the rumble.
+    #[allow(clippy::too_many_arguments)]
+    pub fn roar_traffic_push(&mut self, key: u64, now: f64, side: f32, rot: Mat3, strike: bool, rng: &mut crate::engine_sound::Lcg) -> Option<Option<RoarPush>> {
+        if self.struck.recent(key, now, self.tune.delay_between_strikes) {
+            return None;
+        }
+        if !strike {
+            return Some(None);
+        }
+        let t = &self.tune;
+        let u = rng.next01();
+        let k = u + u - 1.0;
+        let tq = t.strike_torque + t.strike_torque_variant * k;
+        Some(Some(RoarPush {
+            accel: rot.col(0) * (t.force.x * side) + rot.col(2) * t.force.z + Vec3::Y * t.force.y,
+            spin: Vec3::new(tq.x * side, tq.y * side, -tq.z * side),
+        }))
     }
 
     /// FUN_00510F80 (through FUN_00511F78 from the contact callback): outside the hold-off, below the charge cap and
@@ -889,6 +920,23 @@ mod tests {
         assert_eq!(a.speed_and_force_scale, 0.0);
         assert!((p.velocity - Vec3::new(-a.force.x, a.force.y, a.force.z) / 30.0).length() < 1e-4, "{:?}", p.velocity);
         assert_eq!(p.spin, Vec3::ZERO);
+    }
+
+    #[test]
+    fn roar_pushes_traffic_by_category_without_the_speed_scale() {
+        let mut g = Gauge::new(Kind::Roar, AbilityTune::default(), true);
+        g.tune.force = Vec3::new(1.0, 2.0, 3.0);
+        g.tune.strike_torque = Vec3::new(4.0, 5.0, 6.0);
+        g.tune.speed_and_force_scale = 10.0;
+        g.tune.delay_between_strikes = 0.5;
+        let id = Mat3::IDENTITY;
+        let mut rng = crate::engine_sound::Lcg::default();
+        // A bus (category 1) is not pushed but counts (the ring and the rumble).
+        assert_eq!(g.roar_traffic_push(1, 0.0, 1.0, id, false, &mut rng), Some(None));
+        assert_eq!(g.roar_traffic_push(1, 0.1, 1.0, id, false, &mut rng), None);
+        let p = g.roar_traffic_push(2, 0.0, -1.0, id, true, &mut rng).unwrap().unwrap();
+        assert_eq!(p.accel, Vec3::new(-1.0, 2.0, 3.0));
+        assert_eq!(p.spin, Vec3::new(-4.0, -5.0, 6.0));
     }
 
     #[test]
