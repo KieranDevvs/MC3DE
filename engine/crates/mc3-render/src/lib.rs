@@ -1672,7 +1672,7 @@ impl Renderer {
                     _ => [0.0; 4],
                 } };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: None,
+                    label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
@@ -1729,13 +1729,13 @@ impl Renderer {
                     .collect();
                 primitives.push(GpuPrimitive {
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: None,
+                        label: Some("mesh vertices"),
                         contents: bytemuck::cast_slice(&vertices),
                         // COPY_DST: skinned characters rewrite their vertices each frame (`update_vertices`).
                         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     }),
                     indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: None,
+                        label: Some("mesh indices"),
                         contents: bytemuck::cast_slice(&p.indices),
                         usage: wgpu::BufferUsages::INDEX,
                     }),
@@ -2867,7 +2867,7 @@ fn texture_with_levels(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, h
         .create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
-                label: None,
+                label: Some("scene texture"),
                 size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                 mip_level_count,
                 sample_count: 1,

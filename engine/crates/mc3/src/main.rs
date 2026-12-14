@@ -9415,6 +9415,8 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
     let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
     let (mut sim, mut total) = (Vec::new(), Vec::new());
     let (mut gpu_scene, mut gpu_post) = (Vec::new(), Vec::new());
+    // Accumulated CPU milliseconds of the sync, the frame description, the render (encode + submit) and the wait.
+    let mut split = [0.0f64; 4];
     renderer.gpu_timer = mc3_render::GpuTimer::new(device, queue);
     if renderer.gpu_timer.is_none() {
         println!("  (no timestamp queries on this adapter: no per-pass GPU times)");
@@ -9425,8 +9427,15 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
         game.tick(controls, PHYSICS_DT);
         let t1 = Instant::now();
         game.sync(renderer, device, queue, w as f32 / h.max(1) as f32);
-        renderer.render(device, queue, &view, &targets, &game.frame(w as f32 / h as f32));
+        let t2 = Instant::now();
+        let frame = game.frame(w as f32 / h as f32);
+        let t3 = Instant::now();
+        renderer.render(device, queue, &view, &targets, &frame);
+        let t4 = Instant::now();
         device.poll(wgpu::PollType::wait_indefinitely()).context("device poll")?;
+        for (s, d) in split.iter_mut().zip([t2 - t1, t3 - t2, t4 - t3, t4.elapsed()]) {
+            *s += d.as_secs_f64() * 1000.0;
+        }
         sim.push((t1 - t0).as_secs_f64() * 1000.0);
         total.push(t0.elapsed().as_secs_f64() * 1000.0);
         if let Some(t) = &renderer.gpu_timer {
@@ -9457,7 +9466,34 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
         let n = args.bench as f64;
         println!("  per frame: trains + debris {:.2} ms, car {:.2} ms, physics step {:.2} ms, chase camera {:.2} ms", p[0] / n, p[1] / n, p[2] / n, p[3] / n);
     }
+    let n = args.bench as f64;
+    println!("  per frame: sync {:.2} ms, frame {:.2} ms, render (encode + submit) {:.2} ms, GPU wait {:.2} ms", split[0] / n, split[1] / n, split[2] / n, split[3] / n);
+    gpu_memory(device);
     Ok(())
+}
+
+/// `--bench`'s GPU memory budget (R-26): wgpu's allocator report (gpu-allocator on DX12 / Vulkan) after the run,
+/// with the bench target and its render targets still alive: the bytes allocated and the bytes reserved in memory
+/// blocks, then the largest allocations grouped by their label.
+fn gpu_memory(device: &wgpu::Device) {
+    let Some(r) = device.generate_allocator_report() else {
+        println!("  GPU memory: no allocator report on this backend");
+        return;
+    };
+    let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
+    println!("  GPU memory: {:.1} MiB allocated in {} allocations, {:.1} MiB reserved in {} blocks",
+        mib(r.total_allocated_bytes), r.allocations.len(), mib(r.total_reserved_bytes), r.blocks.len());
+    let mut groups: std::collections::HashMap<&str, (u64, usize)> = std::collections::HashMap::new();
+    for a in &r.allocations {
+        let g = groups.entry(if a.name.is_empty() { "(unlabelled)" } else { a.name.as_str() }).or_default();
+        g.0 += a.size;
+        g.1 += 1;
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(_, (b, _))| std::cmp::Reverse(*b));
+    for (name, (bytes, n)) in groups.iter().take(12) {
+        println!("    {:>8.1} MiB  {n:>5} x {name}", mib(*bytes));
+    }
 }
 
 struct Gfx {

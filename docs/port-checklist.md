@@ -3853,7 +3853,29 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the traffic draw FUN_0022AEC8, and none of the model +0x3888 readers (0x2F6070..0x307760) is on that path.
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
       RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
-      submission; open: a run on a mid-range GPU and the memory budget)
+      submission; open: a run on a mid-range GPU and the memory budget) (2026-12-14: the GPU memory budget is
+      measured: `--bench N` ends with wgpu's allocator report (`Device::generate_allocator_report`, gpu-allocator on
+      Vulkan / DX12): bytes allocated, bytes reserved in memory blocks, and the allocations grouped by label (the mesh
+      vertex / index buffers, the material uniforms and the scene textures are now labelled). It also splits the frame's
+      CPU time into the sync, the render's encode + submit and the GPU wait. RTX 4080 SUPER, Vulkan, 350Z at the garage
+      after 30 frames, 3840×2160, MSAA 1, 200 frames, report taken with the bench target and render targets alive:
+      Atlanta midnight 466.9 MiB allocated / 832 MiB reserved (mesh vertices 272.7 MiB in 9,534 buffers, scene textures
+      52.4 MiB in 824, mesh indices 4.4 MiB, UI textures 4.8 MiB, four 4K targets of 31.9 MiB: depth, scene colour,
+      phase 4 alpha, the output); Detroit midnight 425.7 / 832; San Diego dawn 436.8 / 832; Tokyo midnight 433.0 / 832.
+      Atlanta at 1920×1080: 373.2 / 576 MiB; at 4K with MSAA 4 (the worst case the settings allow here): 723.7 /
+      1,088 MiB (MSAA colour and depth 127.5 MiB each, plus a 31.9 MiB cloak resolve). DX12 (`--backend dx12`) needs
+      far more for the same Atlanta 4K scene: 2,044 MiB allocated / 2,944 MiB reserved, because every small buffer
+      takes a 64 KiB placement (mesh vertices 675.8 MiB, mesh indices 595.9 MiB, material uniforms 270.8 MiB plus
+      wgpu's 270.8 MiB of sampler index buffers, one per material bind group), and its frame is slower (6.72 ms mean
+      against 3.79 ms on Vulkan). Budget on Vulkan: about 0.5 GiB allocated and 0.85 GiB reserved at 4K, 1.1 GiB with
+      MSAA 4, so a 4 GB card holds it; on DX12 about 3 GiB reserved, which a 4 GB card does not hold comfortably
+      (pooling the per-primitive buffers would fix it; not done). CPU side (Atlanta 4K, Vulkan, 3.79 ms frame): sync
+      1.22 ms, render encode + submit 0.98 ms, GPU wait 1.36 ms (scene pass 0.17 ms + post 0.035 ms by timestamps),
+      simulation 0.22 ms. A timer split of the sync put 0.67 ms in the player car's block, almost all of it the per-frame
+      paint-map lights (`paint::add_lights`, 0.49 ms for 10 spots); a float palette lookup there saved only 0.05 ms, so
+      no submission change was made: no clear low-risk win was found and the images stay as they were. Still open:
+      the run on a mid-range GPU, which needs the user's hardware (this machine has only the RTX 4080 SUPER); not
+      ticked until that run shows 60+ fps at 4K)
 
 ## 6. Engine — audio (`A`)
 
