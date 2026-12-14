@@ -105,6 +105,24 @@ pub fn race_road_density(raw: Option<[f32; 2]>, traffic_option: i32, race_type: 
     if d - RACE_CAP > 0.001 { RACE_CAP } else { d }
 }
 
+/// The pedestrians' density the race's parse applies (vt+0xC4 FUN_003D8678 → FUN_0045E180): race +0x670, or
+/// FUN_004B9918 of the session's pedestrian option +0x10 when that is not 4 and the race is not autocross (21).
+pub fn race_ped_density(raw: Option<[f32; 2]>, ped_option: i32, race_type: usize) -> f32 {
+    if ped_option != 4 && race_type != 21 { ped_level(ped_option) } else { race_density(raw).1 }
+}
+
+/// FUN_004B9998: the level of a pedestrian density (record +0x08): 4 below 0, 0 at 0, then 1 below 0.010415, 2 below
+/// 0.01389, else 3.
+pub fn ped_level_of(density: f32) -> i32 {
+    match density {
+        d if d < 0.0 => 4,
+        d if d == 0.0 => 0,
+        d if d < f32::from_bits(0x3C2A_A3AD) => 1,
+        d if d < f32::from_bits(0x3C63_92E2) => 2,
+        _ => 3,
+    }
+}
+
 /// View-region circles (FUN_00500E50 defaults: 175 / 275 / 350 m): circle 0 around the view, circles 1 / 2 around the
 /// point 1.5 s of travel ahead. Roads whose bounding circle overlaps circle 1 are listed for spawning (the graph's
 /// incremental scan, `scan_roads`; the first pass lists those overlapping circle 0), cars outside circle 2 of every
@@ -3450,6 +3468,14 @@ mod tests {
         assert_eq!(race_road_density(Some([2.0, 2.0]), 4, 4), 0.02);
         assert_eq!(race_road_density(Some([2.0, 2.0]), 0, 4), 0.0);
         assert_eq!(race_road_density(Some([2.0, 2.0]), 3, 18), 0.02);
+        // The pedestrians: the race's +0x670 (0 for `RaceDensity a 0`), or the session's level except in autocross.
+        assert_eq!(race_ped_density(Some([25.0, 0.0]), 4, 7), 0.0);
+        assert_eq!(race_ped_density(Some([25.0, 25.0]), 4, 7), ped_level(4));
+        assert_eq!(race_ped_density(None, 4, 7), ped_level(3));
+        assert_eq!(race_ped_density(Some([25.0, 25.0]), 1, 7), ped_level(1));
+        assert_eq!(race_ped_density(Some([25.0, 0.0]), 3, 21), 0.0);
+        // FUN_004B9998: the record's density as a level.
+        assert_eq!([-1.0, 0.0, 0.01, 0.010415, 0.0138, 0.01389, 0.2].map(ped_level_of), [4, 0, 1, 2, 2, 3, 3]);
         assert_eq!(race_road_density(None, 2, 21), RACE_CAP);
         assert_eq!((level_of(-1.0), level_of(0.0), level_of(0.01), level_of(0.02), level_of(0.25)), (4, 0, 1, 2, 3));
     }

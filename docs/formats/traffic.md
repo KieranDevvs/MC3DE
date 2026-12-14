@@ -357,8 +357,9 @@ FUN_004B9918(3); the `.rac` key `RaceDensity a b` (all 925 shipped races; 25 / 2
 +0x66C = FUN_004B97E0(a) (a / 100 for 0 <= a < 100, else 1) and +0x670 = 0 when b is 0, else FUN_004B9918(4).
 After the header keys the parser runs vt+0xC8 (FUN_003D8608: each road's edges lose flag 2 unless flag 0x20,
 FUN_00504528) and vt+0xC4 (FUN_003D8678): every road's +0x20 = +0x66C, or FUN_004B9820(session +0x0C) when that is
-not 4 and the race type is neither autocross 21 nor frenzy 18, then the cap; the peds (FUN_0045E180) get +0x670, or
-FUN_004B9918(session +0x10) when that is not 4 and the type is not autocross. FUN_004B9820: 0 → 0, 1 / 4 → 0.01,
+not 4 and the race type is neither autocross 21 nor frenzy 18, then the cap; the peds (FUN_0045E180, `Peds::apply_density`) get
++0x670, or FUN_004B9918(session +0x10) when that is not 4 and the type is not autocross (`traffic::race_ped_density`;
+the arcade's +0x10 is `Arcade::ped_option`, the career's the set-up's 4 / 0). FUN_004B9820: 0 → 0, 1 / 4 → 0.01,
 2 → 0.02, 3 → 0.04; FUN_004B9918: 0 → 0, 1 → 0.006945, 2 → 0.010415, 3 / 4 → 0.01389. So a regular race's roads
 end at min(level, 0.04): 25 % races at 0.04, 2 % races at 0.02. `AmbientRoads` (FUN_003D87D0, parsed later) then
 sets its roads to (value / 100) · [0, 0.5, 1, 1.5, 1][session +0x0C] (0x6601E0), capped at FUN_004B9820(option)

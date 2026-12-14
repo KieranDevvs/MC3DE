@@ -545,6 +545,20 @@ impl Peds {
         self.slices.reset();
         self.table.clear();
         self.counts.iter_mut().for_each(|c| *c = 0);
+        // The 3-byte records become { 0, cap, 0xFF }: the cap keeps its value, the maximum is gone.
+        self.pack.polygons.iter_mut().for_each(|p| p.max = -1);
+    }
+
+    /// FUN_0045E180(density): each polygon's cap from its weight (+0x24) × the density, clamped to 0..127, and its
+    /// maximum (the third byte): with no maximum (negative) (int)(x + 0.75); else the maximum when it is below x, else
+    /// (int)(x + 0.75); a result below 0 as a byte stores 0. The race's parse runs it with race +0x670 or the
+    /// session's pedestrian level (vt+0xC4 FUN_003D8678, `traffic::race_ped_density`).
+    pub fn apply_density(&mut self, density: f32) {
+        for p in &mut self.pack.polygons {
+            let x = (p.weight * density).clamp(0.0, 127.0);
+            let v = if 0 <= p.max && (p.max as f32) < x { p.max as i32 } else { (x + 0.75) as i32 };
+            p.cap = (v as i8).max(0) as u8;
+        }
     }
 
     /// FUN_005A0A68: the polygon's bounding-box centre (x, z) and half the box's diagonal.
@@ -1214,7 +1228,7 @@ mod tests {
         for z in 0..4u16 {
             for x in 0..4u16 {
                 let v = z * 5 + x;
-                polygons.push(Polygon { vertices: vec![v, v + 1, v + 6, v + 5], edges: Vec::new(), kind: 0, enabled: 1, count: 0, cap: 1 });
+                polygons.push(Polygon { vertices: vec![v, v + 1, v + 6, v + 5], edges: Vec::new(), kind: 0, enabled: 1, count: 0, cap: 1, weight: 72.0, max: -1 });
             }
         }
         // Portal edges between neighbours, one record per side (the polygon across).
@@ -1245,6 +1259,31 @@ mod tests {
             slice_total: 50,
             slice_step: 10,
         }
+    }
+
+    #[test]
+    fn the_density_sets_each_polygons_cap() {
+        let mut peds = Peds::new(pack(), 1);
+        // Weight 72: 72 · 0.01389 = 1.0 → 1; at 0.006945 → 0.5 → 1; at 0 → 0; at 0.0278 → 2.
+        peds.apply_density(0.01389);
+        assert_eq!(peds.pack.polygons[0].cap, 1);
+        peds.apply_density(0.006945);
+        assert_eq!(peds.pack.polygons[0].cap, 1);
+        peds.apply_density(0.0);
+        assert_eq!(peds.pack.polygons[0].cap, 0);
+        peds.apply_density(0.0278);
+        assert_eq!(peds.pack.polygons[0].cap, 2);
+        // A maximum below the scaled weight caps it; the reset removes the maximum.
+        peds.pack.polygons[0].max = 1;
+        peds.apply_density(0.0278);
+        assert_eq!(peds.pack.polygons[0].cap, 1);
+        peds.reset();
+        assert_eq!(peds.pack.polygons[0].max, -1);
+        peds.apply_density(0.0278);
+        assert_eq!(peds.pack.polygons[0].cap, 2);
+        // Clamped at 127.
+        peds.apply_density(10.0);
+        assert_eq!(peds.pack.polygons[0].cap, 127);
     }
 
     #[test]

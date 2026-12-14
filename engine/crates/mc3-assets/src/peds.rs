@@ -4,8 +4,8 @@
 use anyhow::{Context, Result, bail};
 use glam::Vec3;
 
-/// A walk-mesh polygon (0x28 bytes): its vertex indices (+0x00, count +0x20), kind (+0x22), enabled byte (+0x23) and
-/// the per-polygon spawn bytes { count, cap } (root +0x1C, 3 bytes each).
+/// A walk-mesh polygon (0x28 bytes): its vertex indices (+0x00, count +0x20), kind (+0x22), enabled byte (+0x23), its
+/// spawn weight (+0x24) and the per-polygon spawn bytes { count, cap, max } (root +0x1C, 3 bytes each).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Polygon {
     pub vertices: Vec<u16>,
@@ -15,6 +15,11 @@ pub struct Polygon {
     pub enabled: u8,
     pub count: u8,
     pub cap: u8,
+    /// +0x24: the weight the density scales into the cap (FUN_0045E180: cap = min(max, (int)(weight · density +
+    /// 0.75))); every pack's cap is that at density FUN_004B9918(3) with its max.
+    pub weight: f32,
+    /// The third byte (s8): the cap's maximum, none when negative (the reset FUN_0045E7C8 stores 0xFF).
+    pub max: i8,
 }
 
 /// A body type (the pool's +0x18 list): its name (`SANmped01`) and its animation group's name (`mped01` / `fped01`,
@@ -87,6 +92,8 @@ impl PedPack {
                     enabled: d[p + 0x23],
                     count: d[to + 3 * i],
                     cap: d[to + 3 * i + 1],
+                    weight: f32_at(p + 0x24)?,
+                    max: d[to + 3 * i + 2] as i8,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

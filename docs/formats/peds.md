@@ -93,11 +93,16 @@ The root's first 0x24 bytes are the pedestrians' walk mesh (`PedWalkMesh`; fixed
 | +0x00 → / u16 +0x04 | vertices, vec3 (12 bytes) |
 | +0x08 → / u16 +0x0C | polygons, 0x28 bytes |
 | +0x10 → / u16 +0x14 | portal edges, 6 bytes { u16 a, u16 b, u16 polygon across } |
-| +0x1C → / u16 +0x20 | per polygon 3 bytes { count, cap, third }, one per polygon |
+| +0x1C → / u16 +0x20 | per polygon 3 bytes { count, cap, max (s8) }, one per polygon (FUN_0045E180) |
 
 A polygon holds u16 vertex indices at +0x00 (up to 8; count u8 +0x20), u16 portal-edge indices at +0x10 (count u8
-+0x21), the kind u8 +0x22, an enabled byte +0x23 (1 everywhere) and an f32 +0x24 (not identified; it is not the
-area and the spawner does not read it). Each shared edge is stored twice, and the edge a polygon lists names the
++0x21), the kind u8 +0x22, an enabled byte +0x23 (1 everywhere) and an f32 +0x24, the polygon's weight: FUN_0045E180(density)
+sets each polygon's cap (the table's second byte) to (int)(x + 0.75) with x = clamp(weight · density, 0, 127), or to
+the third byte when that is not negative and below x (a negative result stores 0). Its callers: the race parse's
+vt+0xC4 FUN_003D8678 (traffic.md "Race density"), the front end's city camera (0x322BE8) and FUN_0045E3C8 (with
+FUN_004B9918(3) = 0.01389). Every shipped pack's caps equal FUN_0045E180(0.01389) with its third bytes (all 4189
+polygons checked, 2026-12-14); the third byte is 0..6 there (Detroit has 21 at −1) and the race-end reset stores
+0xFF, so after it the caps are (int)(x + 0.75) alone (`Peds::apply_density`). Each shared edge is stored twice, and the edge a polygon lists names the
 polygon across it. Counts (vertices / polygons / edges): San Diego 2293 / 1178 / 2166, Atlanta 931 / 491 / 872,
 Detroit 2671 / 1436 / 2840, Tokyo 2015 / 1084 / 2064. Polygons have 3 to 8 vertices, lie on the sidewalks
 (y −7 .. 14), and kinds 0 and 2 dominate (San Diego 832 / 272, with 5 of kind 3 and 69 of kind 4; Tokyo only 0 and

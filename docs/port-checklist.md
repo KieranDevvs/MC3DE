@@ -74,9 +74,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       at full scale). The game's options are SFX / Voice / Music / Player Vehicle floats 0..1 at
       SFX DAT_006E066C, Voice 0670, Music 0674, Player Vehicle 0678
       (labels from FUN_00384390), defaults traced in the options reset FUN_004BC790: SFX 0.8, Voice 1.0, Music 1.0,
-      Player Vehicle 0.6, each clamped and rounded to tenths by FUN_004BD288. FUN_003D8678 applies SFX to every
-      group of the sound manager DAT_0061B170 (FUN_005041F0) and Voice to FUN_0045E180, with per-game-mode
-      overrides FUN_004B9820 / FUN_004B9918. Each sound's volume getter FUN_00208678 multiplies by
+      Player Vehicle 0.6, each clamped and rounded to tenths by FUN_004BD288. (Corrected 2026-12-14: FUN_003D8678 is
+      the race's density apply, not the volumes: DAT_0061B170 is the road graph (FUN_005041F0 its roads' cars per
+      metre) and FUN_0045E180 the pedestrians' caps, with the session levels FUN_004B9820 / FUN_004B9918;
+      traffic.md "Race density".) Each sound's volume getter FUN_00208678 multiplies by
       option[category] (the copy at 0x6F2CC0 made by FUN_004BBE80); FUN_00205EE0 gives "Player Car" / "Player Car
       Impact" category 3, "Speech" 1, "Music" 2, and the rest 0. The engine applies the defaults: player-car sounds
       × 0.6, music × 1.0. SFX has no engine consumer yet; music draws from the shared `rand()` seed, GU-35). Resolved

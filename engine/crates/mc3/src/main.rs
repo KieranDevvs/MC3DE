@@ -379,6 +379,9 @@ struct Args {
     /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
     /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
     traffic: Option<i32>,
+    /// The session's pedestrian option +0x10 (the same levels; 4 the race's own). Not a command-line option: the
+    /// arcade's MenuCustom (FUN_0034C870 → FUN_0033E630) and the career race entry (as +0x0C) set it.
+    peds: Option<i32>,
     /// `--powerups on|off`: the session's power-ups option +0x1C (set-up +0x1C, MenuCustom's toggle). Absent: on for
     /// the race types the `.rinf` reader FUN_004BE178 turns it on for (10, 11, 15, 20), plus tag (13, FUN_0033EB28's
     /// default; GU-99).
@@ -530,6 +533,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         time_limit: None,
         flag_option: None,
         traffic: None,
+        peds: None,
         powerups: None,
         starter: true,
         autocross_cars: None,
@@ -1804,6 +1808,9 @@ struct Game {
     last_man: Option<lastman::LastMan>,
     /// The roads' +0x20 the race's parse leaves (`traffic::race_road_density`); none without a race (the load's 0.08).
     road_density: Option<f32>,
+    /// The pedestrians' density the race's parse applies (`traffic::race_ped_density`, FUN_0045E180); none without a
+    /// race (the pack's caps, which are FUN_004B9918(3)'s).
+    ped_density: Option<f32>,
     /// An autocross race's state (type 21, `autocross`).
     autocross: Option<autocross::Autocross>,
 
@@ -2548,6 +2555,7 @@ impl Game {
             paint: None,
             last_man: None,
             road_density: None,
+            ped_density: None,
             autocross: None,
             pre_race_audio: None,
             prerace_curves: Vec::new(),
@@ -3168,6 +3176,7 @@ impl Game {
             f
         });
         game.road_density = race.as_ref().zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_road_density(r.density, args.traffic.unwrap_or(4), p.race_type as usize));
+        game.ped_density = race.as_ref().zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_ped_density(r.density, args.peds.unwrap_or(4), p.race_type as usize));
         // Autocross (type 21): the loader FUN_003F1CC0 reads `<race>.autox` beside the `.rac` and draws the slots'
         // cars (FUN_003F2B88); the set-up vt+0xEC (FUN_003F20F0 → FUN_003F2D28) the slots' times and the target, from
         // the player's car (the session car) and the weather (session +8, rain 2); the start vt+0x30 (FUN_003F23A8)
@@ -4947,8 +4956,11 @@ impl Game {
             Ok((peds::Peds::new(pack, 1 + self.local_chase.len()), PedAssets { bodies, clips }))
         })();
         match result {
-            Ok((p, a)) => {
-                log::info!("pedestrians: {} polygons, {} types, limit {}", p.pack.polygons.len(), p.pack.types.len(), p.limit);
+            Ok((mut p, a)) => {
+                if let Some(d) = self.ped_density {
+                    p.apply_density(d);
+                }
+                log::info!("pedestrians: {} polygons, {} types, limit {}, density {:?}", p.pack.polygons.len(), p.pack.types.len(), p.limit, self.ped_density);
                 self.peds = Some(p);
                 self.ped_assets = Some(a);
             }
@@ -12464,6 +12476,15 @@ impl Arcade {
 
     /// The set-up's traffic option +0x0C at the start (FUN_0034C870 → FUN_0033E630): MenuCustom's choice
     /// (FUN_0034BAC0), or with the menu's 4 the level FUN_004B98A0 of the race record's `AmbientDensity` (+0x04).
+    /// The session's pedestrian option +0x10 for the race: MenuCustom's choice other than 4 (FUN_0034BAC0), or with
+    /// the menu's 4 the level FUN_004B9998 of the race record's `PedDensity` (+0x08) (FUN_0033E630).
+    fn ped_option(&self) -> Option<i32> {
+        match self.custom.map_or(4, |o| o.pedestrians) {
+            4 => self.world.lists[self.setup.city].get(self.setup.race).and_then(|r| r.peds).map(traffic::ped_level_of),
+            p => Some(p),
+        }
+    }
+
     fn traffic_option(&self) -> Option<i32> {
         match self.custom.map_or(4, |o| o.traffic) {
             4 => self.world.lists[self.setup.city].get(self.setup.race).and_then(|r| r.ambient).map(traffic::level_of),
@@ -16949,6 +16970,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         // Session +0x0C / +0x10: the traffic and ped levels (4 = the race's own; 0 for autocross).
         self.args.traffic = Some(s.f0c);
+        self.args.peds = Some(s.f0c);
         self.args.starter = s.starter;
         self.args.session_cops = s.cops;
         self.args.session_nitros = s.nitros;
@@ -16986,6 +17008,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.point_limit = None;
         (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         self.args.traffic = None;
+        self.args.peds = None;
         self.args.powerups = None;
         self.args.starter = true;
         self.args.autocross_cars = None;
@@ -17044,6 +17067,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.point_limit = None;
         (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         self.args.traffic = None;
+        self.args.peds = None;
         self.args.powerups = None;
         self.args.autocross_cars = None;
         self.args.career_cruise = false;
@@ -17072,6 +17096,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.point_limit = None;
         (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         self.args.traffic = None;
+        self.args.peds = None;
         self.args.powerups = None;
         self.args.autocross_cars = None;
         self.args.career_cruise = false;
@@ -17234,6 +17259,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // (its racer name is the nickname).
             self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());
             self.args.traffic = a.traffic_option();
+            self.args.peds = a.ped_option();
             self.args.powerups = a.custom.map(|o| o.powerups);
             self.args.starter = true;
             self.args.autocross_cars = None;

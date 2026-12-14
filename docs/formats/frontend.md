@@ -532,7 +532,7 @@ race, set-up +0x48 clear) fills the set-up: time / weather from the record (+0x0
 and with the menu's traffic (DAT_00619D88) 4 the traffic +0x0C = FUN_004B98A0(record +0x04, `AmbientDensity` / 100;
 below 0 → 4, then 0 / 1 / 2 / 3 from 0.009999 / 0.019999 / 0.039999), with the menu's pedestrians 4 the
 pedestrians +0x10 = FUN_004B9998(record +0x08; below 0 → 4, 0 → 0, then 1 / 2 / 3 from 0.010415 / 0.01389).
-`Arcade::traffic_option`. The session keeps the value for later (career, free roam) loads, and so does the engine's
+`Arcade::traffic_option` / `Arcade::ped_option` (the record's `PedDensity`, read only beside `AmbientDensity`). The session keeps the value for later (career, free roam) loads, and so does the engine's
 `--traffic`.
 - Opponents (traced and ported 2026-12-08: `Mediator::arcade_setup`, `Arcade::race_setup`; `race::opponent_mask`,
   `--opponents N,M` for the count alone): FUN_0033E850 (a type other than roam 0 / tag 13) passes set-up +0x40
@@ -554,9 +554,9 @@ pedestrians +0x10 = FUN_004B9998(record +0x08; below 0 → 4, 0 → 0, then 1 / 
   basis: the cops drawn against `ProbabilityOfCops`, the cars FUN_004D5898) and FUN_004CD2B0 (the slots: car,
   `<vehicle>_<n>` config, upgrade; the mask). The race load (FUN_003D7760, except find_hook / hookman_cruise /
   follow) gives each kept competitor its slot's car (FUN_004BE838 ≠ −1 → FUN_004AF7B0), loads the slot's config
-  name before the stock `<vp>.carcfg`, and applies the slot's upgrade byte (FUN_004BE870 → FUN_004ADD20). Open:
-  the power-ups, the opponent-car step and the
-  pedestrians (the race's ped density +0x670 goes to the peds, FUN_0045E180, which the port does not have, F-21).
+  name before the stock `<vp>.carcfg`, and applies the slot's upgrade byte (FUN_004BE870 → FUN_004ADD20). The
+  pedestrians: the race's ped density +0x670 or the session's +0x10 goes to the peds (FUN_0045E180,
+  `Peds::apply_density`, traffic.md "Race density"). Open: the power-ups and the opponent-car step.
 
 ## Options (MenuGeneral)
 
