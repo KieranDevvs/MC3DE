@@ -277,7 +277,7 @@ Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unord
 | 1 find_hook | FUN_003E5398 (0x1490) | 0x630120 | FUN_003E8050 |
 | 4..6, 8, 9 (and 7 / 22 without session +0x46) | FUN_003F3100 (0x12E0) | 0x630770 | FUN_003F40C8: the next checkpoint |
 | 7 cp_ordered / 22 ordered_track with session +0x46 | FUN_003F8678 (0x12F0) on FUN_003F3100 | 0x630B20 | FUN_003F40C8 |
-| 10 capture_the_flag, 11 trial, 15 bomb_tag | FUN_003E0988 (0x1400) | 0x62FFE8 | FUN_003E43D0 |
+| 10 capture_the_flag, 11 trial, 15 bomb_tag | FUN_003E0988 (0x1400) | 0x62FFE8 | FUN_003E43D0 (see "Capture the flag") |
 | 13 tag | FUN_003CE208 (0x1350) | 0x62FB90 | FUN_003CFFF0 (see "Tag") |
 | 16 lose_the_cops | FUN_003F9128 (0x1310) on FUN_003F3100 | 0x630C68 | FUN_003F40C8 |
 | 17 destroy | FUN_003E04A8 (0x1310) on FUN_003F3100 | 0x62FEA0 | FUN_003E0808: the nearest racer |
@@ -473,6 +473,98 @@ shipped tag race (91) has one checkpoint, `RaceStartTime` 0 and opponents with e
 - Ported (`mc3::tag`, `vehicle_list`, `Car::racer_contacts`, `RaceProgress::set_meeting`): the rules above for the
   vehicle list (the player, the other local players, the competing AI racers), the it message, the result splashes,
   the clock, points, map icon and border, the arrow and the cops' point; the world icons are left out in tag.
+
+### Capture the flag, trial and bomb tag (types 10 / 11 / 15, class 0x62FFE8; traced 2026-12-14)
+
+Constructor FUN_003E0988 (0x1400 bytes on FUN_003D1EB0 with the session's type): +0x139C = 1 (0 for bomb tag, type
+15: the bomb branches below), +0x139D / +0x139E = 0; by session +0x28 (the flag mode; FUN_0033EB28's set-up writes
+0) the flag count +0x1394 and base count +0x1398: mode 1 → 1 / 2, mode 2 → 2 / 2, else 1 / 1; +0x12C8 / +0x12CC = 0,
++0x1388 = 62500 (250²), the message texts +0x13C4 (7, for the player concerned) and +0x13E0 (7, for the others)
+from the table 0x6607E0: `flag_you_pickup`, `flag_you_return`, `flag_you_drop`, `flag_you_swap`, `flag_you_pickup`,
+`flag_you_return`, `detonator_you_destroyed` / `flag_other_*` likewise and `detonator_other_destroyed`. Slots against
+0x62FCE8: +0x30 set-up FUN_003E0C90, +0x34 FUN_003E0E48, +0x3C FUN_003E0C60 (FUN_003DBD20 then the base), +0x40
+update FUN_003E2E58, +0x4C FUN_003E36D0 (network, then the base), +0x58 FUN_003E0EC8 (the race load), +0x8C
+FUN_003E3C10, +0xA8 draw FUN_003E4918, +0xAC FUN_003E3808, +0xB0 FUN_003E3970, +0xB4 FUN_003E3120, +0xEC
+FUN_003E0EF0, +0xF0 FUN_003E43D0, +0x100 FUN_003E3E98, +0x104 FUN_005C7950 (+0x13A0), +0x11C FUN_003E4810. Every
+shipped capture-the-flag race (71) has no checkpoints, `RaceStartTime` 0, 7 opponents with empty routes and pairs
+of `Flag` / `FlagReturn` pickup records (abilities.md "Pickup records"; their type bits are empty, so the pickup
+manager never hands them out).
+
+- The spawn table (vt+0xEC FUN_003E0EF0, before the base FUN_003D2CF0): over the race's pickup records (race +0x80,
+  in file order; with DAT_00618B68's count set a `DisableInAIGame` record is skipped) each `Flag` adds a 0x48-byte
+  entry (+0x138C the count, +0x1390 the table) with its position at +0x00 / +0x18 / +0x24 / +0x3C, and a following
+  `FlagReturn` writes its position to that entry's +0x0C / +0x24 / +0x30 (the entries from the last `Flag` on; when
+  no `FlagReturn` follows the last `Flag`, from entry 0). With flag mode 1 each entry's +0x3C becomes the flag of
+  FUN_003E18F8's entry: among the others whose flag is ≥ 150 m (x / z) from this entry's return, the one whose
+  distance to this flag is closest to this flag-to-return distance. +0x12C0 (teams) = session +0x24 ≠ 0 unless
+  DAT_00618AE0 +4 → +0x10 is 0xE. Per vehicle: two copies of its matrix (+0x12C8 / +0x12CC, 0x30 each), bomb tag's
+  damage +0x44 = 1 (FUN_002C31D8), holder +0x31 = 0. Then FUN_003E1758(race, 0).
+- FUN_003E1758(race, s) places the flags at entry s (+0x1384 = s): for each flag k (0..2; with mode 2 only the
+  first time, +0x139E, or a flag without a carrier) the ground timer +0x12E0[k] = 360, the re-pick block +0x12EC[k] =
+  0 and its racer +0x12F8[k] = none, the carry time +0x12D4[k] = 0, +0x1340[k] = entry + 0x0C·k, the flag at that
+  point (+0x1304 + 0x0C·k), no carrier (+0x1328[k] / +0x1334[k] = 0), on the ground (+0x12D0[k] = 1), +0x13B4[k] = 0;
+  then (mode 0, or the first time) +0x139E = 1 and the bases: +0x134C = entry +0x24 (its return), +0x1358 = +0x30,
+  +0x1364 = +0x3C.
+- The next spawn FUN_003E1AB0 (offline; mode 2 after the first: the same entry): the racer index +0x1380 moves on
+  (wrapping) to the next vehicle with a racer; among the other entries, those whose flag (x / z) is farther than
+  250 m from that car are counted (and the farthest kept); with any, the simulation LCG (DAT_006D5550 × 0x343FD +
+  0x269EC3, (seed >> 16) & 0x7FFF) mod the count picks one of them in table order, else the farthest. FUN_003E1688
+  (offline) = FUN_003E1758(race, FUN_003E1AB0).
+- Set-up FUN_003E0C90: race +0x668 = session +0x30 · 60 (the set-up's 10: 600 s) with +0x690 = it > 0 (timed), the
+  base FUN_003DEAB8, per flag the fields above and +0x13B4 / +0x13B7 cleared, +0x139E = 0, the pickup radius +0x1374
+  = 15, the height +0x1378 = 300, the draw sizes +0x1370 / +0x137C = 6, +0x1380 / +0x1384 = 0, the limit +0x13A0 =
+  session +0x2C (3), +0x13A4 / +0x13AC = 9999, +0x13A8 / +0x13B0 = −1, over +0x12C1 = 0; capture the flag and trial
+  clear every vehicle's damage modes (FUN_002D2888(damage, 0xFF)). vt+0x34 FUN_003E0E48 (after FUN_003DEDF8),
+  offline: FUN_003E1688 for flags 2, 1, 0 (three new spawns, three LCG draws when entries qualify).
+- Update FUN_003E2E58 (after FUN_003DD108), unless over: FUN_003E2250 (a countdown +0x12C4 that only the network sets;
+  its one store is 0 at 0x3E2FC8); with bases, FUN_003E22D8 for flag 0 (or 2 then 1): a flag on the ground counts
+  +0x12E0 down by dt and below 0 moves to a new spawn (FUN_003E1688) and the update ends; else the re-pick block
+  +0x12EC counts down, at or below 0 freeing +0x12F8. Then (offline FUN_003E2930) for each vehicle the pickup
+  FUN_003E26F8 and the carry FUN_003E23C8 (one flag; with two, flags 2 / 1 for those on the ground), then per vehicle
+  FUN_003E2B60, then a timed race whose player-0 racer time (+8) is at or below 0 ends (FUN_003E3000).
+- Pickup FUN_003E26F8: a flag on the ground, the vehicle's holder without +0x31 and FUN_003E1E00: (two flags: not
+  the team's own flag at its base) the racer is not the blocked +0x12F8[k], its car (x / z) within +0x1374 (15 m) of
+  the flag and its y above flag y − 0.5 and below flag y + +0x1378 (300) → vt+0xB4 FUN_003E3120: the holder's +0x31 =
+  1 with the 3 s cooldown (FUN_002DBD58), off the ground, +0x12F8 = none, carrier +0x1328 = the vehicle, +0x1334 =
+  its team (0 without teams), message 0.
+- Carry FUN_003E23C8 (the carrier): the flag moves to the car's position, the carry time +0x12D4 += dt; a wrecked car
+  (car +0x15C bit 1, FUN_003E2A48) drops it: FUN_003E3258(…, 0); else at the base (FUN_003E1D28: base +0x134C +
+  0x0C·team, x / z within +0x1374 and the flag's y above base y − 0.5 and below base y + +0x1378) it is delivered:
+  FUN_003E3258(…, 1); else (capture the flag / trial, the carrier's applied powerup FUN_002DB480 neither Stealth 4
+  nor Shield 6, its cooldown out) the first other vehicle in Stealth within √2 m (squared 3-D distance below 2) of
+  the flag takes it: vt+0xAC.
+- FUN_003E3258(race, vehicle, k, delivered): dropped (0): ground timer 360, carry time 0, re-pick block 2 s for this
+  racer, back on the ground at its spawn point (+0x1340[k]), no carrier, message 2. Delivered (1): the racer scores 1
+  (vt+0xB8, with one flag or another team's), the block for the racer, and with a limit (+0x13A0 ≠ 0) reached by its
+  score (+0x40; with teams the team's +0x5C4 + 0x30·team) every racer +0 = 1 and the end FUN_003E3000; message 1
+  (5 for bomb tag) unless over; then a new spawn (FUN_003E1688). Both: the holder's +0x31 cleared (FUN_002DBD88) and
+  its damage mode 1 cleared (FUN_002D2888).
+- Steal: vt+0xAC FUN_003E3808(a, b), capture the flag / trial only: k = the flag a carries; when b has no flag,
+  offline vt+0xB0 FUN_003E3970: a's +0x31 cleared, b's set with the 3 s cooldown (FUN_002DBD70), the carry time kept
+  for the same team else 0, carrier b, message 3. The contact path (FUN_002DBAC0, as tag's) calls vt+0xAC too.
+- FUN_003E2B60 per vehicle: bomb tag gives the carrier the damage mode 1 (FUN_002D2860, impact × 4.8 / × 10) and
+  clears it on the others (when the damage object's static impact scale +0x10 is above 0); then, with the car in free driving (vt+0x34) and
+  FUN_0025F918(car) = car +0x18, once the car is more than 10 m (3-D) from its saved matrix (+0x12CC) the older copy
+  (+0x12C8) takes it and becomes the car's respawn point (FUN_005611D8 with the position, Euler "zxy" yaw only) and
+  +0x12CC takes the car's matrix.
+- The end FUN_003E3000 (offline): +0x12C1 = 1, every vehicle's finish mode and racer +0 = 1, state 6. vt+0x8C
+  FUN_003E3C10: FUN_003E3A90(race, 1): the highest score +0x40 and its ties, each vehicle's finish mode, every racer's
+  +0x5D / +1 cleared, then +0x5D = 1 for the tied local players; without teams each local player: splash 10
+  `hud_you_lose` when not set, else 9 `hud_you_win` (one winner) or `TIE`.
+- Messages FUN_003E3EE8(race, vehicle i, m, k), every local player: for player i splash (0x660818)[m] = 19, 18, 20,
+  19, 19, 18, 18 with the text +0x13C4[m]; for the others splash 20 with `%s %d %s` (`Player`, i + 1, the text
+  +0x13E0[m]) for a local player, `%s %s` (the racer's driver name) for an AI one. Splashes 18..20 are
+  `splash_flagmsg_big` with the sounds entries 17 HUD_FLAG_DELIVERED, 19 HUD_FLAG_PICKUP, 18 HUD_FLAG_LOST. With
+  teams also 25 / 26 with the team texts.
+- vt+0xF0 FUN_003E43D0: player 0's vehicle carrying (holder +0x31): no base → none, one → +0x134C, else its team's;
+  not carrying, without teams or one flag: the flag +0x1304.
+- Draw FUN_003E4918 (after FUN_003DD010): each flag on the ground FUN_003CA320(+0x1378, +0x1370, the flag, 1, 1, k)
+  and each base FUN_003CA320(…, the base, 0, 1, i) (the marker columns), then (capture the flag / trial) FUN_003E4A90:
+  a bar 3 m over the carrier (not the local player's own car, nor in Stealth): red, then green over 2 · (1 − damage
+  +0x24 / MaxDamage) of it. World icons vt+0x11C FUN_003E4810: every AI racer and local player (the viewer's own
+  only while carrying) through FUN_002FF480(car, colour, type, `Player #%d`, …): a carrier type 3 (`ctf_flag`) with
+  immune = its cooldown > 0 (capture the flag / trial), else type 1; colour 1, 0 for a carrier (teams: 3 / 4).
+- Ported: nothing yet (G-02).
 
 ## `.autox` (FUN_003F1CC0)
 
