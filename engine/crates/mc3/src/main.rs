@@ -368,6 +368,14 @@ struct Args {
     /// `--point-limit N`: the set-up's limit +0x2C (session +0x2C; FUN_0033EB28's default, 100 for frenzy, when
     /// absent), MenuCustomRaceType's `RO_Point_Limit` / `RO_Capture_Limit` / `RO_Paint_Percentage`. Frenzy's target.
     point_limit: Option<i32>,
+    /// `--team-mode N`, `--flag-mode N`, `--time-limit N`, `--flag-option on|off`: the battle set-up's teams +0x24,
+    /// capture-the-flag mode +0x28, time limit +0x30 (minutes) and flag option +0x34 (MenuCustomRaceType's
+    /// FUN_0034D4D8 items, `frontend::BattleOptions`), copied to the session; FUN_0033EB28's defaults by race type
+    /// when absent.
+    team_mode: Option<i32>,
+    flag_mode: Option<i32>,
+    time_limit: Option<i32>,
+    flag_option: Option<bool>,
     /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
     /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
     traffic: Option<i32>,
@@ -510,6 +518,10 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         key_config: false,
         last_man_out: false,
         point_limit: None,
+        team_mode: None,
+        flag_mode: None,
+        time_limit: None,
+        flag_option: None,
         traffic: None,
         powerups: None,
         starter: true,
@@ -553,6 +565,10 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--laps" => out.laps = Some(value()?.parse()?),
             "--last-man-out" => out.last_man_out = true,
             "--point-limit" => out.point_limit = Some(value()?.parse()?),
+            "--team-mode" => out.team_mode = Some(value()?.parse()?),
+            "--flag-mode" => out.flag_mode = Some(value()?.parse()?),
+            "--time-limit" => out.time_limit = Some(value()?.parse()?),
+            "--flag-option" => out.flag_option = Some(value()? == "on"),
             "--traffic" => out.traffic = Some(value()?.parse()?),
             "--powerups" => out.powerups = Some(value()? == "on"),
             "--opponent-slots" => {
@@ -1251,6 +1267,17 @@ fn find_hook_point(opponents: &[OpponentCar], hookmen: &hookman::Hookmen, hook_s
         return opponents.iter().filter(|o| o.hook.is_some()).nth(k).map(|o| o.car.pose(world).w_axis.truncate());
     }
     hookmen.raced.and(hook_start)
+}
+
+/// The session's battle fields for race type `k`: FUN_0033EB28's set-up defaults (`frontend::BattleOptions::defaults`)
+/// with the command line's / MenuCustomRaceType's choices over them.
+fn battle_options(args: &Args, k: i32) -> frontend::BattleOptions {
+    let mut b = frontend::BattleOptions::defaults(k);
+    b.teams = args.team_mode.unwrap_or(b.teams);
+    b.ctf_mode = args.flag_mode.unwrap_or(b.ctf_mode);
+    b.time = args.time_limit.unwrap_or(b.time);
+    b.flag = args.flag_option.unwrap_or(b.flag);
+    b
 }
 
 fn vehicle_list(opponents: &[OpponentCar]) -> Vec<Option<usize>> {
@@ -3841,6 +3868,9 @@ impl Game {
             // Capture the flag / trial / bomb tag (10 / 11 / 15): the constructor FUN_003E0988, vt+0xEC's spawn table
             // (one machine: no `DisableInAIGame` skip) and the set-up FUN_003E0C90: the session limit +0x2C (3) and the
             // time +0x30 · 60 (600 s) into race +0x668 with +0x690 (timed), which the racers' time +8 takes.
+            // The session's battle fields (FUN_0033EB28's defaults, or MenuCustomRaceType's / the command line's).
+            let battle = race_kind.map(|k| battle_options(args, k as i32));
+            let battle_time = battle.map_or(0.0, |b| (b.time * 60) as f32);
             game.ctf = match (race_kind, race.as_ref()) {
                 (Some(k @ (10 | 11 | 15)), Some(r)) => {
                     let n = vehicle_list(&game.opponents).len();
@@ -3849,13 +3879,14 @@ impl Game {
                 _ => None,
             };
             if game.ctf.is_some() {
+                // +0x690 = the time > 0.
                 if let Some((p, _)) = &mut game.race {
-                    p.timed = true;
-                    p.racer.time_left = ctf::TIME;
+                    p.timed = 0.0 < battle_time;
+                    p.racer.time_left = battle_time;
                 }
                 for o in game.opponents.iter_mut().filter(|o| o.local.is_some()) {
-                    o.progress.timed = true;
-                    o.progress.racer.time_left = ctf::TIME;
+                    o.progress.timed = 0.0 < battle_time;
+                    o.progress.racer.time_left = battle_time;
                 }
             }
             // Paint (20): the constructor FUN_003EB138, vt+0xEC FUN_003EB558 (a record per checkpoint) and the set-up
@@ -3866,22 +3897,24 @@ impl Game {
                 (Some(20), Some(r)) => {
                     let locals = 1 + game.opponents.iter().filter(|o| o.local.is_some()).count();
                     let ai = game.opponents.iter().filter(|o| o.local.is_none()).count();
-                    let mut teams = paint::player_teams(paint::TEAMS, &vec![0; locals]);
-                    teams.extend((0..ai).map(|i| paint::ai_team(paint::TEAMS, i, locals, ai)));
-                    let p = paint::Paint::new(r.checkpoints.len(), args.point_limit.unwrap_or(paint::LIMIT), false, teams, locals);
+                    let mode = battle.map_or(paint::TEAMS, |b| b.teams);
+                    let mut teams = paint::player_teams(mode, &vec![0; locals]);
+                    teams.extend((0..ai).map(|i| paint::ai_team(mode, i, locals, ai)));
+                    let p = paint::Paint::new(r.checkpoints.len(), args.point_limit.unwrap_or(paint::LIMIT), battle.is_some_and(|b| b.flag), teams, locals);
                     log::info!("paint: {} checkpoints, {} to win, teams {:?}", p.records.len(), p.need, p.teams);
                     Some(p)
                 }
                 _ => None,
             };
             if game.paint.is_some() {
+                // +0x690 = the time > 0 (FUN_003EB1A0, as capture the flag's).
                 if let Some((p, _)) = &mut game.race {
-                    p.timed = true;
-                    p.racer.time_left = paint::TIME;
+                    p.timed = 0.0 < battle_time;
+                    p.racer.time_left = battle_time;
                 }
                 for o in game.opponents.iter_mut().filter(|o| o.local.is_some()) {
-                    o.progress.timed = true;
-                    o.progress.racer.time_left = paint::TIME;
+                    o.progress.timed = 0.0 < battle_time;
+                    o.progress.racer.time_left = battle_time;
                 }
             }
             // The race load's pickup set-up (FUN_003D49D0 → FUN_00550F00, offline): `SwapPosition` stays only with two
@@ -16119,6 +16152,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
+        (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         // Session +0x0C / +0x10: the traffic and ped levels (4 = the race's own; 0 for autocross).
         self.args.traffic = Some(s.f0c);
         self.args.starter = s.starter;
@@ -16156,6 +16190,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
+        (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         self.args.traffic = None;
         self.args.powerups = None;
         self.args.starter = true;
@@ -16211,6 +16246,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
+        (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         self.args.traffic = None;
         self.args.powerups = None;
         self.args.autocross_cars = None;
@@ -16238,6 +16274,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.laps = None;
         self.args.last_man_out = false;
         self.args.point_limit = None;
+        (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (None, None, None, None);
         self.args.traffic = None;
         self.args.powerups = None;
         self.args.autocross_cars = None;
@@ -16396,6 +16433,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.last_man_out = a.race_type.is_some_and(|t| t.last_man_out);
             // FUN_0034C870 copies the set-up (its limit +0x2C) to the session.
             self.args.point_limit = Some(a.battle.limit);
+            (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (Some(a.battle.teams), Some(a.battle.ctf_mode), Some(a.battle.time), Some(a.battle.flag));
             // The race reload builds the game from the arguments: the profile chosen in the front end goes with it
             // (its racer name is the nickname).
             self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());

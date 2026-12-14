@@ -30,7 +30,6 @@ pub const COLUMNS: usize = 2;
 /// base 2 `bluecp` (8) (`activecp`, 1, when DAT_00619B00 is 4).
 pub const FLAG_STYLE: usize = 5;
 pub const BASE_STYLE: usize = 6;
-pub const TIME: f32 = 600.0;
 
 /// The messages FUN_003E3EE8 queues (its third argument): the table 0x6607E0's texts and 0x660818's splashes.
 pub const PICKUP: u8 = 0;

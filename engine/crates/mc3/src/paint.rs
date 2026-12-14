@@ -10,9 +10,6 @@ use glam::Vec3;
 /// FUN_0033EB28 (the arcade set-up for type 20): session +0x2C = 60, the paint percentage (MenuCustomRaceType's
 /// `RO_Paint_Percentage`: 0, 60, 80, 100).
 pub const LIMIT: i32 = 60;
-/// FUN_0033EB28: session +0x30 = 10 minutes; the set-up FUN_003EB1A0 puts +0x30 · 60 in race +0x668 with +0x690
-/// (timed).
-pub const TIME: f32 = 600.0;
 /// FUN_0033EB28: session +0x24 = 2 (`RO_Team_Mode_Balanced`); MenuCustomRaceType offline steps it over 1 / 2 for paint.
 pub const TEAMS: i32 = 2;
 /// The constructor's +0x12D0 = 3.0: a painted checkpoint's blink (record +8, FUN_003EBF18) and the repaint window.

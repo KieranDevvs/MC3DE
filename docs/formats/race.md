@@ -519,7 +519,8 @@ manager never hands them out).
   0x269EC3, (seed >> 16) & 0x7FFF) mod the count picks one of them in table order, else the farthest. FUN_003E1688
   (offline) = FUN_003E1758(race, FUN_003E1AB0).
 - Set-up FUN_003E0C90: race +0x668 = session +0x30 · 60 (the set-up's 10: 600 s) with +0x690 = it > 0 (timed), the
-  base FUN_003DEAB8, per flag the fields above and +0x13B4 / +0x13B7 cleared, +0x139E = 0, the pickup radius +0x1374
+  base FUN_003DEAB8 (ported 2026-12-14 with MenuCustomRaceType's time limit, `--time-limit`; paint's FUN_003EB1A0
+  likewise), per flag the fields above and +0x13B4 / +0x13B7 cleared, +0x139E = 0, the pickup radius +0x1374
   = 15, the height +0x1378 = 300, the draw sizes +0x1370 / +0x137C = 6, +0x1380 / +0x1384 = 0, the limit +0x13A0 =
   session +0x2C (3), +0x13A4 / +0x13AC = 9999, +0x13A8 / +0x13B0 = −1, over +0x12C1 = 0; capture the flag and trial
   clear every vehicle's damage modes (FUN_002D2888(damage, 0xFF)). vt+0x34 FUN_003E0E48 (after FUN_003DEDF8),

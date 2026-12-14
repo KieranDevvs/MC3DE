@@ -1027,6 +1027,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         rules run as capture the flag's without the steal, with message 5. (The respawn point FUN_003E2B60 and bomb
         tag's carrier damage mode 1 are ported, 2026-12-14: `Ctf::track` / `Ctf::bomb_mode`; FUN_0025F918 counts the
         wheels on the ground, wheel +0x171.)
+      - The heavy flag (session +0x34, MenuCustomRaceType's `RO_HeavyFlag_On`, on by FUN_0033EB28's default): its one
+        reader besides paint's neutral mode (0x3EBE18) is the holder update FUN_002DAEC8 (0x2DB11C), which for the
+        carrier (holder +0x31 set, +0x38 clear) writes 0.0025 to car +8 → +0x28 as tag's IT handicap does (GU-145):
+        past the aero object's 0x1C-byte allocation, no traceable effect; the port keeps the option without effect.
+        Live check pending (PCSX2): whether a carrier drives differently with `RO_HeavyFlag_On` / `_Off`.
       - Flag modes 1 / 2 (FUN_003E18F8's paired flags, two bases), the team branches (+0x12C0: the team scores, the
         team messages 25 / 26, vt+0x8C's team result) and the network paths wait for MenuCustom's flag mode and team
         sessions (GU-56, GU-60).
@@ -5115,7 +5120,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race.md "Last Man Out": the racer count − 1 laps, the eliminations each lap, the ghosted cars, splash 27 and
       the opponents' names, `race::opponent_name`; the eliminated player's banner checked in a headless run, the
       ghosts' contacts GU-91, closed); the limit +0x2C sets frenzy's target (`--point-limit`, checked on the HUD); open: the
-      other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; open: the front-end city camera behind the menus (the menus' per-city
+      other battle options in the race (the battle and paint classes, G-02; since 2026-12-14 the cross copies the teams,
+      the flag mode, the time limit and the flag option to the race, `--team-mode` / `--flag-mode` / `--time-limit` /
+      `--flag-option`: the time limit and paint's team mode apply, capture the flag's and tag's teams and flag modes
+      wait on G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; open: the front-end city camera behind the menus (the menus' per-city
       `%s Look at` / `%s Target`, FUN_00322618, frontend.md "Front-end city camera"); the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
