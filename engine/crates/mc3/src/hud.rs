@@ -696,6 +696,8 @@ struct LocalMap {
     /// racers' icons (FUN_0027F208 → FUN_0027F708(…, 0, 1, 0)).
     triangle_zoom: f32,
     opponent_color: [f32; 4],
+    /// `TeamRedIconColor` +0x70 / `TeamBlueIconColor` +0x80 (map.hudmapsharedalltypes).
+    team_colors: [[f32; 4]; 2],
     /// CopColor2 (map.hudmapsharedalltypes +0x60): a pursuing cop's triangle (FUN_0027F208 → FUN_00283148).
     cop_color: [f32; 4],
     /// The checkpoint icons (FUN_0027FED0 → FUN_00283048): CircleZoom (map.hudmaplocalshared, vt+0x8C), and from
@@ -1715,6 +1717,19 @@ pub struct MapCheckpoints {
     pub finished: bool,
     /// Tag (13): no racer is it yet (race +0x12C4 = −1), when the meeting point is drawn as the unordered races' are.
     pub meeting: bool,
+    /// Paint (20): each checkpoint's look (+0x78, `paint::LOOK_*`).
+    pub looks: Vec<usize>,
+}
+
+/// FUN_00282610 (paint's map checkpoints): the icon colour by the checkpoint's look: 7 red, 8 blue, 9 green, else
+/// white.
+pub fn paint_icon_color(look: usize) -> [f32; 4] {
+    match look {
+        7 => [1.0, 0.0, 0.0, 1.0],
+        8 => [0.0, 0.0, 1.0, 1.0],
+        9 => [0.0, 1.0, 0.0, 1.0],
+        _ => [1.0, 1.0, 1.0, 1.0],
+    }
 }
 
 /// A checkpoint icon's foreground colour slot (map.hudmapsharedalltypes +0x380 + 0x10·slot).
@@ -1736,7 +1751,7 @@ pub enum CheckpointColor {
 /// colour when it is the lap's last) and then the next one (Active, or the last-checkpoint colour), whose alpha
 /// pulses. Unordered races (FUN_004B9F08: 4..6) and types 16 / 18 draw every unpassed checkpoint, Active but the
 /// last; so does type 13 while race +0x12C4 is −1 (`meeting`). The last-checkpoint colour is Last with fewer than
-/// two laps remaining, LastLap otherwise. Type 20 (FUN_00282610) is not drawn here (GU-57).
+/// two laps remaining, LastLap otherwise. Type 20 draws through FUN_00282610 instead (`paint_icon_color`).
 pub fn checkpoint_icons(m: &MapCheckpoints) -> Vec<(usize, CheckpointColor, bool)> {
     use CheckpointColor::*;
     let n = m.positions.len();
@@ -1809,6 +1824,8 @@ impl LocalMap {
         let oc = v(&all, "RacerOutlineColor", 4, 1.0);
         let opp = v(&all, "OpponentColor", 4, 1.0);
         let cop2 = v(&all, "CopColor2", 4, 1.0);
+        let red = v(&all, "TeamRedIconColor", 4, 1.0);
+        let blue = v(&all, "TeamBlueIconColor", 4, 1.0);
         let c4 = |k: &str| {
             let c = v(&all, k, 4, 1.0);
             [c[0], c[1], c[2], c[3]]
@@ -1843,6 +1860,7 @@ impl LocalMap {
             outline_color: [oc[0], oc[1], oc[2], oc[3]],
             triangle_zoom: shared.f32("TriangleZoom", 1.0),
             opponent_color: [opp[0], opp[1], opp[2], opp[3]],
+            team_colors: [[red[0], red[1], red[2], red[3]], [blue[0], blue[1], blue[2], blue[3]]],
             cop_color: [cop2[0], cop2[1], cop2[2], cop2[3]],
             circle_zoom: shared.f32("CircleZoom", 1.0),
             cp_bkg_mult: all.f32("CheckpointIconBkgZoomMultiplier", 1.0),
@@ -1942,7 +1960,12 @@ impl LocalMap {
             let d = (px * px + py * py).sqrt();
             if edge <= d { (self.pivot.0 + px * edge / d, self.pivot.1 + py * edge / d) } else { (dx, dy) }
         };
-        for &(pos, rear, cop) in &car.opponents {
+        for (i, &(pos, rear, cop)) in car.opponents.iter().enumerate() {
+            let fill = match car.opponent_teams.get(i).copied().flatten() {
+                Some(true) => self.team_colors[0],
+                Some(false) => self.team_colors[1],
+                None => self.opponent_color,
+            };
             // A pursuing cop: FUN_00283148 straight from its matrix (TriangleZoom, CopColor2), no outline and not moved
             // onto the map's edge (that is FUN_0027F708's clamped path, vt+0x9C).
             let (dx, dy) = if cop {
@@ -1954,7 +1977,7 @@ impl LocalMap {
             // The car's rear (+Z row) in the map's frame; the tip points the other way.
             let back = (fz * rear.0 - fx * rear.1, fx * rear.0 + fz * rear.1);
             let side = (back.1, -back.0);
-            let passes: &[(f32, [f32; 4])] = if cop { &[(self.triangle_zoom, self.cop_color)] } else { &[(self.triangle_zoom * self.outline_mult, self.outline_color), (self.triangle_zoom, self.opponent_color)] };
+            let passes: &[(f32, [f32; 4])] = if cop { &[(self.triangle_zoom, self.cop_color)] } else { &[(self.triangle_zoom * self.outline_mult, self.outline_color), (self.triangle_zoom, fill)] };
             for &(scale, color) in passes {
                 let p = |a: f32, b: f32| to_screen(dx + (a * side.0 + b * back.0) * scale, dy + (a * side.1 + b * back.1) * scale);
                 let tip = p(0.0, -1.1);
@@ -1969,11 +1992,21 @@ impl LocalMap {
         //    (+0x160, seconds).
         if let Some(cps) = &car.checkpoints {
             let pulse = (car.system_clock * self.cp_blink).sin().abs() * 0.5 + 0.5;
-            for (k, slot, blink) in checkpoint_icons(cps) {
+            // Paint (FUN_00282610, after the racer's finished test at 0x2805B0): every checkpoint not in the racer's
+            // passed bits, coloured by its look, no pulse.
+            let icons: Vec<(usize, [f32; 4], bool)> = if cps.race_type == 20 {
+                if cps.finished {
+                    Vec::new()
+                } else {
+                    (0..cps.positions.len()).filter(|&k| k >= 64 || cps.passed & (1 << k) == 0).map(|k| (k, paint_icon_color(cps.looks.get(k).copied().unwrap_or(9)), false)).collect()
+                }
+            } else {
+                checkpoint_icons(cps).into_iter().map(|(k, slot, blink)| (k, self.cp_colors[slot as usize], blink)).collect()
+            };
+            for (k, mut fg, blink) in icons {
                 let (x, z) = cps.positions[k];
                 let (dx, dy) = on_map(x, z);
                 let mut bkg = self.cp_bkg[cps.different.get(k).copied().unwrap_or(false) as usize];
-                let mut fg = self.cp_colors[slot as usize];
                 if blink {
                     bkg[3] *= pulse;
                     fg[3] *= pulse;
@@ -2085,6 +2118,10 @@ pub struct HudInput {
     /// The opponent racers on the map, in the racer list's order: position (x, z), rear direction (+Z row, x, z) and
     /// whether it is a cop in pursuit (drawn as FUN_00283148's bare triangle in CopColor2).
     pub opponents: Vec<((f32, f32), (f32, f32), bool)>,
+    /// The racers' team colours, by `opponents` index: Some(true) TeamRedIconColor (+0x70, team 1), Some(false)
+    /// TeamBlueIconColor (+0x80), none OpponentColor (FUN_0027F208 for types 10, 11, 15, 20 with session +0x24;
+    /// FUN_0027E7A8 with FUN_004BE048 and +0x24).
+    pub opponent_teams: Vec<Option<bool>>,
     /// The race's checkpoints and the player's progress, while racing.
     pub checkpoints: Option<MapCheckpoints>,
     /// The local map border's colour in a tag race (`tag::Tag::border_tint`; RegularBorderColor's alpha kept).

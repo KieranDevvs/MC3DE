@@ -996,9 +996,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         modes. Live check pending (PCSX2): session +0x134 and player +0x30 in an arcade paint race.
       - The team mode is the set-up's default 2 (`RO_Team_Mode_Balanced`, FUN_0033EB28); MenuCustomRaceType's
         Cooperative (1) is not reachable from the port's command line, and the neutral option (+0x34) stays off.
-      - Not drawn yet: the world icons by team (vt+0x11C FUN_003EB2E0: colour 3 for team 1, else 1; the port draws its
-        ordinary racer icons), the local map's checkpoint icons by team (FUN_00282610) and team racer icons
-        (TeamRed / TeamBlue, GU-56), the three-team ranking (+0x5C4, FUN_003DBD20).
+      - The HUD colour's team override (FUN_00271E30) needs DAT_00619B00 = 1, which the network join sets
+        (multiplayer.md); an arcade race loads through app state 6 (FUN_001A6050: 4), so it is not applied (M-04).
+      - Not ported: the three-team ranking (FUN_003DBD20 with session +0x24: team place +0x5C0 + 0x30·team from 1,
+        +1 per team with a higher score +0x5C4); nothing the port draws reads it.
       - The drop counter's three texts (label, own team, other team) share the text box's pen (box +4 / +8, which
         FUN_002BC8A0 writes back after each text; flag 0x100 starts a new line): the port draws each at the element
         position. Event 0x15 (a local player's paint, FUN_003EC0A8) has no sound in the port, as for a checkpoint.

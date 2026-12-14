@@ -117,7 +117,9 @@ stretched to the display.
 - Colour: the element colour +0x40, set through vt+0x3C (FUN_0028AF50: bytes / 255) by the manager's colour pass
   FUN_00271E30 for every element: the HUD colour, the car config's `HudColor` (+0xAB) entry of the decal.pck root
   +0x84 colour list (FUN_002CC400), or for −1 the colour wheel FUN_00326D88(HudCustomX, HudCustomY, 1, clamp) with
-  alpha HudCustomA / 100 · 0.5 + 0.5; team races override it (red 0.7 / 0.3 / 0.3, blue 0.21 / 0.35 / 0.75). The
+  alpha HudCustomA / 100 · 0.5 + 0.5; team races override it (with DAT_00619B00 = 1 and session +0x24, by the
+  player's team +0x30: red 0.7 / 0.3 / 0.3, blue 0.21 / 0.35 / 0.75; DAT_00619B00 = 1 is the network join's, so an
+  arcade race, loaded with 4, keeps its colour; GU-147). The
   alpha goes to the element as (a·255 + 1) >> 1 and to the sprite halved again. Ported (`hud.rs` `NitroBar`).
 
 ## Slipstream bar (hudSSTurbo, manager +0x40, vtable 0x626328; setup FUN_0028C3B0, update FUN_0028C6C8, draw FUN_0028CA18)
@@ -272,7 +274,8 @@ stretched to the display.
   - Other local players FUN_0027E7A8: every player of DAT_0061B1E0 but this one (split-screen, U-06), through
     FUN_0027F708(…, 0, 1, 0) in the racer colour (+0x40), or by team (+0x70 / +0x80) when FUN_004BE048 and session
     +0x24 — the racers' icon (outline, then the colour, moved onto the map's edge), in player order; a player whose
-    powerup is Stealth (FUN_002DB4A0 = 4) is skipped. Ported (`hud_sprites` appends them to the racers).
+    powerup is Stealth (FUN_002DB4A0 = 4) is skipped. Ported (`hud_sprites` appends them to the racers; the team
+    colours for paint, race.md "Paint").
   - Flags FUN_00282A10: race types 10, 11 and 15 only (capture the flag, trial, bomb tag; race class 0x62FFE8):
     the flag icons at race +0x134C (one team, race +0x1398 < 2) or +0x1358 / +0x1364 (two teams, colours +0x70 /
     +0x80), colour LastLap-row +0x3A0 with alpha × (|sin(DAT_0070E524 · +0x18)| · 0.4 + 0.6), background +0x3D0,

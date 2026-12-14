@@ -633,8 +633,16 @@ each +0 team 0, +4 −1.0, +8 0, +0x0C..+0x0E cleared, +0x10 −1, +0x14 −1.0)
   only for the other types).
 - Ported (2026-12-14, `mc3::paint`, GU-147): one machine, teams by FUN_00519B78 / FUN_00401D70 (mode 2, no wishes),
   the records, the gate, the AI and player paints, the blink and looks, the recount, the end and the time-out,
-  vt+0x8C's splashes, vt+0xF0 (the HUD arrow and the cops), the drop counter's values. Not ported: the world icons,
-  the local map's checkpoint and team racer icons, the three-team ranking.
+  vt+0x8C's splashes, vt+0xF0 (the HUD arrow and the cops), the drop counter's values; the drawing: the world icons
+  FUN_003EB2E0 (AI racers by list entry +0x40, the other local players by +0x30: colour 3 for team 1, else 1), the
+  local map's checkpoints FUN_00282610 (from FUN_0027FED0 at 0x2805C0 after the racer's finished test: every
+  checkpoint not in the racer's passed bits, colour by look 7 (1, 0, 0), 8 (0, 0, 1), 9 (0, 1, 0), else white, alpha
+  1, background RegularHeight / DifferentHeight by +0x130, through FUN_00283048 with no pulse), the map's racer
+  icons by team (FUN_0027F208 for types 10, 11, 15, 20 with session +0x24: TeamRedIconColor +0x70 for team 1, else
+  TeamBlueIconColor +0x80; FUN_0027E7A8 likewise by player +0x30 with FUN_004BE048, which is 1 for type 20). The
+  HUD colour's team override (FUN_00271E30: with DAT_00619B00 = 1 and session +0x24, team 1 (0.7, 0.3, 0.3), team
+  2 (0.21, 0.35, 0.75), the alpha kept) is the network game's (DAT_00619B00 = 1 from the network join; an arcade
+  race loads with 4). Not ported: the three-team ranking.
 
 ## `.autox` (FUN_003F1CC0)
 
@@ -884,8 +892,8 @@ over the racer +0x12C4, always drawn) and capture the flag's FUN_003E4580 (not p
 Ported (`icons`, 2026-12-08): FUN_003DB3E8's icons over the AI racers (cops colour 0, the rest 1: no team modes)
 and the other local players (colour 0), hidden while paused or with the HUD off and for Last Man Out's ghosts
 (`Car::ghost`); `fx_opponent_icon` untextured and lit (GU-94); the depth test is chosen at the load. Not ported:
-colour 2 (career hookmen, type-1 records), the team colours, the other classes' slots (find_hook, paint, tag (no
-icons drawn in a tag race, GU-145), capture the flag) and per-view sets in split screen (every view shows player 0's: the other local players' icons
+colour 2 (career hookmen, type-1 records), the other classes' slots (find_hook, tag (no icons drawn in a tag race,
+GU-145), capture the flag; paint's is ported with its class) and per-view sets in split screen (every view shows player 0's: the other local players' icons
 over their own cars too).
 
 ## Cruise race offers: `tune/race/careercruise.race` (`race`, fields FUN_003E9A18)

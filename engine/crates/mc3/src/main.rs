@@ -8959,8 +8959,17 @@ impl Game {
             let mut cols = vec![[0.0f32; 4]; slots];
             // Tag's slot +0x11C is its own FUN_003CE540 (the `ctf_flag` over the it car, GU-145): no racer icons.
             if self.hud_on && !self.hud_paused && self.tag.is_none() {
-                let ai = self.opponents.iter().filter(|o| o.local.is_none() && !o.car.ghost).map(|o| (&o.car, icons::racer_color(o.cop)));
-                let locals = self.opponents.iter().filter(|o| o.local.is_some()).map(|o| (&o.car, 0));
+                // Paint's slot +0x11C FUN_003EB2E0 colours both by team: 3 for team 1, else 1.
+                let paint = self.paint.as_ref();
+                let by_team = |i: usize| paint.map(|pt| if pt.teams.get(i) == Some(&1) { 3 } else { 1 });
+                let ai = self
+                    .opponents
+                    .iter()
+                    .filter(|o| o.local.is_none())
+                    .enumerate()
+                    .filter(|(_, o)| !o.car.ghost)
+                    .map(|(i, o)| (&o.car, by_team(paint.map_or(0, |pt| pt.locals) + i).unwrap_or_else(|| icons::racer_color(o.cop))));
+                let locals = self.opponents.iter().filter(|o| o.local.is_some()).enumerate().map(|(i, o)| (&o.car, by_team(1 + i).unwrap_or(0)));
                 for (k, (car, color)) in ai.chain(locals).enumerate().take(slots) {
                     let pos = car.pose(w).w_axis.truncate();
                     let d = pos.distance(eye);
@@ -10583,29 +10592,35 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     // FUN_0027F208: racers whose vehicle has +0x139 set (`NonCompetitorAI` absent) and whose path +0x18 < 0. A cop
     // record (+0x84 = 3) is drawn only while its path vt+0x30 (0x412510: the pursuit target +0x218 in states 4..7)
     // is set, as FUN_00283148's bare triangle in CopColor2; a watching cop draws none.
+    // Paint (a team session, types 10 / 11 / 15 / 20): the AI racers in TeamRed for team 1 (entry +0x40), else
+    // TeamBlue; the other local players likewise by player +0x30 (FUN_0027E7A8, FUN_004BE048 is 1 for type 20).
+    let paint_team = |i: usize| game.paint.as_ref().map(|pt| pt.teams.get(i) == Some(&1));
+    input.opponent_teams.clear();
     input.opponents = game
         .opponents
         .iter()
         .filter(|o| o.local.is_none())
-        .filter_map(|o| {
+        .enumerate()
+        .filter_map(|(i, o)| {
             let pursuit = o.cop_ai.as_ref().is_some_and(|a| (4..=7).contains(&a.state) && a.target.is_some());
             if o.cop && !pursuit {
                 return None;
             }
             let m = o.car.pose(w);
             let (q, z) = (m.w_axis, m.z_axis);
+            input.opponent_teams.push(if o.cop { None } else { paint_team(game.paint.as_ref().map_or(0, |pt| pt.locals) + i) });
             Some(((q.x, q.z), (z.x, z.z), o.cop))
         })
         .collect();
     // FUN_0027E7A8 (after the racers; the location passes between draw nothing in a chosen race): every other local
     // player in player order (FUN_0051A060), through FUN_0027F708(…, 0, 1, 0) in the racers' colour (+0x40) as the
-    // racers' icons. Its skip of the Stealth powerup (FUN_002DB4A0 = 4) and its team colours (FUN_004BE048 with
-    // session +0x24) need powerups / team modes (G-10), not ported.
+    // racers' icons, in paint by team (above). Its skip of the Stealth powerup (FUN_002DB4A0 = 4) is not ported.
     for k in (0..game.local_controls.len() + 1).filter(|&k| k != player) {
         let car = if k == 0 { game.car.as_ref() } else { game.opponents.iter().find(|o| o.local == Some(k)).map(|o| &o.car) };
         if let Some(car) = car {
             let m = car.pose(w);
             input.opponents.push(((m.w_axis.x, m.w_axis.z), (m.z_axis.x, m.z_axis.z), false));
+            input.opponent_teams.push(paint_team(k));
         }
     }
     input.checkpoints = own_progress.map(|p| hud::MapCheckpoints {
@@ -10617,6 +10632,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         passed: p.passed_bits(),
         finished: p.racer.finished.is_some(),
         meeting: game.tag.as_ref().is_some_and(|t| t.it.is_none()),
+        looks: if game.paint.is_some() { game.marker_looks.clone() } else { Vec::new() },
     });
     // Tag: this HUD's racer in the vehicle list, the rules' view of the racers, and the map border (FUN_00286D78).
     let tag_list = vehicle_list(&game.opponents);
@@ -10753,6 +10769,8 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     }
     input.turbo = turbo_hud(c);
     input.hud_color = game.hud_color;
+    // FUN_00271E30's team override (team 1 (0.7, 0.3, 0.3), team 2 (0.21, 0.35, 0.75)) needs DAT_00619B00 = 1, the
+    // network join's mode; a race the front end starts loads through app state 6 (FUN_001A6050: DAT_00619B00 = 4).
     if let Some(g) = game.ability.as_ref().filter(|_| player == 0) {
         input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };
     }
