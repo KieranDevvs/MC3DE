@@ -707,8 +707,8 @@ each +0 team 0, +4 −1.0, +8 0, +0x0C..+0x0E cleared, +0x10 −1, +0x14 −1.0)
   icons by team (FUN_0027F208 for types 10, 11, 15, 20 with session +0x24: TeamRedIconColor +0x70 for team 1, else
   TeamBlueIconColor +0x80; FUN_0027E7A8 likewise by player +0x30 with FUN_004BE048, which is 1 for type 20). The
   HUD colour's team override (FUN_00271E30: with DAT_00619B00 = 1 and session +0x24, team 1 (0.7, 0.3, 0.3), team
-  2 (0.21, 0.35, 0.75), the alpha kept) is the network game's (DAT_00619B00 = 1 from the network join; an arcade
-  race loads with 4). The three-team ranking (FUN_003DBD20's team places) has no reader (G-02), so it is not kept.
+  2 (0.21, 0.35, 0.75), the alpha kept) applies to arcade and network team races (DAT_00619B00 = 1: FUN_0033E850 for
+  every arcade type but roam, FUN_001B4890 online), not career (2) or the race editor (4). Ported (`hud_sprites`). The three-team ranking (FUN_003DBD20's team places) has no reader (G-02), so it is not kept.
 
 ## `.autox` (FUN_003F1CC0)
 
@@ -1868,7 +1868,8 @@ destination is the session city, two triggers join the positional list (FUN_005A
   restart clears the set-up's race name +0x68 (FUN_004BE760 → FUN_00432E08 on +0x68), so the reload's FUN_003E9FF0
   finds no name (strlen 0, not the editor) and returns 0, which its caller FUN_001A9C38 (0x1A9E38) ignores: the
   session runs a roam race with nothing loaded. Outside the career the garage (request 0x12, FUN_001A6470) keeps the
-  session mode (an arcade race's 4) in DAT_0070E568, and its exit FUN_00332220 then requests 6: the race's set-up
+  session mode (an arcade race's 1, roam's 0) in DAT_0070E568, and its exit FUN_00332220 then requests 6 (3, entered
+  from the front end, requests 0x16 instead; 2 is the career's path): the race's set-up
   reloads with the session's car config now the garage's shown one. The +0xDE flag is set in every garage slot
   (writers: the purchases FUN_00333D28 / FUN_00334E80 and the reward FUN_0032EE98 set 1, the reset FUN_004ADC38
   clears, the copy FUN_004ADD90 keeps), so the other cities' lines exist whenever the car comes from the garage.

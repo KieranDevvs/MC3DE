@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 334 / 411 items checked (81%)**
+**Progress: 334 / 412 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-158 Restart / Next Race reload scope (E-05 / G-07, `App::begin_loading`, `Loading::start`; opened 2026-12-14;
+      frontend.md "Restart"): Restart (FUN_00358088) and Next Race (FUN_00358418) request 6 LoadRace, app state 2:
+      FUN_001A6798 tears down game states 4..8 always and states 0..3 only when they are not loaded or the set-up
+      changed what they hold, and shows the loading screen (type 2, the race's) only when one of states 0..3 reloads.
+      Interim: the port reloads the whole race behind the type-2 screen on every Restart / Next Race, keeping only
+      the city scene (`Game::take_city`); which game states 4..8 hold (and so what a Restart with an unchanged
+      set-up reloads, and whether it shows any screen) is not traced. Live check pending (PCSX2): Restart of an
+      arcade race, whether a loading screen shows.
 - [ ] GU-157 The race editor's host (G-07, `EditorLive`, `App::race_editor_frame` / `editor_select` /
       `editor_confirm`, `mc3 <city scene> --car <car> --race-editor`; opened 2026-12-14; race.md "The editor's menus").
       Interim: the editor runs in the driving scene with the player's car left at its spawn (whether app state 6
@@ -1118,8 +1126,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         modes. Live check pending (PCSX2): session +0x134 and player +0x30 in an arcade paint race.
       - The team mode is the set-up's default 2 (`RO_Team_Mode_Balanced`, FUN_0033EB28); MenuCustomRaceType's
         Cooperative (1) is not reachable from the port's command line, and the neutral option (+0x34) stays off.
-      - The HUD colour's team override (FUN_00271E30) needs DAT_00619B00 = 1, which the network join sets
-        (multiplayer.md); an arcade race loads through app state 6 (FUN_001A6050: 4), so it is not applied (M-04).
+      - The HUD colour's team override (FUN_00271E30) needs DAT_00619B00 = 1, which an arcade race has (MenuCustom's
+        GO FUN_0034C870 → FUN_0033E850: 1 for every type but roam; corrected 2026-12-14, the earlier "app state 6,
+        4" was the race editor's) and the network set-up too: ported (`hud_sprites`, the player's team from
+        `paint::player_teams`), not in career (2). Live check pending (PCSX2): the HUD's colour in an arcade paint
+        race.
       - Not ported: the three-team ranking (FUN_003DBD20 with session +0x24: team place +0x5C0 + 0x30·team from 1,
         +1 per team with a higher score +0x5C4); nothing the port draws reads it.
       - The drop counter's three texts (label, own team, other team) share the text box's pen (box +4 / +8, which
@@ -1201,7 +1212,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14; race.md "Garage doors"):
       - Outside the career the session city's line (and the pause's Go to Garage) loads the garage (FUN_00353F38's
         request 0x12, `App::arcade_garage`) over the race's scene with the garage's current slot's car, and its exit
-        (FUN_00332220 with DAT_0070E568 = 4, the arcade race's session mode) reloads the race's set-up (request 6) with
+        (FUN_00332220 with DAT_0070E568 = 1, the arcade race's session mode) reloads the race's set-up (request 6) with
         that slot's car. Interims: with no garage slots the race's own car stands in the garage (the game's garage
         with an empty garage is not traced); DAT_006179B5 (FUN_00334F68's gate) is taken as clear outside the career;
         DAT_0070E568 is kept only as `garage_return` (its value 3, the front end's exit 0x16, is the port's
@@ -1752,7 +1763,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Career cruise: its request path is not traced, so the port loads it as a city load (type 3: the generic
         screen, no clip). The game may load it as a race (type 2, the career filler pack).
       - Kept city: the port keeps game state 0's city scene and its uploaded model. The game also keeps states 1 and
-        2 when they are loaded (FUN_001A6050). The port reloads everything else (collision, props, traffic, cars)
+        2 when they are loaded and unchanged (FUN_001A6798, FUN_001A6050). The port reloads everything else (collision, props, traffic, cars)
         with the race. Garage props are part of the port's city scene, so a load that changes the garage flag
         reloads the city.
 - [ ] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
@@ -3683,7 +3694,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - Streaming: not emulated (decided 2026-12-13). The texture-level streamer is PS2 memory management; the port
         loads every level up front and GU-111's thumbnail rule is ported (W-02). P-07 is the user's decision.
       - The garage's screen `loadscreen_garage_<letter>`, mode 0, `NameOfGarage` by city (FUN_001AB138 case 1).
-      - The load-screen clip on every offline restart, garage and race load (types 0..2; never 3 / 4 / 5), at the
+      - The load-screen clip on every offline race editor, garage and race load (types 0..2; never 3 / 4 / 5), at the
         traced base volume (the Music group's level × the Music option, FUN_00208678), faded over 1.0 s once loaded
         (FUN_001AADD8; the destructor's 0.5 s fade replaces only an unstepped one) and stopped; the screen ends when
         the fade is done and the movie's transition out has ended (FUN_001AAC20).
@@ -4780,7 +4791,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] W-03 Day/night cycle or per-race fixed time; weather states (closed 2026-12-07: per-race fixed time. The world
       is one `<city>_<time>_<weather>` pack set (overview.md): the time and weather live in the session's race set-up
       (+0x04 / +0x08, from the `.rinf` reader FUN_004BE178 or the `.locinf` record FUN_004BE370), and changing them is
-      a world reload (app state 6, FUN_001A6050 compares the requested city / time / weather with the loaded ones),
+      a world reload (LoadRace's FUN_001A6798 compares the requested city / time / weather with the loaded ones),
       so the lighting does not change during play. `--race` now loads the world its `.rinf` names
       (`mc3_assets::race::parse_world`, `race_world_scene`; e.g. `atl_autox_med_iceturn_race01` → atlanta_dawn_clear),
       Next Race its `.locinf` variant, and the console's `city` / `time` / `weather` switch worlds. The weather's
@@ -5228,7 +5239,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00358BF0 with every entry's label and condition, the race-flags object, the list class and the action
       records. Ported (`mc3::pause`, GU-68): P / start opens the menu over the frozen race with the movie fed its
       `_global` values and the heading; Continue resumes (the panel stays 0.3 s); Restart and Race Over's Restart
-      reload the race behind the loading screen (app state 6); Next Race walks the city's `.loc` list for
+      reload the race behind the loading screen (request 6 LoadRace, app state 2); Next Race walks the city's `.loc` list for
       the next race of the type (FUN_00358418 / FUN_0033D6F8) and reloads with its time / weather. The remaining
       entries open front-end screens and belong to those items: Go to Menus / Quit This Run → U-03, Options → S-04 /
       U-09, Change Vehicle → U-04, Garage → C-01, View Replay → X-22 / K-05, Exit to Race Editor → G-07, Look For
@@ -5413,7 +5424,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       while the game loads, E-05; 2026-12-07: a `--race` load plays one of the city's arcade movies
       `loadscreen_arcade_<letter><rand() % 5 + 1>` with FUN_001AB138's `_global` values (City, Mode, ModeID, Game,
       GameID, Racetype, RacetypeID, NameOfRace and the career fields' constructor defaults; `loadscreen.rs`,
-      frontend.md "Loading screens"); Restart / Next Race keep the generic one (type 0). The career screens
+      frontend.md "Loading screens"); Restart / Next Race load as a race (type 2, FUN_001A6798, GU-158; corrected
+      2026-12-14: type 0 is the race editor's load, FUN_001A6050). The career screens
       (`loadscreen_career_*`) are ported (2026-12-08, frontend.md "Loading screens", GU-95), and the garage's
       (`loadscreen_garage_*`, `NameOfGarage`, 2026-12-13, E-05); the tips are each movie's own script, played as
       the movie plays them (E-05). Open: the network screens (`loading_network_*`, M-03), and the front end's own

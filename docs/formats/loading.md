@@ -19,7 +19,7 @@ that everything is resident in the city `.pck` except texture levels. The generi
 | Request queue | DAT_00714358 count, entries of 12 bytes at 0x714360 | At most **200 requests per frame**; FUN_0042AAA8 drops the rest silently. |
 | Per-frame pump | FUN_0042EA10 → FUN_0042B178 | Called from Game_Loop 0x1A23A8 (through 0x52D678) and from 0x2CB148, 0x2E53E8, 0x2E93C0, 0x324DC8, 0x3D2CF0 and 0x46AA18. Order of work: (1) re-sort each pool's free slots by age (FUN_0042B040); a slot unused for **≥ 2 frames** can be reclaimed (LRU). (2) FUN_0042ABA0 drains the queue into 8 priority lists ordered by weight, picks a pool by slot size (FUN_0042B7E8 / FUN_0042B728) and binds a slot (FUN_0042C090). (3) Requests that were not re-requested this frame are dropped from the read lists (counters DAT_00618D20 / D24 / D28). (4) DAT_00618D04++. |
 | Reader thread | FUN_0042B818 | Loops while DAT_006D59C0 == 0. Each pass takes **one** pending slot, by priority list and then by seek cost. The cost is ((sector − head) / 14000)² / weight, and any gap over 14000 sectors costs 2. The pass reads that slot with FUN_0042B640 (FUN_00432090 async read of `(w >> 19 & 0x1FFE)` KB at sector `w & 0x7FFFF`, then a semaphore wait) and moves the head. With nothing pending it sleeps FUN_00398C10(10). |
-| City texture pool | FUN_001A9400 (game state 0 start) → 0x42EA40 → FUN_0042C990 / FUN_0042C570 | Slots of 0x11000 bytes: **100 slots (~6.8 MB)**, keeping 0x57800 bytes of heap free. The race editor's test drive (DAT_00619B00 = 3) gets 80 slots and keeps 2 MB free. The pool shrinks if the heap is short. Torn down by FUN_001A9488 (flush pack 123, 0x42E918; remove the pool, 0x42E978). |
+| City texture pool | FUN_001A9400 (game state 0 start) → 0x42EA40 → FUN_0042C990 / FUN_0042C570 | Slots of 0x11000 bytes: **100 slots (~6.8 MB)**, keeping 0x57800 bytes of heap free. The front end's mode (DAT_00619B00 = 3, set by its enter FUN_001A5B08) gets 80 slots and keeps 2 MB free. The pool shrinks if the heap is short. Torn down by FUN_001A9488 (flush pack 123, 0x42E918; remove the pool, 0x42E978). |
 
 **Per-frame budget.** There is no byte or time budget. The limits are:
 - the 200-request cap;
@@ -88,7 +88,7 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
   - FUN_001AADD8 (from the race state's load FUN_001A9C38 at 0x1AA134, and from the garage state's enter 0x1BE2B0)
     sets +0x4004 (so FUN_001AC1E8 sets `StartOfTransitionOut` = 1) and starts a **1.0 s** clip fade
     (FUN_001AC3A8(1.0)). A restart reloads the race state too, so it also takes this path.
-  - FUN_001AAE30, from the loader's destructor FUN_001AA968 (FUN_001AAAB8 at the end of FUN_001A6050 / FUN_001A6470
+  - FUN_001AAE30, from the loader's destructor FUN_001AA968 (FUN_001AAAB8 at the end of FUN_001A6050 / FUN_001A6470 / FUN_001A5700
     and in the next states' enters), sets +0x4010 and waits: the thread asks for a **0.5 s** fade
     (FUN_001AC3A8(0.5), which replaces only a fade not yet stepped), stops the clip once the fade is done and
     signals; the destructor then frees the clip and waits for the thread to end (the movie's transition out).
@@ -112,9 +112,9 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 
 | Type | Caller | Screen |
 |---|---|---|
-| 0 | Restart, FUN_001A6050 | generic |
+| 0 | The race editor's load, app state 6 FUN_001A6050 | generic |
 | 1 | Garage, FUN_001A6470 (two calls) | garage |
-| 2 | Race, FUN_001A6798 | arcade / network / career |
+| 2 | Race, FUN_001A6798 (LoadRace: app state 2; Restart / Next Race when a state 0..3 reloads, GU-158) | arcade / network / career |
 | 3 | Front-end enter FUN_001A5B08, when game state 2's vt+0x0C is 0 | generic city load |
 | 4 | Front-end enter FUN_001A5B08, legal flags 0x619B06 / 0x619B07 | legal |
 | 5 | FUN_001A5B08 otherwise, and app state 4's enter FUN_001A5A28 (unless 0x619B07) | `transition.pck` |
@@ -150,7 +150,7 @@ U-08's note was refreshed 2026-12-13: the career screens are ported (frontend.md
 | 1 | Garage loading screen: `loadscreen_garage_<l>`, mode 0, `NameOfGarage` by city | ported | FUN_001AB138 case 1, FUN_001A6470 |
 | 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported (GU-123) | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
 | 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (a pass's work fitting its vblanks: PCSX2 check, GU-123) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
-| 4 | Restart reload scope (keep the city, reload states 3 and 6 only) | ported for the city (GU-123) | FUN_001A6050, FUN_001A6798, FUN_001A6470 |
+| 4 | Restart reload scope (FUN_001A6798: keep what is unchanged, reload states 4..8) | ported for the city (GU-123, GU-158) | FUN_001A6798, FUN_001A6050, FUN_001A6470 |
 | 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | traced (pick); the port's front end loads nothing, noted under U-03 | FUN_001A5B08, FUN_001A5A28 |
 | 6 | Tips visibility (the `TipsList` script) | left to the movie's own script, as the game does | `loading_generic_a.pck` ActionScript |
 | 7 | Network loading screens `loading_network_<l><NN>` | traced (pick); out of scope while network is hidden (M-03) | FUN_001AB138 case 2 |

@@ -139,8 +139,10 @@ stretched to the display.
   FUN_00271E30 for every element: the HUD colour, the car config's `HudColor` (+0xAB) entry of the decal.pck root
   +0x84 colour list (FUN_002CC400), or for −1 the colour wheel FUN_00326D88(HudCustomX, HudCustomY, 1, clamp) with
   alpha HudCustomA / 100 · 0.5 + 0.5; team races override it (with DAT_00619B00 = 1 and session +0x24, by the
-  player's team +0x30: red 0.7 / 0.3 / 0.3, blue 0.21 / 0.35 / 0.75; DAT_00619B00 = 1 is the network join's, so an
-  arcade race, loaded with 4, keeps its colour; GU-147). The
+  player's team +0x30: red 0.7 / 0.3 / 0.3, blue 0.21 / 0.35 / 0.75). DAT_00619B00 = 1 is an arcade race's (FUN_0033E850
+  for every type but roam 0) and a network race's, so an offline team race (battle or paint with teams) takes the
+  team colour; career (2) and the race editor (4) keep the HUD colour (corrected 2026-12-14, frontend.md "Go to
+  Menus"; GU-147). The
   alpha goes to the element as (a·255 + 1) >> 1 and to the sprite halved again. Ported (`hud.rs` `NitroBar`).
 
 ## Slipstream bar (hudSSTurbo, manager +0x40, vtable 0x626328; setup FUN_0028C3B0, update FUN_0028C6C8, draw FUN_0028CA18)

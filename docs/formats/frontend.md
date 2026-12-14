@@ -893,7 +893,7 @@ items FUN_0034C6D0.
     75, 99), autocross over the first 6, and do nothing with Last Man Out on; turning Last Man Out on resets it.
 - Cross (FUN_0034C600, anywhere on the list) offline runs FUN_0034C870: DAT_00619D78 = 1, DAT_00619D84 = the
   choice's laps (0 keeps `NumOfLaps`, race.md "Laps"), the rest of the set-up copied, FUN_004B6BD8(session, set-up)
-  and the pause manager's state 6: the race loads.
+  and request 6, LoadRace (app state 2): the race loads.
 
 - Battle items (FUN_0034D4D8, offline; the online FUN_0034CAB8 first adds its own), all value items:
   - capture the flag (10, or 15 = flag transfer off): the mode +0x28 (FUN_0034D428: `RO_Classic_CTF`,
@@ -927,9 +927,9 @@ FUN_001AB138 (object constructor FUN_001AB090) picks the loading movie by the ty
 
 | Type | Caller | Movie | Mode (+0x17) |
 |---|---|---|---|
-| 0 | restart / next race (FUN_001A6050) | `loading_generic_<letter>` | 4 generic |
+| 0 | the race editor's load (app state 6, FUN_001A6050) | `loading_generic_<letter>` | 4 generic |
 | 1 | garage (FUN_001A6470) | `loadscreen_garage_<letter>` | 0 garage |
-| 2 | a race from the front end (FUN_001A6798), offline, not career | `loadscreen_arcade_<letter><NN>` | 2 arcade |
+| 2 | a race (LoadRace: app state 2, FUN_001A6798; also Restart / Next Race when it reloads), offline, not career | `loadscreen_arcade_<letter><NN>` | 2 arcade |
 | 2 | the same, network | `loading_network_<letter><NN>` | 3 network |
 | 3 | a city load | `loading_generic_<letter>` | 4 generic |
 | 4 | boot / intro replay | `legal_<lang>` (PAL) or `legal` | — |
@@ -1028,7 +1028,7 @@ for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
 - The item records (FUN_0042A5E0 / FUN_0042A618): {object, a member-function pointer (8 bytes: 0xFFFF0000, the
   function), an argument, a kind (1 none, 2 with the argument, 4 …)}. Continue → FUN_0033B2A8 (the pause toggle);
   Restart → MenuPause FUN_00358088 (offline: the pause hooks, FUN_004B6FF0, FUN_00343F88, close, race-over cleared,
-  pause manager state 6; in career FUN_003DFFF8 …); QuitThisRun → FUN_003582A0; NextRace → FUN_00358418(1);
+  request 6 LoadRace; in career FUN_003DFFF8 …); QuitThisRun → FUN_003582A0; NextRace → FUN_00358418(1);
   RestartTournament / LookForOtherRaces / InstantReplay / Garage / RaceEditor / Go to Menus → FUN_0033B480 with 7 /
   0x14 / 0x15 / 0x0C / 9 / 0x16; Options and Change Vehicle → the screen switch FUN_00339D58 with 7 / 0x0B.
 - The race-flags object (DAT_00617ADC +0x98): constructor FUN_0037DF28 sets +4 = 1, +5 = 1, +6 = 0, +7 = 0, +8 = 1,
@@ -1038,14 +1038,23 @@ for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
   tournament / career code (FUN_004A7400, FUN_004A7B60, FUN_0035A9C0, FUN_004AB348) changes the others. So for an
   offline single race the list is Continue, Restart, Next Race (type ≠ 0), View Replay (racing), Options, Change
   Vehicle, Go to Menus. FUN_004B7218 is the session's +0x108 (online).
-- Restart (offline) ends in the pause manager's state 6, FUN_001A6050 (the manager DAT_00619958, constructor
-  FUN_001A5180, vtable 0x623808; the state setter FUN_001A55D0 runs states 1..8's enter functions FUN_001A56D0,
-  FUN_001A5700, FUN_001A5918, FUN_001A5A28, FUN_001A6470, FUN_001A6050, FUN_001A5B08, FUN_001A6760 and clears
-  +8..+0x0A): it re-picks the session from DAT_00619B14, tears down the game states 0..2 (FUN_001A9780 /
-  vt+0x10 / FUN_001A97D8 on FUN_001A9770(n)), shows the loading screen (FUN_001AA9E8(0, 0, 1)), sets DAT_00619B00
-  = 4, reloads states 3 and 6, resets the session's per-race fields (+0x108, +0x13A, +0x4C = 1, +0x54, +0x12C,
-  +0x124), starts state 0 again (FUN_001A9400), resets the game loop (FUN_001A3AA8) and puts the race state back to
-  1 (DAT_00619DB8 vt+0x0C(1)).
+- Restart (offline, FUN_00358088; corrected 2026-12-14): the pause hooks, FUN_00343F88, the session's options back
+  into the set-up (FUN_004B6FF0); in career (DAT_00619B00 = 2) it reports the race restarted (FUN_003DDBB8(race, 3))
+  and leaves through the career, else it requests 6, LoadRace, from the app's manager (DAT_00619958, constructor
+  FUN_001A5180, vtable 0x623808: vt+0x0C FUN_001A5278 queues a request in a ring of 10, vt+0x10 FUN_001A5340 runs
+  them, vt+0x20 FUN_001A55D0 sets the state, running states 1..8's enter functions FUN_001A56D0, FUN_001A5700,
+  FUN_001A5918, FUN_001A5A28, FUN_001A6470, FUN_001A6050, FUN_001A5B08, FUN_001A6760 and clearing +8..+0x0A).
+  Requests 6 LoadRace and 7 ResetRace both run FUN_001A76C0: app state 2. Its enter FUN_001A5700 runs
+  FUN_001A6798(app, 1): the set-up (DAT_00619B14) is compared with the session (DAT_00619B10) and each of game
+  states 0..3 is torn down for reload when it is not loaded, an earlier one reloads, or a field it depends on
+  differs (state 0: city +0x00, time +0x04, weather +0x08, +0x50, +0x10E, bytes +0x58..+0x67; state 1: +0x0C / +0x10
+  set or clear, bytes +0x108 / +0x10A / +0x10B / +0x10C, or DAT_00619B00 = 5; state 2: the race name +0x68; state 3:
+  the race type +0x18, the player count +0x4C, a player's car record, a user race's slot +0x47, race type 1, or
+  entered from app state 6); states 4..8 are torn down always (FUN_001A9898(3, 3)). Only when
+  one of states 0..3 reloads does it show the loading screen type 2 (FUN_001AA9E8(0, 2, 0), the race's) after the
+  session copy FUN_004B6DB0; it restores DAT_00619B00 from DAT_0070E568 when it is 5 (the garage), sets the race
+  step mode (vt+0x1C FUN_001A7288) and loads the torn-down states 0..3. App state 6, FUN_001A6050, is only the race
+  editor's (request 0x15 LoadRaceEditor, race.md).
 - Next Race (offline, not an editor session) is MenuPause FUN_00358418(…, 1): the pause hooks (DAT_00619318
   vt+0x10), the race set-up DAT_00619B14's name cleared, then the race after the session's (DAT_00619B10) in its
   city's `.loc` list (city record DAT_00619D4C + city · 0x4C: +0x14 count, +0x18 names, +0x20 the 0x30-byte records,
@@ -1059,8 +1068,8 @@ for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
   (the career unlock test: always with the `roadtrip` cheat DAT_00619B1C, else FUN_004D42A8's city test and the
   race's career order +0x11 against the progress, cheats.md). When the walk comes back to its start that first
   candidate stays named (the result is not checked). FUN_004BE370 then loads the named record into the set-up (type,
-  time +0x0D, weather +0x0C, the 15 / 10 swap), FUN_004B6FF0 copies the session's options over, and the pause manager
-  goes to state 6, the same reload as Restart.
+  time +0x0D, weather +0x0C, the 15 / 10 swap), FUN_004B6FF0 copies the session's options over, and the app manager gets
+  request 6, LoadRace, as Restart does.
 - Quit, Options and the screens: FUN_0033B480(n) stores n at the front end's +0xFC (+0x100 = 0) and switches to
   screen 6 (FUN_00339D58(6): the front end's +0xB8 menu), which acts on the stored choice; Options and Change Vehicle
   switch straight to screens 7 (+0x20) and 0x0B (+0x30). QuitThisRun FUN_003582A0: the pause hooks, app request 2
@@ -1068,14 +1077,19 @@ for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
 - Go to Menus (offline): FUN_0033B480(0x16) opens MenuConfirm over the pause. Its question (FUN_0033B580, choice
   0x16) is `PM_AreYouSureExitToMenus_Warn` ("…your current progress will be lost") while the race state
   (DAT_00619DB8 +4) is below 6 and the session's race type (DAT_00619B10 +0x18) is neither 1 nor 3; otherwise it is
-  `PM_AreYouSureExitToMenus`. The set-up records share one layout: FUN_001A6050 compares DAT_00619B10's first
-  words with DAT_00619B14's, and in the arcade set-up DAT_00619B18 +0x18 is the race type (FUN_0033E850: 0 roam).
+  `PM_AreYouSureExitToMenus`. The set-up records share one layout: FUN_001A6798 (and the editor's FUN_001A6050)
+  compares DAT_00619B10's first words with DAT_00619B14's, and in the arcade set-up DAT_00619B18 +0x18 is the race type (FUN_0033E850: 0 roam).
   Yes (FUN_0033BAF0 case 0x16 → FUN_0033BF48(0)) runs the pause hooks. In career it leaves through race state 10
   (race.md "Race-over states 8..11") and the front end enters at MenuCareer. Then, with no network session and outside
-  career, it sets DAT_00619B00 ≠ 4 into DAT_00617984 and requests app state 0x16. Every race the front end starts
-  loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end enters at 0, the main
-  menu (FUN_00344CD8). Ported (`frontend::menus_prompt`, `App::go_to_menus`; `mc3 <scene> --race <r> --pause
-  --confirm --shot x.png`). Yes leaves the race frozen behind the title's main menu and starts the audio afresh.
+  career, it sets DAT_00619B00 ≠ 4 into DAT_00617984 and requests app state 0x16. DAT_00619B00 is the session
+  mode (corrected 2026-12-14): MenuCustom's GO FUN_0034C870 runs FUN_0033E850, which sets 0 for race type 0 (roam)
+  and 1 for every other type; the network set-up FUN_001B4890 1 (0 with no race); career 2 (0x3496BC, the garage's
+  career exit); the front end's enter FUN_001A5B08 3; the race editor's FUN_001A6050 4; the garage FUN_001A6470 5
+  (kept in DAT_0070E568 by FUN_00334F68 and restored by FUN_001A6798 / FUN_001A5A28). Restart and Next Race keep
+  it. So an arcade race enters the front end at 1, MenuArcade (screen 0x19, `bg_arcade`), and only the race editor
+  at 0, the main menu (FUN_00344CD8). Ported (`frontend::menus_prompt`, `App::go_to_menus`, `open_arcade_menu`;
+  `mc3 <scene> --race <r> --pause --confirm --shot x.png`). Yes leaves the race frozen behind the front end and
+  starts the audio afresh.
 - Options in a race: FUN_00339D58(7) puts MenuGeneral over the pause, laid out by the ingame `pausemenulist.ui` and
   `menugeneral.ui`. Its activation (FUN_003504B0) heads it `OptionsScreen` (FUN_00346FD8, `sectionName`) when the
   front-end movie is absent. Its items (FUN_003506F8, app state ≠ 7):

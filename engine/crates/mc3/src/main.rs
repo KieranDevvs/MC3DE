@@ -1997,6 +1997,8 @@ struct Game {
     hook_start: Option<Vec3>,
     /// The session's team mode DAT_00619B10 +0x24 is not 0 (a team session), for the results screen's score lists.
     teams_on: bool,
+    /// The session's team mode DAT_00619B10 +0x24 (0 none), for the HUD colour's team override (FUN_00271E30).
+    team_mode: i32,
     /// The race type the player's car's ability locks were computed with (FUN_002DF9A0 reads the current race's
     /// type, DAT_00619B10 +0x18), for the hookman's re-applies (`HookmanAi::relock`).
     locks_race_kind: Option<usize>,
@@ -2709,6 +2711,7 @@ impl Game {
             hookmen: hookman::Hookmen::default(),
             hook_start: None,
             teams_on: false,
+            team_mode: 0,
             locks_race_kind: None,
             relock: false,
             step: 0.0,
@@ -4154,7 +4157,8 @@ impl Game {
             // The session's battle fields (FUN_0033EB28's defaults, or MenuCustomRaceType's / the command line's).
             let battle = race_kind.map(|k| battle_options(args, k as i32));
             let battle_time = battle.map_or(0.0, |b| (b.time * 60) as f32);
-            game.teams_on = battle.is_some_and(|b| b.teams != 0);
+            game.team_mode = battle.map_or(0, |b| b.teams);
+            game.teams_on = game.team_mode != 0;
             // Tag: FUN_003CF348's +0x12C1 = session +0x24 ≠ 0 with the vehicles' teams (+0x30).
             game.tag = (race_kind == Some(13)).then(|| {
                 let b = battle.unwrap_or_else(|| frontend::BattleOptions::defaults(13));
@@ -11513,8 +11517,19 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     }
     input.turbo = turbo_hud(c);
     input.hud_color = game.hud_color;
-    // FUN_00271E30's team override (team 1 (0.7, 0.3, 0.3), team 2 (0.21, 0.35, 0.75)) needs DAT_00619B00 = 1, the
-    // network join's mode; a race the front end starts loads through app state 6 (FUN_001A6050: DAT_00619B00 = 4).
+    // FUN_00271E30's team override: with the session mode DAT_00619B00 = 1 and the team mode +0x24 set, the player's
+    // team (player +0x30, FUN_00519B78) colours it, team 1 (0.7, 0.3, 0.3) and team 2 (0.21, 0.35, 0.75), the alpha
+    // kept. The mode is 1 for an arcade race (MenuCustom's GO FUN_0034C870 → FUN_0033E850: 0 for roam (type 0), 1
+    // for every other type; Restart and Next Race request LoadRace, which keeps it) and a network race (FUN_001B4890);
+    // career sets 2 (0x3496BC) and the race editor's app state 6 4 (FUN_001A6050).
+    if !game.career_session && 0 < own_progress.map_or(0, |p| p.race_type) && game.team_mode != 0 {
+        let locals = 1 + game.opponents.iter().filter(|o| o.local.is_some()).count();
+        match paint::player_teams(game.team_mode, &vec![0; locals]).get(player) {
+            Some(1) => input.hud_color[..3].copy_from_slice(&[0.7, 0.3, 0.3]),
+            Some(2) => input.hud_color[..3].copy_from_slice(&[0.21, 0.35, 0.75]),
+            _ => {}
+        }
+    }
     if let Some(g) = game.ability.as_ref().filter(|_| player == 0) {
         input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };
     }
@@ -12858,8 +12873,10 @@ fn audio_root(args: &Args) -> std::path::PathBuf {
 }
 
 impl Loading {
-    /// `legal`: the legal screen instead of the city's (`legal_<lang>`, U-02). `restart`: a pause-menu Restart /
-    /// Next Race (FUN_001A6050, type 0: the city's generic movie); a `--garage` load is the garage's (type 1,
+    /// `legal`: the legal screen instead of the city's (`legal_<lang>`, U-02). The race editor's load (app state 6,
+    /// FUN_001A6050: FUN_001AA9E8(0, 0, 1)) is type 0, the city's generic movie. `restart`: a pause-menu Restart /
+    /// Next Race or the garage's way back (request 6 LoadRace: app state 2, FUN_001A6798's FUN_001AA9E8(0, 2, 0)), a
+    /// race load as below (GU-158); a `--garage` load is the garage's (type 1,
     /// FUN_001A6470: `loadscreen_garage_<letter>`, mode 0, `NameOfGarage`); otherwise a race (type 2, FUN_001A6798)
     /// plays one of the city's arcade movies, `loadscreen_arcade_<letter><rand() % 5 + 1>`, falling back to the
     /// generic one when the pack is missing (FUN_0042A2B8 on `$/flash`). With no `--race` the boot load is a city load
@@ -12870,11 +12887,11 @@ impl Loading {
         use loadscreen::LoadType;
         let ty = if legal {
             LoadType::Legal
-        } else if restart {
-            LoadType::Restart
+        } else if args.race_editor {
+            LoadType::Editor
         } else if args.garage {
             LoadType::Garage
-        } else if args.race.is_some() {
+        } else if restart || args.race.is_some() {
             LoadType::Race
         } else {
             LoadType::City
@@ -12891,7 +12908,7 @@ impl Loading {
         };
         let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let flash_dir = tune.parent().unwrap_or(&tune).join("flash");
-        let race = (!legal && !restart).then(|| args.race.as_deref()).flatten().and_then(|name| {
+        let race = (!legal).then(|| args.race.as_deref()).flatten().and_then(|name| {
             let (r, path) = load_race(&tune, name).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
             let race_type = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
             let (_, list, current) = race_loc(&path).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
@@ -13319,14 +13336,15 @@ impl App {
     /// slot (FUN_002C31A0 → FUN_004B2178), DAT_00617984 = 2, career event 5 (the city menu), the career city
     /// (knowledge base +0x50) made current (FUN_004C0940), the update and the leave, so the front end comes back
     /// at MenuCareer; with a car, the session race reset (set-up +0x13 / +0x14 = 1, +0x15 / +0x49 / +0x4A = 0) and
-    /// the update and the leave: the career goes on to its next state. Outside career it requests app state 6 (back
+    /// the update and the leave: the career goes on to its next state. Outside career it requests 6, LoadRace (back
     /// to the race) or 0x16 (the front end); the port comes back to the front end.
     fn garage_exit(&mut self) {
         let career = self.career_session && self.career.is_some();
         log::info!("garage: exit{}", if career { " (career)" } else { "" });
         if !career {
-            // DAT_0070E568 = 4 (entered from a race): request 6, the race's reload (FUN_001A6050) with the session's car
-            // config now the shown one (FUN_004AE0A8 into set-up +0x120), the garage's current slot.
+            // DAT_0070E568 not 3 (entered from a race, its mode kept by FUN_00334F68): request 6, LoadRace (app state 2,
+            // FUN_001A5700 → FUN_001A6798) with the session's car config now the shown one (FUN_004AE0A8 into set-up
+            // +0x120), the garage's current slot; 3 (from the front end) requests 0x16.
             if let Some(race) = self.garage_return.take() {
                 self.args = race;
                 let scene = self.args.scene.clone();
@@ -13568,9 +13586,9 @@ impl App {
         }
     }
 
-    /// MenuPause FUN_00358088 (offline) → the app state 6 (FUN_001A6050): the session's states are torn down and
-    /// reloaded behind the loading screen (FUN_001AA9E8(0, 0, 1)), and the race state starts again at 1. Here: the
-    /// loading screen and a fresh Game::load from the same arguments. In career FUN_00358088 reports the race
+    /// MenuPause FUN_00358088 (offline): the session's options back into the set-up (FUN_004B6FF0), then request 6
+    /// LoadRace (FUN_001A5340 → FUN_001A76C0): app state 2, whose enter FUN_001A5700 runs FUN_001A6798(app, 1), the
+    /// reload of what changed (GU-158). Here: the loading screen and a fresh Game::load from the same arguments. In career FUN_00358088 reports the race
     /// restarted (FUN_003DDBB8(race, 3)), updates the career and leaves for the state it asked for (the race again,
     /// `career_next`).
     fn pause_restart(&mut self) {
@@ -13590,10 +13608,12 @@ impl App {
     }
 
     /// Go to Menus' yes offline (FUN_0033BAF0 case 0x16 → FUN_0033BF48(0)): the pause hooks, then with no network
-    /// session and not in career DAT_00617984 = (DAT_00619B00 ≠ 4) and app state 0x16, the front end. Every race the
-    /// front end starts loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end
-    /// enters at 0 (FUN_00344CD8): the main menu, screen 0x14. Here the race is left frozen behind the front end
-    /// (the engine keeps one loaded scene; the next race reloads it) and the audio starts afresh.
+    /// session and not in career DAT_00617984 = (DAT_00619B00 ≠ 4) and app state 0x16, the front end. A race the
+    /// arcade starts runs with DAT_00619B00 = 0 (roam) or 1 (MenuCustom's GO FUN_0034C870 → FUN_0033E850), so the
+    /// front end enters at 1 (FUN_00344CD8): MenuArcade, screen 0x19 over `bg_arcade`; only the race editor (app
+    /// state 6, FUN_001A6050: 4; its `GE_EXIT_TO_MC3FE`, MenuConfirm 10) enters at 0, the main menu (screen 0x14).
+    /// Here the race is left frozen behind the front end (the engine keeps one loaded scene; the next race reloads
+    /// it) and the audio starts afresh.
     ///
     /// In career (offline) it first sends the career event 5 and leaves (FUN_004C00D0(…, 1)), clears the session's
     /// +0x18 and names its race list's first race (FUN_004BE760; the port's next load sets its own race), sets race
@@ -13616,7 +13636,24 @@ impl App {
             self.game.save_point = true;
             return;
         }
+        let editor = self.game.editor.is_some();
         self.front_end();
+        if !editor {
+            self.open_arcade_menu();
+        }
+    }
+
+    /// The front end entered at DAT_00617984 = 1 (FUN_00344CD8): MenuArcade, screen 0x19 over `bg_arcade`.
+    fn open_arcade_menu(&mut self) {
+        match Arcade::open(&self.args, &self.game) {
+            Ok(a) => {
+                log::info!("front end: arcade");
+                if let Some(t) = &mut self.title {
+                    t.arcade = Some(a);
+                }
+            }
+            Err(e) => log::warn!("arcade: {e:#}"),
+        }
     }
 
     /// Race state 10's update with +0x26 set, offline, once the save is done (FUN_003ECB40 case 10): FUN_003DDBB8(race,
@@ -13935,8 +13972,8 @@ impl App {
     /// update (FUN_004BFB88), and in the cruise FUN_003E7EA8 with `Changing_City` (the player's car in the finish mode,
     /// the racer +0x5D / +0x00, splash 22, race state 6), so the race-over states leave for that city's cruise.
     /// Outside the career with one local player in a roam race (type 0) the set-up's city is set, its race name
-    /// cleared (FUN_004BE760) and the session restarted (app state 6): the port reloads that city's scene of the same
-    /// time and weather without a race (GU-144).
+    /// cleared (FUN_004BE760) and the session restarted (request 6, LoadRace: app state 2): the port reloads that
+    /// city's scene of the same time and weather without a race (GU-144).
     fn garage_line(&mut self, city: usize) {
         let career = self.game.career_session && self.career.is_some();
         let race_type = match (&self.game.race, &self.game.cruise_clock) {
@@ -13956,9 +13993,9 @@ impl App {
             if self.args.players != 1 || race_type != 0 {
                 return;
             }
-            // The set-up's city, its race name cleared and app state 6: the reload's race load finds no name
-            // (FUN_003E9FF0 returns 0, ignored by FUN_001A9C38), so the city is loaded with an empty roam race; the
-            // set-up's time and weather are kept.
+            // The set-up's city, its race name cleared and request 6 (LoadRace, FUN_001A6798): the reload's race load
+            // finds no name (FUN_003E9FF0 returns 0, ignored by FUN_001A9C38), so the city is loaded with an empty
+            // roam race; the set-up's time and weather are kept.
             let stem = std::path::Path::new(&self.args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             let mut parts = stem.splitn(3, '_').skip(1);
             let (Some(time), Some(weather), Some(name)) = (parts.next(), parts.next(), career::CITIES.get(city)) else { return };
@@ -14850,7 +14887,7 @@ impl App {
             // FUN_00357E70: the pause hooks, FUN_00207CE0, race vt+0xD8(1) and request 0xE (the replay).
             Some(pause::Action::ReplayNow) => self.start_replay(),
             // MenuPause FUN_00358418(…, 1) offline: the next race of the session's type in the city's `.loc` list
-            // goes into the race set-up with its time and weather (FUN_004BE370), then the same state-6 reload.
+            // goes into the race set-up with its time and weather (FUN_004BE370), then the same LoadRace request as Restart.
             Some(pause::Action::NextRace) => match self.next_race() {
                 Ok((race, scene)) => {
                     self.pause = None;

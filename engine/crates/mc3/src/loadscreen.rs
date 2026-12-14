@@ -9,7 +9,7 @@ pub const MODES: [&str; 6] = ["garage", "career", "arcade", "network", "generic"
 pub const GARAGE: usize = 0;
 /// Mode +0x17 of an offline race from the front end outside career mode.
 pub const ARCADE: usize = 2;
-/// Mode +0x17 of a restart / a city load (type 0 / 3).
+/// Mode +0x17 of the race editor's load / a city load (type 0 / 3).
 pub const GENERIC: usize = 4;
 /// Modes 1 / 5: a career race (`career`), in Tokyo the challenge (`challenge`).
 pub const CAREER: usize = 1;
@@ -18,11 +18,11 @@ pub const CHALLENGE: usize = 5;
 /// The loader types FUN_001AA9E8 is passed (FUN_001AB138's switch; docs/formats/loading.md "Loading screens").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadType {
-    /// Restart / Next Race (app state 6, FUN_001A6050): `loading_generic_<letter>`.
-    Restart = 0,
+    /// The race editor's load (app state 6, FUN_001A6050): `loading_generic_<letter>`.
+    Editor = 0,
     /// The garage (app state 5, FUN_001A6470): `loadscreen_garage_<letter>`.
     Garage = 1,
-    /// A race (FUN_001A6798): the arcade or career pack.
+    /// A race (app state 2's enter FUN_001A5700 → FUN_001A6798, also Restart / Next Race): the arcade or career pack.
     Race = 2,
     /// The front end's city load (FUN_001A5B08): `loading_generic_<letter>`.
     City = 3,
@@ -406,7 +406,7 @@ mod tests {
         let get = |k: &str| g.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
         assert_eq!(get("ModeID"), Some(Global::Str("garage".into())));
         assert_eq!(get("NameOfGarage"), Some(Global::Str("Apone Team Racing".into())));
-        assert!(LoadType::Garage.has_clip() && LoadType::Restart.has_clip() && LoadType::Race.has_clip());
+        assert!(LoadType::Garage.has_clip() && LoadType::Editor.has_clip() && LoadType::Race.has_clip());
         assert!(!LoadType::City.has_clip() && !LoadType::Legal.has_clip());
     }
 

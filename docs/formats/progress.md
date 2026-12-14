@@ -398,8 +398,8 @@ mediator +0x18.
   set; a tournament counts its opponents like any race (+0x44) and sets the side-quest class. Then the opponents are
   copied to every race of the sequence and each race's basis is set up (FUN_004CCC58).
 - **Teardown** (FUN_001A9780, the game state torn down after a movie or race): the state cleared (FUN_004C0898),
-  which also releases the holds a movie task's own release keeps. It runs for every game state torn down (the pause
-  manager's reload FUN_001A6050 tears down states 0..2), whatever the mode. Ported: after a movie the root ran, and
+  which also releases the holds a movie task's own release keeps. It runs for every game state torn down (the app's
+  reloads FUN_001A6798 (LoadRace) and FUN_001A6050 (the race editor) tear down the states they reload), whatever the mode. Ported: after a movie the root ran, and
   when a load replaces the game (`Career::teardown`).
 - **Save** (FUN_004BFB10): the knowledge base (FUN_004C7318, the task manager's FUN_004D2870 at its end), then the
   flow (FUN_004C3CF8: side quests, fillers, conditions); savegame.md has the field order. **Load** (FUN_004BF990):

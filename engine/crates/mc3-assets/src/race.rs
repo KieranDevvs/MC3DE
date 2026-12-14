@@ -1269,8 +1269,8 @@ FinishingGrid 2
 }
 
 /// The world a race is set in: the `.rinf` reader's (FUN_004BE178) `City`, `Time` and `Weather` (race set-up +0x00,
-/// +0x04, +0x08; race.md "`.rinf`"), lower-cased. The front end loads the city variant they name (app state 6
-/// compares them with the loaded world, FUN_001A6050).
+/// +0x04, +0x08; race.md "`.rinf`"), lower-cased. The front end loads the city variant they name (LoadRace's
+/// FUN_001A6798 compares them with the loaded world).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RaceWorld {
     pub city: Option<String>,
