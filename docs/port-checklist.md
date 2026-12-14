@@ -999,7 +999,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         fallback). The roam race's city change reloads the new city's scene of the same time and weather
         with no race: the game's reload finds the cleared race name (FUN_003E9FF0 returns 0, which FUN_001A9C38
         ignores), so its session runs a roam race with nothing loaded; that race's states and the player's start in
-        it are not traced (the port's no-race free roam, reset point 0).
+        it are not traced (the port's no-race free roam, reset point 0). Traced so far (2026-12-14): FUN_003E9FF0
+        with an empty name (session type ≠ 1, not the editor) runs only FUN_003D59E0 on the race, so neither the
+        race file's load (race vt+0x54), the racers' set-up FUN_003D7E68 nor the grid start FUN_003D3A68 (which
+        rewrites reset point 0) runs; FUN_001A9C38 then goes on with the level's load as for any race. Open: the
+        race object's states without a loaded file and where the player's car starts (with G-01's roam class).
       - The car config's +0xDE (the other cities' lines, traced 2026-12-14): every garage slot has it (its writers are
         the purchases FUN_00333D28 / FUN_00334E80 and the reward FUN_0032EE98, setting 1; the reset FUN_004ADC38,
         clearing; the copy FUN_004ADD90, keeping), so the port's player config has it when taken from a slot
@@ -1022,7 +1026,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - In the career cruise the `Changing_City` finish does not report a result (the port reports race state 6 only
         for races, as for the cruise's picks); whether FUN_003EE308 reports one here (race +0x0D unset) is not
         checked.
-      - Not checked live: crossing a garage line in the career cruise (pending a PCSX2 run with pad input).
+      - Not checked live: crossing a garage line in the career cruise, the arcade roam race's garage and its return,
+        and another city's line with a garage car (pending a PCSX2 run with pad input).
 - [ ] GU-143 City walla interims (W-06, `walla.rs`, `GameAudio::update_walla`; opened 2026-12-14; audio.md "City
       walla"):
       - The walla's state is the game's, but its stream is a port voice beside the music's (group 9 `CityWalla` ×
