@@ -4844,13 +4844,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,
       race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67; tag too, race.md "Tag", `mc3::tag`, 2026-12-14, with
       its clock, points, map icon / border, it message and bump hand-on, GU-145; capture the flag / trial / bomb tag
-      traced, race.md "Capture the flag, trial and bomb tag", and its rules ported, `mc3::ctf`, 2026-12-14, GU-146); includes the start countdown with the cars'
-      race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
-      vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
-      the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150
-      remain; E (wheelie, flag 0x100000 for a car without a wheelie bar) is ported with V-05 (cops, GU-63: the cop relocation point vt+0xF0 of find_hook FUN_003E8050,
-      capture_the_flag / trial / bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0, untraced; destroy's
-      eliminations, race +0x1300, which FUN_003E0808 skips) (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
+      traced, race.md "Capture the flag, trial and bomb tag", and its rules ported, `mc3::ctf`, 2026-12-14, GU-146).
+      Done: the start countdown and the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by
+      car-tune +0xAC · dt; vehicle-arcade.md §2.1 / §5) are ported (X-12 / GU-45, d65e9e7), with the arcade branches
+      that read it (A1 burnout yaw, G burnout wobble, the A2 / A3 / C / F burnout gates, `Arcade::burnout`; E, the
+      wheelie, with V-05); the race starts' rewrites of reset point 0 (GU-19): FUN_003D49D0's `PlayerPosDir` (the
+      race's start, `spawn_point`'s `race_start`) and FUN_003DFA68's (the career cruise's base race, `cruise_base`)
+      are ported; FUN_003D3A68's (0x3D43D4) is the user race's set-up (FUN_003E9FF0 calls it only with session
+      +0x48: the race editor's working copy 0x6C2D08 and its packed checkpoints DAT_006C2D20), so it moves to G-07.
+      Remaining: the cop relocation point vt+0xF0 (V-05, GU-63) of find_hook FUN_003E8050, capture_the_flag / trial /
+      bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0; destroy's
+      eliminations, race +0x1300, which FUN_003E0808 skips (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
       FUN_00282610, GU-57); team sessions (DAT_00619B10 +0x24: the local map's TeamRed / TeamBlue racer icons,
       the three-team ranking +0x5C4; GU-56, GU-60) (from G-10, 2026-12-08: the bump transfer of tag's "it" and capture
       the flag's carrier through the holder's +0x31 / +0x34, abilities.md "Bump transfer": FUN_002DBAC0 from the
@@ -4920,7 +4924,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
 - [ ] G-07 Race editor (from A-08: the race editor's start of the `Frontend` mix event, audio.md "Event slots", runs
-      with the editor)
+      with the editor) (from G-02, 2026-12-14: the user race's set-up FUN_003D3A68, run by the race load FUN_003E9FF0 only with
+      session +0x48, copies the picked `file01` slot into the working copy 0x6C2D08 and rewrites reset point 0 from its
+      packed checkpoints DAT_006C2D20 at 0x3D43D4: the road-graph point of entry 0 (FUN_00501EB8), heading toward entry 1)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`
