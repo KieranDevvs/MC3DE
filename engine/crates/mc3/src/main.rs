@@ -1029,6 +1029,9 @@ struct EditorLive {
     /// e+0x0C: the panel's `pause.swf` (FUN_00320458), with its uploaded textures.
     panel: Option<flash::Player>,
     panel_textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    /// MenuRacename (screen 0x40): the front end's keyboard over the save slot screen, and its font and atlas.
+    kb: Option<NameKeyboard>,
+    kb_assets: Option<(font::Font, mc3_render::ui::UiTexture, (f32, f32))>,
 }
 
 impl EditorLive {
@@ -1061,6 +1064,8 @@ impl EditorLive {
             current: 0,
             panel: None,
             panel_textures: std::collections::HashMap::new(),
+            kb: None,
+            kb_assets: None,
         })
     }
 
@@ -11910,6 +11915,29 @@ impl NameKeyboard {
     }
 }
 
+impl NameKeyboard {
+    /// The keyboard as MenuRacename's activation (FUN_0034EDF8, screen 0x40) sets it: the keyboard (+0x128) at
+    /// (+0x78, +0x7C) = (125, 155), textLeft −11, textTop −21, keySpace 30, textScale 1.1, the character alpha 0.8 and
+    /// the key colour 0.6 grey, at most 17 characters (FUN_005861F8(0x11)), shift allowed (+0x52 = 1), the side
+    /// column off (+0x4D = +0x53 = 0), punctuation off (+0x54 = 1), the heading at (110, 95) (front end +0x124
+    /// vt+0x94), and the text the nickname, then the slot's record name (FUN_00584438 twice). The activation sets no
+    /// heading text (+0xC4 keeps the last keyboard screen's) nor resets the cursor; here no heading text and the cursor
+    /// reset (GU-157).
+    fn for_racename(tune: &std::path::Path, lang: &'static str, name: &str) -> NameKeyboard {
+        let load = |n: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, n)).map_err(|e| log::warn!("keyboard: {e:#}")).unwrap_or_default();
+        let mut kb = keyboard::Keyboard::new(10, 0x78, keyboard::DIGITS | keyboard::LETTERS | keyboard::PUNCT_C | keyboard::SIDE);
+        kb.no_punct = true;
+        kb.shift_enabled = true;
+        kb.side_enabled = false;
+        kb.set_max_len(17);
+        kb.reset();
+        kb.set_text(name);
+        let mut look = keyboard::Look::from_tune(&load("chatkeyboard.ui")).save_select((125.0, 155.0));
+        look.text_top = -21.0;
+        NameKeyboard { kb, look, heading: String::new(), heading_pos: (110.0, 95.0) }
+    }
+}
+
 /// MenuCtrlConfig (screen 0x0C, frontend.md "Controller config (MenuCtrlConfig)"): the working map (0x6F40D8 + slot ·
 /// 0x140), the presets of `psx2_controls.maps`, the action row waiting for an input (states 3 / 2), the time left
 /// before the list takes input again (+0x84: 0.7 s, +0x88, after each return to state 1) and whether a row is
@@ -13284,13 +13312,13 @@ impl App {
                     }
                 }
             }
-            // FUN_00359F98 after the name keyboard (screen 0x40, not hosted: its text stays the slot's name, GU-157):
-            // FUN_0031A978 (the store and, with a save, the card write; the pause closes) and FUN_0031A480 (the
-            // record back into the working copy, DAT_00616465 = the slot).
+            // The name keyboard's text (FUN_00586110 of keyboard +0x23C, trimmed) into the working name (FUN_00432E48),
+            // then FUN_00359F98: FUN_0031A978 (the store and, with a save, the card write; the pause closes) and
+            // FUN_0031A480 (the record back into the working copy, DAT_00616465 = the slot).
             0x0F => {
                 let slot = e.menu.slot;
-                if let Some(name) = e.races.0.get(e.city * 15 + slot).map(|r| r.name.clone()) {
-                    e.race.name = name;
+                if let Some(nk) = e.kb.take() {
+                    e.race.name = nk.kb.text.trim_matches(' ').to_string();
                 }
                 e.races.store(e.city, slot, &mut e.race);
                 if let Some(r) = e.races.pick(e.city, slot) {
@@ -13467,6 +13495,10 @@ impl App {
         if self.race_ctrl.is_some() {
             // Key events between frames: no time passes.
             self.race_ctrl_press(pressed, 0.0);
+            return;
+        }
+        if self.editor_keyboard_up() {
+            self.editor_keyboard(pressed, 0.0);
             return;
         }
         if pressed & 0x800 != 0 {
@@ -14911,7 +14943,11 @@ impl App {
         // MenuReSaveSlot's events (FUN_0035C820): cross on a save screen opens the name keyboard (screen 0x40), on a
         // load screen MenuConfirm 0x0D.
         if let Some(userraces::EditorScreen::Slot { save }) = self.game.editor.as_deref().map(EditorLive::screen) {
-            self.editor_select(userraces::EditorAction::Confirm(if save { 0x0F } else { 0x0D }));
+            if save {
+                self.open_editor_keyboard();
+            } else {
+                self.editor_select(userraces::EditorAction::Confirm(0x0D));
+            }
             return;
         }
         match p.menu.action() {
@@ -15261,6 +15297,8 @@ impl App {
         }
         if self.race_ctrl.is_some() {
             self.race_ctrl_press(pressed, dt);
+        } else if self.editor_keyboard_up() {
+            self.editor_keyboard(pressed, dt);
         } else {
             self.pause_press(pressed);
         }
@@ -18076,7 +18114,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // The name keyboard takes the keys while it is up: characters through its typed path (FUN_00583F10:
             // Backspace 8, Enter 10, Escape 27), the arrows as up / down / left / right (hudKeyboardInput's
             // PC keys DIK 0xC8 / 0xD0 / 0xCB / 0xCD, slots 4..7).
-            if pressed && self.title.as_ref().is_some_and(|t| t.kb.is_some()) {
+            if pressed && (self.title.as_ref().is_some_and(|t| t.kb.is_some()) || self.editor_keyboard_up()) {
                 let arrow = match key {
                     Some(KeyCode::ArrowUp) => 0x1000,
                     Some(KeyCode::ArrowDown) => 0x4000,
@@ -18088,6 +18126,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     if arrow != 0 {
                         nk.kb.pad(arrow);
                     }
+                } else if arrow != 0 {
+                    self.editor_keyboard(arrow, 0.0);
                 }
                 match key {
                     Some(KeyCode::Backspace) => self.typed.push('\u{8}'),
@@ -18511,6 +18551,66 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
     }
 
+    /// Whether MenuRacename's keyboard (screen 0x40) takes the input: up in the editor with no message box over it.
+    fn editor_keyboard_up(&self) -> bool {
+        self.game.editor.as_deref().is_some_and(|e| e.kb.is_some()) && self.pause.as_ref().is_some_and(|p| p.confirm.is_none())
+    }
+
+    /// MenuReSaveSlot's cross on a save screen (FUN_0035C820): screen 0x40, MenuRacename, over the slot screen with
+    /// the slot's record name to edit (FUN_0034EDF8, `NameKeyboard::for_racename`).
+    fn open_editor_keyboard(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone().map(std::path::PathBuf::from) else { return };
+        let lang = self.args.settings.lang();
+        let scene_dir = self.game.scene_dir.clone();
+        let Some(e) = self.game.editor.as_deref_mut() else { return };
+        if e.kb_assets.is_none()
+            && let Some(g) = &mut self.gfx
+        {
+            e.kb_assets = keyboard_assets(&mut g.ui, &g.device, &g.queue, &scene_dir, &tune).map_err(|e| log::warn!("keyboard: {e:#}")).ok();
+        }
+        let name = e.races.0.get(e.city * 15 + e.menu.slot).map(|r| r.name.clone()).unwrap_or_default();
+        log::info!("race editor: name keyboard for slot {} `{name}`", e.menu.slot);
+        e.kb = Some(NameKeyboard::for_racename(&tune, lang, &name));
+        self.typed.clear();
+    }
+
+    /// One step of MenuRacename's keyboard: the pad and typed characters (keyboard::Keyboard), then its events
+    /// (FUN_0034F110): cancel (+0x4C) goes back to the slot screen (FUN_0033A270(fe, 0)); accept (+0x4B) trims the
+    /// text (FUN_00586110) and FUN_00315F40 compares it (strcmp) with the page's other 14 record names: a match shows
+    /// the duplicate-name warning (FUN_00586098), else MenuConfirm 0x0F `PM_AreYouSureSaveRace` (FUN_0033B480), whose
+    /// no leaves the keyboard up.
+    fn editor_keyboard(&mut self, pressed: u32, dt: f32) {
+        let typed: Vec<char> = std::mem::take(&mut self.typed);
+        let Some(e) = self.game.editor.as_deref_mut() else { return };
+        let Some(nk) = &mut e.kb else { return };
+        nk.kb.step_warning(dt);
+        if pressed != 0 {
+            nk.kb.pad(pressed);
+        }
+        for c in typed {
+            nk.kb.typed(c);
+        }
+        if nk.kb.cancelled {
+            nk.kb.cancelled = false;
+            log::info!("race editor: name keyboard cancelled");
+            e.kb = None;
+            return;
+        }
+        if !nk.kb.accepted {
+            return;
+        }
+        nk.kb.accepted = false;
+        let name = nk.kb.text.trim_matches(' ').to_string();
+        let (city, slot) = (e.city, e.menu.slot);
+        let duplicate = (0..15).any(|i| i != slot && e.races.0.get(city * 15 + i).is_some_and(|r| r.name == name));
+        if duplicate {
+            log::info!("race editor: the name `{name}` is taken on this page");
+            nk.kb.warn_duplicate();
+            return;
+        }
+        self.editor_select(userraces::EditorAction::Confirm(0x0F));
+    }
+
     /// FUN_0037E4D8: the name keyboard (screen 0x11) over the save game select, the movie at `MenuOptionScreen` 5
     /// (FUN_0037EBC8 while screen 0x11 is up).
     fn open_name_keyboard(&mut self) {
@@ -18889,6 +18989,19 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             _ => Default::default(),
         };
         let (pause_triangles, pause_rows) = match (&mut self.pause, &mut self.pause_closing) {
+            // MenuRacename (screen 0x40) over the slot screen: the keyboard in place of its rows, a message box over it.
+            (Some(p), _) if let Some(e) = self.game.editor.as_deref_mut().filter(|e| e.kb.is_some()) => {
+                let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, p, self.pause_font.as_ref(), &self.game.strings, rect, false);
+                match (&mut e.kb, &e.kb_assets) {
+                    (Some(nk), Some(assets)) => {
+                        nk.kb.step_blink();
+                        let mut s = keyboard_sprites(nk, assets, self.pause_font.as_ref(), &self.game.strings, rect);
+                        s.extend(rows);
+                        (tri, s)
+                    }
+                    _ => (tri, rows),
+                }
+            }
             (Some(p), _) => pause_layers(&mut g.ui, &g.device, &g.queue, p, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some((p, _))) => pause_layers(&mut g.ui, &g.device, &g.queue, p, None, &self.game.strings, rect, false),
             _ => Default::default(),

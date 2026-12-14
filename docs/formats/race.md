@@ -1167,7 +1167,10 @@ switch FUN_00339D58(n) takes them from the front-end manager:
   a 17-character limit (FUN_005861F8(0x11)), +0x52 = 1, +0x4D = +0x53 = 0, +0x54 = 1, and then its text to the
   slot's record name; accept
   (FUN_0034F110) as frontend.md "Keyboards" (the duplicate check FUN_00315F40 over the page's 15 names, skipping
-  the slot; MenuConfirm 0x0F); cancel back unless the screen state is 0x13.
+  the slot; strcmp FUN_00432EC8, so case counts; MenuConfirm 0x0F); cancel back unless the screen state is 0x13.
+  The activation sets no heading text (the heading's +0xC4 keeps the last keyboard screen's; the constructor
+  FUN_00581348 starts it at `ChatKeyboard_Heading`) and does not reset the cursor. Ported as
+  `NameKeyboard::for_racename` / `App::editor_keyboard` (no heading text, the cursor reset; GU-157).
 - MenuEditorRaceOptions (FUN_0034F728): working weather / time above 2 put back (time 1, weather 0), then value items:
   the type (FUN_0034F578, label FUN_0034F3E0(type)); unless the type is 0x14 the laps (`RO_Lap_Limit` with `%d`,
   FUN_0034F478); the time (FUN_0034F668, FUN_0034B980); the weather (FUN_0034F6C8: weather 2 is `RO_Snow` in

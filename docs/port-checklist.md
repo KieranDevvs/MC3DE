@@ -1015,8 +1015,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (DAT_00618E3C); the HUD message slot 0x17 counts as done at once and the HUD map (e+0x28 speed) is off; R2 / L2
       step the songs through the game loop's MUSIC_UP / MUSIC_DOWN only; the sounds (DAT_006B50C0 entries 43 / 44 /
       46 / 48 / 50 / 53 through the editor's player e+0xB4, whose bank FUN_00318AF0's vt+0x28 picks, untraced) are
-      logged, not played; the name keyboard (screen 0x40) is not hosted, so a save keeps the slot's name (the
-      keyboard's text unedited); FUN_0033BAF0's tail FUN_0033BA28 is not traced, so after a load / clear / random
+      logged, not played; the name keyboard (screen 0x40, MenuRacename, `NameKeyboard::for_racename`) draws no
+      heading text and starts with its cursor reset (FUN_0034EDF8 sets neither: the shared keyboard keeps the last
+      keyboard screen's heading +0xC4 and cursor); FUN_0033BAF0's tail FUN_0033BA28 is not traced, so after a load / clear / random
       the screen stays; FUN_0033BF48's front-end entry is the port's front end; every city counts as unlocked.
       (2026-12-14: app state 6's enter FUN_001A6050 is traced: the editor's session is a user race set up by
       FUN_00315FE0 with DAT_00616466 = 1 and DAT_00619B00 = 4, its car the showroom's first record (set-up +0x120);
@@ -1031,7 +1032,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       the front end's own city / car for app state 6 is the session's scene. Checked with an input script: start
       opens EditorPause, Race Options steps the type, Generate Random Race's yes makes a race. Live checks pending:
       the editor's camera and cursor against PCSX2; the panel's texts (`RE_Current_CP` at (70, 84) and `RE_Radius`
-      right-aligned to W − 70 on the same row overlap in English at scale 1 in the port) and the markers' looks.
+      right-aligned to W − 70 on the same row overlap in English at scale 1 in the port), the markers' looks, and
+      the name keyboard's heading and cursor when screen 0x40 opens.
 - [ ] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
       `frontend::walk_user_races`; opened 2026-12-14; frontend.md "Arcade"). Interim: FUN_0031AB48 measures the 40 m
       test only with a road graph (DAT_0061B170, a singleton the graph's constructor FUN_00501568 sets and nothing
@@ -5234,7 +5236,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `draw_list` through FUN_003CA320's flares, discs and light-glow reflections in 33 instance slots made at the
       editor's load, `activecp` for k 2 as app state 6 runs with DAT_00619B00 = 4 (FUN_001A6050, race.md), and the
       labels FUN_003EFB88 over the view) (2026-12-14: a user race's start grid for 2..8 local players is ported,
-      FUN_003DC558's session +0x48 layouts, race.md "Reset points", `grid_offset`)
+      FUN_003DC558's session +0x48 layouts, race.md "Reset points", `grid_offset`) (2026-12-14: the name keyboard
+      MenuRacename (screen 0x40) is hosted: the save slot's cross opens it on the record's name, accept checks the
+      page's other names (FUN_00315F40, the duplicate warning) and asks MenuConfirm 0x0F, whose yes stores the typed
+      name; GU-157)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`
