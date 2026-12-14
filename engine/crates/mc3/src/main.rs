@@ -1851,6 +1851,10 @@ struct Game {
     explosion_texture: Option<(u32, u32, Vec<u8>)>,
     explosion_ramp: Vec<u8>,
     explosion_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// The Disruptor's overlay (FUN_001C70E0), its texture `fx_disrupter_plasma` and its layer.
+    disruptor: powerups::DisruptorOverlay,
+    disruptor_texture: Option<(u32, u32, Vec<u8>)>,
+    disruptor_layer: Option<mc3_render::DynLayerId>,
     /// Flag 8's ring (FUN_001C04C8: `$/fx/fx_shockwave_roar_2`), the shader's two passes (U slid by +0.15 and −0.15 a
     /// second), one instance per pool object.
     shockwave_models: Vec<(Scene, Option<ModelId>)>,
@@ -2677,6 +2681,9 @@ impl Game {
             explosion_texture: None,
             explosion_ramp: Vec::new(),
             explosion_layers: None,
+            disruptor: powerups::DisruptorOverlay::default(),
+            disruptor_texture: None,
+            disruptor_layer: None,
             shockwave_models: Vec::new(),
             pulse_blasts: Vec::new(),
             pulse_explosion: None,
@@ -3806,6 +3813,14 @@ impl Game {
                     game.explosion_texture = Some((img.width(), img.height(), img.into_raw()));
                 }
                 Err(e) => log::warn!("explosion texture: {e}"),
+            }
+            // The Disruptor's overlay (FUN_001C6D28: FUN_00521ED0(`fx_disrupter_plasma`)).
+            match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_disrupter_plasma.png")).unwrap_or_default()) {
+                Ok(img) => {
+                    let img = img.to_rgba8();
+                    game.disruptor_texture = Some((img.width(), img.height(), img.into_raw()));
+                }
+                Err(e) => log::warn!("disruptor texture: {e}"),
             }
             // The sparks' texture (FUN_001D6360: `fx_spark`).
             match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_spark.png")).unwrap_or_default()) {
@@ -4953,10 +4968,12 @@ impl Game {
                 }
             }
             // Disruptor (FUN_002F3950 / 3988): for a player (+0x5E clear) the player object's +0x80, the screen
-            // overlay FUN_001C70A8 (not ported); the AI's speed reads the holder (FUN_003FA988).
+            // overlay FUN_001C70A8 (`powerups::DisruptorOverlay`); the AI's speed reads the holder (FUN_003FA988).
             5 => {
                 if let Some(o) = i.checked_sub(1).and_then(|k| self.opponents.get_mut(k)) {
                     o.disrupted = on;
+                } else if i == 0 {
+                    self.disruptor.on = on;
                 }
             }
             // Bouncy (FUN_002F5BD0 / 5C18): both wheel tunes' SuspensionDampCoef (owner +0x50 → +0x54 / +0x58 →
@@ -9478,6 +9495,14 @@ impl Game {
             for l in self.pickup_layers.iter().flatten() {
                 renderer.set_after_sun(*l, true);
             }
+            // The Disruptor's overlay (0x511EC0, after the pickups FUN_001C6A10 at 0x511E6C): ZTST ALWAYS
+            // (FUN_0052EC98(1)), fog and lighting off, FUN_0052ECB8(2, 0x80) additive.
+            self.disruptor_layer = self.disruptor_texture.as_ref().map(|(w, h, rgba)| {
+                let l = renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AdditiveAlways, 0.0, *w, *h, rgba);
+                renderer.set_after_glow(l, true);
+                renderer.set_after_sun(l, true);
+                l
+            });
             if let Some((w, h, rgba)) = self.glow_textures.first() {
                 renderer.set_sun_texture(device, queue, *w, *h, rgba);
             }
@@ -10264,6 +10289,17 @@ impl Game {
             let mut tris = Vec::new();
             exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
+        }
+        // The Disruptor's overlay (FUN_001C70E0): while the player's Disruptor runs, unless paused (FUN_00514A30 not
+        // traced, GU-130); the view's angle from the projection (the chase camera's vertical angle, as +0x19C).
+        if let Some(layer) = self.disruptor_layer {
+            let quads: Vec<mc3_render::DynQuad> = if self.disruptor.on && !self.hud_paused {
+                let fov = (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees();
+                self.disruptor.quads(view.inverse(), fov, self.frame_dt).iter().map(|q| mc3_render::DynQuad { corners: q.corners, uv: q.uv, color: q.color }).collect()
+            } else {
+                Vec::new()
+            };
+            renderer.set_dynamic_quads(device, layer, &quads);
         }
         // Flag 8's smoke (the roarPtx emitter's FUN_001F5770 sprites).
         if let (Some(layer), Some(g)) = (self.roar_smoke_layer, &self.roar_smoke) {

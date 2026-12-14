@@ -365,6 +365,68 @@ pub fn ai_stuck(held: u32, h: &Holder, timer: &mut f32, dt: f32, tunes: &[Poweru
     0.0 < chance && rand() < chance
 }
 
+/// The Disruptor's screen overlay (abilities.md "The Disruptor's overlay"): the object DAT_00614610 (FUN_001C6D28)
+/// drawn by the player draw while the player's Disruptor runs (player object +0x80, FUN_00511DC0 at 0x511EC0 →
+/// FUN_001C70A8 → FUN_001C70E0): three `fx_disrupter_plasma` quads ahead of the camera with scrolling UVs. The view
+/// copy and the sphere drawn after them with one local player are the Shield's bubble draw (not ported).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DisruptorOverlay {
+    /// The player object's +0x80 (FUN_002F3950 / FUN_002F3988).
+    pub on: bool,
+    /// +0x78.. / +0x84..: each layer's U / V offset, kept to its fraction.
+    pub offsets: [[f32; 2]; 3],
+}
+
+/// One overlay quad: corners in the strip order (−1, −1), (−1, 1), (1, −1), (1, 1), their UVs, and the GS colour
+/// (PS2 scale, 1.0 = 0x80).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayQuad {
+    pub corners: [Vec3; 4],
+    pub uv: [[f32; 2]; 4],
+    pub color: [f32; 4],
+}
+
+impl DisruptorOverlay {
+    /// +0x10: the quads' distance along the camera's z row (−3.237: ahead of it).
+    pub const DISTANCE: f32 = -3.237;
+    /// +0x1C / +0x20: the quads' x / y scales.
+    pub const SCALE: [f32; 2] = [1.653, 1.26];
+    /// +0x24: the view-angle factor.
+    pub const FOV_FACTOR: f32 = 1.9;
+    /// +0x30..: the layers' colours.
+    pub const COLORS: [[f32; 4]; 3] = [[0.681, 0.0, 0.0, 1.0], [0.534, 0.342, 0.0, 1.0], [0.527, 0.237, 0.0, 1.0]];
+    /// +0x60.. / +0x6C..: the layers' U / V rates (DAT_0063C868..).
+    pub const RATES: [[f32; 2]; 3] = [[0.08, 0.15], [0.14, 0.2], [0.4, 0.159]];
+    /// +0x90.. / +0x93..: whether a layer's U / V offset goes through sin(2π ·).
+    pub const SINE: [[bool; 2]; 3] = [[false, false], [true, false], [false, true]];
+
+    /// FUN_001C70E0's quads: `camera` the camera's world matrix (rows x / y / z and its position), `fov` the view's
+    /// angle in degrees (DAT_0070E50C +0x19C), `dt` the frame time (DAT_00618E20). One local player and a frame
+    /// width other than 720, so the x row is not widened. The offsets advance as the quads are built.
+    pub fn quads(&mut self, camera: Mat4, fov: f32, dt: f32) -> [OverlayQuad; 3] {
+        let (x, y, z, pos) = (camera.x_axis.truncate(), camera.y_axis.truncate(), camera.z_axis.truncate(), camera.w_axis.truncate());
+        let centre = pos + z * Self::DISTANCE;
+        let f = (Self::FOV_FACTOR - 1.0) * ((fov - 40.0) / 30.0) + 1.0;
+        let (sx, sy) = (x * (Self::SCALE[0] * f), y * (Self::SCALE[1] * f));
+        let corners = [centre - sx - sy, centre - sx + sy, centre + sx - sy, centre + sx + sy];
+        std::array::from_fn(|i| {
+            let mut st = [0.0; 2];
+            for k in 0..2 {
+                let o = &mut self.offsets[i][k];
+                *o += Self::RATES[i][k] * dt * 0.25;
+                *o -= o.trunc();
+                st[k] = if Self::SINE[i][k] { (*o * 2.0 * std::f32::consts::PI).sin() } else { *o };
+            }
+            let [s, t] = st;
+            let c = Self::COLORS[i];
+            // RGB · 255 with the low bit cleared and halved; alpha ((int)(a · 255) & 0xFF) + 1 >> 1.
+            let rgb = |v: f32| (((v * 255.0) as i32 & 0xFE) >> 1) as f32 / 128.0;
+            let a = ((((c[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0;
+            OverlayQuad { corners, uv: [[s, t], [s, t + 1.0], [s + 1.0, t], [s + 1.0, t + 1.0]], color: [rgb(c[0]), rgb(c[1]), rgb(c[2]), a] }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,5 +544,23 @@ mod tests {
         assert!(ai_stuck(1, &h, &mut timer, 0.0, &t, &mut || 0.0));
         assert!(!ai_stuck(NONE, &h, &mut timer, 1.0, &t, &mut || 0.0));
         assert_eq!(timer, 30.5);
+    }
+
+    #[test]
+    fn disruptor_overlay_quads() {
+        let mut o = DisruptorOverlay::default();
+        // A camera at (0, 2, 0) looking down −z with a 40° view: the quads sit 3.237 m ahead, 1.653 × 1.26 half-size.
+        let q = o.quads(Mat4::from_translation(Vec3::new(0.0, 2.0, 0.0)), 40.0, 1.0);
+        assert!((q[0].corners[0] - Vec3::new(-1.653, 2.0 - 1.26, -3.237)).length() < 1e-5);
+        assert!((q[0].corners[3] - Vec3::new(1.653, 2.0 + 1.26, -3.237)).length() < 1e-5);
+        // Layer 0 scrolls (0.08, 0.15) · 0.25 a second; layer 1's U and layer 2's V go through the sine.
+        assert!((q[0].uv[0][0] - 0.02).abs() < 1e-6 && (q[0].uv[0][1] - 0.0375).abs() < 1e-6);
+        assert!((q[1].uv[0][0] - (0.035f32 * std::f32::consts::TAU).sin()).abs() < 1e-6);
+        assert!((q[2].uv[3][1] - ((0.03975f32 * std::f32::consts::TAU).sin() + 1.0)).abs() < 1e-6);
+        // (0.681, 0, 0, 1): 173 & 0xFE = 172 >> 1 = 86; alpha 256 >> 1 = 128.
+        assert_eq!(q[0].color, [86.0 / 128.0, 0.0, 0.0, 1.0]);
+        // A 70° view widens them by 1.9.
+        let q = o.quads(Mat4::IDENTITY, 70.0, 0.0);
+        assert!((q[0].corners[3].x - 1.653 * 1.9).abs() < 1e-5);
     }
 }

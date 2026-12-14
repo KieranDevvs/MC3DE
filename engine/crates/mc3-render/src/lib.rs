@@ -453,6 +453,8 @@ pub enum DynKind {
     Blend,
     /// Additive blend (Cs·As + Cd), no depth write.
     Additive,
+    /// Additive blend (Cs·As + Cd), ZTST ALWAYS, no depth write, unfogged (the Disruptor's overlay).
+    AdditiveAlways,
     /// The breakable window's pane (FUN_001C4E70 under FUN_001C2FC0's state): fogged, normal blend, alpha test
     /// against `alpha_ref` (passing texels write depth, failing ones colour only, AFAIL RGB_ONLY), frame alpha not
     /// written (FUN_0052EF40(1, 0)).
@@ -2457,6 +2459,10 @@ impl Renderer {
                     }
                     DynKind::Additive => {
                         pass.set_pipeline(&p.sprite_additive);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::AdditiveAlways => {
+                        pass.set_pipeline(&p.icon_always);
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
                     DynKind::WindowPane | DynKind::WindowShard => {
