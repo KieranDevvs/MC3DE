@@ -1031,6 +1031,8 @@ setup.SetAction(r =>
     foreach (var m in new[] { "agro_chunk0", "agro_chunk1", "agro_chunk2" })
         rc |= Gltf($"fx/{m}/{m}.type", Path.Combine(outDir.FullName, m + ".glb"));
     rc |= Step("extract fx/agro_chunk0/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "fx/agro_chunk0/bound/");
+    // Roar's shockwave ring (damage.md "Explosion draws", FUN_001C04C8: `$/fx/fx_shockwave_roar_2`).
+    rc |= Gltf("fx/fx_shockwave_roar_2/fx_shockwave_roar_2.type", Path.Combine(outDir.FullName, "fx_shockwave_roar_2.glb"));
     // The powerup pickups' model (abilities.md "Draw", FUN_00553618: `hud_powerup`).
     rc |= Gltf("model/hud_powerup.mod", Path.Combine(outDir.FullName, "hud_powerup.glb"));
     List<string> trainTypes;

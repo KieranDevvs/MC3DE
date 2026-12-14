@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 335 / 414 items checked (81%)**
+**Progress: 336 / 414 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1018,7 +1018,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       64 · 8 `rand()` draws are taken at the port's world load (the game's FUN_001C2B28 runs in its race load); the
       shared voice is stopped and restarted by each start (what vt+0x10 FUN_0044B1B0 does to a voice still playing is
       not traced), and always in `Hud_MC3` (the bank FUN_00207248 picks, `Hud_MC3_LM` with several local players, is
-      not followed). Flag 8's draw FUN_001C0698 (Roar's shockwave) is not ported. Their flag-2 sparks and chunks
+      not followed). Flag 8's draw FUN_001C0698 (Roar's shockwave, ported 2026-12-14: `Explosion::shockwave_ring` /
+      `shockwave_smoke`): the smoke spawns once a 1/60 step after the objects' update, not in the draw; FUN_0023F578's
+      translation words are never written (stale stack), taken as 0; the system velocity is the player's chassis
+      velocity (the owner chain +4 → +0x68 → +0xC → +0x40 is not resolved; only the player's Roar starts one); the
+      ring is drawn in the cards' pass (normal blend, no depth write, LEQUAL, both faces) with fog, where
+      FUN_001C2700 turns fog off; the VU1 words 0x33..0x35 and the light rig (`lighting none`) are not modelled;
+      Roar's update copying the car matrix to its shockwave object (abilities.md) is not ported, so the ring and the
+      smoke stay where Roar started. Live check pending (PCSX2): Roar's ring and smoke beside the car. Their flag-2 sparks and chunks
       are thrown once a real frame after the chunks' update with the real frame time. Live check pending
       (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
       d² ≈ 2.4 kN on a 2 m² face).
@@ -2817,7 +2824,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       30 / 50 / 100 / 110 (all 94 cars), scaled by FOV and a view-angle factor 1..3, and level 3 (no `vlow`) hides
       the car (car-definition.md "LOD selection"); the med / low meshes are exported (`extras.mc3.lod`, rule in
       `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
-- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`; MC3 has no detachable
+- [x] F-17 Car damage model (closed 2026-12-14; Pulse's blast is G-10's, interims GU-160) (`.damage`, 79 files; deformation, detachable parts, `huddamage`; MC3 has no detachable
       parts, 2026-12-13: no exe string names one, and the 94 race-time car packages' meshes are only the shell, the
       trunk / spoiler bones, the suspension arms and axles, and the bikes' forks, swing arms and handlebars) (from GU-80: a traffic
       18-wheeler's contact callback scales the pair's impulses by 0.45 against a type-11 (blast) object, traffic.md
@@ -2851,7 +2858,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the player's and the racers' vehicle setups, forced on with the cop flags: bikes and cops never draw damage
       into their vinyl, and the engine loads no bikes yet, F-19), the wreck's stat records (ported 2026-12-14: `gOUT` / `nOUT` at a local player's wreck, from the contact, blast and death-surface responses, and `gWIP` / `nWIP` at a wipeout, 0x2D4A3C.. / 0x2D4CF8.., FUN_004BF040(record, key, Add, 1), `Car::stat_counts`) and its rider throw (bikes, F-19), the explosion path (2026-12-13: it needs a blast, argument 7, and blasts come only from the
       Pulse powerup's pool FUN_002BF9F0, itself open under the powerups item with the solver's use of a force contact;
-      so it waits for Pulse; 2026-12-14: not only Pulse: FUN_001C2430 with a strength (the gas pumps' flag bit 1) starts one too. Traced (damage.md "Blasts"): the explosion pool's object (+0x40 = 5, freed past 20 = 4 · 5 of +0x44 += dt · rate), the blast's parameters and per-frame growth, the sphere's pair tests by bound type (a car's type-3 hull: FUN_004A07C0's per-polygon force with FUN_002390A8's nearest feature), and the solver's force contacts (left out of the collision solve, applied as −F on the car at the world point, counted as F · dt in the impulse sums the damage callback reads); ported 2026-12-14: `explosion.rs`, the gas pumps' explosions, the forces on the racers' hulls and the blast pair's response with its wreck and explode results (`Car::blast_forces` / `blast_hit`, +0x46 for the wipeout camera), GU-160; flag 2's sparks and chunks (FUN_001C1938) and Roar's shockwave object are ported too; the explosion's draws (2026-12-14, damage.md "Explosion draws": the fireball FUN_001C1F58 / FUN_001C2278 and the flare FUN_001C1190, which is all flag 4's "light" is) and its sound (`Hud_MC3:EXPLOSION`, group 5, 50 / 250 m) are ported; left: Pulse's blast (G-10), flag 8's draw FUN_001C0698 (the peds ruled out 2026-12-14: no physics objects, the pedestrian code only queries the level; the loose parts ported 2026-12-14: `PartBodies::blast` / `unblast`, only a thrown record, a plain phInst never activating, damage.md "The peds and the loose parts"; the
+      so it waits for Pulse; 2026-12-14: not only Pulse: FUN_001C2430 with a strength (the gas pumps' flag bit 1) starts one too. Traced (damage.md "Blasts"): the explosion pool's object (+0x40 = 5, freed past 20 = 4 · 5 of +0x44 += dt · rate), the blast's parameters and per-frame growth, the sphere's pair tests by bound type (a car's type-3 hull: FUN_004A07C0's per-polygon force with FUN_002390A8's nearest feature), and the solver's force contacts (left out of the collision solve, applied as −F on the car at the world point, counted as F · dt in the impulse sums the damage callback reads); ported 2026-12-14: `explosion.rs`, the gas pumps' explosions, the forces on the racers' hulls and the blast pair's response with its wreck and explode results (`Car::blast_forces` / `blast_hit`, +0x46 for the wipeout camera), GU-160; flag 2's sparks and chunks (FUN_001C1938) and Roar's shockwave object are ported too; the explosion's draws (2026-12-14, damage.md "Explosion draws": the fireball FUN_001C1F58 / FUN_001C2278 and the flare FUN_001C1190, which is all flag 4's "light" is) and its sound (`Hud_MC3:EXPLOSION`, group 5, 50 / 250 m) are ported; left: Pulse's blast (G-10; flag 8's draw FUN_001C0698 ported 2026-12-14: the ring `fx_shockwave_roar_2` and the roarPtx smoke, `Explosion::shockwave_ring` / `shockwave_smoke`, damage.md "Explosion draws", GU-160; the peds ruled out 2026-12-14: no physics objects, the pedestrian code only queries the level; the loose parts ported 2026-12-14: `PartBodies::blast` / `unblast`, only a thrown record, a plain phInst never activating, damage.md "The peds and the loose parts"; the
       traffic ported 2026-12-14: `traffic_body::blast_parts`, `TrafficBodies::blast` / `unblast`, ×0.45 on an
       18-wheeler's cab; the props ported 2026-12-14: `explosion::Target` / `forces` / `BoxQuads`, `Props::blast` / `unblast`, the window's blast case in
       `breakwin::hit`; GU-160); 2026-12-14 traced (damage.md "The other pair tests"): the sphere FUN_004A00A8, the capsule FUN_004A0368, the box through FUN_004A07C0 on its inline quads (corner table DAT_006D9138, indices 0x667840, FUN_003A8380's normal and area), the contact layout, the pair handler's order (threshold, callbacks, then FUN_004DDE20's forces, so the 18-wheeler's 0.45 scales the applied force) and the window's blast case; the walkers are no physics objects (2026-12-14, above)) from R-18 2026-12-13: the explosion pool's per-frame FUN_001C1938 (from 0x1C2850) throws
@@ -2866,7 +2873,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       from the ramp DAT_00679A28 and alpha fading after +0x40, the puffs turned by FUN_00244F90 / FUN_00244F20, size
       +0x9CC · +0x38), flag 4 the light FUN_001C1830 (+0x54: intensity t / 0.15 rising, then falling to 0 at t = 1.2
       with t = +0x44 / +0x40, radius 50 · intensity · +0x38) and flag 2 the sparks and chunks FUN_001C1938 (+0x58,
-      particles.md "Sparks"); flag 8 FUN_001C0690 is empty. Its draw is not traced) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
+      particles.md "Sparks"); flag 8 FUN_001C0690 is empty; its draw FUN_001C0698 is traced and ported 2026-12-14) (the wipeout is ported 2026-12-13, damage.md "Wipeout", tests only until bikes load), the jolt (ported 2026-12-13, damage.md "Jolt": a racer's hard
       hit on a player's car shakes that player's camera), dents for every car (ported 2026-12-13: each car's draw uploads its own table, a slot per
       car model); the `huddamage` damage meter is ported, hud.md "Damage meter"; from A-08: the `Explosion` mix event follows the player's +0x2C8 slow-motion
       warper, `GameAudio::explosion_warp`, which has to be fed once the special cameras / blasts that run the warper

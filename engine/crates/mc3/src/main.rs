@@ -1851,6 +1851,12 @@ struct Game {
     explosion_texture: Option<(u32, u32, Vec<u8>)>,
     explosion_ramp: Vec<u8>,
     explosion_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// Flag 8's ring (FUN_001C04C8: `$/fx/fx_shockwave_roar_2`), the shader's two passes (U slid by +0.15 and −0.15 a
+    /// second), one instance per pool object.
+    shockwave_models: Vec<(Scene, Option<ModelId>)>,
+    /// Flag 8's smoke: the `tune/vehicle/roarPtx` emitter (DAT_006145B4, 128 particles) on `fx_smoke_particle`.
+    roar_smoke: Option<particles::Emitter>,
+    roar_smoke_layer: Option<mc3_render::DynLayerId>,
     /// Explosions started this step: the shared voice DAT_006145F4 moved there and played (FUN_001C2430).
     explosion_sounds: Vec<Vec3>,
     /// The opponent the player drafted last step (its slipstream +0x48), for the trails' visibility.
@@ -2667,6 +2673,9 @@ impl Game {
             explosion_texture: None,
             explosion_ramp: Vec::new(),
             explosion_layers: None,
+            shockwave_models: Vec::new(),
+            roar_smoke: None,
+            roar_smoke_layer: None,
             explosion_sounds: Vec::new(),
             player_leader: None,
             trail_layer: None,
@@ -3364,6 +3373,25 @@ impl Game {
                 Err(e) => log::warn!("agro_chunk{k}: {e:#}"),
             }
         }
+        // Flag 8's ring (FUN_001C04C8, damage.md "Explosion draws"): `roar_shockwave.shadert`'s two passes, normal
+        // blend, no lighting, no depth write, U slid by `slides waveform ±0.15 linear 1.0 time`; eight instances each.
+        for slide in [0.15f32, -0.15] {
+            match Scene::load(game.scene_dir.join("fx_shockwave_roar_2.glb")) {
+                Ok(mut scene) => {
+                    for m in &mut scene.materials {
+                        m.layer = mc3_assets::Layer::None;
+                        m.uv_scroll = [slide, 0.0];
+                    }
+                    let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
+                        i.pass = mc3_assets::Pass::Card;
+                        i
+                    }).collect();
+                    scene.instances = (0..8).flat_map(|_| one.iter().cloned()).collect();
+                    game.shockwave_models.push((scene, None));
+                }
+                Err(e) => log::warn!("fx_shockwave_roar_2: {e:#}"),
+            }
+        }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.finish_arrow = race.as_ref().and_then(|r| r.checkpoint_arrow.last().copied()).unwrap_or(0.0);
         // FUN_003F7640: the target +0x13E4 = session +0x2C (byte +0x13EE clear).
@@ -3786,6 +3814,12 @@ impl Game {
             match Tune::load(tune_dir.join("vehicle").join("ambienttiresmoke.ptx")) {
                 Ok(t) => game.tyre_smoke = Some(particles::Emitter::new(particles::Ptx::from_tune(&t), 256)),
                 Err(e) => log::warn!("tyre smoke ptx: {e}"),
+            }
+            // Flag 8's smoke (FUN_001C04C8: FUN_001D9A20(the library, `tune/vehicle/roarPtx`, 128), `fx_smoke_particle`
+            // as one tile).
+            match Tune::load(tune_dir.join("vehicle").join("roarptx.ptx")) {
+                Ok(t) => game.roar_smoke = Some(particles::Emitter::new(particles::Ptx::from_tune(&t), 128)),
+                Err(e) => log::warn!("roar ptx: {e}"),
             }
             match image::open(assets.parent().map(|p| p.join("png").join("texture").join("fx_smoke_particle.png")).unwrap_or_default()) {
                 Ok(img) => {
@@ -4424,6 +4458,9 @@ impl Game {
             *id = Some(renderer.add_model(device, queue, scene));
         }
         for (scene, id) in &mut self.part_models {
+            *id = Some(renderer.add_model(device, queue, scene));
+        }
+        for (scene, id) in &mut self.shockwave_models {
             *id = Some(renderer.add_model(device, queue, scene));
         }
         // One `hud_powerup` slot per pickup record.
@@ -5391,6 +5428,9 @@ impl Game {
             g.particles.clear();
         }
         if let Some(g) = &mut self.tyre_smoke {
+            g.particles.clear();
+        }
+        if let Some(g) = &mut self.roar_smoke {
             g.particles.clear();
         }
         self.traffic = self.load_traffic(city, time);
@@ -8785,7 +8825,7 @@ impl Game {
             body.add_torque(r0 * (g.tune.player_accel * ix), true);
             log::info!("roar: pitch push {}", g.tune.player_accel);
             // The activation's shockwave FUN_001C2430(0.4, 3, 0, the car's matrix, 8, −1, owner): an explosion object
-            // of flag 8 only (its update FUN_001C0690 is empty; its draw FUN_001C0698 is not ported), no blast.
+            // of flag 8 only (its update FUN_001C0690 is empty; its draw FUN_001C0698: the ring and the roarPtx smoke), no blast.
             if self.explosions.start(0.4, 3.0, 0.0, glam::Mat3::from_quat(*body.rotation()), body.translation(), 8) {
                 self.explosion_sounds.push(body.translation());
             }
@@ -8960,6 +9000,22 @@ impl Game {
                 self.chunks.emit(3.0, 0.0, at, v, s, 64, 7, &mut rand);
             }
         }
+        // Flag 8's smoke (FUN_001C0698, in the game's draw): the spawns on the ring's front quarter, carried by the
+        // owner's velocity (the system velocity +0x28; Roar's owner is the player's car).
+        if let Some(e) = &mut self.roar_smoke {
+            let owner = match (&self.world, &self.car) {
+                (Some(world), Some(car)) => world.physics.bodies.get(car.chassis).map(|b| b.linvel()).unwrap_or(Vec3::ZERO),
+                _ => Vec3::ZERO,
+            };
+            for o in self.explosions.objects.iter().flatten() {
+                let mut rand = sound::GameRand::shared();
+                for at in o.shockwave_smoke(&mut || rand.next()) {
+                    e.position = at;
+                    e.velocity = owner;
+                    e.spawn(1, &mut sound::GameRand::shared());
+                }
+            }
+        }
         // The sparks (FUN_001D5878, the same frame), one 1/60 step a 60 Hz frame.
         self.spark_carry += real_dt;
         while 1.0 / 60.0 <= self.spark_carry {
@@ -8974,6 +9030,9 @@ impl Game {
                 e.update(1.0 / 60.0, &mut sound::GameRand::shared());
             }
             if let Some(g) = &mut self.tyre_smoke {
+                g.update(1.0 / 60.0, &mut sound::GameRand::shared());
+            }
+            if let Some(g) = &mut self.roar_smoke {
                 g.update(1.0 / 60.0, &mut sound::GameRand::shared());
             }
             if let Some(g) = &mut self.body_bits {
@@ -9283,6 +9342,8 @@ impl Game {
             // BlendSet 0: (Cs − Cd)·As + Cd.
             self.body_bit_layer = self.body_bit_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             self.tyre_smoke_layer = self.tyre_smoke_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
+            // roarPtx: BlendSet 0 on the same `fx_smoke_particle`.
+            self.roar_smoke_layer = self.tyre_smoke_texture.as_ref().filter(|_| self.roar_smoke.is_some()).map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             self.glass_layer = self.glass_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba));
             // FUN_001D5B08: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
             // FUN_00453440: blend preset 0 ((Cs − Cd)·As + Cd), no depth write.
@@ -10156,6 +10217,39 @@ impl Game {
             let mut tris = Vec::new();
             exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
+        }
+        // Flag 8's smoke (the roarPtx emitter's FUN_001F5770 sprites).
+        if let (Some(layer), Some(g)) = (self.roar_smoke_layer, &self.roar_smoke) {
+            let inv = view.inverse();
+            let mut tris = Vec::new();
+            exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            renderer.set_dynamic_triangles(device, layer, &tris);
+        }
+        // Flag 8's ring (FUN_001C0698): per live pool object, the torus at its matrix in the GS base colour 0xFFFFFF
+        // with the fading alpha byte (PS2 units, / 128).
+        {
+            let rings: Vec<Option<(glam::Mat4, u8)>> = self.explosions.objects.iter().map(|o| o.and_then(|o| o.shockwave_ring())).collect();
+            for (scene, id) in &self.shockwave_models {
+                let Some(id) = id else { continue };
+                let n = scene.instances.len() / 8;
+                let mut m = Vec::with_capacity(scene.instances.len());
+                let mut c = Vec::with_capacity(scene.instances.len());
+                for k in 0..8 {
+                    for i in &scene.instances[k * n..(k + 1) * n] {
+                        match rings.get(k).copied().flatten() {
+                            Some((at, a)) => {
+                                m.push(at * i.transform);
+                                c.push([255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, a as f32 / 128.0]);
+                            }
+                            None => {
+                                m.push(glam::Mat4::ZERO);
+                                c.push([1.0; 4]);
+                            }
+                        }
+                    }
+                }
+                renderer.set_instances_colored(queue, *id, &m, &c);
+            }
         }
         // The traffic window glass (FUN_001F5770 sprites).
         if let (Some(layer), Some(g)) = (self.glass_layer, &self.glass) {

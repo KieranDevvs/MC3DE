@@ -239,7 +239,8 @@ FUN_001C0698.
     + the object's origin +0x24, then the emitter's vt+0x18(1) spawns one: a front quarter (±45° about the
     forward −z) of a ring of radius 30u.
   - **Ring** while u / +0x40 < 1 (u < 5, 1.67 s for Roar): the matrix rows x = unit(z × up) · 30u, y = up · (4 +
-    10u), z = unit(x × up) · 30u with z the sub-object's z row +0x38 and up (0, 1, 0), at the object's origin + (0,
+    10u), z = unit(up × x) · 30u (the z
+    row flattened) with z the sub-object's z row +0x38 and up (0, 1, 0), at the object's origin + (0,
     0.5, 0); colour 0xFFFFFF with alpha (((int)((1 − u / 5) · 0.25 · 255) & 0xFF) + 1) >> 1 (DAT_70000080);
     FUN_002A68F0 / FUN_002A69E0 and PTR_FUN_00615D08 load a light rig (direction (0, −1, 0), unused by `lighting
     none`); VU1 words 0x33 = DAT_006145AC (−0.002), 0x34 = (0, 1, 0, 0), sixteen zeroed light quads at 0x318.. and 0x35
@@ -247,8 +248,10 @@ FUN_001C0698.
     0). The camera-facing matrix built first (the camera's inverse, rows × 15u, at the origin + 0.5 y, z row negated
     when DAT_006145A4 = 0; it is 1) gives only the origin.
 
-Ported: the fireball's sprites and the flares (`Explosions::draws`, two layers between the snow and the sparks) and the
-sound (`GameAudio::play_explosion`). Interims: GU-160.
+Ported: the fireball's sprites and the flares (`Explosions::draws`, two layers between the snow and the sparks), the
+sound (`GameAudio::play_explosion`) and flag 8's ring and smoke (`Explosion::shockwave_ring` / `shockwave_smoke`, the
+exported `fx_shockwave_roar_2.glb` in two instances of the cards' pass with U slid by ±0.15 a second, the `roarPtx`
+emitter on `fx_smoke_particle`). Interims: GU-160.
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333

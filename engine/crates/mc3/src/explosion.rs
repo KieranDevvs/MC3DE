@@ -6,7 +6,7 @@
 //! (flag 1, FUN_001C1F58 / FUN_001C2278: [`Explosion::fireball`]) and the light's flare (flag 4, FUN_001C1830 /
 //! FUN_001C1190: [`Explosion::flare`]). The flag-4 "light" is only that flare: FUN_001C1830 feeds no light list.
 
-use glam::{Mat3, Vec2, Vec3};
+use glam::{Mat3, Mat4, Vec2, Vec3};
 
 /// A blast sphere (the 12-slot pool DAT_006160A8, instance type 11, bound type 0x0E).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -311,7 +311,7 @@ impl Part {
     }
 
     /// The blast's force contacts (point, force on the blast) on this part placed at `m` (no scale).
-    pub fn forces(&self, blast: &Blast, m: glam::Mat4) -> Vec<(Vec3, Vec3)> {
+    pub fn forces(&self, blast: &Blast, m: Mat4) -> Vec<(Vec3, Vec3)> {
         match self {
             Part::Capsule { radius, length } => {
                 forces(blast, &Target::Capsule { origin: m.w_axis.truncate(), axis: m.y_axis.truncate(), radius: *radius, length: *length })
@@ -439,6 +439,45 @@ impl Explosion {
         let (i, half) = self.light();
         let at = self.world(Vec3::Y * (self.t * 3.0 * 2.0 * self.scale));
         (at, half, [0x7F, 0x7F, 0x3F, ((((i * 255.0) as i32 & 0xFF) + 1) >> 1) as u8])
+    }
+
+    /// Flag 8's ring (FUN_001C0698, Roar's shockwave; damage.md "Explosion draws"): while u / +0x40 < 1 (u the clock
+    /// +0x44), the `fx_shockwave_roar_2` torus under rows x = unit(z × up) · 30u, y = up · (4 + 10u), z = unit(up × x) ·
+    /// 30u (z the sub-object's start z row, up (0, 1, 0)) at the origin + (0, 0.5, 0), and the GS base colour's alpha
+    /// byte (((int)((1 − u / +0x40) · 0.25 · 255) & 0xFF) + 1) >> 1 (colour 0xFFFFFF).
+    pub fn shockwave_ring(&self) -> Option<(Mat4, u8)> {
+        let f = self.t / LIFE;
+        if self.flags & 8 == 0 || 1.0 <= f {
+            return None;
+        }
+        let z = self.rotation.col(2);
+        let x = z.cross(Vec3::Y).normalize_or_zero();
+        let zz = Vec3::Y.cross(x).normalize_or_zero();
+        let (w, h) = (self.t * 30.0, self.t * 10.0 + 4.0);
+        let m = Mat4::from_cols((x * w).extend(0.0), (Vec3::Y * h).extend(0.0), (zz * w).extend(0.0), (self.origin + Vec3::Y * 0.5).extend(1.0));
+        Some((m, (((((1.0 - f) * 0.25 * 255.0) as i32 & 0xFF) + 1) >> 1) as u8))
+    }
+
+    /// Flag 8's smoke (FUN_001C0698) while u < 2: int(30u · 2π · 0.25 · 0.1) spawns of the `roarPtx` emitter, each at
+    /// (−z) turned by a = (2r − 1) · π/4 about the y row (FUN_0023F578), × 30u, + the origin: the front quarter of a
+    /// ring of radius 30u. r = `rand()` / 32768 on the shared seed DAT_006D5558. The turn's translation words are
+    /// never written (stale stack, GU-160: taken as 0).
+    pub fn shockwave_smoke(&self, rand: &mut impl FnMut() -> u32) -> Vec<Vec3> {
+        if self.flags & 8 == 0 || 2.0 <= self.t {
+            return Vec::new();
+        }
+        let radius = self.t * 30.0;
+        let n = (radius * std::f32::consts::TAU * 0.25 * 0.1) as i32;
+        let (y, z) = (self.rotation.col(1), self.rotation.col(2));
+        (0..n.max(0))
+            .map(|_| {
+                let r = (rand() & 0x7FFF) as f32 * (1.0 / 32768.0);
+                let a = (r + r - 1.0) * std::f32::consts::FRAC_PI_4;
+                let axis = y.normalize_or_zero();
+                let turned = if axis == Vec3::ZERO { -z } else { Mat3::from_axis_angle(axis, a) * -z };
+                turned * radius + self.origin
+            })
+            .collect()
     }
 }
 
@@ -758,4 +797,33 @@ mod tests {
         assert_eq!(at, Vec3::Y * 9.0);
         assert_eq!((half, c[3]), (e.light().1, ((((e.light().0 * 255.0) as i32 & 0xFF) + 1) >> 1) as u8));
     }
+
+    /// Roar's shockwave (FUN_001C2430(0.4, 3, 0, …, 8)): the ring grows 30 m wide and 10 m taller per clock unit and
+    /// fades from alpha 32 to 0 at u = 5; the smoke spawns int(30u · π/20) points 30u ahead, within ±45°.
+    #[test]
+    fn roar_shockwave_ring_and_smoke() {
+        let o = Explosion { scale: 0.4, rate: 3.0, flags: 8, origin: Vec3::new(1.0, 2.0, 3.0), rotation: Mat3::IDENTITY, t: 1.0 };
+        let (m, a) = o.shockwave_ring().unwrap();
+        assert_eq!(a, 26);
+        // x = z × up: with z forward-back (0, 0, 1) the basis is mirrored (x = −x̂), as the exe builds it.
+        assert!((m.x_axis.truncate() - Vec3::new(-30.0, 0.0, 0.0)).length() < 1e-4, "{m:?}");
+        assert!((m.y_axis.truncate() - Vec3::new(0.0, 14.0, 0.0)).length() < 1e-4);
+        assert!((m.z_axis.truncate() - Vec3::new(0.0, 0.0, 30.0)).length() < 1e-4);
+        assert_eq!(m.w_axis.truncate(), Vec3::new(1.0, 2.5, 3.0));
+        assert_eq!(Explosion { t: 0.0, ..o }.shockwave_ring().unwrap().1, 32);
+        assert!(Explosion { t: 5.0, ..o }.shockwave_ring().is_none());
+        assert!(Explosion { flags: 7, ..o }.shockwave_ring().is_none());
+        let mut k = 0u32;
+        let pts = o.shockwave_smoke(&mut || {
+            k += 8000;
+            k
+        });
+        assert_eq!(pts.len(), 4);
+        for p in pts {
+            let d = p - o.origin;
+            assert!((d.length() - 30.0).abs() < 1e-3 && d.y.abs() < 1e-4 && -d.z >= d.x.abs() - 1e-3, "{d:?}");
+        }
+        assert!(Explosion { t: 2.0, ..o }.shockwave_smoke(&mut || 0).is_empty());
+    }
+
 }
