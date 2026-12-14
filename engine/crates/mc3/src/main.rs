@@ -25,6 +25,7 @@
 
 mod ability;
 mod breakwin;
+mod lighttrail;
 mod rider;
 mod ragdoll;
 mod senseofspeed;
@@ -1848,6 +1849,11 @@ struct Game {
     /// `tune/vehicle/ambientWindowGlass`, 96)), the window texture (`<library>_window.png`) and the layers (pane,
     /// shards, sheen, glass).
     windows: Option<breakwin::Windows>,
+    /// The light trails' pool (DAT_00614640, `lighttrail`).
+    light_trails: lighttrail::Pool,
+    /// The player camera's cut flag (its +0x5C: the camera manager's mode +0x10 is 4 after FUN_0031F088), read by the
+    /// light trails' update.
+    camera_cut: bool,
     window_texture: Option<(u32, u32, Vec<u8>)>,
     window_glass_texture: Option<(u32, u32, Vec<u8>)>,
     window_layers: Option<[mc3_render::DynLayerId; 4]>,
@@ -2407,6 +2413,8 @@ impl Game {
             prop_fx_race: HashMap::new(),
             shared_pool: particles::SharedPool::default(),
             windows: None,
+            light_trails: lighttrail::Pool::new(),
+            camera_cut: false,
             window_texture: None,
             window_glass_texture: None,
             window_layers: None,
@@ -4302,6 +4310,8 @@ impl Game {
             .collect();
         self.shared_pool = particles::SharedPool::default();
         self.prop_glows = lit.zip(glow_par).zip(grid).map(|((lib, par), grid)| (propglow::PropGlows::new(lib, grid), par));
+        // The pool's trails belong to this library's props (FUN_001D0068 with the city).
+        self.light_trails = lighttrail::Pool::new();
         self.load_bangers(&assets, &stem);
         self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
             (
@@ -4904,6 +4914,7 @@ impl Game {
         }
         self.cam_blend = None;
         self.prev_cam = None;
+        self.camera_cut = true;
     }
 
     /// The camera of slot 9 + index (FUN_00517490's target: the POV or chase1..4), built from the car's tunes and
@@ -4973,6 +4984,7 @@ impl Game {
         let old = self.chase.replace(cam);
         self.cam_blend = if cut || time <= 0.0 { None } else { old.map(|o| (o, time, time)) };
         self.prev_cam = None;
+        self.camera_cut |= cut;
         log::info!("camera: cinematic {}", cinematic::VIEW_NAMES[k as usize]);
     }
 
@@ -5000,6 +5012,7 @@ impl Game {
         }
         self.cam_blend = None;
         self.prev_cam = None;
+        self.camera_cut = true;
     }
 
     /// What FUN_00517808 reads from the player's controller and car (`cinematic::TriggerInput`).
@@ -5209,6 +5222,7 @@ impl Game {
                 let old = self.chase.replace(cam);
                 self.cam_blend = if cut { None } else { old.map(|o| (o, wipeout::BLEND_TIME, wipeout::BLEND_TIME)) };
                 self.prev_cam = None;
+                self.camera_cut |= cut;
                 // The reverse camera, if it was the view, is gone: LOOKBACK (FUN_00515900, run each frame with the
                 // button's state) does nothing while this camera is up and cuts to the reverse camera again after it.
                 self.looking_back = false;
@@ -5471,6 +5485,8 @@ impl Game {
             Ok(mut p) => {
                 p.set_effects(|k| self.prop_fx_city.get(&k).cloned());
                 self.props = Some(p);
+                // FUN_001D0288 with the props' reset (the level reset at 0x1A3CC8).
+                self.light_trails.level_reset();
                 if let Some(w) = &mut self.windows {
                     w.reset();
                 }
@@ -8521,6 +8537,9 @@ impl Game {
             if let (Some(p), Some(w)) = (&self.race_props, &self.world) {
                 moved.extend(p.moved(w));
             }
+            // FUN_00392190's sweep of the props listed with light trails, before the walks (FUN_0038CE88: in the last
+            // collection).
+            self.light_trails.sweep(|k| pg.was_collected(k));
             let ran = pg.follow(&moved, !self.local_controls.is_empty());
             // W-04: the same vt+0x44 runs the effects (FUN_0038D9C0's vt+0x3C / +0x40 for a drawn prop, then for an
             // activated one of classes 9 / 10 / 11 / 23 / 24 FUN_00387F18's tail; `propfx`).
@@ -8542,10 +8561,19 @@ impl Game {
                 (Some(w), Some(c)) => (w.physics.bodies[c.chassis].linvel().length(), c.pose(w).w_axis.truncate()),
                 _ => (0.0, view.inverse().w_axis.truncate()),
             };
+            // FUN_0038D9C0's light trails: the view's camera (FUN_00257240(DAT_00615B40, 0)), FUN_0039C9C0 (the sphere in
+            // the view planes, its depth) and FUN_0039E8E0.
+            let trail_vp = proj * view;
+            let trail_eye = view.inverse().w_axis.truncate();
+            let trail_depth = |c: Vec3, r: f32| sphere_in_frustum(&trail_vp, c, r).then(|| -view.transform_point3(c).z);
+            let trail_occ = |c: Vec3, r: f32| self.occluder_view.occluded(c, r);
             for k in ran {
                 let lp = &pg.lib.props[k];
                 let source = if lp.class == u32::MAX { 1 } else { 0 };
                 self.prop_sounds.extend(propfx::voices(&lp.extras, lp.rows()[3], hearer, speed, self.local_controls.is_empty()).into_iter().map(|e| (2, e)));
+                if lp.extras.leds && !lp.lights.is_empty() {
+                    self.light_trails.prop(k, &lp.lights, lp.rows(), lp.rows()[3], trail_eye, &trail_depth, &trail_occ);
+                }
                 let Some(fx) = &lp.effects else { continue };
                 let rows = lp.rows();
                 let class = if lp.class == u32::MAX { lp.kind } else { lp.class as u8 };
@@ -8565,6 +8593,8 @@ impl Game {
                 propfx::apply(out, &mut self.sparks, self.debris.as_mut().map(|d| &mut d.papers), ty, voice.as_ref(), &mut sounds, &mut rand);
                 self.prop_sounds.extend(sounds.into_iter().map(|e| (source, e)));
             }
+            // FUN_001D0190, after FUN_00392190 in App_UpdateWorld: the trails fade by the frame time DAT_00618E54.
+            self.light_trails.update(self.frame_dt, std::mem::take(&mut self.camera_cut));
             let vp = proj * view;
             let occ = &self.occluder_view;
             let v = propglow::View {
@@ -8637,6 +8667,14 @@ impl Game {
             let (n, a) = self.shared_pool.sprites(self.frame_dt);
             renderer.set_dynamic_triangles(device, normal, &propfx::triangles(&n, right, up));
             renderer.set_dynamic_triangles(device, additive, &propfx::triangles(&a, right, up));
+        }
+        // The light trails (FUN_001D0420 at 0x511D08, with one local player): the queued points become head points and
+        // each busy trail a strip.
+        if self.local_controls.is_empty() {
+            let v = lighttrail::View { view_proj: proj * view, eye: view.inverse().w_axis.truncate(), near: proj.w_axis.z / proj.z_axis.z, far: mc3_render::sun::far_plane(proj) };
+            renderer.set_trails(Some(self.light_trails.draw(&v)));
+        } else {
+            renderer.set_trails(None);
         }
         // The breakable windows (FUN_001C2FC0 from the view draw at 0x511BCC).
         if let (Some(w), Some([pane, shard, sheen, glass])) = (&mut self.windows, self.window_layers) {

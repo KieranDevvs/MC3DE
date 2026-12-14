@@ -215,6 +215,11 @@ impl PropGlows {
         self.refile(self.lib.props.len() - 1, split);
     }
 
+    /// FUN_0038CE88: whether prop `k` was in the last collection (the manager's +0x3C lists).
+    pub fn was_collected(&self, k: usize) -> bool {
+        self.last.contains(&k)
+    }
+
     /// FUN_0038CEF0: each prop collected last time, unless its type's +0x4D is 15..29, follows its current matrix
     /// (FUN_00387F18 → FUN_0038EF00: re-filed, then each light placed by FUN_00259A10). `moved` holds the physics
     /// props' transforms relative to their placements, by (class, index); props not in it keep their placement.

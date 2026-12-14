@@ -19,6 +19,7 @@ pub mod fbglow;
 pub mod lighting;
 pub mod sos;
 pub mod sun;
+pub mod trails;
 pub mod ui;
 
 /// Per-frame parameters: cameras, fog and the clear colour (city variant from its .parfileio / skyhat tune).
@@ -549,6 +550,9 @@ pub struct Renderer {
     sos: sos::SosPipelines,
     /// `fx_hlight_glow` as the sun's group 1 (`set_sun_texture`).
     sun_glow: Option<wgpu::BindGroup>,
+    /// The light trails' pipelines and `led` target, and this frame's draw (`set_trails`).
+    trails: trails::TrailPipelines,
+    trail_draw: Option<trails::TrailDraw>,
 }
 
 /// The frame-buffer glow's passes (`fbglow`, fbglow.wgsl): four into the work textures, the composite into the scene.
@@ -963,6 +967,7 @@ pub struct Targets {
     glow: GlowTargets,
     sun: SunTargets,
     sos: sos::SosTargets,
+    trails: trails::TrailTargets,
 }
 
 /// Stealth's cloak (abilities.md): the 256 × 256 render texture the view is copied into, its source and the cloaked
@@ -1439,11 +1444,14 @@ impl Renderer {
         let glow = GlowPipelines::new(device, color_format, samples);
         let sun = SunPipelines::new(device, color_format, samples);
         let sos = sos::SosPipelines::new(device, color_format, samples);
+        let trails = trails::TrailPipelines::new(device, color_format, samples);
         Self {
             glow,
             sun,
             sos,
             sun_glow: None,
+            trails,
+            trail_draw: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
             reflect,
@@ -1527,6 +1535,11 @@ impl Renderer {
         if let Some(l) = self.dynamic.get_mut(layer.0) {
             l.reflection = on;
         }
+    }
+
+    /// The light trails to draw with the next frames (`trails`, FUN_001D0420): only with one view covering the frame.
+    pub fn set_trails(&mut self, draw: Option<trails::TrailDraw>) {
+        self.trail_draw = draw;
     }
 
     /// The sun's texture (`fx_hlight_glow`, mcGlow +0x128), RGBA8; the sun is drawn only once it is set.
@@ -2062,7 +2075,8 @@ impl Renderer {
         let scene_view = &scene.as_ref().expect("the scene target").0;
         let frames: Vec<&wgpu::TextureView> = std::iter::once(scene_view).chain(cloak.resolve.as_ref()).collect();
         let sos = self.sos.targets(device, &frames, &depth, (width, height));
-        Targets { depth, msaa, scene, size: (width, height), cloak, glow, sun, sos }
+        let trails = self.trails.targets(device, &depth, (width, height));
+        Targets { depth, msaa, scene, size: (width, height), cloak, glow, sun, sos, trails }
     }
 
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
@@ -2154,6 +2168,8 @@ impl Renderer {
         let glow = frame.fb_glow.filter(|g| single && viewport.is_none() && g.tap_count > 0);
         // The sun: one view covering the frame (0x511D48 is behind the same player-count test), with its texture.
         let sun = frame.sun.filter(|_| single && viewport.is_none()).zip(self.sun_glow.as_ref());
+        // The light trails: FUN_001D0420 at 0x511D08 is behind the same player-count test.
+        let trail = self.trail_draw.as_ref().filter(|_| single && viewport.is_none());
         // The sense of speed: one view covering the frame (FUN_001DC108 returns with more than one local player).
         let sos_draw = frame.sense_of_speed.filter(|s| single && viewport.is_none() && s.draws());
         // Phase 4 (FUN_0024A810, bit 4) runs only with a network session or one local player, its renderers included
@@ -2492,7 +2508,7 @@ impl Renderer {
         }
         let end_store = if resolve_target.is_some() && overlay.is_none() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store };
         // With the sun the pass ends before its chain reads the frame and a last pass resumes it.
-        let final_store = if sun.is_some() { wgpu::StoreOp::Store } else { end_store };
+        let final_store = if sun.is_some() || trail.is_some() { wgpu::StoreOp::Store } else { end_store };
         // With the glow the scene pass ends before it and a second pass resumes the multisampled buffer.
         let scene_store = if glow.is_some() { wgpu::StoreOp::Store } else { final_store };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2692,6 +2708,31 @@ impl Renderer {
             pass.set_bind_group(0, &self.camera_group, &[]);
         }
         draw_layers(&mut pass, 1);
+        if let Some(t) = trail {
+            // FUN_001D0420 (0x511D08, after the sparks): the head points' copies read the frame's depth, so the pass
+            // ends for them and resumes for the strips.
+            drop(pass);
+            self.trails.copy(queue, &mut encoder, &targets.trails, t);
+            pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("scene (after the light trails' copies)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if sun.is_some() { wgpu::StoreOp::Store } else { end_store } },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.trails.strips(queue, &mut pass, t);
+            pass.set_bind_group(0, &self.camera_group, &[]);
+        }
         if let Some((s, glow_group)) = &sun {
             // FUN_0024E230's occlusion quads into the frame alpha, then the pass ends so FUN_0024DEC8's chain can read
             // the frame, and a last pass draws the disc and the billboard (sun.rs).

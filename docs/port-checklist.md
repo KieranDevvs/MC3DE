@@ -1008,6 +1008,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         pipelines do; the layers draw in the port's dynamic-layer order (not at 0x511BCC among the view draw's
         calls); the glass emitter steps in the port's 60 Hz particle loop with the traffic glass; race props naming
         `a_prop_breakwin_02x` get no window object (FUN_00392D48's path not traced).
+      - Light trails (`lighttrail.rs`, `mc3_render::trails`): FUN_001D0EA0's two alpha quads and the frame copy are
+        one test in the copy pass, the moved point's depth against the scene depth under the PS2 pixel's centre (the
+        quads face the camera, so their depth is the point's; a neighbour's quad covering the pixel no longer
+        overrides it, and the frame alpha is not written); the `led` target and the `backbuffer` copy are taken as
+        bilinear and clamped (their TEX1 from the texture dictionary's vt+0x14 is not traced) and the copy reads the
+        one pixel; the strip's depth (its clipping by the orthographic camera's near / far) is ignored; the camera-cut
+        reset (the player camera's +0x5C, set while the camera manager's mode is 4 after FUN_0031F088) is raised by
+        the port's cuts to the chosen camera, LOOKBACK, the results / over cinematic and the wipeout cut, not by the
+        replay's; FUN_0039C9C0's depth is the view-space depth; the update runs in the port's frame build with the
+        frame time, also while paused (the paused branch at 0x1A38A8 runs it too).
 - [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
       - The balance's lateral acceleration (FUN_0057BF70(0), the body's force so far ÷ mass) reads the port's
         accumulated force at the bike update, which holds no gravity (added in the velocity step, GU-06) and the
@@ -4594,8 +4604,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         second) and bursts `ambientWindowGlass` (96, `fx_ambient_glass`) from the manager's emitter. The window's
         archetype (kind 3, +0x92 = 1) is handed back inactive after each activation (FUN_003889D0, `Props::hand_back`),
         so a car drives through, re-shattering it each step it touches the pane. Interims in GU-142.
-      - left: the light trails
-        (pool DAT_00614640, traced: city.md "Light trails"), and the per-frame loop over the class 15..28 lists
+      - ported 2026-12-14 (`lighttrail.rs`, `mc3_render::trails`): the light trails, pool DAT_00614640 (city.md
+        "Light trails"): the lights of `hasleds` types take one of 32 trails when seen (FUN_0038D9C0), queue their
+        point each frame, the listed props' trails are swept with the collection (FUN_00392190), the points fade
+        (FUN_001D0190 / FUN_001D2000, reset on a camera cut), and the view draw (one local player) turns the queue
+        into head points with their copies into the 64 × 64 `led` target and draws each busy trail as an additive
+        strip (FUN_001D0420 / FUN_001D0878 / FUN_001D0EA0). Interims in GU-142.
+      - left: the per-frame loop over the class 15..28 lists
         (FUN_00392190 from 0x392378, which runs vt+0x44 for those instances within range: FUN_0038D9C0's vt+0x48
         animation object FUN_0038FA30 for the garage doors, cranes and signs; city.md "Prop animation"))
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):

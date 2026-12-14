@@ -74,11 +74,12 @@ pub struct PropSound {
 
 /// The parts of a prop type FUN_0038D9C0 drives each frame for a drawn prop, shared by the type's instances (one
 /// voice per record, as the game's): the slot-2 ambient voice (+0x3C, FUN_0038EA20) and the slot-4 whoosh-by voice
-/// (+0x44, its threshold in mph).
+/// (+0x44, its threshold in mph), and `hasleds` (+0x98): its lights leave light trails (city.md "Light trails").
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
     pub ambient: Option<PropSound>,
     pub whoosh: Option<PropSound>,
+    pub leds: bool,
 }
 
 /// One effect entry of a prop type's effects object (tag 0x7A8250, fixed up by FUN_00390748): a `ptx` params
@@ -270,7 +271,7 @@ fn sound_record(img: &Image, t: usize, slot: usize) -> Result<Option<PropSound>>
 
 /// The [`Extras`] of the type at file offset `t`.
 fn extras(img: &Image, t: usize) -> Result<Extras> {
-    Ok(Extras { ambient: sound_record(img, t, 2)?, whoosh: sound_record(img, t, 4)? })
+    Ok(Extras { ambient: sound_record(img, t, 2)?, whoosh: sound_record(img, t, 4)?, leds: img.byte(t + 0x98)? != 0 })
 }
 
 /// The effects object of the type at file offset `t` (+0x5C), or None.

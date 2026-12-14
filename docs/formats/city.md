@@ -838,9 +838,9 @@ definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its va
 streaks behind their lights. The pool (0x4460 bytes, FUN_001D0068 → FUN_001CFD88): +0x00..+0x1C the rate factors
 (1, 2.331, 1, 1, 1, 1, 0.8, 1), +0x20 an orthographic camera (−1..1, 0.01..1000), +0x24 / +0x28 the screen-step
 fade 0.02 / 0.223, +0x2C / +0x30 the depth fade 20 / 115 (also the range), +0x34 a clear flag (1), +0x38 the
-64 × 64 visibility target, +0x3C a screen-sized one, +0x40[32] busy bytes, +0x60 + 0x220 · i 32 trails (FUN_001D0638:
-32 points of 0x2C bytes, +0x10 / +0x14 the depth fade, +0x18 the 64 × 64 target, +0x1C its column 2 · i, +0x24 the
-screen texture, +0x28 `veryblack`, +0x2C `none`, +0x5C.. the colour, +0x68 the alpha, +0x70 a break flag, +0x78
+64 × 64 visibility target (`led`), +0x3C `backbuffer` (the frame), +0x40[32] busy bytes, +0x60 + 0x220 · i 32 trails
+(FUN_001D0638: 32 points of 0x2C bytes, +0x10 / +0x14 the depth fade, +0x18 the 64 × 64 target, +0x1C its column 0
+and +0x20 its row 2 · i, +0x24 the screen texture, +0x28 `veryblack`, +0x2C `none`, +0x5C.. the colour, +0x68 the alpha, +0x70 a break flag, +0x78
 the queued points, +0x218 their count). FUN_001D02D0 fills the alpha table DAT_00694700[256]. Per prop
 (FUN_0038D9C0, view of the camera FUN_00257240): beyond +0x30 (115 m) of the camera every light's trail is released
 (FUN_001D0140, class vt+0x58(i, 0)); else for each light instance (vt+0x2C) with flags bit 3 (its glow queued last
@@ -851,10 +851,19 @@ FUN_00392568, and FUN_00392190 releases the trails of a listed prop no longer co
 (+0x60..+0x6C) and +0x40 = −1; with one whose live count +0x3C is 0, it is released when the sphere leaves the
 frustum or is occluded (the sample then flagged). Then FUN_001D0E48 queues P. Update FUN_001D0190 (from the app
 update): each trail's fade rates (+0x00..+0x0C = rates · 2.331), alpha +0x68 = 1, depth fade 20 / 115, and
-FUN_001D2000: unless the player camera's +0x6C → +0x5C, every point's rgba falls by rate · DAT_00618E54 (to 0 below
-3 / 255), counting the visible ones. Draw FUN_001D0420 (view draw 0x511D08): the first time, the 64 × 64 target is
+FUN_001D2000: unless the player camera's +0x6C → +0x5C (set at the end of the player camera update FUN_00515C80 when
+the camera manager's mode +0x10 is 4, i.e. FUN_0031F088 cut this frame; the manager update FUN_0031F1C8 clears it),
+every point's rgba falls by rate · DAT_00618E54 (to 0 below 3 / 255), counting the points with alpha and no break
+(+0x3C); with it the whole trail is reset (FUN_001D21E0: rgba (0, 1, 1, 0), queue empty, +0x70 = 1). The update also
+sets +0x68 = 1 every frame, so the taken `flare_color` alpha lasts until the first update. The alpha table
+FUN_001D02D0: entry i (x = i / 255) = Σ exp(−((x + c) a)²) b over (a, b, c) = (5.287, 1, −0.991), (1.847, 0.21,
+−0.76), clamped to 0..1 after each term, entry 0 = 0 (FUN_0041CE18 is `expf`). FUN_00392190 (App_UpdateWorld) first
+sweeps the manager's 32 listed props: one with no trail alive (FUN_0038EC30) that the last collection did not keep
+(FUN_0038CE88) has its trails released (FUN_0038ECC0) and leaves the list; FUN_001D0190 runs after it. The draw runs
+only with one local player (DAT_00619B10 +0x50 = 1), like the sun. Draw FUN_001D0420 (view draw 0x511D08): the first time, the 64 × 64 target is
 cleared; then per busy trail FUN_001D0878: each queued point through FUN_001D0EA0 (projected with the view; moved 1 m
-toward the camera; off screen (w < 0 or |ndc| > 0.99) breaks the trail; when it moved more than 2 pixels on screen:
+toward the camera; off screen (w < 0 or |ndc| > 0.99) breaks the trail; when it moved more than a pixel on screen
+(|Δndc| > 2 / 512 or 2 / 448):
 an alpha-only quad of 0.01 · w along the camera rows at the point with ZTST ALWAYS (`veryblack`, colour 0x7F7F00)
 and, unless clipped, again with ZTST GEQUAL (`none`, 0x8000007F), then the frame's pixel under the point copied into
 the 64 × 64 target at (head + column, row) (FUN_0052AFB0, blend 0xE overwrite), and the new head point: ndc, depth,
@@ -863,7 +872,10 @@ zero on a break or a flagged sample); then the strip: 2 · n vertices around the
 side vector, colour halved with the alpha DAT_00694700[a] · (1 − clamp((depth − 20) / 95)), uv = ((k + column + 0.5)
 / W, (row ± 0.5 + 1) / H) on the 64 × 64 target, additive (FUN_0052ECB8(2)), ZTST ALWAYS, no z write, no fog, with
 the orthographic camera. So a streak is only drawn over the samples where the light was in front of the scene.
-Not ported (W-04).
+The point's depth is −clip z of the GL projection (FUN_005311F0), the side vector the normalised step (Δx, Δy,
+Δdepth) × (x, y, depth − 10), normalised and turned to y ≥ 0. The `led` clear is the white texture's sprite with
+colour 0x00FFFFFF (RGB 0xFE, alpha 0); the copies write alpha only. Ported (`lighttrail.rs`, `mc3_render::trails`;
+interims in GU-142).
 
 **Breakable windows (DAT_006145F8; traced 2026-12-14).** A prop type with +0x60 (only `a_prop_breakwin_02x`, class 9,
 no mesh: +0xB4 = 0) has a window: +0x00..+0x2C a local frame (identity at (0, 1.5, 0)), +0x30 its texture
