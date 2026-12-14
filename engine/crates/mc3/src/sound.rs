@@ -3013,7 +3013,7 @@ impl GameAudio {
         self.music.playlist.songs.len()
     }
 
-    /// Audio event 10 (FUN_004A7B60 → FUN_001AD350): the race-over stinger and list, and `PostRace` (event 4,
+    /// Audio event 10 (race state 6's enter FUN_003EE308 → FUN_001AD350): the race-over stinger and list, and `PostRace` (event 4,
     /// FUN_00206880) starts.
     pub fn race_over(&mut self, won: bool) {
         self.music.race_over(&self.audio, won);

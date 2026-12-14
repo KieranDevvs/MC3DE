@@ -622,7 +622,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
 - **Event slots and triggers** (FUN_00206880 start / FUN_002068D8 stop by index): 0 `InTheZone`, 1 `Agro`, 2 `Roar`
   (the ability meter); 3 `PreRace` (FUN_002D0170(x, on), which also sets DAT_0061624C: on from FUN_004031D0, off
   from FUN_00403450, both called per opponent racer by the opponent AI FUN_00402248); 4 `PostRace` (started by the
-  music manager's race-over handler FUN_001AD350 on audio event 10, sent from the race update FUN_004A7B60; it also
+  music manager's race-over handler FUN_001AD350 on audio event 10, sent from race state 6's enter FUN_003EE308; it also
   switches to the race-over playlist, won +0x28 / lost +0x30, and nothing stops the event); 5 `Frontend` (0x1A6024,
   0x207928 / 0x2079D4); 6 `Garage` (0x207768 / 0x2078B8, 0x3256C0 / 0x325900); 7 `Speech` (the speech code 0x1B8974..
   0x1BAB98, stopped at 0x1B9BA0); 8 `Explosion` (0x5166C8 / 0x5166F0, player code). PreRace is ported with the
@@ -740,9 +740,10 @@ FUN_001AD628 picks the next at random (the rule below) and stores its index, unl
 cruising too. Race over (FUN_001AD350): +0x18 = +0x38 (`transitions.play`, 8 stingers) and FUN_001AD628 plays one of
 them at once; then +0x18 = +0x28[channel] when the local player's place from FUN_001A4DC8 is 1 (the racers ranked by
 finish time, unfinished or arrested 999999), else +0x30[channel]; and the `PostRace` mix event (4) starts. FUN_001AD350 also sets +7, so later song starts show
-no title. Event 10 comes from the race object's update FUN_004A7B60 (vtable entry 0x63390C, offline branch), once
-(+0xF0), while the race state is 8 and the pause object's (DAT_00617ADC +0xC → +0xC) request flag +0x21E is clear
-(FUN_003DE348; FUN_003458B0, the pause request, sets it), together with the race-over panel. Place (FUN_001A4DC8):
+no title. Event 10 comes from race state 6's enter FUN_003EE308 (every race type and the cruise's picks, also in the
+replay; corrected 2026-12-14: it was read as coming only from FUN_004A7B60, which is the Tournament task's update,
+vtable 0x6338E8 +0x24, whose race branch sends it once more (+0xF0) in race state 8 while the pause object's
+(DAT_00617ADC +0xC → +0xC) request flag +0x21E is clear, FUN_003DE348, with its results menu). Place (FUN_001A4DC8):
 each racer's time is its finish time, or 999999 when unfinished or out (+1); its place is the count of racers, itself
 included, whose time is not above its own; the local players' best place counts. Ported (GU-05).
 

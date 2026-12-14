@@ -15367,16 +15367,19 @@ impl App {
             if let Some(on) = self.game.pre_race_audio.take() {
                 sound.set_pre_race(on);
             }
-            // FUN_004A7B60 (offline): once the race state is 8 and the pause menu is not being opened (FUN_003DE348:
-            // its +0x21E, set by the pause request FUN_003458B0), audio event 10 goes out once (+0xF0). Won: the
-            // local player's place by finish time is 1 (FUN_001A4DC8).
-            if !self.game.race_over_music && self.pause.is_none() {
-                if let Some((p, c)) = &self.game.race {
-                    if c.state as i32 == 8 {
-                        self.game.race_over_music = true;
-                        let others: Vec<Option<f32>> = self.game.opponents.iter().filter(|o| !o.cop).map(|o| o.progress.racer.finished).collect();
-                        sound.race_over(race::finish_place(p.racer.finished, &others) == 1);
-                    }
+            // Race state 6's enter FUN_003EE308 (every race type, the cruise's picks too, also in the replay): audio
+            // event 10, once. Won: the local player's place by finish time is 1 (FUN_001A4DC8). (A tournament's race
+            // update FUN_004A7B60 sends it again at state 8, +0xF0; not ported.)
+            if !self.game.race_over_music {
+                let player = match (&self.game.race, &self.game.cruise_clock) {
+                    (Some((p, c)), _) if 6 <= c.state => Some(p.racer.finished),
+                    (None, Some(c)) if 6 <= c.state => Some(None),
+                    _ => None,
+                };
+                if let Some(finished) = player {
+                    self.game.race_over_music = true;
+                    let others: Vec<Option<f32>> = self.game.opponents.iter().filter(|o| !o.cop).map(|o| o.progress.racer.finished).collect();
+                    sound.race_over(race::finish_place(finished, &others) == 1);
                 }
             }
             // The splash sounds: the HUD sound table DAT_006B50C0 entries 59 / 60 (`tune/audio/common.txt`

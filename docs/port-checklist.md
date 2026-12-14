@@ -84,9 +84,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       widget callback FUN_00384338, vtable 0x65B50C), which wraps it over the six channels, stops the song and takes
       the channel's race list; DAT_006144CC is only ever written 0 (0x1AD928 / 0x1AD940), so the random pick always
       applies. Ported as the `music_channel` setting (`--music-channel`; the menu itself is S-04). The race-over
-      switch: audio event 10 is sent by the race object's update FUN_004A7B60 (offline branch), once (+0xF0), when
-      the race state is 8 and the pause request flag +0x21E (FUN_003DE348; set by FUN_003458B0) is clear, so it
-      needs no results screen; FUN_001AD350 then plays a `transitions` stinger, takes the won / lost race-over list
+      switch: audio event 10 is sent by race state 6's enter FUN_003EE308 (corrected 2026-12-14 from the Tournament
+      task's update FUN_004A7B60, which sends it again in state 8, audio.md), so it needs no results screen;
+      FUN_001AD350 then plays a `transitions` stinger, takes the won / lost race-over list
       by the place FUN_001A4DC8 (racers with time ≤ the player's, unfinished 999999; `race::finish_place`), sets +7
       (no more titles) and starts `PostRace` (event 4); the session reset FUN_001A43E8 → FUN_001AD2A0 at each race
       load stops the song, turns `PostRace` off at once (FUN_0020A1E0) and restores the race list. Ported
