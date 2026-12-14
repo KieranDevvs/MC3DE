@@ -3698,6 +3698,36 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       / +0x2DA4 / +0x2DAC (FUN_002FC880, FUN_002FD818))
 - [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
       FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")
+      (audit 2026-12-14: the player / opponent damage is F-17's and ported there: the carpaint / `specular2_dc` dents
+      (FUN_002FD2E8, `_DENT`), the damaged-vinyl zone copy (FUN_002C8858), window breaking; race cars have no
+      detachable parts (F-17's note). Traffic bodies do not deform: `ambient_body` is program 15, which has no morph
+      stage (vu1.md), so traffic.md's "deform by cpv info" is only the template's name. Left: the traffic parts.
+      Traced 2026-12-14 (not ported yet): the parts are the `.mcambientwindow` chunks (pool +0x300 = tune +0x10,
+      0x50 each, local matrix +0x00 from `_rot` / `_pos`, `_mdlidx` +0x48; count +0x328 = `m_numChunks`). The traffic
+      set-up FUN_0022D070 loads `$/fx/agro_chunk0`, `1`, `2`, `2` into DAT_00615840[0..3] and one archetype from
+      agro_chunk0's bound (FUN_004DA038(DAT_00619EE0, …, "agro_chunk0_bound", 1, 1): kind 1, the geometry case
+      FUN_003A7D08 gives mass = volume × DAT_00619EE0 · 1000 and the polyhedral inertia about the bound's +0x2C;
+      DAT_00619EE0 = 0.15 and the gravity factor DAT_00619EE4 = 2 from FUN_002C25C4; so 0.30023 m³ → 45.0 kg; no
+      damping), then 32 records at 0x6B9EE0 (0x60 each: a phInst of that archetype, FUN_004DEEA0, added inactive to
+      the level DAT_00619EEC vt+0x88(rec, 0, 0xF), reset by FUN_00228A78: matrix +0x10..+0x3C = DAT_006BBB70, level
+      vt+0x54 / vt+0x90, owner +0x40, +0x44 / +0x48, view bytes +0x50 / +0x51, detached flag +0x52 cleared).
+      FUN_00228E00(car) attaches: for each chunk i, releases the car's old record +0x168[i] (vt+0x54), takes ring record
+      DAT_00615850 (wraps at 32, the previous owner's index is not cleared), owner = car, +0x4C = i, +0x52 = 0, matrix =
+      the chunk's local matrix, vt+0x54, +0x168[i] = it. Called by the contact callback when knocked by an Agro'd
+      car (other type 6 with +0x157 < 0), +0x157 ≥ 0 and +0x168 = −1, and by FUN_00229310 on a strike (bits 0x80).
+      FUN_00228B90(car, rec) detaches one (returns 0 if +0x52 already set): matrix = local × car +0x40
+      (FUN_0023E2B8), velocity = the vehicle body's point velocity there (vehicle +0x24C vt+0x40 at +0xA0) or the
+      graph velocity FUN_0022AAE0 with no vehicle, angular velocity vehicle +0xEC (else 0); level vt+0xD0(id, 0, 0)
+      activates it, FUN_0057C108 / FUN_0057C1D8 set the body's velocities, +0x52 = 1. The contact callback past
+      3000 N·s (and past 1000 / struck, not the own trailer) detaches the first slot with a record for which
+      FUN_00228B90 returns 1. Released (vt+0x54, slot −1) by the despawn FUN_00223DA0 and FUN_00229A50 (which also
+      resets the matrix). Draw FUN_0022AEC8 (after the body, 0x22C4B0..): per chunk with a record not culled, GS
+      base colour = `BodyColorTune`[+0x178] × 0.8 × 255, alpha 0x80 (or the forced `m_chunkColor`, alpha
+      ((a·255)+1)>>1), the car's rig (DAT_00615D08), matrix = the record's (× the car's when attached), model
+      DAT_00615840[mdlidx] vt+0x20; `ambient_chunk.shadert` is `lighting dir`, modulate, alpha > 0. Pass 1 culls an
+      attached part with its car and a detached one by its own sphere (radius 2, GU-113). Plan: export
+      `agro_chunk0..2.glb` in setup, a ring of 32 Rapier bodies (the bound's box, 45 kg, gravity 2, friction 0.5 /
+      elasticity 0.1 from its material as `traffic_body` does), slots per car in `CityTraffic`, instance colours)
 - [x] R-21 Rear-view mirror render, split-screen viewports (2 players) (closed 2026-12-07: the mirror is GU-62 /
       hud.md "Rear-view mirror". The viewports are traced from the player camera's setup FUN_00515408: the session's
       DAT_00619B10 +0x54 picks the layout (0 the whole frame, 1 halves side by side, 2 halves one above the other, 3
