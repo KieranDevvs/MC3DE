@@ -589,6 +589,15 @@ renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `
 - **Career garage:** the save reset FUN_004BD148 builds one carcfg per vehicle-list entry (DAT_006E0170, count
   DAT_006E0174) from the stock `<vp>.carcfg` (FUN_004AFE60) into save +0x23E0 (0x104 each). The first 30 also get a
   copy named 0x66BAFD at +0x568, the 30 configuration records of savegame.md.
-- **Engine:** the opponent spawn loads `<vp>.carcfg` outside race types 1..3 and applies it as the player's
-  (`apply_car_paint`, `WheelSettings::from_carcfg`, the light kits), else `WheelSettings::opponent_default`.
+- **Engine:** the opponent spawn loads, outside race types 1..3, the set-up slot's name (`--opponent-slots`, the
+  arcade's `Mediator::arcade_setup` and the career session's slots: `<vp>_<n>` presets and the find_hook races'
+  hookman configs) when its file exists, else `<vp>.carcfg`; a find_hook hookman car its record's `CarConfig`; a user
+  race's racer only its slot's name. It applies the file as the player's (`apply_car_paint`,
+  `WheelSettings::from_carcfg`, the light kits), else `WheelSettings::opponent_default`, and the slot's upgrade.
+  A vehicle reward adds its car to the garage with the reward's `ConfigFile` as the slot's config (the `_dub`
+  ones), and the player's car loads the current slot's config (`App::career_car`, the arcade's garage pick), else the
+  stock `<vp>.carcfg`. Checked 2026-12-14 headless on `atl_circuit_easy_bucktown_race01` with
+  `--opponent-slots "0x3;vp_350z_04:vp_350z_04_3:0.5;vp_350z_04:vp_350z_04_dub:0"`: opponent 0 loads
+  `vp_350z_04_3` with upgrade 0.5, opponent 1 (no such `_dub` file) the stock `vp_350z_04`. The save reset's
+  per-vehicle configuration records (FUN_004BD148) are the saved per-car configs, C-05.
 

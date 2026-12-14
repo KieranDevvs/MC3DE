@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 337 / 416 items checked (81%)**
+**Progress: 338 / 416 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5423,14 +5423,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] C-05 Applying customisation to rendering and physics; saving per-car configs (from G-06: the slot config's
       performance rating +0xDC (`garage::rating`, set by the purchase / performance screens) feeds the arcade
       difficulty key FUN_004C3330 (`difficulty::arcade_key`), which gets −1 until the slots keep their configs)
-- [ ] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
+- [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,
       …) at record +0x34; FUN_004CD2B0 → FUN_004C9F30 `"%s_%d"`(car, preset + 1) → racer setup +0x279), which the
       custom / arcade race setup fills. The `hookman_*` presets are the find_hook race's hookman car (FUN_003E8718,
       from the city Hookman record's `CarConfig`), the `_dub` ones five vehicle rewards' `ConfigFile`; the career save
-      reset FUN_004BD148 fills the garage from the stock files. Open: applying them waits on the arcade setup (G-06),
-      the career's find_hook races (G-04) and the rewards (G-05))
+      reset FUN_004BD148 fills the garage from the stock files. Closed 2026-12-14: with G-04 / G-05 / G-06 done every
+      user applies them: the arcade's and career's set-up slots name the `<vp>_<n>` presets and hookman configs, the
+      find_hook racers take their record's `CarConfig`, the `_dub` rewards' `ConfigFile` becomes the garage slot's
+      config that the player's car loads; checked headless, customisation.md "Opponent configs" "Engine". The save
+      reset's per-vehicle records are C-05's saved per-car configs)
 
 ## 13. Front end, UI and HUD (`U`)
 
