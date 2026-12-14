@@ -8376,8 +8376,8 @@ impl Game {
             for key in std::mem::take(&mut car.stat_counts).into_iter().chain(self.opponents.iter_mut().flat_map(|o| std::mem::take(&mut o.car.stat_counts))) {
                 self.stats.count(key);
             }
-            // The pools' frame updates (FUN_002BF8F0 and FUN_001C2CB0 from the game loop, 0x1A38F4 / 0x1A3914).
-            self.explosions.update(PHYSICS_DT);
+            // The blasts' frame update (FUN_002BF8F0 from the game loop, 0x1A38F4).
+            self.explosions.update_blasts(PHYSICS_DT);
             car.rider_contacts(world);
             // Tag: the it car's contact callback (FUN_002D2CC8 at 0x2D3D7C → FUN_002DBAC0 → race vt+0xAC FUN_003CF440 →
             // FUN_003CF538) hands "it" to the racer it touches, then FUN_003CED40's splash.
@@ -8725,6 +8725,9 @@ impl Game {
             let r0 = glam::Mat3::from_quat(*body.rotation()).col(0);
             body.add_torque(r0 * (g.tune.player_accel * ix), true);
             log::info!("roar: pitch push {}", g.tune.player_accel);
+            // The activation's shockwave FUN_001C2430(0.4, 3, 0, the car's matrix, 8, −1, owner): an explosion object
+            // of flag 8 only (its update FUN_001C0690 is empty; its draw FUN_001C0698 is not traced), no blast.
+            self.explosions.start(0.4, 3.0, 0.0, body.translation(), 8);
         }
         // The wipeout camera (FUN_00515C80's first part), for the player and then the other local players.
         self.wipeout_update();
@@ -8885,6 +8888,17 @@ impl Game {
         }
         // The body chunks (0x1A390C FUN_001BF8B0, right after FUN_0051A100): one fixed 1/60 step a (60 Hz) frame.
         self.chunks.update(real_dt);
+        // The explosion objects (0x1A3914 FUN_001C2CB0, right after): flag 2's sparks and body chunks (FUN_001C1938).
+        for (at, scale) in self.explosions.update_objects(real_dt) {
+            let (v, s) = explosion::THROW_VELOCITY;
+            for (v, s) in [(v, s), (v * scale, s * scale)] {
+                let mut rand = sound::GameRand::shared();
+                let life = 2.0 + rand.next() as f32 * (1.0 / 32768.0);
+                let count = (real_dt * 1500.0) as usize;
+                self.sparks.scatter(&mut rand, life, -1000.0, scale, count, at, v, s, [1.0; 4], [1.0, 1.0, 1.0, 0.0], 1.0 / 60.0);
+                self.chunks.emit(3.0, 0.0, at, v, s, 64, 7, &mut rand);
+            }
+        }
         // The sparks (FUN_001D5878, the same frame), one 1/60 step a 60 Hz frame.
         self.spark_carry += real_dt;
         while 1.0 / 60.0 <= self.spark_carry {

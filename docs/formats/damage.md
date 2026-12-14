@@ -147,7 +147,14 @@ Ported (2026-12-14): `explosion.rs` (both pools, the blast's growth, FUN_002390A
 object's clock and light ramp), the gas pumps' explosion (propfx flag bit 1 → `Explosions::start(0.2, 4, 30000, the
 prop's origin, 7)`), the forces on the racers' hulls (`Car::blast_forces`) and the blast pair's damage response with
 its wreck and explode results (`Car::blast_hit`: every zone damaged, +0x46, ExplosionDelay; the response now keeps
-the upward part for a blast, argument 7); +0x46 feeds the wipeout camera's damaged-out branch. Interims: GU-160.
+the upward part for a blast, argument 7); +0x46 feeds the wipeout camera's damaged-out branch. Also flag 2's sparks
+and body chunks (FUN_001C1938, particles.md "Sparks": `Explosion::throws`, after the chunks' update as at 0x1A390C /
+0x1A3914) and Roar's shockwave object (abilities.md, flag 8 only: it holds a pool slot and draws nothing ported).
+The draws FUN_001C2700 are not ported: the fireball FUN_001C2278 (an immediate mesh of +0x9C0 vertices from +0x300
+/ +0x700 / +0x780 under the matrix scaled by +0x9CC, raised by +0x44 · 3 · +0x9C4) with its growth FUN_001C1F58, the
+light's flare FUN_001C1190 (a camera-facing quad of half-size +0x14 from the view's rows at the light's point, colour
+0x3F7F7F with alpha (intensity · 255 + 1) / 2, texture +0x04) and flag 8's FUN_001C0698; flag 2's draw FUN_001C1930
+is empty. Interims: GU-160.
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333

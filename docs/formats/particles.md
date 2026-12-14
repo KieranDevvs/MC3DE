@@ -447,8 +447,8 @@ its +0x44 is below 0.5, two calls of int(dt · 1500) sparks of life 2 + rand, fl
 +0x24 + (0, 3 · +0x44, 0), moving at (0, 20, 0) with spread (30, 20, 30), the second call both × +0x38, white (1, 1,
 1, 1) → (1, 1, 1, 0), each with 64 body chunks FUN_001BF9F8(3, 0, 0, …, mask 7)); and the props' fragments (FUN_00388FB0
 0x389310, city.md "Prop effects"). Ported: `Sparks::scatter` with the flag (`Sparks::updated`), emitted for the R*
-logo where the race props report it (GU-132) and for the contact sparks. The Shield's, the shot's and the explosion's
-owners are not ported (their draws and the explosion pool: G-10, F-17), nor are the props' effects objects (W-04).
+logo where the race props report it (GU-132) and for the contact sparks. The explosion's are (`explosion.rs`, F-17,
+2026-12-14); the Shield's and the shot's owners are not ported (their draws: G-10), nor are the props' effects objects (W-04).
 
 ## Contact sparks (FUN_002D2CC8 / FUN_001D4628; traced and ported 2026-12-13)
 

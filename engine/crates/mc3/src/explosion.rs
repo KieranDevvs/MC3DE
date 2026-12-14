@@ -2,9 +2,10 @@
 //! pumps' flag bit 1, Roar's shockwave, Pulse) and the blast spheres FUN_002BF9F0 starts for them, which push the
 //! cars' hulls with force contacts (FUN_004A07C0) and reach their damage as a type-11 blow.
 //!
-//! Not ported here: the objects' draws (FUN_001C2700, not traced), the light (FUN_001C1830's ramp is
-//! [`Explosion::light`], unused until R-13 takes point lights), the fireball / sparks / chunks (R-18) and the shared
-//! sound emitter DAT_006145F4.
+//! Flag 2's sparks and body chunks (FUN_001C1938) are [`Explosion::throws`]. Not ported here: the objects' draws
+//! (FUN_001C2700: the fireball FUN_001C2278 and its growth FUN_001C1F58, the light's flare FUN_001C1190, flag 8's
+//! FUN_001C0698), the light itself (FUN_001C1830's ramp is [`Explosion::light`], unused until R-13 takes point
+//! lights) and the shared sound emitter DAT_006145F4.
 
 use glam::{Mat3, Vec3};
 
@@ -210,6 +211,14 @@ impl Explosion {
         self.t <= LIFE * 4.0
     }
 
+    /// FUN_001C1938 (flag 2), after the clock: while +0x44 is below 0.5, the point (the origin raised by 3 · +0x44)
+    /// and the scale (+0x38) for two throws, each sparks FUN_001D5410(2 + rand, floor −1000, size scale, int(dt ·
+    /// 1500), the point, velocity, spread, white → clear white) then 64 body chunks FUN_001BF9F8(3, 0, …, mask 7): first
+    /// with velocity (0, 20, 0) and spread (30, 20, 30), then with both × the scale. See [`THROW_VELOCITY`].
+    pub fn throws(&self) -> Option<(Vec3, f32)> {
+        (self.flags & 2 != 0 && self.t < 0.5).then(|| (self.origin + Vec3::Y * (self.t * 3.0), self.scale))
+    }
+
     /// FUN_001C1830 (flag 4): with u = t / +0x40 the intensity rises as u / 0.15, then falls by (u − 0.15) / 1.05 to 0
     /// at u = 1.2; the radius is 50 · intensity · scale. Returns (intensity, radius). Unused until the point lights
     /// (R-13) take it.
@@ -226,6 +235,9 @@ impl Explosion {
         (i, i * 50.0 * self.scale)
     }
 }
+
+/// FUN_001C1938's first throw's velocity and spread.
+pub const THROW_VELOCITY: (Vec3, Vec3) = (Vec3::new(0.0, 20.0, 0.0), Vec3::new(30.0, 20.0, 30.0));
 
 /// The two pools.
 #[derive(Default)]
@@ -255,18 +267,33 @@ impl Explosions {
         true
     }
 
-    /// Once a frame: the blasts (FUN_002BF8F0) and the objects (FUN_001C2CB0).
-    pub fn update(&mut self, dt: f32) {
+    /// Once a frame: the blasts (FUN_002BF8F0, 0x1A38F4).
+    pub fn update_blasts(&mut self, dt: f32) {
         for b in &mut self.blasts {
             if b.as_mut().is_some_and(|x| !x.update(dt)) {
                 *b = None;
             }
         }
+    }
+
+    /// Once a frame: the objects (FUN_001C2CB0, 0x1A3914), returning the live objects' throws ([`Explosion::throws`]).
+    pub fn update_objects(&mut self, dt: f32) -> Vec<(Vec3, f32)> {
+        let mut out = Vec::new();
         for o in &mut self.objects {
-            if o.as_mut().is_some_and(|x| !x.update(dt)) {
+            let Some(x) = o.as_mut() else { continue };
+            if x.update(dt) {
+                out.extend(x.throws());
+            } else {
                 *o = None;
             }
         }
+        out
+    }
+
+    #[cfg(test)]
+    fn update(&mut self, dt: f32) {
+        self.update_blasts(dt);
+        self.update_objects(dt);
     }
 
     /// FUN_001C2AF8: every object freed (the blasts run out on their own).
@@ -342,6 +369,17 @@ mod tests {
         // Below the plane, or out of reach, nothing.
         b.centre.y = -2.0;
         assert!(hull_forces(&b, Vec3::ZERO, Mat3::IDENTITY, std::slice::from_ref(&poly)).is_empty());
+    }
+
+    #[test]
+    fn flag_2_throws_for_the_first_half_unit() {
+        let mut e = Explosions::default();
+        e.start(0.2, 4.0, 0.0, Vec3::ZERO, 7);
+        assert!(e.blasts.iter().all(|b| b.is_none()));
+        let t = e.update_objects(0.1);
+        assert_eq!(t.len(), 1);
+        assert!((t[0].0.y - 1.2).abs() < 1e-5 && t[0].1 == 0.2);
+        assert!(e.update_objects(0.1).is_empty());
     }
 
     #[test]
