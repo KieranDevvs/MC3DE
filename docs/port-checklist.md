@@ -989,6 +989,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14; race.md "Garage doors"):
+      - Outside the career the line does nothing in the port: the session city's garage (app state 0x12) is not
+        ported (as the pause's Go to Garage outside the career), and the roam race's city change restarts the session
+        with the set-up's race name cleared, whose failed race load (FUN_003E9FF0 returns 0) is not traced.
+      - DAT_0070E568 (FUN_00334F68's store of the session mode) has no port counterpart; nothing that reads it is
+        traced.
+      - The `CruiseStartData` written for the new city is kept in the knowledge base (and saved) but the port's
+        cruise does not start from it: its reader is G-04's open free-roam start.
+      - In the career cruise the `Changing_City` finish does not report a result (the port reports race state 6 only
+        for races, as for the cruise's picks); whether FUN_003EE308 reports one here (race +0x0D unset) is not
+        checked.
+      - Not checked live: crossing a garage line in the career cruise (pending a PCSX2 run with pad input).
 - [ ] GU-143 City walla interims (W-06, `walla.rs`, `GameAudio::update_walla`; opened 2026-12-14; audio.md "City
       walla"):
       - The walla's state is the game's, but its stream is a port voice beside the music's (group 9 `CityWalla` ×
@@ -4750,7 +4762,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       skips the corner speed — and runs wide into the kerb at (622, 217): driver / physics parity, AI-03). Open: the cruise race
       offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
       (AI-05), the roam race class's own vtable behaviour, the garage lines' fire (race.md "Garage doors":
-      FUN_003F0328, entering the city's garage or moving to another city; the trigger is set up, its fire logged));
+      FUN_003F0328, entering the city's garage or moving to another city; 2026-12-14: ported for the career (the
+      garage entry during the cruise, the move to another city with `Changing_City`), not outside it, GU-144));
       the port's free roam without a `.rac` pauses as race type 0, state 0, a
       port-only mode: the game always runs a roam race (GU-68)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,

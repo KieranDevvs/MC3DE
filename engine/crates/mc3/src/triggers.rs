@@ -118,6 +118,10 @@ pub struct Triggers {
     door_at: std::collections::HashMap<usize, Vec3>,
 }
 
+/// DAT_006619C8: the `CruiseStartData` a garage line to another city writes (FUN_003F0328; x, y, z, then a fourth
+/// value, by destination 0..2).
+pub const CITY_CRUISE_STARTS: [[f32; 4]; 3] = [[112.3, 0.1, 422.3, 51.0], [-778.1, 0.1, -184.8, 184.0], [-1284.3, 0.1, -320.4, 313.6]];
+
 /// FUN_003D2CF0's garage doors (0x3D3460..): for each library prop whose type name holds `anim_garagedoor`, in class
 /// order, the destination: the session's city when it is 3 or more, else the nearest (x / z, the first of equals) of
 /// the city's three garage points DAT_0065FB50 (x, z per destination city; indices as `career::CITIES`).

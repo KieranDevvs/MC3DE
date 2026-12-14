@@ -1666,6 +1666,8 @@ struct Game {
     to_menus: bool,
     /// Race state +0x38: state 11 ran the career's update and leave (here also: the menus exit ran).
     race_left: bool,
+    /// The garage lines crossed this frame (FUN_003F0328's city, `triggers::Action::Garage`), for the App.
+    garage_lines: Vec<usize>,
     /// The checkpoint mediator's tune (`checkpoint.mediator`).
     mediator_tune: difficulty::MediatorTune,
     /// Race +0x0D: the race's result was reported (FUN_003DDBB8: the career's event and the statistics).
@@ -2351,6 +2353,7 @@ impl Game {
             mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
             race_left: false,
+            garage_lines: Vec::new(),
             trip: racestats::Trip::default(),
             race_id: -1,
             city_id: 0,
@@ -6031,7 +6034,8 @@ impl Game {
                             continue;
                         }
                         triggers::Action::Garage { city } => {
-                            log::debug!("race {:.2} s: garage line for city {city} (FUN_003F0328, not ported)", clock.time);
+                            log::info!("race {:.2} s: garage line for city {city}", clock.time);
+                            self.garage_lines.push(city);
                             continue;
                         }
                         _ => {}
@@ -12228,6 +12232,59 @@ impl App {
         self.game.race_reported = true;
     }
 
+    /// A garage line's fire (FUN_003F0328, after the base fire; race.md "Garage doors"). To the session's city: outside
+    /// the career, or in it during the cruise (race +0x10 = 1), FUN_00353F38 enters the garage (in career the root's
+    /// garage state FUN_004C05C8, event 6, the update and the leave, as the pause's Go to Garage; outside it app state
+    /// 0x12, not ported, as the pause's). To another city in the career: the knowledge base's `CruiseStartData` +0x20..
+    /// +0x2C from the city's entry of DAT_006619C8, the root's city (FUN_004C0940) and state 3 (FUN_004C0930), the
+    /// update (FUN_004BFB88), and in the cruise FUN_003E7EA8 with `Changing_City` (the player's car in the finish mode,
+    /// the racer +0x5D / +0x00, splash 22, race state 6), so the race-over states leave for that city's cruise.
+    /// Outside the career with one local player in a roam race (type 0) the set-up's city is set, its race name
+    /// cleared (FUN_004BE760) and the session restarted (app state 6): not ported (GU-144).
+    fn garage_line(&mut self, city: usize) {
+        let career = self.game.career_session && self.career.is_some();
+        let race_type = match (&self.game.race, &self.game.cruise_clock) {
+            (Some((_, c)), _) | (None, Some(c)) => c.race_type,
+            _ => 0,
+        };
+        if city == self.game.city_id as usize {
+            if !career {
+                log::info!("garage line: the garage outside the career is not ported (app state 0x12)");
+            } else if race_type == 1 {
+                log::info!("garage line: the career's garage");
+                self.career_leave_race(pause::Action::Garage);
+            }
+            return;
+        }
+        if !career {
+            log::info!("garage line: city {city} outside the career is not ported (the set-up's city and a restart, GU-144)");
+            return;
+        }
+        let Some(start) = triggers::CITY_CRUISE_STARTS.get(city).copied() else { return };
+        log::info!("garage line: the career moves to city {city}");
+        self.career_call(|c| {
+            for (k, v) in start.iter().enumerate() {
+                c.kb.cruise_start[k] = v.to_bits() as i32;
+            }
+            c.root.set_city(city as i32);
+            c.root.state = 3;
+            c.update();
+        });
+        if race_type == 1 {
+            if let Some(car) = &mut self.game.car {
+                let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+            }
+            self.game.player_won = true;
+            let text = self.game.strings.get("Changing_City").to_owned();
+            self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
+            if let Some(c) = &mut self.game.cruise_clock {
+                c.state = 6;
+                c.timer = 0.0;
+            }
+        }
+    }
+
     /// The hookman cars as FUN_003E6F90 reads them (racers 0..n of the cruise), `near` the player's car within 28 m
     /// (x-z, `hookman::MADE_RANGE2`).
     fn hook_views(&self) -> Vec<hookman::CarView> {
@@ -14082,6 +14139,9 @@ impl App {
             if !self.game.race_reported && self.game.race.as_ref().is_some_and(|(_, c)| c.state == 6) {
                 self.race_pay();
                 self.race_result(if self.game.player_won { 0 } else { 1 });
+            }
+            for city in std::mem::take(&mut self.game.garage_lines) {
+                self.garage_line(city);
             }
             self.cruise_offers();
             self.cruise_hookmen();

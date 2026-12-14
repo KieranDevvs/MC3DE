@@ -1132,7 +1132,16 @@ destination is the session city, two triggers join the positional list (FUN_005A
   the city at +0x54. Its fire FUN_003F0328 (base fire, then): to the session city enters the garage (FUN_00353F38, then
   FUN_00334F68 unless DAT_006179B5) outside the career, or in it when DAT_00618AE0 +4 → +0x10 is 1; else in the career (DAT_00619B00 = 2) moves to
   that city (FUN_004C0940 / FUN_004C0930(3) / FUN_004BFB88, `Changing_City`), else with one local player and race type
-  0 sets the set-up's city and restarts (vt+0x0C(6) on DAT_00619958). Not ported (G-01).
+  0 sets the set-up's city and restarts (vt+0x0C(6) on DAT_00619958). In detail (traced 2026-12-14): the garage
+  entry FUN_00353F38 = in career FUN_004C05C8 (root state 7), FUN_004BFD60(root, 6), FUN_003DFFF8 (empty, with
+  `Racers at end of race (ChooseGarage)`), FUN_004BFB88, FUN_004C00D0(root, 0); outside it app state 0x12. FUN_00334F68
+  (unless DAT_006179B4) stores DAT_00619B00 in DAT_0070E568. The move to a city copies DAT_006619C8's 16-byte entry
+  (by destination: sd (112.3, 0.1, 422.3, 51.0), atlanta (−778.1, 0.1, −184.8, 184.0), detroit (−1284.3, 0.1,
+  −320.4, 313.6)) into the root's knowledge base +0x20..+0x2C (`CruiseStartData`), then FUN_004C0940(root, city),
+  FUN_004C0930(root, 3), FUN_004BFB88; with race +0x10 = 1 (the cruise) FUN_003E7EA8(race, `Changing_City`). The arcade
+  restart clears the set-up's race name +0x68 (FUN_004BE760 → FUN_00432E08 on +0x68), so the reload's FUN_003E9FF0
+  finds no name (strlen 0, not the editor) and returns 0: what the session does with that failed race load is not
+  traced. Ported for the career (`App::garage_line`; GU-144).
 - FUN_003EFF68 (0x48 bytes, vtable 0x630578 on the `Circle` 0x6362B8): radius 20 at the prop's position, the same
   flags; its test (vt+0x18 FUN_003F0108) runs the circle test only with one local player (FUN_004B7138) and race
   type (session +0x18) 0 or 1. One event (0x20 bytes, vtable 0x636148; +0x14 = −1, +0x18 the prop, +0x1C = 1):
@@ -1143,7 +1152,7 @@ destination is the session city, two triggers join the positional list (FUN_005A
   So the door opens as the car enters the circle and closes 10 s later once the car is 20 m away; the trigger, done,
   is armed again (vt+0x3C FUN_005E9130: state 1).
 Both take a roll at each reset (one draw each, after the race's own positional triggers and before the timer list).
-Ported (`Triggers::add_garage_door`, `GarageDoor`, `garage_destination`; the line's fire is logged).
+Ported (`Triggers::add_garage_door`, `GarageDoor`, `garage_destination`; the line's fire, `App::garage_line`).
 
 **Career set-up fields** (FUN_004CD2B0, traced 2026-12-08). The career's race entry writes into the set-up block,
 which FUN_004BDB00 copies to the session DAT_00619B10: the slots (car, config, upgrade) and the racer mask +0x3D4
