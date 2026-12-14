@@ -1001,9 +1001,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       shown / busy tests of FUN_004AA7B0, vt+0xB0 / vt+0xAC, and the `TournamentInput` press FUN_00421258 are not
       modelled); the pause request +0x21E (a controller's disconnect, `Controller_<n>_Disconnect`) is taken as clear;
       the pause object's +0x21C is not kept (only the replay menu's career branch reads it, not ported); the list is
-      drawn with the pause font, not `smallspace`. Open: the race-over menu (the front end's vt+0xD8 at race state
-      10, FUN_0035A9C0's career branch: the label item, DAT_00656BC4 with FUN_0035B5F8 / FUN_0035B778), through which
-      a tournament goes on to its next race, and `RestartTournament` (FUN_0033B480(7)) are not ported. Live check
+      drawn with the pause font, not `smallspace`. Open: the race-over menu (race state 11's enter FUN_003EE760 →
+      FUN_003465D0 → FUN_0035A9C0's career branch: the label item, handler FUN_003597D8, race.md "The race-over
+      menu"), through which a tournament goes on to its next race, and `RestartTournament` (FUN_0033B480(7)) are not
+      ported. Live check
       pending: a career tournament race (e.g. SDDub's first) skips the results screen, holds race state 8 with the
       `Tournament` section, shows `TournamentRaceResults` (the player's row amber) then `TournamentStandings`, and
       the last race's `TournamentResults` pays the prize on the rewards screen.
@@ -5042,9 +5043,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-14: the tournaments' races are ported: the activation with flow control (the racers named, the race
       flags, race state +0x30 / +0x31 / +0x32, the root's holds), the scoring FUN_004A9420 / FUN_004A9570, the prize
       FUN_004A9908 on the rewards screen, the series' end (`kTOU`, the percentages, the flow's generation), the
-      `TournamentResultsMenu` pages on race state 8's hold, progress.md "In its races", GU-151. Open: the race-over
-      menu (front end vt+0xD8 at race state 10, FUN_0035A9C0's career branch with the race flags' label), through
-      which a tournament goes on to its next race, and `RestartTournament`)
+      `TournamentResultsMenu` pages on race state 8's hold, progress.md "In its races", GU-151. Open, traced in
+      race.md "The race-over menu": race state 11's enter opens the `Race Over` list FUN_0035A9C0, whose career
+      branch (+0x21C or flag +6) offers `ContinueWithHookman` / `ContinueWithSideQuest` and the race flags' label
+      (`ContinueTournament`, handler FUN_003597D8: the career's update and leave, no event), through which a
+      tournament goes on to its next race; and `RestartTournament` (FUN_0033B480(7)))
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`

@@ -1722,12 +1722,35 @@ in career) and FUN_0035E4C0 holds (no screen FUN_00338FF0, the pause request fro
 clear, not the replay, race state +0x32 set, FUN_0035E488 clear, offline), FUN_003456B0 (front-end screen 4), else
 state 10 (11 online). State 10 enter FUN_003EE418 is the save point (pc-save.md); its update (+0x0C / +0x08 += dt,
 FUN_003ED608) waits while the save runs (+0x14, polled with FUN_001AE720, whose result sets the front end's
-+0x21A message), then with +0x26 clear calls the front end's vt+0xD8(1) and goes to 11; with +0x26 set it reports
++0x21A message), then with +0x26 clear calls the pause object's (front end +0x0C → +0x0C, RacePauseMenu) vt+0xD8(1)
+(FUN_0033A470: the pause list +0xF0 hidden, vt+0xA8) and goes to 11; with +0x26 set it reports
 FUN_003DDBB8(race, 5) offline (online: the network session's vt+0x1C(1 or 2)) and switches the pause manager to 8,
 then 0x16 (the front end). State 11 enter FUN_003EE760: input off, car mode 4, the `Race Over` / `Replay Over`
 message outside the session types 1 / 3. Its update for the session types 1 / 3 (`find_hook`, `follow`): with +0x26
 clear the career's update and leave (FUN_004BFB88, FUN_004C00D0(…, 0)) once (+0x38), with it set the pause manager's
 8 and 0x16; other types only count the clock.
+
+**The race-over menu (state 11's enter, traced 2026-12-14; not ported, G-04).** FUN_003EE760 (input off, car mode
+4, +0x14 = 0), outside the pause manager's state 6: timer 0, then FUN_003465D0(front end, `Replay Over`) in the replay
+(state 3) or `Race Over` for session types other than 1 / 3. FUN_003465D0 offline opens front-end screen 5
+(FUN_0033A188 when the screen is 1, else FUN_00339D58), whose list FUN_0035A9C0 builds (the replay's own state-3
+items are `replay::menu_items`). Outside the replay it fires audio event 9 and FUN_00207588, then offline (race flags
+DAT_00617ADC +0x98, the pause object +0x21C = state 7's copy of the player's won byte +0xF5):
+- in career with +0x21C or flag +6: first FUN_0035B5F8 (the current race's hookman, knowledge base FUN_004C8328 /
+  FUN_004C8358 record +4 / +5, not yet beaten (FUN_004C8D78): `ContinueWithHookman` with the hookman's name,
+  handler FUN_003596B8) and FUN_0035B778 (a side quest's race (+6 ≥ 0) with another open race of its class in that
+  city: `ContinueWithSideQuest` with `SQ_<class>`, handler FUN_00359748), then an item with the flags' label (+0;
+  `LookForOtherRaces` when either of those added one), handler FUN_003597D8; else flag +5 → `RestartRace`
+  (FUN_00358088; in network mode 2 without DAT_00614921 flag +5 is cleared first);
+- flag +7 → `RestartTournament` (FUN_0033B480(7)); outside that career branch, outside career and the editor
+  `NextRace` (FUN_00358418(1)); flag +0x0D outside the editor → `InstantReplay` (FUN_00357E70); in career with
+  +0x21C clear and flag +4 → `StartCruise` (FUN_0033B480(0x14));
+- `CM_Options` (FUN_00339D58(7)); in career flag +0x0B → `SD_Garage` (FUN_0033B480(0x0C)), else flag +5 →
+  `CM_ChangeVehicle` (FUN_00339D58(0x0B)); an editor session's `GE_EXIT_TO_RE`; flag +0x0C outside the editor →
+  `GE_EXIT_TO_MC3FE` (FUN_0033B480(0x16)).
+FUN_003597D8 (the label item, so a tournament's `ContinueTournament`): the pause hooks (DAT_00619318 vt+0x10), the list
+hidden (vt+0xA8), FUN_003DFFF8 (empty, `Racers at end of race (DoMoveToNextRace)`), the career's update FUN_004BFB88
+and leave FUN_004C00D0(root, 0): no career event, so the flow task's step (FUN_004A87E8) picks the next race.
 
 Race state +0x26 is cleared by state 4's enter and set by Go to Menus in career (FUN_0033BF48, offline): it sends the
 career event 5 and leaves (FUN_004C00D0(…, 1)), clears session +0x18 and resets the session's race name
