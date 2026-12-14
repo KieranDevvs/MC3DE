@@ -1035,6 +1035,10 @@ setup.SetAction(r =>
     rc |= Gltf("fx/fx_shockwave_roar_2/fx_shockwave_roar_2.type", Path.Combine(outDir.FullName, "fx_shockwave_roar_2.glb"));
     // The powerup pickups' model (abilities.md "Draw", FUN_00553618: `hud_powerup`).
     rc |= Gltf("model/hud_powerup.mod", Path.Combine(outDir.FullName, "hud_powerup.glb"));
+    // The Shield's bubble and Ice's cube (abilities.md "Shield's draw", set up at 0x553738: DAT_00622FDC
+    // `fx/powerup_shield`, DAT_00622FD8 `fx/powerup_icecube`).
+    foreach (var m in new[] { "powerup_shield", "powerup_icecube" })
+        rc |= Gltf($"fx/{m}/{m}.type", Path.Combine(outDir.FullName, m + ".glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
         trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))
