@@ -276,8 +276,8 @@ stretched to the display.
   - Flags FUN_00282A10: race types 10, 11 and 15 only (capture the flag, trial, bomb tag; race class 0x62FFE8):
     the flag icons at race +0x134C (one team, race +0x1398 < 2) or +0x1358 / +0x1364 (two teams, colours +0x70 /
     +0x80), colour LastLap-row +0x3A0 with alpha × (|sin(DAT_0070E524 · +0x18)| · 0.4 + 0.6), background +0x3D0,
-    through FUN_00283048 like the checkpoints; then the bases (race +0x12D0..+0x12D2, FUN_00282828). Those race
-    types are not ported.
+    through FUN_00283048 like the checkpoints; then the bases (race +0x12D0..+0x12D2, FUN_00282828). The class's
+    rules are ported (race.md "Capture the flag, trial and bomb tag"); these icons are not (GU-146).
 - No GPS route: the local map's passes do not run the road-graph route planner (roadgraph.md "Route planning", whose
   callers are the AI). The only road-graph use in the HUD code (0x270000..0x29FFFF) is FUN_0027EAC0 (from 0x27EF04):
   markers for a list at DAT_006C2D20 (u8 count, then per entry a u8 position along an edge ×1/255 and a u16 edge,

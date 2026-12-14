@@ -530,9 +530,9 @@ manager never hands them out).
 - Carry FUN_003E23C8 (the carrier): the flag moves to the car's position, the carry time +0x12D4 += dt; a wrecked car
   (car +0x15C bit 1, FUN_003E2A48) drops it: FUN_003E3258(…, 0); else at the base (FUN_003E1D28: base +0x134C +
   0x0C·team, x / z within +0x1374 and the flag's y above base y − 0.5 and below base y + +0x1378) it is delivered:
-  FUN_003E3258(…, 1); else (capture the flag / trial, the carrier's applied powerup FUN_002DB480 neither Stealth 4
-  nor Shield 6, its cooldown out) the first other vehicle in Stealth within √2 m (squared 3-D distance below 2) of
-  the flag takes it: vt+0xAC.
+  FUN_003E3258(…, 1); else (capture the flag / trial, the carrier's shot type FUN_002DB480 (holder +0x78, not the
+  applied FUN_002DB4A0) neither 4 nor 6) the first other vehicle whose shot type is 4 within √2 m (squared 3-D
+  distance below 2) of the flag takes it (vt+0xAC) while the carrier's cooldown is out.
 - FUN_003E3258(race, vehicle, k, delivered): dropped (0): ground timer 360, carry time 0, re-pick block 2 s for this
   racer, back on the ground at its spawn point (+0x1340[k]), no carrier, message 2. Delivered (1): the racer scores 1
   (vt+0xB8, with one flag or another team's), the block for the racer, and with a limit (+0x13A0 ≠ 0) reached by its
@@ -564,7 +564,10 @@ manager never hands them out).
   +0x24 / MaxDamage) of it. World icons vt+0x11C FUN_003E4810: every AI racer and local player (the viewer's own
   only while carrying) through FUN_002FF480(car, colour, type, `Player #%d`, …): a carrier type 3 (`ctf_flag`) with
   immune = its cooldown > 0 (capture the flag / trial), else type 1; colour 1, 0 for a carrier (teams: 3 / 4).
-- Ported: nothing yet (G-02).
+- Ported (2026-12-14, `mc3::ctf`, GU-146): flag mode 0 without teams on one machine: the spawn table, the three
+  placings at the load, the update (ground timer, re-pick block, pickup, carry, the wreck's drop, delivery and the
+  limit, the shot-type steal, the time limit through racer +8), the bump hand-on, the end, vt+0x8C's splashes, the
+  messages (splashes 18..20 and their sounds), the arrow and the cops' point, `Drops` with the score and limit.
 
 ## `.autox` (FUN_003F1CC0)
 

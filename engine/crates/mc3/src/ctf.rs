@@ -1,0 +1,475 @@
+//! Capture the flag, trial and bomb tag (race types 10 / 11 / 15, class 0x62FFE8; G-02; race.md "Capture the
+//! flag, trial and bomb tag"): one machine, without teams, in flag mode 0 (the race set-up's default: one flag, one
+//! base), over the vehicle list (DAT_0070E584: the local players, then the competing AI racers).
+
+use glam::Vec3;
+use mc3_assets::race::PowerUp;
+
+/// FUN_003E0C90: the pickup / delivery radius +0x1374 (x / z).
+pub const RADIUS: f32 = 15.0;
+/// FUN_003E0C90: the height window +0x1378 above the flag or base.
+pub const HEIGHT: f32 = 300.0;
+/// FUN_003E1758 / FUN_003E3258: the ground timer +0x12E0 before a flag left on the ground moves to a new spawn.
+pub const GROUND_TIME: f32 = 360.0;
+/// FUN_003E3258: the re-pick block +0x12EC of the racer that dropped or delivered the flag.
+pub const BLOCK_TIME: f32 = 2.0;
+/// FUN_002DBD58 / FUN_002DBD70: the holder cooldown +0x34 on taking the flag.
+pub const COOLDOWN: f32 = 3.0;
+/// The constructor's +0x1388: the next spawn's flags farther than 250 m (squared, x / z) from the chosen racer.
+pub const FAR2: f32 = 62500.0;
+/// FUN_003E23C8: a Stealth car within √2 m (squared 3-D distance) of the carried flag takes it.
+pub const STEAL2: f32 = 2.0;
+/// FUN_0033EB28: the session limit +0x2C (3 for this class) and time +0x30 (10 minutes, FUN_003E0C90 × 60).
+pub const LIMIT: i32 = 3;
+pub const TIME: f32 = 600.0;
+
+/// The messages FUN_003E3EE8 queues (its third argument): the table 0x6607E0's texts and 0x660818's splashes.
+pub const PICKUP: u8 = 0;
+pub const RETURN: u8 = 1;
+pub const DROP: u8 = 2;
+pub const SWAP: u8 = 3;
+pub const BOMB_RETURN: u8 = 5;
+pub const TEXTS_YOU: [&str; 7] = ["flag_you_pickup", "flag_you_return", "flag_you_drop", "flag_you_swap", "flag_you_pickup", "flag_you_return", "detonator_you_destroyed"];
+pub const TEXTS_OTHER: [&str; 7] =
+    ["flag_other_pickup", "flag_other_return", "flag_other_drop", "flag_other_swap", "flag_other_pickup", "flag_other_return", "detonator_other_destroyed"];
+/// 0x660818: the splash for the racer concerned; 0x660834: 20 for every other player.
+pub const SPLASH_YOU: [u8; 7] = [19, 18, 20, 19, 19, 18, 18];
+pub const SPLASH_OTHER: u8 = 20;
+
+/// A spawn table entry (0x48 bytes at +0x1390): in flag mode 0 the flag (+0x00) and its base (+0x24, the
+/// `FlagReturn`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Entry {
+    pub flag: Vec3,
+    pub base: Vec3,
+}
+
+/// The vehicle list's racer as the rules see it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CtfRacer {
+    pub pos: Vec3,
+    /// Car +0x15C bit 1 (the wreck).
+    pub wrecked: bool,
+    /// FUN_002DB480: the holder's shot type (+0x78), `powerups::NONE` without one.
+    pub shot: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ctf {
+    pub entries: Vec<Entry>,
+    /// +0x1384 the current entry, +0x1380 the racer the next spawn is measured from.
+    pub spawn: usize,
+    pub rotor: usize,
+    /// +0x1304 the flag, +0x1340 its spawn point, +0x134C the base.
+    pub flag: Vec3,
+    pub home: Vec3,
+    pub base: Vec3,
+    /// +0x12D0 on the ground, +0x12E0 its timer.
+    pub on_ground: bool,
+    pub ground_timer: f32,
+    /// +0x12F8 / +0x12EC: the racer that may not pick the flag up, and for how long.
+    pub blocked: Option<usize>,
+    pub block_timer: f32,
+    /// +0x1328 the carrier (its holder +0x31), +0x12D4 the carry time.
+    pub carrier: Option<usize>,
+    pub carry_time: f32,
+    /// The holders' cooldowns +0x34 (FUN_002DAEC8 counts them down).
+    pub cooldown: Vec<f32>,
+    /// The racers' scores +0x40 (vt+0xB8, the base FUN_003DD030), the limit +0x13A0.
+    pub scores: Vec<i32>,
+    pub limit: i32,
+    /// +0x12C1.
+    pub over: bool,
+    /// Type 15 (+0x139C clear): no steal, the bomb's messages.
+    pub bomb: bool,
+}
+
+/// What one update did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CtfStep {
+    /// FUN_003E3EE8's messages: (racer, message).
+    pub messages: Vec<(usize, u8)>,
+    /// FUN_003E3000 ran.
+    pub over: bool,
+}
+
+/// vt+0xEC FUN_003E0EF0: the spawn table from the race's pickup records in file order. A `Flag` adds an entry; a
+/// `FlagReturn` sets the base of the entries from the last `Flag` on (from entry 0 when no `FlagReturn` follows the
+/// last `Flag`). `skip_disabled`: DAT_00618B68's count is set (a `DisableInAIGame` record is left out).
+pub fn spawn_table(records: &[PowerUp], skip_disabled: bool) -> Vec<Entry> {
+    let used = |r: &&PowerUp| !(skip_disabled && r.disable_in_ai);
+    let mut trailing = 0;
+    for r in records.iter().filter(used) {
+        match r.kind {
+            1 => trailing = 0,
+            2 => trailing += 1,
+            _ => {}
+        }
+    }
+    let mut out: Vec<Entry> = Vec::new();
+    let mut from = 0;
+    for r in records.iter().filter(used) {
+        match r.kind {
+            1 => {
+                if trailing != 0 {
+                    from = out.len();
+                }
+                out.push(Entry { flag: r.position, base: r.position });
+            }
+            2 => {
+                for e in out.iter_mut().skip(from) {
+                    e.base = r.position;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn flat2(a: Vec3, b: Vec3) -> f32 {
+    let d = a - b;
+    d.x * d.x + d.z * d.z
+}
+
+/// FUN_003E1E00 / FUN_003E1D28: within [`RADIUS`] (x / z) of `at` and above `at.y − 0.5`, below `at.y + HEIGHT`.
+fn within(p: Vec3, at: Vec3) -> bool {
+    flat2(p, at).sqrt() < RADIUS && at.y - 0.5 < p.y && p.y < at.y + HEIGHT
+}
+
+impl Ctf {
+    /// The constructor, vt+0xEC and the set-up FUN_003E0C90: the flag at entry 0 (FUN_003E1758(race, 0)).
+    pub fn new(entries: Vec<Entry>, racers: usize, limit: i32, bomb: bool) -> Ctf {
+        let mut c = Ctf {
+            entries,
+            spawn: 0,
+            rotor: 0,
+            flag: Vec3::ZERO,
+            home: Vec3::ZERO,
+            base: Vec3::ZERO,
+            on_ground: true,
+            ground_timer: GROUND_TIME,
+            blocked: None,
+            block_timer: 0.0,
+            carrier: None,
+            carry_time: 0.0,
+            cooldown: vec![0.0; racers],
+            scores: vec![0; racers],
+            limit,
+            over: false,
+            bomb,
+        };
+        c.place(0);
+        c
+    }
+
+    /// FUN_003E1758(race, s): the flag back on the ground at entry `s`, its base that entry's.
+    fn place(&mut self, s: usize) {
+        self.spawn = s;
+        self.ground_timer = GROUND_TIME;
+        self.block_timer = 0.0;
+        self.blocked = None;
+        self.carry_time = 0.0;
+        self.carrier = None;
+        self.on_ground = true;
+        if let Some(e) = self.entries.get(s) {
+            self.home = e.flag;
+            self.flag = e.flag;
+            self.base = e.base;
+        }
+    }
+
+    /// FUN_003E1AB0: the next entry. The racer index moves on to the next racer; the entries other than the current
+    /// one whose flag is farther than 250 m (x / z) from that racer are counted; one of them by the draw, else the
+    /// farthest.
+    fn next_spawn(&mut self, racers: &[CtfRacer], rand: &mut dyn FnMut() -> u32) -> usize {
+        let n = racers.len().max(1);
+        let start = self.rotor;
+        let mut r = self.rotor;
+        loop {
+            r += 1;
+            self.rotor = r;
+            if r == start {
+                break;
+            }
+            if n <= r {
+                self.rotor = 0;
+            }
+            if self.rotor < racers.len() {
+                break;
+            }
+            r = self.rotor;
+        }
+        let car = racers.get(self.rotor).map_or(Vec3::ZERO, |c| c.pos);
+        let mut far = 0;
+        let mut best = 0;
+        let mut max = 0.0;
+        for (i, e) in self.entries.iter().enumerate() {
+            if i == self.spawn {
+                continue;
+            }
+            let d = flat2(e.flag, car);
+            if FAR2 < d {
+                far += 1;
+            }
+            if max < d {
+                best = i;
+                max = d;
+            }
+        }
+        if far == 0 {
+            return best;
+        }
+        let mut k = rand() % far;
+        for (i, e) in self.entries.iter().enumerate() {
+            if i != self.spawn && FAR2 < flat2(e.flag, car) {
+                if k == 0 {
+                    return i;
+                }
+                k -= 1;
+            }
+        }
+        self.spawn
+    }
+
+    /// FUN_003E1688 (one machine): FUN_003E1758(race, FUN_003E1AB0).
+    fn respawn(&mut self, racers: &[CtfRacer], rand: &mut dyn FnMut() -> u32) {
+        let s = self.next_spawn(racers, rand);
+        self.place(s);
+    }
+
+    /// vt+0x34 FUN_003E0E48 at the race start: FUN_003E1688 for flags 2, 1 and 0.
+    pub fn start(&mut self, racers: &[CtfRacer], rand: &mut dyn FnMut() -> u32) {
+        for _ in 0..3 {
+            self.respawn(racers, rand);
+        }
+    }
+
+    /// FUN_002DAEC8: the holders' cooldowns.
+    pub fn cool(&mut self, dt: f32) {
+        for c in &mut self.cooldown {
+            if 0.0 < *c {
+                *c -= dt;
+            }
+        }
+    }
+
+    /// vt+0xB4 FUN_003E3120 (one machine): racer `i` takes the flag.
+    fn take(&mut self, i: usize, step: &mut CtfStep) {
+        if let Some(c) = self.cooldown.get_mut(i) {
+            *c = COOLDOWN;
+        }
+        self.on_ground = false;
+        self.blocked = None;
+        self.carrier = Some(i);
+        step.messages.push((i, PICKUP));
+    }
+
+    /// FUN_003E3258: dropped (back to its spawn point) or delivered (a point, maybe the end, then a new spawn).
+    fn release(&mut self, i: usize, delivered: bool, racers: &[CtfRacer], rand: &mut dyn FnMut() -> u32, step: &mut CtfStep) {
+        if delivered {
+            if let Some(s) = self.scores.get_mut(i) {
+                *s += 1;
+            }
+        } else {
+            self.ground_timer = GROUND_TIME;
+            self.carry_time = 0.0;
+            self.on_ground = true;
+            self.flag = self.home;
+        }
+        self.carrier = None;
+        self.blocked = Some(i);
+        self.block_timer = BLOCK_TIME;
+        if delivered && self.limit != 0 && self.limit <= self.scores.get(i).copied().unwrap_or(0) {
+            self.end(step);
+        }
+        if !self.over {
+            step.messages.push((i, if !delivered { DROP } else if self.bomb { BOMB_RETURN } else { RETURN }));
+        }
+        if delivered {
+            self.respawn(racers, rand);
+        }
+    }
+
+    /// vt+0xAC FUN_003E3808 → vt+0xB0 FUN_003E3970 (one machine): `b` takes the flag `a` carries.
+    pub fn steal(&mut self, a: usize, b: usize, step: &mut CtfStep) -> bool {
+        if self.bomb || self.carrier != Some(a) || self.carrier == Some(b) {
+            return false;
+        }
+        if let Some(c) = self.cooldown.get_mut(b) {
+            *c = COOLDOWN;
+        }
+        if a != b {
+            self.carry_time = 0.0;
+        }
+        self.carrier = Some(b);
+        step.messages.push((b, SWAP));
+        true
+    }
+
+    /// FUN_002DBAC0 from the contact handler: the carrier `a` touched `b` with its cooldown out and its applied
+    /// powerup neither Stealth nor Shield (`a_free`).
+    pub fn contact(&mut self, a: usize, b: usize, a_free: bool, step: &mut CtfStep) -> bool {
+        a_free && self.cooldown.get(a).is_some_and(|c| *c <= 0.0) && self.steal(a, b, step)
+    }
+
+    /// FUN_003E3000 (one machine).
+    fn end(&mut self, step: &mut CtfStep) {
+        self.over = true;
+        step.over = true;
+    }
+
+    /// vt+0x40 FUN_003E2E58. `timed_out`: a timed race's player-0 racer time is out.
+    pub fn update(&mut self, dt: f32, racers: &[CtfRacer], timed_out: bool, rand: &mut dyn FnMut() -> u32) -> CtfStep {
+        let mut step = CtfStep::default();
+        if self.over {
+            return step;
+        }
+        // FUN_003E22D8 (flag 0).
+        if self.on_ground {
+            self.ground_timer -= dt;
+            if self.ground_timer < 0.0 {
+                self.respawn(racers, rand);
+                return step;
+            }
+        }
+        if 0.0 < self.block_timer {
+            self.block_timer -= dt;
+        } else {
+            self.blocked = None;
+        }
+        // FUN_003E2930: each vehicle's pickup FUN_003E26F8, then its carry FUN_003E23C8.
+        for (i, r) in racers.iter().enumerate() {
+            if self.on_ground && self.carrier != Some(i) && self.blocked != Some(i) && within(r.pos, self.flag) {
+                self.take(i, &mut step);
+            }
+            if self.carrier == Some(i) {
+                self.flag = r.pos;
+                self.carry_time += dt;
+                if r.wrecked {
+                    self.release(i, false, racers, rand, &mut step);
+                } else if within(self.flag, self.base) {
+                    self.release(i, true, racers, rand, &mut step);
+                } else if !self.bomb && r.shot != crate::powerups::STEALTH && r.shot != crate::powerups::SHIELD {
+                    let thief = racers.iter().enumerate().find(|(j, o)| {
+                        *j != i && o.shot == crate::powerups::STEALTH && (self.flag - o.pos).length_squared() < STEAL2 && self.cooldown.get(i).is_none_or(|c| *c <= 0.0)
+                    });
+                    if let Some((j, _)) = thief {
+                        self.steal(i, j, &mut step);
+                    }
+                }
+            }
+        }
+        if timed_out {
+            self.end(&mut step);
+        }
+        step
+    }
+
+    /// vt+0xF0 FUN_003E43D0 for racer `p`: carrying, the base; else the flag.
+    pub fn point(&self, p: usize) -> Vec3 {
+        if self.carrier == Some(p) { self.base } else { self.flag }
+    }
+
+    /// vt+0x8C FUN_003E3C10 → FUN_003E3A90: the racers with the highest score.
+    pub fn winners(&self) -> Vec<usize> {
+        let best = self.scores.iter().copied().max().unwrap_or(0);
+        (0..self.scores.len()).filter(|i| self.scores[*i] == best).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(kind: u8, x: f32) -> PowerUp {
+        PowerUp { position: Vec3::new(x, 0.0, 0.0), kind, ..Default::default() }
+    }
+
+    fn racer(x: f32) -> CtfRacer {
+        CtfRacer { pos: Vec3::new(x, 0.0, 0.0), wrecked: false, shot: crate::pickups::NONE }
+    }
+
+    #[test]
+    fn flag_return_pairs() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 10.0), rec(1, 20.0), rec(2, 30.0), rec(0, 99.0)], false);
+        assert_eq!(t.iter().map(|e| (e.flag.x, e.base.x)).collect::<Vec<_>>(), vec![(0.0, 10.0), (20.0, 30.0)]);
+        // No FlagReturn after the last Flag: every return writes from entry 0.
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 10.0), rec(1, 20.0)], false);
+        assert_eq!(t.iter().map(|e| (e.flag.x, e.base.x)).collect::<Vec<_>>(), vec![(0.0, 10.0), (20.0, 20.0)]);
+    }
+
+    #[test]
+    fn the_next_spawn_is_far_from_the_next_racer() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 1.0), rec(1, 100.0), rec(2, 1.0), rec(1, 400.0), rec(2, 1.0), rec(1, 900.0), rec(2, 1.0)], false);
+        let mut c = Ctf::new(t, 2, LIMIT, false);
+        let racers = [racer(0.0), racer(0.0)];
+        // Racer 1 at 0: entries 2 and 3 are beyond 250 m; the draw 1 takes the second.
+        c.respawn(&racers, &mut || 1);
+        assert_eq!((c.rotor, c.spawn, c.flag.x), (1, 3, 900.0));
+        // None beyond: the farthest other entry.
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 1.0), rec(1, 100.0), rec(2, 1.0), rec(1, 200.0), rec(2, 1.0)], false);
+        let mut c = Ctf::new(t, 2, LIMIT, false);
+        c.respawn(&[racer(100.0), racer(100.0)], &mut || 0);
+        assert_eq!((c.rotor, c.spawn), (1, 2));
+    }
+
+    #[test]
+    fn pick_up_carry_and_deliver() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 100.0), rec(1, 1000.0), rec(2, 1100.0)], false);
+        let mut c = Ctf::new(t, 2, 2, false);
+        let mut rand = || 0;
+        let s = c.update(0.1, &[racer(20.0), racer(14.0)], false, &mut rand);
+        assert_eq!((c.carrier, s.messages.clone()), (Some(1), vec![(1, PICKUP)]));
+        assert_eq!((c.flag.x, c.cooldown[1]), (14.0, COOLDOWN));
+        let s = c.update(0.1, &[racer(20.0), racer(90.0)], false, &mut rand);
+        assert_eq!(s.messages, vec![(1, RETURN)]);
+        assert_eq!((c.scores[1], c.spawn, c.carrier, c.on_ground), (1, 1, None, true));
+    }
+
+    #[test]
+    fn a_wreck_drops_it_home() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 100.0)], false);
+        let mut c = Ctf::new(t, 1, LIMIT, false);
+        let mut rand = || 0;
+        c.update(0.1, &[racer(5.0)], false, &mut rand);
+        let mut r = racer(40.0);
+        r.wrecked = true;
+        let s = c.update(0.1, &[r], false, &mut rand);
+        assert_eq!(s.messages, vec![(0, DROP)]);
+        assert_eq!((c.flag.x, c.blocked, c.block_timer, c.ground_timer), (0.0, Some(0), BLOCK_TIME, GROUND_TIME));
+        // The block keeps racer 0 off it for 2 s.
+        let s = c.update(1.0, &[racer(0.0)], false, &mut rand);
+        assert!(s.messages.is_empty());
+    }
+
+    #[test]
+    fn the_limit_ends_the_race() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 10.0)], false);
+        let mut c = Ctf::new(t, 1, 1, false);
+        let s = c.update(0.1, &[racer(0.0)], false, &mut || 0);
+        assert!(s.over && c.over);
+        assert_eq!(s.messages, vec![(0, PICKUP)]);
+        assert_eq!(c.winners(), vec![0]);
+    }
+
+    #[test]
+    fn the_ground_timer_moves_the_flag() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 10.0), rec(1, 500.0), rec(2, 10.0)], false);
+        let mut c = Ctf::new(t, 1, LIMIT, false);
+        c.update(GROUND_TIME + 1.0, &[racer(2000.0)], false, &mut || 0);
+        assert_eq!(c.spawn, 1);
+    }
+
+    #[test]
+    fn bump_steal() {
+        let t = spawn_table(&[rec(1, 0.0), rec(2, 100.0)], false);
+        let mut c = Ctf::new(t, 2, LIMIT, false);
+        let mut step = CtfStep::default();
+        c.update(0.1, &[racer(0.0), racer(50.0)], false, &mut || 0);
+        assert!(!c.contact(0, 1, true, &mut step));
+        c.cool(COOLDOWN);
+        assert!(c.contact(0, 1, true, &mut step));
+        assert_eq!((c.carrier, step.messages), (Some(1), vec![(1, SWAP)]));
+    }
+}

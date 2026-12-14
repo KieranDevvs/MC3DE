@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 330 / 399 items checked (83%)**
+**Progress: 330 / 400 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,27 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-146 Capture the flag interims (G-02, `mc3::ctf`; opened 2026-12-14; race.md "Capture the flag, trial and
+      bomb tag"):
+      - Not drawn yet: the flag and base columns (draw FUN_003E4918 → FUN_003CA320 with the height 300 and size 6),
+        the bar over the carrier (FUN_003E4A90), the world icons (vt+0x11C FUN_003E4810: every racer type 1 colour 1
+        `Player #%d`, the carrier the `ctf_flag` type 3 colour 0; the port draws its ordinary racer icons) and the
+        local map's flags and bases (FUN_00282A10 / FUN_00282828), the HUD flag element (manager +0x64,
+        FUN_002794A0, untraced).
+      - The respawn point FUN_003E2B60 (the car's matrix copies every 10 m while FUN_0025F918(car) = car +0x18) is
+        not ported: FUN_0025F918 is untraced; a wrecked car recovers where the port's wreck puts it.
+      - Bomb tag (15, 3 shipped races): the carrier's damage mode 1 (FUN_002D2860 / FUN_002D2888, impact × 4.8 /
+        × 10) and the set-up's damage +0x44 (FUN_002C31D8) are not applied; its rules run as capture the flag's
+        without the steal, with message 5.
+      - Flag modes 1 / 2 (FUN_003E18F8's paired flags, two bases), the team branches (+0x12C0: the team scores, the
+        team messages 25 / 26, vt+0x8C's team result) and the network paths wait for MenuCustom's flag mode and team
+        sessions (GU-56, GU-60).
+      - The AI racers have no capture-the-flag code of their own (no AI reads the flag, base or carrier fields; the
+        shipped races' routes are empty, and the race has no checkpoints): the port's opponents without a route
+        have nothing to head for. Live check pending (PCSX2): what the AI racers do in an arcade capture-the-flag
+        race.
+      - The FUN_003DE380 time-out of a capture-the-flag racer (vt+0x12C FUN_003DE548: racer +2 / +0, no message)
+        is the port's `tick_time` without its finish events; the race ends on the next frame's class update.
 - [ ] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
       - The race class's world icon slot +0x11C (FUN_003CE540: the `ctf_flag` model, DAT_00711C00[3], over the it car
         through FUN_002FF480(car +8, colour 0, type 3, no name, no pulse, immune = holder +0x34 > 0, always), the
@@ -4822,7 +4843,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       +0x12C4 is not −1) (and any others found in F-70; the race classes by type are mapped, race.md
       "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,
       race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67; tag too, race.md "Tag", `mc3::tag`, 2026-12-14, with
-      its clock, points, map icon / border, it message and bump hand-on, GU-145); includes the start countdown with the cars'
+      its clock, points, map icon / border, it message and bump hand-on, GU-145; capture the flag / trial / bomb tag
+      traced, race.md "Capture the flag, trial and bomb tag", and its rules ported, `mc3::ctf`, 2026-12-14, GU-146); includes the start countdown with the cars'
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150

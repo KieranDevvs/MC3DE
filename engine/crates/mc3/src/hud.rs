@@ -1291,10 +1291,11 @@ impl Mover {
 /// The text splashes with the mover animation (FUN_00295830): 8 `splash_time_changed` (10 characters, sounds 29 / 30
 /// HUD_TIME_ADD_APPEAR / _DISAPPEAR) and 22 `splash_prepare` (manager +0x64, 100 characters, channel 0, sound +0x68 =
 /// entry 26 `kAudSfx_MsgPrepareToRace`, `no_sfx`; the career cruise's race picks) and 28 `splash_race_announcement`
-/// (manager +0x7C, 60 characters, channel 0, no sound; the cruise's race activations) and 19 `splash_flagmsg_big`
-/// (manager +0x58, 50 characters, channel 0, sound +0x40 = entry 19 `kAudSfx_MsgFlagPickup` HUD_FLAG_PICKUP and no
-/// second; tag's it message FUN_003CED40).
-const SPLASH_MOVERS: [(usize, &str); 4] = [(8, "splash_time_changed"), (19, "splash_flagmsg_big"), (22, "splash_prepare"), (28, "splash_race_announcement")];
+/// (manager +0x7C, 60 characters, channel 0, no sound; the cruise's race activations) and 18..20 `splash_flagmsg_big`
+/// (50 characters, channel 0, sounds +0x44 / +0x4C / +0x48 = entries 17 HUD_FLAG_DELIVERED, 19
+/// HUD_FLAG_PICKUP, 18 HUD_FLAG_LOST and no second; tag's it message FUN_003CED40, capture the flag's FUN_003E3EE8).
+const SPLASH_MOVERS: [(usize, &str); 6] =
+    [(8, "splash_time_changed"), (18, "splash_flagmsg_big"), (19, "splash_flagmsg_big"), (20, "splash_flagmsg_big"), (22, "splash_prepare"), (28, "splash_race_announcement")];
 
 /// The splash tunes of the image splashes 0..3 (FUN_00295830).
 const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")];

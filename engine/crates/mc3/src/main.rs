@@ -71,6 +71,7 @@ mod replay;
 mod race;
 mod racestats;
 mod cruise;
+mod ctf;
 mod hookman;
 mod console;
 mod carsim;
@@ -1257,6 +1258,44 @@ fn tag_racers(list: &[Option<usize>], world: &vehicle::World, player: &vehicle::
         .collect()
 }
 
+/// The capture-the-flag rules' view of the vehicle list: each car's matrix position, its wreck (car +0x15C bit 1)
+/// and its holder's shot type (FUN_002DB480, holder +0x78).
+fn ctf_racers(list: &[Option<usize>], world: &vehicle::World, player: &vehicle::Car, opponents: &[OpponentCar], holders: &[powerups::Holder]) -> Vec<ctf::CtfRacer> {
+    list.iter()
+        .map(|v| {
+            let (car, h) = match v {
+                None => (player, 0),
+                Some(k) => (&opponents[*k].car, k + 1),
+            };
+            ctf::CtfRacer { pos: car.pose(world).w_axis.truncate(), wrecked: car.wreck.is_some(), shot: holders.get(h).map_or(pickups::NONE, |h| h.shot_kind()) }
+        })
+        .collect()
+}
+
+/// FUN_003E3EE8 (one machine): message `m` about racer `i` on every local player's HUD: for that player the splash
+/// (0x660818)[m] with `flag_you_*`, for the others splash 20 with `%s %d %s` (`Player`, i + 1, `flag_other_*`) for a
+/// local player or `%s %s` (the driver's name) for an AI racer.
+fn ctf_splash(strings: &strings::Strings, list: &[Option<usize>], opponents: &[OpponentCar], i: usize, m: u8, at: f32, player: &mut Vec<hud::SplashEvent>, locals: &mut [Vec<hud::SplashEvent>]) {
+    let m = usize::from(m).min(6);
+    let other = match list.get(i) {
+        Some(Some(k)) if opponents[*k].local.is_none() => format!("{} {}", opponents[*k].name, strings.get(ctf::TEXTS_OTHER[m])),
+        _ => format!("{} {} {}", strings.get("Player"), i + 1, strings.get(ctf::TEXTS_OTHER[m])),
+    };
+    let event = |v: Option<usize>| {
+        if list.get(i) == Some(&v) {
+            hud::SplashEvent { index: ctf::SPLASH_YOU[m], at, text: strings.get(ctf::TEXTS_YOU[m]).to_owned() }
+        } else {
+            hud::SplashEvent { index: ctf::SPLASH_OTHER, at, text: other.clone() }
+        }
+    };
+    player.push(event(None));
+    for (k, o) in opponents.iter().enumerate() {
+        if let Some(q) = o.local.and_then(|s| locals.get_mut(s - 1)) {
+            q.push(event(Some(k)));
+        }
+    }
+}
+
 /// FUN_003CED40: splash 19 (`splash_flagmsg_big`) on every local player's HUD naming the it racer: `GM_IT_You` for
 /// that player, else (one machine) `GM_IT_%d` with the racer's index + 1.
 fn tag_splash(strings: &strings::Strings, list: &[Option<usize>], opponents: &[OpponentCar], it: usize, at: f32, player: &mut Vec<hud::SplashEvent>, locals: &mut [Vec<hud::SplashEvent>]) {
@@ -1684,6 +1723,8 @@ struct Game {
     frenzy: Option<frenzy::Frenzy>,
     /// A tag race's state (type 13, `tag`).
     tag: Option<tag::Tag>,
+    /// Capture the flag / trial / bomb tag (10 / 11 / 15, `ctf::Ctf`).
+    ctf: Option<ctf::Ctf>,
     /// Last Man Out's elimination state (`lastman`): the lap flag race +0x12E0 and the racers in +0x12E4.
     last_man: Option<lastman::LastMan>,
     /// The roads' +0x20 the race's parse leaves (`traffic::race_road_density`); none without a race (the load's 0.08).
@@ -2373,6 +2414,7 @@ impl Game {
             save_point: false,
             frenzy: None,
             tag: None,
+            ctf: None,
             last_man: None,
             road_density: None,
             autocross: None,
@@ -3727,13 +3769,33 @@ impl Game {
             game.locks_race_kind = race_kind;
             // Tag (13): the constructor FUN_003CE208 and set-up FUN_003CE390 over the vehicle list (the player, then the
             // opponents): the limit +0x12D0 = session +0x2C, every racer's checkpoint +0x30 = 0 (the meeting point).
-            game.tag = (race_kind == Some(13)).then(|| tag::Tag::new(1 + game.opponents.len(), args.point_limit.unwrap_or(tag::LIMIT)));
+            game.tag = (race_kind == Some(13)).then(|| tag::Tag::new(vehicle_list(&game.opponents).len(), args.point_limit.unwrap_or(tag::LIMIT)));
             if game.tag.is_some() {
                 if let Some((p, _)) = &mut game.race {
                     p.racer.next = Some(0);
                 }
                 for o in game.opponents.iter_mut().filter(|o| o.local.is_some()) {
                     o.progress.racer.next = Some(0);
+                }
+            }
+            // Capture the flag / trial / bomb tag (10 / 11 / 15): the constructor FUN_003E0988, vt+0xEC's spawn table
+            // (one machine: no `DisableInAIGame` skip) and the set-up FUN_003E0C90: the session limit +0x2C (3) and the
+            // time +0x30 · 60 (600 s) into race +0x668 with +0x690 (timed), which the racers' time +8 takes.
+            game.ctf = match (race_kind, race.as_ref()) {
+                (Some(k @ (10 | 11 | 15)), Some(r)) => {
+                    let n = vehicle_list(&game.opponents).len();
+                    Some(ctf::Ctf::new(ctf::spawn_table(&r.powerups, false), n, args.point_limit.unwrap_or(ctf::LIMIT), k == 15))
+                }
+                _ => None,
+            };
+            if game.ctf.is_some() {
+                if let Some((p, _)) = &mut game.race {
+                    p.timed = true;
+                    p.racer.time_left = ctf::TIME;
+                }
+                for o in game.opponents.iter_mut().filter(|o| o.local.is_some()) {
+                    o.progress.timed = true;
+                    o.progress.racer.time_left = ctf::TIME;
                 }
             }
             // The race load's pickup set-up (FUN_003D49D0 → FUN_00550F00, offline): `SwapPosition` stays only with two
@@ -3773,6 +3835,15 @@ impl Game {
             }
             game.player_rider = rider_setup(&mut car, &game.scene_dir, &tune_root, &sound::vp_name(car_path), cfg.as_ref());
             game.car = Some(car);
+            // The race load's vt+0x34 (FUN_001A3E70): capture the flag's FUN_003E0E48 places the flags three times
+            // (FUN_003E1688 for flags 2, 1, 0) from the racers' grid positions.
+            if let (Some(c), Some(w), Some(car)) = (&mut game.ctf, &game.world, &game.car) {
+                let list = vehicle_list(&game.opponents);
+                let racers = ctf_racers(&list, w, car, &game.opponents, &game.holders);
+                let mut lcg = engine_sound::Lcg::default();
+                c.start(&racers, &mut || lcg.next());
+                log::info!("ctf: {} flag spawns, the flag at entry {} ({:.1}, {:.1}, {:.1}), its base ({:.1}, {:.1}, {:.1})", c.entries.len(), c.spawn, c.flag.x, c.flag.y, c.flag.z, c.base.x, c.base.y, c.base.z);
+            }
             game.use_chase = true;
             if let Some((_, cam, live)) = garage {
                 game.fly = cam;
@@ -6239,12 +6310,47 @@ impl Game {
                     }
                 }
             }
+            // Capture the flag / trial / bomb tag (10 / 11 / 15): the class update FUN_003E2E58 after the base update.
+            if let Some(c) = &mut self.ctf {
+                let list = vehicle_list(&self.opponents);
+                let racers = ctf_racers(&list, world, car, &self.opponents, &self.holders);
+                let mut lcg = engine_sound::Lcg::default();
+                // A timed race ends once player 0's racer time (+8) is out (FUN_003DE380 below ran last frame).
+                let step = c.update(dt, &racers, progress.timed && progress.racer.time_left <= 0.0, &mut || lcg.next());
+                c.cool(dt);
+                for &(i, m) in &step.messages {
+                    log::info!("ctf {:.2} s: racer {} {} (scores {:?})", clock.time, i + 1, ctf::TEXTS_OTHER[usize::from(m).min(6)], c.scores);
+                    ctf_splash(&self.strings, &list, &self.opponents, i, m, self.clock, &mut self.splashes, &mut self.local_splashes);
+                }
+                // FUN_003E3000 (one machine): every car's finish mode, racer +0 = 1, race state 6.
+                if step.over {
+                    log::info!("ctf {:.2} s: over, scores {:?}", clock.time, c.scores);
+                    let sign = |c: &vehicle::Car| if c.sim.as_ref().map_or(0.0, |s| s.inputs.steer) < 0.0 { -1.0 } else { 1.0 };
+                    car.finish_steer = Some(sign(car));
+                    if progress.racer.finished.is_none() {
+                        progress.racer.finished = Some(0.0);
+                    }
+                    for v in list.iter().skip(1) {
+                        let Some(o) = v.and_then(|k| self.opponents.get_mut(k)) else { continue };
+                        o.car.finish_steer = Some(sign(&o.car));
+                        if o.progress.racer.finished.is_none() {
+                            o.progress.racer.finished = Some(0.0);
+                        }
+                    }
+                    if clock.state < 6 {
+                        clock.finish();
+                    }
+                }
+            }
             // FUN_003DE380 after the race update: the timed races' clock.
-            events.extend(progress.tick_time(clock.state, dt, clock.time));
+            // Capture the flag's time-out is the base FUN_003DE548 (racer +2 / +0 set, no finish mode or message):
+            // its class update ends the race on the next frame.
+            let ctf_race = self.ctf.is_some();
+            events.extend(progress.tick_time(clock.state, dt, clock.time).filter(|_| !ctf_race));
             // …for every local player (M-01): a time-out puts its car in the finish mode, as FUN_003F4D10.
             let mut timed_out = false;
             for (i, o) in self.opponents.iter_mut().enumerate().filter(|(_, o)| o.local.is_some()) {
-                if o.progress.tick_time(clock.state, dt, clock.time).is_some() {
+                if o.progress.tick_time(clock.state, dt, clock.time).is_some() && !ctf_race {
                     let place = self.places.get(i + 1).copied().unwrap_or(1);
                     let (index, text) = finish_splash(&self.strings, &o.progress, false, true, place);
                     if let (true, Some(q)) = (index != 0, o.local.and_then(|s| self.local_splashes.get_mut(s - 1))) {
@@ -6732,6 +6838,10 @@ impl Game {
                 // Tag (13, FUN_003CFFF0): `tag::Tag::point`.
                 if let Some(t) = tag_point {
                     return t;
+                }
+                // Capture the flag / trial / bomb tag (FUN_003E43D0): `ctf::Ctf::point`.
+                if let Some(c) = &self.ctf {
+                    return Some(c.point(0));
                 }
                 let n = p.checkpoints.len();
                 if n == 0 || !matches!(c.race_type, 4..=9 | 16 | 18 | 22) {
@@ -7245,8 +7355,11 @@ impl Game {
                     // classes, so theirs stay 0.
                     let list = vehicle_list(&self.opponents);
                     let tag_score = |k: Option<usize>| self.tag.as_ref().and_then(|t| list.iter().position(|v| *v == k).and_then(|i| t.scores.get(i).copied()));
-                    let mine = self.frenzy.as_ref().map(|f| f.score).or_else(|| tag_score(None)).unwrap_or(0);
-                    let scores: Vec<i32> = std::iter::once(mine).chain(self.opponents.iter().enumerate().filter(|(_, o)| !o.cop).map(|(k, _)| tag_score(Some(k)).unwrap_or(0))).collect();
+                    let ctf_score = |k: Option<usize>| self.ctf.as_ref().and_then(|c| list.iter().position(|v| *v == k).and_then(|i| c.scores.get(i).copied()));
+                    let mine = self.frenzy.as_ref().map(|f| f.score).or_else(|| tag_score(None)).or_else(|| ctf_score(None)).unwrap_or(0);
+                    let scores: Vec<i32> = std::iter::once(mine)
+                        .chain(self.opponents.iter().enumerate().filter(|(_, o)| !o.cop).map(|(k, _)| tag_score(Some(k)).or_else(|| ctf_score(Some(k))).unwrap_or(0)))
+                        .collect();
                     let mut it = race::rank_by_score(&scores).into_iter();
                     let mut places = vec![it.next().unwrap_or(1)];
                     places.extend(self.opponents.iter().map(|o| if o.cop { 0 } else { it.next().unwrap_or(0) }));
@@ -7562,6 +7675,29 @@ impl Game {
                         log::info!("tag: racer {} tags racer {}", it + 1, b + 1);
                         tag_splash(&self.strings, &list, &self.opponents, b, self.clock, &mut self.splashes, &mut self.local_splashes);
                     }
+                }
+            }
+            // Capture the flag / trial: the carrier's contact (FUN_002DBAC0, its cooldown out and its applied powerup
+            // neither Stealth nor Shield) → vt+0xAC FUN_003E3808 → vt+0xB0 FUN_003E3970 hands the flag on.
+            if let Some(c) = &mut self.ctf
+                && let Some(a) = c.carrier
+            {
+                let list = vehicle_list(&self.opponents);
+                let chassis: Vec<_> = list.iter().map(|v| v.map_or(car.chassis, |k| self.opponents[k].car.chassis)).collect();
+                let (a_car, h) = match list.get(a) {
+                    Some(None) => (Some(&*car), 0),
+                    Some(Some(k)) => (Some(&self.opponents[*k].car), k + 1),
+                    None => (None, 0),
+                };
+                let kind = self.holders.get(h).map_or(pickups::NONE, |h| h.active_kind());
+                let free = kind != powerups::STEALTH && kind != powerups::SHIELD;
+                let touched = a_car.map(|c| c.racer_contacts(world, &chassis)).unwrap_or_default();
+                let mut step = ctf::CtfStep::default();
+                if let Some(&b) = touched.iter().find(|&&b| c.contact(a, b, free, &mut step)) {
+                    log::info!("ctf: racer {} takes the flag from racer {}", b + 1, a + 1);
+                }
+                for (i, m) in step.messages {
+                    ctf_splash(&self.strings, &list, &self.opponents, i, m, self.clock, &mut self.splashes, &mut self.local_splashes);
                 }
             }
             self.sparks.scatter_all(&mut sound::GameRand::shared(), &std::mem::take(&mut car.sparks), 1.0 / 60.0);
@@ -9304,7 +9440,8 @@ impl Game {
                     let list = vehicle_list(&self.opponents);
                     Some(t.point(0, &tag_racers(&list, w, car, &self.opponents, &self.holders), p.checkpoints.first().map(|c| c.position)).map(|v| (v.x, v.y, v.z)))
                 }
-                _ => None,
+                // Capture the flag (FUN_003E43D0): player 0's base while it carries the flag, else the flag.
+                _ => self.ctf.as_ref().map(|c| Some(c.point(0)).map(|v| (v.x, v.y, v.z))),
             };
             let target = tag_point.unwrap_or_else(|| hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some())).filter(|_| shown);
             if let Some((tx, ty, tz)) = target {
@@ -10386,6 +10523,9 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         // Tag: the racer's score and vt+0x104 FUN_005C6C80, the limit +0x12D0.
         points: game.frenzy.as_ref().map(|f| (game.strings.get("Points").to_owned(), f.score, f.target)).or_else(|| {
             game.tag.as_ref().zip(tag_index).map(|(t, i)| (game.strings.get("Points").to_owned(), t.scores.get(i).copied().unwrap_or(0), t.limit))
+        }).or_else(|| {
+            // Capture the flag: `Drops` with the racer's score and vt+0x104 FUN_005C7950, the limit +0x13A0.
+            game.ctf.as_ref().zip(tag_index).map(|(c, i)| (game.strings.get("Drops").to_owned(), c.scores.get(i).copied().unwrap_or(0), c.limit))
         }),
         autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
         // FUN_003CE908 shows the clock (vt+0x40) while no racer is it and the clock is in 0..=60; once one is, the
@@ -14362,6 +14502,31 @@ impl App {
                     }
                     log::info!("tag: racer {} wins with {:?}", t.winner() + 1, t.scores);
                 }
+                // Capture the flag's FUN_003E3C10 (no teams): FUN_003E3A90 sets +0x5D for the local players among the
+                // highest scores; each local player gets 10 `hud_you_lose` without it, else 9 `hud_you_win`, or 9
+                // `TIE` when several racers share the highest score.
+                if let Some(c) = &self.game.ctf {
+                    let list = vehicle_list(&self.game.opponents);
+                    let winners = c.winners();
+                    let at = self.game.clock;
+                    let splash = |won: bool, strings: &strings::Strings| {
+                        let (index, id) = if !won { (10, "hud_you_lose") } else if winners.len() < 2 { (9, "hud_you_win") } else { (9, "TIE") };
+                        hud::SplashEvent { index, at, text: strings.get(id).to_owned() }
+                    };
+                    let won = winners.contains(&0);
+                    self.game.player_won = won;
+                    let e = splash(won, &self.game.strings);
+                    self.game.splashes.push(e);
+                    for (k, o) in self.game.opponents.iter_mut().enumerate() {
+                        let Some(s) = o.local else { continue };
+                        o.won = list.iter().position(|v| *v == Some(k)).is_some_and(|i| winners.contains(&i));
+                        let e = splash(o.won, &self.game.strings);
+                        if let Some(q) = self.game.local_splashes.get_mut(s - 1) {
+                            q.push(e);
+                        }
+                    }
+                    log::info!("ctf: winners {:?} with {:?}", winners.iter().map(|i| i + 1).collect::<Vec<_>>(), c.scores);
+                }
             }
             for city in std::mem::take(&mut self.game.garage_lines) {
                 self.garage_line(city);
@@ -14492,6 +14657,10 @@ impl App {
                     (10, 0) => "Hud_MC3:HUD_YOU_LOSE",
                     // Splash 19 (`splash_flagmsg_big`): entry 19, `kAudSfx_MsgFlagPickup` HUD_FLAG_PICKUP.
                     (19, 0) => "Hud_MC3:HUD_FLAG_PICKUP",
+                    // Splashes 18 / 20: entries 17 / 18, `kAudSfx_MsgFlagDelivered` HUD_FLAG_DELIVERED /
+                    // `kAudSfx_MsgFlagLost` HUD_FLAG_LOST.
+                    (18, 0) => "Hud_MC3:HUD_FLAG_DELIVERED",
+                    (20, 0) => "Hud_MC3:HUD_FLAG_LOST",
                     _ => continue,
                 };
                 sound.play_splash(player, name);
