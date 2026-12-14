@@ -13146,6 +13146,11 @@ impl App {
             self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
             cr.schedule(&mut c.kb, city as i8, now, false);
         }
+        // FUN_003E6CB0: `AnnounceRace` (knowledge base +0xC8E, set by the movie and tutorial tasks) is cleared once the
+        // race is not picked and FUN_003E97A0 does not hold; only the save reads it again.
+        if c.kb.announce_race && !cr.picked && !busy {
+            c.kb.announce_race = false;
+        }
         // Car +0x13E: HEADLIGHTS held, written outside the wreck / finish modes (FUN_002F7608).
         let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none() && car.wipeout.is_none();
         // The tasks' update (FUN_004D3508 from the race update FUN_003DE5C8): the tournaments' announcements and their
@@ -13232,7 +13237,7 @@ impl App {
         }
         let picked = cr.update(&offers, at, flashing);
         // The raced hookman car's marker entered (FUN_003DC3A8): FUN_003E7D40(uid, won = the hookman's race to the
-        // start not done): car mode 4, event 0x1C (not posted), racer +0 / +0x5D / +0xC, the race picked,
+        // start not done): car mode 4, event 0x1C (no handler, audio.md "Speech triggers"), racer +0 / +0x5D / +0xC, the race picked,
         // `CC_RaceToRaceStart_won` / `_lost` (splash 22), race state 6.
         if picked.is_none() && !cr.picked
             && let Some(uid) = cruise::entered(cr, &offers, at)

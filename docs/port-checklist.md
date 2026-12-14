@@ -5087,8 +5087,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with `CruiseInGivenCity` / `MovieInNewCity` / `Movie *Unlocked` tasks (taskmgr); the world championship is the
       hookman `WorldChamp_1` (parts 1..5 in `unlockingrules.csv`) with `Movie WorldChampUnlocked` / `WorldChampBeaten`,
       and the loading screens' `worldchamp` game (+0x18 = 4) is never set by FUN_001AB138; the side quests are the
-      flow's (X-13) with the race-over menu's `ContinueWithSideQuest` (GU-152). Open: the cop check
-      FUN_003E97A0 and event 0x21, race.md "Career cruise")
+      flow's (X-13) with the race-over menu's `ContinueWithSideQuest` (GU-152). (2026-12-14: FUN_003E97A0 is
+      `Hookmen::busy` at every race-side caller (its map callers FUN_0026ED40 and 0x280840 / 0x28172C wait on U-04);
+      the update's `AnnounceRace` clear FUN_003E6CB0 is ported; events 0x21 / 0x1B / 0x1C reach only FUN_001A4C18,
+      which has no case for them, so they play nothing; race.md "Career cruise", audio.md "Speech triggers")
       (2026-12-14: the cruise offers' markers are ported: FUN_003E62F0 / FUN_003E64A8 / FUN_003E6560 and the parts'
       step vt+0x124, drawn by the race markers' FUN_003CB6E8 path in 16 slots; the race type is 1 (FUN_003E5398 →
       FUN_003D1EB0(race, 1) → +0x10) and the player's current checkpoint stays −1, so no arrow and no fade-back,

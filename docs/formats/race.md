@@ -1096,8 +1096,18 @@ contact time, the flash test, states 1..6, the follow countdown), the behaviours
 route), the class outcomes FUN_003E6F90 with their texts (splash 14 `splash_hookman`, 16 / 17
 `splash_hookman_timer`), the picks FUN_003E7C08 / FUN_003E7950 / FUN_003E7D40, the markers by FUN_003E8848 and the
 activations held while FUN_003E97A0 holds (GU-106 lists what is not as the game; by unit test, not checked live).
-Not ported: the
-cop check FUN_003E97A0 and event 0x21 (the markers are ported, below).
+FUN_003E97A0
+(a hookman chased or a hookman car in states 1..6; earlier notes called it "the cop check", but it reads no cop) is
+ported as `Hookmen::busy` at all its race-side callers (the activations FUN_003E67B0, the update FUN_003E5B48, the
+labels FUN_003E91B8, the hookman car update FUN_003FDDD8 at 0x3FDF20 and the Tournament task 0x4A7C0C / 0x4A7D7C /
+0x4A852C); its other callers are the career map's `navsys` opening FUN_0026ED40 (from the pause, 0x3457BC /
+0x345834: busy → FUN_0026F0C8) and the map elements 0x280840 / 0x28172C, which wait on the career map (U-04). The
+update's FUN_003E6CB0 (after the activations, traced 2026-12-14, ported): `AnnounceRace` (knowledge base +0xC8E,
+set by the tasks 0x4AB7E0 / 0x4AC02C, read only by the save FUN_004C7318 at 0x4C7760) is cleared while the race is
+not picked (+0x0D) and FUN_003E97A0 does not hold. Events 0x21 (FUN_003E7EA8), 0x1B (FUN_003E7C08) and 0x1C
+(FUN_003E7D40) post nothing audible: FUN_001A4660 sends them to the speech dispatcher FUN_001A4C18 alone (0x1B / 0x21
+with both arguments cleared, 0x1C with the first), whose switch has no case for them, and not to the music events
+FUN_001A4AD8 (audio.md "Speech triggers").
 
 **The offers' markers** (traced 2026-12-14, G-04; ported 2026-12-14, `cruise::place_marks`, GU-154). The class's 16 checkpoints (FUN_003E5620: +0x24 =
 16, a 0x1410-byte block of 0x140-byte records from +0x28, each with its marker object at record +0x10 built by

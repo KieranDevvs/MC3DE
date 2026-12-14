@@ -881,6 +881,7 @@ id; each handler plays one pool with FUN_001BABF8 (whose first two arguments set
 | 0x35 | FUN_001B8938 | narrator pool +0xE0 (`narrator/<+0xE4>`, FUN_001B88B8), gap −1, delay 0.75; raised by the Tournament task FUN_004A7B60 with its announcement |
 | 0x08 | FUN_001BA150 | no-op (raised at the race's Go, FUN_003EDF18) |
 | 0x0B | FUN_001BA140 | returns 0.0: the start speech's length that the countdown's enter FUN_003EDD08 reads (FUN_001A4660 returns it), so `AudioDelayCountdown` never changes the countdown |
+| 0x1B, 0x1C, 0x21 | none | FUN_001A4660 passes them to FUN_001A4C18 only, which has no case: the cruise's follow made (FUN_003E7C08), race to the start entered (FUN_003E7D40) and race picked (FUN_003E7EA8) play nothing (traced 2026-12-14) |
 | 0x09 | FUN_001BABE0 | sets the pause flag +0x08 (raised by the `Race Over` pause list FUN_00358BF0 and the replay menu FUN_0035A9C0 outside pause state 3); it is cleared only by the reset FUN_001B9E08 at the next game-state load (FUN_001A43E8) |
 
 Cop pools (FUN_001B9468, table 0x63B1F0): `cop_entering_pursuit`, `cop_request_backup`, `cop_responding_to_call`,
