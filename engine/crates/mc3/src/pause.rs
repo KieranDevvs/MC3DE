@@ -24,8 +24,16 @@ pub enum Action {
     Restart,
     /// MenuPause FUN_003582A0.
     QuitRun,
-    /// FUN_0033B480(7).
+    /// FUN_0033B480(7): MenuConfirm `PM_AreYouSure_Warn` / `PM_AreYouSure`, whose yes (FUN_0033BAF0 case 7) is
+    /// MenuPause's restart FUN_00358088.
     RestartTournament,
+    /// The race-over menu's career items (FUN_0035A9C0): the race flags' label (FUN_003597D8), `ContinueWithHookman`
+    /// (FUN_003596B8) and `ContinueWithSideQuest` (FUN_00359748).
+    ContinueLabel,
+    ContinueHookman,
+    ContinueSideQuest,
+    /// The race-over menu's `InstantReplay` (FUN_00357E70, no question and no career event).
+    ReplayNow,
     /// MenuPause FUN_00358418 (argument 1).
     NextRace,
     /// FUN_0033B480(0x15).

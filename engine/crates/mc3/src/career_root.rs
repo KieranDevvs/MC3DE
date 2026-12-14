@@ -270,6 +270,81 @@ impl Career {
         self.root.clear();
     }
 
+    /// The history record of the last run race (FUN_004C8328 → FUN_004C82C0 → FUN_004C8358), when no task is in flow
+    /// control (FUN_004D3328: task manager +0x74 = −1), as the race-over menu's career items test it.
+    fn last_run_outside_flow(&self) -> Option<crate::kb::Record> {
+        if self.tasks.flow.is_some() {
+            return None;
+        }
+        self.last_run_record()
+    }
+
+    /// FUN_0035B5F8's test: the last run race's hookman (+0x05, not −1) not yet beaten (FUN_004C8D78, kb +0xA94 +
+    /// city·10 + hookman): its name's string id (the city record's +0x2C list), for `ContinueWithHookman`.
+    pub fn continue_hookman(&self) -> Option<String> {
+        let r = self.last_run_outside_flow()?;
+        if r.hookman < 0 || self.kb.p.hookmen_beaten.get(r.city as usize)?.get(r.hookman as usize).copied().unwrap_or(false) {
+            return None;
+        }
+        Some(self.t.hookmen.get(r.city as usize).and_then(|l| l.get(r.hookman as usize)).cloned().unwrap_or_default())
+    }
+
+    /// FUN_0035B778's test: the last run race is a side quest's (+0x06 ≥ 0) and an open race, then a put-aside one,
+    /// has the same class in the same city: the class, for `ContinueWithSideQuest` with `SQ_<class>`.
+    pub fn continue_side_quest(&self) -> Option<usize> {
+        let r = self.last_run_outside_flow()?;
+        if r.side_quest < 0 {
+            return None;
+        }
+        let same = |o: &crate::kb::Record| o.side_quest >= 0 && o.side_quest == r.side_quest && o.city == r.city;
+        let found = self.kb.open.iter().map(|o| &o.r).chain(self.kb.put_aside.iter().map(|p| &p.o.r)).any(same);
+        found.then_some(r.side_quest as usize)
+    }
+
+    /// The race-over menu's `ContinueWithHookman` (FUN_003596B8 after its pause hooks): the root's state 4
+    /// (FUN_004C0930) and the uid of the last run race's hookman's open race, else its put-aside one (FUN_004C09F8;
+    /// the game spins forever when it has neither, here the uid is left), then the update and leave.
+    pub fn continue_with_hookman(&mut self) {
+        self.root.state = 4;
+        let uid = self.last_run_record().and_then(|r| {
+            let h = self.kb.find_hookman(r.city as i32, r.hookman as i16)?;
+            match self.kb.hookman_open_race(h) {
+                Some(i) => Some(self.kb.open[i].r.uid),
+                None => self.kb.hookman_put_aside_race(h).map(|i| self.kb.put_aside[i].o.r.uid),
+            }
+        });
+        match uid {
+            Some(uid) => self.root.set_uid(&self.kb, uid),
+            None => log::warn!("career: the hookman has no race (the game spins in FUN_004C09F8)"),
+        }
+        self.update();
+        self.leave();
+    }
+
+    /// The race-over menu's `ContinueWithSideQuest` (FUN_00359748): the root's state 4 and the uid (FUN_004C0AE0) of
+    /// the first open, then put-aside, race of the last run race's side-quest class in its city (0 none), then the
+    /// update and leave.
+    pub fn continue_with_side_quest(&mut self) {
+        self.root.state = 4;
+        let uid = self.last_run_record().map_or(0, |r| {
+            let same = |o: &crate::kb::Record| o.side_quest >= 0 && o.side_quest == r.side_quest && o.city == r.city;
+            self.kb.open.iter().map(|o| &o.r).chain(self.kb.put_aside.iter().map(|p| &p.o.r)).find(|o| same(o)).map_or(0, |o| o.uid)
+        });
+        self.root.set_uid(&self.kb, uid);
+        self.update();
+        self.leave();
+    }
+
+    /// The history record of the last run race (FUN_004C8328 → FUN_004C82C0 → FUN_004C8358).
+    fn last_run_record(&self) -> Option<crate::kb::Record> {
+        let uid = self.kb.last_run();
+        if uid == 0 {
+            return None;
+        }
+        let i = self.kb.find_history(uid)?;
+        Some(self.kb.history.get(i).r)
+    }
+
     /// FUN_001A9780's career part: a game state (the cruise world, a movie, a race) torn down resets the root
     /// (FUN_004C0898: its state cleared, the holds released); the session then reports what ended
     /// (`movie_done`, `event`).
@@ -957,6 +1032,33 @@ mod tests {
         assert_eq!(o.opponents.iter().take(o.num_opponents as usize).filter(|p| p[0] as i32 == h.vehicle as i8 as i32).count() >= 1, true, "the hookman's car races");
         check_session(&c);
         assert!(c.kb.stats.get("kSKL").is_some());
+        // Won and the hookman not yet beaten: the race-over menu offers `ContinueWithHookman`, which asks for the
+        // hookman's next race.
+        let h = o.r.hookman as usize;
+        c.leave();
+        c.event(0, Some(0.5));
+        if c.kb.p.hookmen_beaten[0][h] {
+            assert_eq!(c.continue_hookman(), None);
+            return;
+        }
+        assert_eq!(c.continue_hookman().as_deref(), Some(c.t.hookmen[0][h].as_str()));
+        assert_eq!(c.continue_side_quest(), None);
+        let k = c.kb.find_hookman(0, h as i16).expect("the hookman is taken on");
+        let next = c.kb.hookman_open_race(k).map(|i| c.kb.open[i].r.uid).or_else(|| c.kb.hookman_put_aside_race(k).map(|i| c.kb.put_aside[i].o.r.uid)).expect("its next race");
+        c.out.clear();
+        c.continue_with_hookman();
+        // A task's movie may come first (state 5); the race follows it.
+        for _ in 0..8 {
+            if c.root.left_state != 5 {
+                break;
+            }
+            c.teardown();
+            c.movie_done();
+            c.update();
+            c.leave();
+        }
+        assert_eq!(c.root.left_state, 4, "{:?}", c.out);
+        assert!(c.out.contains(&Effect::Race(next)), "{:?}", c.out);
     }
 
     #[test]

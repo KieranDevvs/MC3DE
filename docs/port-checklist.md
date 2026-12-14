@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 332 / 405 items checked (82%)**
+**Progress: 332 / 406 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -989,6 +989,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-152 The race-over menu (G-04, `replay::menu_items`, `App::open_race_over_menu`, `Career::continue_hookman` /
+      `continue_side_quest` / `continue_with_hookman` / `continue_with_side_quest`; opened 2026-12-14; race.md "The
+      race-over menu"). Interims: the pause object's +0x21C at its construction (each load builds the front end,
+      FUN_00341D70 from 0x1AA018) is taken as clear, so the replay's list has the career branch only through flag +6;
+      FUN_004C09F8 spins forever when the hookman has neither an open nor a put-aside race, the port logs it and
+      leaves the root's uid; PAUSE is dropped while the menu or a screen opened from it is up (MenuRaceOver's
+      FUN_003802C0 drops it on screen 5; the option screens' own PAUSE over it is not traced); the menu replaces a
+      pause list up at state 11 (FUN_003465D0 switches the screen); `RestartTournament`'s question takes the pause
+      manager's state 2 (`PM_AreYouSure_Warn` before race state 6). Live check pending: a won career race ends on
+      `RACE OVER` with `Continue Career` (or the hookman's `Continue Racing <name>` and `Look For Other Races`), which
+      leaves for the career's next state; a tournament's race offers `Continue Tournament` (the next race) and
+      `Restart Tournament` (the series' first race after `PM_AreYouSure`).
 - [ ] GU-151 The tournaments' races (G-04, `Career::tournament_race` / `tournament_score` / `tournament_standings`,
       `App::tournament_activate` / `tournament_frame` / `open_tour_page`; opened 2026-12-14; progress.md "In its
       races"). Interims: the activation runs once the race's load is done (the game's FUN_004D3458 at the build),
@@ -1001,10 +1013,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       shown / busy tests of FUN_004AA7B0, vt+0xB0 / vt+0xAC, and the `TournamentInput` press FUN_00421258 are not
       modelled); the pause request +0x21E (a controller's disconnect, `Controller_<n>_Disconnect`) is taken as clear;
       the pause object's +0x21C is not kept (only the replay menu's career branch reads it, not ported); the list is
-      drawn with the pause font, not `smallspace`. Open: the race-over menu (race state 11's enter FUN_003EE760 →
-      FUN_003465D0 → FUN_0035A9C0's career branch: the label item, handler FUN_003597D8, race.md "The race-over
-      menu"), through which a tournament goes on to its next race, and `RestartTournament` (FUN_0033B480(7)) are not
-      ported. Live check
+      drawn with the pause font, not `smallspace`. The race-over menu, through which a tournament goes on to its next
+      race, and `RestartTournament` are ported (GU-152). Live check
       pending: a career tournament race (e.g. SDDub's first) skips the results screen, holds race state 8 with the
       `Tournament` section, shows `TournamentRaceResults` (the player's row amber) then `TournamentStandings`, and
       the last race's `TournamentResults` pays the prize on the rewards screen.
@@ -5043,11 +5053,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-14: the tournaments' races are ported: the activation with flow control (the racers named, the race
       flags, race state +0x30 / +0x31 / +0x32, the root's holds), the scoring FUN_004A9420 / FUN_004A9570, the prize
       FUN_004A9908 on the rewards screen, the series' end (`kTOU`, the percentages, the flow's generation), the
-      `TournamentResultsMenu` pages on race state 8's hold, progress.md "In its races", GU-151. Open, traced in
-      race.md "The race-over menu": race state 11's enter opens the `Race Over` list FUN_0035A9C0, whose career
-      branch (+0x21C or flag +6) offers `ContinueWithHookman` / `ContinueWithSideQuest` and the race flags' label
-      (`ContinueTournament`, handler FUN_003597D8: the career's update and leave, no event), through which a
-      tournament goes on to its next race; and `RestartTournament` (FUN_0033B480(7)))
+      `TournamentResultsMenu` pages on race state 8's hold, progress.md "In its races", GU-151)
+      (2026-12-14: the race-over menu is ported: race state 11's enter opens the `Race Over` list FUN_0035A9C0 (screen
+      5, `RaceOverScreen`) for the session types other than 1 / 3, with its career branch (+0x21C, race state 7's
+      copy of the won byte, or flag +6): `ContinueWithHookman` (FUN_003596B8), `ContinueWithSideQuest`
+      (FUN_00359748) and the flags' label (`ContinueCareer` / `ContinueTokyoChallenge` / `ContinueTournament`,
+      FUN_003597D8: the career's update and leave), so a tournament goes on to its next race; its `InstantReplay`
+      (FUN_00357E70) and the rest of the list; `RestartTournament` asks `PM_AreYouSure` (FUN_0033B580's case 7) and
+      its yes is MenuPause's restart FUN_00358088 (event 3 starts the series again); race.md "The race-over menu",
+      GU-152)
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`

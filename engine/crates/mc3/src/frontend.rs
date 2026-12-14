@@ -68,6 +68,12 @@ pub fn menus_prompt(race_type: usize, race_state: i32) -> &'static str {
     }
 }
 
+/// MenuConfirm's question for Restart Tournament (FUN_0033B580's default case, choice 7) over the pause (pause manager
+/// state 2): `PM_AreYouSure_Warn` while the race is not over (race state < 6), else `PM_AreYouSure`.
+pub fn are_you_sure_prompt(race_state: i32) -> &'static str {
+    if race_state < 6 { "PM_AreYouSure_Warn" } else { "PM_AreYouSure" }
+}
+
 /// MenuConfirm's question for Look For Other Races (FUN_0033B580, choice 0x14): `StartCruise_Warn` while the race
 /// is not over (race state < 6), else `StartCruise`.
 pub fn cruise_prompt(race_state: i32) -> &'static str {

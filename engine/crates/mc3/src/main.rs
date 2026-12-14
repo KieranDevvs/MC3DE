@@ -1815,6 +1815,12 @@ struct Game {
     /// The race-flags object (DAT_00617ADC +0x98), built with the front end at each game state's build
     /// (FUN_00341D70 from 0x1AA018) and changed by a tournament's race.
     race_flags: pause::RaceFlags,
+    /// The pause object's +0x21C (front end +0x0C → +0x0C, rebuilt with the front end): race state 7's enter copies
+    /// the player's won byte there outside the replay; a tournament's end sets (won) or clears (lost) it and the
+    /// pause's Instant Replay (FUN_00357F08) clears it. FUN_0035A9C0's career branch reads it.
+    won_menu: bool,
+    /// The race-over menu (front-end screen 5, MenuRaceOver) is up: its events (FUN_003802C0) drop PAUSE.
+    race_over_menu: bool,
     /// A tournament's race (FUN_004A7400 with flow control): race state +0x32 (the rewards screen at state 9),
     /// the results menu's page up (1 the race's results, 2 the standings) and audio event 10 asked again (+0xF0 0).
     tour_rewards: Option<bool>,
@@ -2436,6 +2442,11 @@ impl Game {
         Ok(game)
     }
 
+    /// The session's city is Tokyo (DAT_00619B10 +0 = 3).
+    fn tokyo(&self) -> bool {
+        self.variant.as_ref().is_some_and(|v| v.0 == "tokyo")
+    }
+
     /// The city scene for a load with `args` when it is in this game's world (same scene file and garage props):
     /// taken out, as the old game is neither updated nor drawn behind the loading screen; its uploaded model goes to
     /// the new game at the swap.
@@ -2534,6 +2545,8 @@ impl Game {
             last_ram: 0.0,
             race_over_music: false,
             race_flags: pause::RaceFlags::default(),
+            won_menu: false,
+            race_over_menu: false,
             tour_rewards: None,
             tour_page: 0,
             tour_music: false,
@@ -12627,8 +12640,9 @@ impl App {
             return;
         }
         if self.pause.is_some() {
-            // MenuPause's events (FUN_00357960) drop PAUSE while the pause object's race-over byte +0xE9 is set.
-            if self.game.race_lost {
+            // MenuPause's events (FUN_00357960) drop PAUSE while the pause object's race-over byte +0xE9 is set, and
+            // MenuRaceOver's (FUN_003802C0) on screen 5.
+            if self.game.race_lost || self.game.race_over_menu {
                 return;
             }
             self.close_pause();
@@ -12908,8 +12922,33 @@ impl App {
             self.pause_replay();
         } else if yes && c.action == pause::Action::TuneVehicle {
             self.open_ig_tune();
+        } else if yes && c.action == pause::Action::RestartTournament {
+            // FUN_0033BAF0 case 7: MenuPause's restart FUN_00358088 (in career event 3, which starts the
+            // tournament's series again).
+            self.pause_restart();
         } else if yes {
             log::info!("pause message box: {:?} is not ported yet", c.action);
+        }
+    }
+
+    /// MenuPause FUN_00358088 (offline) → the app state 6 (FUN_001A6050): the session's states are torn down and
+    /// reloaded behind the loading screen (FUN_001AA9E8(0, 0, 1)), and the race state starts again at 1. Here: the
+    /// loading screen and a fresh Game::load from the same arguments. In career FUN_00358088 reports the race
+    /// restarted (FUN_003DDBB8(race, 3)), updates the career and leaves for the state it asked for (the race again,
+    /// `career_next`).
+    fn pause_restart(&mut self) {
+        self.pause = None;
+        if self.game.career_session && self.career.is_some() {
+            log::info!("pause: career restart");
+            self.race_result(3);
+            self.career_call(|c| {
+                c.update();
+                c.leave();
+            });
+            self.career_next();
+        } else {
+            log::info!("pause: restart");
+            self.begin_loading(self.args.clone(), true);
         }
     }
 
@@ -13557,8 +13596,12 @@ impl App {
         self.game.career_changed = c.root.changed;
         let Some(step) = step.filter(|_| state == 8) else { return };
         match end {
-            Some(taskmgr::SeriesEnd::Lost) => self.game.race_flags.career_continue = false,
+            Some(taskmgr::SeriesEnd::Lost) => {
+                self.game.won_menu = false;
+                self.game.race_flags.career_continue = false;
+            }
             Some(taskmgr::SeriesEnd::Won(label)) => {
+                self.game.won_menu = true;
                 let f = &mut self.game.race_flags;
                 if label == "Continue" {
                     f.garage = false;
@@ -13671,6 +13714,10 @@ impl App {
         if clock.state != 7 {
             self.game.results_shown = false;
             return;
+        }
+        // FUN_003EE598 (outside the replay): the pause object's +0x21C = the player's won byte.
+        if !self.game.results_shown {
+            self.game.won_menu = self.game.player_won;
         }
         if std::mem::replace(&mut self.game.results_shown, true) || matches!(clock.race_type, 1 | 3 | 16) || self.pause.is_some() {
             return;
@@ -13961,9 +14008,17 @@ impl App {
             (Some((_, c)), _) | (None, Some(c)) => c,
             _ => return,
         };
+        let mut entered = false;
         if clock.state == 10 {
             clock.state = 11;
             clock.timer = 0.0;
+            entered = true;
+        }
+        // State 11's enter FUN_003EE760 (outside the pause manager's state 6, offline): the `Race Over` menu for the
+        // session types other than 1 / 3 (the replay's `Replay Over` is the replay's own).
+        if entered && !matches!(clock.race_type, 1 | 3) {
+            self.open_race_over_menu();
+            return;
         }
         if clock.state == 11 && matches!(clock.race_type, 1 | 3) && !self.game.race_left {
             self.game.race_left = true;
@@ -13976,6 +14031,44 @@ impl App {
                 self.career_next();
             }
         }
+    }
+
+    /// FUN_003465D0(front end, `Race Over`) offline: front-end screen 5, MenuRaceOver (front end +0x48, vtable
+    /// 0x62A1E8), whose activation FUN_0035A6A0 sets the heading `RaceOverScreen`, `highlightOff` 0 and the list
+    /// FUN_0035A9C0 (`replay::menu_items`), which outside the replay raises audio event 9 (the speech manager's pause
+    /// flag, FUN_001BABE0) and runs the pause hooks (FUN_00207588). The career items' tests are the career's
+    /// (`Career::continue_hookman` / `continue_side_quest`).
+    fn open_race_over_menu(&mut self) {
+        let lang = self.args.settings.lang();
+        let Some(mut paused) = Paused::new(&self.game, lang) else { return };
+        let career = self.game.career_session && self.career.is_some();
+        let won = self.game.won_menu;
+        let branch = career && (won || self.game.race_flags.career_continue);
+        let strings = &self.game.strings;
+        let (hookman, side_quest) = match self.career.as_ref().filter(|_| branch) {
+            Some(c) => (
+                c.continue_hookman().map(|name| strings::printf(strings.get("ContinueWithHookman"), &[strings::Arg::S(strings.get(&name))])),
+                c.continue_side_quest().map(|k| {
+                    let class = hud::VEHICLE_CLASSES.get(k).copied().unwrap_or("");
+                    strings::printf(strings.get("ContinueWithSideQuest"), &[strings::Arg::S(strings.get(&format!("SQ_{class}")))])
+                }),
+            ),
+            None => (None, None),
+        };
+        let ctx = replay::MenuContext {
+            career: self.game.career_session,
+            won,
+            tokyo: self.game.tokyo(),
+            hookman,
+            side_quest,
+            flags: pause::RaceFlags { replay_ready: self.game.replay_ready, ..self.game.race_flags },
+            ..Default::default()
+        };
+        paused.menu = pause::PauseMenu::new(paused.menu.style, replay::menu_items(&ctx));
+        paused.heading = self.game.strings.get("RaceOverScreen").to_string();
+        self.open_pause_screen(paused);
+        self.game.race_over_menu = true;
+        self.game.speech_events.push((sound::speech_event::RACE_OVER_PAUSE, 0));
     }
 
     /// The career's score object (root +0x1C): the race's mediator (`difficulty::Mediator`) with the player's place,
@@ -14029,26 +14122,33 @@ impl App {
                     clock.timer = 0.0;
                 }
             }
-            // MenuPause FUN_00358088 (offline) → the app state 6 (FUN_001A6050): the session's states
-            // are torn down and reloaded behind the loading screen (FUN_001AA9E8(0, 0, 1)), and the race state
-            // starts again at 1. Here: the loading screen and a fresh Game::load from the same arguments.
-            // In career FUN_00358088 reports the race restarted (FUN_003DDBB8(race, 3)), updates the career and leaves
-            // for the state it asked for (the race again, `career_next`).
-            Some(pause::Action::Restart) if self.game.career_session && self.career.is_some() => {
+            Some(pause::Action::Restart) => self.pause_restart(),
+            // FUN_0033B480(7): MenuConfirm with FUN_0033B580's question for 7.
+            Some(pause::Action::RestartTournament) => {
+                let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+                if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
+                    p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::RestartTournament, frontend::are_you_sure_prompt(race_state));
+                }
+            }
+            // The race-over menu's career items: the pause hooks, the list hidden, FUN_003DFFF8 (empty); the label
+            // item (FUN_003597D8) the career's update and leave (no event), the hookman's and the side quest's
+            // (FUN_003596B8 / FUN_00359748) the root's state 4 with the next race first.
+            Some(act @ (pause::Action::ContinueLabel | pause::Action::ContinueHookman | pause::Action::ContinueSideQuest)) if self.game.career_session && self.career.is_some() => {
                 self.pause = None;
-                log::info!("pause: career restart");
-                self.race_result(3);
-                self.career_call(|c| {
-                    c.update();
-                    c.leave();
+                self.game.race_over_menu = false;
+                log::info!("race over: {act:?}");
+                self.career_call(|c| match act {
+                    pause::Action::ContinueHookman => c.continue_with_hookman(),
+                    pause::Action::ContinueSideQuest => c.continue_with_side_quest(),
+                    _ => {
+                        c.update();
+                        c.leave();
+                    }
                 });
                 self.career_next();
             }
-            Some(pause::Action::Restart) => {
-                self.pause = None;
-                log::info!("pause: restart");
-                self.begin_loading(self.args.clone(), true);
-            }
+            // FUN_00357E70: the pause hooks, FUN_00207CE0, race vt+0xD8(1) and request 0xE (the replay).
+            Some(pause::Action::ReplayNow) => self.start_replay(),
             // MenuPause FUN_00358418(…, 1) offline: the next race of the session's type in the city's `.loc` list
             // goes into the race set-up with its time and weather (FUN_004BE370), then the same state-6 reload.
             Some(pause::Action::NextRace) => match self.next_race() {
@@ -14130,6 +14230,7 @@ impl App {
             log::info!("pause: replay (career event 3)");
             self.career_call(|c| c.event(3, score));
         }
+        self.game.won_menu = false;
         self.start_replay();
     }
 
@@ -14410,7 +14511,7 @@ impl Paused {
         let context = pause::Context { race_type, race_state, race_over, career: game.career_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
         // In the replay (pause-manager state 3) the menu is FUN_0035A9C0's `Replay` list (FUN_0035A6A0).
         let items = if game.replaying {
-            replay::menu_items(&replay::MenuContext { ended: game.replay_ended, career: game.career_session, flags: context.flags, ..Default::default() })
+            replay::menu_items(&replay::MenuContext { replay: true, ended: game.replay_ended, career: game.career_session, won: game.won_menu, tokyo: game.tokyo(), flags: context.flags, ..Default::default() })
         } else {
             pause::items(&context)
         };

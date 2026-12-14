@@ -601,14 +601,27 @@ pub const IDLE_RESTART: f32 = 20.0;
 /// FUN_003ECB40 case 6: the replay ends 3.1 s into race state 6.
 pub const RACE_END_WAIT: f32 = 3.1;
 
-/// The replay menu FUN_0035A9C0 builds in state 3 (heading `Replay`, FUN_00346FD8(0x656B3C)), offline: what it
-/// tests.
-#[derive(Clone, Copy, Debug, Default)]
+/// The list FUN_0035A9C0 builds, offline: the replay's (pause manager state 3; heading `Replay`, FUN_00346FD8(0x656B3C))
+/// and the race-over menu (front-end screen 5, MenuRaceOver, opened by race state 11's enter FUN_003EE760 through
+/// FUN_003465D0; heading `RaceOverScreen`): what it tests.
+#[derive(Clone, Debug, Default)]
 pub struct MenuContext {
+    /// The pause manager's state 3 (DAT_00619958 +4): the replay.
+    pub replay: bool,
     /// R+0x38: the replay ended (the heading label becomes `EndReplay`, FUN_00339020(…, 0x656B5F)).
     pub ended: bool,
     /// Career (DAT_00619B00 == 2).
     pub career: bool,
+    /// The pause object's +0x21C: race state 7's enter copies the player's won byte (racer +0x5D) there; a
+    /// tournament's end sets it (won) or clears it (lost), the pause's Instant Replay clears it.
+    pub won: bool,
+    /// The race flags' label default (the constructor FUN_0037DF28: `ContinueTokyoChallenge` in Tokyo, session +0 = 3,
+    /// else `ContinueCareer`).
+    pub tokyo: bool,
+    /// FUN_0035B5F8's `ContinueWithHookman` text (the hookman's name filled in), when it offers it.
+    pub hookman: Option<String>,
+    /// FUN_0035B778's `ContinueWithSideQuest` text (`SQ_<class>` filled in), when it offers it.
+    pub side_quest: Option<String>,
     /// Started from the race editor (DAT_00616467).
     pub editor: bool,
     /// An editor session (session +0x48 with +0x50 < 2).
@@ -616,37 +629,69 @@ pub struct MenuContext {
     pub flags: crate::pause::RaceFlags,
 }
 
-/// The offline state-3 items of FUN_0035A9C0 (labels and actions): `ContinueReplay` while not ended, `RestartReplay`,
-/// then (outside career, or in career without the pause object's +0x21C / flag +6, the engine's case) flag +5 →
-/// `RestartRace`, flag +7 → `RestartTournament`, outside career and the editor `NextRace`, in career with flag +4
-/// `StartCruise` (0x14), `CM_Options`, an editor session's `GE_EXIT_TO_RE`, and with flag +0x0C outside the editor
-/// `GE_EXIT_TO_MC3FE`. The state-3 guards drop View Replay, the garage and Change Vehicle.
+/// FUN_0035A9C0's offline items (labels and actions). In the replay `ContinueReplay` while not ended and
+/// `RestartReplay`. Then in career with +0x21C or flag +6 the career branch: FUN_0035B5F8's `ContinueWithHookman`,
+/// FUN_0035B778's `ContinueWithSideQuest` and the label item (`LookForOtherRaces` when either was added, else the
+/// flags' label +0); without it flag +5 → `RestartRace`. Flag +7 → `RestartTournament`; outside the career branch,
+/// career and the editor `NextRace`; outside the replay and the editor with flag +0x0D `InstantReplay`; in career
+/// with +0x21C clear and flag +4 `StartCruise` (0x14); `CM_Options`; outside the replay in career with flag +0x0B
+/// `SD_Garage`, else with flag +5 `CM_ChangeVehicle`; an editor session's `GE_EXIT_TO_RE`; with flag +0x0C outside
+/// the editor `GE_EXIT_TO_MC3FE`.
 pub fn menu_items(c: &MenuContext) -> Vec<crate::pause::Item> {
     use crate::pause::{Action, Item};
     let mut v = Vec::new();
-    let mut push = |label: &'static str, action| v.push(Item { label: label.into(), action, value: false });
-    if !c.ended {
-        push("ContinueReplay", Action::ContinueReplay);
+    let mut push = |label: std::borrow::Cow<'static, str>, action| v.push(Item { label, action, value: false });
+    if c.replay {
+        if !c.ended {
+            push("ContinueReplay".into(), Action::ContinueReplay);
+        }
+        push("RestartReplay".into(), Action::RestartReplay);
     }
-    push("RestartReplay", Action::RestartReplay);
-    if c.flags.restart {
-        push("RestartRace", Action::Restart);
+    let career_branch = c.career && (c.won || c.flags.career_continue);
+    if career_branch {
+        let more = c.hookman.is_some() || c.side_quest.is_some();
+        if let Some(h) = &c.hookman {
+            push(h.clone().into(), Action::ContinueHookman);
+        }
+        if let Some(q) = &c.side_quest {
+            push(q.clone().into(), Action::ContinueSideQuest);
+        }
+        let label = if more {
+            "LookForOtherRaces"
+        } else {
+            c.flags.label.unwrap_or(if c.tokyo { "ContinueTokyoChallenge" } else { "ContinueCareer" })
+        };
+        push(label.into(), Action::ContinueLabel);
+    } else if c.flags.restart {
+        push("RestartRace".into(), Action::Restart);
     }
     if c.flags.restart_tournament {
-        push("RestartTournament", Action::RestartTournament);
+        push("RestartTournament".into(), Action::RestartTournament);
     }
-    if !c.career && !c.editor {
-        push("NextRace", Action::NextRace);
+    if !career_branch && !c.career && !c.editor {
+        push("NextRace".into(), Action::NextRace);
     }
-    if c.career && c.flags.look_for_racers {
-        push("StartCruise", Action::LookForRacers);
+    if !c.replay && !c.editor && c.flags.replay_ready {
+        push("InstantReplay".into(), Action::ReplayNow);
     }
-    push("CM_Options", Action::Options);
+    if c.career && !c.won && c.flags.look_for_racers {
+        push("StartCruise".into(), Action::LookForRacers);
+    }
+    push("CM_Options".into(), Action::Options);
+    if !c.replay {
+        if c.career {
+            if c.flags.garage {
+                push("SD_Garage".into(), Action::Garage);
+            }
+        } else if c.flags.restart {
+            push("CM_ChangeVehicle".into(), Action::ChangeVehicle);
+        }
+    }
     if c.editor_session {
-        push("GE_EXIT_TO_RE", Action::RaceEditor);
+        push("GE_EXIT_TO_RE".into(), Action::RaceEditor);
     }
     if !c.editor && c.flags.menus {
-        push("GE_EXIT_TO_MC3FE", Action::Menus);
+        push("GE_EXIT_TO_MC3FE".into(), Action::Menus);
     }
     v
 }
@@ -2062,10 +2107,35 @@ mod tests {
     #[test]
     fn the_replay_menu_lists_the_state_three_items() {
         let labels = |c: &MenuContext| menu_items(c).into_iter().map(|i| i.label).collect::<Vec<_>>();
-        let c = MenuContext::default();
+        let c = MenuContext { replay: true, ..Default::default() };
         assert_eq!(labels(&c), ["ContinueReplay", "RestartReplay", "RestartRace", "NextRace", "CM_Options", "GE_EXIT_TO_MC3FE"]);
-        let c = MenuContext { ended: true, career: true, ..Default::default() };
+        let c = MenuContext { replay: true, ended: true, career: true, ..Default::default() };
         assert_eq!(labels(&c), ["RestartReplay", "RestartRace", "StartCruise", "CM_Options", "GE_EXIT_TO_MC3FE"]);
+    }
+
+    #[test]
+    fn the_race_over_menu_offers_the_career_branch() {
+        use crate::pause::{Action, RaceFlags};
+        let labels = |c: &MenuContext| menu_items(c).into_iter().map(|i| i.label.to_string()).collect::<Vec<_>>();
+        // An arcade race: Restart, Next Race, Instant Replay, Options, Change Vehicle, Go to Menus.
+        let c = MenuContext::default();
+        assert_eq!(labels(&c), ["RestartRace", "NextRace", "InstantReplay", "CM_Options", "CM_ChangeVehicle", "GE_EXIT_TO_MC3FE"]);
+        // A career race lost: Restart, Look For Other Races (`StartCruise`), the garage.
+        let c = MenuContext { career: true, ..Default::default() };
+        assert_eq!(labels(&c), ["RestartRace", "InstantReplay", "StartCruise", "CM_Options", "SD_Garage", "GE_EXIT_TO_MC3FE"]);
+        // Won: the constructor's label, Tokyo's in Tokyo.
+        let c = MenuContext { career: true, won: true, ..Default::default() };
+        assert_eq!(labels(&c), ["ContinueCareer", "InstantReplay", "CM_Options", "SD_Garage", "GE_EXIT_TO_MC3FE"]);
+        let c = MenuContext { career: true, won: true, tokyo: true, ..Default::default() };
+        assert_eq!(labels(&c)[0], "ContinueTokyoChallenge");
+        // With the hookman's next race the label item reads `LookForOtherRaces`.
+        let c = MenuContext { career: true, won: true, hookman: Some("Continue Racing X ".into()), ..Default::default() };
+        let items = menu_items(&c);
+        assert_eq!((items[0].action, items[1].label.as_ref(), items[1].action), (Action::ContinueHookman, "LookForOtherRaces", Action::ContinueLabel));
+        // A tournament's race (FUN_004A7400's flags), lost: its flag +6 keeps the branch.
+        let flags = RaceFlags { label: Some("ContinueTournament"), restart: false, restart_tournament: true, career_continue: true, flag8: false, replay: false, ..Default::default() };
+        let c = MenuContext { career: true, flags, ..Default::default() };
+        assert_eq!(labels(&c), ["ContinueTournament", "RestartTournament", "InstantReplay", "StartCruise", "CM_Options", "SD_Garage", "GE_EXIT_TO_MC3FE"]);
     }
 
     /// A level with nothing in it but, optionally, a wall: spheres of `wall` radius or more and segments crossing

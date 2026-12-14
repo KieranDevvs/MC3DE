@@ -1730,7 +1730,7 @@ message outside the session types 1 / 3. Its update for the session types 1 / 3 
 clear the career's update and leave (FUN_004BFB88, FUN_004C00D0(…, 0)) once (+0x38), with it set the pause manager's
 8 and 0x16; other types only count the clock.
 
-**The race-over menu (state 11's enter, traced 2026-12-14; not ported, G-04).** FUN_003EE760 (input off, car mode
+**The race-over menu (state 11's enter, traced 2026-12-14; ported, `replay::menu_items`, `App::open_race_over_menu`, GU-152).** FUN_003EE760 (input off, car mode
 4, +0x14 = 0), outside the pause manager's state 6: timer 0, then FUN_003465D0(front end, `Replay Over`) in the replay
 (state 3) or `Race Over` for session types other than 1 / 3. FUN_003465D0 offline opens front-end screen 5
 (FUN_0033A188 when the screen is 1, else FUN_00339D58), whose list FUN_0035A9C0 builds (the replay's own state-3
@@ -1751,6 +1751,17 @@ DAT_00617ADC +0x98, the pause object +0x21C = state 7's copy of the player's won
 FUN_003597D8 (the label item, so a tournament's `ContinueTournament`): the pause hooks (DAT_00619318 vt+0x10), the list
 hidden (vt+0xA8), FUN_003DFFF8 (empty, `Racers at end of race (DoMoveToNextRace)`), the career's update FUN_004BFB88
 and leave FUN_004C00D0(root, 0): no career event, so the flow task's step (FUN_004A87E8) picks the next race.
+FUN_003596B8 / FUN_00359748 (the hookman's / side quest's items) first put the root in state 4 (FUN_004C0930) with
+the uid (FUN_004C0960) of the last run race's hookman's open race, else its put-aside one (FUN_004C09F8, which spins
+forever with neither), or of the first open, then put-aside, race of its side-quest class in its city (FUN_004C0AE0,
+0 none). FUN_0035B5F8 / FUN_0035B778 test only with no task in flow control (FUN_004D3328: task manager +0x74 = −1)
+and the last run race's history record; the hookman item's text is `ContinueWithHookman` with the hookman's name
+(the city record's +0x2C list), the side quest's `ContinueWithSideQuest` with `SQ_<class>`. The flags' label +0 is
+the constructor FUN_0037DF28's `ContinueTokyoChallenge` in Tokyo (session +0 = 3), else `ContinueCareer`, unless a
+tournament set it. The activation FUN_0035A6A0 heads the list `RaceOverScreen` (`Replay` in the replay) and
+MenuRaceOver's events (FUN_003802C0) drop PAUSE and back on screen 5. `RestartTournament` (FUN_0033B480(7)) asks
+FUN_0033B580's default question (`PM_AreYouSure_Warn` before race state 6 outside the pause manager's state 7, else
+`PM_AreYouSure`); its yes (FUN_0033BAF0 case 7, as 6) is MenuPause's restart FUN_00358088.
 
 Race state +0x26 is cleared by state 4's enter and set by Go to Menus in career (FUN_0033BF48, offline): it sends the
 career event 5 and leaves (FUN_004C00D0(…, 1)), clears session +0x18 and resets the session's race name
