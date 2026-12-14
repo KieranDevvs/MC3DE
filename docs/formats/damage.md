@@ -81,7 +81,7 @@ ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add
 impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The
 window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40, called once a frame after the physics steps by the owner update FUN_002C35F8 from the vehicle manager's last loop (FUN_0051A100 tail → FUN_002DA1C0 → FUN_0059BE80, after the pad vibration list). Ported: `carsim::damage::Health`,
 `Car::collide` (exported as `Damage` in the car's physics JSON); the wreck as below (`Car::wreck`,
-`Car::update_wreck`, without its stat records, siren flag and rumble); the wipeout as below ("Wipeout"); the jolt
+`Car::update_wreck`, with its stat records `gOUT` / `nOUT` and `gWIP` / `nWIP` for the local players (`Car::stat_counts`, 2026-12-14), without the siren flag); the wipeout as below ("Wipeout"); the jolt
 below ("Jolt"); the explosion path with the blasts ("Blasts", `explosion.rs`, `Car::blast_forces` / `blast_hit`, GU-160).
 
 **Result flags and their handling (traced 2026-12-06).** FUN_002D41E8 fills a result record: +0 the impact, +4 the

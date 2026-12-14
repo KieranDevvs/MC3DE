@@ -364,6 +364,9 @@ pub struct Car {
     /// The wreck (car mode bit 2, FUN_002DD890(car, 2) from FUN_002D49D8): set by a wrecking impact, holds the car
     /// braking until its delay runs out, then [`Car::update_wreck`] repairs and rights it.
     pub wreck: Option<Wreck>,
+    /// The statistics FUN_002D49D8 counts for a local player's car (FUN_004BF040(record, key, Add, 1)): `gOUT` /
+    /// `nOUT` at a wreck, `gWIP` / `nWIP` at a wipeout; the caller takes them into its recorder.
+    pub stat_counts: Vec<&'static str>,
     /// The wipeout (car mode bit 8, FUN_002DD890(car, 8)): a two-wheeler knocked down by an impact above
     /// WipeoutThreshold (FUN_002D49D8) or found lying on its side (FUN_002C35F8); held braking until its delay runs
     /// out, then [`Car::update_wipeout`] sets it upright.
@@ -758,6 +761,7 @@ impl Car {
                 ghost: false,
                 cloaked: false,
                 wreck: None,
+                stat_counts: Vec::new(),
                 wipeout: None,
                 in_fluid: false,
                 probe_static: true,
@@ -855,6 +859,7 @@ impl Car {
             ghost: false,
             cloaked: false,
             wreck: None,
+            stat_counts: Vec::new(),
             wipeout: None,
             in_fluid: false,
             probe_static: true,
@@ -2057,8 +2062,9 @@ impl Car {
     /// no explosion, as the car is now in fluid), which wrecks it. Returns whether the car entered fluid this step
     /// (the caller shows the player's splash and sound). FUN_0025FA30(car, 1, 0) takes the static table out of the
     /// wheel probes (`probe_static`). `damage`: the car's damage is modelled (the player and the local players; the AI cars'
-    /// contact callback is not ported), else only the flag is set.
-    pub fn fluid_contacts(&mut self, world: &World, damage: bool) -> bool {
+    /// contact callback is not ported), else only the flag is set. `local`: a local player's car, whose wreck counts
+    /// `gOUT` / `nOUT` (FUN_002D41E8's tail runs FUN_002D49D8, 0x2D4998).
+    pub fn fluid_contacts(&mut self, world: &World, damage: bool, local: bool) -> bool {
         if self.in_fluid {
             return false;
         }
@@ -2114,6 +2120,9 @@ impl Car {
                 z.damage_group(4);
             }
             if wreck && self.finish_steer.is_none() {
+                if local {
+                    self.stat_counts.extend(["gOUT", "nOUT"]);
+                }
                 let dir = if 1.0 < v.length() { v.normalize() } else { fwd };
                 let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                 self.wreck = Some(Wreck { steer: if steer < 0.0 { -1.0 } else { 1.0 }, dir, delay: h.tune.damage_out_delay });
@@ -2230,19 +2239,26 @@ impl Car {
                 }
                 // FUN_002D49D8: a wipeout (not a wreck, not in the finish mode) enters mode 8 (FUN_002DD890) with the
                 // delay WipeoutDelay and throws the rider (owner +0x20 vt+0x18) along the pair's summed impulse with its
-                // y raised to 0 (0x2D4D80..); the stats `gWIP` / `nWIP` wait for X-13. The wreck below throws it the
-                // same way (0x2D4AF8..).
+                // y raised to 0 (0x2D4D80..), after the stats `gWIP` / `nWIP` for a local player (0x2D4CF8..). The
+                // wreck below throws it the same way (0x2D4AF8..).
                 let throw_dir = Vec3::new(j.x, j.y.max(0.0), j.z);
                 let rows = glam::Mat3::from_quat(*body.rotation());
                 if r.wipeout && !wreck && self.finish_steer.is_none() {
+                    if player {
+                        self.stat_counts.extend(["gWIP", "nWIP"]);
+                    }
                     wiped = Some(health.tune.wipeout_delay);
                     if let Some(rider) = &mut self.rider {
                         rider.throw(rows, Some(throw_dir), &mut crate::engine_sound::Lcg::default());
                     }
                 }
-                // FUN_002D49D8: a wreck (not in the finish mode, car +0x15C bit 4) enters mode 2 (FUN_002DD890) and
-                // sets the delay to DamageOutDelay.
+                // FUN_002D49D8: a wreck (not in the finish mode, car +0x15C bit 4) counts `gOUT` / `nOUT` for a local
+                // player (owner +0x5E clear, 0x2D4A3C..), enters mode 2 (FUN_002DD890) and sets the delay to
+                // DamageOutDelay.
                 if wreck && self.finish_steer.is_none() {
+                    if player {
+                        self.stat_counts.extend(["gOUT", "nOUT"]);
+                    }
                     let v = body.linvel();
                     let dir = if 1.0 < v.length() { v.normalize() } else { *body.rotation() * -Vec3::Z };
                     let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
@@ -2343,6 +2359,9 @@ impl Car {
         }
         let explode = r.wreck && health.tune.explode_threshold < r.impact && !self.in_fluid && !health.damaged_out;
         if r.wreck && self.finish_steer.is_none() {
+            if player {
+                self.stat_counts.extend(["gOUT", "nOUT"]);
+            }
             let v = body.linvel();
             let dir = if 1.0 < v.length() { v.normalize() } else { *body.rotation() * -Vec3::Z };
             let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);

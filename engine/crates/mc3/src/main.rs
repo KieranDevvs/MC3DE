@@ -8372,6 +8372,10 @@ impl Game {
                     o.car.blast_hit(world, j, o.local.is_some());
                 }
             }
+            // FUN_002D49D8's statistics for the local players' wrecks and wipeouts.
+            for key in std::mem::take(&mut car.stat_counts).into_iter().chain(self.opponents.iter_mut().flat_map(|o| std::mem::take(&mut o.car.stat_counts))) {
+                self.stats.count(key);
+            }
             // The pools' frame updates (FUN_002BF8F0 and FUN_001C2CB0 from the game loop, 0x1A38F4 / 0x1A3914).
             self.explosions.update(PHYSICS_DT);
             car.rider_contacts(world);
@@ -8536,7 +8540,7 @@ impl Game {
             // `Impacts` and the HUD table DAT_006B50C0 +0xDC, kAudSfx_Splash; FUN_00207610 in the +0x28 group). The
             // front-end manager's object (DAT_00617ADC +0xC → +0xC) gets vt+0x0C, +0xE9 = 1 and vt+0x14 before it,
             // not traced (F-17).
-            if car.fluid_contacts(world, true) && !self.opponents.iter().any(|o| o.local.is_some()) {
+            if car.fluid_contacts(world, true, true) && !self.opponents.iter().any(|o| o.local.is_some()) {
                 let (kind, finished) = self.race.as_ref().map_or((0, false), |(p, _)| (p.race_type, p.racer.finished.is_some()));
                 if !matches!(kind, 10..=15 | 18 | 20) && !finished {
                     let id = if matches!(kind, 0 | 1 | 3) { "Rust_Mod_Applied" } else { "hud_you_lose" };
@@ -8548,7 +8552,7 @@ impl Game {
             }
             // The death surface's blow applies to every racer (FUN_001BB508 on the car's damage object).
             for o in &mut self.opponents {
-                o.car.fluid_contacts(world, true);
+                o.car.fluid_contacts(world, true, o.local.is_some());
             }
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
