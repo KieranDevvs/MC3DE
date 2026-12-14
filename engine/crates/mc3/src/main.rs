@@ -13153,8 +13153,8 @@ impl App {
                 return;
             }
             // FUN_0035C0E8: in the session's city FUN_0031A7A8 (the record → the working copy, DAT_00616465, message
-            // `RaceLoaded`); another city sets the set-up's city, picks the record and reloads the editor there
-            // (LoadRaceEditor), which is not ported.
+            // `RaceLoaded`); another city sets the set-up's city, picks the record (FUN_0031A370) and reloads the
+            // editor there (LoadRaceEditor, `editor_in_city`).
             0x0D if e.menu.load_city == e.city => {
                 if let Some(r) = e.races.pick(e.city, e.menu.load_slot) {
                     e.race = r;
@@ -13163,9 +13163,15 @@ impl App {
                     log::info!("race editor: loaded slot {} `{}`", e.current, e.race.name);
                 }
             }
-            0x0D => log::info!("race editor: loading a race of city {} (LoadRaceEditor there) is not ported", e.menu.load_city),
-            // FUN_0031A598(e, n): record 60 + n; in the session's city the message `RaceLoaded` with e+0x14 = e+0x15 = 1,
-            // e+0x16 = 0.
+            0x0D => {
+                let city = e.menu.load_city;
+                if let Some(r) = e.races.pick(city, e.menu.load_slot) {
+                    self.editor_in_city(city, r);
+                }
+                return;
+            }
+            // FUN_0031A598(e, n): record 60 + n into the working copy; in the session's city the message `RaceLoaded`
+            // with e+0x14 = e+0x15 = 1, e+0x16 = 0; else the set-up's city = the record's and LoadRaceEditor.
             0x0E => {
                 if let Some(r) = e.races.0.get(60 + e.menu.recent).cloned() {
                     if r.city as usize == e.city {
@@ -13175,7 +13181,8 @@ impl App {
                         e.ed.map = true;
                         e.ed.map_held = false;
                     } else {
-                        log::info!("race editor: the recent race's city {} (LoadRaceEditor there) is not ported", r.city);
+                        self.editor_in_city(r.city as usize, r);
+                        return;
                     }
                 }
             }
@@ -13216,6 +13223,20 @@ impl App {
         } else if let Some(p) = &mut self.pause {
             p.menu.items = items;
         }
+    }
+
+    /// The editor's load of a race of another city (FUN_0035C0E8 / FUN_0031A598): the record is the working copy,
+    /// the set-up's city DAT_00619B14 +0 the record's (its time and weather kept) and app request 0x15
+    /// LoadRaceEditor: app state 6's enter FUN_001A6050 reloads the editor in that city (`enter_race_editor`; the
+    /// constructor FUN_00315810 clears DAT_00616465).
+    fn editor_in_city(&mut self, city: usize, working: userraces::UserRace) {
+        let stem = std::path::Path::new(&self.args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        let mut parts = stem.splitn(3, '_').skip(1);
+        let (Some(time), Some(weather), Some(name)) = (parts.next(), parts.next(), career::CITIES.get(city)) else { return };
+        self.args.scene = variant_scene(&self.args.scene, name, time, weather);
+        log::info!("race editor: `{}` loads the editor in {name} ({})", working.name, self.args.scene);
+        self.args.user_race = Some(working);
+        self.enter_race_editor();
     }
 
     fn close_pause(&mut self) {

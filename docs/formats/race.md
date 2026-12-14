@@ -1022,7 +1022,8 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   DAT_00619DB8 vt+0x0C(4) unless the app state is 7; online DAT_00619D5C vt+0x1C(1); then set-up +0x108 = 0 and
   +0x54 = 0); loading a race of another city (FUN_0031A598 at 0x31A774 with the received race's city, and the load
   screen's FUN_0035C0E8, which for the session's city loads in place with FUN_0031A7A8 and otherwise sets the
-  set-up's city DAT_00619B14 +0, picks the record FUN_0031A370 and reloads the editor there).
+  set-up's city DAT_00619B14 +0, picks the record FUN_0031A370 and reloads the editor there; ported as
+  `App::editor_in_city`).
 - FUN_0031A598(e, n): the network slot n (record 60 + n, 0x6C201E) → the working copy, DAT_00616465 = n; in the
   session's city the HUD message slot 0x17 (FUN_00296968 / FUN_00296BA8 with `RaceLoaded` / FUN_00296758) and
   e+0x14 = e+0x15 = 1, e+0x16 = 0; else the set-up's city = the record's and LoadRaceEditor.

@@ -1007,8 +1007,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       whether game state 3's reload then places that car is not traced, so the port keeps the spawn.) The 3-D markers
       and labels are drawn (`Game::editor_markers`, `worldlabel::editor_text`), and the panel FUN_00319840
       (`editor_panel_layers`). Select's view FUN_00319140 is the help list (race.md), not a map: it is not drawn, as
-      FUN_002BC8A0's box bit 0x400 and its pen write-back with the box scales are not ported. Not ported yet:
-      the vehicle select's test race and loading a race of another city (LoadRaceEditor). The entries are wired:
+      FUN_002BC8A0's box bit 0x400 and its pen write-back with the box scales are not ported. Loading a race of
+      another city reloads the editor there (`App::editor_in_city`, the scene's time and weather kept); the vehicle
+      select's test race moved to U-04. The entries are wired:
       MenuConfirm 9's yes (the main menu's `GE_EXIT_TO_RE`, the pause's Exit to Race Editor in a user race with one
       player) runs FUN_00358318 as `App::enter_race_editor` (the session's city, the working copy a user race left);
       the front end's own city / car for app state 6 is the session's scene. Checked with an input script: start
@@ -5380,6 +5381,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `transition.pck` too, neither with a clip; the port's front end (`App::front_end`) loads nothing, so they come
       with its loads (a `Loading` of type 3 / 5 over them))
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
+      (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
+      `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; it is ported with
+      the vehicle select)
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
       the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57; the location passes FUN_0027D768 draw nothing in a chosen race of the ported types, their list being filled only in free roam and find_hook races, G-01 / X-13; the other local players' FUN_0027E7A8 icons are drawn with M-01; the flags FUN_00282A10 belong to the unported types 10 / 11 / 15; hud.md, traced 2026-12-07), lap/position (the lap counter and rank display are drawn, GU-60), timers (the race timer and clock are drawn, GU-58),
