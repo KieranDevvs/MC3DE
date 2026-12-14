@@ -5198,7 +5198,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       slots, the name keyboard, race options, random race, the vehicle select's `CM_RestartNewCar` test race),
       MenuConfirm's questions 9..0x11 and their yes actions, start opening the pause in app state 6, the clear
       FUN_00317178 and the reset FUN_00315B48; ported as `userraces::editor_items` / `editor_step` and hosted,
-      `--race-editor`, GU-157: the editor's frame, EditorPause and its screens, the confirms and the save)
+      `--race-editor`, GU-157: the editor's frame, EditorPause and its screens, the confirms and the save; the
+      entries from the main menu and the pause) (2026-12-14: the opponents' frame test is traced, race.md "Racing a
+      user race": the chase's arrival (vt+0x30 FUN_005C7ED8) picks the next checkpoint, every 20 s the nitro request
+      FUN_003FB8C0; their port through the chase in cop.rs is left)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

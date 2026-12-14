@@ -916,8 +916,12 @@ pedestrian options as the set-up's [0..4]):
   sets +0x1C1 (done); a pick sets +0x1D0 = the target object. The target (vtable 0x631448): vt+0x0C FUN_00414328 the
   identity rows (DAT_006BBB70) at the checkpoint's position +0x110..+0x118, vt+0x10 FUN_004143F8 zero velocity,
   vt+0x14 FUN_00414440 (r, r) = the checkpoint's +0x120 (a) returning 0.5, vt+0x18 FUN_00414430 the range +0x120.
-  So the racers chase (behaviour 5, opponent-ai.md) each checkpoint in turn, reached within a. Not traced: the
-  +0x170 → +0xC vt+0x30 test and FUN_003FB8C0 here.
+  So the racers chase (behaviour 5, opponent-ai.md) each checkpoint in turn, reached within a. The frame's test
+  (traced 2026-12-14) is the current behaviour's (+0x170, its vtable at +0xC) vt+0x30, FUN_005C7ED8: its bytes
+  +0x158 and +4 both set, which the chase's goal FUN_0040BD20 sets together (0x40BFD8 / 0x40BFE0, after the planner's
+  FUN_0040E9F0) once the xz distance is within the target's vt+0x18 range, so an arrival picks the next checkpoint.
+  FUN_003FB8C0 is FUN_003FD9D8(path, 2), the nitro request (path +0x132 = 2, opponent-ai.md; race.md
+  "Racer events"): a user race's opponents ask for nitro every 20 s of race clock while chasing.
 
 FUN_0031AB48 (the arcade's race type −1 and the editor) accepts the working copy with 2..=32 checkpoints when one lies
 more than 40 m (straight) from the first (`userraces::raceable`).
