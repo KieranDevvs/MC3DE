@@ -16,6 +16,61 @@ const STOP_MARGIN: f32 = 1.5;
 const MIN_MOVE_SPEED: f32 = 0.05;
 /// Vertical tolerance when matching a position to a track edge (DAT_0061B17C).
 const HEIGHT_TOLERANCE: f32 = 10.0;
+/// The segment sound's pitch: 0.5 + speed / 70 (DAT_006157AC, DAT_006157B0; FUN_00214840).
+const PITCH_BASE: f32 = 0.5;
+const PITCH_SPEED: f32 = 70.0;
+
+/// A segment's 3-D voice as built at the load (FUN_00214680 `Audio` → segment +0x2C, FUN_00214710 `HornAudio` →
+/// +0x30; trains.md "Sounds"): the `.train` sound name (kept at +0x34 / +0x38, prefixed with the city's sound bank
+/// at each placement, FUN_00213900) and the radii, 20 / 110 m by default (FUN_0044BC80), then the file's inner
+/// (FUN_002147A0 / FUN_002147F0: with the current outer) and outer (FUN_002147C8 / FUN_00214818: with the current
+/// inner).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SegmentSound {
+    pub name: String,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl SegmentSound {
+    fn new(name: &str, inner: Option<f32>, outer: Option<f32>) -> SegmentSound {
+        let mut s = SegmentSound { name: name.to_owned(), near: 0.0, far: 0.0 };
+        s.radii(20.0, 110.0);
+        if let Some(r) = inner {
+            s.radii(r, s.far);
+        }
+        if let Some(r) = outer {
+            s.radii(s.near, r);
+        }
+        s
+    }
+
+    /// FUN_0044BC80: an outer below the inner becomes 8 × the inner (the inner unchanged); otherwise the inner is at
+    /// least 0.25.
+    fn radii(&mut self, near: f32, far: f32) {
+        if far < near {
+            self.far = near * 8.0;
+        } else {
+            self.near = near.max(0.25);
+            self.far = far;
+        }
+    }
+}
+
+/// A train segment's voice this frame (`CityTrains::voices`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrainVoice {
+    /// (train, car, horn): the horn is segment +0x30, the other `Audio` +0x2C.
+    pub key: (usize, usize, bool),
+    /// `<bank>:<name>` (FUN_00213900, `%s:%s` at 0x63FF6E with FUN_00208448's bank).
+    pub name: String,
+    pub near: f32,
+    pub far: f32,
+    /// Voice +0x28: the `Audio` voice's from the train's speed, the horn's the voice default 1.
+    pub pitch: f32,
+    /// The segment instance's position (+0x34), where FUN_00213C08 puts the voice each frame.
+    pub position: Vec3,
+}
 
 /// A track: a chain of road-graph edges (FUN_0022F700). Point i's previous and next points are i - 1 and i + 1.
 #[derive(Clone, Debug, PartialEq)]
@@ -199,6 +254,8 @@ pub struct Car {
     pub matrix: Mat4,
     /// The pose before the last 60 Hz step, for render interpolation (E-04); None until the first step.
     pub prev_matrix: Option<Mat4>,
+    /// Segment +0x2C (`Audio`) and +0x30 (`HornAudio`).
+    pub sounds: [Option<SegmentSound>; 2],
 }
 
 impl Car {
@@ -248,6 +305,9 @@ pub struct Train {
     pub wait_time: f32,
     cursors: Vec<Cursor>,
     tail: Cursor,
+    /// The `Audio` voices' pitch (+0x28; 1 until the first move): each move (FUN_002335D0, also the placement's
+    /// zero-length one) first sets it to 0.5 + speed / 70 on every segment (FUN_00233A70 → FUN_00214840).
+    pub pitch: f32,
 }
 
 impl Train {
@@ -260,7 +320,11 @@ impl Train {
             .iter()
             .map(|s| {
                 let model = models.iter().position(|m| m.eq_ignore_ascii_case(&s.model))?;
-                Some(Car { model, half_length: half_lengths[model], reverse_draw: s.reverse_draw, position: Vec3::ZERO, matrix: Mat4::IDENTITY, prev_matrix: None })
+                let sounds = [
+                    s.audio.as_deref().map(|n| SegmentSound::new(n, s.audio_inner_radius, s.audio_outer_radius)),
+                    s.horn_audio.as_deref().map(|n| SegmentSound::new(n, s.horn_inner_radius, s.horn_outer_radius)),
+                ];
+                Some(Car { model, half_length: half_lengths[model], reverse_draw: s.reverse_draw, position: Vec3::ZERO, matrix: Mat4::IDENTITY, prev_matrix: None, sounds })
             })
             .collect::<Option<Vec<_>>>()?;
         let mut train = Train {
@@ -278,6 +342,7 @@ impl Train {
             wait_time: 4.0,
             cursors: Vec::new(),
             tail: Cursor { point: 0, t: 0.0, rate: 1.0 },
+            pitch: 1.0,
         };
         train.place(g, tracks, def.position, true, now);
         Some(train)
@@ -370,6 +435,8 @@ impl Train {
     /// FUN_002335D0 / FUN_00233640: moves every car `speed × dt` metres and updates the poses; stops the train
     /// (waiting) when a car runs off the end of the track.
     fn move_by(&mut self, g: &RoadGraph, tracks: &[Track], dt: f32, now: f32) {
+        // FUN_00233A70: the segments' sound pitch from the speed, before the move.
+        self.pitch = PITCH_BASE + self.speed / PITCH_SPEED;
         let track = &tracks[self.track];
         let mut step = self.speed * dt;
         if !self.forward {
@@ -537,6 +604,29 @@ impl CityTrains {
         (t.speed, t.max_speed) = (speed, speed);
     }
 
+    /// The segments' voices (FUN_00213C08 each frame: each voice at its segment's position and played (vt+0x10)
+    /// whenever it is not playing, +0x6C = 1), their names prefixed with `bank` (FUN_00208448 at the placement).
+    pub fn voices(&self, bank: &str) -> Vec<TrainVoice> {
+        let mut out = Vec::new();
+        for (i, t) in self.trains.iter().enumerate() {
+            for (j, c) in t.cars.iter().enumerate() {
+                for (k, s) in c.sounds.iter().enumerate() {
+                    let Some(s) = s else { continue };
+                    let horn = k == 1;
+                    out.push(TrainVoice {
+                        key: (i, j, horn),
+                        name: format!("{bank}:{}", s.name),
+                        near: s.near,
+                        far: s.far,
+                        pitch: if horn { 1.0 } else { t.pitch },
+                        position: c.position,
+                    });
+                }
+            }
+        }
+        out
+    }
+
     /// Runs the per-frame train update at the game's 60 Hz frame rate.
     pub fn tick(&mut self, dt: f32) {
         self.accumulator = (self.accumulator + dt).min(0.25);
@@ -647,6 +737,7 @@ mod tests {
             position: Vec3::ZERO,
             matrix: Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
             prev_matrix: Some(Mat4::IDENTITY),
+            sounds: [None, None],
         };
         assert!((car.draw_matrix(0.25).w_axis.x - 2.5).abs() < 1e-5);
         assert!((car.draw_matrix(1.0).w_axis.x - 10.0).abs() < 1e-5);
@@ -676,6 +767,33 @@ mod tests {
             reverse_draw: rev,
         };
         TrainDef { track: 0, segments: vec![seg(true), seg(false)], position: Vec3::new(x, 0.0, 0.0), speed: 30.0 }
+    }
+
+    #[test]
+    fn segment_sounds_take_the_files_radii_and_the_speed_pitch() {
+        let g = line();
+        let tracks = build_tracks(&g);
+        let mut d = def(50.0);
+        d.segments[0].audio = Some("TRAIN".into());
+        (d.segments[0].audio_inner_radius, d.segments[0].audio_outer_radius) = (Some(20.0), Some(110.0));
+        d.segments[1].horn_audio = Some("TRAIN_HORN".into());
+        // An outer below the inner: 8 × the inner, the inner kept (FUN_0044BC80).
+        (d.segments[1].horn_inner_radius, d.segments[1].horn_outer_radius) = (Some(30.0), Some(5.0));
+        let train = Train::new(&g, &tracks, &d, &["va_train".into()], &[6.5], 0.0).unwrap();
+        let mut city = CityTrains { graph: g, tracks, trains: vec![train], models: Vec::new(), half_extents: Vec::new(), clock: 0.0, accumulator: 0.0 };
+        let v = city.voices("Ambient_d");
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].key, v[0].name.as_str(), v[0].near, v[0].far), ((0, 0, false), "Ambient_d:TRAIN", 20.0, 110.0));
+        assert_eq!((v[1].key, v[1].name.as_str(), v[1].near, v[1].far), ((0, 1, true), "Ambient_d:TRAIN_HORN", 30.0, 240.0));
+        // The placement's zero-length move at speed 0: 0.5; the horn keeps the voice default.
+        assert_eq!((v[0].pitch, v[1].pitch), (0.5, 1.0));
+        assert_eq!(v[1].position, city.trains[0].cars[1].position);
+        // One second of running: the move sets the pitch from the speed before it (3 m/s² · 1 s).
+        for _ in 0..60 {
+            city.tick(STEP);
+        }
+        let p = city.voices("Ambient_d")[0].pitch;
+        assert!((p - (0.5 + 3.0 / 70.0)).abs() < 1e-4, "{p}");
     }
 
     #[test]

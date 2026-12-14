@@ -124,6 +124,31 @@ Velocity (FUN_00233AD8, each frame): every segment's collision instance (+0x24) 
 (DAT_00615860) · speed (FUN_00214888), negated when the follower runs backwards (+0x1C clear); the segment's grid
 object (vtable 0x624BA8) returns it from vt+0x10 (0x5BA490 → FUN_002148B0). Ported (`Trains::grid_objects`).
 
-Open: train sounds (`Audio`, `HornAudio`; FUN_00233AD8 passes 1.2 × speed (DAT_00615860) to each segment's sound
-each frame), segment +0x71 (end cars), the per-frame segment calls FUN_00214840 / FUN_00213C08, collision with the
-player's car, and the train materials (GU-22).
+## Sounds
+
+Each segment holds up to two 3-D voices (the class FUN_0044B008 builds, vtable 0x632858; traffic.md "Traffic
+sounds" uses the same class): `Audio` → +0x2C (FUN_00214680) and `HornAudio` → +0x30 (FUN_00214710). Each setter
+keeps a copy of the name (+0x34 / +0x38, FUN_004331D8), builds the voice for the bare name (which does not resolve:
+the `.td` tables are keyed `<bank>:<name>`, FUN_004481C0 / FUN_004480C8), sets the radii 20 / 110 m (FUN_0044BC80),
+flag 8 (+0x70, Doppler) and the sound manager's +0x30 group (FUN_0044A868), the one the traffic voices use, mix
+group 8 `Traffic`. The voice keeps the class defaults: volume 1, pitch 1, rolloff 2 (DAT_00619348). The file's
+`AudioInnerRadius` / `HornAudioInnerRadius` then call FUN_0044BC80 with the voice's current outer radius
+(FUN_002147A0 / FUN_002147F0), the `…OuterRadius` keys with its current inner (FUN_002147C8 / FUN_00214818).
+FUN_0044BC80: an outer below the inner sets the outer to 8 × the inner and leaves the inner; otherwise the inner
+is at least 0.25.
+
+Each placement (FUN_002138C8 from the train reset FUN_00231948 and from FUN_00231E48) runs FUN_00213900: the voices
+are renamed (vt+0x28, FUN_00449EA8) to `%s:%s` (0x63FF6E) of FUN_00208448's bank, `Ambient_<city letter>` or
+`Ambient_L` (FUN_00207C30, several local players), and the kept name. Every shipped segment names `TRAIN` and
+`TRAIN_HORN`: in `Ambient_d` / `_s` / `_t` / `_L` sound 20 is one looping tone, sound 21 a sequenced loop (grains
+with random gaps); both `.td` entries carry flag 1, so a silent voice keeps its sound alive.
+
+Per frame, after the movement, FUN_00231FA0 runs FUN_00213C08 on every segment: each voice is put at the segment's
+position (instance +0x34, FUN_0044BD40) and played (vt+0x10, FUN_0044B1B0) whenever its +0x6C is 1 (stopped or
+never started). Every move (FUN_002335D0, also the placement's zero-length move) first runs FUN_00233A70, which
+calls FUN_00214840(speed +0x08, segment) on each segment: DAT_006157A8 = speed and the `Audio` voice's pitch
+(FUN_0044A6A8) = 0.5 + speed / 70 (DAT_006157AC / DAT_006157B0). The horn's pitch stays 1. A waiting train keeps
+the last pitch. Ported (`CityTrains::voices`, `GameAudio::update_trains`).
+
+Open: segment +0x71 (end cars), the rest of the per-frame segment call FUN_00213C08 (the object grid's vt+0x28,
+FUN_002137B0, FUN_004FF8F0, FUN_00213CE0), collision with the player's car, and the train materials (GU-22).

@@ -6037,12 +6037,7 @@ impl Game {
                 }
             }
             let pools = t.sound_pools();
-            // FUN_00208448: `Ambient_<city letter>`, or `Ambient_L` with several local players.
-            self.traffic_sound.bank = if self.local_chase.is_empty() {
-                format!("Ambient_{}", self.variant.as_ref().and_then(|v| v.0.chars().next()).unwrap_or('a').to_ascii_lowercase())
-            } else {
-                "Ambient_L".to_owned()
-            };
+            self.traffic_sound.bank = self.ambient_bank();
             let mut rand = sound::GameRand::shared();
             let mut draw = || rand.next();
             for (slot, j) in std::mem::take(&mut self.traffic_hits) {
@@ -8560,6 +8555,16 @@ impl Game {
     /// The sound listeners (FUN_0044BDE0, added by each local player's update, 0x512208 / 0x512A84 / 0x512C60, at most
     /// four): per local player its camera's pan origin +0x24 (2 m behind: the position + 2 · the z row, z = −forward),
     /// distance origin +0x30 (1 m ahead: the position − z) and x row (the camera's right, forward × up here).
+    /// FUN_00208448: the city's ambient sound bank, `Ambient_<city letter>`, or `Ambient_L` with several local
+    /// players; the traffic and train voice names are prefixed with it.
+    fn ambient_bank(&self) -> String {
+        if self.local_chase.is_empty() {
+            format!("Ambient_{}", self.variant.as_ref().and_then(|v| v.0.chars().next()).unwrap_or('a').to_ascii_lowercase())
+        } else {
+            "Ambient_L".to_owned()
+        }
+    }
+
     fn listeners(&self) -> Vec<(Vec3, Vec3, Vec3)> {
         let record = |p: Vec3, f: Vec3| (p - f * 2.0, p + f, f.cross(Vec3::Y).normalize_or_zero());
         let mut out = vec![match (&self.chase, self.use_chase) {
@@ -13503,6 +13508,7 @@ impl App {
             }
             sound.update_props(&listeners);
             sound.update_traffic(&mut self.game.traffic_sound, &listeners);
+            sound.update_trains(&self.game.trains.as_ref().map(|t| t.voices(&self.game.ambient_bank())).unwrap_or_default(), &listeners);
             // The rain object's loop (FUN_00564F30: only while it is active, the `rainy` weather).
             sound.rain_loop(self.game.rain.as_ref().filter(|r| r.tune.active).map(|r| r.loop_volume()));
             let car = match (&self.game.world, &mut self.game.car) {

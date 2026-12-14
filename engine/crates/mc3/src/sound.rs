@@ -1465,6 +1465,8 @@ pub struct GameAudio {
     /// The traffic slots' voices (traffic.md "Traffic sounds"), by (slot, kind): the slot's binding generation, the
     /// sound's name, its tones and its last listener distance (Doppler, flag 8).
     traffic_voices: HashMap<(usize, crate::traffic_sound::Kind), (u32, String, ToneSet, Option<f32>)>,
+    /// The train segments' voices by (train, car, horn): name, sound, last listener distance (Doppler).
+    train_voices: HashMap<(usize, usize, bool), (String, ToneSet, Option<f32>)>,
     /// The `Traffic` mixer group's volume (volumegroup.mix `Traffic.Volume`, group 8) × the SFX option.
     traffic_volume: f32,
     /// The traffic pools' impact tier voices, by (pool, tier): in the pack's default group `Default` (the voice fixup
@@ -2075,7 +2077,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
@@ -2169,6 +2171,42 @@ impl GameAudio {
         let gone: Vec<_> = self.traffic_voices.keys().filter(|k| !seen.contains(k)).copied().collect();
         for k in gone {
             if let Some((_, _, mut set, _)) = self.traffic_voices.remove(&k) {
+                set.kill(&self.audio);
+            }
+        }
+    }
+
+    /// Per frame: the train segments' voices (trains.md "Sounds"; FUN_00213C08 per segment): each is placed at its
+    /// segment and played whenever it is not playing (+0x6C = 1). Built by FUN_0044B008 (volume 1, rolloff 2,
+    /// DAT_00619348) with flag 8 (Doppler) in the sound manager's +0x30 group, 8 `Traffic` (FUN_0044A868); gain from
+    /// the nearest listener with the voice's radii (FUN_0044B270). Both shipped sounds keep their voice while silent
+    /// (the `.td` flag 1), `TRAIN` a looping tone and `TRAIN_HORN` a sequenced loop with random gaps.
+    pub fn update_trains(&mut self, voices: &[crate::trains::TrainVoice], listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        const ROLLOFF: f32 = 2.0;
+        let mut seen = std::collections::HashSet::new();
+        for v in voices {
+            seen.insert(v.key);
+            if self.train_voices.get(&v.key).is_none_or(|(n, _, _)| *n != v.name) {
+                if let Some((_, mut old, _)) = self.train_voices.remove(&v.key) {
+                    old.kill(&self.audio);
+                }
+                let mut set = self.banks.tones(&v.name, "Ambient_a");
+                set.mix = 8;
+                self.train_voices.insert(v.key, (v.name.clone(), set, None));
+            }
+            let Some((_, set, last)) = self.train_voices.get_mut(&v.key) else { continue };
+            let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, v.position) };
+            let doppler = if distance.is_finite() { (340.0 / ((distance - last.unwrap_or(distance)) * 60.0 + 340.0)).clamp(0.125, 4.0) } else { 1.0 };
+            *last = distance.is_finite().then_some(distance);
+            let gain = positional_gain(distance, v.near, v.far, ROLLOFF) * self.traffic_volume;
+            PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
+            set.repan();
+            set.drive(&self.audio, 1.0, gain, v.pitch * doppler);
+            PLAY_PAN.with(|c| c.set(0));
+        }
+        let gone: Vec<_> = self.train_voices.keys().filter(|k| !seen.contains(k)).copied().collect();
+        for k in gone {
+            if let Some((_, mut set, _)) = self.train_voices.remove(&k) {
                 set.kill(&self.audio);
             }
         }
@@ -2882,6 +2920,32 @@ mod tests {
             a.update_mix(1.0 / 60.0);
         }
         assert!(0.9 < a.mix_factors(8).0, "{:?}", a.mix_factors(8));
+    }
+
+    /// The trains' sounds (`TRAIN`, `TRAIN_HORN`) resolve in each train city's `Ambient_<letter>` bank and in
+    /// `Ambient_L`, as FUN_00213900 names them.
+    #[test]
+    fn train_voice_names_resolve() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let root = base.join("engine").join("audio");
+        if !root.join("banks").join("ambient_d.mc3bank").exists() {
+            return;
+        }
+        let mut banks = Banks::new(&root);
+        let mut n = 0;
+        for city in ["detroit", "sd", "tokyo"] {
+            let Ok(defs) = mc3_assets::train::load_trains(base.join("assets").join("tune").join("city").join(format!("{city}.train"))) else { continue };
+            for s in defs.iter().flat_map(|d| &d.segments) {
+                for name in [&s.audio, &s.horn_audio].into_iter().flatten() {
+                    for bank in [format!("Ambient_{}", &city[..1]), "Ambient_L".to_owned()] {
+                        let set = banks.tones(&format!("{bank}:{name}"), "");
+                        assert!(!set.tones.is_empty() || set.seq.is_some(), "{city}: {bank}:{name}");
+                        n += 1;
+                    }
+                }
+            }
+        }
+        assert!(30 < n, "{n}");
     }
 
     /// Every packed pool's traffic voice names resolve in its city's `Ambient_<letter>` bank and in `Ambient_L` (the

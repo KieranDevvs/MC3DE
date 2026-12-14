@@ -3907,8 +3907,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       attenuated, Doppler-shifted and panned; AI cars never sound the horn, and an AI cop's siren follows its
       pursuit states 6 / 7 (FUN_00412310, audio.md "Siren"), which wait on the cop pursuit (GU-63), so the parked
       cops are silent as in the game; the traffic's six sound slots (drive, music, whoosh, squeal, horn, skid;
-      traffic.md "Traffic sounds", `traffic_sound.rs`, 2026-12-07) and their pools' impact voices; powerups are
-      open)
+      traffic.md "Traffic sounds", `traffic_sound.rs`, 2026-12-07) and their pools' impact voices; the powerups'
+      sounds are ported with G-10 (the five `SoundEffects` on each car's two powerup voices, group 12, and the
+      pickup's `PWRUP_ACQUIRE`, abilities.md "Powerup holder" / "Pickup records"); trains ported 2026-12-14
+      (trains.md "Sounds": each segment's `Audio` / `HornAudio` voice, FUN_00214680 / FUN_00214710, renamed to
+      `<Ambient bank>:<name>` at each placement by FUN_00213900, radii from the file through FUN_0044BC80, flag 8
+      Doppler, group 8 `Traffic`, played each frame when stopped by FUN_00213C08 at the segment's position; the
+      `Audio` pitch 0.5 + speed / 70 from each move, FUN_00233A70 → FUN_00214840; `CityTrains::voices`,
+      `GameAudio::update_trains`; trains.md's old note that FUN_00233AD8 feeds the sounds was wrong: it sets the
+      grid velocity); open: the vehAudio reset FUN_002D0508 for the lost hookman, from GU-106)
 - [x] A-06 Music: radio stations/playlists, track skipping, front-end music (random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
       the channel selection (options and in-race spinners), the race-over stinger and won / lost lists; closed
