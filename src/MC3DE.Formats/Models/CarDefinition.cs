@@ -263,28 +263,29 @@ public static class CarDefinition
     }
 
     /// <summary>
-    /// A two-wheeler's wheel centres (front, rear): the `whl_front` / `whl_rear` records, same layout as the cars'
-    /// `axleN` (position 12 bytes before the name pointer). The bikes' skeletons hold only `whl_l0` / `whl_l1` (the left
-    /// array of FUN_0021F988, no `whl_r0`), so the game builds two wheels. Empty when the records are missing.
+    /// A two-wheeler's wheel centres (front, rear), as the wheel creation FUN_002DC5B8 takes them: the vehicle model
+    /// object M (pack root +0x08) holds the wheel count at +0x3814 (2 on the two-wheelers) and the wheel records at
+    /// +0x3824 (whl0, the front) and +0x3828 (whl2, the rear), each record's +0x10..+0x18 the centre copied to the
+    /// wheel's +0xF0 (and +0x14 its +0x10C). The bikes' skeletons hold only `whl_l0` / `whl_l1` (the left array of
+    /// FUN_0021F988, no `whl_r0`), so the game builds two wheels. The records' own names differ per model
+    /// (`whl_front`, `wheel_front`, `whl0`, …), so they are not looked up by name. Empty when the model is not a
+    /// two-wheeler.
     /// </summary>
     public static IReadOnlyList<System.Numerics.Vector3> FindBikeWheels(byte[] data)
     {
         if (data.Length < 0x100 || data.AsSpan().IndexOf("whl_r0\0"u8) >= 0) return [];
         uint baseAddr = U32(data, 0);
+        long Off(uint ptr) => (long)ptr - baseAddr + 0x80;
+        long m = Off(U32(data, 0x88));
+        if (m < 0x80 || m + 0x382C > data.Length || U32(data, (int)m + 0x3814) != 2) return [];
         var result = new List<System.Numerics.Vector3>();
-        foreach (var bone in new[] { "whl_front", "whl_rear" })
+        foreach (int slot in new[] { 0x3824, 0x3828 })
         {
-            byte[] name = System.Text.Encoding.ASCII.GetBytes(bone + "\0");
-            int at = data.AsSpan().IndexOf(name);
-            if (at < 0) return [];
-            uint ptr = (uint)(at - 0x80) + baseAddr;
-            int found = -1;
-            for (int o = 0x80 + 12; o + 4 <= data.Length; o += 4)
-                if (U32(data, o) == ptr) { found = o; break; }
-            if (found < 0) return [];
+            long o = Off(U32(data, (int)m + slot));
+            if (o < 0x80 || o + 0x1C > data.Length) return [];
             var p = new System.Numerics.Vector3(
-                BitConverter.ToSingle(data, found - 12), BitConverter.ToSingle(data, found - 8), BitConverter.ToSingle(data, found - 4));
-            if (!float.IsFinite(p.X) || p.Length() > 5) return [];
+                BitConverter.ToSingle(data, (int)o + 0x10), BitConverter.ToSingle(data, (int)o + 0x14), BitConverter.ToSingle(data, (int)o + 0x18));
+            if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z) || p.Length() > 5) return [];
             result.Add(p);
         }
         return result;

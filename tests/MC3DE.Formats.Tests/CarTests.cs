@@ -11,7 +11,7 @@ public class CarTests(ITestOutputHelper output)
     {
         using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
         var loader = new ModelLoader(assets);
-        int found = 0, total = 0;
+        int found = 0, bikes = 0, total = 0;
         var missing = new List<string>();
         foreach (var pkgPath in loader.PackagePaths)
         {
@@ -21,11 +21,15 @@ public class CarTests(ITestOutputHelper output)
             if (def is null) continue;
             total++;
             var wheels = CarDefinition.FindWheelPositions(pkg.Read(def));
-            if (wheels.Count == 4) found++; else missing.Add(name);
+            if (wheels.Count == 4) found++;
+            else if (wheels.Count == 2 && CarDefinition.FindBikeWheels(pkg.Read(def)).Count == 2) bikes++;
+            else missing.Add(name);
         }
-        output.WriteLine($"{found}/{total} packages have 4 wheel positions; without: {string.Join(", ", missing)}");
-        // Motorbikes (2 wheels) are expected to be missing; every car should be found.
-        Assert.True(found >= total - 15, $"Only {found}/{total} found.");
+        output.WriteLine($"{found} cars and {bikes} two-wheelers of {total}; without: {string.Join(", ", missing)}");
+        // Every package is a car with four wheels or one of the 15 two-wheelers, whose wheels come from the model
+        // object's +0x3824 / +0x3828 records (FUN_002DC5B8) whatever the records are named.
+        Assert.Empty(missing);
+        Assert.Equal(15, bikes);
     }
 
     /// <summary>

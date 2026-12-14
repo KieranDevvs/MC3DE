@@ -380,8 +380,10 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
 
 ### Bikes (V-09)
 
-- Wheel positions for the export: the `whl_front` / `whl_rear` records (same layout as `axleN`; Aprilia front
-  (0, 0.287, −0.716), rear (0, 0.308, 0.716)); `CarDefinition.FindBikeWheels`, tyre slot `CarConfig.BikeTyreSlot`.
+- Wheel positions for the export: the model object's wheel records +0x3824 (front) / +0x3828 (rear), each one's
+  +0x10..+0x18 (FUN_002DC5B8; Aprilia front (0, 0.286, −0.716), rear (0, 0.308, 0.716)); the records' names vary
+  (`whl_front`, `wheel_front`, `whl0`, …), so they are not looked up by name (V-11); `CarDefinition.FindBikeWheels`,
+  tyre slot `CarConfig.BikeTyreSlot`.
 - Wheels in the game: the bike skeletons have only the left bone array, `whl_l0` (front) and `whl_l1` (rear) (FUN_0021F988),
   so the wheel creation FUN_002DC5B8 fills whl0 (car +0xD8) from M+0x3824 and whl2 (+0xDC) from M+0x3828; whl1 / whl3
   stay empty and the wheel count M+0x3814 is 2. The bone records have the same layout as the cars' `axleN` records

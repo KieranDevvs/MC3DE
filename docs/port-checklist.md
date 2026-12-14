@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 327 / 395 items checked (83%)**
+**Progress: 328 / 395 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -4420,13 +4420,22 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       per-stat percentages that lerp named stock / max tune fields (`carsim::upgrade`, `CarPhysics::load_upgraded`,
       vehicle-physics.md "Performance upgrades"); the player car loads its carcfg's levels. The earlier finding that
       the levels had no physics reader is superseded (FUN_002E2300 reads them as blocks from +0x52); GU-85 closed)
-- [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
+- [x] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
       94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers
       (Aprilia, Ducatis, Ninja, choppers incl. the WCC and DUB ones, the KWZ cop bike) do not start: the export finds
       no 4-tyre layout and bikes are not ported (V-09). With the traced CG pivot and moment reference (GU-16) the
       S7, Hummer and Yukon drive through; the G35, Viper and Fleetline catch the wall end at x ≈ 310, z ≈ 156 near
-      that spawn (the drive is sensitive to small heading changes))
+      that spawn (the drive is sensitive to small heading changes)) (closed 2026-12-14: rerun of all 94 `vp_*` with
+      bikes ported (V-09), 2 s full throttle from the Atlanta midnight garage spawn with traffic: every vehicle loads
+      and drives; the 79 four-wheelers reach 64..130 km/h (the Hummer and Monte Carlo 60 km/h at 1.5 s, then stop on
+      the wall end at z ≈ 157 as above), the 15 two-wheelers 97..111 km/h upright. Three of them (`vp_cuevito_99`,
+      `vp_delegance_03`, `vp_wcc_cfl_03`) had exported with no tyres: the tool found a bike's wheels by the record
+      names `whl_front` / `whl_rear`, which those models name `wheel_front`, `whl0` or not at all. The game's wheel
+      creation FUN_002DC5B8 takes them from the vehicle model object (pack root +0x08): +0x3814 the wheel count (2),
+      +0x3824 whl0 (front) and +0x3828 whl2 (rear), each record's +0x10..+0x18 the centre (wheel +0xF0) and +0x14
+      the wheel's +0x10C; `CarDefinition.FindBikeWheels` now reads those (the named records sat up to 0.3 mm off them,
+      e.g. the Aprilia's front y 0.2865 vs 0.2862), and the data test asserts 79 cars + 15 two-wheelers)
 
 ## 9. World (`W`)
 
