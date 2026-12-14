@@ -4496,7 +4496,37 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         (`detroit_cruise_easy_cruise_accidentscene`) and `s_prop_race_easy_dt_r02_x` (`sd_circuit_easy_downtowncross_race02`),
         whose packs are not in the data (the game's FUN_003939B0 would hang on them); neither race is named in any
         string table (`mcloadstrings` lists the playable ones), so both are unused, and the engine warns and skips
-        them)
+        them
+      - traced 2026-12-14 (not ported; the item's remaining work): the activation's effects (FUN_00388FB0, after the
+        state / timer set-up FUN_003887D8 / FUN_0038EB58, state +0x2F = 1, +0x2C = DAT_0070E524 · 30), each gated by
+        the effects object's flags +0x8C: bit 1 the camera shake FUN_001C2430(0.2, 4, 30000, the prop matrix, 7, −1,
+        0) (the explosion pool DAT_006145C8, abilities.md); bit 0 the main entry's (+0x88) fragments FUN_001D5410
+        (life +0x50, floor the matrix's y, size entry vt+0x48, count +0x188, from +0x178 through the matrix, velocity
+        +0x64, spread +0x70, colours (1, 1, 1, 1) → (1, 1, 1, 0)) and the slot-3 voice FUN_0038E968 at that point; a
+        type with +0x60 (only `a_prop_breakwin_02x`) takes a DAT_006145F8 object (FUN_001C2E68 / FUN_001C3290) at
+        matrix · +0x60 with the striking body's velocity × 0.8 (+0x44 = 1.5), none without a contact list (0.5), or
+        a radial push (17 · (1 − d / 20) away from a type-0xB object, +0x44 = 5) when the other side's bound type
+        +4 is 0x0E; bit 4 the main entry as a paper spray FUN_001F1780(DAT_00614638 +0x38, count +0x188) at +0x178
+        through the matrix, its colour from the object light rig (FUN_002A68F0 / FUN_002A69E0 / FUN_00258750: 0.15
+        of each of three lights + 0.4 of the fourth) and, with entry +0x162 set, the contact velocity added to the
+        entry's +0x64 for the call. Then every entry i < +0x84 runs FUN_0038A0B8(1.0, prop, i) (velocity likewise
+        added when +0x162): its frame is the prop matrix when +0x160 is set, else the identity at the instance's
+        packed position (+0x62 · 0.01 − 200, +0x64, +0x68); count = +0x188 (× the hit when +0x164) through
+        FUN_00397250; the slot-3 voice at +0x178 through the frame; with +0x163 the colours +0xB0 / +0xC0 tinted
+        by the two nearest point lights (FUN_00258B90: (1 − d² / range²) · +0x88 · 0.02 each, the ambient +0xE0
+        first, clamped, then lifted toward 1 by the floor +0x16C) for the call; flags bit 2 sets the shared pool's
+        (FUN_003971D8) +0x34 around FUN_001F4288(pool, from, count, frame, entry) (particles.md "Spawn"). The class
+        1 / 2 users are slots of all 20 prop class vtables (0x62C2A4.. / 0x62CC34..: FUN_0038E050 and
+        FUN_0038E720; FUN_0038D9C0 in 11 of them and from FUN_00387F18 / FUN_00390A08): FUN_0038E050 is
+        FUN_0038A0B8's loop for the class 1 / 2 types (every entry through FUN_001F4288 at the instance matrix, lit
+        the same way, with the voice); FUN_0038D9C0 drives the type's light / glow objects (+0x44 → +4, the
+        DAT_00614640 flare pool FUN_001D00D8 / FUN_001D0140 / FUN_001D0E48 per light point vt+0x2C / vt+0x30 / vt+0x58,
+        added within the pool's +0x30 of view 0 when FUN_0039C9C0 / FUN_0039E8E0 pass (not traced), all released
+        beyond it) and, while DAT_00619B10 +0x50 is 1, a hit at ≥ (+0x44) +0xC mph (speed × 2.2369) within the
+        sound object's +0x54 in x / z places and plays it (FUN_0044BD40 / FUN_0044A868, vt+0x10). Left to port: the effects
+        objects' export (type +0x5C, 152 library types and the race flares / snowman), the camera shake, the
+        fragments and voice through `Sparks`, the sprays through `particles` (FUN_001F4288 / FUN_001F1780), the
+        lighting tint, and FUN_0038D9C0's flares)
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)
