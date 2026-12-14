@@ -1038,8 +1038,14 @@ impl RaceText {
     /// target; returns the box measure (FUN_002BD9F0: width, height).
     #[allow(clippy::too_many_arguments)]
     fn text(font: &crate::font::Font, text: &str, (x, y): (f32, f32), scale: f32, color: [f32; 4], align: crate::font::Align, sx: f32, sy: f32, out: &mut Vec<Sprite>) -> (f32, f32) {
+        Self::text_pen(font, text, (x, y), 0.0, scale, color, align, sx, sy, out)
+    }
+
+    /// As `text` with the box's pen y (+8, in the font's units, so placed at `scale` · pen below the position).
+    #[allow(clippy::too_many_arguments)]
+    fn text_pen(font: &crate::font::Font, text: &str, (x, y): (f32, f32), pen: f32, scale: f32, color: [f32; 4], align: crate::font::Align, sx: f32, sy: f32, out: &mut Vec<Sprite>) -> (f32, f32) {
         let start = out.len();
-        let m = font.layout_box(text, x.trunc(), y.trunc(), scale, color, align, Some(&mut *out));
+        let m = font.layout_box(text, x.trunc(), y.trunc() + scale * pen, scale, color, align, Some(&mut *out));
         for s in &mut out[start..] {
             s.dst = [s.dst[0] * sx, s.dst[1] * sy, s.dst[2] * sx, s.dst[3] * sy];
         }
@@ -1055,7 +1061,11 @@ impl RaceText {
     }
 
     /// FUN_002783D0 (one machine): the label (+0x98, `spaceout-bold`, DescScale) then the score as `%d/%d` with race
-    /// vt+0x104 (MainScale), both at the element position through the box (FUN_00278DA0), in the element colour.
+    /// vt+0x104 (MainScale), through the box (FUN_00278DA0), in the element colour. The box shares one pen (+4 / +8,
+    /// zeroed before the label): its flags (0xF02 from FUN_002BB7C8, then FUN_00278DA0's & 0xFFFFFF7C | 4 = 0xF04)
+    /// keep 0x100, so after each text FUN_002BC8A0 moves the pen to x 0, y (int)(y + 0.499) + the font's line height
+    /// (+0x28): the label on line 0, the score on line 1, the other team's on line 2, each line in its text's scale
+    /// (glyph y = scale · (pen + a + baseline)), right-aligned to the box width 200 (the pen's x cancels).
     /// Frenzy's, tag's, capture the flag's and paint's (the player's team, then the other team in its colour). The
     /// `%d %s` form (vt+0x104 = 0, a limit of 0: drawn here as `%d/0`, GU-145) and tag's network leader are not drawn.
     fn draw_points(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], out: &mut Vec<Sprite>) {
@@ -1064,10 +1074,11 @@ impl RaceText {
         Self::text(&self.bold, label, self.drop_pos, DROP_DESC_SCALE, color, DROP_BOX, sx, sy, out);
         // The box's scales (+0x80 / +0x84) become MainScale for the value only outside paint (20) and tag (13).
         let scale = if r.race_type == 20 || r.race_type == 13 { DROP_DESC_SCALE } else { DROP_MAIN_SCALE };
-        Self::text(&self.bold, &format!("{score}/{of}"), self.drop_pos, scale, color, DROP_BOX, sx, sy, out);
+        let lh = self.bold.line_height();
+        Self::text_pen(&self.bold, &format!("{score}/{of}"), self.drop_pos, lh, scale, color, DROP_BOX, sx, sy, out);
         if let Some((other, rgb)) = r.points_other {
             let c = text_color([rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, elem[3]]);
-            Self::text(&self.bold, &format!("{other}/{of}"), self.drop_pos, scale, c, DROP_BOX, sx, sy, out);
+            Self::text_pen(&self.bold, &format!("{other}/{of}"), self.drop_pos, (lh + 0.499).trunc() + lh, scale, c, DROP_BOX, sx, sy, out);
         }
     }
 

@@ -1001,8 +1001,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Not ported: the three-team ranking (FUN_003DBD20 with session +0x24: team place +0x5C0 + 0x30·team from 1,
         +1 per team with a higher score +0x5C4); nothing the port draws reads it.
       - The drop counter's three texts (label, own team, other team) share the text box's pen (box +4 / +8, which
-        FUN_002BC8A0 writes back after each text; flag 0x100 starts a new line): the port draws each at the element
-        position. Event 0x15 (a local player's paint, FUN_003EC0A8) has no sound in the port, as for a checkpoint.
+        FUN_002BC8A0 writes back after each text; flag 0x100 starts a new line): ported 2026-12-14 (lines 0, 1, 2,
+        hud.md "Drop counter"). Event 0x15 (a local player's paint, FUN_003EC0A8) has no sound in the port, as for a checkpoint.
       - The AI racers have no paint code of their own beyond the wide pass test: the shipped races' routes are empty
         (`numWaypoints 0`), so the port's opponents have nothing to head for. Live check pending (PCSX2): what the AI
         racers do in an arcade paint race.

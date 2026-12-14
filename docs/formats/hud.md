@@ -714,10 +714,16 @@ FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `fon
   `Painted`, 13 tag / 18 frenzy `Points`, else `Drops` (string lookups FUN_002BE4C0). `drop_counter_<n>_player_game-
   player_<i>.huddropcounter` PosX −146, PosY 22; `dropcounter.huddropcountershared` RegularColor.
 - Draw FUN_002783D0: only for race types 10, 11, 13, 15, 18, 20. The value is the racer's score (+0x40), or the team's
-  with session +0x24. The box FUN_00278DA0: width +0x68 = 200, flag 4 (right). The label at the element position
-  (DescScale), then the number at the same position (MainScale): `%d/%d` with race vt+0x104 (frenzy: the target
-  +0x13E4), or `%d %s` with a glyph when vt+0x104 is 0; paint shows both teams, tag's network game the leader.
-  Colour: the element colour. Ported for frenzy (`hud.rs` `RaceText::draw_points`).
+  with session +0x24. The box FUN_00278DA0: width +0x68 = 200, flag 4 (right). The label (DescScale), then the number
+  (MainScale): `%d/%d` with race vt+0x104 (frenzy: the target +0x13E4), or `%d %s` with a glyph when vt+0x104 is 0;
+  paint shows both teams, tag's network game the leader. Colour: the element colour. **The shared pen** (corrected
+  2026-12-14; the earlier note drew every text at the element position): the texts go through the one box +0x50,
+  whose pen +0x54 / +0x58 is zeroed before the label only. The box constructor FUN_002BB7C8 sets the flags 0xF02 and
+  FUN_00278DA0 keeps 0x100 (& 0xFFFFFF7C | 4 = 0xF04), so after each text FUN_002BC8A0 writes the pen back as x 0,
+  y (int)(y + 0.499) + the font's line height (+0x28): the label on line 0, the number on line 1 and paint's other
+  team on line 2. A glyph's position is scale · (pen + its offsets) from the element position (−0.5), so each line
+  sits at its own text's scale · the pen; the right alignment shifts by 200 − the line's end, which includes the
+  pen's x, so x does not move. Ported (`hud.rs` `RaceText::draw_points`, frenzy, tag, capture the flag, paint).
 
 ## Race timer and clock (mcHudTimer manager +0x48, mcHudClock +0x4C)
 
