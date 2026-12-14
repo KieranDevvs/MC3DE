@@ -315,12 +315,26 @@ pub struct UpdateOutcome {
 /// ground discs (a7 = 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarkerDraw {
+    /// The marker position.
     pub pos: Vec3,
     pub height: f32,
     pub size: f32,
     pub style: u8,
     pub flares: bool,
     pub discs: bool,
+}
+
+/// FUN_003CA320's style (DAT_007141B0 index, `markers::STYLE_NAMES`) for a column `k` that is not a flag: 1 `redcp`
+/// (7), 2 `bluecp` (8) or, with DAT_00619B00 = 4, `activecp` (1), else `ctfdropoffcp` (6). The editor runs with
+/// DAT_00619B00 = 4: app state 6's enter FUN_001A6050 (request LoadRaceEditor, FUN_001A7C28 → FUN_001A55D0(6))
+/// stores it at 0x1A62E0 after FUN_00315FE0.
+pub fn column_style(k: u8, mode4: bool) -> usize {
+    match k {
+        2 if mode4 => 1,
+        2 => 8,
+        1 => 7,
+        _ => 6,
+    }
 }
 
 /// One FUN_003EFB88 label (race.md "The editor's draw"): the text at `pos`'s projection plus `offset` × the frame
@@ -1443,6 +1457,9 @@ mod tests {
         assert_eq!(l[0].text, "S-F");
         assert_eq!(l[2].text, "3");
         assert_eq!(l[0].range, 110.0);
+        // FUN_003CA320's styles: k 0 / 1 / 2 → `ctfdropoffcp` / `redcp` / `bluecp`, `activecp` in session mode 4.
+        assert_eq!([0, 1, 2].map(|k| column_style(k, false)), [6, 7, 8]);
+        assert_eq!(column_style(2, true), 1);
     }
 
     #[test]

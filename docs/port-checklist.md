@@ -1002,7 +1002,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       logged, not played; the name keyboard (screen 0x40) is not hosted, so a save keeps the slot's name (the
       keyboard's text unedited); FUN_0033BAF0's tail FUN_0033BA28 is not traced, so after a load / clear / random
       the screen stays; FUN_0033BF48's front-end entry is the port's front end; every city counts as unlocked.
-      Not ported yet: the 3-D markers and labels (`draw_list`), the panel FUN_00319840, the select map FUN_00319140,
+      (2026-12-14: app state 6's enter FUN_001A6050 is traced: the editor's session is a user race set up by
+      FUN_00315FE0 with DAT_00616466 = 1 and DAT_00619B00 = 4, its car the showroom's first record (set-up +0x120);
+      whether game state 3's reload then places that car is not traced, so the port keeps the spawn.) The 3-D markers
+      and labels are drawn (`Game::editor_markers`, `worldlabel::editor_text`). Not ported yet: the panel FUN_00319840, the select map FUN_00319140,
       the vehicle select's test race and loading a race of another city (LoadRaceEditor). The entries are wired:
       MenuConfirm 9's yes (the main menu's `GE_EXIT_TO_RE`, the pause's Exit to Race Editor in a user race with one
       player) runs FUN_00358318 as `App::enter_race_editor` (the session's city, the working copy a user race left);
@@ -5201,7 +5204,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `--race-editor`, GU-157: the editor's frame, EditorPause and its screens, the confirms and the save; the
       entries from the main menu and the pause) (2026-12-14: the opponents' frame test is traced, race.md "Racing a
       user race": the chase's arrival (vt+0x30 FUN_005C7ED8) picks the next checkpoint, every 20 s the nitro request
-      FUN_003FB8C0; their port through the chase in cop.rs is left)
+      FUN_003FB8C0; their port through the chase in cop.rs is left) (2026-12-14: the editor's 3-D draw is hosted:
+      `draw_list` through FUN_003CA320's flares, discs and light-glow reflections in 33 instance slots made at the
+      editor's load, `activecp` for k 2 as app state 6 runs with DAT_00619B00 = 4 (FUN_001A6050, race.md), and the
+      labels FUN_003EFB88 over the view)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

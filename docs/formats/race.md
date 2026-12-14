@@ -1040,7 +1040,21 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   FUN_003CA320(c, a, snapped + (0, 3, 0), 0, 1, 0, a6 1, a7 0); each entry whose rank FUN_00318948 (1 + the earlier
   entries within 0.1 m of its point) is 1, or the last: FUN_003CA320(c, a, point, 0, 1, k, …) with k 1 for the last
   entry with laps ≤ 1 and for entry 0 with laps > 1, else 2; close view a6 = 0 / a7 = 1 (flares), overhead 1 / 0
-  (discs). Labels FUN_00318B58 for every entry but the selection in order, then the selection's.
+  (discs). Labels FUN_00318B58 for every entry but the selection in order, then the selection's. The editor runs
+  with DAT_00619B00 = 4 (app state 6's enter FUN_001A6050, below), so k 2 draws `activecp` (FUN_003CA320 picks
+  DAT_007141B4 for k 2 in mode 4, else DAT_007141D0 `bluecp`; k 1 DAT_007141CC `redcp`; else DAT_007141C8
+  `ctfdropoffcp`). FUN_003CA320's flare height is its argument h (`checkpoint_flare_short` scaled (sx, h, sx) below
+  56, else the flare and the top at clamp(h, 0, 350) / 43) and its discs run from `size` to 1.5 · `size`.
+  Ported (`Game::editor_markers` in the instance slots the load makes, `userraces::CHECKPOINTS` + 1; the labels
+  in `world_label_layers` through `worldlabel::editor_text`; none while EditorPause holds the simulation paused).
+- App state 6's enter (manager state 6 = FUN_001A6050 by the jump table 0x6386A0; request LoadRaceEditor 0x15 →
+  FUN_001A7C28 → FUN_001A55D0(6)): the session from DAT_00619B14 (its city's lock FUN_004D42A8 clears the city to 0),
+  its race name the city record's (+0x18, FUN_004B7A98), game states 0..2 torn down (the city kept when the set-up
+  matches the session's), the loading screen FUN_001AA9E8(0, 0, 1), then DAT_00616466 = 1 and FUN_00315FE0 (the
+  editor's session is a user race with the working copy; with DAT_00616466 the type is kept below two
+  checkpoints), DAT_00619B00 = 4 (0x1A62E0), the set-up's car (+0x120) from the showroom's first record 0x6E2778
+  (FUN_004AE0A8), the session's per-race fields reset, game states 3 and 6 reloaded, DAT_00616466 = 0, the player
+  HUD's FUN_00272A28(…, 0), state 0 started again and the race state set to 1.
 - FUN_00318B58(e, i): `S` (laps < 2) or `S-F` in (0.25, 1, 0.675) for entry 0, `F` in (1, 0.2, 0) for the last
   with laps 1 — neither for type 0x14 — else `%d` of i in (0.436, 0.285, 1); the selection (1, 0.79, 0.36), or
   (0.9, 0.5, 0.9) with the move flag; drawn by FUN_003EFB88(range, e+0xB0, colour, point + (0, 4, 0), offset,

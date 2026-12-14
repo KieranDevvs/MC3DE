@@ -152,6 +152,29 @@ pub fn layout(l: &Label, camera: glam::Vec3, projected: Projected, frame: (f32, 
     Some(d)
 }
 
+/// The race editor's label style (e+0xB0, FUN_003EEB58 at scale 1.3).
+pub const EDITOR_SCALE: f32 = 1.3;
+
+/// FUN_003EFB88(range, style, colour, point, offset, text): the point's projection (drawn only as `layout`'s guard
+/// band allows), plus `offset` × the frame size, the text centred (box flags 0xF02 & ~6 | 1, width +0x18 = 0) at y
+/// − 15 in frame pixels; colour the RGB bytes with alpha 1 − clamp((d − range / 2) / (range / 2), 0, 1), d the
+/// camera's distance to the point.
+pub fn editor_text(point: glam::Vec3, color: [f32; 4], range: f32, offset: (f32, f32), camera: glam::Vec3, projected: Projected, frame: (f32, f32)) -> Option<Text> {
+    let (w, h) = frame;
+    let p = projected;
+    if !(0.0 < p.inv_w && p.inv_w < 1.0) {
+        return None;
+    }
+    if !(1024.0 < p.x && p.x < 3071.0 && 1024.0 < p.y && p.y < 3071.0 && p.z < 4095.0 && 0.0 < p.z) {
+        return None;
+    }
+    let d = (point - camera).length();
+    let a = fade((d - range * 0.5) / (range - range * 0.5));
+    let byte = |c: f32| ((c * 255.0) as i32 & 0xFF) as f32 / 128.0;
+    let (x, y) = (p.x + offset.0 * w + w * 0.5 - 2048.0, p.y + offset.1 * h + h * 0.5 - 2048.0);
+    Some(Text { line: 0, x, y: y - 15.0, color: [byte(color[0]), byte(color[1]), byte(color[2]), alpha(a)], right: false })
+}
+
 /// FUN_003E91B8 (the career cruise's vt+0x110): a label per shown offer (the checkpoints' uids +0x1370) at its
 /// marker (checkpoint +0x110, the start beacon), for the player's car at `player` (FUN_0051B808 +0x24), with the
 /// fade radius `RaceActivationRadius` (+0x1394), the style +0x30 and the colour 0x6D4EF0, centred (variant 0) with
@@ -294,6 +317,17 @@ mod tests {
         assert_eq!((d.texts[0].x, d.texts[0].y), (503.0, 374.0));
         // f0 = 508 ≥ the anchor x 608 − no: 508 < 608, so one segment to the anchor (608, 476).
         assert_eq!(d.strips[1], (vec![[508.0, 394.0], [608.0, 476.0]], d.strips[0].1));
+    }
+
+    #[test]
+    fn editor_text_fades_over_the_outer_half() {
+        let p = Projected { x: 2048.0, y: 2048.0, z: 100.0, inv_w: 0.5 };
+        let t = editor_text(glam::Vec3::new(0.0, 0.0, 30.0), [1.0, 0.2, 0.0, 1.0], 70.0, (0.0, -0.25), glam::Vec3::ZERO, p, (512.0, 448.0)).unwrap();
+        assert_eq!((t.x, t.y), (256.0, 224.0 - 112.0 - 15.0));
+        assert_eq!(t.color[3], 1.0);
+        let far = editor_text(glam::Vec3::new(0.0, 0.0, 70.0), [1.0; 4], 70.0, (0.0, 0.0), glam::Vec3::ZERO, p, (512.0, 448.0)).unwrap();
+        assert_eq!(far.color[3], 0.0);
+        assert!(editor_text(glam::Vec3::ZERO, [1.0; 4], 70.0, (0.0, 0.0), glam::Vec3::ZERO, Projected { inv_w: 1.5, ..p }, (512.0, 448.0)).is_none());
     }
 
     #[test]

@@ -3138,6 +3138,9 @@ impl Game {
         let marker_set = match (&race, &game.cruise) {
             (Some(r), _) => Some((race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0), r.checkpoints.len(), 1)),
             (None, Some(_)) => Some((1, cruise::MARKERS, 3)),
+            // The race editor's draw FUN_00318ED8: up to 32 checkpoints and the cursor through FUN_003CA320 (no fade
+            // states; `Game::editor_markers`).
+            (None, None) if args.race_editor => Some((0, userraces::CHECKPOINTS + 1, 3)),
             _ => None,
         };
         if let Some((kind, count, state)) = marker_set {
@@ -8857,6 +8860,56 @@ impl Game {
         (self.accumulator / PHYSICS_DT).clamp(0.0, 1.0)
     }
 
+    /// The race editor's 3-D draw FUN_00318ED8 (renderer 0x511E98) through FUN_003CA320 (race.md "The editor object,
+    /// its draw and its app state"): each of `Editor::draw_list`'s markers in its instance slot (the load made
+    /// `userraces::CHECKPOINTS` + 1): with the flares the billboard frame at the point, `checkpoint_flare` /
+    /// `checkpoint_flaretop` for a height of 56 or more, else `checkpoint_flare_short`, in `m_smoke1Color` at alpha 1
+    /// (DAT_70000098 = 0x80FFFFFF; no fade or occluder test), and the light glow's road reflection; with the discs
+    /// the additive ground discs of radius `size` to 1.5 · `size` at the point. The style is FUN_003CA320's by k,
+    /// with DAT_00619B00 = 4 (`userraces::column_style`). Returns the reflections (queued with the columns'). The
+    /// labels are `world_label_layers`'.
+    fn editor_markers(&self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, camera: Vec3, road_view: &glow::RoadView) -> Vec<particles::Sprite> {
+        let Some(e) = &self.editor else { return Vec::new() };
+        // Nothing while the simulation is paused (DAT_00619958 +9: EditorPause's app request 1); the slots are cleared.
+        let list = if self.hud_paused { Vec::new() } else { e.ed.draw_list(&e.race, &e.graph).0 };
+        let slots = userraces::CHECKPOINTS + 1;
+        let mut mats = vec![vec![glam::Mat4::ZERO; slots]; 5];
+        let mut cols = vec![vec![[0.0f32; 4]; slots]; 5];
+        let mut discs = Vec::new();
+        let mut reflections = Vec::new();
+        for (j, m) in list.iter().take(slots).enumerate() {
+            let Some(style) = self.marker_styles.get(userraces::column_style(m.style, true)) else { continue };
+            if m.flares {
+                let p = markers::place(style, m.pos, m.height, camera, 1.0);
+                let col = markers::mem42(style.smoke1, 1.0);
+                for (slot, t) in [p.flare, p.top, p.short].into_iter().enumerate() {
+                    if let Some(t) = t {
+                        mats[slot][j] = t;
+                        cols[slot][j] = col;
+                    }
+                }
+                let h = m.height.clamp(0.0, 350.0);
+                let y = if h < 56.0 { m.pos.y } else { m.pos.y + style.top_height * h / 43.0 };
+                reflections.extend(glow::road_reflection(road_view, 1.0, 4.0, y, 1.0, Vec3::new(m.pos.x, y, m.pos.z), Vec3::Z, style.light_glow, false));
+            }
+            if m.discs {
+                discs.extend(ctf::column_discs(style, m.pos, m.size));
+            }
+        }
+        for (slot, (scene, id)) in self.marker_models.iter().enumerate() {
+            let Some(id) = id else { continue };
+            let per = scene.instances.len() / slots;
+            let base: Vec<glam::Mat4> = scene.instances[..per].iter().map(|i| i.transform).collect();
+            let m: Vec<glam::Mat4> = mats[slot].iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
+            let c: Vec<[f32; 4]> = cols[slot].iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
+            renderer.set_instances_colored(queue, *id, &m, &c);
+        }
+        if let Some((dl, _)) = self.ctf_layers {
+            renderer.set_dynamic_triangles(device, dl, &discs);
+        }
+        reflections
+    }
+
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
         // The cutscene actors (FUN_00460350 for a cutscene-driven instance): pose from the frame's values
         // (FUN_00458C88, root = values 0..2), placed by the actor's matrix (+0xF0); hidden once the scene ends.
@@ -9044,7 +9097,7 @@ impl Game {
                 (a, l(&self.neon_textures[1]))
             });
             self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
-            self.ctf_layers = self.ctf.is_some().then(|| {
+            self.ctf_layers = (self.ctf.is_some() || self.editor.is_some()).then(|| {
                 let white = [255, 255, 255, 255];
                 (renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, 1, 1, &white), renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &white))
             });
@@ -9465,6 +9518,10 @@ impl Game {
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
             }
+        }
+        if self.editor.is_some() {
+            let camera = view.inverse().w_axis.truncate();
+            column_reflections.extend(self.editor_markers(renderer, device, queue, camera, &road_view));
         }
         // The pickups (manager vt FUN_00551970 → FUN_00552258 → FUN_00553A20): blocks within ±4 of the camera's with one
         // local player (±2 in split screen; the city manager's +0x1C → +0x34 byte, which would force 2, is 0 in every
@@ -11942,6 +11999,18 @@ fn world_label_layers(game: &Game, font: &font::Font, white: mc3_render::ui::UiT
         for (points, color) in d.strips {
             let vertices = points.iter().map(|p| mc3_render::ui::UiVertex { pos: [p[0] * sx + ox, p[1] * sy + oy], uv: [0.0, 0.0], color }).collect();
             lines.push(mc3_render::ui::UiTriangles { texture: white, vertices, prim: mc3_render::ui::UiPrim::LineStrip });
+        }
+    }
+    // The race editor's labels (FUN_00318ED8 → FUN_00318B58 → FUN_003EFB88), in `Editor::draw_list`'s order; none
+    // while paused.
+    if let Some(e) = game.editor.as_deref().filter(|_| !game.hud_paused) {
+        for l in e.ed.draw_list(&e.race, &e.graph).1 {
+            let Some(t) = worldlabel::editor_text(l.pos, l.color, l.range, l.offset, game.last_eye, worldlabel::project(vp, l.pos, frame), frame) else { continue };
+            let start = sprites.len();
+            font.layout_box(&l.text, t.x.trunc(), t.y.trunc(), worldlabel::EDITOR_SCALE, t.color, font::Align::Centre(0.0), Some(&mut sprites));
+            for s in &mut sprites[start..] {
+                s.dst = [s.dst[0] * sx + ox, s.dst[1] * sy + oy, s.dst[2] * sx, s.dst[3] * sy];
+            }
         }
     }
     (sprites, lines)
@@ -18580,7 +18649,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("replay font: {e:#}")).ok();
             }
         }
-        if !self.game.world_labels.is_empty() && self.pause_font.is_none() {
+        if (!self.game.world_labels.is_empty() || self.game.editor.is_some()) && self.pause_font.is_none() {
             let fonts = self.game.scene_dir.join("strings").join("fonts");
             self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("label font: {e:#}")).ok();
         }
