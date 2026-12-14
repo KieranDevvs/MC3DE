@@ -285,6 +285,13 @@ Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unord
 | 20 paint | FUN_003EB138 (0x12E0) | 0x630268 | FUN_003EC7F0 (see "Paint") |
 | 21 autocross | FUN_003F1B28 (0x15E0) on FUN_003F3100 | 0x630628 | FUN_003F2B50: none |
 
+Shipped `.rac` files by `RaceType` (checked 2026-12-14 over `tune/race`): cp_ordered 426, hookman_cruise 113, tag 91,
+paint 72, capture_the_flag 71, cp_unordered 40, follow 40, frenzy 36, autocross 12, ordered_track 12, roam 9,
+bomb_tag 3. No race file has the types find_hook (the career cruise, which loads none, "Career cruise"), the timed
+checkpoint variants 5 / 6 / 8 / 9, trial, survival, keepaway, lose_the_cops, destroy or last_man_out (Last Man Out
+runs as an option of the ordered types), so the classes reached only by those types (lose_the_cops 0x630C68, destroy
+0x62FEA0 with its eliminations +0x1300) have no shipped race to port against (G-02).
+
 ### Frenzy (type 18, class 0x6309D8; traced and ported 2026-12-06, `mc3::frenzy`)
 
 Overrides of the checkpoint class: +0x30 setup FUN_003F7640, +0x34 / +0x38 FUN_003F7818 / FUN_003F7838 (both

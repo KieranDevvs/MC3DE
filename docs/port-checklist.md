@@ -4874,7 +4874,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       +0x48: the race editor's working copy 0x6C2D08 and its packed checkpoints DAT_006C2D20), so it moves to G-07.
       Remaining: the cop relocation point vt+0xF0 (V-05, GU-63) of find_hook FUN_003E8050 (capture_the_flag / trial /
       bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0 are ported with their classes); destroy's
-      eliminations, race +0x1300, which FUN_003E0808 skips (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
+      eliminations, race +0x1300, which FUN_003E0808 skips (destroy and lose_the_cops have no shipped race, race.md
+      "Race classes", 2026-12-14: nothing to port against) (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
       FUN_00282610, GU-57); team sessions (DAT_00619B10 +0x24: the local map's TeamRed / TeamBlue racer icons,
       the three-team ranking +0x5C4; GU-56, GU-60) (from G-10, 2026-12-08: the bump transfer of tag's "it" and capture
       the flag's carrier through the holder's +0x31 / +0x34, abilities.md "Bump transfer": FUN_002DBAC0 from the
