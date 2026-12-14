@@ -616,6 +616,7 @@ impl InterimDrivetrain {
             boost_duration: 1.0,
             torque_ratio: if 0.0 < e.torque_opt { e.torque / e.torque_opt } else { 0.0 },
             backfire_chance: 0.0,
+            shift_request: self.trans.shift_request,
         }
     }
 }
@@ -1678,6 +1679,10 @@ struct CarAudio {
     /// The gear-shift voice's volume and its listener distance at the last game frame (its Doppler, flag 8).
     shift_volume: f32,
     shift_distance: Option<f32>,
+    /// vehAudio +0x17, the burnout latch of FUN_002D10F0, and its arming test: record +0x10 = 2 or a non-zero
+    /// engine level (FUN_002D22F8: 0 for a single-level record, else min(4, carcfg +0x56 + +0x52)).
+    burnout_latch: bool,
+    burnout_armed: bool,
 }
 
 impl CarAudio {
@@ -1725,10 +1730,11 @@ impl CarAudio {
             .unwrap_or_default();
         // A horn object exists in every pack (+0x64 is built when +0x1C is set), even with an empty sample.
         let has_horn = loaded.as_ref().is_some_and(|(_, va)| va.horn.is_some());
+        let burnout_armed = loaded.as_ref().is_some_and(|(_, va)| va.kind == 2) || lv.engine != 0;
         // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
-        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: player_car_group_volume(), shift_volume: 0.0, shift_distance: None };
+        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: player_car_group_volume(), shift_volume: 0.0, shift_distance: None, burnout_latch: false, burnout_armed };
         if ai {
             c.mix = 3;
             c.group_volume = opponent_car_group_volume();
@@ -1833,6 +1839,56 @@ impl CarAudio {
         }
     }
 
+    /// vt+0x0C FUN_002D0508, the vehAudio reset (from the owner reset FUN_0059AE78, e.g. a lost hookman's car): the
+    /// siren (+0x78 vt+0x14 → FUN_0044F1C8: off, a `rand()` drawn for its unread +0x44, the voice stopped), the wind
+    /// (+0x74 vt+0x24: stopped), the gear-shift (+0x68 FUN_002EC800), backfire (+0x6C FUN_00308CD0: both voices
+    /// stopped; its gear record +0x14 / +0x18 feeds nothing) and suspension (+0x70 FUN_00307D00: the four voices
+    /// stopped) objects, the turbo / exhaust / engine sets (vt+0x24 FUN_002EB748: state cleared, sample voices
+    /// stopped), the tyres (+0x5C vt+0x24 FUN_0056FFB8), the impacts (+0x60 vt+0x14 FUN_0044E618: flags only, the
+    /// voices play on), the horn (+0x64 vt+0x24: stopped), the boost index +0x44 = −1 (the car's `boost_fired`,
+    /// cleared by the caller) and +0x15 = 0 (the boost list +0x40 keeps playing), +0x18 / +0x1C / +0x28 / +0x2C = 0,
+    /// +0x30 = 2 and +0x17 = 0. The powerup voices +0x48 / +0x4C are `GameAudio`'s (`reset_racer`); the bike loop
+    /// +0x7C is not ported (audio.md "Cheat-only bike loop").
+    fn reset(&mut self, audio: &Audio) {
+        if let Some((_, t, on)) = &mut self.siren {
+            *on = false;
+            GameRand::shared().next();
+            if t.playing(audio) {
+                t.stop(audio);
+            }
+        }
+        if let Some((_, t)) = &mut self.wind {
+            t.stop(audio);
+        }
+        if let Some((g, t, _)) = &mut self.gearshift {
+            g.reset();
+            t.iter_mut().for_each(|t| t.stop(audio));
+        }
+        if let Some((_, pop, drone)) = &mut self.backfire {
+            pop.stop(audio);
+            drone.stop(audio);
+        }
+        for (pair, _) in self.hydraulic_voices.iter_mut().chain(self.air_voices.iter_mut()) {
+            pair.iter_mut().for_each(|t| t.stop(audio));
+        }
+        if let Some(e) = &mut self.engine {
+            e.model.reset();
+            e.stop(audio);
+        }
+        if let Some(t) = &mut self.tyres {
+            t.model.reset();
+            t.stop(audio);
+        }
+        if let Some(c) = &mut self.collisions {
+            c.model.reset_flags();
+        }
+        if let Some((_, t)) = &mut self.horn {
+            t.stop(audio);
+        }
+        self.boost_passed = false;
+        self.burnout_latch = false;
+    }
+
     /// The car's sound update: the engine each render frame, the rest once per 1/60 s game frame; returns the game
     /// frames run.
     fn update(&mut self, audio: &Audio, banks: &mut Banks, car: &CarSoundState, dt: f32) -> usize {
@@ -1857,6 +1913,22 @@ impl CarAudio {
         // FUN_0044BC80 in their setups), follow the car (FUN_0044BD40) and play in the car's group.
         let near = engine_sound::attenuation(car.listener_distance, DEFAULT_NEAR, DEFAULT_FAR) * self.group_volume;
         if let Some(tyres) = &mut self.tyres {
+            // FUN_002D10F0 (0x2D1208..0x2D12E0): a burnout of at least 1 (car-sim +0x150) on an armed car latches
+            // +0x17; while latched, an upshift request (trans +0x18 = 1) with the burnout above 0.005 asks the tyres
+            // for the release chirp (FUN_00570BE0(+0x5C, 1)) and unlatches, a downshift request unlatches.
+            if 1.0 <= car.burnout && self.burnout_armed {
+                self.burnout_latch = true;
+            }
+            if self.burnout_latch {
+                match car.drive.map_or(0, |d| d.shift_request) {
+                    1 if 0.005 < car.burnout => {
+                        tyres.model.release_chirp = true;
+                        self.burnout_latch = false;
+                    }
+                    1 | 0 => {}
+                    _ => self.burnout_latch = false,
+                }
+            }
             // The carsim's wheel inputs; the fallback (slip from lateral speed, all wheels down) only serves a car
             // without a car-sim tune, and all 94 game cars have one (GU-03).
             let slip = car.lateral_speed.abs() / 8.0;
@@ -2618,6 +2690,24 @@ impl GameAudio {
             o.update(&self.audio, &mut self.banks, st, dt);
         }
         PLAY_PAN.with(|c| c.set(0));
+    }
+
+    /// The vehAudio reset FUN_002D0508 of racer `racer` (0 the player, k + 1 the k-th AI car with an audio object,
+    /// `CarAudio::reset`), with its powerup voices (+0x48 / +0x4C vt+0x20: stopped).
+    pub fn reset_racer(&mut self, racer: usize, ai_index: Option<usize>) {
+        let car = match ai_index {
+            Some(k) => self.opponent_engines.get_mut(k),
+            None if racer == 0 => Some(&mut self.car),
+            None => None,
+        };
+        if let Some(c) = car {
+            c.reset(&self.audio);
+        }
+        for voice in [0, 1] {
+            if let Some((_, set)) = self.powerup_voices.get_mut(&(racer, voice)) {
+                set.stop(&self.audio);
+            }
+        }
     }
 
     /// Stops every AI car voice (no opponents any more).

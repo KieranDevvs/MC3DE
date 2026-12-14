@@ -314,6 +314,14 @@ FUN_002D10F0:
 - Per wheel (FUN_00570B88): slip = wheel +0x168, suspension = wheel +0x158 / (SuspensionExtent + SuspensionLimit),
   contact = wheel +0x171, surface id = surface +0x32. Speed = |velocity| (FUN_00570BE8).
 - Other inputs: burnout amount (sim +0x150) and the engine sound's smoothed normalised RPM (vehAudio +0x18).
+- Burnout release chirp (FUN_002D10F0 0x2D1208..0x2D12E0, before the update): a burnout of at least 1.0 latches
+  vehAudio +0x17 when the record's +0x10 (vehicle class) is 2 or FUN_002D22F8 (the engine level: 0 for a
+  single-level record, else min(4, carcfg +0x56 + +0x52)) is non-zero. While latched: with the transmission's
+  shift request (sim → +0x14 trans → +0x18) at 1 (an upshift) and the burnout above 0.005, FUN_00570BE0(audWheel,
+  1) sets audWheel +0x46 and +0x17 is cleared; any other non-zero request (a downshift) clears +0x17. At the start
+  of the skid update (0x570110) a set +0x46 plays the chirp voice +0x7C (at the car, volume 1, vt+0x10) unless
+  FUN_005700B8 finds all four wheel records with a surface sound id (none −1), then +0x46 is cleared. Ported
+  (`WheelSound::release_chirp`, `CarAudio::frame_step`).
 - Skid (FUN_005700F0):
   - s = Σ max(0, slip − 0.5) · 1.33 / wheels. With no wheel on the ground, both skid voices stop.
   - Two-wheel timer: with exactly 2 of 4 wheels in contact it rises at 4/s up to 2; reaching 2 arms a chirp.
@@ -437,7 +445,9 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   FUN_002D1AC8(vehAudio, on) (+0x78 → +0x0C) from its path update FUN_00412310: on, with the cop lights
   (FUN_002F75C0), while the cop path's state +0x1C0 is 6 or 7 (the pursuit), off otherwise. The port plays the loop with distance attenuation, for the player and (2026-12-06) for each
   AI cop in the Opponent Car group (the setup FUN_002CFB40 gives every non-player car that group), on while its
-  path is in state 6 or 7; the reverb send is not modelled (no reverb in the mixer).
+  path is in state 6 or 7; the reverb send is not modelled: the sound manager's update (0x206EDC) applies the
+  request as the global reverb, flag 1 → FUN_0044AF60(+0x8C depth), flag 2 → FUN_003C8510(1, +0x90 type, 0, 0),
+  which belongs to the mixer (A-08).
 - **Cheat-only bike loop** (vehAudio +0x28, not ported): the pack object (tag 0x7B0868, base fields plus `Sample`
   +0x24 and StartVolume / EndVolume / StartPitch / EndPitch at +0x44..+0x50: the audFire layout; e.g. bank `Wind`,
   `Wind:WINDNOISE`, 0.1 → 0.95, 0.08 → 1.1) becomes runtime +0x7C (FUN_0056F418, vtable 0x635048) when not
@@ -448,6 +458,19 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   and car-sim +0x18 (wheel count) = 2; DAT_00619D64 starts at 0 and only the cheat handler FUN_0034A4B0 toggles it
   (G-12). The same condition forces that update's smoke/fire effect. Neither the vehAudio setup (FUN_002CFB40) nor its update builds or drives an `audBigAir`
   object; no other runtime user of the big-air tune class was found.
+- **Reset** (vt+0x0C FUN_002D0508, run by the owner reset FUN_0059AE78, e.g. for a lost hookman, GU-106): the siren
+  +0x78 vt+0x14 → FUN_0044F1C8 (on-flag +0x0C and +0x40 = 0, +0x10 = 1, +0x3C = 0, +0x44 = 0.9 + 0.2 · rand() from
+  the shared DAT_006D5558, the voice stopped unless finished; none of +0x10 / +0x3C..+0x44 is read by the siren
+  update), the bike loop +0x7C vt+0x20 FUN_0056F540 (+0x10 = 0, off, stopped), the wind +0x74 vt+0x24 FUN_00571258
+  (stopped, +0x0C = 0), the gear shift +0x68 FUN_002EC800 (+0x10 = −1, +0x14 = 2, +0x0C = 0, +0x18 = 0, voice
+  stopped), the backfire +0x6C FUN_00308CD0 (+0x18 = 2, +0x14 = 0, both voices stopped), the suspension +0x70
+  FUN_00307D00 (its four voices stopped), the turbo +0x58 (when built), exhaust +0x54 and engine +0x50 sets vt+0x24
+  FUN_002EB748 (+0x50 shift mode, +0x58 warble phase, +0x5C last throttle, +0x60 boost mix, +0x64 shift time = 0,
+  then FUN_0056EC00: +0x10 = 0 and each sample voice stopped), the tyres +0x5C vt+0x24 FUN_0056FFB8 (+0x50 / +0x54 /
+  +0x58 / +0x60 / +0x68 = 0, the bytes +0x40..+0x48 = 0, the voices +0x7C..+0x90 stopped), the impacts +0x60 vt+0x14
+  FUN_0044E618 (+0x28..+0x2A = 0; their voices play on), the horn +0x64 vt+0x24 FUN_0056F910 (stopped); then +0x44 =
+  −1, +0x18 / +0x1C = 0, the powerup voices +0x48 / +0x4C stopped (vt+0x20), +0x28 = 0, +0x30 = 2, +0x15 / +0x17 =
+  0, +0x2C = 0. Ported (`CarAudio::reset`, `GameAudio::reset_racer`) apart from the bike loop (F-19).
 - **Unused vehAudio parts**: no code reads engine-audio `EngineRevSound` (+0x68) or the params' `RevTimeMin` /
   `RevTimeMax` (+0x20 / +0x24): the only params readers are FUN_002D06A0, 2D0838, 2D0B20, 2D0C30, 2D0C98, 2D0CF8 and
   2D14B8. Runtime +0x48 / +0x4C are two plain voices (distances 5 / 40 m, setup end of FUN_002CFB40) that the

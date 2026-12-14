@@ -1511,6 +1511,8 @@ struct Game {
     bouncy_saved: Vec<Option<(f32, f32)>>,
     /// Powerup voice sounds for the audio side: (racer, voice, `bank:name`, position).
     powerup_car_sounds: Vec<(usize, u8, String, Vec3)>,
+    /// Racers (0 the player, k + 1 opponent k) whose vehAudio is reset (FUN_002D0508) by the next audio update.
+    audio_resets: Vec<usize>,
     /// Holder requests raised where the game's fields are borrowed (the elimination), run by the next `powerup_step`.
     pending_powerup_fx: Vec<powerups::Fx>,
     /// A frenzy race's state (type 18, `frenzy`).
@@ -2160,6 +2162,7 @@ impl Game {
             stealth_groups: Vec::new(),
             bouncy_saved: Vec::new(),
             powerup_car_sounds: Vec::new(),
+            audio_resets: Vec::new(),
             pending_powerup_fx: Vec::new(),
             career: None,
             save: save.clone(),
@@ -11749,6 +11752,10 @@ impl App {
                 // vt+0x10 = FUN_002D5360). The rest is noted in GU-106.
                 // FUN_0059AE78's owner +0 vt+0x0C: the AI driver's reset FUN_00416DC8.
                 self.game.opponents[i].driver.reset();
+                // The owner reset reaches the car's vehAudio reset FUN_002D0508 (`GameAudio::reset_racer`), its boost
+                // index +0x44 = −1.
+                self.game.opponents[i].car.boost_fired = None;
+                self.game.audio_resets.push(i + 1);
                 let o = &mut self.game.opponents[i].car;
                 if let Some(sim) = &mut o.sim {
                     sim.hydraulics_reapply(false);
@@ -13572,6 +13579,12 @@ impl App {
                 for o in self.game.opponents.iter().filter(|o| o.local.is_none()) {
                     sound.add_opponent(&o.vp, o.audio_levels);
                 }
+            }
+            // The vehAudio resets raised this frame (FUN_002D0508), before the cars' updates.
+            for racer in std::mem::take(&mut self.game.audio_resets) {
+                let ai = racer.checked_sub(1).filter(|&k| self.game.opponents.get(k).is_some_and(|o| o.local.is_none()));
+                let ai_index = ai.map(|k| self.game.opponents[..k].iter().filter(|o| o.local.is_none()).count());
+                sound.reset_racer(racer, ai_index);
             }
             if let Some(w) = &self.game.world {
                 // The AI cars' vehAudio (FUN_002D0CF8 for every car): their path's throttle, no horn (only the player

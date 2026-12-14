@@ -65,6 +65,14 @@ impl ImpactSound {
         ImpactSound { data, force: 0.0, scraping: false, pending: false, explode: false, scrape_frames: 0, fade: 0.0, fade_scale: 0.0, scrape_active: false }
     }
 
+    /// vt+0x14 FUN_0044E618 (the vehAudio reset): +0x28 scraping, +0x29 impact pending and +0x2A explosion pending
+    /// cleared; the voices keep playing.
+    pub fn reset_flags(&mut self) {
+        self.scraping = false;
+        self.pending = false;
+        self.explode = false;
+    }
+
     /// FUN_0044E628 (vtable +0x18): a collision with `force`, `scraping` while sliding along a wall.
     pub fn hit(&mut self, force: f32, scraping: bool) {
         self.force = force;

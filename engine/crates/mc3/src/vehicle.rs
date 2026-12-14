@@ -2336,6 +2336,7 @@ impl Car {
             boost_duration: e.tune.boost_duration,
             torque_ratio: if 0.0 < e.torque_opt { e.torque / e.torque_opt } else { 0.0 },
             backfire_chance: sim.tune.wc0,
+            shift_request: sim.trans.shift_request,
         })
     }
 

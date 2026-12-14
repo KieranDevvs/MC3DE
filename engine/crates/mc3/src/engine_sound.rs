@@ -246,6 +246,14 @@ impl Gearshift {
         Gearshift { data, timer: 0.0, pending: -1, last_gear: 1 }
     }
 
+    /// FUN_002EC800 (the vehAudio reset): pending entry −1, last gear 2, timer 0, +0x18 cleared (a byte with no
+    /// effect here), the voice stopped (by the caller).
+    pub fn reset(&mut self) {
+        self.pending = -1;
+        self.last_gear = 2;
+        self.timer = 0.0;
+    }
+
     /// FUN_002ECA08: the entry for a change into `gear` (game numbering, 2 = first), or −1.
     fn entry(gear: i32, last: i32) -> i32 {
         if last < gear {
@@ -442,6 +450,9 @@ pub struct DriveState {
     pub torque_ratio: f32,
     /// Car-sim tune +0xC0: the backfire chance per frame.
     pub backfire_chance: f32,
+    /// The transmission's shift request (trans +0x18: +1 up, −1 down, 0 none), read by the tyre update's burnout
+    /// latch (FUN_002D10F0, vehAudio +0x17).
+    pub shift_request: i32,
 }
 
 /// The simulation/sound seed DAT_006D5550: one global for every car. Its static initialiser (0x41D598) sets it to 1;
@@ -544,6 +555,16 @@ impl EngineVoiceSet {
             upper_mute: 0.0,
             mix: vec![SampleMix { volume: 1.0, pitch: 0.0 }; n],
         }
+    }
+
+    /// vt+0x24 FUN_002EB748 (from the vehAudio reset FUN_002D0508): +0x50 shift mode, +0x58 warble phase, +0x5C (the
+    /// last throttle, not kept here), +0x60 boost mix and +0x64 shift time cleared, then FUN_0056EC00 (+0x10 = 0 and
+    /// every sample voice stopped, done by the caller).
+    pub fn reset(&mut self) {
+        self.shift_mode = 0;
+        self.phase = 0.0;
+        self.boost_mix = 0.0;
+        self.shift_t = 0.0;
     }
 
     /// FUN_002ec108.
@@ -774,6 +795,20 @@ impl AudioLevels {
 }
 
 impl VehicleEngineSound {
+    /// The engine part of the vehAudio reset FUN_002D0508: vehAudio +0x18 (smoothed normalised RPM) and +0x1C (the
+    /// turbo's input) 0, +0x28 shift timer 0, +0x2C shift state 0, +0x30 last gear 2, and vt+0x24 FUN_002EB748 on the
+    /// turbo (+0x58, when built), exhaust (+0x54) and engine (+0x50) sets. Their voices are stopped by the caller.
+    pub fn reset(&mut self) {
+        self.x = 0.0;
+        self.turbo_x = 0.0;
+        self.shift_timer = 0.0;
+        self.shift_state = 0;
+        self.last_gear = 2;
+        for s in [&mut self.engine, &mut self.exhaust].into_iter().chain(self.turbo.as_mut()) {
+            s.reset();
+        }
+    }
+
     pub fn new(audio: VehicleAudio, upgrade: usize) -> Self {
         Self::with_turbo(audio, upgrade, 0)
     }
@@ -1016,7 +1051,7 @@ mod tests {
     }
 
     fn drive() -> DriveState {
-        DriveState { rpm: 1000.0, idle_rpm: 1000.0, opt_rpm: 6000.0, max_rpm: 6800.0, load: 0.0, throttle: 0.0, gear: 2, gear_count: 8, wheelie: false, warble_allowed: false, sim_b0: 0.0, rev_gate: 0.0, boost_timer: 0.0, boost_duration: 1.0, torque_ratio: 0.0, backfire_chance: 0.0 }
+        DriveState { rpm: 1000.0, idle_rpm: 1000.0, opt_rpm: 6000.0, max_rpm: 6800.0, load: 0.0, throttle: 0.0, gear: 2, gear_count: 8, wheelie: false, warble_allowed: false, sim_b0: 0.0, rev_gate: 0.0, boost_timer: 0.0, boost_duration: 1.0, torque_ratio: 0.0, backfire_chance: 0.0, shift_request: 0 }
     }
 
     #[test]

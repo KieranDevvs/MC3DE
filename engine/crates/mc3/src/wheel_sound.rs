@@ -91,6 +91,8 @@ pub struct SkidOutput {
 
 pub struct WheelSound {
     pub data: WheelAudio,
+    /// +0x46: a burnout-release chirp request (FUN_00570BE0, from vehAudio +0x17's latch in FUN_002D10F0).
+    pub release_chirp: bool,
     /// +0x58 two-wheel timer, +0x47 chirp pending, +0x48 chirp suppressed (sim +0x18C state).
     two_wheel: f32,
     chirp_pending: bool,
@@ -109,6 +111,7 @@ impl WheelSound {
         let post = data.burnout_post_sample.clone();
         WheelSound {
             data,
+            release_chirp: false,
             two_wheel: 0.0,
             chirp_pending: false,
             chirp_suppressed: false,
@@ -178,6 +181,23 @@ impl WheelSound {
         &self.surface
     }
 
+    /// vt+0x24 FUN_0056FFB8 (the vehAudio reset): +0x50 / +0x54 (burnout and its previous value), +0x58 (two-wheel
+    /// timer), +0x60 (the RPM input, set again before each update) and +0x68 (the SndFx) zeroed, the bytes +0x40..+0x48
+    /// cleared (+0x42 the surface's fx state, +0x43 the surface skid sample in use, +0x44 / +0x45 the burnout states,
+    /// +0x46 the release chirp, +0x47 / +0x48 the two-wheel chirp), and the six voices stopped (by the caller). The
+    /// surface id +0x64 is kept, so the surface samples are chosen again only when the id or fx state changes.
+    pub fn reset(&mut self) {
+        self.burnout = 0.0;
+        self.previous_burnout = 0.0;
+        self.two_wheel = 0.0;
+        self.surface.fx = 0;
+        self.surface_fx_on = false;
+        self.surface.skid_sample = None;
+        self.release_chirp = false;
+        self.chirp_pending = false;
+        self.chirp_suppressed = false;
+    }
+
     /// One frame (FUN_00570a88 order: speed; flags (+0x30); skid (+0x38); suspension (+0x40); then +0x54 = +0x50).
     /// `x` is the engine sound's smoothed normalised RPM (vehAudio +0x18); `speed` in m/s.
     pub fn update(&mut self, wheels: &[WheelInput], speed: f32, x: f32, burnout: f32, bumps_ready: (bool, bool)) -> SkidOutput {
@@ -196,6 +216,12 @@ impl WheelSound {
             None => d.skid_sample.clone(),
         };
         let mut out = SkidOutput { volume: None, pitch: 0.0, sample, layer_may_start: !not_falling, chirp: false, bump: None };
+        // FUN_005700F0's start (0x570110): a pending release chirp plays the chirp voice (+0x7C, at the car, volume 1,
+        // vt+0x10) unless FUN_005700B8 finds every one of the four wheel records with a surface sound id (none −1),
+        // then +0x46 is cleared.
+        if std::mem::take(&mut self.release_chirp) && wheels.iter().take(4).any(|w| w.sound_id == -1) {
+            out.chirp = true;
+        }
 
         if contacts == 0 {
             self.previous_burnout = self.burnout;
@@ -300,6 +326,20 @@ mod tests {
 
     fn wheels(slip: f32) -> [WheelInput; 4] {
         [WheelInput { slip, suspension: 0.0, contact: true, sound_id: -1, fx: 0 }; 4]
+    }
+
+    #[test]
+    fn a_release_chirp_plays_once_unless_every_wheel_has_a_surface_sound() {
+        let mut w = WheelSound::new(data());
+        w.release_chirp = true;
+        assert!(w.update(&wheels(0.0), 10.0, 0.5, 0.0, (true, true)).chirp);
+        assert!(!w.update(&wheels(0.0), 10.0, 0.5, 0.0, (true, true)).chirp);
+        // Four wheels on surfaces with sounds (FUN_005700B8 = 1): the request is dropped.
+        let mut dirt = wheels(0.0);
+        dirt.iter_mut().for_each(|x| x.sound_id = 0);
+        w.release_chirp = true;
+        assert!(!w.update(&dirt, 10.0, 0.5, 0.0, (true, true)).chirp);
+        assert!(!w.release_chirp);
     }
 
     #[test]

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 320 / 389 items checked (82%)**
+**Progress: 321 / 389 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2388,7 +2388,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       +0x2CDC, and the pop-up headlights, table +0x2DD4 always drawn at rest, GU-109; mudflaps and louvers are inside
       the one-shot kits and grills; closed 2026-12-13 with GU-108..110 open and the garage's live changes under C-05)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
-      novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md; traced 2026-12-13: the rider model. FUN_002E53E8 (the rider object's setup) takes record [profile +0x1214]
+      novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md, with its sound, the vehAudio +0x7C bike loop (from A-05, audio.md "Cheat-only bike loop"); traced 2026-12-13: the rider model. FUN_002E53E8 (the rider object's setup) takes record [profile +0x1214]
       (×0xC0) of the list at `decal.pck`'s root +0x40 (two levels of pointer), whose +0x00 → a pair of stream records
       { tag 0x7AA718 / 0x7AA6C8, loaded pointer, block offset, handle }. A handle is pack (bits 23+) and slot (low 23
       bits) into the pack table DAT_00714CC0, filled by FUN_002CADB0: 1 `decal` (`decal_g` when DAT_00619B00 = 5),
@@ -3895,12 +3895,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       blower/turbo sound) ported. `EngineRevSound` and `RevTimeMin/Max` have no reader; vehAudio +0x48 / +0x4C are the
       special-ability voices (A-05) and the +0x40 sequence never starts (audio.md "Unused vehAudio parts"). The upgrade
       tiers follow the carcfg's level bytes since 2026-12-08 (`engine_sound::AudioLevels`, audio.md "Data"))
-- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (from GU-106:
+- [x] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (from GU-106:
       the lost hookman car's owner reset runs its vehAudio's vt+0x0C FUN_002D0508, every voice reset, GU-106's notes) (partial: tyre skids, chirps
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
       surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed),
       horn (audHorn hold/release; only the four cop packs name a sample, audio.md "Horn"); siren (cop packs: the horn press
-      toggles it, audio.md "Siren"; its reverb send is not modelled, the mixer has no reverb). `audBigAir`: no
+      toggles it, audio.md "Siren"; its reverb send, the sound manager's global reverb, moved to A-08). `audBigAir`: no
       runtime user found (audio.md "Cheat-only bike loop"); the opponents' engine / exhaust / turbo, tyre and impact
       sounds play in the Opponent Car group (3) from their own car sims and contacts (the AI's vehicle audio
       object has +0x10 set, FUN_002CF530(obj, 1, 1, 0), so FUN_002CFB40 gives its impact object the car's group),
@@ -3915,7 +3915,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Doppler, group 8 `Traffic`, played each frame when stopped by FUN_00213C08 at the segment's position; the
       `Audio` pitch 0.5 + speed / 70 from each move, FUN_00233A70 → FUN_00214840; `CityTrains::voices`,
       `GameAudio::update_trains`; trains.md's old note that FUN_00233AD8 feeds the sounds was wrong: it sets the
-      grid velocity); open: the vehAudio reset FUN_002D0508 for the lost hookman, from GU-106)
+      grid velocity); the burnout release chirp (vehAudio +0x17 latch in FUN_002D10F0, audWheel +0x46 → the chirp
+      voice, audio.md "Tyre sounds", `WheelSound::release_chirp`) and the vehAudio reset FUN_002D0508 for the lost
+      hookman (audio.md "Reset", `CarAudio::reset` / `GameAudio::reset_racer`) ported 2026-12-14; closed 2026-12-14:
+      the bike loop stays with F-19 (the `trythisathome` cheat), the siren's reverb send with A-08)
 - [x] A-06 Music: radio stations/playlists, track skipping, front-end music (random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
       the channel selection (options and in-race spinners), the race-over stinger and won / lost lists; closed
@@ -3936,7 +3939,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`GameAudio::garage_sounds`), the race editor's Frontend start for G-07; Speech's stop runs with the speech
       update, its start waits on the career speech handlers (A-07, `speech_mix_start`); Explosion follows the player's
       +0x2C8 slow-motion warper (`explosion_warp`), which waits on the special cameras / blasts (F-17); audio.md
-      "Event slots"; open: those triggers and the remaining groups' sounds)
+      "Event slots"; open: those triggers and the remaining groups' sounds; from A-05: the global reverb, which the
+      siren requests through FUN_00207FF0 (channel 4, kept unless below the stored +0x98 level) and the manager's
+      update applies at 0x206EDC (flag 1: FUN_0044AF60(+0x8C depth), flag 2: FUN_003C8510(1, +0x90 type, 0, 0)),
+      audio.md "Siren")
 
 ## 7. Engine — input and controls (`I`)
 
