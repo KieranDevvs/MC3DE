@@ -1,8 +1,10 @@
 //! MC3DE engine entry point.
 //!
 //! ```text
-//! Fly:    mc3 [scene] [--cam x,y,z,yaw,pitch]     scene: a .glb path or a name in the data folder
-//!                                                 (default atlanta_midnight_clear)
+//! Start:  mc3                                     the retail boot: movies, legal screen, title, save select
+//!         mc3 --no-intro                          straight to the main menu with the newest save
+//! Fly:    mc3 scene [--cam x,y,z,yaw,pitch]       scene: a .glb path or a name in the data folder (a developer
+//!                                                 flag without a scene uses atlanta_midnight_clear)
 //! Drive:  mc3 [city] --car <vp_name|car.glb> [--collision <collision.glb>] [--chase <car>_chase1.camtrackcs]
 //! Settings: settings.json in the user config folder (settings.rs); options here override it.
 //! Data:   [--data <dir>] engine data (default: MC3_DATA, else the nearest out/engine; see data.rs)
@@ -276,7 +278,7 @@ struct Args {
     overlay: bool,
     /// `--bench N`: after the shot, render N frames headless and report frame times (T-09).
     bench: u32,
-    /// Movies to play before the game (`--movie a,b`, `--intro`), by name under `<data>/movies` or path.
+    /// Movies to play before the game (`--movie a,b`, the default start's boot movies), by name under `<data>/movies` or path.
     movies: Vec<String>,
     /// `--flash NAME` / `--flash-frames N` (with --shot): a front-end Flash movie played N steps (default 60).
     flash: Option<String>,
@@ -286,6 +288,13 @@ struct Args {
     /// `--main-menu` (with --shot): the front end's main menu (MenuModeSelect on `bg_main.swf`) stepped --flash-frames
     /// times, `--menu-select N` moves the selection down N times first.
     main_menu: bool,
+    /// `--no-intro`: with no scene, straight to the main menu (`front_end`) instead of the retail boot.
+    no_intro: bool,
+    /// `--no-intro` with no scene and no developer flag (only the ones in `FRONT_END_FLAGS`): straight to the main menu
+    /// over the front end's city with the newest save loaded (`App::front_end_start`). Without `--no-intro` such a run
+    /// is the retail boot (the boot movies rockstar, sdlogo and mc3intro, the legal screen, the title, the save game
+    /// select, the main menu).
+    front_end: bool,
     /// `--input-script "secs:action[:arg];…"`: scripted key / mouse events from the app's start through the window's
     /// handlers, for checking the windowed game (`ScriptEvent`).
     input_script: Vec<(f32, ScriptEvent)>,
@@ -503,6 +512,13 @@ fn floats(s: &str) -> Result<Vec<f32>> {
     s.split(',').map(|x| x.trim().parse::<f32>().map_err(Into::into)).collect()
 }
 
+/// The flags that keep the default start (no scene): settings, the control channel and the start mode, not a developer
+/// run.
+const FRONT_END_FLAGS: &[&str] = &[
+    "--mute", "--control", "--data", "--backend", "--size", "--msaa", "--render-scale", "--fxaa", "--ps2-look", "--hud-aspect",
+    "--language", "--music-channel", "--rear-mirror", "--overlay", "--profile", "--no-intro", "--intro",
+];
+
 fn parse_args() -> Result<Args> {
     parse_args_from(std::env::args().skip(1))
 }
@@ -547,6 +563,8 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         flash_frames: 60,
         pause: false,
         main_menu: false,
+        no_intro: false,
+        front_end: false,
         input_script: Vec::new(),
         control: None,
         editor_test: false,
@@ -614,7 +632,13 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         replay_seed: None,
         career_load: None,
     };
+    // Any flag outside FRONT_END_FLAGS is a developer run: without a scene it keeps the old default (Atlanta at midnight
+    // under the fly camera).
+    let mut dev = false;
     while let Some(a) = args.next() {
+        if a.starts_with("--") && !FRONT_END_FLAGS.contains(&a.as_str()) {
+            dev = true;
+        }
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
             "--backend" => {
@@ -753,7 +777,9 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--control" => out.control = Some(value()?.parse().context("--control PORT")?),
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
             // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
-            "--intro" => out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from)),
+            "--no-intro" => out.no_intro = true,
+            // The old flag for the boot movies, now the default start's: a hidden no-op.
+            "--intro" => {}
             "--flash" => out.flash = Some(value()?),
             "--flash-frames" => out.flash_frames = value()?.parse()?,
             "--flash-global" => {
@@ -775,10 +801,19 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     if let Some(r) = &root {
         log::info!("game data: {}", r.display());
     }
+    // The default start (no scene, no developer flag): the retail boot, or with --no-intro the main menu.
+    if out.scene.is_empty() && !dev {
+        if out.no_intro {
+            out.front_end = true;
+        } else {
+            // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
+            out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from));
+        }
+    }
     if out.scene.is_empty() {
         if root.is_none() {
             bail!("no game data found: run `mc3de setup <iso>` first, or pass --data <dir> (or set MC3_DATA).
-                   usage: mc3 [scene] [--car vp_name] [--collision c.glb] [--data dir] [--backend ..] [--cam ..] [--shot out.png]");
+                   usage: mc3 [--no-intro | scene] [--car vp_name] [--collision c.glb] [--data dir] [--backend ..] [--cam ..] [--shot out.png]");
         }
         out.scene = "atlanta_midnight_clear".into();
     }
@@ -19292,10 +19327,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// The control channel's `state`: one JSON object (the input script's `log`, as data).
     fn control_state(&mut self) -> String {
         use control::json_str as js;
-        let app = if self.loading.is_some() {
-            "loading"
-        } else if self.movie.is_some() {
+        // A movie draws over a load running behind it (the boot movies over the legal screen's load), so it comes first.
+        let app = if self.movie.is_some() {
             "movie"
+        } else if self.loading.is_some() {
+            "loading"
         } else if self.title.is_some() {
             "front_end"
         } else if self.game.editor.is_some() {
@@ -19416,6 +19452,40 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if let Some(t) = &mut self.title {
             t.options_link = None;
         }
+    }
+
+    /// The default start (no scene, `Args::front_end`): the front end as the title's start leaves it. The save is the
+    /// one the save game select opens on (the newest, `frontend::newest_save`), loaded as its cross does
+    /// (FUN_0037E2D8), then the main menu; `--profile` names the save instead. With no save written yet the save
+    /// game select opens, as the choice (a new save, or going on without one) is the player's.
+    fn front_end_start(&mut self) {
+        // Only the boot load: the later loads (races, the career) are started from the menus.
+        self.args.front_end = false;
+        self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        if self.args.profile.is_some() {
+            log::info!("front end: the main menu with --profile's save");
+            self.open_main_menu();
+            return;
+        }
+        let listed = save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default();
+        let shown = &listed[..listed.len().min(frontend::SAVE_SLOTS)];
+        if shown.is_empty() {
+            log::info!("front end: no save yet, the save game select");
+            if let Some(t) = &mut self.title {
+                t.saves = Some(Paused::save_select(std::path::Path::new(&tune), self.args.settings.lang(), &listed));
+                t.listed = listed;
+            }
+            self.load_pause_font();
+            return;
+        }
+        let l = &shown[frontend::newest_save(&shown.iter().map(|l| l.modified).collect::<Vec<_>>())];
+        log::info!("front end: the newest save {} ({})", l.save.profile, l.path.display());
+        self.game.save = Some(l.save.clone());
+        self.game.start_saving = false;
+        self.game.stats = l.save.stats();
+        self.game.save_changed = false;
+        self.open_main_menu();
     }
 
     /// The main menu (screen 0x14) over the title.
@@ -19949,6 +20019,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     // The tasks' activation at the race's build (FUN_004D3458): a tournament in flow control.
                     if activate {
                         self.tournament_activate();
+                    }
+                    if !legal && self.args.front_end {
+                        self.front_end_start();
                     }
                     self.last = Instant::now();
                 }
@@ -21295,7 +21368,7 @@ fn main() -> Result<()> {
     // (1 in the executable's data until the first front-end screen, FUN_00362F10, clears it) or 0x619B06 (set when
     // the menus replay `mc3intro`, FUN_003632D0) shows loading screen 4 (FUN_001AA9E8(0, 4, 1) at 0x1A5E18), the
     // Flash pack `legal_<lang>` on the PAL disc (FUN_001AB138). The engine has no front end yet (U-03), so after the
-    // boot movies (`--intro`) the legal screen covers the first load.
+    // boot movies (the default start) the legal screen covers the first load.
     // A windowed `--main-menu` (no --shot) also ends at the title.
     let legal = args.movies.last().is_some_and(|m| m == "mc3intro") || (args.main_menu && args.shot.is_none());
     let mut clip_rand = sound::GameRand::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1));

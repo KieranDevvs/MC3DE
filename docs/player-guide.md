@@ -34,10 +34,16 @@ Requirements:
 
    ```
    cd engine
-   cargo run --release                                        # Atlanta at midnight, fly camera
-   cargo run --release -- tokyo_dusk_rainy --car vp_350z_04   # drive a car in Tokyo
-   cargo run --release -- --intro                             # the boot movies first
+   cargo run --release                                        # the retail boot (movies, legal screen, title)
+   cargo run --release -- --no-intro                          # straight to the main menu
+   cargo run --release -- tokyo_dusk_rainy --car vp_350z_04   # an explicit scene: drive a car in Tokyo
+   cargo run --release -- atlanta_midnight_clear              # an explicit scene: the fly camera
    ```
+
+   There are three ways to start. With no arguments the game boots as on the console: the boot movies (skipped
+   when they are not exported), the legal screen, the title (Press Start), the save select and the main menu.
+   `--no-intro` goes straight to the main menu with your newest save loaded (the save select only opens when there
+   is no save yet). Naming a scene (and a car) drops you straight into that city, with no menus.
 
 The engine finds `out/engine` by itself; `--data <dir>` or the `MC3_DATA` variable point elsewhere.
 

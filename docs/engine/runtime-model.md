@@ -65,7 +65,8 @@ When traffic, peds and opponents arrive (AI-02, W-06, AI-03) they get their own 
 
 ## Agent control channel (port tool)
 
-`mc3 [scene] --control PORT` (off by default) listens on `127.0.0.1:PORT` only (`control.rs`) so an agent can
+`mc3 [scene] --control PORT` (off by default; with no scene it keeps the default start: the retail boot, or the main
+menu with `--no-intro`) listens on `127.0.0.1:PORT` only (`control.rs`) so an agent can
 drive the windowed game without OS-level input: the window needs no focus, and the player's keyboard, mouse and
 pads keep working. The agent is an extra input source merged with the real one: its pad buttons are OR-ed into
 pad 0's word (the `--input-script` plumbing, `Input::script_pad`), each stick axis takes whichever of the real and
@@ -90,7 +91,7 @@ One command per line; one reply line per command (`ok`, `ok <detail>`, `error: <
 only). Example session (checked 2026-12-14 with the window unfocused):
 
 ```
-mc3 atlanta_midnight_clear --main-menu --control 7373 --mute
+mc3 atlanta_midnight_clear --main-menu --control 7373 --mute     # or `mc3 --no-intro --control 7373 --mute`: the main menu at once
 python tools/mc3ctl.py --port 7373 "wait 10" "pad start" "wait 1" "pad up" "wait 0.5" "pad cross" "wait 1" state
    -> {"app":"front_end",...,"menu":{"selected":0,"items":["CM_Career","CM_Tokyo","CM_Arcade",...]},...}
 python tools/mc3ctl.py --port 7373 "pad down" "wait 0.4" "pad down" "wait 0.4" "pad cross" "wait 1.5" "shot C:/tmp/arcade.png"

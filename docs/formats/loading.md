@@ -137,7 +137,7 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 | Career race | `loadscreen_career_*` (`career_pack`, `CareerTexts`, `App::career_load_screen`) |
 | Restart / Next Race / replay | generic |
 | Garage | `loadscreen_garage_<l>`, mode 0, `NameOfGarage` (ported 2026-12-13) |
-| Boot after `--intro` | legal |
+| Boot after the boot movies (the default start) | legal |
 | Load-screen clip | every type 0 / 1 / 2 load (ported 2026-12-13, section 4) |
 | Movie step | 1/30 s per pass at the PAL pass rate (ported 2026-12-13) |
 

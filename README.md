@@ -17,17 +17,24 @@ Then run the engine (it finds `out/engine` by itself; `--data <dir>` or `MC3_DAT
 
 ```
 cd engine
-cargo run --release                                   # Atlanta at midnight, fly camera
-cargo run --release -- tokyo_dusk_rainy --car vp_350z_04   # drive (collision found beside the city)
-cargo run --release -- --intro                        # boot movies first (needs the movie export below)
+cargo run --release                                   # the retail boot: movies, legal screen, title, save select
+cargo run --release -- --no-intro                     # straight to the main menu with the newest save
+cargo run --release -- tokyo_dusk_rainy --car vp_350z_04   # an explicit scene: drive (collision found beside the city)
+cargo run --release -- atlanta_midnight_clear         # an explicit scene without a car: the fly camera
 ```
+
+With no arguments the boot movies (rockstar, sdlogo, mc3intro) play when they are exported (below; missing ones are
+skipped with a log line), then the legal screen, the title, the save select and the main menu. `--no-intro` skips
+the movies and the legal screen: the newest save is loaded as the save select's cross would (the save select opens
+only when there is no save yet). A scene, or any developer flag (`--race`, `--shot`, `--simulate`, `--movie`, ...),
+starts in that scene as before, with no intro.
 
 Movies need ffmpeg on the PATH and are not part of setup (several GB):
 `dotnet run --project src/MC3DE.Tool -- movies game/VIDEO out/engine/movies --engine`.
 
 From a release archive (`python tools/release.py` builds one into `dist/`, see `CHANGELOG.md`): unzip it and run
 `play --iso "<your image>.iso"` once (setup into `game/` and `out/engine/` beside it, then the game starts); after
-that `play` alone starts the game, with engine options after `--` (`play -- tokyo_dusk_rainy --car vp_350z_04`).
+that `play` alone starts the game (the retail boot), with engine options after `--` (`play -- tokyo_dusk_rainy --car vp_350z_04`).
 `mc3 --version` and `mc3de --version` print the version.
 
 A rerun of setup keeps files already extracted. To only extract: `python tools/iso/ps2iso.py extract "<your image>.iso" game`.
