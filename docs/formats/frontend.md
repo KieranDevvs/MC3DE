@@ -1504,3 +1504,142 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   Without Saving plays `a_stom` to the main menu's points, Arcade plays `a_mtoa`, MenuCustom eases.
 - The entry's loads are ported 2026-12-15 (`App::front_end_load`, loading.md "Game states and the front end's
   entry", GU-165): after Go to Menus the race's cars are gone and the city is kept behind `transition`.
+
+## Career map (navsys; U-04, traced 2026-12-15)
+
+The career's map screen is not a front-end menu: it is the HUD manager's career element (+0x20, built only in
+career, DAT_00619B00 = 2), `CareerHudScreen` (constructor FUN_0026D5B0 at 0x271200, vtable 0x6255A8, on the screen
+base FUN_0037F5A8; destructor FUN_0026DAD0; set-up FUN_0026E3A0; update vt+0x24 FUN_0026DCD0; tune vt+0x88
+FUN_0026F458; activation / deactivation FUN_0026E6D0 / FUN_0026E668). It drives the `navsys` Flash movie over the
+career map element.
+
+- **Members.** +0x120..+0x12C four selection lists (FUN_002A33F0(i), 0x1BC bytes, one per city 0..3; FUN_002A4120
+  gives the selected record); +0x130 the career map (FUN_00288C78, 0x450 bytes, on the global map FUN_00287ED0,
+  vtable 0x625E18; texture `hud_map_locked` for a locked city); +0x13C a text helper (FUN_0026D2E8: the selected
+  record's name, description and image); +0x140 the `navTitlePS2` layout (FUN_002A15D0; the set-up loads
+  `navTitlePS2_<lang>`, `tune/navtitleps2_<lang>.txt`); +0x210 the navsys movie wrapper (FUN_0028EB08, 0xD8 bytes
+  on FUN_00320458, vtable 0x6264A0); +0x214 the `behindFlash` quad (FUN_00276318: centred, the screen's width ×
+  300, texture `Navsys_bg`, uv −10..10); +0x218 / +0x21C / +0x220 the `raceDesc`, `movieDesc` and `tutFlagImage`
+  images (FUN_00277F58 at (200, 50) from the right edge; `tutFlagImage` takes `hud_tutorial_small` outside a
+  race); +0x224 the front end's pause screen; +0x228 the mode (1 cruise, 0 race, 2 closed); +0x22C a close
+  countdown (−1 off); +0x230 / +0x234 the target kept on opening (location index, or a name of up to 0x32
+  characters); +0x268 the shown city (DAT_00619B10 +0 at the set-up; 5 none); +0x270 the selected record's class;
+  +0x274 "closed by a choice"; +0x276 the controller-lost message; +0x277 the follow prompt; +0x284 the movie list
+  (FUN_0029B0A8, `tune/ps2Movies.txt` under `tune`), +0x288 / +0x28C / +0x290 the playable movies' indices, their
+  count and the selected one; +0x294 the prompt box shown.
+- **Opening** (Select, pad bit 0x100, in the player's input FUN_00513B58): offline, in career, not paused, with the
+  race state DAT_00619DF4 +4 = 4, the app not in state 3 (replay), the pause screen's +0x44 bit 0 clear, its +0xE0
+  and +0xD8 both 1 and DAT_0061442C clear: the pause screen's +0x220 = 0, then FUN_00345730 (the front end
+  DAT_00617ADC): the game is paused (DAT_00619958 vt+0xC(1), the pause screen's +0x21B = 0) and, the map being
+  closed (+4), for the HUD's +0x20 FUN_0026ED40(map, 1) and FUN_0026EFA8(map, 1) (the career map element's +0xB0).
+  Outside career FUN_00345730 does the same but no map opens (the global map +0x1C has no opening here).
+- **FUN_0026ED40(open).** Opening (the career map element's +0x28 clear): the HUD's sound FUN_00207068, +0x274 = 0,
+  +0x22C = −1, the movie loaded and shown (FUN_0028EE80: FUN_003206C0, FUN_00320C10(1), FUN_003211B8(1), every
+  variable sent, +0xD5 = 0). In a cruise (race type 0..2, FUN_00272F40 false): mode 1, then FUN_0026F0C8 when a
+  hookman is chased (FUN_003E97A0, the follow prompt) else FUN_0026F000, and the movie `navsys_t` for the shown
+  city 3 (Tokyo), else `navsys` (FUN_0028EC60(movie, mask 1, name)); in a race: mode 0, FUN_0026F108 (money,
+  profile, the race type's name `FUN_0033EBD0` or `Tournament` as the race description) and `navsys_inrace` (mask
+  2). Then FUN_002704B0 (the legend colours) and the pause screen pushed to 0x31 (FUN_00339D58) and activated
+  (vt+0x6C(1)). Closing: the HUD's sound FUN_00207108, +0x277 = 0, mode 2, the movie's variables reset and the
+  movie hidden (FUN_0028EEC8: ShowRace 1, the others 0, +0x6C = 4, FUN_00320548, +0xD5 = 1), the pause (FUN_0033B2A8)
+  and its screen deactivated; the shown city back to the session's; unless +0x274 the kept target is restored
+  (FUN_00289B00 by index or FUN_00289B60 by name). Both end with the map element's vt+0x40(open) and the pause
+  screen's vt+0x6C(open).
+- **Closing** (FUN_003457E0): Select again while paused and the controller-lost message is off and the HUD has its
+  +0x20 (FUN_00513B58), or a choice (FUN_00270348). In career with the element: FUN_0026ED40(map, 0) and
+  FUN_0026EFA8(map, 0); otherwise the global map (+0x1C) vt+0x40(0) and its +0xB0 = 0. Then the pause ends
+  (DAT_00619958 vt+0xC(2)) and +4 = 0.
+- **The movie wrapper** (FUN_0028EB08): +0xBC the mask (1 `navsys` / `navsys_t`, 2 `navsys_inrace`); +0xC0 / +0xC4
+  `navFlash.scale` (1.25, 1.0714285) and +0xC8 / +0xCC `navFlash.offset` (4.5, −0.5) (tune vt FUN_00290430), which
+  turn a map position into the movie's `selectionX` / `selectionY` (FUN_0028F1B8: (int)(x · scale + offset);
+  the race prompt box uses (1500, 320)). The 67 variables are the table DAT_006BDEA8 (0x18 bytes each: +4 kind, +8
+  mask, +0xC name; filled by FUN_00291148): kind 0 an int written (FUN_003207F8) and read back (FUN_00320A38), 1 a
+  number (FUN_00320820), 2 a string (FUN_00320918, sent only through FUN_0028F0D0), 3 a colour int. A variable is
+  sent only when its mask meets +0xBC.
+
+  | # | name | kind | mask | | # | name | kind | mask |
+  |---|---|---|---|---|---|---|---|---|
+  | 0 | ShowRace | 0 | 1 | | 34 | txtRaceHookman | 2 | 1 |
+  | 1 | SetAsTarget | 0 | 1 | | 35 | txtRaceType | 2 | 3 |
+  | 2 | ViewMovie | 0 | 1 | | 36 | txtRaceDifficulty | 2 | 3 |
+  | 3 | ExitNavsys | 0 | 3 | | 37 | txtRaceDescription | 2 | 3 |
+  | 4 | selectionX | 0 | 1 | | 38 | txtPromptBoxYes | 2 | 1 |
+  | 5 | selectionY | 0 | 1 | | 39 | txtPromptBoxNo | 2 | 1 |
+  | 6 | txtPromptMovies | 2 | 1 | | 40 | BoxIsOnScreen | 0 | 1 |
+  | 7 | txtPromptNavsys | 2 | 1 | | 41 | MiniBoxIsOnScreen | 0 | 1 |
+  | 8 | txtPromptChangerace | 2 | 1 | | 42 | CityLocked | 0 | 1 |
+  | 9 | txtPromptBack | 2 | 3 | | 43 | BoxLockedMessage | 0 | 1 |
+  | 10 | txtPromptOk | 2 | 3 | | 44..48 | txtLegendChechpoint, …Next…, …NextNext…, …Lap…, …Final… | 2 | 2 |
+  | 11 | txtPromptL1R1 | 2 | 1 | | 49 | nocontroller | 0 | 3 |
+  | 12 | txtPromptSetastarget | 2 | 1 | | 50 | txt_nocontroller | 2 | 3 |
+  | 13 | txtLegendYou | 2 | 3 | | 51 | txt_MovieType | 2 | 1 |
+  | 14 | txtLegendRacers | 2 | 3 | | 52 | colorYou | 3 | 3 |
+  | 15 | txtLegendMovers | 2 | 1 | | 53 | colorRacers | 3 | 3 |
+  | 16 | txtLegendGarage | 2 | 1 | | 54..58 | colorChechpoint, colorNext…, colorNextNext…, colorLap…, colorFinal… | 3 | 2 |
+  | 17 | txtLegendCityRacers | 2 | 1 | | 59 | ShowTriangle | 0 | 1 |
+  | 18 | txtLegendCityRacers_T | 2 | 1 | | 60 | updatecolor | 0 | 3 |
+  | 19 | txtLegendClubRaces | 2 | 1 | | 61 | txtMiniBoxLine1 | 2 | 1 |
+  | 20 | txtLegendTournaments | 2 | 1 | | 62 | txtMiniBoxLine2 | 2 | 1 |
+  | 21 | txtLegendTournamentsClass | 2 | 1 | | 63 | txtLegendPolice | 2 | 3 |
+  | 22 | txtLegendTournamentsVehicle | 2 | 1 | | 64 | SwitchCityRaces | 0 | 1 |
+  | 23 | txtLegendTournamentsUnavailable | 2 | 1 | | 65 | txt_progress | 2 | 1 |
+  | 24 | txtCar_text | 2 | 3 | | 66 | txt_progressnumber | 0 | 1 |
+  | 25 | txtMoney_text | 2 | 3 | | | | | |
+  | 26 | txt_city | 2 | 3 | | | | | |
+  | 27 | txtCash_text | 2 | 3 | | | | | |
+  | 28 | txtProfile_name | 2 | 3 | | | | | |
+  | 29 | txtRaceName | 2 | 3 | | | | | |
+  | 30..33 | txtRacePrize, txtRacePrize2, txtRacePrize2Brand, txtRacePrizeTitle | 2 | 3 | | | | | |
+
+- **Fixed texts** (FUN_002904A0, when the mask changes), string ids looked up in the table 0x6BE860: 6 `Play
+  Tutorial?`, 7 `Nav System`, 8 `ChangeRace`, 9 `Back`, 10 `Enter`, 11 `ChangeCities`, 12 `Set race as
+  destination?`, 13 `You`, 14 `Racers`, 15 `Movers`, 16 `NVGarage`, 17 `City_Races`, 18 `City_Races_Tokyo`, 19
+  `Club_Races`, 20 `Tournament`, 21 `TournamentClassSpecific`, 22 `TournamentTypeSpecific`, 23
+  `TournamentNotQualified`, 24 `Car:`, 25 `Cash:`, 33 `Prize:`, 38 `Yes`, 39 `No`, 44..48 `Checkpoint`,
+  `NextCheckPoint`, `NextNextCheckPoint`, `LapCheckPoint`, `finalCheckPoint`, 50 `Controller_0_Disconnect`, 63
+  `Cop`, 65 `ProgressTokyo`; 26..32, 34..37, 51, 61, 62 are emptied. Set at the opening: 26 `txt_city` the shown
+  city's name (the city record DAT_00619D4C + city · 0x4C, +0, looked up; FUN_0026F7D0), 27 `txtCash_text` the
+  money (FUN_003240B0 of the knowledge base +0xAC0, FUN_0026F738), 28 `txtProfile_name` the player's car config's
+  profile name (set-up +0x120 + 0xF5; empty without one, FUN_0026F780).
+- **The movie's step** (FUN_0028ECB8, each update while shown): for the first four frames (+0x6C) every variable is
+  sent again (FUN_0028FF50) and `ShowRace` written; after that `ShowRace` is read into +0x70 (+0xD0 marks a change,
+  +0xD1 suppresses one), then `ViewMovie` → +0x74, `SetAsTarget` → +0x78, `ExitNavsys` → +0x7C, `BoxIsOnScreen` →
+  +0x88 (+0xD2 / +0xD3 mark it opening on the map or on the race panel), `MiniBoxIsOnScreen` → +0x8C (+0xD4), and the
+  movie is stepped (FUN_00320AE8(0.033, 1, 1)). The movie's own ActionScript reads the pad.
+- **The update** (FUN_0026DCD0): the screen base's update; the map element's vt+0x38; while shown with no close
+  countdown, the movie's step and FUN_0026DF08 (cruise) / FUN_0026DDE8 (race); with the countdown, each frame
+  FUN_0050B088 on player 0's car and at −1 FUN_00270348(1) (the kept target restored, +0x274 = 1, closed by
+  FUN_003457E0). Not shown with a movie chosen (DAT_00615BD8 ≠ −1): FUN_00270A08 (the map's FUN_0028A0F0, reopened
+  by FUN_00345730, `ShowRace` 2, the movie list's position restored, FUN_002701C0).
+- **FUN_0026DF08 (cruise).** The images' draws; the controller-lost message (+0x276 from the pause screen's +0x21E:
+  FUN_0028F6D8 `Controller_<n>_Disconnect`, cleared by cross); then: `SetAsTarget` → the selected record becomes
+  the target (FUN_00289B00 by its location index +0xA, or FUN_00289B60 by its name +0xC) and the map closes
+  (FUN_00270348(0)); `ViewMovie` = 2 → FUN_002703C8 (the selected movie `%s` or `%s/%s` of the list entry set as the
+  session's race name, FUN_004BE918, and the app events 8 and 0x10: the movie plays) and +0x22C = 2; `ExitNavsys`
+  → +0x22C = 2; else FUN_0026F1A8 (the pause screen's input queries 6..9, FUN_00421258, and the pad's 4 / 8 bits:
+  the cities cycle (+0x268 + 1 or + 2) mod 3, the selection steps through FUN_002A3F98 / FUN_002A3FC0, the movies
+  through FUN_0026EC50 / FUN_0026ECC8) and the map's vt+0x38. A changed `BoxIsOnScreen` draws `raceDesc`, or
+  `movieDesc` / `tutFlagImage`; `MiniBoxIsOnScreen` sets +0x275; a changed `ShowRace` (not 2): at 0 with the shown
+  city locked (the map's vt+0xB0) the selection goes off the movie (1500, 320) and `CityLocked` = 1; with the follow
+  prompt the prompt clears, the hookman target is dropped (FUN_003E9878), the selection refilled (FUN_002A3E90),
+  `ShowTriangle` 1 and FUN_0026F660; then FUN_0026F8B8 (the selection's texts); on `ShowRace` 2 FUN_002701C0 (the
+  movie panel). FUN_0026F7D0 (a city shown) does the same lock test: locked → off the movie and `CityLocked` 1,
+  else `CityLocked` 0 and FUN_0026F8B8; then `txt_city`.
+- **FUN_0026F8B8 (the selection).** For the selected record (FUN_00270910): the text helper's name and image, the
+  `selectionX` / `selectionY` from its map position (record +0x28 / +0x2C), `txtRaceName` (+4); the race's type
+  name (FUN_0033EBD0) or `Tournament` (record +0x30 = 0xD) as the description; the prompt box (+0x294): 3 `Change
+  city to race?` (another city), 2 `Change car in garage?` (a class / group restricted race the car is not in), 1
+  `Set race as destination?`, 4 `Set garage as destination?` (+0x30 = 0xE), 5 `Set movers as destination?` (0xF),
+  7 / 8 `Continue Follow?` / `Continue meet me there?` (the follow prompt); the prize lines (`Prize:` and the
+  reward); the type line `nv_cityRaceMiniBoxMsg` / `nv_tokyoRaceMiniBoxMsg` (+0x30 = 10 / 11), `nv_%s` /
+  `nv_cc_%s` / `nv_cc_group_%s` of the class (0x619A40) or group (0x619A70) names joined by `%s / %s` in
+  `txtMiniBoxLine1` / `Line2`.
+- Not traced yet: the career map element's draw (the city map, the location records +0x190..+0x388 and their icons,
+  the cursor FUN_002A33F0 family), the race mode's legend (FUN_002705A0's checkpoint colours) and the movie list
+  `ps2Movies.txt`.
+
+The `ds_` / `ms_` / `ps_` / `vs_<car>` packs named by U-04 are not car-select cards: they are the garage's
+installation movies. FUN_00335140 (the garage update), when the garage movie (+0x18) sets `gotoinstallation` = 1 on
+menu 0x56 (+0x1B0) with no camera move, idle tour or save message, keeps the shown level (+0x490 → +0x780) and
+names `vs_<car>.swf` for sub-menu (+0x1B4) 0x59, `ps_` for 0x5A, `ms_` for 0x5B and `ds_` for 0x6F (the car name at
++0x7D0, FUN_00320698), loads it (FUN_00320548) and writes `gotoinstallation` 0 back.

@@ -5546,6 +5546,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       options in the race to G-02, the dealership and garage screens to U-04 / C-01, the network screens to M-04;
       live checks pending in GU-164 / GU-165)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
+      (traced 2026-12-15, frontend.md "Career map (navsys)": the map screen is the career HUD element
+      `CareerHudScreen` (FUN_0026D5B0, HUD manager +0x20) opened by Select in a career cruise or race
+      (FUN_00513B58 → FUN_00345730 / FUN_003457E0), driving the `navsys` / `navsys_t` / `navsys_inrace` movie through
+      the 67-variable table DAT_006BDEA8; the `ds_ / ms_ / ps_ / vs_<car>` packs are the garage's installation
+      movies loaded by FUN_00335140 for garage sub-menus 0x6F / 0x5B / 0x5A / 0x59, not car-select cards)
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14
       with the vehicle select, frontend.md "Vehicle select")
