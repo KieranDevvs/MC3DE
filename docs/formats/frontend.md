@@ -1485,11 +1485,15 @@ The menus' per-city points are the front end's 3D camera, not the race's:
 - Per frame (FUN_00322F88, from the front end's world update FUN_001A32B0 with DAT_00617980): the first time
   FUN_00321AD8 (else FUN_00345198), the movie's FUN_00320AE8(−1, .., 1, 1), background 5 picks a label by the top
   screen (0x29 or not), the camera's +0x34 is kept at +0x668 and FUN_00322618 runs.
-- Entry FUN_001A5B08 (app state 7): compares the set-up DAT_00619B10 with the previous one DAT_00619B14: states
-  1 and 2 load again when +0x10B, +0x10C (byte), +0xC / +0x10 (null against set) or +0x10A differ or +0x108 is
-  set; state 0 loads again when that holds or +0 / +4 / +8 differ (FUN_001A9898(.., 0, 9)); afterwards +0x10B = 1,
-  +0x108 = 0, +0x10C = 1, +0x54 = 0; its loading screen is `loading_generic` type 3 when state 2 is not loaded, else
-  type 5 (`transition.pck`); then FUN_001A9400 on state 0 and FUN_001A3AA8.
+- Entry FUN_001A5B08 (app state 7; loading.md "Game states and the front end's entry"): states 3..8 (the race,
+  the garage, the movie, the race editor) go; states 1 and 2 are unloaded when the session (DAT_00619B10) and the
+  set-up (DAT_00619B14) differ in +0x10A / +0x10B / +0x10C, in whether +0x0C / +0x10 are 0, or the session's +0x108
+  is set; every state when the city, time or weather (+0 / +4 / +8) differ; then the set-up is copied into the
+  session (FUN_004B6DB0), the session's +0x10B = 1, +0x108 = 0, +0x10C = 1, +0x54 = 0; its loading screen is
+  `transition` (type 5) when state 2 is still loaded, else `loading_generic` (type 3; type 4, legal, after the
+  intro); states 0..2 load when not loaded, then state 8 (the front end); then FUN_001A9400 on state 0 and
+  FUN_001A3AA8. Offline the option bytes always match (DAT_00619D70..74 are constant 1), so the front end keeps
+  the city and shows `transition` unless the city, time or weather changed.
 - Not traced: the lens of the camera +0x70 (the root camera's defaults, FOV 65, near 0.5, far 600, are used,
   GU-164).
 - Ported 2026-12-15 (`fecam.rs`, `App::update_fe_camera`, `App::draw_title`): the front end draws the loaded city

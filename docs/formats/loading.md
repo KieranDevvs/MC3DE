@@ -143,6 +143,62 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 
 U-08's note was refreshed 2026-12-13: the career screens are ported (frontend.md "Loading screens", GU-95).
 
+### Game states and the front end's entry (traced 2026-12-15)
+
+**Game states.** The state manager DAT_006144B0 (0x4F0 bytes, constructor FUN_001A9540 from FUN_001A96E8; FUN_001A9770(m,
+n) = state n at +4 + 4n) holds nine slots. Each state's vtable has vt+0x0C loaded (FUN_005B9080: byte +4), vt+0x10
+load and vt+0x14 unload; FUN_001A9780 / FUN_001A97D8 bracket a load (FUN_001A9780 also resets the career root,
+FUN_004C0898), FUN_001A9828 / FUN_001A9850 an unload. FUN_001A9898(m, from, skip) unloads every loaded state from 8
+down to `from`, except `skip` (9: none).
+
+| State | Constructor, vtable | Load / unload | Holds |
+|---|---|---|---|
+| 0 | FUN_001A8E00, 0x6238F8 | FUN_001A8E70 / FUN_001A91C0 | the city (level load) |
+| 1 | FUN_001BDAA0, 0x623E08 | FUN_001BDB10 / FUN_001BDE70 | the city's world: the object grid DAT_0061B164 (FUN_004FEAC0), the city's props (the folder `city` and the city's name pushed on the file system, FUN_003928F8 → FUN_00391DC0; when session +0x10A or DAT_00619B00 = 3), the road graph DAT_0061B170 (FUN_00501568 / FUN_005032A0, when not a network session (+0x108) or DAT_00619B00 = 3), `fx_smoke_particle`, the city's sounds (when +0x10B), the traffic holder and `<city>_traffic.pck` (FUN_0021DE00 / FUN_0021DF38) |
+| 2 | FUN_001BE018, 0x623E40 | FUN_001BE078 / FUN_001BE1D8 | the time and weather: the light set-up FUN_0024D778 and FUN_001C9120 by the session's time / weather names, the rain (weather 2) |
+| 3 | FUN_001A9BD8 | | the race |
+| 4 | FUN_001BE250, 0x623E78 | FUN_001BE2B0 / FUN_001BE4C8 | the garage's front end (customisation.md) |
+| 5 | FUN_001A9960 | | the movie (app state 4) |
+| 6 | FUN_001AA6D0 | | the race editor |
+| 7 | none | | |
+| 8 | FUN_001BE5C8, 0x623EB0 | FUN_001BE628 / FUN_001BE9A0 | the front end: `mcstrings01` (`_pal` × 5 on the PAL disc), `smallspace`, the wrapper FUN_003219B0, the screens FUN_00344B98, the `front-end` music; its unload frees the city texture pool (FUN_001A9488 on state 0) |
+
+**Front-end entry FUN_001A5B08 (app state 7).** In order:
+1. The replay buffer is given back (FUN_001BB1B0, when a replay object exists) and states 3..8 are unloaded
+   (FUN_001A9898(m, 3, 9)): the race, the garage, a movie, the race editor and the old front end go.
+2. DAT_0061442D = 1, DAT_00619B00 = 3, DAT_0061442C = 0, the step mode (app vt+0x1C(1)), app +4 = 7; a network
+   session's FUN_003AC958.
+3. Offline, a set-up (DAT_00619B14) of race type 15 becomes 10.
+4. States 1 and 2 are unloaded (when loaded) if the session (DAT_00619B10, what is loaded) and the set-up differ in:
+   +0x10B, +0x10C, +0x10A, whether +0x0C (traffic) is 0, whether +0x10 (pedestrians) is 0, or the session's +0x108
+   (network) is set.
+5. If the session's city, time or weather (+0x00 / +0x04 / +0x08) differs from the set-up's, every state is unloaded
+   (FUN_001A9898(m, 0, 9)). The earlier test does not count here (checked in the disassembly at 0x1A5D74).
+6. FUN_004B6DB0: the set-up is copied into the session (FUN_004BDB00: +0x00..+0x54, the player and opponent
+   records; not the bytes +0x108..+0x10E) and, offline, the set-up's +0x10A..+0x10E are set from DAT_00619D70..74.
+   Then the session's +0x10B = 1, +0x108 = 0, +0x10C = 1, +0x54 = 0.
+7. The loading screen (FUN_001AA9E8(0, type, 1)): type 4 (legal) with 0x619B06 or 0x619B07 set; else type 5
+   (`transition`) when state 2 is still loaded; else type 3 (`loading_generic_<letter>`).
+8. States 0, 1 and 2 are loaded when not loaded, then state 8 always; the loading screen ends (FUN_001AAAB8), the
+   city texture pool is made (FUN_001A9400: 80 slots in mode 3), FUN_001A3AA8(app, 0), FUN_003AC538(net, 3, session
+   +0x3C = 1), FUN_00206880(audio, 5).
+
+The race options DAT_00619D70..74 are all 1 in the executable's data and nothing writes them (no store to
+0x619D70..74 in the disassembly); the session constructor FUN_004BDDE0 sets +0x10A..+0x10E from them, and so does
+the garage's FUN_004B6CE8 for +0x10B..+0x10E after zeroing them. So offline the bytes always match, the traffic and
+pedestrian levels are the set-up's own (copied at every load), and step 4 never unloads: the front end keeps states
+0..2 whenever the city, time and weather are unchanged, and shows `transition` over the load of state 8. Leaving a
+race (Go to Menus, Quit This Run, the career's race end), the garage or the race editor for the front end therefore
+shows `transition`; `loading_generic` shows only when nothing is loaded (the first entry after the boot movies) or the
+city, time or weather changed; the legal screen after the intro movies (U-02).
+
+App state 4 (a movie, FUN_001A5A28) unloads states 3..8, shows type 5 unless 0x619B07, restores DAT_00619B00 from
+DAT_0070E568 when it is 5 and the showroom flag DAT_006179B5 is clear, and loads state 5 (the movie).
+
+`transition.pck` (FUN_001AB138 case 5): mode 4 (`generic`) with the same `_global` values as the generic screen
+(FUN_001AA9E8's first argument is 0); `$/flash/transition` missing falls back to `loading_generic_<letter>` as every
+type does.
+
 ## 3. Gaps (port tasks)
 
 | # | Task | Status | Start from |
@@ -151,7 +207,7 @@ U-08's note was refreshed 2026-12-13: the career screens are ported (frontend.md
 | 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported (GU-123) | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
 | 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (a pass's work fitting its vblanks: PCSX2 check, GU-123) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
 | 4 | Restart reload scope (FUN_001A6798: keep what is unchanged, reload states 4..8) | ported for the city (GU-123, GU-158) | FUN_001A6798, FUN_001A6050, FUN_001A6470 |
-| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | traced (pick); the port's front end loads nothing, noted under U-03 | FUN_001A5B08, FUN_001A5A28 |
+| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | traced ("Game states and the front end's entry"); the port's front end loads nothing yet (U-03) | FUN_001A5B08, FUN_001A5A28 |
 | 6 | Tips visibility (the `TipsList` script) | left to the movie's own script, as the game does | `loading_generic_a.pck` ActionScript |
 | 7 | Network loading screens `loading_network_<l><NN>` | traced (pick); out of scope while network is hidden (M-03) | FUN_001AB138 case 2 |
 | 8 | Free-roam variant switch through the background loader (no stall) | ported (port-only) | main.rs W-01 hotkeys |

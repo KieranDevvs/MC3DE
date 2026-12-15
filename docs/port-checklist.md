@@ -5525,8 +5525,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the appear / disappear virtuals, frontend.md "Menu sounds"); the front end's own loading screens (E-05,
       loading.md "Loading screens"): entering the front end (app state 7, FUN_001A5B08) shows `loading_generic_<letter>`
       (type 3) when game state 2 is not loaded, else `transition.pck` (type 5), and app state 4 (FUN_001A5A28) shows
-      `transition.pck` too, neither with a clip; the port's front end (`App::front_end`) loads nothing, so they come
-      with its loads (a `Loading` of type 3 / 5 over them))
+      `transition.pck` too, neither with a clip; traced 2026-12-15 (loading.md "Game states and the front end's
+      entry"): the entry unloads states 3..8, keeps states 0..2 (city, city world and traffic pack, time / weather)
+      unless the set-up changed them, and offline shows `transition` whenever the city, time and weather are
+      unchanged; the port's front end (`App::front_end`) loads nothing yet)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14

@@ -1915,7 +1915,8 @@ which FUN_004BDB00 copies to the session DAT_00619B10: the slots (car, config, u
 (FUN_004CDB58). The copy is traced (2026-12-14): the career's race entry FUN_004C03B0 (dispatched at 0x4BFC78)
 passes *DAT_00619B14 (0x4C03E8) as FUN_004CD2B0's block, and app state 5 (FUN_001A6470, at 0x1A6558 / 0x1A6630)
 runs FUN_004B6CE8, which zeroes B14 +0x108 / +0x10B / +0x10C, sets +0x4C = +0x50 = 1 and player record 0's +0x26 = 1,
-+0x10 / +0x14 / +0x18 = 0, then FUN_004BDB00(B10, B14) and B10 +0x54 = 0. FUN_004BDB00 copies +0x00..+0x54 (with
++0x10 / +0x14 / +0x18 = 0, then FUN_004BDB00(B10, B14) and B10 +0x54 = 0, then sets B14 +0x10B..+0x10E from
+DAT_00619D71..74 again (all 1) and clears +0x13A (checked 2026-12-15, U-03). FUN_004BDB00 copies +0x00..+0x54 (with
 +0x40 / +0x44 / +0x45), the eight player records +0x114 (FUN_004BD840) and the eight opponent slots +0x274 + j·0x2C
 through FUN_004BEA30 (car +0x00, flag +0x04 = +0x278, config name +0x05, byte +0x28 = +0x29C), +0x3D4 and +0x3DC;
 so the race's reads of B10's slots (FUN_004BE838 / FUN_004BE900 / FUN_004BE870 from FUN_003F2D28, which loads
