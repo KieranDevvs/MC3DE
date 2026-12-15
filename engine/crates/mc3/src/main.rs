@@ -13884,9 +13884,25 @@ impl App {
                     p.menu = menu;
                     p.heading = heading;
                 }
+                self.editor_pause_reactivate();
             }
             _ => {}
         }
+    }
+
+    /// Back to EditorPause (FUN_0033A270(fe, 0) → FUN_00339D58(0x0F) → FUN_00339228): the screen is activated again,
+    /// and MenuRaceEditor's activation FUN_00359E68 (MenuSimple's FUN_00380018, then the items vt+0xE4 = FUN_0035A140,
+    /// the heading, FUN_005861F8(list, 16)) builds the list from the current state, as when the pause opened
+    /// (`Paused::new`): the kept list would show the items from before the screen above changed the working copy
+    /// (`RE_TEST_RACE` disabled after a random race). Nothing unless EditorPause is the screen shown.
+    fn editor_pause_reactivate(&mut self) {
+        let saved = self.game.save.is_some();
+        let Some(e) = self.game.editor.as_deref() else { return };
+        let Some(p) = &mut self.pause else { return };
+        if !e.screens.is_empty() || !p.back.is_empty() || p.confirm.is_some() {
+            return;
+        }
+        p.menu = pause::PauseMenu::new(p.menu.style, e.items(userraces::EditorScreen::Pause, saved));
     }
 
     /// A value item's left / right on an editor screen: the step, then the screen's items again (vt+0xE4).
@@ -14200,6 +14216,7 @@ impl App {
                 self.args.settings.save();
             }
             p.heading = heading;
+            self.editor_pause_reactivate();
             return;
         }
         if let Some(pause::Action::IgTune(line)) = stepped {

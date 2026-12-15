@@ -1137,6 +1137,11 @@ switch FUN_00339D58(n) takes them from the front-end manager:
   `RE_CLEAR_RACE` (MenuConfirm 0x10); `RE_GEN_RANDOM` (0x10) unless the type is 0x14; `RE_TEST_RACE` (screen 0x0B,
   the vehicle select), disabled (list flag 1) when FUN_0031AB48 refuses the working copy or the type is 0x14;
   `GE_EXIT_TO_MC3FE` (FUN_0035A110: MenuConfirm 10).
+- EditorPause's activation FUN_00359E68: MenuSimple's FUN_00380018, the items (vt+0xE4, FUN_0035A140), the heading
+  (FUN_00346FD8 `EditorPause`), FUN_005861F8(list, 16) (at most 16 rows shown). Back from a screen over it
+  (FUN_0033A270(fe, 0): the stack popped, FUN_00339D58 with the screen under, which for an inactive screen runs
+  FUN_00339228: its activation vt+0xDC(1) and the push) activates it again, so the list is rebuilt from the
+  current state (ported: `App::editor_pause_reactivate`).
 - MenuConfirm's questions (FUN_0033B580) and yes actions (FUN_0033BAF0): 10 `PM_ExitNoSave` → FUN_0033BF48(fe, 0)
   (offline: DAT_00617984 = 1, the arcade entry, unless DAT_00619B00 is 4, then 0; app request 0x16
   LoadMC3Frontend); 0x0D `PM_AreYouSureLoadRace` → FUN_0035C0E8 on MenuRECityChange (above: its city and slot);
