@@ -1502,3 +1502,5 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   title, main menu, MenuGeneral, MenuArcade / MenuCustom / MenuCustomRaceType, MenuCareer / MenuStatsDisplay).
   Checked through the control channel (Atlanta, no save): the save select shows the city behind it, Continue
   Without Saving plays `a_stom` to the main menu's points, Arcade plays `a_mtoa`, MenuCustom eases.
+- The entry's loads are ported 2026-12-15 (`App::front_end_load`, loading.md "Game states and the front end's
+  entry", GU-165): after Go to Menus the race's cars are gone and the city is kept behind `transition`.

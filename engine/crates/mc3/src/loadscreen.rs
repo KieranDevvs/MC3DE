@@ -9,7 +9,7 @@ pub const MODES: [&str; 6] = ["garage", "career", "arcade", "network", "generic"
 pub const GARAGE: usize = 0;
 /// Mode +0x17 of an offline race from the front end outside career mode.
 pub const ARCADE: usize = 2;
-/// Mode +0x17 of the race editor's load / a city load (type 0 / 3).
+/// Mode +0x17 of the race editor's load / a city load / the transition (type 0 / 3 / 5).
 pub const GENERIC: usize = 4;
 /// Modes 1 / 5: a career race (`career`), in Tokyo the challenge (`challenge`).
 pub const CAREER: usize = 1;
@@ -28,13 +28,16 @@ pub enum LoadType {
     City = 3,
     /// The boot / intro replay: `legal_<lang>`.
     Legal = 4,
+    /// The front end's entry with game state 2 still loaded (FUN_001A5B08; also a movie's, FUN_001A5A28):
+    /// `transition` (FUN_001AB138 case 5), mode 4 `generic`.
+    Transition = 5,
 }
 
 impl LoadType {
     /// FUN_001AAE98: the load-screen clip is made for every type but 3, 4 and 5, and only offline (FUN_004B7218 = 0;
     /// the port has no network session).
     pub fn has_clip(self) -> bool {
-        !matches!(self, LoadType::City | LoadType::Legal)
+        !matches!(self, LoadType::City | LoadType::Legal | LoadType::Transition)
     }
 }
 
@@ -407,7 +410,7 @@ mod tests {
         assert_eq!(get("ModeID"), Some(Global::Str("garage".into())));
         assert_eq!(get("NameOfGarage"), Some(Global::Str("Apone Team Racing".into())));
         assert!(LoadType::Garage.has_clip() && LoadType::Editor.has_clip() && LoadType::Race.has_clip());
-        assert!(!LoadType::City.has_clip() && !LoadType::Legal.has_clip());
+        assert!(!LoadType::City.has_clip() && !LoadType::Legal.has_clip() && !LoadType::Transition.has_clip());
     }
 
     #[test]

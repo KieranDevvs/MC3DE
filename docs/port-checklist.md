@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 340 / 418 items checked (81%)**
+**Progress: 341 / 419 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-165 The front end's entry load (U-03, `App::front_end_load`, `front_end_args`, `loadscreen::LoadType::Transition`;
+      opened 2026-12-15; loading.md "Game states and the front end's entry"). Interim: the game keeps game states 1
+      and 2 (the city's world with its road graph, props and traffic pack; the time / weather) and unloads only states
+      3..8, while the port rebuilds everything but the city scene (`Game::take_city`) from the set-up with no race,
+      no player car and no collision world, as its default start does; what of the city's traffic and props is live
+      behind the menus after a race (the traffic manager kept in state 1, its cars reset or not) is not traced. The
+      port's swap keeps the session's save and runs no FUN_001A43E8 (the race's music reset) for this load. A movie
+      (app state 4, FUN_001A5A28) shows no `transition` screen in the port. Seen 2026-12-15 through the control
+      channel (Tokyo arcade race, Go to Menus): `transition` (black in the port's Flash player) for about 2 s, the
+      city kept, 59 models dropped, the menus over the city with no race cars. Pending live check (PCSX2): the
+      `transition` screen's look and length, and what moves behind the menus after a race.
 - [ ] GU-164 The front-end city camera (U-03, `fecam.rs`, `App::update_fe_camera`; opened 2026-12-15; frontend.md
       "Front-end city camera"). Interim: the front end's camera (viewport 0's +0x70, FUN_0031F088) takes the root
       camera's constructor lens (FOV 65, near 0.5, far 600, FUN_0031EC58), its own not traced; the path clock steps
@@ -5484,7 +5495,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `Press_Start` string; ported as the screen after the legal load (`Title`): start / cross enter the game in
       place of the save game select (screen 0x28, U-03 / S-01), 30 s idle replays `mc3intro`. `--flash bg_savegame
       --flash-global PressStart=…` renders it headless)
-- [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
+- [x] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
       Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that keeps frenzy / autocross out of Next Race, is set to 1 / 2 only on the
       network paths (traced 2026-12-08: FUN_00371C78 = 1 and FUN_00371B98 = 2 in the network screens, FUN_00345198's
       invite branch = 2 behind DAT_00614944, which only the invite handler FUN_0036CCD0 sets), so offline its static 0
@@ -5528,7 +5539,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `transition.pck` too, neither with a clip; traced 2026-12-15 (loading.md "Game states and the front end's
       entry"): the entry unloads states 3..8, keeps states 0..2 (city, city world and traffic pack, time / weather)
       unless the set-up changed them, and offline shows `transition` whenever the city, time and weather are
-      unchanged; the port's front end (`App::front_end`) loads nothing yet)
+      unchanged; ported 2026-12-15 (`App::front_end_load`): Go to Menus, the career's race end, the garage and the
+      race editor reload the front end's world behind `transition` (type 5) with the city kept, or
+      `loading_generic` (type 3) when the city changed; interims GU-165)
+      (closed 2026-12-15: what stays open belongs to other items: MenuCustom's pedestrians to F-21, the battle
+      options in the race to G-02, the dealership and garage screens to U-04 / C-01, the network screens to M-03;
+      live checks pending in GU-164 / GU-165)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14
@@ -5566,8 +5582,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-14: type 0 is the race editor's load, FUN_001A6050). The career screens
       (`loadscreen_career_*`) are ported (2026-12-08, frontend.md "Loading screens", GU-95), and the garage's
       (`loadscreen_garage_*`, `NameOfGarage`, 2026-12-13, E-05); the tips are each movie's own script, played as
-      the movie plays them (E-05). Open: the network screens (`loading_network_*`, M-03), and the front end's own
-      loads (types 3 / 5, U-03))
+      the movie plays them (E-05). Open: the network screens (`loading_network_*`, M-03); the front end's own
+      loads (types 3 / 5) ported 2026-12-15 with U-03, GU-165)
 - [x] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
       - Mouse in menus: ported (2026-12-08; `mouse_menu`, `PauseMenu::row_at`; frontend.md "PC keyboard and mouse").
         Hover selects, a left click is cross, a right click triangle; a hover-picked row pins the

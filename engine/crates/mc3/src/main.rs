@@ -12375,6 +12375,8 @@ struct Loading {
     restart: bool,
     /// The boot load behind the legal screen: the title screen follows it (U-02).
     legal: bool,
+    /// The front end's entry load (FUN_001A5B08, `App::front_end_load`): the session's save goes on with it.
+    front_end: bool,
     /// The loader type (FUN_001AA9E8's second argument).
     ty: loadscreen::LoadType,
     /// The load-screen clip (loader +0x4008, FUN_001AC3D0) on the running audio until it has faded out and stopped
@@ -13681,6 +13683,45 @@ fn audio_root(args: &Args) -> std::path::PathBuf {
     args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"))
 }
 
+/// The front end's load (FUN_001A5B08) from the set-up `args`: its city, time and weather with nothing of the
+/// race, the garage or the race editor, and no player car or collision world, as the default start loads.
+fn front_end_args(args: &Args) -> Args {
+    let mut a = args.clone();
+    a.car = None;
+    a.collision = None;
+    a.spawn = None;
+    a.garage = false;
+    a.garage_view = None;
+    a.race_editor = false;
+    a.editor_test = false;
+    a.race = None;
+    a.user_race = None;
+    a.race_setup = None;
+    a.opponent_call = None;
+    a.opponents = None;
+    a.laps = None;
+    a.last_man_out = false;
+    a.point_limit = None;
+    (a.team_mode, a.flag_mode, a.time_limit, a.flag_option) = (None, None, None, None);
+    a.traffic = None;
+    a.peds = None;
+    a.powerups = None;
+    a.autocross_cars = None;
+    a.career_cruise = false;
+    a.cruise_base = None;
+    a.cruise_start = None;
+    a.hookman_cars = None;
+    a.hookman_speech = None;
+    a.hookman_difficulty = None;
+    a.career_difficulty = None;
+    a.career_logos = None;
+    a.career_load = None;
+    a.cutscene = None;
+    a.cutscene_at = None;
+    a.replay_seed = None;
+    a
+}
+
 impl Loading {
     /// `legal`: the legal screen instead of the city's (`legal_<lang>`, U-02). The race editor's load (app state 6,
     /// FUN_001A6050: FUN_001AA9E8(0, 0, 1)) is type 0, the city's generic movie. `restart`: a pause-menu Restart /
@@ -13689,13 +13730,16 @@ impl Loading {
     /// FUN_001A6470: `loadscreen_garage_<letter>`, mode 0, `NameOfGarage`); otherwise a race (type 2, FUN_001A6798)
     /// plays one of the city's arcade movies, `loadscreen_arcade_<letter><rand() % 5 + 1>`, falling back to the
     /// generic one when the pack is missing (FUN_0042A2B8 on `$/flash`). With no `--race` the boot load is a city load
-    /// (type 3, generic). `clip`: the audio the load-screen clip plays on and the `rand()` it is picked with, before
-    /// the movie (FUN_001AAE98 makes the clip, then the movie); types 0..2 only. `kept`: the running game's city
-    /// (`Game::take_city`).
-    fn start(args: &Args, legal: bool, restart: bool, clip: Option<(&sound::GameAudio, &mut sound::GameRand)>, kept: Option<Scene>) -> Loading {
+    /// (type 3, generic). `entry`: the front end's entry (FUN_001A5B08) names its type, 3 or 5 (`transition`, its
+    /// pack falling back to the generic one like every type's, FUN_0042A2B8). `clip`: the audio the load-screen clip
+    /// plays on and the `rand()` it is picked with, before the movie (FUN_001AAE98 makes the clip, then the movie);
+    /// types 0..2 only. `kept`: the running game's city (`Game::take_city`).
+    fn start(args: &Args, legal: bool, restart: bool, entry: Option<loadscreen::LoadType>, clip: Option<(&sound::GameAudio, &mut sound::GameRand)>, kept: Option<Scene>) -> Loading {
         use loadscreen::LoadType;
         let ty = if legal {
             LoadType::Legal
+        } else if let Some(t) = entry {
+            t
         } else if args.race_editor {
             LoadType::Editor
         } else if args.garage {
@@ -13735,6 +13779,9 @@ impl Loading {
                     mode = loadscreen::GARAGE;
                     let name = format!("loadscreen_garage_{l}");
                     return if flash_dir.join(format!("{name}.pck")).is_file() { name } else { generic };
+                }
+                if ty == LoadType::Transition {
+                    return if flash_dir.join("transition.pck").is_file() { "transition".into() } else { generic };
                 }
                 if race.is_none() {
                     return generic;
@@ -13787,7 +13834,7 @@ impl Loading {
                 let _ = tx.send(Game::load_keeping(&a, kept));
             })
             .expect("spawn the game load thread");
-        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now(), restart: false, legal, ty, clip, fade: Default::default(), pass_acc: 0.0 }
+        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0 }
     }
 }
 
@@ -13829,7 +13876,12 @@ impl App {
     /// A load behind the loading screen from the running game (FUN_001AA9E8 from app states 2, 3, 5 and 6; `restart`
     /// is state 6's type 0): the clip on the game's audio, drawn from the shared `rand()` before the movie's pick, and
     /// the city kept when the load is in the same world (`Game::take_city`). The old game stays still until the swap.
-    fn begin_loading(&mut self, mut args: Args, restart: bool) {
+    fn begin_loading(&mut self, args: Args, restart: bool) {
+        self.begin_loading_as(args, restart, None);
+    }
+
+    /// `begin_loading` with the front end's entry type (`Loading::start`'s `entry`).
+    fn begin_loading_as(&mut self, mut args: Args, restart: bool, entry: Option<loadscreen::LoadType>) {
         // A variant still loading belongs to the game being replaced.
         self.pending_switch = None;
         // Every load collides with its own city: the arguments may still hold the last city's collision (an arcade
@@ -13841,7 +13893,7 @@ impl App {
         }
         let kept = self.game.take_city(&args);
         let mut rand = sound::GameRand::shared();
-        let mut l = Loading::start(&args, false, restart, self.sound.as_ref().map(|s| (s, &mut rand)), kept);
+        let mut l = Loading::start(&args, false, restart, entry, self.sound.as_ref().map(|s| (s, &mut rand)), kept);
         l.restart = true;
         self.loading = Some(l);
     }
@@ -15780,6 +15832,26 @@ impl App {
         }
         self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
         self.open_main_menu();
+        self.front_end_load();
+    }
+
+    /// FUN_001A5B08's loads (loading.md "Game states and the front end's entry"): game states 3..8 (the race, the
+    /// garage, the race editor) are unloaded and the front end loads over the city. States 0..2 (the city, its world
+    /// and time / weather) stay when the session's city, time and weather are the set-up's (offline the option bytes
+    /// and the traffic / pedestrian presence always match), and the loading screen is then `transition` (type 5),
+    /// else `loading_generic` (type 3). The port loads the set-up's city with no race and no player car, as the
+    /// default start does (`front_end_args`), keeping the city scene (`Game::take_city`); a game that already is the
+    /// front end's (no race, car, garage or editor) loads nothing. The menus show once the screen ends.
+    fn front_end_load(&mut self) {
+        let g = &self.game;
+        if g.race.is_none() && g.car.is_none() && !g.garage && g.editor.is_none() {
+            return;
+        }
+        let args = front_end_args(&self.args);
+        let kept = self.game.city_key.as_ref().is_some_and(|(scene, _)| *scene == args.scene);
+        let ty = if kept { loadscreen::LoadType::Transition } else { loadscreen::LoadType::City };
+        log::info!("front end: entry load ({ty:?}, {})", args.scene);
+        self.begin_loading_as(args, true, Some(ty));
     }
 
     /// POPUP_SELECT on an item: Continue closes the menu; the other actions are not ported yet.
@@ -20064,7 +20136,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             let done = self.draw_loading(frame);
             if done {
                 let Some(g) = &mut self.gfx else { return };
-                if let Some((game, legal)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal))) {
+                if let Some((game, legal, front_end)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal, l.front_end))) {
                     log::info!("loading screen done: game starts");
                     // The statistics and the play time are the career's (+0xAC8, DAT_00614438), not the race's. A
                     // replay's re-simulated race adds to neither.
@@ -20077,8 +20149,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     // state cleared, the holds released). The replay's state-3 enter is not such a load.
                     if let Some(c) = self.career.as_mut().filter(|_| replay.is_none()) {
                         c.teardown();
-                        // The new race's set-up (FUN_003DEAB8, outside the replay) snapshots the rewards.
-                        c.snapshot_rewards();
+                        // The new race's set-up (FUN_003DEAB8, outside the replay) snapshots the rewards; the front
+                        // end loads no race.
+                        if !front_end {
+                            c.snapshot_rewards();
+                        }
                         // FUN_003F6D60: the realised difficulty ratio × the default goes to the current race record
                         // (vt+0x0C) once (+0x07).
                         if let (Some(f), Some(i)) = (game.career_realised, c.kb.current_index()) {
@@ -20104,6 +20179,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     }
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;
+                    // The front end's entry keeps the session (its save and options are not reloaded from disk).
+                    if front_end {
+                        game.save = self.game.save.take();
+                        game.save_changed = self.game.save_changed;
+                        game.start_saving = self.game.start_saving;
+                    }
                     game.career_session = self.career_session;
                     game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
                     self.game = game;
@@ -20118,9 +20199,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     if legal {
                         self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
                     }
-                    // FUN_001A43E8: the audio session reset of the (re)loaded race.
+                    // FUN_001A43E8: the audio session reset of the (re)loaded race (not at the front end's entry,
+                    // FUN_001A5B08).
                     if let Some(s) = &mut self.sound {
-                        s.music_race_start();
+                        if !front_end {
+                            s.music_race_start();
+                        }
                         if let Some(w) = &mut self.game.walla {
                             s.walla_reset(w);
                         }
@@ -21491,7 +21575,7 @@ fn main() -> Result<()> {
     // A windowed `--main-menu` (no --shot) also ends at the title.
     let legal = args.movies.last().is_some_and(|m| m == "mc3intro") || (args.main_menu && args.shot.is_none());
     let mut clip_rand = sound::GameRand::new(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1));
-    let loading = Loading::start(&args, legal, false, sound.as_ref().filter(|_| args.movies.is_empty()).map(|s| (s, &mut clip_rand)), None);
+    let loading = Loading::start(&args, legal, false, None, sound.as_ref().filter(|_| args.movies.is_empty()).map(|s| (s, &mut clip_rand)), None);
     let game = Game::base(&args, Scene::default());
     let keymap = {
         let mut map = keyboard_map_file(&args);

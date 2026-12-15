@@ -207,7 +207,7 @@ type does.
 | 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported (GU-123) | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
 | 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (a pass's work fitting its vblanks: PCSX2 check, GU-123) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
 | 4 | Restart reload scope (FUN_001A6798: keep what is unchanged, reload states 4..8) | ported for the city (GU-123, GU-158) | FUN_001A6798, FUN_001A6050, FUN_001A6470 |
-| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | traced ("Game states and the front end's entry"); the port's front end loads nothing yet (U-03) | FUN_001A5B08, FUN_001A5A28 |
+| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | ported (`App::front_end_load`, type 5 `LoadType::Transition`; the movie's type 5 not; GU-165) | FUN_001A5B08, FUN_001A5A28 |
 | 6 | Tips visibility (the `TipsList` script) | left to the movie's own script, as the game does | `loading_generic_a.pck` ActionScript |
 | 7 | Network loading screens `loading_network_<l><NN>` | traced (pick); out of scope while network is hidden (M-03) | FUN_001AB138 case 2 |
 | 8 | Free-roam variant switch through the background loader (no stall) | ported (port-only) | main.rs W-01 hotkeys |
@@ -227,7 +227,7 @@ type does.
 
 - **Types** (`loadscreen::LoadType`, `Loading::start`): legal 4; a pause Restart / Next Race 0; a `--garage` load 1;
   a load with a race 2 (arcade or career pack; the Instant Replay's reload too, FUN_001A5918 → FUN_001A6798(app, 0));
-  otherwise 3 (a boot without `--race`, and the career cruise: GU-123).
+  otherwise 3 (a boot without `--race`, and the career cruise: GU-123); the front end's entry 5 or 3 (below).
 - **Garage screen:** `loadscreen_garage_<letter>` (the generic pack when missing, the mode kept), mode 0 `garage`,
   `NameOfGarage` = `loadscreen::garage_name` by the city's index (`career::CITIES`). Checked with `mc3
   out/engine/atlanta_midnight_clear.glb --flash loadscreen_garage_a --flash-frames 120 --flash-global
@@ -249,6 +249,11 @@ type does.
   resets its instances to the scene's, or to the hidden break parts). A windowed `--race` Restart logs
   `atlanta_dawn_clear.glb (kept) … (0.0s)`. This also stops each restart from adding another city model to the
   renderer. A variant switch clears the key.
+- **Front end's entry** (2026-12-15, `App::front_end`, `front_end_load`, `front_end_args`): entering the front end
+  from a game with a race, a player car, the garage or the race editor loads the set-up's city with none of them
+  (as the default start loads) behind `transition` when the city, time and weather are the loaded ones (the city
+  scene kept), else `loading_generic`; the menus show when the screen ends. The session's save goes on with the
+  new game. Interims GU-165.
 - **Variant hotkeys:** `App::start_switch` loads the scene on a worker thread; `poll_switch` applies it
   (`Game::switch_to`). The console's `city` / `time` / `weather` still switch at once. Neither runs while a load is
   in progress.
