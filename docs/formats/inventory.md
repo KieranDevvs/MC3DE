@@ -64,7 +64,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.cal` | 20 | 13,176 | text | `tune/ped/atlanta/fped01.cal` | Described in traffic.md |
 | `.mcfbglowparams` | 39 | 12,483 | text | `tune/hdr/atlanta_dawn_clear_hdrparam0.mcfbglowparams` | Described in glow.md |
 | `.mcrain` | 18 | 12,456 | text | `tune/effects/atlanta_dawn_rainy.mcrain` | Described in weather.md |
-| `.mc3feview` | 1 | 12,322 | text | `tune/ui/en/feview.mc3feview` | Described in small-tunes.md |
+| `.mc3feview` | 1 | 12,322 | text | `tune/ui/en/feview.mc3feview` | Read by the front end (FUN_003232C8, the tune `FeView`); frontend.md "Front-end city camera" |
 | `.hudsplashdynamictext` | 19 | 12,133 | text | `tune/hud/dynamic/splash_collectable.hudsplashdynamictext` | Described in hud.md |
 | `.asbirthrule` | 16 | 10,967 | text | `tune/effects/dirt.asbirthrule` | Described in particles.md |
 | `.density` | 15 | 10,128 | text | `tune/traffic/atlanta/atlanta_dawn.density` | Described in traffic.md |

@@ -60,9 +60,6 @@ Five indexed sets (names formatted with `%d`, i = 0..4): `m_laserStartColor<i>` 
 
 - `tune/navanimcurs.hudanimatingcursor` (`hudAnimatingCursor { movingArrow.timeLimit … }`): neither the class
   name nor its field names occur in the executable.
-- `tune/ui/en/feview.mc3feview` (`mc3FeView { MenuTransitions … sdMainMenuTL … }`): the class name occurs only in
-  class-name lists (0x63806B, 0x638AED, 0x63C341) with no code loading it, and none of the field names occur, so the
-  values are not read.
 - `dcl_font_oldenglish{,_g}_{ps2,xbox}.gmf` (4 files): `InputData { PagefileId: 1 NumItems: 0 }` stubs; none of
   `gmf`, `InputData` or `PagefileId` occurs in the executable.
 

@@ -1424,28 +1424,64 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   per-frame update: with no camera path (+0x680[+0x6B0] null) it places the camera; while +0x49 is set it eases
   eye and look-at from the old values to the new over DAT_00617990 seconds by (1 − cos(πt)) / 2, hiding the movie
   (FUN_003206C0) past 0.7; with a path (+0x6AC ≥ 0) it plays the path's keys (FUN_00457BE0) at 0.033 per frame.
-- FUN_003224C8 (wrapper, eye, look-at; called from the screen-stack code FUN_00339628 at 0x3396BC and its other
-  cases, which pick the points from the screen's tune: the tune object at screen-set +0xC +0x78, city·12 + 0x98 /
-  + 0xC8) starts the eased move. It does nothing while +0x48 (a path) is set; otherwise the current point
-  DAT_006C2E48 becomes the start DAT_006C2E28, the look-at goes to +0x650 and the eye to +0x65C, FUN_001A4458
-  moves DAT_0061443C's +8 object (+0x20) to the eye, DAT_00617990 = wrapper +0x34 (the move's seconds),
-  DAT_00617988 = DAT_0061798C = 0 and +0x49 = 1 (moving). The eased move's clock is FUN_0041EBA8 (seconds):
-  DAT_00617988 is the start, DAT_0061798C the end; the start eye is the camera's +0x34 at the first frame.
+- The wrapper DAT_00617980 (0x840 bytes, FUN_003219B0 → constructor FUN_003211D0, released by FUN_003219E8): the
+  movie +0x6B4 (FUN_00320458, 0x6C bytes); viewport 0's camera manager switches to its camera +0x70
+  (FUN_0031F088) and the camera's position +0x34 starts at DAT_006C2E28; **+0x30 = 1.5** (the path's seconds),
+  **+0x34 = 1.0** (the eased move's seconds), +0x6AC = 0, +0x48 = +0x49 = 0; the eight message-box records
+  +0x820.. (`Msg Box Main Menu`, `… Arcade`, `… Career`, `… Options`, `… Networking`, `… Save Game Select`,
+  `… Title Screen`, `… Language Select`, FUN_003665E0); the paths (FUN_003217E0); the movie quad DAT_00615708
+  (FUN_00203DB8); and the per-city records, each defaulted to TL (−5, 5, 0), BR (5, −5, 0), Color (0.8, 0.5, 0.12,
+  1). It registers as the tune `FeView` (FUN_0055F498 / FUN_0055F3D8; `tune/ui/en/feview.mc3feview`).
+- The tune (FUN_003232C8): `Menu Transitions` f32 → +0x34 (the file: 2.015681), `City Transitions` f32 → +0x30
+  (3.0), `Turbo Color` vec4 → DAT_006C2E60, then for the four city records (DAT_00619D4C + i·0x4C +0: sd, atlanta,
+  detroit, tokyo) and the six backgrounds (MainMenu, Arcade, Career, Options, Network, SaveGame) `%s <bg> TL`
+  vec3 (+0x50 + city·0x180 + bg·0x30), `%s <bg> BR` vec3 (+0xC), `%s <bg> Color` vec4 (+0x20). The file's
+  `dlc1…` keys name no city record and are not read.
+- The paths (FUN_003217E0): eleven `anim/<c>_<name>.anim` (FUN_00457258("anim", ..)), `<c>` the city record's +4
+  (the shipped files: `s_`, `a_`, `d_`, `t_`), at +0x680 + 4·i: 0 `_mtoc`, 1 `_mtoa`, 2 `_mton`, 3 `_mtoo`, 4 `_mtos`, 5 `_ctom`,
+  6 `_atom`, 7 `_ntom`, 8 `_otom`, 9 `_stom`, 10 `_title`; +0x6B0 picks one.
+- The record's TL / BR (FUN_00322210, city < 4, background +0x3C) are the corners of the quad DAT_00615708
+  (FUN_00203E28: (TL.x, TL.y, TL.z), (TL.x, BR.y, TL.z), (BR.x, TL.y, BR.z), (BR.x, BR.y, BR.z)) that the
+  front end's draw (0x1A2DCC: FUN_00203EB8, the movie's draw FUN_00320F80(movie, 1), FUN_00203F78) draws the
+  Flash background into, in the world; the Color (FUN_00321A28) is the menus' text colour (FUN_00346AD8 → the
+  screens' +0x3E0, and screen-set +0x128 +0x8A0). FUN_00321CC0 sets the movie's prompt texts (`txtPrompt_*`).
+- FUN_003224C8 (wrapper, eye, look-at) starts the eased move. It does nothing while +0x48 (a path) is set;
+  otherwise the current look-at DAT_006C2E48 becomes the start DAT_006C2E28, the look-at goes to +0x650 and the
+  eye to +0x65C, FUN_001A4458 moves DAT_0061443C's +8 object (+0x20) to the eye, DAT_00617990 = +0x34,
+  DAT_00617988 = DAT_0061798C = 0 and +0x49 = 1. The clock is FUN_0041EBA8 (seconds): at the first frame
+  DAT_00617988 = now, the start eye DAT_006C2E38 = the camera's +0x34.
+- The screen changes (FUN_00339D58(fe, new): fe +0xD8 the old screen, +0xE0 the new) call FUN_00339628, which in
+  app state 7 for a city < 4 starts the eased move to the new screen's tune points (the screen-set's pointer for
+  the screen, +city·12 +0xC8 eye / +0x98 look-at; screens 0xC / 0x42 use +0xD4 / +0xA4): 7 / 0x19 / 0x1C / 0x1E
+  not from the main menu 0x14 (those play a path), 8, 9, 0xA, 0xC, 0xD, 0xE, 0x33, 0x1A, 0x1B, 0x1F, 0x20, 0x26,
+  0x27 / 0x2B / 0x2C (0x2B's points), 0x28 (0x28's, only on background 5), 0x29 (from 0x28), 0x2A, 0x2D, 0x2E,
+  0x2F, 0x32, 0x39, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x41, 0x42; with screen 0x1E current or on the stack, 0x1E's
+  points. The main menu 0x14 is not in the list.
+- FUN_00339A00(fe, from, to) plays a path (+0x6B0, FUN_003224C8 to the new screen's points, FUN_00322350 with the
+  background): from 0x14 to 0x19 path 1 bg 1, to 0x28 (or 6 → 0x29) path 4 bg 5, to 0x1C path 0 bg 2, to 7
+  path 3 bg 3, to 0x1E path 2 bg 4; to 0x14 from 7 path 8, 0x19 path 6, 0x1C path 5, 0x1E path 7, 0x28 path 9
+  (8 when the background is 3), the main menu's points, bg 0.
+- The first entry (FUN_00344CD8 by DAT_00617984): 0 the main menu (path 9, bg 0), 1 arcade (path 1, bg 1),
+  2 career (path 0, bg 2), 4 network (path 2, bg 4), 5 screen 0x28 (path 4, bg 5), 7 screen 0x3B (path 3, bg 3),
+  other the save select 0x29 (path 10 `_title`, bg 6 → 5); FUN_00345198 runs it when no save is loaded
+  (DAT_00619D5C +0x10 < 0), and sets DAT_00617984 = 7 the first time FUN_004B6940 gives −1.
 - FUN_00322350 (wrapper, background) / FUN_00322308 set the background index +0x3C (6 becomes 5). FUN_00322350
-  (not while +0x48) sets +0x48 (playing a path), restarts the path object +0x14 (vt+0x50 / +0x20 / +0x10),
-  DAT_00617990 = +0x30 (the path's seconds), +0x49 = 0, +0x6AC = 0 and plays the movie wrapper +0x6B4's label for
-  the background (0x64CD8E / 0x64CD9A / 0x64CDA8 / 0x64CDB6 / 0x64CDC5, 5 and 6 0x64CDD4), then FUN_00323908.
-  FUN_00322308 (not while +0x48) only sets the index and the lighting (FUN_00322210) and runs FUN_00323908.
-- The path (FUN_00322618 with +0x6AC ≥ 0): at key 0 it stops the path object +0x14, restarts +0x10, the renderer
-  pass FUN_00502D98 with viewport 0's camera +0x10..+0x30 and the eye +0x65C, then each frame the key is
-  t·count (t = DAT_00617988 / DAT_00617990, DAT_00617988 += 0.033), the key count at the path +0x680[+0x6B0]
-  +4 (u16), its joint +6; FUN_00457BE0 evaluates the key, the camera's matrix +0x10 and position +0x34 come from
-  it (FUN_0023FEF0 with 0x64CE0C). Between t 0.15 and 0.35 it hides the movie once (+0x38) and sets the lighting;
-  past 0.75 it shows the movie (FUN_003211B8(.., 1)). Past the last key +0x48 / +0x38 clear and FUN_00322E80
-  places the camera at the points.
-- Lighting FUN_00322210: when the city DAT_00619B10[0] < 4, the light at wrapper + 0x50 + city·0x180 +
-  background·0x30 (six words: a colour and a direction, written twice to a 0x30 block) goes to the light object
-  DAT_00615708 (FUN_00203E28), then FUN_00321CC0 / FUN_00321A28.
+  (not while +0x48) sets +0x48, restarts the path object +0x14 (vt+0x50 / +0x20 / +0x10), DAT_00617990 = +0x30,
+  +0x49 = 0, +0x6AC = 0 and names the movie's next Flash file (FUN_00320698: 0 `bg_main.swf`, 1 `bg_arcade.swf`,
+  2 `bg_career.swf`, 3 `bg_options.swf`, 4 `bg_network.swf`, 5 / 6 `bg_savegame.swf`), then FUN_00323908.
+  FUN_00322308 (not while +0x48) only sets the index and the records (FUN_00322210) and runs FUN_00323908.
+- The path (FUN_00322618 with +0x6AC ≥ 0): at key 0 it restarts the path objects and the renderer pass
+  FUN_00502D98 with viewport 0's camera and the eye; each frame t = DAT_00617988 / DAT_00617990, DAT_00617988 +=
+  0.033, key = trunc(t · frames) (at most frames − 1), FUN_00457BE0 evaluates that frame (no blend), the camera's
+  rows are FUN_0023FEF0(values 3..5, "xyz") = FUN_00240040 (the pre-race camera's Euler rows) and its position
+  values 0..2 (FUN_00458FD8). Between t 0.15 and 0.35 it loads the named Flash file once (FUN_003206C0, +0x38) and
+  sets the records; from 0.75 the movie is shown again (+9 = 1, FUN_003211B8), before that hidden (+9 = 0). Past
+  the last key +0x48 / +0x38 clear and FUN_00322E80 places the camera at the points.
+- The eased move (FUN_00322618 with +0x49): eye and look-at from the start values to +0x65C / +0x650 by
+  (1 − cos πt) / 2, t = (now − start) / DAT_00617990; past 0.7 FUN_003206C0 loads a named Flash file (if any);
+  past 1 the camera is placed at the points and +0x49 clears.
+- FUN_00322210 sets the record's quad and colour (above). With no path at +0x680[+0x6B0] the camera is placed
+  (FUN_00322E80) each frame.
 - Per frame (FUN_00322F88, from the front end's world update FUN_001A32B0 with DAT_00617980): the first time
   FUN_00321AD8 (else FUN_00345198), the movie's FUN_00320AE8(−1, .., 1, 1), background 5 picks a label by the top
   screen (0x29 or not), the camera's +0x34 is kept at +0x668 and FUN_00322618 runs.
@@ -1454,5 +1490,5 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   set; state 0 loads again when that holds or +0 / +4 / +8 differ (FUN_001A9898(.., 0, 9)); afterwards +0x10B = 1,
   +0x108 = 0, +0x10C = 1, +0x54 = 0; its loading screen is `loading_generic` type 3 when state 2 is not loaded, else
   type 5 (`transition.pck`); then FUN_001A9400 on state 0 and FUN_001A3AA8.
-- Not ported: the port's front end draws the Flash backgrounds without the city behind them (U-03). Not yet traced:
-  the wrapper's constructor (around 0x321148) that gives +0x30 / +0x34 and the path table +0x680.
+- Not traced: the lens of the camera +0x70 (the root camera's defaults, FOV 65, near 0.5, far 600, are used,
+  GU-164).
