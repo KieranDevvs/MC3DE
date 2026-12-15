@@ -1492,3 +1492,9 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   type 5 (`transition.pck`); then FUN_001A9400 on state 0 and FUN_001A3AA8.
 - Not traced: the lens of the camera +0x70 (the root camera's defaults, FOV 65, near 0.5, far 600, are used,
   GU-164).
+- Ported 2026-12-15 (`fecam.rs`, `App::update_fe_camera`, `App::draw_title`): the front end draws the loaded city
+  from the wrapper's camera, then the menus; the first screen's path (FUN_00344CD8), FUN_00339A00's paths,
+  FUN_00339628's eased moves and FUN_00380DD0's activation points for the screens the port maps (save select,
+  title, main menu, MenuGeneral, MenuArcade / MenuCustom / MenuCustomRaceType, MenuCareer / MenuStatsDisplay).
+  Checked through the control channel (Atlanta, no save): the save select shows the city behind it, Continue
+  Without Saving plays `a_stom` to the main menu's points, Arcade plays `a_mtoa`, MenuCustom eases.

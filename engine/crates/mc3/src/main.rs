@@ -91,6 +91,7 @@ mod spline;
 mod kb;
 #[allow(dead_code)] // Run by the career root (X-13), which waits for the front end and the profile (X-15 / X-21).
 mod flow;
+mod fecam;
 mod frontend;
 mod stats;
 mod statsscreen;
@@ -2392,6 +2393,8 @@ struct Game {
     /// The race's pre-race camera (race +0x730) and its current view (position, rows).
     pre_race_cam: Option<race::PreRaceCamera>,
     pre_race_view: Option<(Vec3, [Vec3; 3])>,
+    /// The front-end city camera's view (eye, forward, up) while the front end is up (U-03, `fecam`).
+    fe_view: Option<(Vec3, Vec3, Vec3)>,
     /// The finishing camera player (race +0x738, built by the race start FUN_003D49D0 from the `FinishingCameraNode`
     /// entry for the racer count, unless a starter's intro and an outro were both picked) and whether race vt+0xE0
     /// (FUN_003DF2B8, race state 9) has started it.
@@ -3016,6 +3019,7 @@ impl Game {
             race: None,
             pre_race_cam: None,
             pre_race_view: None,
+            fe_view: None,
             finish_cam: None,
             finish_cam_on: false,
             pre_race_transition: 0,
@@ -11152,6 +11156,11 @@ impl Game {
 
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
+        // The front end: viewport 0's camera +0x70, placed by the front-end wrapper (FUN_00322618); its lens is the
+        // root camera's (FOV 65, near 0.5, far 600, FUN_0031EC58; GU-164).
+        if let Some((eye, fwd, up)) = self.fe_view {
+            return (camera::perspective_rh(fecam::FOV.to_radians(), aspect, fecam::NEAR, fecam::FAR), camera::look_to_rh(eye, fwd, up), eye);
+        }
         // The race editor: the player's camera the editor moves (its −z row forward, y row up; the lens is the free
         // camera's, GU-157).
         if let Some(e) = &self.editor {
@@ -12415,6 +12424,9 @@ struct Title {
     prev_pad: u32,
     /// The mouse buttons at the last update (U-09's click edges).
     prev_mouse: u32,
+    /// The front-end wrapper's camera (DAT_00617980, `fecam`) and the screen it last saw (FUN_00339D58's +0xD8).
+    fe: Option<fecam::FeCamera>,
+    fe_screen: u32,
 }
 
 impl Title {
@@ -12431,7 +12443,32 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0 }
+        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, fe: None, fe_screen: 0 }
+    }
+
+    /// The front-end screen on top (the screen ids of FUN_00339D58): the save game select 0x28, MenuArcade 0x19 (with
+    /// MenuCustom 0x1A / MenuCustomRaceType 0x1B over it), MenuCareer 0x1C (MenuStatsDisplay 0x39), MenuGeneral 7, the
+    /// main menu 0x14, else the title screen 0x29. The options' linked screens count as MenuGeneral (not mapped).
+    fn screen_id(&self) -> u32 {
+        if self.saves.is_some() && (self.menu.is_none() || self.save_mode) {
+            0x28
+        } else if let Some(a) = &self.arcade {
+            if a.race_type.is_some() {
+                0x1B
+            } else if a.custom.is_some() {
+                0x1A
+            } else {
+                0x19
+            }
+        } else if let Some(c) = &self.career {
+            if c.stats.is_some() { 0x39 } else { 0x1C }
+        } else if self.options.is_some() {
+            7
+        } else if self.menu.is_some() {
+            0x14
+        } else {
+            0x29
+        }
     }
 }
 
@@ -17221,12 +17258,16 @@ impl App {
         if self.loading.as_ref().is_some_and(|l| l.restart) {
             return;
         }
+        if self.title.is_none() {
+            self.game.fe_view = None;
+        }
         self.sync_front_end_music();
         if self.title.is_some() {
             if let Some(s) = &mut self.sound {
                 s.update_music(dt);
             }
             self.update_title();
+            self.update_fe_camera(dt);
             self.sync_front_end_music();
             return;
         }
@@ -17762,6 +17803,75 @@ impl App {
     }
 
     /// The title screen's movie over black, as the loading screen is drawn.
+    /// The front-end wrapper's camera each frame (FUN_00322F88 → FUN_00322618), and its screen changes: the first
+    /// entry (FUN_00344CD8), FUN_00339A00's paths around the main menu, FUN_00339628's eased moves and MenuSimple's
+    /// activation (FUN_00380DD0), which points the wrapper at the screen's own tune points.
+    fn update_fe_camera(&mut self, dt: f32) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let tune = std::path::PathBuf::from(tune);
+        let lang = self.args.settings.lang();
+        let city = self.game.variant.as_ref().and_then(|(c, _, _)| fecam::CITIES.iter().position(|n| n.eq_ignore_ascii_case(c)));
+        let Some(t) = &mut self.title else { return };
+        // FUN_00339628 / FUN_00339A00 act only for a city below 4.
+        let Some(city) = city else { return };
+        let points = |screen: u32| {
+            let ui = fecam::screen_tune(screen)?;
+            let tune = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, false, lang, ui)).map_err(|e| log::warn!("front-end camera: {e:#}")).ok()?;
+            fecam::points(&tune, city)
+        };
+        let screen = t.screen_id();
+        if t.fe.is_none() {
+            let anim_dir = tune.parent().unwrap_or(&tune).join("anim");
+            let paths = fecam::PATHS
+                .iter()
+                .map(|p| {
+                    let file = anim_dir.join(format!("{}{p}.anim", fecam::CITY_LETTERS[city]));
+                    mc3_assets::overlay::read(&file).ok().and_then(|b| mc3_assets::anim1::parse(&b).map_err(|e| log::warn!("front-end path {}: {e:#}", file.display())).ok()).map(|a| a.quantized_frames())
+                })
+                .collect();
+            let mut cam = fecam::FeCamera::new(paths);
+            if let Ok(feview) = mc3_assets::tune::Tune::load(tune.join("ui").join("en").join("feview.mc3feview")) {
+                cam.apply_tune(&feview);
+            }
+            // FUN_00344CD8: the first screen's path, its points and its background.
+            let (path, bg) = fecam::entry(screen);
+            cam.path = path;
+            if let Some((eye, look)) = points(screen) {
+                cam.move_to(eye, look);
+                cam.activate(eye, look);
+            }
+            cam.play_path(bg);
+            log::info!("front-end camera: entry screen {screen:#x}, path {}, background {bg}", fecam::PATHS[path]);
+            t.fe = Some(cam);
+            t.fe_screen = screen;
+        } else if screen != t.fe_screen {
+            let from = t.fe_screen;
+            t.fe_screen = screen;
+            let target = points(screen);
+            let cam = t.fe.as_mut().unwrap();
+            if let Some((path, bg)) = fecam::path_for(from, screen, cam.background, cam.path) {
+                cam.path = path;
+                if let Some((eye, look)) = target {
+                    cam.move_to(eye, look);
+                }
+                cam.play_path(bg);
+                log::info!("front-end camera: {from:#x} -> {screen:#x}, path {}", fecam::PATHS[path]);
+            } else if fecam::eases_to(from, screen, cam.background)
+                && let Some((eye, look)) = target
+            {
+                cam.move_to(eye, look);
+                log::info!("front-end camera: {from:#x} -> {screen:#x}, eased move");
+            }
+            if let Some((eye, look)) = target {
+                cam.activate(eye, look);
+            }
+        }
+        if let Some(cam) = &mut t.fe {
+            cam.update(dt);
+            self.game.fe_view = Some(cam.view());
+        }
+    }
+
     fn draw_title(&mut self, frame: wgpu::SurfaceTexture) {
         let (Some(g), Some(t)) = (&mut self.gfx, &mut self.title) else { return };
         let (w, h) = (g.config.width as f32, g.config.height as f32);
@@ -17818,8 +17928,17 @@ impl App {
             (None, None) => (Vec::new(), Vec::new()),
         };
         let view = frame.texture.create_view(&Default::default());
-        let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
-        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
+        if self.game.fe_view.is_some() && self.game.city_model.is_some() {
+            // The front end's draw: the city from the front-end camera (FUN_001A32B0's world, U-03), the menus over it.
+            let aspect = w / h.max(1.0);
+            self.game.hud_paused = true;
+            self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
+            let views = vec![(self.game.frame(aspect), None)];
+            g.renderer.render_views(&g.device, &g.queue, &view, &g.targets, &views, |_, _, _| {});
+        } else {
+            let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
+            g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
+        }
         g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &rows);
         g.present(frame);

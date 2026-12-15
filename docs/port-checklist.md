@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 340 / 417 items checked (82%)**
+**Progress: 340 / 418 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-164 The front-end city camera (U-03, `fecam.rs`, `App::update_fe_camera`; opened 2026-12-15; frontend.md
+      "Front-end city camera"). Interim: the front end's camera (viewport 0's +0x70, FUN_0031F088) takes the root
+      camera's constructor lens (FOV 65, near 0.5, far 600, FUN_0031EC58), its own not traced; the path clock steps
+      0.033 per 1/30 s of frame time (the game adds 0.033 per front-end frame); the options' linked screens, the
+      network screens and the vehicle select keep MenuGeneral's / their parent's points (not mapped to screen ids);
+      the Flash backgrounds draw full-screen over the city, not into FeView's per-city TL / BR quad (DAT_00615708,
+      FUN_00203EB8 / FUN_00203F78 not traced), and FeView's Color (the menus' text colour, FUN_00346AD8) is not
+      applied; the background swap timing (FUN_003206C0 at path t 0.15..0.35 / move t 0.7, the movie hidden until
+      path t 0.75) is not applied to the port's per-screen movies. Pending live check (PCSX2): the camera's view of
+      the main menu, save select and arcade points in Atlanta, and a path's length.
 - [ ] GU-163 Movie subtitles (K-03, `subtitle.rs`, `subtitle_sprites`, `Font::load`; opened 2026-12-14; movies.md "Movie
       subtitles"). Interim: the port makes fresh subtitle objects per movie, the game per movie state entry
       (FUN_001A99C0; only the boot trio shares one, and it has no subtitle files); a start time with ':' (no shipped
@@ -5503,7 +5513,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the flag mode, the time limit and the flag option to the race, `--team-mode` / `--flag-mode` / `--time-limit` /
       `--flag-option`: the time limit and paint's team mode apply, capture the flag's and tag's teams and flag modes
       wait on G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; open: the front-end city camera behind the menus (the menus' per-city
-      `%s Look at` / `%s Target`, FUN_00322618, frontend.md "Front-end city camera"; traced 2026-12-15: the entry
+      `%s Look at` / `%s Target`, FUN_00322618, frontend.md "Front-end city camera"; ported 2026-12-15, `fecam`: the
+      city drawn behind the menus from the screens' points, the eased moves, the main menu's paths, interims GU-164;
+      traced 2026-12-15: the entry
       FUN_001A5B08's reloads, the per-frame FUN_00322F88 / FUN_00322618, the eased move FUN_003224C8 over wrapper
       +0x34 seconds by (1 − cos πt) / 2 with the movie hidden past 0.7, the background path FUN_00322350 (+0x30
       seconds, 0.033 a frame) and the lighting FUN_00322210 (+0x50 + city·0x180 + background·0x30)); the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
