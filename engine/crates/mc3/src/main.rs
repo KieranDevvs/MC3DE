@@ -60,6 +60,7 @@ mod camfx;
 mod cutscene;
 mod markers;
 mod icons;
+mod navsys;
 mod neon;
 mod cityvis;
 mod occlusion;
@@ -14152,10 +14153,86 @@ impl App {
         log::info!("unpaused");
     }
 
+    /// Select in the player's input (FUN_00513B58): offline in career, not paused, with the race manager in state 4
+    /// (DAT_00619DF4 +4) and no replay, FUN_00345730 pauses the game and opens the career map (FUN_0026ED40(map, 1)):
+    /// in a cruise (race type 0..2, FUN_00272F40 false) `navsys` (`navsys_t` for Tokyo), else `navsys_inrace`, with
+    /// the fixed texts (FUN_002904A0), the city (FUN_0026F7D0), the cash (FUN_0026F738) and the car's profile name
+    /// (FUN_0026F780); a cruise's opening ends with `ShowRace` 0 (FUN_0026F000 → FUN_00290278).
+    fn navsys_open(&mut self) {
+        let Some((4, race_type)) = self.game.race.as_ref().map(|(_, c)| (c.state as i32, c.race_type as i32)) else { return };
+        if !(self.career_session && self.career.is_some()) || self.pause.is_some() || self.navsys.is_some() || self.game.replaying || self.loading.is_some() || self.title.is_some() {
+            return;
+        }
+        let city = std::path::Path::new(&self.args.scene)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.split('_').next())
+            .and_then(|c| fecam::CITIES.iter().position(|k| k.eq_ignore_ascii_case(c)))
+            .unwrap_or(0);
+        let mask = if (0..=2).contains(&race_type) { navsys::CRUISE } else { navsys::RACE };
+        let name = navsys::Navsys::movie_name(mask, city);
+        let Some(tune) = self.game.tune_dir.as_deref().map(std::path::Path::new) else { return };
+        let Some(mut player) = load_flash(&tune.parent().unwrap_or(tune).join("flash").join(format!("{name}.pck"))) else { return };
+        let strings = &self.game.strings;
+        let mut n = navsys::Navsys::new(mask);
+        n.fixed_texts(|id| strings.get(id).to_string());
+        n.set_text(26, strings.get(fecam::CITIES[city]));
+        n.set_text(27, &loadscreen::money(self.career.as_ref().map_or(0, |c| c.kb.money)));
+        let profile = self.game.save.as_ref().and_then(|s| {
+            let g = s.garage();
+            g.slots.get(g.current as usize).map(|s| s.name.clone())
+        });
+        n.set_text(28, profile.as_deref().unwrap_or(""));
+        n.show(&mut player);
+        if mask == navsys::CRUISE {
+            n.show_race = 0;
+        }
+        // FUN_002704B0: the legend's colours from the map's shared colours, in a race with the racer's checkpoints.
+        let race = self.game.race.as_ref().filter(|_| mask == navsys::RACE).map(|(p, _)| (p.racer.next.map_or(-1, |k| k as i32), p.checkpoints.len() as i32, p.racer.laps_left));
+        match Tune::load(tune.join("hud").join("dynamic").join("map.hudmapsharedalltypes")) {
+            Ok(shared) => n.legend_colors(&mut player, &shared, race),
+            Err(e) => log::warn!("navsys: {e:#}"),
+        }
+        self.input.set_motors([0, 0]);
+        log::info!("navsys: open `{name}` (city {city}, race type {race_type})");
+        self.navsys = Some(NavsysScreen { n, name, player, textures: Default::default(), close_in: -1 });
+    }
+
+    /// The map's update while open (FUN_0026DCD0): with no close countdown the movie's step (FUN_0028ECB8, pad 0's
+    /// keys on the movie) and `ExitNavsys` starting a two-frame countdown (FUN_0026DF08 / FUN_0026DDE8); at −1 the
+    /// map closes (FUN_00270348 → FUN_003457E0). Select closes it at once (FUN_00513B58 → FUN_003457E0).
+    fn navsys_update(&mut self, dt: f32, pressed: u32) {
+        let pad = self.input.pad_buttons();
+        let Some(s) = &mut self.navsys else { return };
+        let close = if pressed & 0x100 != 0 {
+            true
+        } else if s.close_in < 0 {
+            s.player.set_pad(pad);
+            if let Err(e) = s.n.step(&mut s.player, dt) {
+                log::warn!("navsys movie: {e:#}");
+            }
+            if s.n.exiting() {
+                s.close_in = 2;
+            }
+            false
+        } else {
+            s.close_in -= 1;
+            s.close_in == -1
+        };
+        if close {
+            // FUN_0026ED40(map, 0): FUN_0028EEC8 resets the variables and hides the movie; the pause ends.
+            if let Some(mut s) = self.navsys.take() {
+                s.n.hide(&mut s.player);
+            }
+            self.last = Instant::now();
+            log::info!("navsys: closed");
+        }
+    }
+
     /// The pause toggle (PAUSE / start; FUN_0033B2A8).
     fn toggle_pause(&mut self) {
         // PAUSE (event −0x3FFFF447) goes to the screen up: MenuResults' events (vt+0x1C FUN_0035CFC8) drop it.
-        if self.results_up() {
+        if self.results_up() || self.navsys.is_some() {
             return;
         }
         // The garage's own screens are not ported (C-01): start leaves it (FUN_00332220).
@@ -16994,6 +17071,16 @@ fn clip_sprites_y(sprites: &mut Vec<mc3_render::ui::Sprite>, y0: f32, y1: f32) {
     });
 }
 
+/// The career map screen (`CareerHudScreen`, FUN_0026D5B0; frontend.md "Career map (navsys)") while open: the movie
+/// wrapper, the movie and its textures, and the close countdown (+0x22C, −1 off).
+struct NavsysScreen {
+    n: navsys::Navsys,
+    name: &'static str,
+    player: flash::Player,
+    textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    close_in: i32,
+}
+
 struct App {
     args: Args,
     game: Game,
@@ -17033,6 +17120,8 @@ struct App {
     pause: Option<Paused>,
     /// After unpausing, the pause screen's movie and the time left before the screen deactivates.
     pause_closing: Option<(Paused, f32)>,
+    /// The career map screen (U-04, `CareerHudScreen`'s navsys movie) while it is open over the paused game.
+    navsys: Option<NavsysScreen>,
     pause_font: Option<font::Font>,
     /// The movie subtitles' fonts (`minidub`, `bigstencil`; K-03), loaded with the first subtitled movie.
     sub_fonts: Option<[font::Font; 2]>,
@@ -17320,6 +17409,15 @@ impl App {
                 sound.play_menu(bank, name);
             }
         }
+        // The career map (U-04): the game stays paused while it is open (FUN_00345730's pause).
+        if self.navsys.is_some() {
+            let pad = self.input.pad_buttons();
+            let pressed = (pad ^ self.menu_prev_pad) & pad;
+            self.menu_prev_pad = pad;
+            self.input.set_motors([0, 0]);
+            self.navsys_update(dt, pressed);
+            return;
+        }
         // The pause (G-09): while the menu is up the race does not update.
         if self.pause.is_some() {
             // Motors stop while the menu is up (GU-71).
@@ -17360,6 +17458,12 @@ impl App {
         if pressed & 0x800 != 0 && self.loading.is_none() {
             self.toggle_pause();
             if self.pause.is_some() {
+                return;
+            }
+        }
+        if pressed & 0x100 != 0 {
+            self.navsys_open();
+            if self.navsys.is_some() {
                 return;
             }
         }
@@ -19532,7 +19636,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         } else {
             "free_roam"
         };
-        let heading = self.pause.as_ref().map(|p| p.heading.clone()).unwrap_or_default();
+        let heading = match &self.navsys {
+            Some(s) => s.name.to_string(),
+            None => self.pause.as_ref().map(|p| p.heading.clone()).unwrap_or_default(),
+        };
         let menu = match self.script_menu() {
             Some(m) => format!(
                 "{{\"selected\":{},\"items\":[{}]}}",
@@ -19558,7 +19665,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"scene\":{},\"race_name\":{},\"frame\":{}}}",
             js(app),
             self.loading.is_some(),
-            self.pause.is_some(),
+            self.pause.is_some() || self.navsys.is_some(),
             js(&heading),
             js(&self.args.scene),
             self.args.race.as_deref().map_or("null".into(), js),
@@ -20269,7 +20376,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             return;
         }
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
-        self.game.hud_paused = self.pause.is_some();
+        self.game.hud_paused = self.pause.is_some() || self.navsys.is_some();
         self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
         let view = frame.texture.create_view(&Default::default());
         if let Some(chase) = &mut self.game.chase {
@@ -20323,6 +20430,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             (None, Some((p, _))) => pause_layers(&mut g.ui, &g.device, &g.queue, p, None, &self.game.strings, rect, false),
             _ => Default::default(),
         };
+        // The career map's movie (U-04) over the paused game; the map element under it is not drawn yet (GU-166).
+        let navsys_triangles = match &mut self.navsys {
+            Some(s) if !s.n.hidden => flash_triangles(&mut g.ui, &g.device, &g.queue, &s.player, &mut s.textures, rect),
+            _ => Vec::new(),
+        };
         let draw_layers = |view: &wgpu::TextureView, w: u32, h: u32, hud: &[mc3_render::ui::Sprite]| {
             // The race's draw (FUN_003DB350 → the labels) runs before the HUD's (FUN_002721E8, 0x511F00).
             if !label_text.is_empty() || !label_lines.is_empty() {
@@ -20337,6 +20449,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &pause_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &pause_rows);
+            g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &navsys_triangles);
         };
         // One view per local player in the session's layout (M-01); the whole frame with one player.
         let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, self.args.split, aspect) };
@@ -21603,7 +21716,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
         log::info!("control channel on 127.0.0.1:{port}");

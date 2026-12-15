@@ -1604,7 +1604,7 @@ career map element.
 - **The movie's step** (FUN_0028ECB8, each update while shown): for the first four frames (+0x6C) every variable is
   sent again (FUN_0028FF50) and `ShowRace` written; after that `ShowRace` is read into +0x70 (+0xD0 marks a change,
   +0xD1 suppresses one), then `ViewMovie` → +0x74, `SetAsTarget` → +0x78, `ExitNavsys` → +0x7C, `BoxIsOnScreen` →
-  +0x88 (+0xD2 / +0xD3 mark it opening on the map or on the race panel), `MiniBoxIsOnScreen` → +0x8C (+0xD4), and the
+  +0x88 (+0xD2 / +0xD3 mark a change with `ShowRace` 1 / 2, FUN_00290380 / FUN_00290390), `MiniBoxIsOnScreen` → +0x8C (+0xD4), and the
   movie is stepped (FUN_00320AE8(0.033, 1, 1)). The movie's own ActionScript reads the pad.
 - **The update** (FUN_0026DCD0): the screen base's update; the map element's vt+0x38; while shown with no close
   countdown, the movie's step and FUN_0026DF08 (cruise) / FUN_0026DDE8 (race); with the countdown, each frame
@@ -1637,6 +1637,10 @@ career map element.
 - Not traced yet: the career map element's draw (the city map, the location records +0x190..+0x388 and their icons,
   the cursor FUN_002A33F0 family), the race mode's legend (FUN_002705A0's checkpoint colours) and the movie list
   `ps2Movies.txt`.
+- Ported 2026-12-15 (`navsys.rs`, `App::navsys_open` / `navsys_update`, GU-166): Select in a career cruise or race
+  opens the movie over the paused game with the fixed and opening texts and the legend colours (FUN_002704B0,
+  FUN_0028EFE8; in a race FUN_002705A0's next two checkpoints), steps it with pad 0's keys, and closes on
+  `ExitNavsys` (two frames later) or Select. The map element, the selection and its actions are not ported.
 
 The `ds_` / `ms_` / `ps_` / `vs_<car>` packs named by U-04 are not car-select cards: they are the garage's
 installation movies. FUN_00335140 (the garage update), when the garage movie (+0x18) sets `gotoinstallation` = 1 on

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 342 / 419 items checked (82%)**
+**Progress: 342 / 420 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
+      frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
+      `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and
+      profile name and the legend colours, the movie reading the pad; `ExitNavsys` closes it after the two-frame
+      countdown and Select at once. Not ported: the career map element under the movie (FUN_00288C78: the city map,
+      the location records and icons, the `behindFlash` quad `Navsys_bg`, the `navTitlePS2` layout and the
+      `raceDesc` / `movieDesc` images), the selection lists (FUN_002A33F0) and with them `selectionX` / `Y`, the race
+      panel's texts (FUN_0026F8B8), the prompt boxes, `SetAsTarget` (the waypoint, FUN_00289B00 / FUN_00289B60),
+      `ViewMovie` (the movie list `ps2Movies.txt`), the city cycling (FUN_0026F1A8), the follow prompt, the
+      controller-lost message and the HUD's sounds FUN_00207068 / FUN_00207108. The wrapper is built at each opening
+      (the game keeps it with the HUD, so in a race its `ShowRace` after a close is 1, not 0); the movie is stepped by
+      the frame's time where the game passes 0.033 s per update. Seen 2026-12-15 through the control channel (a new
+      career with one car, the first San Diego race): Select shows `navsys_inrace` with San Diego, Vehicle: Zed,
+      Cash: $22,000 and the legend's colours; triangle (`ExitNavsys`) and Select close it. The cruise's `navsys` is
+      checked by unit test only (no cruise reached). Pending live check (PCSX2): the screen's look, the map under it.
 - [ ] GU-165 The front end's entry load (U-03, `App::front_end_load`, `front_end_args`, `loadscreen::LoadType::Transition`;
       opened 2026-12-15; loading.md "Game states and the front end's entry"). Interim: the game keeps game states 1
       and 2 (the city's world with its road graph, props and traffic pack; the time / weather) and unloads only states
@@ -5550,7 +5565,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `CareerHudScreen` (FUN_0026D5B0, HUD manager +0x20) opened by Select in a career cruise or race
       (FUN_00513B58 → FUN_00345730 / FUN_003457E0), driving the `navsys` / `navsys_t` / `navsys_inrace` movie through
       the 67-variable table DAT_006BDEA8; the `ds_ / ms_ / ps_ / vs_<car>` packs are the garage's installation
-      movies loaded by FUN_00335140 for garage sub-menus 0x6F / 0x5B / 0x5A / 0x59, not car-select cards)
+      movies loaded by FUN_00335140 for garage sub-menus 0x6F / 0x5B / 0x5A / 0x59, not car-select cards;
+      2026-12-15 the map screen's movie is ported, `navsys.rs`, opened and closed by Select with its texts and
+      legend colours, GU-166; the map under it, the selection and its actions are open)
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14
       with the vehicle select, frontend.md "Vehicle select")
