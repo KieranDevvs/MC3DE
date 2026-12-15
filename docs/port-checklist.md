@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 341 / 419 items checked (81%)**
+**Progress: 342 / 419 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5543,7 +5543,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race editor reload the front end's world behind `transition` (type 5) with the city kept, or
       `loading_generic` (type 3) when the city changed; interims GU-165)
       (closed 2026-12-15: what stays open belongs to other items: MenuCustom's pedestrians to F-21, the battle
-      options in the race to G-02, the dealership and garage screens to U-04 / C-01, the network screens to M-03;
+      options in the race to G-02, the dealership and garage screens to U-04 / C-01, the network screens to M-04;
       live checks pending in GU-164 / GU-165)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
@@ -5574,7 +5574,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the PS2 executable never names `credits.csv` (no string; the file ships beside the tunes unused); the knowledge
       base is the career's profile store (`kb.rs`, progress.md). `CityUnlocked` is a global the garage's help code
       sets on its movie (0x33029C), C-01 / U-04.)
-- [ ] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine
+- [x] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine
       while the game loads, E-05; 2026-12-07: a `--race` load plays one of the city's arcade movies
       `loadscreen_arcade_<letter><rand() % 5 + 1>` with FUN_001AB138's `_global` values (City, Mode, ModeID, Game,
       GameID, Racetype, RacetypeID, NameOfRace and the career fields' constructor defaults; `loadscreen.rs`,
@@ -5582,8 +5582,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-14: type 0 is the race editor's load, FUN_001A6050). The career screens
       (`loadscreen_career_*`) are ported (2026-12-08, frontend.md "Loading screens", GU-95), and the garage's
       (`loadscreen_garage_*`, `NameOfGarage`, 2026-12-13, E-05); the tips are each movie's own script, played as
-      the movie plays them (E-05). Open: the network screens (`loading_network_*`, M-03); the front end's own
-      loads (types 3 / 5) ported 2026-12-15 with U-03, GU-165)
+      the movie plays them (E-05). The front end's own loads (types 3 / 5) ported 2026-12-15 with U-03, GU-165.
+      Closed 2026-12-15: every offline type (0..5) is ported; the network screens (`loading_network_*`, type 2 with
+      session +0x108) need a network session and go with M-04; the movie's `transition` (app state 4) and the
+      screens' live look stay in GU-165 / GU-123)
 - [x] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
       - Mouse in menus: ported (2026-12-08; `mouse_menu`, `PauseMenu::row_at`; frontend.md "PC keyboard and mouse").
         Hover selects, a left click is cross, a right click triangle; a hover-picked row pins the
