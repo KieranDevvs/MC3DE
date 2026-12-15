@@ -1424,4 +1424,35 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   per-frame update: with no camera path (+0x680[+0x6B0] null) it places the camera; while +0x49 is set it eases
   eye and look-at from the old values to the new over DAT_00617990 seconds by (1 − cos(πt)) / 2, hiding the movie
   (FUN_003206C0) past 0.7; with a path (+0x6AC ≥ 0) it plays the path's keys (FUN_00457BE0) at 0.033 per frame.
-- Not ported: the port's front end draws the Flash backgrounds without the city behind them (U-03).
+- FUN_003224C8 (wrapper, eye, look-at; called from the screen-stack code FUN_00339628 at 0x3396BC and its other
+  cases, which pick the points from the screen's tune: the tune object at screen-set +0xC +0x78, city·12 + 0x98 /
+  + 0xC8) starts the eased move. It does nothing while +0x48 (a path) is set; otherwise the current point
+  DAT_006C2E48 becomes the start DAT_006C2E28, the look-at goes to +0x650 and the eye to +0x65C, FUN_001A4458
+  moves DAT_0061443C's +8 object (+0x20) to the eye, DAT_00617990 = wrapper +0x34 (the move's seconds),
+  DAT_00617988 = DAT_0061798C = 0 and +0x49 = 1 (moving). The eased move's clock is FUN_0041EBA8 (seconds):
+  DAT_00617988 is the start, DAT_0061798C the end; the start eye is the camera's +0x34 at the first frame.
+- FUN_00322350 (wrapper, background) / FUN_00322308 set the background index +0x3C (6 becomes 5). FUN_00322350
+  (not while +0x48) sets +0x48 (playing a path), restarts the path object +0x14 (vt+0x50 / +0x20 / +0x10),
+  DAT_00617990 = +0x30 (the path's seconds), +0x49 = 0, +0x6AC = 0 and plays the movie wrapper +0x6B4's label for
+  the background (0x64CD8E / 0x64CD9A / 0x64CDA8 / 0x64CDB6 / 0x64CDC5, 5 and 6 0x64CDD4), then FUN_00323908.
+  FUN_00322308 (not while +0x48) only sets the index and the lighting (FUN_00322210) and runs FUN_00323908.
+- The path (FUN_00322618 with +0x6AC ≥ 0): at key 0 it stops the path object +0x14, restarts +0x10, the renderer
+  pass FUN_00502D98 with viewport 0's camera +0x10..+0x30 and the eye +0x65C, then each frame the key is
+  t·count (t = DAT_00617988 / DAT_00617990, DAT_00617988 += 0.033), the key count at the path +0x680[+0x6B0]
+  +4 (u16), its joint +6; FUN_00457BE0 evaluates the key, the camera's matrix +0x10 and position +0x34 come from
+  it (FUN_0023FEF0 with 0x64CE0C). Between t 0.15 and 0.35 it hides the movie once (+0x38) and sets the lighting;
+  past 0.75 it shows the movie (FUN_003211B8(.., 1)). Past the last key +0x48 / +0x38 clear and FUN_00322E80
+  places the camera at the points.
+- Lighting FUN_00322210: when the city DAT_00619B10[0] < 4, the light at wrapper + 0x50 + city·0x180 +
+  background·0x30 (six words: a colour and a direction, written twice to a 0x30 block) goes to the light object
+  DAT_00615708 (FUN_00203E28), then FUN_00321CC0 / FUN_00321A28.
+- Per frame (FUN_00322F88, from the front end's world update FUN_001A32B0 with DAT_00617980): the first time
+  FUN_00321AD8 (else FUN_00345198), the movie's FUN_00320AE8(−1, .., 1, 1), background 5 picks a label by the top
+  screen (0x29 or not), the camera's +0x34 is kept at +0x668 and FUN_00322618 runs.
+- Entry FUN_001A5B08 (app state 7): compares the set-up DAT_00619B10 with the previous one DAT_00619B14: states
+  1 and 2 load again when +0x10B, +0x10C (byte), +0xC / +0x10 (null against set) or +0x10A differ or +0x108 is
+  set; state 0 loads again when that holds or +0 / +4 / +8 differ (FUN_001A9898(.., 0, 9)); afterwards +0x10B = 1,
+  +0x108 = 0, +0x10C = 1, +0x54 = 0; its loading screen is `loading_generic` type 3 when state 2 is not loaded, else
+  type 5 (`transition.pck`); then FUN_001A9400 on state 0 and FUN_001A3AA8.
+- Not ported: the port's front end draws the Flash backgrounds without the city behind them (U-03). Not yet traced:
+  the wrapper's constructor (around 0x321148) that gives +0x30 / +0x34 and the path table +0x680.

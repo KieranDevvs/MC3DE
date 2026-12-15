@@ -5503,7 +5503,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the flag mode, the time limit and the flag option to the race, `--team-mode` / `--flag-mode` / `--time-limit` /
       `--flag-option`: the time limit and paint's team mode apply, capture the flag's and tag's teams and flag modes
       wait on G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; open: the front-end city camera behind the menus (the menus' per-city
-      `%s Look at` / `%s Target`, FUN_00322618, frontend.md "Front-end city camera"); the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
+      `%s Look at` / `%s Target`, FUN_00322618, frontend.md "Front-end city camera"; traced 2026-12-15: the entry
+      FUN_001A5B08's reloads, the per-frame FUN_00322F88 / FUN_00322618, the eased move FUN_003224C8 over wrapper
+      +0x34 seconds by (1 − cos πt) / 2 with the movie hidden past 0.7, the background path FUN_00322350 (+0x30
+      seconds, 0.033 a frame) and the lighting FUN_00322210 (+0x50 + city·0x180 + background·0x30)); the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
       play no appear / disappear sounds: their lists show and hide instantly, and only network / stats screens call
