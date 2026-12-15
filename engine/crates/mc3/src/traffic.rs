@@ -833,6 +833,13 @@ impl CityTraffic {
     /// Loads `<assets>/city/<city>/<city>_city.aib`, `<assets>/tune/traffic/<city>/<city>_<time>.density`, each
     /// pooled vehicle's `<data>/<va>.glb`, bound and `.vehicle` tune. None when the city has no density file.
     pub fn load(assets: &Path, data: &Path, city: &str, time: &str) -> anyhow::Result<Option<CityTraffic>> {
+        Self::load_with(assets, data, city, time, Lcg::default())
+    }
+
+    /// [`CityTraffic::load`] with the stream every traffic draw takes: the game's is the shared seed DAT_006D5550
+    /// (`Lcg::default()`), whose first draws here are the slots' +0xC8 (FUN_002234A8). Tests pass a private seed, as
+    /// the shared one is stepped by the tests running on other threads.
+    pub fn load_with(assets: &Path, data: &Path, city: &str, time: &str, mut rand: Lcg) -> anyhow::Result<Option<CityTraffic>> {
         let density_path = assets.join("tune").join("traffic").join(city).join(format!("{city}_{time}.density"));
         if !density_path.exists() {
             return Ok(None);
@@ -851,7 +858,6 @@ impl CityTraffic {
             .ok()
             .and_then(|b| mc3_assets::traffic::packed_pools(&b).ok())
             .unwrap_or_default();
-        let mut rand = Lcg::default();
         let mut models = Vec::new();
         let mut cars = Vec::new();
         for row in density.vehicles.iter().filter(|v| v.pool_size > 0) {
@@ -925,7 +931,7 @@ impl CityTraffic {
             .iter()
             .map(|a| {
                 let mut a = a.clone();
-                a.vehicle = registered_vehicle(&self.density, &a.vehicle, a.register, &mut Lcg::default());
+                a.vehicle = registered_vehicle(&self.density, &a.vehicle, a.register, &mut self.rand);
                 a
             })
             .collect();
@@ -934,7 +940,7 @@ impl CityTraffic {
         let mut offsets: Vec<f32> = Vec::new();
         for (added, a) in registered.iter().enumerate() {
             if added == offsets.len() {
-                let mut grown: Vec<f32> = (0..offsets.len() + 8).map(|_| Lcg::default().next01()).collect();
+                let mut grown: Vec<f32> = (0..offsets.len() + 8).map(|_| self.rand.next01()).collect();
                 grown[..added].copy_from_slice(&offsets);
                 offsets = grown;
             }
@@ -1472,8 +1478,8 @@ impl CityTraffic {
         change.target_t = target;
         change.left = 0.0 < angle;
         change.changing = true;
-        let old = c.edge as usize;
-        self.detach(i, old as u16);
+        let old = self.cars[i].edge;
+        self.detach(i, old);
         self.attach(i, lane);
         let c = &mut self.cars[i];
         c.edge = lane;
@@ -1891,7 +1897,7 @@ impl CityTraffic {
     /// (no flag 0x20, no 0x2 unless scripted) with the most free capacity. When none is usable the shared seed
     /// DAT_006D5550 steps once and the first edge without 0x20 (and without 0x2 unless scripted) is taken, else the
     /// last one tried.
-    fn next_edge(&self, edge: u16, scripted: bool) -> Option<u16> {
+    fn next_edge(&mut self, edge: u16, scripted: bool) -> Option<u16> {
         let refused = |k: u16| {
             let f = self.graph.edges[k as usize].flags;
             f & 0x20 != 0 || (!scripted && f & 0x02 != 0)
@@ -1918,7 +1924,7 @@ impl CityTraffic {
         if let Some((k, _)) = best {
             return Some(k);
         }
-        Lcg::default().next01();
+        self.rand.next01();
         range.clone().find(|&k| !refused(k)).or(range.last())
     }
 
@@ -3526,10 +3532,8 @@ mod tests {
     fn a_scripted_car_has_a_body_and_comes_back_from_physical() {
         use mc3_assets::race::MotionPath;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
-        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
-        // DAT_006D5550, which the tests on other threads step too.
-        t.rand = Lcg::new(1);
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { panic!("no atlanta traffic") };
+        // A private seed (as split_screen_traffic_lives_around_every_view).
         let Some(pool) = t.models.iter().position(|m| m.physics.is_some()) else { panic!("no physical pool") };
         let z = Vec3::new(0.0, 0.0, -1.0);
         let nodes = [(Vec3::ZERO, z, 10.0), (Vec3::new(0.0, 0.0, -20.0), z, 10.0)];
@@ -3733,10 +3737,8 @@ va_odessey_sh	5	1").unwrap();
     #[test]
     fn an_agro_strike_starts_the_burst_once_and_the_glass() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { return };
-        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
-        // DAT_006D5550, which the tests on other threads step too.
-        t.rand = Lcg::new(1);
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { return };
+        // A private seed (as split_screen_traffic_lives_around_every_view).
         let c = &mut t.cars[0];
         c.active = true;
         c.body = Some(Quat::IDENTITY);
@@ -3769,8 +3771,7 @@ va_odessey_sh	5	1").unwrap();
     #[test]
     fn parts_come_with_a_strike_or_a_knock_and_fall_off_past_3000() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
-        t.rand = Lcg::new(1);
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { panic!("no atlanta traffic") };
         let local = crate::traffic_parts::chunk_matrix(Vec3::new(0.0, 1.0, -2.0), Vec3::ZERO);
         t.models[0].chunks = vec![(local, 1), (Mat4::IDENTITY, 0)];
         for i in [0, 1] {
@@ -3814,10 +3815,8 @@ va_odessey_sh	5	1").unwrap();
     fn a_forced_signal_holds_its_group_green() {
         use mc3_assets::roadgraph::signal_state::{GREEN, RED};
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
-        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
-        // DAT_006D5550, which the tests on other threads step too.
-        t.rand = Lcg::new(1);
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { panic!("no atlanta traffic") };
+        // A private seed (as split_screen_traffic_lives_around_every_view).
         // A group controller (2..4 signals) forced to its third signal (position 2 → mode 2) and held (time −1).
         let k = t.graph.controllers.iter().position(|c| c.signals.len() == 4).expect("a 4-signal controller");
         let sig = t.graph.controllers[k].signals.clone();
@@ -3839,12 +3838,11 @@ va_odessey_sh	5	1").unwrap();
     #[test]
     fn split_screen_traffic_lives_around_every_view() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { return };
-        // A private seed: the default `Lcg` steps the process-wide DAT_006D5550, which the tests running on other
-        // threads step too, so the run depended on their timing. The removal (FUN_0022EA50) is checked at the start
-        // of a car's tick, before it moves, so a car may stand past circle 2 by its last step until its next tick:
-        // seed 7 leaves one level-4 car 0.04 m out at the end. Seed 1 leaves none.
-        t.rand = Lcg::new(1);
+        let Ok(Some(mut t)) = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1)) else { return };
+        // A private seed for every draw, the load's included (the slots' +0xC8 speed offsets): the default `Lcg`
+        // steps the process-wide DAT_006D5550, which the tests running on other threads step too, so a run depended
+        // on their timing. The removal (FUN_0022EA50) is checked at the start of a car's tick, before it moves, so a
+        // car may stand past circle 2 by its last step until its next tick; with seed 1 none does at the end.
         let points: Vec<Vec3> = t.graph.roads.iter().filter(|r| r.kind == 0 && !r.edges.is_empty()).map(|r| t.graph.edge_point(r.edges[0], 0.5)).collect();
         let a = points[0];
         let Some(&b) = points.iter().find(|p| d2_xz(**p, a) > 1000.0 * 1000.0) else { return };
@@ -3863,14 +3861,12 @@ va_odessey_sh	5	1").unwrap();
     #[test]
     fn atlanta_traffic_spawns_and_drives() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
-        let loaded = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight");
+        let loaded = CityTraffic::load_with(&root.join("assets"), &root.join("engine"), "atlanta", "midnight", Lcg::new(1));
         if let Err(e) = &loaded {
             panic!("{e:#}");
         }
         let Ok(Some(mut t)) = loaded else { return };
-        // A private seed (as split_screen_traffic_lives_around_every_view): the default `Lcg` steps the process-wide
-        // DAT_006D5550, which the tests on other threads step too.
-        t.rand = Lcg::new(1);
+        // A private seed (as split_screen_traffic_lives_around_every_view).
         assert!(!t.models.is_empty());
         let focus = t.graph.edge_point(t.graph.roads.iter().find(|r| r.kind == 0 && !r.edges.is_empty()).unwrap().edges[0], 0.5);
         for _ in 0..3600 {
