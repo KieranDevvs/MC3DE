@@ -12378,9 +12378,8 @@ struct Title {
     idle: f32,
     last: Instant,
     prev_pad: u32,
-    /// The mouse buttons and frame-pixel cursor at the last update (U-09's hover and click edges).
+    /// The mouse buttons at the last update (U-09's click edges).
     prev_mouse: u32,
-    cursor: Option<(f32, f32)>,
 }
 
 impl Title {
@@ -12397,7 +12396,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, cursor: None }
+        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0 }
     }
 }
 
@@ -16033,8 +16032,7 @@ impl App {
         pressed |= self.take_wheel();
         let clicked = buttons & !self.menu_prev_mouse;
         self.menu_prev_mouse = buttons;
-        let moved = cursor != self.menu_cursor_at;
-        self.menu_cursor_at = cursor;
+        let moved = self.mouse_moved;
         // On the pause list only the left click (cross) and hover are used; a message box or a screen over the list
         // (Options) also takes triangle.
         let boxed = self.pause.as_ref().is_some_and(|p| p.confirm.is_some() || !p.back.is_empty());
@@ -16880,9 +16878,13 @@ struct App {
     /// Characters typed while the name keyboard is up (its typed-character path, keyboard::Keyboard::typed).
     typed: Vec<char>,
     menu_prev_pad: u32,
-    /// The mouse buttons and frame-pixel cursor at the last pause update (U-09).
+    /// The mouse buttons at the last pause update (U-09).
     menu_prev_mouse: u32,
-    menu_cursor_at: Option<(f32, f32)>,
+    /// The cursor (window fractions) at the last update, and whether it moved in this one: the menus' hover (U-09)
+    /// selects only on a real move, so a cursor resting over a list leaves the keys' and pad's selection alone and
+    /// does not pick the row under it when a list opens.
+    mouse_at: (f32, f32),
+    mouse_moved: bool,
     /// MenuCtrlConfig over the pause (the in-race Options' `CM_Controller_Config`).
     race_ctrl: Option<CtrlConfig>,
     /// The career root DAT_00619E00 (G-04), kept across the reloads its races and cruises make.
@@ -17115,6 +17117,9 @@ impl App {
         self.run_input_script();
         self.frames += 1;
         self.run_control();
+        let at = (self.input.mouse.x, self.input.mouse.y);
+        self.mouse_moved = at != self.mouse_at;
+        self.mouse_at = at;
         if !self.movie_active() && self.career_movie && self.movie_queue.is_empty() {
             self.career_movie = false;
             self.career_movie_done();
@@ -19737,8 +19742,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         t.prev_pad = pad;
         let clicked = buttons & !t.prev_mouse;
         t.prev_mouse = buttons;
-        let moved = cursor != t.cursor;
-        t.cursor = cursor;
+        let moved = self.mouse_moved;
         pressed |= mouse_menu(title_menu(t), cursor, moved, clicked);
         if let Some(p) = &mut t.player {
             if let Err(e) = p.update(dt) {
@@ -21306,7 +21310,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
         log::info!("control channel on 127.0.0.1:{port}");
