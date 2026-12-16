@@ -16682,7 +16682,7 @@ impl Paused {
         let mut menu = pause::PauseMenu::new(look.list, items);
         menu.selected = selected;
         menu.message_box = !in_race;
-        self.confirm = Some(Confirm { action, question, look, menu, in_race });
+        self.confirm = Some(Confirm { action, question: question.into(), look, menu, in_race });
     }
 
     fn step(&mut self, dt: f32, race_state: i32) {
@@ -16981,7 +16981,7 @@ fn confirm_sprites(font: &font::Font, c: &mut Confirm, strings: &strings::String
         2 => font::Align::Right(b.right),
         _ => font::Align::Left,
     };
-    let text = font.wrap(strings.get(c.question), scale, b.right);
+    let text = font.wrap(strings.get(&c.question), scale, b.right);
     let mut sprites = Vec::new();
     if let Some((off, color)) = c.look.shadow {
         font.layout_box(&text, b.x - 0.5 + off[0], b.y - 0.5 + off[1], scale, color, align, Some(&mut sprites));
@@ -17252,7 +17252,7 @@ struct RewardsUp {
 /// MenuConfirm (screen 6): the front end's message box with its question and Yes / No list (`frontend::ConfirmLook`).
 struct Confirm {
     action: pause::Action,
-    question: &'static str,
+    question: String,
     look: frontend::ConfirmLook,
     menu: pause::PauseMenu,
     /// Over the race's pause (not the front end): the ingame tune, the list left where it is, the box's own feed.
@@ -20457,7 +20457,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("replay font: {e:#}")).ok();
             }
         }
-        if (!self.game.world_labels.is_empty() || self.game.editor.is_some()) && self.pause_font.is_none() {
+        if (self.game.garage || !self.game.world_labels.is_empty() || self.game.editor.is_some()) && self.pause_font.is_none() {
             let fonts = self.game.scene_dir.join("strings").join("fonts");
             self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("label font: {e:#}")).ok();
         }
@@ -20499,6 +20499,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 hd.career_icons(&input, area, rect, &mut nav_base);
             }
         }
+        let garage_rows = match (&mut self.garage_movie, &self.pause_font) {
+            (Some(s),Some(font)) => s.overlay(font,&self.game.strings,rect,g.ui.white()),
+            _ => Vec::new(),
+        };
         let navsys_triangles = if let Some(s) = &mut self.garage_movie {
             flash_triangles(&mut g.ui, &g.device, &g.queue, &s.player, &mut s.textures, rect)
         } else { match &mut self.navsys {
@@ -20522,6 +20526,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             g.ui.draw(&g.device, &g.queue, view, w, h, &nav_base);
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &navsys_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &nav_title);
+            g.ui.draw(&g.device, &g.queue, view, w, h, &garage_rows);
         };
         // One view per local player in the session's layout (M-01); the whole frame with one player.
         let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, self.args.split, aspect) };

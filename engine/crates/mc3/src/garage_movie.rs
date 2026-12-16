@@ -10,6 +10,7 @@ pub struct Screen {
     pub player: flash::Player,
     pub textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     shop: bool,
+    dialog: Option<Dialog>,
     wait_release: bool,
     prices: Prices,
     cfg: Upgrades,
@@ -195,6 +196,10 @@ impl App {
         let mut cap = 0;
         let prices = Prices::from_player(&p);
         if shop {
+            p.set_global(
+                "ShopName",
+                Value::Str(self.game.strings.get("Mechanichal_Shop").into()),
+            );
             let perf = self.args.performance.or_else(|| {
                 super::player_carcfg(&self.args)
                     .as_ref()
@@ -259,6 +264,7 @@ impl App {
             player: p,
             textures: Default::default(),
             shop,
+            dialog: None,
             wait_release: true,
             prices,
             cfg,
@@ -266,14 +272,22 @@ impl App {
         })
     }
 
-    fn apply_garage_sale(&mut self, s: &Screen) -> Option<()> {
+    fn apply_garage_sale(&mut self, s: &Screen, quote: Option<AutoUpgrade>) -> Option<()> {
         if !self.career_session {
             return None;
         }
         let c = self.career.as_mut()?;
         let save = self.game.save.as_mut()?;
         let vp = sound::vp_name(self.args.car.as_deref()?);
-        let (cfg, rec, balance) = s.transaction(save.car_record(&vp), c.kb.money)?;
+        let (cfg, rec, balance) = if let Some(expected) = quote {
+            let (q, cfg, rec, money) = s.auto(save.car_record(&vp), c.kb.money);
+            if q != expected || q.count == 0 {
+                return None;
+            }
+            (cfg, rec, money)
+        } else {
+            s.transaction(save.car_record(&vp), c.kb.money)?
+        };
         let path = audio_root(&self.args)
             .join("vehicles")
             .join(format!("{vp}.physics.json"));
@@ -299,18 +313,30 @@ impl App {
         let Some(mut s) = self.garage_movie.take() else {
             return;
         };
-        let p = &mut s.player;
-        let (id, enabled) = selection(p, s.shop);
-        p.set_global("Names", Value::Str(self.game.strings.get(&id).into()));
         let mut pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
-        // GU-167: keep unconnected movie actions from opening their sample profiles or charging cash.
-        if !enabled && p.get_global("boxisonscreen").int() == 0 {
-            pad &= !0x40;
+        if s.dialog.is_some() {
+            self.update_dialog(s, pad, dt);
+            return;
         }
+        let (id, enabled) = selection(&s.player, s.shop);
+        s.trail(&self.game.strings, &id);
+        let p = &mut s.player;
+        p.set_global("Names", Value::Str(self.game.strings.get(&id).into()));
+        // GU-167: keep unconnected movie actions from opening their sample profiles or charging cash.
+
         // A held confirmation belongs to the outgoing movie. A fresh Player has no key history.
         if s.wait_release {
             s.wait_release = pad & (0x40 | 0x10) != 0;
             pad &= !(0x40 | 0x10);
+        }
+        if !enabled && p.get_global("boxisonscreen").int() == 0 {
+            if s.shop && id == "autoupgrade" && pad & 0x40 != 0 {
+                self.offer_auto(&mut s, pad);
+                s.wait_release = true;
+                self.garage_movie = Some(s);
+                return;
+            }
+            pad &= !0x40;
         }
         p.set_pad(pad);
         if let Err(e) = p.update(dt) {
@@ -329,7 +355,7 @@ impl App {
             self.garage_movie = self.garage_screen(false);
         } else if flag("gotoinstallation") {
             if s.shop {
-                if self.apply_garage_sale(&s).is_none() {
+                if self.apply_garage_sale(&s, None).is_none() {
                     log::warn!("garage sale rejected");
                 }
                 self.garage_movie = self.garage_screen(true);
@@ -343,6 +369,168 @@ impl App {
         } else {
             self.garage_movie = Some(s);
         }
+    }
+}
+
+struct Dialog {
+    panel: super::Confirm,
+    quote: Option<AutoUpgrade>,
+    previous: u32,
+}
+
+impl Screen {
+    fn auto(&self, mut rec: CarRecord, mut money: i32) -> (AutoUpgrade, Upgrades, CarRecord, i32) {
+        // Run the real purchase on copies so even ownership changes stay private until Yes.
+        let mut cfg = self.cfg.clone();
+        let result = if self.cap == 0 {
+            AutoUpgrade::default()
+        } else {
+            Shop {
+                cfg: &mut cfg,
+                rec: &mut rec,
+                money: &mut money,
+                prices: &self.prices,
+                perf_menu: true,
+                airbag_pattern: None,
+                dirty: false,
+            }
+            .auto_upgrade(self.cap, false)
+        };
+        (result, cfg, rec, money)
+    }
+
+    // The arc snapshots the outgoing label on Cross, before choice1/2 changes.
+    fn trail(&mut self, strings: &super::strings::Strings, id: &str) {
+        let p = &mut self.player;
+        let key = if p.get_global("choice1").int() == 0 {
+            "NamesLevel1"
+        } else if p.get_global("choice2").int() == 0 {
+            "NamesLevel2"
+        } else {
+            "NamesLevel3"
+        };
+        p.set_global(key, Value::Str(strings.get(id).to_owned()));
+    }
+
+    pub fn overlay(
+        &mut self,
+        font: &super::font::Font,
+        strings: &super::strings::Strings,
+        rect: (f32, f32, f32, f32),
+        white: mc3_render::ui::UiTexture,
+    ) -> Vec<mc3_render::ui::Sprite> {
+        let Some(d) = &mut self.dialog else {
+            return Vec::new();
+        };
+        let mut rows = vec![mc3_render::ui::Sprite {
+            texture: white,
+            dst: [rect.0, rect.1, rect.2, rect.3],
+            uv: [0., 0., 1., 1.],
+            color: [0., 0., 0., 0.85],
+            corners: None,
+            mask: None,
+        }];
+        rows.extend(super::confirm_sprites(font, &mut d.panel, strings, rect));
+        rows
+    }
+}
+
+impl App {
+    fn upgrade_dialog(&self, text: String, quote: Option<AutoUpgrade>, pad: u32) -> Option<Dialog> {
+        let dir = std::path::Path::new(self.game.tune_dir.as_deref()?);
+        let ui = mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(
+            dir,
+            true,
+            self.args.settings.lang(),
+            "reset_confirmation.ui",
+        ))
+        .ok()?;
+        let look = super::frontend::ConfirmLook::from_ui(&ui);
+        let (items, selected) = if quote.is_some() {
+            super::frontend::confirm_items()
+        } else {
+            super::frontend::confirm_items_mask(1, 1)
+        };
+        let mut menu = super::pause::PauseMenu::new(look.list, items);
+        menu.selected = selected;
+        let panel = super::Confirm {
+            action: super::pause::Action::Answer(1),
+            question: text,
+            look,
+            menu,
+            in_race: true,
+        };
+        Some(Dialog {
+            panel,
+            quote,
+            previous: pad,
+        })
+    }
+
+    fn offer_auto(&mut self, s: &mut Screen, pad: u32) {
+        let Some(c) = self.career.as_ref().filter(|_| self.career_session) else {
+            return;
+        };
+        let Some(save) = self.game.save.as_mut() else {
+            return;
+        };
+        if current_slot_mut(save, &self.args).is_none() {
+            return;
+        }
+        let vp = sound::vp_name(self.args.car.as_deref().unwrap_or_default());
+        let (q, ..) = s.auto(save.car_record(&vp), c.kb.money);
+        let strings = &self.game.strings;
+        let msg = if q.count == 0 {
+            strings.get("NoAutoUpgradeAvailable").to_owned()
+        } else {
+            format!(
+                "{} {} {} ${}.00?",
+                strings.get("AutoUpgradeVerify"),
+                q.count,
+                strings.get("partsFor"),
+                q.cost
+            )
+        };
+        log::info!("garage auto preview {q:?}");
+        s.dialog = self.upgrade_dialog(msg, (q.count > 0).then_some(q), pad);
+    }
+
+    fn update_dialog(&mut self, mut s: Screen, pad: u32, dt: f32) {
+        let d = s.dialog.as_mut().unwrap();
+        let pressed = pad & !d.previous;
+        d.previous = pad;
+        let menu = &mut d.panel.menu;
+        menu.step(dt);
+        if pressed & 0x1000 != 0 {
+            menu.up()
+        }
+        if pressed & 0x4000 != 0 {
+            menu.down()
+        }
+        if pressed & 0x50 != 0 {
+            let yes = pressed & 0x10 == 0
+                && matches!(menu.action(), Some(super::pause::Action::Answer(4)));
+            let quote = d.quote;
+            s.dialog = None;
+            s.wait_release = true;
+            if yes
+                && let Some(q) = quote
+                && self.apply_garage_sale(&s, Some(q)).is_some()
+            {
+                let message = format!(
+                    "{} ${}.00",
+                    self.game.strings.get("AutoUpgradeDone"),
+                    q.cost
+                );
+                self.garage_movie = self.garage_screen(true);
+                let dialog = self.upgrade_dialog(message, None, pad);
+                if let Some(screen) = &mut self.garage_movie {
+                    screen.dialog = dialog;
+                }
+                return;
+            }
+        }
+        self.garage_movie = Some(s);
     }
 }
 
@@ -374,6 +562,7 @@ mod tests {
             player: p,
             textures: Default::default(),
             shop: true,
+            dialog: None,
             wait_release: true,
             prices,
             cfg: Default::default(),
@@ -381,7 +570,16 @@ mod tests {
         };
         assert_eq!(s.change(), Some((0, 3, 1)));
         assert!(s.transaction(CarRecord::default(), 22000).is_none());
+        assert_eq!(s.auto(CarRecord::default(), 22000).0.count, 0);
         s.cap = 1;
+        assert_eq!(s.auto(CarRecord::default(), 0).0.count, 0);
+        let (q, parts, record, balance) = s.auto(CarRecord::default(), 22000);
+        assert!(q.count > 1 && q.cost > 0);
+        assert_eq!(balance + q.cost, 22000);
+        assert_eq!(record.spent, q.cost);
+        assert_eq!(parts.level(0, 6), 1);
+        assert_eq!(s.cfg.level(0, 6), 0);
+        assert_eq!(s.auto(CarRecord::default(), 22000).0, q);
         assert!(s.transaction(CarRecord::default(), 21999).is_none());
         let (cfg, rec, balance) = s.transaction(CarRecord::default(), 22000).unwrap();
         assert_eq!((balance, rec.spent, cfg.level(0, 3)), (21100, 900, 1));

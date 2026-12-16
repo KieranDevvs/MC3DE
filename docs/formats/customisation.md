@@ -623,3 +623,21 @@ Native check (960x720, disposable Test profile): San Diego race > pause > garage
 CurrentCareerOrder 80 (unlockingrules.csv PERF b 1). Engine > Turbo > Level 1, confirm, leave
 the shop and confirm exit. Returned to the race. Saved $21,100 from $22,000, slot parts[3] = 1,
 changed_bits = 0x01000000, rating 5, model spent 900 and perf_owned = 0x400.
+
+### Performance Shop Auto Upgrade (GU-167, 2026-12-16)
+
+The final UpgradeTypesNames entry of ms_vp_350z_04 is autoupgrade. With the shop running
+standalone, Cross plays its sound without opening a prompt. Handle that selection in the
+host. For the path above the arc, the movie copies ShopName and NamesLevel1/2 on entry
+to the next level. Write each localised id's text before passing Cross to the player.
+
+The career shop runs the FUN_0032E710 purchase loop on copies of the slot, ownership and
+wallet, gating the level-one fallback when the PERF cap is zero. Default to No. On Yes
+recompute and compare count and cost before using the single-part slot and rating write.
+Use the existing reset_confirmation.ui list, translated prompts and a temporary PC dim
+layer pending a reference comparison. The garage exit save point remains unchanged.
+
+Native 960x720 check, disposable San Diego 350Z at CurrentCareerOrder 80, $22,000:
+No then reopen quoted the same 13 parts for $14,100. Yes installed all thirteen, then
+another attempt quoted zero. Start returned to the race. On disk the first thirteen
+levels were 1, the last two 0, rating 47, spent $14,100 and balance $7,900.

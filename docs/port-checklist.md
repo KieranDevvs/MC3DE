@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 343 / 420 items checked (82%)**
+**Progress: 343 / 421 items checked (81%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -993,8 +993,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
       Interim: only Customize Vehicle > Performance Shop is connected. Reload the timeline after a sale,
-      return to the root after the shop and retain the Start shortcut. Still open: breadcrumb and help
-      text, camera syncing, auto upgrade, special suspension, cheat override, profile actions, showroom,
+      return to the root after the shop and retain the Start shortcut. Auto Upgrade now previews, cancels,
+      buys and reports completion or no eligible parts. The performance breadcrumb uses ShopName and
+      NamesLevel1/2. The confirmation uses the in-game dialog style with interim dimming and defaults to No.
+      Still open: help text, camera syncing, special suspension, cheat override, profile actions, showroom,
       visual / paint / detail shops, exact menu restoration and a PCSX2 comparison.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
