@@ -61,6 +61,8 @@ mod cutscene;
 mod markers;
 mod icons;
 mod navsys;
+mod navsys_draw;
+mod navsys_layout;
 mod neon;
 mod cityvis;
 mod occlusion;
@@ -2444,6 +2446,8 @@ struct Game {
     hud_arrow_matrix: Option<glam::Mat4>,
     /// The in-race pause menu is up (DAT_00619958 +9): the HUD manager draw then skips the arrow and elements.
     pub hud_paused: bool,
+    // Closed career map wrapper, scoped to this game just like the HUD.
+    hidden_navsys: Option<navsys::Navsys>,
     /// The sense-of-speed object (DAT_00614714) with the glow object's blur fields (R-16, `senseofspeed`): the Agro
     /// blend advances in the tick, the rest runs in the view's frame.
     sense_of_speed: Box<std::cell::RefCell<senseofspeed::SenseOfSpeed>>,
@@ -3046,6 +3050,7 @@ impl Game {
             hud_arrow: None,
             hud_arrow_matrix: None,
             hud_paused: false,
+            hidden_navsys: None,
             neon: None,
             neon_textures: Vec::new(),
             neon_layers: None,
@@ -11966,6 +11971,7 @@ struct Gfx {
     targets: mc3_render::Targets,
     renderer: Renderer,
     ui: mc3_render::ui::UiLayer,
+    nav_layers: navsys_draw::Layers,
     /// The debug overlay font (E-09), when the exported fonts are present.
     font: Option<font::Font>,
     /// The in-race HUD (F-92), when driving.
@@ -12007,16 +12013,21 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
 
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
 fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &settings::Settings) -> Vec<mc3_render::ui::Sprite> {
+    let Some(input) = hud_input(hud, game, settings) else { return Vec::new() };
+    hud.sprites(width as f32, height as f32, input)
+}
+
+fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Option<hud::HudInput> {
     let mirror_option = settings.rear_mirror;
-    let Some(w) = &game.world else { return Vec::new() };
+    let Some(w) = &game.world else { return None };
     // The HUD's player (M-01): slot 0 is the player's car and race record; slot k is local player k + 1, a racer
     // in `opponents` (its place is its entry in `places`, after the player's).
     let player = hud.slot.slot as usize;
     let (c, own_progress, place) = if player == 0 {
-        let Some(c) = &game.car else { return Vec::new() };
+        let Some(c) = &game.car else { return None };
         (c, game.race.as_ref().map(|(p, _)| p), game.places.first().copied().unwrap_or(1))
     } else {
-        let Some((i, o)) = game.opponents.iter().enumerate().find(|(_, o)| o.local == Some(player)) else { return Vec::new() };
+        let Some((i, o)) = game.opponents.iter().enumerate().find(|(_, o)| o.local == Some(player)) else { return None };
         (&o.car, game.race.as_ref().map(|_| &o.progress), game.places.get(i + 1).copied().unwrap_or(1))
     };
     let body = &w.physics.bodies[c.chassis];
@@ -12248,7 +12259,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
     }
     input.clock = game.clock;
     input.system_clock = BOOT.get_or_init(Instant::now).elapsed().as_secs_f32();
-    hud.sprites(width as f32, height as f32, input)
+    Some(input)
 }
 
 /// Debug overlay (E-09): frame rate, car state and audio status in the game's arial12 font, top-left.
@@ -14174,7 +14185,7 @@ impl App {
         let Some(tune) = self.game.tune_dir.as_deref().map(std::path::Path::new) else { return };
         let Some(mut player) = load_flash(&tune.parent().unwrap_or(tune).join("flash").join(format!("{name}.pck"))) else { return };
         let strings = &self.game.strings;
-        let mut n = navsys::Navsys::new(mask);
+        let mut n = navsys::Navsys::resume(self.game.hidden_navsys.take(), mask);
         n.fixed_texts(|id| strings.get(id).to_string());
         n.set_text(26, strings.get(fecam::CITIES[city]));
         n.set_text(27, &loadscreen::money(self.career.as_ref().map_or(0, |c| c.kb.money)));
@@ -14195,20 +14206,20 @@ impl App {
         }
         self.input.set_motors([0, 0]);
         log::info!("navsys: open `{name}` (city {city}, race type {race_type})");
-        self.navsys = Some(NavsysScreen { n, name, player, textures: Default::default(), close_in: -1 });
+        self.navsys = Some(NavsysScreen { city, n, name, player, textures: Default::default(), close_in: -1 });
     }
 
     /// The map's update while open (FUN_0026DCD0): with no close countdown the movie's step (FUN_0028ECB8, pad 0's
     /// keys on the movie) and `ExitNavsys` starting a two-frame countdown (FUN_0026DF08 / FUN_0026DDE8); at −1 the
     /// map closes (FUN_00270348 → FUN_003457E0). Select closes it at once (FUN_00513B58 → FUN_003457E0).
-    fn navsys_update(&mut self, dt: f32, pressed: u32) {
+    fn navsys_update(&mut self, pressed: u32) {
         let pad = self.input.pad_buttons();
         let Some(s) = &mut self.navsys else { return };
         let close = if pressed & 0x100 != 0 {
             true
         } else if s.close_in < 0 {
             s.player.set_pad(pad);
-            if let Err(e) = s.n.step(&mut s.player, dt) {
+            if let Err(e) = s.n.step(&mut s.player) {
                 log::warn!("navsys movie: {e:#}");
             }
             if s.n.exiting() {
@@ -14223,6 +14234,7 @@ impl App {
             // FUN_0026ED40(map, 0): FUN_0028EEC8 resets the variables and hides the movie; the pause ends.
             if let Some(mut s) = self.navsys.take() {
                 s.n.hide(&mut s.player);
+                self.game.hidden_navsys = Some(s.n);
             }
             self.last = Instant::now();
             log::info!("navsys: closed");
@@ -17074,6 +17086,7 @@ fn clip_sprites_y(sprites: &mut Vec<mc3_render::ui::Sprite>, y0: f32, y1: f32) {
 /// The career map screen (`CareerHudScreen`, FUN_0026D5B0; frontend.md "Career map (navsys)") while open: the movie
 /// wrapper, the movie and its textures, and the close countdown (+0x22C, −1 off).
 struct NavsysScreen {
+    city: usize,
     n: navsys::Navsys,
     name: &'static str,
     player: flash::Player,
@@ -17304,7 +17317,7 @@ impl App {
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
         let huds = load_huds(&mut ui, &device, &queue, &self.game, &self.args.settings, self.args.players);
-        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, huds, shot: None });
+        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, nav_layers: Default::default(), font, huds, shot: None });
         Ok(())
     }
 
@@ -17415,7 +17428,7 @@ impl App {
             let pressed = (pad ^ self.menu_prev_pad) & pad;
             self.menu_prev_pad = pad;
             self.input.set_motors([0, 0]);
-            self.navsys_update(dt, pressed);
+            self.navsys_update(pressed);
             return;
         }
         // The pause (G-09): while the menu is up the race does not update.
@@ -20387,7 +20400,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         // 16-bit copy as on the PS2 (R-23); the debug overlay and console stay over the window.
         let ps2_frame = self.args.settings.fixed_scene_size().filter(|_| self.args.settings.ps2_look);
         let (lw, lh) = ps2_frame.unwrap_or((g.config.width, g.config.height));
-        let mut hud: Vec<_> = g.huds.iter().flat_map(|hud| hud_sprites(hud, &self.game, lw, lh, &self.args.settings)).collect();
+        let mut hud: Vec<_> = if self.navsys.is_some() { Vec::new() } else {
+            g.huds.iter().flat_map(|hud| hud_sprites(hud, &self.game, lw, lh, &self.args.settings)).collect()
+        };
         let rect = match ps2_frame {
             Some((w, h)) => (0.0, 0.0, w as f32, h as f32),
             None => ui_rect(&self.args.settings, lw as f32, lh as f32),
@@ -20430,7 +20445,18 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             (None, Some((p, _))) => pause_layers(&mut g.ui, &g.device, &g.queue, p, None, &self.game.strings, rect, false),
             _ => Default::default(),
         };
-        // The career map's movie (U-04) over the paused game; the map element under it is not drawn yet (GU-166).
+        // FUN_0026E7E0: background and city, movie, then localized title.
+        let (mut nav_base, nav_title) = match (&self.navsys, self.game.tune_dir.as_deref()) {
+            (Some(s), Some(tune)) if !s.n.hidden => g.nav_layers.sprites(
+                &mut g.ui, &g.device, &g.queue, std::path::Path::new(tune), self.args.settings.lang(), s.city, rect,
+            ),
+            _ => Default::default(),
+        };
+        if let (Some(s), Some(hd)) = (self.navsys.as_ref().filter(|s| !s.n.hidden), g.huds.first()) {
+            if let (Some(area), Some(input)) = (g.nav_layers.viewport(s.city), hud_input(hd, &self.game, &self.args.settings)) {
+                hd.career_icons(&input, area, rect, &mut nav_base);
+            }
+        }
         let navsys_triangles = match &mut self.navsys {
             Some(s) if !s.n.hidden => flash_triangles(&mut g.ui, &g.device, &g.queue, &s.player, &mut s.textures, rect),
             _ => Vec::new(),
@@ -20449,7 +20475,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &pause_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &pause_rows);
+            g.ui.draw(&g.device, &g.queue, view, w, h, &nav_base);
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &navsys_triangles);
+            g.ui.draw(&g.device, &g.queue, view, w, h, &nav_title);
         };
         // One view per local player in the session's layout (M-01); the whole frame with one player.
         let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, self.args.split, aspect) };

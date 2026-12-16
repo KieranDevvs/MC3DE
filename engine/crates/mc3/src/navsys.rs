@@ -188,6 +188,11 @@ impl Navsys {
         self.write(p, 0x3C, 1);
     }
 
+    /// Reuse the HUD wrapper after FUN_0028EEC8. A different movie mask starts a fresh session.
+    pub fn resume(hidden: Option<Self>, mask: u32) -> Self {
+        hidden.filter(|n| n.mask == mask).unwrap_or_else(|| Self::new(mask))
+    }
+
     /// FUN_0028EE80: the movie shown and every variable sent.
     pub fn show(&mut self, p: &mut Player) {
         self.send_all(p);
@@ -208,8 +213,8 @@ impl Navsys {
         self.hidden = true;
     }
 
-    /// FUN_0028ECB8: the frame's reads (after four frames of resends) and the movie's step (`dt`).
-    pub fn step(&mut self, p: &mut Player, dt: f32) -> anyhow::Result<()> {
+    /// FUN_0028ECB8: the frame's reads (after four frames of resends) and the movie's fixed step (FUN_00320AE8).
+    pub fn step(&mut self, p: &mut Player) -> anyhow::Result<()> {
         if self.hidden {
             return Ok(());
         }
@@ -251,7 +256,7 @@ impl Navsys {
         self.read(p, 0x29, &mut v);
         self.mini_box_on = v;
         self.mini_box_changed = v != before;
-        p.update(dt)
+        p.update(0.033)
     }
 
     /// FUN_002704B0: the legend's colours from the map's shared colours (`hudMapSharedAllTypes`, DAT_00625DFC):
@@ -345,6 +350,24 @@ mod tests {
     }
 
     #[test]
+    fn race_reopen_keeps_hide_state_until_the_game_changes() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/navsys_inrace.pck");
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
+        let mut p = Player::new(mc3_assets::flash::FlashPack::parse(data).unwrap()).unwrap();
+        let mut n = Navsys::resume(None, RACE);
+        assert_eq!(n.show_race, 0);
+        n.show(&mut p);
+        n.step(&mut p).unwrap();
+        n.hide(&mut p);
+        let mut n = Navsys::resume(Some(n), RACE);
+        n.show(&mut p);
+        assert_eq!((n.show_race, n.resend, n.exiting()), (1, 4, false));
+        n.step(&mut p).unwrap();
+        assert_eq!(n.resend, 3);
+        assert_eq!(Navsys::resume(Some(n), CRUISE).show_race, 0);
+    }
+
+    #[test]
     fn the_shipped_movie_takes_its_texts_and_steps() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/navsys.pck");
         let Ok(data) = mc3_assets::overlay::read(path) else { return };
@@ -354,7 +377,7 @@ mod tests {
         n.set_text(26, "San Diego");
         n.show(&mut p);
         for _ in 0..6 {
-            n.step(&mut p, 1.0 / 30.0).unwrap();
+            n.step(&mut p).unwrap();
         }
         assert_eq!(p.get_global("txt_city").text(), "San Diego");
         assert_eq!(p.get_global("txtLegendGarage").text(), "NVGarage");

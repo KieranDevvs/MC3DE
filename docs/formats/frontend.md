@@ -1606,6 +1606,9 @@ career map element.
   +0xD1 suppresses one), then `ViewMovie` → +0x74, `SetAsTarget` → +0x78, `ExitNavsys` → +0x7C, `BoxIsOnScreen` →
   +0x88 (+0xD2 / +0xD3 mark a change with `ShowRace` 1 / 2, FUN_00290380 / FUN_00290390), `MiniBoxIsOnScreen` → +0x8C (+0xD4), and the
   movie is stepped (FUN_00320AE8(0.033, 1, 1)). The movie's own ActionScript reads the pad.
+  The port passes 0.033 s per movie update. On close it keeps the hidden wrapper in `Game::hidden_navsys`
+  for the same mask, preserving the four resends and race `ShowRace` 1. Replacing Game drops the wrapper.
+  Opening still loads a new Flash player.
 - **The update** (FUN_0026DCD0): the screen base's update; the map element's vt+0x38; while shown with no close
   countdown, the movie's step and FUN_0026DF08 (cruise) / FUN_0026DDE8 (race); with the countdown, each frame
   FUN_0050B088 on player 0's car and at −1 FUN_00270348(1) (the kept target restored, +0x274 = 1, closed by
@@ -1634,13 +1637,28 @@ career map element.
   reward); the type line `nv_cityRaceMiniBoxMsg` / `nv_tokyoRaceMiniBoxMsg` (+0x30 = 10 / 11), `nv_%s` /
   `nv_cc_%s` / `nv_cc_group_%s` of the class (0x619A40) or group (0x619A70) names joined by `%s / %s` in
   `txtMiniBoxLine1` / `Line2`.
-- Not traced yet: the career map element's draw (the city map, the location records +0x190..+0x388 and their icons,
-  the cursor FUN_002A33F0 family), the race mode's legend (FUN_002705A0's checkpoint colours) and the movie list
-  `ps2Movies.txt`.
+- **Drawing (FUN_0026E7E0).** The normal path draws the behindFlash quad (0x26E9D8), the career
+  map (vt+0x30 at 0x26EA14), the movie (0x26EA1C), any panel images and the title (0x26EB44).
+  The controller-lost branch skips the map. FUN_0026F458 registers the quad. The in-game English
+  `careerhud.ui` replaces its defaults with centre (256,230), size (512,340), UVs -10 to 10.
+  FUN_002A3238 starts the localized title at the screen origin, full size, white. FUN_0029DE90
+  composes parent-relative position and size and multiplies RGBA down the item tree. The four
+  renderable children each have their own texture and UVs.
+- **City viewport.** FUN_00289DE8 supplies the ps2map prefix. FUN_00289030 registers each city's
+  scale, posX/Y and opacity in the 0x30-byte records at +0xD0, with san_diego for city zero.
+  FUN_00289848 installs those values around FUN_002885F8. FUN_00287FE8 sets a square viewport.
+  FUN_0028A028 and FUN_00282470 use the city bounds in hud.md. Increasing world X goes right,
+  increasing Z goes down, so the top edge samples V=1 (FUN_0027D3F8). The global checkpoint
+  pass (FUN_0027FED0, a3=1, 0x280144..0x280228) adds unpassed ordered checkpoints before the
+  highlighted pair. Rivals and the player's triangle follow using the global map's zoom values.
+- **2026-12-16 (GU-166).** `navsys_draw.rs` and `navsys_layout.rs` load the current city's map,
+  background and localized title. `Hud::career_icons` shares the race data with the local HUD.
+  Still open: cruise location records and selection, locked cities, panel images and actions,
+  controller-lost handling, sounds and comparison with PCSX2.
 - Ported 2026-12-15 (`navsys.rs`, `App::navsys_open` / `navsys_update`, GU-166): Select in a career cruise or race
   opens the movie over the paused game with the fixed and opening texts and the legend colours (FUN_002704B0,
   FUN_0028EFE8; in a race FUN_002705A0's next two checkpoints), steps it with pad 0's keys, and closes on
-  `ExitNavsys` (two frames later) or Select. The map element, the selection and its actions are not ported.
+  `ExitNavsys` (two frames later) or Select. See the drawing update above for the remaining work.
 
 The `ds_` / `ms_` / `ps_` / `vs_<car>` packs named by U-04 are not car-select cards: they are the garage's
 installation movies. FUN_00335140 (the garage update), when the garage movie (+0x18) sets `gotoinstallation` = 1 on

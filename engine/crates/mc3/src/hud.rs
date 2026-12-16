@@ -1867,7 +1867,6 @@ pub fn paint_icon_color(look: usize) -> [f32; 4] {
 pub enum CheckpointColor {
     Active,
     /// Only for the other checkpoints FUN_0027FED0 draws with a3 ≠ 0 (not the local map).
-    #[allow(dead_code)]
     Inactive,
     Last,
     LastLap,
@@ -1883,6 +1882,10 @@ pub enum CheckpointColor {
 /// last; so does type 13 while race +0x12C4 is −1 (`meeting`). The last-checkpoint colour is Last with fewer than
 /// two laps remaining, LastLap otherwise. Type 20 draws through FUN_00282610 instead (`paint_icon_color`).
 pub fn checkpoint_icons(m: &MapCheckpoints) -> Vec<(usize, CheckpointColor, bool)> {
+    checkpoint_pass(m, false)
+}
+
+fn checkpoint_pass(m: &MapCheckpoints, global: bool) -> Vec<(usize, CheckpointColor, bool)> {
     use CheckpointColor::*;
     let n = m.positions.len();
     let mut out = Vec::new();
@@ -1893,6 +1896,15 @@ pub fn checkpoint_icons(m: &MapCheckpoints) -> Vec<(usize, CheckpointColor, bool
     if matches!(m.race_type, 7 | 8 | 9 | 19) {
         let Some(next) = m.next else { return out };
         let second = if m.laps_left < 2 { Some(next + 1).filter(|&s| s < n) } else { Some((next + 1) % n) };
+        // FUN_0027FED0, 0x280144..0x280228: a3=1 adds unpassed checkpoints before the highlighted pair.
+        if global {
+            for k in 0..n {
+                if k == next % n || Some(k) == second || (k < 64 && m.passed & (1 << k) != 0) {
+                    continue;
+                }
+                out.push((k, if k + 1 == n { last } else { Inactive }, false));
+            }
+        }
         if let Some(s) = second {
             out.push((s, if next + 2 == n { last } else { SecondNext }, false));
         }
@@ -2331,6 +2343,7 @@ pub struct Hud {
     classes: std::collections::HashMap<String, usize>,
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
+    global_icons: Option<Tune>,
     race_text: Option<RaceText>,
     mirror: Option<Mirror>,
     splashes: Splashes,
@@ -2355,7 +2368,67 @@ pub fn frame_rect(width: f32, height: f32, stretch: bool) -> (f32, f32, f32, f32
     ((width - w) * 0.5, (height - h) * 0.5, w, h)
 }
 
+// FUN_00282470 and FUN_00287FE8: the city fills the square viewport, positive Z down.
+// The same world rectangle is used for the local map; the global view has no heading rotation.
+fn global_point([x0, x1, z0, z1]: [f32; 4], [x, y, w, h]: [f32; 4], pos: (f32, f32)) -> (f32, f32) {
+    (x + w * ((pos.0 - x0) / (x1 - x0)), y + h * ((pos.1 - z0) / (z1 - z0)))
+}
+
 impl Hud {
+    /// FUN_002885F8: checkpoints before rivals, player last. The current career city is unlocked.
+    pub fn career_icons(&self, car: &HudInput, viewport: [f32; 4], rect: (f32, f32, f32, f32), out: &mut Vec<Sprite>) {
+        let (Some(map), Some(t), Some(bounds)) = (&self.local_map, &self.global_icons, city_rect(&car.city, car.city_bounds)) else {
+            return;
+        };
+        let (x, y, w, h) = rect;
+        let point = |pos| {
+            let (u, v) = global_point(bounds, viewport, pos);
+            (x + w * u, y + h * v)
+        };
+        let (sx, sy) = (w / FRAME_W, h / FRAME_H);
+        if let Some(cps) = &car.checkpoints {
+            let base = 1.5 * t.f32("CircleZoom", 0.0);
+            let pulse = (car.system_clock * map.cp_blink).sin().abs() * 0.5 + 0.5;
+            for (k, slot, blink) in checkpoint_pass(cps, true) {
+                let (cx, cy) = point(cps.positions[k]);
+                let bg = map.cp_bkg[cps.different.get(k).copied().unwrap_or(false) as usize];
+                for (half, mut color) in [(base * map.cp_bkg_mult, bg), (base, map.cp_colors[slot as usize])] {
+                    if blink {
+                        color[3] *= pulse;
+                    }
+                    let (a, b) = (sx * half, sy * half);
+                    let [u, v, r, s] = map.cp_uv;
+                    out.push(Sprite::new(map.damage, [cx - a, cy - b, 2.0 * a, 2.0 * b], [u, s, r, v], color));
+                }
+            }
+        }
+        // FUN_00283148 uses the same car-space triangle as the local map, with global zoom.
+        let mut triangle = |pos, (fx, fz): (f32, f32), scale: f32, color| {
+            let (cx, cy) = point(pos);
+            let vertex = |a, b| [cx + sx * scale * (a * fz + b * fx), cy + sy * scale * (b * fz - a * fx)];
+            let tip = vertex(0.0, -1.1);
+            out.push(Sprite {
+                texture: map.white,
+                dst: [0.; 4],
+                uv: [0., 0., 1., 1.],
+                color,
+                corners: Some([tip, tip, vertex(-0.7, 1.1), vertex(0.7, 1.1)]),
+                mask: None,
+            });
+        };
+        let zoom = t.f32("TriangleZoom", 0.0);
+        for &(pos, rear, cop) in &car.opponents {
+            if !cop {
+                triangle(pos, rear, zoom * map.outline_mult, map.outline_color);
+            }
+            triangle(pos, rear, zoom, if cop { map.cop_color } else { map.opponent_color });
+        }
+        let player = t.f32("PlayerTriangleZoom", 0.0);
+        triangle(car.position, car.forward, player * map.outline_mult, map.outline_color);
+        triangle(car.position, car.forward, player, map.player_color);
+    }
+
+
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
     /// `slot`: the local player count and this HUD's viewport (`Slot::SINGLE` for one player).
     #[allow(clippy::too_many_arguments)]
@@ -2377,7 +2450,8 @@ impl Hud {
         let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
         let flag = FlagHud::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("flag element: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
+        Hud { speedometer, tachometer, gear, global_icons: Tune::load(tune_dir.join("hud/dynamic/map.hudmapglobalshared")).ok(),
+            local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -2710,11 +2784,24 @@ mod tests {
     }
 
     #[test]
+    fn career_map_corners_and_center() {
+        let bounds = city_rect("sd",None).unwrap();
+        let point = |pos| global_point(bounds,[115.,101.,387.,387.],pos);
+        assert_eq!(point((-1160.,-1240.)),(115.,101.));
+        assert_eq!(point((1680.,1800.)),(502.,488.));
+        assert_eq!(point((260.,280.)),(308.5,294.5));
+    }
+
+    #[test]
     fn checkpoint_icons_follow_fun_0027fed0() {
         use CheckpointColor::*;
         let mut m = MapCheckpoints { race_type: 7, positions: vec![(0.0, 0.0); 4], different: vec![false; 4], next: Some(1), laps_left: 1, ..Default::default() };
         // Ordered, single lap: second-next then the pulsing next.
         assert_eq!(checkpoint_icons(&m), vec![(2, SecondNext, false), (1, Active, true)]);
+        assert_eq!(checkpoint_pass(&m, true), vec![(0, Inactive, false), (3, Last, false), (2, SecondNext, false), (1, Active, true)]);
+        m.passed = 1;
+        assert_eq!(checkpoint_pass(&m, true), vec![(3, Last, false), (2, SecondNext, false), (1, Active, true)]);
+        m.passed = 0;
         m.next = Some(2);
         assert_eq!(checkpoint_icons(&m), vec![(3, Last, false), (2, Active, true)]);
         m.next = Some(3);

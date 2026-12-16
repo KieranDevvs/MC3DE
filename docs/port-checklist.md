@@ -994,16 +994,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
       `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and
       profile name and the legend colours, the movie reading the pad; `ExitNavsys` closes it after the two-frame
-      countdown and Select at once. Not ported: the career map element under the movie (FUN_00288C78: the city map,
-      the location records and icons, the `behindFlash` quad `Navsys_bg`, the `navTitlePS2` layout and the
-      `raceDesc` / `movieDesc` images), the selection lists (FUN_002A33F0) and with them `selectionX` / `Y`, the race
+      countdown and Select at once. 2026-12-16: the current city map, behindFlash background, localized
+      navTitlePS2 title and global checkpoint, racer and player markers are drawn (FUN_0026E7E0, FUN_00289848).
+      Open: location records and icons, locked cities, raceDesc / movieDesc images,
+      the selection lists (FUN_002A33F0) and with them `selectionX` / `Y`, the race
       panel's texts (FUN_0026F8B8), the prompt boxes, `SetAsTarget` (the waypoint, FUN_00289B00 / FUN_00289B60),
       `ViewMovie` (the movie list `ps2Movies.txt`), the city cycling (FUN_0026F1A8), the follow prompt, the
-      controller-lost message and the HUD's sounds FUN_00207068 / FUN_00207108. The wrapper is built at each opening
-      (the game keeps it with the HUD, so in a race its `ShowRace` after a close is 1, not 0); the movie is stepped by
-      the frame's time where the game passes 0.033 s per update. Seen 2026-12-15 through the control channel (a new
+      controller-lost message and the HUD's sounds FUN_00207068 / FUN_00207108. 2026-12-16: the HUD retains the hidden wrapper
+      for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
+      The Flash player itself is still loaded on each opening. Seen 2026-12-15 through the control channel (a new
       career with one car, the first San Diego race): Select shows `navsys_inrace` with San Diego, Vehicle: Zed,
-      Cash: $22,000 and the legend's colours; triangle (`ExitNavsys`) and Select close it. The cruise's `navsys` is
+      Cash: $22,000 and the legend's colours; triangle (`ExitNavsys`) and Select close it.
+      2026-12-16 native check (960x720, first San Diego race): upright NAV SYSTEM title, city streets,
+      player and rival arrows, ordered course and finish marker. Select closed and reopened the map,
+      triangle returned to the race. The prize value is blank. The cruise's `navsys` is
       checked by unit test only (no cruise reached). Pending live check (PCSX2): the screen's look, the map under it.
 - [ ] GU-165 The front end's entry load (U-03, `App::front_end_load`, `front_end_args`, `loadscreen::LoadType::Transition`;
       opened 2026-12-15; loading.md "Game states and the front end's entry"). Interim: the game keeps game states 1
@@ -5567,7 +5571,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the 67-variable table DAT_006BDEA8; the `ds_ / ms_ / ps_ / vs_<car>` packs are the garage's installation
       movies loaded by FUN_00335140 for garage sub-menus 0x6F / 0x5B / 0x5A / 0x59, not car-select cards;
       2026-12-15 the map screen's movie is ported, `navsys.rs`, opened and closed by Select with its texts and
-      legend colours, GU-166; the map under it, the selection and its actions are open)
+      legend colours, GU-166; 2026-12-16 the city map and race markers, background and title are drawn.
+      Location selection, actions and remaining panels are open)
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14
       with the vehicle select, frontend.md "Vehicle select")
