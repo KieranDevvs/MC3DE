@@ -601,3 +601,25 @@ renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `
   `vp_350z_04_3` with upgrade 0.5, opponent 1 (no such `_dub` file) the stock `vp_350z_04`. The save reset's
   per-vehicle configuration records (FUN_004BD148) are the saved per-car configs, C-05.
 
+
+### Garage movie bridge (2026-12-16, GU-167)
+
+`garage_movie.rs` runs `toplevel.pck` over the existing garage camera. The ActionScript sets
+`choice1=2`, `choice2=3` and `gotoinstallation=1` for Customize Vehicle > Performance Shop
+(FUN_00335140, sub-menu 0x5B). Load `ms_<vp>.pck` and let the timeline handle the carousel,
+brands and Yes / No prompt. Its edit fields consume the scalar `Names` resolved from the selected
+id in the movie arrays. `exitmenus` returns to the root. Triangle, Up, Cross there sets `exittofe`
+and reaches the existing garage save point. Start remains a shortcut.
+
+The shop's status arrays have 4 on the installed level, 3 on an owned alternative, 2 on sale.
+Zero prevents purchase in the 350Z probe. Use the PERF group cap and the car record to seed these.
+The movie's Power order starts with Turbo, while the config stores it at byte index 3.
+On installation, require one unambiguous changed indicator, an eligible level and the exact
+post-sale Fortune before writing money, ownership, spent, rating and the active slot. Physics
+uses the saved configuration on the next load. The headless 350Z test runs the actual pack,
+including rejection for cap zero and inconsistent cash. Other vehicles still need live checks.
+
+Native check (960x720, disposable Test profile): San Diego race > pause > garage, 350Z group B,
+CurrentCareerOrder 80 (unlockingrules.csv PERF b 1). Engine > Turbo > Level 1, confirm, leave
+the shop and confirm exit. Returned to the race. Saved $21,100 from $22,000, slot parts[3] = 1,
+changed_bits = 0x01000000, rating 5, model spent 900 and perf_owned = 0x400.

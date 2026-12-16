@@ -990,6 +990,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
+      toplevel and mechanical shop run with localised selection names and single-part career purchases.
+      Interim: only Customize Vehicle > Performance Shop is connected. Reload the timeline after a sale,
+      return to the root after the shop and retain the Start shortcut. Still open: breadcrumb and help
+      text, camera syncing, auto upgrade, special suspension, cheat override, profile actions, showroom,
+      visual / paint / detail shops, exact menu restoration and a PCSX2 comparison.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
       `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and
@@ -5446,9 +5452,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`garage_exit`: the cop / no-car return to MenuCareer, else the career's next state), Start leaving it until
       the screens are ported; the exit's save point FUN_00332578 is ported (`garage_save_point`, pc-save.md). The camera's
       pad control and idle tour FUN_00336690 are ported (`GarageCamera::control`, customisation.md "Camera control").
-      Open: the garage screens over it (the `garage.swf` movie's ActionScript, read and set through movie variables
-      such as `exittofe` / `PurchaseVehicle` by FUN_00335140, so they wait on the Flash front end X-15; they pick the
-      views through FUN_0032D4B8 and call the save point))
+      2026-12-16: the garage root and Performance Shop run over the scene. The movie's exittofe reaches
+      the save point. Remaining actions and views through FUN_0032D4B8 are open (GU-167))
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`; from A-08: the Garage mix event's start on entering the
@@ -5571,6 +5576,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-15 the map screen's movie is ported, `navsys.rs`, opened and closed by Select with its texts and
       legend colours, GU-166; 2026-12-16 the city map and race markers, background and title are drawn.
       Location selection, actions and remaining panels are open)
+      (2026-12-16: garage root, exit and Performance Shop, GU-167, customisation.md)
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14
       with the vehicle select, frontend.md "Vehicle select")
