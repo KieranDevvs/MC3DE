@@ -992,12 +992,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
-      Interim: only Customize Vehicle > Performance Shop is connected. Reload the timeline after a sale,
-      return to the root after the shop and retain the Start shortcut. Auto Upgrade now previews, cancels,
+      Only Customize Vehicle > Performance Shop is connected. Keep the shop timeline after purchases.
+      Return to its entry in Customize Vehicle on Triangle. Start remains a shortcut. Auto Upgrade previews, cancels,
       buys and reports completion or no eligible parts. The performance breadcrumb uses ShopName and
       NamesLevel1/2. The confirmation uses the in-game dialog style with interim dimming and defaults to No.
-      Still open: help text, camera syncing, special suspension, cheat override, profile actions, showroom,
-      visual / paint / detail shops, exact menu restoration and a PCSX2 comparison.
+      2026-12-16: garage.pck draws cash and Select help. R3 hides menus. Dialogs suppress zoom.
+      Interim: help mapping by id and R3 toggle, pending reference comparison. Still open: camera views,
+      special suspension, cheat override, profile actions, showroom, visual / paint / detail shops,
+      exact transition timing and a PCSX2 comparison.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
       `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and

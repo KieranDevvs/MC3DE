@@ -608,7 +608,7 @@ renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `
 `choice1=2`, `choice2=3` and `gotoinstallation=1` for Customize Vehicle > Performance Shop
 (FUN_00335140, sub-menu 0x5B). Load `ms_<vp>.pck` and let the timeline handle the carousel,
 brands and Yes / No prompt. Its edit fields consume the scalar `Names` resolved from the selected
-id in the movie arrays. `exitmenus` returns to the root. Triangle, Up, Cross there sets `exittofe`
+id in the movie arrays. `exitmenus` returns to the Performance Shop entry in Customize Vehicle. Triangle, Up, Cross there sets `exittofe`
 and reaches the existing garage save point. Start remains a shortcut.
 
 The shop's status arrays have 4 on the installed level, 3 on an owned alternative, 2 on sale.
@@ -641,3 +641,22 @@ Native 960x720 check, disposable San Diego 350Z at CurrentCareerOrder 80, $22,00
 No then reopen quoted the same 13 parts for $14,100. Yes installed all thirteen, then
 another attempt quoted zero. Start returned to the race. On disk the first thirteen
 levels were 1, the last two 0, rating 47, spent $14,100 and balance $7,900.
+
+### Garage HUD and menu return (2026-12-16, GU-167)
+
+The separate garage.pck player draws behind the selection movie. Its texture cache is local to
+that pack. In a 350Z movie probe Select (0x100) toggled ShowHelp on and off. The player moves
+txtHelp into view. Help ids come from the SLES Help_* strings near the MenuGarage bindings
+(Show_Help at file offset 0x4B153C). Mapping to selection ids is inferred. Level and brand
+choices use the parent part. Fortune changes need updateMoney: the probe retained $22,000
+after a Fortune-only change and rendered $21,100 with updateMoney set. On successful sales
+refresh status and current levels, clear the installation request (FUN_00335140) and keep
+the active movie. Rejected sales reload the shop to discard its tentative changes.
+The 350Z pack reasserted boxisonscreen and hidehelp one frame after clearing both on a
+turbo sale. Clear them while back on the post-sale part list (choice1 1..3, choice2 zero).
+This workaround is provisional for other packs. Test the flags for 30 movie updates.
+
+On shop exit, seed toplevel.pck with fromshop=1, selected1=2 and selected2=3. The pack sets
+choice1=2 and scrolls to the Performance Shop. Cross reopens it. PR_HideMenus assigns R3
+(0x400). The port toggles visibility and suspends movie input while hidden. R1/L1 zoom is
+zero while boxisonscreen is set or a host Auto Upgrade confirmation is active.

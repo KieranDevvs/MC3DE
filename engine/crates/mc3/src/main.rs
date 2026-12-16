@@ -14283,7 +14283,11 @@ impl App {
     /// garage's; Start leaves it, `toggle_pause`).
     fn garage_camera(&mut self) {
         let pad = self.input.pad_state().unwrap_or_default();
-        let gp = garage::GaragePad { rx: pad.sticks[2], ry: pad.sticks[3], l1: if pad.buttons & 4 != 0 { 255 } else { 0 }, r1: if pad.buttons & 8 != 0 { 255 } else { 0 }, buttons: pad.buttons };
+        let mut gp = garage::GaragePad { rx: pad.sticks[2], ry: pad.sticks[3], l1: if pad.buttons & 4 != 0 { 255 } else { 0 }, r1: if pad.buttons & 8 != 0 { 255 } else { 0 }, buttons: pad.buttons };
+        if self.garage_movie.as_ref().is_some_and(|s| s.blocking()) {
+            gp.l1 = 0;
+            gp.r1 = 0;
+        }
         let car = match (&self.game.world, &self.game.car) {
             (Some(w), Some(c)) => garage::GarageCar { y: w.physics.bodies[c.chassis].translation().y, bike: c.wheel_count() == 2, hydraulics_on: c.hydraulics.as_ref().is_some_and(|h| h.on) },
             _ => garage::GarageCar::default(),
@@ -19691,6 +19695,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         };
         let heading = match &self.navsys {
             Some(s) => s.name.to_string(),
+            None if self.garage_movie.is_some() => self.garage_movie.as_ref().unwrap().heading(),
             None => self.pause.as_ref().map(|p| p.heading.clone()).unwrap_or_default(),
         };
         let menu = match self.script_menu() {
@@ -20504,7 +20509,14 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             _ => Vec::new(),
         };
         let navsys_triangles = if let Some(s) = &mut self.garage_movie {
-            flash_triangles(&mut g.ui, &g.device, &g.queue, &s.player, &mut s.textures, rect)
+            let mut triangles = Vec::new();
+            if !s.hidden {
+                if let Some(hud) = &mut s.hud {
+                    triangles.extend(flash_triangles(&mut g.ui, &g.device, &g.queue, &hud.player, &mut hud.textures, rect));
+                }
+                triangles.extend(flash_triangles(&mut g.ui, &g.device, &g.queue, &s.player, &mut s.textures, rect));
+            }
+            triangles
         } else { match &mut self.navsys {
             Some(s) if !s.n.hidden => flash_triangles(&mut g.ui, &g.device, &g.queue, &s.player, &mut s.textures, rect),
             _ => Vec::new(),

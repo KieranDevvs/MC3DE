@@ -83,7 +83,7 @@ One command per line; one reply line per command (`ok`, `ok <detail>`, `error: <
 | `throttle <0..1>`, `steer <-1..1>` (+1 left), `brake <0..1>` / `drive off` | the analog drive |
 | `wait <secs>` / `frames <n>` | the reply comes after that wall time / that many updates |
 | `shot <path>` | the next presented frame saved as a PNG (`ok WxH path`; not while minimised) |
-| `state` | `{"app", "loading", "paused", "screen", "menu": {"selected", "items"}, "race": {"state", "type"}, "player": {"pos", "heading", "speed"}, "scene", "race_name", "frame"}` (heading in `tp`'s convention) |
+| `state` | `{"app", "loading", "paused", "screen", "menu": {"selected", "items"}, "race": {"state", "type"}, "player": {"pos", "heading", "speed"}, "scene", "race_name", "frame"}` (heading in `tp`'s convention). Garage `screen` reports `garage:<movie selection id>` with optional `:help` / `:dialog`, or `garage:hidden`. |
 | `tp x,y,z,h` | the player's car teleported (heading degrees) |
 | `quit` | exits |
 

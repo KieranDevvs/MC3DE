@@ -6,7 +6,171 @@ use super::{
     load_flash, sound,
 };
 
+pub(super) struct Hud {
+    pub player: flash::Player,
+    pub textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+}
+
+// SLES MenuGarage strings around 0x65153c and the Help_* table.
+// Keys are movie ids (including the spellings used in the shipped arrays).
+fn help(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "Garage" => "Help_VehicleSelect",
+        "Shops" => "Help_Shops",
+        "Showroom" => "Help_Showroom",
+        "Menus" => "Help_Exit",
+        "Visual_Shop" => "Help_Body",
+        "Paint_Shop" => "Help_Paint",
+        "Mechanichal_Shop" | "Power_Engine" => "Help_Mechanical",
+        "Detail_Shop" => "Help_Detail",
+        "Turbo" => "Help_Turbo",
+        "Intake" => "Help_Intake",
+        "Headers" => "Help_Headers",
+        "Exhaust_Level" => "Help_ExhaustLevel",
+        "Computer" => "Help_Computer",
+        "Engine_Upgrade" => "Help_EngineUpgrade",
+        "Nitrous_Level" => "Help_NitrousLevel",
+        "Transmission" => "Help_Transmission",
+        "Clutch" => "Help_Clutch",
+        "Gear_Kits" => "Help_GearKits",
+        "Chassis" => "Help_Chasis",
+        "Suspension_Level" => "Help_SuspensionLevel",
+        "Sway_Bars" => "Help_SwayBars",
+        "Airbags" => "Help_Airbags",
+        "Hydraulics" => "Help_Hydraulics",
+        "Tires_Type" => "Help_PerformanceTires",
+        "Brake" => "Help_PerformanceBrakes",
+        "autoupgrade" => "Help_AutoUpgrade",
+        _ => return None,
+    })
+}
+
+fn sync_parts(p: &mut flash::Player, cfg: &Upgrades, prices: &Prices, rec: &CarRecord, cap: u8) {
+    for (cat, names) in PRICE_LISTS.iter().enumerate() {
+        for (item, name) in names.iter().enumerate() {
+            let current = cfg.level(cat, item);
+            let key = name.trim_end_matches("UpgradePrice");
+            let key = match key {
+                "Headers" => "Header",
+                "Computer" => "CPU",
+                _ => key,
+            };
+            p.set_global(&format!("CurrentLevel{key}"), Value::Int(current.into()));
+            for l in 0..prices.len(cat, item).min(4) {
+                let v = if l == current as i32 {
+                    4
+                } else if l == 0 || rec.owns(cat, item, l as u8) {
+                    3
+                } else if l <= cap as i32 {
+                    2
+                } else {
+                    0
+                };
+                p.set_global_elem(&status(name), l as usize, Value::Int(v));
+            }
+        }
+    }
+}
+
+fn restore_shop(p: &mut flash::Player) {
+    for (key, n) in [("selected1", 2), ("selected2", 3), ("fromshop", 1)] {
+        p.set_global(key, Value::Int(n));
+    }
+}
+
+impl Screen {
+    pub(super) fn heading(&self) -> String {
+        if self.hidden {
+            return "garage:hidden".into();
+        }
+        let (id, _) = selection(&self.player, self.shop);
+        let help = self
+            .hud
+            .as_ref()
+            .is_some_and(|h| h.player.get_global("ShowHelp").int() == 1);
+        format!(
+            "garage:{}{}{}",
+            id,
+            if help { ":help" } else { "" },
+            if self.blocking() { ":dialog" } else { "" }
+        )
+    }
+
+    fn installed(&mut self, cfg: Upgrades, rec: &CarRecord, balance: i32) {
+        self.cfg = cfg;
+        sync_parts(&mut self.player, &self.cfg, &self.prices, rec, self.cap);
+        self.player.set_global("gotoinstallation", Value::Int(0));
+        self.player.set_global("updateMoney", Value::Int(0));
+        let cash = Value::Str(format!("${balance}.00"));
+        self.player.set_global("Fortune", cash.clone());
+        if let Some(h) = &mut self.hud {
+            h.player.set_global("Fortune", cash);
+            h.player.set_global("updateMoney", Value::Int(1));
+        }
+        self.sold = true;
+        self.player.set_global("boxisonscreen", Value::Int(0));
+        self.player.set_global("hidehelp", Value::Int(0));
+        self.wait_release = true;
+    }
+
+    // The 350Z movie reasserts the dismissed brand box every frame until the next
+    // submenu. Only suppress it on the part list returned by the sale.
+    fn settle_sale(p: &mut flash::Player, sold: &mut bool) {
+        if !*sold {
+            return;
+        }
+        if (1..=3).contains(&p.get_global("choice1").int()) && p.get_global("choice2").int() == 0 {
+            p.set_global("boxisonscreen", Value::Int(0));
+            p.set_global("hidehelp", Value::Int(0));
+        } else {
+            *sold = false;
+        }
+    }
+
+    pub(super) fn blocking(&self) -> bool {
+        self.dialog.is_some() || self.player.get_global("boxisonscreen").int() != 0
+    }
+
+    fn update_hud(&mut self, strings: &super::strings::Strings, id: &str, pad: u32, dt: f32) {
+        let p = &self.player;
+        let Some(h) = self.hud.as_mut() else { return };
+        let key = help(id).or_else(|| {
+            let group = p.get_global("choice1").int();
+            let (array, index) = match group {
+                1 => ("PowerUpgradeNames", p.get_global("choice2").int()),
+                2 => ("TransmissionUpgradeNames", p.get_global("choice2").int()),
+                3 => ("ChassisUpgradeNames", p.get_global("choice2").int()),
+                _ => ("UpgradeTypesNames", group),
+            };
+            if let Value::Object(o) = p.get_global(array) {
+                help(&p.get(o, &(index - 1).to_string()).text())
+            } else {
+                None
+            }
+        });
+        let text = key.and_then(|k| strings.lookup(k)).unwrap_or_default();
+        h.player.set_global("txtHelp", Value::Str(text.into()));
+        h.player.set_global("HideHelp", p.get_global("HideHelp"));
+        h.player
+            .set_pad(if p.get_global("boxisonscreen").int() == 0 {
+                pad & 0x100
+            } else {
+                0
+            });
+        if let Err(e) = h.player.update(dt) {
+            log::warn!("garage HUD: {e:#}");
+            self.hud = None;
+            return;
+        }
+        h.player.sounds.clear();
+    }
+}
+
 pub struct Screen {
+    pub(super) hud: Option<Hud>,
+    pub(super) hidden: bool,
+    r3: bool,
+    sold: bool,
     pub player: flash::Player,
     pub textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     shop: bool,
@@ -175,8 +339,29 @@ impl App {
             "numberofprofiles",
             Value::Int(save.map_or(0, |s| s.garage.len() as i32)),
         );
+        let mut hud = load_flash(&dir.join("garage.pck")).and_then(|mut player| {
+            player.step().ok()?;
+            player.set_global("system", Value::Str("ps2".into()));
+            player.set_global("lang", Value::Str(self.args.settings.lang().into()));
+            player.set_global("Fortune", p.get_global("Fortune"));
+            Some(Hud {
+                player,
+                textures: Default::default(),
+            })
+        });
         // SLES 0x650E00 onwards, MenuGarage text bindings.
         for (key, id) in [
+            ("txtPrompt_help", "Show_Help"),
+            ("txtPrompt_hidehelp", "Show_Help"),
+            ("txtPrompt_hideMenus", "PR_HideMenus"),
+            ("txtPrompt_freeCamera", "PR_ToggleCamera"),
+            ("txtError_nomoney", "ID_Error_No_Money"),
+            ("txtError_unavailable", "CF_Unavailable"),
+            ("txtStatus_purchased", "ST_Purchased"),
+            ("txtStatus_installed", "ST_Installed"),
+            ("txtStatus_locked", "ST_Locked"),
+            ("txtStatus_unavailable", "CF_Unavailable"),
+            ("PickaBrand", "PickABrand"),
             ("txtYes", "Yes"),
             ("txtNo", "No"),
             ("txtOK", "IO_OK"),
@@ -190,6 +375,9 @@ impl App {
         ] {
             if let Some(t) = self.game.strings.lookup(id) {
                 p.set_global(key, Value::Str(t.into()));
+                if let Some(h) = &mut hud {
+                    h.player.set_global(key, Value::Str(t.into()));
+                }
             }
         }
         let mut cfg = Upgrades::default();
@@ -229,30 +417,7 @@ impl App {
                 );
             }
             let rec = save.map(|s| s.car_record(&vp)).unwrap_or_default();
-            for (cat, names) in PRICE_LISTS.iter().enumerate() {
-                for (item, name) in names.iter().enumerate() {
-                    let current = cfg.level(cat, item);
-                    let key = name.trim_end_matches("UpgradePrice");
-                    let key = match key {
-                        "Headers" => "Header",
-                        "Computer" => "CPU",
-                        _ => key,
-                    };
-                    p.set_global(&format!("CurrentLevel{key}"), Value::Int(current.into()));
-                    for l in 0..prices.len(cat, item).min(4) {
-                        let v = if l == current as i32 {
-                            4
-                        } else if l == 0 || rec.owns(cat, item, l as u8) {
-                            3
-                        } else if l <= cap as i32 {
-                            2
-                        } else {
-                            0
-                        };
-                        p.set_global_elem(&status(name), l as usize, Value::Int(v));
-                    }
-                }
-            }
+            sync_parts(&mut p, &cfg, &prices, &rec, cap);
         } else {
             for i in 0..4 {
                 p.set_global_elem("TopLevelStatus", i, Value::Int((i == 1) as i32));
@@ -261,6 +426,10 @@ impl App {
         }
         log::info!("garage movie {file}, cap {cap}, money {money}");
         Some(Screen {
+            hud,
+            hidden: false,
+            r3: false,
+            sold: false,
             player: p,
             textures: Default::default(),
             shop,
@@ -272,7 +441,7 @@ impl App {
         })
     }
 
-    fn apply_garage_sale(&mut self, s: &Screen, quote: Option<AutoUpgrade>) -> Option<()> {
+    fn apply_garage_sale(&mut self, s: &mut Screen, quote: Option<AutoUpgrade>) -> Option<()> {
         if !self.career_session {
             return None;
         }
@@ -305,6 +474,7 @@ impl App {
         save.money = balance;
         c.kb.money = balance;
         self.game.save_changed = true;
+        s.installed(cfg, &rec, balance);
         log::info!("garage installed {vp} {:?}, money {balance}", perf.parts);
         Some(())
     }
@@ -318,7 +488,18 @@ impl App {
             self.update_dialog(s, pad, dt);
             return;
         }
+        let r3 = pad & 0x400 != 0;
+        if r3 && !s.r3 && !s.blocking() {
+            s.hidden = !s.hidden;
+            s.wait_release = true;
+        }
+        s.r3 = r3;
+        if s.hidden {
+            self.garage_movie = Some(s);
+            return;
+        }
         let (id, enabled) = selection(&s.player, s.shop);
+        s.update_hud(&self.game.strings, &id, pad, dt);
         s.trail(&self.game.strings, &id);
         let p = &mut s.player;
         p.set_global("Names", Value::Str(self.game.strings.get(&id).into()));
@@ -348,17 +529,23 @@ impl App {
                 sound.play_menu("Hud_MC3_FE", &name);
             }
         }
+        Screen::settle_sale(p, &mut s.sold);
         let flag = |name: &str| p.get_global(name).int() == 1;
         if !s.shop && flag("exittofe") {
             self.garage_save_point();
         } else if s.shop && flag("exitmenus") {
             self.garage_movie = self.garage_screen(false);
+            if let Some(root) = &mut self.garage_movie {
+                restore_shop(&mut root.player);
+            }
         } else if flag("gotoinstallation") {
             if s.shop {
-                if self.apply_garage_sale(&s, None).is_none() {
+                if self.apply_garage_sale(&mut s, None).is_some() {
+                    self.garage_movie = Some(s);
+                } else {
                     log::warn!("garage sale rejected");
+                    self.garage_movie = self.garage_screen(true);
                 }
-                self.garage_movie = self.garage_screen(true);
             } else if p.get_global("choice1").int() == 2 && p.get_global("choice2").int() == 3 {
                 self.garage_movie = self
                     .garage_screen(true)
@@ -515,18 +702,15 @@ impl App {
             s.wait_release = true;
             if yes
                 && let Some(q) = quote
-                && self.apply_garage_sale(&s, Some(q)).is_some()
+                && self.apply_garage_sale(&mut s, Some(q)).is_some()
             {
                 let message = format!(
                     "{} ${}.00",
                     self.game.strings.get("AutoUpgradeDone"),
                     q.cost
                 );
-                self.garage_movie = self.garage_screen(true);
-                let dialog = self.upgrade_dialog(message, None, pad);
-                if let Some(screen) = &mut self.garage_movie {
-                    screen.dialog = dialog;
-                }
+                s.dialog = self.upgrade_dialog(message, None, pad);
+                self.garage_movie = Some(s);
                 return;
             }
         }
@@ -537,6 +721,37 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn garage_overlay_and_return() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash");
+        if !dir.join("garage.pck").exists() || !dir.join("toplevel.pck").exists() {
+            return;
+        }
+        let mut root = load_flash(&dir.join("toplevel.pck")).unwrap();
+        let mut hud = load_flash(&dir.join("garage.pck")).unwrap();
+        for p in [&mut root, &mut hud] {
+            p.step().unwrap();
+            p.set_global("system", Value::Str("ps2".into()));
+        }
+        restore_shop(&mut root);
+        let step = |p: &mut flash::Player, pad: u32| {
+            for i in 0..50 {
+                p.set_pad(if i == 0 { pad } else { 0 });
+                p.update(0.033).unwrap();
+            }
+        };
+        step(&mut root, 0);
+        assert_eq!(selection(&root, false), ("Mechanichal_Shop".into(), true));
+        step(&mut root, 64);
+        assert_eq!(root.get_global("gotoinstallation").int(), 1);
+        step(&mut hud, 0);
+        for expected in [1, 0] {
+            step(&mut hud, 256);
+            assert_eq!(hud.get_global("showhelp").int(), expected);
+        }
+    }
 
     #[test]
     fn turbo_confirmation() {
@@ -559,6 +774,10 @@ mod tests {
         }
         assert_eq!(p.get_global("gotoinstallation").int(), 1);
         let mut s = Screen {
+            hud: None,
+            hidden: false,
+            r3: false,
+            sold: false,
             player: p,
             textures: Default::default(),
             shop: true,
@@ -584,8 +803,17 @@ mod tests {
         let (cfg, rec, balance) = s.transaction(CarRecord::default(), 22000).unwrap();
         assert_eq!((balance, rec.spent, cfg.level(0, 3)), (21100, 900, 1));
         assert!(rec.owns(0, 3, 1));
-        assert!(s.transaction(rec, 22000).is_none());
-        s.cfg = cfg;
+        assert!(s.transaction(rec.clone(), 22000).is_none());
+        s.installed(cfg, &rec, balance);
+        for _ in 0..30 {
+            s.player.set_pad(0);
+            s.player.update(0.033).unwrap();
+            Screen::settle_sale(&mut s.player, &mut s.sold);
+            assert!(!s.blocking());
+        }
+        assert_eq!(s.player.get_global("hidehelp").int(), 0);
+        assert_eq!(s.player.get_global("gotoinstallation").int(), 0);
+        assert_eq!(selection(&s.player, true).0, "Turbo");
         assert_eq!(s.change(), None);
     }
 }
