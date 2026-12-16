@@ -350,13 +350,22 @@ pub fn update_money(fortune: Option<&str>, rec: &mut CarRecord, money: &mut i32)
     *money = new;
 }
 
+/// Installed levels (+0x52..+0x60), part changes (+0xD8) and rating (+0xDC) belong
+/// to one configuration. The profile's purchase record is shared across cars of that model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Performance {
+    pub parts: [u8; 15],
+    pub changed_bits: u32,
+    pub rating: i8,
+}
+
 /// One garage slot: a car configuration (0x104 bytes) known by its vehicle (`TypeName`, config +0xDF, which also
 /// picks the profile's car record: FUN_004AF820 → FUN_004B2A90) and its profile name (`ProfileName1..13`, +0xF5,
 /// at most 12 characters: FUN_004AF750 copies 13 bytes and zeroes +0x101). An emptied slot is named `blank`.
 /// Every slot's config has +0xDE = 1 (the garage copy flag: its only writers are the purchases FUN_00333D28 /
 /// FUN_00334E80 and the reward FUN_0032EE98, which set it, the carcfg reset FUN_004ADC38 which clears it and the
 /// copy FUN_004ADD90 which keeps it), so no per-slot field holds it: a car taken from a slot has it
-/// (main.rs `Args::car_copy`).
+/// (main.rs `Args::garage_slot`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slot {
     pub car: String,
@@ -364,6 +373,8 @@ pub struct Slot {
     /// The `.carcfg` the slot's configuration record was loaded from (a reward's `<name>.carcfg`, FUN_004AFE60), when
     /// not the car's stock one.
     pub config: Option<String>,
+    /// None keeps the levels supplied by the stock or reward config.
+    pub performance: Option<Performance>,
 }
 
 /// FUN_004AF750: the profile name as stored, cut to 12 characters.
@@ -394,7 +405,7 @@ impl Garage {
             *money = money.wrapping_add(value);
             return false;
         }
-        self.slots.push(Slot { car: car.to_string(), name: name.map(profile_name).unwrap_or_default(), config: None });
+        self.slots.push(Slot { car: car.to_string(), name: name.map(profile_name).unwrap_or_default(), config: None, performance: None });
         rec.spent = value;
         true
     }
@@ -410,7 +421,7 @@ impl Garage {
         if let Some(s) = self.slots.get_mut(cur) {
             *s = shown.clone();
         }
-        self.slots.push(Slot { car: shown.car.clone(), name: profile_name(name), config: shown.config.clone() });
+        self.slots.push(Slot { name: profile_name(name), ..shown.clone() });
         let n = self.slots.len() - 1;
         self.current = n as u8;
         n

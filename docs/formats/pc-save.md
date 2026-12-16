@@ -13,7 +13,7 @@ named after their PS2 sources:
 |---|---|---|
 | `version` | — | format version, 1; a newer file is refused |
 | `profile` | options +0x2E8 | the profile name |
-| `garage` | options +0x568 (30 × 0x104 configuration records), count DAT_006E08FC | the car slots in order: `car` (the vehicle name, record +0xDF), `name` (the slot's profile name, +0xF5, at most 12 characters) and, optional, `config`: the `.carcfg` the record was loaded from (a reward car's config, FUN_004AFE60); absent for the car's stock one. The career and arcade starts load the slot's car with it |
+| `garage` | options +0x568 (30 × 0x104 configuration records), count DAT_006E08FC | the car slots in order: `car` (the vehicle name, record +0xDF), `name` (the slot's profile name, +0xF5, at most 12 characters) and, optional, `config`: the `.carcfg` the record was loaded from (a reward car's config, FUN_004AFE60); absent for the car's stock one. The optional `performance` object stores installed levels, change bits and rating (below) |
 | `cars` | options +0x845C (one 0x1BC car record per vehicle-list entry, FUN_004AEC58) | `[{"car": "vp_350z_04", "spent": 12000, "perf_owned": 0}, …]`: per vehicle name, the money spent on it (+4; a reward car's is its value) and the performance parts bought (bit set 0x23 at +0x16F, customisation.md); only cars with a non-zero record; optional |
 | `current` | DAT_006E08FD | the current slot |
 | `money` | career +0xAC0 (`Money`) | the money |
@@ -31,10 +31,29 @@ Example:
 
 Who reads it: the save game select (frontend.md "Save game select": the folder's first five files in name order,
 the newest by file time selected; choosing one loads it for the session), MenuCareer (the garage count and current slot's name, frontend.md "Career menu") and MenuArcade's car
-select (the garage slots before the showroom; a slot's car model is loaded for the race). Open: the slots' own
-configuration records beyond their source `.carcfg` (the garage's changes to upgrades, paint and vinyls, C-03 / C-05), the options (controls, audio, camera:
-settings.json holds the engine's), writing the file from the game (the dealership, rewards, the career's save
-points). A new save is made by the save game select's name keyboard (frontend.md "Keyboard").
+select (the garage slots before the showroom; a slot's car model is loaded for the race). A new save is made by the save game select's
+name keyboard (frontend.md "Keyboard"). Visual overrides and profile-specific options remain open.
+
+## Installed performance (C-05, S-01)
+
+A version 1 garage slot may carry `performance`. Absent fields on legacy slots leave the source preset in
+control. An explicit all-zero set overrides even a tuned reward preset. The 15 bytes in `parts` correspond to
+config +0x52 through +0x60, in `garage::STATE_KEYS` order. The first thirteen index the four level columns
+in the exported part tables, so reads and writes reject values above 3 there. The last two are air suspension
+and hydraulics flags. `changed_bits` preserves the full 32-bit word at +0xD8 and `rating` is the signed byte
+at +0xDC. A fresh preset starts with 0 and -1 respectively (FUN_004ADC38).
+
+Career uses the current slot. Arcade player one uses the selected slot, even if the same model appears twice.
+Choosing the showroom clears the slot override. Physics and engine sound take the same levels. Wheel geometry
+comes from the preset with its two suspension flags overridden. The arcade opponent setup and difficulty key
+use the slot rating (FUN_004C3330). In career the upgrade speech event consumes the change word once.
+A writeback checks the active index, vehicle name and preset. Purchases (`cars[].perf_owned`) remain shared
+by model. Installing new purchases through the garage menus remains open.
+
+Verification on 2026-12-16 used a disposable profile with two `vp_350z_04` slots. Export to a PS2 folder and
+reimport preserved the names, levels, change words, ratings (-1 and 76) and current index. Starting the first
+San Diego career race twice from the same grid position, two seconds of full throttle from rest gave 20.67 m/s
+for the zero-level slot and 26.91 m/s for the upgraded slot. These are native observations, not PS2 timings.
 
 ## Save points
 
@@ -59,7 +78,8 @@ saves (FUN_001B0068, the request `SaveCareerData` 0x65) come from:
   config, FUN_004ADD90, and the options are marked changed; with saving on, +0x293E0, the save request
   FUN_001B0068(…, 1, 0, …) with no changes test, the exit FUN_00332220 waiting on the save message (+0x734);
   with saving off the exit at once). Ported (`App::garage_save_point`: the profile's save, with the career's
-  stream in a career session; the config stays in the slot, so the copy is a no-op).
+  stream in a career session. The matching slot takes the installed levels, change word and rating.
+  For legacy slots the engine reads the preset on exit if available).
 - A front-end save prompt (FUN_003375C0's yes) and the save select's manual save (`CM_ManualSave`, FUN_005771D0).
 
 Ported (2026-12-08, `Game::race_save_point` / `store_save`): race state 10's save with one local player, a save
@@ -94,7 +114,8 @@ error states have no PC cause (a failed file write is logged).
 `DIR/BESLES-53717<profile>` (savegame.md): the career file (`ps2save::career_file`: the stamp from the first four
 cities' `.loc` race counts, a new profile's options (`ps2save::default_options`, FUN_004BB5F8) with the profile name
 +0x2E8, the nickname +0x4F4, the garage slots (+0x564 count, +0x565 current; a stock car's slot copies its vehicle's
-configuration, a reward's is a new configuration with its `.carcfg`; every slot has +0xDE = 1, as all the game's
+configuration, a reward's is a new configuration with its `.carcfg`. Each slot's performance overrides those
+defaults when present. Every slot has +0xDE = 1, as all the game's
 slot writers set it) and the car records, then the
 career stream (`careerstream::encode`; a profile whose career never ran gets a new career's) and the percentage /
 city bytes), `file01` (the profile's user races, or the defaults), `icon.sys` (`ps2save::icon_sys`) and `iconview.ico` (the disc's
@@ -107,8 +128,8 @@ layout; putting it on a `.ps2` card image is left to a card tool (or a PCSX2 fol
 `mc3 --import-ps2-save DIR` (main.rs `import_ps2_save`) reads a card save folder (`DIR` named `BESLES-53717<name>`,
 its career file named the same): the file must carry the data's stamp (the game refuses others with error −10); the
 options give the profile name (+0x2E8; the folder name without the prefix when empty), the nickname (+0x4F4), the
-garage slots (count +0x564, current +0x565, each slot's TypeName and profile name; the PC save keeps no slot
-configuration, so a slot's paint and parts are not imported) and the non-zero car records (+0x845C, by `vehicle.lst`
+garage slots (count +0x564, current +0x565, each slot's TypeName, profile name, installed performance,
+change word and rating. Visual overrides such as paint and body parts are still omitted) and the non-zero car records (+0x845C, by `vehicle.lst`
 index); the career stream is read through a new career (`Career::load_save`, the game's FUN_004BF990 order, which must
 use every byte) and stored as the profile's career fields with its statistics and money; the slot bytes 0x12928 /
 0x12929 give the percentage and city; the folder's `file01`, when it reads and differs from the defaults, gives

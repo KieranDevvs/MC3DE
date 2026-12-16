@@ -1772,6 +1772,7 @@ pub struct GameAudio {
     /// The game's rand() for the effects (seed 0x6D5558 is shared by every caller; this one is the exhaust's own).
     music: Music,
     speech: Speech,
+    upgrade_line_pending: bool,
     /// Fraction of a SCREAM tick carried to the next update.
     scream_accum: f32,
     /// The banks, kept for sounds loaded later (the ability's HUD sounds).
@@ -2525,7 +2526,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, whoosh_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume, walla: WallaSlot::default(), walla_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, upgrade_line_pending: false, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, whoosh_volume, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume, rain: None, ambient_volume, walla: WallaSlot::default(), walla_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in its group (FUN_0044A868) and
@@ -3315,23 +3316,29 @@ impl GameAudio {
         log::info!("speech: garage pools {:?}", self.speech.garage.iter().map(|p| p.songs.len()).collect::<Vec<_>>());
     }
 
+    /// Consume the garage line requested by FUN_001B9B34 so the caller can clear the slot's +0xD8.
+    pub fn take_upgrade_line(&mut self) -> bool {
+        std::mem::take(&mut self.upgrade_line_pending)
+    }
+
     /// The career inputs of the speech update's lines (`CareerSpeech`; None outside a career session).
     pub fn set_career_speech(&mut self, c: Option<CareerSpeech>) {
         self.speech.career = c;
     }
 
-    /// Event 0x32 (FUN_001BA780, career, offline, from FUN_003DD9B8): nothing when a local racer is out (+0x99);
+    /// Event 0x32 (FUN_001BA780, career, offline, from FUN_003DD9B8): a local racer out suppresses only loss lines;
     /// first place (`place` 1) plays the `won` pool when it is built and the speech volume is not 0, after the
     /// `Speech` mix event (gap 1, delay 0.5); otherwise `lost_pool` picks a pool, played with gap 1 and delay 0.5
     /// without the mix event or the volume test.
     pub fn race_result_speech(&mut self, place: i32, racers: i32, out: bool, record: Option<(f32, f32)>, can_upgrade: bool) {
-        if out {
-            return;
-        }
+        // 0x1BA7DC branches on a win before the out test at 0x1BA7E4.
         if place == 1 {
             if self.speech.garage_line(garage_pool::WON, 1.0, 0.5) {
                 self.speech_mix_start();
             }
+            return;
+        }
+        if out {
             return;
         }
         if let Some(pool) = lost_pool(place, racers, record, can_upgrade, &mut self.speech.rand) {
@@ -3431,6 +3438,7 @@ impl GameAudio {
             self.speech_mix_start();
         }
         if f.upgrade_line {
+            self.upgrade_line_pending = true;
             self.speech_event(speech_event::UPGRADE, 0);
         }
         if let Some(car) = &car {
@@ -3622,6 +3630,22 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn garage_upgrade_line_is_reported_once_after_four_changes() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-audio-assets");
+        let mut a = GameAudio::with(Audio::offline(), &root, None, None, engine_sound::AudioLevels::default());
+        let mut c = CareerSpeech { left_state: 3, changed_bits: 0x7, ..Default::default() };
+        a.set_career_speech(Some(c));
+        a.update(None, 1.0 / 30.0);
+        assert!(!a.take_upgrade_line());
+        c.changed_bits |= 0x8000_0000;
+        a.set_career_speech(Some(c));
+        a.update(None, 1.0 / 30.0);
+        assert!(a.take_upgrade_line());
+        assert!(!a.take_upgrade_line());
+        a.update(None, 1.0 / 30.0);
+        assert!(!a.take_upgrade_line());
+    }
 
     /// The front-end, garage and race-editor lists (music events 2, 0, 6) load from the city's folder, and leaving
     /// (events 3 / 1) empties the current list until the race's reset brings the channel's race list back.

@@ -1894,7 +1894,7 @@ destination is the session city, two triggers join the positional list (FUN_005A
   reloads with the session's car config now the garage's shown one. The +0xDE flag is set in every garage slot
   (writers: the purchases FUN_00333D28 / FUN_00334E80 and the reward FUN_0032EE98 set 1, the reset FUN_004ADC38
   clears, the copy FUN_004ADD90 keeps), so the other cities' lines exist whenever the car comes from the garage.
-  Ported (`App::garage_line`, `App::arcade_garage`, `Args::car_copy`; GU-144).
+  Ported (`App::garage_line`, `App::arcade_garage`, `Args::garage_slot`; GU-144).
 - FUN_003EFF68 (0x48 bytes, vtable 0x630578 on the `Circle` 0x6362B8): radius 20 at the prop's position, the same
   flags; its test (vt+0x18 FUN_003F0108) runs the circle test only with one local player (FUN_004B7138) and race
   type (session +0x18) 0 or 1. One event (0x20 bytes, vtable 0x636148; +0x14 = −1, +0x18 the prop, +0x1C = 1):

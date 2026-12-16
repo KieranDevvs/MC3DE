@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::garage::{CarRecord, Garage, Slot};
+use crate::garage::{CarRecord, Garage, Performance, Slot};
 use crate::taskmgr::{Field, Fields};
 
 /// The format version; a file with a newer one is refused.
@@ -24,6 +24,8 @@ pub struct SavedSlot {
     /// The `.carcfg` the slot's configuration record came from (a reward car's config); absent for the stock one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance: Option<Performance>,
 }
 
 /// The profile's record of a vehicle (options +0x845C + vehicle · 0x1BC, FUN_004AEC58), by `vehicle.lst` name: the
@@ -158,12 +160,34 @@ impl Save {
         dir.join(format!("{safe}.json"))
     }
 
+    /// Only write back to the active copy. Duplicate cars can share both model and source preset.
+    pub fn active_slot_mut(&mut self, index: usize, model: &str, config: Option<&str>) -> Option<&mut SavedSlot> {
+        let last = self.garage.len().min(crate::garage::GARAGE_SLOTS).checked_sub(1)?;
+        if index != (self.current as usize).min(last) {
+            return None;
+        }
+        let slot = self.garage.get_mut(index)?;
+        (slot.car.eq_ignore_ascii_case(model) && slot.config.as_deref() == config).then_some(slot)
+    }
+
     pub fn parse(text: &str) -> Result<Save> {
         let s: Save = serde_json::from_str(text).context("save file")?;
         if s.version > VERSION {
             bail!("save version {} is newer than this engine's {VERSION}", s.version);
         }
+        s.validate_performance()?;
         Ok(s)
+    }
+
+    fn validate_performance(&self) -> Result<()> {
+        // vehMods has four percentage columns before its weights. Air suspension
+        // and hydraulics (13, 14) do not index those columns.
+        for (i, slot) in self.garage.iter().enumerate() {
+            if slot.performance.is_some_and(|p| p.parts[..13].iter().any(|&level| level > 3)) {
+                bail!("garage slot {i}: performance level outside 0..=3");
+            }
+        }
+        Ok(())
     }
 
     /// The profiles in `dir` (`*.json` that parse), in file-name order; unreadable files are skipped with a warning.
@@ -193,6 +217,7 @@ impl Save {
 
     /// Written to a temporary file and renamed over the old one, so a failed write keeps the previous save.
     pub fn store(&self, path: &Path) -> Result<()> {
+        self.validate_performance()?;
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d)?;
         }
@@ -216,14 +241,14 @@ impl Save {
     }
 
     pub fn garage(&self) -> Garage {
-        let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone() }).collect();
+        let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone(), performance: s.performance }).collect();
         let current = if slots.is_empty() { 0 } else { self.current.min(slots.len() as u8 - 1) };
         Garage { slots, current }
     }
 
     /// The garage written back (the career's reward cars, `App::race_rewards`; the C-02 screens are not wired yet).
     pub fn set_garage(&mut self, g: &Garage) {
-        self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone() }).collect();
+        self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone(), performance: s.performance }).collect();
         self.current = g.current;
     }
 
@@ -295,7 +320,7 @@ mod tests {
     fn round_trip() {
         let mut s = Save::new("Kid");
         s.money = 1500;
-        s.set_garage(&Garage { slots: vec![Slot { car: "vp_350z_04".into(), name: "Mine".into(), config: None }, Slot { car: "vp_srt4_04".into(), name: "Two".into(), config: Some("vp_srt4_04_5".into()) }], current: 1 });
+        s.set_garage(&Garage { slots: vec![Slot { car: "vp_350z_04".into(), name: "Mine".into(), config: None, performance: None }, Slot { car: "vp_srt4_04".into(), name: "Two".into(), config: Some("vp_srt4_04_5".into()), performance: None }], current: 1 });
         let mut f = Fields::default();
         f.put("Money", Field::Int(1500));
         f.put("CarConfig", Field::Str("x".into()));
@@ -308,6 +333,43 @@ mod tests {
         let newer = text.replace("\"version\":1", "\"version\":2");
         assert!(Save::parse(&newer).is_err());
         assert_eq!(Save::file(Path::new("d"), "a/b:c"), Path::new("d").join("a_b_c.json"));
+    }
+
+    #[test]
+    fn writeback_targets_only_the_active_copy() {
+        let mut s = Save::new("Slot");
+        assert!(s.active_slot_mut(0, "vp_a", None).is_none());
+        let p = Performance { parts: [0; 15], changed_bits: 15, rating: 50 };
+        s.garage = vec![SavedSlot { car: "vp_a".into(), performance: Some(p), ..Default::default() }; 2];
+        s.current = 1;
+        assert!(s.active_slot_mut(0, "vp_a", None).is_none());
+        assert!(s.active_slot_mut(1, "vp_b", None).is_none());
+        assert!(s.active_slot_mut(1, "vp_a", Some("other")).is_none());
+        s.active_slot_mut(1, "VP_A", None).unwrap().performance.as_mut().unwrap().changed_bits = 0;
+        assert_eq!(s.garage[0].performance, Some(p));
+        assert_eq!(s.garage[1].performance, Some(Performance { changed_bits: 0, ..p }));
+    }
+
+    #[test]
+    fn performance_is_per_slot_even_for_duplicate_models() {
+        let mut s = Save::new("Kid");
+        let mut parts = [0; 15];
+        parts[0] = 1;
+        parts[12] = 3;
+        let original = Performance { parts, changed_bits: 1, rating: 42 };
+        let shown = Slot { car: "vp_350z_04".into(), name: "First".into(), config: None, performance: Some(original) };
+        let mut g = Garage { slots: vec![shown.clone()], current: 0 };
+        let second = g.duplicate(&shown, "Second");
+        assert_eq!(g.slots[second].performance, Some(original));
+        parts[0] = 2;
+        g.slots[second].performance = Some(Performance { parts, changed_bits: 3, rating: 47 });
+        s.set_garage(&g);
+        let back = Save::parse(&serde_json::to_string(&s).unwrap()).unwrap().garage();
+        assert_eq!(back.slots, g.slots);
+        assert_eq!(back.current, 1);
+        assert_eq!(back.slots[0].performance, Some(original));
+        s.garage[1].performance.as_mut().unwrap().parts[12] = 4;
+        assert!(Save::parse(&serde_json::to_string(&s).unwrap()).is_err());
     }
 
     #[test]
@@ -328,6 +390,8 @@ mod tests {
         let old = r#"{"version":1,"profile":"Old","garage":[{"car":"vp_350z_04","name":"Zed"}],"current":0,"money":5}"#;
         let o = Save::parse(old).unwrap();
         assert!(o.cars.is_empty() && o.garage().slots[0].config.is_none());
+        assert_eq!(o.garage().slots[0].performance, None);
+        assert!(!serde_json::to_string(&o).unwrap().contains("performance"));
         let mut s = back;
         s.set_car_record("vp_350z_04", &CarRecord::default());
         assert!(s.cars.is_empty(), "a zero record is not kept");

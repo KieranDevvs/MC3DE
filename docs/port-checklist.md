@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 342 / 420 items checked (81%)**
+**Progress: 343 / 420 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1361,7 +1361,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The car config's +0xDE (the other cities' lines, traced 2026-12-14): every garage slot has it (its writers are
         the purchases FUN_00333D28 / FUN_00334E80 and the reward FUN_0032EE98, setting 1; the reset FUN_004ADC38,
         clearing; the copy FUN_004ADD90, keeping), so the port's player config has it when taken from a slot
-        (`Args::car_copy`) and the PS2 export writes 1 in every slot. A showroom car's config (DAT_006E2778) is taken
+        (`Args::garage_slot`) and the PS2 export writes 1 in every slot. A showroom car's config (DAT_006E2778) is taken
         as clear: the purchases copy the new slot (flag set) back into the shown config and the sale (0x333FAC)
         clears it, but the port keeps no per-vehicle config and its showroom purchase is not wired (C-02). Its other
         readers are not ported: FUN_00334690 (the garage's random paint for a shown car without it, C-02),
@@ -1542,13 +1542,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       - SCREAM steals a busy voice by priority (+0x1A) and age when its range is full (0xC9E8); the port does not:
         a tone with no free voice plays as a core-1 voice (wet only with its tone bit). Each mixer voice holds its
         SPU2 voice until it ends, as SCREAM frees it at the envelope's end.
-- [ ] GU-136 Career speech interims (A-07; opened 2026-12-14):
-      - The car config's part-change bits +0xD8 and rating +0xDC, which the speech update's upgrade lines and event
-        0x32's `lost, can upgrade` test read (FUN_001B9B34, FUN_001BA780), are taken as a fresh record's 0 and 0xFF
-        (−1, FUN_004ADC38): the port keeps no per-car configuration record (C-05), so the upgrade line never plays
-        and every car counts as able to upgrade when a cap is unlocked. With the record, read its bytes and clear
-        +0xD8 after the upgrade line.
-      - A racer out of the race (+0x99), which silences event 0x32, has no traced writer (GU-60) and is false.
+- [x] GU-136 Career speech (A-07, closed 2026-12-16). FUN_001B9B34 and FUN_001BA780 read the active
+      slot's change word and signed rating. The upgrade event clears the word once on the running configuration
+      and its matching save slot. Offline tests cover the bit threshold, one-shot delivery and duplicate slots.
+      FUN_001A4DC8 at 0x1A4F54 and 0x1A4F94 reads race +0x99 + i * 0xA4, i.e. racer +1, the arrested byte
+      already settled by GU-60 (cleared at 0x3D9E10, no offline setter). It suppresses losses after the win test.
 - [ ] GU-135 2D layer interims (R-24; opened 2026-12-14):
       - The layer's own textures (`UiLayer::add_texture`: HUD sprites, the game fonts, the overlay) sample nearest
         with clamp. Their GS TEX1 / CLAMP are not traced per texture (tex.md gives TEX1 bilinear for every `.tex`;
@@ -5309,9 +5307,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       when their bit is clear, spin, and are collected on activation: `kb.collect`, ROCKSTAR_ICON and splash 29
       `splash_collectable`, GU-105)
 - [x] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
-      preset's key reads the player config's upgrade +0xDC (FUN_004C3330), −1 / 0 on the stock config the port uses;
-      the rating is set by the garage's purchase / performance screens (`garage::rating`) and lives in the slot's
-      configuration record, which waits on C-05's per-car configs) (2026-12-14: the pedestrians' density
+      preset's key reads the selected garage slot's signed rating +0xDC (FUN_004C3330, C-05, 2026-12-16);
+      an unset rating falls back to -1, treated as zero) (2026-12-14: the pedestrians' density
       FUN_0045E180 and MenuCustom's opponent-car step FUN_0034B598 ported) (from G-12: the unlock cheats'
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
@@ -5467,9 +5464,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
       `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were
       ported before, `carsim::carcfg`)
-- [ ] C-05 Applying customisation to rendering and physics; saving per-car configs (from G-06: the slot config's
-      performance rating +0xDC (`garage::rating`, set by the purchase / performance screens) feeds the arcade
-      difficulty key FUN_004C3330 (`difficulty::arcade_key`), which gets −1 until the slots keep their configs)
+- [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
+      (partial 2026-12-16: per-slot installed performance, career and arcade player physics, wheel flags and
+      engine audio, garage exit and PS2 save conversion, GU-136 speech and both arcade difficulty consumers
+      of FUN_004C3330. See pc-save.md. Open: visual overrides and the garage screens that install parts.)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,
@@ -5685,8 +5683,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       save point is ported (race state 10's enter FUN_003EE418: one local player, a save loaded, changes marked;
       pc-save.md "Save points"); 2026-12-08: the manual save (the game options' `CM_ManualSave`: the save select in
       save mode, overwrite with `PM_Overwrite` or a new name from the keyboard; an overwrite keeps the slot's
-      profile name since the engine's files are named by profile, frontend.md "Save game select"); open: the garage
-      save and the career's changed flag)
+      profile name since the engine's files are named by profile, frontend.md "Save game select");
+      2026-12-16: optional per-slot performance saved at garage exit and on reward creation. Two copies of
+      the same model round-tripped through PS2 folders and loaded with distinct physics (pc-save.md).
+      Open: visual config, options and remaining career change tracking)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [x] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
       (2026-12-08: `mc3 --import-ps2-save <BESLES-53717name folder>` reads the card's save folder: the stamp check,

@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "the card writer has no options structure to fill yet (X-21)")]
 
 use anyhow::{bail, Result};
+use crate::garage::Performance;
 
 /// The file: 0x18AD4 = 101,076 bytes.
 pub const FILE_SIZE: usize = 0x18AD4;
@@ -149,10 +150,10 @@ pub fn put_profile(o: &mut [u8], profile: &str, nickname: &str) {
 /// The garage slots (+0x568, count +0x564, current +0x565): a stock car's slot is its vehicle's configuration (+0x23E0,
 /// as the dealership copies the shown one), a reward's a new configuration with its `.carcfg` read on top (FUN_0032EE98);
 /// each has +0xDE = 1 (the only slot writers, the purchase FUN_00333D28 / FUN_00334E80 and the reward, set it) and takes
-/// the slot's name (FUN_004AF750). `slots`: (vehicle index, the reward's carcfg, name).
-pub fn put_garage(o: &mut [u8], slots: &[(Option<usize>, Option<mc3_assets::tune::Tune>, String)], current: u8, seed: &mut i32) {
+/// the slot's name (FUN_004AF750). `slots`: (vehicle index, the reward's carcfg, name, installed performance).
+pub fn put_garage(o: &mut [u8], slots: &[(Option<usize>, Option<mc3_assets::tune::Tune>, String, Option<Performance>)], current: u8, seed: &mut i32) {
     let n = slots.len().min(30);
-    for (k, (vehicle, cfg, name)) in slots.iter().take(30).enumerate() {
+    for (k, (vehicle, cfg, name, performance)) in slots.iter().take(30).enumerate() {
         let mut c = match (cfg, vehicle) {
             (Some(t), _) => {
                 let mut c = crate::carconfig::default_config(seed);
@@ -162,6 +163,14 @@ pub fn put_garage(o: &mut [u8], slots: &[(Option<usize>, Option<mc3_assets::tune
             (None, Some(i)) => o[0x23E0 + i * 0x104..0x23E0 + (i + 1) * 0x104].try_into().unwrap(),
             (None, None) => crate::carconfig::default_config(seed),
         };
+        // FUN_004AE470, FUN_00327B28 and FUN_004ADD60: installed levels, the whole change
+        // word (including non-performance bits) and signed rating belong to this copy of the car.
+        // A legacy PC slot without an override keeps its stock or reward configuration.
+        if let Some(perf) = performance {
+            c[0x52..0x61].copy_from_slice(&perf.parts);
+            c[0xD8..0xDC].copy_from_slice(&perf.changed_bits.to_le_bytes());
+            c[0xDC] = perf.rating as u8;
+        }
         c[0xDE] = 1;
         let ty = read_str(&c[0xDF..0xF5]);
         crate::carconfig::set_names(&mut c, &ty, name);
@@ -178,12 +187,12 @@ pub fn put_car_record(o: &mut [u8], vehicle: usize, r: &crate::garage::CarRecord
     }
 }
 
-/// What an options structure says of the profile: (profile, nickname, garage slots (TypeName, profile name), current
+/// What an options structure says of the profile: (profile, nickname, garage slots (TypeName, profile name, installed performance), current
 /// slot, car records by vehicle index).
 pub struct ProfileParts {
     pub profile: String,
     pub nickname: String,
-    pub slots: Vec<(String, String)>,
+    pub slots: Vec<(String, String, Performance)>,
     pub current: u8,
     pub cars: Vec<(usize, crate::garage::CarRecord)>,
 }
@@ -195,7 +204,12 @@ pub fn read_profile(o: &[u8]) -> ProfileParts {
     let slots = (0..n)
         .map(|k| {
             let c = &o[0x568 + k * 0x104..0x568 + (k + 1) * 0x104];
-            (read_str(&c[0xDF..0xF5]), read_str(&c[0xF5..0x102]))
+            let perf = Performance {
+                parts: c[0x52..0x61].try_into().unwrap(),
+                changed_bits: u32::from_le_bytes(c[0xD8..0xDC].try_into().unwrap()),
+                rating: c[0xDC] as i8,
+            };
+            (read_str(&c[0xDF..0xF5]), read_str(&c[0xF5..0x102]), perf)
         })
         .collect();
     let cars = (0..VEHICLES)
@@ -333,14 +347,36 @@ mod tests {
         let mut o = default_options(&env);
         put_profile(&mut o, "KID", "Kiddo");
         let mut seed = 1;
-        put_garage(&mut o, &[(Some(3), None, "Mine".into()), (Some(7), None, "Two".into())], 1, &mut seed);
+        put_garage(&mut o, &[(Some(3), None, "Mine".into(), None), (Some(7), None, "Two".into(), None)], 1, &mut seed);
         let r = crate::garage::CarRecord { spent: 500, perf_owned: 6 };
         put_car_record(&mut o, 7, &r);
         assert!((0..2).all(|k| o[0x568 + k * 0x104 + 0xDE] == 1));
         let p = read_profile(&o);
         assert_eq!((p.profile.as_str(), p.nickname.as_str(), p.current), ("KID", "Kiddo", 1));
-        assert_eq!(p.slots, vec![("vp_car_3".to_string(), "Mine".to_string()), ("vp_car_7".to_string(), "Two".to_string())]);
+        assert_eq!(p.slots.iter().map(|(car, name, _)| (car.as_str(), name.as_str())).collect::<Vec<_>>(), [("vp_car_3", "Mine"), ("vp_car_7", "Two")]);
         assert_eq!(p.cars, vec![(7, r)]);
+    }
+
+    #[test]
+    fn installed_levels_belong_to_slots_even_for_the_same_vehicle() {
+        let mut o = vec![0; OPTIONS_SIZE];
+        let base = &mut o[0x23E0..0x23E0 + 0x104];
+        base.fill(0xAB);
+        base[0x52..0x61].fill(1);
+        crate::carconfig::set_names(base.try_into().unwrap(), "vp_test", "Stock");
+        let perf = Performance { parts: [3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1], changed_bits: 0x8020_4001, rating: -1 };
+        let mut seed = 1;
+        put_garage(&mut o, &[(Some(0), None, "One".into(), None), (Some(0), None, "Two".into(), Some(perf))], 1, &mut seed);
+        let c = &o[0x568 + 0x104..0x568 + 2 * 0x104];
+        assert_eq!(&c[0x52..0x61], &perf.parts);
+        assert_eq!(&c[0xD8..0xDD], &[1, 0x40, 0x20, 0x80, 0xFF]);
+        assert_eq!((c[0x51], c[0x61], c[0xD7], c[0xDD], c[0xDE]), (0xAB, 0xAB, 0xAB, 0xAB, 1));
+        let p = read_profile(&o);
+        assert_eq!(p.slots[0].0, p.slots[1].0);
+        assert_eq!(p.slots[0].2.parts, [1; 15]);
+        assert_eq!(p.slots[0].2.changed_bits, 0xABAB_ABAB);
+        assert_eq!(p.slots[1].2, perf);
+        assert_eq!(o[0x23E0 + 0x52], 1);
     }
 
     #[test]

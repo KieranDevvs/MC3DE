@@ -917,7 +917,9 @@ Career lines (career, offline):
 - FUN_003DD9B8 (race state 9's enter, the post-race rewards) raises one event: 0x2F with a performance reward, else
   0x30 with parts, else 0x31 with paint, else 0x32.
 - 0x32 (FUN_001BA780): FUN_001A4DC8 gives the best local place by finish time (unfinished or out racers 999999) and
-  whether a local racer is out (+0x99, nothing then). Place 1: the `won` pool +0x28 after the `Speech` mix event,
+  whether a local racer is out. The byte at race +0x99 + i * 0xA4 (0x1A4F54, 0x1A4F94) is racer +1,
+  the arrested flag cleared at 0x3D9E10 and never set offline (GU-60). The win branch at 0x1BA7DC
+  precedes the out check at 0x1BA7E4, which suppresses a loss line. Place 1: the `won` pool +0x28 after the `Speech` mix event,
   when built and the speech volume is not 0. Else, gap 1 and delay 0.5, no mix event: with no current race record
   (FUN_004C7D28) `lost, positive` (+0x1C); with retries +0x0C above the target +0x08 and f = 1 / (retries − target),
   a car that can upgrade (FUN_001B9AA0's cap above the config's rating +0xDC) and a draw · f above 0.5 picks `lost,
@@ -932,6 +934,8 @@ Career lines (career, offline):
   (FUN_004AE318), event 0x33's handler and the bits cleared; else once (DAT_00614511) with at least 15001 money (profile
   +0xAC0), a draw above 0.8 (drawn every frame until then) and a cap above the rating, FUN_001BA5A0: `cruise, can
   upgrade` (+0x18) after the `Speech` mix event, gap 1, delay 0.5. Ported (`Speech::update`, `CareerSpeech`).
+  The selected configuration supplies +0xD8 and +0xDC. `GameAudio::take_upgrade_line` reports the event
+  once. The app clears the change word in the session and matching profile slot for the next save point.
 
 ## Audio options (options struct 0x6E0398, +0x2D4..+0x2E0)
 

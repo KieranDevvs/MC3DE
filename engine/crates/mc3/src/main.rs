@@ -274,7 +274,9 @@ struct Args {
     /// The player's car config's +0xDE: set when it is a garage slot's (every slot has it: the showroom purchase
     /// FUN_00333D28 / FUN_00334E80 and the rewards FUN_0032EE98 set it, the config copy FUN_004ADD90 keeps it), clear
     /// for a showroom car's (the carcfg reset FUN_004ADC38 clears it). Read by the garage doors (FUN_003D2CF0).
-    car_copy: bool,
+    garage_slot: Option<usize>,
+    /// Installed parts travel with the exact slot, independently of the vehicle-wide purchase record.
+    performance: Option<garage::Performance>,
     /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1) and queued for
     /// the vinyl's damage copy.
     dent: Option<f32>,
@@ -490,11 +492,11 @@ struct OpponentCall {
 }
 
 /// The race set-up block FUN_004CD108 builds through the career mediator (`Mediator::arcade_setup`): the opponents
-/// picked at the player car's (`vp`) career order (FUN_004C3330 on its `vehicle.lst` AiCORange, stock upgrade), all
+/// picked at the player car's (`vp`) career order (FUN_004C3330 on its `vehicle.lst` AiCORange and selected slot rating), all
 /// of the opponent car when one is chosen. The knowledge base is the loaded profile's; its `Seed` (and the
 /// selector's) start from the clock, as the career reset seeds it. A user race has no race record: its index is
 /// taken as −1 (GU-159) and the mediator's cops +0x78 is 1.
-fn arcade_race_setup(game: &Game, tune: &std::path::Path, vp: &str, c: OpponentCall) -> Option<ArcadeRaceSetup> {
+fn arcade_race_setup(game: &Game, tune: &std::path::Path, vp: &str, performance: Option<garage::Performance>, c: OpponentCall) -> Option<ArcadeRaceSetup> {
     let (t, u, p) = game.career.as_ref()?;
     let progress = tune.join("progress");
     let load = |n: &str| Tune::load(progress.join(n)).ok();
@@ -504,7 +506,7 @@ fn arcade_race_setup(game: &Game, tune: &std::path::Path, vp: &str, c: OpponentC
     kb.p = p.clone();
     let mut sel_seed = kb.seed;
     let ranges = mc3_assets::overlay::read_to_string(tune.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
-    let car_order = ranges.get(&vp.to_ascii_lowercase()).map_or(p.career_order as i32, |&(s, e)| difficulty::arcade_key(s, e, -1));
+    let car_order = ranges.get(&vp.to_ascii_lowercase()).map_or(p.career_order as i32, |&(s, e)| difficulty::arcade_key(s, e, performance.map_or(-1, |p| p.rating as i32)));
     let mut e = mediator::Env { t, u, kb: &mut kb, sel_seed: &mut sel_seed, players: c.players, skill: 1.0 };
     let (_, s) = m.arcade_setup(&mut e, c.city, c.race, c.count, c.opponent_car, car_order, c.user, c.weather);
     let slots: Vec<_> = s.slots.iter().map(|s| s.as_ref().and_then(|s| Some((t.vehicles.get(s.car as usize)?.clone(), s.config.clone(), (s.upgrade.max(0) as f32) / 100.0)))).collect();
@@ -558,7 +560,8 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         data: None,
         vinyl: None,
         carcfg: None,
-        car_copy: false,
+        garage_slot: None,
+        performance: None,
         dent: None,
         settings,
         overlay: false,
@@ -3677,7 +3680,7 @@ impl Game {
             let mut t = triggers::Triggers::new(&no_cops(&r.triggers), &no_cops(&r.timer_triggers));
             // FUN_003D2CF0 (0x3D3460), offline with one local player and not in the race editor: each garage door
             // (`anim_garagedoor`) whose destination's `C` rule passes (FUN_004D42E8) and that is the session city's own
-            // or the car's config is a garage slot's (+0xDE, `Args::car_copy`) adds its line and its circle.
+            // or the car's config is a garage slot's (+0xDE, `Args::garage_slot`) adds its line and its circle.
             let race_type = race::RACE_TYPES.iter().position(|ty| ty.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
             if args.players == 1
                 && let (Some((pg, _)), Some((city, ..))) = (&game.prop_glows, &game.variant)
@@ -3690,7 +3693,7 @@ impl Game {
                     let rows = p.rows();
                     let dest = triggers::garage_destination(city, rows[3]);
                     let unlocked = game.career.as_ref().is_none_or(|(_, u, profile)| career::city_rule(u, profile, dest));
-                    if unlocked && (dest == city || args.car_copy) {
+                    if unlocked && (dest == city || args.garage_slot.is_some()) {
                         t.add_garage_door(triggers::GarageDoor { prop: k, at: rows[3], x_row: rows[0], radius: p.radius, city: dest });
                     }
                 }
@@ -4152,7 +4155,7 @@ impl Game {
                         }
                         return p;
                     }
-                    let key = difficulty::arcade_key(start, end, -1);
+                    let key = difficulty::arcade_key(start, end, args.performance.map_or(-1, |p| p.rating as i32));
                     let p = difficulty::race_preset(&table, race_kind, key);
                     if p.is_some() {
                         log::info!("difficulty preset: FillerRaces at career order {key}");
@@ -12532,7 +12535,7 @@ struct CarSelect {
     garage: Vec<String>,
     garage_names: Vec<String>,
     /// The slots' configuration records (`garage::Slot::config`).
-    garage_configs: Vec<Option<String>>,
+    garage_configs: Vec<garage::Slot>,
     vehicles: Vec<String>,
     order: Vec<usize>,
     car_unlocked: Vec<bool>,
@@ -12563,7 +12566,7 @@ impl CarSelect {
             cars,
             garage: g.slots.iter().map(|s| s.car.clone()).collect(),
             garage_names: g.slots.iter().map(|s| s.name.clone()).collect(),
-            garage_configs: g.slots.iter().map(|s| s.config.clone()).collect(),
+            garage_configs: g.slots,
             vehicles,
             order,
             car_unlocked,
@@ -12600,13 +12603,19 @@ impl CarSelect {
         Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
     }
 
-    /// Player 1's configuration record: a garage slot's own `.carcfg`, else (a showroom car, or a slot without one)
-    /// the car's stock one (None).
-    fn car_config(&self) -> Option<String> {
+    fn slot_index(&self) -> Option<usize> {
         match *self.cars.first()? {
-            frontend::CarChoice::Showroom(_) => None,
-            frontend::CarChoice::Garage(i) => self.garage_configs.get(i)?.clone(),
+            frontend::CarChoice::Garage(i) if i < self.garage_configs.len() => Some(i),
+            _ => None,
         }
+    }
+
+    fn slot(&self) -> Option<&garage::Slot> {
+        self.garage_configs.get(self.slot_index()?)
+    }
+
+    fn performance(&self) -> Option<garage::Performance> {
+        self.slot()?.performance
     }
 
     /// The chosen car into the race arguments (FUN_004AE0A8 into the set-up's +0x120): the model, its configuration
@@ -12614,8 +12623,9 @@ impl CarSelect {
     fn apply(&self, args: &mut Args, scene: &str) {
         if let Some(car) = self.car_path(scene) {
             log::info!("player car {car}");
-            args.carcfg = self.car_config();
-            args.car_copy = matches!(self.cars.first(), Some(frontend::CarChoice::Garage(_)));
+            args.carcfg = self.slot().and_then(|s| s.config.clone());
+            args.performance = self.performance();
+            args.garage_slot = self.slot_index();
             if args.collision.is_none() {
                 args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).is_file());
             }
@@ -13054,10 +13064,10 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
     let mut o = ps2save::default_options(&env);
     let mut seed = 1;
     ps2save::put_profile(&mut o, &s.profile, s.nickname.as_deref().unwrap_or(&s.profile));
-    let slots: Vec<(Option<usize>, Option<Tune>, String)> = s
+    let slots: Vec<_> = s
         .garage
         .iter()
-        .map(|g| (vehicles.iter().position(|v| v.eq_ignore_ascii_case(&g.car)), g.config.as_deref().and_then(carcfg), g.name.clone()))
+        .map(|g| (vehicles.iter().position(|v| v.eq_ignore_ascii_case(&g.car)), g.config.as_deref().and_then(carcfg), g.name.clone(), g.performance))
         .collect();
     ps2save::put_garage(&mut o, &slots, s.current, &mut seed);
     for c in &s.cars {
@@ -13088,7 +13098,7 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
 /// `--import-ps2-save DIR`: a PS2 card save folder (the career file named as the folder, savegame.md) made a profile in
 /// the saves folder. The file must carry this data's stamp (the game's error −10 otherwise); the career stream is read
 /// through the career (FUN_004BF990's order) and written back in the PC form with its statistics; the profile name,
-/// nickname, garage slots (vehicle and name; the slots' visual configuration is not kept by the PC save) and car
+/// nickname, garage slots (vehicle, name and performance; the slots' visual configuration is not kept by the PC save) and car
 /// records come from the options; the percentage and city from the slot bytes; the user races from `file01`. An
 /// existing profile is not replaced.
 /// A card image or archive (`.ps2`, `.max`, `.psu`) needs the folder taken out of it first.
@@ -13110,7 +13120,7 @@ fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     let profile = if p.profile.is_empty() { name.trim_start_matches("BESLES-53717").to_string() } else { p.profile.clone() };
     let mut s = save::Save::new(&profile);
     s.nickname = Some(if p.nickname.is_empty() { profile.clone() } else { p.nickname.clone() });
-    s.garage = p.slots.iter().map(|(car, n)| save::SavedSlot { car: car.clone(), name: n.clone(), config: None }).collect();
+    s.garage = p.slots.iter().map(|(car, n, perf)| save::SavedSlot { car: car.clone(), name: n.clone(), config: None, performance: Some(*perf) }).collect();
     s.current = p.current;
     for (i, r) in &p.cars {
         if let Some(v) = vehicles.get(*i) {
@@ -13628,14 +13638,14 @@ impl Arcade {
 
     /// The race set-up block for the arcade race (FUN_0033E850 → FUN_004CD108, `Mediator::arcade_setup`): the
     /// opponents the career mediator picks at the player car's career order (FUN_004C3330 on its `vehicle.lst`
-    /// AiCORange, stock upgrade), all of MenuCustom's opponent car when one is chosen. The knowledge base is the
+    /// AiCORange and selected slot rating), all of MenuCustom's opponent car when one is chosen. The knowledge base is the
     /// loaded profile's; its `Seed` (and the selector's) start from the clock, as the career reset seeds it. A user race
     /// (set-up +0x48) has no race record: its index is taken as −1 (GU-159) and the mediator's cops +0x78 is 1.
     fn race_setup(&self, game: &Game, tune: &std::path::Path, weather: u32) -> Option<ArcadeRaceSetup> {
         if matches!(self.setup.race_type, 0 | 13) {
             return None;
         }
-        arcade_race_setup(game, tune, self.sel.vp()?, self.opponent_call(weather)?)
+        arcade_race_setup(game, tune, self.sel.vp()?, self.sel.performance(), self.opponent_call(weather)?)
     }
 
     /// FUN_0033E850's FUN_004CD108 call: MenuCustom's count and opponent car for the set-up's race.
@@ -13700,6 +13710,9 @@ fn audio_root(args: &Args) -> std::path::PathBuf {
 fn front_end_args(args: &Args) -> Args {
     let mut a = args.clone();
     a.car = None;
+    a.performance = None;
+    a.garage_slot = None;
+    a.carcfg = None;
     a.collision = None;
     a.spawn = None;
     a.garage = false;
@@ -14284,13 +14297,17 @@ impl App {
     }
 
     /// The garage's save point FUN_00332578 (MenuGarage's exits): with garage cars (DAT_006E08FC) the slot +0x731
-    /// takes the front end's current config (FUN_004ADD90; the port keeps the config in the slot, so it is unchanged)
+    /// takes the front end's current config (FUN_004ADD90; the port copies the installed performance fields)
     /// and the options are marked changed (DAT_006F2CBC); then, with saving on (the save manager's name +0x293E0),
     /// the save request FUN_001B0068 (`SaveCareerData`, written with the career's stream in a career session; the
     /// exit waits on the save message, +0x734, which the port does not show), else the exit at once
     /// (FUN_00332220). No changes test here, unlike the race's.
     fn garage_save_point(&mut self) {
-        if self.game.save.as_ref().is_some_and(|s| !s.garage().slots.is_empty()) {
+        if let Some(save) = self.game.save.as_mut().filter(|s| !s.garage.is_empty()) {
+            if let Some(slot) = current_slot_mut(save, &self.args) {
+                // Materialize a legacy preset only if it can be read. A missing file must not erase installed parts.
+                slot.performance = self.args.performance.or(slot.performance).or_else(|| player_carcfg(&self.args).as_ref().map(preset_performance));
+            }
             self.game.save_changed = true;
         }
         if self.game.autosave_on() {
@@ -14544,7 +14561,7 @@ impl App {
             {
                 call.race = r as i32;
             }
-            if let Some(s) = arcade_race_setup(&self.game, std::path::Path::new(&tune), vp, call) {
+            if let Some(s) = arcade_race_setup(&self.game, std::path::Path::new(&tune), vp, sel.performance(), call) {
                 self.args.race_setup = Some(s);
                 self.args.opponent_call = Some(call);
             }
@@ -14571,7 +14588,7 @@ impl App {
         self.car_choices = Some(sel.cars.clone());
         sel.apply(&mut self.args, &scene);
         let call = OpponentCall { city: u.city as i32, race: -1, count: 4, opponent_car: -1, user: true, players: 1, weather: if weather == "rainy" { 2 } else { 0 } };
-        self.args.race_setup = sel.vp().and_then(|vp| arcade_race_setup(&self.game, std::path::Path::new(&tune), vp, call));
+        self.args.race_setup = sel.vp().and_then(|vp| arcade_race_setup(&self.game, std::path::Path::new(&tune), vp, sel.performance(), call));
         self.args.opponent_call = self.args.race_setup.as_ref().map(|_| call);
         self.args.opponents = Some((4, 0));
         self.args.traffic = Some(u.traffic as i32);
@@ -15785,6 +15802,7 @@ impl App {
                     let added = g.add(&car, Some(&name), it.cash, &mut rec, &mut c.kb.money);
                     if added && let Some(slot) = g.slots.last_mut() {
                         slot.config = Some(it.config.clone());
+                        slot.performance = Some(preset_performance(&cfg));
                     }
                     s.set_garage(&g);
                     s.set_car_record(&car, &rec);
@@ -15805,13 +15823,13 @@ impl App {
             self.game.speech_events.push((event, 0));
             return;
         }
-        // FUN_001BA780's inputs: FUN_001A4DC8's best local place by finish time (the racers out, +0x99, have no
-        // traced writer, GU-60), the vehicle list's count DAT_0070E584 +0x28, the current race record FUN_004C7D28.
+        // FUN_001A4DC8: race +0x99 + i*0xA4 is racer +1, the arrested flag (0x1A4F54, 0x1A4F94).
+        // Always clear offline (GU-60). FUN_001BA780 also takes the vehicle count and current race record.
         let Some(c) = &self.career else { return };
         let others: Vec<Option<f32>> = self.game.opponents.iter().filter(|o| !o.cop).map(|o| o.progress.racer.finished).collect();
         let place = self.game.race.as_ref().map_or(1000, |(p, _)| race::finish_place(p.racer.finished, &others)) as i32;
         let record = c.kb.current_index().map(|i| (c.kb.open[i].r.retry_score, c.kb.open[i].r.target_retry_score));
-        let s = career_speech(c, self.game.vehicle_id);
+        let s = career_speech(c, self.game.vehicle_id, self.args.performance);
         self.game.race_result_speech = Some((place, 1 + others.len() as i32, false, record, s.rating < s.cap));
     }
 
@@ -16907,7 +16925,7 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
 fn game_audio(args: &Args) -> sound::GameAudio {
     let root = audio_root(args);
     let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
-    let levels = player_carcfg(args).map(|c| crate::garage::Upgrades::from_carcfg(&c).state).unwrap_or_default();
+    let levels = installed_parts(args.performance, player_carcfg(args).as_ref());
     let mut audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref(), engine_sound::AudioLevels::from_levels(&levels));
     let st = &args.settings;
     audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
@@ -16916,13 +16934,12 @@ fn game_audio(args: &Args) -> sound::GameAudio {
 }
 
 /// The career's inputs for the speech (`sound::CareerSpeech`): the root's left state, the money and the upgrade cap of
-/// the player car's group (FUN_001B9AA0: the unlocker's `PERF` rules for levels 1 / 2). Interim (GU-136): the port
-/// keeps no per-car configuration record (C-05), so the config's part-change bits +0xD8 are 0 and its rating +0xDC
-/// is the fresh record's 0xFF (FUN_004ADC38), −1 as the signed byte the handlers compare.
-fn career_speech(c: &career_root::Career, vehicle: Option<u16>) -> sound::CareerSpeech {
+/// the player car's group (FUN_001B9AA0: the unlocker's `PERF` rules for levels 1 / 2).
+fn career_speech(c: &career_root::Career, vehicle: Option<u16>, installed: Option<garage::Performance>) -> sound::CareerSpeech {
     let group = vehicle.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(0, |r| r.group);
     let perf = |level: i32| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::PERF), (group << 16) + level, true);
-    sound::CareerSpeech { left_state: c.root.left_state, changed_bits: 0, rating: -1, cap: sound::upgrade_cap(perf(1), perf(2)), money: c.kb.money }
+    sound::CareerSpeech { left_state: c.root.left_state, changed_bits: installed.map_or(0, |p| p.changed_bits),
+        rating: installed.map_or(-1, |p| p.rating), cap: sound::upgrade_cap(perf(1), perf(2)), money: c.kb.money }
 }
 
 fn ui_rect(settings: &settings::Settings, w: f32, h: f32) -> (f32, f32, f32, f32) {
@@ -17866,7 +17883,7 @@ impl App {
                         let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
                         sound.load_garage_speech(city, self.game.city_id == 3, class);
                     }
-                    sound.set_career_speech(Some(career_speech(c, self.game.vehicle_id)));
+                    sound.set_career_speech(Some(career_speech(c, self.game.vehicle_id, self.args.performance)));
                 }
             }
             for (id, arg) in std::mem::take(&mut self.game.speech_events) {
@@ -17883,6 +17900,17 @@ impl App {
                 sound.ped_speech(female, speed);
             }
             sound.update(car, dt);
+            if sound.take_upgrade_line() && self.game.career_session {
+                if let Some(perf) = self.args.performance.as_mut() {
+                    perf.changed_bits = 0;
+                }
+                if let Some(save) = self.game.save.as_mut()
+                    && let Some(perf) = current_slot_mut(save, &self.args).and_then(|slot| slot.performance.as_mut())
+                {
+                    perf.changed_bits = 0;
+                    self.game.save_changed = true;
+                }
+            }
             // FUN_001ADA78: each song start shows its title on the player's HUD (splash 24 `splash_music`, channel 2,
             // its channel emptied first), the id looked up in the string tables.
             for id in sound.take_music_titles() {
@@ -18862,17 +18890,20 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     fn career_car(&mut self, scene: &str) {
         let slot = self.game.save.as_ref().and_then(|s| {
             let g = s.garage();
-            g.slots.get(g.current as usize).cloned()
+            let index = g.current as usize;
+            g.slots.get(index).cloned().map(|slot| (index, slot))
         });
-        // The slot's configuration record: the `.carcfg` it came from, else the car's stock one.
-        if let Some(s) = &slot {
-            self.args.carcfg = s.config.clone();
+        if self.args.garage_slot.take().is_some() {
+            self.args.carcfg = None;
         }
-        self.args.car_copy = slot.is_some();
-        if let Some(vp) = slot.map(|s| s.car) {
+        self.args.performance = None;
+        if let Some((index, slot)) = slot {
             let dir = std::path::Path::new(scene).parent().unwrap_or(std::path::Path::new(""));
-            let path = data::resolve_glb(Some(dir), &vp);
+            let path = data::resolve_glb(Some(dir), &slot.car);
             if std::path::Path::new(&path).is_file() {
+                self.args.garage_slot = Some(index);
+                self.args.carcfg = slot.config;
+                self.args.performance = slot.performance;
                 self.args.car = Some(path);
             }
         }
@@ -21565,6 +21596,29 @@ fn keyboard_map_file(args: &Args) -> Option<controlmap::KeyboardMap> {
     controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
 }
 
+fn current_slot_mut<'a>(save: &'a mut save::Save, args: &Args) -> Option<&'a mut save::SavedSlot> {
+    let model = sound::vp_name(args.car.as_deref()?);
+    save.active_slot_mut(args.garage_slot?, &model, args.carcfg.as_deref())
+}
+
+fn preset_performance(cfg: &Tune) -> garage::Performance {
+    // FUN_004ADC38 resets the change word and rating before the preset applies its level bytes.
+    garage::Performance { parts: garage::Upgrades::from_carcfg(cfg).state, changed_bits: 0, rating: -1 }
+}
+
+fn installed_parts(performance: Option<garage::Performance>, cfg: Option<&Tune>) -> [u8; 15] {
+    performance.or_else(|| cfg.map(preset_performance)).map(|p| p.parts).unwrap_or_default()
+}
+
+fn player_wheels(cfg: &Tune, installed: Option<garage::Performance>) -> carsim::carcfg::WheelSettings {
+    let mut wheels = carsim::carcfg::WheelSettings::from_carcfg(cfg);
+    if let Some(p) = installed {
+        wheels.air = p.parts[13] != 0;
+        wheels.hydraulics = p.parts[14] != 0;
+    }
+    wheels
+}
+
 fn player_carcfg(args: &Args) -> Option<Tune> {
     player_carcfg_result(args)?.ok()
 }
@@ -21578,12 +21632,12 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     // (FUN_002E01F8).
     let cfg_name = args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car));
     let cfg = player_carcfg_result(args)?;
-    let levels = cfg.as_ref().map(|c| crate::garage::Upgrades::from_carcfg(c).state).unwrap_or_default();
+    let levels = installed_parts(args.performance, cfg.as_ref().ok());
     // The bike branch (model +0x3814 = 2) differs only in which stat moves the arcade wobble, which bikes never use.
     let mut tune = car_tune_with(&root, &sound::vp_name(car), |p| crate::carsim::tune::CarPhysics::load_upgraded(p, &levels, false))?;
     match cfg {
-        Ok(cfg) => tune.carcfg_wheels = Some(crate::carsim::carcfg::WheelSettings::from_carcfg(&cfg)),
-        Err(e) => log::warn!("{cfg_name}.carcfg: {e:#}; the wheels keep the tune's sizes and the stock upgrades"),
+        Ok(cfg) => tune.carcfg_wheels = Some(player_wheels(&cfg, args.performance)),
+        Err(e) => log::warn!("{cfg_name}.carcfg: {e:#}; the wheels keep the tune's sizes"),
     }
     Some(tune)
 }
@@ -21751,6 +21805,48 @@ fn main() -> Result<()> {
     }
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod installed_tests {
+    use super::*;
+
+    #[test]
+    fn slot_wheel_flags_and_audio_override_the_preset_together() {
+        let cfg = Tune::parse("cfg {\n HydraulicsState0 1\n Camber0 -1.5\n}");
+        let mut p = preset_performance(&cfg);
+        let stock = player_wheels(&cfg, None);
+        assert!(stock.air && !stock.hydraulics);
+        p.parts[13] = 0;
+        p.parts[14] = 1;
+        let tuned = player_wheels(&cfg, Some(p));
+        assert!(tuned.hydraulics && !tuned.air);
+        assert_eq!(stock.camber, tuned.camber);
+        assert_eq!(engine_sound::AudioLevels::from_levels(&installed_parts(Some(p), Some(&cfg))).suspension, 2);
+    }
+
+    #[test]
+    fn same_model_selections_and_showroom_do_not_share_performance() {
+        use frontend::CarChoice::{Garage, Showroom};
+        let preset = Tune::parse("cfg {\n EngineState0 1\n TireState0 2\n}");
+        let a = preset_performance(&preset);
+        assert_eq!((a.parts[0], a.parts[12], a.rating), (1, 2, -1));
+        let mut b = a;
+        b.parts[0] = 2;
+        b.rating = 76;
+        let car = "vp_350z_04".to_string();
+        let mut sel = CarSelect { cars: vec![Garage(0)], garage: vec![car.clone(); 2], garage_names: vec![],
+            garage_configs: [a, b].into_iter().map(|p| garage::Slot { car: car.clone(), performance: Some(p), ..Default::default() }).collect(),
+            vehicles: vec![car], order: vec![0], car_unlocked: vec![true] };
+        assert_eq!(sel.performance(), Some(a));
+        sel.cars[0] = Garage(1);
+        assert_eq!(installed_parts(sel.performance(), Some(&preset))[0], 2);
+        assert_eq!(sel.performance().unwrap().rating, 76);
+        sel.cars[0] = Showroom(0);
+        assert_eq!(sel.performance(), None);
+        assert_eq!(installed_parts(None, Some(&preset)), a.parts);
+        assert_eq!(installed_parts(None, None), [0;15]);
+    }
 }
 
 #[cfg(test)]

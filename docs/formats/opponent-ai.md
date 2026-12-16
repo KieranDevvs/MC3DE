@@ -494,6 +494,8 @@ Traced 2026-12-07; ported (`mc3::difficulty`, `mc3_assets::rubberbanding`).
   default 0) and `AiCORangeEnd` e (+0x0F, u8, default 0xFF), and the config's upgrade u = max(+0xDC, 0) / 100 (s8,
   set with +0xDD by FUN_004ADD20; the config reset stores −1, 0x4ADCB8): s < e → min(floor(s + (e − s + 1)·u), e),
   else max(ceil(s + (e − s − 1)·u), e); then at least 0. A stock car (upgrade unset) keys at max(s, 0).
+  The arcade field selection and race preset both take the selected garage slot's signed rating.
+  A showroom choice or a legacy slot without a rating supplies -1.
 - **In career** (traced 2026-12-08): the key is the current race record's `CareerOrder` (+0x25, FUN_004C7D28 the
   current open race) and the flow FUN_004CFDF8's: `SideQuestIdx` (+0x06) set → 1; else a task's race (`TaskType`
   +0x1E, FUN_004C9E28) or a hookman's (+0x05 ≠ −1) → 0 (`MainFlow`); else 2 (`FillerRaces`). After FUN_003F6308,
