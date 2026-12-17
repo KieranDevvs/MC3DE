@@ -1,4 +1,6 @@
 //! MenuGarage (FUN_00335140). Let the original timelines own selection and confirmation.
+mod body;
+mod vehicles;
 use super::{
     App, audio_root, career, current_slot_mut,
     flash::{self, Value},
@@ -83,7 +85,13 @@ impl Screen {
         if self.hidden {
             return "garage:hidden".into();
         }
-        let (id, _) = selection(&self.player, self.shop);
+        if let Some(label) = self.vehicle_heading() {
+            return label;
+        }
+        let (id, _) = self.visual.as_ref().map_or_else(
+            || selection(&self.player, self.shop),
+            |v| v.selection(&self.player),
+        );
         let help = self
             .hud
             .as_ref()
@@ -173,6 +181,11 @@ pub struct Screen {
     sold: bool,
     pub player: flash::Player,
     pub textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    preview: Option<(i32, i32)>,
+    pending_preview: Option<(i32, i32)>,
+    preview_time: f32,
+    pub(super) preview_loading: bool,
+    visual: Option<body::Catalog>,
     shop: bool,
     dialog: Option<Dialog>,
     wait_release: bool,
@@ -197,12 +210,16 @@ fn selection(p: &flash::Player, shop: bool) -> (String, bool) {
     let first = n("selected1");
     let second = n("selected2");
     if !shop {
-        return if choice == 2 {
-            (entry("ShopNames", second), second == 3)
+        return if choice == 1 {
+            (entry("Profilename", second), false)
+        } else if choice == 3 {
+            (entry("ShowRoomNames", second), false)
+        } else if choice == 2 {
+            (entry("ShopNames", second), matches!(second, 1 | 3))
         } else {
             (
                 entry("TopLevelNames", first),
-                first == 2 || n("boxisonscreen") == 1,
+                (1..=3).contains(&first) || n("boxisonscreen") == 1,
             )
         };
     }
@@ -317,11 +334,17 @@ impl Screen {
 
 impl App {
     pub(super) fn garage_screen(&self, shop: bool) -> Option<Screen> {
+        self.load_garage_screen(shop, false)
+    }
+
+    fn load_garage_screen(&self, shop: bool, body_shop: bool) -> Option<Screen> {
         let dir = std::path::Path::new(self.game.tune_dir.as_deref()?)
             .parent()?
             .join("flash");
         let vp = sound::vp_name(self.args.car.as_deref()?);
-        let file = if shop {
+        let file = if body_shop {
+            format!("vs_{vp}.pck")
+        } else if shop {
             format!("ms_{vp}.pck")
         } else {
             "toplevel.pck".to_owned()
@@ -351,6 +374,8 @@ impl App {
         });
         // SLES 0x650E00 onwards, MenuGarage text bindings.
         for (key, id) in [
+            ("txtPrompt_accept", "PR_Accept"),
+            ("txtPrompt_back", "PR_Back"),
             ("txtPrompt_help", "Show_Help"),
             ("txtPrompt_hidehelp", "Show_Help"),
             ("txtPrompt_hideMenus", "PR_HideMenus"),
@@ -383,7 +408,16 @@ impl App {
         let mut cfg = Upgrades::default();
         let mut cap = 0;
         let prices = Prices::from_player(&p);
-        if shop {
+        let visual = if body_shop {
+            p.set_global(
+                "ShopName",
+                Value::Str(self.game.strings.get("Visual_Shop").into()),
+            );
+            Some(body::Catalog::new(self, &mut p)?)
+        } else {
+            None
+        };
+        if shop && !body_shop {
             p.set_global(
                 "ShopName",
                 Value::Str(self.game.strings.get("Mechanichal_Shop").into()),
@@ -418,10 +452,19 @@ impl App {
             }
             let rec = save.map(|s| s.car_record(&vp)).unwrap_or_default();
             sync_parts(&mut p, &cfg, &prices, &rec, cap);
-        } else {
+        } else if !shop {
+            if let Some(save) = save {
+                for (i, slot) in save.garage.iter().take(GARAGE_SLOTS).enumerate() {
+                    p.set_global_elem("Profilename", i, Value::Str(slot.car.clone()));
+                }
+            }
             for i in 0..4 {
-                p.set_global_elem("TopLevelStatus", i, Value::Int((i == 1) as i32));
-                p.set_global_elem("ShopStatus", i, Value::Int((i == 2) as i32));
+                p.set_global_elem(
+                    "TopLevelStatus",
+                    i,
+                    Value::Int((i == 1 || (self.career_session && i < 3)) as i32),
+                );
+                p.set_global_elem("ShopStatus", i, Value::Int(matches!(i, 0 | 2) as i32));
             }
         }
         log::info!("garage movie {file}, cap {cap}, money {money}");
@@ -429,9 +472,14 @@ impl App {
             hud,
             hidden: false,
             r3: false,
+            preview: None,
+            pending_preview: None,
+            preview_time: 0.,
+            preview_loading: false,
             sold: false,
             player: p,
             textures: Default::default(),
+            visual,
             shop,
             dialog: None,
             wait_release: true,
@@ -484,6 +532,10 @@ impl App {
             return;
         };
         let mut pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
+        if s.dialog.as_ref().is_some_and(|d| d.request.is_some()) {
+            self.vehicle_input(s, pad, dt);
+            return;
+        }
         if s.dialog.is_some() {
             self.update_dialog(s, pad, dt);
             return;
@@ -498,17 +550,50 @@ impl App {
             self.garage_movie = Some(s);
             return;
         }
-        let (id, enabled) = selection(&s.player, s.shop);
+        let (id, enabled) = if let Some(v) = &mut s.visual {
+            v.preview(self, &s.player);
+            v.selection(&s.player)
+        } else {
+            selection(&s.player, s.shop)
+        };
+        if let Some(hud) = &mut s.hud {
+            // garage.pck looks up CurrentVehicle by name in VehicleNames, not by ordinal.
+            let model = if !s.shop && matches!(s.player.get_global("choice1").int(), 1 | 3) {
+                id.clone()
+            } else {
+                sound::vp_name(self.args.car.as_deref().unwrap_or_default())
+            };
+            hud.player.set_global("CurrentVehicle", Value::Str(model));
+        }
         s.update_hud(&self.game.strings, &id, pad, dt);
         s.trail(&self.game.strings, &id);
         let p = &mut s.player;
-        p.set_global("Names", Value::Str(self.game.strings.get(&id).into()));
+        let label = if !s.shop { self.vehicle_label(p) } else { None };
+        p.set_global(
+            "Names",
+            Value::Str(label.unwrap_or_else(|| self.game.strings.get(&id).into())),
+        );
         // GU-167: keep unconnected movie actions from opening their sample profiles or charging cash.
 
         // A held confirmation belongs to the outgoing movie. A fresh Player has no key history.
         if s.wait_release {
             s.wait_release = pad & (0x40 | 0x10) != 0;
             pad &= !(0x40 | 0x10);
+        }
+        if !s.shop && p.get_global("boxisonscreen").int() == 0 && pad & 0x40 != 0 {
+            let choice = p.get_global("choice1").int();
+            if matches!(choice, 1 | 3) && self.career_session {
+                s.dialog = self.vehicle_prompt(p, pad);
+                s.wait_release = true;
+                self.garage_movie = Some(s);
+                return;
+            }
+            if choice == 0
+                && matches!(p.get_global("selected1").int(), 1 | 3)
+                && (!self.career_session || self.game.save.is_none())
+            {
+                pad &= !0x40;
+            }
         }
         if !enabled && p.get_global("boxisonscreen").int() == 0 {
             if s.shop && id == "autoupgrade" && pad & 0x40 != 0 {
@@ -519,6 +604,7 @@ impl App {
             }
             pad &= !0x40;
         }
+        let was_root = !s.shop && p.get_global("choice1").int() == 0;
         p.set_pad(pad);
         if let Err(e) = p.update(dt) {
             log::warn!("garage movie {e:#}");
@@ -529,6 +615,9 @@ impl App {
                 sound.play_menu("Hud_MC3_FE", &name);
             }
         }
+        if was_root && p.get_global("choice1").int() != 0 {
+            s.wait_release = true;
+        }
         Screen::settle_sale(p, &mut s.sold);
         let flag = |name: &str| p.get_global(name).int() == 1;
         if !s.shop && flag("exittofe") {
@@ -537,15 +626,31 @@ impl App {
             self.garage_movie = self.garage_screen(false);
             if let Some(root) = &mut self.garage_movie {
                 restore_shop(&mut root.player);
+                if s.visual.is_some() {
+                    root.player.set_global("selected2", Value::Int(1));
+                }
             }
         } else if flag("gotoinstallation") {
-            if s.shop {
+            if s.visual.is_some() {
+                if self.buy_body(&mut s).is_some() {
+                    self.garage_movie = Some(s);
+                } else {
+                    self.show_body(self.args.body);
+                    self.garage_movie = self
+                        .load_garage_screen(true, true)
+                        .or_else(|| self.garage_screen(false));
+                }
+            } else if s.shop {
                 if self.apply_garage_sale(&mut s, None).is_some() {
                     self.garage_movie = Some(s);
                 } else {
                     log::warn!("garage sale rejected");
                     self.garage_movie = self.garage_screen(true);
                 }
+            } else if p.get_global("choice1").int() == 2 && p.get_global("choice2").int() == 1 {
+                self.garage_movie = self
+                    .load_garage_screen(true, true)
+                    .or_else(|| self.garage_screen(false));
             } else if p.get_global("choice1").int() == 2 && p.get_global("choice2").int() == 3 {
                 self.garage_movie = self
                     .garage_screen(true)
@@ -554,12 +659,16 @@ impl App {
                 self.garage_movie = self.garage_screen(false);
             }
         } else {
+            if !s.shop && self.career_session {
+                self.preview_vehicle(&mut s, dt);
+            }
             self.garage_movie = Some(s);
         }
     }
 }
 
 struct Dialog {
+    request: Option<vehicles::Request>,
     panel: super::Confirm,
     quote: Option<AutoUpgrade>,
     previous: u32,
@@ -648,6 +757,7 @@ impl App {
             in_race: true,
         };
         Some(Dialog {
+            request: None,
             panel,
             quote,
             previous: pad,
@@ -777,9 +887,14 @@ mod tests {
             hud: None,
             hidden: false,
             r3: false,
+            preview: None,
+            pending_preview: None,
+            preview_time: 0.,
+            preview_loading: false,
             sold: false,
             player: p,
             textures: Default::default(),
+            visual: None,
             shop: true,
             dialog: None,
             wait_release: true,

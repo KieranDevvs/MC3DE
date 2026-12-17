@@ -277,6 +277,7 @@ struct Args {
     /// for a showroom car's (the carcfg reset FUN_004ADC38 clears it). Read by the garage doors (FUN_003D2CF0).
     garage_slot: Option<usize>,
     /// Installed parts travel with the exact slot, independently of the vehicle-wide purchase record.
+    body: garage::Body,
     performance: Option<garage::Performance>,
     /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1) and queued for
     /// the vinyl's damage copy.
@@ -562,6 +563,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         vinyl: None,
         carcfg: None,
         garage_slot: None,
+        body: Default::default(),
         performance: None,
         dent: None,
         settings,
@@ -3831,7 +3833,7 @@ impl Game {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path))))).ok();
             // The body parts its carcfg selects (customisation.md "Body parts").
-            car.select_parts(|k| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32));
+            car.select_parts(|k| args.body.value(k, cfg.as_ref()));
             let choice = match args.vinyl {
                 Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
                 None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
@@ -4061,7 +4063,7 @@ impl Game {
                 .ok()
                 .map(|t| (ability::TimeWarper::new(args.players == 1), ability::WarpTune::from_tune(&t)));
             // The light groups (FUN_0030EF58) with the carcfg's part kits (0 without one).
-            let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
+            let kit = |k: &str| args.body.value(k, cfg.as_ref());
             let kits = glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") };
             let mut lights = glow::CarLights::new(&car_scene.exhaust, kits);
             if let Some(b) = &car.bones {
@@ -12625,6 +12627,7 @@ impl CarSelect {
         if let Some(car) = self.car_path(scene) {
             log::info!("player car {car}");
             args.carcfg = self.slot().and_then(|s| s.config.clone());
+            args.body = self.slot().map_or(garage::Body::default(), |s| s.body);
             args.performance = self.performance();
             args.garage_slot = self.slot_index();
             if args.collision.is_none() {
@@ -13071,6 +13074,9 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
         .map(|g| (vehicles.iter().position(|v| v.eq_ignore_ascii_case(&g.car)), g.config.as_deref().and_then(carcfg), g.name.clone(), g.performance))
         .collect();
     ps2save::put_garage(&mut o, &slots, s.current, &mut seed);
+    for (i, slot) in s.garage.iter().take(garage::GARAGE_SLOTS).enumerate() {
+        ps2save::put_body(&mut o, i, slot.body);
+    }
     for c in &s.cars {
         if let Some(i) = vehicles.iter().position(|v| v.eq_ignore_ascii_case(&c.car)) {
             ps2save::put_car_record(&mut o, i, &garage::CarRecord { spent: c.spent, perf_owned: c.perf_owned });
@@ -13121,7 +13127,7 @@ fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     let profile = if p.profile.is_empty() { name.trim_start_matches("BESLES-53717").to_string() } else { p.profile.clone() };
     let mut s = save::Save::new(&profile);
     s.nickname = Some(if p.nickname.is_empty() { profile.clone() } else { p.nickname.clone() });
-    s.garage = p.slots.iter().map(|(car, n, perf)| save::SavedSlot { car: car.clone(), name: n.clone(), config: None, performance: Some(*perf) }).collect();
+    s.garage = p.slots.iter().enumerate().map(|(i, (car, n, perf))| save::SavedSlot { car: car.clone(), name: n.clone(), config: None, body: ps2save::read_body(options, i), performance: Some(*perf) }).collect();
     s.current = p.current;
     for (i, r) in &p.cars {
         if let Some(v) = vehicles.get(*i) {
@@ -13711,6 +13717,7 @@ fn audio_root(args: &Args) -> std::path::PathBuf {
 fn front_end_args(args: &Args) -> Args {
     let mut a = args.clone();
     a.car = None;
+    a.body = Default::default();
     a.performance = None;
     a.garage_slot = None;
     a.carcfg = None;
@@ -18909,6 +18916,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if self.args.garage_slot.take().is_some() {
             self.args.carcfg = None;
         }
+        self.args.body = Default::default();
         self.args.performance = None;
         if let Some((index, slot)) = slot {
             let dir = std::path::Path::new(scene).parent().unwrap_or(std::path::Path::new(""));
@@ -18916,6 +18924,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             if std::path::Path::new(&path).is_file() {
                 self.args.garage_slot = Some(index);
                 self.args.carcfg = slot.config;
+                self.args.body = slot.body;
                 self.args.performance = slot.performance;
                 self.args.car = Some(path);
             }
@@ -19375,7 +19384,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // The name keyboard takes the keys while it is up: characters through its typed path (FUN_00583F10:
             // Backspace 8, Enter 10, Escape 27), the arrows as up / down / left / right (hudKeyboardInput's
             // PC keys DIK 0xC8 / 0xD0 / 0xCB / 0xCD, slots 4..7).
-            if pressed && (self.title.as_ref().is_some_and(|t| t.kb.is_some()) || self.editor_keyboard_up()) {
+            let garage_name = self.garage_movie.as_ref().is_some_and(|s| s.naming());
+            if pressed && (self.title.as_ref().is_some_and(|t| t.kb.is_some()) || self.editor_keyboard_up() || garage_name) {
                 let arrow = match key {
                     Some(KeyCode::ArrowUp) => 0x1000,
                     Some(KeyCode::ArrowDown) => 0x4000,
@@ -19387,7 +19397,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     if arrow != 0 {
                         nk.kb.pad(arrow);
                     }
-                } else if arrow != 0 {
+                } else if arrow != 0 && !garage_name {
                     self.editor_keyboard(arrow, 0.0);
                 }
                 match key {
@@ -20345,7 +20355,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;
                     // The front end's entry keeps the session (its save and options are not reloaded from disk).
-                    if front_end {
+                    if front_end || (self.game.garage && game.garage && self.career_session) {
                         game.save = self.game.save.take();
                         game.save_changed = self.game.save_changed;
                         game.start_saving = self.game.start_saving;
@@ -20353,8 +20363,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     game.career_session = self.career_session;
                     game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
                     self.game = game;
-                    self.garage_movie = None;
-                    self.open_garage_movie = self.game.garage;
+                    if self.game.garage && self.garage_movie.as_mut().is_some_and(|s| std::mem::take(&mut s.preview_loading)) {
+                        self.open_garage_movie = false;
+                    } else {
+                        self.garage_movie = None;
+                        self.open_garage_movie = self.game.garage;
+                    }
                     let activate = replay.is_none();
                     if let Some(rec) = replay
                         && self.game.replay_loaded(rec)

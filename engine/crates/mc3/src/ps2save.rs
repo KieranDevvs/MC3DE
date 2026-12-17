@@ -419,3 +419,32 @@ CarCfg {
         assert!(o[0x845C..].iter().all(|&b| b == 0));
     }
 }
+
+// FUN_004AF280 config fields. The PS2 ownership lists are separate from mesh indices.
+const BODY_FIELDS: [usize; 4] = [0x20, 0x21, 0x22, 0x24];
+
+pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
+    for (field, selected) in BODY_FIELDS.into_iter().zip(body.selected) {
+        if let Some(index) = selected.filter(|i| *i < 24) {
+            options[0x568 + slot * 0x104 + field] = index;
+        }
+    }
+}
+
+pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
+    let selected = BODY_FIELDS.map(|field| {
+        let index = options[0x568 + slot * 0x104 + field];
+        (index < 24).then_some(index)
+    });
+    crate::garage::Body { selected, ..Default::default() }
+}
+
+#[test]
+fn body_fields_preserve_hood_and_other_slots() {
+    let mut options = vec![0; OPTIONS_SIZE];
+    let body = crate::garage::Body { selected: [Some(8), Some(14), Some(12), Some(6)], ..Default::default() };
+    put_body(&mut options, 1, body);
+    assert_eq!(read_body(&options, 1), body);
+    assert_eq!(options[0x568 + 0x104 + 0x23], 0);
+    assert_eq!(read_body(&options, 0).selected, [Some(0); 4]);
+}

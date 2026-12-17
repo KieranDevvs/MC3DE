@@ -36,6 +36,14 @@ name keyboard (frontend.md "Keyboard"). Visual overrides and profile-specific op
 
 ## Installed performance (C-05, S-01)
 
+A version 1 slot may carry `body`. Its `selected` array gives the front bumper, rear bumper, side skirt
+and spoiler indices in that order. Null means inherit the preset. Zero explicitly installs stock.
+The four PC `owned` masks use mesh indices and are copied across versions of a model. The field is
+omitted when empty. PS2 conversion reads and writes selection bytes +0x20, +0x21, +0x22 and +0x24,
+leaving the adjacent body and hood fields alone. The four ownership masks remain PC-only until the
+PS2 catalogue bit ordering is verified. A disposable 350Z export and re-import on 2026-12-17
+kept the four indices [8, 14, 12, 6] and $21,181. The imported ownership masks were zero.
+
 A version 1 garage slot may carry `performance`. Absent fields on legacy slots leave the source preset in
 control. An explicit all-zero set overrides even a tuned reward preset. The 15 bytes in `parts` correspond to
 config +0x52 through +0x60, in `garage::STATE_KEYS` order. The first thirteen index the four level columns
@@ -129,7 +137,7 @@ layout; putting it on a `.ps2` card image is left to a card tool (or a PCSX2 fol
 its career file named the same): the file must carry the data's stamp (the game refuses others with error −10); the
 options give the profile name (+0x2E8; the folder name without the prefix when empty), the nickname (+0x4F4), the
 garage slots (count +0x564, current +0x565, each slot's TypeName, profile name, installed performance,
-change word and rating. Visual overrides such as paint and body parts are still omitted) and the non-zero car records (+0x845C, by `vehicle.lst`
+change word and rating. Front and rear bumpers, skirts and spoilers are included. Paint is still omitted) and the non-zero car records (+0x845C, by `vehicle.lst`
 index); the career stream is read through a new career (`Career::load_save`, the game's FUN_004BF990 order, which must
 use every byte) and stored as the profile's career fields with its statistics and money; the slot bytes 0x12928 /
 0x12929 give the percentage and city; the folder's `file01`, when it reads and differs from the defaults, gives

@@ -1,0 +1,564 @@
+//! Career vehicle and version actions. The movie owns list order and prices.
+//! Keep the selected slot separate from the active one until confirmation.
+use super::*;
+use crate::{
+    frontend,
+    pause::{Action, Item},
+    save::Save,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Op {
+    List,
+    Load,
+    Rename,
+    Duplicate,
+    Delete,
+    Sell,
+    Buy,
+}
+use Op::*;
+
+const ACTIONS: [(Op, &str); 5] = [
+    (Load, "CF_Load_Prof"),
+    (Rename, "CH_Rename_Prof"),
+    (Duplicate, "CH_Dupe_Prof"),
+    (Delete, "CH_Delete_Prof"),
+    (Sell, "CH_Sell_Prof"),
+];
+
+pub(super) struct Request {
+    op: Op,
+    index: usize,
+    model: String,
+    name: String,
+    amount: i32,
+}
+
+fn cell(p: &flash::Player, key: &str, index: usize) -> String {
+    match p.get_global(key) {
+        Value::Object(o) => p.get(o, &index.to_string()).text(),
+        _ => String::new(),
+    }
+}
+
+fn price(p: &flash::Player, index: usize) -> Option<i32> {
+    let raw = cell(p, "ShowRoomPrice", index);
+    let value = dollars(&raw);
+    (value > 0 && raw == format!("${value}.00")).then_some(value)
+}
+
+fn version_count(g: &Garage, model: &str) -> usize {
+    g.slots
+        .iter()
+        .filter(|s| s.car.eq_ignore_ascii_case(model))
+        .count()
+}
+
+// Plan changes on copies. A stale selection, invalid name or rejected charge cannot
+// leave the career balance out of sync with the save's car record.
+fn plan(save: &Save, money: i32, req: &Request) -> Option<(Garage, CarRecord, i32)> {
+    let mut g = save.garage();
+    let mut rec = save.car_record(&req.model);
+    let mut balance = money;
+    let copies = version_count(&g, &req.model);
+    let name = profile_name(req.name.trim());
+    if matches!(req.op, Duplicate | Rename | Buy)
+        && (name.is_empty()
+            || g.slots.iter().enumerate().any(|(i, s)| {
+                (req.op != Rename || i != req.index) && s.name.eq_ignore_ascii_case(&name)
+            }))
+    {
+        return None;
+    }
+    if matches!(req.op, Duplicate | Buy) && g.slots.len() >= GARAGE_SLOTS {
+        return None;
+    }
+    if req.op == Buy {
+        if copies != 0 || req.amount <= 0 || money < req.amount {
+            return None;
+        }
+        balance -= req.amount;
+        if !g.add(&req.model, Some(&name), req.amount, &mut rec, &mut balance) {
+            return None;
+        }
+        g.current = (g.slots.len() - 1) as u8;
+    } else {
+        let slot = g.slots.get(req.index)?.clone();
+        if slot.car != req.model {
+            return None;
+        }
+        match req.op {
+            Load => g.current = req.index as u8,
+            Rename => g.rename(req.index, &name),
+            Duplicate => {
+                g.current = req.index as u8;
+                g.duplicate(&slot, &name);
+            }
+            Delete if copies > 1 => g.remove(req.index),
+            Sell if copies < g.slots.len()
+                && req.amount == (rec.spent as f32 * 0.8) as i32
+                && req.amount >= 0 =>
+            {
+                money.checked_add(req.amount)?;
+                g.sell(&slot.car, &mut rec, &mut balance);
+            }
+            _ => return None,
+        }
+    }
+    Some((g, rec, balance))
+}
+
+impl Screen {
+    pub(crate) fn naming(&self) -> bool {
+        self.dialog
+            .as_ref()
+            .and_then(|d| d.request.as_ref())
+            .is_some_and(|r| matches!(r.op, Rename | Duplicate))
+    }
+
+    pub(super) fn vehicle_heading(&self) -> Option<String> {
+        let d = self.dialog.as_ref()?;
+        let r = d.request.as_ref()?;
+        Some(format!("garage:{:?}:{}", r.op, d.panel.menu.selected))
+    }
+}
+
+impl App {
+    // Use a temporary load request. The active slot, args and wallet remain authoritative.
+    pub(super) fn preview_vehicle(&mut self, s: &mut Screen, dt: f32) {
+        let choice = s.player.get_global("choice1").int();
+        let row = s.player.get_global("selected2").int() - 1;
+        let target = match choice {
+            1 if row >= 0 && Some(row as usize) != self.args.garage_slot => Some((choice, row)),
+            3 if row >= 0 => Some((choice, row)),
+            _ => None,
+        };
+        if s.pending_preview != target {
+            s.pending_preview = target;
+            s.preview_time = 0.;
+        }
+        if s.preview == target || self.loading.is_some() {
+            return;
+        }
+        s.preview_time += dt;
+        // GU-167: coalesce carousel motion. Restore the active car immediately on Back.
+        if target.is_some() && s.preview_time < 0.45 {
+            return;
+        }
+        let mut args = self.args.clone();
+        if let Some((kind, i)) = target {
+            let i = i as usize;
+            let model = if kind == 1 {
+                let Some(slot) = self.game.save.as_ref().and_then(|save| save.garage.get(i)) else {
+                    return;
+                };
+                args.garage_slot = Some(i);
+                args.carcfg = slot.config.clone();
+                args.performance = slot.performance;
+                args.body = slot.body;
+                slot.car.clone()
+            } else {
+                args.garage_slot = None;
+                args.carcfg = None;
+                args.performance = None;
+                args.body = Body::default();
+                cell(&s.player, "ShowRoomNames", i)
+            };
+            if !model.starts_with("vp_")
+                || !model
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                return;
+            }
+            let file = self.game.scene_dir.join(format!("{model}.glb"));
+            if !file.is_file() {
+                return;
+            }
+            args.car = Some(file.to_string_lossy().into_owned());
+        }
+        log::info!("garage preview {target:?} {:?}", args.car);
+        s.preview = target;
+        s.preview_loading = true;
+        s.wait_release = true;
+        self.begin_loading(args, false);
+    }
+
+    fn purchase_error(&self, model: &str, cost: i32) -> Option<&'static str> {
+        let locked = Some("ID_Error_VehicleLocked");
+        let (Some(c), Some(save)) = (&self.career, &self.game.save) else {
+            return locked;
+        };
+        let v = c.t.vehicle(model);
+        if v < 0
+            || c.t.vehicle_recs.get(v as usize).is_none_or(|r| r.cop())
+            || !c
+                .u
+                .is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::VP), v, false)
+            || !self.game.scene_dir.join(format!("{model}.glb")).is_file()
+            || cost <= 0
+        {
+            return locked;
+        }
+        if save
+            .garage
+            .iter()
+            .any(|s| s.car.eq_ignore_ascii_case(model))
+        {
+            return Some("ST_Purchased");
+        }
+        if save.garage.len() >= GARAGE_SLOTS {
+            return Some("ID_Error_TooManyCars");
+        }
+        if cost > c.kb.money {
+            return Some("ID_Error_No_Money");
+        }
+        None
+    }
+
+    pub(super) fn vehicle_label(&self, p: &flash::Player) -> Option<String> {
+        let index = usize::try_from(p.get_global("selected2").int() - 1).ok()?;
+        match p.get_global("choice1").int() {
+            1 => {
+                let s = self.game.save.as_ref()?.garage.get(index)?;
+                Some(format!("{} / {}", self.game.strings.get(&s.car), s.name))
+            }
+            3 => Some(
+                self.game
+                    .strings
+                    .get(&cell(p, "ShowRoomNames", index))
+                    .to_owned(),
+            ),
+            _ => None,
+        }
+    }
+
+    pub(super) fn vehicle_prompt(&mut self, p: &flash::Player, pad: u32) -> Option<Dialog> {
+        let index = usize::try_from(p.get_global("selected2").int() - 1).ok()?;
+        let strings = &self.game.strings;
+        let save = self.game.save.as_ref()?;
+        let mut panel = self.upgrade_dialog(self.vehicle_label(p)?, None, pad)?;
+        let request = if p.get_global("choice1").int() == 3 {
+            let model = cell(p, "ShowRoomNames", index);
+            let amount = price(p, index).unwrap_or(0);
+            if let Some(reason) = self.purchase_error(&model, amount) {
+                panel.panel.question = strings.get(reason).into();
+                return Some(panel);
+            }
+            let base = profile_name(strings.get(&model));
+            let name = (1..=GARAGE_SLOTS)
+                .map(|n| {
+                    if n == 1 {
+                        base.clone()
+                    } else {
+                        let suffix = format!(" {n}");
+                        format!(
+                            "{}{}",
+                            base.chars().take(12 - suffix.len()).collect::<String>(),
+                            suffix
+                        )
+                    }
+                })
+                .find(|name| {
+                    !save
+                        .garage
+                        .iter()
+                        .any(|slot| slot.name.eq_ignore_ascii_case(name))
+                })?;
+            panel.panel.question = format!(
+                "{} {} ${amount}.00",
+                strings.get("CF_Purchase_Showroom"),
+                strings.get(&model)
+            );
+            let (items, n) = frontend::confirm_items();
+            panel.panel.menu = crate::pause::PauseMenu::new(panel.panel.look.list, items);
+            panel.panel.menu.selected = n;
+            Request {
+                op: Buy,
+                index,
+                model,
+                name,
+                amount,
+            }
+        } else {
+            let slot = save.garage.get(index)?;
+            let g = save.garage();
+            let count = version_count(&g, &slot.car);
+            let items = ACTIONS
+                .iter()
+                .enumerate()
+                .filter(|(_, (op, _))| match op {
+                    Delete => count > 1,
+                    Sell => count < g.slots.len(),
+                    Duplicate => g.slots.len() < GARAGE_SLOTS,
+                    _ => true,
+                })
+                .map(|(n, (_, key))| Item {
+                    label: (*key).into(),
+                    value: false,
+                    action: Action::Answer(n as u8),
+                })
+                .collect();
+            panel.panel.menu = crate::pause::PauseMenu::new(panel.panel.look.list, items);
+            Request {
+                op: List,
+                index,
+                model: slot.car.clone(),
+                name: slot.name.clone(),
+                amount: 0,
+            }
+        };
+        panel.request = Some(request);
+        Some(panel)
+    }
+
+    fn commit_vehicle(&mut self, p: &flash::Player, req: &Request) -> Option<()> {
+        if !self.career_session {
+            return None;
+        }
+        if req.op == Buy
+            && (self.purchase_error(&req.model, req.amount).is_some()
+                || price(p, req.index) != Some(req.amount)
+                || cell(p, "ShowRoomNames", req.index) != req.model)
+        {
+            return None;
+        }
+        let c = self.career.as_mut()?;
+        let save = self.game.save.as_mut()?;
+        let (mut garage, record, money) = plan(save, c.kb.money, req)?;
+        let active = garage.slots.get_mut(garage.current as usize)?;
+        if !self
+            .game
+            .scene_dir
+            .join(format!("{}.glb", active.car))
+            .is_file()
+        {
+            return None;
+        }
+        if req.op == Buy {
+            let path = audio_root(&self.args)
+                .join("vehicles")
+                .join(format!("{}.physics.json", active.car));
+            let data: serde_json::Value =
+                serde_json::from_slice(&mc3_assets::overlay::read(path).ok()?).ok()?;
+            let mods = serde_json::from_value(data["Mods"].clone()).ok()?;
+            active.performance = Some(Performance {
+                parts: [0; 15],
+                changed_bits: 0,
+                rating: rating(&mods, &[0; 15]),
+            });
+        }
+        save.set_garage(&garage);
+        save.set_car_record(&req.model, &record);
+        save.money = money;
+        c.kb.money = money;
+        self.game.save_changed = true;
+        log::info!(
+            "garage {:?} {}, slot {}, balance {money}",
+            req.op,
+            req.model,
+            garage.current
+        );
+        if req.op != Rename {
+            self.career_garage();
+        }
+        Some(())
+    }
+
+    pub(super) fn vehicle_input(&mut self, mut s: Screen, pad: u32, dt: f32) {
+        let mut d = s.dialog.take().unwrap();
+        let mut r = d.request.take().unwrap();
+        let mut edge = pad & !d.previous;
+        d.previous = pad;
+        let menu = &mut d.panel.menu;
+        menu.step(dt);
+        let strings = &self.game.strings;
+        let naming = matches!(r.op, Rename | Duplicate);
+        if naming {
+            for ch in std::mem::take(&mut self.typed) {
+                match ch {
+                    '\u{8}' => {
+                        r.name.pop();
+                    }
+                    '\n' => edge |= 0x40,
+                    '\u{1b}' => edge |= 0x10,
+                    c if (c.is_ascii_alphanumeric() || c == ' ') && r.name.len() < 12 => {
+                        r.name.push(c)
+                    }
+                    _ => {}
+                }
+            }
+            const LETTERS: &[u8] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789abcdefghijklmnopqrstuvwxyz";
+            if edge & 0x8000 != 0 {
+                r.name.pop();
+            }
+            if edge & 0x2000 != 0 && r.name.len() < 12 {
+                r.name.push('A');
+            }
+            if edge & 0x5000 != 0 {
+                let pos = r
+                    .name
+                    .pop()
+                    .and_then(|ch| LETTERS.iter().position(|x| char::from(*x) == ch))
+                    .unwrap_or(0);
+                r.name.push(
+                    LETTERS[(pos
+                        + if edge & 0x1000 != 0 {
+                            1
+                        } else {
+                            LETTERS.len() - 1
+                        })
+                        % LETTERS.len()] as char,
+                );
+            }
+            d.panel.question = format!("{}  {}_", strings.get("CF_Name_Profile"), r.name);
+        } else {
+            if edge & 0x1000 != 0 {
+                menu.up()
+            }
+            if edge & 0x4000 != 0 {
+                menu.down()
+            }
+        }
+        if edge & 0x50 != 0 {
+            s.wait_release = true;
+            if edge & 0x10 != 0 {
+                self.garage_movie = Some(s);
+                return;
+            }
+            if r.op == List {
+                let Some(Action::Answer(i)) = menu.action() else {
+                    self.garage_movie = Some(s);
+                    return;
+                };
+                r.op = ACTIONS[i as usize].0;
+                if matches!(r.op, Rename | Duplicate) {
+                    self.typed.clear();
+                    if r.op == Duplicate {
+                        r.name.clear();
+                    }
+                    d.panel.question = format!("{}  {}_", strings.get("CF_Name_Profile"), r.name);
+                    let (items, _) = frontend::confirm_items_mask(1, 1);
+                    d.panel.menu = crate::pause::PauseMenu::new(d.panel.look.list, items);
+                } else {
+                    d.panel.question = match r.op {
+                        Sell => {
+                            let rec = self.game.save.as_ref().unwrap().car_record(&r.model);
+                            r.amount = (rec.spent as f32 * 0.8) as i32;
+                            format!(
+                                "{} {} ${}.00",
+                                strings.get("GE_Sale_String"),
+                                strings.get(&r.model),
+                                r.amount
+                            )
+                        }
+                        Delete => format!("{} {}", strings.get("CF_Delete_Prof"), r.name),
+                        _ => format!("{} {}", strings.get("CF_Load_Prof"), r.name),
+                    };
+                    let (items, n) = frontend::confirm_items();
+                    d.panel.menu = crate::pause::PauseMenu::new(d.panel.look.list, items);
+                    d.panel.menu.selected = n;
+                }
+            } else {
+                if naming || matches!(menu.action(), Some(Action::Answer(4))) {
+                    if self.commit_vehicle(&s.player, &r).is_none() {
+                        s.dialog = self.upgrade_dialog(
+                            self.game
+                                .strings
+                                .get(if naming {
+                                    "ID_Error_Duplicate"
+                                } else {
+                                    "CF_Unavailable"
+                                })
+                                .into(),
+                            None,
+                            pad,
+                        );
+                    }
+                }
+                self.garage_movie = Some(s);
+                return;
+            }
+        }
+        d.request = Some(r);
+        s.dialog = Some(d);
+        self.garage_movie = Some(s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn showroom_and_versions() {
+        let mut save = Save::new("Test");
+        let mut req = Request {
+            op: Buy,
+            index: 0,
+            model: "first".into(),
+            name: "one".into(),
+            amount: 1000,
+        };
+        assert!(plan(&save, 999, &req).is_none());
+        let (mut g, rec, money) = plan(&save, 3000, &req).unwrap();
+        assert_eq!((money, rec.spent), (2000, 1000));
+        let installed = Performance {
+            parts: [1; 15],
+            rating: 10,
+            changed_bits: 5,
+        };
+        g.slots[0].performance = Some(installed);
+        save.set_garage(&g);
+        save.set_car_record("first", &rec);
+        assert!(plan(&save, money, &req).is_none());
+        req.op = Duplicate;
+        assert!(plan(&save, money, &req).is_none());
+        req.name = "two".into();
+        let (g, _, _) = plan(&save, money, &req).unwrap();
+        assert_eq!(g.current, 1);
+        assert_eq!(g.slots[1].performance, Some(installed));
+        save.set_garage(&g);
+        req.op = Rename;
+        req.name = "renamed".into();
+        let (g, _, _) = plan(&save, money, &req).unwrap();
+        assert_eq!(g.slots[0].name, "renamed");
+        assert_eq!(g.slots[1].name, "two");
+        req.op = Delete;
+        let (g, rec, _) = plan(&save, money, &req).unwrap();
+        assert_eq!((g.slots.len(), rec.spent), (1, 1000));
+        req.op = Buy;
+        req.model = "second".into();
+        req.name = "other".into();
+        let (g, _, money) = plan(&save, money, &req).unwrap();
+        save.set_garage(&g);
+        req.op = Load;
+        req.model = "first".into();
+        assert_eq!(plan(&save, money, &req).unwrap().0.current, 0);
+        req.op = Sell;
+        req.amount = 800;
+        let (g, rec, money) = plan(&save, money, &req).unwrap();
+        assert_eq!(
+            (g.slots.len(), g.current, money, rec),
+            (1, 0, 1800, CarRecord::default())
+        );
+        assert_eq!(g.slots[0].car, "second");
+        assert_eq!(save.garage.len(), 3);
+    }
+
+    #[test]
+    fn shipped_showroom_and_profile_ids() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../out/assets/flash/toplevel.pck");
+        if !file.exists() {
+            return;
+        }
+        let mut p = load_flash(&file).unwrap();
+        p.step().unwrap();
+        assert_eq!(cell(&p, "ShowRoomNames", 0), "vp_d_scion_tc_05");
+        assert_eq!(price(&p, 0), Some(16000));
+        assert_eq!(price(&p, 1), Some(21200));
+        assert_eq!(price(&p, 10000), None);
+    }
+}

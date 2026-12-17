@@ -992,14 +992,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
-      Only Customize Vehicle > Performance Shop is connected. Keep the shop timeline after purchases.
+      Customize Vehicle opens Performance and Visual Shops. Keep the shop timeline after purchases.
       Return to its entry in Customize Vehicle on Triangle. Start remains a shortcut. Auto Upgrade previews, cancels,
       buys and reports completion or no eligible parts. The performance breadcrumb uses ShopName and
       NamesLevel1/2. The confirmation uses the in-game dialog style with interim dimming and defaults to No.
       2026-12-16: garage.pck draws cash and Select help. R3 hides menus. Dialogs suppress zoom.
       Interim: help mapping by id and R3 toggle, pending reference comparison. Still open: camera views,
-      special suspension, cheat override, profile actions, showroom, visual / paint / detail shops,
+      special suspension, cheat override, test drives, remaining visual / paint / detail actions,
       exact transition timing and a PCSX2 comparison.
+      2026-12-17: Manage Vehicles supports load, rename, duplicate, delete version and sale. The showroom
+      lists and sells cars. Interim host dialogs, name editor, 0.45 s preview delay and scene reload.
+      Retain the final model until the empty garage is supported. Price and availability need comparison
+      across vehicles. Visual Shop uses the pack's available rows and verified mesh names for four slots.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
       `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and
@@ -5470,13 +5474,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       classes from `vehicle.lst` (`hud::vehicle_classes`). Moved on: the dealer and garage screens to X-15 / U-04)
 - [ ] C-03 Body parts, rims (incl. spinners), tyres, paint (colours, metallic, pearl), vinyls, decals, neon,
       window tint, license plate, interior, hydraulics, audio systems (DUB)
+      (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
       `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were
       ported before, `carsim::carcfg`)
 - [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
       (partial 2026-12-16: per-slot installed performance, career and arcade player physics, wheel flags and
       engine audio, garage exit and PS2 save conversion, GU-136 speech and both arcade difficulty consumers
-      of FUN_004C3330. See pc-save.md. Open: visual overrides and the garage screens that install parts.)
+      of FUN_004C3330. See pc-save.md. 2026-12-17: four body overrides in slot, rendering and PS2 conversion.
+      Remaining visual categories and ownership conversion are open.)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,

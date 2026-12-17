@@ -19,6 +19,8 @@ pub const VERSION: u32 = 1;
 /// One garage slot: the car (`vehicle.lst` name, the record's +0xDF) and its profile name (+0xF5).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedSlot {
+    #[serde(default, skip_serializing_if = "crate::garage::Body::empty")]
+    pub body: crate::garage::Body,
     pub car: String,
     pub name: String,
     /// The `.carcfg` the slot's configuration record came from (a reward car's config); absent for the stock one.
@@ -241,14 +243,14 @@ impl Save {
     }
 
     pub fn garage(&self) -> Garage {
-        let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone(), performance: s.performance }).collect();
+        let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone(), body: s.body, performance: s.performance }).collect();
         let current = if slots.is_empty() { 0 } else { self.current.min(slots.len() as u8 - 1) };
         Garage { slots, current }
     }
 
     /// The garage written back (the career's reward cars, `App::race_rewards`; the C-02 screens are not wired yet).
     pub fn set_garage(&mut self, g: &Garage) {
-        self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone(), performance: s.performance }).collect();
+        self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone(), body: s.body, performance: s.performance }).collect();
         self.current = g.current;
     }
 
@@ -320,7 +322,7 @@ mod tests {
     fn round_trip() {
         let mut s = Save::new("Kid");
         s.money = 1500;
-        s.set_garage(&Garage { slots: vec![Slot { car: "vp_350z_04".into(), name: "Mine".into(), config: None, performance: None }, Slot { car: "vp_srt4_04".into(), name: "Two".into(), config: Some("vp_srt4_04_5".into()), performance: None }], current: 1 });
+        s.set_garage(&Garage { slots: vec![Slot { car: "vp_350z_04".into(), name: "Mine".into(), config: None, body: Default::default(), performance: None }, Slot { car: "vp_srt4_04".into(), name: "Two".into(), config: Some("vp_srt4_04_5".into()), body: Default::default(), performance: None }], current: 1 });
         let mut f = Fields::default();
         f.put("Money", Field::Int(1500));
         f.put("CarConfig", Field::Str("x".into()));
@@ -351,13 +353,30 @@ mod tests {
     }
 
     #[test]
+    fn body_choices_survive_version_copy_and_save() {
+        let mut s = Save::new("Test");
+        s.garage.push(SavedSlot { car: "vp_a".into(), name: "One".into(), ..Default::default() });
+        let mut g = s.garage();
+        g.slots[0].body.selected[0] = Some(10);
+        g.slots[0].body.owned[0] = 1 << 10;
+        g.duplicate(&g.slots[0].clone(), "Two");
+        g.slots[1].body.selected[0] = Some(0);
+        s.set_garage(&g);
+        let copy = Save::parse(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(copy.garage(), g);
+        assert_eq!(copy.garage[1].body.owned[0], 1 << 10);
+        assert_eq!(copy.garage[0].body.value("FrontBumperIdx", None), 10);
+        assert_eq!(copy.garage[1].body.value("FrontBumperIdx", None), 0);
+    }
+
+    #[test]
     fn performance_is_per_slot_even_for_duplicate_models() {
         let mut s = Save::new("Kid");
         let mut parts = [0; 15];
         parts[0] = 1;
         parts[12] = 3;
         let original = Performance { parts, changed_bits: 1, rating: 42 };
-        let shown = Slot { car: "vp_350z_04".into(), name: "First".into(), config: None, performance: Some(original) };
+        let shown = Slot { car: "vp_350z_04".into(), name: "First".into(), config: None, body: Default::default(), performance: Some(original) };
         let mut g = Garage { slots: vec![shown.clone()], current: 0 };
         let second = g.duplicate(&shown, "Second");
         assert_eq!(g.slots[second].performance, Some(original));

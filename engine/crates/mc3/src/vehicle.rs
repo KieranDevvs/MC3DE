@@ -320,6 +320,7 @@ pub struct Car {
     /// Each instance's body-part slots (Instance::parts) and whether the car's config leaves it out
     /// (`select_parts`; customisation.md "Body parts").
     parts: Vec<Vec<(String, u8)>>,
+    body_nodes: Vec<(String, String, u8)>,
     hidden: Vec<bool>,
     /// The camera volumes (Scene::camera_volumes) and the pop-up headlight entry bound to kind 12 (R-27).
     volumes: Vec<(u32, Vec<[f32; 4]>)>,
@@ -469,7 +470,21 @@ pub struct Wipeout {
     pub delay: f32,
 }
 
+fn body_nodes(scene: &mc3_assets::Scene) -> Vec<(String, String, u8)> {
+    scene.instances.iter().filter(|i| i.lod.unwrap_or(0) == 0)
+        .flat_map(|i| i.parts.iter().filter(|(k, _)| crate::garage::Body::KEYS.contains(&k.as_str()))
+            .map(|(k, n)| (i.name.to_ascii_lowercase(), k.clone(), *n))).collect()
+}
+
 impl Car {
+    /// The movie lists part names in a different order to the mesh tables.
+    pub fn body_index(&self, key: &str, name: &str) -> Option<u8> {
+        let token = format!("_{}_", name.to_ascii_lowercase());
+        let mut matches = self.body_nodes.iter().filter(|(node, k, _)| k == key && node.contains(&token)).map(|x| x.2);
+        let first = matches.next()?;
+        (first < 24 && matches.all(|n| n == first)).then_some(first)
+    }
+
     /// Car vt+0x34 (0x5BE2E0): no car mode (car +0x15C == 0: not on the start line, finished, wrecked or wiped out).
     pub fn free(&self) -> bool {
         self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none() && self.wipeout.is_none()
@@ -738,6 +753,7 @@ impl Car {
                 lods: scene.instances.iter().map(|i| i.lod).collect(),
                 lod_rule: scene.lod_rule,
                 parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
+                body_nodes: body_nodes(scene),
                 hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
                 volumes: scene.camera_volumes.clone(),
                 popup_bound: scene.popup_bound,
@@ -835,6 +851,7 @@ impl Car {
             lods: scene.instances.iter().map(|i| i.lod).collect(),
             lod_rule: scene.lod_rule,
             parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
+            body_nodes: body_nodes(scene),
             hidden: scene.instances.iter().map(|i| hide_part(&i.parts, |_| 0)).collect(),
             volumes: scene.camera_volumes.clone(),
             popup_bound: scene.popup_bound,
@@ -3270,4 +3287,13 @@ mod camera_volume_tests {
         assert_eq!(volume_key(17), Some("HoodIdx"));
         assert_eq!(volume_key(18), None);
     }
+}
+
+#[test]
+fn body_catalogue_matches_mesh_names() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/vp_350z_04.glb");
+    if !path.exists() { return; }
+    let scene = Scene::load(path).unwrap();
+    let nodes = body_nodes(&scene);
+    assert!(nodes.iter().any(|(node, key, index)| node.contains("_bumf15_bmx_uad473_") && key == "FrontBumperIdx" && *index == 10));
 }

@@ -359,6 +359,27 @@ pub struct Performance {
     pub rating: i8,
 }
 
+/// Indices in the exported vehicle tables, not positions in the shop carousel.
+/// Selection belongs to a version. Ownership is mirrored to every version of the model.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Body {
+    pub selected: [Option<u8>; 4],
+    pub owned: [u32; 4],
+}
+
+impl Body {
+    pub const KEYS: [&'static str; 4] = ["FrontBumperIdx", "RearBumperIdx", "SideSkirtIdx", "SpoilerIdx"];
+
+    pub fn value(&self, key: &str, cfg: Option<&Tune>) -> i32 {
+        Self::KEYS.iter().position(|k| *k == key).and_then(|i| self.selected[i]).filter(|v| *v < 24)
+            .map_or_else(|| cfg.map_or(0, |c| c.f32(key, 0.0) as i32), i32::from)
+    }
+
+    pub fn empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// One garage slot: a car configuration (0x104 bytes) known by its vehicle (`TypeName`, config +0xDF, which also
 /// picks the profile's car record: FUN_004AF820 → FUN_004B2A90) and its profile name (`ProfileName1..13`, +0xF5,
 /// at most 12 characters: FUN_004AF750 copies 13 bytes and zeroes +0x101). An emptied slot is named `blank`.
@@ -368,6 +389,7 @@ pub struct Performance {
 /// (main.rs `Args::garage_slot`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slot {
+    pub body: Body,
     pub car: String,
     pub name: String,
     /// The `.carcfg` the slot's configuration record was loaded from (a reward's `<name>.carcfg`, FUN_004AFE60), when
@@ -405,7 +427,7 @@ impl Garage {
             *money = money.wrapping_add(value);
             return false;
         }
-        self.slots.push(Slot { car: car.to_string(), name: name.map(profile_name).unwrap_or_default(), config: None, performance: None });
+        self.slots.push(Slot { car: car.to_string(), name: name.map(profile_name).unwrap_or_default(), config: None, body: Body::default(), performance: None });
         rec.spent = value;
         true
     }

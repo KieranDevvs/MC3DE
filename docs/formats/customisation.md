@@ -660,3 +660,36 @@ On shop exit, seed toplevel.pck with fromshop=1, selected1=2 and selected2=3. Th
 choice1=2 and scrolls to the Performance Shop. Cross reopens it. PR_HideMenus assigns R3
 (0x400). The port toggles visibility and suspends movie input while hidden. R1/L1 zoom is
 zero while boxisonscreen is set or a host Auto Upgrade confirmation is active.
+
+### Manage Vehicles, showroom and body parts (2026-12-17, GU-167)
+
+toplevel.pck drives the carousel. choice1=1 looks up Profilename by selected2 minus one.
+That array needs vehicle ids for the class display. The title combines the car and version names.
+Cross opens the host list using the existing confirmation UI. Up and Down select the action.
+Enter a version name on the keyboard or use Right to add a letter, Up/Down to cycle and Left
+to erase. Cross accepts and Triangle cancels. The 12-character cap is FUN_004AF750.
+Only additional versions can be deleted. A confirmed sale applies FUN_00333D28 to every
+version and pays 80 percent of recorded spending. The port keeps at least one model.
+Garage-to-garage loads carry the current in-memory save so pending changes survive a switch.
+
+choice1=3 uses ShowRoomNames and ShowRoomPrice at the same index. The career checks VP
+rules, model availability, garage capacity, prior ownership and balance before charging.
+The car name supplies the initial version name. The host uses a temporary garage load for
+browsing. The selected slot is unchanged until Load or Buy is confirmed. The delay and
+confirmation layout are provisional. Test drives and exact camera transitions are open.
+
+vs_<vehicle>.pck handles Body Upgrades. Match each named row against whole tokens in the
+exported high-detail node paths and the matching mc3.parts key. Never use a movie row as
+a mesh index. For example, front bumper row 1 on the 350Z names bumf15_bmx_uad473,
+FrontBumperIdx 10. Unmapped options cannot be purchased. The initial movie status 2
+permits purchase, owned parts use 3 and installed parts 4. Career-specific visual locks
+beyond the pack status need tracing. The host checks the changed installed row and exact
+Fortune debit, updates the model's spent record and applies the selection through
+Car::select_parts. Light groups are rebuilt on scene load.
+
+Native checks used disposable Test saves at career order 80. Bought the Scion for $16,000,
+duplicated, renamed, deleted a version, loaded and sold the original for $12,800. Started
+at $22,000 and exited to the race with $18,800 and just the original 350Z. In a separate
+run, cancelled a rear bumper preview, then bought front and rear bumpers, side skirts
+and a spoiler for $220, $199, $200 and $200. The save recorded [8,14,12,6], $819 spent
+and $21,181 remaining. Other vehicles need individual verification.
