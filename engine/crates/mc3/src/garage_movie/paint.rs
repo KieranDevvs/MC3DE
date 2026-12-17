@@ -1,8 +1,17 @@
-//! Only accept free presets with a matching decal.pck job.
+//! Free body presets and named component finishes from the vehicle movie and decal.pck.
 use super::*;
 use mc3_assets::paint::{PaintJob, paint_map};
 
+#[derive(Clone, Copy)]
+struct Finish {
+    slot: usize,
+    index: u8,
+    price: i32,
+}
+
 pub(super) struct Catalog {
+    lists: Vec<mc3_assets::vinyl::ColorList>,
+    pending: Option<Finish>,
     groups: Vec<Vec<PaintJob>>,
     installed: PaintJob,
     preview: Option<[u8; 2]>,
@@ -14,6 +23,60 @@ pub(super) fn entry(p: &flash::Player, key: &str, row: i32) -> String {
     }
 }
 impl Catalog {
+    fn lists(packs: &mc3_assets::vinyl::VinylPacks) -> Option<Vec<mc3_assets::vinyl::ColorList>> {
+        [0x7c, 0x80, 0x84, 0x90, 0x80, 0x84]
+            .into_iter()
+            .map(|key| packs.color_list(key).ok())
+            .collect()
+    }
+
+    // Movie rows are a subset in a different order from the renderer's lists.
+    fn finish(&self, p: &flash::Player) -> (String, bool, Option<Finish>) {
+        let n = |key| p.get_global(key).int();
+        let nested = n("choice2");
+        let (slot, key, row) = match (n("choice1"), nested) {
+            (3, 0) | (6, 0) => {
+                let key = if n("choice1") == 3 {
+                    "ColorRimsType"
+                } else {
+                    "ColorNeonType"
+                };
+                let row = n("selected2");
+                let name = entry(p, &format!("{key}Names"), row);
+                let enabled = (row == 1 || (row == 2 && n("choice1") == 3))
+                    && entry(p, &format!("{key}Status"), row) != "6";
+                return (name, enabled, None);
+            }
+            (3, 1) => (0, "ColorRims", n("selected3")),
+            (3, 2) => (1, "ColorRimsInsert", n("selected3")),
+            (4, _) => (2, "ColorCalipers", n("selected2")),
+            (6, 1) => (3, "ColorNeon", n("selected3")),
+            (7, _) => (4, "ColorNitrous", n("selected2")),
+            (8, _) => (5, "ColorHud", n("selected2")),
+            _ => return (String::new(), false, None),
+        };
+        let name = entry(p, &format!("{key}Names"), row);
+        let status = entry(p, &format!("{key}Status"), row);
+        let raw = entry(p, &format!("{key}Price"), row);
+        let price = if status == "3" { 0 } else { dollars(&raw) };
+        let id = if slot == 4 {
+            name.strip_prefix("nbc_").unwrap_or(&name)
+        } else {
+            &name
+        };
+        let index = self.lists[slot].colors.iter().position(|(_, k)| k == id);
+        let allowed = matches!(status.as_str(), "1" | "2" | "3")
+            && (raw == "$0.00" || price > 0 || status == "3");
+        let item = index.filter(|_| allowed).and_then(|i| {
+            Some(Finish {
+                slot,
+                index: i.try_into().ok()?,
+                price,
+            })
+        });
+        (name, item.is_some(), item)
+    }
+
     pub(super) fn new(app: &App) -> Option<Self> {
         let dir = std::path::Path::new(app.game.tune_dir.as_deref()?)
             .parent()?
@@ -25,6 +88,8 @@ impl Catalog {
         .ok()?;
         Some(Self {
             groups: PaintJob::groups(&packs).ok()?,
+            lists: Self::lists(&packs)?,
+            pending: None,
             installed: app.game.car_paint.as_ref()?.0.clone(),
             preview: None,
         })
@@ -33,8 +98,15 @@ impl Catalog {
         let n = |key| p.get_global(key).int();
         if n("choice1") == 0 {
             let id = entry(p, "UpgradeTypesNames", n("selected1"));
-            let enabled = id == "Paint";
+            let enabled = matches!(
+                id.as_str(),
+                "Paint" | "Rims Color" | "Calipers Color" | "Neon" | "Nitrous Color" | "Hud"
+            );
             return (id, enabled, None);
+        }
+        if n("choice1") != 1 {
+            let (id, ok, _) = self.finish(p);
+            return (id, ok, None);
         }
         let kind = n("choice2");
         if kind == 0 {
@@ -78,12 +150,16 @@ impl Catalog {
     pub(super) fn select(&mut self, app: &mut App, p: &flash::Player) -> (String, bool) {
         let (name, enabled, next) = self.resolve(p);
         if p.get_global("boxisonscreen").int() == 0 {
+            self.pending = self.finish(p).2;
             self.show(app, next);
         }
         (name, enabled)
     }
-    pub(super) fn install(&mut self, app: &mut App, p: &mut flash::Player) {
+    pub(super) fn install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
+        if let Some(f) = self.pending.take() {
+            return apply_finish(app, p, f.price, |body| body.colors[f.slot] = Some(f.index));
+        }
         if let (Some([g, i]), Some(save)) = (self.preview, app.game.save.as_mut()) {
             if p.get_global("Fortune").text() == format!("${}.00", save.money) {
                 if let Some(slot) = current_slot_mut(save, &app.args) {
@@ -96,6 +172,7 @@ impl Catalog {
             }
         }
         self.show(app, None);
+        None
     }
 }
 
@@ -117,6 +194,8 @@ mod tests {
         let groups = PaintJob::groups(&packs).unwrap();
         let catalog = Catalog {
             installed: groups[0][0].clone(),
+            lists: Catalog::lists(&packs).unwrap(),
+            pending: None,
             groups,
             preview: None,
         };
@@ -136,5 +215,23 @@ mod tests {
         assert_eq!(catalog.groups[g as usize][i as usize].name, name);
         p.set_global("selected3", Value::Int(10));
         assert_eq!(catalog.resolve(&p), ("custom".to_string(), false, None));
+        for (group, sub, row, slot, index, price) in [
+            (3, 1, 3, 0, 3, 0), // copper is the third movie row, fourth colour
+            (4, 0, 4, 2, 6, 0),
+            (6, 1, 2, 3, 1, 250),
+            (7, 0, 3, 4, 6, 0),
+            (8, 0, 1, 5, 11, 0),
+        ] {
+            p.set_global("choice1", Value::Int(group));
+            p.set_global("choice2", Value::Int(sub));
+            p.set_global(
+                if sub == 0 { "selected2" } else { "selected3" },
+                Value::Int(row),
+            );
+            let (label, ok, item) = catalog.finish(&p);
+            assert!(ok, "{group}: {label}");
+            let f = item.unwrap();
+            assert_eq!((f.slot, f.index, f.price), (slot, index, price), "{label}");
+        }
     }
 }

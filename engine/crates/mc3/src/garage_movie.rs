@@ -1,5 +1,6 @@
 //! MenuGarage (FUN_00335140). Let the original timelines own selection and confirmation.
 mod body;
+mod dealer;
 mod detail;
 pub(super) mod drive;
 mod paint;
@@ -13,6 +14,34 @@ use super::{
     load_flash, sound,
 };
 
+fn apply_finish(
+    app: &mut App,
+    p: &flash::Player,
+    price: i32,
+    set: impl FnOnce(&mut Body),
+) -> Option<i32> {
+    let vp = sound::vp_name(app.args.car.as_deref()?);
+    let save = app.game.save.as_mut()?;
+    let career = app.career.as_mut()?;
+    let balance = career.kb.money.checked_sub(price)?;
+    if balance < 0 || price < 0 || p.get_global("Fortune").text() != format!("${balance}.00") {
+        return None;
+    }
+    let mut rec = save.car_record(&vp);
+    rec.spent = rec.spent.checked_add(price)?;
+    let body = &mut current_slot_mut(save, &app.args)?.body;
+    set(body);
+    app.args.body = *body;
+    save.set_car_record(&vp, &rec);
+    save.money = balance;
+    career.kb.money = balance;
+    app.game.save_changed = true;
+    log::info!(
+        "garage finish {:?} cost {price} balance {balance}",
+        app.args.body
+    );
+    Some(balance)
+}
 pub(super) struct Hud {
     pub player: flash::Player,
     pub textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
@@ -196,6 +225,7 @@ pub struct Screen {
     pending_preview: Option<(i32, i32)>,
     preview_time: f32,
     pub(super) preview_loading: bool,
+    swatches: dealer::Swatches,
     show_specs: bool,
     camera_choice: views::Choice,
     detail: Option<detail::Catalog>,
@@ -399,6 +429,7 @@ impl App {
         // SLES 0x650E00 onwards, MenuGarage text bindings.
         for (key, id) in [
             ("mainMenu", "G_MainMenu"),
+            ("txtPrompt_R2L2_colors", "CP_ChangeCarColor"),
             ("txtPrompt_accept", "PR_Accept"),
             ("txtPrompt_back", "PR_Back"),
             ("txtPrompt_help", "Show_Help"),
@@ -519,6 +550,7 @@ impl App {
             pending_preview: None,
             preview_time: 0.,
             preview_loading: false,
+            swatches: Default::default(),
             show_specs: false,
             camera_choice: Default::default(),
             sold: false,
@@ -656,6 +688,34 @@ impl App {
             pad &= !0x40;
         }
         let was_root = !s.shop && p.get_global("choice1").int() == 0;
+        if !s.shop && p.get_global("choice1").int() == 3 {
+            let row = p.get_global("selected2").int() - 1;
+            let ready = s.preview == Some((3, row));
+            if ready && p.get_global("oktobuy").int() != 1 {
+                // The movie switches from the stock arrays to host-supplied
+                // values when oktobuy is raised. Preserve its stock figures.
+                for (key, bar) in [
+                    ("AccelMin", "One"),
+                    ("TopSpeedMin", "Two"),
+                    ("HandlingMin", "Three"),
+                ] {
+                    if let Value::Object(o) = p.get_global(key) {
+                        let value = p.get(o, &row.to_string());
+                        if !matches!(value, Value::Undefined) {
+                            for suffix in ["", "Min", "Max"] {
+                                p.set_global(&format!("ValueBar{bar}{suffix}"), value.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            p.set_global("oktobuy", Value::Int(ready as i32));
+            // Button 333 (0x6804) uses Flash key 52. The common pad map has no R2.
+            p.set_key(52, ready && pad & 2 != 0);
+        } else if !s.shop {
+            p.set_key(52, false);
+            p.set_global("oktobuy", Value::Int(0));
+        }
         p.set_pad(pad);
         if let Err(e) = p.update(dt) {
             log::warn!("garage movie {e:#}");
@@ -673,6 +733,17 @@ impl App {
         // toplevel movie supplies its own ShowroomPerf and ShowroomClass rows.
         if !s.shop {
             let showroom = p.get_global("choice1").int() == 3;
+            let row = p.get_global("selected2").int() - 1;
+            let button = p.get_global("ShoulderInput").int();
+            if showroom
+                && matches!(button, 1 | 2)
+                && p.get_global("NoPaint").int() == 0
+                && s.preview == Some((3, row))
+            {
+                let model = paint::entry(p, "ShowRoomNames", row + 1);
+                s.swatches.cycle(self, row, &model, button);
+                p.set_global("ShoulderInput", Value::Int(0));
+            }
             if showroom != s.show_specs {
                 s.show_specs = showroom;
                 p.set_global("DisplayPerformance", Value::Int(showroom as i32));
@@ -696,16 +767,25 @@ impl App {
                 }
             }
         } else if flag("gotoinstallation") {
-            if let Some(c) = &mut s.detail {
-                if c.install(self, p).is_some() {
-                    s.camera_choice = Default::default();
+            if s.detail.is_some() || s.paint.is_some() {
+                let balance = if let Some(c) = &mut s.detail {
+                    c.install(self, p)
+                } else {
+                    s.paint.as_mut().and_then(|c| c.install(self, p))
+                };
+                if let Some(balance) = balance {
+                    if let Some(h) = &mut s.hud {
+                        h.player
+                            .set_global("Fortune", Value::Str(format!("${balance}.00")));
+                        h.player.set_global("updateMoney", Value::Int(1));
+                    }
                     s.preview_loading = true;
+                    s.camera_choice = Default::default();
                     self.career_garage();
+                } else if let Some(c) = &self.career {
+                    // A rejected hand-back must never leave demo cash in the timeline.
+                    p.set_global("Fortune", Value::Str(format!("${}.00", c.kb.money)));
                 }
-                s.wait_release = true;
-                self.garage_movie = Some(s);
-            } else if let Some(c) = &mut s.paint {
-                c.install(self, p);
                 s.wait_release = true;
                 self.garage_movie = Some(s);
             } else if s.visual.is_some() {
@@ -979,6 +1059,7 @@ mod tests {
             pending_preview: None,
             preview_time: 0.,
             preview_loading: false,
+            swatches: Default::default(),
             show_specs: false,
             camera_choice: Default::default(),
             sold: false,

@@ -374,9 +374,15 @@ pub struct Body {
     pub paint: Option<[u8; 2]>,
     #[serde(default)]
     pub plate: Option<u8>,
+    #[serde(default)]
+    pub vinyl: Option<u16>,
+    /// Named decal.pck colour indices in COMPONENT_KEYS order.
+    #[serde(default)]
+    pub colors: [Option<u8>; 6],
 }
 
 impl Body {
+    pub const COMPONENT_KEYS: [&'static str; 6] = ["RimChromecolor", "RimInsertColor", "CaliperColor", "NeonIdx", "NitrousColor", "HudColor"];
     pub const KEYS: [&'static str; 6] = ["FrontBumperIdx", "RearBumperIdx", "SideSkirtIdx", "SpoilerIdx", "HoodIdx", "TaillightGeomIdx"];
 
     pub fn choose(&mut self, kind: usize, mesh: u8) {
@@ -615,6 +621,11 @@ pub const VIEW_NAMES: [&str; 22] = [
 
 /// The overview's index in `VIEW_NAMES`.
 pub const OVERVIEW: usize = 10;
+
+/// Visible fraction of a garage frame (PCSX2 Buy Vehicles, 640 × 360 in 640 × 480).
+pub fn picture_height(aspect: f32) -> f32 {
+    (aspect * 9.0 / 16.0).min(1.0)
+}
 
 /// A car's `tune/garage/<vp>.mcgarage` (`mcGarage`, the front end's +0x4D8; FUN_00338B48): per view the camera point
 /// (`<View> Camera`, +0x0C + 12 · v) and the look-at point (`Look <View>`, +0x114 + 12 · v), the registry dropping the
@@ -881,7 +892,10 @@ impl GarageCamera {
             } else if self.base_yaw < -PI {
                 self.base_yaw += TAU;
             }
-            self.yaw = self.yaw.min(self.base_yaw + 1.1).max(self.base_yaw - 1.1);
+            // The shortest move from overview to the rear can end below -pi.
+            // Clamp the angular difference on the same turn as the wrapped base.
+            let delta = (self.yaw - self.base_yaw + PI).rem_euclid(TAU) - PI;
+            self.yaw = self.base_yaw + delta.clamp(-1.1, 1.1);
         }
         let before = self.pitch;
         self.pitch += y * dt * 2.5;
@@ -997,6 +1011,11 @@ mod tests {
         assert!(!cam.moving());
         assert!((cam.eye() - (shared.car_spot[0] + views.camera[2])).length() < 1e-4);
         assert!((cam.target - (shared.car_spot[0] + views.look[2])).length() < 1e-5);
+        let eye = cam.eye();
+        cam.control(&shared, &views, 0, GaragePad { rx: 128, ry: 128, ..GaragePad::default() }, GarageCar::default(), 1.0 / 60.0, 1.8);
+        assert!((cam.eye() - eye).length() < 1e-4);
+        assert_eq!(picture_height(4.0 / 3.0), 0.75);
+        assert_eq!(picture_height(16.0 / 9.0), 1.0);
     }
 
     #[test]

@@ -6,6 +6,7 @@ use crate::{App, Args, career_root, flash, pause, save, stats};
 pub(crate) struct Drive {
     garage: Args,
     row: i32,
+    paint: Option<[u8; 2]>,
     career: Option<career_root::Career>,
     save: Option<save::Save>,
     changed: bool,
@@ -31,7 +32,7 @@ pub(crate) fn pause_menu(style: pause::Style) -> pause::PauseMenu {
 }
 
 impl App {
-    pub(super) fn start_test_drive(&mut self, model: &str, row: i32) {
+    pub(super) fn start_test_drive(&mut self, model: &str, row: i32, paint: Option<[u8; 2]>) {
         let file = self.game.scene_dir.join(format!("{model}.glb"));
         if !file.is_file() || !self.career_session || self.test_drive.is_some() {
             return;
@@ -39,6 +40,7 @@ impl App {
         self.test_drive = Some(Box::new(Drive {
             garage: self.args.clone(),
             row,
+            paint,
             career: self.career.take(),
             save: self.game.save.take(),
             changed: std::mem::take(&mut self.game.save_changed),
@@ -54,6 +56,7 @@ impl App {
         self.args.carcfg = None;
         self.args.performance = None;
         self.args.body = Default::default();
+        self.args.body.paint = paint;
         self.args.car = Some(file.to_string_lossy().into_owned());
         log::info!("showroom test drive {model}, row {row}");
         self.begin_loading(self.args.clone(), false);
@@ -79,10 +82,11 @@ impl App {
             self.game.start_saving = drive.saving;
             self.game.stats = drive.stats;
             self.game.play_time = drive.play_time;
-            drive.row
+            (drive.row, drive.paint)
         });
         self.garage_movie = self.garage_screen(false);
-        if let (Some(row), Some(screen)) = (row, &mut self.garage_movie) {
+        if let (Some((row, paint)), Some(screen)) = (row, &mut self.garage_movie) {
+            screen.swatches.row = paint.map(|color| (row - 1, color));
             // The breadcrumb sprite samples NamesLevel1 during the first
             // update, before the host sees the movie commit choice1.
             screen.player.set_global("selected1", flash::Value::Int(3));

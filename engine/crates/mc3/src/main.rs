@@ -3838,12 +3838,19 @@ impl Game {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path))))).ok();
             let mut cfg = cfg;
+            if let Some(cfg) = &mut cfg {
+                for (key, color) in garage::Body::COMPONENT_KEYS.into_iter().zip(args.body.colors) {
+                    if let Some(index) = color {
+                        cfg.set_i32(key, index.into());
+                    }
+                }
+            }
             if let (Some(cfg), Some(style)) = (&mut cfg, args.body.plate) {
                 cfg.set_i32("LicenseBG", style.into());
             }
             // The body parts its carcfg selects (customisation.md "Body parts").
             car.select_parts(|k| args.body.value(k, cfg.as_ref()));
-            let choice = match args.vinyl {
+            let choice = match args.vinyl.or(args.body.vinyl.map(usize::from)) {
                 Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
                 None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
             };
@@ -11127,7 +11134,11 @@ impl Game {
             frame.sky_base = env.sky_base;
             frame.color_filter = env.color_filter;
             // Drawn by the renderer only for a single view (FUN_001CD4B0 runs while the session has one local player).
-            frame.fb_glow = env.fb_glow;
+            // GU-167: the street blur chain clips the garage walls and reflective paint.
+            // Preserve the original ambient and directional rig inside the garage.
+            if !self.garage {
+                frame.fb_glow = env.fb_glow;
+            }
             // FUN_0024FFB0 at 0x511D48 (the renderer draws it for a single view): the camera's x / y rows and its far
             // plane (+0x140).
             if let Some(p) = &env.sun {
@@ -11248,6 +11259,13 @@ impl Game {
                 }
                 None => chase.matrices(aspect),
             },
+            _ if self.garage => {
+                let (mut proj, view, eye) = self.fly.matrices(aspect);
+                // Preserve the horizontal framing of the 4:3 capture. The movie
+                // and scene occupy the central 360 lines of a 480-line frame.
+                proj.y_axis.y *= garage::picture_height(aspect);
+                (proj, view, eye)
+            }
             _ => self.fly.matrices(aspect),
         }
     }
@@ -20537,6 +20555,22 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 hd.career_icons(&input, area, rect, &mut nav_base);
             }
         }
+        let mut garage_bars=Vec::new();
+        let rect = if self.garage_movie.is_some() {
+            let (width, height) = ps2_frame.unwrap_or((lw, lh));
+            let (w,h) = (width as f32, height as f32);
+            let fraction = garage::picture_height(w / h);
+            let bar = (1.0 - fraction) * h * 0.5;
+            if bar > 0.0 {
+                for top in [0.0, h - bar] {
+                    garage_bars.push(mc3_render::ui::Sprite {
+                        texture: g.ui.white(), dst: [0.0, top, w, bar],
+                        uv: [0.,0.,1.,1.], color: [0.,0.,0.,1.], corners: None, mask: None,
+                    });
+                }
+            }
+            (rect.0, rect.1 + rect.3 * (1.0 - fraction) * 0.5, rect.2, rect.3 * fraction)
+        } else { rect };
         let garage_rows = match (&mut self.garage_movie, &self.pause_font) {
             (Some(s),Some(font)) => s.overlay(font,&self.game.strings,rect,g.ui.white()),
             _ => Vec::new(),
@@ -20572,6 +20606,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &navsys_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &nav_title);
             g.ui.draw(&g.device, &g.queue, view, w, h, &garage_rows);
+            g.ui.draw(&g.device, &g.queue, view, w, h, &garage_bars);
         };
         // One view per local player in the session's layout (M-01); the whole frame with one player.
         let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, self.args.split, aspect) };

@@ -165,6 +165,7 @@ impl App {
                 args.carcfg = None;
                 args.performance = None;
                 args.body = Body::default();
+                args.body.paint = s.swatches.for_row(i as i32);
                 cell(&s.player, "ShowRoomNames", i)
             };
             if !model.starts_with("vp_")
@@ -182,6 +183,7 @@ impl App {
         }
         log::info!("garage preview {target:?} {:?}", args.car);
         s.preview = target;
+        s.camera_choice = Default::default();
         s.preview_loading = true;
         s.wait_release = true;
         self.begin_loading(args, false);
@@ -327,7 +329,12 @@ impl App {
         Some(panel)
     }
 
-    fn commit_vehicle(&mut self, p: &flash::Player, req: &Request) -> Option<()> {
+    fn commit_vehicle(
+        &mut self,
+        p: &flash::Player,
+        req: &Request,
+        paint: Option<[u8; 2]>,
+    ) -> Option<()> {
         if !self.career_session {
             return None;
         }
@@ -357,6 +364,7 @@ impl App {
             let data: serde_json::Value =
                 serde_json::from_slice(&mc3_assets::overlay::read(path).ok()?).ok()?;
             let mods = serde_json::from_value(data["Mods"].clone()).ok()?;
+            active.body.paint = paint;
             active.performance = Some(Performance {
                 parts: [0; 15],
                 changed_bits: 0,
@@ -477,7 +485,11 @@ impl App {
                     && self.showroom_error(&r.model, r.amount).is_none()
                     && cell(&s.player, "ShowRoomNames", r.index) == r.model
                 {
-                    self.start_test_drive(&r.model, r.index as i32 + 1);
+                    self.start_test_drive(
+                        &r.model,
+                        r.index as i32 + 1,
+                        s.swatches.for_row(r.index as i32),
+                    );
                 }
                 if self.loading.is_none() {
                     self.garage_movie = Some(s);
@@ -518,7 +530,10 @@ impl App {
                 }
             } else {
                 if naming || matches!(menu.action(), Some(Action::Answer(4))) {
-                    if self.commit_vehicle(&s.player, &r).is_none() {
+                    if self
+                        .commit_vehicle(&s.player, &r, s.swatches.for_row(r.index as i32))
+                        .is_none()
+                    {
                         s.dialog = self.upgrade_dialog(
                             self.game
                                 .strings

@@ -741,3 +741,45 @@ These extensions do not add PS2 save conversion. On a disposable 350Z,
 cancelling yellowgloss restored the original finish. Installing bluegloss
 and alaska_1, reloading the garage and taking the SRT-4 test drive preserved
 paint [0,3], plate 0 and the same balance on exit.
+
+### Scion reference and component colours (GU-167, 2026-12-17)
+
+The supplied PCSX2 Buy Vehicles frame is 640 by 480 with a central picture
+about 360 lines high. Two saved transforms put the eye at (379.944, 1.309,
+-101.283), with camera Z (0.090, 0.147, -0.985). Subtracting CarSpotsd gives
+the Scion RearBumperCamera. The target agrees with LookRearBumper. Use view 2
+on entering Buy Vehicles and after each model load. This is a reference pose.
+The save cannot establish whether it was reached by entering, orbiting or
+an idle move. Keep L3 and free orbit. Wrap the yaw difference before clamping
+to avoid a sideways snap on the first control step after crossing minus pi.
+
+EE 0x14A79C4 holds 0.129996, 998.8740, 0.680715, consistent with the existing
+garageShared ambient, intensity and light colour. Four muted rear-view renders
+of sd_midnight_clear isolated the white clipping to framebuffer glow. Disabling
+prop glows alone did not resolve it. Skip the street framebuffer filter only
+inside the garage, keeping prop glows and the garage light rig. This remains
+interim. The door opening, floor, background geometry, paint brightness and
+taillights differ from the saved picture. The Scion badge and Change Color
+prompt now appear. Native handling reads 25.8 against 25.7 in the save.
+
+Buttons 332 and 333 set ShoulderInput. Feed key 52 locally for R2. Keep the
+stock stat arrays when activating oktobuy because the timeline otherwise
+switches to sample bars. FUN_003341F8 selects the preset sequence by group
+and vehicle, using 0x650AE8 and overrides. The caller at 0x33484C consumes
+the direction and clears the input. R2 on the stock Scion changed metallic
+18 to 19. A native test drive and return retained blackmetallic, $22,000 and
+row 1. Buying it then saved [1,19] with $6,000 left.
+
+The native body colours store named list indices for rim chrome, rim inserts,
+calipers, neon, nitrous and HUD. Match by name because the movie and decal
+tables have different orders. The 350Z test saved red calipers as 2. A separate
+run installed neon_white for $250 and vnyl_modern_01 for $1,000, taking the
+disposable balance from $21,181 to $19,931. The saved colours included neon 1
+and vinyl 348. Check the exact movie debit before updating spent and cash.
+Other finishes still need checks across vehicles, including installed and
+repurchase status. These optional fields are native only.
+
+For Detail Shop use the all block in decaltextures.txt (2,569 names, matching
+the count in decal.pck). Prefer a vehicle-specific suffix, otherwise use the
+base name. Check the info and clean image before charging, then render with
+default vinyl colours. Vehicle-specific fallback order remains provisional.

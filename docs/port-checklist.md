@@ -1003,9 +1003,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       Retain the final model until the empty garage is supported. Price and availability need comparison
       across vehicles. Six body slots include hood and tail light styles. Added part views, chassis
       air/hydraulics, showroom test drive and return, free paint presets and state plate backgrounds.
-      Compared the supplied PCSX2 Scion frame and verified the return heading. Still open: showroom colours and display
-      parity, other visual categories and materials, custom colours, component finishes, plate text,
-      vinyls, decals and badges, suspension unlocks, cheat override, camera coverage and timing.
+      2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
+      adjustment, shoulder paint cycling through test drive and purchase, named component colours and
+      vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
+      handling readout, visual categories and materials, colour picker, tint, exhaust, neon flashing,
+      plate text, vinyl colours, badges, decals, ownership and unlock coverage, suspension, cheat override
+      and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the

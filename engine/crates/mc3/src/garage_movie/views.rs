@@ -24,6 +24,11 @@ fn body_view(id: &str) -> Option<usize> {
 
 impl Screen {
     fn menu_view(&self, [group, item]: [i32; 2]) -> Option<usize> {
+        // Both camera matrices in the supplied showroom state match the
+        // Scion RearBumperCamera and LookRearBumper, relative to CarSpotsd.
+        if !self.shop && group == 3 {
+            return Some(2);
+        }
         if !self.shop || group == 0 {
             return Some(OVERVIEW);
         }
@@ -37,11 +42,15 @@ impl Screen {
             };
             return body_view(&p.get(names, &(item - 1).to_string()).text());
         }
-        if self.detail.is_some() && group == 1 {
-            return Some(11);
+        if self.detail.is_some() {
+            return Some(match group {
+                1 => 11,
+                4 => 9,
+                _ => OVERVIEW,
+            });
         }
         if self.paint.is_some() {
-            return Some(OVERVIEW);
+            return Some(if matches!(group, 3 | 4) { 13 } else { OVERVIEW });
         }
         // Performance Shop Tires_Type and Brake (0x48 and 0x49).
         matches!(group, 4 | 5).then_some(13)
@@ -53,7 +62,7 @@ impl Screen {
         let changed = self
             .camera_choice
             .stack
-            .map_or(self.shop, |previous| previous != stack);
+            .map_or(self.shop || stack[0] == 3, |previous| previous != stack);
         self.camera_choice.stack = Some(stack);
         if g.cam.tour {
             // Let control consume the input that ends the tour, then re-evaluate
