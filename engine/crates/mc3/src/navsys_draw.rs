@@ -88,13 +88,14 @@ fn city_rect(t: &Tune, city: usize) -> Result<([f32; 4], f32)> {
 #[derive(Default)]
 pub struct Layers {
     backgrounds: HashMap<&'static str, Option<Sprite>>,
-    cities: HashMap<usize, Option<Sprite>>,
+    locks: HashMap<usize, Option<Sprite>>,
+    cities: HashMap<(usize, bool), Option<Sprite>>,
     titles: HashMap<&'static str, Vec<Sprite>>,
 }
 
 impl Layers {
-    pub fn viewport(&self, city: usize) -> Option<[f32; 4]> {
-        Some(self.cities.get(&city)?.as_ref()?.dst)
+    pub fn viewport(&self, city: usize, locked: bool) -> Option<[f32; 4]> {
+        Some(self.cities.get(&(city, locked))?.as_ref()?.dst)
     }
 
     pub fn sprites(
@@ -105,6 +106,7 @@ impl Layers {
         tune: &Path,
         lang: &'static str,
         city: usize,
+        locked: bool,
         (x, y, w, h): (f32, f32, f32, f32),
     ) -> (Vec<Sprite>, Vec<Sprite>) {
         let mut texture = |name: &str, sampling| {
@@ -131,14 +133,21 @@ impl Layers {
                 field(&t, "behindFlash.color", [1.; 4]),
             ))
         });
-        let map = self.cities.entry(city).or_insert_with(|| {
+        let map = self.cities.entry((city, locked)).or_insert_with(|| {
             let (dst, alpha) = Tune::load(tune.join("hud/dynamic/ps2map_1_player_game-player_0.hudmapglobalcareer"))
                 .and_then(|t| city_rect(&t, city))
                 .map_err(|e| log::warn!("navsys viewport: {e:#}"))
                 .ok()?;
-            let tex = texture(&format!("hud_map_{}", crate::fecam::CITIES[city]), Default::default())?;
+            let tex = texture(&format!("hud_map_{}{}", crate::fecam::CITIES[city], if locked { "_locked" } else { "" }), Default::default())?;
             Some(Sprite::new(tex, normalized(dst), [0., 1., 1., 0.], [1., 1., 1., alpha]))
         });
+        let lock = locked.then(|| self.locks.entry(city).or_insert_with(|| {
+            let t = Tune::load(tune.join("hud/dynamic/ps2map_1_player_game-player_0.hudmapglobalcareer")).ok()?;
+            let [cx, cy] = field(&t, &format!("{}_lockOffset", crate::fecam::CITIES[city]), [256., 224.]);
+            let [sw, sh] = field(&t, "lock.size", [115., 145.]);
+            let dst = normalized([cx - sw * 0.5, cy - sh * 0.5, sw, sh]);
+            Some(Sprite::new(texture("hud_map_locked", Default::default())?, dst, [0., 1., 1., 0.], field(&t, "lock.color", [1.; 4])))
+        }).as_ref()).flatten();
         let title = self.titles.entry(lang).or_insert_with(|| {
             crate::navsys_layout::load(tune, lang)
                 .unwrap_or_else(|e| {
@@ -163,7 +172,7 @@ impl Layers {
             }
         };
         (
-            bg.iter().chain(map.iter()).map(transform).collect(),
+            bg.iter().chain(map.iter()).chain(lock).map(transform).collect(),
             title.iter().map(transform).collect(),
         )
     }

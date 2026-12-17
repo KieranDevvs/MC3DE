@@ -798,6 +798,7 @@ struct LocalMap {
     cp_bkg_mult: f32,
     cp_blink: f32,
     cp_colors: [[f32; 4]; 5],
+    event_colors: [[[f32; 4]; 2]; 7],
     cp_bkg: [[f32; 4]; 2],
     cp_uv: [f32; 4],
     /// Capture the flag's flag icons (FUN_00282828): FlagZoom (map.hudmaplocalshared +0x30, vt+0x90), and from
@@ -2010,6 +2011,11 @@ impl LocalMap {
             cp_bkg_mult: all.f32("CheckpointIconBkgZoomMultiplier", 1.0),
             cp_blink: all.f32("ActiveCheckpointBlinkSpeedModifier", 0.0),
             // The tune keys are spelt "Checkoint" in the data.
+            event_colors: [
+                ["GarageColor", "GarageColorSelected"], ["FillerColor", "FillerColorSelected"],
+                ["TournTypeRestColor", "TournTypeRestColorSelected"], ["TournColor", "TournColorSelected"],
+                ["CruisingHookColor", "CruisingHookColorSelected"], ["MoverColor", "MoverColorSelected"], ["TokyoRaceColor", "TokyoRaceSelectedColor"],
+            ].map(|keys| keys.map(c4)),
             cp_colors: [c4("ActiveCheckointColor"), c4("InactiveCheckointColor"), c4("LastCheckpointColor"), c4("LastLapCheckpointColor"), c4("SecondNextCheckointColor")],
             cp_bkg: [c4("RegularHeightBkgColor"), c4("DifferentHeightBkgColor")],
             cp_uv,
@@ -2168,6 +2174,18 @@ impl LocalMap {
                 }
             }
         }
+        // GU-166: interim destination marker in the location pass. Use the active
+        // checkpoint pulse and FUN_00286B48 edge clamp until location art is verified.
+        if let Some(target) = car.nav_target.filter(|p| p.is_finite()) {
+            let (dx, dy) = on_map(target.x, target.z);
+            let pulse = (car.system_clock * self.cp_blink).sin().abs() * 0.5 + 0.5;
+            let base = self.circle_zoom * 1.5;
+            for (half, mut color) in [(base * self.cp_bkg_mult, self.cp_bkg[0]), (base, self.cp_colors[CheckpointColor::Active as usize])] {
+                color[3] *= pulse;
+                let p = |ox: f32, oz: f32| to_screen(dx + (fz * ox - fx * oz) * half, dy + (fx * ox + fz * oz) * half);
+                out.push(Sprite { texture: self.damage, dst: [0.; 4], uv: self.cp_uv, color, corners: Some([p(-1., 1.), p(1., 1.), p(-1., -1.), p(1., -1.)]), mask: None });
+            }
+        }
         // The flags (FUN_00282A10, after the checkpoints and the location passes 3): each base as a checkpoint icon
         // (FUN_00283048: CircleZoom, the background RegularHeightBkgColor, the icon LastCheckpointColor with its
         // alpha pulsing, CheckpointTexDef), then each flag on the ground (FUN_00282828 → FUN_002835E8 without a
@@ -2301,6 +2319,8 @@ pub struct HudInput {
     pub opponent_teams: Vec<Option<bool>>,
     /// The race's checkpoints and the player's progress, while racing.
     pub checkpoints: Option<MapCheckpoints>,
+    /// Current cruise destination (SetAsTarget via FUN_0026DF08).
+    pub nav_target: Option<glam::Vec3>,
     /// Capture the flag / trial / bomb tag: the bases and the flags on the ground for the local map.
     pub ctf_map: Option<CtfMap>,
     /// The player's holder +0x31: carrying the flag (capture the flag / trial / bomb tag) or it (tag).
@@ -2374,7 +2394,42 @@ fn global_point([x0, x1, z0, z1]: [f32; 4], [x, y, w, h]: [f32; 4], pos: (f32, f
     (x + w * ((pos.0 - x0) / (x1 - x0)), y + h * ((pos.1 - z0) / (z1 - z0)))
 }
 
+/// Shared transform for the movie selection cursor and the location pass.
+pub fn nav_point(car: &HudInput, viewport: [f32; 4], pos: glam::Vec3) -> Option<(f32, f32)> {
+    let bounds = city_rect(&car.city, car.city_bounds)?;
+    let (u, v) = global_point(bounds, viewport, (pos.x, pos.z));
+    (u.is_finite() && v.is_finite()).then_some((u, v))
+}
+
 impl Hud {
+    /// GU-166: use map.hudmapsharedalltypes colours with a temporary checkpoint cell.
+    /// Draw the selected entry last so co-located events cannot cover it.
+    pub fn nav_events(&self, car: &HudInput, viewport: [f32; 4], rect: (f32, f32, f32, f32), events: &[crate::nav_events::Event], selected: usize, out: &mut Vec<Sprite>) {
+        use crate::nav_events::EventKind;
+        let (Some(map), Some(t)) = (&self.local_map, &self.global_icons) else { return };
+        let (x, y, w, h) = rect;
+        let [l, b, r, top] = map.cp_uv;
+        let base = 1.5 * t.f32("CircleZoom", 0.);
+        for i in (0..events.len()).filter(|&i| i != selected).chain((selected < events.len()).then_some(selected)) {
+            let event = &events[i];
+            let Some((u, v)) = nav_point(car, viewport, event.pos) else { continue };
+            let k = match event.kind {
+                EventKind::Garage => 0,
+                EventKind::City if car.city == "tokyo" => 6,
+                EventKind::City => 1,
+                EventKind::Club => 2,
+                EventKind::Tournament => 3,
+                EventKind::Hookman => 4,
+                EventKind::Mover => 5,
+            };
+            let fg = map.event_colors[k][(i == selected) as usize];
+            for (half, color) in [(base * map.cp_bkg_mult, map.cp_bkg[0]), (base, fg)] {
+                let (a, d) = (w / FRAME_W * half, h / FRAME_H * half);
+                out.push(Sprite::new(map.damage, [x + w * u - a, y + h * v - d, 2. * a, 2. * d], [l, top, r, b], color));
+            }
+        }
+    }
+
     /// FUN_002885F8: checkpoints before rivals, player last. The current career city is unlocked.
     pub fn career_icons(&self, car: &HudInput, viewport: [f32; 4], rect: (f32, f32, f32, f32), out: &mut Vec<Sprite>) {
         let (Some(map), Some(t), Some(bounds)) = (&self.local_map, &self.global_icons, city_rect(&car.city, car.city_bounds)) else {

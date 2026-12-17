@@ -149,6 +149,90 @@ impl Navsys {
         }
     }
 
+    // FUN_0026F8B8 replaces the previous selection. Both the wrapper's resend
+    // buffers and the live movie need updating, including on a reused screen.
+    fn panel_defaults(&mut self, strings: &crate::strings::Strings, prompt: &str) {
+        for i in (29..=37).chain([61, 62]) {
+            self.set_text(i, "");
+        }
+        self.set_text(12, strings.get(prompt));
+    }
+
+    fn panel_send(&self, p: &mut Player) {
+        for i in [12, 29, 30, 31, 32, 33, 34, 35, 36, 37, 61, 62] {
+            self.send(p, i);
+        }
+    }
+
+    fn panel_prize(&mut self, strings: &crate::strings::Strings, prize: Option<i32>) {
+        if let Some(cash) = prize.filter(|&n| n >= 0) {
+            self.set_text(33, strings.get("Prize:"));
+            self.set_text(30, &crate::loadscreen::money(cash));
+        }
+    }
+
+    /// Read the exact open-race record. Recomputing the prize would advance
+    /// the career RNG, and the last race's payout is rank-adjusted.
+    pub fn race_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, uid: Option<u16>) {
+        self.panel_defaults(strings, "Set race as destination?");
+        let index = match uid {
+            Some(id) => c.kb.find_open(id),
+            None => c.kb.current_index(),
+        };
+        if let Some(o) = index.and_then(|i| c.kb.open.get(i)) {
+            let (city, race) = (o.r.city as usize, o.r.race as usize);
+            if let Some(name) = c.t.races.get(city).and_then(|l| l.get(race)) {
+                self.set_text(29, strings.lookup(&format!("CM_{name}")).unwrap_or_else(|| strings.get(name)));
+            }
+            if let Some(id) = c.t.recs.get(city).and_then(|l| l.get(race))
+                .and_then(|r| crate::frontend::race_type_label(r.race_type, r.laps == 1))
+            {
+                self.set_text(37, strings.get(id));
+            }
+            if let Some(name) = c.t.hookmen.get(city).and_then(|l| l.get(o.r.hookman as usize)) {
+                self.set_text(34, strings.get(name));
+            }
+            if o.is_filler() {
+                let tokyo = city == 3 && !c.t.generic("TokyoRacesComplete").is_some_and(|id|
+                    c.u.is_unlocked(&c.kb.p, crate::career::Kind::Builtin(crate::career::reward::GENERIC), id, false));
+                self.set_text(61, strings.get(if tokyo { "nv_tokyoRaceMiniBoxMsg" } else { "nv_cityRaceMiniBoxMsg" }));
+            } else if let Some(class) = crate::hud::VEHICLE_CLASSES.get(o.r.side_quest as usize) {
+                self.set_text(61, strings.get(&format!("nv_{class}")));
+            }
+            self.panel_prize(strings, (o.prize >= 0.0).then_some(o.prize as i32));
+        }
+        self.panel_send(p);
+    }
+
+    pub fn destination_enabled(&mut self, p: &mut Player, enabled: bool) {
+        self.box_locked = i32::from(!enabled);
+        self.write(p, 43, self.box_locked);
+    }
+
+    pub fn event_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, event: &crate::nav_events::Event) {
+        use crate::nav_events::EventKind;
+        if let Some(uid) = event.uid {
+            self.race_panel(p, c, strings, Some(uid));
+            if self.texts[61].is_empty() {
+                self.set_text(61, &event.name);
+                self.send(p, 61);
+            }
+            return;
+        }
+        self.panel_defaults(strings, match event.kind {
+            EventKind::Garage => "Set garage as destination?",
+            EventKind::Mover => "Set movers as destination?",
+            _ => "Set race as destination?",
+        });
+        self.set_text(29, &event.name);
+        self.set_text(61, &event.name);
+        if matches!(event.kind, EventKind::Tournament) {
+            self.set_text(37, strings.get("Tournament"));
+            self.panel_prize(strings, event.prize);
+        }
+        self.panel_send(p);
+    }
+
     /// FUN_0028EF60: an int or colour (kinds 0 / 3) or number (1) written when the mask meets.
     fn write(&self, p: &mut Player, i: usize, v: i32) {
         let (name, kind, _) = VARS[i];
@@ -368,6 +452,25 @@ mod tests {
     }
 
     #[test]
+    fn only_enabled_and_confirmed_destinations_set_the_target() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/navsys.pck");
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
+        for (enabled, confirm) in [(true, true), (true, false), (false, true)] {
+            let mut p = Player::new(mc3_assets::flash::FlashPack::parse(data.clone()).unwrap()).unwrap();
+            let mut n = Navsys::new(CRUISE);
+            n.show(&mut p);
+            n.destination_enabled(&mut p, enabled);
+            for key in [0, 64, if confirm {4096} else {0}, 64] {
+                for frame in 0..50 {
+                    p.set_pad(if frame < 4 {key} else {0});
+                    n.step(&mut p).unwrap();
+                }
+            }
+            assert_eq!(n.set_as_target, i32::from(enabled && confirm));
+        }
+    }
+
+    #[test]
     fn the_shipped_movie_takes_its_texts_and_steps() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/navsys.pck");
         let Ok(data) = mc3_assets::overlay::read(path) else { return };
@@ -382,5 +485,17 @@ mod tests {
         assert_eq!(p.get_global("txt_city").text(), "San Diego");
         assert_eq!(p.get_global("txtLegendGarage").text(), "NVGarage");
         assert!(!n.exiting());
+
+        // A late selection is sent after the initial resend window, then
+        // a garage selection clears the previous race's prize.
+        let strings = crate::strings::Strings::default();
+        n.panel_defaults(&strings, "Set race as destination?");
+        n.panel_prize(&strings, Some(300));
+        n.panel_send(&mut p);
+        assert_eq!(p.get_global("txtRacePrize").text(), "$300");
+        n.panel_defaults(&strings, "Set garage as destination?");
+        n.panel_send(&mut p);
+        assert_eq!(p.get_global("txtRacePrize").text(), "");
+        assert_eq!(p.get_global("txtPromptSetastarget").text(), "Set garage as destination?");
     }
 }

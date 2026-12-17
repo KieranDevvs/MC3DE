@@ -61,6 +61,8 @@ mod cutscene;
 mod markers;
 mod icons;
 mod navsys;
+mod nav_events;
+mod nav_menu;
 mod navsys_draw;
 mod navsys_layout;
 mod neon;
@@ -1242,10 +1244,14 @@ fn garage_props(city: &mut Scene, scene: &str) {
 /// The city's garage position from the PS2 career HUD map tune (`hud/dynamic/ps2map_1_player_game-player_0
 /// .hudmapglobalcareer`, `<city>_garagePos`; San Diego is "san_diego" there).
 fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
+    map_location(tune_dir, city, "garagePos")
+}
+
+fn map_location(tune_dir: Option<&str>, city: &str, field: &str) -> Option<Vec3> {
     let path = std::path::Path::new(tune_dir?).join("hud").join("dynamic").join("ps2map_1_player_game-player_0.hudmapglobalcareer");
     let tune = Tune::load(path).ok()?;
     let name = if city == "sd" { "san_diego" } else { city };
-    let key = format!("{name}_garagePos");
+    let key = format!("{name}_{field}");
     tune.get(&key).is_some().then(|| tune.vec3(&key, Vec3::ZERO))
 }
 
@@ -2459,6 +2465,7 @@ struct Game {
     pub hud_paused: bool,
     // Closed career map wrapper, scoped to this game just like the HUD.
     hidden_navsys: Option<navsys::Navsys>,
+    nav_target: Option<nav_events::Event>,
     /// The sense-of-speed object (DAT_00614714) with the glow object's blur fields (R-16, `senseofspeed`): the Agro
     /// blend advances in the tick, the rest runs in the view's frame.
     sense_of_speed: Box<std::cell::RefCell<senseofspeed::SenseOfSpeed>>,
@@ -3062,6 +3069,7 @@ impl Game {
             hud_arrow_matrix: None,
             hud_paused: false,
             hidden_navsys: None,
+            nav_target: None,
             neon: None,
             neon_textures: Vec::new(),
             neon_layers: None,
@@ -3453,7 +3461,7 @@ impl Game {
         // The HUD's 3D arrow (FUN_0029C040): `hud_arrow_04x_h` (Middle) or `hud_arrow_classic_04x_h` (Classic) with
         // the tune `arrow[_classic]_<players>_player_<slot>` (one player, slot 0), every texture slot bound to
         // `hud_arrowcolor` (as the model's own material is).
-        if race.is_some() {
+        if race.is_some() || game.cruise.is_some() {
             let (model, tune) = match args.settings.hud_arrow.to_ascii_lowercase().as_str() {
                 "middle" => ("hud_arrow_04x_h", "arrow_1_player_0"),
                 "classic" => ("hud_arrow_classic_04x_h", "arrow_classic_1_player_0"),
@@ -10990,7 +10998,9 @@ impl Game {
             // FUN_003E8050, `find_hook_point`.
             let state = self.cruise_clock.as_ref().map_or(4, |c| c.state);
             let shown = self.hud_on && !self.hud_paused && !matches!(state, 1 | 2 | 7..=11);
-            let target = find_hook_point(&self.opponents, &self.hookmen, self.hook_start, w).filter(|_| shown);
+            let target = find_hook_point(&self.opponents, &self.hookmen, self.hook_start, w)
+                .or_else(|| self.nav_target.as_ref().filter(|_| state == 4).map(|e| e.pos))
+                .filter(|_| shown);
             if let Some(t) = target {
                 let (_, view, _) = self.camera_matrices(aspect);
                 let c = view.inverse();
@@ -12113,6 +12123,7 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
             input.opponent_teams.push(paint_team(k));
         }
     }
+    input.nav_target = game.nav_target.as_ref().map(|e| e.pos);
     input.checkpoints = own_progress.map(|p| hud::MapCheckpoints {
         race_type: p.race_type,
         positions: p.checkpoints.iter().map(|c| (c.position.x, c.position.z)).collect(),
@@ -14223,7 +14234,13 @@ impl App {
     /// the fixed texts (FUN_002904A0), the city (FUN_0026F7D0), the cash (FUN_0026F738) and the car's profile name
     /// (FUN_0026F780); a cruise's opening ends with `ShowRace` 0 (FUN_0026F000 → FUN_00290278).
     fn navsys_open(&mut self) {
-        let Some((4, race_type)) = self.game.race.as_ref().map(|(_, c)| (c.state as i32, c.race_type as i32)) else { return };
+        // A find_hook career cruise has no RaceProgress. Its running state
+        // is implicit until the pick starts the separate finish clock.
+        let race_type = match (&self.game.race, &self.game.cruise) {
+            (Some((_, clock)), _) if clock.state == 4 => clock.race_type as i32,
+            (None, Some(_)) if self.game.cruise_clock.is_none() => 1,
+            _ => return,
+        };
         if !(self.career_session && self.career.is_some()) || self.pause.is_some() || self.navsys.is_some() || self.game.replaying || self.loading.is_some() || self.title.is_some() {
             return;
         }
@@ -14259,38 +14276,46 @@ impl App {
         }
         self.input.set_motors([0, 0]);
         log::info!("navsys: open `{name}` (city {city}, race type {race_type})");
-        self.navsys = Some(NavsysScreen { city, n, name, player, textures: Default::default(), close_in: -1 });
+        let menu = nav_menu::Menu::new(self, city, mask);
+        let mut screen = NavsysScreen { menu, city, n, name, player, textures: Default::default(), close_in: -1 };
+        screen.refresh_panel(self);
+        self.navsys = Some(screen);
     }
 
     /// The map's update while open (FUN_0026DCD0): with no close countdown the movie's step (FUN_0028ECB8, pad 0's
     /// keys on the movie) and `ExitNavsys` starting a two-frame countdown (FUN_0026DF08 / FUN_0026DDE8); at −1 the
     /// map closes (FUN_00270348 → FUN_003457E0). Select closes it at once (FUN_00513B58 → FUN_003457E0).
     fn navsys_update(&mut self, pressed: u32) {
-        let pad = self.input.pad_buttons();
-        let Some(s) = &mut self.navsys else { return };
+        let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
+        let Some(mut s) = self.navsys.take() else { return };
         let close = if pressed & 0x100 != 0 {
             true
         } else if s.close_in < 0 {
+            let pad = s.menu_input(self, pad, pressed);
             s.player.set_pad(pad);
             if let Err(e) = s.n.step(&mut s.player) {
                 log::warn!("navsys movie: {e:#}");
             }
+            for name in s.player.sounds.drain(..).flatten() {
+                if let Some(sound) = &mut self.sound {
+                    sound.play_menu("Hud_MC3_FE", &name);
+                }
+            }
             if s.n.exiting() {
                 s.close_in = 2;
             }
-            false
+            s.accept_destination(self)
         } else {
             s.close_in -= 1;
             s.close_in == -1
         };
         if close {
-            // FUN_0026ED40(map, 0): FUN_0028EEC8 resets the variables and hides the movie; the pause ends.
-            if let Some(mut s) = self.navsys.take() {
-                s.n.hide(&mut s.player);
-                self.game.hidden_navsys = Some(s.n);
-            }
+            s.n.hide(&mut s.player);
+            self.game.hidden_navsys = Some(s.n);
             self.last = Instant::now();
             log::info!("navsys: closed");
+        } else {
+            self.navsys = Some(s);
         }
     }
 
@@ -17151,6 +17176,7 @@ fn clip_sprites_y(sprites: &mut Vec<mc3_render::ui::Sprite>, y0: f32, y1: f32) {
 /// The career map screen (`CareerHudScreen`, FUN_0026D5B0; frontend.md "Career map (navsys)") while open: the movie
 /// wrapper, the movie and its textures, and the close countdown (+0x22C, −1 off).
 struct NavsysScreen {
+    menu: nav_menu::Menu,
     city: usize,
     n: navsys::Navsys,
     name: &'static str,
@@ -17498,7 +17524,7 @@ impl App {
         }
         // The career map (U-04): the game stays paused while it is open (FUN_00345730's pause).
         if self.navsys.is_some() {
-            let pad = self.input.pad_buttons();
+            let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
             let pressed = (pad ^ self.menu_prev_pad) & pad;
             self.menu_prev_pad = pad;
             self.input.set_motors([0, 0]);
@@ -17678,6 +17704,7 @@ impl App {
             for city in std::mem::take(&mut self.game.garage_lines) {
                 self.garage_line(city);
             }
+            self.track_nav_target();
             self.cruise_offers();
             self.cruise_markers();
             self.cruise_hookmen();
@@ -20546,13 +20573,17 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         // FUN_0026E7E0: background and city, movie, then localized title.
         let (mut nav_base, nav_title) = match (&self.navsys, self.game.tune_dir.as_deref()) {
             (Some(s), Some(tune)) if !s.n.hidden => g.nav_layers.sprites(
-                &mut g.ui, &g.device, &g.queue, std::path::Path::new(tune), self.args.settings.lang(), s.city, rect,
+                &mut g.ui, &g.device, &g.queue, std::path::Path::new(tune), self.args.settings.lang(), s.city, s.menu.locked[s.city], rect,
             ),
             _ => Default::default(),
         };
-        if let (Some(s), Some(hd)) = (self.navsys.as_ref().filter(|s| !s.n.hidden), g.huds.first()) {
-            if let (Some(area), Some(input)) = (g.nav_layers.viewport(s.city), hud_input(hd, &self.game, &self.args.settings)) {
-                hd.career_icons(&input, area, rect, &mut nav_base);
+        if let (Some(s), Some(hd)) = (self.navsys.as_mut().filter(|s| !s.n.hidden), g.huds.first()) {
+            if let (Some(area), Some(mut input)) = (g.nav_layers.viewport(s.city, s.menu.locked[s.city]), hud_input(hd, &self.game, &self.args.settings)) {
+                input.city = fecam::CITIES[s.city].to_owned();
+                s.draw_destinations(hd, &input, area, rect, &mut nav_base);
+                if s.city == s.menu.home {
+                    hd.career_icons(&input, area, rect, &mut nav_base);
+                }
             }
         }
         let mut garage_bars=Vec::new();

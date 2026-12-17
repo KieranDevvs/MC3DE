@@ -1653,8 +1653,22 @@ career map element.
   highlighted pair. Rivals and the player's triangle follow using the global map's zoom values.
 - **2026-12-16 (GU-166).** `navsys_draw.rs` and `navsys_layout.rs` load the current city's map,
   background and localized title. `Hud::career_icons` shares the race data with the local HUD.
-  Still open: cruise location records and selection, locked cities, panel images and actions,
-  controller-lost handling, sounds and comparison with PCSX2.
+- **2026-12-17 (GU-166, U-04, G-01).** A running career cruise without a race clock has implicit
+  state 4. Select pauses it. `nav_events.rs` uses the same offers as cruise beacons, live hookman
+  positions, tournament markers and the map tune's garagePos and moverPos. The D-pad steps through
+  each city's list. L1/R1 cycle the three mainland cities. Tokyo stays separate. An unlocked away
+  city previews open races and the garage. Locked cities use `hud_map_<city>_locked` and
+  `hud_map_locked` at the tune's lockOffset. Neither preview accepts a destination.
+- `nav_menu.rs` projects the selected point into Flash coordinates. The panel updates both the live
+  strings and the wrapper's resend buffers. The shipped navsys movie needs BoxLockedMessage zero
+  for local destinations. Cross, Up, Cross sets SetAsTarget. With the lock flag set the same inputs
+  dismiss the panel. The map closes on acceptance. Reopening matches the open race UID, or kind and
+  position for static destinations. The cruise tracks a moving rival and drops a vanished rival,
+  closed offer or target on entering the pick clock. Existing follow guidance takes precedence.
+- Interim details include the checkpoint sprite on the local map, event glyphs, mini-box name fallback,
+  list order, lock placement and reward text. Still open are exact qualification and follow prompts,
+  city and vehicle changes from selection, panel images, movie playback, controller loss, sounds and
+  live PCSX2 comparison. Native checks used a disposable San Diego career after the first win.
 - Ported 2026-12-15 (`navsys.rs`, `App::navsys_open` / `navsys_update`, GU-166): Select in a career cruise or race
   opens the movie over the paused game with the fixed and opening texts and the legend colours (FUN_002704B0,
   FUN_0028EFE8; in a race FUN_002705A0's next two checkpoints), steps it with pad 0's keys, and closes on

@@ -1016,19 +1016,23 @@ values below are interim placeholders that keep the engine runnable; each must b
       profile name and the legend colours, the movie reading the pad; `ExitNavsys` closes it after the two-frame
       countdown and Select at once. 2026-12-16: the current city map, behindFlash background, localized
       navTitlePS2 title and global checkpoint, racer and player markers are drawn (FUN_0026E7E0, FUN_00289848).
-      Open: location records and icons, locked cities, raceDesc / movieDesc images,
-      the selection lists (FUN_002A33F0) and with them `selectionX` / `Y`, the race
-      panel's texts (FUN_0026F8B8), the prompt boxes, `SetAsTarget` (the waypoint, FUN_00289B00 / FUN_00289B60),
-      `ViewMovie` (the movie list `ps2Movies.txt`), the city cycling (FUN_0026F1A8), the follow prompt, the
-      controller-lost message and the HUD's sounds FUN_00207068 / FUN_00207108. 2026-12-16: the HUD retains the hidden wrapper
+      2026-12-17: career cruise without RaceProgress opens the map. Cycle destinations with the D-pad
+      and mainland cities with L1/R1. Local race offers, moving rivals, tournaments, garage and movers
+      use world positions. The movie confirms a local target for the minimap and direction arrow.
+      Locked cities show the locked map and padlock. Other unlocked cities are previews only.
+      Open: exact list order, art and eligibility, class and city changes from the map, follow prompt,
+      raceDesc / movieDesc images, ViewMovie, controller loss and HUD sound parity.
+      2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
       The Flash player itself is still loaded on each opening. Seen 2026-12-15 through the control channel (a new
       career with one car, the first San Diego race): Select shows `navsys_inrace` with San Diego, Vehicle: Zed,
       Cash: $22,000 and the legend's colours; triangle (`ExitNavsys`) and Select close it.
       2026-12-16 native check (960x720, first San Diego race): upright NAV SYSTEM title, city streets,
       player and rival arrows, ordered course and finish marker. Select closed and reopened the map,
-      triangle returned to the race. The prize value is blank. The cruise's `navsys` is
-      checked by unit test only (no cruise reached). Pending live check (PCSX2): the screen's look, the map under it.
+      triangle returned to the race. 2026-12-17 native check at 960x720:
+      Rites of Passage shows $1,100 and the race type. A disposable post-win San Diego career
+      showed Bishop and Vanessa, restored Vanessa after confirmation and accepted the garage as a
+      replacement. Atlanta was locked. Pending comparison with PCSX2.
 - [ ] GU-165 The front end's entry load (U-03, `App::front_end_load`, `front_end_args`, `loadscreen::LoadType::Transition`;
       opened 2026-12-15; loading.md "Game states and the front end's entry"). Interim: the game keeps game states 1
       and 2 (the city's world with its road graph, props and traffic pack; the time / weather) and unloads only states
@@ -5170,6 +5174,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-14: the garage outside the career and the slots' +0xDE for the other cities' lines, GU-144));
       the port's free roam without a `.rac` pauses as race type 0, state 0, a
       port-only mode: the game always runs a roam race (GU-68)
+      (2026-12-17: career cruise map destinations and HUD guidance, GU-166, frontend.md)
 - [x] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (the race splashes each type queues, hud.md "Splashes": cop race 5..7 with the
       translated-text class, 22 `hud_brought_cops_and_lost`, the result's elimination 27 / `hud_arrested` branches,
@@ -5591,7 +5596,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       movies loaded by FUN_00335140 for garage sub-menus 0x6F / 0x5B / 0x5A / 0x59, not car-select cards;
       2026-12-15 the map screen's movie is ported, `navsys.rs`, opened and closed by Select with its texts and
       legend colours, GU-166; 2026-12-16 the city map and race markers, background and title are drawn.
-      Location selection, actions and remaining panels are open)
+      2026-12-17: local target selection, city previews and panel texts, GU-166.
+      City transfers from the map, movie actions and remaining panels are open)
       (2026-12-16: garage root, exit and Performance Shop, GU-167, customisation.md)
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14
