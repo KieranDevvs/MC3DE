@@ -1247,6 +1247,15 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
     map_location(tune_dir, city, "garagePos")
 }
 
+/// FUN_003E5B48. Read the current KB after activation for each pass. Only look up
+/// starts for eligible offers, without copying the entire city's race table.
+fn career_offers(c: &career_root::Career, city: usize, vehicle: Option<u16>, opponents: &[OpponentCar], hooks: &hookman::Hookmen) -> Vec<cruise::Offer> {
+    let class = vehicle.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
+    let carried = opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| h.hookman));
+    let active = hooks.followed.is_some() || hooks.raced.is_some();
+    cruise::offers(&c.kb.open, city as i8, class, |i| Some(c.t.recs.get(city)?.get(i)?.start), carried, active, hooks.raced)
+}
+
 fn map_location(tune_dir: Option<&str>, city: &str, field: &str) -> Option<Vec3> {
     let path = std::path::Path::new(tune_dir?).join("hud").join("dynamic").join("ps2map_1_player_game-player_0.hudmapglobalcareer");
     let tune = Tune::load(path).ok()?;
@@ -12966,11 +12975,16 @@ fn world_label_layers(game: &Game, font: &font::Font, white: mc3_render::ui::UiT
     for l in &game.world_labels {
         let width = |i: usize| l.lines[i].as_deref().map_or(0.0, |t| font.layout_box(t, 0.0, 0.0, worldlabel::SCALE, [1.0; 4], font::Align::Left, None).0);
         let Some(d) = worldlabel::layout(l, game.last_eye, worldlabel::project(vp, l.marker, frame), frame, width) else { continue };
+        // The PC smallspace glyphs exceed the five-unit baseline interval.
+        // Keep the last prompt and leader anchored, spreading earlier lines upward.
+        let extra = (font.line_height() * worldlabel::SCALE).ceil().max(5.) - 5.;
+        let lift = d.texts.first().map_or(0., |t| ((3 - t.line) as f32 * extra - t.y).max(0.));
         for t in &d.texts {
+            let y = t.y - (3 - t.line) as f32 * extra + lift;
             let Some(text) = l.lines[t.line].as_deref() else { continue };
             let align = if t.right { font::Align::Right(0.0) } else { font::Align::Centre(0.0) };
             let start = sprites.len();
-            font.layout_box(text, t.x.trunc(), t.y.trunc(), worldlabel::SCALE, t.color, align, Some(&mut sprites));
+            font.layout_box(text, t.x.trunc(), y.trunc(), worldlabel::SCALE, t.color, align, Some(&mut sprites));
             for s in &mut sprites[start..] {
                 s.dst = [s.dst[0] * sx + ox, s.dst[1] * sy + oy, s.dst[2] * sx, s.dst[3] * sy];
             }
@@ -14873,13 +14887,11 @@ impl App {
     /// FUN_003DDC70(0) (type 1: the trip meters' flush only) and race +0x0D. The activations, their announcements
     /// and the one-shot races' timed run are ported (`cruise`); with the hookman cars (`hookman`) the activations wait
     /// while FUN_003E97A0 holds, the markers follow FUN_003E8848 and the raced car's marker ends its race to the
-    /// start on entry (FUN_003E7D40). Not ported: the markers' beacons and icons.
+    /// start on entry (FUN_003E7D40). The beacon pass shares career_offers with the map.
     fn cruise_offers(&mut self) {
         self.game.world_labels.clear();
         let views = self.hook_views();
         let busy = self.game.hookmen.busy(&views);
-        let carried: Vec<i8> = self.game.opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| h.hookman)).collect();
-        let active = self.game.hookmen.followed.is_some() || self.game.hookmen.raced.is_some();
         let raced = self.game.hookmen.raced;
         let raced_done = raced.and_then(|k| self.game.opponents.iter().filter_map(|o| o.hook.as_ref()).nth(k)).is_some_and(|h| h.done());
         // FUN_003E8050's +0x12CC branch: the raced car's race (FUN_003E88A0 → its open race) and that race's start
@@ -14909,7 +14921,6 @@ impl App {
         // activation drawn (FUN_003E6628(race, 0)).
         let activation = if cr.picked || busy { None } else { cr.activate(&mut c.kb, city as i8, now) };
         let at = world.physics.bodies[car.chassis].translation();
-        let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
         // FUN_003E5B48: a reopened one-shot race (+0x24 bit 2) runs FUN_003E5FA0 (its timed run to the start, announced
         // only when it starts); vt+0xF0 (FUN_003E8050, `find_hook_point`) has no point here: activations run only with
         // no hookman chased (FUN_003E97A0), and the map waypoint / named start come from the career map screen (U-04).
@@ -15009,8 +15020,7 @@ impl App {
             }
             return;
         }
-        let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
-        let offers = cruise::offers(&c.kb.open, city as i8, class, &starts, &carried, active, raced);
+        let offers = career_offers(c, city, self.game.vehicle_id, &self.game.opponents, &self.game.hookmen);
         let tune = self.game.tune_dir.as_deref().map(std::path::PathBuf::from);
         let lang = self.args.settings.lang();
         let color = *self.game.label_color.get_or_insert_with(|| {
@@ -15098,13 +15108,9 @@ impl App {
         }
         let shown: Vec<(Vec3, usize, u16)> = match &self.career {
             Some(c) if self.game.career_session => {
-                let carried: Vec<i8> = self.game.opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| h.hookman)).collect();
-                let active = self.game.hookmen.followed.is_some() || self.game.hookmen.raced.is_some();
                 let city = self.game.city_id as usize;
-                let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
-                let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
                 let tokyo_done = c.t.generic("TokyoRacesComplete").is_some_and(|id| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::GENERIC), id, false));
-                cruise::offers(&c.kb.open, city as i8, class, &starts, &carried, active, self.game.hookmen.raced)
+                career_offers(c, city, self.game.vehicle_id, &self.game.opponents, &self.game.hookmen)
                     .iter()
                     .filter_map(|o| c.kb.find_open(o.uid).map(|i| (o.start, cruise::look(&c.kb.open[i].r, tokyo_done), o.uid)))
                     .collect()

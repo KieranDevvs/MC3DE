@@ -1,6 +1,6 @@
 //! Current-city career nav destinations. Reuse live cruise eligibility rather than
 //! inferring access from the presence of a race in the city's .loc file.
-use crate::{App, career, cruise, kb::OpenRace, strings::Strings};
+use crate::{App, career, kb::OpenRace, strings::Strings};
 use glam::Vec3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,30 +81,7 @@ pub fn collect(app: &App) -> Vec<Event> {
 
     // FUN_003E8848 / FUN_003E91B8. Same class, hookman filter and start
     // positions as the world beacons, including a raced hookman's finish.
-    let carried: Vec<_> = game
-        .opponents
-        .iter()
-        .filter_map(|o| o.hook.as_ref().map(|h| h.hookman))
-        .collect();
-    let active = game.hookmen.followed.is_some() || game.hookmen.raced.is_some();
-    let class = game
-        .vehicle_id
-        .and_then(|v| c.t.vehicle_recs.get(v as usize))
-        .map_or(-1, |r| r.class);
-    let starts: Vec<_> =
-        c.t.recs
-            .get(city)
-            .map(|l| l.iter().map(|r| r.start).collect())
-            .unwrap_or_default();
-    for offer in cruise::offers(
-        &c.kb.open,
-        city as i8,
-        class,
-        &starts,
-        &carried,
-        active,
-        game.hookmen.raced,
-    ) {
+    for offer in crate::career_offers(c, city, game.vehicle_id, &game.opponents, &game.hookmen) {
         if let Some(i) = c.kb.find_open(offer.uid) {
             events.extend(race_event(&c.t, strings, &c.kb.open[i], offer.start, false));
         }

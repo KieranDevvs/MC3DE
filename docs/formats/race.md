@@ -1455,6 +1455,16 @@ not picked (+0x0D) and FUN_003E97A0 does not hold. Events 0x21 (FUN_003E7EA8), 0
 with both arguments cleared, 0x1C with the first), whose switch has no case for them, and not to the music events
 FUN_001A4AD8 (audio.md "Speech triggers").
 
+**Native stationary race launch (2026-12-17, GU-154 / GU-166).** The map, world markers and flash
+pick use `career_offers` after KB activation (FUN_003E5B48 / FUN_003E8848). Each pass looks up
+only eligible starts and skips missing or non-finite coordinates before allocating a slot.
+The PC control-channel check used a disposable post-win profile with one open race reassigned to
+San Diego for coverage. Select, Cross, Up, Cross targeted Gaslamp Quarter. The test moved the
+car to (947, 1, 730) facing heading 0 to check the flare, discs and label, then to (947, 0.5, 705).
+Circle picked UID 6 once. After the pre-race camera the clock ran on lap 1/2. Select showed the
+same Gaslamp Quarter circuit and $500 prize. This checks pickup and handoff independently of
+natural unlock order and driving the approach.
+
 **The offers' markers** (traced 2026-12-14, G-04; ported 2026-12-14, `cruise::place_marks`, GU-154). The class's 16 checkpoints (FUN_003E5620: +0x24 =
 16, a 0x1410-byte block of 0x140-byte records from +0x28, each with its marker object at record +0x10 built by
 FUN_003C9670 and dropped onto the ground, FUN_003C9E30) are reset by the set-up FUN_003E6DE0 (from FUN_003E6D08):
@@ -1574,6 +1584,12 @@ event 0x1C, racer +0 / +0x5D, the race picked, `CC_RaceToRaceStart_won` / `_lost
 
 ### World labels: FUN_003EED00 (traced 2026-12-14)
 
+PC rendering adjustment (2026-12-17). The traced five-unit offsets below overlap with the exported
+smallspace glyphs at 960×720. The renderer expands baseline spacing to at least the scaled font
+line height and keeps the prompt anchored where space allows. This is a readability adjustment,
+pending PS2 visual comparison. The exported mcstrings02 keys for FUN_0050B218 use spaces.
+The local-table test checks both bindings in en, es, fr, de and it when available.
+
 The race draw FUN_003DB350 (in race states 4 and 5) calls vt+0x110 then vt+0x10C, before the HUD's draw
 (FUN_002721E8 at 0x511F00). The label FUN_003EED00(radius, style, colour, marker, player, variant, offset, line 1..4)
 draws up to four lines at a world point (ported, `worldlabel.rs`):
@@ -1602,8 +1618,8 @@ and FUN_003E97A0 does not hold, a label per shown checkpoint (+0xE0 + player · 
 +0x110 with the radius +0x1394, variant 0, offset 0: line 1 a filler's (FUN_004C9D40) `nv_tokyoRaceMiniBoxMsg` (Tokyo
 while FUN_004C89C8, `TokyoRacesComplete`, is clear) or `nv_cityRaceMiniBoxMsg`, a side quest's `nv_<class>` (record
 +0x06, the names 0x619A40), any other race no label; line 2 `CM_<race>`; line 3 L"%s / %s" (0x660D62) of FUN_0033EBD0's
-type name and the prize (FUN_003240B0); line 4 `circle_to_begin` when FUN_0050B218 finds HEADLIGHTS (map action 16) on
-(DVC 6, KEY 0x20), else `flash_to_begin`. The hookman cars' labels FUN_003E8D98 (vt+0x10C; ported, `worldlabel::hookman_label`,
+type name and the prize (FUN_003240B0); line 4 `circle to begin` when FUN_0050B218 finds HEADLIGHTS (map action 16) on
+(DVC 6, KEY 0x20), else `flash to begin`. The hookman cars' labels FUN_003E8D98 (vt+0x10C; ported, `worldlabel::hookman_label`,
 GU-153): with the view's car +0x70 → +0x98 (its HUD manager's on flag) and the session's +0x10D set, per racer below
 race +0x18 whose car is not a ghost (+0x24 → +8 → +0x139) and whose driver +0x78 has path type +8 = 2 (the hookman
 driver) in state +0x1CC = 0 (FUN_003FE6B8, cruising with no target): at the car's matrix translation raised by its

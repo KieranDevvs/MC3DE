@@ -121,16 +121,16 @@ pub struct Offer {
 /// one raced (`raced`, +0x12CC). The marker (FUN_003E62F0) sits at the start beacon of the race's `.loc` record
 /// (DAT_00619D4C + city · 0x4C, +0x20 records of 0x30 bytes, +0x14). More races than markers are not shown (the
 /// original writes past its 16 records; the knowledge base's limits keep it lower).
-pub fn offers(open: &[OpenRace], city: i8, class: i32, starts: &[[f32; 3]], carried: &[i8], active: bool, raced: Option<usize>) -> Vec<Offer> {
+pub fn offers(open: &[OpenRace], city: i8, class: i32, start: impl Fn(usize) -> Option<[f32; 3]>, carried: impl Iterator<Item = i8> + Clone, active: bool, raced: Option<usize>) -> Vec<Offer> {
     open.iter()
         .filter(|o| o.r.city == city)
         .filter_map(|o| {
-            let car = if o.r.hookman == -1 { None } else { carried.iter().position(|&h| h == o.r.hookman) };
+            let car = if o.r.hookman == -1 { None } else { carried.clone().position(|h| h == o.r.hookman) };
             let shown = match car {
                 None => (o.r.side_quest < 0 || o.r.side_quest as i32 == class) && !active,
                 Some(m) => raced == Some(m),
             };
-            shown.then(|| starts.get(o.r.race as usize).map(|s| Offer { uid: o.r.uid, start: Vec3::from_array(*s), raced: car.is_some() })).flatten()
+            shown.then(|| start(o.r.race as usize).filter(|p| p.iter().all(|v| v.is_finite())).map(|s| Offer { uid: o.r.uid, start: Vec3::from_array(s), raced: car.is_some() })).flatten()
         })
         .take(MARKERS)
         .collect()
@@ -513,19 +513,36 @@ mod tests {
         list[2].r.hookman = 3;
         list[3].r.side_quest = 4;
         let starts = [[1.0, 0.0, 2.0], [3.0, 0.0, 4.0], [5.0, 0.0, 6.0]];
-        let uids = |class, active, raced| offers(&list, 0, class, &starts, &[3], active, raced).iter().map(|o| o.uid).collect::<Vec<_>>();
+        let uids = |class, active, raced| offers(&list, 0, class, |i| starts.get(i).copied(), [3].into_iter(), active, raced).iter().map(|o| o.uid).collect::<Vec<_>>();
         assert_eq!(uids(0, false, None), vec![1, 5]);
         assert_eq!(uids(4, false, None), vec![1, 4, 5]);
-        assert_eq!(offers(&list, 0, 4, &starts, &[3], false, None)[1].start, Vec3::new(5.0, 0.0, 6.0));
+        assert_eq!(offers(&list, 0, 4, |i| starts.get(i).copied(), [3].into_iter(), false, None)[1].start, Vec3::new(5.0, 0.0, 6.0));
         // A hookman race without a loaded car is offered; with one only while that car is raced, alone.
-        assert_eq!(offers(&list, 0, 0, &starts, &[], false, None).iter().map(|o| o.uid).collect::<Vec<_>>(), vec![1, 3, 5]);
+        assert_eq!(offers(&list, 0, 0, |i| starts.get(i).copied(), std::iter::empty(), false, None).iter().map(|o| o.uid).collect::<Vec<_>>(), vec![1, 3, 5]);
         assert_eq!(uids(0, true, None), Vec::<u16>::new());
         assert_eq!(uids(0, true, Some(0)), vec![3]);
-        let raced = offers(&list, 0, 0, &starts, &[3], true, Some(0));
+        let raced = offers(&list, 0, 0, |i| starts.get(i).copied(), [3].into_iter(), true, Some(0));
         assert!(raced[0].raced);
         let c = Cruise::new(Tune { activation_radius: 8.0, ..Tune::default() });
         assert_eq!(entered(&c, &raced, Vec3::new(3.0, 0.5, 4.0)), Some(3));
         assert_eq!(entered(&c, &raced, Vec3::new(30.0, 0.5, 4.0)), None);
+    }
+
+    #[test]
+    fn beacon_and_flash_use_the_same_filtered_uid() {
+        let list = [race(4, 0, 2), race(5, 0, 1), race(6, 0, 0)];
+        let starts = [[12., 0., 8.], [f32::NAN; 3]];
+        let shown = offers(&list, 0, 0, |i| starts.get(i).copied(), std::iter::empty(), false, None);
+        assert_eq!(shown.len(), 1);
+        let o = shown[0];
+        assert_eq!(o.uid, 6);
+        let mut marks = [Mark::default()];
+        let mut parts = [crate::markers::Part { state: 3, timer: 0. }];
+        place_marks(&mut marks, &mut parts, &[(o.start, look(&list[2].r, false), o.uid)]);
+        let mut cruise = Cruise::new(Tune { activation_radius: 8., ..Tune::default() });
+        assert_eq!(cruise.update(&shown, Vec3::ZERO, false), None);
+        assert_eq!(cruise.update(&shown, marks[0].position, true), Some(marks[0].uid));
+        assert_eq!(cruise.update(&shown, marks[0].position, true), None);
     }
 
     #[test]

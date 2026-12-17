@@ -1200,14 +1200,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-14; race.md "The offers' markers"). No interims: the 16 markers start hidden (FUN_003C9670's state 3),
       each shown offer's marker sits at its start beacon in look 7 / 10 / 12 / 13, the rest fade out, and the draw is
       the race markers' with the outer disc radius `BeaconGlowRadius`, no arrow (race type 1) and no fade-back of a
-      hidden marker (player block +0x30 stays −1); the tournaments' start markers follow in look 11 (GU-150). Live
-      check pending: a career cruise in San Diego shows a `fillercp` flare and discs at each open race's start (a
-      hookman's in `redcp`, a side quest's in `sideracecp`, an unlocked tournament's in `tournamentcp`), fading in
-      when offered and out when a hookman car is followed.
+      hidden marker (player block +0x30 stays −1); the tournaments' start markers follow in look 11 (GU-150).
+      2026-12-17 stationary race launch verified in native San Diego with a disposable profile and
+      control-channel positioning. Gaslamp Quarter showed a flare, discs, four readable lines and
+      the localized Circle prompt. The flash launched the selected $500 two-lap circuit. Map,
+      labels and markers share offer filtering. PC line spacing expands to avoid glyph overlap
+      (race.md "World labels"). Still pending live checks of redcp, sideracecp, tournamentcp
+      and marker fade when following a rival. Unit tests cover look selection and slot fading.
 - [ ] GU-153 The hookman cars' world labels (G-04, `worldlabel::hookman_label`, `App::cruise_offers`; opened 2026-12-14;
       race.md "World labels"). Interims: a car whose uid has no open or put-aside record gets no label (FUN_003E8900's
       miss is not traced). Live check pending: a career cruise in San Diego after CareerStart shows, over a cruising
-      hookman car within the camera fades, its hookman's name, `CM_<race>`, the type / prize and `flash_to_begin`,
+      hookman car within the camera fades, its hookman's name, `CM_<race>`, the type / prize and `flash to begin`,
       right of the car with a leader, and none once it follows or races.
 - [ ] GU-152 The race-over menu (G-04, `replay::menu_items`, `App::open_race_over_menu`, `Career::continue_hookman` /
       `continue_side_quest` / `continue_with_hookman` / `continue_with_side_quest`; opened 2026-12-14; race.md "The

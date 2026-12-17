@@ -182,8 +182,8 @@ pub fn editor_text(point: glam::Vec3, color: [f32; 4], range: f32, offset: (f32,
 /// `TokyoRacesComplete` (FUN_004C89C8) is not set, else `nv_cityRaceMiniBoxMsg`; a side quest's (record +0x06 ≥ 0)
 /// `nv_<class>` (the class names 0x619A40); any other race has none. Then `CM_<race>` (the city record +0x18), the
 /// race type's name (FUN_0033EBD0 on the `.loc` record's type and laps) and the prize (FUN_003240B0) as
-/// `%s / %s`, and the prompt: `circle_to_begin` when HEADLIGHTS is on circle (FUN_0050B218) else
-/// `flash_to_begin`.
+/// `%s / %s`, and the prompt: `circle to begin` when HEADLIGHTS is on circle (FUN_0050B218) else
+/// `flash to begin`.
 #[allow(clippy::too_many_arguments)]
 pub fn cruise_labels(
     offers: &[crate::cruise::Offer],
@@ -197,7 +197,7 @@ pub fn cruise_labels(
     tokyo_done: bool,
 ) -> Vec<Label> {
     const CLASSES: [&str; 11] = crate::hud::VEHICLE_CLASSES;
-    let prompt = strings.get(if circle { "circle_to_begin" } else { "flash_to_begin" }).to_owned();
+    let prompt = start_prompt(strings, circle);
     offers
         .iter()
         .filter_map(|of| {
@@ -233,7 +233,7 @@ pub fn cruise_labels(
 /// range, 50 m), the style +0x30 and the colour 0x6D4EF0, right-aligned with a leader (variant 1) at the offset
 /// (−0.15, −0.3). The lines from its race (FUN_003E8900: the open or put-aside record by uid): the hookman's name
 /// (city record +0x2C), `CM_<race>`, the race type's name (FUN_0033EBD0) and the prize (FUN_003240B0) as
-/// L"%s / %s" (0x660D62), and the prompt (`circle_to_begin` / `flash_to_begin`, FUN_0050B218).
+/// L"%s / %s" (0x660D62), and the prompt (`circle to begin` / `flash to begin`, FUN_0050B218).
 #[allow(clippy::too_many_arguments)]
 pub fn hookman_label(car: glam::Vec3, bound_top: f32, r: &crate::kb::Record, prize: f32, t: &crate::career::Tables, strings: &crate::strings::Strings, color: [f32; 3], player: glam::Vec3, circle: bool) -> Label {
     let (city, race) = (r.city as usize, r.race as usize);
@@ -242,7 +242,7 @@ pub fn hookman_label(car: glam::Vec3, bound_top: f32, r: &crate::kb::Record, pri
     let rec = t.recs.get(city).and_then(|l| l.get(race));
     let kind = rec.and_then(|x| crate::frontend::race_type_label(x.race_type, x.laps == 1)).map_or("", |k| strings.get(k));
     let detail = format!("{kind} / {}", crate::loadscreen::money(prize as i32));
-    let prompt = strings.get(if circle { "circle_to_begin" } else { "flash_to_begin" }).to_owned();
+    let prompt = start_prompt(strings, circle);
     Label {
         marker: car + glam::Vec3::new(0.0, bound_top + 0.25, 0.0),
         player,
@@ -258,14 +258,14 @@ pub fn hookman_label(car: glam::Vec3, bound_top: f32, r: &crate::kb::Record, pri
 /// the player's car at `player`, with the fade radius `RaceActivationRadius` (race +0x1394), the task's style +0x1C
 /// and the colour 0x6D4EF0, centred (variant 0) at the offset (0, −0.3). The lines: the `NameLong` text, an empty
 /// line (0x6683D2), the prize (FUN_003240B0) as `%s` (0x6682CE) or, with a `Reward`, `%s / %s` (0x6683A2) with the
-/// reward's text, and the prompt (`circle_to_begin` / `flash_to_begin` by FUN_0050B218).
+/// reward's text, and the prompt (`circle to begin` / `flash to begin` by FUN_0050B218).
 pub fn tournament_label(l: &crate::taskmgr::TourLabel, strings: &crate::strings::Strings, radius: f32, color: [f32; 3], player: glam::Vec3, circle: bool) -> Label {
     let prize = crate::loadscreen::money(l.prize as i32);
     let detail = match &l.reward {
         Some(r) => format!("{prize} / {}", strings.get(r)),
         None => prize,
     };
-    let prompt = strings.get(if circle { "circle_to_begin" } else { "flash_to_begin" }).to_owned();
+    let prompt = start_prompt(strings, circle);
     Label {
         marker: glam::Vec3::from_array(l.marker),
         player,
@@ -275,6 +275,11 @@ pub fn tournament_label(l: &crate::taskmgr::TourLabel, strings: &crate::strings:
         offset: (0.0, -0.3),
         lines: [Some(strings.get(&l.name_long).to_owned()), Some(String::new()), Some(detail), Some(prompt)],
     }
+}
+
+// The exported mcstrings02 keys contain spaces (FUN_0050B218 chooses the binding).
+fn start_prompt(strings: &crate::strings::Strings, circle: bool) -> String {
+    strings.get(if circle { "circle to begin" } else { "flash to begin" }).to_owned()
 }
 
 #[cfg(test)]
@@ -346,6 +351,19 @@ mod tests {
     }
 
     #[test]
+    fn both_start_prompts_resolve_in_the_exported_tables() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/strings");
+        for lang in ["en", "es", "fr", "de", "it"] {
+            if !dir.join(format!("mcstrings02_pal.{lang}.json")).exists() { continue; }
+            let strings = crate::strings::Strings::load(&dir, lang);
+            for circle in [false, true] {
+                let prompt = start_prompt(&strings, circle);
+                assert!(!prompt.is_empty() && !prompt.ends_with(" to begin"), "{lang}: {prompt}");
+            }
+        }
+    }
+
+    #[test]
     fn a_hookman_label_names_the_hookman_and_its_race() {
         let t = crate::career::Tables { races: vec![vec!["sd_hook".into()]], hookmen: vec![vec!["Culture_1".into()]], ..Default::default() };
         let mut r = crate::kb::Record::new(0, 0);
@@ -356,6 +374,6 @@ mod tests {
         assert!(l.leader && l.offset == (-0.15, -0.3) && l.radius == 50.0);
         assert_eq!(l.lines[0].as_deref(), Some("Culture_1"));
         assert_eq!(l.lines[1].as_deref(), Some("CM_sd_hook"));
-        assert_eq!(l.lines[3].as_deref(), Some("flash_to_begin"));
+        assert_eq!(l.lines[3].as_deref(), Some("flash to begin"));
     }
 }
