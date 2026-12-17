@@ -1003,7 +1003,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       Retain the final model until the empty garage is supported. Price and availability need comparison
       across vehicles. Six body slots include hood and tail light styles. Added part views, chassis
       air/hydraulics, showroom test drive and return, free paint presets and state plate backgrounds.
-      Compared the supplied PCSX2 Scion showroom frame. Still open: showroom colours and display
+      Compared the supplied PCSX2 Scion frame and verified the return heading. Still open: showroom colours and display
       parity, other visual categories and materials, custom colours, component finishes, plate text,
       vinyls, decals and badges, suspension unlocks, cheat override, camera coverage and timing.
       See customisation.md for evidence, interim behaviour and native save checks.

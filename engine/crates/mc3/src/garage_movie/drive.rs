@@ -83,6 +83,13 @@ impl App {
         });
         self.garage_movie = self.garage_screen(false);
         if let (Some(row), Some(screen)) = (row, &mut self.garage_movie) {
+            // The breadcrumb sprite samples NamesLevel1 during the first
+            // update, before the host sees the movie commit choice1.
+            screen.player.set_global("selected1", flash::Value::Int(3));
+            screen.player.set_global(
+                "NamesLevel1",
+                flash::Value::Str(self.game.strings.get("Showroom").into()),
+            );
             // DAT_006179B6: toplevel consumes fromtestdrive to select showroom.
             screen
                 .player

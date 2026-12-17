@@ -703,7 +703,9 @@ inactive case. No evidence connects this override to the city unlock cheats.
 The snapshot establishes one pose, not camera motion or the initial orientation.
 
 Bind mainMenu to G_MainMenu (0x650DC8/0x650DD3). Reconstruct NamesLevel1 from
-the committed TopLevelNames row on return as fromtestdrive skips the highlight.
+the committed TopLevelNames row. Seed selected1 and NamesLevel1 before the
+first update on fromtestdrive because the sprite caches the heading. Native
+Scion test drive returned to Buy Vehicles, row 1, with $22,000 unchanged.
 The movie owns ShowroomPerf and ShowroomClass. DisplayPerformance and
 updateperformance are written at 0x335424 and 0x33543C. Check the displayed
 values separately from the movie's temporary floats. Native Scion capture
