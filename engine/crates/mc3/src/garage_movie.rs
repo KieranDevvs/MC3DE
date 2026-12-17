@@ -1,6 +1,11 @@
 //! MenuGarage (FUN_00335140). Let the original timelines own selection and confirmation.
 mod body;
+mod detail;
+pub(super) mod drive;
+mod paint;
+mod suspension;
 mod vehicles;
+mod views;
 use super::{
     App, audio_root, career, current_slot_mut,
     flash::{self, Value},
@@ -48,6 +53,7 @@ fn help(id: &str) -> Option<&'static str> {
 }
 
 fn sync_parts(p: &mut flash::Player, cfg: &Upgrades, prices: &Prices, rec: &CarRecord, cap: u8) {
+    suspension::sync(p, cfg, rec);
     for (cat, names) in PRICE_LISTS.iter().enumerate() {
         for (item, name) in names.iter().enumerate() {
             let current = cfg.level(cat, item);
@@ -88,10 +94,15 @@ impl Screen {
         if let Some(label) = self.vehicle_heading() {
             return label;
         }
-        let (id, _) = self.visual.as_ref().map_or_else(
-            || selection(&self.player, self.shop),
-            |v| v.selection(&self.player),
-        );
+        let id = if let Some(c) = &self.paint {
+            c.resolve(&self.player).0
+        } else if self.detail.is_some() {
+            detail::label(&self.player)
+        } else if let Some(v) = &self.visual {
+            v.selection(&self.player).0
+        } else {
+            selection(&self.player, self.shop).0
+        };
         let help = self
             .hud
             .as_ref()
@@ -185,6 +196,10 @@ pub struct Screen {
     pending_preview: Option<(i32, i32)>,
     preview_time: f32,
     pub(super) preview_loading: bool,
+    show_specs: bool,
+    camera_choice: views::Choice,
+    detail: Option<detail::Catalog>,
+    paint: Option<paint::Catalog>,
     visual: Option<body::Catalog>,
     shop: bool,
     dialog: Option<Dialog>,
@@ -215,7 +230,7 @@ fn selection(p: &flash::Player, shop: bool) -> (String, bool) {
         } else if choice == 3 {
             (entry("ShowRoomNames", second), false)
         } else if choice == 2 {
-            (entry("ShopNames", second), matches!(second, 1 | 3))
+            (entry("ShopNames", second), (1..=4).contains(&second))
         } else {
             (
                 entry("TopLevelNames", first),
@@ -240,6 +255,7 @@ fn selection(p: &flash::Player, shop: bool) -> (String, bool) {
         let item = n("choice2");
         let id = entry(group, if item == 0 { second } else { item });
         let part = match id.as_str() {
+            "Airbags" | "Hydraulics" => return suspension::label(p, id, item),
             "Turbo" => "Turbo",
             "Intake" => "Intake",
             "Headers" => "Headers",
@@ -298,7 +314,9 @@ impl Screen {
     }
 
     fn transaction(&self, mut rec: CarRecord, money: i32) -> Option<(Upgrades, CarRecord, i32)> {
-        let (cat, item, level) = self.change()?;
+        let Some((cat, item, level)) = self.change() else {
+            return suspension::sale(self, rec, money);
+        };
         let owned = level == 0 || rec.owns(cat, item, level);
         let cost = if owned {
             0
@@ -334,15 +352,21 @@ impl Screen {
 
 impl App {
     pub(super) fn garage_screen(&self, shop: bool) -> Option<Screen> {
-        self.load_garage_screen(shop, false)
+        self.load_garage_screen(if shop { 3 } else { 0 })
     }
 
-    fn load_garage_screen(&self, shop: bool, body_shop: bool) -> Option<Screen> {
+    fn load_garage_screen(&self, index: i32) -> Option<Screen> {
+        let shop = index != 0;
+        let body_shop = index == 1;
         let dir = std::path::Path::new(self.game.tune_dir.as_deref()?)
             .parent()?
             .join("flash");
         let vp = sound::vp_name(self.args.car.as_deref()?);
-        let file = if body_shop {
+        let file = if index == 4 {
+            format!("ds_{vp}.pck")
+        } else if index == 2 {
+            format!("ps_{vp}.pck")
+        } else if body_shop {
             format!("vs_{vp}.pck")
         } else if shop {
             format!("ms_{vp}.pck")
@@ -374,6 +398,7 @@ impl App {
         });
         // SLES 0x650E00 onwards, MenuGarage text bindings.
         for (key, id) in [
+            ("mainMenu", "G_MainMenu"),
             ("txtPrompt_accept", "PR_Accept"),
             ("txtPrompt_back", "PR_Back"),
             ("txtPrompt_help", "Show_Help"),
@@ -417,7 +442,25 @@ impl App {
         } else {
             None
         };
-        if shop && !body_shop {
+        let detail = if index == 4 {
+            p.set_global(
+                "ShopName",
+                Value::Str(self.game.strings.get("Detail_Shop").into()),
+            );
+            Some(detail::Catalog::new(self)?)
+        } else {
+            None
+        };
+        let paint = if index == 2 {
+            p.set_global(
+                "ShopName",
+                Value::Str(self.game.strings.get("Paint_Shop").into()),
+            );
+            Some(paint::Catalog::new(self)?)
+        } else {
+            None
+        };
+        if index == 3 {
             p.set_global(
                 "ShopName",
                 Value::Str(self.game.strings.get("Mechanichal_Shop").into()),
@@ -464,7 +507,7 @@ impl App {
                     i,
                     Value::Int((i == 1 || (self.career_session && i < 3)) as i32),
                 );
-                p.set_global_elem("ShopStatus", i, Value::Int(matches!(i, 0 | 2) as i32));
+                p.set_global_elem("ShopStatus", i, Value::Int(1));
             }
         }
         log::info!("garage movie {file}, cap {cap}, money {money}");
@@ -476,10 +519,14 @@ impl App {
             pending_preview: None,
             preview_time: 0.,
             preview_loading: false,
+            show_specs: false,
+            camera_choice: Default::default(),
             sold: false,
             player: p,
             textures: Default::default(),
             visual,
+            paint,
+            detail,
             shop,
             dialog: None,
             wait_release: true,
@@ -550,7 +597,11 @@ impl App {
             self.garage_movie = Some(s);
             return;
         }
-        let (id, enabled) = if let Some(v) = &mut s.visual {
+        let (id, enabled) = if let Some(c) = &mut s.detail {
+            c.select(&s.player)
+        } else if let Some(c) = &mut s.paint {
+            c.select(self, &s.player)
+        } else if let Some(v) = &mut s.visual {
             v.preview(self, &s.player);
             v.selection(&s.player)
         } else {
@@ -618,6 +669,16 @@ impl App {
         if was_root && p.get_global("choice1").int() != 0 {
             s.wait_release = true;
         }
+        // FUN_00335140 at 335424 sets mode 1 and requests an update. The
+        // toplevel movie supplies its own ShowroomPerf and ShowroomClass rows.
+        if !s.shop {
+            let showroom = p.get_global("choice1").int() == 3;
+            if showroom != s.show_specs {
+                s.show_specs = showroom;
+                p.set_global("DisplayPerformance", Value::Int(showroom as i32));
+                p.set_global("updateperformance", Value::Int(1));
+            }
+        }
         Screen::settle_sale(p, &mut s.sold);
         let flag = |name: &str| p.get_global(name).int() == 1;
         if !s.shop && flag("exittofe") {
@@ -626,18 +687,34 @@ impl App {
             self.garage_movie = self.garage_screen(false);
             if let Some(root) = &mut self.garage_movie {
                 restore_shop(&mut root.player);
-                if s.visual.is_some() {
+                if s.detail.is_some() {
+                    root.player.set_global("selected2", Value::Int(4));
+                } else if s.paint.is_some() {
+                    root.player.set_global("selected2", Value::Int(2));
+                } else if s.visual.is_some() {
                     root.player.set_global("selected2", Value::Int(1));
                 }
             }
         } else if flag("gotoinstallation") {
-            if s.visual.is_some() {
+            if let Some(c) = &mut s.detail {
+                if c.install(self, p).is_some() {
+                    s.camera_choice = Default::default();
+                    s.preview_loading = true;
+                    self.career_garage();
+                }
+                s.wait_release = true;
+                self.garage_movie = Some(s);
+            } else if let Some(c) = &mut s.paint {
+                c.install(self, p);
+                s.wait_release = true;
+                self.garage_movie = Some(s);
+            } else if s.visual.is_some() {
                 if self.buy_body(&mut s).is_some() {
                     self.garage_movie = Some(s);
                 } else {
                     self.show_body(self.args.body);
                     self.garage_movie = self
-                        .load_garage_screen(true, true)
+                        .load_garage_screen(1)
                         .or_else(|| self.garage_screen(false));
                 }
             } else if s.shop {
@@ -647,9 +724,11 @@ impl App {
                     log::warn!("garage sale rejected");
                     self.garage_movie = self.garage_screen(true);
                 }
-            } else if p.get_global("choice1").int() == 2 && p.get_global("choice2").int() == 1 {
+            } else if p.get_global("choice1").int() == 2
+                && matches!(p.get_global("choice2").int(), 1 | 2 | 4)
+            {
                 self.garage_movie = self
-                    .load_garage_screen(true, true)
+                    .load_garage_screen(p.get_global("choice2").int())
                     .or_else(|| self.garage_screen(false));
             } else if p.get_global("choice1").int() == 2 && p.get_global("choice2").int() == 3 {
                 self.garage_movie = self
@@ -698,6 +777,15 @@ impl Screen {
     // The arc snapshots the outgoing label on Cross, before choice1/2 changes.
     fn trail(&mut self, strings: &super::strings::Strings, id: &str) {
         let p = &mut self.player;
+        // fromtestdrive enters the submenu without first highlighting Showroom.
+        // Rebuild the parent label from the committed top-level choice.
+        if !self.shop {
+            let row = p.get_global("choice1").int();
+            if row > 0 {
+                let parent = paint::entry(p, "TopLevelNames", row);
+                p.set_global("NamesLevel1", Value::Str(strings.get(&parent).into()));
+            }
+        }
         let key = if p.get_global("choice1").int() == 0 {
             "NamesLevel1"
         } else if p.get_global("choice2").int() == 0 {
@@ -891,10 +979,14 @@ mod tests {
             pending_preview: None,
             preview_time: 0.,
             preview_loading: false,
+            show_specs: false,
+            camera_choice: Default::default(),
             sold: false,
             player: p,
             textures: Default::default(),
             visual: None,
+            paint: None,
+            detail: None,
             shop: true,
             dialog: None,
             wait_release: true,

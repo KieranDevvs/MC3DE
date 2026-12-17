@@ -14,7 +14,7 @@ struct Part {
 
 pub(super) struct Catalog {
     parts: Vec<Part>,
-    current: [u8; 4],
+    current: [u8; 6],
     preview: Option<(usize, u8)>,
 }
 
@@ -24,6 +24,8 @@ fn category(item: &str) -> Option<(usize, &'static str)> {
         "Rear Bumper" | "Rear Bumpers" => Some((1, "RearBumper")),
         "Side Parts" => Some((2, "SideSkirt")),
         "Spoiler" | "Spoilers" => Some((3, "Spoiler")),
+        "Hoods" | "Hood" => Some((4, "HoodStyle")),
+        "Tail Lights" | "Taillights" => Some((5, "TaillightsStyle")),
         _ => None,
     }
 }
@@ -43,8 +45,15 @@ impl Catalog {
         let body = app.args.body;
         let current = Body::KEYS.map(|key| body.value(key, Some(&cfg)) as u8);
         let mut parts = Vec::new();
-        for kind in 0..4 {
-            let prefix = ["FrontBumper", "RearBumper", "SideSkirt", "Spoiler"][kind];
+        for kind in 0..Body::KEYS.len() {
+            let prefix = [
+                "FrontBumper",
+                "RearBumper",
+                "SideSkirt",
+                "Spoiler",
+                "HoodStyle",
+                "TaillightsStyle",
+            ][kind];
             let base = format!("BodyUpgrade{prefix}");
             let status = format!("{base}Status");
             let names = format!("{base}Names");
@@ -65,7 +74,7 @@ impl Catalog {
                 };
                 let price = dollars(&entry(p, &prices, row).text());
                 // Preserve unavailable entries in the vehicle-specific movie.
-                let owned = mesh == 0 || body.owned[kind] & (1 << mesh) != 0;
+                let owned = mesh == 0 || body.owned_mask(kind) & (1 << mesh) != 0;
                 let available = owned || (entry(p, &status, row).int() == 2 && price > 0);
                 let code = if mesh == current[kind] {
                     4
@@ -98,7 +107,15 @@ impl Catalog {
     fn selected(&self, p: &flash::Player) -> Option<&Part> {
         let item = usize::try_from(p.get_global("choice2").int() - 1).ok()?;
         let kind = category(&entry(p, "BodyUpgradeNames", item).text())?.0;
-        let row = usize::try_from(p.get_global("selected3").int() - 1).ok()?;
+        let field = if kind >= 4 {
+            if p.get_global("choice3").int() != 1 {
+                return None;
+            }
+            "selected4"
+        } else {
+            "selected3"
+        };
+        let row = usize::try_from(p.get_global(field).int() - 1).ok()?;
         self.parts.iter().find(|v| v.kind == kind && v.row == row)
     }
 
@@ -122,6 +139,19 @@ impl Catalog {
             let ok = category(&id).is_some_and(|(k, _)| self.parts.iter().any(|v| v.kind == k));
             return (id, ok);
         }
+        let item = (p.get_global("choice2").int() - 1).max(0) as usize;
+        if let Some((kind, _)) = category(&entry(p, "BodyUpgradeNames", item).text())
+            && kind >= 4
+            && p.get_global("choice3").int() == 0
+        {
+            let group = if kind == 4 {
+                "BodyUpgradeHoodNames"
+            } else {
+                "BodyUpgradeTaillightsNames"
+            };
+            let idx = (p.get_global("selected3").int() - 1).max(0) as usize;
+            return (entry(p, group, idx).text(), idx == 0);
+        }
         self.selected(p)
             .map(|v| {
                 (
@@ -141,7 +171,7 @@ impl Catalog {
             self.preview = next;
             let mut body = app.args.body;
             if let Some((k, n)) = next {
-                body.selected[k] = Some(n)
+                body.choose(k, n)
             }
             app.show_body(body);
         }
@@ -174,7 +204,7 @@ impl App {
         let c = self.career.as_mut()?;
         let body = &mut current_slot_mut(save, &self.args)?.body;
         let old = catalog.current[part.kind];
-        let owned = body.owned[part.kind];
+        let owned = body.owned_mask(part.kind);
         let cost = if part.mesh == 0 || owned & (1 << part.mesh) != 0 {
             0
         } else {
@@ -188,12 +218,13 @@ impl App {
             return None;
         }
         record.spent = record.spent.checked_add(cost)?;
-        body.selected[part.kind] = Some(part.mesh);
-        body.owned[part.kind] |= (1 << old) | (1 << part.mesh);
+        body.choose(part.kind, part.mesh);
+        body.remember(part.kind, (1 << old) | (1 << part.mesh));
         self.args.body = *body;
         for slot in &mut save.garage {
             if slot.car.eq_ignore_ascii_case(&vp) {
                 slot.body.owned = self.args.body.owned;
+                slot.body.style_owned = self.args.body.style_owned;
             }
         }
         save.set_car_record(&vp, &record);

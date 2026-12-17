@@ -1817,6 +1817,7 @@ fn apply_car_paint(
     scene: &mut Scene,
     assets: &std::path::Path,
     cfg: Option<&Tune>,
+    preset: Option<[u8;2]>,
     choice: Option<&mc3_assets::vinyl::CarVinyl>,
 ) -> Result<(Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>, Option<carsim::damage::VinylTexture>)> {
     use mc3_assets::vinyl;
@@ -1824,7 +1825,11 @@ fn apply_car_paint(
     let packs = vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
     let mut paint_out = None;
     if let Some(cfg) = cfg {
-        let job = mc3_assets::paint::PaintJob::from_carcfg(cfg, &mc3_assets::paint::PaintJob::groups(&packs)?)?;
+        let groups = mc3_assets::paint::PaintJob::groups(&packs)?;
+        let job = match preset.and_then(|[g, i]| groups.get(g as usize)?.get(i as usize)) {
+            Some(job) => job.clone(),
+            None => mc3_assets::paint::PaintJob::from_carcfg(cfg, &groups)?,
+        };
         let map = mc3_assets::paint::paint_map(&job);
         let n = mc3_assets::paint::MAP_SIZE as u32;
         scene.textures.push(mc3_assets::TextureData { width: n, height: n, rgba: map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect(), mips: Vec::new(), ..Default::default() });
@@ -3832,13 +3837,17 @@ impl Game {
             // The vinyl: `--vinyl N` in its default colours, else the car's stock `.carcfg` choice.
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path))))).ok();
+            let mut cfg = cfg;
+            if let (Some(cfg), Some(style)) = (&mut cfg, args.body.plate) {
+                cfg.set_i32("LicenseBG", style.into());
+            }
             // The body parts its carcfg selects (customisation.md "Body parts").
             car.select_parts(|k| args.body.value(k, cfg.as_ref()));
             let choice = match args.vinyl {
                 Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
                 None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
             };
-            match apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), choice.filter(|c| c.index > 0).as_ref()) {
+            match apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), args.body.paint, choice.filter(|c| c.index > 0).as_ref()) {
                 Ok((paint, vinyl)) => {
                     game.car_paint = paint;
                     car.vinyl = vinyl;
@@ -4248,7 +4257,7 @@ impl Game {
                         // Its paint job, plate and vinyl, as the player's (apply_car_paint).
                         let choice = mc3_assets::vinyl::CarVinyl::from_carcfg(cfg);
                         let assets = tune_root.parent().unwrap_or(&tune_root);
-                        match apply_car_paint(&mut scene, assets, Some(cfg), Some(&choice).filter(|c| c.index > 0)) {
+                        match apply_car_paint(&mut scene, assets, Some(cfg), None, Some(&choice).filter(|c| c.index > 0)) {
                             Ok((_, v)) => opponent_vinyl = v,
                             Err(e) => log::warn!("opponent {vp} paint: {e:#}"),
                         }
@@ -13934,7 +13943,12 @@ impl App {
     /// MenuPause's activation (FUN_00357858): the list from the race's state, the layout tunes, `pause.swf` with
     /// `highlightOff` 0.
     fn open_pause(&mut self) {
-        let Some(paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
+        let Some(mut paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
+        if self.test_drive.is_some() {
+            paused.menu = garage_movie::drive::pause_menu(paused.menu.style);
+            self.open_pause_screen(paused);
+            return;
+        }
         self.open_pause_screen(paused);
         let race_over = self.game.race_lost || self.game.race.as_ref().is_some_and(|(progress, _)| progress.racer.finished.is_some());
         // FUN_00358BF0: the `Race Over` list (pause state 2, +0xE9) raises audio event 9 (the speech manager's pause
@@ -14301,6 +14315,9 @@ impl App {
         };
         let (dt, clock) = (self.game.step, self.game.clock);
         let Some(g) = &mut self.game.garage_cam else { return };
+        if let Some(screen) = &mut self.garage_movie {
+            screen.camera_view(g, &mut gp.buttons, clock);
+        }
         g.cam.control(&g.shared, &g.views, g.city, gp, car, dt, clock);
         if g.cam.moving() {
             g.cam.update(clock);
@@ -15989,6 +16006,7 @@ impl App {
         match p.menu.action() {
             Some(pause::Action::Editor(a)) => self.editor_select(a),
             Some(pause::Action::Continue) => self.close_pause(),
+            Some(pause::Action::Garage) if self.test_drive.is_some() => self.end_test_drive(),
             // FUN_00357F68: back to the replay as it was paused (DAT_00614540) or running.
             Some(pause::Action::ContinueReplay) => self.close_pause(),
             Some(pause::Action::RestartReplay) => self.start_replay(),
@@ -17192,6 +17210,7 @@ struct App {
     /// DAT_0070E568 = 4 (the garage load FUN_001A6470's FUN_00334F68 keeps the session mode, an arcade race's 4):
     /// the garage was entered from a race outside the career, whose set-up its exit FUN_00332220 reloads (request 6).
     garage_return: Option<Args>,
+    test_drive: Option<Box<garage_movie::drive::Drive>>,
     /// The replay (X-22): DAT_00614540 (paused by Cross, frame advance or its end) and DAT_00614541 (a frame advance
     /// pending), the recording waiting for the replay's reload, the `EndReplay` menu's idle time (front end +0x140)
     /// and the keyboard's replay presses (as pad bits) since the last frame.
@@ -17455,7 +17474,7 @@ impl App {
         }
         if self.game.garage && self.loading.is_none() && self.title.is_none() && self.pause.is_none() {
             if std::mem::take(&mut self.open_garage_movie) {
-                self.garage_movie = self.garage_screen(false);
+                self.restore_showroom();
             }
             self.update_garage_movie(dt);
         }
@@ -21842,7 +21861,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);

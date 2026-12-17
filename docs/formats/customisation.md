@@ -676,7 +676,7 @@ choice1=3 uses ShowRoomNames and ShowRoomPrice at the same index. The career che
 rules, model availability, garage capacity, prior ownership and balance before charging.
 The car name supplies the initial version name. The host uses a temporary garage load for
 browsing. The selected slot is unchanged until Load or Buy is confirmed. The delay and
-confirmation layout are provisional. Test drives and exact camera transitions are open.
+confirmation layout are provisional. See the follow-up below for test drives and camera transitions.
 
 vs_<vehicle>.pck handles Body Upgrades. Match each named row against whole tokens in the
 exported high-detail node paths and the matching mc3.parts key. Never use a movie row as
@@ -693,3 +693,49 @@ at $22,000 and exited to the race with $18,800 and just the original 350Z. In a 
 run, cancelled a rear bumper preview, then bought front and rear bumpers, side skirts
 and a spoiler for $220, $199, $200 and $200. The save recorded [8,14,12,6], $819 spent
 and $21,181 remaining. Other vehicles need individual verification.
+
+### Showroom, camera and shop follow-up (GU-167, 2026-12-17)
+
+The supplied PCSX2 Buy Vehicles state contains a rear view of a silver Scion tC.
+The embedded screenshot shows $16,000, $22,000 cash, Class D / Tuners, 13.6, 20.7
+and 25.7. The captured EE byte at 0x619B22 is zero. That only establishes the
+inactive case. No evidence connects this override to the city unlock cheats.
+The snapshot establishes one pose, not camera motion or the initial orientation.
+
+Bind mainMenu to G_MainMenu (0x650DC8/0x650DD3). Reconstruct NamesLevel1 from
+the committed TopLevelNames row on return as fromtestdrive skips the highlight.
+The movie owns ShowroomPerf and ShowroomClass. DisplayPerformance and
+updateperformance are written at 0x335424 and 0x33543C. Check the displayed
+values separately from the movie's temporary floats. Native Scion capture
+matches the heading, price, class, acceleration and speed. Handling shows
+25.8 rather than 25.7. The manufacturer badge, colour prompt, lighting,
+letterboxing and camera pose differ. The native run used a disposable
+career at a different progression point.
+
+Showroom sprite 327 defaults to purchase. Down selects a test drive. The
+testdrive branch at 0x335880 calls FUN_003389F8. The native host temporarily
+sets aside the career, profile, garage arguments, play time and stats while
+loading the shown model for a free drive. Pause resumes or returns to the
+remembered selected2 via fromtestdrive. The two host dialogs and free-drive
+setup are provisional. A native SRT-4 run returned to the same showroom row.
+After leaving the garage, the disposable profile still held one 350Z and $21,181.
+
+FUN_0032D4B8 dispatches by committed choice changes (0x331874), with a 0.6 s
+move to the part view. L3 can restore that view from overview. The supported
+body slots now include HoodIdx and TaillightGeomIdx. Storage for these styles
+is separate so earlier four-slot native profiles still load. The 350Z movie
+accepted hood and tail light rows for $300 and $79 respectively.
+
+Chassis uses Airbag and Hydraulics price/status rows. Impala movie checks
+charged $1,400 and $1,850. Nonzero air patterns share ownership, independent
+of hydraulics. Treating priced unowned demo rows as purchasable is interim.
+Vehicle unlocks and global pattern behaviour still need reference checks.
+
+For ps_ movies, resolve free paint names through decal.pck groups, preview
+the map and restore it on cancellation. For ds_ movies, match free state
+backgrounds by customplates.txt name and keep the existing letters. Native
+slot body fields paint and plate persist the group/preset and file index.
+These extensions do not add PS2 save conversion. On a disposable 350Z,
+cancelling yellowgloss restored the original finish. Installing bluegloss
+and alaska_1, reloading the garage and taking the SRT-4 test drive preserved
+paint [0,3], plate 0 and the same balance on exit.

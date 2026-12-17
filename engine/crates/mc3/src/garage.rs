@@ -365,13 +365,34 @@ pub struct Performance {
 pub struct Body {
     pub selected: [Option<u8>; 4],
     pub owned: [u32; 4],
+    // Keep the original four-element arrays readable in existing saves.
+    #[serde(default)]
+    pub style: [Option<u8>; 2],
+    #[serde(default)]
+    pub style_owned: [u32; 2],
+    #[serde(default)]
+    pub paint: Option<[u8; 2]>,
+    #[serde(default)]
+    pub plate: Option<u8>,
 }
 
 impl Body {
-    pub const KEYS: [&'static str; 4] = ["FrontBumperIdx", "RearBumperIdx", "SideSkirtIdx", "SpoilerIdx"];
+    pub const KEYS: [&'static str; 6] = ["FrontBumperIdx", "RearBumperIdx", "SideSkirtIdx", "SpoilerIdx", "HoodIdx", "TaillightGeomIdx"];
+
+    pub fn choose(&mut self, kind: usize, mesh: u8) {
+        if kind < 4 { self.selected[kind] = Some(mesh) } else { self.style[kind - 4] = Some(mesh) }
+    }
+
+    pub fn owned_mask(&self, kind: usize) -> u32 {
+        if kind < 4 { self.owned[kind] } else { self.style_owned[kind - 4] }
+    }
+
+    pub fn remember(&mut self, kind: usize, mask: u32) {
+        if kind < 4 { self.owned[kind] |= mask } else { self.style_owned[kind - 4] |= mask }
+    }
 
     pub fn value(&self, key: &str, cfg: Option<&Tune>) -> i32 {
-        Self::KEYS.iter().position(|k| *k == key).and_then(|i| self.selected[i]).filter(|v| *v < 24)
+        Self::KEYS.iter().position(|k| *k == key).and_then(|i| if i < 4 { self.selected[i] } else { self.style[i - 4] }).filter(|v| *v < 24)
             .map_or_else(|| cfg.map_or(0, |c| c.f32(key, 0.0) as i32), i32::from)
     }
 

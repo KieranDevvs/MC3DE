@@ -15,6 +15,8 @@ pub(super) enum Op {
     Duplicate,
     Delete,
     Sell,
+    Showroom,
+    TestDrive,
     Buy,
 }
 use Op::*;
@@ -185,7 +187,7 @@ impl App {
         self.begin_loading(args, false);
     }
 
-    fn purchase_error(&self, model: &str, cost: i32) -> Option<&'static str> {
+    fn showroom_error(&self, model: &str, cost: i32) -> Option<&'static str> {
         let locked = Some("ID_Error_VehicleLocked");
         let (Some(c), Some(save)) = (&self.career, &self.game.save) else {
             return locked;
@@ -208,6 +210,15 @@ impl App {
         {
             return Some("ST_Purchased");
         }
+        None
+    }
+
+    fn purchase_error(&self, model: &str, cost: i32) -> Option<&'static str> {
+        if let Some(reason) = self.showroom_error(model, cost) {
+            return Some(reason);
+        }
+        let save = self.game.save.as_ref()?;
+        let c = self.career.as_ref()?;
         if save.garage.len() >= GARAGE_SLOTS {
             return Some("ID_Error_TooManyCars");
         }
@@ -242,7 +253,7 @@ impl App {
         let request = if p.get_global("choice1").int() == 3 {
             let model = cell(p, "ShowRoomNames", index);
             let amount = price(p, index).unwrap_or(0);
-            if let Some(reason) = self.purchase_error(&model, amount) {
+            if let Some(reason) = self.showroom_error(&model, amount) {
                 panel.panel.question = strings.get(reason).into();
                 return Some(panel);
             }
@@ -266,16 +277,19 @@ impl App {
                         .iter()
                         .any(|slot| slot.name.eq_ignore_ascii_case(name))
                 })?;
-            panel.panel.question = format!(
-                "{} {} ${amount}.00",
-                strings.get("CF_Purchase_Showroom"),
-                strings.get(&model)
-            );
-            let (items, n) = frontend::confirm_items();
+            // toplevel sprite 327: actionshowroom defaults to 1 (purchase),
+            // Down selects 0 (test drive). Neither action spends on selection.
+            let items = [("CF_Purchase_Showroom", 1), ("CF_TestDrive", 0)]
+                .into_iter()
+                .map(|(label, id)| Item {
+                    label: label.into(),
+                    value: false,
+                    action: Action::Answer(id),
+                })
+                .collect();
             panel.panel.menu = crate::pause::PauseMenu::new(panel.panel.look.list, items);
-            panel.panel.menu.selected = n;
             Request {
-                op: Buy,
+                op: Showroom,
                 index,
                 model,
                 name,
@@ -428,7 +442,48 @@ impl App {
                 self.garage_movie = Some(s);
                 return;
             }
-            if r.op == List {
+            if r.op == Showroom {
+                let reason = match menu.action() {
+                    Some(Action::Answer(1)) => {
+                        r.op = Buy;
+                        self.purchase_error(&r.model, r.amount)
+                    }
+                    Some(Action::Answer(0)) => {
+                        r.op = TestDrive;
+                        self.showroom_error(&r.model, r.amount)
+                    }
+                    _ => Some("CF_Unavailable"),
+                };
+                if let Some(key) = reason {
+                    s.dialog = self.upgrade_dialog(strings.get(key).into(), None, pad);
+                    self.garage_movie = Some(s);
+                    return;
+                }
+                d.panel.question = if r.op == Buy {
+                    format!(
+                        "{} {} ${}.00",
+                        strings.get("CF_Purchase_Showroom"),
+                        strings.get(&r.model),
+                        r.amount
+                    )
+                } else {
+                    format!("{} {}", strings.get("CF_TestDrive"), strings.get(&r.model))
+                };
+                let (items, n) = frontend::confirm_items();
+                d.panel.menu = crate::pause::PauseMenu::new(d.panel.look.list, items);
+                d.panel.menu.selected = n;
+            } else if r.op == TestDrive {
+                if matches!(menu.action(), Some(Action::Answer(4)))
+                    && self.showroom_error(&r.model, r.amount).is_none()
+                    && cell(&s.player, "ShowRoomNames", r.index) == r.model
+                {
+                    self.start_test_drive(&r.model, r.index as i32 + 1);
+                }
+                if self.loading.is_none() {
+                    self.garage_movie = Some(s);
+                }
+                return;
+            } else if r.op == List {
                 let Some(Action::Answer(i)) = menu.action() else {
                     self.garage_movie = Some(s);
                     return;
@@ -501,6 +556,11 @@ mod tests {
             name: "one".into(),
             amount: 1000,
         };
+        for op in [Showroom, TestDrive] {
+            req.op = op;
+            assert!(plan(&save, 3000, &req).is_none());
+        }
+        req.op = Buy;
         assert!(plan(&save, 999, &req).is_none());
         let (mut g, rec, money) = plan(&save, 3000, &req).unwrap();
         assert_eq!((money, rec.spent), (2000, 1000));

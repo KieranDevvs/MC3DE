@@ -997,13 +997,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       buys and reports completion or no eligible parts. The performance breadcrumb uses ShopName and
       NamesLevel1/2. The confirmation uses the in-game dialog style with interim dimming and defaults to No.
       2026-12-16: garage.pck draws cash and Select help. R3 hides menus. Dialogs suppress zoom.
-      Interim: help mapping by id and R3 toggle, pending reference comparison. Still open: camera views,
-      special suspension, cheat override, test drives, remaining visual / paint / detail actions,
-      exact transition timing and a PCSX2 comparison.
+      Interim help mapping by id and R3 toggle. Confirm against moving reference footage.
       2026-12-17: Manage Vehicles supports load, rename, duplicate, delete version and sale. The showroom
       lists and sells cars. Interim host dialogs, name editor, 0.45 s preview delay and scene reload.
       Retain the final model until the empty garage is supported. Price and availability need comparison
-      across vehicles. Visual Shop uses the pack's available rows and verified mesh names for four slots.
+      across vehicles. Six body slots include hood and tail light styles. Added part views, chassis
+      air/hydraulics, showroom test drive and return, free paint presets and state plate backgrounds.
+      Compared the supplied PCSX2 Scion showroom frame. Still open: showroom colours and display
+      parity, other visual categories and materials, custom colours, component finishes, plate text,
+      vinyls, decals and badges, suspension unlocks, cheat override, camera coverage and timing.
+      See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
       `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and
