@@ -12,7 +12,7 @@ struct Finish {
 pub(super) struct Catalog {
     lists: Vec<mc3_assets::vinyl::ColorList>,
     pending: Option<Finish>,
-    tint_preview: Option<u8>,
+    tint_preview: Option<[f32; 4]>,
     groups: Vec<Vec<PaintJob>>,
     installed: PaintJob,
     preview: Option<[u8; 2]>,
@@ -66,7 +66,9 @@ impl Catalog {
         } else {
             &name
         };
-        let index = self.lists[slot].colors.iter().position(|(_, k)| k == id);
+        let index = if slot == 6 && id == "custom" {
+            Some(255)
+        } else { self.lists[slot].colors.iter().position(|(_, k)| k == id) };
         let allowed = matches!(status.as_str(), "1" | "2" | "3")
             && (raw == "$0.00" || price > 0 || status == "3");
         let item = index.filter(|_| allowed).and_then(|i| {
@@ -150,14 +152,39 @@ impl Catalog {
             *map = paint_map(job);
         }
     }
-    pub(super) fn select(&mut self, app: &mut App, p: &flash::Player) -> (String, bool) {
+    fn wheel(p: &flash::Player) -> [u8; 3] {
+        ["Color1X", "Color1Y", "ColorA"].map(|k| p.get_global(k).int().clamp(0, 255) as u8)
+    }
+
+    pub(super) fn purchase(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
+        p.set_global("ColorPickerPurchased", Value::Int(0));
+        let item = self.pending.filter(|f| f.slot == 6 && f.index == 255 && f.price > 0)?;
+        // FUN_003243F8 name 15, FUN_00327D08 bit 5. Buying the editor
+        // does not install the tint until the movie confirms a second time.
+        apply_finish(app, p, item.price, |_, record| record.remember_visual(0x1b6, 32))
+    }
+
+    pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
+        if p.get_global("choice1").int() == 2 && entry(p, "ColorWindowsTintStatus", 6) == "2"
+            && entry(p, "ColorWindowsTintNames", 6) == "custom"
+            && let (Some(save), Some(car)) = (&app.game.save, &app.args.car)
+            && save.car_record(&sound::vp_name(car)).visual_owned.iter()
+                .any(|&(offset, bits)| offset == 0x1b6 && bits & 32 != 0)
+        {
+            p.set_global_elem("ColorWindowsTintStatus", 5, Value::Int(3));
+        }
         let (name, enabled, next) = self.resolve(p);
         if p.get_global("boxisonscreen").int() == 0 {
             self.pending = self.finish(p).2;
-            let tint = self.pending.filter(|f| f.slot == 6).map(|f| f.index);
+            let tint = self.pending.filter(|f| f.slot == 6).and_then(|f| {
+                if f.index == 255 && p.get_global("choice2").int() != 6 { return None; }
+                let [x, y, alpha] = Self::wheel(p);
+                mc3_assets::vinyl::vinyl_color(&self.lists[6], f.index as i8, x, y, alpha)
+                    .map(mc3_assets::vinyl::window_scale)
+            });
             if self.tint_preview != tint {
                 self.tint_preview = tint;
-                app.game.garage_tint_update = Some(tint.map(|i| mc3_assets::vinyl::window_scale(self.lists[6].colors[i as usize].0)));
+                app.game.garage_tint_update = Some(tint);
             }
             self.show(app, next);
         }
@@ -169,7 +196,7 @@ impl Catalog {
             return apply_finish(app, p, f.price, |body, _| {
                 if f.slot == 6 {
                     body.window_tint = Some(f.index);
-                    body.custom_tint = None;
+                    body.custom_tint = (f.index == 255).then(|| Self::wheel(p));
                 } else {
                     body.colors[f.slot] = Some(f.index);
                 }
@@ -220,7 +247,14 @@ mod tests {
             assert_eq!(finish.index as i32, row - 1);
         }
         p.set_global("selected2", Value::Int(6));
-        assert!(shop.finish(&p).2.is_none());
+        let custom = shop.finish(&p).2.unwrap();
+        assert_eq!((custom.index, custom.price), (255, 1000));
+        p.set_global_elem("ColorWindowsTintStatus", 5, Value::Int(3));
+        assert_eq!(shop.finish(&p).2.unwrap().price, 0);
+        p.set_global("Color1X", Value::Int(68));
+        p.set_global("Color1Y", Value::Int(60));
+        p.set_global("ColorA", Value::Int(64));
+        assert_eq!(Catalog::wheel(&p), [68, 60, 64]);
         let mut cfg = mc3_assets::tune::Tune::default();
         cfg.set_i32("WindowTintIdx", 2);
         let color = mc3_assets::vinyl::window_tint(&cfg, &shop.lists[6]).unwrap();

@@ -181,3 +181,10 @@ the three colour wheel bytes +0xCA..+0xCC. Absent fields inherit the vehicle pre
 ## GU-167 decal finishes
 
 Optional body.decal_finish holds chrome, index and optional custom bytes. FUN_002C6678 selects Chrome (+0xA1) or Standard (+0xA2) via +0xA0. Index 255 selects three wheel bytes at +0xB2 or +0xB5 respectively. Chrome divides alpha by 150 and Standard by 100.
+
+### Editor ownership
+
+FUN_003243F8 registers Windows tinting at 15 and the two Decals colour
+entries at 61 and 62. FUN_00327D08 maps these to purchase group zero,
+bits 5 and 25 respectively. Keep +0x1B6 mask 0x20 and +0x1B9 mask 0x02
+in the model record independently of each garage slot's installed colour.

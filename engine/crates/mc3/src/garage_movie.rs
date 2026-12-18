@@ -633,7 +633,7 @@ impl App {
         let (id, enabled) = if let Some(c) = &mut s.detail {
             c.select(self, &mut s.player)
         } else if let Some(c) = &mut s.paint {
-            c.select(self, &s.player)
+            c.select(self, &mut s.player)
         } else if let Some(v) = &mut s.visual {
             v.preview(self, &s.player);
             v.selection(&s.player)
@@ -770,6 +770,29 @@ impl App {
                     root.player.set_global("selected2", Value::Int(1));
                 }
             }
+        } else if (flag("ColorPickerPurchased") && s.paint.is_some())
+            || s.detail.as_ref().is_some_and(|c| c.buying_color(p))
+        {
+            let balance = if let Some(c) = &mut s.detail {
+                c.purchase(self, p)
+            } else {
+                s.paint.as_mut().and_then(|c| c.purchase(self, p))
+            };
+            if let Some(balance) = balance {
+                if let Some(h) = &mut s.hud {
+                    h.player.set_global("Fortune", Value::Str(format!("${balance}.00")));
+                    h.player.set_global("updateMoney", Value::Int(1));
+                }
+            } else if let Some(c) = &self.career {
+                p.set_global("Fortune", Value::Str(format!("${}.00", c.kb.money)));
+                if s.detail.is_some() {
+                    self.garage_movie = self.load_garage_screen(4);
+                    return;
+                }
+                p.set_global_elem("ColorWindowsTintStatus", 5, Value::Int(2));
+            }
+            s.wait_release = true;
+            self.garage_movie = Some(s);
         } else if flag("gotoinstallation") {
             if s.detail.is_some() || s.paint.is_some() {
                 let balance = if let Some(c) = &mut s.detail {

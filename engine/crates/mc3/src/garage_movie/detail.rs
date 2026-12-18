@@ -96,6 +96,14 @@ fn decal_choice(p: &flash::Player, packs: &mc3_assets::vinyl::VinylPacks)
         _ => return None,
     };
     let list = packs.color_list(field).ok()?;
+    if id == "custom" {
+        let [x, y, alpha] = ["Color1X", "Color1Y", "ColorA"]
+            .map(|k| p.get_global(k).int().clamp(0, 255) as u8);
+        let finish = DecalFinish { chrome, index: 255, custom: Some([x, y, alpha]) };
+        let rgba = if chrome { vinyl::chrome_color(&list, -1, x, y, alpha)? }
+            else { vinyl::vinyl_color(&list, -1, x, y, alpha)? };
+        return Some((finish, vinyl::DecalColor { chrome, rgba }, cost));
+    }
     let index = list.colors.iter().position(|(_, name)| name.eq_ignore_ascii_case(&id))?;
     let finish = DecalFinish { chrome, index: index.try_into().ok()?, custom: None };
     Some((finish, vinyl::DecalColor { chrome, rgba: list.colors[index].0 }, cost))
@@ -180,6 +188,10 @@ impl Catalog {
             Value::Object(o) => p.get(o, "length").int().clamp(0, 2640),
             _ => 0,
         };
+        // FUN_00327D08 maps both decal palettes to bit 25.
+        if record.visual_owned.iter().any(|&(at, bits)| at == 0x1b9 && bits & 2 != 0) {
+            Self::unlock_colors(p);
+        }
         if record.visual_owned.is_empty() { return; }
         for group in 1..=length(p, "VinylUpgradesNames") {
             let key = category(p, group);
@@ -228,6 +240,33 @@ impl Catalog {
         }
         Some(catalog)
     }
+    fn unlock_colors(p: &mut flash::Player) {
+        for key in ["ColorDecalsNormal", "ColorDecalsChrome"] {
+            let status = format!("{key}Status");
+            for row in 1..=32 {
+                if entry(p, &format!("{key}Names"), row) == "custom" && entry(p, &status, row) == "2" {
+                    p.set_global_elem(&status, (row - 1) as usize, Value::Int(3));
+                    break;
+                }
+            }
+        }
+    }
+
+    // The detail movie opens choice3 and debits Fortune without setting
+    // ColorPickerPurchased. Check the pending paid row on that transition.
+    pub(super) fn buying_color(&self, p: &flash::Player) -> bool {
+        matches!(self.pending, Some(Item::Color(DecalFinish { index: 255, .. }, price)) if price > 0)
+            && p.get_global("choice3").int() > 0
+            && p.get_global("choice3").int() == p.get_global("selected3").int()
+    }
+
+    pub(super) fn purchase(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
+        let Item::Color(_, price) = self.pending.take()? else { return None };
+        let balance = apply_finish(app, p, price, |_, rec| rec.remember_visual(0x1b9, 2))?;
+        Self::unlock_colors(p);
+        Some(balance)
+    }
+
     pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
         if p.get_global("choice1").int() == 1 && p.get_global("choice2").int() == 2 {
             let editor = self.editor.get_or_insert_with(|| {
@@ -251,9 +290,10 @@ impl Catalog {
         if n("choice1") == 2 && matches!(n("choice2"), 3 | 4) {
             if n("boxisonscreen") == 0 {
                 let choice = self.packs.as_ref().and_then(|packs| decal_choice(p, packs));
-                let next = choice.map(|(f, _, _)| f);
+                let next = choice.map(|(f, _, _)| f)
+                    .filter(|f| f.index != 255 || n("choice3") != 0);
                 if self.color_preview != next {
-                    app.game.garage_decal_update = Some(choice.map(|(_, color, _)| color));
+                    app.game.garage_decal_update = Some(next.and(choice.map(|(_, color, _)| color)));
                     self.color_preview = next;
                 }
                 self.pending = choice.map(|(f, _, price)| Item::Color(f, price));
@@ -366,7 +406,18 @@ mod tests {
             assert_eq!(mc3_assets::vinyl::DecalColor::from_carcfg(&cfg, &packs), Some(expected));
         }
         p.set_global("selected3", Value::Int(6));
-        assert!(decal_choice(&p, &packs).is_none());
+        let (custom, _, cost) = decal_choice(&p, &packs).unwrap();
+        assert_eq!((custom.index, cost), (255, 1000));
+        Catalog::unlock_colors(&mut p);
+        for (menu, row) in [(3, 7), (4, 6)] {
+            p.set_global("choice2", Value::Int(menu));
+            p.set_global("selected3", Value::Int(row));
+            let (finish, expected, cost) = decal_choice(&p, &packs).unwrap();
+            assert_eq!((finish.index, cost), (255, 0));
+            let mut cfg = mc3_assets::tune::Tune::default();
+            finish.apply(&mut cfg);
+            assert_eq!(mc3_assets::vinyl::DecalColor::from_carcfg(&cfg, &packs), Some(expected));
+        }
     }
 
     #[test]

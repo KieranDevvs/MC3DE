@@ -824,7 +824,7 @@ FUN_002FC880 copies +0x13A0 through FUN_002F7A18 to the intact car window regist
 Apply the byte and half-alpha scale of FUN_003B7AE8 only to the window rig.
 This replaces the static export tint. The broken-glass and special +0x281 branches
 are separate. A disposable 350Z previewed black and red, cancelled to stock,
-then installed blue for $0 and saved index 3. The custom editor remains open.
+then installed blue for $0 and saved index 3. See the custom picker below.
 
 The local Tokyo street reference was refreshed after reviewing the darker rear glass.
 The 350Z preset uses wt_default (0.088, 0.088, 0.088, 0.45). Of 14,188 pixels over
@@ -832,6 +832,19 @@ threshold, 10,123 were in the rear glass rectangle (519,415)..(760,490).
 
 ## GU-167 decal finishes
 
-The Detail Shop uses the opaque (+0x88) and chrome (+0x7C) tables. Resolve the movie name before indexing the texture palette. Chrome copper, for example, has different positions in the two lists. Only car_decal logo materials take this finish. Badge chrome stays separate. The masked reflection uses car_decal_chrome.shadert parameters with the existing environment pass. Exact PS2 reflection parity and the custom picker remain open.
+The Detail Shop uses the opaque (+0x88) and chrome (+0x7C) tables. Resolve the movie name before indexing the texture palette. Chrome copper, for example, has different positions in the two lists. Only car_decal logo materials take this finish. Badge chrome stays separate. The masked reflection uses car_decal_chrome.shadert parameters with the existing environment pass. Exact PS2 reflection parity remains open.
 
 On a copied 350Z profile the red Standard and gold Chrome selections both installed at zero cost. The saved Chrome index was 7 and the balance stayed at $20,981.
+
+
+### Custom tint and decal pickers
+
+The vehicle movie owns the cursor and confirmation boxes. Read Color1X, Color1Y
+and ColorA as bytes. The Color Shop raises ColorPickerPurchased on entering the
+editor. Detail Shop debits Fortune and enters choice3 without raising the flag.
+Check the pending price against the new balance before updating the car record.
+Cancel restores the installed colour and keeps the purchased editor. A second
+confirmation installs index 255 at no extra cost.
+
+On the 350Z a $1,000 tint purchase left $20,181. Cancel, reopen and install
+saved [105, 56, 65] at the same balance.
