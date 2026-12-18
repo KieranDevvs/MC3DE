@@ -5,6 +5,7 @@ use mc3_assets::plate::{PlateStyle, parse_styles};
 pub(super) struct Catalog {
     styles: Vec<PlateStyle>,
     editor: Option<PlateEditor>,
+    logos: logos::Shop,
     pending: Option<Item>,
     vinyls: Vec<String>,
     packs: Option<mc3_assets::vinyl::VinylPacks>,
@@ -14,6 +15,7 @@ pub(super) struct Catalog {
 enum Item {
     Plate(u8),
     Letters([u8; 7]),
+    Logo(logos::Purchase),
     Vinyl(u16, i32),
 }
 fn category(p: &flash::Player, row: i32) -> String {
@@ -47,7 +49,9 @@ fn vinyl_index(names: &[String], model: &str, id: &str) -> Option<u16> {
 }
 pub(super) fn label(p: &flash::Player) -> String {
     let n = |key| p.get_global(key).int();
-    if n("choice1") == 0 {
+    if matches!(n("choice1"), 2 | 3) {
+        logos::label(p)
+    } else if n("choice1") == 0 {
         entry(p, "UpgradeTypesNames", n("selected1"))
     } else if n("choice1") == 4 {
         if n("choice2") == 0 {
@@ -139,7 +143,7 @@ impl Catalog {
             original.rgba.clone()
         };
         if rgba.len() != original.rgba.len() { return None; }
-        app.game.plate_preview = Some((index, rgba));
+        app.game.garage_texture_update = Some((index, rgba));
         Some(())
     }
 
@@ -184,6 +188,7 @@ impl Catalog {
         let catalog = Self {
             styles,
             editor: None,
+            logos: logos::Shop::default(),
             vinyls,
             packs,
             model: sound::vp_name(app.args.car.as_deref()?),
@@ -214,11 +219,18 @@ impl Catalog {
         if n("boxisonscreen") == 0 {
             self.pending = None;
         }
+        if matches!(n("choice1"), 2 | 3) {
+            if n("boxisonscreen") != 0 { return (label(p), self.pending.is_some()); }
+            let (enabled, purchase) = self.logos.select(app, p, self.packs.as_ref());
+            self.pending = purchase.map(Item::Logo);
+            return (label(p), enabled);
+        }
+        self.logos.restore(app);
         let id = label(p);
         if n("choice1") == 0 {
             return (
                 id,
-                n("selected1") == 1 || (n("selected1") == 4 && self.packs.is_some()),
+                n("selected1") == 1 || (matches!(n("selected1"), 2..=4) && self.packs.is_some()),
             );
         }
         if n("choice2") == 0 {
@@ -258,6 +270,7 @@ impl Catalog {
         p.set_global("gotoinstallation", Value::Int(0));
         let item = self.pending.take()?;
         let cost = match item {
+            Item::Logo(purchase) => purchase.cost,
             Item::Plate(_) | Item::Letters(_) => 0,
             Item::Vinyl(i, price) => {
                 if i != 0 {
@@ -269,15 +282,12 @@ impl Catalog {
             }
         };
         apply_finish(app, p, cost, |body, record| match item {
+            Item::Logo(purchase) => purchase.install(body, record),
             Item::Plate(i) => body.plate = Some(i),
             Item::Letters(text) => {
                 body.plate_letters = Some(text);
                 // FUN_00327D08 menu 0x17, set 0 bit 0x11.
-                if let Some(entry) = record.visual_owned.iter_mut().find(|e| e.0 == 0x1b8) {
-                    entry.1 |= 2;
-                } else {
-                    record.visual_owned.push((0x1b8, 2));
-                }
+                record.remember_visual(0x1b8, 2);
             }
             Item::Vinyl(i, _) => {
                 record.remember_vinyl(i);
@@ -334,7 +344,7 @@ mod tests {
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
         let catalog = Catalog {
-            styles: Vec::new(), editor: None, pending: None, packs: None, model: "vp_350z_04".into(),
+            styles: Vec::new(), editor: None, logos: logos::Shop::default(), pending: None, packs: None, model: "vp_350z_04".into(),
             vinyls: vinyl_names(&std::fs::read_to_string(names).unwrap()),
         };
         let mut record = CarRecord::default();

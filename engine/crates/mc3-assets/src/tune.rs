@@ -79,6 +79,10 @@ impl Tune {
         self.get(key).and_then(|v| v.first()).and_then(|s| s.parse().ok()).unwrap_or(default)
     }
 
+    pub fn set_i16_list(&mut self, key: &str, values: &[i16]) {
+        self.values.insert(key.into(), values.iter().map(i16::to_string).collect());
+    }
+
     pub fn set_i32(&mut self, key: &str, value: i32) {
         self.values.insert(key.into(), vec![value.to_string()]);
     }

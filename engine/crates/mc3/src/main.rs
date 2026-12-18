@@ -1931,7 +1931,7 @@ fn apply_car_paint(
 struct Game {
     city: Scene,
     car_scene: Option<Scene>,
-    plate_preview: Option<(usize, Vec<u8>)>,
+    garage_texture_update: Option<(usize, Vec<u8>)>,
     /// `--bench` profile (T-09): accumulated milliseconds of trains + debris, car update, physics step, chase camera.
     profile: Option<[f64; 4]>,
     /// Last `.reset` point used by the F5 debug teleport.
@@ -2810,7 +2810,7 @@ impl Game {
             from_editor: args.editor_test,
             city,
             car_scene: None,
-            plate_preview: None,
+            garage_texture_update: None,
             world: None,
             car: None,
             chase: None,
@@ -3859,6 +3859,9 @@ impl Game {
             let mut cfg = cfg;
             if let Some(cfg) = &mut cfg {
                 args.body.apply_custom_paint(cfg);
+                if let Some(logos) = args.body.logos {
+                    cfg.set_i16_list("Logos", &logos);
+                }
                 if let Some(letters) = args.body.plate_letters {
                     for (i, value) in letters.into_iter().enumerate() {
                         cfg.set_i32(&format!("letter{}", i + 1), value.into());
@@ -10931,7 +10934,7 @@ impl Game {
             // Parts whose camera volume holds the eye (R-27).
             car.hide_inside(&mut transforms, chassis, eye);
             renderer.set_instances(queue, model, &transforms);
-            if let Some((index, rgba)) = self.plate_preview.take() {
+            if let Some((index, rgba)) = self.garage_texture_update.take() {
                 renderer.update_texture(queue, model, index, &rgba);
             }
             // Damaged zones copied into the vinyl (FUN_002C8858).

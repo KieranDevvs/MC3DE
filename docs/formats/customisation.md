@@ -798,3 +798,19 @@ gotoinstallation, checked against Fortune before saving the slot and set 0 bit 0
 Native 350Z career check with a disposable profile: preview 7EJE542, cancel back to
 4DJE542, then confirm 4EKE542. The text on the car matched both menu layers and the
 balance stayed at $21,181.
+
+### Detail Shop image decals and badges
+
+FUN_004AF280 slots 1 and 2 index the signed halfwords from config +0x74 and +0x78.
+The supplied Scion showroom state had the same 134 big and 89 small entries, in order,
+at DAT_00619AD0 +8/+0x10 as logotextures.txt. Resolve movie rows by name and check the
+packed texture before composing all fourteen strips through FUN_002C966C's layout.
+The 350Z trunk uses the right half of the lowest UV band for masked chrome and the shell
+uses the left, confirming rear badge 13 and side badge 12. Windows use 0 and 1.
+Side positions 1..10 use 2..11 in menu order. Verify the ordering on other models.
+
+On a disposable native 350Z, installing a front window design wrote index 1 and cost
+$200. In another session Back restored the unmarked door. Installing side design 2
+and rear badge 75 preserved both strips, reducing $21,181 to $20,881. Views 6, 7, 8,
+20 and 21 use the corresponding mcGarage entries. Custom lettering, colour editing
+and some missing movie labels remain open.

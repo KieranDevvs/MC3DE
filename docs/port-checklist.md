@@ -1007,7 +1007,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
       handling readout, visual categories and materials, colour picker, tint, exhaust, neon flashing,
-      vinyl colour editing, badges, decals, ownership and unlock coverage, suspension, cheat override
+      vinyl colour editing, decal fonts and colours, ownership and unlock coverage, suspension, cheat override
       and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
@@ -5495,6 +5495,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] C-03 Body parts, rims (incl. spinners), tyres, paint (colours, metallic, pearl), vinyls, decals, neon,
       window tint, license plate, interior, hydraulics, audio systems (DUB)
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
+      GU-167 window and side decals, badges, previews and purchase records (customisation.md).
       GU-167 Detail Shop plate letters: seven slots, live preview, cancel and install verified on the 350Z.
       C-03 / C-05: untagged tyre meshes now draw solid rubber in the native scene loader (car-definition.md).
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's

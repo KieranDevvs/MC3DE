@@ -5,6 +5,7 @@ use crate::GarageLive;
 #[derive(Default)]
 pub(super) struct Choice {
     stack: Option<[i32; 2]>,
+    window: i32,
     l3: bool,
 }
 
@@ -45,6 +46,12 @@ impl Screen {
         if self.detail.is_some() {
             return Some(match group {
                 1 => 11,
+                2 if item == 1 => match self.player.get_global("choice3").int() {
+                    1 => 6, 2 => 7, _ => OVERVIEW,
+                },
+                2 if item == 2 => 8,
+                3 if item == 1 => 20,
+                3 if item == 2 => 21,
                 4 => 9,
                 _ => OVERVIEW,
             });
@@ -63,6 +70,9 @@ impl Screen {
             .camera_choice
             .stack
             .map_or(self.shop || stack[0] == 3, |previous| previous != stack);
+        let window = if self.detail.is_some() && stack == [2, 1] { self.player.get_global("choice3").int() } else { 0 };
+        let changed = changed || self.camera_choice.window != window;
+        self.camera_choice.window = window;
         self.camera_choice.stack = Some(stack);
         if g.cam.tour {
             // Let control consume the input that ends the tour, then re-evaluate

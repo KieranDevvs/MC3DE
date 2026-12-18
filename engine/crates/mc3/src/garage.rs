@@ -150,11 +150,7 @@ impl CarRecord {
             for (i, bits) in body.owned_mask(kind).to_le_bytes()[..3].iter().copied().enumerate() {
                 if bits == 0 { continue; }
                 let offset = base + i as u16;
-                if let Some(entry) = self.visual_owned.iter_mut().find(|e| e.0 == offset) {
-                    entry.1 |= bits;
-                } else {
-                    self.visual_owned.push((offset, bits));
-                }
+                self.remember_visual(offset, bits);
             }
         }
     }
@@ -180,13 +176,34 @@ impl CarRecord {
         })
     }
 
+    fn logo_bit(strip: usize, index: usize) -> Option<(u16, u8)> {
+        let (base, count) = if strip < 2 { (8, 136) } else { (0x19, 96) };
+        (strip < 14 && index < count).then(|| (base + index as u16 / 8, 1 << (index % 8)))
+    }
+
+    pub fn owns_logo(&self, strip: usize, index: usize) -> bool {
+        Self::logo_bit(strip, index).is_some_and(|(offset, bit)| {
+            self.visual_owned.iter().any(|&(at, byte)| at == offset && byte & bit != 0)
+        })
+    }
+
+    pub fn remember_logo(&mut self, strip: usize, index: usize) {
+        if let Some((offset, bit)) = Self::logo_bit(strip, index) {
+            self.remember_visual(offset, bit);
+        }
+    }
+
+    pub fn remember_visual(&mut self, offset: u16, bit: u8) {
+        if let Some(entry) = self.visual_owned.iter_mut().find(|e| e.0 == offset) {
+            entry.1 |= bit;
+        } else {
+            self.visual_owned.push((offset, bit));
+        }
+    }
+
     pub fn remember_vinyl(&mut self, index: u16) {
         if let Some((offset, bit)) = Self::vinyl_bit(index) {
-            if let Some(entry) = self.visual_owned.iter_mut().find(|e| e.0 == offset) {
-                entry.1 |= bit;
-            } else {
-                self.visual_owned.push((offset, bit));
-            }
+            self.remember_visual(offset, bit);
         }
     }
 
@@ -441,6 +458,9 @@ pub struct Body {
     pub plate: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plate_letters: Option<[u8; 7]>,
+    /// Window, side and badge strips in FUN_002C966C order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logos: Option<[i16; 14]>,
     #[serde(default)]
     pub vinyl: Option<u16>,
     /// Named decal.pck colour indices in COMPONENT_KEYS order.

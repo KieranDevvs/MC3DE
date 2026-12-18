@@ -2,6 +2,7 @@
 mod body;
 mod dealer;
 mod detail;
+mod logos;
 pub(super) mod drive;
 mod paint;
 mod suspension;

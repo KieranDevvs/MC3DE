@@ -64,6 +64,10 @@ Export unions the six masks across versions at record +0x18E/191/194/19D/197/1A0
 Import shares those masks by vehicle name. Special blower combinations and applying
 other catalogue bits to the PC shops remain open.
 
+Optional `body.logos` stores fourteen signed indices from +0x74..+0x8F, ending before Vinyl.
+Window purchases use +8..+0x18 of the car record, side designs and badges +0x19..+0x24.
+Missing indices inherit the preset as a group.
+
 The Detail Shop stores vinyl ownership per model in slot 6 (+0x25, 2,640 bits, FUN_004AF158).
 Only a validated purchase updates the record. On reopening the menu, owned entries with status
 1 or 2 get status 3 (free reinstall). With ds_vp_350z_04, design 348 changed from a priced row
