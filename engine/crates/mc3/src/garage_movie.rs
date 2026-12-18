@@ -795,8 +795,11 @@ impl App {
             s.wait_release = true;
             self.garage_movie = Some(s);
         } else if flag("gotoinstallation") {
-            if s.detail.is_some() || s.paint.is_some() {
-                let balance = if let Some(c) = &mut s.detail {
+            let wheel_install = s.visual.is_some() && p.get_global("choice1").int() == 2;
+            if s.detail.is_some() || s.paint.is_some() || wheel_install {
+                let balance = if wheel_install {
+                    s.visual.as_mut().and_then(|c| c.wheel_install(self, p))
+                } else if let Some(c) = &mut s.detail {
                     c.install(self, p)
                 } else {
                     s.paint.as_mut().and_then(|c| c.install(self, p))

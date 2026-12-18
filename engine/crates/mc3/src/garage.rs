@@ -466,6 +466,15 @@ pub struct Fitment {
 }
 
 impl Fitment {
+    pub fn read(cfg: &[u8]) -> Self {
+        Self {
+            camber_bits: [8, 12].map(|at| u32::from_le_bytes(cfg[at..at + 4].try_into().unwrap())),
+            dimensions: cfg[0x10..0x1a].try_into().unwrap(),
+            models: cfg[0x1c..0x20].try_into().unwrap(),
+            accessories: crate::garage::Fitment::ACCESSORIES.map(|(_, offset)| cfg[offset]),
+        }
+    }
+
     pub const ACCESSORIES: [(&'static str, usize); 12] = [
         ("BodyIdx", 0x23), ("CarbonFiberHood", 0x26), ("BlowerIdx", 0x27),
         ("WheelieBarIdx", 0x28), ("OneShotKitIdx", 0x29), ("BrushGuardIdx", 0x2a),

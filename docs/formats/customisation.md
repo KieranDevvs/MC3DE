@@ -905,3 +905,18 @@ and choosing the rear bumper for exhaust outlets. WheelSettings uses the
 FUN_004AF978 diameter rules. Resize tyres and rims around their own centres
 from the stock vehicle dimensions, as on the existing opponent path.
 Preserving model selectors does not yet swap rim, brake or tyre models.
+
+### Wheel dimension menus
+
+Visual Shop uses WheelUpgradesNames to select both, front or rear axles.
+Resolve WheelDimensionNames against the movie rows. FUN_004AE5E0 cases
+24, 25, 26 and 31 write RimSize, TireProfile, TireWidth and RideHeight
+per axle. Name tables at 0x6699C8, 0x669820, 0x669BD8 and 0x669B08
+explain the stored values. The rim case adds 12 to its table index.
+Support free entries and respect disabled rows. The All Wheels camera
+is interim. The preview resizes wheel geometry. Ride height and physics
+change on install through the car reload.
+
+350Z offscreen check: 15 to 20 inch preview, 20 saved on both axles.
+Rear Dimensions then saved height 7 with front 0. Balance stayed $21,181.
+Paid variants and the front-only branch need further vehicle checks.

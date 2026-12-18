@@ -506,12 +506,7 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
     let mesh = |field: usize| (cfg[field] < 24).then_some(cfg[field]);
     let vinyl = i16::from_le_bytes([cfg[0x90], cfg[0x91]]);
     crate::garage::Body {
-        fitment: Some(crate::garage::Fitment {
-            camber_bits: [8, 12].map(|at| u32::from_le_bytes(cfg[at..at + 4].try_into().unwrap())),
-            dimensions: cfg[0x10..0x1a].try_into().unwrap(),
-            models: cfg[0x1c..0x20].try_into().unwrap(),
-            accessories: crate::garage::Fitment::ACCESSORIES.map(|(_, offset)| cfg[offset]),
-        }),
+        fitment: Some(crate::garage::Fitment::read(cfg)),
         selected: BODY_FIELDS.map(mesh),
         style: STYLE_FIELDS.map(mesh),
         custom_colors: std::array::from_fn(|i| {

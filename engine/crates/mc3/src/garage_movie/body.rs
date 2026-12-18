@@ -16,6 +16,8 @@ pub(super) struct Catalog {
     parts: Vec<Part>,
     current: [u8; 6],
     preview: Option<(usize, u8)>,
+    fitment: crate::garage::Fitment,
+    dimensions: Option<crate::garage::Fitment>,
 }
 
 fn category(item: &str) -> Option<(usize, &'static str)> {
@@ -97,11 +99,26 @@ impl Catalog {
                 });
             }
         }
+        let fitment = body.fitment.unwrap_or_else(|| {
+            let mut config = crate::carconfig::default_config(&mut 0);
+            crate::carconfig::apply_carcfg(&mut config, &cfg);
+            crate::garage::Fitment::read(&config)
+        });
         Some(Self {
+            dimensions: None,
+            fitment,
             parts,
             current,
             preview: None,
         })
+    }
+
+    pub(super) fn wheel_install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
+        p.set_global("gotoinstallation", Value::Int(0));
+        let fitment = self.dimensions.take()?;
+        let balance = apply_finish(app, p, 0, |body, _| body.fitment = Some(fitment))?;
+        self.fitment = fitment;
+        Some(balance)
     }
 
     fn selected(&self, p: &flash::Player) -> Option<&Part> {
@@ -127,7 +144,12 @@ impl Catalog {
                 (p.get_global("selected1").int() - 1).max(0) as usize,
             )
             .text();
-            return (id.clone(), id == "Body Upgrades");
+            let enabled = matches!(id.as_str(), "Body Upgrades" | "Wheels");
+            return (id, enabled);
+        }
+        if p.get_global("choice1").int() == 2 {
+            let (id, enabled, _) = wheel_selection(p, self.fitment);
+            return (id, enabled);
         }
         if p.get_global("choice2").int() == 0 {
             let id = entry(
@@ -163,6 +185,21 @@ impl Catalog {
     }
 
     pub(super) fn preview(&mut self, app: &mut App, p: &flash::Player) {
+        let wheels = p.get_global("choice1").int() == 2;
+        let dimensions = wheels.then(|| wheel_selection(p, self.fitment).2).flatten();
+        if dimensions != self.dimensions && p.get_global("boxisonscreen").int() == 0 {
+            let settings = |fitment| {
+                let mut cfg = mc3_assets::tune::Tune::default();
+                Body { fitment: Some(fitment), ..Default::default() }.apply_parts(&mut cfg);
+                crate::carsim::carcfg::WheelSettings::from_carcfg(&cfg)
+            };
+            if let Some(car) = &mut app.game.car {
+                car.rescale_wheels(&settings(self.dimensions.unwrap_or(self.fitment)),
+                    &settings(dimensions.unwrap_or(self.fitment)));
+            }
+            self.dimensions = dimensions;
+        }
+        if wheels { return; }
         let next = self
             .selected(p)
             .filter(|v| v.available)
@@ -250,4 +287,70 @@ impl App {
         );
         Some(())
     }
+}
+
+// FUN_004AE5E0 slots 24/25/26/31. Movie order can differ by car.
+fn dimension(id: &str, category: &str) -> Option<(usize, u8)> {
+    let number = |prefix: &str| id.strip_prefix(prefix)?.parse::<u16>().ok();
+    match category {
+        "Rim Size" => Some((6, number("rim_").filter(|v| (12..=28).contains(v))? as u8)),
+        "Tire Profile" => Some((8, number("Profile_").filter(|v| *v < 8)? as u8)),
+        "Tire Width" => {
+            let delta = number("tw_")?.checked_sub(195)?;
+            (delta <= 160 && delta % 20 == 0).then_some((4, (delta / 20) as u8))
+        }
+        "Ride Height" => {
+            let rows = ["rh_0", "rh_100", "rh_200", "rh_300", "rh_400", "rh_500", "rh_600",
+                "rh_700", "rh_800", "rh+600", "rh+500", "rh+400", "rh+300", "rh+200", "rh+100"];
+            Some((2, rows.iter().position(|&v| v == id)? as u8))
+        }
+        _ => None,
+    }
+}
+
+fn wheel_selection(p: &flash::Player, mut fit: crate::garage::Fitment)
+    -> (String, bool, Option<crate::garage::Fitment>)
+{
+    let n = |key| p.get_global(key).int();
+    let field = |base: &str, suffix: &str, row| paint::entry(p, &format!("{base}{suffix}"), row);
+    let branch = n("choice2");
+    let row = if branch == 0 { n("selected2") } else { branch };
+    let name = field("WheelUpgrades", "Names", row);
+    let axles = match name.as_str() {
+        "Front-Rear Dimensions" => 0..2,
+        "Front Dimensions" => 0..1,
+        "Rear Dimensions" => 1..2,
+        _ => return (name, false, None),
+    };
+    if branch == 0 { return (name, field("WheelUpgrades", "Status", row) != "6", None); }
+    let kind = n("choice3");
+    let row = if kind == 0 { n("selected3") } else { kind };
+    let category = field("WheelDimension", "Names", row);
+    let key = match category.as_str() {
+        "Rim Size" => "RimSize",
+        "Tire Profile" => "TiresProfile",
+        "Tire Width" => "TiresWidth",
+        "Ride Height" => "RideHeight",
+        _ => return (category, false, None),
+    };
+    if kind == 0 { return (category, field("WheelDimension", "Status", row) != "6", None); }
+    let row = n("selected4");
+    let id = field(key, "Names", row);
+    let enabled = matches!(field(key, "Status", row).as_str(), "1" | "2" | "3" | "4")
+        && field(key, "Price", row) == "$0.00";
+    let Some((base, value)) = dimension(&id, &category).filter(|_| enabled) else {
+        return (id, false, None);
+    };
+    for axle in axles { fit.dimensions[base + axle] = value; }
+    (id, true, Some(fit))
+}
+
+#[test]
+fn wheel_dimensions_use_table_values() {
+    assert_eq!(dimension("rim_20", "Rim Size"), Some((6, 20)));
+    assert_eq!(dimension("tw_235", "Tire Width"), Some((4, 2)));
+    assert_eq!(dimension("Profile_7", "Tire Profile"), Some((8, 7)));
+    assert_eq!(dimension("rh_300", "Ride Height"), Some((2, 3)));
+    assert_eq!(dimension("tw_236", "Tire Width"), None);
+    assert_eq!(dimension("rim_34", "Rim Size"), None);
 }

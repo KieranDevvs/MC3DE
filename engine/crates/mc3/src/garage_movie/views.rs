@@ -34,6 +34,7 @@ impl Screen {
             return Some(OVERVIEW);
         }
         if self.visual.is_some() {
+            if group == 2 { return Some(14); }
             if item <= 0 {
                 return Some(OVERVIEW);
             }
