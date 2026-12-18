@@ -5497,6 +5497,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
       GU-167 custom paint purchase, wheel previews and install across the five vehicle movie groups.
+      GU-167 Career BuyACar opens the showroom with record zero when the garage is empty.
       GU-167 car tyre design previews, purchases, per-axle mesh selection and saved ownership.
       GU-167 Visual Shop rim preview and cancellation on the 350Z (customisation.md).
       GU-167 Visual Shop rim purchases, per-model access, mounted inserts and rim export.

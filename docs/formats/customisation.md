@@ -962,3 +962,17 @@ Hidden 350Z check, profile 6 on both axles: Red Line selected slot 22.
 Back restored the stock wheels and $21,181 balance. Confirming on re-entry
 installed the design for $125, leaving $21,056 and model 2 in the save.
 A separate Falken purchase selected slot 54, saving model 6. The two saves recorded ownership at +0x1B4 with masks 0x04 and 0x40 respectively.
+
+### First showroom entry
+
+Career BuyACar uses CareerContinue. On state 7 with no garage slots, use
+showroom record 0 (FUN_003496C8, DAT_006F2CF0 = 1, DAT_006179B5 = 1,
+see frontend.md). Resolve ShowRoomNames[0] before loading the garage so
+the camera and toplevel.pck have a car. Reuse the movie's showroom entry
+at selected2 = 1. This is a host adaptation. Returning test drives retain
+their own row. The preview has no owned slot until confirmation.
+
+Hidden release verification with disposable profiles: first entry after
+skipping Sgameint and repeat entry with an empty saved garage both showed
+the Scion tC at $16,000 with $22,000 available. Buying it opened the
+garage at slot 0 with $6,000. Tcustom was missing from the local export.

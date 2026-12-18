@@ -37,6 +37,15 @@ pub(super) struct Request {
     amount: i32,
 }
 
+// FUN_003496C8 selects showroom record zero for the first garage visit.
+// Use the same table as the carousel, without creating an owned garage slot.
+fn first_showroom_model(file: &std::path::Path) -> Option<String> {
+    let mut p = load_flash(file)?;
+    p.step().ok()?;
+    let model = cell(&p, "ShowRoomNames", 0);
+    (model.starts_with("vp_") && model.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).then_some(model)
+}
+
 fn cell(p: &flash::Player, key: &str, index: usize) -> String {
     match p.get_global(key) {
         Value::Object(o) => p.get(o, &index.to_string()).text(),
@@ -127,6 +136,13 @@ impl Screen {
 }
 
 impl App {
+    pub(crate) fn first_showroom_car(&self) -> Option<String> {
+        let tune = std::path::Path::new(self.game.tune_dir.as_deref()?);
+        let model = first_showroom_model(&tune.parent()?.join("flash/toplevel.pck"))?;
+        let path = self.game.scene_dir.join(format!("{model}.glb"));
+        path.is_file().then(|| path.to_string_lossy().into_owned())
+    }
+
     // Use a temporary load request. The active slot, args and wallet remain authoritative.
     pub(super) fn preview_vehicle(&mut self, s: &mut Screen, dt: f32) {
         let choice = s.player.get_global("choice1").int();
@@ -631,6 +647,7 @@ mod tests {
         }
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
+        assert_eq!(first_showroom_model(&file).as_deref(), Some("vp_d_scion_tc_05"));
         assert_eq!(cell(&p, "ShowRoomNames", 0), "vp_d_scion_tc_05");
         assert_eq!(price(&p, 0), Some(16000));
         assert_eq!(price(&p, 1), Some(21200));

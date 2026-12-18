@@ -19432,6 +19432,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.race_editor = false;
         self.args.garage_view = None;
         self.career_car(&scene);
+        if self.game.save.as_ref().is_none_or(|save| save.garage.is_empty()) {
+            let Some(car) = self.first_showroom_car() else {
+                log::warn!("first garage: missing showroom table or first vehicle, returning to Career");
+                self.open_career_menu();
+                return;
+            };
+            self.args.car = Some(car);
+            self.args.carcfg = None;
+        }
         self.args.scene = scene;
         self.career_session = true;
         self.begin_loading(self.args.clone(), false);

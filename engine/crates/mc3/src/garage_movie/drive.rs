@@ -84,6 +84,10 @@ impl App {
             self.game.play_time = drive.play_time;
             (drive.row, drive.paint)
         });
+        // A first visit has no owned slot. Reuse the movie's showroom entry
+        // with its one-based row, preserving an actual test drive's selection.
+        let first = self.career_session && self.game.save.as_ref().is_none_or(|s| s.garage.is_empty());
+        let row = row.or_else(|| first.then_some((1, None)));
         self.garage_movie = self.garage_screen(false);
         if let (Some((row, paint)), Some(screen)) = (row, &mut self.garage_movie) {
             screen.swatches.row = paint.map(|color| (row - 1, color));
