@@ -348,7 +348,7 @@ mod tests {
         put_profile(&mut o, "KID", "Kiddo");
         let mut seed = 1;
         put_garage(&mut o, &[(Some(3), None, "Mine".into(), None), (Some(7), None, "Two".into(), None)], 1, &mut seed);
-        let r = crate::garage::CarRecord { spent: 500, perf_owned: 6 };
+        let r = crate::garage::CarRecord { spent: 500, perf_owned: 6, ..Default::default() };
         put_car_record(&mut o, 7, &r);
         assert!((0..2).all(|k| o[0x568 + k * 0x104 + 0xDE] == 1));
         let p = read_profile(&o);
@@ -551,4 +551,47 @@ fn imported_custom_finishes_reach_the_renderers() {
     assert_eq!(design.a, (-1, 5, 6, 7));
     assert_eq!(design.b, (4, 8, 9, 10));
     assert!(loaded.vinyl_choice(Some(9)).unwrap().use_default_colors);
+}
+
+#[test]
+fn visual_purchases_survive_json_and_performance_changes() {
+    let mut options = vec![0; OPTIONS_SIZE];
+    let at = 0x845c + 2 * 0x1bc;
+    for i in (8..0x16f).chain(0x175..0x1ba) {
+        options[at + i] = (i as u8) | 1;
+    }
+    let record = crate::garage::CarRecord::from_bytes(options[at..at + 0x1bc].try_into().unwrap());
+    let mut save = crate::save::Save::new("Test");
+    save.set_car_record("test_car", &record);
+    let mut loaded: crate::save::Save = serde_json::from_str(&serde_json::to_string(&save).unwrap()).unwrap();
+    let mut r = loaded.car_record("TEST_CAR");
+    r.perf_owned = 1;
+    r.spent = 42;
+    r.visual_owned.extend([(4, 255), (0x16f, 255), (0x1ba, 255), (65535, 255)]);
+    loaded.set_car_record("test_car", &r);
+    put_car_record(&mut options, 2, &loaded.car_record("test_car"));
+    let mut expected = record.to_bytes();
+    expected[4] = 42;
+    expected[0x16f] = 1;
+    assert_eq!(&options[at..at + 0x1bc], &expected);
+    assert_eq!(expected[0x18e], 0x8f);
+    assert_eq!(expected[0x25], 0x25);
+}
+
+#[test]
+fn ownership_unions_versions_and_keeps_slots_separate_from_other_cars() {
+    let mut save = crate::save::Save::new("Test");
+    for car in ["car", "CAR", "other"] {
+        save.garage.push(crate::save::SavedSlot { car: car.into(), ..Default::default() });
+    }
+    for (kind, bit) in [0, 8, 16, 23, 7, 15].into_iter().enumerate() {
+        save.garage[kind % 2].body.remember(kind, 1 << bit);
+    }
+    let bytes = save.export_record("car").to_bytes();
+    assert_eq!([bytes[0x18e], bytes[0x192], bytes[0x196], bytes[0x19f], bytes[0x197], bytes[0x1a1]], [1, 1, 1, 128, 128, 128]);
+    assert_eq!(bytes[0x19a], 0); // Blower has its own list.
+    save.import_record("car", &crate::garage::CarRecord::from_bytes(&bytes));
+    assert_eq!(save.garage[0].body, save.garage[1].body);
+    assert_eq!(save.garage[0].body.style_owned, [128, 32768]);
+    assert!(save.garage[2].body.empty());
 }

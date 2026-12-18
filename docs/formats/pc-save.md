@@ -50,10 +50,21 @@ the five X/Y/A triples, shifts and gradient count via the existing PaintJob read
 For a positive design with +0x9C clear, `vinyl_colors` holds two [palette, X, Y, alpha] arrays
 from +0x9D..+0x9E and +0xAC..+0xB1. Palette 255 is signed -1. A new shop selection clears the
 corresponding custom data. A disposable CLI round trip preserved five stops and both channels.
-PS2 catalogue ownership ordering remains open.
+
+PS2 visual ownership survives in optional `cars[].visual_owned` pairs [record offset, byte].
+Only +8..+0x16E and +0x175..+0x1B9 are accepted (FUN_004AF158). These exclude spending,
+performance and padding. FUN_00302CC0 appends the vehicle's six body tables in mesh order.
+FUN_004B5AB8 looks up catalogue positions by name. In the supplied PCSX2 showroom state,
+DAT_00619AD0 pointed to 0x14BA670. The Scion tC tables at +0x68/70/78/98/80/A8 had
+21/21/21/21/11/11 entries. All 105 matched GLB names had their catalogue index, with no
+mesh for the stock spoiler. All 2,569 vinyl names at +0x20 matched decaltextures.txt in order.
+
+Export unions the six masks across versions at record +0x18E/191/194/19D/197/1A0.
+Import shares those masks by vehicle name. Special blower combinations and applying
+other catalogue bits to the PC shops remain open.
 
 A disposable 350Z CLI export and re-import retained meshes [8,14,12,6,2,0], plate 7, paint [1,4],
-vinyl 300, component indices [1,2,3,4,5,6] and $21,181. Imported ownership masks were zero.
+vinyl 300, component indices [1,2,3,4,5,6] and $21,181. The first conversion lost the masks. The ownership conversion now covers all six tables.
 
 A version 1 garage slot may carry `performance`. Absent fields on legacy slots leave the source preset in
 control. An explicit all-zero set overrides even a tuned reward preset. The 15 bytes in `parts` correspond to

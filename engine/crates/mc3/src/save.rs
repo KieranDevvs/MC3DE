@@ -38,6 +38,8 @@ pub struct SavedCar {
     pub spent: i32,
     #[serde(default)]
     pub perf_owned: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visual_owned: Vec<(u16, u8)>,
 }
 
 /// A statistics record (`stats::Stats`, the career's table +0xAC8): the key's four characters, its `sId`, the value
@@ -254,16 +256,32 @@ impl Save {
         self.current = g.current;
     }
 
+    /// Include every version, even when an older PC save only has per-slot masks.
+    pub fn export_record(&self, car: &str) -> CarRecord {
+        let mut record = self.car_record(car);
+        for slot in self.garage.iter().filter(|s| s.car.eq_ignore_ascii_case(car)) {
+            record.merge_body(&slot.body);
+        }
+        record
+    }
+
+    pub fn import_record(&mut self, car: &str, record: &CarRecord) {
+        for slot in self.garage.iter_mut().filter(|s| s.car.eq_ignore_ascii_case(car)) {
+            record.restore_body(&mut slot.body);
+        }
+        self.set_car_record(car, record);
+    }
+
     /// The profile's record of `car` (zero when it has none).
     pub fn car_record(&self, car: &str) -> CarRecord {
-        self.cars.iter().find(|c| c.car.eq_ignore_ascii_case(car)).map(|c| CarRecord { spent: c.spent, perf_owned: c.perf_owned }).unwrap_or_default()
+        self.cars.iter().find(|c| c.car.eq_ignore_ascii_case(car)).map(|c| CarRecord { spent: c.spent, perf_owned: c.perf_owned, visual_owned: c.visual_owned.clone() }).unwrap_or_default()
     }
 
     /// The record of `car` written back (a zero record is dropped).
     pub fn set_car_record(&mut self, car: &str, r: &CarRecord) {
         self.cars.retain(|c| !c.car.eq_ignore_ascii_case(car));
         if *r != CarRecord::default() {
-            self.cars.push(SavedCar { car: car.to_string(), spent: r.spent, perf_owned: r.perf_owned });
+            self.cars.push(SavedCar { car: car.to_string(), spent: r.spent, perf_owned: r.perf_owned, visual_owned: r.visual_owned.clone() });
         }
     }
 
@@ -402,7 +420,7 @@ mod tests {
         s.set_garage(&g);
         s.set_car_record("vp_350z_04", &rec);
         let back = Save::parse(&serde_json::to_string(&s).unwrap()).unwrap();
-        assert_eq!(back.car_record("VP_350Z_04"), CarRecord { spent: 12_000, perf_owned: 0 }, "a reward car's spent money is its value");
+        assert_eq!(back.car_record("VP_350Z_04"), CarRecord { spent: 12_000, ..Default::default() }, "a reward car's spent money is its value");
         assert_eq!(back.garage().slots[0].config.as_deref(), Some("vp_350z_04_reward"));
         assert_eq!(back.car_record("vp_srt4_04"), CarRecord::default());
         // A save from before the fields loads with none.

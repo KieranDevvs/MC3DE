@@ -220,6 +220,7 @@ impl App {
         record.spent = record.spent.checked_add(cost)?;
         body.choose(part.kind, part.mesh);
         body.remember(part.kind, (1 << old) | (1 << part.mesh));
+        record.merge_body(body);
         self.args.body = *body;
         for slot in &mut save.garage {
             if slot.car.eq_ignore_ascii_case(&vp) {

@@ -137,9 +137,38 @@ pub fn dollars(s: &str) -> i32 {
 pub struct CarRecord {
     pub spent: i32,
     pub perf_owned: u64,
+    /// Nonzero visual catalogue bytes (record offset, bits), independent of PC mesh IDs.
+    pub visual_owned: Vec<(u16, u8)>,
 }
 
 impl CarRecord {
+    // FUN_00302CC0 appends the six part tables in mesh order. Record order differs.
+    const BODY_OFFSETS: [u16; 6] = [0x18e, 0x191, 0x194, 0x19d, 0x197, 0x1a0];
+
+    pub fn merge_body(&mut self, body: &Body) {
+        for (kind, base) in Self::BODY_OFFSETS.into_iter().enumerate() {
+            for (i, bits) in body.owned_mask(kind).to_le_bytes()[..3].iter().copied().enumerate() {
+                if bits == 0 { continue; }
+                let offset = base + i as u16;
+                if let Some(entry) = self.visual_owned.iter_mut().find(|e| e.0 == offset) {
+                    entry.1 |= bits;
+                } else {
+                    self.visual_owned.push((offset, bits));
+                }
+            }
+        }
+    }
+
+    pub fn restore_body(&self, body: &mut Body) {
+        for (kind, base) in Self::BODY_OFFSETS.into_iter().enumerate() {
+            for &(offset, byte) in &self.visual_owned {
+                if (base..base + 3).contains(&offset) {
+                    body.remember(kind, u32::from(byte) << (8 * (offset - base)));
+                }
+            }
+        }
+    }
+
     fn bit(cat: usize, item: usize, level: u8) -> u32 {
         BIT_BASE[cat] + 3 * item as u32 + level as u32
     }
@@ -156,11 +185,15 @@ impl CarRecord {
 
     /// The record's bytes as the PS2 options hold them (customisation.md "The profile's car records"): +4 the money
     /// spent (little-endian), the performance set at +0x16F, bit b in byte b >> 3 at 1 << (b & 7) (FUN_004AEF08).
-    /// The visual-part sets are not tracked by the port and stay clear.
-    #[allow(dead_code, reason = "the PS2 options writer (X-21) is not ported yet")]
+    /// Only the visual ranges from FUN_004AF158 can be restored from the sparse PC field.
     pub fn to_bytes(&self) -> [u8; RECORD_SIZE] {
         let mut b = [0u8; RECORD_SIZE];
         b[4..8].copy_from_slice(&self.spent.to_le_bytes());
+        for &(offset, bits) in &self.visual_owned {
+            if matches!(offset, 8..=0x16e | 0x175..=0x1b9) {
+                b[usize::from(offset)] |= bits;
+            }
+        }
         for i in 0..PERF_BITS {
             if self.perf_owned >> i & 1 != 0 {
                 b[PERF_SET + i / 8] |= 1 << (i % 8);
@@ -169,12 +202,17 @@ impl CarRecord {
         b
     }
 
-    /// The inverse of `to_bytes`: the spent money and the performance set of a PS2 record.
-    #[allow(dead_code, reason = "the PS2 card import (S-02) is not ported yet")]
+    /// The inverse of `to_bytes`, including visual-only records with no spend.
     pub fn from_bytes(b: &[u8; RECORD_SIZE]) -> Self {
         let spent = i32::from_le_bytes(b[4..8].try_into().unwrap());
         let perf_owned = (0..PERF_BITS).filter(|&i| b[PERF_SET + i / 8] >> (i % 8) & 1 != 0).fold(0u64, |m, i| m | 1 << i);
-        CarRecord { spent, perf_owned }
+        let visual_owned = (8u16..0x16f).chain(0x175..0x1ba)
+            .filter_map(|offset| {
+                let bits = b[usize::from(offset)];
+                (bits != 0).then_some((offset, bits))
+            })
+            .collect();
+        CarRecord { spent, perf_owned, visual_owned }
     }
 }
 
@@ -1070,7 +1108,7 @@ mod tests {
 
     #[test]
     fn car_record_bytes_follow_the_ps2_layout() {
-        let mut r = CarRecord { spent: 12_345, perf_owned: 0 };
+        let mut r = CarRecord { spent: 12_345, ..Default::default() };
         r.own(0, 0, 1);
         r.own(5, 0, 2);
         let b = r.to_bytes();

@@ -13132,9 +13132,10 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
     for (i, slot) in s.garage.iter().take(garage::GARAGE_SLOTS).enumerate() {
         ps2save::put_body(&mut o, i, slot.body);
     }
-    for c in &s.cars {
-        if let Some(i) = vehicles.iter().position(|v| v.eq_ignore_ascii_case(&c.car)) {
-            ps2save::put_car_record(&mut o, i, &garage::CarRecord { spent: c.spent, perf_owned: c.perf_owned });
+    for (i, car) in vehicles.iter().enumerate() {
+        let record = s.export_record(car);
+        if record != garage::CarRecord::default() {
+            ps2save::put_car_record(&mut o, i, &record);
         }
     }
     let fields = match s.career() {
@@ -13186,7 +13187,7 @@ fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     s.current = p.current;
     for (i, r) in &p.cars {
         if let Some(v) = vehicles.get(*i) {
-            s.set_car_record(v, r);
+            s.import_record(v, r);
         }
     }
     s.money = c.kb.money;
