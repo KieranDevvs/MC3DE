@@ -440,6 +440,14 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
             cfg[field] = index;
         }
     }
+    if let Some(finish) = body.decal_finish {
+        cfg[0xa0] = finish.chrome.into();
+        let (index, start) = if finish.chrome { (0xa1, 0xb2) } else { (0xa2, 0xb5) };
+        cfg[index] = finish.index;
+        if let (255, Some(bytes)) = (finish.index, finish.custom) {
+            cfg[start..start + 3].copy_from_slice(&bytes);
+        }
+    }
     if let Some(tint) = body.window_tint {
         cfg[0xa3] = tint;
         if let (255, Some(custom)) = (tint, body.custom_tint) {
@@ -485,6 +493,13 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         selected: BODY_FIELDS.map(mesh),
         style: STYLE_FIELDS.map(mesh),
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
+        decal_finish: Some({
+            let chrome = cfg[0xa0] != 0;
+            let (index, start) = if chrome { (cfg[0xa1], 0xb2) } else { (cfg[0xa2], 0xb5) };
+            crate::garage::DecalFinish {
+                chrome, index, custom: (index == 255).then(|| cfg[start..start + 3].try_into().unwrap()),
+            }
+        }),
         window_tint: Some(cfg[0xa3]),
         custom_tint: (cfg[0xa3] == 255).then(|| cfg[0xca..=0xcc].try_into().unwrap()),
         plate: Some(cfg[0x3a]),
@@ -511,6 +526,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         plate: Some(7),
         plate_letters: Some(*b"TEST123"),
         logos: Some(std::array::from_fn(|i| i as i16)),
+        decal_finish: Some(crate::garage::DecalFinish { chrome: false, index: 255, custom: Some([20, 45, 83]) }),
         window_tint: Some(255),
         custom_tint: Some([23, 150, 70]),
         vinyl: Some(300),
@@ -522,6 +538,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
     let start = 0x568 + 0x104;
     let cfg = &options[start..start + 0x104];
     assert_eq!(&cfg[0x20..=0x26], &[8, 14, 12, 254, 6, 2, 254]);
+    assert_eq!(&cfg[0xa0..=0xa2], &[0, 254, 255]);
     assert_eq!(&cfg[0xa4..=0xab], &[4, 254, 1, 254, 2, 5, 3, 6]);
     assert_eq!(&cfg[0x32..=0x39], b"TEST123\xfe");
     assert_eq!(&cfg[0x90..=0x91], &[44, 1]);

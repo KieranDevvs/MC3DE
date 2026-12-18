@@ -829,3 +829,9 @@ then installed blue for $0 and saved index 3. The custom editor remains open.
 The local Tokyo street reference was refreshed after reviewing the darker rear glass.
 The 350Z preset uses wt_default (0.088, 0.088, 0.088, 0.45). Of 14,188 pixels over
 threshold, 10,123 were in the rear glass rectangle (519,415)..(760,490).
+
+## GU-167 decal finishes
+
+The Detail Shop uses the opaque (+0x88) and chrome (+0x7C) tables. Resolve the movie name before indexing the texture palette. Chrome copper, for example, has different positions in the two lists. Only car_decal logo materials take this finish. Badge chrome stays separate. The masked reflection uses car_decal_chrome.shadert parameters with the existing environment pass. Exact PS2 reflection parity and the custom picker remain open.
+
+On a copied 350Z profile the red Standard and gold Chrome selections both installed at zero cost. The saved Chrome index was 7 and the balance stayed at $20,981.

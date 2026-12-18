@@ -836,6 +836,21 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
 }
 
 impl Material {
+    pub fn is_decal(&self) -> bool {
+        self.slot.as_deref() == Some("__logo__") && self.name.contains("car_decal#")
+    }
+
+    /// Keep the separate masked chrome badge material intact.
+    pub fn set_decal_color(&mut self, color: vinyl::DecalColor) {
+        if !self.is_decal() { return; }
+        if let Layer::Rig { scale, extra, .. } = &mut self.layer {
+            *scale = color.scale();
+            *extra = if color.chrome {
+                RigPasses::Masked { texgen: [0.8, 0.5, 0.5, color.rgba[3]], specular: false, lit: true, overlay: false }
+            } else { RigPasses::None };
+        }
+    }
+
     /// A rim chrome material (`rim`) with the car's `rim_chrome_color` (r, g, b, lift): the class draw FUN_003BDC50 /
     /// FUN_003BE4D0 re-uploads the rig ambient as amb + (1 − amb) · lift (FUN_002AE1D0) and writes `basecolor` =
     /// (int)(c · 255) & 0xFF per channel with alpha 0x80, which `texcombine modulate2x` makes mem 42 = basecolor / 128.

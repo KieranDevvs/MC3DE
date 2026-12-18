@@ -435,6 +435,26 @@ pub struct Performance {
     pub rating: i8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DecalFinish {
+    pub chrome: bool,
+    pub index: u8,
+    pub custom: Option<[u8; 3]>,
+}
+
+impl DecalFinish {
+    pub fn apply(self, cfg: &mut Tune) {
+        cfg.set_i32("UseChromeDecals", i32::from(self.chrome));
+        let (key, prefix) = if self.chrome { ("ChromeDecalColorIdx", "ChromeDecalCustom") } else { ("DecalColorIdx", "NormalDecalCustom") };
+        cfg.set_i32(key, self.index.into());
+        if let Some(xya) = self.custom {
+            for (suffix, value) in ["X", "Y", "A"].into_iter().zip(xya) {
+                cfg.set_i32(&format!("{prefix}{suffix}"), value.into());
+            }
+        }
+    }
+}
+
 /// Indices in the exported vehicle tables, not positions in the shop carousel.
 /// Selection belongs to a version. Ownership is mirrored to every version of the model.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -465,6 +485,9 @@ pub struct Body {
     pub window_tint: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_tint: Option<[u8; 3]>,
+    /// Active decal finish, preserving the other list index when inherited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decal_finish: Option<DecalFinish>,
     #[serde(default)]
     pub vinyl: Option<u16>,
     /// Named decal.pck colour indices in COMPONENT_KEYS order.

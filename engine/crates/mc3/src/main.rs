@@ -1840,6 +1840,9 @@ fn apply_car_paint(
     let packs = vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
     let mut paint_out = None;
     if let Some(cfg) = cfg {
+        if let Some(color) = vinyl::DecalColor::from_carcfg(cfg, &packs) {
+            for m in &mut scene.materials { m.set_decal_color(color); }
+        }
         if let Some(tint) = packs.color_list(vinyl::WINDOW_COLORS).ok().and_then(|list| vinyl::window_tint(cfg, &list)) {
             for m in &mut scene.materials {
                 if let mc3_assets::Layer::Rig { scale, extra: mc3_assets::RigPasses::Window { .. }, .. } = &mut m.layer {
@@ -1940,6 +1943,7 @@ struct Game {
     car_scene: Option<Scene>,
     garage_texture_update: Option<(usize, Vec<u8>)>,
     garage_tint_update: Option<Option<[f32; 4]>>,
+    garage_decal_update: Option<Option<mc3_assets::vinyl::DecalColor>>,
     /// `--bench` profile (T-09): accumulated milliseconds of trains + debris, car update, physics step, chase camera.
     profile: Option<[f64; 4]>,
     /// Last `.reset` point used by the F5 debug teleport.
@@ -2820,6 +2824,7 @@ impl Game {
             car_scene: None,
             garage_texture_update: None,
             garage_tint_update: None,
+            garage_decal_update: None,
             world: None,
             car: None,
             chase: None,
@@ -3868,6 +3873,7 @@ impl Game {
             let mut cfg = cfg;
             if let Some(cfg) = &mut cfg {
                 args.body.apply_custom_paint(cfg);
+                if let Some(finish) = args.body.decal_finish { finish.apply(cfg); }
                 if let Some(index) = args.body.window_tint {
                     cfg.set_i32("WindowTintIdx", index.into());
                     if let Some(xya) = args.body.custom_tint {
@@ -10951,6 +10957,9 @@ impl Game {
             // Parts whose camera volume holds the eye (R-27).
             car.hide_inside(&mut transforms, chassis, eye);
             renderer.set_instances(queue, model, &transforms);
+            if let Some(color) = self.garage_decal_update.take() {
+                renderer.set_decal_color(queue, model, color);
+            }
             if let Some(scale) = self.garage_tint_update.take() {
                 renderer.set_window_tint(queue, model, scale);
             }

@@ -288,6 +288,7 @@ pub fn draw_level(x: f32) -> u32 {
 struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
     window_params: Vec<(wgpu::Buffer, [f32; 4])>,
+    decal_params: Vec<(wgpu::Buffer, MaterialParams)>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
@@ -326,6 +327,19 @@ struct GpuModel {
 }
 
 impl Renderer {
+    pub fn set_decal_color(&self, queue: &wgpu::Queue, id: ModelId, color: Option<mc3_assets::vinyl::DecalColor>) {
+        let Some(model) = self.models.get(id.0) else { return };
+        for (buffer, installed) in &model.decal_params {
+            let mut params = *installed;
+            if let Some(color) = color {
+                params.tint = color.scale();
+                params.flags = (params.flags & !(1 << 14)) | ((color.chrome as u32) << 14);
+                params.texgen = [0.8, 0.5, 0.5, color.rgba[3]];
+            }
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
+        }
+    }
+
     /// None restores the installed glass colour after leaving the Paint Shop row.
     pub fn set_window_tint(&self, queue: &wgpu::Queue, id: ModelId, tint: Option<[f32; 4]>) {
         if let Some(model) = self.models.get(id.0) {
@@ -1675,6 +1689,7 @@ impl Renderer {
             })
             .collect();
         let mut window_params = Vec::new();
+        let mut decal_params = Vec::new();
         let mut thumbs = Vec::new();
         let material_groups = scene
             .materials
@@ -1752,9 +1767,10 @@ impl Renderer {
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
-                    usage: if window { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
+                    usage: if window || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
                 });
                 if window { window_params.push((buffer.clone(), tint)); }
+                if m.is_decal() { decal_params.push((buffer.clone(), params)); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
@@ -1865,6 +1881,7 @@ impl Renderer {
             material_groups,
             thumbs,
             window_params,
+            decal_params,
             spheres,
             _thumb_textures: thumb_textures,
             textures,

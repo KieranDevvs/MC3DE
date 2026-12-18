@@ -6,6 +6,7 @@ pub(super) struct Catalog {
     styles: Vec<PlateStyle>,
     editor: Option<PlateEditor>,
     logos: logos::Shop,
+    color_preview: Option<DecalFinish>,
     pending: Option<Item>,
     vinyls: Vec<String>,
     packs: Option<mc3_assets::vinyl::VinylPacks>,
@@ -16,6 +17,7 @@ enum Item {
     Plate(u8),
     Letters([u8; 7]),
     Logo(logos::Purchase),
+    Color(DecalFinish, i32),
     Vinyl(u16, i32),
 }
 fn category(p: &flash::Player, row: i32) -> String {
@@ -50,7 +52,11 @@ fn vinyl_index(names: &[String], model: &str, id: &str) -> Option<u16> {
 pub(super) fn label(p: &flash::Player) -> String {
     let n = |key| p.get_global(key).int();
     if matches!(n("choice1"), 2 | 3) {
-        logos::label(p)
+        if n("choice1") == 2 && matches!(n("choice2"), 3 | 4) {
+            entry(p, if n("choice2") == 4 { "ColorDecalsChromeNames" } else { "ColorDecalsNormalNames" }, n("selected3"))
+        } else {
+            logos::label(p)
+        }
     } else if n("choice1") == 0 {
         entry(p, "UpgradeTypesNames", n("selected1"))
     } else if n("choice1") == 4 {
@@ -73,6 +79,28 @@ pub(super) fn label(p: &flash::Player) -> String {
         entry(p, "LicencePlatesStyleNames", n("selected3"))
     }
 }
+fn decal_choice(p: &flash::Player, packs: &mc3_assets::vinyl::VinylPacks)
+    -> Option<(DecalFinish, mc3_assets::vinyl::DecalColor, i32)>
+{
+    use mc3_assets::vinyl;
+    let chrome = p.get_global("choice2").int() == 4;
+    let (key, field) = if chrome { ("ColorDecalsChrome", vinyl::CHROME_COLORS) }
+        else { ("ColorDecalsNormal", vinyl::OPAQUE_COLORS) };
+    let row = p.get_global("selected3").int();
+    let id = entry(p, &format!("{key}Names"), row);
+    let price = entry(p, &format!("{key}Price"), row);
+    let status = entry(p, &format!("{key}Status"), row);
+    let cost = match status.as_str() {
+        "3" => 0,
+        "1" | "2" if price == "$0.00" || dollars(&price) > 0 => dollars(&price),
+        _ => return None,
+    };
+    let list = packs.color_list(field).ok()?;
+    let index = list.colors.iter().position(|(_, name)| name.eq_ignore_ascii_case(&id))?;
+    let finish = DecalFinish { chrome, index: index.try_into().ok()?, custom: None };
+    Some((finish, vinyl::DecalColor { chrome, rgba: list.colors[index].0 }, cost))
+}
+
 struct PlateEditor {
     letters: [u8; 7],
     slot: Option<usize>,
@@ -189,6 +217,7 @@ impl Catalog {
             styles,
             editor: None,
             logos: logos::Shop::default(),
+            color_preview: None,
             vinyls,
             packs,
             model: sound::vp_name(app.args.car.as_deref()?),
@@ -219,6 +248,19 @@ impl Catalog {
         if n("boxisonscreen") == 0 {
             self.pending = None;
         }
+        if n("choice1") == 2 && matches!(n("choice2"), 3 | 4) {
+            if n("boxisonscreen") == 0 {
+                let choice = self.packs.as_ref().and_then(|packs| decal_choice(p, packs));
+                let next = choice.map(|(f, _, _)| f);
+                if self.color_preview != next {
+                    app.game.garage_decal_update = Some(choice.map(|(_, color, _)| color));
+                    self.color_preview = next;
+                }
+                self.pending = choice.map(|(f, _, price)| Item::Color(f, price));
+            }
+            return (label(p), self.pending.is_some());
+        }
+        if self.color_preview.take().is_some() { app.game.garage_decal_update = Some(None); }
         if matches!(n("choice1"), 2 | 3) {
             if n("boxisonscreen") != 0 { return (label(p), self.pending.is_some()); }
             let (enabled, purchase) = self.logos.select(app, p, self.packs.as_ref());
@@ -271,6 +313,7 @@ impl Catalog {
         let item = self.pending.take()?;
         let cost = match item {
             Item::Logo(purchase) => purchase.cost,
+            Item::Color(_, cost) => cost,
             Item::Plate(_) | Item::Letters(_) => 0,
             Item::Vinyl(i, price) => {
                 if i != 0 {
@@ -283,6 +326,7 @@ impl Catalog {
         };
         apply_finish(app, p, cost, |body, record| match item {
             Item::Logo(purchase) => purchase.install(body, record),
+            Item::Color(finish, _) => body.decal_finish = Some(finish),
             Item::Plate(i) => body.plate = Some(i),
             Item::Letters(text) => {
                 body.plate_letters = Some(text);
@@ -300,6 +344,31 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decal_colour_uses_named_pack_entries() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        let file = assets.join("flash/ds_vp_350z_04.pck");
+        let dir = assets.join("resources/vehicle");
+        if !file.exists() || !dir.join("decal.pck").exists() || !dir.join("decal.ppf").exists() { return; }
+        let packs = mc3_assets::vinyl::VinylPacks::new(
+            std::fs::read(dir.join("decal.pck")).unwrap(), std::fs::read(dir.join("decal.ppf")).unwrap(),
+        ).unwrap();
+        let mut p = load_flash(&file).unwrap();
+        p.step().unwrap();
+        for (menu, row, stored) in [(3, 4, 6), (4, 3, 3), (4, 4, 7)] {
+            p.set_global("choice2", Value::Int(menu));
+            p.set_global("selected3", Value::Int(row));
+            let (finish, expected, cost) = decal_choice(&p, &packs).unwrap();
+            assert_eq!(finish.index, stored);
+            assert_eq!(cost, 0);
+            let mut cfg = mc3_assets::tune::Tune::default();
+            finish.apply(&mut cfg);
+            assert_eq!(mc3_assets::vinyl::DecalColor::from_carcfg(&cfg, &packs), Some(expected));
+        }
+        p.set_global("selected3", Value::Int(6));
+        assert!(decal_choice(&p, &packs).is_none());
+    }
+
     #[test]
     fn plate_movie_edits_separate_slots_and_only_confirms_on_accept() {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -344,7 +413,7 @@ mod tests {
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
         let catalog = Catalog {
-            styles: Vec::new(), editor: None, logos: logos::Shop::default(), pending: None, packs: None, model: "vp_350z_04".into(),
+            styles: Vec::new(), editor: None, logos: logos::Shop::default(), color_preview: None, pending: None, packs: None, model: "vp_350z_04".into(),
             vinyls: vinyl_names(&std::fs::read_to_string(names).unwrap()),
         };
         let mut record = CarRecord::default();

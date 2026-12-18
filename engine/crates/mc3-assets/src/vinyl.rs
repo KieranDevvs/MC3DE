@@ -347,6 +347,36 @@ pub fn vinyl_color(list: &ColorList, index: i8, x: u8, y: u8, alpha: u8) -> Opti
 /// Root field of the chrome colours (`chromecolors`, FUN_002CC3E0).
 pub const CHROME_COLORS: usize = 0x7C;
 pub const WINDOW_COLORS: usize = 0x8C;
+pub const OPAQUE_COLORS: usize = 0x88;
+
+/// FUN_002C6678 selects +0x1360 (chrome, alpha is lift) or +0x1370 (normal RGBA).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecalColor {
+    pub chrome: bool,
+    pub rgba: [f32; 4],
+}
+
+impl DecalColor {
+    pub fn from_carcfg(cfg: &crate::tune::Tune, packs: &VinylPacks) -> Option<Self> {
+        let chrome = cfg.i32("UseChromeDecals", 0) != 0;
+        let (field, key, prefix) = if chrome {
+            (CHROME_COLORS, "ChromeDecalColorIdx", "ChromeDecalCustom")
+        } else {
+            (OPAQUE_COLORS, "DecalColorIdx", "NormalDecalCustom")
+        };
+        let list = packs.color_list(field).ok()?;
+        let index = cfg.i32(key, 1) as i8;
+        let [x, y, a] = ["X", "Y", "A"].map(|s| cfg.i32(&format!("{prefix}{s}"), 0) as u8);
+        let resolve = if chrome { chrome_color } else { vinyl_color };
+        Some(Self { chrome, rgba: resolve(&list, index, x, y, a)? })
+    }
+
+    pub fn scale(self) -> [f32; 4] {
+        let mut scale = window_scale(self.rgba);
+        if self.chrome { scale[3] = 1.0; }
+        scale
+    }
+}
 
 /// FUN_002C6678 stores the list RGBA (or colour wheel and alpha percent) at +0x13A0.
 /// FUN_003B7AE8 uses byte RGB and half alpha for program 10's material scale.

@@ -177,3 +177,7 @@ use every byte) and stored as the profile's career fields with its statistics an
 
 Optional body.window_tint stores +0xA3. For index 255, body.custom_tint preserves
 the three colour wheel bytes +0xCA..+0xCC. Absent fields inherit the vehicle preset.
+
+## GU-167 decal finishes
+
+Optional body.decal_finish holds chrome, index and optional custom bytes. FUN_002C6678 selects Chrome (+0xA1) or Standard (+0xA2) via +0xA0. Index 255 selects three wheel bytes at +0xB2 or +0xB5 respectively. Chrome divides alpha by 150 and Standard by 100.

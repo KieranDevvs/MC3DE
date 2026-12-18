@@ -48,7 +48,7 @@ fn route(p: &flash::Player) -> Result<Row, (String, bool)> {
                 "BadgesRearStatus"
             },
         }),
-        (2, 0, _, _) => menu("DecalChoiceNames", a, matches!(a, 1 | 2)),
+        (2, 0, _, _) => menu("DecalChoiceNames", a, (1..=4).contains(&a)),
         (2, 1, 0, _) => menu("DecalPositionsWindowNames", b, matches!(b, 1 | 2)),
         (2, 2, 0, _) => menu("DecalPositionsBodyNames", b, (1..=10).contains(&b)),
         (2, 1, 1 | 2, 0) => menu("DecalCategoryNames", c, matches!(c, 1 | 2)),
