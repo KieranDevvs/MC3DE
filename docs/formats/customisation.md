@@ -848,3 +848,12 @@ confirmation installs index 255 at no extra cost.
 
 On the 350Z a $1,000 tint purchase left $20,181. Cancel, reopen and install
 saved [105, 56, 65] at the same balance.
+
+### Component colour editors
+
+The same ColorPickerPurchased path applies to rims, rim inserts, calipers,
+neon, nitrous and HUD. Keep the vehicle movie status gate, including locked
+inserts. Use the custom row by name and the price from the vehicle pack.
+Reload the purchased flags when entering the shop. The movie draws the wheel
+and the installed car uses the result after the garage reload. Live component
+previews and vehicle-specific availability still need verification.

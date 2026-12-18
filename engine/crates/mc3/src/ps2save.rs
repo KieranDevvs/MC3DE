@@ -425,6 +425,7 @@ const BODY_FIELDS: [usize; 4] = [0x20, 0x21, 0x22, 0x24];
 
 const STYLE_FIELDS: [usize; 2] = [0x25, 0x2c];
 // Body::COMPONENT_KEYS order, matching carconfig::FIELDS.
+const CUSTOM_FIELDS: [usize; 6] = [0xbb, 0xc1, 0xc7, 0xcd, 0xc4, 0xd0];
 const COLOR_FIELDS: [usize; 6] = [0xa6, 0xa8, 0xaa, 0xa4, 0xa9, 0xab];
 
 pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
@@ -435,9 +436,13 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
             cfg[field] = index;
         }
     }
-    for (field, value) in COLOR_FIELDS.into_iter().zip(body.colors) {
+    for (i, (field, value)) in COLOR_FIELDS.into_iter().zip(body.colors).enumerate() {
         if let Some(index) = value {
             cfg[field] = index;
+            if let (255, Some(values)) = (index, body.custom_colors[i]) {
+                let base = CUSTOM_FIELDS[i];
+                cfg[base..base + 3].copy_from_slice(&values);
+            }
         }
     }
     if let Some(finish) = body.decal_finish {
@@ -492,6 +497,10 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
     crate::garage::Body {
         selected: BODY_FIELDS.map(mesh),
         style: STYLE_FIELDS.map(mesh),
+        custom_colors: std::array::from_fn(|i| {
+            let base = CUSTOM_FIELDS[i];
+            (cfg[COLOR_FIELDS[i]] == 255).then(|| cfg[base..base + 3].try_into().unwrap())
+        }),
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
         decal_finish: Some({
             let chrome = cfg[0xa0] != 0;
@@ -514,6 +523,21 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         vinyl: u16::try_from(vinyl).ok(),
         ..Default::default()
     }
+}
+
+#[test]
+fn component_wheels_preserve_adjacent_fields() {
+    let mut options = vec![0xfe; OPTIONS_SIZE];
+    let body = crate::garage::Body {
+        colors: [Some(255); 6],
+        custom_colors: std::array::from_fn(|i| Some([10 + i as u8, 61, 80])),
+        ..Default::default()
+    };
+    put_body(&mut options, 0, body);
+    let cfg = &options[0x568..];
+    assert_eq!([cfg[0xbb], cfg[0xc1], cfg[0xc7], cfg[0xcd], cfg[0xc4], cfg[0xd0]], [10,11,12,13,14,15]);
+    assert_eq!([cfg[0xba], cfg[0xbe], cfg[0xca], cfg[0xd3]], [254; 4]);
+    assert_eq!(read_body(&options, 0).custom_colors, body.custom_colors);
 }
 
 #[test]

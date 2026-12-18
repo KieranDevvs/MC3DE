@@ -488,7 +488,7 @@ impl App {
                 "ShopName",
                 Value::Str(self.game.strings.get("Paint_Shop").into()),
             );
-            Some(paint::Catalog::new(self)?)
+            Some(paint::Catalog::new(self, &mut p)?)
         } else {
             None
         };
@@ -633,7 +633,7 @@ impl App {
         let (id, enabled) = if let Some(c) = &mut s.detail {
             c.select(self, &mut s.player)
         } else if let Some(c) = &mut s.paint {
-            c.select(self, &mut s.player)
+            c.select(self, &s.player)
         } else if let Some(v) = &mut s.visual {
             v.preview(self, &s.player);
             v.selection(&s.player)
@@ -783,13 +783,10 @@ impl App {
                     h.player.set_global("Fortune", Value::Str(format!("${balance}.00")));
                     h.player.set_global("updateMoney", Value::Int(1));
                 }
-            } else if let Some(c) = &self.career {
-                p.set_global("Fortune", Value::Str(format!("${}.00", c.kb.money)));
-                if s.detail.is_some() {
-                    self.garage_movie = self.load_garage_screen(4);
-                    return;
-                }
-                p.set_global_elem("ColorWindowsTintStatus", 5, Value::Int(2));
+            } else {
+                self.garage_movie = self.load_garage_screen(if s.detail.is_some() { 4 } else { 2 })
+                    .or_else(|| self.garage_screen(false));
+                return;
             }
             s.wait_release = true;
             self.garage_movie = Some(s);

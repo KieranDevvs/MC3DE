@@ -188,3 +188,11 @@ FUN_003243F8 registers Windows tinting at 15 and the two Decals colour
 entries at 61 and 62. FUN_00327D08 maps these to purchase group zero,
 bits 5 and 25 respectively. Keep +0x1B6 mask 0x20 and +0x1B9 mask 0x02
 in the model record independently of each garage slot's installed colour.
+
+### Component colours
+
+body.custom_colors defaults to six absent entries, matching body.colors.
+Only index 255 consumes a triple. In order the fields are rims (+0xBB),
+inserts (+0xC1), calipers (+0xC7), neon (+0xCD), nitrous (+0xC4) and
+HUD (+0xD0). Editor purchase bits in group zero are 6, 7, 8, 10, 11 and
+13 (FUN_00327D08). The save test checks each position and neighbouring bytes.

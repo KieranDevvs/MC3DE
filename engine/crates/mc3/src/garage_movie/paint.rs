@@ -66,7 +66,7 @@ impl Catalog {
         } else {
             &name
         };
-        let index = if slot == 6 && id == "custom" {
+        let index = if id == "custom" {
             Some(255)
         } else { self.lists[slot].colors.iter().position(|(_, k)| k == id) };
         let allowed = matches!(status.as_str(), "1" | "2" | "3")
@@ -81,7 +81,31 @@ impl Catalog {
         (name, item.is_some(), item)
     }
 
-    pub(super) fn new(app: &App) -> Option<Self> {
+    // FUN_00327D08 group zero, in Body::COMPONENT_KEYS order then glass.
+    const PICKER_BITS: [u8; 7] = [6, 7, 8, 10, 11, 13, 5];
+
+    fn sync_editors(p: &mut flash::Player, record: &CarRecord) {
+        let keys = ["ColorRims", "ColorRimsInsert", "ColorCalipers", "ColorNeon",
+            "ColorNitrous", "ColorHud", "ColorWindowsTint"];
+        for (key, bit) in keys.into_iter().zip(Self::PICKER_BITS) {
+            if !record.visual_owned.iter().any(|&(at, bits)|
+                at == 0x1b6 + u16::from(bit / 8) && bits & (1 << (bit % 8)) != 0
+            ) { continue; }
+            let names = format!("{key}Names");
+            let status = format!("{key}Status");
+            let Value::Object(o) = p.get_global(&names) else { continue };
+            for row in 1..=p.get(o, "length").int() {
+                if entry(p, &names, row) == "custom" && entry(p, &status, row) == "2" {
+                    p.set_global_elem(&status, (row - 1) as usize, Value::Int(3));
+                }
+            }
+        }
+    }
+
+    pub(super) fn new(app: &App, p: &mut flash::Player) -> Option<Self> {
+        if let (Some(save), Some(car)) = (&app.game.save, &app.args.car) {
+            Self::sync_editors(p, &save.car_record(&sound::vp_name(car)));
+        }
         let dir = std::path::Path::new(app.game.tune_dir.as_deref()?)
             .parent()?
             .join("resources/vehicle");
@@ -158,21 +182,14 @@ impl Catalog {
 
     pub(super) fn purchase(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("ColorPickerPurchased", Value::Int(0));
-        let item = self.pending.filter(|f| f.slot == 6 && f.index == 255 && f.price > 0)?;
-        // FUN_003243F8 name 15, FUN_00327D08 bit 5. Buying the editor
-        // does not install the tint until the movie confirms a second time.
-        apply_finish(app, p, item.price, |_, record| record.remember_visual(0x1b6, 32))
+        let item = self.pending.filter(|f| f.index == 255 && f.price > 0)?;
+        let bit = Self::PICKER_BITS[item.slot];
+        apply_finish(app, p, item.price, |_, record| {
+            record.remember_visual(0x1b6 + u16::from(bit / 8), 1 << (bit % 8));
+        })
     }
 
-    pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
-        if p.get_global("choice1").int() == 2 && entry(p, "ColorWindowsTintStatus", 6) == "2"
-            && entry(p, "ColorWindowsTintNames", 6) == "custom"
-            && let (Some(save), Some(car)) = (&app.game.save, &app.args.car)
-            && save.car_record(&sound::vp_name(car)).visual_owned.iter()
-                .any(|&(offset, bits)| offset == 0x1b6 && bits & 32 != 0)
-        {
-            p.set_global_elem("ColorWindowsTintStatus", 5, Value::Int(3));
-        }
+    pub(super) fn select(&mut self, app: &mut App, p: &flash::Player) -> (String, bool) {
         let (name, enabled, next) = self.resolve(p);
         if p.get_global("boxisonscreen").int() == 0 {
             self.pending = self.finish(p).2;
@@ -199,6 +216,7 @@ impl Catalog {
                     body.custom_tint = (f.index == 255).then(|| Self::wheel(p));
                 } else {
                     body.colors[f.slot] = Some(f.index);
+                    body.custom_colors[f.slot] = (f.index == 255).then(|| Self::wheel(p));
                 }
             });
         }
@@ -249,7 +267,13 @@ mod tests {
         p.set_global("selected2", Value::Int(6));
         let custom = shop.finish(&p).2.unwrap();
         assert_eq!((custom.index, custom.price), (255, 1000));
-        p.set_global_elem("ColorWindowsTintStatus", 5, Value::Int(3));
+        let mut record = CarRecord::default();
+        record.remember_visual(0x1b6, 0x20);
+        record.remember_visual(0x1b7, 0x21);
+        Catalog::sync_editors(&mut p, &record);
+        assert_eq!(entry(&p, "ColorCalipersStatus", 6), "3");
+        assert_eq!(entry(&p, "ColorHudStatus", 7), "3");
+        assert_eq!(entry(&p, "ColorRimsStatus", 6), "2");
         assert_eq!(shop.finish(&p).2.unwrap().price, 0);
         p.set_global("Color1X", Value::Int(68));
         p.set_global("Color1Y", Value::Int(60));

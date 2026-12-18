@@ -3890,9 +3890,15 @@ impl Game {
                         cfg.set_i32(&format!("letter{}", i + 1), value.into());
                     }
                 }
-                for (key, color) in garage::Body::COMPONENT_KEYS.into_iter().zip(args.body.colors) {
+                let prefixes = ["Rim", "RimInsert", "Caliper", "Neon", "Nitrous", "Hud"];
+                for (i, (key, color)) in garage::Body::COMPONENT_KEYS.into_iter().zip(args.body.colors).enumerate() {
                     if let Some(index) = color {
                         cfg.set_i32(key, index.into());
+                        if let (255, Some(values)) = (index, args.body.custom_colors[i]) {
+                            for (axis, value) in ["X", "Y", "A"].into_iter().zip(values) {
+                                cfg.set_i32(&format!("{}Custom{axis}", prefixes[i]), value.into());
+                            }
+                        }
                     }
                 }
             }

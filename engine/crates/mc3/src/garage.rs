@@ -493,6 +493,9 @@ pub struct Body {
     /// Named decal.pck colour indices in COMPONENT_KEYS order.
     #[serde(default)]
     pub colors: [Option<u8>; 6],
+    /// Wheel coordinates and intensity for index 255, in COMPONENT_KEYS order.
+    #[serde(default)]
+    pub custom_colors: [Option<[u8; 3]>; 6],
 }
 
 impl Body {
