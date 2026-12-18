@@ -196,3 +196,7 @@ Only index 255 consumes a triple. In order the fields are rims (+0xBB),
 inserts (+0xC1), calipers (+0xC7), neon (+0xCD), nitrous (+0xC4) and
 HUD (+0xD0). Editor purchase bits in group zero are 6, 7, 8, 10, 11 and
 13 (FUN_00327D08). The save test checks each position and neighbouring bytes.
+
+body.neon_flash_rate preserves the NeonFlashRate byte at +0x9F. Omitted
+values keep the base configuration. FUN_002C6678 reads it for the pulse
+at +0x138C independently of the selected colour.

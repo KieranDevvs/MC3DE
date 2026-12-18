@@ -496,6 +496,8 @@ pub struct Body {
     /// Wheel coordinates and intensity for index 255, in COMPONENT_KEYS order.
     #[serde(default)]
     pub custom_colors: [Option<[u8; 3]>; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neon_flash_rate: Option<u8>,
 }
 
 impl Body {

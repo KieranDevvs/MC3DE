@@ -436,6 +436,7 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
             cfg[field] = index;
         }
     }
+    if let Some(rate) = body.neon_flash_rate { cfg[0x9f] = rate; }
     for (i, (field, value)) in COLOR_FIELDS.into_iter().zip(body.colors).enumerate() {
         if let Some(index) = value {
             cfg[field] = index;
@@ -501,6 +502,7 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
             let base = CUSTOM_FIELDS[i];
             (cfg[COLOR_FIELDS[i]] == 255).then(|| cfg[base..base + 3].try_into().unwrap())
         }),
+        neon_flash_rate: Some(cfg[0x9f]),
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
         decal_finish: Some({
             let chrome = cfg[0xa0] != 0;
@@ -547,6 +549,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         selected: [Some(8), Some(14), Some(12), Some(6)],
         style: [Some(2), Some(0)],
         colors: [1, 2, 3, 4, 5, 6].map(Some),
+        neon_flash_rate: Some(3),
         plate: Some(7),
         plate_letters: Some(*b"TEST123"),
         logos: Some(std::array::from_fn(|i| i as i16)),

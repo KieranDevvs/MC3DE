@@ -194,6 +194,16 @@ impl Catalog {
         let (name, enabled, next) = self.resolve(p);
         if p.get_global("boxisonscreen").int() == 0 {
             self.pending = self.finish(p).2;
+            app.game.garage_neon = self.pending.filter(|f| f.slot == 3).and_then(|f| {
+                if f.index == 0 { return Some(None); }
+                if f.index == 255 && p.get_global("choice3").int() == 0 { return None; }
+                let [x, y, _] = Self::wheel(p);
+                let rgba = mc3_assets::vinyl::vinyl_color(&self.lists[3], f.index as i8, x, y, 100)?;
+                Some(Some(crate::neon::Neon {
+                    color: glam::Vec4::from(rgba),
+                    flash_rate: app.game.neon.map_or(0.0, |n| n.flash_rate),
+                }))
+            });
             let preview = self.pending.and_then(|f| {
                 use mc3_render::WheelPart;
                 use mc3_assets::vinyl::{chrome_color, vinyl_color};

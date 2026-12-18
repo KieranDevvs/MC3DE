@@ -861,3 +861,11 @@ conversion as a reload. Leaving the row writes the installed values back.
 350Z live check: silver to red, cancel to silver, then install bronze.
 The stock 350Z movie disables inserts. A vehicle with inserts still needs
 a live preview check.
+
+### Neon in the Color Shop
+
+Load the two neon textures in the garage even when the car starts with none.
+Preview the current colour using the driving geometry and remove both
+dynamic layers for None. On the 350Z the white and red previews changed
+the light under the sill, Back removed it, and installation cost $250.
+The Flashing row has status 6 in the stock 350Z pack and remains disabled.
