@@ -229,6 +229,19 @@ impl Career {
         Some(Some(SeriesEnd::Won(label)))
     }
 
+    /// FUN_004ABB10 reads DAT_006E08FC after the shop has committed any
+    /// purchases. The count from the previous Continue can still be zero.
+    pub fn leave_garage(&mut self, slots: usize, car: Option<&str>) {
+        self.world.owned_cars = slots.min(crate::garage::GARAGE_SLOTS) as u8;
+        let cop = car.and_then(|n| self.t.vehicle_recs.get(self.t.vehicle(n) as usize)).is_some_and(|r| r.cop());
+        if car.is_none() || cop {
+            self.event(5, None);
+            self.root.set_city(self.kb.city);
+        }
+        self.update();
+        self.leave();
+    }
+
     /// The career's part of the root's requests; the rest goes to `out`.
     fn effects(&mut self) {
         let effects = std::mem::take(&mut self.root.effects);
@@ -898,6 +911,22 @@ mod tests {
             c.leave();
         }
         (states, movies)
+    }
+
+    #[test]
+    fn first_purchase_leaves_garage_for_ordered_race_tutorial() {
+        let Some(mut c) = career() else { return };
+        assert_eq!(continue_in(&mut c, 0).0.last(), Some(&7));
+        assert_eq!(c.world.owned_cars, 0);
+        c.leave_garage(1, Some("vp_d_scion_tc_05"));
+        assert_eq!(c.root.left_state, 5);
+        assert!(c.out.iter().any(|e| matches!(e, Effect::Movie(name) if name == "Tutorial/Tordchek")));
+        c.teardown();
+        c.movie_done();
+        c.update();
+        c.leave();
+        assert_eq!(c.root.left_state, 4);
+        assert_eq!(c.session.as_ref().unwrap().race, 1);
     }
 
     /// A new career with a car: the first Continue plays the story intro and the customisation tutorial, then asks

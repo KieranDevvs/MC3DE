@@ -929,10 +929,18 @@ var videoArg = new Argument<DirectoryInfo>("video") { Description = "The disc's 
 var moviesOut = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine/movies)." };
 var mkvOpt = new Option<bool>("--mkv") { Description = "Also mux each movie into .mkv with ffmpeg (stream copy, no re-encode)." };
 var mjvOpt = new Option<bool>("--engine") { Description = "Also write the engine's frame file (.mjv: every frame as JPEG, decoded by ffmpeg) and drop the .m2v." };
-var movies = new Command("movies", "Demux the PSS movies: MPEG-2 elementary video and the decoded ADPCM audio as WAV.") { videoArg, moviesOut, mkvOpt, mjvOpt };
+var resumeMovies = new Option<bool>("--resume") { Description = "With --engine, skip current, complete MJV/WAV pairs." };
+var movies = new Command("movies", "Demux the PSS movies: MPEG-2 elementary video and the decoded ADPCM audio as WAV.") { videoArg, moviesOut, mkvOpt, mjvOpt, resumeMovies };
 movies.SetAction(r =>
 {
     var src = r.GetValue(videoArg)!;
+    bool resume = r.GetValue(resumeMovies);
+    if (resume && (!r.GetValue(mjvOpt) || r.GetValue(mkvOpt)))
+    {
+        Console.Error.WriteLine("--resume requires --engine without --mkv.");
+        return 1;
+    }
+    int skipped = 0;
     var outDir = r.GetValue(moviesOut)!; outDir.Create();
     var files = src.GetFiles("*.pss", new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive });
     int rc = 0;
@@ -941,6 +949,18 @@ movies.SetAction(r =>
         string rel = Path.GetRelativePath(src.FullName, f.FullName);
         string stem = Path.Combine(outDir.FullName, Path.ChangeExtension(rel, null).ToLowerInvariant());
         Directory.CreateDirectory(Path.GetDirectoryName(stem)!);
+        if (resume && File.Exists(stem + ".mjv") && File.Exists(stem + ".wav")
+            && File.GetLastWriteTimeUtc(stem + ".mjv") >= f.LastWriteTimeUtc
+            && File.GetLastWriteTimeUtc(stem + ".wav") >= f.LastWriteTimeUtc)
+        {
+            using var video = File.OpenRead(stem + ".mjv");
+            using var audioFile = File.OpenRead(stem + ".wav");
+            if (MC3DE.Formats.Imaging.MovieFrames.CompletePair(video, audioFile))
+            {
+                skipped++;
+                continue;
+            }
+        }
         var m = MC3DE.Formats.Imaging.Pss.Demux(File.ReadAllBytes(f.FullName));
         File.WriteAllBytes(stem + ".m2v", m.Video);
         var pcm = MC3DE.Formats.Imaging.Pss.DecodeAudio(m);
@@ -973,7 +993,7 @@ movies.SetAction(r =>
             if (p.ExitCode != 0) { Console.Error.WriteLine($"ffmpeg failed for {rel}: {err}"); rc = 1; }
         }
     }
-    Console.WriteLine($"movies: {files.Length} -> {outDir.FullName}");
+    Console.WriteLine($"movies: {files.Length} ({skipped} up to date) -> {outDir.FullName}");
     return rc;
 });
 
@@ -982,7 +1002,8 @@ var isoArg = new Argument<FileInfo>("iso") { Description = "Disc image of Midnig
 var gameOpt = new Option<DirectoryInfo>("--game") { Description = "Where to extract the disc.", DefaultValueFactory = _ => new DirectoryInfo("game") };
 var engineOpt = new Option<DirectoryInfo>("--out") { Description = "Where to write the engine assets.", DefaultValueFactory = _ => new DirectoryInfo(Path.Combine("out", "engine")) };
 var checkOnlyOpt = new Option<bool>("--check-only") { Description = "Only validate the disc." };
-var setup = new Command("setup", "One-step setup: validate the disc, extract it and export everything the engine loads.") { isoArg, gameOpt, engineOpt, checkOnlyOpt };
+var setupMovies = new Option<bool>("--movies") { Description = "Include resumable engine movie export (requires ffmpeg)." };
+var setup = new Command("setup", "One-step setup: validate the disc, extract it and export everything the engine loads.") { isoArg, gameOpt, engineOpt, checkOnlyOpt, setupMovies };
 RootCommand? rootRef = null;
 setup.SetAction(r =>
 {
@@ -1035,6 +1056,8 @@ setup.SetAction(r =>
         if (code == 0) stamps.StepDone(key);
         return code;
     }
+    if (r.GetValue(setupMovies))
+        rc |= Run("movies", Path.Combine(game.FullName, "VIDEO"), Path.Combine(outDir.FullName, "movies"), "--engine", "--resume");
     rc |= Step("audio", Path.Combine(outDir.FullName, "audio"), "audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
     rc |= Step("strings", Path.Combine(outDir.FullName, "strings"), "strings", assetsDat, Path.Combine(outDir.FullName, "strings"));
     rc |= Step("hud", Path.Combine(outDir.FullName, "hud"), "hud", assetsDat, Path.Combine(outDir.FullName, "hud"));

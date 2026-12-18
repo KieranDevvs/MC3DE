@@ -29,8 +29,10 @@ the movies and the legal screen: the newest save is loaded as the save select's 
 only when there is no save yet). A scene, or any developer flag (`--race`, `--shot`, `--simulate`, `--movie`, ...),
 starts in that scene as before, with no intro.
 
-Movies need ffmpeg on the PATH and are not part of setup (several GB):
-`dotnet run --project src/MC3DE.Tool -- movies game/VIDEO out/engine/movies --engine`.
+For boot movies, story scenes, tutorials and reward clips, install ffmpeg on PATH and add
+`--movies` to `setup` (several GB). To fill gaps in an existing installation run
+`dotnet run --project src/MC3DE.Tool -- movies game/VIDEO out/engine/movies --engine --resume`.
+Omit `--resume` to rebuild every movie.
 
 From a release archive (`python tools/release.py` builds one into `dist/`, see `CHANGELOG.md`): unzip it and run
 `play --iso "<your image>.iso"` once (setup into `game/` and `out/engine/` beside it, then the game starts); after

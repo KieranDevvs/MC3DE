@@ -150,3 +150,18 @@ The loading screens are **Flash** packs, not these stills: FUN_001AB138 builds t
 `flash/<name>.pck` (X-15). No code or tune names `atlanta_ls`, `detroit_ls`, `sd_ls`, `mciii`, `ui_loadfrontend` or
 `ui_loadscreen_raceeditor` (the last two still show Midnight Club II art), so those IPU files look like leftovers;
 the legal screens are built from `legal_%s` (0x639294).
+
+## Resuming the engine export
+
+Use setup --movies or movies --engine --resume with ffmpeg on PATH. The
+engine export checks each PSS independently. Both outputs must be at least
+as recent as the source. Check the MJV1 header, increasing offsets and
+final length, and the RIFF and data lengths in the paired PCM WAV. These
+checks catch truncation but cannot detect every corrupt payload. Rebuild
+without --resume when changing encoders.
+
+Local PAL verification covered 106 pairs. An independent scan found JPEG
+start and end markers for all 104,936 indexed frames and stereo 48 kHz
+WAV headers. A second pass skipped all 106 pairs. The hidden career run
+played the 1,140-frame Tutorial/Tcustom with visible captions. This
+does not establish PCSX2 subtitle alignment for GU-163.

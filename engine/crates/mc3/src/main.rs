@@ -14649,20 +14649,9 @@ impl App {
             self.front_end();
             return;
         }
-        let car = self.game.save.as_ref().and_then(|s| {
-            let g = s.garage();
-            g.slots.get(g.current as usize).map(|s| s.car.clone())
-        });
-        self.career_call(|c| {
-            let cop = car.as_deref().and_then(|n| c.t.vehicle_recs.get(c.t.vehicle(n) as usize)).is_some_and(|r| r.cop());
-            if car.is_none() || cop {
-                c.event(5, None);
-                let city = c.kb.city;
-                c.root.set_city(city);
-            }
-            c.update();
-            c.leave();
-        });
+        let garage = self.game.save.as_ref().map(|s| s.garage()).unwrap_or_default();
+        let car = garage.slots.get(garage.current as usize).map(|slot| slot.car.as_str());
+        self.career_call(|c| c.leave_garage(garage.slots.len(), car));
         self.career_next();
     }
 

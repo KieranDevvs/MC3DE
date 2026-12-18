@@ -554,3 +554,13 @@ All `type: a` tunes (tune.md); fields with their registration function and offse
 
 The career flow (the knowledge base's race records and flow states, the task scheduler FUN_004D3xxx and the other
 task classes' logic) and side quests (X-13).
+
+### First purchase and garage exit
+
+The live career used to keep the slot count captured at Continue. Buying
+a Scion updated the profile, but FUN_004ABB10 still saw zero and requested
+the garage again. On exit, pass the active car and current slot count from
+the same garage snapshot to Career::leave_garage. Refresh the equivalent
+of DAT_006E08FC before updating tasks. Keep event 5 for no car or a police
+vehicle. The regression test checks the normal progression from an empty
+garage through Tutorial/Tordchek into San Diego race 1.

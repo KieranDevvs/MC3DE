@@ -39,6 +39,29 @@ public static class MovieFrames
         return list;
     }
 
+    /// Check the engine index and PCM lengths without decoding either payload.
+    public static bool CompletePair(Stream video, Stream audio)
+    {
+        using var reader = new BinaryReader(video, System.Text.Encoding.UTF8, leaveOpen: true);
+        if (video.Length < 40 || audio.Length < 44 || !reader.ReadBytes(4).AsSpan().SequenceEqual("MJV1"u8)) return false;
+        for (int i = 0; i < 4; i++) if (reader.ReadInt32() <= 0) return false;
+        int count = reader.ReadInt32();
+        long expected = 32L + 8L * count;
+        if (count <= 0 || expected >= video.Length || reader.ReadInt64() != expected) return false;
+        for (int i = 0; i < count; i++)
+        {
+            long end = reader.ReadInt64();
+            if (end <= expected || end > video.Length) return false;
+            expected = end;
+        }
+        Span<byte> header = stackalloc byte[44];
+        audio.ReadExactly(header);
+        return expected == video.Length && header[..4].SequenceEqual("RIFF"u8)
+            && header[8..16].SequenceEqual("WAVEfmt "u8) && header[36..40].SequenceEqual("data"u8)
+            && BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) == audio.Length - 8
+            && BinaryPrimitives.ReadUInt32LittleEndian(header[40..]) == audio.Length - 44;
+    }
+
     public static void Write(Stream o, int width, int height, int fpsNum, int fpsDen, byte[] jpegStream)
     {
         var frames = SplitJpegs(jpegStream);

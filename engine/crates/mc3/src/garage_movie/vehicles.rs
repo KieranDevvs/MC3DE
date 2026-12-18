@@ -159,6 +159,18 @@ impl App {
         if s.preview == target || self.loading.is_some() {
             return;
         }
+        // Career BuyACar already loaded the stock first showroom car. Mark
+        // that row ready without a second transition that drops Accept.
+        // A different live preview or a test-drive paint still needs a load.
+        if target == Some((3, 0)) && s.preview.is_none() && self.career_session
+            && self.args.garage_slot.is_none() && s.swatches.for_row(0).is_none()
+            && self.game.save.as_ref().is_some_and(|save| save.garage.is_empty())
+            && self.args.car.as_deref().is_some_and(|path|
+                sound::vp_name(path).eq_ignore_ascii_case(&cell(&s.player, "ShowRoomNames", 0)))
+        {
+            s.preview = target;
+            return;
+        }
         s.preview_time += dt;
         // GU-167: coalesce carousel motion. Restore the active car immediately on Back.
         if target.is_some() && s.preview_time < 0.45 {

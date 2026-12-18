@@ -975,4 +975,7 @@ their own row. The preview has no owned slot until confirmation.
 Hidden release verification with disposable profiles: first entry after
 skipping Sgameint and repeat entry with an empty saved garage both showed
 the Scion tC at $16,000 with $22,000 available. Buying it opened the
-garage at slot 0 with $6,000. Tcustom was missing from the local export.
+garage at slot 0 with $6,000. The initial run lacked Tcustom. After restoring it,
+the first showroom preview was loading the same stock car twice. Reuse the
+loaded first model when the slot is empty and there is no other preview
+or test-drive colour. This avoids losing Accept during a second transition.
