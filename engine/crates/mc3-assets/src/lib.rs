@@ -797,7 +797,15 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "templatecutoutdecal" => Pass::TemplateCutoutDecal,
                 _ => Pass::Default,
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                // Legacy ModelLoader.LoadSlot exports tyre rubber without render states.
+                // The low texture alpha is not coverage. Use the opaque model pass.
+                if node.name().is_some_and(|name| name.starts_with("resources/vehicle/tire.ppf#")) {
+                    Pass::TypeOpaque
+                } else {
+                    Pass::Default
+                }
+            });
         let extras = node.extras().as_ref().and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok());
         let lod = extras.as_ref().and_then(|v| v["mc3"]["lod"].as_u64()).map(|l| l as u8);
         let parts = extras
@@ -969,6 +977,25 @@ fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
 #[cfg(test)]
 mod data_tests {
     use super::*;
+
+    #[test]
+    fn only_untagged_tyre_slots_get_the_opaque_model_fallback() {
+        let scene = gltf::Gltf::from_slice(br#"{
+            "asset":{"version":"2.0"},
+            "meshes":[{"primitives":[]}],
+            "nodes":[
+                {"mesh":0,"name":"resources/vehicle/tire.ppf#6"},
+                {"mesh":0,"name":"resources/vehicle/rim.ppf#6"},
+                {"mesh":0,"name":"resources/vehicle/tire.ppf#34","extras":{"mc3":{"pass":"blend"}}}
+            ]
+        }"#).unwrap();
+        let mut instances = Vec::new();
+        for node in scene.nodes() {
+            collect_instances(&node, Mat4::IDENTITY, &mut instances);
+        }
+        let passes: Vec<_> = instances.iter().map(|i| i.pass).collect();
+        assert_eq!(passes, [Pass::TypeOpaque, Pass::Default, Pass::Blend]);
+    }
 
     #[test]
     fn rim_chrome_takes_the_car_colour() {

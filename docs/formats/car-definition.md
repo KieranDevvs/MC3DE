@@ -373,6 +373,12 @@ The car setup (0x2C6764..0x2C6854) stores per axle, from the carcfg:
   export used RimSize · 0.0254 before) (ratios 0.4155,
   0.4758, 0.5389, 0.6, 0.66, 0.725, 0.782, 0.83; the tire.ppf slots' inner / outer ratios).
 
+The native scene loader draws untagged `resources/vehicle/tire.ppf#` nodes from
+`ModelLoader.LoadSlot` with the opaque model pass. The PS2 block in `shaderlib/tire.shadert`
+uses `alphafunc always` and `ps2blend 0 0 As Cs 0`. Treating the low texture alpha as coverage
+left the 350Z rim exposed in garage view 5. Explicit pass tags still take precedence.
+This fixes coverage only. The secondary specular lighting remains unverified.
+
 The car draw (0x2F864C) scales the tyre model by (2 · width, diameter, diameter): the tire.ppf models are 0.5 m
 wide and 1 m across, so the tyre's inner opening lands exactly on the rim (350Z 18" with profile 6: 0.585 m
 across; with the corrected rim table 0.682 m). `CarConfig.TyreWidth` / `TyreDiameter`, used by `ModelLoader` for the car's tyres. FUN_00301398 uses the
