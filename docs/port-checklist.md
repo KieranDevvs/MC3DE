@@ -5497,6 +5497,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
       GU-167 custom paint purchase, wheel previews and install across the five vehicle movie groups.
+      GU-167 live control testing can run with --hidden (engine/README.md).
       GU-167 neon colour preview, cancellation and pulse rate save conversion. Flashing menu still gated.
       GU-167 component colour editors and per-model unlocks. Live rim and caliper previews.
       GU-167 named and custom window tints and decal colours, preview, purchase and save (customisation.md).

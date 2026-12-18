@@ -37,6 +37,11 @@ cargo run -p mc3 -- <same args> --simulate 240 --throttle 1 --shot drive.png
 cargo run -p mc3 -- ../out/engine/atlanta_midnight_clear.glb --backend dx12 --cam -150,15,-50,0.6,0.05 --shot shot.png
 ```
 
+For background automation run `mc3.exe --hidden --control 17567 --no-intro`.
+This keeps the live loop and control screenshots available without creating a window. It disables game audio and physical gamepads for this run.
+Send `quit` on the control connection to exit. The renderer still needs a GPU
+with a supported graphics backend. For a single offscreen capture use `--shot` instead.
+
 Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera as `--cam`, Esc quits.
 City variants: 1-4 switch city (Atlanta, Detroit, San Diego, Tokyo), T cycles time of day, Y cycles weather (needs
 the variants exported with `mc3de world`; fog and sky colour come from `out/assets/tune`).

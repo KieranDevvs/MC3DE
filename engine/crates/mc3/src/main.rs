@@ -267,6 +267,8 @@ struct Args {
     switch: Option<String>,
     audio: Option<String>,
     mute: bool,
+    /// Run the live control loop without showing or activating a desktop window.
+    hidden: bool,
     sound_check: Option<String>,
     data: Option<String>,
     /// `--vinyl N`: the car's vinyl (decal.pck index), drawn in its default colours (vinyl.md).
@@ -525,9 +527,17 @@ fn floats(s: &str) -> Result<Vec<f32>> {
 /// The flags that keep the default start (no scene): settings, the control channel and the start mode, not a developer
 /// run.
 const FRONT_END_FLAGS: &[&str] = &[
-    "--mute", "--control", "--data", "--backend", "--size", "--msaa", "--render-scale", "--fxaa", "--ps2-look", "--hud-aspect",
+    "--mute", "--hidden", "--control", "--data", "--backend", "--size", "--msaa", "--render-scale", "--fxaa", "--ps2-look", "--hud-aspect",
     "--language", "--music-channel", "--rear-mirror", "--overlay", "--profile", "--no-intro", "--intro",
 ];
+
+#[test]
+fn hidden_control_is_silent_and_opt_in() {
+    let test = parse_args_from(["--hidden", "--control", "17567"].map(String::from).into_iter()).unwrap();
+    assert!(test.hidden && test.mute);
+    assert_eq!(test.control, Some(17567));
+    assert!(!parse_args_from(["--mute"].map(String::from).into_iter()).unwrap().hidden);
+}
 
 fn parse_args() -> Result<Args> {
     parse_args_from(std::env::args().skip(1))
@@ -560,6 +570,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         switch: None,
         audio: None,
         mute: settings.mute,
+        hidden: false,
         sound_check: None,
         data: None,
         vinyl: None,
@@ -769,6 +780,10 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--switch" => out.switch = Some(value()?),
             "--audio" => out.audio = Some(value()?),
             "--mute" => out.mute = true,
+            "--hidden" => {
+                out.hidden = true;
+                out.mute = true;
+            }
             "--sound-check" => out.sound_check = Some(value()?),
             "--data" => out.data = Some(value()?),
             "--version" => {
@@ -12080,9 +12095,18 @@ fn gpu_memory(device: &wgpu::Device) {
     }
 }
 
+struct GameFrame {
+    texture: wgpu::Texture,
+    present: Option<wgpu::SurfaceTexture>,
+}
+
+enum DisplayTarget {
+    Desktop(Arc<Window>, wgpu::Surface<'static>),
+    Offscreen(wgpu::Texture),
+}
+
 struct Gfx {
-    window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
+    display: DisplayTarget,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -12100,8 +12124,30 @@ struct Gfx {
 }
 
 impl Gfx {
+    fn window(&self) -> Option<&Window> {
+        match &self.display {
+            DisplayTarget::Desktop(window, _) => Some(window),
+            DisplayTarget::Offscreen(_) => None,
+        }
+    }
+
+    fn acquire(&self) -> Option<GameFrame> {
+        match &self.display {
+            DisplayTarget::Offscreen(texture) => Some(GameFrame { texture: texture.clone(), present: None }),
+            DisplayTarget::Desktop(_, surface) => match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) =>
+                    Some(GameFrame { texture: frame.texture.clone(), present: Some(frame) }),
+                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                    surface.configure(&self.device, &self.config);
+                    None
+                }
+                _ => None,
+            },
+        }
+    }
+
     /// Presents `frame`, first saving it for a pending control `shot`.
-    fn present(&mut self, frame: wgpu::SurfaceTexture) {
+    fn present(&mut self, frame: GameFrame) {
         if let Some((path, reply)) = self.shot.take() {
             let r = control::read_frame(&self.device, &self.queue, &frame.texture).and_then(|(px, w, h)| Ok(image::save_buffer(&path, &px, w, h, image::ColorType::Rgba8).map(|_| (w, h))?));
             let _ = reply.send(match r {
@@ -12109,7 +12155,7 @@ impl Gfx {
                 Err(e) => format!("error: shot: {e:#}"),
             });
         }
-        self.queue.present(frame);
+        if let Some(surface) = frame.present { self.queue.present(surface); }
     }
 }
 
@@ -17497,6 +17543,47 @@ impl App {
         }
         config.present_mode = if self.args.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&device, &config);
+        self.init_graphics(DisplayTarget::Desktop(window, surface), device, queue, config)
+    }
+
+    // Live automation uses the same draw calls and control readback as the
+    // desktop path, without creating an event loop, native window or swapchain.
+    fn run_hidden(&mut self) -> Result<()> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: self.args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let (_, device, queue) = pollster::block_on(gpu(&instance, None))?;
+        let (width, height) = self.args.size;
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            color_space: wgpu::SurfaceColorSpace::Srgb,
+            width: width.max(1), height: height.max(1),
+            present_mode: wgpu::PresentMode::AutoVsync,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: Vec::new(),
+        };
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("hidden control frame"),
+            size: wgpu::Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: config.format, usage: config.usage, view_formats: &[],
+        });
+        self.init_graphics(DisplayTarget::Offscreen(target), device, queue, config)?;
+        log::info!("offscreen control loop {width}x{height}");
+        while !self.quit {
+            let start = Instant::now();
+            self.update();
+            if self.quit { break; }
+            self.draw();
+            std::thread::sleep(std::time::Duration::from_secs_f64(1.0 / 30.0).saturating_sub(start.elapsed()));
+        }
+        Ok(())
+    }
+
+    fn init_graphics(&mut self, display: DisplayTarget, device: wgpu::Device,
+        queue: wgpu::Queue, config: wgpu::SurfaceConfiguration) -> Result<()> {
         let mut renderer = Renderer::new(&device, &queue, config.format, self.args.settings.msaa_samples());
         renderer.render_scale = self.args.settings.render_scale;
         renderer.fxaa = self.args.settings.post_fxaa();
@@ -17509,7 +17596,7 @@ impl App {
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
         let huds = load_huds(&mut ui, &device, &queue, &self.game, &self.args.settings, self.args.players);
-        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, nav_layers: Default::default(), font, huds, shot: None });
+        self.gfx = Some(Gfx { display, device, queue, config, targets, renderer, ui, nav_layers: Default::default(), font, huds, shot: None });
         Ok(())
     }
 
@@ -18109,7 +18196,9 @@ impl App {
             if let Some(g) = &self.gfx {
                 let status = self.game.status();
                 let audio = self.sound.as_ref().map(|s| s.status()).unwrap_or_default();
-                g.window.set_title(&format!("MC3DE engine — {}  {audio}", if status.is_empty() { "fly camera".into() } else { status }));
+                if let Some(window) = g.window() {
+                    window.set_title(&format!("MC3DE engine — {}  {audio}", if status.is_empty() { "fly camera".into() } else { status }));
+                }
             }
         }
     }
@@ -18118,7 +18207,7 @@ impl App {
     /// `loadscreen::LOADING_VBLANKS` vblanks), each FUN_001AAC20's end test and clip fade, then FUN_001AACD8's fixed
     /// 1/30 s movie step. True once the game is loaded, the clip has faded out and stopped, and the movie's transition
     /// out has ended.
-    fn draw_loading(&mut self, frame: wgpu::SurfaceTexture) -> bool {
+    fn draw_loading(&mut self, frame: GameFrame) -> bool {
         let (Some(g), Some(l)) = (&mut self.gfx, &mut self.loading) else { return false };
         if l.loaded.is_none() {
             match l.rx.try_recv() {
@@ -18271,7 +18360,7 @@ impl App {
         }
     }
 
-    fn draw_title(&mut self, frame: wgpu::SurfaceTexture) {
+    fn draw_title(&mut self, frame: GameFrame) {
         let (Some(g), Some(t)) = (&mut self.gfx, &mut self.title) else { return };
         let (w, h) = (g.config.width as f32, g.config.height as f32);
         let rect = ui_rect(&self.args.settings, w, h);
@@ -19828,7 +19917,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 control::Command::Wait(secs) => self.control_waits.push((ControlDue::Time(now + secs, ControlRelease::None), Some(req.reply))),
                 control::Command::Frames(n) => self.control_waits.push((ControlDue::Frame(frames + n as u64), Some(req.reply))),
                 control::Command::Shot(path) => match &mut self.gfx {
-                    Some(g) if g.config.usage.contains(wgpu::TextureUsages::COPY_SRC) && g.window.is_minimized() != Some(true) => g.shot = Some((path, req.reply)),
+                    Some(g) if g.config.usage.contains(wgpu::TextureUsages::COPY_SRC) && g.window().and_then(Window::is_minimized) != Some(true) => g.shot = Some((path, req.reply)),
                     Some(_) => reply("error: shot: the window is minimised or its surface cannot be read".into()),
                     None => reply("error: shot: no window yet".into()),
                 },
@@ -20475,14 +20564,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     fn draw(&mut self) {
         self.poll_switch();
         let Some(g) = &mut self.gfx else { return };
-        let frame = match g.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                g.surface.configure(&g.device, &g.config);
-                return;
-            }
-            _ => return,
-        };
+        let Some(frame) = g.acquire() else { return };
         if self.movie.is_none() && self.loading.is_some() {
             let done = self.draw_loading(frame);
             if done {
@@ -20888,7 +20970,7 @@ impl ApplicationHandler for App {
                 if let Some(g) = &mut self.gfx {
                     g.config.width = size.width.max(1);
                     g.config.height = size.height.max(1);
-                    g.surface.configure(&g.device, &g.config);
+                    if let DisplayTarget::Desktop(_, surface) = &g.display { surface.configure(&g.device, &g.config); }
                     g.targets = g.renderer.create_targets(&g.device, g.config.width, g.config.height);
                 }
             }
@@ -20929,7 +21011,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 // Position × 1 / size, as the game scales its cursor by the frame (FUN_00527C38).
-                if let Some(size) = self.gfx.as_ref().map(|g| g.window.inner_size()) {
+                if let Some(size) = self.gfx.as_ref().and_then(Gfx::window).map(Window::inner_size) {
                     self.input.mouse.x = (position.x as f32 / size.width.max(1) as f32).clamp(0.0, 1.0);
                     self.input.mouse.y = (position.y as f32 / size.height.max(1) as f32).clamp(0.0, 1.0);
                 }
@@ -20957,11 +21039,11 @@ impl ApplicationHandler for App {
             return;
         }
         // A minimised window gets no redraws on some platforms: the game (and the control channel) still update.
-        if self.gfx.as_ref().is_some_and(|g| g.window.is_minimized() == Some(true)) {
+        if self.gfx.as_ref().is_some_and(|g| g.window().and_then(Window::is_minimized) == Some(true)) {
             self.update();
         }
-        if let Some(g) = &self.gfx {
-            g.window.request_redraw();
+        if let Some(window) = self.gfx.as_ref().and_then(Gfx::window) {
+            window.request_redraw();
         }
     }
 }
@@ -21998,6 +22080,8 @@ fn main() -> Result<()> {
         game.replay = None;
         return screenshot(&args, game);
     }
+    anyhow::ensure!(!args.hidden || args.control.is_some(),
+        "--hidden needs --control PORT for live input and quit, or --shot FILE for a single frame");
     // Audio first, so a load-screen clip plays while the city loads (loader at 0x1AC3D0; only a `--race` /
     // `--garage` boot is a type 0..2 load). The game's rand() seed has been advanced by many calls by then, so the
     // clip's pick is seeded from the clock here.
@@ -22039,12 +22123,13 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
         log::info!("control channel on 127.0.0.1:{port}");
     }
+    if app.args.hidden { return app.run_hidden(); }
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

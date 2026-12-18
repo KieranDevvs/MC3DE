@@ -107,8 +107,8 @@ impl Input {
         self.sensitivity = g;
     }
 
-    pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, mouse_map: Option<PadMap>, manual: bool, sensitivity: f32) -> Self {
-        let gilrs = match gilrs::Gilrs::new() {
+    pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, mouse_map: Option<PadMap>, physical_pads: bool, manual: bool, sensitivity: f32) -> Self {
+        let gilrs = physical_pads.then(gilrs::Gilrs::new).and_then(|result| match result {
             Ok(g) => {
                 for (_, pad) in g.gamepads() {
                     log::info!("gamepad: {}", pad.name());
@@ -119,7 +119,7 @@ impl Input {
                 log::warn!("gamepads unavailable: {e}");
                 None
             }
-        };
+        });
         Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_saved: None, script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
