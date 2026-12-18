@@ -166,6 +166,11 @@ stretched to the display.
   +0x6C. Two sprites (FUN_0052AFB0): the background in 0x26FFFFFF, x Pos.x .. + W, y Pos.y .. + H·s, texels
   (BgX, BgY + H) .. (BgX + W, BgY); the bar, y Pos.y + (O + B − f)·s .. Pos.y + (O + B)·s, texels (X, O + Y + f) ..
   (X + W, O + Y). Both thresholds are 1.0 on the disc, so the bar turns red only when full.
+- 2026-12-18 (U-05). FUN_0028CA18 passes increasing U and decreasing V to FUN_0052AFB0
+  for both sprites. The PC right-hand meter previously reversed both axes. With the 350Z in
+  sd_dawn_clear, matched 960×720 captures after 30 frames differ only within x 823..901,
+  y 172..512. At 100 frames with `--script "2:1:0:h"` the full red burnout fill follows the
+  outer curve beside the tachometer. The left ability bar and nitro sprite are unchanged.
 - The two sounds are `tune/audio/common.txt` entries 57 / 58: `kAudSfx_SSTMeter` `HUD_SST_METER` and
   `kAudSfx_SSTMeter_Full` `HUD_SST_FULL_ALERT` (bank `Hud_MC3`, mix group 6, manager +0x28).
 - Ported (`hud.rs` `TurboBar`, the sounds `GameAudio::slipstream_meter`); with the burnout non-zero the bar shows it

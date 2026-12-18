@@ -546,9 +546,10 @@ impl TurboBar {
                 mask: None,
             });
         };
-        quad(py, py + h * s, bx + w, by + h, bx, by, [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 38.0 / 128.0]);
+        // FUN_0028CA18: only V is reversed on the right-hand meter.
+        quad(py, py + h * s, bx, by + h, bx + w, by, [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 38.0 / 128.0]);
         let fill = (b * t.value) as i32 as f32;
-        quad(py + (o + b - fill) * s, py + (o + b) * s, tx + w, o + ty + fill, tx, o + ty, color);
+        quad(py + (o + b - fill) * s, py + (o + b) * s, tx, o + ty + fill, tx + w, o + ty, color);
     }
 }
 

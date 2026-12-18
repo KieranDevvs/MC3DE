@@ -5621,6 +5621,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00287ED0) is drawn only outside live play: alone in app state 6 (the world reload behind the loading
       screen, U-08) and in career's results path (DAT_00619B00 = 2, X-13); closed 2026-12-07 with every in-race element
       drawn (the arrow's lighting stays GU-73); the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar", with its charge / full sounds)
+      (2026-12-18: corrected the horizontal sampling of the right-hand slipstream and burnout
+      meter, FUN_0028CA18. Empty and full captures checked, hud.md "Slipstream bar".)
 - [x] U-06 Split-screen HUD variants (closed 2026-12-07: every HUD tune is named by the local player count and the
       player's viewport slot (`<name>_<players>_player_game-player_<slot>`, the anchors `hud_<players>_…`), the
       views tunes by the count (3 reads `_4`), the nitro / slipstream / mirror shared blocks are `SinglePlayer` for
