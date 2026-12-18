@@ -423,28 +423,88 @@ CarCfg {
 // FUN_004AF280 config fields. The PS2 ownership lists are separate from mesh indices.
 const BODY_FIELDS: [usize; 4] = [0x20, 0x21, 0x22, 0x24];
 
+const STYLE_FIELDS: [usize; 2] = [0x25, 0x2c];
+// Body::COMPONENT_KEYS order, matching carconfig::FIELDS.
+const COLOR_FIELDS: [usize; 6] = [0xa6, 0xa8, 0xaa, 0xa4, 0xa9, 0xab];
+
 pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
-    for (field, selected) in BODY_FIELDS.into_iter().zip(body.selected) {
-        if let Some(index) = selected.filter(|i| *i < 24) {
-            options[0x568 + slot * 0x104 + field] = index;
+    let start = 0x568 + slot * crate::carconfig::SIZE;
+    let cfg = &mut options[start..start + crate::carconfig::SIZE];
+    for (field, value) in BODY_FIELDS.into_iter().zip(body.selected).chain(STYLE_FIELDS.into_iter().zip(body.style)) {
+        if let Some(index) = value.filter(|i| *i < 24) {
+            cfg[field] = index;
         }
+    }
+    for (field, value) in COLOR_FIELDS.into_iter().zip(body.colors) {
+        if let Some(index) = value {
+            cfg[field] = index;
+        }
+    }
+    if let Some(bg) = body.plate {
+        cfg[0x3a] = bg;
+    }
+    if let Some([group, preset]) = body.paint.filter(|pair| pair[1] < 128) {
+        cfg[0x3b..=0x3c].copy_from_slice(&[group, preset]);
+    }
+    if let Some(index) = body.vinyl.and_then(|v| i16::try_from(v).ok()) {
+        cfg[0x90..0x92].copy_from_slice(&index.to_le_bytes());
+        cfg[0x9c] = 1; // The PC selector installs the design with its default colours.
     }
 }
 
 pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
-    let selected = BODY_FIELDS.map(|field| {
-        let index = options[0x568 + slot * 0x104 + field];
-        (index < 24).then_some(index)
-    });
-    crate::garage::Body { selected, ..Default::default() }
+    let start = 0x568 + slot * crate::carconfig::SIZE;
+    let cfg = &options[start..start + crate::carconfig::SIZE];
+    let mesh = |field: usize| (cfg[field] < 24).then_some(cfg[field]);
+    let vinyl = i16::from_le_bytes([cfg[0x90], cfg[0x91]]);
+    crate::garage::Body {
+        selected: BODY_FIELDS.map(mesh),
+        style: STYLE_FIELDS.map(mesh),
+        colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
+        plate: Some(cfg[0x3a]),
+        paint: (cfg[0x3c] < 128).then_some([cfg[0x3b], cfg[0x3c]]),
+        vinyl: u16::try_from(vinyl).ok(),
+        ..Default::default()
+    }
 }
 
 #[test]
-fn body_fields_preserve_hood_and_other_slots() {
-    let mut options = vec![0; OPTIONS_SIZE];
-    let body = crate::garage::Body { selected: [Some(8), Some(14), Some(12), Some(6)], ..Default::default() };
+fn body_fields_round_trip_and_preserve_neighbours() {
+    let mut options = vec![0xfe; OPTIONS_SIZE];
+    let body = crate::garage::Body {
+        selected: [Some(8), Some(14), Some(12), Some(6)],
+        style: [Some(2), Some(0)],
+        colors: [1, 2, 3, 4, 5, 6].map(Some),
+        plate: Some(7),
+        vinyl: Some(300),
+        paint: Some([1, 4]),
+        ..Default::default()
+    };
     put_body(&mut options, 1, body);
     assert_eq!(read_body(&options, 1), body);
-    assert_eq!(options[0x568 + 0x104 + 0x23], 0);
-    assert_eq!(read_body(&options, 0).selected, [Some(0); 4]);
+    let start = 0x568 + 0x104;
+    let cfg = &options[start..start + 0x104];
+    assert_eq!(&cfg[0x20..=0x26], &[8, 14, 12, 254, 6, 2, 254]);
+    assert_eq!(&cfg[0xa4..=0xab], &[4, 254, 1, 254, 2, 5, 3, 6]);
+    assert_eq!(&cfg[0x90..=0x91], &[44, 1]);
+    assert_eq!(cfg[0x9c], 1);
+    assert!(options[..start].iter().chain(&options[start + 0x104..]).all(|v| *v == 254));
+}
+
+#[test]
+fn body_inheritance_preserves_preset_and_rejects_out_of_range_indices() {
+    let mut options = vec![255; OPTIONS_SIZE];
+    let before = options.clone();
+    let body = crate::garage::Body {
+        style: [Some(24), None],
+        vinyl: Some(32768),
+        paint: Some([2, 255]),
+        ..Default::default()
+    };
+    put_body(&mut options, 0, body);
+    assert_eq!(options, before);
+    let loaded = read_body(&options, 0);
+    assert_eq!(loaded.style, [None; 2]);
+    assert_eq!(loaded.paint, None);
+    assert_eq!(loaded.vinyl, None);
 }

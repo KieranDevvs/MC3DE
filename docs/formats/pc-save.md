@@ -39,10 +39,16 @@ name keyboard (frontend.md "Keyboard"). Visual overrides and profile-specific op
 A version 1 slot may carry `body`. Its `selected` array gives the front bumper, rear bumper, side skirt
 and spoiler indices in that order. Null means inherit the preset. Zero explicitly installs stock.
 The four PC `owned` masks use mesh indices and are copied across versions of a model. The field is
-omitted when empty. PS2 conversion reads and writes selection bytes +0x20, +0x21, +0x22 and +0x24,
-leaving the adjacent body and hood fields alone. The four ownership masks remain PC-only until the
-PS2 catalogue bit ordering is verified. A disposable 350Z export and re-import on 2026-12-17
-kept the four indices [8, 14, 12, 6] and $21,181. The imported ownership masks were zero.
+omitted when empty. The two `style` indices and `style_owned` masks cover hood and taillight geometry.
+PS2 conversion uses the FUN_004AF280 config layout in carconfig.rs, relative to options +0x568 + slot * 0x104.
+The six mesh bytes are +0x20, +0x21, +0x22, +0x24, +0x25 and +0x2C. Plate background is +0x3A,
+preset paint group and index are +0x3B and +0x3C. Vinyl is a signed halfword at +0x90. The PC selector
+uses the design's default colours (+0x9C). Component indices in Body::COMPONENT_KEYS order are
++0xA6, +0xA8, +0xAA, +0xA4, +0xA9 and +0xAB. Missing overrides leave the source config untouched.
+Custom paint stops, custom vinyl colours and PS2 catalogue ownership ordering remain open.
+
+A disposable 350Z CLI export and re-import retained meshes [8,14,12,6,2,0], plate 7, paint [1,4],
+vinyl 300, component indices [1,2,3,4,5,6] and $21,181. Imported ownership masks were zero.
 
 A version 1 garage slot may carry `performance`. Absent fields on legacy slots leave the source preset in
 control. An explicit all-zero set overrides even a tuned reward preset. The 15 bytes in `parts` correspond to
