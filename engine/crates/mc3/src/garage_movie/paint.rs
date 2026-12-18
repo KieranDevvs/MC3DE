@@ -12,6 +12,7 @@ struct Finish {
 pub(super) struct Catalog {
     lists: Vec<mc3_assets::vinyl::ColorList>,
     pending: Option<Finish>,
+    tint_preview: Option<u8>,
     groups: Vec<Vec<PaintJob>>,
     installed: PaintJob,
     preview: Option<[u8; 2]>,
@@ -24,7 +25,7 @@ pub(super) fn entry(p: &flash::Player, key: &str, row: i32) -> String {
 }
 impl Catalog {
     fn lists(packs: &mc3_assets::vinyl::VinylPacks) -> Option<Vec<mc3_assets::vinyl::ColorList>> {
-        [0x7c, 0x80, 0x84, 0x90, 0x80, 0x84]
+        [0x7c, 0x80, 0x84, 0x90, 0x80, 0x84, mc3_assets::vinyl::WINDOW_COLORS]
             .into_iter()
             .map(|key| packs.color_list(key).ok())
             .collect()
@@ -47,6 +48,7 @@ impl Catalog {
                     && entry(p, &format!("{key}Status"), row) != "6";
                 return (name, enabled, None);
             }
+            (2, _) => (6, "ColorWindowsTint", n("selected2")),
             (3, 1) => (0, "ColorRims", n("selected3")),
             (3, 2) => (1, "ColorRimsInsert", n("selected3")),
             (4, _) => (2, "ColorCalipers", n("selected2")),
@@ -90,6 +92,7 @@ impl Catalog {
             groups: PaintJob::groups(&packs).ok()?,
             lists: Self::lists(&packs)?,
             pending: None,
+            tint_preview: None,
             installed: app.game.car_paint.as_ref()?.0.clone(),
             preview: None,
         })
@@ -100,7 +103,7 @@ impl Catalog {
             let id = entry(p, "UpgradeTypesNames", n("selected1"));
             let enabled = matches!(
                 id.as_str(),
-                "Paint" | "Rims Color" | "Calipers Color" | "Neon" | "Nitrous Color" | "Hud"
+                "Paint" | "Windows tinting" | "Rims Color" | "Calipers Color" | "Neon" | "Nitrous Color" | "Hud"
             );
             return (id, enabled, None);
         }
@@ -151,6 +154,11 @@ impl Catalog {
         let (name, enabled, next) = self.resolve(p);
         if p.get_global("boxisonscreen").int() == 0 {
             self.pending = self.finish(p).2;
+            let tint = self.pending.filter(|f| f.slot == 6).map(|f| f.index);
+            if self.tint_preview != tint {
+                self.tint_preview = tint;
+                app.game.garage_tint_update = Some(tint.map(|i| mc3_assets::vinyl::window_scale(self.lists[6].colors[i as usize].0)));
+            }
             self.show(app, next);
         }
         (name, enabled)
@@ -158,7 +166,14 @@ impl Catalog {
     pub(super) fn install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
         if let Some(f) = self.pending.take() {
-            return apply_finish(app, p, f.price, |body, _| body.colors[f.slot] = Some(f.index));
+            return apply_finish(app, p, f.price, |body, _| {
+                if f.slot == 6 {
+                    body.window_tint = Some(f.index);
+                    body.custom_tint = None;
+                } else {
+                    body.colors[f.slot] = Some(f.index);
+                }
+            });
         }
         if let (Some([g, i]), Some(save)) = (self.preview, app.game.save.as_mut()) {
             if p.get_global("Fortune").text() == format!("${}.00", save.money) {
@@ -181,6 +196,41 @@ impl Catalog {
 mod tests {
     use super::*;
     #[test]
+    fn named_glass_uses_the_window_list_and_preserves_the_custom_row() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        let file = dir.join("flash/ps_vp_350z_04.pck");
+        let dir = dir.join("resources/vehicle");
+        if !file.exists() || !dir.join("decal.pck").exists() || !dir.join("decal.ppf").exists() { return; }
+        let packs = mc3_assets::vinyl::VinylPacks::new(
+            std::fs::read(dir.join("decal.pck")).unwrap(),
+            std::fs::read(dir.join("decal.ppf")).unwrap(),
+        ).unwrap();
+        let mut p = load_flash(&file).unwrap();
+        p.step().unwrap();
+        let shop = Catalog {
+            lists: Catalog::lists(&packs).unwrap(),
+            pending: None, tint_preview: None, groups: Vec::new(),
+            installed: PaintJob::default(), preview: None,
+        };
+        p.set_global("choice1", Value::Int(2));
+        for row in 1..=5 {
+            p.set_global("selected2", Value::Int(row));
+            let finish = shop.finish(&p).2.unwrap();
+            assert_eq!(finish.slot, 6);
+            assert_eq!(finish.index as i32, row - 1);
+        }
+        p.set_global("selected2", Value::Int(6));
+        assert!(shop.finish(&p).2.is_none());
+        let mut cfg = mc3_assets::tune::Tune::default();
+        cfg.set_i32("WindowTintIdx", 2);
+        let color = mc3_assets::vinyl::window_tint(&cfg, &shop.lists[6]).unwrap();
+        assert_eq!(color, [48.0 / 128.0, 0.0, 0.0, 0.5]);
+        cfg.set_i32("WindowTintIdx", 255);
+        cfg.set_i32("WindowTintCustomA", 70);
+        assert_eq!(mc3_assets::vinyl::window_tint(&cfg, &shop.lists[6]).unwrap()[3], 89.0 / 128.0);
+    }
+
+    #[test]
     fn gloss_movie_named_preset_and_custom_gate() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = dir.join("flash/ps_vp_350z_04.pck");
@@ -197,6 +247,7 @@ mod tests {
             installed: groups[0][0].clone(),
             lists: Catalog::lists(&packs).unwrap(),
             pending: None,
+            tint_preview: None,
             groups,
             preview: None,
         };

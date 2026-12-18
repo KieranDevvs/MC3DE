@@ -174,3 +174,6 @@ index); the career stream is read through a new career (`Career::load_save`, the
 use every byte) and stored as the profile's career fields with its statistics and money; the slot bytes 0x12928 /
 0x12929 give the percentage and city; the folder's `file01`, when it reads and differs from the defaults, gives
 `user_races`. The profile is written to the saves folder unless one of that name exists.
+
+Optional body.window_tint stores +0xA3. For index 255, body.custom_tint preserves
+the three colour wheel bytes +0xCA..+0xCC. Absent fields inherit the vehicle preset.

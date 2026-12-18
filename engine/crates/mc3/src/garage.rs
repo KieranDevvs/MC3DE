@@ -461,6 +461,10 @@ pub struct Body {
     /// Window, side and badge strips in FUN_002C966C order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logos: Option<[i16; 14]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_tint: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_tint: Option<[u8; 3]>,
     #[serde(default)]
     pub vinyl: Option<u16>,
     /// Named decal.pck colour indices in COMPONENT_KEYS order.

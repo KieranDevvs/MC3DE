@@ -346,6 +346,20 @@ pub fn vinyl_color(list: &ColorList, index: i8, x: u8, y: u8, alpha: u8) -> Opti
 
 /// Root field of the chrome colours (`chromecolors`, FUN_002CC3E0).
 pub const CHROME_COLORS: usize = 0x7C;
+pub const WINDOW_COLORS: usize = 0x8C;
+
+/// FUN_002C6678 stores the list RGBA (or colour wheel and alpha percent) at +0x13A0.
+/// FUN_003B7AE8 uses byte RGB and half alpha for program 10's material scale.
+pub fn window_scale(rgba: [f32; 4]) -> [f32; 4] {
+    let [r, g, b, a] = rgba.map(|x| (x * 255.0) as u8);
+    [r, g, b, a.div_ceil(2)].map(|x| x as f32 / 128.0)
+}
+
+pub fn window_tint(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f32; 4]> {
+    let byte = |name| cfg.i32(name, 0) as u8;
+    let index = cfg.i32("WindowTintIdx", 0) as i8;
+    vinyl_color(list, index, byte("WindowTintCustomX"), byte("WindowTintCustomY"), byte("WindowTintCustomA")).map(window_scale)
+}
 
 /// A chrome colour as the car constructor FUN_002C6678 sets it (0x2C6F88..0x2C7050): `ChromeColor` (+0xA5 → car +0x1300),
 /// `RimChromecolor` (+0xA6 → +0x1310) and `ExhaustChromeColor` (+0xA7 → +0x1320) index `chromecolors` (root +0x7C),

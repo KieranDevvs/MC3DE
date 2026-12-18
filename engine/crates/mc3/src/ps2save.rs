@@ -440,6 +440,12 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
             cfg[field] = index;
         }
     }
+    if let Some(tint) = body.window_tint {
+        cfg[0xa3] = tint;
+        if let (255, Some(custom)) = (tint, body.custom_tint) {
+            cfg[0xca..=0xcc].copy_from_slice(&custom);
+        }
+    }
     if let Some(logos) = body.logos {
         for (pair, logo) in cfg[0x74..0x90].chunks_exact_mut(2).zip(logos) {
             pair.copy_from_slice(&logo.to_le_bytes());
@@ -479,6 +485,8 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         selected: BODY_FIELDS.map(mesh),
         style: STYLE_FIELDS.map(mesh),
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
+        window_tint: Some(cfg[0xa3]),
+        custom_tint: (cfg[0xa3] == 255).then(|| cfg[0xca..=0xcc].try_into().unwrap()),
         plate: Some(cfg[0x3a]),
         plate_letters: Some(cfg[0x32..=0x38].try_into().unwrap()),
         logos: Some(std::array::from_fn(|i| i16::from_le_bytes([cfg[0x74 + i*2], cfg[0x75 + i*2]]))),
@@ -502,7 +510,9 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         colors: [1, 2, 3, 4, 5, 6].map(Some),
         plate: Some(7),
         plate_letters: Some(*b"TEST123"),
-        logos: Some(std::array::from_fn(|i| i as i16)) ,
+        logos: Some(std::array::from_fn(|i| i as i16)),
+        window_tint: Some(255),
+        custom_tint: Some([23, 150, 70]),
         vinyl: Some(300),
         paint: Some([1, 4]),
         ..Default::default()

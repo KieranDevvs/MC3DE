@@ -287,6 +287,7 @@ pub fn draw_level(x: f32) -> u32 {
 
 struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
+    window_params: Vec<(wgpu::Buffer, [f32; 4])>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
@@ -322,6 +323,18 @@ struct GpuModel {
     /// Per view (the index in `render_views`): which buffer slots are drawn (R-06: the city's visibility lists); None
     /// or a missing view = every slot.
     masks: Vec<Option<Vec<bool>>>,
+}
+
+impl Renderer {
+    /// None restores the installed glass colour after leaving the Paint Shop row.
+    pub fn set_window_tint(&self, queue: &wgpu::Queue, id: ModelId, tint: Option<[f32; 4]>) {
+        if let Some(model) = self.models.get(id.0) {
+            for (buffer, installed) in &model.window_params {
+                queue.write_buffer(buffer, std::mem::offset_of!(MaterialParams, tint) as u64,
+                    bytemuck::bytes_of(tint.as_ref().unwrap_or(installed)));
+            }
+        }
+    }
 }
 
 impl GpuModel {
@@ -1661,6 +1674,7 @@ impl Renderer {
                 Some(view)
             })
             .collect();
+        let mut window_params = Vec::new();
         let mut thumbs = Vec::new();
         let material_groups = scene
             .materials
@@ -1734,11 +1748,13 @@ impl Renderer {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
                     _ => [0.0; 4],
                 } };
+                let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
-                    usage: wgpu::BufferUsages::UNIFORM,
+                    usage: if window { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
                 });
+                if window { window_params.push((buffer.clone(), tint)); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
@@ -1848,6 +1864,7 @@ impl Renderer {
         self.models.push(GpuModel {
             material_groups,
             thumbs,
+            window_params,
             spheres,
             _thumb_textures: thumb_textures,
             textures,

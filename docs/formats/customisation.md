@@ -814,3 +814,18 @@ $200. In another session Back restored the unmarked door. Installing side design
 and rear badge 75 preserved both strips, reducing $21,181 to $20,881. Views 6, 7, 8,
 20 and 21 use the corresponding mcGarage entries. Custom lettering, colour editing
 and some missing movie labels remain open.
+
+### Window tint
+
+FUN_002C6678 resolves WindowTintIdx (+0xA3) through FUN_002CC420 (decal.pck +0x8C).
+The five windowcolors entries correspond to default, black, red, blue and green.
+255 selects FUN_00326D88(x,y,1,out,0) with alpha / 100 at +0xCA..+0xCC.
+FUN_002FC880 copies +0x13A0 through FUN_002F7A18 to the intact car window registry.
+Apply the byte and half-alpha scale of FUN_003B7AE8 only to the window rig.
+This replaces the static export tint. The broken-glass and special +0x281 branches
+are separate. A disposable 350Z previewed black and red, cancelled to stock,
+then installed blue for $0 and saved index 3. The custom editor remains open.
+
+The local Tokyo street reference was refreshed after reviewing the darker rear glass.
+The 350Z preset uses wt_default (0.088, 0.088, 0.088, 0.45). Of 14,188 pixels over
+threshold, 10,123 were in the rear glass rectangle (519,415)..(760,490).

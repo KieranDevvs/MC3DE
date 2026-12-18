@@ -1840,6 +1840,13 @@ fn apply_car_paint(
     let packs = vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
     let mut paint_out = None;
     if let Some(cfg) = cfg {
+        if let Some(tint) = packs.color_list(vinyl::WINDOW_COLORS).ok().and_then(|list| vinyl::window_tint(cfg, &list)) {
+            for m in &mut scene.materials {
+                if let mc3_assets::Layer::Rig { scale, extra: mc3_assets::RigPasses::Window { .. }, .. } = &mut m.layer {
+                    *scale = tint;
+                }
+            }
+        }
         let groups = mc3_assets::paint::PaintJob::groups(&packs)?;
         let job = match preset.and_then(|[g, i]| groups.get(g as usize)?.get(i as usize)) {
             Some(job) => job.clone(),
@@ -1932,6 +1939,7 @@ struct Game {
     city: Scene,
     car_scene: Option<Scene>,
     garage_texture_update: Option<(usize, Vec<u8>)>,
+    garage_tint_update: Option<Option<[f32; 4]>>,
     /// `--bench` profile (T-09): accumulated milliseconds of trains + debris, car update, physics step, chase camera.
     profile: Option<[f64; 4]>,
     /// Last `.reset` point used by the F5 debug teleport.
@@ -2811,6 +2819,7 @@ impl Game {
             city,
             car_scene: None,
             garage_texture_update: None,
+            garage_tint_update: None,
             world: None,
             car: None,
             chase: None,
@@ -3859,6 +3868,14 @@ impl Game {
             let mut cfg = cfg;
             if let Some(cfg) = &mut cfg {
                 args.body.apply_custom_paint(cfg);
+                if let Some(index) = args.body.window_tint {
+                    cfg.set_i32("WindowTintIdx", index.into());
+                    if let Some(xya) = args.body.custom_tint {
+                        for (key, v) in ["WindowTintCustomX", "WindowTintCustomY", "WindowTintCustomA"].into_iter().zip(xya) {
+                            cfg.set_i32(key, v.into());
+                        }
+                    }
+                }
                 if let Some(logos) = args.body.logos {
                     cfg.set_i16_list("Logos", &logos);
                 }
@@ -10934,6 +10951,9 @@ impl Game {
             // Parts whose camera volume holds the eye (R-27).
             car.hide_inside(&mut transforms, chassis, eye);
             renderer.set_instances(queue, model, &transforms);
+            if let Some(scale) = self.garage_tint_update.take() {
+                renderer.set_window_tint(queue, model, scale);
+            }
             if let Some((index, rgba)) = self.garage_texture_update.take() {
                 renderer.update_texture(queue, model, index, &rgba);
             }
