@@ -45,7 +45,12 @@ The six mesh bytes are +0x20, +0x21, +0x22, +0x24, +0x25 and +0x2C. Plate backgr
 preset paint group and index are +0x3B and +0x3C. Vinyl is a signed halfword at +0x90. The PC selector
 uses the design's default colours (+0x9C). Component indices in Body::COMPONENT_KEYS order are
 +0xA6, +0xA8, +0xAA, +0xA4, +0xA9 and +0xAB. Missing overrides leave the source config untouched.
-Custom paint stops, custom vinyl colours and PS2 catalogue ownership ordering remain open.
+For preset 255, `custom_paint` preserves all 23 bytes +0x3B through +0x51. The renderer reads
+the five X/Y/A triples, shifts and gradient count via the existing PaintJob reader (0x2C6BF0..0x2C6D90).
+For a positive design with +0x9C clear, `vinyl_colors` holds two [palette, X, Y, alpha] arrays
+from +0x9D..+0x9E and +0xAC..+0xB1. Palette 255 is signed -1. A new shop selection clears the
+corresponding custom data. A disposable CLI round trip preserved five stops and both channels.
+PS2 catalogue ownership ordering remains open.
 
 A disposable 350Z CLI export and re-import retained meshes [8,14,12,6,2,0], plate 7, paint [1,4],
 vinyl 300, component indices [1,2,3,4,5,6] and $21,181. Imported ownership masks were zero.

@@ -5504,7 +5504,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       engine audio, garage exit and PS2 save conversion, GU-136 speech and both arcade difficulty consumers
       of FUN_004C3330. See pc-save.md. 2026-12-17: four body overrides in slot, rendering and PS2 conversion.
       PS2 conversion also carries hood and taillight geometry, plate background, preset paint, vinyl
-      design and six component colours (pc-save.md, 350Z CLI round trip). Custom colours, ownership
+      design, custom paint and vinyl colours and six component colours (pc-save.md, 350Z CLI round trip). Ownership
       conversion and remaining visual categories are open.)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,

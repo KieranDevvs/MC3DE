@@ -164,6 +164,7 @@ impl Catalog {
             if p.get_global("Fortune").text() == format!("${}.00", save.money) {
                 if let Some(slot) = current_slot_mut(save, &app.args) {
                     slot.body.paint = self.preview;
+                    slot.body.custom_paint = None;
                     app.args.body = slot.body;
                     app.game.save_changed = true;
                     self.installed = self.groups[g as usize][i as usize].clone();

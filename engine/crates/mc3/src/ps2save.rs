@@ -445,10 +445,20 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
     }
     if let Some([group, preset]) = body.paint.filter(|pair| pair[1] < 128) {
         cfg[0x3b..=0x3c].copy_from_slice(&[group, preset]);
+    } else if let Some(bytes) = body.custom_paint {
+        cfg[0x3b..=0x51].copy_from_slice(&bytes);
+        cfg[0x3c] = 255;
     }
     if let Some(index) = body.vinyl.and_then(|v| i16::try_from(v).ok()) {
         cfg[0x90..0x92].copy_from_slice(&index.to_le_bytes());
-        cfg[0x9c] = 1; // The PC selector installs the design with its default colours.
+        cfg[0x9c] = u8::from(body.vinyl_colors.is_none());
+        if let Some(channels) = body.vinyl_colors {
+            for (i, [palette, x, y, alpha]) in channels.into_iter().enumerate() {
+                cfg[0x9d + i] = palette;
+                let at = 0xac + i * 3;
+                cfg[at..at + 3].copy_from_slice(&[x, y, alpha]);
+            }
+        }
     }
 }
 
@@ -463,6 +473,11 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
         plate: Some(cfg[0x3a]),
         paint: (cfg[0x3c] < 128).then_some([cfg[0x3b], cfg[0x3c]]),
+        custom_paint: (cfg[0x3c] == 255).then(|| cfg[0x3b..=0x51].try_into().unwrap()),
+        vinyl_colors: (vinyl > 0 && cfg[0x9c] == 0).then(|| [
+            [cfg[0x9d], cfg[0xac], cfg[0xad], cfg[0xae]],
+            [cfg[0x9e], cfg[0xaf], cfg[0xb0], cfg[0xb1]],
+        ]),
         vinyl: u16::try_from(vinyl).ok(),
         ..Default::default()
     }
@@ -507,4 +522,33 @@ fn body_inheritance_preserves_preset_and_rejects_out_of_range_indices() {
     assert_eq!(loaded.style, [None; 2]);
     assert_eq!(loaded.paint, None);
     assert_eq!(loaded.vinyl, None);
+}
+
+#[test]
+fn imported_custom_finishes_reach_the_renderers() {
+    let mut options = vec![0; OPTIONS_SIZE];
+    let mut paint = std::array::from_fn(|i| i as u8);
+    paint[0] = 2; // Gradient paint
+    paint[1] = 255;
+    paint[22] = 5;
+    let body = crate::garage::Body {
+        custom_paint: Some(paint),
+        vinyl: Some(300),
+        vinyl_colors: Some([[255, 5, 6, 7], [4, 8, 9, 10]]),
+        ..Default::default()
+    };
+    put_body(&mut options, 0, body);
+    let saved = serde_json::to_string(&read_body(&options, 0)).unwrap();
+    let loaded: crate::garage::Body = serde_json::from_str(&saved).unwrap();
+    assert_eq!(loaded.custom_paint, Some(paint));
+    let mut cfg = mc3_assets::tune::Tune::parse("CarCfg {\n}\n");
+    loaded.apply_custom_paint(&mut cfg);
+    let job = mc3_assets::paint::PaintJob::from_carcfg(&cfg, &[]).unwrap();
+    assert_eq!(job.gradients.len(), 5);
+    assert_eq!(job.gradients[4].0, 21);
+    let design = loaded.vinyl_choice(None).unwrap();
+    assert!(!design.use_default_colors);
+    assert_eq!(design.a, (-1, 5, 6, 7));
+    assert_eq!(design.b, (4, 8, 9, 10));
+    assert!(loaded.vinyl_choice(Some(9)).unwrap().use_default_colors);
 }

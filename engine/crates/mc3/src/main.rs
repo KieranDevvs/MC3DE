@@ -3856,6 +3856,7 @@ impl Game {
             let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path))))).ok();
             let mut cfg = cfg;
             if let Some(cfg) = &mut cfg {
+                args.body.apply_custom_paint(cfg);
                 for (key, color) in garage::Body::COMPONENT_KEYS.into_iter().zip(args.body.colors) {
                     if let Some(index) = color {
                         cfg.set_i32(key, index.into());
@@ -3867,10 +3868,8 @@ impl Game {
             }
             // The body parts its carcfg selects (customisation.md "Body parts").
             car.select_parts(|k| args.body.value(k, cfg.as_ref()));
-            let choice = match args.vinyl.or(args.body.vinyl.map(usize::from)) {
-                Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
-                None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
-            };
+            let choice = args.body.vinyl_choice(args.vinyl)
+                .or_else(|| cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg));
             match apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), args.body.paint, choice.filter(|c| c.index > 0).as_ref()) {
                 Ok((paint, vinyl)) => {
                     game.car_paint = paint;

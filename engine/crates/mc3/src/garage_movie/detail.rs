@@ -152,7 +152,10 @@ impl Catalog {
         };
         apply_finish(app, p, cost, |body| match item {
             Item::Plate(i) => body.plate = Some(i),
-            Item::Vinyl(i, _) => body.vinyl = Some(i),
+            Item::Vinyl(i, _) => {
+                body.vinyl = Some(i);
+                body.vinyl_colors = None;
+            }
         })
     }
 }

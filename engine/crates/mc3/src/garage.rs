@@ -372,6 +372,12 @@ pub struct Body {
     pub style_owned: [u32; 2],
     #[serde(default)]
     pub paint: Option<[u8; 2]>,
+    /// PaintType through NumGradients for a custom paint job (preset -1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_paint: Option<[u8; 23]>,
+    /// Each vinyl channel stores the signed palette byte, X, Y and alpha.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vinyl_colors: Option<[[u8; 4]; 2]>,
     #[serde(default)]
     pub plate: Option<u8>,
     #[serde(default)]
@@ -382,6 +388,26 @@ pub struct Body {
 }
 
 impl Body {
+    pub fn apply_custom_paint(&self, cfg: &mut Tune) {
+        let Some(bytes) = self.custom_paint.filter(|_| self.paint.is_none()) else { return };
+        cfg.set_i32("PaintType", bytes[0].into());
+        cfg.set_i32("PaintPreset", 255);
+        for i in 0..5 {
+            for (channel, offset) in [("X", 0), ("Y", 1), ("A", 2)] {
+                cfg.set_i32(&format!("PaintColor{channel}{i}"), bytes[2 + 3 * i + offset].into());
+            }
+            cfg.set_i32(&format!("ColorShift{i}"), bytes[17 + i].into());
+        }
+        cfg.set_i32("NumGradients", bytes[22].into());
+    }
+
+    pub fn vinyl_choice(&self, cli: Option<usize>) -> Option<mc3_assets::vinyl::CarVinyl> {
+        let index = cli.or(self.vinyl.map(usize::from))?;
+        let colors = self.vinyl_colors.filter(|_| cli.is_none());
+        let [a, b] = colors.unwrap_or_default().map(|[i, x, y, alpha]| (i as i8, x, y, alpha));
+        Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: colors.is_none(), a, b })
+    }
+
     pub const COMPONENT_KEYS: [&'static str; 6] = ["RimChromecolor", "RimInsertColor", "CaliperColor", "NeonIdx", "NitrousColor", "HudColor"];
     pub const KEYS: [&'static str; 6] = ["FrontBumperIdx", "RearBumperIdx", "SideSkirtIdx", "SpoilerIdx", "HoodIdx", "TaillightGeomIdx"];
 
