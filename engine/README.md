@@ -78,3 +78,10 @@ DX11-class GPUs run through Vulkan or GL.
   Identical output on Vulkan and DX12, GL works.
 - Drivable 350Z on the city collision with the chase camera (keyboard and gamepad).
 - Missing: some ground patches, fog, sky, lighting/time of day, real handling model, traffic, HUD, audio.
+
+### Shared rim meshes
+
+Setup exports one GLB per rim into the engine data folder's rims directory.
+To refresh them alone from the repository root, run
+`dotnet run --project src/MC3DE.Tool -c Release -- rims game/ASSETS.DAT out/engine/rims`.
+The stock meshes remain available without this folder.

@@ -394,7 +394,7 @@ slots.SetAction(r =>
 });
 
 // mc3de gltf <archive> <model> <out.glb>
-var modelArg = new Argument<string>("model") { Description = "Model to export: a .type path, 'vp_x.dat:car', or 'resources/city/<name>.pck:city'." };
+var modelArg = new Argument<string>("model") { Description = "Model to export: a .type path, 'vp_x.dat:car', 'vp_x.dat:rims', or 'resources/city/<name>.pck:city'." };
 var glbArg = new Argument<FileInfo>("out") { Description = "Output .glb file." };
 var gltf = new Command("gltf", "Export a model, car or city as binary glTF (.glb) for the engine.") { archiveArg, modelArg, glbArg };
 gltf.SetAction(r =>
@@ -412,6 +412,30 @@ gltf.SetAction(r =>
     GltfExporter.Export(model, loader, output.FullName);
     Console.WriteLine($"{name}: {model.Parts.Count} parts, {model.Layers.Count} layered materials -> {output.FullName} ({new FileInfo(output.FullName).Length / 1024:N0} KB)");
     foreach (var w in model.Warnings.Take(10)) Console.WriteLine($"  {w}");
+});
+
+// Independent rim files keep one vehicle change from loading every rim texture.
+var rimsOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
+var rims = new Command("rims", "Export the shared rim and spinner meshes by RimMdlIdx.") { archiveArg, rimsOut };
+rims.SetAction(r =>
+{
+    string path = r.GetValue(archiveArg)!.FullName;
+    using var archive = GameArchive.Open(path);
+    string texDat = Path.Combine(Path.GetDirectoryName(path)!, "TEXTURE.DAT");
+    using var tex = File.Exists(texDat) ? GameArchive.Open(texDat) : null;
+    var loader = new ModelLoader(archive) { BakeCityLayers = false, TextureArchive = tex };
+    // Initialise the same material resolver as the stock car export.
+    var model = loader.LoadCar("vp_350z_04.dat", rimsOnly: true);
+    var dir = r.GetValue(rimsOut)!;
+    dir.Create();
+    int count = 0;
+    foreach (var group in model.Parts.GroupBy(p => p.MeshPath.Split('@')[0]))
+    {
+        string index = group.Key.Split('#')[1];
+        GltfExporter.Export(model with { Parts = group.ToList() }, loader, Path.Combine(dir.FullName, $"rim_{index}.glb"));
+        count++;
+    }
+    Console.WriteLine($"Exported {count} rims with {model.Parts.Count - count} spinner inserts.");
 });
 
 // mc3de riders <archive> <outdir>: the 70 skinned rider models (rider.ppf) as rider_NN.glb, bind pose
@@ -1075,6 +1099,7 @@ setup.SetAction(r =>
         Console.WriteLine($"[car {i + 1}/{cars.Count}]");
         rc |= Gltf(vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
     }
+    rc |= Step("rims", Path.Combine(outDir.FullName, "rims"), "rims", assetsDat, Path.Combine(outDir.FullName, "rims"));
     // Bike riders (F-19): the 70 skinned rider models (rider.ppf slots, bind pose, per-shader textures) as riders/rider_NN.glb.
     rc |= Step("riders", Path.Combine(outDir.FullName, "riders"), "riders", assetsDat, Path.Combine(outDir.FullName, "riders"));
     rc |= Step("peds", Path.Combine(outDir.FullName, "peds"), "peds", assetsDat, Path.Combine(outDir.FullName, "peds"));
@@ -1122,7 +1147,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 

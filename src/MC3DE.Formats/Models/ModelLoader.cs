@@ -246,7 +246,7 @@ public sealed class ModelLoader
         if (colon > 0)
         {
             string pkg = typePath[..(colon + 4)], rest = typePath[(colon + 5)..];
-            return rest == "car" ? LoadCar(pkg) : LoadPart(pkg, rest);
+            return rest is "car" or "rims" ? LoadCar(pkg, rest == "rims") : LoadPart(pkg, rest);
         }
         var warnings = new List<string>();
         var type = TypeFile.Read(ReadFile(typePath));
@@ -608,7 +608,7 @@ public sealed class ModelLoader
     private static readonly HashSet<string> RigPrograms = ["cpv_distort_vtx_dc", "noise_cn_lighttexgen_dc", "noise_cn_pointlight_dc",
         "noise_pointlight_dc", "specular2_dc", "carbon_fiber_dc", "distort_dc", "skinned_fresnel", "texgen_fresnel_dc", "light_texgen_dc", BuiltinDir];
 
-    public Model LoadCar(string packagePath)
+    public Model LoadCar(string packagePath, bool rimsOnly = false)
     {
         var pkg = Package(packagePath);
         string carName = Path.GetFileNameWithoutExtension(packagePath);
@@ -1180,7 +1180,28 @@ public sealed class ModelLoader
             }
             parts = split;
         }
-        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
+        // Reuse the vehicle material resolver for all non-empty rim slots.
+        // Keys in customwheels.txt count those slots, including bike rims.
+        if (rimsOnly)
+        {
+            parts.Clear();
+            int index = 0;
+            var pack = Ppf(RimPath);
+            for (int slot = 0; slot < pack.Slots.Count; slot++)
+            {
+                if (pack.Meshes(slot).Count == 0) continue;
+                foreach (int matrix in new[] { 0, 1 })
+                    if (RimPart(slot, matrix) is { } part)
+                        parts.Add(part with {
+                            MeshPath = $"rim.ppf#{index}" + (matrix == 1 ? "@spinner" : ""),
+                            Transform = Matrix4x4.Identity
+                        });
+                index++;
+            }
+        }
+        var source = rimsOnly
+            ? new Model("vehicle:rims", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
+            : new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
             ImpactShake = CarDefinition.ReadImpactShake(data),
@@ -1193,6 +1214,8 @@ public sealed class ModelLoader
             BoneRig = bones is null ? null : CarDefinition.ReadBoneRig(data) is { } rig ? rig with { HalfRaise = string.Equals(carName, "vp_slr_mclaren_04", StringComparison.OrdinalIgnoreCase) } : null,
             ExhaustBones = exhaustBones,
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
+        };
+        return source with {
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
             VertexColour = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == BuiltinDir).Select(kv => kv.Key)

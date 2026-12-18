@@ -1664,6 +1664,27 @@ fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won:
     }
 }
 
+/// Reuse the stock wheel centres and mirrored axle matrices. WheelSettings
+/// applies the saved dimensions to the mounted meshes after construction.
+fn mount_rim(scene: &mut Scene, dir: &std::path::Path, index: u8) -> Result<()> {
+    let matrices: Vec<_> = scene.instances.iter()
+        .filter(|i| i.name.contains("rim.ppf") && !i.name.ends_with("@spinner"))
+        .map(|i| i.transform).collect();
+    anyhow::ensure!(matches!(matrices.len(), 2 | 4), "unsupported rim mounts");
+    let mut parts = Scene::load(dir.join(format!("rims/rim_{index}.glb")))?;
+    let name = format!("rim.ppf#{index}");
+    anyhow::ensure!(parts.instances.iter().any(|i| i.name == name), "rim library index mismatch");
+    parts.instances = parts.instances.iter().flat_map(|part| matrices.iter().map(move |m| {
+        let mut placed = part.clone();
+        placed.transform = *m * part.transform;
+        placed
+    })).collect();
+    scene.instances.retain(|i| !i.name.contains("rim.ppf"));
+    scene.append(parts);
+    log::info!("mounted rim {index} on {} wheels", matrices.len());
+    Ok(())
+}
+
 /// A car's exhaust effect (FUN_002ECDE8 / FUN_002ED808): its outlets by its carcfg's rear bumper and side exhaust,
 /// the four `tune/vehicle/exhaust*.ptx` emitters, the damaged-engine smoke at `engine_smk_0/1` (FUN_002EFD98) and the
 /// nitrous colour; `None` when the car has no outlets.
@@ -3789,6 +3810,11 @@ impl Game {
             // "flat": a large ground plane for physics tests (development aid, not game content).
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let mut car_scene = Scene::load(car_path)?;
+            if let Some(fit) = args.body.fitment
+                && let Err(e) = mount_rim(&mut car_scene, &game.scene_dir, fit.models[0])
+            {
+                log::warn!("keeping stock rims: {e:#}");
+            }
             // R-08: the car draw FUN_002FD4A8 copies the state defaults before each car's materials.
             car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
             let shift = car_scene.spawn_shift;

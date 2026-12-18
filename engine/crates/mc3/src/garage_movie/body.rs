@@ -16,6 +16,8 @@ pub(super) struct Catalog {
     parts: Vec<Part>,
     current: [u8; 6],
     preview: Option<(usize, u8)>,
+    rims: Vec<Option<Rim>>,
+    pending_rim: Option<Rim>,
     fitment: crate::garage::Fitment,
     dimensions: Option<crate::garage::Fitment>,
 }
@@ -106,6 +108,8 @@ impl Catalog {
         });
         Some(Self {
             dimensions: None,
+            rims: rim_catalog(app, p, fitment.models[0]),
+            pending_rim: None,
             fitment,
             parts,
             current,
@@ -115,6 +119,20 @@ impl Catalog {
 
     pub(super) fn wheel_install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
+        if let Some(rim) = self.pending_rim.take() {
+            let mut fitment = self.fitment;
+            fitment.models[0] = rim.index;
+            let balance = apply_finish(app, p, rim.price, |body, record| {
+                body.fitment = Some(fitment);
+                record.remember_visual(0x175 + u16::from(rim.index / 8), 1 << (rim.index % 8));
+            })?;
+            self.fitment = fitment;
+            if let Some(Some(item)) = self.rims.get_mut(rim.row) {
+                item.price = 0;
+                p.set_global_elem("RimsStatus", rim.row, Value::Int(3));
+            }
+            return Some(balance);
+        }
         let fitment = self.dimensions.take()?;
         let balance = apply_finish(app, p, 0, |body, _| body.fitment = Some(fitment))?;
         self.fitment = fitment;
@@ -148,6 +166,14 @@ impl Catalog {
             return (id, enabled);
         }
         if p.get_global("choice1").int() == 2 {
+            let branch = p.get_global("choice2").int();
+            if branch == 0 && paint::entry(p, "WheelUpgradesNames", p.get_global("selected2").int()) == "Rims" {
+                return ("Rims".into(), self.rims.iter().any(Option::is_some));
+            }
+            if paint::entry(p, "WheelUpgradesNames", branch) == "Rims" {
+                let row = p.get_global("selected3").int();
+                return (paint::entry(p, "RimsNames", row), self.rims.get((row - 1) as usize).is_some_and(Option::is_some));
+            }
             let (id, enabled, _) = wheel_selection(p, self.fitment);
             return (id, enabled);
         }
@@ -186,6 +212,11 @@ impl Catalog {
 
     pub(super) fn preview(&mut self, app: &mut App, p: &flash::Player) {
         let wheels = p.get_global("choice1").int() == 2;
+        if p.get_global("boxisonscreen").int() == 0 {
+            self.pending_rim = if wheels && paint::entry(p, "WheelUpgradesNames", p.get_global("choice2").int()) == "Rims" {
+                self.rims.get((p.get_global("selected3").int() - 1) as usize).copied().flatten()
+            } else { None };
+        }
         let dimensions = wheels.then(|| wheel_selection(p, self.fitment).2).flatten();
         if dimensions != self.dimensions && p.get_global("boxisonscreen").int() == 0 {
             let settings = |fitment| {
@@ -353,4 +384,54 @@ fn wheel_dimensions_use_table_values() {
     assert_eq!(dimension("rh_300", "Ride Height"), Some((2, 3)));
     assert_eq!(dimension("tw_236", "Tire Width"), None);
     assert_eq!(dimension("rim_34", "Rim Size"), None);
+}
+
+#[derive(Clone, Copy)]
+struct Rim { index: u8, row: usize, price: i32 }
+
+fn rim_names(text: &str) -> Vec<&str> {
+    let mut names = text.lines().flat_map(|line| line.split(';').next().unwrap_or("").split_whitespace());
+    if !names.any(|name| name == "rims") || names.next() != Some("{") { return Vec::new(); }
+    names.take_while(|&name| name != "}").collect()
+}
+
+fn rim_catalog(app: &App, p: &mut flash::Player, installed: u8) -> Vec<Option<Rim>> {
+    let Some(dir) = app.game.tune_dir.as_deref() else { return Vec::new() };
+    let file = std::path::Path::new(dir).join("vehicle/customdata/customwheels.txt");
+    let Ok(text) = mc3_assets::overlay::read_to_string(file) else { return Vec::new() };
+    let names = rim_names(&text);
+    let Some(car) = app.args.car.as_deref() else { return Vec::new() };
+    let record = app.game.save.as_ref().map(|s| s.car_record(&sound::vp_name(car))).unwrap_or_default();
+    let Value::Object(o) = p.get_global("RimsNames") else { return Vec::new() };
+    (0..p.get(o, "length").int().clamp(0, 200)).map(|i| {
+        let name = paint::entry(p, "RimsNames", i + 1);
+        let index = names.iter().position(|key| key.eq_ignore_ascii_case(&name))?;
+        if index >= 200 || !mc3_assets::overlay::resolve(app.game.scene_dir.join(format!("rims/rim_{index}.glb"))).is_file() {
+            return None;
+        }
+        let row = i as usize;
+        let index = index as u8;
+        let status = paint::entry(p, "RimsStatus", i + 1);
+        let raw = paint::entry(p, "RimsPrice", i + 1);
+        let owned = index == installed || record.visual_owned.iter().any(|&(at, value)|
+            at == 0x175 + u16::from(index / 8) && value & (1 << (index % 8)) != 0);
+        let price = if owned || status == "3" {
+            if status != "4" { p.set_global_elem("RimsStatus", row, Value::Int(3)); }
+            0
+        } else if matches!(status.as_str(), "1" | "2" | "4") && (raw == "$0.00" || dollars(&raw) > 0) {
+            dollars(&raw)
+        } else { return None };
+        Some(Rim { index, row, price })
+    }).collect()
+}
+
+#[test]
+fn rim_model_skips_commented_entries() {
+    assert_eq!(rim_names("tires { a }\nrims { first\n ;unused\n second ; note\n}"), ["first", "second"]);
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/customwheels.txt");
+    if let Ok(text) = std::fs::read_to_string(file) {
+        let names = rim_names(&text);
+        assert_eq!(names[136], "whl_rm_350z_04");
+        assert_eq!(names[87], "whl_rm_mxm_creed");
+    }
 }

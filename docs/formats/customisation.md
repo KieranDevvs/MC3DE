@@ -920,3 +920,19 @@ change on install through the car reload.
 350Z offscreen check: 15 to 20 inch preview, 20 saved on both axles.
 Rear Dimensions then saved height 7 with front 0. Balance stayed $21,181.
 Paid variants and the front-only branch need further vehicle checks.
+
+### Swappable rims
+
+The shared rim.ppf library contains 183 nonempty slots. Use the index in
+customwheels.txt rims, ignoring semicolon comments. Index 136 is the
+350Z stock wheel (physical slot 143). Use matrix 0 for the rim and 1
+for the spinner insert (FUN_00304278). There are eight inserts in the
+export. Mount on the stock axle transforms before the vehicle groups
+wheel and spinner meshes. Missing files leave installed stock meshes
+available and disable the corresponding shop purchase.
+
+Shop price and status come from RimsPrice and RimsStatus. Record group
+8 starts at +0x175, with one bit per RimMdlIdx. Vehicle versions use the
+shared ownership bits but store their installed model at +0x1C. Mesh
+selection currently changes on installation. Instant carousel preview
+and visual checks across bikes and spinner-equipped models remain.
