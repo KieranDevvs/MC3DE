@@ -204,3 +204,7 @@ at +0x138C independently of the selected colour.
 The paint editor writes custom_paint (+0x3B through +0x51) with preset
 255, clearing the named paint pair. The five editor unlocks live in the
 model record at +0x1B6 bits 0 through 4 in movie order.
+
+Vinyl editor access uses +0x1B9 mask 1 (FUN_00327D08 group zero bit 24),
+independent of decal access in mask 2. A custom vinyl uses both 255
+selectors and both stored colour triples. Default clears vinyl_colors.

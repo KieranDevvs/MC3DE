@@ -883,3 +883,17 @@ count and spaces stops by integer 255 / (count - 1), with the last at 255.
 The loop at 0x328C24 writes wheel i to count - 1 - i. Pearlescent uses two
 wheels in their original order. Previews use the same PaintJob decoder as
 an installed custom save. Check other vehicles and PS2 lighting separately.
+
+### Vinyl colour editor
+
+The Detail Shop uses ColorVynilsNames. FUN_0032B404 through 0x32B524
+assigns the named first channel and pairs white with white, black with
+black, red with yellow, blue with red, green with blue, yellow with green.
+Default restores the design palette. Custom reads Color1X/Y/A then
+Color2X/Y/A. Flash key 50 is L2. Key 52 is R2 while the picker owns input.
+Recolour the clean image on changes and restore the installed image on
+cancel. The current garage camera can obscure the side graphic.
+
+350Z Modern 01 resolved to design 348. Red and yellow saved indices 2 and 9.
+The $500 editor reopened as Purchased at $19,481. A second installation
+saved both custom triples [64,39,100] and [64,88,100] without a debit.

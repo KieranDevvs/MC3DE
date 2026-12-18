@@ -713,6 +713,10 @@ impl App {
             p.set_global("oktobuy", Value::Int(ready as i32));
             // Button 333 (0x6804) uses Flash key 52. The common pad map has no R2.
             p.set_key(52, ready && pad & 2 != 0);
+        } else if s.paint.is_some() || s.detail.is_some() {
+            // The wheel reads Flash 50/52 continuously for L2/R2.
+            // PAD_KEYS supplies 50. R2 is local to these movies.
+            p.set_key(52, p.get_global("noscroll").int() == 1 && pad & 2 != 0);
         } else if !s.shop {
             p.set_key(52, false);
             p.set_global("oktobuy", Value::Int(0));

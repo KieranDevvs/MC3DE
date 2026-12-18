@@ -1007,7 +1007,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
       visual categories and materials, exhaust, neon flashing,
-      vinyl colour editing, decal fonts, ownership and unlock coverage, suspension, cheat override
+      decal fonts, ownership and unlock coverage, suspension, cheat override
       and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
@@ -5497,6 +5497,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
       GU-167 custom paint purchase, wheel previews and install across the five vehicle movie groups.
+      GU-167 vinyl colour pairs, two custom channels, L2/R2 opacity, previews and shared editor unlock.
       GU-167 live control testing can run with --hidden (engine/README.md).
       GU-167 neon colour preview, cancellation and pulse rate save conversion. Flashing menu still gated.
       GU-167 component colour editors and per-model unlocks. Live rim and caliper previews.

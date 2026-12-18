@@ -7,11 +7,13 @@ pub(super) struct Catalog {
     editor: Option<PlateEditor>,
     logos: logos::Shop,
     color_preview: Option<DecalFinish>,
+    vinyl_preview: Option<Option<Channels>>,
     pending: Option<Item>,
     vinyls: Vec<String>,
     packs: Option<mc3_assets::vinyl::VinylPacks>,
     model: String,
 }
+type Channels = [[u8; 4]; 2];
 #[derive(Clone, Copy)]
 enum Item {
     Plate(u8),
@@ -19,6 +21,7 @@ enum Item {
     Logo(logos::Purchase),
     Color(DecalFinish, i32),
     Vinyl(u16, i32),
+    Channels(Option<Channels>, i32),
 }
 fn category(p: &flash::Player, row: i32) -> String {
     let name = entry(p, "VinylUpgradesNames", row);
@@ -62,6 +65,8 @@ pub(super) fn label(p: &flash::Player) -> String {
     } else if n("choice1") == 4 {
         if n("choice2") == 0 {
             entry(p, "VinylChoiceNames", n("selected2"))
+        } else if n("choice2") == 2 {
+            entry(p, "ColorVynilsNames", n("selected3"))
         } else if n("choice3") == 0 {
             entry(p, "VinylUpgradesNames", n("selected3"))
         } else {
@@ -79,6 +84,40 @@ pub(super) fn label(p: &flash::Player) -> String {
         entry(p, "LicencePlatesStyleNames", n("selected3"))
     }
 }
+// FUN_0032B404 sets channel A by name and pairs channel B explicitly.
+fn channels(p: &flash::Player, packs: &mc3_assets::vinyl::VinylPacks) -> Option<Item> {
+    let row = p.get_global("selected3").int();
+    let status = entry(p, "ColorVynilsStatus", row);
+    let price = entry(p, "ColorVynilsPrice", row);
+    let cost = match status.as_str() {
+        "3" => 0,
+        "1" | "2" if price == "$0.00" || dollars(&price) > 0 => dollars(&price),
+        _ => return None,
+    };
+    let id = entry(p, "ColorVynilsNames", row);
+    let second = match id.as_str() {
+        "default" => return Some(Item::Channels(None, cost)),
+        "custom" => {
+            let values = [1, 2].map(|i| {
+                let [x, y, a] = ["X", "Y", "A"].map(|axis|
+                    p.get_global(&format!("Color{i}{axis}")).int().clamp(0, 255) as u8);
+                [255, x, y, a]
+            });
+            return Some(Item::Channels(Some(values), cost));
+        }
+        "white" | "black" => id.as_str(),
+        "red" => "yellow",
+        "blue" => "red",
+        "green" => "blue",
+        "yellow" => "green",
+        _ => return None,
+    };
+    let list = packs.color_list(mc3_assets::vinyl::VINYL_COLORS).ok()?;
+    let code = |name: &str| list.colors.iter().position(|(_, key)| key == name)
+        .and_then(|i| u8::try_from(i).ok()).map(|i| [i, 0, 0, 100]);
+    Some(Item::Channels(Some([code(&id)?, code(second)?]), cost))
+}
+
 fn decal_choice(p: &flash::Player, packs: &mc3_assets::vinyl::VinylPacks)
     -> Option<(DecalFinish, mc3_assets::vinyl::DecalColor, i32)>
 {
@@ -189,6 +228,9 @@ impl Catalog {
             Value::Object(o) => p.get(o, "length").int().clamp(0, 2640),
             _ => 0,
         };
+        if record.visual_owned.iter().any(|&(at, bits)| at == 0x1b9 && bits & 1 != 0) {
+            Self::unlock_vinyl(p);
+        }
         // FUN_00327D08 maps both decal palettes to bit 25.
         if record.visual_owned.iter().any(|&(at, bits)| at == 0x1b9 && bits & 2 != 0) {
             Self::unlock_colors(p);
@@ -230,7 +272,7 @@ impl Catalog {
             styles,
             editor: None,
             logos: logos::Shop::default(),
-            color_preview: None,
+            color_preview: None, vinyl_preview: None,
             vinyls,
             packs,
             model: sound::vp_name(app.args.car.as_deref()?),
@@ -241,6 +283,32 @@ impl Catalog {
         }
         Some(catalog)
     }
+    fn unlock_vinyl(p: &mut flash::Player) {
+        if entry(p, "ColorVynilsNames", 8) == "custom" && entry(p, "ColorVynilsStatus", 8) == "2" {
+            p.set_global_elem("ColorVynilsStatus", 7, Value::Int(3));
+        }
+    }
+
+    fn preview_channels(&mut self, app: &mut App, next: Option<Option<Channels>>) -> Option<()> {
+        if self.vinyl_preview == next { return Some(()); }
+        let texture = app.game.car.as_ref()?.vinyl.as_ref()?;
+        let rgba = if let Some(colors) = next {
+            let packs = self.packs.as_ref()?;
+            let mut body = app.args.body;
+            body.vinyl_colors = colors;
+            let choice = body.vinyl_choice(None)?;
+            let info = packs.info(choice.index).ok()??;
+            let mut image = packs.clean(choice.index).ok()??;
+            if (image.width, image.height) != (texture.width, texture.height) { return None; }
+            let (a, b) = choice.colors(packs, &info).ok()?;
+            image.palette = mc3_assets::vinyl::recolour(&image.palette, info.keep_palette, a, b);
+            image.rgba()
+        } else { texture.rgba() };
+        app.game.garage_texture_update = Some((texture.texture, rgba));
+        self.vinyl_preview = next;
+        Some(())
+    }
+
     fn unlock_colors(p: &mut flash::Player) {
         for key in ["ColorDecalsNormal", "ColorDecalsChrome"] {
             let status = format!("{key}Status");
@@ -256,13 +324,19 @@ impl Catalog {
     // The detail movie opens choice3 and debits Fortune without setting
     // ColorPickerPurchased. Check the pending paid row on that transition.
     pub(super) fn buying_color(&self, p: &flash::Player) -> bool {
-        matches!(self.pending, Some(Item::Color(DecalFinish { index: 255, .. }, price)) if price > 0)
+        matches!(self.pending, Some(Item::Color(DecalFinish { index: 255, .. }, price) | Item::Channels(Some(_), price)) if price > 0)
             && p.get_global("choice3").int() > 0
             && p.get_global("choice3").int() == p.get_global("selected3").int()
     }
 
     pub(super) fn purchase(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
-        let Item::Color(_, price) = self.pending.take()? else { return None };
+        let item = self.pending.take()?;
+        if let Item::Channels(_, price) = item {
+            let balance = apply_finish(app, p, price, |_, rec| rec.remember_visual(0x1b9, 1))?;
+            Self::unlock_vinyl(p);
+            return Some(balance);
+        }
+        let Item::Color(_, price) = item else { return None };
         let balance = apply_finish(app, p, price, |_, rec| rec.remember_visual(0x1b9, 2))?;
         Self::unlock_colors(p);
         Some(balance)
@@ -288,6 +362,17 @@ impl Catalog {
         if n("boxisonscreen") == 0 {
             self.pending = None;
         }
+        if n("choice1") == 4 && n("choice2") == 2 {
+            if n("boxisonscreen") == 0 {
+                self.pending = self.packs.as_ref().and_then(|packs| channels(p, packs));
+                if let Some(Item::Channels(colors, _)) = self.pending {
+                    let next = (label(p) != "custom" || n("choice3") > 0).then_some(colors);
+                    if self.preview_channels(app, next).is_none() { self.pending = None; }
+                }
+            }
+            return (label(p), self.pending.is_some());
+        }
+        self.preview_channels(app, None);
         if n("choice1") == 2 && matches!(n("choice2"), 3 | 4) {
             if n("boxisonscreen") == 0 {
                 let choice = self.packs.as_ref().and_then(|packs| decal_choice(p, packs));
@@ -317,7 +402,10 @@ impl Catalog {
             );
         }
         if n("choice2") == 0 {
+            let installed = app.args.body.vinyl.is_some_and(|i| i > 0)
+                && app.game.car.as_ref().is_some_and(|car| car.vinyl.is_some());
             return (id, n("selected2") == 1 ||
+                (n("choice1") == 4 && n("selected2") == 2 && installed) ||
                 (n("choice1") == 1 && n("selected2") == 2 && self.packs.is_some()));
         }
         if n("choice1") == 4 {
@@ -354,7 +442,7 @@ impl Catalog {
         let item = self.pending.take()?;
         let cost = match item {
             Item::Logo(purchase) => purchase.cost,
-            Item::Color(_, cost) => cost,
+            Item::Color(_, cost) | Item::Channels(_, cost) => cost,
             Item::Plate(_) | Item::Letters(_) => 0,
             Item::Vinyl(i, price) => {
                 if i != 0 {
@@ -367,6 +455,7 @@ impl Catalog {
         };
         apply_finish(app, p, cost, |body, record| match item {
             Item::Logo(purchase) => purchase.install(body, record),
+            Item::Channels(colors, _) => body.vinyl_colors = colors,
             Item::Color(finish, _) => body.decal_finish = Some(finish),
             Item::Plate(i) => body.plate = Some(i),
             Item::Letters(text) => {
@@ -386,7 +475,7 @@ impl Catalog {
 mod tests {
     use super::*;
     #[test]
-    fn decal_colour_uses_named_pack_entries() {
+    fn decal_and_vinyl_colours_use_named_pack_entries() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = assets.join("flash/ds_vp_350z_04.pck");
         let dir = assets.join("resources/vehicle");
@@ -396,6 +485,22 @@ mod tests {
         ).unwrap();
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
+        for row in 1..=8 {
+            p.set_global("selected3", Value::Int(row));
+            let Some(Item::Channels(colors, cost)) = channels(&p, &packs) else { panic!("vinyl row {row}") };
+            assert_eq!(colors.is_none(), row == 1);
+            assert_eq!(cost, if row == 8 { 500 } else { 0 });
+            if row == 4 {
+                let list = packs.color_list(mc3_assets::vinyl::VINYL_COLORS).unwrap();
+                let names = colors.unwrap().map(|c| list.colors[c[0] as usize].1.as_str());
+                assert_eq!(names, ["red", "yellow"]);
+            }
+        }
+        p.set_global("Color1A", Value::Int(80));
+        p.set_global("Color2A", Value::Int(95));
+        Catalog::unlock_vinyl(&mut p);
+        let Some(Item::Channels(Some([a, b]), cost)) = channels(&p, &packs) else { panic!() };
+        assert_eq!((a[3], b[3], cost), (80, 95, 0));
         for (menu, row, stored) in [(3, 4, 6), (4, 3, 3), (4, 4, 7)] {
             p.set_global("choice2", Value::Int(menu));
             p.set_global("selected3", Value::Int(row));
@@ -465,7 +570,7 @@ mod tests {
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
         let catalog = Catalog {
-            styles: Vec::new(), editor: None, logos: logos::Shop::default(), color_preview: None, pending: None, packs: None, model: "vp_350z_04".into(),
+            styles: Vec::new(), editor: None, logos: logos::Shop::default(), color_preview: None, vinyl_preview: None, pending: None, packs: None, model: "vp_350z_04".into(),
             vinyls: vinyl_names(&std::fs::read_to_string(names).unwrap()),
         };
         let mut record = CarRecord::default();
