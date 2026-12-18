@@ -897,3 +897,11 @@ cancel. The current garage camera can obscure the side graphic.
 350Z Modern 01 resolved to design 348. Red and yellow saved indices 2 and 9.
 The $500 editor reopened as Purchased at $19,481. A second installation
 saved both custom triples [64,39,100] and [64,88,100] without a debit.
+
+### Applying saved dimensions
+
+Use the same saved slot when loading the player tune, selecting mesh groups
+and choosing the rear bumper for exhaust outlets. WheelSettings uses the
+FUN_004AF978 diameter rules. Resize tyres and rims around their own centres
+from the stock vehicle dimensions, as on the existing opponent path.
+Preserving model selectors does not yet swap rim, brake or tyre models.

@@ -455,10 +455,54 @@ impl DecalFinish {
     }
 }
 
+/// Per-version PS2 fields that do not belong to a performance level or
+/// a named bumper/paint selection. Keep the camber bit pattern on export.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Fitment {
+    pub camber_bits: [u32; 2],
+    pub dimensions: [u8; 10],
+    pub models: [u8; 4],
+    pub accessories: [u8; 12],
+}
+
+impl Fitment {
+    pub const ACCESSORIES: [(&'static str, usize); 12] = [
+        ("BodyIdx", 0x23), ("CarbonFiberHood", 0x26), ("BlowerIdx", 0x27),
+        ("WheelieBarIdx", 0x28), ("OneShotKitIdx", 0x29), ("BrushGuardIdx", 0x2a),
+        ("FrontGrillIdx", 0x2b), ("RiderIdx", 0x2d), ("TaillightMaterialIdx", 0x2e),
+        ("ExhaustRear", 0x2f), ("UseSideExhaust", 0x30), ("ExhaustSide", 0x31),
+    ];
+
+    fn apply(&self, cfg: &mut Tune) {
+        for (axle, bits) in self.camber_bits.into_iter().enumerate() {
+            let value = f32::from_bits(bits);
+            if value.is_finite() { cfg.set_f32(&format!("Camber{axle}"), value); }
+        }
+        for (field, values) in ["TireOffset", "RideHeight", "TireWidth", "RimSize", "TireProfile"]
+            .into_iter().zip(self.dimensions.chunks_exact(2))
+        {
+            for (axle, &byte) in values.iter().enumerate() {
+                let value = if field == "TireProfile" && byte == 255 { -1 } else { i32::from(byte) };
+                cfg.set_i32(&format!("{field}{axle}"), value);
+            }
+        }
+        for (key, value) in ["RimMdlIdx", "TireMdlIdx", "BikeTireMdlIdx", "BrakeMdlIdx"]
+            .into_iter().zip(self.models)
+        {
+            cfg.set_i32(key, value.into());
+        }
+        for ((key, _), value) in Self::ACCESSORIES.into_iter().zip(self.accessories) {
+            cfg.set_i32(key, value.into());
+        }
+    }
+}
+
 /// Indices in the exported vehicle tables, not positions in the shop carousel.
 /// Selection belongs to a version. Ownership is mirrored to every version of the model.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Body {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fitment: Option<Fitment>,
     pub selected: [Option<u8>; 4],
     pub owned: [u32; 4],
     // Keep the original four-element arrays readable in existing saves.
@@ -501,6 +545,13 @@ pub struct Body {
 }
 
 impl Body {
+    pub fn apply_parts(&self, cfg: &mut Tune) {
+        if let Some(fitment) = self.fitment { fitment.apply(cfg); }
+        for (key, value) in Self::KEYS.into_iter().zip(self.selected.into_iter().chain(self.style)) {
+            if let Some(index) = value.filter(|i| *i < 24) { cfg.set_i32(key, index.into()); }
+        }
+    }
+
     pub fn apply_custom_paint(&self, cfg: &mut Tune) {
         let Some(bytes) = self.custom_paint.filter(|_| self.paint.is_none()) else { return };
         cfg.set_i32("PaintType", bytes[0].into());

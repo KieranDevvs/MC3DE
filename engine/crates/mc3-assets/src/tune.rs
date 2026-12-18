@@ -87,6 +87,10 @@ impl Tune {
         self.values.insert(key.into(), vec![value.to_string()]);
     }
 
+    pub fn set_f32(&mut self, key: &str, value: f32) {
+        self.values.insert(key.into(), vec![value.to_string()]);
+    }
+
     pub fn i32(&self, key: &str, default: i32) -> i32 {
         self.get(key).and_then(|v| v.first()).and_then(|s| s.parse().ok()).unwrap_or(default)
     }

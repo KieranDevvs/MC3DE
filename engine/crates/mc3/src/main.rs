@@ -3891,6 +3891,16 @@ impl Game {
             let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path))))).ok();
             let mut cfg = cfg;
             if let Some(cfg) = &mut cfg {
+                // Mesh selection, exhaust origins and the wheel physics must
+                // consume the same saved version of the car.
+                args.body.apply_parts(cfg);
+                if args.body.fitment.is_some() {
+                    let stock = tune_dir.join("vehicle/customdata").join(format!("{}.carcfg", sound::vp_name(car_path)));
+                    if let Ok(base) = Tune::load(stock) {
+                        car.rescale_wheels(&carsim::carcfg::WheelSettings::from_carcfg(&base),
+                            &player_wheels(cfg, args.performance));
+                    }
+                }
                 args.body.apply_custom_paint(cfg);
                 if let Some(finish) = args.body.decal_finish { finish.apply(cfg); }
                 if let Some(index) = args.body.window_tint {
@@ -21907,7 +21917,10 @@ fn player_carcfg_result(args: &Args) -> Option<Result<Tune>> {
     let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let cfg_name = args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car));
     let tune_dir = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
-    Some(Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg"))))
+    Some(Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg"))).map(|mut cfg| {
+        args.body.apply_parts(&mut cfg);
+        cfg
+    }))
 }
 
 /// The game's PC keyboard map (`<audio>/tune/controller/pc_controls_keyboard_only.map`), without the settings'

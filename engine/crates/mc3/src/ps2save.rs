@@ -431,6 +431,16 @@ const COLOR_FIELDS: [usize; 6] = [0xa6, 0xa8, 0xaa, 0xa4, 0xa9, 0xab];
 pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
     let start = 0x568 + slot * crate::carconfig::SIZE;
     let cfg = &mut options[start..start + crate::carconfig::SIZE];
+    if let Some(fit) = body.fitment {
+        for (out, bits) in cfg[8..16].chunks_exact_mut(4).zip(fit.camber_bits) {
+            out.copy_from_slice(&bits.to_le_bytes());
+        }
+        cfg[0x10..0x1a].copy_from_slice(&fit.dimensions);
+        cfg[0x1c..0x20].copy_from_slice(&fit.models);
+        for ((_, offset), value) in crate::garage::Fitment::ACCESSORIES.into_iter().zip(fit.accessories) {
+            cfg[offset] = value;
+        }
+    }
     for (field, value) in BODY_FIELDS.into_iter().zip(body.selected).chain(STYLE_FIELDS.into_iter().zip(body.style)) {
         if let Some(index) = value.filter(|i| *i < 24) {
             cfg[field] = index;
@@ -496,6 +506,12 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
     let mesh = |field: usize| (cfg[field] < 24).then_some(cfg[field]);
     let vinyl = i16::from_le_bytes([cfg[0x90], cfg[0x91]]);
     crate::garage::Body {
+        fitment: Some(crate::garage::Fitment {
+            camber_bits: [8, 12].map(|at| u32::from_le_bytes(cfg[at..at + 4].try_into().unwrap())),
+            dimensions: cfg[0x10..0x1a].try_into().unwrap(),
+            models: cfg[0x1c..0x20].try_into().unwrap(),
+            accessories: crate::garage::Fitment::ACCESSORIES.map(|(_, offset)| cfg[offset]),
+        }),
         selected: BODY_FIELDS.map(mesh),
         style: STYLE_FIELDS.map(mesh),
         custom_colors: std::array::from_fn(|i| {
@@ -525,6 +541,35 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         vinyl: u16::try_from(vinyl).ok(),
         ..Default::default()
     }
+}
+
+#[test]
+fn slot_fitment_round_trip_and_player_overrides() {
+    let mut options = vec![0; OPTIONS_SIZE];
+    let cfg = &mut options[0x568..0x66c];
+    cfg[8..12].copy_from_slice(&(-2.5f32).to_le_bytes());
+    cfg[0x10..0x1a].copy_from_slice(&[0, 1, 2, 1, 1, 2, 18, 20, 255, 3]);
+    cfg[0x1c..0x20].copy_from_slice(&[15, 1, 2, 3]);
+    cfg[0x21] = 7;
+    cfg[0x28] = 1;
+    cfg[0x30..0x32].copy_from_slice(&[1, 3]);
+    let body = read_body(&options, 0);
+    let mut tune = mc3_assets::tune::Tune::default();
+    tune.set_i32("RearBumperIdx", 0);
+    body.apply_parts(&mut tune);
+    assert_eq!(tune.i32("RearBumperIdx", 0), 7);
+    assert_eq!(tune.i32("ExhaustSide", 0), 3);
+    assert_eq!(tune.i32("WheelieBarIdx", 0), 1);
+    let settings = crate::carsim::carcfg::WheelSettings::from_carcfg(&tune);
+    assert_eq!(settings.profile, [-1, 3]);
+    assert_eq!(settings.camber[0], -2.5);
+    assert!(settings.rim[1] > settings.rim[0]);
+    let mut out = vec![0x55; OPTIONS_SIZE];
+    put_body(&mut out, 0, body);
+    let saved = &out[0x568..0x66c];
+    assert_eq!(&saved[8..0x1a], &options[0x570..0x582]);
+    assert_eq!(&saved[0x1a..0x1c], &[0x55; 2]);
+    assert_eq!(read_body(&out, 0).fitment, body.fitment);
 }
 
 #[test]
@@ -561,7 +606,8 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         ..Default::default()
     };
     put_body(&mut options, 1, body);
-    assert_eq!(read_body(&options, 1), body);
+    let restored = read_body(&options, 1);
+    assert_eq!(restored, crate::garage::Body { fitment: restored.fitment, ..body });
     let start = 0x568 + 0x104;
     let cfg = &options[start..start + 0x104];
     assert_eq!(&cfg[0x20..=0x26], &[8, 14, 12, 254, 6, 2, 254]);

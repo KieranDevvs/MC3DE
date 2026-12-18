@@ -208,3 +208,14 @@ model record at +0x1B6 bits 0 through 4 in movie order.
 Vinyl editor access uses +0x1B9 mask 1 (FUN_00327D08 group zero bit 24),
 independent of decal access in mask 2. A custom vinyl uses both 255
 selectors and both stored colour triples. Default clears vinyl_colors.
+
+### Version-specific wheel and accessory settings
+
+body.fitment is optional. Conversion preserves camber as two IEEE bit
+patterns at +8, dimensions at +0x10..19 and model selectors at +0x1C..1F.
+Accessory offsets follow FUN_004AFF60 registrations in carconfig.rs.
+The +0x1A..1B gap is untouched. Tyre profile 255 means automatic (-1).
+Nonfinite camber is kept for export but skipped in the simulation.
+
+Export, import and re-export of the test 350Z with Modern 01 vinyl and
+$19,481 preserved all 260 slot bytes. This checks one vehicle configuration.
