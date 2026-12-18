@@ -783,3 +783,18 @@ For Detail Shop use the all block in decaltextures.txt (2,569 names, matching
 the count in decal.pck). Prefer a vehicle-specific suffix, otherwise use the
 base name. Check the info and clean image before charging, then render with
 default vinyl colours. Vehicle-specific fallback order remains provisional.
+
+### Plate lettering in the Detail Shop
+
+In ds_vp_350z_04, choice1 = 1 and choice2 = 2 open Letters. The movie owns horizontal
+position (selected3, 1..7) and vertical character selection (selected4, 1..41 from
+LicencePlatesLettersNames). The host restores the character row on each position change.
+The timeline refreshes txtslot1..7 on update, so both slot1 and slot2 text layers receive
+the edited bytes afterwards. Changes rebuild the plate through car_plate and update the
+player's __licenseplate__ texture. Back restores the loaded texture. Confirm sends
+gotoinstallation, checked against Fortune before saving the slot and set 0 bit 0x11
+(FUN_00327D08, menu 0x17). The shipped rows tested were free.
+
+Native 350Z career check with a disposable profile: preview 7EJE542, cancel back to
+4DJE542, then confirm 4EKE542. The text on the car matched both menu layers and the
+balance stayed at $21,181.

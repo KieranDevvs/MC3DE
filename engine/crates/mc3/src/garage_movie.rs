@@ -630,7 +630,7 @@ impl App {
             return;
         }
         let (id, enabled) = if let Some(c) = &mut s.detail {
-            c.select(&s.player)
+            c.select(self, &mut s.player)
         } else if let Some(c) = &mut s.paint {
             c.select(self, &s.player)
         } else if let Some(v) = &mut s.visual {
@@ -725,6 +725,9 @@ impl App {
             if let Some(sound) = &mut self.sound {
                 sound.play_menu("Hud_MC3_FE", &name);
             }
+        }
+        if let Some(detail) = &s.detail {
+            detail.sync_plate(p);
         }
         if was_root && p.get_global("choice1").int() != 0 {
             s.wait_release = true;

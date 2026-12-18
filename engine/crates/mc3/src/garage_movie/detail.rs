@@ -4,6 +4,7 @@ use mc3_assets::plate::{PlateStyle, parse_styles};
 
 pub(super) struct Catalog {
     styles: Vec<PlateStyle>,
+    editor: Option<PlateEditor>,
     pending: Option<Item>,
     vinyls: Vec<String>,
     packs: Option<mc3_assets::vinyl::VinylPacks>,
@@ -12,6 +13,7 @@ pub(super) struct Catalog {
 #[derive(Clone, Copy)]
 enum Item {
     Plate(u8),
+    Letters([u8; 7]),
     Vinyl(u16, i32),
 }
 fn category(p: &flash::Player, row: i32) -> String {
@@ -59,13 +61,88 @@ pub(super) fn label(p: &flash::Player) -> String {
                 n("selected4"),
             )
         }
+    } else if n("choice2") == 2 {
+        entry(p, "LicencePlatesLettersNames", n("selected4"))
     } else if n("choice2") == 0 {
         entry(p, "LicencePlateUpgradeNames", n("selected2"))
     } else {
         entry(p, "LicencePlatesStyleNames", n("selected3"))
     }
 }
+struct PlateEditor {
+    letters: [u8; 7],
+    slot: Option<usize>,
+    row: i32,
+}
+
+impl PlateEditor {
+    // The movie refreshes both text layers on each timeline update.
+    fn sync_text(&self, p: &mut flash::Player) {
+        use flash::Obj;
+        let Some(root) = p.clips.iter().rposition(|c| c.placed && c.vars.contains_key("txtslot7")) else { return };
+        for (i, &letter) in self.letters.iter().enumerate() {
+            let Value::Object(slot) = p.get(Obj::Clip(root), &format!("txtslot{}", i + 1)) else { continue };
+            for layer in ["slot1", "slot2"] {
+                if let Value::Object(Obj::Clip(id)) = p.get(slot, layer) {
+                    let clip = &mut p.clips[id];
+                    if clip.text.as_deref().map(str::as_bytes) != Some(&[letter][..]) {
+                        clip.text = Some(char::from(letter).to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    fn update(&mut self, p: &mut flash::Player) -> Option<bool> {
+        let pos = usize::try_from(p.get_global("selected3").int() - 1).ok()?;
+        let letter = self.letters.get_mut(pos)?;
+        let key = "LicencePlatesLettersNames";
+        let Value::Object(chars) = p.get_global(key) else { return None };
+        if self.slot != Some(pos) {
+            self.slot = Some(pos);
+            let row = (1..=p.get(chars, "length").int()).find(|&i| entry(p, key, i).as_bytes() == [*letter]);
+            self.row = row.unwrap_or(1);
+            p.set_global("selected4", Value::Int(self.row));
+            return Some(false);
+        }
+        let row = p.get_global("selected4").int();
+        if row == self.row { return Some(false); }
+        let name = entry(p, key, row);
+        let &[byte] = name.as_bytes() else { return None };
+        if entry(p, "LicencePlatesLettersPrice", row) != "$0.00" { return None; }
+        let changed = *letter != byte;
+        self.row = row;
+        *letter = byte;
+        Some(changed)
+    }
+}
+
 impl Catalog {
+    pub(super) fn sync_plate(&self, p: &mut flash::Player) {
+        if let Some(editor) = &self.editor {
+            editor.sync_text(p);
+        }
+    }
+
+    fn preview(&self, app: &mut App, letters: Option<[u8; 7]>) -> Option<()> {
+        let scene = app.game.car_scene.as_ref()?;
+        let index = scene.materials.iter().find(|m| m.slot.as_deref() == Some("__licenseplate__"))?.base?;
+        let original = scene.textures.get(index)?;
+        let rgba = if let Some(text) = letters {
+            let mut cfg = crate::player_carcfg(&app.args)?;
+            if let Some(style) = app.args.body.plate { cfg.set_i32("LicenseBG", style.into()); }
+            for (i, ch) in text.into_iter().enumerate() {
+                cfg.set_i32(&format!("letter{}", i + 1), ch.into());
+            }
+            mc3_assets::plate::car_plate(self.packs.as_ref()?, &self.styles, &cfg).ok()?.rgba()
+        } else {
+            original.rgba.clone()
+        };
+        if rgba.len() != original.rgba.len() { return None; }
+        app.game.plate_preview = Some((index, rgba));
+        Some(())
+    }
+
     fn sync_owned(&self, p: &mut flash::Player, record: &CarRecord) {
         let length = |p: &flash::Player, key: &str| match p.get_global(key) {
             Value::Object(o) => p.get(o, "length").int().clamp(0, 2640),
@@ -106,6 +183,7 @@ impl Catalog {
         })();
         let catalog = Self {
             styles,
+            editor: None,
             vinyls,
             packs,
             model: sound::vp_name(app.args.car.as_deref()?),
@@ -116,7 +194,22 @@ impl Catalog {
         }
         Some(catalog)
     }
-    pub(super) fn select(&mut self, p: &flash::Player) -> (String, bool) {
+    pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
+        if p.get_global("choice1").int() == 1 && p.get_global("choice2").int() == 2 {
+            let editor = self.editor.get_or_insert_with(|| {
+                let letters = app.args.body.plate_letters.unwrap_or_else(|| {
+                    let cfg = crate::player_carcfg(&app.args);
+                    std::array::from_fn(|i| cfg.as_ref().map_or(32, |c| c.i32(&format!("letter{}", i + 1), 32) as u8))
+                });
+                PlateEditor { letters, slot: None, row: 0 }
+            });
+            let changed = editor.update(p);
+            let text = editor.letters;
+            self.pending = changed.map(|_| Item::Letters(text));
+            if changed == Some(true) { self.preview(app, Some(text)); }
+            return (label(p), self.pending.is_some());
+        }
+        if self.editor.take().is_some() { self.preview(app, None); }
         let n = |key| p.get_global(key).int();
         if n("boxisonscreen") == 0 {
             self.pending = None;
@@ -129,7 +222,8 @@ impl Catalog {
             );
         }
         if n("choice2") == 0 {
-            return (id, n("selected2") == 1);
+            return (id, n("selected2") == 1 ||
+                (n("choice1") == 1 && n("selected2") == 2 && self.packs.is_some()));
         }
         if n("choice1") == 4 {
             if n("choice3") == 0 {
@@ -164,7 +258,7 @@ impl Catalog {
         p.set_global("gotoinstallation", Value::Int(0));
         let item = self.pending.take()?;
         let cost = match item {
-            Item::Plate(_) => 0,
+            Item::Plate(_) | Item::Letters(_) => 0,
             Item::Vinyl(i, price) => {
                 if i != 0 {
                     let packs = self.packs.as_ref()?;
@@ -176,6 +270,15 @@ impl Catalog {
         };
         apply_finish(app, p, cost, |body, record| match item {
             Item::Plate(i) => body.plate = Some(i),
+            Item::Letters(text) => {
+                body.plate_letters = Some(text);
+                // FUN_00327D08 menu 0x17, set 0 bit 0x11.
+                if let Some(entry) = record.visual_owned.iter_mut().find(|e| e.0 == 0x1b8) {
+                    entry.1 |= 2;
+                } else {
+                    record.visual_owned.push((0x1b8, 2));
+                }
+            }
             Item::Vinyl(i, _) => {
                 record.remember_vinyl(i);
                 body.vinyl = Some(i);
@@ -188,6 +291,41 @@ impl Catalog {
 mod tests {
     use super::*;
     #[test]
+    fn plate_movie_edits_separate_slots_and_only_confirms_on_accept() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../out/assets/flash/ds_vp_350z_04.pck");
+        if !file.exists() { return; }
+        for (exit, installed) in [(16, 0), (64, 1)] {
+            let mut p = load_flash(&file).unwrap();
+            p.step().unwrap();
+            p.set_global("system", Value::Str("ps2".into()));
+            p.set_global("Fortune", Value::Str("$22000.00".into()));
+            let mut editor = PlateEditor { letters: *b"AZ 0123", slot: None, row: 0 };
+            for pad in [0, 8192, 64, 8192, 64, 4096, 8192, 4096, 32768, exit] {
+                if pad == exit && editor.slot == Some(0) && editor.letters[0] == b'B' {
+                    let root = p.clips.iter().rposition(|c| c.placed && c.vars.contains_key("txtslot7")).unwrap();
+                    let Value::Object(slot) = p.get(flash::Obj::Clip(root), "txtslot2") else { panic!() };
+                    for layer in ["slot1", "slot2"] {
+                        let Value::Object(flash::Obj::Clip(id)) = p.get(slot, layer) else { panic!() };
+                        assert_eq!(p.clips[id].text.as_deref(), Some("*"));
+                    }
+                }
+                for i in 0..if pad == 0 { 50 } else { 20 } {
+                    if p.get_global("choice2").int() == 2 {
+                        editor.update(&mut p).unwrap();
+                    }
+                    p.set_pad(if i == 0 { pad } else { 0 });
+                    p.update(0.033).unwrap();
+                    if editor.slot.is_some() { editor.sync_text(&mut p); }
+                }
+            }
+            assert_eq!(&editor.letters, b"B* 0123");
+            assert_eq!(p.get_global("gotoinstallation").int(), installed);
+            assert_eq!(p.get_global("Fortune").text(), "$22000.00");
+        }
+    }
+
+    #[test]
     fn owned_design_is_free_in_the_350z_movie() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = assets.join("flash/ds_vp_350z_04.pck");
@@ -196,7 +334,7 @@ mod tests {
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
         let catalog = Catalog {
-            styles: Vec::new(), pending: None, packs: None, model: "vp_350z_04".into(),
+            styles: Vec::new(), editor: None, pending: None, packs: None, model: "vp_350z_04".into(),
             vinyls: vinyl_names(&std::fs::read_to_string(names).unwrap()),
         };
         let mut record = CarRecord::default();
