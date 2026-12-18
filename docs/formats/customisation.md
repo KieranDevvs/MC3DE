@@ -933,6 +933,12 @@ available and disable the corresponding shop purchase.
 
 Shop price and status come from RimsPrice and RimsStatus. Record group
 8 starts at +0x175, with one bit per RimMdlIdx. Vehicle versions use the
-shared ownership bits but store their installed model at +0x1C. Mesh
-selection currently changes on installation. Instant carousel preview
-and visual checks across bikes and spinner-equipped models remain.
+shared ownership bits but store their installed model at +0x1C. The Visual Shop uses a temporary rim override when selected3 changes
+within Rims. Keep the installed model in the slot for cancellation and
+consume the override after loading. The confirmation box keeps the current
+preview. The shared purchase path alone writes ownership and money.
+
+Hidden 350Z check with a copied career save: preview Creed (87), back out,
+then select again and buy. Balance stayed at $21,181 until confirmation
+and fell to $20,701. Each change reloads the garage scene, so seamless
+switching and checks across bikes and spinner-equipped models remain.

@@ -282,6 +282,8 @@ struct Args {
     garage_slot: Option<usize>,
     /// Installed parts travel with the exact slot, independently of the vehicle-wide purchase record.
     body: garage::Body,
+    // Render-only override, consumed on garage scene load.
+    rim_preview: Option<u8>,
     performance: Option<garage::Performance>,
     /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1) and queued for
     /// the vinyl's damage copy.
@@ -577,6 +579,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         carcfg: None,
         garage_slot: None,
         body: Default::default(),
+        rim_preview: None,
         performance: None,
         dent: None,
         settings,
@@ -3810,8 +3813,8 @@ impl Game {
             // "flat": a large ground plane for physics tests (development aid, not game content).
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let mut car_scene = Scene::load(car_path)?;
-            if let Some(fit) = args.body.fitment
-                && let Err(e) = mount_rim(&mut car_scene, &game.scene_dir, fit.models[0])
+            if let Some(index) = args.rim_preview.or_else(|| args.body.fitment.map(|fit| fit.models[0]))
+                && let Err(e) = mount_rim(&mut car_scene, &game.scene_dir, index)
             {
                 log::warn!("keeping stock rims: {e:#}");
             }
@@ -20657,6 +20660,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     game.career_session = self.career_session;
                     game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
                     self.game = game;
+                    self.args.rim_preview = None;
                     if self.game.garage && self.garage_movie.as_mut().is_some_and(|s| std::mem::take(&mut s.preview_loading)) {
                         self.open_garage_movie = false;
                     } else {

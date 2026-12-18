@@ -5497,6 +5497,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
       GU-167 custom paint purchase, wheel previews and install across the five vehicle movie groups.
+      GU-167 Visual Shop rim preview and cancellation on the 350Z (customisation.md).
       GU-167 Visual Shop rim purchases, per-model access, mounted inserts and rim export.
       GU-167 wheel dimensions and ride height per axle. 350Z front/rear and rear only checked.
       GU-167 per-slot wheel dimensions, camber and accessory bytes, selected bumper exhaust origins.

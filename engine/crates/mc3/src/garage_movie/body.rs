@@ -210,6 +210,10 @@ impl Catalog {
             .unwrap_or(("CF_Unavailable".into(), false))
     }
 
+    pub(super) fn rim_preview(&self) -> Option<u8> {
+        self.pending_rim.map(|item| item.index).filter(|&index| index != self.fitment.models[0])
+    }
+
     pub(super) fn preview(&mut self, app: &mut App, p: &flash::Player) {
         let wheels = p.get_global("choice1").int() == 2;
         if p.get_global("boxisonscreen").int() == 0 {
