@@ -289,6 +289,7 @@ struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
     window_params: Vec<(wgpu::Buffer, [f32; 4])>,
     decal_params: Vec<(wgpu::Buffer, MaterialParams)>,
+    wheel_params: Vec<(WheelPart, wgpu::Buffer, MaterialParams)>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
@@ -340,6 +341,25 @@ impl Renderer {
         }
     }
 
+    /// Restore the loaded material for every part outside the current preview.
+    pub fn preview_wheel(&self, queue: &wgpu::Queue, id: ModelId, preview: Option<(WheelPart, [f32; 4])>) {
+        let Some(model) = self.models.get(id.0) else { return };
+        for (part, buffer, installed) in &model.wheel_params {
+            let mut params = *installed;
+            if let Some((_, c)) = preview.filter(|(target, _)| target == part) {
+                match part {
+                    WheelPart::Caliper => params.base_color = c,
+                    WheelPart::Rim => {
+                        params.tint = mc3_assets::wheel_scale(c, params.tint[3]);
+                        params.texgen[3] = c[3];
+                    }
+                    WheelPart::Insert => params.tint = mc3_assets::insert_scale(c),
+                }
+            }
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
+        }
+    }
+
     /// None restores the installed glass colour after leaving the Paint Shop row.
     pub fn set_window_tint(&self, queue: &wgpu::Queue, id: ModelId, tint: Option<[f32; 4]>) {
         if let Some(model) = self.models.get(id.0) {
@@ -369,6 +389,9 @@ impl GpuModel {
 /// Handle to a model added to the renderer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModelId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WheelPart { Rim, Insert, Caliper }
 
 struct Pipelines {
     sky: wgpu::RenderPipeline,
@@ -1690,11 +1713,22 @@ impl Renderer {
             .collect();
         let mut window_params = Vec::new();
         let mut decal_params = Vec::new();
+        let mut wheel_params = Vec::new();
+        // The loader gives each brake primitive its own material.
+        let brakes: std::collections::HashSet<_> = scene.instances.iter()
+            .filter(|i| i.name.contains("brake.ppf"))
+            .flat_map(|i| scene.meshes[i.mesh].primitives.iter().map(|p| p.material))
+            .collect();
         let mut thumbs = Vec::new();
         let material_groups = scene
             .materials
             .iter()
-            .map(|m| {
+            .enumerate()
+            .map(|(index, m)| {
+                let wheel = if m.rim { Some(WheelPart::Rim) }
+                    else if m.rim_insert { Some(WheelPart::Insert) }
+                    else if brakes.contains(&index) { Some(WheelPart::Caliper) }
+                    else { None };
                 let (kind, layer, tint, scale) = match m.layer {
                     Layer::None => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
@@ -1767,9 +1801,10 @@ impl Renderer {
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
-                    usage: if window || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
+                    usage: if window || wheel.is_some() || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
                 });
                 if window { window_params.push((buffer.clone(), tint)); }
+                if let Some(part) = wheel { wheel_params.push((part, buffer.clone(), params)); }
                 if m.is_decal() { decal_params.push((buffer.clone(), params)); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
@@ -1882,6 +1917,7 @@ impl Renderer {
             thumbs,
             window_params,
             decal_params,
+            wheel_params,
             spheres,
             _thumb_textures: thumb_textures,
             textures,

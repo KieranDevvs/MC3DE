@@ -1943,6 +1943,7 @@ struct Game {
     car_scene: Option<Scene>,
     garage_texture_update: Option<(usize, Vec<u8>)>,
     garage_tint_update: Option<Option<[f32; 4]>>,
+    garage_wheel_update: Option<Option<(mc3_render::WheelPart, [f32; 4])>>,
     garage_decal_update: Option<Option<mc3_assets::vinyl::DecalColor>>,
     /// `--bench` profile (T-09): accumulated milliseconds of trains + debris, car update, physics step, chase camera.
     profile: Option<[f64; 4]>,
@@ -2824,6 +2825,7 @@ impl Game {
             car_scene: None,
             garage_texture_update: None,
             garage_tint_update: None,
+            garage_wheel_update: None,
             garage_decal_update: None,
             world: None,
             car: None,
@@ -10963,6 +10965,9 @@ impl Game {
             // Parts whose camera volume holds the eye (R-27).
             car.hide_inside(&mut transforms, chassis, eye);
             renderer.set_instances(queue, model, &transforms);
+            if let Some(preview) = self.garage_wheel_update.take() {
+                renderer.preview_wheel(queue, model, preview);
+            }
             if let Some(color) = self.garage_decal_update.take() {
                 renderer.set_decal_color(queue, model, color);
             }

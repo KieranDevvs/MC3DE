@@ -12,6 +12,7 @@ struct Finish {
 pub(super) struct Catalog {
     lists: Vec<mc3_assets::vinyl::ColorList>,
     pending: Option<Finish>,
+    wheel_preview: Option<(mc3_render::WheelPart, [f32; 4])>,
     tint_preview: Option<[f32; 4]>,
     groups: Vec<Vec<PaintJob>>,
     installed: PaintJob,
@@ -118,7 +119,7 @@ impl Catalog {
             groups: PaintJob::groups(&packs).ok()?,
             lists: Self::lists(&packs)?,
             pending: None,
-            tint_preview: None,
+            wheel_preview: None, tint_preview: None,
             installed: app.game.car_paint.as_ref()?.0.clone(),
             preview: None,
         })
@@ -193,6 +194,20 @@ impl Catalog {
         let (name, enabled, next) = self.resolve(p);
         if p.get_global("boxisonscreen").int() == 0 {
             self.pending = self.finish(p).2;
+            let preview = self.pending.and_then(|f| {
+                use mc3_render::WheelPart;
+                use mc3_assets::vinyl::{chrome_color, vinyl_color};
+                let part = *[WheelPart::Rim, WheelPart::Insert, WheelPart::Caliper].get(f.slot)?;
+                let choice = if f.slot == 2 { "choice2" } else { "choice3" };
+                if f.index == 255 && p.get_global(choice).int() == 0 { return None; }
+                let [x, y, a] = Self::wheel(p);
+                let resolve = if f.slot == 0 { chrome_color } else { vinyl_color };
+                Some((part, resolve(&self.lists[f.slot], f.index as i8, x, y, a)?))
+            });
+            if preview != self.wheel_preview {
+                self.wheel_preview = preview;
+                app.game.garage_wheel_update = Some(preview);
+            }
             let tint = self.pending.filter(|f| f.slot == 6).and_then(|f| {
                 if f.index == 255 && p.get_global("choice2").int() != 6 { return None; }
                 let [x, y, alpha] = Self::wheel(p);
@@ -254,7 +269,7 @@ mod tests {
         p.step().unwrap();
         let shop = Catalog {
             lists: Catalog::lists(&packs).unwrap(),
-            pending: None, tint_preview: None, groups: Vec::new(),
+            pending: None, wheel_preview: None, tint_preview: None, groups: Vec::new(),
             installed: PaintJob::default(), preview: None,
         };
         p.set_global("choice1", Value::Int(2));
@@ -305,7 +320,7 @@ mod tests {
             installed: groups[0][0].clone(),
             lists: Catalog::lists(&packs).unwrap(),
             pending: None,
-            tint_preview: None,
+            wheel_preview: None, tint_preview: None,
             groups,
             preview: None,
         };

@@ -5496,7 +5496,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       window tint, license plate, interior, hydraulics, audio systems (DUB)
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
-      GU-167 component colour editors and per-model unlocks. Live component previews still open.
+      GU-167 component colour editors and per-model unlocks. Live rim and caliper previews.
       GU-167 named and custom window tints and decal colours, preview, purchase and save (customisation.md).
       GU-167 showroom stat text matches all three Scion values (FUN_0020E800, flash.md).
       GU-167 window and side decals, badges, previews and purchase records (customisation.md).

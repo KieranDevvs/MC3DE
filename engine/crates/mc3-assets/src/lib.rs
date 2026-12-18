@@ -858,11 +858,8 @@ impl Material {
         if !self.rim {
             return;
         }
-        let byte = |x: f32| ((x * 255.0) as i32 & 0xFF) as f32 / 128.0;
         if let Layer::Rig { scale, texgen, extra, .. } = &mut self.layer {
-            scale[0] = byte(c[0]);
-            scale[1] = byte(c[1]);
-            scale[2] = byte(c[2]);
+            *scale = wheel_scale(c, scale[3]);
             if let Some(t) = texgen {
                 t[3] = c[3];
             }
@@ -880,11 +877,19 @@ impl Material {
         if !self.rim_insert {
             return;
         }
-        let byte = |x: f32| ((x * 255.0) as i32 & 0xFF) as f32 / 128.0;
         if let Layer::Rig { scale, .. } = &mut self.layer {
-            *scale = [byte(c[0]), byte(c[1]), byte(c[2]), (((c[3] * 255.0) as i32 + 1) >> 1) as f32 / 128.0];
+            *scale = insert_scale(c);
         }
     }
+}
+
+pub fn wheel_scale(c: [f32; 4], alpha: f32) -> [f32; 4] {
+    let byte = |x: f32| ((x * 255.0) as i32 & 0xFF) as f32 / 128.0;
+    [byte(c[0]), byte(c[1]), byte(c[2]), alpha]
+}
+
+pub fn insert_scale(c: [f32; 4]) -> [f32; 4] {
+    wheel_scale(c, (((c[3] * 255.0) as i32 + 1) >> 1) as f32 / 128.0)
 }
 
 fn material(m: gltf::Material) -> Result<Material> {

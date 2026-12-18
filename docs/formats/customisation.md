@@ -855,5 +855,9 @@ The same ColorPickerPurchased path applies to rims, rim inserts, calipers,
 neon, nitrous and HUD. Keep the vehicle movie status gate, including locked
 inserts. Use the custom row by name and the price from the vehicle pack.
 Reload the purchased flags when entering the shop. The movie draws the wheel
-and the installed car uses the result after the garage reload. Live component
-previews and vehicle-specific availability still need verification.
+and the installed car uses the result after the garage reload. For wheel previews keep the loaded uniform for each rim, insert and brake
+material. The active row overrides only its part, using the same channel
+conversion as a reload. Leaving the row writes the installed values back.
+350Z live check: silver to red, cancel to silver, then install bronze.
+The stock 350Z movie disables inserts. A vehicle with inserts still needs
+a live preview check.
