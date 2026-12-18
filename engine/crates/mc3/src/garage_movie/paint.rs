@@ -17,6 +17,7 @@ pub(super) struct Catalog {
     groups: Vec<Vec<PaintJob>>,
     installed: PaintJob,
     preview: Option<[u8; 2]>,
+    custom_preview: Option<[u8; 23]>,
 }
 pub(super) fn entry(p: &flash::Player, key: &str, row: i32) -> String {
     match p.get_global(key) {
@@ -48,6 +49,15 @@ impl Catalog {
                 let enabled = (row == 1 || (row == 2 && n("choice1") == 3))
                     && entry(p, &format!("{key}Status"), row) != "6";
                 return (name, enabled, None);
+            }
+            (1, 1..=5) => {
+                let (kind, key) = [(4, "ColorMTL"), (0, "ColorGL"), (1, "ColorMet"),
+                    (3, "ColorPrl"), (2, "ColorCS")][nested as usize - 1];
+                let row = n("selected3");
+                if entry(p, &format!("{key}Names"), row) != "custom" {
+                    return (String::new(), false, None);
+                }
+                (7 + kind, key, row)
             }
             (2, _) => (6, "ColorWindowsTint", n("selected2")),
             (3, 1) => (0, "ColorRims", n("selected3")),
@@ -83,11 +93,12 @@ impl Catalog {
     }
 
     // FUN_00327D08 group zero, in Body::COMPONENT_KEYS order then glass.
-    const PICKER_BITS: [u8; 7] = [6, 7, 8, 10, 11, 13, 5];
+    const PICKER_BITS: [u8; 12] = [6, 7, 8, 10, 11, 13, 5, 1, 2, 4, 3, 0];
 
     fn sync_editors(p: &mut flash::Player, record: &CarRecord) {
         let keys = ["ColorRims", "ColorRimsInsert", "ColorCalipers", "ColorNeon",
-            "ColorNitrous", "ColorHud", "ColorWindowsTint"];
+            "ColorNitrous", "ColorHud", "ColorWindowsTint",
+            "ColorGL", "ColorMet", "ColorCS", "ColorPrl", "ColorMTL"];
         for (key, bit) in keys.into_iter().zip(Self::PICKER_BITS) {
             if !record.visual_owned.iter().any(|&(at, bits)|
                 at == 0x1b6 + u16::from(bit / 8) && bits & (1 << (bit % 8)) != 0
@@ -121,7 +132,7 @@ impl Catalog {
             pending: None,
             wheel_preview: None, tint_preview: None,
             installed: app.game.car_paint.as_ref()?.0.clone(),
-            preview: None,
+            preview: None, custom_preview: None,
         })
     }
     pub(super) fn resolve(&self, p: &flash::Player) -> (String, bool, Option<[u8; 2]>) {
@@ -151,6 +162,9 @@ impl Catalog {
         };
         let row = n("selected3");
         let id = entry(p, &format!("Color{key}Names"), row);
+        if id == "custom" {
+            return (id, self.finish(p).1, None);
+        }
         let price = entry(p, &format!("Color{key}Price"), row);
         let found = if price == "$0.00" && !id.is_empty() && id != "custom" {
             self.groups.iter().enumerate().find_map(|(g, group)| {
@@ -164,14 +178,46 @@ impl Catalog {
         };
         (id, found.is_some(), found)
     }
-    fn show(&mut self, app: &mut App, next: Option<[u8; 2]>) {
-        if self.preview == next {
+    // FUN_00328C04 writes ColorShift wheels in reverse and FUN_004AE158
+    // spaces their stops using integer division with the final byte forced to 255.
+    fn custom_bytes(p: &flash::Player, kind: u8) -> [u8; 23] {
+        let mut bytes = [0; 23];
+        bytes[0] = kind;
+        bytes[1] = 255;
+        let count = match kind {
+            2 => p.get_global("maxchoicecolor").int().clamp(2, 5) as usize,
+            3 => 2,
+            _ => 1,
+        };
+        for i in 0..count {
+            let target = if kind == 2 { count - 1 - i } else { i };
+            let offset = 2 + 3 * target;
+            for (axis, ch) in ["X", "Y"].iter().enumerate() {
+                bytes[offset + axis] = p.get_global(&format!("Color{}{ch}", i + 1)).int().clamp(0, 255) as u8;
+            }
+            bytes[offset + 2] = if kind == 1 { Self::wheel(p)[2] } else { 100 };
+            if kind == 2 {
+                bytes[17 + i] = if i == count - 1 { 255 } else { (i * (255 / (count - 1))) as u8 };
+                bytes[22] = count as u8;
+            }
+        }
+        bytes
+    }
+
+    fn show(&mut self, app: &mut App, next: Option<[u8; 2]>, custom: Option<[u8; 23]>) {
+        if self.preview == next && self.custom_preview == custom {
             return;
         }
         self.preview = next;
-        let job = next.map_or(&self.installed, |[g, i]| {
-            &self.groups[g as usize][i as usize]
+        self.custom_preview = custom;
+        let custom_job = custom.and_then(|bytes| {
+            let body = Body { custom_paint: Some(bytes), ..Default::default() };
+            let mut cfg = mc3_assets::tune::Tune::default();
+            body.apply_custom_paint(&mut cfg);
+            PaintJob::from_carcfg(&cfg, &self.groups).ok()
         });
+        let job = custom_job.as_ref().or_else(|| next.map(|[g, i]| &self.groups[g as usize][i as usize]))
+            .unwrap_or(&self.installed);
         if let Some((active, map, _)) = &mut app.game.car_paint {
             *active = job.clone();
             *map = paint_map(job);
@@ -210,7 +256,8 @@ impl Catalog {
                 let part = *[WheelPart::Rim, WheelPart::Insert, WheelPart::Caliper].get(f.slot)?;
                 let choice = if f.slot == 2 { "choice2" } else { "choice3" };
                 if f.index == 255 && p.get_global(choice).int() == 0 { return None; }
-                let [x, y, a] = Self::wheel(p);
+                let [x, y, alpha] = Self::wheel(p);
+                let a = if f.slot == 0 { alpha } else { 100 };
                 let resolve = if f.slot == 0 { chrome_color } else { vinyl_color };
                 Some((part, resolve(&self.lists[f.slot], f.index as i8, x, y, a)?))
             });
@@ -228,20 +275,36 @@ impl Catalog {
                 self.tint_preview = tint;
                 app.game.garage_tint_update = Some(tint);
             }
-            self.show(app, next);
+            let custom = self.pending.filter(|f| f.slot >= 7 && p.get_global("choice3").int() > 0)
+                .map(|f| Self::custom_bytes(p, (f.slot - 7) as u8));
+            self.show(app, next, custom);
         }
         (name, enabled)
     }
     pub(super) fn install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
         if let Some(f) = self.pending.take() {
+            if f.slot >= 7 {
+                let bytes = self.custom_preview?;
+                let installed = app.game.car_paint.as_ref()?.0.clone();
+                let balance = apply_finish(app, p, f.price, |body, _| {
+                    body.custom_paint = Some(bytes);
+                    body.paint = None;
+                })?;
+                self.installed = installed;
+                return Some(balance);
+            }
             return apply_finish(app, p, f.price, |body, _| {
                 if f.slot == 6 {
                     body.window_tint = Some(f.index);
                     body.custom_tint = (f.index == 255).then(|| Self::wheel(p));
                 } else {
                     body.colors[f.slot] = Some(f.index);
-                    body.custom_colors[f.slot] = (f.index == 255).then(|| Self::wheel(p));
+                    body.custom_colors[f.slot] = (f.index == 255).then(|| {
+                        let mut wheel = Self::wheel(p);
+                        if f.slot != 0 && f.slot != 5 { wheel[2] = 100; }
+                        wheel
+                    });
                 }
             });
         }
@@ -257,7 +320,7 @@ impl Catalog {
                 }
             }
         }
-        self.show(app, None);
+        self.show(app, None, None);
         None
     }
 }
@@ -280,7 +343,7 @@ mod tests {
         let shop = Catalog {
             lists: Catalog::lists(&packs).unwrap(),
             pending: None, wheel_preview: None, tint_preview: None, groups: Vec::new(),
-            installed: PaintJob::default(), preview: None,
+            installed: PaintJob::default(), preview: None, custom_preview: None,
         };
         p.set_global("choice1", Value::Int(2));
         for row in 1..=5 {
@@ -332,7 +395,7 @@ mod tests {
             pending: None,
             wheel_preview: None, tint_preview: None,
             groups,
-            preview: None,
+            preview: None, custom_preview: None,
         };
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
@@ -349,7 +412,16 @@ mod tests {
         let [g, i] = key.unwrap();
         assert_eq!(catalog.groups[g as usize][i as usize].name, name);
         p.set_global("selected3", Value::Int(10));
-        assert_eq!(catalog.resolve(&p), ("custom".to_string(), false, None));
+        assert_eq!(catalog.resolve(&p), ("custom".to_string(), true, None));
+        let gloss = catalog.finish(&p).2.unwrap();
+        assert_eq!((gloss.slot, gloss.price), (7, 1000));
+        p.set_global("maxchoicecolor", Value::Int(3));
+        for n in 1..=3 { p.set_global(&format!("Color{n}X"), Value::Int(20 * n)); }
+        let shift = Catalog::custom_bytes(&p, 2);
+        assert_eq!([shift[2], shift[5], shift[8]], [60, 40, 20]);
+        assert_eq!(&shift[17..23], &[0, 127, 255, 0, 0, 3]);
+        let pearl = Catalog::custom_bytes(&p, 3);
+        assert_eq!([pearl[2], pearl[5]], [20, 40]);
         for (group, sub, row, slot, index, price) in [
             (3, 1, 3, 0, 3, 0), // copper is the third movie row, fourth colour
             (4, 0, 4, 2, 6, 0),

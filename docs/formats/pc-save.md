@@ -200,3 +200,7 @@ HUD (+0xD0). Editor purchase bits in group zero are 6, 7, 8, 10, 11 and
 body.neon_flash_rate preserves the NeonFlashRate byte at +0x9F. Omitted
 values keep the base configuration. FUN_002C6678 reads it for the pulse
 at +0x138C independently of the selected colour.
+
+The paint editor writes custom_paint (+0x3B through +0x51) with preset
+255, clearing the named paint pair. The five editor unlocks live in the
+model record at +0x1B6 bits 0 through 4 in movie order.

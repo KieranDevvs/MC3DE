@@ -869,3 +869,17 @@ Preview the current colour using the driving geometry and remove both
 dynamic layers for None. On the 350Z the white and red previews changed
 the light under the sill, Back removed it, and installation cost $250.
 The Flashing row has status 6 in the stock 350Z pack and remains disabled.
+
+### Custom body paint
+
+Resolve Matte, Gloss, Metallic, Pearlescent and ColorShift to PaintType
+4, 0, 1, 3 and 2. The purchase bits follow movie order (FUN_00327D08).
+Use ColorA for the metallic highlight. FUN_003271E8 passes 100 for the
+other paints, calipers, inserts, nitrous, neon and normal decals. It takes
+ColorA for glass, HUD, rim chrome and chrome decals.
+
+At 0x328C04 the game reads maxchoicecolor. FUN_004AE158 sets the gradient
+count and spaces stops by integer 255 / (count - 1), with the last at 255.
+The loop at 0x328C24 writes wheel i to count - 1 - i. Pearlescent uses two
+wheels in their original order. Previews use the same PaintJob decoder as
+an installed custom save. Check other vehicles and PS2 lighting separately.

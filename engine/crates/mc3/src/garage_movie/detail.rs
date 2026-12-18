@@ -99,6 +99,7 @@ fn decal_choice(p: &flash::Player, packs: &mc3_assets::vinyl::VinylPacks)
     if id == "custom" {
         let [x, y, alpha] = ["Color1X", "Color1Y", "ColorA"]
             .map(|k| p.get_global(k).int().clamp(0, 255) as u8);
+        let alpha = if chrome { alpha } else { 100 };
         let finish = DecalFinish { chrome, index: 255, custom: Some([x, y, alpha]) };
         let rgba = if chrome { vinyl::chrome_color(&list, -1, x, y, alpha)? }
             else { vinyl::vinyl_color(&list, -1, x, y, alpha)? };

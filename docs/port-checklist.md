@@ -1006,7 +1006,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
-      visual categories and materials, body paint picker, exhaust, neon flashing,
+      visual categories and materials, exhaust, neon flashing,
       vinyl colour editing, decal fonts, ownership and unlock coverage, suspension, cheat override
       and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
       See customisation.md for evidence, interim behaviour and native save checks.
@@ -5496,6 +5496,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       window tint, license plate, interior, hydraulics, audio systems (DUB)
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
+      GU-167 custom paint purchase, wheel previews and install across the five vehicle movie groups.
       GU-167 neon colour preview, cancellation and pulse rate save conversion. Flashing menu still gated.
       GU-167 component colour editors and per-model unlocks. Live rim and caliper previews.
       GU-167 named and custom window tints and decal colours, preview, purchase and save (customisation.md).
