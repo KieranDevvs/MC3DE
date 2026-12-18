@@ -635,12 +635,12 @@ impl App {
         } else if let Some(c) = &mut s.paint {
             c.select(self, &s.player)
         } else if let Some(v) = &mut s.visual {
-            let before = v.rim_preview();
+            let before = v.wheel_preview();
             v.preview(self, &s.player);
-            let after = v.rim_preview();
+            let after = v.wheel_preview();
             if before != after && s.player.get_global("gotoinstallation").int() == 0 {
                 let mut args = self.args.clone();
-                args.rim_preview = after;
+                args.wheel_preview = after;
                 s.preview_loading = true;
                 s.wait_release = true;
                 self.begin_loading(args, false);

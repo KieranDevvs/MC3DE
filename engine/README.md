@@ -85,3 +85,10 @@ Setup exports one GLB per rim into the engine data folder's rims directory.
 To refresh them alone from the repository root, run
 `dotnet run --project src/MC3DE.Tool -c Release -- rims game/ASSETS.DAT out/engine/rims`.
 The stock meshes remain available without this folder.
+
+### Shared car tyre meshes
+
+Setup exports 88 tyre slots under tires. Existing installations can refresh
+the library from the repository root with
+`dotnet run --project src/MC3DE.Tool -c Release -- tires game/ASSETS.DAT out/engine/tires`.
+The Visual Shop requires the selected design files for both axle profiles.

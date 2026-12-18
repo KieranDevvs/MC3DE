@@ -942,3 +942,23 @@ Hidden 350Z check with a copied career save: preview Creed (87), back out,
 then select again and buy. Balance stayed at $21,181 until confirmation
 and fell to $20,701. Each change reloads the garage scene, so seamless
 switching and checks across bikes and spinner-equipped models remain.
+
+### Car tyre designs
+
+Resolve TiresNames against the tires group in vehicle/customdata/customwheels.txt.
+The Visual Shop movie places Falken second, but its zero-based TireMdlIdx
+is 6. Prices and availability come from TiresPrice and TiresStatus. Store
+the model in the slot at +0x1D and ownership in record group 7 at
++0x1B4 + (model >> 3), bit (model & 7).
+
+CarConfig.TyreSlot selects tire.ppf model * 8 + profile per axle. Slots
+0..87 cover eleven designs and eight profiles. As in the stock exporter
+(draw 0x2F864C), centre each mesh before applying width and diameter.
+Use the stock rim hub to avoid carrying the old tyre centre offset into
+the new design. Keep the stock tyre set if either axle fails to load.
+Bikes use a different model field and are excluded from this shop path.
+
+Hidden 350Z check, profile 6 on both axles: Red Line selected slot 22.
+Back restored the stock wheels and $21,181 balance. Confirming on re-entry
+installed the design for $125, leaving $21,056 and model 2 in the save.
+A separate Falken purchase selected slot 54, saving model 6. The two saves recorded ownership at +0x1B4 with masks 0x04 and 0x40 respectively.

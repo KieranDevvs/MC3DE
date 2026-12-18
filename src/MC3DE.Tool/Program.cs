@@ -414,6 +414,28 @@ gltf.SetAction(r =>
     foreach (var w in model.Warnings.Take(10)) Console.WriteLine($"  {w}");
 });
 
+var tiresOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
+var tires = new Command("tires", "Export car tyre designs by tire.ppf slot.") { archiveArg, tiresOut };
+tires.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var loader = new ModelLoader(archive);
+    var dir = r.GetValue(tiresOut)!;
+    dir.Create();
+    int count = 0;
+    // CarConfig.TyreSlot: eleven car designs by eight profiles, before bikes at 88.
+    for (int slot = 0; slot < 88; ++slot)
+    {
+        var model = loader.LoadSlot("resources/vehicle/tire.ppf", slot);
+        if (model.Parts.FirstOrDefault() is not { } part) continue;
+        var (min, max) = ModelLoader.Bounds(part.Mesh);
+        var centred = part with { Transform = System.Numerics.Matrix4x4.CreateTranslation(-(min + max) / 2) };
+        GltfExporter.Export(model with { Parts = new[] { centred } }, loader, Path.Combine(dir.FullName, $"tire_{slot}.glb"));
+        count++;
+    }
+    Console.WriteLine($"Exported {count} tyre slots.");
+});
+
 // Independent rim files keep one vehicle change from loading every rim texture.
 var rimsOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
 var rims = new Command("rims", "Export the shared rim and spinner meshes by RimMdlIdx.") { archiveArg, rimsOut };
@@ -1099,6 +1121,7 @@ setup.SetAction(r =>
         Console.WriteLine($"[car {i + 1}/{cars.Count}]");
         rc |= Gltf(vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
     }
+    rc |= Step("tires", Path.Combine(outDir.FullName, "tires"), "tires", assetsDat, Path.Combine(outDir.FullName, "tires"));
     rc |= Step("rims", Path.Combine(outDir.FullName, "rims"), "rims", assetsDat, Path.Combine(outDir.FullName, "rims"));
     // Bike riders (F-19): the 70 skinned rider models (rider.ppf slots, bind pose, per-shader textures) as riders/rider_NN.glb.
     rc |= Step("riders", Path.Combine(outDir.FullName, "riders"), "riders", assetsDat, Path.Combine(outDir.FullName, "riders"));
@@ -1147,7 +1170,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, tires, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 

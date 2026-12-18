@@ -1791,7 +1791,7 @@ public sealed class ModelLoader
         return null;
     }
 
-    private static (Vector3 Min, Vector3 Max) Bounds(Mesh mesh) =>
+    public static (Vector3 Min, Vector3 Max) Bounds(Mesh mesh) =>
         mesh.Vertices.Aggregate((Min: new Vector3(float.MaxValue), Max: new Vector3(float.MinValue)),
             (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
 

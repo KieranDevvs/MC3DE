@@ -283,7 +283,7 @@ struct Args {
     /// Installed parts travel with the exact slot, independently of the vehicle-wide purchase record.
     body: garage::Body,
     // Render-only override, consumed on garage scene load.
-    rim_preview: Option<u8>,
+    wheel_preview: Option<garage::Fitment>,
     performance: Option<garage::Performance>,
     /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1) and queued for
     /// the vinyl's damage copy.
@@ -579,7 +579,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         carcfg: None,
         garage_slot: None,
         body: Default::default(),
-        rim_preview: None,
+        wheel_preview: None,
         performance: None,
         dent: None,
         settings,
@@ -1669,6 +1669,63 @@ fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won:
 
 /// Reuse the stock wheel centres and mirrored axle matrices. WheelSettings
 /// applies the saved dimensions to the mounted meshes after construction.
+fn tyre_slots(fit: garage::Fitment) -> Option<[u8; 2]> {
+    let model = fit.models[1];
+    let [front, rear] = [fit.dimensions[8], fit.dimensions[9]];
+    if model >= 11 || front >= 8 || rear >= 8 { return None; }
+    Some([8 * model + front, 8 * model + rear])
+}
+
+#[test]
+fn tyre_slots_respect_axle_profiles_and_exclude_bikes() {
+    let mut fit = garage::Fitment::default();
+    fit.models[1] = 6;
+    fit.dimensions[8..].copy_from_slice(&[6, 4]);
+    assert_eq!(tyre_slots(fit), Some([54, 52]));
+    fit.models[1] = 11;
+    assert_eq!(tyre_slots(fit), None);
+    fit.models[1] = 0;
+    fit.dimensions[9] = 255;
+    assert_eq!(tyre_slots(fit), None);
+}
+
+fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, slots: [u8; 2]) -> Result<()> {
+    let tyres: Vec<_> = scene.instances.iter().filter(|i| i.name.contains("tire.ppf")).collect();
+    if tyres.len() != 4 { return Ok(()); }
+    let mut groups = std::collections::BTreeMap::new();
+    let mut changed = false;
+    for tyre in tyres {
+        let mut matrix = tyre.transform;
+        let slot = slots[usize::from(matrix.w_axis.z >= 0.0)];
+        changed |= !tyre.name.ends_with(&format!("tire.ppf#{slot}"));
+        // Stock tyres include a mesh-specific centring offset. Start at the actual hub.
+        let hub = scene.instances.iter().filter(|i| i.name.contains("rim.ppf") && !i.name.ends_with("@spinner"))
+            .min_by(|a,b| {
+                let distance = |v: glam::Vec4| (v - matrix.w_axis).length_squared();
+                distance(a.transform.w_axis).total_cmp(&distance(b.transform.w_axis))
+            }).ok_or_else(|| anyhow::anyhow!("missing tyre hub"))?;
+        matrix.w_axis = hub.transform.w_axis;
+        groups.entry(slot).or_insert_with(Vec::new).push(matrix);
+    }
+    if !changed { return Ok(()); }
+    let mut replacements = Vec::new();
+    for (slot, transforms) in groups {
+        let mut parts = Scene::load(dir.join(format!("tires/tire_{slot}.glb")))?;
+        anyhow::ensure!(parts.instances.len() == 1 && parts.instances[0].name.ends_with(&format!("tire.ppf#{slot}")), "wrong tyre slot");
+        let part = parts.instances.remove(0);
+        for matrix in transforms {
+            let mut mounted = part.clone();
+            mounted.transform = matrix * part.transform;
+            parts.instances.push(mounted);
+        }
+        replacements.push(parts);
+    }
+    scene.instances.retain(|i| !i.name.contains("tire.ppf"));
+    for parts in replacements { scene.append(parts); }
+    log::info!("mounted tyre slots {slots:?} on four wheels");
+    Ok(())
+}
+
 fn mount_rim(scene: &mut Scene, dir: &std::path::Path, index: u8) -> Result<()> {
     let matrices: Vec<_> = scene.instances.iter()
         .filter(|i| i.name.contains("rim.ppf") && !i.name.ends_with("@spinner"))
@@ -3813,7 +3870,13 @@ impl Game {
             // "flat": a large ground plane for physics tests (development aid, not game content).
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let mut car_scene = Scene::load(car_path)?;
-            if let Some(index) = args.rim_preview.or_else(|| args.body.fitment.map(|fit| fit.models[0]))
+            let wheels = args.wheel_preview.or(args.body.fitment);
+            if let Some(slots) = wheels.and_then(tyre_slots)
+                && let Err(e) = mount_tyres(&mut car_scene, &game.scene_dir, slots)
+            {
+                log::warn!("keeping stock tyres: {e:#}");
+            }
+            if let Some(index) = wheels.map(|fit| fit.models[0])
                 && let Err(e) = mount_rim(&mut car_scene, &game.scene_dir, index)
             {
                 log::warn!("keeping stock rims: {e:#}");
@@ -20660,7 +20723,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     game.career_session = self.career_session;
                     game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
                     self.game = game;
-                    self.args.rim_preview = None;
+                    self.args.wheel_preview = None;
                     if self.game.garage && self.garage_movie.as_mut().is_some_and(|s| std::mem::take(&mut s.preview_loading)) {
                         self.open_garage_movie = false;
                     } else {
