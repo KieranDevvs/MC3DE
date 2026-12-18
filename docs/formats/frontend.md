@@ -1665,8 +1665,17 @@ career map element.
   dismiss the panel. The map closes on acceptance. Reopening matches the open race UID, or kind and
   position for static destinations. The cruise tracks a moving rival and drops a vanished rival,
   closed offer or target on entering the pick clock. Existing follow guidance takes precedence.
+- **2026-12-18 (GU-166).** FUN_0026F0C8 opens directly on the active UID with ShowTriangle
+  cleared. FUN_00290248 forces ShowRace 1 and suppresses the initial change. The original movie's
+  Up then Cross sets SetAsTarget and resumes the existing challenge. Cross on No returns ShowRace
+  to zero. FUN_0026DF08 then drops the challenge and rebuilds the current selection. FUN_003E9878
+  resets active drivers via FUN_003FE4D0 and clears the followed, raced and arrival fields. The PC
+  also removes obsolete challenge messages on cancellation to prevent a previous rival's name
+  appearing during a new challenge. This does not run the player's loss reset.
+  Native check with a disposable profile: declined Vanessa and selected Carlos without reloading.
+  Confirmed both PCH Sprint and Freeway Haul on separate runs.
 - Interim details include the checkpoint sprite on the local map, event glyphs, mini-box name fallback,
-  list order, lock placement and reward text. Still open are exact qualification and follow prompts,
+  list order, lock placement and reward text. Still open are exact qualification prompts,
   city and vehicle changes from selection, panel images, movie playback, controller loss, sounds and
   live PCSX2 comparison. Native checks used a disposable San Diego career after the first win.
 - Ported 2026-12-15 (`navsys.rs`, `App::navsys_open` / `navsys_update`, GU-166): Select in a career cruise or race

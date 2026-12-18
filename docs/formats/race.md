@@ -1555,6 +1555,25 @@ record by uid): with a follow race of one opponent +0x1E0 = 7.5 and +0x1DC = `Fo
 mode 0; bit 1 → mode 1 with the point = the race's start beacon (session city record +0x20 + race · 0x30 + 0x14)
 and 5 (FUN_003FE728: +0x224.., +0x230 / +0x234); neither → mode 2 (FUN_004C9E38(race, 1) must exist).
 
+**Native rival checks (2026-12-18, GU-153 / GU-166).** The San Diego post-win test profile
+loads Vanessa (UID 13, follow) and Carlos (UID 12, race to start). The control channel positioned
+the player near each AI car and at the finish for handoff checks. The drivers ran their own paths.
+Vanessa went 0 → 1 → 2 → 3. Falling behind triggered CatchUp and Warning. Regaining range
+produced KeepUp and reaching her after the route ended produced FollowMade and a race countdown.
+In a separate run, remaining outside range through warnings 5 to 1 produced Lost, cleared
+the waypoint and allowed another challenge immediately. Carlos was patrolling at about 18 m/s before the flash, then entered state 4. The arrow and
+minimap target his race start. Entering the red marker before him triggered the won branch
+without a second flash and loaded sd_ordered_easy_freeway_race01. These checks isolate the
+state changes from player driving skill. They do not establish AI parity across the city.
+
+A separate control test changed only the race index of UID 12 in a disposable profile from
+7 to 45, retaining Carlos's patrol. He drove from roughly 34 m out to within 1 m of the
+Jumps Galore beacon. State 4 → 5 produced HookmanThere once, then player entry registered
+lost and loaded sd_ordered_med_jumpsgalore_race02 through race GO. This isolates the rival-first
+handoff. On the normal Freeway Haul approach Carlos can stop in state 4 near (−270, −837)
+or (−303, −855) in XZ. The cruise clock fix enabled recovery logging but did not resolve that
+junction. Dropping from the map restored patrol and allowed a new challenge. See G-01.
+
 **The cruise's handling** (vt+0x40 FUN_003E6F90, every unpaused frame after vt+0x3C and the racers, before the
 countdown FUN_003DE380): over the cars of path type 2: following (1..3) → f = the car; when its route is done (path
 vt+0x34) and the player is within 28 m (xz² < 784) → made = f; else when the countdown runs (FUN_003FE6C8: +0x1C4 <
@@ -1625,7 +1644,9 @@ race +0x18 whose car is not a ghost (+0x24 → +8 → +0x139) and whose driver +
 driver) in state +0x1CC = 0 (FUN_003FE6B8, cruising with no target): at the car's matrix translation raised by its
 bound's AABB max y (FUN_0025D950 +0x18) + 0.25, radius DAT_00618B14 (50), the style +0x30, variant 1, offset
 (−0.15, −0.3); from its race (FUN_003E8900, by uid) the hookman's name (city record +0x2C), `CM_<race>`, L"%s / %s"
-(0x660D62) of the type name and the prize (record +0x28, truncated) and the prompt. The
+(0x660D62) of the type name and the prize (record +0x28, truncated) and the prompt. FUN_003E8900 first
+tries the open UID (FUN_003E88A0), then put-aside (FUN_003E88D0). A double miss spins forever
+in the executable. PC skips the orphaned label. The
 Tournament task's start label FUN_004A84D0 (vtable 0x6338E8 vt+0x28, from the race's vt+0x48 FUN_003DEA60; ported,
 `worldlabel::tournament_label`): in the cruise with a marker (+0x18) and FUN_003E97A0 clear, at the marker +0x24 for
 the player's car with the radius +0x1394, the task's style +0x1C, variant 0, offset (0, −0.3); line 1 the `NameLong`

@@ -792,6 +792,11 @@ the type and +0xC `Shootable`):
   - 2: throttle above 0.1 in reverse, under 3 mph backward;
   - else 0.
 - A candidate held for more than 1.5 s becomes the mode and is logged with its clock and position.
+- Career cruise (2026-12-18). FUN_0040F798 only logs a running mode after three seconds.
+  With no RaceProgress, the PC driver used zero for every frame, so a stuck rival could repeat
+  recovery indefinitely with an empty log. Use the unpaused game clock in this implicit running
+  state. Normal races retain their race clock. This enables the existing reset in place, without
+  moving an AI car forward on its route or granting it arrival.
 - More than three logged modes set the give-up flag. FUN_0040F818 also has a 15 s window test, but its subtraction
   is the wrong way round (0x40F8D4), so it never holds.
 - The racer update FUN_00403450 for path types 2 / 3 checks give-up first (FUN_0040F760). If it is set,

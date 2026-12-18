@@ -7740,7 +7740,10 @@ impl Game {
                 }
                 _ => None,
             };
-            let time = self.race.as_ref().map_or(0.0, |(_, c)| c.time);
+            // FUN_00403450 (0x403450): both type 2 (rival) and type 3 paths
+            // consume recovery give-ups. A running career cruise has no RaceProgress.
+            // Its advancing game clock supplies the elapsed time for FUN_0040F798.
+            let time = self.race.as_ref().map_or_else(|| if self.cruise.is_some() { self.clock } else { 0.0 }, |(_, c)| c.time);
             let player_pos = world.physics.bodies[car.chassis].translation();
             // The player's traffic view (the player update at 0x512274..0x5122C0): its circles' centre.
             let bubble = traffic::view_centre(player_pos, *world.physics.bodies[car.chassis].rotation() * -Vec3::Z, Some(car.speed(world).abs()));
@@ -12132,7 +12135,8 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
             input.opponent_teams.push(paint_team(k));
         }
     }
-    input.nav_target = game.nav_target.as_ref().map(|e| e.pos);
+    input.nav_target = find_hook_point(&game.opponents, &game.hookmen, game.hook_start, w)
+        .or_else(|| game.nav_target.as_ref().map(|e| e.pos));
     input.checkpoints = own_progress.map(|p| hud::MapCheckpoints {
         race_type: p.race_type,
         positions: p.checkpoints.iter().map(|c| (c.position.x, c.position.z)).collect(),
@@ -14318,7 +14322,7 @@ impl App {
             if s.n.exiting() {
                 s.close_in = 2;
             }
-            s.accept_destination(self)
+            s.resolve_destination(self)
         } else {
             s.close_in -= 1;
             s.close_in == -1
@@ -15046,6 +15050,7 @@ impl App {
             for o in self.game.opponents.iter().filter(|o| o.local.is_none() && !o.car.ghost) {
                 let Some(h) = o.hook.as_ref().filter(|h| h.state == 0) else { continue };
                 let found = c.kb.find(h.uid).map(|f| *c.kb.rec(f));
+                // FUN_003E8900 spins on an orphaned UID. Suppress that label on PC.
                 let Some(rec) = found else { continue };
                 let pos = o.car.pose(world).w_axis.truncate();
                 self.game.world_labels.push(worldlabel::hookman_label(pos, o.car.bound_top(), &rec.r, rec.prize, &c.t, &self.game.strings, color, at, circle));
@@ -15259,6 +15264,76 @@ impl App {
         self.game.race_reported = true;
     }
 
+    /// FUN_003FE4D0: shared by loss and dropping a rival from the map.
+    fn reset_challenge_car(&mut self, i: usize) {
+        if let Some(h) = &mut self.game.opponents[i].hook {
+            h.reset();
+        }
+        // FUN_003FE500: the hookman car's owner re-apply FUN_002C2FF0 (vehicle record vt+0x0C): the tunes
+        // re-blended with the config's hydraulics bit 0x80 cleared, the wheel settings and the centre of mass
+        // (FUN_002E2290 / FUN_002E01F8 / FUN_002E3C08); FUN_0059AE78's car reset (owner +4 vt+0x0C =
+        // FUN_0025D978: inputs and speed cleared, the car-sim parts reset, the body's velocities zero; run
+        // again at the end), damage reset (owner +0x10 vt+0x0C = FUN_002D2A68) and arcade reset (owner +0x28
+        // vt+0x10 = FUN_002D5360). The rest is noted in GU-106.
+        // FUN_0059AE78's owner +0 vt+0x0C: the AI driver's reset FUN_00416DC8.
+        self.game.opponents[i].driver.reset();
+        // The owner reset reaches the car's vehAudio reset FUN_002D0508 (`GameAudio::reset_racer`), its boost
+        // index +0x44 = −1.
+        self.game.opponents[i].car.boost_fired = None;
+        self.game.audio_resets.push(i + 1);
+        let o = &mut self.game.opponents[i].car;
+        if let Some(sim) = &mut o.sim {
+            sim.hydraulics_reapply(false);
+            sim.reset();
+            sim.inputs = Default::default();
+        }
+        if let Some(h) = &mut o.health {
+            h.reset();
+        }
+        if let Some(z) = &mut o.zones {
+            z.reset();
+        }
+        if let Some(a) = &mut o.arcade {
+            a.reset();
+        }
+        if let Some(world) = &mut self.game.world {
+            let body = &mut world.physics.bodies[o.chassis];
+            body.set_linvel(Vec3::ZERO, true);
+            body.set_angvel(Vec3::ZERO, true);
+        }
+        // FUN_0059AE78's owner +8 vt+0x0C, the render object's reset FUN_002F7530, ends with the effect's
+        // reset FUN_002ED0B8 (car +0x214).
+        if let Some(fx) = &mut self.game.opponents[i].exhaust {
+            fx.reset(&mut sound::GameRand::shared());
+        }
+        if let Some(w) = &mut self.game.opponents[i].water {
+            w.reset();
+        }
+        // Then (FUN_002C2FF0 at 0x2C3108, after the audio's and the skid trails' resets): owner +0x40 vt+0x18,
+        // the tyre surface particles' reset FUN_001F5E10.
+        if let Some(w) = &mut self.game.opponents[i].wheel_fx {
+            w.reset();
+        }
+        self.game.hookmen.latch = true;
+        self.game.opponents[i].car.finish_steer = None;
+    }
+
+    /// FUN_003E9878 drops active drivers without applying the player loss penalty.
+    fn drop_challenge(&mut self) {
+        for i in 0..self.game.opponents.len() {
+            if self.game.opponents[i].hook.as_ref().is_some_and(|h| (1..=6).contains(&h.state)) {
+                self.reset_challenge_car(i);
+            }
+        }
+        self.game.hookmen = hookman::Hookmen::default();
+        self.game.hook_start = None;
+        self.game.nav_target = None;
+        // PC: discard queued instructions from the abandoned challenge, without
+        // resetting gauges, traffic announcements or the song title.
+        self.game.splashes.retain(|e| !matches!(e.index, 14 | 16 | 17));
+        log::info!("career cruise: challenge dropped from map");
+    }
+
     /// The cruise class's hookman handling (vt+0x40 FUN_003E6F90, after the racers; `hookman::Hookmen::handle`) and
     /// its outcomes: FUN_003E7770 / FUN_003E7860 (a running one-shot race ended quietly, FUN_003E60D0(0, 1); the car's
     /// race reopened when put aside, FUN_003E7A98; `hud_follow` / `hud_race_to_race_start` with the hookman's name,
@@ -15349,56 +15424,9 @@ impl App {
                 self.game.map_zoom_reset.set(true);
                 let t = text(self, "hud_you_lost");
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
-                if let Some(h) = &mut self.game.opponents[i].hook {
-                    h.reset();
-                }
-                // FUN_003FE500: the hookman car's owner re-apply FUN_002C2FF0 (vehicle record vt+0x0C): the tunes
-                // re-blended with the config's hydraulics bit 0x80 cleared, the wheel settings and the centre of mass
-                // (FUN_002E2290 / FUN_002E01F8 / FUN_002E3C08); FUN_0059AE78's car reset (owner +4 vt+0x0C =
-                // FUN_0025D978: inputs and speed cleared, the car-sim parts reset, the body's velocities zero; run
-                // again at the end), damage reset (owner +0x10 vt+0x0C = FUN_002D2A68) and arcade reset (owner +0x28
-                // vt+0x10 = FUN_002D5360). The rest is noted in GU-106.
-                // FUN_0059AE78's owner +0 vt+0x0C: the AI driver's reset FUN_00416DC8.
-                self.game.opponents[i].driver.reset();
-                // The owner reset reaches the car's vehAudio reset FUN_002D0508 (`GameAudio::reset_racer`), its boost
-                // index +0x44 = −1.
-                self.game.opponents[i].car.boost_fired = None;
-                self.game.audio_resets.push(i + 1);
-                let o = &mut self.game.opponents[i].car;
-                if let Some(sim) = &mut o.sim {
-                    sim.hydraulics_reapply(false);
-                    sim.reset();
-                    sim.inputs = Default::default();
-                }
-                if let Some(h) = &mut o.health {
-                    h.reset();
-                }
-                if let Some(z) = &mut o.zones {
-                    z.reset();
-                }
-                if let Some(a) = &mut o.arcade {
-                    a.reset();
-                }
-                if let Some(world) = &mut self.game.world {
-                    let body = &mut world.physics.bodies[o.chassis];
-                    body.set_linvel(Vec3::ZERO, true);
-                    body.set_angvel(Vec3::ZERO, true);
-                }
-                // FUN_0059AE78's owner +8 vt+0x0C, the render object's reset FUN_002F7530, ends with the effect's
-                // reset FUN_002ED0B8 (car +0x214).
-                if let Some(fx) = &mut self.game.opponents[i].exhaust {
-                    fx.reset(&mut sound::GameRand::shared());
-                }
-                if let Some(w) = &mut self.game.opponents[i].water {
-                    w.reset();
-                }
-                // Then (FUN_002C2FF0 at 0x2C3108, after the audio's and the skid trails' resets): owner +0x40 vt+0x18,
-                // the tyre surface particles' reset FUN_001F5E10.
-                if let Some(w) = &mut self.game.opponents[i].wheel_fx {
-                    w.reset();
-                }
-                self.game.hookmen.latch = true;
-                // FUN_00281578: the map waypoint DAT_00615C1C = −1 (the port has none) and the race start block
+                self.reset_challenge_car(i);
+                self.game.nav_target = None;
+                // FUN_00281578: the map waypoint DAT_00615C1C = −1 and the race start block
                 // cleared, then named "" in the session's city (FUN_004C7A40(kb, −1), FUN_004C7AA0(kb, "")).
                 if let Some(c) = &mut self.career {
                     c.kb.set_start(None);
@@ -19799,8 +19827,22 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
             _ => "null".into(),
         };
+        let mut rivals = Vec::new();
+        if let Some(w) = &self.game.world {
+            for o in &self.game.opponents {
+                let Some(h) = &o.hook else { continue };
+                let p = o.car.pose(w).w_axis.truncate();
+                let xyz = |p: Vec3| [p.x, p.y, p.z];
+                rivals.push(serde_json::json!({
+                    "uid": h.uid, "mode": h.mode, "state": h.state, "pos": xyz(p),
+                    "start": h.point.map(xyz), "countdown": h.countdown,
+                    "speed": o.car.speed(w),
+                }));
+            }
+        }
+        let rivals = serde_json::Value::Array(rivals);
         format!(
-            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"scene\":{},\"race_name\":{},\"frame\":{}}}",
+            "{{\"app\":{},\"loading\":{},\"paused\":{},\"screen\":{},\"menu\":{menu},\"race\":{race},\"player\":{player},\"rivals\":{rivals},\"scene\":{},\"race_name\":{},\"frame\":{}}}",
             js(app),
             self.loading.is_some(),
             self.pause.is_some() || self.navsys.is_some(),

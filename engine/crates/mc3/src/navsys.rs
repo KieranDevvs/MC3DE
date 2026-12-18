@@ -209,6 +209,24 @@ impl Navsys {
         self.write(p, 43, self.box_locked);
     }
 
+    /// FUN_0026F0C8 / FUN_00290248 and prompt types 7 and 8 of FUN_0026F8B8.
+    pub fn challenge_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, uid: u16, following: bool) {
+        self.race_panel(p, c, strings, Some(uid));
+        self.set_text(12, strings.get(if following { "Continue Follow?" } else { "Continue meet me there?" }));
+        self.send(p, 12);
+        self.open_challenge(p);
+    }
+
+    fn open_challenge(&mut self, p: &mut Player) {
+        self.destination_enabled(p, true);
+        self.show_triangle = 0;
+        self.write(p, 59, 0);
+        self.show_race = 1;
+        self.show_race_changed = false;
+        self.drop_change = true;
+        self.write(p, 0, 1);
+    }
+
     pub fn event_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, event: &crate::nav_events::Event) {
         use crate::nav_events::EventKind;
         if let Some(uid) = event.uid {
@@ -287,6 +305,7 @@ impl Navsys {
     pub fn hide(&mut self, p: &mut Player) {
         self.show_race = 1;
         self.view_movie = 0;
+        self.drop_change = false;
         self.set_as_target = 0;
         self.exit = 0;
         self.resend = 4;
@@ -302,6 +321,7 @@ impl Navsys {
         if self.hidden {
             return Ok(());
         }
+        self.show_race_changed = false;
         if self.resend >= 1 {
             self.resend -= 1;
             self.send_all(p);
@@ -449,6 +469,35 @@ mod tests {
         n.step(&mut p).unwrap();
         assert_eq!(n.resend, 3);
         assert_eq!(Navsys::resume(Some(n), CRUISE).show_race, 0);
+    }
+
+    #[test]
+    fn challenge_continue_and_drop_are_distinct_across_reopens() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/navsys.pck");
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
+        let mut n = Navsys::new(CRUISE);
+        for keep in [true, false, true] {
+            let mut p = Player::new(mc3_assets::flash::FlashPack::parse(data.clone()).unwrap()).unwrap();
+            n.show(&mut p);
+            n.open_challenge(&mut p);
+            let mut drops = 0;
+            for key in [0, if keep { 4096 } else { 0 }, 64] {
+                for frame in 0..45 {
+                    p.set_pad(if frame < 4 { key } else { 0 });
+                    n.step(&mut p).unwrap();
+                    if n.show_race_changed && n.show_race == 0 {
+                        drops += 1;
+                    }
+                }
+                if key == 0 {
+                    assert_eq!(n.show_race, 1);
+                    assert_eq!(p.get_global("ShowTriangle").int(), 0);
+                }
+            }
+            assert_eq!(n.set_as_target, i32::from(keep));
+            assert_eq!(drops, i32::from(!keep));
+            n.hide(&mut p);
+        }
     }
 
     #[test]

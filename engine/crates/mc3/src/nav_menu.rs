@@ -9,6 +9,7 @@ use crate::{
 
 pub struct Menu {
     pub home: usize,
+    challenge: Option<(u16, bool)>,
     lists: [Vec<Event>; 4],
     selected: [usize; 4],
     pub locked: [bool; 4],
@@ -37,12 +38,26 @@ impl Menu {
     pub fn new(app: &App, home: usize, mask: u32) -> Self {
         let mut m = Self {
             home,
+            challenge: None,
             lists: Default::default(),
             selected: [0; 4],
             locked: [false; 4],
         };
         if mask != navsys::CRUISE {
             return m;
+        }
+        let hooks = &app.game.hookmen;
+        if let Some(k) = hooks.followed.or(hooks.raced) {
+            if let Some(h) = app
+                .game
+                .opponents
+                .iter()
+                .filter_map(|o| o.hook.as_ref())
+                .nth(k)
+            {
+                m.challenge = Some((h.uid, hooks.followed.is_some()));
+                return m;
+            }
         }
         m.lists[home] = nav_events::collect(app);
         if let Some(target) = &app.game.nav_target {
@@ -80,6 +95,11 @@ impl NavsysScreen {
         let city = strings.get(fecam::CITIES[self.city]);
         self.n.set_text(26, city);
         self.player.set_global("txt_city", Value::Str(city.into()));
+        if let Some((uid, following)) = self.menu.challenge {
+            self.n
+                .challenge_panel(&mut self.player, c, strings, uid, following);
+            return;
+        }
         let locked = self.menu.locked[self.city];
         self.player
             .set_global("CityLocked", Value::Int(locked as i32));
@@ -111,7 +131,7 @@ impl NavsysScreen {
         }
     }
     pub fn menu_input(&mut self, app: &App, mut pad: u32, pressed: u32) -> u32 {
-        if self.n.mask != navsys::CRUISE {
+        if self.n.mask != navsys::CRUISE || self.menu.challenge.is_some() {
             return pad;
         }
         // FUN_0026F1A8. Freeze the city and selection while a confirmation is up.
@@ -136,7 +156,18 @@ impl NavsysScreen {
         }
         pad
     }
-    pub fn accept_destination(&self, app: &mut App) -> bool {
+    pub fn resolve_destination(&mut self, app: &mut App) -> bool {
+        if self.menu.challenge.is_some() {
+            if self.n.set_as_target == 1 {
+                return true;
+            }
+            if self.n.show_race_changed && self.n.show_race == 0 {
+                app.drop_challenge();
+                self.menu = Menu::new(app, self.city, self.n.mask);
+                self.refresh_panel(app);
+            }
+            return false;
+        }
         if self.n.mask != navsys::CRUISE || self.n.set_as_target != 1 || self.city != self.menu.home
         {
             return false;

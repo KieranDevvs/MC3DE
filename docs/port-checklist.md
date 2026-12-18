@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 343 / 421 items checked (81%)**
+**Progress: 344 / 421 items checked (82%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1020,7 +1020,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       and mainland cities with L1/R1. Local race offers, moving rivals, tournaments, garage and movers
       use world positions. The movie confirms a local target for the minimap and direction arrow.
       Locked cities show the locked map and padlock. Other unlocked cities are previews only.
-      Open: exact list order, art and eligibility, class and city changes from the map, follow prompt,
+      2026-12-18: opening during a rival challenge asks whether to continue. No restores the
+      cruise list and releases the driver. Yes resumes the chase. Native checks in frontend.md.
+      Open: exact list order, art and eligibility, class and city changes from the map,
       raceDesc / movieDesc images, ViewMovie, controller loss and HUD sound parity.
       2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
@@ -1205,13 +1207,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       control-channel positioning. Gaslamp Quarter showed a flare, discs, four readable lines and
       the localized Circle prompt. The flash launched the selected $500 two-lap circuit. Map,
       labels and markers share offer filtering. PC line spacing expands to avoid glyph overlap
-      (race.md "World labels"). Still pending live checks of redcp, sideracecp, tournamentcp
+      (race.md "World labels"). 2026-12-18: redcp visible on Freeway Haul entry. Pending sideracecp, tournamentcp
       and marker fade when following a rival. Unit tests cover look selection and slot fading.
-- [ ] GU-153 The hookman cars' world labels (G-04, `worldlabel::hookman_label`, `App::cruise_offers`; opened 2026-12-14;
-      race.md "World labels"). Interims: a car whose uid has no open or put-aside record gets no label (FUN_003E8900's
-      miss is not traced). Live check pending: a career cruise in San Diego after CareerStart shows, over a cruising
-      hookman car within the camera fades, its hookman's name, `CM_<race>`, the type / prize and `flash to begin`,
-      right of the car with a leader, and none once it follows or races.
+- [x] GU-153 Rival car world labels (G-04, race.md "World labels", closed 2026-12-18).
+      Native San Diego at 960x720 displayed the leader, name, race, type, prize and bound Circle
+      prompt for Vanessa (PCH Sprint, $500) and moving Carlos (Freeway Haul, $700). Their labels
+      disappeared on challenge. FUN_003E8900 checks open then put-aside records and loops indefinitely
+      on a missing UID. PC omits that invalid label. PC line spacing is documented under GU-154.
 - [ ] GU-152 The race-over menu (G-04, `replay::menu_items`, `App::open_race_over_menu`, `Career::continue_hookman` /
       `continue_side_quest` / `continue_with_hookman` / `continue_with_side_quest`; opened 2026-12-14; race.md "The
       race-over menu"). Interims: the pause object's +0x21C at its construction (each load builds the front end,
@@ -5177,6 +5179,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-14: the garage outside the career and the slots' +0xDE for the other cities' lines, GU-144));
       the port's free roam without a `.rac` pauses as race type 0, state 0, a
       port-only mode: the game always runs a roam race (GU-68)
+      (2026-12-18: San Diego rival challenges, race.md "Native rival checks". Follow made and
+      lost, cancellation, new challenge and both arrival orders checked with control positioning
+      and a separate test pairing for rival-first. Open: Carlos can stop before the Freeway Haul
+      beacon near XZ (−270, −837). Trace the approach and route window, opponent-ai.md "Recovery".)
       (2026-12-17: career cruise map destinations and HUD guidance, GU-166, frontend.md)
 - [x] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (the race splashes each type queues, hud.md "Splashes": cop race 5..7 with the
@@ -5323,8 +5329,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (closed 2026-12-14: every part the item names is ported: the career flow and its states (X-13), the cruise's
       offers, markers, activations, one-shot races and hookman cars, the tournaments in the cruise and their races,
       the race end's states, menus, rewards and resets, and the free-roam start; what is left is interim with live
-      checks pending (GU-104, GU-148..GU-154; GU-149's camera hand-over) or waits on the career map (U-04:
-      the map record, the waypoint and named start, FUN_003E97A0's `navsys` callers))
+      checks pending (GU-104, GU-148..GU-152, GU-154; GU-149's camera hand-over) or waits on the career map (U-04:
+      full location records and named starts. Rival continuation and cancellation verified 2026-12-18))
 - [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
       2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
       (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`
