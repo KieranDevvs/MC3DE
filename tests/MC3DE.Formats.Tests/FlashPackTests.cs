@@ -5,6 +5,14 @@ namespace MC3DE.Formats.Tests;
 
 public class FlashPackTests
 {
+    [Theory]
+    [InlineData(25.8f, "25.799999")]
+    [InlineData(13.6f, "13.600000")]
+    [InlineData(20.7f, "20.700001")]
+    [InlineData(25f, "25")]
+    public void Float_text_matches_the_movie_before_string_extraction(float value, string text)
+        => Assert.Equal(text, FlashPlayer.ToText(value));
+
     [GameFact]
     public void Legal_screen_pack_reads_stage_characters_frames_and_bitmaps()
     {

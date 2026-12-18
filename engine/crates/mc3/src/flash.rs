@@ -80,7 +80,8 @@ impl Value {
             Value::Int(i) => i.to_string(),
             Value::Bool(b) => b.to_string(),
             Value::Float(f) if *f == (*f as i32) as f32 => (*f as i32).to_string(),
-            Value::Float(f) => format!("{f}"),
+            // FUN_0020E800 uses %f. StringExtract can see every decimal.
+            Value::Float(f) => format!("{f:.6}"),
             _ => String::new(),
         }
     }
@@ -1311,6 +1312,14 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn movie_float_text_preserves_the_fraction_before_string_extract() {
+        assert_eq!(Value::Float(25.8).text(), "25.799999");
+        assert_eq!(Value::Float(13.6).text(), "13.600000");
+        assert_eq!(Value::Float(20.7).text(), "20.700001");
+        assert_eq!(Value::Float(25.0).text(), "25");
+    }
 
     #[test]
     fn strokes_are_capped_hexagons() {

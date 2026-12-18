@@ -760,7 +760,7 @@ prop glows alone did not resolve it. Skip the street framebuffer filter only
 inside the garage, keeping prop glows and the garage light rig. This remains
 interim. The door opening, floor, background geometry, paint brightness and
 taillights differ from the saved picture. The Scion badge and Change Color
-prompt now appear. Native handling reads 25.8 against 25.7 in the save.
+prompt now appear. The handling readout now matches 25.7 (flash.md, showroom number formatting).
 
 Buttons 332 and 333 set ShoulderInput. Feed key 52 locally for R2. Keep the
 stock stat arrays when activating oktobuy because the timeline otherwise

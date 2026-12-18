@@ -322,3 +322,14 @@ stage-to-target stretch (`main.rs`, `flash_triangles`) is the same scale.
 
 What each screen's game code writes to and reads from `_global` is screen logic, not the player's: frontend.md
 covers the screens traced so far, and the remaining screens are the checklist's U-01 / U-03 / U-04 / U-08.
+
+### Showroom number formatting
+
+FUN_00211720 uses FUN_0020E800 for StringExtract (0x15 / 0x35). Tag 4 promotes
+the single to double via FUN_00550CA8 and formats through FUN_00432778 with
+`%0.f` at 0x63FA36 for integral values or `%f` at 0x63FA3B otherwise.
+In the supplied Buy Vehicles state, Scion tC ValueBarThree at 0x1C47064 is
+25.882353. The movie's newvalue at 0x1C48DD4 is 25.799999237060547.
+Six decimal places give 25.799999 and the four displayed characters are 25.7
+(newstring at 0x1C48E24 points to 0x1C52F00). Native 960x720 showroom after
+the change reads 13.6 / 20.7 / 25.7. The underlying stats are unchanged.

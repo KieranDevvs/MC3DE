@@ -229,7 +229,7 @@ public sealed class FlashPlayer
     public static string ToText(object? v) => v switch
     {
         string s => s, int i => i.ToString(CultureInfo.InvariantCulture), bool b => b ? "true" : "false",
-        float f => f == (int)f ? ((int)f).ToString(CultureInfo.InvariantCulture) : f.ToString("0.######", CultureInfo.InvariantCulture),
+        float f => f == (int)f ? ((int)f).ToString(CultureInfo.InvariantCulture) : ((double)f).ToString("F6", CultureInfo.InvariantCulture),
         _ => "",
     };
     private static bool IsString(object? v) => v is string;
