@@ -66,7 +66,27 @@ pub(super) fn label(p: &flash::Player) -> String {
     }
 }
 impl Catalog {
-    pub(super) fn new(app: &App) -> Option<Self> {
+    fn sync_owned(&self, p: &mut flash::Player, record: &CarRecord) {
+        let length = |p: &flash::Player, key: &str| match p.get_global(key) {
+            Value::Object(o) => p.get(o, "length").int().clamp(0, 2640),
+            _ => 0,
+        };
+        if record.visual_owned.is_empty() { return; }
+        for group in 1..=length(p, "VinylUpgradesNames") {
+            let key = category(p, group);
+            let names = format!("{key}VinylNames");
+            let status = format!("{key}VinylStatus");
+            for row in 1..=length(p, &names) {
+                let id = entry(p, &names, row);
+                let Some(index) = vinyl_index(&self.vinyls, &self.model, &id) else { continue };
+                if record.owns_vinyl(index) && matches!(entry(p, &status, row).as_str(), "1" | "2") {
+                    p.set_global_elem(&status, (row - 1) as usize, Value::Int(3));
+                }
+            }
+        }
+    }
+
+    pub(super) fn new(app: &App, p: &mut flash::Player) -> Option<Self> {
         let file = std::path::Path::new(app.game.tune_dir.as_deref()?)
             .join("vehicle/customdata/customplates.txt");
         let styles = parse_styles(&mc3_assets::overlay::read_to_string(&file).ok()?);
@@ -84,13 +104,17 @@ impl Catalog {
             .ok()?;
             (packs.count().ok()? == vinyls.len()).then_some(packs)
         })();
-        Some(Self {
+        let catalog = Self {
             styles,
             vinyls,
             packs,
             model: sound::vp_name(app.args.car.as_deref()?),
             pending: None,
-        })
+        };
+        if let Some(save) = &app.game.save {
+            catalog.sync_owned(p, &save.car_record(&catalog.model));
+        }
+        Some(catalog)
     }
     pub(super) fn select(&mut self, p: &flash::Player) -> (String, bool) {
         let n = |key| p.get_global(key).int();
@@ -150,9 +174,10 @@ impl Catalog {
                 price
             }
         };
-        apply_finish(app, p, cost, |body| match item {
+        apply_finish(app, p, cost, |body, record| match item {
             Item::Plate(i) => body.plate = Some(i),
             Item::Vinyl(i, _) => {
+                record.remember_vinyl(i);
                 body.vinyl = Some(i);
                 body.vinyl_colors = None;
             }
@@ -162,6 +187,50 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn owned_design_is_free_in_the_350z_movie() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        let file = assets.join("flash/ds_vp_350z_04.pck");
+        let names = assets.join("tune/vehicle/customdata/decaltextures.txt");
+        if !file.exists() || !names.exists() { return; }
+        let mut p = load_flash(&file).unwrap();
+        p.step().unwrap();
+        let catalog = Catalog {
+            styles: Vec::new(), pending: None, packs: None, model: "vp_350z_04".into(),
+            vinyls: vinyl_names(&std::fs::read_to_string(names).unwrap()),
+        };
+        let mut record = CarRecord::default();
+        record.remember_vinyl(348);
+        for group in 1..=32 {
+            let key = category(&p, group);
+            if key.is_empty() || key == "undefined" { continue; }
+            let names = format!("{key}VinylNames");
+            let status = format!("{key}VinylStatus");
+            let Value::Object(rows) = p.get_global(&names) else { continue };
+            for row in 1..=p.get(rows, "length").int() {
+                if vinyl_index(&catalog.vinyls, &catalog.model, &entry(&p, &names, row)) != Some(348) { continue; }
+                assert!(matches!(entry(&p, &status, row).as_str(), "1" | "2"));
+                catalog.sync_owned(&mut p, &record);
+                assert_eq!(entry(&p, &status, row), "3");
+                return;
+            }
+        }
+        panic!("missing previously purchased 350Z design");
+    }
+
+    #[test]
+    fn vinyl_purchases_share_a_byte_without_touching_performance() {
+        let mut record = CarRecord::default();
+        for index in [1, 7, 1, 2639, 2640] { record.remember_vinyl(index); }
+        let bytes = record.to_bytes();
+        assert_eq!(bytes[0x25], 0x82);
+        assert_eq!(bytes[0x16e], 0x80);
+        assert_eq!(bytes[0x16f], 0);
+        let restored = CarRecord::from_bytes(&bytes);
+        assert!(restored.owns_vinyl(1) && restored.owns_vinyl(7) && restored.owns_vinyl(2639));
+        assert!(!restored.owns_vinyl(2) && !restored.owns_vinyl(2640));
+    }
+
     #[test]
     fn match_model_before_base() {
         let names = vinyl_names("all { nodecal stripe stripe_demo } sports { stripe2 }");

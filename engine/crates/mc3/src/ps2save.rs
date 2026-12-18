@@ -440,6 +440,9 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
             cfg[field] = index;
         }
     }
+    if let Some(letters) = body.plate_letters {
+        cfg[0x32..=0x38].copy_from_slice(&letters);
+    }
     if let Some(bg) = body.plate {
         cfg[0x3a] = bg;
     }
@@ -472,6 +475,7 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         style: STYLE_FIELDS.map(mesh),
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
         plate: Some(cfg[0x3a]),
+        plate_letters: Some(cfg[0x32..=0x38].try_into().unwrap()),
         paint: (cfg[0x3c] < 128).then_some([cfg[0x3b], cfg[0x3c]]),
         custom_paint: (cfg[0x3c] == 255).then(|| cfg[0x3b..=0x51].try_into().unwrap()),
         vinyl_colors: (vinyl > 0 && cfg[0x9c] == 0).then(|| [
@@ -491,6 +495,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         style: [Some(2), Some(0)],
         colors: [1, 2, 3, 4, 5, 6].map(Some),
         plate: Some(7),
+        plate_letters: Some(*b"TEST123"),
         vinyl: Some(300),
         paint: Some([1, 4]),
         ..Default::default()
@@ -501,6 +506,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
     let cfg = &options[start..start + 0x104];
     assert_eq!(&cfg[0x20..=0x26], &[8, 14, 12, 254, 6, 2, 254]);
     assert_eq!(&cfg[0xa4..=0xab], &[4, 254, 1, 254, 2, 5, 3, 6]);
+    assert_eq!(&cfg[0x32..=0x39], b"TEST123\xfe");
     assert_eq!(&cfg[0x90..=0x91], &[44, 1]);
     assert_eq!(cfg[0x9c], 1);
     assert!(options[..start].iter().chain(&options[start + 0x104..]).all(|v| *v == 254));

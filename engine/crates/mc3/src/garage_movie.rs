@@ -18,7 +18,7 @@ fn apply_finish(
     app: &mut App,
     p: &flash::Player,
     price: i32,
-    set: impl FnOnce(&mut Body),
+    set: impl FnOnce(&mut Body, &mut CarRecord),
 ) -> Option<i32> {
     let vp = sound::vp_name(app.args.car.as_deref()?);
     let save = app.game.save.as_mut()?;
@@ -30,7 +30,7 @@ fn apply_finish(
     let mut rec = save.car_record(&vp);
     rec.spent = rec.spent.checked_add(price)?;
     let body = &mut current_slot_mut(save, &app.args)?.body;
-    set(body);
+    set(body, &mut rec);
     app.args.body = *body;
     save.set_car_record(&vp, &rec);
     save.money = balance;
@@ -478,7 +478,7 @@ impl App {
                 "ShopName",
                 Value::Str(self.game.strings.get("Detail_Shop").into()),
             );
-            Some(detail::Catalog::new(self)?)
+            Some(detail::Catalog::new(self, &mut p)?)
         } else {
             None
         };

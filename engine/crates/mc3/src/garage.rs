@@ -169,6 +169,27 @@ impl CarRecord {
         }
     }
 
+    // FUN_004AF158 slot 6, indexed by decaltextures.txt's all block.
+    fn vinyl_bit(index: u16) -> Option<(u16, u8)> {
+        (index < 2640).then(|| (0x25 + index / 8, 1 << (index % 8)))
+    }
+
+    pub fn owns_vinyl(&self, index: u16) -> bool {
+        Self::vinyl_bit(index).is_some_and(|(offset, bit)| {
+            self.visual_owned.iter().any(|&(at, value)| at == offset && value & bit != 0)
+        })
+    }
+
+    pub fn remember_vinyl(&mut self, index: u16) {
+        if let Some((offset, bit)) = Self::vinyl_bit(index) {
+            if let Some(entry) = self.visual_owned.iter_mut().find(|e| e.0 == offset) {
+                entry.1 |= bit;
+            } else {
+                self.visual_owned.push((offset, bit));
+            }
+        }
+    }
+
     fn bit(cat: usize, item: usize, level: u8) -> u32 {
         BIT_BASE[cat] + 3 * item as u32 + level as u32
     }
@@ -418,6 +439,8 @@ pub struct Body {
     pub vinyl_colors: Option<[[u8; 4]; 2]>,
     #[serde(default)]
     pub plate: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate_letters: Option<[u8; 7]>,
     #[serde(default)]
     pub vinyl: Option<u16>,
     /// Named decal.pck colour indices in COMPONENT_KEYS order.

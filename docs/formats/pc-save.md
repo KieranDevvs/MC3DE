@@ -41,7 +41,8 @@ and spoiler indices in that order. Null means inherit the preset. Zero explicitl
 The four PC `owned` masks use mesh indices and are copied across versions of a model. The field is
 omitted when empty. The two `style` indices and `style_owned` masks cover hood and taillight geometry.
 PS2 conversion uses the FUN_004AF280 config layout in carconfig.rs, relative to options +0x568 + slot * 0x104.
-The six mesh bytes are +0x20, +0x21, +0x22, +0x24, +0x25 and +0x2C. Plate background is +0x3A,
+The six mesh bytes are +0x20, +0x21, +0x22, +0x24, +0x25 and +0x2C. The seven `plate_letters` bytes at +0x32..+0x38 feed letter1..7 (0x2C6AD0).
+Plate background is +0x3A,
 preset paint group and index are +0x3B and +0x3C. Vinyl is a signed halfword at +0x90. The PC selector
 uses the design's default colours (+0x9C). Component indices in Body::COMPONENT_KEYS order are
 +0xA6, +0xA8, +0xAA, +0xA4, +0xA9 and +0xAB. Missing overrides leave the source config untouched.
@@ -62,6 +63,11 @@ mesh for the stock spoiler. All 2,569 vinyl names at +0x20 matched decaltextures
 Export unions the six masks across versions at record +0x18E/191/194/19D/197/1A0.
 Import shares those masks by vehicle name. Special blower combinations and applying
 other catalogue bits to the PC shops remain open.
+
+The Detail Shop stores vinyl ownership per model in slot 6 (+0x25, 2,640 bits, FUN_004AF158).
+Only a validated purchase updates the record. On reopening the menu, owned entries with status
+1 or 2 get status 3 (free reinstall). With ds_vp_350z_04, design 348 changed from a priced row
+to status 3 when byte +0x50 bit 4 was set.
 
 A disposable 350Z CLI export and re-import retained meshes [8,14,12,6,2,0], plate 7, paint [1,4],
 vinyl 300, component indices [1,2,3,4,5,6] and $21,181. The first conversion lost the masks. The ownership conversion now covers all six tables.

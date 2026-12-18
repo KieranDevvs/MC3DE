@@ -5505,7 +5505,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       of FUN_004C3330. See pc-save.md. 2026-12-17: four body overrides in slot, rendering and PS2 conversion.
       PS2 conversion also carries hood and taillight geometry, plate background, preset paint, vinyl
       design, custom paint and vinyl colours and six component colours (pc-save.md, 350Z CLI round trip).
-      Six body ownership masks shared across versions. Other visual purchase bytes preserved.
+      Six body ownership masks and vinyl purchases shared across versions. Plate text survives
+      conversion and feeds the renderer. Other visual purchase bytes preserved.
       Special blower combinations and remaining visual categories are open.)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,

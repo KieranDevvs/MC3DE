@@ -158,7 +158,7 @@ impl Catalog {
     pub(super) fn install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
         if let Some(f) = self.pending.take() {
-            return apply_finish(app, p, f.price, |body| body.colors[f.slot] = Some(f.index));
+            return apply_finish(app, p, f.price, |body, _| body.colors[f.slot] = Some(f.index));
         }
         if let (Some([g, i]), Some(save)) = (self.preview, app.game.save.as_mut()) {
             if p.get_global("Fortune").text() == format!("${}.00", save.money) {

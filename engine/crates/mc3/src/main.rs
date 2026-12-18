@@ -3857,6 +3857,11 @@ impl Game {
             let mut cfg = cfg;
             if let Some(cfg) = &mut cfg {
                 args.body.apply_custom_paint(cfg);
+                if let Some(letters) = args.body.plate_letters {
+                    for (i, value) in letters.into_iter().enumerate() {
+                        cfg.set_i32(&format!("letter{}", i + 1), value.into());
+                    }
+                }
                 for (key, color) in garage::Body::COMPONENT_KEYS.into_iter().zip(args.body.colors) {
                     if let Some(index) = color {
                         cfg.set_i32(key, index.into());
