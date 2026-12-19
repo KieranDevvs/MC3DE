@@ -1218,8 +1218,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       `continue_side_quest` / `continue_with_hookman` / `continue_with_side_quest`; opened 2026-12-14; race.md "The
       race-over menu"). Interims: the pause object's +0x21C at its construction (each load builds the front end,
       FUN_00341D70 from 0x1AA018) is taken as clear, so the replay's list has the career branch only through flag +6;
-      FUN_004C09F8 spins forever when the hookman has neither an open nor a put-aside race, the port logs it and
-      leaves the root's uid; PAUSE is dropped while the menu or a screen opened from it is up (MenuRaceOver's
+      the port hides a missing rival follow-up and reopens deferred races before loading. The campaign test
+      exercises a deferred San Diego rival and both city unlocks. PAUSE is dropped while the menu or a screen opened from it is up (MenuRaceOver's
       FUN_003802C0 drops it on screen 5; the option screens' own PAUSE over it is not traced); the menu replaces a
       pause list up at state 11 (FUN_003465D0 switches the screen); `RestartTournament`'s question takes the pause
       manager's state 2 (`PM_AreYouSure_Warn` before race state 6). Rites of Passage verified through
@@ -1240,7 +1240,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       modelled); the pause request +0x21E (a controller's disconnect, `Controller_<n>_Disconnect`) is taken as clear;
       the pause object's +0x21C is not kept (only the replay menu's career branch reads it, not ported); the list is
       drawn with the pause font, not `smallspace`. The race-over menu, through which a tournament goes on to its next
-      race, and `RestartTournament` are ported (GU-152). Live check
+      race, and `RestartTournament` are ported (GU-152). The campaign test checks three SDAutoX rounds,
+      final retirement, one payout and save reload using simulated finishes (progress.md). Live check
       pending: a career tournament race (e.g. SDDub's first) skips the results screen, holds race state 8 with the
       `Tournament` section, shows `TournamentRaceResults` (the player's row amber) then `TournamentStandings`, and
       the last race's `TournamentResults` pays the prize on the rewards screen.

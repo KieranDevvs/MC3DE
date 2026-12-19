@@ -550,6 +550,24 @@ All `type: a` tunes (tune.md); fields with their registration function and offse
   appended per flow and then sorted. The race mediators apply them (opponent-ai.md "Difficulty presets";
   `mc3_assets::rubberbanding`).
 
+
+## Campaign regression coverage
+
+`career_root::tests::rival_tournament_city_chain` uses the PAL tunes with simulated finishes. It runs the
+opening race, Culture 1, Luxury 1 and Chopper 1, then approaches and flashes the SDAutoX marker. Only
+the third round retires the task and pays $5,000 for first place. Reopening standings leaves the balance
+unchanged. Standings refresh the profile after scoring remaining finishers, including on a loss.
+
+Culture 1 part 2 then opens Atlanta. After a reload the test clears SUV 1, Culture 2, Muscle 2 part 1,
+SUV 2 and Muscle 2 part 2, checks Detroit is gated until the last series and enters Detroit after reload.
+This covers one route. It does not drive opponents or exercise every alternative unlock rule.
+A hidden release run loaded separate test profiles saved at each unlock. Selecting Atlanta or Detroit
+in the career menu started `Story/Saponint` or `Story/Svincint` respectively. Skipping the intro reached
+free roam in the selected city (Cruise 1 and 2).
+
+On career entry and garage exit the filler selector receives the current slot's vehicle index and stored
+performance rating. A slot without an explicit rating keeps the zero fallback.
+
 ## Open
 
 The career flow (the knowledge base's race records and flow states, the task scheduler FUN_004D3xxx and the other

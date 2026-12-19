@@ -212,14 +212,18 @@ impl Career {
             return Some(None);
         }
         s.t.ended = true;
-        if !s.t.won() {
-            return Some(Some(SeriesEnd::Lost));
-        }
+        let won = s.t.won();
         let label = if s.t.def.if_won.is_none() && s.t.def.sequence.len() <= s.t.index {
             if tokyo { "ContinueTokyoChallenge" } else { "ContinueCareer" }
         } else {
             "Continue"
         };
+        // The race event synced before score_rest settled the remaining finishers.
+        self.tasks.sync(&mut self.kb);
+        if !won {
+            self.percentages();
+            return Some(Some(SeriesEnd::Lost));
+        }
         let tasks = &self.tasks;
         let n: usize = ["Tournament", "TokyoTournament"].iter().filter_map(|ty| tasks.type_id(ty)).map(|ty| tasks.retired_count(ty)).sum();
         self.kb.stats.record("kTOU", Mode::Max, Value::Int(n as i32));
@@ -227,6 +231,14 @@ impl Career {
         self.flow.generate(&self.t, &self.u, &mut self.kb);
         self.root.changed = true;
         Some(Some(SeriesEnd::Won(label)))
+    }
+
+    /// Refresh the filler difficulty inputs before generating offers on entry or after shopping.
+    pub fn select_garage_car(&mut self, garage: &crate::garage::Garage) {
+        self.world.owned_cars = garage.slots.len().min(crate::garage::GARAGE_SLOTS) as u8;
+        let slot = garage.slots.get(garage.current as usize);
+        self.world.vehicle = slot.map_or(-1, |s| self.t.vehicle(&s.car));
+        self.world.perf = slot.and_then(|s| s.performance.as_ref()).map_or(0, |p| p.rating.max(0));
     }
 
     /// FUN_004ABB10 reads DAT_006E08FC after the shop has committed any
@@ -299,6 +311,7 @@ impl Career {
         if r.hookman < 0 || self.kb.p.hookmen_beaten.get(r.city as usize)?.get(r.hookman as usize).copied().unwrap_or(false) {
             return None;
         }
+        self.next_hookman_uid()?;
         Some(self.t.hookmen.get(r.city as usize).and_then(|l| l.get(r.hookman as usize)).cloned().unwrap_or_default())
     }
 
@@ -306,46 +319,47 @@ impl Career {
     /// has the same class in the same city: the class, for `ContinueWithSideQuest` with `SQ_<class>`.
     pub fn continue_side_quest(&self) -> Option<usize> {
         let r = self.last_run_outside_flow()?;
-        if r.side_quest < 0 {
-            return None;
-        }
+        self.next_side_quest_uid()?;
+        Some(r.side_quest as usize)
+    }
+
+    fn next_side_quest_uid(&self) -> Option<u16> {
+        let r = self.last_run_outside_flow()?;
         let same = |o: &crate::kb::Record| o.side_quest >= 0 && o.side_quest == r.side_quest && o.city == r.city;
-        let found = self.kb.open.iter().map(|o| &o.r).chain(self.kb.put_aside.iter().map(|p| &p.o.r)).any(same);
-        found.then_some(r.side_quest as usize)
+        self.kb.open.iter().map(|o| &o.r).chain(self.kb.put_aside.iter().map(|p| &p.o.r)).find(|o| same(o)).map(|o| o.uid)
     }
 
-    /// The race-over menu's `ContinueWithHookman` (FUN_003596B8 after its pause hooks): the root's state 4
-    /// (FUN_004C0930) and the uid of the last run race's hookman's open race, else its put-aside one (FUN_004C09F8;
-    /// the game spins forever when it has neither, here the uid is left), then the update and leave.
-    pub fn continue_with_hookman(&mut self) {
-        self.root.state = 4;
-        let uid = self.last_run_record().and_then(|r| {
-            let h = self.kb.find_hookman(r.city as i32, r.hookman as i16)?;
-            match self.kb.hookman_open_race(h) {
-                Some(i) => Some(self.kb.open[i].r.uid),
-                None => self.kb.hookman_put_aside_race(h).map(|i| self.kb.put_aside[i].o.r.uid),
+    fn next_hookman_uid(&self) -> Option<u16> {
+        let r = self.last_run_outside_flow()?;
+        let h = self.kb.find_hookman(r.city as i32, r.hookman as i16)?;
+        self.kb.hookman_open_race(h).map(|i| self.kb.open[i].r.uid)
+            .or_else(|| self.kb.hookman_put_aside_race(h).map(|i| self.kb.put_aside[i].o.r.uid))
+    }
+
+    // Both result-menu searches include deferred offers. Race setup reads only open ones.
+    fn continue_series(&mut self, uid: Option<u16>) {
+        if let Some(uid) = uid {
+            if let Some(i) = self.kb.find_put_aside(uid) {
+                self.kb.reopen(i);
             }
-        });
-        match uid {
-            Some(uid) => self.root.set_uid(&self.kb, uid),
-            None => log::warn!("career: the hookman has no race (the game spins in FUN_004C09F8)"),
+            self.root.state = 4;
+            self.root.set_uid(&self.kb, uid);
+        } else {
+            let city = self.kb.city as i32;
+            self.root.cruise(&mut self.kb, city);
         }
         self.update();
         self.leave();
     }
 
-    /// The race-over menu's `ContinueWithSideQuest` (FUN_00359748): the root's state 4 and the uid (FUN_004C0AE0) of
-    /// the first open, then put-aside, race of the last run race's side-quest class in its city (0 none), then the
-    /// update and leave.
+    /// ContinueWithHookman (FUN_003596B8, FUN_004C09F8).
+    pub fn continue_with_hookman(&mut self) {
+        self.continue_series(self.next_hookman_uid());
+    }
+
+    /// ContinueWithSideQuest (FUN_00359748, FUN_004C0AE0).
     pub fn continue_with_side_quest(&mut self) {
-        self.root.state = 4;
-        let uid = self.last_run_record().map_or(0, |r| {
-            let same = |o: &crate::kb::Record| o.side_quest >= 0 && o.side_quest == r.side_quest && o.city == r.city;
-            self.kb.open.iter().map(|o| &o.r).chain(self.kb.put_aside.iter().map(|p| &p.o.r)).find(|o| same(o)).map_or(0, |o| o.uid)
-        });
-        self.root.set_uid(&self.kb, uid);
-        self.update();
-        self.leave();
+        self.continue_series(self.next_side_quest_uid());
     }
 
     /// The history record of the last run race (FUN_004C8328 → FUN_004C82C0 → FUN_004C8358).
@@ -841,6 +855,181 @@ mod tests {
     fn career() -> Option<Career> {
         let tune = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
         Career::load(&tune, 777).ok()
+    }
+
+    fn reload(c: &mut Career) -> Career {
+        let mut restored = career().unwrap();
+        restored.load_save(&mut c.save(0.0), false);
+        restored.world.owned_cars = 1;
+        restored
+    }
+
+    fn advance(c: &mut Career) {
+        c.update();
+        c.leave();
+        finish_movies(c);
+    }
+
+    fn finish_movies(c: &mut Career) {
+        for _ in 0..20 {
+            if c.root.left_state != 5 {
+                return;
+            }
+            c.teardown();
+            c.movie_done();
+            c.update();
+            c.leave();
+        }
+        panic!("movie loop");
+    }
+
+    fn beat_rival(c: &mut Career, city: usize, key: &str) {
+        let index = c.t.hookmen[city]
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(key))
+            .unwrap_or_else(|| panic!("{key} {:?}", c.t.hookmen[city]));
+        let count = c.t.hook_recs[city][index].num_races;
+        for n in 0..count {
+            if c.root.left_state == 3 {
+                let mut cruise = crate::cruise::Cruise::new(Default::default());
+                cruise.schedule(&mut c.kb, city as i8, 0.0, true);
+                while cruise.activate(&mut c.kb, city as i8, 9999.0).is_some() {}
+                let uid =
+                    c.kb.open
+                        .iter()
+                        .find(|o| o.r.city as usize == city && o.r.hookman as usize == index)
+                        .unwrap_or_else(|| {
+                            panic!(
+                                "no {key} race {n} {:?}",
+                                c.kb.open.iter().map(|o| (o.r.city, o.r.hookman)).collect::<Vec<_>>()
+                            )
+                        })
+                        .r
+                        .uid;
+                c.race_picked(uid);
+                advance(c);
+            }
+            assert_eq!(c.root.left_state, 4, "{key} race {n}");
+            let i = c.kb.current_index().unwrap_or_else(|| {
+                panic!(
+                    "no active race {key} {n}, uid {} aside {:?}",
+                    c.kb.current,
+                    c.kb.find_put_aside(c.kb.current)
+                )
+            });
+            assert_eq!(c.kb.open[i].r.hookman as usize, index);
+
+            c.event(0, None);
+            if n + 1 < count {
+                assert!(c.continue_hookman().is_some(), "{key} after race {n}");
+                if n == 0 && key == "Culture_1_part_1" {
+                    let uid = c.next_hookman_uid().unwrap();
+                    let i = c.kb.find_open(uid).unwrap();
+                    c.kb.put_aside_open(i);
+                    assert!(c.continue_hookman().is_some());
+                }
+                c.continue_with_hookman();
+                finish_movies(c);
+            } else {
+                advance(c);
+            }
+        }
+        assert!(c.kb.p.hookmen_beaten[city][index]);
+    }
+
+    #[test]
+    fn rival_tournament_city_chain() {
+        let Some(mut c) = career() else { return };
+        let slot = crate::garage::Slot {
+            car: "vp_d_scion_tc_05".into(),
+            performance: Some(crate::garage::Performance { parts: [0; 15], changed_bits: 0, rating: 4 }),
+            ..Default::default()
+        };
+        c.select_garage_car(&crate::garage::Garage { slots: vec![slot], current: 0 });
+        assert!(c.world.vehicle >= 0);
+        assert_eq!(c.world.perf, 4);
+        continue_in(&mut c, 0);
+        continue_in(&mut c, 0);
+        c.event(0, None);
+        advance(&mut c);
+        beat_rival(&mut c, 0, "Culture_1_part_1");
+        beat_rival(&mut c, 0, "Luxury_1_part_1");
+        beat_rival(&mut c, 0, "Chopper_1_part_1");
+        c.tasks.activate_cruise(&c.t, &c.kb, Some((0, 3)));
+        let marker = c
+            .tasks
+            .cruise_labels(false)
+            .into_iter()
+            .find(|t| t.name_long.contains("SDAutoX"))
+            .unwrap()
+            .marker;
+        let mut tick = crate::taskmgr::CruiseTick {
+            busy: false,
+            flashing: false,
+            car: marker,
+            radius: 8.0,
+            session_city: 0,
+            dt: 0.1,
+        };
+        tick.car[0] += 20.0;
+        c.tournament_cruise(&tick);
+        tick.car = marker;
+        tick.flashing = true;
+        assert!(c.tournament_cruise(&tick).contains(&crate::taskmgr::TourEvent::Start));
+        c.event(0, None);
+        advance(&mut c);
+        let racer = |place| crate::tasks::Racer {
+            finished: true,
+            place,
+            time: 50.0 + place as f32,
+            name: String::new(),
+        };
+        let balance = c.kb.money;
+        let mut count = 0;
+        while c.root.left_state == 4 {
+            count += 1;
+            assert!(count <= 3);
+            let race = c.tournament_race(6).unwrap();
+            let opponents: Vec<_> = (0..race.names.len()).map(|i| racer(i as i32 + 2)).collect();
+            c.tournament_score(&racer(1), &opponents);
+            c.event(0, None);
+            let end = c.tournament_standings(&racer(1), &opponents, &|n| n.into()).unwrap();
+
+            assert_eq!(end, (count == 3).then_some(crate::taskmgr::SeriesEnd::Won("Continue")));
+            if count == 3 {
+                assert_eq!(c.tournament_standings(&racer(1), &opponents, &|n| n.into()), Some(None));
+            }
+            assert_eq!(c.kb.money, balance + if count == 3 { 5000 } else { 0 });
+            let mut restored = career().unwrap();
+            restored.load_save(&mut c.save(0.0), false);
+            assert_eq!(restored.kb.money, c.kb.money);
+
+            assert_eq!(
+                restored.t.task_retired(&restored.kb.p, "Tournament", "SDAutoX"),
+                count == 3
+            );
+            advance(&mut c);
+        }
+        assert_eq!(count, 3);
+
+        assert!(!crate::career::city_rule(&c.u, &c.kb.p, 1));
+        beat_rival(&mut c, 0, "Culture_1_part_2");
+        assert!(crate::career::city_rule(&c.u, &c.kb.p, 1));
+        assert!(!crate::career::city_rule(&c.u, &c.kb.p, 2));
+        c = reload(&mut c);
+        assert!(crate::career::city_rule(&c.u, &c.kb.p, 1));
+        continue_in(&mut c, 1);
+        beat_rival(&mut c, 1, "SUV_1_part_1");
+        beat_rival(&mut c, 1, "Culture_2_part_1");
+        beat_rival(&mut c, 1, "Muscle_2_part_1");
+        beat_rival(&mut c, 1, "SUV_2_part_1");
+        assert!(!crate::career::city_rule(&c.u, &c.kb.p, 2));
+        beat_rival(&mut c, 1, "Muscle_2_part_2");
+        assert!(crate::career::city_rule(&c.u, &c.kb.p, 2));
+        c = reload(&mut c);
+        assert!(crate::career::city_rule(&c.u, &c.kb.p, 2));
+        continue_in(&mut c, 2);
+        assert_eq!(c.kb.city, 2);
     }
 
     /// A front end that plays every movie, buys a car in the garage and picks San Diego, until the root asks for a

@@ -2179,7 +2179,9 @@ and leave FUN_004C00D0(root, 0): no career event, so the flow task's step (FUN_0
 FUN_003596B8 / FUN_00359748 (the hookman's / side quest's items) first put the root in state 4 (FUN_004C0930) with
 the uid (FUN_004C0960) of the last run race's hookman's open race, else its put-aside one (FUN_004C09F8, which spins
 forever with neither), or of the first open, then put-aside, race of its side-quest class in its city (FUN_004C0AE0,
-0 none). FUN_0035B5F8 / FUN_0035B778 test only with no task in flow control (FUN_004D3328: task manager +0x74 = −1)
+0 none). The port checks for a matching offer before showing Continue. Both actions reopen a deferred
+record before setting the root uid because race setup resolves open records. A missing offer at selection
+returns to cruise instead of reusing the previous race. FUN_0035B5F8 / FUN_0035B778 test only with no task in flow control (FUN_004D3328: task manager +0x74 = −1)
 and the last run race's history record; the hookman item's text is `ContinueWithHookman` with the hookman's name
 (the city record's +0x2C list), the side quest's `ContinueWithSideQuest` with `SQ_<class>`. The flags' label +0 is
 the constructor FUN_0037DF28's `ContinueTokyoChallenge` in Tokyo (session +0 = 3), else `ContinueCareer`, unless a

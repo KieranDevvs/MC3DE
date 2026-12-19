@@ -14658,7 +14658,10 @@ impl App {
         }
         let garage = self.game.save.as_ref().map(|s| s.garage()).unwrap_or_default();
         let car = garage.slots.get(garage.current as usize).map(|slot| slot.car.as_str());
-        self.career_call(|c| c.leave_garage(garage.slots.len(), car));
+        self.career_call(|c| {
+            c.select_garage_car(&garage);
+            c.leave_garage(garage.slots.len(), car);
+        });
         self.career_next();
     }
 
@@ -19158,9 +19161,9 @@ impl App {
     }
 
     fn career_start(&mut self, city: i32, garage: bool) {
-        let cars = self.game.save.as_ref().map_or(0, |s| s.garage().slots.len());
+        let collection = self.game.save.as_ref().map(|s| s.garage()).unwrap_or_default();
         let started = self.career_call(|c| {
-            c.world.owned_cars = cars.min(30) as u8;
+            c.select_garage_car(&collection);
             c.root.reset();
             if garage {
                 // MenuCareer SD_Garage (FUN_003498C8 / FUN_004C05C8).
