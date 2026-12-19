@@ -21,6 +21,9 @@ engine system.
 4. **Tests must pass.** Run both suites before committing:
    - `dotnet test -c Release` must print `Passed!` and no `Failed!`.
    - `cargo test --release`, run in `engine/`, must pass.
+   - For career changes, optionally run `python tools/career_smoke.py` from the repository root
+     with exported assets and a release build. It uses a temporary profile and a hidden, muted
+     game to check purchase, race payout, free-roam position, save reload and garage entry.
 
 ## Architecture
 
