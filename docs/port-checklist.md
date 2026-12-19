@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 351 / 421 items checked (83%)**
+**Progress: 352 / 421 items checked (84%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5968,7 +5968,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `docs/coverage.md`: all 16,893 files of ASSETS.DAT and TEXTURE.DAT by extension, classed from repository
       evidence as read (tooling or engine code names it: 14,599), documented only (2,294) or unhandled (none);
       STREAMS.DAT, BANKS.DAT and VIDEO/ are read whole by `audio`, `banks` and `movies`)
-- [ ] T-08 Parity checklist vs. PS2 captures (PCSX2 recordings of key scenes) per area
+- [x] T-08 [Parity checklist vs. PS2 captures](pcsx2-parity.md) per area. The checklist tracks
+      paired recordings separately. Its unchecked rows still need comparison.
 - [x] T-09 Performance profiling and budgets (closed 2026-12-07; `mc3 <scene> --shot x.png --bench N` renders N frames headless
       (simulation + sync + render, GPU-waited) and prints mean / p95 frame and simulation times. RTX 4080 SUPER,
       350Z at the garage, 300 frames: Atlanta midnight 10.2 ms mean / 16.6 p95 at 1080p, 10.7 / 16.5 at 4K; Tokyo
