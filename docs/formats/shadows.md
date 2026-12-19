@@ -176,3 +176,7 @@ written) is set:
 Ported: `traffic::ShadowProbe` (the cache), `drop_shadow_matrix`, `CityTraffic::drop_shadows` and `shadow_nodes`;
 the engine's traffic draw replaces the shadow node's transform (it is not leaned with the body; hidden without a hit
 or past 60 m). Interims (GU-131): the query's collider filter, and the draw in pass 0x20 among the model's nodes.
+
+## PC graphics options (PC-03)
+
+The PC setting `shadows: false` skips traffic ground casts and clears the shadow node transforms so they cannot inherit body transforms. It leaves neon and the unresolved player shadow path unchanged (GU-131).

@@ -855,7 +855,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     // Mod overrides (PC-06): files under the settings' `mods` folders replace the exported ones beside the scene.
     let base = std::path::Path::new(&out.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     mc3_assets::overlay::set(&base, out.settings.mods.iter().map(std::path::PathBuf::from).collect());
-    settings::set_graphics(out.settings.lod_bias, out.settings.draw_distance);
+    settings::set_graphics(&out.settings);
     settings::set_game_volumes(out.settings.game_volumes);
     settings::sync_sound_mode(out.settings.sound_mode_index());
     out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
@@ -10962,7 +10962,12 @@ impl Game {
                             .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), len, true, filter)
                             .map(|(_, h)| (from.y - h.time_of_impact, h.normal))
                     };
-                    let shadows = t.drop_shadows(i, &view, &drawn, &mut cast);
+                    let shadows = if settings::shadows() {
+                        t.drop_shadows(i, &view, &drawn, &mut cast)
+                    } else {
+                        // Clear the shadow nodes too, otherwise they inherit the body transform.
+                        vec![None; drawn.len()]
+                    };
                     let nodes = t.shadow_nodes(i).to_vec();
                     for (k, shadow) in shadows.into_iter().enumerate() {
                         for (j, _) in nodes.iter().enumerate().filter(|(_, s)| **s) {
@@ -11390,7 +11395,7 @@ impl Game {
             // Drawn by the renderer only for a single view (FUN_001CD4B0 runs while the session has one local player).
             // GU-167: the street blur chain clips the garage walls and reflective paint.
             // Preserve the original ambient and directional rig inside the garage.
-            if !self.garage {
+            if !self.garage && settings::effects_quality() >= 1 {
                 frame.fb_glow = env.fb_glow;
             }
             // FUN_0024FFB0 at 0x511D48 (the renderer draws it for a single view): the camera's x / y rows and its far
@@ -11407,7 +11412,9 @@ impl Game {
             };
             frame.env_map = Some(self.env_map(subject, view, eye));
         }
-        frame.sense_of_speed = self.sense_of_speed_draw(proj * view);
+        if settings::effects_quality() >= 2 {
+            frame.sense_of_speed = self.sense_of_speed_draw(proj * view);
+        }
         frame.time = self.clock;
         if self.hud_arrow_matrix.is_some() {
             frame.overlay_view_proj = Some(camera::perspective_rh(hud::ARROW_FOV.to_radians(), aspect, hud::ARROW_NEAR, hud::ARROW_FAR) * view);

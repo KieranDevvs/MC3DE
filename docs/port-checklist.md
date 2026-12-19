@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 349 / 421 items checked (83%)**
+**Progress: 351 / 421 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -3784,7 +3784,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] X-18 Audio engine (A-01 through A-08 complete). Includes spatial playback, engine synthesis,
       effects, music, speech and mixing. Verified zone ducking and recovery and turbo gain tests.
       Speech differences remain in GU-136.
-- [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
+- [x] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (`ptx` fields
       traced (particles.md); the roadside debris system (`<city>_trash.ait` rails, paper quads: spawn, wind /
       torque update, draw) traced (particles.md) and the rail width / density bytes read (mc3-assets reflector.rs);
       the `ptx` emitter runtime (spawn, update, colour / radius / rotation over life, both pools) traced and the
@@ -3793,7 +3793,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (car kick-up, ambient carry, node colours from the light rig) ported (`mc3::debris`) and drawn in the engine
       (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); the particle drawing and the effect
       triggers are tracked as R-18 (smoke, sparks, glass, nitrous, backfire, water) and R-16 (rain, snow, fog, sense of
-      speed), both open)
+      speed), both complete. Remaining differences in GU-129, GU-130 and GU-132.)
 - [x] X-20 Time of day, weather, lighting and post effects (F-35, F-40, F-42, W-01, W-03 and R-13
       through R-16 complete). Glow tests and dawn, midnight and rainy dusk goldens passed.
       Remaining glow, precipitation and sense-of-speed differences tracked in GU-128 through GU-130.
@@ -5917,11 +5917,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (E-04); trains step at 1/60 s; engine sound, debris and particles integrate the real frame time; the
       once-per-game-frame tyre-sound and impact logic now runs from a 1/60 s accumulator (`GameAudio::frame_step`),
       and the HUD map's per-draw auto-zoom smoothing s becomes s^(60·dt), identical at 60 fps)
-- [ ] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset (partial:
+- [x] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset (
       `settings.json` has `msaa` (1 = off, as on the PS2, or 4), `render_scale` 0.25 – 2, `fxaa`, `vsync`, window
       mode and backend, so the defaults are the PS2-faithful look. 2026-12-07: `lod_bias` scales the traced car LOD
       switch distances (F-16) and `draw_distance` the camera tunes' far plane (`CameraFar`, 1600 m), both 0.25 – 8 with
-      1 = the PS2 (`settings::set_graphics`). Open: shadows (R-17), effects quality)
+      1 = the PS2 (`settings::set_graphics`). The settings file now also controls traffic
+      drop shadows and three levels of framebuffer glow and speed blur. Defaults retain both effects and
+      traffic shadows. Player and bike shadows remain under GU-131. See player-guide.md.)
 - [x] PC-04 Fast loading (no disc seek emulation) (the engine reads the exported glTF / JSON / WAV files directly,
       with no disc or seek emulation: a cold start with Atlanta, its collision, a car and 4,549 prop bodies to the
       first rendered frame takes 1.7 s on an RTX 4080 SUPER machine; a city/time/weather switch ~1.2 s (W-01))

@@ -796,3 +796,7 @@ above its own; −1 outside the grid takes it out of the lists; the unlink is FU
 the light's cell +0x20 is kept). The move vt+0x54 (FUN_005C3220: copy the 4 × 3 matrix to +0x30) ends in the same
 FUN_0038EF00. So a knocked-over street light's glows follow it. Ported (`PropGlows::follow`, from the physics
 bodies' poses, `mc3::props::Props::moved`), before the view's collection, on the props the last one collected.
+
+## PC graphics options (PC-03)
+
+The PC setting `effects_quality` controls the frame submitted to the renderer. Level 0 omits framebuffer glow and sense of speed, level 1 submits glow where available, and level 2 retains both existing passes. The garage glow exclusion and renderer view restrictions still apply.

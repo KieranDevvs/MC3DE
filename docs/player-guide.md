@@ -123,6 +123,8 @@ reset. Command-line options override it.
 | `vibration` | `true` | Gamepad vibration (the game's Vibration On / Off option): the game's effects for skids, bumps, rough surfaces, impacts, wrecks and boosts |
 | `lod_bias` | `1.0` | Car detail distance scale (0.25 – 8): cars switch to their simpler models this many times farther than on the PS2 |
 | `draw_distance` | `1.0` | Far clipping distance scale (0.25 – 8) over the game's 1600 m |
+| `shadows` | `true` | Set to `false` to disable traffic drop shadows and their ground checks. Car neon stays on. |
+| `effects_quality` | `2` | `2` enables framebuffer glow and speed blur, `1` keeps glow only, and `0` disables both. Weather, particles and HUD remain active. |
 | `mods` | `[]` | Mod folders, laid out like the exported data folder (`out/engine`): a file there replaces the exported file at the same path (earlier folders win) |
 | `steering_sensitivity` | 0 | The game's Steering Sensitivity option, −10 – 10 |
 | `language` | `en` | Text language: `en`, `es`, `fr`, `de` or `it` (`--language`) |

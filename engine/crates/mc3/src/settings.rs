@@ -36,6 +36,10 @@ pub struct Settings {
     pub lod_bias: f32,
     /// Draw distance scale (PC-03): the camera's far plane (the camera tunes' `CameraFar`, 1600 m) × this; 1 = the PS2.
     pub draw_distance: f32,
+    /// Traffic drop shadows (GU-131).
+    pub shadows: bool,
+    /// 0: no framebuffer glow or speed blur, 1: framebuffer glow, 2: glow and speed blur.
+    pub effects_quality: u8,
     /// "auto", "vulkan", "dx12", "metal" or "gl".
     pub backend: String,
     /// User volume sliders 0..1, multiplied onto the game's own mixer levels.
@@ -130,7 +134,7 @@ pub struct Settings {
 }
 
 /// The graphics scales read where the camera and the car LOD are computed (PC-03), set once at start-up.
-static GRAPHICS: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+static GRAPHICS: std::sync::OnceLock<(f32, f32, bool, u8)> = std::sync::OnceLock::new();
 
 /// The game's audio option defaults (FUN_004BC790): SFX 0.8, Voice 1, Music 1, Player Vehicle 0.6.
 pub const GAME_VOLUMES: [f32; 4] = [0.8, 1.0, 1.0, 0.6];
@@ -176,9 +180,17 @@ pub const HUD_ARROWS: [&str; 3] = ["Middle", "Classic", "Off"];
 /// The sound modes in option order (FUN_00384390: `CM_Stereo`, `CM_Surround`, `CM_Mono`).
 pub const SOUND_MODES: [&str; 3] = ["Stereo", "Surround", "Mono"];
 
-/// Sets the LOD bias and draw distance scales (the first call wins).
-pub fn set_graphics(lod_bias: f32, draw_distance: f32) {
-    let _ = GRAPHICS.set((lod_bias, draw_distance));
+/// Startup settings shared by all views.
+pub fn set_graphics(s: &Settings) {
+    let _ = GRAPHICS.set((s.lod_bias, s.draw_distance, s.shadows, s.effects_quality));
+}
+
+pub fn shadows() -> bool {
+    GRAPHICS.get().map_or(true, |g| g.2)
+}
+
+pub fn effects_quality() -> u8 {
+    GRAPHICS.get().map_or(2, |g| g.3)
 }
 
 /// The car LOD distance scale (1 unless set).
@@ -207,6 +219,8 @@ impl Default for Settings {
             ps2_look: false,
             lod_bias: 1.0,
             draw_distance: 1.0,
+            shadows: true,
+            effects_quality: 2,
             backend: "auto".into(),
             volume_master: 1.0,
             volume_music: 1.0,
@@ -289,6 +303,7 @@ impl Settings {
         self.width = self.width.clamp(320, 16384);
         self.height = self.height.clamp(240, 16384);
         self.render_scale = if self.render_scale.is_finite() { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };
+        self.effects_quality = self.effects_quality.min(2);
         self.lod_bias = if self.lod_bias.is_finite() { self.lod_bias.clamp(0.25, 8.0) } else { 1.0 };
         self.draw_distance = if self.draw_distance.is_finite() { self.draw_distance.clamp(0.25, 8.0) } else { 1.0 };
         for v in [&mut self.volume_master, &mut self.volume_music, &mut self.volume_effects] {
@@ -400,6 +415,20 @@ mod tests {
         assert_eq!((s.fixed_scene_size(), s.msaa_samples(), s.post_fxaa()), (Some((512, 448)), 1, false));
         let d = Settings::default();
         assert_eq!((d.fixed_scene_size(), d.msaa_samples()), (None, 1));
+    }
+
+    #[test]
+    fn shadow_and_effect_options_round_trip() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.shadows);
+        assert_eq!(old.effects_quality, 2);
+        for level in [0, 1, 2, 9] {
+            let s = Settings { shadows: false, effects_quality: level, ..Settings::default() };
+            let mut loaded: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            loaded = loaded.clamped();
+            assert!(!loaded.shadows);
+            assert_eq!(loaded.effects_quality, level.min(2));
+        }
     }
 
     #[test]
