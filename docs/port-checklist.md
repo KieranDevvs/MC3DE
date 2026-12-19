@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 353 / 421 items checked (84%)**
+**Progress: 354 / 421 items checked (84%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1281,13 +1281,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       camera). Live check pending:
       a race end that clears the pedestrians round the finishing grid (the spawner refills them from the next
       update) and a window broken during the race whole again at the finishing camera.
-- [ ] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;
+- [x] GU-148 The career cruise's start from `CruiseStartData` (G-04, `cruise::crumb_step` / `start_from`, `App::cruise_crumb`;
       opened 2026-12-14; race.md "Cruise start"). Interims: the crumb's +0x40..+0x4C before the first frame is taken
       as nothing to test (the controller's constructor value is not traced; a zero vector gives the same no-op); the
       crumb is not kept while a replay plays (whether FUN_00511FC0 runs in app state 3 is not traced); the position
-      is the car body's translation (the game's car instance matrix, vehicle +0x18 → +0x34, the model origin). Live
-      check pending: a career cruise after a race in the same city starts about 10 m short of where the car last
-      drove on all wheels.
+      is the car body's translation (the game's car instance matrix, vehicle +0x18 → +0x34, the model origin). Verified in native San Diego with tools/career_smoke.py. After Rites of Passage, the
+      return uses the previous grounded sample, saved city and yaw. The 10 m threshold is a sampling
+      distance, not a fixed offset. Replay and PS2 constructor behaviour remain unverified.
 - [ ] GU-147 Paint interims (G-02, `mc3::paint`; opened 2026-12-14; race.md "Paint"):
       - The local players' team wishes (session player record +0x114 + i·0x2C +0x20, read by FUN_00519B78) have no
         offline writer found (the record reset FUN_004BD8E0 leaves +0x20; the network lobby writes the slot bytes'

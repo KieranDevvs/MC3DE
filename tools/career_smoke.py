@@ -99,22 +99,45 @@ def run(folder):
         inputs(send, "start 4 start")
         wait_for(send, "first race", lambda s: s["app"] == "race" and s["race"]["state"] == 4)
         points = [line.split()[1:4] for line in RACE.read_text().splitlines() if line.startswith("Checkpoint ")]
-        for point in points:
+        # GU-148: two grounded samples before the finish volume. The second advances
+        # the >10 m sampling threshold and stores the first for the return to cruise.
+        approach = [["956.55", "0", "569.33"], ["953.55", "0", "581.33"]]
+        for point in points[:-1] + approach + points[-1:]:
             send("tp " + ",".join(point) + ",90")
-            send("wait 0.55")
+            send("wait 1.25" if point in approach else "wait 0.55")
+            if point in approach:
+                state = json.loads(send("state"))
+                if state["race"]["state"] != 4:
+                    raise ValueError("finish triggered before the cruise samples")
+                last = state["player"]["pos"]
         wait_for(send, "results", lambda s: s["screen"].strip() == "RESULTS")
         inputs(send, "1 cross")
         wait_for(send, "rewards", lambda s: s["screen"].strip() == "REWARDS")
         inputs(send, "4 cross")
         wait_for(send, "race over", lambda s: "ContinueCareer" in menu(s))
         inputs(send, "1 cross 4 start")
-        wait_for(send, "free roam with rivals", lambda s: s["app"] == "free_roam" and s["rivals"])
+        roam = wait_for(send, "free roam with rivals", lambda s: s["app"] == "free_roam" and s["rivals"])
     save = json.loads(profile.read_text())
+    import math
+    import struct
+    raw = dict(save["career"])["CruiseStartData"]["v"]
+    x, _, z, yaw, city = struct.unpack("<4fi", bytes(raw))
+    car = roam["player"]
+    rx, _, rz = car["pos"]
+    gap = math.hypot(last[0] - rx, last[2] - rz)
+    log = (folder / "engine.log").read_text(errors="replace")
+    starts = re.findall(r"career cruise: start from CruiseStartData .* yaw ([-0-9.]+)", log)
+    # The logged request precedes ground alignment. The settled car can turn slightly.
+    if (not starts or abs(float(starts[-1]) - yaw) > 0.051
+            or city != roam["navigation"]["city"] or math.hypot(rx - x, rz - z) > 0.5
+            or math.hypot(x - 956.55, z - 569.33) > 0.5 or not 12 < gap < 13
+            or abs(yaw - 90) > 3 or abs(car["heading"] - yaw) > 3):
+        raise ValueError(f"unexpected cruise return: {city=} {x=} {z=} {yaw=} {car=} {gap=}")
+    print(f"cruise return {gap:.2f} m behind last approach sample", flush=True)
     if save["garage"][save["current"]]["car"] != "vp_d_scion_tc_05":
         raise ValueError("unexpected active car")
     # FUN_004CE6F8 draws the prize from the career seed. Read the amount
     # displayed by Rewards independently of the wallet and save serializer.
-    log = (folder / "engine.log").read_text(errors="replace")
     awards = re.findall(r'rewards: ".*?", place 1, prize ([0-9]+),', log)
     if len(awards) != 1 or int(awards[0]) <= 0:
         raise ValueError(f"expected one first-place prize, got {awards}")

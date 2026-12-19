@@ -2001,6 +2001,14 @@ set-up's city (*DAT_00619B14), stores (+0x20, +0x24, +0x28) as the car's respawn
 reset-point shift. The saved block is the career save's `CruiseStartData`. Ported (`cruise::crumb_step`,
 `start_from`, `App::cruise_crumb`, `Args::cruise_start`; GU-148).
 
+The native career smoke test places the Scion at two points 12.37 m apart before the Rites of Passage
+finish trigger. Crossing the 10 m threshold stores the earlier point. Teleporting straight from the
+previous checkpoint can leave that point hundreds of metres back. The check decodes the saved
+`CruiseStartData` as four little-endian floats and a city ID, checks the requested yaw against the
+one-decimal load log, and compares the settled car with the save (0.5 m horizontally and 3 degrees
+after ground alignment). The native model origin is the chassis translation (`Car::pose`).
+This covers ordinary race-to-cruise progression without replay.
+
 **Signal events (kind 22, traced 2026-12-07).** The fire FUN_005A6FE8: with the event's mode (+0x00) 0 and a
 controller whose +0x26 is not −1 (a group controller of 2..4 signals, as it stands before the reset) FUN_00507328,
 with mode 0 on a single controller or mode 1 FUN_005072A0, other modes nothing. Both reset the controller
