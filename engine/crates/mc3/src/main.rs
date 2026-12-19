@@ -359,6 +359,8 @@ struct Args {
     /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
     /// when missing).
     profile: Option<String>,
+    // Snapshot for the loading thread before vehicle and ability locks are evaluated.
+    unlock_profile: Option<career::Profile>,
     /// `--export-ps2-save DIR` (with `--profile`): the profile written as a PS2 card save folder (X-21).
     export_ps2: Option<String>,
     /// `--import-ps2-save DIR`: a PS2 card save folder (`BESLES-53717<name>`) made a profile (S-02).
@@ -548,6 +550,7 @@ fn parse_args() -> Result<Args> {
 fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     let settings = settings::Settings::load();
     let mut out = Args {
+        unlock_profile: None,
         bench: 0,
         reset_point: 0,
         garage: false,
@@ -3733,7 +3736,7 @@ impl Game {
             game.splash_anims = hud::load_splash_anims(std::path::Path::new(t));
             game.career = career::load(std::path::Path::new(t))
                 .map(|(t, u)| {
-                    let p = career::Profile::new(&t);
+                    let p = args.unlock_profile.clone().unwrap_or_else(|| career::Profile::new(&t));
                     (t, u, p)
                 })
                 .map_err(|e| log::warn!("career: {e:#}"))
@@ -13674,7 +13677,10 @@ impl CareerMenu {
             }
         }
         ctx.stats = statsscreen::categories(&game.stats).iter().any(|&c| c);
-        ctx.city = if tokyo { 3 } else { 0 };
+        ctx.city = if tokyo { 3 } else {
+            game.save.as_ref().map(|s| s.city as usize)
+                .filter(|&city| city < 3 && ctx.city_rule[city]).unwrap_or(0)
+        };
         let title = game.strings.get(if tokyo { "CM_Tokyo" } else { "CM_Career" }).to_string();
         let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menucareer.ui", "bg_career", frontend::career_items(&ctx), frontend::CAREER_OPTION_SCREEN, Some(&title));
         Ok(CareerMenu { screen, ctx, stats: None })
@@ -14192,6 +14198,7 @@ impl App {
             log::info!("collision: {collision:?} (was {:?})", args.collision);
             args.collision = collision;
         }
+        args.unlock_profile = self.career.as_ref().map(|c| c.kb.p.clone());
         let kept = self.game.take_city(&args);
         let mut rand = sound::GameRand::shared();
         let mut l = Loading::start(&args, false, restart, entry, self.sound.as_ref().map(|s| (s, &mut rand)), kept);
@@ -19062,9 +19069,23 @@ impl App {
             c.screen.menu.down();
         }
         let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
-        if c.screen.menu.side(dir) && c.screen.menu.action() == Some(pause::Action::CareerCity) {
-            c.ctx.city = frontend::step_career_city(c.ctx.city, dir, &c.ctx.city_rule);
-            c.rebuild();
+        if c.screen.menu.side(dir) {
+            match c.screen.menu.action() {
+                Some(pause::Action::CareerCity) => {
+                    c.ctx.city = frontend::step_career_city(c.ctx.city, dir, &c.ctx.city_rule);
+                    c.rebuild();
+                }
+                Some(pause::Action::CareerCar) => {
+                    if let Some(save) = &mut self.game.save
+                        && let Some(name) = save.step_career_car(dir)
+                    {
+                        c.ctx.car_name = name;
+                        self.game.save_changed = true;
+                        c.rebuild();
+                    }
+                }
+                _ => {}
+            }
         }
         c.screen.step(dt, 0);
         if pressed & 0x10 != 0 {
@@ -19075,6 +19096,12 @@ impl App {
         }
         if pressed & 0x40 != 0 {
             match c.screen.menu.action() {
+                Some(pause::Action::CareerGarage) => {
+                    let city = if c.ctx.tokyo { 3 } else { c.ctx.city as i32 };
+                    self.career_tokyo = c.ctx.tokyo;
+                    self.career_load();
+                    self.career_start(city, true);
+                }
                 Some(pause::Action::CareerContinue) => {
                     let city = if c.ctx.tokyo { 3 } else { c.ctx.city as i32 };
                     log::info!("career menu: continue in city {city}");
@@ -19099,7 +19126,7 @@ impl App {
     /// career is loaded from the profile's stream (`Save::career`) when it has one, and not yet written back.
     fn career_continue(&mut self, city: i32) {
         self.career_load();
-        self.career_start(city);
+        self.career_start(city, false);
     }
 
     /// The career (FUN_004BF990 at the first Continue): loaded once from the tunes, with the profile's career stream
@@ -19130,13 +19157,18 @@ impl App {
         }
     }
 
-    fn career_start(&mut self, city: i32) {
+    fn career_start(&mut self, city: i32, garage: bool) {
         let cars = self.game.save.as_ref().map_or(0, |s| s.garage().slots.len());
         let started = self.career_call(|c| {
             c.world.owned_cars = cars.min(30) as u8;
             c.root.reset();
-            let (kb, root) = (&mut c.kb, &mut c.root);
-            root.cruise(kb, city);
+            if garage {
+                // MenuCareer SD_Garage (FUN_003498C8 / FUN_004C05C8).
+                c.kb.set_city(city);
+                c.root.garage();
+            } else {
+                c.root.cruise(&mut c.kb, city);
+            }
             c.update();
             c.leave();
         });
@@ -20137,6 +20169,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         log::info!("message box: {} to {:?}", if yes { "yes" } else { "no" }, c.action);
         if yes && c.action == pause::Action::QuitGame {
             self.game.save = None;
+            self.career = None;
             t.menu = None;
             t.saves = None;
             t.listed.clear();
@@ -20212,15 +20245,32 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
         let l = &shown[frontend::newest_save(&shown.iter().map(|l| l.modified).collect::<Vec<_>>())];
         log::info!("front end: the newest save {} ({})", l.save.profile, l.path.display());
-        self.game.save = Some(l.save.clone());
-        self.game.start_saving = false;
-        self.game.stats = l.save.stats();
-        self.game.save_changed = false;
+        self.select_profile(Some(l.save.clone()));
         self.open_main_menu();
+    }
+
+    // Changing profiles must discard the previous live career, including
+    // its retired tasks, stats and vehicle unlocks.
+    fn select_profile(&mut self, save: Option<save::Save>) {
+        self.career = None;
+        self.game.stats = save.as_ref().map_or_else(stats::Stats::new, save::Save::stats);
+        self.game.save = save;
+        self.game.start_saving = false;
+        self.game.save_changed = false;
+        if let Some((tables, _, profile)) = &mut self.game.career {
+            *profile = career::Profile::new(tables);
+        }
     }
 
     /// The main menu (screen 0x14) over the title.
     fn open_main_menu(&mut self) {
+        // MenuCareer reads the retired tasks before the first Continue.
+        if self.career.is_none() && self.game.save.as_ref().is_some_and(|s| !s.career.is_empty()) {
+            self.career_load();
+        }
+        if let (Some(c), Some((_, _, profile))) = (&self.career, &mut self.game.career) {
+            profile.clone_from(&c.kb.p);
+        }
         let Some(tune) = self.game.tune_dir.clone() else { return };
         if let Some(t) = &mut self.title {
             t.menu = Some(Paused::main_menu(std::path::Path::new(&tune), self.args.settings.lang(), &self.game.main_menu_context()));
@@ -20362,17 +20412,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             Some(pause::Action::LoadSave(i)) => {
                 let Some(l) = t.listed.get(i) else { return };
                 log::info!("save game select: {} ({})", l.save.profile, l.path.display());
-                self.game.save = Some(l.save.clone());
-                self.game.start_saving = false;
-                self.game.stats = l.save.stats();
-                self.game.save_changed = false;
+                let selected = l.save.clone();
+                self.select_profile(Some(selected));
                 self.open_main_menu();
             }
             Some(pause::Action::ContinueNoSave) => {
                 log::info!("save game select: continue without saving");
-                self.game.save = None;
-                self.game.start_saving = false;
-                if t.save_mode {
+                let save_mode = t.save_mode;
+                self.select_profile(None);
+                if save_mode {
                     self.close_save_list();
                 }
                 self.open_main_menu();
@@ -20514,11 +20562,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
         log::info!("name keyboard: new save {name} ({})", path.display());
         t.kb = None;
-        self.game.save = Some(s);
-        self.game.start_saving = false;
-        // A new save starts a new career (FUN_004BF768): its statistics table is cleared.
-        self.game.stats = stats::Stats::new();
-        self.game.save_changed = false;
+        // A new save starts a new career (FUN_004BF768).
+        self.select_profile(Some(s));
         self.open_main_menu();
     }
 
@@ -20713,7 +20758,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;
                     // The front end's entry keeps the session (its save and options are not reloaded from disk).
-                    if front_end || (self.game.garage && game.garage && self.career_session) {
+                    if front_end || (self.career_session && self.game.save.is_some() && replay.is_none()) {
                         game.save = self.game.save.take();
                         game.save_changed = self.game.save_changed;
                         game.start_saving = self.game.start_saving;

@@ -1222,7 +1222,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       leaves the root's uid; PAUSE is dropped while the menu or a screen opened from it is up (MenuRaceOver's
       FUN_003802C0 drops it on screen 5; the option screens' own PAUSE over it is not traced); the menu replaces a
       pause list up at state 11 (FUN_003465D0 switches the screen); `RestartTournament`'s question takes the pause
-      manager's state 2 (`PM_AreYouSure_Warn` before race state 6). Live check pending: a won career race ends on
+      manager's state 2 (`PM_AreYouSure_Warn` before race state 6). Rites of Passage verified through
+      Continue Career, navigation tutorial and San Diego cruise (race.md). Other branches pending. A won career race ends on
       `RACE OVER` with `Continue Career` (or the hookman's `Continue Racing <name>` and `Look For Other Races`), which
       leaves for the career's next state; a tournament's race offers `Continue Tournament` (the next race) and
       `Restart Tournament` (the series' first race after `PM_AreYouSure`).
@@ -5497,6 +5498,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-17: Visual Shop front and rear bumpers, side skirts and spoilers, GU-167.)
       GU-167 Standard and Chrome named decal colours, preview and install (customisation.md).
       GU-167 custom paint purchase, wheel previews and install across the five vehicle movie groups.
+      GU-152 / S-01 / U-04 Career menu unlocks, saved payout, vehicle selection and direct garage entry.
       GU-167 Refresh garage ownership before GoToGarage steps, allowing CareerStart to reach SD race 1.
       GU-163 / GU-167 restored tutorial playback in the local export and avoided a duplicate first-car load.
       GU-167 Career BuyACar opens the showroom with record zero when the garage is empty.

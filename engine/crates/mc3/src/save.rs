@@ -175,11 +175,16 @@ impl Save {
     }
 
     pub fn parse(text: &str) -> Result<Save> {
-        let s: Save = serde_json::from_str(text).context("save file")?;
+        let mut s: Save = serde_json::from_str(text).context("save file")?;
         if s.version > VERSION {
             bail!("save version {} is newer than this engine's {VERSION}", s.version);
         }
         s.validate_performance()?;
+        // Older native saves updated the career stream at race end but left
+        // the summary at the last garage balance. Match the career loader.
+        if let Some((_, SavedField::Int(money))) = s.career.iter().find(|(key, _)| key == "Money") {
+            s.money = *money;
+        }
         Ok(s)
     }
 
@@ -250,6 +255,18 @@ impl Save {
         Garage { slots, current }
     }
 
+    /// MenuCareer FUN_00349320 uses FUN_00348018 with only owned versions.
+    pub fn step_career_car(&mut self, dir: i32) -> Option<String> {
+        if !matches!(dir, -1 | 1) { return None; }
+        let slots = self.garage();
+        let models: Vec<_> = slots.slots.iter().map(|s| s.car.clone()).collect();
+        let list = crate::frontend::CarLists { garage: &models, order: &[], unlocked: &|_| false };
+        let current = crate::frontend::CarChoice::Garage(slots.current as usize);
+        let crate::frontend::CarChoice::Garage(i) = list.step(current, dir)? else { return None };
+        self.current = i as u8;
+        Some(slots.slots[i].name.clone())
+    }
+
     /// The garage written back (the career's reward cars, `App::race_rewards`; the C-02 screens are not wired yet).
     pub fn set_garage(&mut self, g: &Garage) {
         self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone(), body: s.body, performance: s.performance }).collect();
@@ -294,6 +311,9 @@ impl Save {
 
     /// The career's stream (`Career::save`, FUN_004BFB10).
     pub fn set_career(&mut self, f: &Fields) {
+        if let Some((_, Field::Int(money))) = f.items.iter().find(|(key, _)| key == "Money") {
+            self.money = *money;
+        }
         self.career = f
             .items
             .iter()
@@ -353,6 +373,33 @@ mod tests {
         let newer = text.replace("\"version\":1", "\"version\":2");
         assert!(Save::parse(&newer).is_err());
         assert_eq!(Save::file(Path::new("d"), "a/b:c"), Path::new("d").join("a_b_c.json"));
+    }
+
+    #[test]
+    fn race_money_updates_summary_and_repairs_old_profiles_on_read() {
+        let mut save = Save::new("Test");
+        save.money = 6000;
+        let read = |s: &Save| Save::parse(&serde_json::to_string(s).unwrap()).unwrap();
+        assert_eq!(read(&save).money, 6000);
+        let mut fields = Fields::default();
+        fields.put("Money", Field::Int(6500));
+        save.set_career(&fields);
+        assert_eq!(save.money, 6500);
+        save.money = 6000;
+        assert_eq!(read(&save).money, 6500);
+    }
+
+    #[test]
+    fn career_car_wraps_owned_versions_and_skips_blanks() {
+        let mut s = Save::new("Test");
+        assert_eq!(s.step_career_car(1), None);
+        for (car, name) in [("vp_a", "Stock"), ("blank", ""), ("vp_a", "Custom")] {
+            s.garage.push(SavedSlot { car: car.into(), name: name.into(), ..Default::default() });
+        }
+        assert_eq!(s.step_career_car(1).as_deref(), Some("Custom"));
+        assert_eq!(s.current, 2);
+        assert_eq!(s.step_career_car(1).as_deref(), Some("Stock"));
+        assert_eq!(s.step_career_car(-1).as_deref(), Some("Custom"));
     }
 
     #[test]

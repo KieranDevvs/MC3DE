@@ -2318,3 +2318,17 @@ Ported (`racestats`, `Game::race_stats` / `flush_trips`): the counts, the wins, 
 meter (the player's and the other local players'), flushed at the race end and when the next world replaces the
 game; the race id from the race's `.loc` entry (live: Atlanta's `atl_circuit_easy_bucktown_race01` is 0x100B); each
 local player's won flag as its finish set it. The player reset's flush has no port caller.
+
+### GU-152 first career win and reload
+
+Run `python tools/career_smoke.py` after a release build with the PAL
+assets and movies exported. It runs hidden and muted, using a temporary
+save and settings file. It buys the Scion, then visits the ten ordered
+checkpoints via the control channel. This covers progression, not driving
+physics or AI route completion. First place in Rites of Passage led to
+Results, Rewards and Race Over. Continue Career played Tutorial/Tnavsys,
+then entered San Diego cruise with rivals. The test skips the movies.
+On reload the Career menu offered Continue Career and Garage. Verify
+both balances against the actual prize (FUN_004CE6F8, progress.md).
+Observed $500 and $700 awards on separate runs with $6,000 after purchase.
+Hookman, side quest and tournament choices remain separate checks.

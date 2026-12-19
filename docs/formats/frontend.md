@@ -395,10 +395,13 @@ The garage (7) leaves through request 0x12 (app state 5, FUN_001A6470: DAT_00619
 reloaded): the port loads the career city with `--garage` (customisation.md "Where the garage runs"). A new career with a car plays `Story/Sgameint`
 and `Tutorial/Tcustom`, then asks for the garage; the next Continue plays `Tutorial/Tordchek` and starts CareerStart's
 race, `sd_drag_easy_firstrace_race01` against three hookman cars. The garage comes from the profile's save
-(`--profile`, pc-save.md); without one it is empty and the list is `BuyACar`, `KB_EnterNickname`. Open: the
-dealership / garage screens, the garage start path, the cop-car help box, the race-over flow after the result (the
-finish's FUN_003DDBB8 report and the pause's career Restart are ported, race.md "Career results"), writing the career
-back to the save.
+(`--profile`, pc-save.md); without one it is empty and the list is `BuyACar`, `KB_EnterNickname`. The selected profile loads its retired tasks before the main menu builds the career
+list. The live profile is also passed to the scene loader before it evaluates vehicle and ability locks.
+Selecting a different save resets the previous career. Left and right on the car item use FUN_00349320
+with the garage list only. The chosen version travels with the in-memory save through scene changes.
+SD_Garage uses the menu's city and FUN_003498C8 / FUN_004C05C8 to request state 7. In a disposable
+two-slot profile after Rites of Passage, switching TC to Zed and opening Garage loaded the 350Z and
+saved slot 1 on exit. The cop-car help box remains open.
 
 ## Stats screen (MenuStatsDisplay)
 
