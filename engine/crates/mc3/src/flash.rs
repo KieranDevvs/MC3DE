@@ -1349,20 +1349,23 @@ mod tests {
     /// Against the extracted data when present: legal_en's "legal" clip moves itself onto the stage.
     #[test]
     fn legal_screen_plays_onto_the_stage() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/legal_en.pck");
-        let Ok(data) = mc3_assets::overlay::read(path) else { return };
-        let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
-        assert_eq!(p.get_global("StartOfTransitionOut").float(), 0.0);
-        for _ in 0..60 {
-            p.step().unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash");
+        if !dir.join("legal_en.pck").is_file() { return; }
+        for lang in ["en", "fr", "de", "it", "es"] {
+            let data = mc3_assets::overlay::read(dir.join(format!("legal_{lang}.pck"))).unwrap();
+            let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
+            assert_eq!(p.get_global("StartOfTransitionOut").float(), 0.0);
+            for _ in 0..60 {
+                p.step().unwrap();
+            }
+            let Value::Object(Obj::Clip(legal)) = p.get(Obj::Clip(0), "legal") else { panic!("no legal clip") };
+            assert_eq!(p.clips[legal].x, -700.0);
+            let batches = p.draw().unwrap();
+            // Shapes, bitmap fills and the text's glyph pages all drawn.
+            assert!(batches.iter().any(|b| matches!(b.texture, TextureKey::Bitmap(_))));
+            assert!(batches.iter().any(|b| matches!(b.texture, TextureKey::Object(_))));
+            assert!(batches.iter().map(|b| b.vertices.len()).sum::<usize>() > 1000);
         }
-        let Value::Object(Obj::Clip(legal)) = p.get(Obj::Clip(0), "legal") else { panic!("no legal clip") };
-        assert_eq!(p.clips[legal].x, -700.0);
-        let batches = p.draw().unwrap();
-        // Shapes, bitmap fills and the text's glyph pages all drawn.
-        assert!(batches.iter().any(|b| matches!(b.texture, TextureKey::Bitmap(_))));
-        assert!(batches.iter().any(|b| matches!(b.texture, TextureKey::Object(_))));
-        assert!(batches.iter().map(|b| b.vertices.len()).sum::<usize>() > 1000);
     }
 
     /// The loading screen's transition handshake (FUN_001AC1E8 / FUN_001AAB40) on Atlanta's generic loading movie:

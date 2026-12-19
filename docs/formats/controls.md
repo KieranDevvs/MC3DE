@@ -453,7 +453,9 @@ built-in map:
 | 36..39 WHEEL_FRONT_LEFT / FRONT_RIGHT / BACK_LEFT / BACK_RIGHT | L1 (4) / R1 (8) / L2 (1) / R2 (2) |
 
 Everything else is unbound while it is in use (no handbrake, nitro, shifts, look back, pause or music). The engine:
-`controlmap::hydraulics_bindings`, swapped in for the pad by `Input::set_hydraulics_map` (GU-138).
+`controlmap::hydraulics_bindings`, selected independently for each local pad by `Input::set_hydraulics_map`
+(GU-138). Turning it off uses the current profile, including edits made while active. The PC keyboard
+and mouse keep their own maps. The supplied maps leave the four WHEEL_* actions unbound.
 
 ### 4.5 The saved maps (options +p · 0x140)
 

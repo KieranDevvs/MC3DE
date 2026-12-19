@@ -32,6 +32,11 @@ baseline JPEG (ffmpeg's MPEG-2 decode, `-q:v 2`). The `.m2v` is then deleted. Th
 
 ## Movie subtitles (traced 2026-12-14, K-03)
 
+L-03 regression coverage checks the first active cue of Story/Sgameint with subtitles enabled and
+Tutorial/T180 with subtitles disabled (forced captions). Both must return five distinct nonempty
+translations across EN, FR, DE, IT and ES. The legal screen test advances each corresponding Flash
+pack 60 frames and checks bitmap and glyph output.
+
 Correction: FUN_005A0070 is the subtitle loader, not a texture bind. The movie object (0x440 bytes, FUN_003643F0) is
 created by the movie state's enter FUN_001A99C0 → FUN_003646D0 (DAT_00617BCC) and freed on leaving (0x364708), so its
 two subtitle objects start fresh on each entry. FUN_003643F0 builds them (0x3B0 bytes each, FUN_0059FCB8, vtable

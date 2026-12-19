@@ -246,6 +246,23 @@ mod tests {
     }
 
     #[test]
+    fn pal_story_and_forced_tutorial_tracks_have_five_language_columns() {
+        let tune = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
+        if !tune.join("subtitle").is_dir() { return; }
+        for (movie, enabled) in [("Story/Sgameint", true), ("Tutorial/T180", false)] {
+            let mut track = Subtitles::load(&tune, &names(movie, enabled)[0], Kind::Main).unwrap();
+            track.update(track.lines[0].start + 0.01);
+            let mut texts = std::collections::HashSet::new();
+            for lang in ["en", "fr", "de", "it", "es"] {
+                let (text, _) = track.current(column(lang)).unwrap();
+                assert!(!text.trim().is_empty(), "{movie} {lang}");
+                texts.insert(text);
+            }
+            assert_eq!(texts.len(), 5, "{movie}");
+        }
+    }
+
+    #[test]
     fn shipped_story_file_parses() {
         let tune = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
         let Some(s) = Subtitles::load(&tune, "Story/Sgameint", Kind::Main) else { return };

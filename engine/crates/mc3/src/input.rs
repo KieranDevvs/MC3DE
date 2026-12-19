@@ -37,8 +37,9 @@ pub struct Input {
     /// and scaled by gain; the motor bytes last applied.
     ff: Option<(gilrs::GamepadId, gilrs::ff::Effect, gilrs::ff::Effect)>,
     motors: [u8; 2],
-    /// The pad map in use when the hydraulics map replaced it (Some while the hydraulics flag is on).
-    hydraulics_saved: Option<Option<PadMap>>,
+    /// Each local controller selects its own live map. Keep profile edits even during a switch.
+    hydraulics_on: [bool; 4],
+    hydraulics_map: PadMap,
     /// `--input-script`'s pad buttons for pad 0 (OR-ed in; Some once a script pressed one, so a pad is present
     /// even with none connected).
     pub script_pad: Option<u32>,
@@ -78,28 +79,27 @@ impl Input {
         self.map = m;
     }
 
-    /// The pad map in use (the profile's working copy once set).
     pub fn pad_map(&self) -> Option<&PadMap> {
-        self.pad_map.as_ref()
+        self.map_for(0)
+    }
+
+    fn map_for(&self, slot: usize) -> Option<&PadMap> {
+        if *self.hydraulics_on.get(slot)? {
+            Some(&self.hydraulics_map)
+        } else {
+            self.pad_map.as_ref()
+        }
     }
 
     pub fn set_pad_map(&mut self, m: PadMap) {
         self.pad_map = Some(m);
     }
 
-    /// FUN_0050CD28 for the pad on a change of the controller's HYDRAULICS flag: on → the live map becomes the
-    /// built-in hydraulics map (FUN_004BA430, `controlmap::hydraulics_bindings`), the map in use kept; off → the kept
-    /// map back (FUN_0050AEC0 copies the profile's); either way the controller is rebound and polled at once
-    /// (FUN_0050B428 / FUN_0050B088). The PC keyboard and mouse maps are not switched (GU-138).
-    pub fn set_hydraulics_map(&mut self, on: bool) {
-        if on == self.hydraulics_saved.is_some() {
-            return;
-        }
-        if on {
-            self.hydraulics_saved = Some(self.pad_map.take());
-            self.pad_map = Some(PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()));
-        } else if let Some(saved) = self.hydraulics_saved.take() {
-            self.pad_map = saved;
+    /// FUN_0050CD28 switches only the toggling player's controller. Clearing the flag
+    /// restores the current profile bindings (FUN_0050AEC0).
+    pub fn set_hydraulics_map(&mut self, slot: usize, on: bool) {
+        if let Some(flag) = self.hydraulics_on.get_mut(slot) {
+            *flag = on;
         }
     }
 
@@ -120,7 +120,7 @@ impl Input {
                 None
             }
         });
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_saved: None, script_pad: None, agent_sticks: None, agent_drive: None }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -251,7 +251,7 @@ impl Input {
     /// actions only CAM_UP is read for these players (shifts, IN_ZONE and music are player 1's).
     pub fn pad_controls(&mut self, slot: usize) -> Controls {
         let mut c = Controls { manual: self.manual, sensitivity: self.sensitivity, ..Default::default() };
-        let (Some(pad), Some(m)) = (self.pad_state_of(slot), self.pad_map.clone()) else { return c };
+        let (Some(pad), Some(m)) = (self.pad_state_of(slot), self.map_for(slot).cloned()) else { return c };
         let a = |n: &str| m.value(n, &pad);
         let x = a("GAS") - a("BRAKE") - a("REDUNDANT_FUCKING_GAS_FOR_DESIGNERS");
         c.throttle = x.max(0.0);
@@ -324,7 +324,7 @@ impl Input {
         // The pad through the chosen PS2 map (settings `pad_scheme`, psx2_controls_automatic_<a|b|c>.map), as
         // FUN_0050CE60 reads it: x = GAS − BRAKE − REDUNDANT_GAS, steer = −STEER_AXIS (ours is +1 = left).
         let mut devices = Vec::new();
-        if let (Some(pad), Some(m)) = (self.pad_state(), self.pad_map.clone()) {
+        if let (Some(pad), Some(m)) = (self.pad_state(), self.pad_map().cloned()) {
             devices.push((m, pad));
         }
         // The PC mouse map (settings `mouse_steering`) through the same poll: cursor x steers, buttons drive.
@@ -384,6 +384,30 @@ const WHEEL_ACTIONS: [&str; 4] = ["WHEEL_FRONT_LEFT", "WHEEL_FRONT_RIGHT", "WHEE
 #[cfg(test)]
 mod agent_merge_tests {
     use super::*;
+
+    #[test]
+    fn local_hydraulics_maps_are_independent_and_restore_current_bindings() {
+        let mut profile = [(0, 0); 40];
+        profile[2] = (6, 4);
+        let mut input = Input::new(None, Some(PadMap::from_bindings(&profile)), None, false, false, 0.0);
+        let pad = PadState { buttons: 4, ..Default::default() };
+        for active in 0..4 {
+            input.set_hydraulics_map(active, true);
+            for slot in 0..4 {
+                let m = input.map_for(slot).unwrap();
+                assert_eq!(m.value("WHEEL_FRONT_LEFT", &pad) != 0.0, slot == active);
+                assert_eq!(m.value("GAS", &pad) != 0.0, slot != active);
+            }
+            input.set_hydraulics_map(active, false);
+        }
+        input.set_hydraulics_map(0, true);
+        input.set_hydraulics_map(1, true);
+        profile[2] = (6, 8);
+        input.set_pad_map(PadMap::from_bindings(&profile));
+        input.set_hydraulics_map(0, false);
+        assert_eq!(input.pad_map().unwrap().bindings["GAS"], (6, 8));
+        assert_eq!(input.map_for(1).unwrap().value("WHEEL_FRONT_LEFT", &pad), 1.0);
+    }
 
     #[test]
     fn agent_sticks_take_the_larger_deflection_per_axis() {

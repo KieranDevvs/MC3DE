@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 344 / 421 items checked (82%)**
+**Progress: 349 / 421 items checked (83%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1565,11 +1565,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The trailer's own contact callback FUN_0021E450 (type-11 pairs × 0.25) is not ported. The trailer body's
         contacts do not feed the car's callback paths (knock, damage bits, sparks), which read the cab's pairs.
 
-- [ ] GU-138 Hydraulics map interims (V-05; opened 2026-12-14):
-      - FUN_0050CD28 replaces a player's whole live map; the port swaps only the pad's PS2 map (`Input::
-        set_hydraulics_map`): the PC keyboard and mouse maps (`pc_controls_*.map`, not in the PS2 executable) keep
-        their bindings, WHEEL_* included (unbound), so on the keyboard a toggle only raises and settles the car.
-      - The port has one pad map for all local players, switched by player 1's flag; the game keeps one per player.
+- [x] GU-138 Hydraulics map (V-05, controls.md 4.4.1). Each local pad switches independently and returns to
+      the current profile bindings. Tested all four slots and concurrent toggles. PC keyboard and mouse retain
+      their supplied bindings (WHEEL_* unbound, toggle raises and settles the car).
 - [ ] GU-137 Global reverb interims (A-08; opened 2026-12-14):
       - The SPU2 runs its reverb at half rate behind a down-sampling filter on the input and an up-sampling one on
         the output; the port holds the input across each output frame and the output between half-rate samples, with
@@ -3783,9 +3781,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       target, the end cut, the damaged-out branch with ReverseOn −1, the jolt shake and the explosion slow motion
       player +0x2C8) is ported, interims GU-121; left elsewhere: the camera director (+0x44, K-05) and FUN_001C6C08
       (player +0x90, GU-120))
-- [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking (the parts are tracked as A-01 backend
-      and 3D sound (done), A-02 / A-03 playback (done), A-04 engine sound (done), A-06 music (done), and A-05 effects,
-      A-07 speech, A-08 mixing / ducking (open))
+- [x] X-18 Audio engine (A-01 through A-08 complete). Includes spatial playback, engine synthesis,
+      effects, music, speech and mixing. Verified zone ducking and recovery and turbo gain tests.
+      Speech differences remain in GU-136.
 - [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
       traced (particles.md); the roadside debris system (`<city>_trash.ait` rails, paper quads: spawn, wind /
       torque update, draw) traced (particles.md) and the rail width / density bytes read (mc3-assets reflector.rs);
@@ -3796,9 +3794,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); the particle drawing and the effect
       triggers are tracked as R-18 (smoke, sparks, glass, nitrous, backfire, water) and R-16 (rain, snow, fog, sense of
       speed), both open)
-- [ ] X-20 Time of day, weather, lighting/HDR/glow post effects (the parts are tracked as F-35 / F-40 / F-42 data,
-      W-01 / W-03 per-race time and weather, R-14 sky, fog and colour grading (done), and R-13 dynamic lighting, R-15
-      glow / flares / starfield, R-16 rain / snow / fog (open))
+- [x] X-20 Time of day, weather, lighting and post effects (F-35, F-40, F-42, W-01, W-03 and R-13
+      through R-16 complete). Glow tests and dawn, midnight and rainy dusk goldens passed.
+      Remaining glow, precipitation and sense-of-speed differences tracked in GU-128 through GU-130.
 - [x] X-21 Save data layout (memory card) and options (from X-13: `Career::save` / `load_save` give the career stream as typed
       fields in order; X-21 encodes them with the writers' sizes) (started: the memory-card job queue, CreateSavegame / SaveCareerData
       submissions, the libmc calls, the save directory names (`BESLES-53717<name>`), the files (`<dir>` = the
@@ -5735,7 +5733,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:
       `mc3de movies <VIDEO> out/engine/movies --engine` pre-converts with ffmpeg to `.mjv` (JPEG frames) + `.wav`
       (the game's IMA decode); the engine plays them with `--movie name[,name]` / `--intro` (`mc3::movie`, GU-28)
-- [ ] K-05 Replays (if present on PS2) and photo/free camera
+- [x] K-05 Replays and camera (X-22, replay.md sections 4-5). Verified a 1,800-frame City Loop replay
+      with zero car drift and tested frozen-time orbit separately. No selectable free camera or photo mode
+      found in the PS2 game. Remaining replay differences tracked in GU-122.
 
 ## 15. Saves and options (`S`)
 
@@ -5896,8 +5896,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (language 6; strings.md), but the game draws it only from `fontsj` (0x4B7278), which the PAL disc does not
       contain, and the `fonts/*.fonttex` glyph sets stop at U+3007 (strings.md "Japanese text", F-95), so the PAL build
       cannot show Japanese and there is nothing to port. Closed 2026-12-07.
-- [ ] L-03 Localised legal screens and subtitles (partial 2026-12-07: the legal screen is `legal_<lang>` by the
-      `language` setting (U-02); the movies have no subtitles (movies.md). Open: speech subtitles, A-07)
+- [x] L-03 Localised legal screens and subtitles (U-02, K-03, A-07). Checked the five PAL legal packs
+      and story and forced tutorial cues in all five languages. Speech has no separate subtitle path.
+      Movie rendering differences remain in GU-163.
 
 ## 18. PC-specific improvements (`PC`)
 

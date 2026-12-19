@@ -285,6 +285,10 @@ Finish recorder FUN_0051D2F8 (outside state 3, unpaused frames): with the player
 out, and its finish time ≥ 3 s, the first such frame (race with checkpoints) keeps the finish time (+0x174), the car
 matrix (+0x180..) and the last checkpoint (+0x170); otherwise +0x19 is cleared.
 
+The K-05 headless check ran Atlanta City Loop in the 350Z for 1,800 frames. All 60 position checks
+passed with zero final drift across nine cars. Its seven shots included no orbit, so the frozen-time
+orbit is checked separately by `the_orbit_freezes_time_for_its_maximum`.
+
 ## 5. Photo mode / race editor
 
 - Photo mode: no `photo` / `snapshot` string in the executable or the English string tables. Not present.

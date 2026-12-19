@@ -17924,11 +17924,13 @@ impl App {
             }
         }
         // FUN_0050CD28: player 1's HYDRAULICS flag picks the pad's map (the built-in hydraulics map while on).
-        self.input.set_hydraulics_map(self.game.car.as_ref().is_some_and(|c| c.hydraulics_flag()));
+        self.input.set_hydraulics_map(0, self.game.car.as_ref().is_some_and(|c| c.hydraulics_flag()));
         let controls = self.input.controls(&self.keys, dt);
         self.last_controls = controls;
         // Players 2..N: gamepads 2..N (M-01, I-05).
         for (i, c) in self.game.local_controls.iter_mut().enumerate() {
+            let on = self.game.opponents.iter().find(|o| o.local == Some(i + 1)).is_some_and(|o| o.car.hydraulics_flag());
+            self.input.set_hydraulics_map(i + 1, on);
             *c = self.input.pad_controls(i + 1);
         }
         // MUSIC_UP / MUSIC_DOWN (0x50E37C..: events 35 / 34 unless DAT_00619958 +8, the pause).
