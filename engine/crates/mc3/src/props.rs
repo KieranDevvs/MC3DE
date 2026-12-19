@@ -1465,6 +1465,16 @@ impl Props {
             if b.broken {
                 continue;
             }
+            // Class 19 stays fixed in the solver, but the garage animation moves its collision
+            // geometry with the mesh. Apply the absolute displacement from rest, never accumulate it.
+            if b.key.0 == 19 && let Some(delta) = self.animated.get(&b.key) {
+                let (t, r) = pose_of(*delta * b.placement_inv.inverse());
+                let pose = Pose::from_parts(t, r);
+                let body = &mut world.physics.bodies[b.handle];
+                if body.position() != &pose {
+                    body.set_position(pose, false);
+                }
+            }
             if !b.moved {
                 continue;
             }

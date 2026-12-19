@@ -24,6 +24,16 @@ pub struct Event {
     pub prize: Option<i32>,
     pub race: Option<i16>,
     pub kind: EventKind,
+    pub group: i32,
+    pub class: i32,
+}
+
+impl Event {
+    pub fn fits(&self, car: Option<(i32, i32)>) -> bool {
+        let (group, class) = car.unwrap_or((-1, -1));
+        (self.group == crate::tasks::ANY_GROUP || self.group == group)
+            && (self.class == crate::tasks::ANY_CLASS || self.class == class)
+    }
 }
 
 fn prize(value: f32) -> Option<i32> {
@@ -57,6 +67,12 @@ fn race_event(
         name: name.to_owned(),
         prize: prize(o.prize),
         race: Some(r.race),
+        group: crate::tasks::ANY_GROUP,
+        class: if r.side_quest >= 0 {
+            r.side_quest as i32
+        } else {
+            crate::tasks::ANY_CLASS
+        },
         kind: if moving {
             EventKind::Hookman
         } else if r.side_quest >= 0 {
@@ -113,8 +129,32 @@ pub fn collect(app: &App) -> Vec<Event> {
             ));
         }
     }
-    // FUN_004A84D0: only the running tasks with active start markers.
-    for tour in c.tasks.cruise_labels(game.hookmen.busy(&app.hook_views())) {
+    // Restricted club races are visible on the map even when the street beacon is absent.
+    for o in &c.kb.open {
+        if o.r.city as usize == city
+            && o.r.side_quest >= 0
+            && !events.iter().any(|e| e.uid == Some(o.r.uid))
+        {
+            if let Some(rec) = c.t.recs.get(city).and_then(|l| l.get(o.r.race as usize)) {
+                events.extend(race_event(
+                    &c.t,
+                    strings,
+                    o,
+                    Vec3::from_array(rec.start),
+                    false,
+                ));
+            }
+        }
+    }
+    landmarks(app, city, &mut events);
+    events
+}
+
+fn landmarks(app: &App, city: usize, events: &mut Vec<Event>) {
+    let Some(c) = &app.career else { return };
+    let game = &app.game;
+    let strings = &game.strings;
+    for (tour, group, class) in c.tasks.map_tournaments(&c.t, city) {
         events.push(Event {
             uid: None,
             pos: Vec3::from_array(tour.marker),
@@ -122,6 +162,8 @@ pub fn collect(app: &App) -> Vec<Event> {
             prize: prize(tour.prize),
             race: None,
             kind: EventKind::Tournament,
+            group,
+            class,
         });
     }
     if let Some(pos) = career::CITIES
@@ -134,6 +176,8 @@ pub fn collect(app: &App) -> Vec<Event> {
             name: strings.get("NVGarage").to_owned(),
             prize: None,
             race: None,
+            group: crate::tasks::ANY_GROUP,
+            class: crate::tasks::ANY_CLASS,
             kind: EventKind::Garage,
         });
     }
@@ -147,11 +191,12 @@ pub fn collect(app: &App) -> Vec<Event> {
             name: strings.get("Movers").to_owned(),
             prize: None,
             race: None,
+            group: crate::tasks::ANY_GROUP,
+            class: crate::tasks::ANY_CLASS,
             kind: EventKind::Mover,
         });
     }
     events.retain(|e| e.pos.is_finite());
-    events
 }
 
 #[cfg(test)]
@@ -165,7 +210,7 @@ mod tests {
     }
 }
 
-/// Preview only. Do not pretend that off-city hookmen are live.
+/// Off-city rivals use the race start until the destination cruise spawns them.
 pub fn other_city(app: &App, city: usize) -> Vec<Event> {
     let mut events = Vec::new();
     let Some(c) = &app.career else { return events };
@@ -185,18 +230,6 @@ pub fn other_city(app: &App, city: usize) -> Vec<Event> {
             events.extend(race_event(&c.t, &app.game.strings, o, pos, false));
         }
     }
-    if let Some(pos) = career::CITIES
-        .get(city)
-        .and_then(|name| crate::garage_position(app.game.tune_dir.as_deref(), name))
-    {
-        events.push(Event {
-            uid: None,
-            pos,
-            name: app.game.strings.get("NVGarage").to_owned(),
-            prize: None,
-            race: None,
-            kind: EventKind::Garage,
-        });
-    }
+    landmarks(app, city, &mut events);
     events
 }

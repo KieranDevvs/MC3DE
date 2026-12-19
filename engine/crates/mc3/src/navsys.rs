@@ -227,6 +227,40 @@ impl Navsys {
         self.write(p, 0, 1);
     }
 
+    /// FUN_0026F8B8 prompt types 2 and 3, and the class / group requirements.
+    pub fn route_panel(&mut self, p: &mut Player, strings: &crate::strings::Strings, event: &crate::nav_events::Event, prompt: Option<&str>) {
+        if let Some(key) = prompt {
+            self.set_text(12, strings.get(key));
+            self.send(p, 12);
+        }
+        let class = crate::hud::VEHICLE_CLASSES.get(event.class as usize);
+        let group = crate::career::GROUPS.get(event.group as usize);
+        if let Some(name) = class {
+            let key = if event.kind == crate::nav_events::EventKind::Tournament {
+                format!("nv_cc_{name}")
+            } else {
+                format!("nv_{name}")
+            };
+            self.set_text(61, strings.get(&key));
+            self.send(p, 61);
+        }
+        if let Some(name) = group {
+            let row = if class.is_some() { 62 } else { 61 };
+            let key = format!("nv_cc_group_{name}");
+            self.set_text(row, strings.lookup(&key).unwrap_or(name));
+            self.send(p, row);
+        }
+    }
+
+    pub fn clip_panel(&mut self, p: &mut Player, strings: &crate::strings::Strings, clip: &crate::nav_movies::Clip) {
+        self.panel_defaults(strings, "Play Movie?");
+        self.set_text(29, strings.get(&clip.name));
+        self.set_text(51, strings.get(&format!("nv_{}", clip.category)));
+        self.send(p, 51);
+        self.destination_enabled(p, true);
+        self.panel_send(p);
+    }
+
     pub fn event_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, event: &crate::nav_events::Event) {
         use crate::nav_events::EventKind;
         if let Some(uid) = event.uid {

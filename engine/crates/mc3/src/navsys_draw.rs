@@ -87,6 +87,7 @@ fn city_rect(t: &Tune, city: usize) -> Result<([f32; 4], f32)> {
 // Cache normalized sprites with their owning UI layer. Resizing only changes the destination transform.
 #[derive(Default)]
 pub struct Layers {
+    panels: HashMap<(&'static str, String), Option<Sprite>>,
     backgrounds: HashMap<&'static str, Option<Sprite>>,
     locks: HashMap<usize, Option<Sprite>>,
     cities: HashMap<(usize, bool), Option<Sprite>>,
@@ -94,6 +95,20 @@ pub struct Layers {
 }
 
 impl Layers {
+    pub fn panel(&mut self, ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue,
+        tune: &Path, lang: &'static str, key: &str, name: &str, (x,y,w,h): (f32,f32,f32,f32)) -> Option<Sprite> {
+        let sprite = self.panels.entry((lang, name.to_owned())).or_insert_with(|| {
+            let t = Tune::load(mc3_assets::tune::ui_path(tune, true, lang, "careerhud.ui")).ok()?;
+            let [cx,cy] = field(&t, &format!("{key}.position"), [0.;2]);
+            let [sw,sh] = field(&t, &format!("{key}.size"), [0.;2]);
+            let tex = load_texture(ui, device, queue, tune, name, Default::default()).ok()?;
+            Some(Sprite::new(tex, normalized([cx-sw*0.5,cy-sh*0.5,sw,sh]), [0.,1.,1.,0.],
+                field(&t, &format!("{key}.color"), [1.;4])))
+        }).as_ref()?;
+        let [u,v,a,b] = sprite.dst;
+        Some(Sprite { dst: [x+u*w,y+v*h,a*w,b*h], ..*sprite })
+    }
+
     pub fn viewport(&self, city: usize, locked: bool) -> Option<[f32; 4]> {
         Some(self.cities.get(&(city, locked))?.as_ref()?.dst)
     }

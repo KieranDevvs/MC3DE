@@ -109,6 +109,11 @@ on a retry. The file format is unchanged.
 
 ## Save points
 
+GU-144 / GU-166: crossing a mainland Movers line to an unlocked city changes the active city
+and sets the career change flag. This is needed for the state 10 save gate (FUN_003EE418,
+FUN_001B1670) even after a garage save cleared earlier changes. The standard autosave setting
+still applies. The file retains the destination city. The map's in-session target is transient.
+
 The PS2's save manager (DAT_006144F0) keeps the loaded or made save's card name at +0x293E0 (FUN_001AFF48: the save
 select's load FUN_005771D0 and FUN_001B1588; `startsaving` there, FUN_001AFF18, means a new save is due): with a name
 set, the game saves by itself (the game options' `autosave_off` line starts it for a session without one). The

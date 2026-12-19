@@ -989,6 +989,9 @@ animation objects hold FUN_0038F7F8's values (stopped, rate 0.1, time 0, no trac
   arm turns 0 → 1.309 about z at state 2 (rate 0.5) and back at 4 (0.7); the drawbridge (Detroit, eight, two per
   crossing) holds 100 of 150 key time then rises to −0.288 about x at 2 (rate 0.3) and comes down at 5 (0.4); the
   garage door rises 2.427 at 4 and drops at 2 (rate 0.6).
+  GU-144: class 19 fixed bodies now take the same animation displacement from rest as the mesh.
+  With a static collider the Scion stopped at X 94.24 in front of the visibly open San Diego to
+  Atlanta door. With the animated pose it crossed the X 91.92 line and loaded Atlanta.
 - FUN_00392620(manager, name, position), the signal's prop: the type by name (FUN_00392B18 → FUN_0024A588), then among
   its class list (type +0x4D) the instance whose matrix origin (vt+0x24 +0x24 / +0x2C) is nearest in x / z below
   1e7 squared (FUN_00393480), then the race props (manager +8, FUN_00393E58) with the same running best, whose result

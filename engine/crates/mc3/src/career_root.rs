@@ -233,6 +233,22 @@ impl Career {
         Some(Some(SeriesEnd::Won(label)))
     }
 
+    /// FUN_003F0328 writes the four start words, leaving the city tag to the driving crumb.
+    pub fn move_city(&mut self, city: usize) -> bool {
+        let Some(start) = crate::triggers::CITY_CRUISE_STARTS.get(city) else { return false };
+        if self.kb.city == city as i32 || !crate::career::city_rule(&self.u, &self.kb.p, city) {
+            return false;
+        }
+        for (word, v) in self.kb.cruise_start.iter_mut().zip(start) {
+            *word = v.to_bits() as i32;
+        }
+        self.root.cruise(&mut self.kb, city as i32);
+        self.update();
+        // PC autosave must see travel even immediately after a clean garage save.
+        self.root.changed = true;
+        true
+    }
+
     /// Refresh the filler difficulty inputs before generating offers on entry or after shopping.
     pub fn select_garage_car(&mut self, garage: &crate::garage::Garage) {
         self.world.owned_cars = garage.slots.len().min(crate::garage::GARAGE_SLOTS) as u8;
@@ -1018,6 +1034,17 @@ mod tests {
         assert!(!crate::career::city_rule(&c.u, &c.kb.p, 2));
         c = reload(&mut c);
         assert!(crate::career::city_rule(&c.u, &c.kb.p, 1));
+        // The Movers line fires after a save point with no other pending changes.
+        let mut travel = reload(&mut c);
+        travel.root.changed = false;
+        let tag = travel.kb.cruise_start[4];
+        assert!(!travel.move_city(2));
+        assert!(!travel.move_city(3));
+        assert!(!travel.root.changed);
+        assert!(travel.move_city(1));
+        assert!(travel.root.changed);
+        assert_eq!(travel.kb.cruise_start[4], tag);
+        assert_eq!(reload(&mut travel).kb.city, 1);
         continue_in(&mut c, 1);
         beat_rival(&mut c, 1, "SUV_1_part_1");
         beat_rival(&mut c, 1, "Culture_2_part_1");

@@ -1678,9 +1678,31 @@ career map element.
   Native check with a disposable profile: declined Vanessa and selected Carlos without reloading.
   Confirmed both PCH Sprint and Freeway Haul on separate runs.
 - Interim details include the checkpoint sprite on the local map, event glyphs, mini-box name fallback,
-  list order, lock placement and reward text. Still open are exact qualification prompts,
-  city and vehicle changes from selection, panel images, movie playback, controller loss, sounds and
-  live PCSX2 comparison. Native checks used a disposable San Diego career after the first win.
+  list order, lock placement and reward text. Controller loss, sound parity and live PCSX2 comparison
+  remain open.
+- GU-166 / GU-144, mainland routing. The English strings behind FUN_0026F8B8's prompts 3 and 2 ask
+  for Movers and the garage. Cross, Up, Cross accepts the route. A different unlocked city targets
+  the local Movers first. A mismatched side quest or tournament targets the local garage. The visible
+  markers include running tournament tasks by the first race of their sequence. Browsing never arms
+  their street triggers. PerformanceGroup and VehicleClass use the same gates as FUN_004A84D0.
+  The wrong-car colours and side quest class colours come from map.hudmapsharedalltypes.
+- PC continuation across loads is an inference. A route retains a race uid and race index, or a
+  static kind, position and name. Only crossing the matching door carries the selection through
+  the load. On arrival resolve against the new list, using a spawned rival's live position, or route
+  via the garage again if the vehicle does not qualify. A stale offer is dropped. Selecting another
+  destination replaces the route. The pending route is session-only.
+- Circle opens the clip list. Left and Right cycle entries. Cross opens Play, default No. Up and
+  Cross play the clip. See movies.md. The PC retains the paused map during playback. The selected
+  index and screen survive a skip. Career completion and Tokyo completion use separate percentage
+  fields. The exact rounding of the integer readout needs reference comparison.
+- FUN_0026E7E0 draws panel art over Flash. Use the centre, size and tint in careerhud.ui for
+  raceDesc and movieDesc. The PC maps race types and club classes to named illustrations by
+  inference. Individual rival portraits and tutFlagImage remain open.
+- Hidden PAL checks on copies of two campaign saves with the stock Scion tC. See
+  `python -B tools/nav_smoke.py <profile.json>` for the required starting conditions. The check
+  uses input through the map and places the car outside the trigger circles before driving through
+  them. The control state's `navigation` object exposes the current city, open map panel, active
+  destination and any final destination beyond the current stop.
 - Ported 2026-12-15 (`navsys.rs`, `App::navsys_open` / `navsys_update`, GU-166): Select in a career cruise or race
   opens the movie over the paused game with the fixed and opening texts and the legend colours (FUN_002704B0,
   FUN_0028EFE8; in a race FUN_002705A0's next two checkpoints), steps it with pad 0's keys, and closes on

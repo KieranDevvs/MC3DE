@@ -119,6 +119,14 @@ FileEntryTexComplex  <name> <category> <texture> <n> (<condition-kind> <conditio
   complex form lists several alternatives (e.g. `Tagro` is unlocked by `SUVAbility` or `LuxuryAbility`);
 - texture: the thumbnail (`movie_<name>`).
 
+GU-166: `nav_movies.rs` reads the table in file order at map open. Eight default entries need no
+completed task. The remaining entries check the active profile's retired tasks. Complex entries
+accept any named alternative. The PAL test checks all 76 rows. The map uses the localized name
+and `nv_<category>` with the entry's texture in movieDesc. FUN_002703C8's ViewMovie value 2
+queues the category/name through the native player separately from career progression. On a
+disposable Atlanta save the list contained 30 clips. Playing Tutorial/T2wheel and skipping
+returned to its thumbnail and title with the same car position.
+
 ## Texture movies `tune/texmovie/*.movie`
 
 Tune text without a class block: `rate <frames per second>` and a playback mode word (`rock` in both shipped files,

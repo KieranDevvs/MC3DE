@@ -1421,6 +1421,21 @@ impl TaskMgr {
         out
     }
 
+    /// Map previews cannot activate the other city's cruise or consume its announcements.
+    pub fn map_tournaments(&self, t: &Tables, city: usize) -> Vec<(TourLabel, i32, i32)> {
+        self.running.iter().filter_map(|r| {
+            let Task::Tournament(s) = &r.task else { return None };
+            if r.has_flow { return None; }
+            let def = &s.t.def;
+            let first = def.sequence.iter().find(|e| !e.movie)?;
+            let (c, race) = t.race(&first.name)?;
+            if c != city { return None; }
+            let marker = t.recs.get(c)?.get(race)?.start;
+            Some((TourLabel { marker, name_long: def.name_long.clone(), prize: def.prize, reward: def.reward.clone() },
+                def.group, def.class))
+        }).collect()
+    }
+
     /// FUN_004D3560 (the race's vt+0x48 FUN_003DEA60 in career; vt+0x28 on every running task) in the cruise: a
     /// label per tournament marker while FUN_003E97A0 is clear (`busy`; FUN_004A84D0 also draws the marker,
     /// FUN_003CB6E8, `cruise_markers`).

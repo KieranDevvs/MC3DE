@@ -1019,11 +1019,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: career cruise without RaceProgress opens the map. Cycle destinations with the D-pad
       and mainland cities with L1/R1. Local race offers, moving rivals, tournaments, garage and movers
       use world positions. The movie confirms a local target for the minimap and direction arrow.
-      Locked cities show the locked map and padlock. Other unlocked cities are previews only.
+      Locked cities show the locked map and padlock. Unlocked cities support routing through Movers.
       2026-12-18: opening during a rival challenge asks whether to continue. No restores the
       cruise list and releases the driver. Yes resumes the chase. Native checks in frontend.md.
-      Open: exact list order, art and eligibility, class and city changes from the map,
-      raceDesc / movieDesc images, ViewMovie, controller loss and HUD sound parity.
+      GU-144: confirmed city changes target Movers. Wrong vehicles route to the garage. Restricted
+      club races and running tournaments appear with vehicle eligibility colours. Arrival rechecks
+      the selected event. Race and movie panels draw illustrations and thumbnails. Circle opens
+      the task-filtered archive, with playback and return to the selected clip (frontend.md).
+      Open: exact list order, portrait and glyph mapping, tutFlagImage, controller loss, eligibility
+      edge cases and sound parity. The session route across city and garage loads is inferred.
       2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
       The Flash player itself is still loaded on each opening. Seen 2026-12-15 through the control channel (a new
@@ -1412,8 +1416,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - In the career cruise the `Changing_City` finish does not report a result (the port reports race state 6 only
         for races, as for the cruise's picks); whether FUN_003EE308 reports one here (race +0x0D unset) is not
         checked.
-      - Not checked live: crossing a garage line in the career cruise, the arcade roam race's garage and its return,
-        and another city's line with a garage car (pending a PCSX2 run with pad input).
+      - Career cruise now runs the garage lines without RaceProgress. Class 19 colliders follow the
+        door animation. Checked in hidden native runs with a Scion tC through San Diego garage entry
+        and exit, San Diego to Atlanta and Atlanta to Detroit. Arcade garage return and matching
+        PCSX2 crossings remain unchecked.
 - [ ] GU-143 City walla interims (W-06, `walla.rs`, `GameAudio::update_walla`; opened 2026-12-14; audio.md "City
       walla"):
       - The walla's state is the game's, but its stream is a port voice beside the music's (group 9 `CityWalla` ×
@@ -5632,7 +5638,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-15 the map screen's movie is ported, `navsys.rs`, opened and closed by Select with its texts and
       legend colours, GU-166; 2026-12-16 the city map and race markers, background and title are drawn.
       2026-12-17: local target selection, city previews and panel texts, GU-166.
-      City transfers from the map, movie actions and remaining panels are open)
+      Map routes via Movers and garage, completion percentage, panel illustrations and replay archive
+      are live. Remaining detail and reference checks are tracked under GU-166.)
       (2026-12-16: garage root, exit and Performance Shop, GU-167, customisation.md)
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14

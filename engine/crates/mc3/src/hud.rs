@@ -799,7 +799,7 @@ struct LocalMap {
     cp_bkg_mult: f32,
     cp_blink: f32,
     cp_colors: [[f32; 4]; 5],
-    event_colors: [[[f32; 4]; 2]; 7],
+    event_colors: [[[f32; 4]; 2]; 18],
     cp_bkg: [[f32; 4]; 2],
     cp_uv: [f32; 4],
     /// Capture the flag's flag icons (FUN_00282828): FlagZoom (map.hudmaplocalshared +0x30, vt+0x90), and from
@@ -2016,6 +2016,12 @@ impl LocalMap {
                 ["GarageColor", "GarageColorSelected"], ["FillerColor", "FillerColorSelected"],
                 ["TournTypeRestColor", "TournTypeRestColorSelected"], ["TournColor", "TournColorSelected"],
                 ["CruisingHookColor", "CruisingHookColorSelected"], ["MoverColor", "MoverColorSelected"], ["TokyoRaceColor", "TokyoRaceSelectedColor"],
+                ["nonCurrentSQ", "nonCurrentSQSelected"], ["TournTypeRestColorWrongCar", "TournTypeRestColorWrongCarSelected"],
+                ["TournClassRestColor", "TournClassRestColorSelected"], ["TournClassRestColorWrongCar", "TournClassRestColorWrongCarSelected"],
+                ["CultureClassColor", "CultureClassColorSel"], ["SUVClassColor", "SUVClassColorSel"],
+                ["PerfClassColor", "PerfClassColorSel"], ["LuxuryClassColor", "LuxuryClassColorSel"],
+                ["MuscleClassColor", "MuscleClassColorSel"], ["ChopperClassColor", "ChopperClassColorSel"],
+                ["SportBikeColor", "SportBikeColorSel"],
             ].map(|keys| keys.map(c4)),
             cp_colors: [c4("ActiveCheckointColor"), c4("InactiveCheckointColor"), c4("LastCheckpointColor"), c4("LastLapCheckpointColor"), c4("SecondNextCheckointColor")],
             cp_bkg: [c4("RegularHeightBkgColor"), c4("DifferentHeightBkgColor")],
@@ -2405,7 +2411,7 @@ pub fn nav_point(car: &HudInput, viewport: [f32; 4], pos: glam::Vec3) -> Option<
 impl Hud {
     /// GU-166: use map.hudmapsharedalltypes colours with a temporary checkpoint cell.
     /// Draw the selected entry last so co-located events cannot cover it.
-    pub fn nav_events(&self, car: &HudInput, viewport: [f32; 4], rect: (f32, f32, f32, f32), events: &[crate::nav_events::Event], selected: usize, out: &mut Vec<Sprite>) {
+    pub fn nav_events(&self, car: &HudInput, viewport: [f32; 4], rect: (f32, f32, f32, f32), events: &[crate::nav_events::Event], selected: usize, vehicle: Option<(i32, i32)>, out: &mut Vec<Sprite>) {
         use crate::nav_events::EventKind;
         let (Some(map), Some(t)) = (&self.local_map, &self.global_icons) else { return };
         let (x, y, w, h) = rect;
@@ -2418,7 +2424,11 @@ impl Hud {
                 EventKind::Garage => 0,
                 EventKind::City if car.city == "tokyo" => 6,
                 EventKind::City => 1,
+                EventKind::Club if !event.fits(vehicle) => 7,
+                EventKind::Club if (0..7).contains(&event.class) => 11 + event.class as usize,
                 EventKind::Club => 2,
+                EventKind::Tournament if event.class != crate::tasks::ANY_CLASS => if event.fits(vehicle) { 2 } else { 8 },
+                EventKind::Tournament if event.group != crate::tasks::ANY_GROUP => if event.fits(vehicle) { 9 } else { 10 },
                 EventKind::Tournament => 3,
                 EventKind::Hookman => 4,
                 EventKind::Mover => 5,
