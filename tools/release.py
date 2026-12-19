@@ -8,7 +8,7 @@ must match and CHANGELOG.md must have a section for it. The archive holds:
     mc3.exe          the engine (cargo build --release)
     mc3de.exe        the setup tool and launcher, self-contained single file (no .NET install needed)
     play.cmd         `mc3de play %*`: sets up from the disc on first run (--iso), then starts the engine
-    README.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md, CONTRIBUTING.md
+    README.md, CHANGELOG.md, LICENSE, THIRD_PARTY_NOTICES.md, CONTRIBUTING.md
 
 No game code or data goes in: the user's own disc is extracted and exported by `mc3de play --iso <image>` into
 game/ and out/ beside the executables (README "Legal"). Linux packages wait on a Linux build of the engine (E-10).
@@ -64,7 +64,7 @@ def main():
         "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true", "-o", stage / "publish")
     shutil.copy2(stage / "publish" / f"mc3de{exe}", stage)
     shutil.rmtree(stage / "publish")
-    for doc in ("README.md", "CHANGELOG.md", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md"):
+    for doc in ("README.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "CONTRIBUTING.md"):
         shutil.copy2(ROOT / doc, stage)
     (stage / "play.cmd").write_text(PLAY_CMD, encoding="ascii", newline="\r\n")
 

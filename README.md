@@ -127,6 +127,10 @@ with `GHIDRA_INSTALL_DIR` set:
 
 ## Legal
 
+The project's original code is available under the [MIT License](LICENSE).
+This grant excludes game code and assets, trademarks and third-party components.
+See [third-party notices](THIRD_PARTY_NOTICES.md) for dependency licenses.
+
 - This repository, and any build or release made from it, contains **no Rockstar Games code or assets**: no
   executable code, decompiled code, textures, models, audio, video, text or other data from the game. Everything
   the engine shows or plays is extracted at setup time from the user's own disc, into git-ignored folders
