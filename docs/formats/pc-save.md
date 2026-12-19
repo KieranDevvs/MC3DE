@@ -95,6 +95,18 @@ reimport preserved the names, levels, change words, ratings (-1 and 76) and curr
 San Diego career race twice from the same grid position, two seconds of full throttle from rest gave 20.67 m/s
 for the zero-level slot and 26.91 m/s for the upgraded slot. These are native observations, not PS2 timings.
 
+## Autocross records (S-01)
+
+The existing version 1 statistics table stores the fastest completed race's best lap as a float
+under `r:TI` with the race id as `sid`. A race id includes the city in bits 12 and 13. FUN_003F23A8
+reads the value at race start for the personal best at +0x12E4. The port uses zero for a missing,
+nonpositive or invalid record, an unlisted race or multiple local players. Finishing updates the
+minimum even on a loss. An unfinished race leaves the saved best alone.
+
+The PC loader constructs the race before taking the active session's statistics. Both direct launches
+and the session handoff initialise the clock from the appropriate table, including unsaved results
+on a retry. The file format is unchanged.
+
 ## Save points
 
 The PS2's save manager (DAT_006144F0) keeps the loaded or made save's card name at +0x293E0 (FUN_001AFF48: the save

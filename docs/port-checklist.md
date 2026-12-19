@@ -483,7 +483,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       `atl_autox_easy_uptown_race01` (Lancer, midnight clear): no opponent, target 23.47 s (inside the Lancer's rows
       22.13..24.63 × 1.05 ± the jitter), the list and the clock drawn. Settled: the slot draws step the shared
       stream DAT_006D5550, whose state differs only where unported systems would have drawn (GU-35). Moved to their
-      items: the career's slot records (FUN_004CD2B0) to X-13; the personal best (0 without a profile store) to
+      items: the career's slot records (FUN_004CD2B0) to X-13; the personal best (restored from the active profile) to
       S-01; the slots' results ranking (+0x15D0 places) and the results object (vt+0xF8) to G-03; the non-local
       racers' 599 / 600 finishes to X-23; a driven lap through the splits, flash and finish (unit-tested only) to
       G-11.
@@ -5732,7 +5732,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 15. Saves and options (`S`)
 
-- [ ] S-01 Save format for career/garage/options (new PC format, versioned) (the autocross personal best, 0 until a profile store exists, GU-67)
+- [ ] S-01 Save format for career/garage/options (new PC format, versioned)
+      GU-67 Autocross personal best restored at race start, retry and profile reload. Beachcross results
+      now keep the profile name and rank against timed rivals. See pc-save.md and race.md.
+      Profile-specific options and remaining garage configuration fields are still open.
       (started 2026-12-08: `saves/<profile>.json` in the per-user folder, version 1, docs/formats/pc-save.md,
       `save.rs`: profile name, garage slots (car, profile name), current slot, money and the career stream's typed
       fields; `--profile NAME` loads it (or writes a new one) and MenuCareer / the arcade car select read its

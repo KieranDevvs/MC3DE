@@ -98,6 +98,13 @@ pub struct Autocross {
     pub names: Vec<String>,
 }
 
+/// FUN_003F26C8: equal displayed times favour the earlier racer in the list.
+pub fn time_place(times: &[f32], j: usize) -> i32 {
+    1 + (0..times.len()).filter(|&i| {
+        if same_shown(times[j], times[i]) { i < j } else { times[i] < times[j] }
+    }).count() as i32
+}
+
 impl Autocross {
     /// FUN_003F2B88 (from the loader FUN_003F1CC0): the slots, min(session +0x40, 8) of them (`cars`: the session
     /// slots' cars, FUN_004BE838); a slot whose session car is −1 (every slot of an arcade session, FUN_0034B510) gets
@@ -200,10 +207,13 @@ impl Autocross {
         default * ((r - ((r - f) + 1.0)) + 1.0)
     }
 
-    /// FUN_003F23A8 (race vt+0x30, the race start): the personal best from the profile (none here: 0) and the
-    /// splits cleared to −1.
-    pub fn reset(&mut self) {
-        self.personal_best = 0.0;
+    /// FUN_003F23A8 (race vt+0x30). The saved time belongs to this city and race only.
+    pub fn reset(&mut self, stats: &crate::stats::Stats, race_id: i32, single_player: bool) {
+        self.personal_best = match u16::try_from(race_id).ok().and_then(|id| stats.get_id("r:TI", id)) {
+            Some(crate::stats::Value::Float(t)) if single_player && t.is_finite() && t > 0.0 => t,
+            _ => 0.0,
+        };
+        self.delta = 0.0;
         self.splits.iter_mut().for_each(|t| *t = -1.0);
     }
 
@@ -317,6 +327,50 @@ mod tests {
         assert_eq!(Autocross::career_step(0.8, &[(0.4, 50)]), 1.0);
         assert!((Autocross::slot_range(0, 255) - 1.02).abs() < 1e-6);
         assert!((Autocross::career_difficulty(0.55, 0.5, &[(0.4, 20)]) - 0.55).abs() < 1e-6);
+    }
+
+    #[test]
+    fn timed_slots_keep_their_places_on_displayed_ties() {
+        let mut a = Autocross::new(1, &[0, 0, 0], 1, &mut crate::engine_sound::Lcg::default());
+        let times = [40.005, 39.0, 40.001, 45.0];
+        for (slot, time) in a.slots.iter_mut().zip(&times[1..]) {
+            slot.splits[0] = *time;
+        }
+        assert_eq!(a.place(times[0]), 2);
+        assert_eq!(a.place(50.0), 4);
+        assert_eq!((0..4).map(|i| time_place(&times, i)).collect::<Vec<_>>(), [2, 1, 3, 4]);
+    }
+
+    #[test]
+    fn records_survive_restart_and_profile_reload() {
+        use crate::{racestats, save::Save, stats::Stats};
+        let mut a = Autocross::new(3, &[0], 1, &mut crate::engine_sound::Lcg::default());
+        let mut stats = Stats::new();
+        let id = racestats::race_id(Some(0), Some(63), 21, 3, 3);
+        let mut save = Save::new("Test");
+        for (finished, lap, expected) in [(false, 29.0, 0.0), (true, 42.0, 42.0), (true, 50.0, 42.0), (true, 38.5, 38.5)] {
+            let slot = racestats::Slot {
+                won: false, finished, time: 130.0, best_lap: lap, best_lap_distance: 1.0, place: 2, vehicle: None,
+            };
+            racestats::record(&mut stats, 1, true, 21, id, &slot, &Default::default());
+            a.reset(&stats, id, true);
+            assert_eq!(a.personal_best, expected);
+            save.set_stats(&stats);
+            let loaded: Save = serde_json::from_slice(&serde_json::to_vec(&save).unwrap()).unwrap();
+            stats = loaded.stats();
+            a.reset(&stats, id, true);
+            assert_eq!(a.personal_best, expected);
+        }
+        for (other, single) in [(id + 1, true), (id | 4096, true), (-1, true), (id, false)] {
+            a.reset(&stats, other, single);
+            assert_eq!(a.personal_best, 0.0);
+        }
+        a.reset(&stats, id, true);
+        a.record_split(1, 12.0, 0.0);
+        a.lap(37.0);
+        assert_eq!(a.personal_best, 37.0);
+        a.reset(&Save::new("Other").stats(), id, true);
+        assert_eq!(a.personal_best, 0.0);
     }
 
     #[test]

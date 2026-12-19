@@ -773,6 +773,16 @@ FUN_003F24C0, +0x140 the won flag FUN_003F29D0.
   weather (`.rinf` reader; the arcade record byte +0x0C in FUN_004BE370), so s = 1.1 in rain.
 - Start FUN_003F23A8 (vt+0x30, after the set-up): the personal best from the profile (`r:TI` + the race id), else 0,
   and the splits −1.
+- The port names the player through FUN_003D1388 even without physical opponents. FUN_003F29D0's
+  finishing place against the timed slots feeds the finish message, stats and tournament scoring.
+  The physical grid cannot supply this rank. For the tournament list, equal displayed times favour
+  the earlier racer (FUN_003F26C8). The personal best uses the active profile (pc-save.md).
+- PC verification with exported PAL assets: `python -B tools/autocross_smoke.py --slow-loss` uses
+  a hidden, muted Beachcross race (San Diego id 0x3F), a disposable profile and checkpoint teleports.
+  It checks the results row, the saved best lap, restart and process reload. The slow variant also
+  waits before each checkpoint to check last place and retention of the faster time. This tests
+  race state, not driving or handling. Autocross control state exposes `place`, `target` and
+  `personal_best` in seconds for the two times.
 - In career (FUN_004CD2B0 fills the session slots: car, the flag +0x278 and byte +0x29C = the record opponent's
   upgrade), FUN_003F2D28 draws each slot's times from its own car's rows with p = that byte (no rand() for p).
   The mediator (`autocross`, vtable 0x6308B8) career vt+0x34 FUN_003F7140 steps the race record's difficulty once

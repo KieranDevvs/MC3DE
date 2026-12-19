@@ -22,14 +22,14 @@ RACE = ROOT / "out/assets/tune/race/sd/drag/easy/sd_drag_easy_firstrace_race01.r
 
 
 @contextmanager
-def game(folder):
+def game(folder, *args):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     env = dict(os.environ, MC3_SAVES=str(folder / "saves"), RUST_LOG="info", MC3_SETTINGS=str(folder / "settings.json"))
     with (folder / "engine.log").open("ab") as log:
         proc = subprocess.Popen(
-            [EXE, "--hidden", "--no-intro", "--mute", "--control", str(port), "--size", "960x720"],
+            [EXE, "--hidden", "--no-intro", "--mute", "--control", str(port), "--size", "960x720", *args],
             cwd=ENGINE, env=env, stderr=log, stdout=log,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:

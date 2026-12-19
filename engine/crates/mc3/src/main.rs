@@ -3725,7 +3725,7 @@ impl Game {
                 );
             }
             a.names = a.slots.iter().map(|s| names.get(s.car).cloned().unwrap_or_default()).collect();
-            a.reset();
+            a.reset(&game.stats, game.race_id, args.players <= 1);
             log::info!("autocross: target {:.2} s (slot {:?}), {} splits", a.target, a.target_slot, n);
             a
         });
@@ -3747,6 +3747,8 @@ impl Game {
             t.vehicles.iter().position(|v| v.eq_ignore_ascii_case(&vp)).map(|v| v as u16)
         });
         game.strings = strings::Strings::load(&game.scene_dir.join("strings"), args.settings.lang());
+        // FUN_003D1388 also runs for races without physical opponents (including autocross).
+        game.player_name = race::local_player_name(&game.strings, 0, args.players, game.save.as_ref().map(|s| s.nickname()));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -4394,7 +4396,6 @@ impl Game {
                 // The local players are named first (FUN_003EDF18 calls FUN_003D1388 before FUN_003DD2D0), so the
                 // opponents skip their names.
                 let nickname = game.save.as_ref().map(|s| s.nickname().to_string());
-                game.player_name = race::local_player_name(&game.strings, 0, args.players, nickname.as_deref());
                 let mut names: Vec<String> = (0..args.players).map(|i| race::local_player_name(&game.strings, i, args.players, nickname.as_deref())).collect();
                 for (slot, o) in r.opponents.iter().enumerate() {
                     let vp = o.car.to_ascii_lowercase();
@@ -7297,6 +7298,8 @@ impl Game {
                     }
                     if let race::Event::Finished(_) = e {
                         let place = a.place(progress.racer.best_lap);
+                        // Finish feedback runs before the regular end-of-step ranking.
+                        self.places = vec![place];
                         progress.won = Some(place == 1);
                         progress.racer.finished = Some(progress.racer.best_lap);
                         log::info!("autocross: best lap {:.2} s against the target {:.2} s: place {place}", progress.racer.best_lap, a.target);
@@ -8560,7 +8563,10 @@ impl Game {
             }
             // The race update FUN_003F32C0 ranks the racers (FUN_003DBD20) after the race step.
             if let Some((p, _)) = &self.race {
-                self.places = if race::ranks_by_score(p.race_type) {
+                self.places = if let (Some(a), Some(time)) = (&self.autocross, p.racer.finished) {
+                    // FUN_003F29D0 ranks the player against timed slots, absent from the physical grid.
+                    vec![a.place(time)]
+                } else if race::ranks_by_score(p.race_type) {
                     // The score +0x40: the player's is frenzy's (vt+0xB8 FUN_003DD030, from the per-player pass
                     // counter); tag's (FUN_003CF858) every racer's; nothing else writes an AI racer's in the ported
                     // classes, so theirs stay 0.
@@ -15718,7 +15724,7 @@ impl App {
         let player = tasks::Racer { finished: finished.is_some(), place: g.places.first().copied().unwrap_or(1), time: finished.unwrap_or(0.0), name: g.player_name.clone() };
         let others = if let Some(a) = &g.autocross {
             let times: Vec<f32> = std::iter::once(finished.unwrap_or(0.0)).chain(a.slot_times()).collect();
-            let place = |j: usize| 1 + (0..times.len()).filter(|&i| i != j && if i < j && autocross::same_shown(times[j], times[i]) { true } else { times[i] < times[j] }).count() as i32;
+            let place = |j: usize| autocross::time_place(&times, j);
             a.names.iter().zip(a.slot_times()).enumerate().map(|(k, (n, t))| tasks::Racer { finished: finished.is_some(), place: place(k + 1), time: t, name: g.strings.get(n).to_string() }).collect()
         } else {
             g.opponents
@@ -20102,9 +20108,14 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             ),
             None => "null".into(),
         };
-        let race = match &self.game.race {
-            Some((_, c)) => format!("{{\"state\":{},\"type\":{}}}", c.state as i32, c.race_type),
-            None => "null".into(),
+        let race = match (&self.game.race, &self.game.autocross) {
+            (Some((_, c)), Some(a)) => {
+                let place = self.game.places.first().copied().unwrap_or(1);
+                format!("{{\"state\":{},\"type\":{},\"place\":{place},\"personal_best\":{},\"target\":{}}}",
+                    c.state as i32, c.race_type, a.personal_best, a.target)
+            }
+            (Some((_, c)), _) => format!("{{\"state\":{},\"type\":{}}}", c.state as i32, c.race_type),
+            (None, _) => "null".into(),
         };
         let player = match (&self.game.car, &self.game.world) {
             (Some(c), Some(w)) => {
@@ -20759,6 +20770,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         game.city_model = self.game.city_model;
                     }
                     game.stats = std::mem::take(&mut self.game.stats);
+                    // The loader built the race before receiving the active profile and any unsaved results.
+                    if let Some(a) = &mut game.autocross {
+                        a.reset(&game.stats, game.race_id, self.args.players <= 1);
+                    }
                     game.play_time = self.game.play_time;
                     // The front end's entry keeps the session (its save and options are not reloaded from disk).
                     if front_end || (self.career_session && self.game.save.is_some() && replay.is_none()) {
