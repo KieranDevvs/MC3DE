@@ -7232,10 +7232,15 @@ impl Game {
         self.replaying = true;
         self.replay_ended = false;
         self.race_reported = true;
-        // The director's reset (the race reset's FUN_005173C0 → FUN_005175F0 → FUN_0051BBF8 → FUN_0051E888; one
-        // selector: player 0's; DAT_0061B1F0's setter is not found, so it stays clear).
-        self.replay_director(false, |d, f, rand| d.reset(1, false, f, &mut || rand()));
+        self.replay_director_reset();
         true
+    }
+
+    /// The director's reset (FUN_005173C0 → FUN_005175F0 → FUN_0051BBF8 → FUN_0051E888, from the race reset at the
+    /// replay's start and from player 1's wreck and wipeout recovery; one selector: player 0's; DAT_0061B1F0's setter
+    /// is not found, so it stays clear). Its `rand()` draws are the game's too, live and in the replay.
+    fn replay_director_reset(&mut self) {
+        self.replay_director(false, |d, f, rand| d.reset(1, false, f, &mut || rand()));
     }
 
     /// Triangle in the replay (FUN_0051D780 / FUN_0051D7D8): selector +0x28 = 1 at the director's next frame.
@@ -10119,6 +10124,7 @@ impl Game {
                 g.charges = charges;
             }
             self.wreck_camera_reset();
+            self.replay_director_reset();
             self.start_reset_flash(0);
         }
         if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
@@ -10144,6 +10150,7 @@ impl Game {
             // opened Race Over (0x2C3C68), which keeps the wipeout camera.
             if !self.race_lost_pause {
                 self.wreck_camera_reset();
+                self.replay_director_reset();
                 self.start_reset_flash(0);
             }
             // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the

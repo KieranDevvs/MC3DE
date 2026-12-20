@@ -1976,8 +1976,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         - One selector (DAT_0061B1EC = 1) and DAT_0061B1F0 clear (its setter was not found), so the orbit bit
           toggles off after an orbit-allowed replay. The selector lives in the recording: a new race starts a new
           one, where the game keeps it for the session.
-        - Only the replay start resets the director. The game also resets it at the race reset, the wreck recovery
-          and the player reset (FUN_005173C0's callers), which the replay's reload does not run through.
+        - The director is reset at the replay start (the reload's race reset) and, since 2026-12-20, at player 1's
+          wreck and wipeout recovery (`Game::replay_director_reset`, live and replayed, with its `rand()` draws;
+          `--replay-check 3000` still exact). FUN_005173C0's other callers, the grid return FUN_003E1F88 and the
+          player reset FUN_00513758 mid-race, are not wired to it.
         - The level queries are Rapier's (`ReplayLevel`), the player chassis skipped where the game skips the car:
           the game's object lists and type masks (0x110C, 0x500, 0x100) are not modelled, so traffic and opponent
           bodies count in every test. A sphere hit's push-out uses the deepest contact.
