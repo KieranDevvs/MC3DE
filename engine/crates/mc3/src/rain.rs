@@ -155,9 +155,10 @@ impl Rain {
 
     /// FUN_00564F30. `frame_z`: the z row of the view's ground frame (the target car's draw object +0xE0, or the
     /// frame FUN_00512600 builds under the camera); `speed`: +0x14A4 (the target car's +0xB0, 0 without one);
-    /// `players`: the session's local players (DAT_00619B10 +0x50); `probe`: the world segment test (point, normal).
+    /// `players`: the session's local players (DAT_00619B10 +0x50); `probe`: the world segment test (point, normal, whether the bound hit
+    /// has polygons: `World::surface_probe`).
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, dt: f32, cam: CameraRows, frame_z: Vec3, speed: f32, players: i32, probe: impl Fn(Vec3, Vec3) -> Option<(Vec3, Vec3)>, rand: &mut GameRand, wind: &mut WindStatics) {
+    pub fn update(&mut self, dt: f32, cam: CameraRows, frame_z: Vec3, speed: f32, players: i32, probe: impl Fn(Vec3, Vec3) -> Option<(Vec3, Vec3, bool)>, rand: &mut GameRand, wind: &mut WindStatics) {
         let t = self.tune;
         if !t.active {
             return;
@@ -191,9 +192,11 @@ impl Rain {
         // The surface: a probe from the centre 20 m down (the four corner probes feed only FUN_00566070, whose
         // results are not used).
         let mut basis = Basis { x: Vec3::X, up: Vec3::Y, z: Vec3::Z, origin: pos };
-        let surface = probe(pos, pos - up).map(|(p, n)| {
+        // A hit sets the frame; the splashes also need its polygon (0x5656B0..0x565724: none on a sphere or capsule).
+        let polygon = probe(pos, pos - up).is_some_and(|(p, n, polygon)| {
             let x = n.cross(frame_z);
             basis = Basis { x, up: n, z: x.cross(n), origin: p };
+            polygon
         });
         // The wind: a gust every `m_gustRate`-th draw turns the target by up to ± `m_gustStrength`; the direction
         // eases 7 % per update towards it.
@@ -209,7 +212,7 @@ impl Rain {
         self.wind = Vec3::new(t.wind_strength * co, 0.0, -t.wind_strength * s);
         // The loop sound (0x565AD0..0x565B98).
         self.loop_level = if self.under_cover { (self.loop_level - dt).max(0.0) } else { (self.loop_level + dt).min(1.0) };
-        let emit = !stepped && surface.is_some() && 0.9 <= basis.up.y;
+        let emit = !stepped && polygon && 0.9 <= basis.up.y;
         self.splashes(dt, &basis, emit, players, rand);
     }
 
@@ -282,8 +285,8 @@ mod tests {
     }
 
     /// A flat ground at y = 0 as the world probe.
-    fn ground(a: Vec3, b: Vec3) -> Option<(Vec3, Vec3)> {
-        ((a.y >= 0.0) != (b.y >= 0.0)).then(|| (a + (b - a) * (a.y / (a.y - b.y)), Vec3::Y))
+    fn ground(a: Vec3, b: Vec3) -> Option<(Vec3, Vec3, bool)> {
+        ((a.y >= 0.0) != (b.y >= 0.0)).then(|| (a + (b - a) * (a.y / (a.y - b.y)), Vec3::Y, true))
     }
 
     #[test]
@@ -313,11 +316,11 @@ mod tests {
         let mut r = rain();
         let mut w = WindStatics::default();
         // A roof over z > −12: one step of m_emitRadius clears it, but no splash is emitted that update.
-        let roof = |a: Vec3, b: Vec3| (a.z > -12.0 && a.y.max(b.y) > 10.0 && a.x == b.x).then_some((a, Vec3::NEG_Y));
+        let roof = |a: Vec3, b: Vec3| (a.z > -12.0 && a.y.max(b.y) > 10.0 && a.x == b.x).then_some((a, Vec3::NEG_Y, true));
         r.update(1.0 / 60.0, cam(), Vec3::Z, 0.0, 1, roof, &mut GameRand::new(1), &mut w);
         assert_eq!((r.centre.z, r.under_cover), (-15.0, false));
         assert!(r.splashes.iter().all(|s| s.alpha == 0.0));
-        r.update(1.0 / 60.0, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y)), &mut GameRand::new(1), &mut w);
+        r.update(1.0 / 60.0, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y, true)), &mut GameRand::new(1), &mut w);
         assert_eq!((r.centre.z, r.under_cover), (-45.0, true));
     }
 
@@ -329,9 +332,9 @@ mod tests {
         r.update(0.75, cam(), Vec3::Z, 0.0, 1, |_, _| None, &mut GameRand::new(1), &mut w);
         r.update(0.75, cam(), Vec3::Z, 0.0, 1, |_, _| None, &mut GameRand::new(1), &mut w);
         assert_eq!((r.loop_level, r.loop_volume()), (1.0, 0.25));
-        r.update(0.25, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y)), &mut GameRand::new(1), &mut w);
+        r.update(0.25, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y, true)), &mut GameRand::new(1), &mut w);
         assert!(r.under_cover && (r.loop_level - 0.75).abs() < 1e-7);
-        r.update(1.0, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y)), &mut GameRand::new(1), &mut w);
+        r.update(1.0, cam(), Vec3::Z, 0.0, 1, |a, _| Some((a, Vec3::Y, true)), &mut GameRand::new(1), &mut w);
         assert_eq!(r.loop_level, 0.0);
     }
 
@@ -354,8 +357,15 @@ mod tests {
         // A steep surface (normal y < 0.9) emits nothing.
         let mut r3 = rain();
         let n = Vec3::new(0.5, 0.8, 0.0).normalize();
-        r3.update(1.0 / 60.0, cam(), Vec3::Z, 0.0, 1, |a, b| ground(a, b).map(|(p, _)| (p, n)), &mut GameRand::new(1), &mut w);
+        r3.update(1.0 / 60.0, cam(), Vec3::Z, 0.0, 1, |a, b| ground(a, b).map(|(p, _, polygon)| (p, n, polygon)), &mut GameRand::new(1), &mut w);
         assert_eq!(r3.next, 0);
+    }
+
+    #[test]
+    fn a_bound_without_polygons_takes_no_splashes() {
+        let (mut r, mut w) = (rain(), WindStatics::default());
+        r.update(1.0 / 60.0, cam(), Vec3::Z, 0.0, 1, |a, b| ground(a, b).map(|(p, n, _)| (p, n, false)), &mut GameRand::new(1), &mut w);
+        assert!(r.splashes.iter().all(|s| s.alpha == 0.0));
     }
 
     #[test]

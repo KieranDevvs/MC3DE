@@ -41,6 +41,8 @@ pub struct Mask {
     pub dest_alpha: bool,
     /// GS ALPHA_1 0x58 (FUN_0052ECB8 preset 0xB): Cs · Ad + Cd, additive weighted by the mask's alpha.
     pub additive: bool,
+    /// The sprite's own UVs per corner in place of its `uv` rectangle (a quad cut by the clipper).
+    pub corner_uv: Option<[[f32; 2]; 4]>,
 }
 
 impl Sprite {
@@ -381,7 +383,9 @@ impl UiLayer {
                 None => ([[0.5, 0.5]; 4], 0.0),
             };
             let v = |p: [f32; 2], u: f32, vv: f32, mi: usize| Vertex { pos: p, uv: [u, vv], color: s.color, mask_uv: muv[mi], mode };
-            vertices.extend_from_slice(&[v(tl, u0, v0, 0), v(tr, u1, v0, 1), v(bl, u0, v1, 2), v(tr, u1, v0, 1), v(br, u1, v1, 3), v(bl, u0, v1, 2)]);
+            let q = s.mask.and_then(|m| m.corner_uv).unwrap_or([[u0, v0], [u1, v0], [u0, v1], [u1, v1]]);
+            let c = [tl, tr, bl, br];
+            vertices.extend([0, 1, 2, 1, 3, 2].map(|i| v(c[i], q[i][0], q[i][1], i)));
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ui vertices"),

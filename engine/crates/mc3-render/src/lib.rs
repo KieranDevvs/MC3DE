@@ -739,6 +739,8 @@ struct Pipelines {
     dynamic_fail: wgpu::RenderPipeline,
     /// Dynamic sprites without alpha test and depth write (particle fog), normal / additive blend.
     sprite_blend: wgpu::RenderPipeline,
+    /// `sprite_blend` without fog (`DynKind::BlendUnfogged`).
+    sprite_unfogged: wgpu::RenderPipeline,
     sprite_additive: wgpu::RenderPipeline,
     /// The breakable window's layers ([`DynKind::WindowPane`], [`DynKind::WindowShard`], [`DynKind::WindowSheen`]).
     window_pass: wgpu::RenderPipeline,
@@ -814,6 +816,9 @@ pub enum DynKind {
     AlphaTest,
     /// Normal blend, no depth write.
     Blend,
+    /// As [`DynKind::Blend`], drawn with the VU fog bit clear (the falling rain and snow, FUN_00568BF0's
+    /// FUN_0052EE00(0)).
+    BlendUnfogged,
     /// Additive blend (Cs·As + Cd), no depth write.
     Additive,
     /// Additive blend (Cs·As + Cd), ZTST ALWAYS, no depth write, unfogged (the Disruptor's overlay).
@@ -847,6 +852,8 @@ struct DynLayer {
     after_sun: bool,
     /// Drawn into phase 4's target after the additive slot (`Renderer::set_reflection`).
     reflection: bool,
+    /// Drawn in this view only (`Renderer::set_layer_view`); None = in every view.
+    view: Option<usize>,
 }
 
 impl DynLayer {
@@ -1574,6 +1581,7 @@ impl Renderer {
             cloak_no_z: make_with("cloak-no-z", "vs_cloak", "fs_cloak", Some(normal), false),
             dynamic_fail: make_with("dynamic-fail", "vs_unfogged", "fs_alpha_fail", Some(normal), false),
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
+            sprite_unfogged: make_with("sprite-unfogged", "vs_unfogged", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
             window_pass: make_full("window-pass", "vs_main", "fs_blend_pass", Some(normal), true, None, wgpu::ColorWrites::COLOR),
             window_fail: make_full("window-fail", "vs_main", "fs_alpha_fail", Some(normal), false, None, wgpu::ColorWrites::COLOR),
@@ -1903,7 +1911,7 @@ impl Renderer {
             contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0, [1.0; FADE_VIEWS])),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false, reflection: false });
+        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false, reflection: false, view: None });
         DynLayerId(self.dynamic.len() - 1)
     }
 
@@ -1913,6 +1921,13 @@ impl Renderer {
     pub fn set_after_glow(&mut self, layer: DynLayerId, on: bool) {
         if let Some(l) = self.dynamic.get_mut(layer.0) {
             l.after_glow = on;
+        }
+    }
+
+    /// Draws a layer in split-screen view `view` only (None: in every view).
+    pub fn set_layer_view(&mut self, layer: DynLayerId, view: Option<usize>) {
+        if let Some(l) = self.dynamic.get_mut(layer.0) {
+            l.view = view;
         }
     }
 
@@ -2693,7 +2708,7 @@ impl Renderer {
         };
         // Stage 0: before the frame-buffer glow; 1: after it, before the sun; 2: after the sun; 3: phase 4's target.
         let draw_layers = |pass: &mut wgpu::RenderPass<'_>, stage: u8| {
-            for layer in self.dynamic.iter().filter(|l| l.stage() == stage) {
+            for layer in self.dynamic.iter().filter(|l| l.stage() == stage && l.view.is_none_or(|v| v == view)) {
                 let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { continue };
                 if layer.index_count == 0 {
                     continue;
@@ -2709,8 +2724,8 @@ impl Renderer {
                         pass.set_pipeline(&p.dynamic_fail);
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
-                    DynKind::Blend => {
-                        pass.set_pipeline(&p.sprite_blend);
+                    DynKind::Blend | DynKind::BlendUnfogged => {
+                        pass.set_pipeline(if layer.kind == DynKind::Blend { &p.sprite_blend } else { &p.sprite_unfogged });
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
                     DynKind::Additive => {

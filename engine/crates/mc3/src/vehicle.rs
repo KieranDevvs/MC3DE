@@ -426,9 +426,18 @@ impl World {
     /// level's static list alone (FUN_004E03B8), i.e. the city mesh and the static props (level vt+0x84). Cars, traffic
     /// and knockable props are active or inactive objects (vt+0x88, state 2) in the other lists.
     pub fn segment_probe(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
+        self.surface_probe(from, to).map(|(p, n, _)| (p, n))
+    }
+
+    /// `segment_probe`, and whether the bound hit has polygons (vt+0x54): 1 for the box, geometry and city types (2, 3,
+    /// 9, 10; 0x5CF108), 0 for spheres, capsules and type 13 (0x5CD998); a composite (0x0B, 0x10) answers for the part.
+    pub fn surface_probe(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, bool)> {
         let ray = Ray::new(from, to - from);
         let filter = QueryFilter::only_fixed().groups(groups(Group::ALL, GROUP_CITY | GROUP_STATIC_PROP));
-        self.physics.cast_ray_and_get_normal(&ray, 1.0, true, filter).map(|(_, hit)| (ray.point_at(hit.time_of_impact), hit.normal))
+        self.physics.cast_ray_and_get_normal(&ray, 1.0, true, filter).map(|(h, hit)| {
+            let shape = self.physics.colliders[h].shape();
+            (ray.point_at(hit.time_of_impact), hit.normal, shape.as_ball().is_none() && shape.as_capsule().is_none())
+        })
     }
 
     pub fn ground_height(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
@@ -3136,16 +3145,23 @@ mod surface_material_tests {
     fn the_segment_probe_meets_the_static_list_only() {
         let mut w = World::flat();
         // At x = 0 a traffic-like body, at 10 a knockable prop, at 20 a static prop, all 1 m high.
-        let mut add = |x: f32, body: RigidBodyBuilder, g: InteractionGroups| {
+        let add = |w: &mut World, x: f32, body: RigidBodyBuilder, g: InteractionGroups| {
             let h = w.physics.insert_body(body.translation(Vec3::new(x, 0.5, 0.0)));
             w.physics.insert_collider(ColliderBuilder::cuboid(0.5, 0.5, 0.5).collision_groups(g), Some(h));
         };
-        add(0.0, RigidBodyBuilder::kinematic_position_based(), groups(Group::ALL, Group::ALL));
-        add(10.0, RigidBodyBuilder::fixed(), crate::props::inactive_groups());
-        add(20.0, RigidBodyBuilder::fixed(), groups(GROUP_PROP | GROUP_STATIC_PROP, Group::ALL));
+        add(&mut w, 0.0, RigidBodyBuilder::kinematic_position_based(), groups(Group::ALL, Group::ALL));
+        add(&mut w, 10.0, RigidBodyBuilder::fixed(), crate::props::inactive_groups());
+        add(&mut w, 20.0, RigidBodyBuilder::fixed(), groups(GROUP_PROP | GROUP_STATIC_PROP, Group::ALL));
         w.physics.step();
         let height = |x: f32| w.segment_probe(Vec3::new(x, 3.0, 0.0), Vec3::new(x, -1.0, 0.0)).map(|(p, n)| ((p.y * 100.0).round() / 100.0 + 0.0, n.y.round()));
         assert_eq!([0.0, 10.0, 20.0].map(height), [Some((0.0, 1.0)), Some((0.0, 1.0)), Some((1.0, 1.0))]);
+        // A static lamp post's capsule is met, but has no polygon.
+        add(&mut w, 30.0, RigidBodyBuilder::fixed(), groups(GROUP_PROP | GROUP_STATIC_PROP, Group::ALL));
+        let post = w.physics.insert_body(RigidBodyBuilder::fixed().translation(Vec3::new(40.0, 0.5, 0.0)));
+        w.physics.insert_collider(ColliderBuilder::capsule_y(0.5, 0.2).collision_groups(groups(GROUP_PROP | GROUP_STATIC_PROP, Group::ALL)), Some(post));
+        w.physics.step();
+        let polygon = |x: f32| w.surface_probe(Vec3::new(x, 3.0, 0.0), Vec3::new(x, -1.0, 0.0)).map(|(_, _, p)| p);
+        assert_eq!([0.0, 30.0, 40.0].map(polygon), [Some(true), Some(true), Some(false)]);
         // Only the segment's own length.
         assert!(w.segment_probe(Vec3::new(0.0, 3.0, 0.0), Vec3::new(0.0, 2.0, 0.0)).is_none());
     }

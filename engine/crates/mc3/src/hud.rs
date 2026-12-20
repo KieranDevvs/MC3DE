@@ -1779,6 +1779,26 @@ pub struct MirrorInput {
     pub cars: Vec<MirrorCar>,
 }
 
+/// A convex outline (x, y, depth, u, v) cut to the depths `near`..`far`; empty when nothing is left.
+fn clip_depth(outline: &[[f32; 5]], near: f32, far: f32) -> Vec<[f32; 5]> {
+    let cut = |points: &[[f32; 5]], inside: &dyn Fn(f32) -> f32| {
+        let mut out = Vec::new();
+        for (i, a) in points.iter().enumerate() {
+            let b = points[(i + 1) % points.len()];
+            let (da, db) = (inside(a[2]), inside(b[2]));
+            if 0.0 <= da {
+                out.push(*a);
+            }
+            if (0.0 <= da) != (0.0 <= db) {
+                let t = da / (da - db);
+                out.push(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t));
+            }
+        }
+        out
+    };
+    cut(&cut(outline, &|d| d - near), &|d| far - d)
+}
+
 /// The rear-view mirror (hudRearViewMirror, anchor 3 `rearviewMirror`, vtable 0x626598: setup FUN_00292CA0, draw
 /// FUN_00292E30). It shows no scene, only the other cars' headlights: the frame `hud_rvmirrors` (SinglePlayer
 /// segment W × H at Frame X / Y, × the views scale, 1.0 for one player: FUN_00294120), its mask (Mask X / Y) written to
@@ -1867,18 +1887,12 @@ impl Mirror {
         // the viewport is the mirror's rectangle.
         let t = 1.0 / (self.fov.to_radians() * 0.5).tan();
         let (kx, ky) = (t / (w / h), t);
-        let project = |q: [f32; 3]| -> Option<[f32; 2]> {
+        let to_view = |q: [f32; 3]| -> [f32; 3] {
             let d = [q[0] - cam[0], q[1] - cam[1], q[2] - cam[2]];
             let (vx, vy, vz) = (d[0] * r0[0] + d[2] * r0[2], d[1], d[0] * f[0] + d[2] * f[2]);
-            let depth = -vz;
-            // VU program 2 (FUN_00530200's MSCAL 2): every vertex is `clipw`-tested against x, y and z and the flags
-            // ORed (vi9); any flag moves the xgkick off the strip's GIF tag, so the whole strip is dropped.
-            let (nx, ny) = (vx * kx / depth, vy * ky / depth);
-            if depth < 0.1 || self.far < depth || 1.0 < nx.abs() || 1.0 < ny.abs() {
-                return None;
-            }
-            Some([x + (nx + 1.0) * 0.5 * w, y + (1.0 - ny) * 0.5 * h])
+            [vx, vy, -vz]
         };
+        let project = |q: [f32; 5]| [x + (q[0] * kx / q[2] + 1.0) * 0.5 * w, y + (1.0 - q[1] * ky / q[2]) * 0.5 * h];
         for car in &m.cars {
             // FUN_002C31D8 (the model's wheel count M+0x3814 = 2) picks the single light.
             let kind = car.kind + if car.two_wheels { 3 } else { 0 };
@@ -1893,7 +1907,14 @@ impl Mirror {
             let o = [r[3][0], r[3][1] * self.y_scale, r[3][2]];
             let s = self.light_scale;
             let world = |a: f32, b: f32| [o[0] + s * (a * r[0][0] + b * r[1][0]), o[1] + s * (a * r[0][1] + b * r[1][1]), o[2] + s * (a * r[0][2] + b * r[1][2])];
-            let (Some(c0), Some(c1), Some(c2), Some(c3)) = (project(world(1.0, -0.5)), project(world(-1.0, -0.5)), project(world(1.0, 0.5)), project(world(-1.0, 0.5))) else { continue };
+            // The strip goes through the immediate VU microcode (FUN_00530200: MSCAL 0 of program 18, then program 20),
+            // whose clipper (0xA1, 0x24F) cuts every triangle to the frustum. The sides are the mirror's rectangle,
+            // outside which the mask is 0; near and far are cut here.
+            let corner = |a: f32, b: f32, u: f32, v: f32| {
+                let [px, py, depth] = to_view(world(a, b));
+                [px, py, depth, u, v]
+            };
+            let outline = clip_depth(&[corner(1.0, -0.5, 0.0, 0.0), corner(-1.0, -0.5, 1.0, 0.0), corner(-1.0, 0.5, 1.0, 1.0), corner(1.0, 0.5, 0.0, 1.0)], 0.1, self.far);
             let color = self.colors[match kind % 3 {
                 0 => 0,
                 1 => 1,
@@ -1904,14 +1925,20 @@ impl Mirror {
             // The mask drawn like the frame (v flipped): a screen point's mask UV.
             let muv = |q: [f32; 2]| [(q[0] - x) / w, 1.0 - (q[1] - y) / h];
             let to_px = |q: [f32; 2]| [q[0] * sx, q[1] * sy];
-            out.push(Sprite {
-                texture,
-                dst: [0.0; 4],
-                uv: [0.0, 0.0, 1.0, 1.0],
-                color,
-                corners: Some([to_px(c0), to_px(c1), to_px(c2), to_px(c3)]),
-                mask: Some(Mask { texture: self.mask, uv: [muv(c0), muv(c1), muv(c2), muv(c3)], dest_alpha: true, additive: true }),
-            });
+            // The outline as quads sharing its first corner (a spare corner doubled).
+            for i in (1..outline.len().saturating_sub(1)).step_by(2) {
+                let last = outline[(i + 2).min(outline.len() - 1)];
+                let quad = [outline[0], outline[i], last, outline[i + 1]];
+                let at = quad.map(project);
+                out.push(Sprite {
+                    texture,
+                    dst: [0.0; 4],
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    color,
+                    corners: Some(at.map(to_px)),
+                    mask: Some(Mask { texture: self.mask, uv: at.map(muv), dest_alpha: true, additive: true, corner_uv: Some(quad.map(|q| [q[3], q[4]])) }),
+                });
+            }
         }
     }
 }
@@ -2168,7 +2195,7 @@ impl LocalMap {
             uv: [0.0, 0.0, 1.0, 1.0],
             color: [self.background[0], self.background[1], self.background[2], 1.0],
             corners: Some(quad),
-            mask: Some(Mask { texture: self.mask, uv: quad.map(mask_uv), dest_alpha: true, additive: false }),
+            mask: Some(Mask { texture: self.mask, uv: quad.map(mask_uv), dest_alpha: true, additive: false, corner_uv: None }),
         });
         // 3. The city map texture as a world quad at y = 0 (FUN_0027D3F8), seen through the view of FUN_002868C8:
         //    x = zoom·(fz·sW·dx - fx·sD·dz), y = zoom·(fx·sW·dx + fz·sD·dz), sW = size/width, sD = size/depth.
@@ -2186,7 +2213,7 @@ impl LocalMap {
             uv: [0.0, 0.0, 1.0, 1.0],
             color: [1.0; 4],
             corners: Some(corners),
-            mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true, additive: false }),
+            mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true, additive: false, corner_uv: None }),
         });
         // 4. The racers (FUN_0027F208, before the player's icon): each opponent's triangle in its own frame, at
         //    TriangleZoom (vt+0x84): the outline (RacerOutlineColor, × RacerIconBkgZoomMultiplier) then OpponentColor,
@@ -2811,6 +2838,17 @@ pub fn arrow_rig(tune: &ArrowTune) -> ([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3]) {
 #[cfg(test)]
 mod flag_tests {
     use super::*;
+
+    #[test]
+    fn a_mirror_light_is_cut_at_the_near_and_far_planes() {
+        let quad = |d: [f32; 4]| [[-1.0, 0.0, d[0], 0.0, 0.0], [1.0, 0.0, d[1], 1.0, 0.0], [1.0, 1.0, d[2], 1.0, 1.0], [-1.0, 1.0, d[3], 0.0, 1.0]];
+        assert_eq!(clip_depth(&quad([5.0; 4]), 1.0, 10.0), quad([5.0; 4]), "inside: as it was");
+        assert!(clip_depth(&quad([0.5; 4]), 1.0, 10.0).is_empty());
+        assert!(clip_depth(&quad([11.0; 4]), 1.0, 10.0).is_empty());
+        // The left side lies at depth 0, the right at 2: half the quad is left, cut at u = 0.5.
+        let half = clip_depth(&quad([0.0, 2.0, 2.0, 0.0]), 1.0, 10.0);
+        assert_eq!(half, [[0.0, 0.0, 1.0, 0.5, 0.0], [1.0, 0.0, 2.0, 1.0, 0.0], [1.0, 1.0, 2.0, 1.0, 1.0], [0.0, 1.0, 1.0, 0.5, 1.0]]);
+    }
 
     #[test]
     fn flag_fade_and_map_colours() {

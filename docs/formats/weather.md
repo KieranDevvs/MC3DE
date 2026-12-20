@@ -64,7 +64,11 @@ ZTST GEQUAL, no z write, identity world, `fx_splash`, ATST always; FUN_00565DE8 
 size · `m_splashYScale`, angle 0), colour = `m_color` RGB · 255 as bytes with alpha ((a · 255) + 1) / 2: a quad
 standing on the splash point, ± size along the view's right and ± size · `m_splashYScale` along its up.
 
-Ported: `mc3::rain` (interims GU-129).
+Two conditions on the way (traced 2026-12-20): emission also needs the bound under the centre to have polygons (its
+vt+0x54; none on a sphere or capsule, 0x5656B0..0x565724), and the splashes are fogged, since the glow lists' draw before
+them (FUN_001D9558) turns the VU fog bit on at 0x1D961C and does not restore it.
+
+Ported: `mc3::rain` (GU-129).
 
 ## Snow: `tune/weather/snow/<city>_<time>.snow` (FUN_00569B50, from FUN_00511258)
 
@@ -132,7 +136,7 @@ FUN_00521ED0 → +0x110). The S / C / T fields are not read by the update or the
     position p, radius `Size`, rotation / tile 0 and colour +0xF0: program 21 (vu1.md) halves the RGB, and the
     square has half-size 0.25 · `Size` (7.7 mm for Detroit's 0.031) along the view's right / up.
 
-Ported: `mc3::snow` (interims GU-129).
+Ported: `mc3::snow` (GU-129).
 
 ## Particle fog: `tune/particlefog/<city>/<time>_<weather>/`
 

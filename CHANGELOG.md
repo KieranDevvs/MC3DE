@@ -6,6 +6,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Falling rain and snow no longer fade into the fog, and each split-screen view has its own weather.
+- Headlights in the rear-view mirror no longer vanish when they reach its edge.
 - Traffic shadows, neon, rain splashes and marker discs lie on the road, not on cars or loose props in the way.
 - Cars reflect the buildings around them. This needs the cities exported again (`mc3de world`, or a new setup).
 - Street props dissolve at the end of their draw distance instead of vanishing, and solid props no longer glow.

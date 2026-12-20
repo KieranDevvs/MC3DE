@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 370 / 422 items checked (88%)**
+**Progress: 371 / 422 items checked (88%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -576,9 +576,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       path's byte +0x1C4, 0x5C8170, set by vt+0x4C FUN_00414C40 from every racer update once the racer's record +0
       (finished) is set; 0 for the cop path, 0x5C7BF8) is ported as "finished racers are not drawn"; the car state 4
       test (FUN_002DB4A0 = 4: the Stealth powerup, abilities.md) never holds without powerups (G-10); the two-wheeler test (FUN_002C31D8: the model's wheel count M+0x3814 = 2,
-      car-definition.md "Bikes") is the car's wheel count (`Car::wheel_count`, resolved 2026-12-06); a quad with any corner outside the mirror's frustum
-      is dropped whole, as the immediate VU program 2 does (resolved 2026-12-06: `clipw` on every vertex, the flags ORed
-      into vi9, which moves the xgkick off the strip's GIF tag); the light pass's GS states need no modelling (resolved 2026-12-06: FUN_00292E30 sets ZTST 1 = ALWAYS
+      car-definition.md "Bikes") is the car's wheel count (`Car::wheel_count`, resolved 2026-12-06); a quad across the mirror's frustum
+      is cut to it (corrected 2026-12-20: the immediate microcode, programs 18 and 20, clips each triangle; until then it was
+      dropped whole, read from VU program 2, which this drawer does not run);
+      the light pass's GS states need no modelling (resolved 2026-12-06: FUN_00292E30 sets ZTST 1 = ALWAYS
       (FUN_0052EC98, TEST bits 17-18 through FUN_0052F360), z write off (FUN_0052EE80(0): ZBUF.ZMSK), alpha test on
       (FUN_0052EBF0) with ATST 1 = ALWAYS (FUN_0052EEC0), so nothing is rejected, as the HUD sprites draw)
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
@@ -1726,22 +1727,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       - PC only, no PS2 counterpart: at other sizes than 512 x 448 the source reads the mean of the scene pixels a PS2
         pixel covers and the depth at its centre; with MSAA the depth's sample 0 and the resolved frame (the cloak's
         with a cloaked car) are read. The Depth32Float value gives the same 16-bit Z (Z = 65535 · (1 − depth)).
-- [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes, the falling rain / snow and the loop sound are
-      ported as weather.md "Rain" and "Snow" trace them (`mc3::rain`, `mc3::snow`), with these interim choices:
-      - (Resolved 2026-12-20: the world probe, DAT_00619EEC +0x18 vt+0x60 with 0, −1, −1, 1, meets the static list
-        only: the city mesh and the static props. The port also hit traffic and knockable props until then.)
-      - Every hit of that probe counts as a polygon hit (the game also needs the hit object to yield a polygon, bound types 0x0B / 0x10, before it builds the frame).
-      - The target car's ground frame on a miss: FUN_002F7F80 leaves its rows as they were (only the position drops);
-        the port uses the car's own z row.
-      - One view: only the main view's rain object is updated and drawn (each view has its own, FUN_00511258).
-      - Program 4's fog term (mem 32, the vertex fog word) is not applied: the dynamic layers draw unfogged.
-      - Fly mode has no collision world, so its probes miss and nothing is emitted.
-      - Snow / streaks (since 2026-12-13): only the main view's object is updated and drawn; the quad path's
-        FUN_00530200 batches (12 particles, primitive 3) are drawn with the engine's clipping, not the immediate VU
-        program's clip test (hud.md: a primitive with a vertex outside the frustum is dropped; for these batches not
-        traced); the sphere test uses the engine's frustum, not FUN_00531710; the depth test is the engine's layer
-        test (the rain draw leaves GEQUAL); the sprite path's 110-per-batch split has no visible effect and is not
-        modelled. Detroit's flakes (half-size 0.25 · 0.031 m) are as the trace gives them; worth a PCSX2 look.
+- [x] GU-129 Rain interims (R-16; opened 2026-12-13, resolved 2026-12-20; weather.md "Rain" / "Snow"). Closed by static
+      trace, unit tests and renders of one and two views; not compared with a running PS2 game:
+      - The world probe (DAT_00619EEC +0x18 vt+0x60 with 0, −1, −1, 1) meets the static list only: the city mesh and
+        the static props. The port also hit traffic and knockable props.
+      - The polygon: a hit sets the splash frame, but emission also needs the bound hit to have polygons (vt+0x54: 1 for
+        types 2, 3, 9, 10, 0 for spheres, capsules and type 13; a composite asks the part hit). `World::surface_probe`.
+      - The target car's ground frame on a miss: FUN_002F7F80 copies the car's whole matrix (+0xA0) to +0xE0 before it
+        probes, and a miss changes only y, so the car's own z row is right (this note had it wrong).
+      - One object per view (FUN_00511258, view +0x84 / +0x88): ported, each drawn in its own view
+        (`Renderer::set_layer_view`).
+      - Fog: the splashes are fogged (FUN_001D9558, the glow lists before them, turns fog on at 0x1D961C and restores
+        every other state) and the layer already was. The falling rain and snow are not (FUN_0052EE00(0) at 0x568E48),
+        but the port fogged them: fixed (`DynKind::BlendUnfogged`).
+      - The quad path's clip: FUN_00530200 sends MSCAL 2 (matrices) and MSCAL 0 (program 18's batch, then program 20),
+        whose clipper (0xA1, 0x24F) cuts each triangle to the frustum, as the engine does. The sphere test FUN_00531710
+        is against the same planes, so it drops only what is off screen.
+      - Fly mode is the port's own and has no collision world: nothing is emitted there.
+      - Detroit's flakes are as small as the trace gives them (half-size 0.25 · 0.031 m, program 21).
 - [ ] GU-128 Frame-buffer glow interims (R-15; opened 2026-12-13): the chain FUN_001CD4E8 is drawn as glow.md "Pass
       chain" traces it (`mc3_render::fbglow`, fbglow.wgsl; one view only), with these interim choices:
       - Frame alpha (the source weight with `m_useFbAlpha`, 19 of 39 files): the port writes each draw's own As where

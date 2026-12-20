@@ -693,9 +693,10 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   HeadlightsNearClippingDist (x / z) are skipped; the car's matrix rows × HeadlightsScaleFactor (FUN_002408F8),
   y × YAxisScaleFactor; the quad (1, −0.5, 0), (1, 0.5, 0), (−1, −0.5, 0), (−1, 0.5, 0) with UVs (0, 0), (0, 1),
   (1, 0), (1, 1), texture `hud_rvmirror_lights` (kinds 0..2) or `hud_rvmirror_light` (3..5), colour Regular / Cop1 /
-  Cop2 (RGB halved to 0x80, alpha (a·255 + 1) >> 1). The strip goes through FUN_00530200 (MSCAL 2 of the immediate VU
-  program 2), which `clipw`-tests every vertex on x, y and z, ORs the flags (vi9) and kicks from vi5 − vi9, so a quad
-  with any corner outside the mirror's frustum is not drawn at all (no clipping). Ported (`hud.rs` `Mirror`, GU-62).
+  Cop2 (RGB halved to 0x80, alpha (a·255 + 1) >> 1). The strip goes through FUN_00530200: MSCAL 2 (program 18's
+  matrix set-up) and MSCAL 0 (its batch, 0x5F → 0x213), then program 20, whose clipper (0xA1, 0x24F) cuts every
+  triangle that crosses the frustum (corrected 2026-12-20: VU program 2, which drops such geometry, is another
+  drawer's). Ported (`hud.rs` `Mirror`, GU-62).
 
 ## HUD text boxes
 
