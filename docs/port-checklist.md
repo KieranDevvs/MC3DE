@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 399 / 425 items checked (94%)**
+**Progress: 400 / 426 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,6 +1008,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
+- [ ] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
+      draws only the first pass of these templates' two (shaderlib, PS2 section), so the layer the second lays over the
+      car is missing:
+      - `colored_glass` (program 7 twice; 142 instances in the 94 packs): the second pass layer binds `__envmap__`.
+      - `default_shiny` (program 7 twice; `exh_01` ×14, `grill_00` ×5, …): the second pass layer binds `__envmap__`. The
+        rims' `default_shiny_rim(_no_alpha)` passes are drawn (`RigPasses::Shiny`); this class's setup is not traced.
+      - `rubber` (program 7 twice; 4 instances): the second pass layer binds `__specular__`.
+      - `emissive_headlight` / `_brakelight` / `_taillight` / `_reverselight` and `player_taillight` (program 10
+        `specular2_dc`; about 200 instances): the first layer binds the lens texture and `__envmap__`.
+      Each needs its class setup (mem 53, basecolor, blend) traced from the template and the class's vt+0x3C, as done
+      for `carpaint_novinyl` (GU-12) and `masked_chrome` (vu1.md). Counts from a probe of every car pack's shader
+      bindings (`CarDefinition.ReadShaderBindings` / `SecondLayerTextures`).
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
       Customize Vehicle opens Performance and Visual Shops. Keep the shop timeline after purchases.
@@ -2829,7 +2841,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         collision damage (GU-51); the port keeps class-19 bodies fixed (`stays`; the earlier mass ≤ 0 test missed
         Atlanta's doors).
       Known divergence: the activation re-run moves kinematic trains zero distance for that one step.
-- [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
+- [x] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
       `__decal__`), and every lit template is now coloured by the rig (R-13). **Resolved 2026-12-07: the car's own
       textures.** `vp_<car>_trim` (rubber, the emissive lights, trim parts), `window` and `noalpha` are resident in the
@@ -2906,11 +2918,23 @@ values below are interim placeholders that keep the engine runnable; each must b
         lifted by `trim_color_a`; `carpaint_novinyl` FUN_003B6FF0: CarPaintEnvScale), vu1.md "Program 6's batch entry".
         `CarDefinition.MetalflakeTexgen` / `ReadTrimTint`, exported as `extras.mc3.texgen`; the engine binds the paint
         map there (`Layer::Rig { texgen }`, scene.wgsl flags bit 5); test `Metalflake_slots_carry_their_texgen`.
-        `carpaint_novinyl`'s pass 2 (program 7 `lighting none`, `texture %1`, normal blend) is not drawn: its
-        instances bind only `__metalflake__`, so %1 is unbound, and what the class does with it is not traced; only the
-        bikes use it (Aprilia, Ducati, Ninja), which the engine does not drive yet.
+        **`carpaint_novinyl`'s pass 2 ported (2026-12-20):** %1 is not a runtime slot: each instance's second pass layer
+        (instance +0x24) holds `__envmap__` as the pack compiled it, in all 24 packs that have the class (the taillight
+        casings' switch sub-shader 0 and the bikes' paint; masked_chrome's pattern). Program 7 (`lighting none`,
+        pass 1's texgen, `modulate2x`, basecolor 255, normal blend) lays the map × 255 / 128 over pass 1 by its alpha ×
+        ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) · 0.99, 0.2, 0.9): the class setup FUN_003B6FF0 → FUN_003B5FF0 uploads
+        mem 53 = the registry's (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale) unhalved, defaults
+        (0, 0.2, 0.9, 0.99) from FUN_003B6EA8, which no pack overrides. `Model.PaintFresnel` → `extras.mc3.paintFresnel`
+        → `RigPasses::PaintFresnel`, scene.wgsl flags bit 23, `envmap::paint_fresnel` (test
+        `novinyl_paint_takes_the_map_by_its_fresnel_alpha`).
       - `carpaint` itself: its passes are drawn by the engine (R-11); only the export's base colour is the preview.
       Bindings naming `none` keep the white `none` path; `wheel_inner`'s are lit by their own black basecolor (GU-169).
+      **Closed 2026-12-20.** No runtime slot is drawn with a preview colour in the engine: the plate, logos and custom
+      window lettering (customisation.md "Custom window lettering", `plate::car_logos`), `__envmap__`, `__specular__`
+      and `__metalflake__` are all bound, and `carpaint_novinyl`'s pass 2 is drawn. The preview colours remain only as
+      the export's 1 × 1 placeholders for other glTF viewers (PC-only). Verified by the unit tests named above, the 24
+      re-exported packs carrying `paintFresnel`, cargo / dotnet tests and the 8 goldens (no visible change at their
+      distance); not compared with the PS2 game. The other car templates' undrawn second passes are GU-172.
 
 ## Done: Hear the Game
 

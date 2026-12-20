@@ -579,7 +579,11 @@ FUN_002F7C98; alpha = the lift (1 - the ground probe's hit fraction) x 0.75, x 1
 
 Every car pack keeps the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale` 0), so `aa_trim` is the paint map ×
 255 / 128 unlit (the lift makes the rig 1) at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first
-pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
+pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5. Its pass 2 (program 7, `lighting none`, the same texgen,
+`texture %1` = the second pass layer's `__envmap__` in all 24 packs with the class, `modulate2x`, basecolor 255,
+`blendset normal`) lays the map × 255 / 128 over pass 1 by its alpha × ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) ·
+FresnelScale, FresnelMin, FresnelMax) = clamp((n_c.w + 1) · 0.99, 0.2, 0.9) (mem 53 unhalved, FUN_003B6FF0 →
+FUN_003B5FF0; defaults FUN_003B6EA8). Ported 2026-12-20 (`RigPasses::PaintFresnel`, GU-12).
 
 **Program 7's texgen (0x160..0x1B4, traced 2026-12-13, R-13).** Program 7 (`noise_cn_pointlight_dc`) tests the
 `texgen` bits 0x30 first (0x15B), as program 6 does, so whatever the `lighting` state the loop runs: the UVs as program

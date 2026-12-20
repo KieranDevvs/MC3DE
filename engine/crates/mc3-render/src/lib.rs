@@ -462,7 +462,9 @@ impl ModelBuilder {
                             // Bit 21: `brake_caliper`'s pass 2, the layer texture added by the first's alpha. Bit 22:
                             // `bike_brake_rotor`'s pass 3, the texture over the chrome by its alpha × _pad[2].
                             | (matches!(extra, mc3_assets::RigPasses::Caliper { .. }) as u32) << 21
-                            | ((m.brake == Some(mc3_assets::BrakeShader::BikeRotor)) as u32) << 22,
+                            | ((m.brake == Some(mc3_assets::BrakeShader::BikeRotor)) as u32) << 22
+                            // Bit 23: `carpaint_novinyl`'s pass 2, the map over the paint by a Fresnel alpha.
+                            | (matches!(extra, mc3_assets::RigPasses::PaintFresnel) as u32) << 23,
                     ),
                     _ => (m.base, 0),
                 };

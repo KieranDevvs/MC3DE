@@ -169,6 +169,8 @@ public static class GltfExporter
                 slotMc3["slot"] = slots[0];
                 // aa_trim / carpaint_novinyl: the paint map through `texgen reflect` (CarDefinition.MetalflakeTexgen).
                 if (model.Texgen.TryGetValue(key, out var tg)) slotMc3["texgen"] = new JsonArray(tg.X, tg.Y, tg.Z, tg.W);
+                // carpaint_novinyl's pass 2: the environment map by a Fresnel alpha (Model.PaintFresnel).
+                if (model.PaintFresnel.Contains(key)) slotMc3["paintFresnel"] = true;
             }
             // `car_window`'s second pass: the environment map through program 10's texgen (CarDefinition.ReadWindowFresnel).
             if (key is not null && model.WindowFresnel.TryGetValue(key, out var wf) && mat["extras"]?["mc3"] is JsonObject wfMc3)

@@ -2087,7 +2087,7 @@ fn apply_car_paint(
                 *paint = Some(t);
             }
             // aa_trim / carpaint_novinyl bind the same map (FUN_003B5C50: `__metalflake__` → DAT_00616220) through
-            // texgen (GU-12; carpaint_novinyl's point-light pass 2 is not drawn).
+            // texgen (GU-12; carpaint_novinyl's pass 2 lays the environment map over it, `RigPasses::PaintFresnel`).
             if matches!(m.layer, mc3_assets::Layer::Rig { texgen: Some(_), .. }) && m.slot.as_deref() == Some("__metalflake__") {
                 m.base = Some(t);
             }

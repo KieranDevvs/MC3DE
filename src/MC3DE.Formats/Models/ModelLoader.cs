@@ -68,6 +68,13 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// `texgen reflect` (mem 53.x, scale, slide, ambient lift; CarDefinition.MetalflakeTexgen); exported as
     /// `extras.mc3.texgen`.</summary>
     public IReadOnlyDictionary<string, Vector4> Texgen { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Cars: `carpaint_novinyl` slot keys whose second pass layer binds `__envmap__` (every pack's, GU-12):
+    /// pass 2 (program 7 `noise_cn_pointlight_dc`, `lighting none`, `texgen reflect` as pass 1, `texture %1`,
+    /// `modulate2x`, basecolor 255, normal blend) lays the map × 255 / 128 over pass 1 by its alpha × ⌊128 · F⌋ / 128,
+    /// F = clamp((n_c.w + 1) · 0.99, 0.2, 0.9): the class setup FUN_003B6FF0 → FUN_003B5FF0 uploads mem 53 = the
+    /// registry's (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale), unhalved, whose defaults FUN_003B6EA8
+    /// registers as (0, 0.2, 0.9, 0.99) and which no car pack sets. Exported as `extras.mc3.paintFresnel`.</summary>
+    public IReadOnlySet<string> PaintFresnel { get; init; } = new HashSet<string>();
     /// <summary>Cars: `car_window` keys whose instances bind `__envmap__` as texture 1, with the class's mem 53 parameters
     /// (`WinFresnelEnvScale`, `WinFresnelMin`, `WinFresnelMax`, `WinFresnelScale`, unhalved;
     /// <see cref="CarDefinition.ReadWindowFresnel"/>): VU program 10's second pass lays the map over the glass
@@ -635,6 +642,7 @@ public sealed class ModelLoader
         var shaderBindings = CarDefinition.ReadShaderBindings(data);
         var slotKeys = new Dictionary<string, IReadOnlyList<string>>();
         var texgenKeys = new Dictionary<string, Vector4>();
+        var paintFresnelKeys = new HashSet<string>();
         var windowKeys = new Dictionary<string, Vector4>();
         var carbonKeys = new Dictionary<string, Vector2>();
         var maskedKeys = new Dictionary<string, Vector4>();
@@ -778,6 +786,7 @@ public sealed class ModelLoader
                     key += $"~{inst.Color.R},{inst.Color.G},{inst.Color.B},{inst.Texgen.W.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
                 slotKeys[key] = slotNames;
                 if (slotNames[0] == "__metalflake__" && CarDefinition.MetalflakeTexgen(data, template) is { } tg) texgenKeys[key] = tg;
+                if (template == "carpaint_novinyl" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..]) paintFresnelKeys.Add(key);
                 if (chrome is { } ct) texgenKeys[key] = ct.Texgen;
             }
             if (!_slotTextures.ContainsKey(key))
@@ -1377,6 +1386,7 @@ public sealed class ModelLoader
             // alphafunc always) draws opaque even with basecolor alpha 0 (the 350Z's full-carbon wing).
             Opaque = keyTemplates.Where(kv => kv.Value.All(TemplateOpaqueAnyAlpha)).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
             Texgen = texgenKeys,
+            PaintFresnel = paintFresnelKeys,
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,
             MaskedChrome = maskedKeys,

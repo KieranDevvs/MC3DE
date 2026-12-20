@@ -144,6 +144,11 @@ pub enum RigPasses {
     /// under `modulate`, the map × 32 / 128 added by pass 1's frame alpha (`ps2blend Cs 0 Ad Cd`); true ("blend"):
     /// basecolor 255, the map laid over by its alpha × ⌊128 · F⌋ / 128 (`ps2blend Cs Cd As Cd`).
     Shiny { no_alpha: bool, specular: bool },
+    /// `carpaint_novinyl`'s pass 2 (GU-12; program 7 `noise_cn_pointlight_dc`, `lighting none`, the second layer's
+    /// `__envmap__` through pass 1's texgen, `modulate2x`, basecolor 255, normal blend): the map × 255 / 128 laid over
+    /// pass 1 by its alpha × ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) · 0.99, 0.2, 0.9) (mem 53 = the class's registry
+    /// defaults, FUN_003B6EA8; `extras.mc3.paintFresnel`; `envmap::paint_fresnel`).
+    PaintFresnel,
 }
 
 #[derive(Clone, Debug)]
@@ -1079,6 +1084,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__" }
             } else if let Some(dot) = mc3["dot"].as_u64() {
                 RigPasses::Caliper { dot: dot as usize }
+            } else if mc3["paintFresnel"].as_bool().unwrap_or(false) {
+                RigPasses::PaintFresnel
             } else if mc3["cpv"].as_bool().unwrap_or(false) {
                 RigPasses::VertexColour
             } else {

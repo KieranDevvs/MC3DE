@@ -181,6 +181,21 @@ pub fn shiny_blend(c1: Vec3, env: Vec4, n_c_w: f32) -> Vec3 {
     c + (env.truncate() - c) * (env.w * shiny_alpha(n_c_w)).clamp(0.0, 1.0)
 }
 
+/// `carpaint_novinyl`'s mem 53 (FUN_003B6FF0 → FUN_003B5FF0: the registry's CarPaintEnvScale, FresnelMin, FresnelMax,
+/// FresnelScale, whose defaults FUN_003B6EA8 registers and no car pack sets): the texgen scale and the Fresnel clamp.
+pub const PAINT_MEM53: [f32; 4] = [0.0, 0.2, 0.9, 0.99];
+
+/// `carpaint_novinyl`'s pass 2 (GU-12): program 7's texgen colour (1, 1, 1, F) × mem 42 = (255, 255, 255, 128)
+/// (basecolor 255 under `modulate2x`, `lighting::mem42`), `ftoi0`, then the GS's (T · C) >> 7: the map's texel × 255 /
+/// 128 (clamped) with alpha texel alpha × ⌊128 · F⌋ / 128, laid over pass 1 by that alpha (`blendset normal`).
+/// scene.wgsl flags bit 23 does the same.
+pub fn paint_fresnel(c1: Vec3, env: Vec4, n_c_w: f32) -> Vec3 {
+    let f = ((n_c_w + 1.0) * PAINT_MEM53[3]).max(PAINT_MEM53[1]).min(PAINT_MEM53[2]);
+    let c = c1.clamp(Vec3::ZERO, Vec3::ONE);
+    let e = (env.truncate() * (255.0 / 128.0)).min(Vec3::ONE);
+    c + (e - c) * (env.w * (128.0 * f).floor() / 128.0).clamp(0.0, 1.0)
+}
+
 /// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
 /// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
 /// passes this way).
@@ -271,6 +286,18 @@ mod tests {
         let c = shiny_blend(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), -0.5);
         assert!((c - Vec3::splat(0.5)).length() < 1e-6);
         assert_eq!(shiny_blend(Vec3::splat(0.4), Vec4::new(1.0, 0.0, 0.0, 0.0), 1.0), Vec3::splat(0.4));
+    }
+
+    #[test]
+    fn novinyl_paint_takes_the_map_by_its_fresnel_alpha() {
+        // Facing the view (n_c.w = −1): F = FresnelMin 0.2 → ⌊25.6⌋ / 128 = 25 / 128.
+        let c = paint_fresnel(Vec3::ZERO, Vec4::new(0.25, 0.25, 0.25, 1.0), -1.0);
+        assert!((c - Vec3::splat(0.25 * 255.0 / 128.0 * 25.0 / 128.0)).length() < 1e-6);
+        // Edge on (n_c.w = 0): F = 0.99 clamped to FresnelMax 0.9 → 115 / 128; the map × 255 / 128 clamps at 1.
+        let c = paint_fresnel(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), 0.0);
+        assert!((c - Vec3::splat(115.0 / 128.0)).length() < 1e-6);
+        // No map alpha: pass 1 alone.
+        assert_eq!(paint_fresnel(Vec3::splat(0.4), Vec4::new(1.0, 1.0, 1.0, 0.0), 0.0), Vec3::splat(0.4));
     }
 
     #[test]
