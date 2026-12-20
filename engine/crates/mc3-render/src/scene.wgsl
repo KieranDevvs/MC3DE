@@ -28,7 +28,7 @@ struct MaterialParams {
     flags: u32,      // bit 0: has base texture
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
     uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
-    slide: vec2<f32>,      // flags bit 4: u += fract(slide.x * sin(2π fract(uv_scroll.x * time)) + slide.y)
+    slide: vec2<f32>,      // flags bit 4 (texture matrix): uv = scale * uv0 + fract(uv_scroll * time + slide)
     glow: vec2<f32>,       // .x: flags bit 22's pass 3 alpha (`brakeTemp`)
     texgen: vec4<f32>,     // flags bit 5 (rig): mem 53.x, texture-matrix scale, slide, ambient lift (GU-12)
 };
@@ -368,6 +368,12 @@ fn fs_additive(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_dest_scaled(in: VertexOut) -> @location(0) vec4<f32> {
+    // `ps2blend Cd 0 As Cd` (Cd * As + Cd, pipeline blend Dst, One): the source alpha as the colour.
+    return vec4<f32>(vec3<f32>(shade(in).a), 0.0);
+}
+
+@fragment
 fn fs_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0x40 / default: alpha test GREATER AREF; passing texels blend and write depth.
     let c = shade(in);
@@ -532,8 +538,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     }
     var base_uv = in.uv0 + fract(material.uv_scroll * camera.time.x);
     if ((material.flags & 16u) != 0u) {
-        let ph = fract(material.uv_scroll.x * camera.time.x);
-        base_uv = in.uv0 + vec2<f32>(fract(material.slide.x * sin(6.2831853 * ph) + material.slide.y), 0.0);
+        base_uv = in.uv0 * material.scale + fract(material.uv_scroll * camera.time.x + material.slide);
     }
     if ((material.flags & 32u) != 0u) {
         // VU program 6's texgen (batch loop 0x160..0x1AD, vu1.md): (u, v) = mem 53.x · clip.xy (before the divide) + the

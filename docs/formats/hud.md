@@ -733,7 +733,7 @@ FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `fon
   player_<i>.huddropcounter` PosX −146, PosY 22; `dropcounter.huddropcountershared` RegularColor.
 - Draw FUN_002783D0: only for race types 10, 11, 13, 15, 18, 20. The value is the racer's score (+0x40), or the team's
   with session +0x24. The box FUN_00278DA0: width +0x68 = 200, flag 4 (right). The label (DescScale), then the number
-  (MainScale): `%d/%d` with race vt+0x104 (frenzy: the target +0x13E4), or `%d %s` with a glyph when vt+0x104 is 0;
+  (MainScale): `%d/%d` with race vt+0x104 (frenzy: the target +0x13E4), or `%d/%s` (0x643411) with the character 0x221E (∞) when vt+0x104 is 0;
   paint shows both teams, tag's network game the leader. Colour: the element colour. **The shared pen** (corrected
   2026-12-14; the earlier note drew every text at the element position): the texts go through the one box +0x50,
   whose pen +0x54 / +0x58 is zeroed before the label only. The box constructor FUN_002BB7C8 sets the flags 0xF02 and

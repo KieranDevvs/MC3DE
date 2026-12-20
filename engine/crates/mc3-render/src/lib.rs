@@ -463,7 +463,7 @@ impl ModelBuilder {
                     ),
                     _ => (m.base, 0),
                 };
-                // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
+                // Bit 4: the pass's texture matrix (scale, uv_scroll the speeds, _pad[0..2] the offsets).
                 // Bit 8: the instance colour is the base colour (`ambient_body`); bit 9: a material of a model that has
                 // such materials, which ignores the instance colour.
                 let base_colored = scene.materials.iter().any(|x| x.layer == Layer::BaseColor);
@@ -472,10 +472,10 @@ impl ModelBuilder {
                     _ if base_colored => 1 << 9,
                     _ => 0,
                 };
-                let flags = base.is_some() as u32 | paint_flags | (m.slide_sine.is_some() as u32) << 4 | instance_flags;
-                let (uv_scroll, pad) = match m.slide_sine {
-                    Some([a, f, c]) => ([f, 0.0], [a, c, 0.0, 0.0]),
-                    None => (m.uv_scroll, [0.0; 4]),
+                let flags = base.is_some() as u32 | paint_flags | (m.tex_matrix.is_some() as u32) << 4 | instance_flags;
+                let (scale, uv_scroll, pad) = match m.tex_matrix {
+                    Some([su, sv, fu, fv, ou, ov]) => ([su, sv], [fu, fv], [ou, ov, 0.0, 0.0]),
+                    None => (scale, m.uv_scroll, [0.0; 4]),
                 };
                 let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
                     Layer::Rig { texgen: Some(t), .. } => t,
@@ -730,6 +730,8 @@ struct Pipelines {
     marker_flare: wgpu::RenderPipeline,
     marker_add: wgpu::RenderPipeline,
     marker_stripe: wgpu::RenderPipeline,
+    /// `flag_icon.shadert`'s passes 0..3 per `mc3_assets::FlagDepth` (Pass::Flag).
+    flag: [[wgpu::RenderPipeline; 4]; 3],
     icon_always: wgpu::RenderPipeline,
     blend_pass: wgpu::RenderPipeline,
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
@@ -1493,6 +1495,11 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
+        // Cd·As + Cd with As in the fragment's colour (fs_dest_scaled).
+        let dest_scaled = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Dst, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::REPLACE,
+        };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
@@ -1580,6 +1587,16 @@ impl Renderer {
             marker_add: make_with("marker-add", "vs_unfogged", "fs_blend_always", Some(add_one), true),
             marker_stripe: make_full("marker-stripe", "vs_unfogged", "fs_additive", Some(additive), true, Some(wgpu::Face::Back), wgpu::ColorWrites::COLOR),
             additive_culled: make_full("additive-culled", "vs_main", "fs_additive", Some(additive), true, Some(wgpu::Face::Back), wgpu::ColorWrites::COLOR),
+            // `flag_icon.shadert`: normal blend (rgba), `ps2blend Cd 0 As Cd` (rgb), normal blend (rgb), `colorwrite a`.
+            flag: [(true, wgpu::CompareFunction::LessEqual), (false, wgpu::CompareFunction::LessEqual), (false, wgpu::CompareFunction::Always)].map(|(write, compare)| {
+                let pass = |entry: &str, blend: wgpu::BlendState, mask: wgpu::ColorWrites| make_depth("flag-icon", "vs_unfogged", entry, Some(blend), write, None, mask, compare);
+                [
+                    pass("fs_blend_always", normal, wgpu::ColorWrites::ALL),
+                    pass("fs_dest_scaled", dest_scaled, wgpu::ColorWrites::COLOR),
+                    pass("fs_blend_always", normal, wgpu::ColorWrites::COLOR),
+                    pass("fs_blend_always", normal, wgpu::ColorWrites::ALPHA),
+                ]
+            }),
             // The racers' world icons (FUN_002FF480): Cs·As + Cd, no z write, unfogged; ZTST 2 or 1 (always).
             icon: make_depth("icon", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::LessEqual),
             icon_always: make_depth("icon-always", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::Always),
@@ -2578,6 +2595,7 @@ impl Renderer {
         fn one<'p>(pass: Pass, pipelines: &[&'p wgpu::RenderPipeline]) -> Vec<(Pass, Vec<&'p wgpu::RenderPipeline>)> {
             vec![(pass, pipelines.to_vec())]
         }
+        let flag = |d: mc3_assets::FlagDepth| -> Vec<(Pass, Vec<&wgpu::RenderPipeline>)> { (0..4).map(|k| (Pass::Flag(d, k), vec![&p.flag[d as usize][k as usize]])).collect() };
         let models_group = || -> Vec<(Pass, Vec<&wgpu::RenderPipeline>)> {
             vec![
                 (Pass::Default, vec![&p.blend_pass]),
@@ -2661,9 +2679,12 @@ impl Renderer {
                 (Pass::MarkerAdd, vec![&p.marker_add]),
                 (Pass::MarkerStripe, vec![&p.marker_stripe]),
             ]),
+            main(flag(mc3_assets::FlagDepth::Column)),
             // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).
             main(one(Pass::Icon, &[&p.icon])),
             main(one(Pass::IconAlways, &[&p.icon_always])),
+            main(flag(mc3_assets::FlagDepth::Icon)),
+            main(flag(mc3_assets::FlagDepth::IconAlways)),
         ];
         // Phase 4's step (the additive slot) leaves the frame's steps when it is drawn into the target or not at all.
         let mut steps = steps;

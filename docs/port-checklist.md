@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 382 / 423 items checked (90%)**
+**Progress: 383 / 423 items checked (91%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1326,9 +1326,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       bomb tag"):
       - Drawn since 2026-12-14: the flag and base columns (FUN_003E4918 → FUN_003CA320: the marker flares in
         `m_smoke1Color`, the discs of radius 6 / 9, the spinning `ctf_flag`, the `m_lightGlowColor` road reflection),
-        bomb tag's carrier bar (FUN_003E4A90) and the world icons (FUN_003E4810, `icons::ctf_icon`). Interims: the
-        column's `ctf_flag` is drawn with the world icons' pass (`Pass::Icon`) where FUN_003CA320 leaves the defaults
-        (FUN_002A4EF0, FUN_002A4DE0(0, 0)) to the model's `flag_icon.shadert` (GU-145); the columns' reflections join
+        bomb tag's carrier bar (FUN_003E4A90) and the world icons (FUN_003E4810, `icons::ctf_icon`). The column's
+        `ctf_flag` draws `flag_icon.shadert`'s passes under the defaults' depth state since 2026-12-20 (GU-145). Interims:
+        the columns' reflections join
         this frame's road list after the sun's entry, where the game's queue (after the glow lists) draws them in
         the next frame's pass 4; the bar is a normal-blend layer (`DynKind::Blend`) for FUN_0052ECB8(0, 0x80) with z
         test 2 (GEQUAL) and no z write on the 8 × 8 white DAT_006F4864. Live check pending (PCSX2): a column
@@ -1359,13 +1359,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         race.
       - The FUN_003DE380 time-out of a capture-the-flag racer (vt+0x12C FUN_003DE548: racer +2 / +0, no message)
         is the port's `tick_time` without its finish events; the race ends on the next frame's class update.
-- [ ] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
-      - The `ctf_flag` world icon (FUN_003CE540, ported 2026-12-14 with capture the flag's, `icons::tag_icon`) is drawn
-        with the racers' icon state (FUN_002FF480: Cs·As + Cd, no z write) and the model's first texture
-        (`fx_ctf_flag_noise`) × mem 42; its `flag_icon.shadert` passes (the noise's linear slides 8.52435 / −13.73
-        and scale 4, the scanlines pass `ps2blend Cd 0 As Cd` with basecolor 0 0 0 64, the stripe pass with basecolor
-        0 0 0 128, the alpha-only pass 255 255 255 192, each with its own `blendset`) are not ported. Live check
-        pending (PCSX2): the flag icon's look over a carrier.
+- [x] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
+      Closed 2026-12-20: every open value is traced and ported; none of it was compared with the running PS2 game (no
+      pad input through PINE).
+      - (Resolved 2026-12-20.) The `ctf_flag` world icon draws `flag_icon.shadert`'s four passes (`icons::flag_scene`,
+        `Pass::Flag`; race.md "World icons"): the sliding noise, the scanlines, the dark stripe and the frame's alpha.
+        Watched on a flag column in Atlanta (the same model); the columns' own depth state is in too (GU-146).
       - (Resolved 2026-12-20.) The IT handicap (session +0x34, `RO_ITHandicap_On`; off by tag's set-up default): every
         racer but the it gets 0.0025 on aero +0x28, which FUN_0030C028 adds to the drag. The earlier "past the object"
         reading took the base aero; cars have the wrapper's 0x2C-byte one (vehicle-physics.md "Aero"). Ported
@@ -1374,13 +1373,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         scores through FUN_003DD0F0, FUN_003CE868's team limit test, FUN_003CFCF0's team branch, the drop counter's
         team score; the map's racer icons keep their colours, FUN_0027F208's team colours being for types 10, 11, 15
         and 20 only). As in the game the result names team 1 whenever its score reached
-        the limit, so with no limit (0) team 1 always wins. Live check pending (PCSX2): an arcade tag race with
-        teams.
-      - The AI racers have no tag behaviour of their own (no AI code reads race +0x12C4, holder +0x31 or +0x38; the
-        racers' path class is the ordinary 0x631470 with the shipped races' empty routes); the port's AI without a
-        route heads for the checkpoints. Live check pending (PCSX2): what the AI racers do in an arcade tag race.
-      - The drop counter's `%d %s` form with a glyph (FUN_002783D0 when vt+0x104 is 0: a limit of 0, `GP_None`) is not
-        traced; the port draws `%d/0`.
+        the limit, so with no limit (0) team 1 always wins.
+      - (Resolved 2026-12-20.) The AI racers have no tag behaviour of their own (no AI code reads race +0x12C4, holder
+        +0x31 or +0x38; the ordinary path class 0x631470). The shipped races give them empty routes, so the route
+        behaviour's window is empty and done, its direct goal FUN_0040CC98 gives none and FUN_003FB670 makes the goal
+        the car itself at speed 0: they stay where they start. The port already did that (its log said otherwise).
+      - (Resolved 2026-12-20.) The drop counter without a limit (vt+0x104 = 0) is `%d/%s` (0x643411) with the character
+        0x221E: `0/∞` (`hud::points_text`; seen in an Atlanta tag race with `--point-limit 0`).
       - Online-only parts not ported: the network it pick (DAT_00619D5C vt+0xE4), scoring (vt+0x120), the racer
         count's absent slots, `GM_IT_%s` with the player's name, the `nTAG` record (vt+0x130 FUN_003CFCB8).
 - [ ] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14; race.md "Garage doors"):

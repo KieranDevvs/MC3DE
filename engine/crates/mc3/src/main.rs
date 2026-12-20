@@ -2692,6 +2692,8 @@ struct Game {
     /// The type-3 world icon `ctf_flag` (DAT_00711C0C): capture the flag's carrier (FUN_003E4580) and tag's it car
     /// (FUN_003CE540).
     flag_icon_model: Option<(Scene, Option<ModelId>)>,
+    /// The icon transparency option (player 0's options +0x2B8) at the load.
+    icon_transparency: bool,
     /// The race's props (`numBangers`, W-04) and their models per pack (`<scene>/props/<stem>_<pack>.glb`), placed.
     race_bangers: Vec<mc3_assets::race::Banger>,
     /// The race's `FinishingGrid` places (race +0x714, `Race::finish_spot`): position and heading per racer.
@@ -3358,6 +3360,7 @@ impl Game {
             icon_params: icons::Params::default(),
             icon_model: None,
             flag_icon_model: None,
+            icon_transparency: args.settings.icon_transparency,
             race_bangers: Vec::new(),
             finishing_grid: Vec::new(),
             banger_models: Vec::new(),
@@ -3704,8 +3707,8 @@ impl Game {
                 }
             }
             // The arrow's second pass (`checkpoint_arrow.shadert`): texture %1 `fx_cparrow_stripe`, `basecolor 255 255
-            // 255 255`, `ps2blend Cs 0 As Cd` (additive by the texel alpha), U slid by `slides waveform 1.0 sine 1.0
-            // time 0.0 0.5`. The exported model carries only %0 (`fx_cparrow_envmap`), so its texture is swapped.
+            // 255 255`, `ps2blend Cs 0 As Cd` (additive by the texel alpha), `slides waveform 1.0 sine 1.0 time 0.0 0.5`:
+            // the parser FUN_002AEB80 knows `sin`, not `sine`, and takes other names as sawtooth, so u += frac(t + 0.5). The exported model carries only %0 (`fx_cparrow_envmap`), so its texture is swapped.
             let stripe = tune_root.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture").join("fx_cparrow_stripe.png"));
             match (Scene::load(game.scene_dir.join("checkpoint_arrow.glb")), stripe.map(image::open)) {
                 (Ok(mut scene), Some(Ok(img))) => {
@@ -3714,7 +3717,7 @@ impl Game {
                     for m in &mut scene.materials {
                         m.base = Some(0);
                         m.base_color = [1.0; 4];
-                        m.slide_sine = Some([1.0, 1.0, 0.5]);
+                        m.tex_matrix = Some([1.0, 1.0, 1.0, 0.0, 0.5, 0.0]);
                     }
                     let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
                         i.pass = mc3_assets::Pass::MarkerStripe;
@@ -3745,18 +3748,11 @@ impl Game {
             }
             Err(e) => log::warn!("world icons: {e:#}"),
         }
-        // The `ctf_flag` icon (type 3) for capture the flag / trial / bomb tag and tag: the same draw state as the
-        // racers' icons; its `flag_icon.shadert` passes are not ported (GU-146): the model's first texture
-        // (`fx_ctf_flag_noise`) × mem 42.
+        // The `ctf_flag` (type 3) icon for capture the flag / trial / bomb tag and tag, and the flag columns' flag.
         if race.as_ref().is_some_and(|r| matches!(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)), Some(10 | 11 | 13 | 15))) {
-            match Scene::load(game.scene_dir.join("ctf_flag.glb")) {
-                Ok(mut scene) => {
-                    let pass = if args.settings.icon_transparency { mc3_assets::Pass::IconAlways } else { mc3_assets::Pass::Icon };
-                    for i in &mut scene.instances {
-                        i.pass = pass;
-                    }
-                    game.flag_icon_model = Some((scene, None));
-                }
+            let textures = tune_root.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture"));
+            match Scene::load(game.scene_dir.join("ctf_flag.glb")).and_then(|s| icons::flag_scene(s, textures.as_deref())) {
+                Ok(scene) => game.flag_icon_model = Some((scene, None)),
                 Err(e) => log::warn!("flag icon: {e:#}"),
             }
         }
@@ -4669,7 +4665,7 @@ impl Game {
                                 // A user race's racer: the user-race path FUN_00415CF8 (racer +0x84 = 7).
                                 let user_ai = is_user.then(|| userraces::RacerAi::new(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0)));
                                 if route.is_none() && !cop && hook.is_none() && user_ai.is_none() {
-                                    log::warn!("opponent {vp}: no route; heading for the checkpoints");
+                                    log::info!("opponent {vp}: no route: it stays where it is");
                                 }
                                 // The light groups with its carcfg's part kits (0 with the default carcfg).
                                 let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
@@ -5024,7 +5020,14 @@ impl Game {
             if let Some((scene, id)) = model {
                 let per = scene.instances.len();
                 let one: Vec<_> = scene.instances[..per].to_vec();
-                scene.instances = (0..n).flat_map(|_| one.iter().cloned()).collect();
+                let always = self.icon_transparency;
+                scene.instances = (0..n).flat_map(|k| one.iter().cloned().map(move |mut i| {
+                    // The flag's slots 3.. are the columns'.
+                    if let mc3_assets::Pass::Flag(d, _) = &mut i.pass {
+                        *d = if 3 <= k { mc3_assets::FlagDepth::Column } else if always { mc3_assets::FlagDepth::IconAlways } else { mc3_assets::FlagDepth::Icon };
+                    }
+                    i
+                })).collect();
                 *id = Some(renderer.add_model(device, queue, scene));
                 scene.instances.truncate(per);
             }
@@ -5318,18 +5321,16 @@ impl Game {
         // The holder update's tail (0x2DB114): with session +0x34 (tag's handicap, capture the flag's heavy flag) the
         // aero's +0x28 is 0.0025 for a racer with exactly one of holder +0x31 (it / carrying) and +0x38 (set on every
         // holder once tag has its it), else 0: so every racer but the it, and every flag carrier.
-        if self.battle_flag {
-            let list = vehicle_list(&self.opponents);
-            for (i, v) in list.iter().enumerate() {
-                let marked = self.tag.as_ref().is_some_and(|t| t.it == Some(i)) || self.ctf.as_ref().is_some_and(|c| c.carried(i).is_some());
-                let all = self.tag.as_ref().is_some_and(|t| t.it.is_some());
-                let car = match v {
-                    None => self.car.as_mut(),
-                    Some(k) => self.opponents.get_mut(*k).map(|o| &mut o.car),
-                };
-                if let Some(sim) = car.and_then(|c| c.sim.as_mut()) {
-                    sim.extra_drag = if marked != all { 0.0025 } else { 0.0 };
-                }
+        let list = vehicle_list(&self.opponents);
+        for (i, v) in list.iter().enumerate() {
+            let marked = self.tag.as_ref().is_some_and(|t| t.it == Some(i)) || self.ctf.as_ref().is_some_and(|c| c.carried(i).is_some());
+            let all = self.tag.as_ref().is_some_and(|t| t.it.is_some());
+            let car = match v {
+                None => self.car.as_mut(),
+                Some(k) => self.opponents.get_mut(*k).map(|o| &mut o.car),
+            };
+            if let Some(sim) = car.and_then(|c| c.sim.as_mut()) {
+                sim.extra_drag = if self.battle_flag && marked != all { 0.0025 } else { 0.0 };
             }
         }
         // The damage objects' update FUN_002D4E40 comes after the holders' in FUN_002C35F8 (0x2C3734, then 0x2C4148 /
@@ -10736,7 +10737,7 @@ impl Game {
                     cols[k] = markers::mem42(self.icon_params.color(icon.colour, icon.pulse, icon.immune, self.clock, fade), 1.0);
                 }
                 // FUN_003CA320's flag over its column (slots 3..): the defaults' state (FUN_002A4EF0,
-                // FUN_002A4DE0(0, 0)), colour `m_iconColor` (GU-146: drawn with the world icons' pass).
+                // FUN_002A4DE0(0, 0)), colour `m_iconColor`.
                 if kind == 3 {
                     for (j, (m, c)) in column_flags.iter().enumerate().take(ctf::FLAG_COLUMNS) {
                         mats[3 + j] = *m;

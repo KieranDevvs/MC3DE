@@ -3,7 +3,7 @@
 //! classes) before the checkpoint markers (FUN_003DB608); capture the flag's (FUN_003E4580) and tag's (FUN_003CE540)
 //! `ctf_flag` (type 3) over the carrier / the it car.
 
-use mc3_assets::tune::Tune;
+use mc3_assets::{FlagDepth, Layer, Material, Pass, Scene, TextureData, tune::Tune};
 use glam::{Mat4, Quat, Vec3, Vec4};
 
 /// `mcIconGlobal` (`tune/vehicle/globaliconparams.mciconglobal`, FUN_002F0ED8): `m_iconColor<i>` +0xB0 + 0x10·i,
@@ -134,6 +134,64 @@ pub fn racer_color(cop: bool) -> usize {
     if cop { 0 } else { 1 }
 }
 
+/// `flag_icon.shadert`'s passes on the `ctf_flag` model: its template binds `fx_ctf_flag_noise`, `_scanlines`,
+/// `_stripe` and `none` (`ctf_flag.type`). Each is (texture suffix, `basecolor` on the PS2 scale, texture matrix):
+/// - 0 the draw's own colour; `scales` / `scalet` 4, slides 8.52435 t and −13.73 t (linear);
+/// - 1 `basecolor 0 0 0 64`; `scales` 4; `slides waveform 0.05 0 linear 0 0 time`, whose function name is the `0`:
+///   an unknown name is a sawtooth (FUN_002AEB80), then its rate `linear` and 0 and phase 0 read 0 and its offset is
+///   the clock, so the slide is t;
+/// - 2 `basecolor 0 0 0 128`; `scales` 0.75, the slide −t;
+/// - 3 `basecolor 255 255 255 192` without a texture, the frame's alpha alone.
+const FLAG_PASSES: [(Option<&str>, [f32; 4], Option<[f32; 6]>); 4] = [
+    (Some("noise"), [1.0; 4], Some([4.0, 4.0, 8.52435, -13.73, 0.0, 0.0])),
+    (Some("scanlines"), [0.0, 0.0, 0.0, 32.0 / 128.0], Some([4.0, 1.0, 1.0, 0.0, 0.0, 0.0])),
+    (Some("stripe"), [0.0, 0.0, 0.0, 64.0 / 128.0], Some([0.75, 1.0, -1.0, 0.0, 0.0, 0.0])),
+    (None, [1.0, 1.0, 1.0, 96.0 / 128.0], None),
+];
+
+/// The exported `ctf_flag` (one material, the noise) as its four passes: per pass a copy of the meshes and instances
+/// (`Pass::Flag`). `textures` holds the other passes' images; a missing one leaves its pass out.
+pub fn flag_scene(mut scene: Scene, textures: Option<&std::path::Path>) -> anyhow::Result<Scene> {
+    let one = scene.materials.first().cloned().ok_or_else(|| anyhow::anyhow!("no material"))?;
+    let (meshes, instances) = (std::mem::take(&mut scene.meshes), std::mem::take(&mut scene.instances));
+    scene.materials.clear();
+    for (k, (texture, base_color, tex_matrix)) in FLAG_PASSES.into_iter().enumerate() {
+        let base = match texture {
+            // The exported model's own texture.
+            Some("noise") => one.base,
+            Some(name) => {
+                let path = textures.map(|t| t.join(format!("fx_ctf_flag_{name}.png")));
+                let Some(Ok(img)) = path.as_ref().map(image::open) else {
+                    log::warn!("flag icon: no {name} pass");
+                    continue;
+                };
+                let img = img.to_rgba8();
+                scene.textures.push(TextureData { width: img.width(), height: img.height(), rgba: img.into_raw(), mips: Vec::new(), ..Default::default() });
+                Some(scene.textures.len() - 1)
+            }
+            None => {
+                scene.textures.push(TextureData { width: 1, height: 1, rgba: vec![255; 4], mips: Vec::new(), ..Default::default() });
+                Some(scene.textures.len() - 1)
+            }
+        };
+        // Pass 0 takes the instance colour; the others' basecolor replaces it.
+        let layer = if k == 0 { Layer::BaseColor } else { Layer::None };
+        let material = scene.materials.len();
+        scene.materials.push(Material { base, base_color, layer, tex_matrix, ..one.clone() });
+        let first = scene.meshes.len();
+        scene.meshes.extend(meshes.iter().cloned().map(|mut m| {
+            m.primitives.iter_mut().for_each(|p| p.material = material);
+            m
+        }));
+        scene.instances.extend(instances.iter().cloned().map(|mut i| {
+            i.mesh += first;
+            i.pass = Pass::Flag(FlagDepth::Icon, k as u8);
+            i
+        }));
+    }
+    Ok(scene)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +228,24 @@ mod tests {
         // Pulse at t = 0: halfway to the flash colour.
         assert_eq!(p.color(0, true, false, 0.0, 1.0), (p.colors[0] + p.flash_color) * 0.5);
         assert_eq!(p.color(2, false, false, 1.0, 0.5).w, 0.5);
+    }
+
+    #[test]
+    fn the_flag_draws_its_four_passes() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let Ok(scene) = Scene::load(root.join("engine/ctf_flag.glb")) else { return };
+        let n = scene.instances.len();
+        // Without the images only the noise and the alpha pass are left.
+        let bare = flag_scene(scene.clone(), None).unwrap();
+        assert_eq!(bare.instances.iter().map(|i| i.pass).collect::<Vec<_>>()[..], [Pass::Flag(FlagDepth::Icon, 0), Pass::Flag(FlagDepth::Icon, 3)]);
+        let textures = root.join("png/texture");
+        if !textures.join("fx_ctf_flag_stripe.png").exists() {
+            return;
+        }
+        let s = flag_scene(scene, Some(&textures)).unwrap();
+        assert_eq!((s.instances.len(), s.materials.len()), (4 * n, 4));
+        for (k, i) in s.instances.iter().enumerate() {
+            assert_eq!(s.meshes[i.mesh].primitives[0].material, k / n);
+        }
     }
 }

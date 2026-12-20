@@ -993,6 +993,12 @@ const CLOCK_BOX: crate::font::Align = crate::font::Align::Centre(250.0);
 const RANK_BOX: crate::font::Align = crate::font::Align::Right(140.0);
 const LAP_BOX: crate::font::Align = crate::font::Align::Right(200.0);
 
+/// The drop counter's value (FUN_002783D0): `%d/%d` (0x643400) with the limit, or without one `%d/%s` (0x643411)
+/// with the single character 0x221E.
+fn points_text(score: i32, of: i32) -> String {
+    if of == 0 { format!("{score}/\u{221E}") } else { format!("{score}/{of}") }
+}
+
 impl RaceText {
     fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, fonts_dir: &Path, slot: Slot) -> Result<RaceText> {
         let dir = tune_dir.join("hud").join("dynamic");
@@ -1083,8 +1089,9 @@ impl RaceText {
     /// keep 0x100, so after each text FUN_002BC8A0 moves the pen to x 0, y (int)(y + 0.499) + the font's line height
     /// (+0x28): the label on line 0, the score on line 1, the other team's on line 2, each line in its text's scale
     /// (glyph y = scale · (pen + a + baseline)), right-aligned to the box width 200 (the pen's x cancels).
-    /// Frenzy's, tag's, capture the flag's and paint's (the player's team, then the other team in its colour). The
-    /// `%d %s` form (vt+0x104 = 0, a limit of 0: drawn here as `%d/0`, GU-145) and tag's network leader are not drawn.
+    /// Frenzy's, tag's, capture the flag's and paint's (the player's team, then the other team in its colour). A
+    /// limit of 0 (vt+0x104 = 0) takes `%d/%s` (0x643411) with the character 0x221E, the infinity sign. Tag's network
+    /// leader (FUN_004B7218) is not drawn (M-04).
     fn draw_points(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], out: &mut Vec<Sprite>) {
         let Some((label, score, of)) = &r.points else { return };
         let color = text_color(elem);
@@ -1092,10 +1099,10 @@ impl RaceText {
         // The box's scales (+0x80 / +0x84) become MainScale for the value only outside paint (20) and tag (13).
         let scale = if r.race_type == 20 || r.race_type == 13 { DROP_DESC_SCALE } else { DROP_MAIN_SCALE };
         let lh = self.bold.line_height();
-        Self::text_pen(&self.bold, &format!("{score}/{of}"), self.drop_pos, lh, scale, color, DROP_BOX, sx, sy, out);
+        Self::text_pen(&self.bold, &points_text(*score, *of), self.drop_pos, lh, scale, color, DROP_BOX, sx, sy, out);
         if let Some((other, rgb)) = r.points_other {
             let c = text_color([rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, elem[3]]);
-            Self::text_pen(&self.bold, &format!("{other}/{of}"), self.drop_pos, (lh + 0.499).trunc() + lh, scale, c, DROP_BOX, sx, sy, out);
+            Self::text_pen(&self.bold, &points_text(other, *of), self.drop_pos, (lh + 0.499).trunc() + lh, scale, c, DROP_BOX, sx, sy, out);
         }
     }
 
@@ -2870,6 +2877,12 @@ mod tests {
 
     /// FUN_0027AF50's states for the disc's times (0.2 s, 0.5 s, 5 s): delay, in, held, out; a start while held keeps it
     /// up, one on the way out brings it back.
+    #[test]
+    fn a_race_without_a_limit_counts_to_infinity() {
+        assert_eq!(points_text(3, 500), "3/500");
+        assert_eq!(points_text(120, 0), "120/\u{221E}");
+    }
+
     #[test]
     fn the_map_prompt_slides() {
         let t = PromptTimes { delay: 0.2, slide: 0.5, hold: 5.0 };

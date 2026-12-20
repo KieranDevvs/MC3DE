@@ -1308,7 +1308,7 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
   the identity (FUN_00242968) with rows 0..2 × 0.25 and row 3 = (0, frac(0.2·t), 0, 0), t the game clock
   DAT_0070E524. The model draw then binds each pass of `checkpoint_arrow.shadert` through FUN_002B1BA0 (0x2B2078,
   a0 = pass record + 8), and both passes have a texture-matrix container (record +0x14: pass 1 `scales` / `scalet`
-  / `slides` / `slidet` 0.5, pass 2 `scales` 1 and the `slides` sine). For a pass with a container FUN_002AF440
+  / `slides` / `slidet` 0.5, pass 2 `scales` 1 and the `slides` written `sine`, a sawtooth). For a pass with a container FUN_002AF440
   always ends in FUN_002AE128 (0x2AF740), which uploads that pass's matrix to the same VU mem 16..19 before its
   vertices. So the 0.25 / 0.2·t matrix is overwritten before any arrow vertex reads it and is never seen. The
   template's commented-out `scales constant 0.25` and `slides waveform -1.0 sine 0.2` lines look like the same
@@ -1362,6 +1362,19 @@ over the racer +0x12C4, always drawn) and capture the flag's FUN_003E4810 → FU
     0's icon option (options +0x2B8, DAT_006E0650) is 1 (`CM_Icon_Mode_Transparency_Off`, the default); the caller
     turns the per-vertex fog (FUN_0052EE00(0)) and the z write (FUN_0052EE80(0)) off. The model is drawn through
     the renderer DAT_00711C00[type] vt+0x20.
+
+`ctf_flag`'s template `flag_icon.shadert` binds `fx_ctf_flag_noise`, `_scanlines`, `_stripe` and `none`, and its passes set
+their own blends over the draw's (texture matrix: city.md "Shader waveforms"; t the game clock):
+
+| Pass | Texture matrix | `basecolor` | Blend | Writes |
+|---|---|---|---|---|
+| 0 noise | 4 u + frac(8.52435 t), 4 v + frac(−13.73 t) | the draw's | normal | rgba |
+| 1 scanlines | 4 u + frac(t), v (`waveform 0.05 0 linear 0 0 time`: function name `0`, so a sawtooth of rate 0 plus the clock) | 0 0 0 64 | Cd·As + Cd | rgb |
+| 2 stripe | 0.75 u + frac(−t), v | 0 0 0 128 | normal | rgb |
+| 3 none | | 255 255 255 192 | normal | a |
+
+Ported 2026-12-20 (`icons::flag_scene`, `Pass::Flag`) for the icons and the flag columns (FUN_003CA320, under the defaults:
+z test 2 and z write).
 
 Ported (`icons`, 2026-12-08; the type-3 icons of capture the flag and tag, their pulse and immune flashes and sizes
 2026-12-14): FUN_003DB3E8's icons over the AI racers (cops colour 0, the rest 1: no team modes)
