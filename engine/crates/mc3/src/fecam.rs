@@ -235,6 +235,22 @@ impl FeCamera {
         }
     }
 
+    /// FUN_003225A0: the sense of speed's weight in the front end: 0 unless a path plays (+0x6AC ≠ −1), else with r =
+    /// DAT_00617988 / DAT_00617990 4r below 0.25, 1 to 0.75, then 4 (1 − r).
+    pub fn blur_weight(&self) -> f32 {
+        if self.key == -1 {
+            return 0.0;
+        }
+        let r = self.clock / self.path_seconds;
+        if r < 0.25 {
+            r * 4.0
+        } else if r <= 0.75 {
+            1.0
+        } else {
+            (1.0 - r) * 4.0
+        }
+    }
+
     #[cfg(test)]
     pub fn playing(&self) -> bool {
         self.playing
@@ -396,6 +412,19 @@ mod tests {
 
     fn line(n: usize) -> Vec<Vec<f32>> {
         (0..n).map(|i| vec![i as f32, 0.0, 0.0, 0.0, 0.0, 0.0]).collect()
+    }
+
+    #[test]
+    fn a_path_blurs_by_a_trapezoid() {
+        let mut c = FeCamera::new(vec![]);
+        c.clock = c.path_seconds * 0.5;
+        assert_eq!(c.blur_weight(), 0.0, "no path plays");
+        c.key = 1;
+        assert_eq!(c.blur_weight(), 1.0);
+        c.clock = c.path_seconds * 0.125;
+        assert!((c.blur_weight() - 0.5).abs() < 1e-6);
+        c.clock = c.path_seconds * 0.875;
+        assert!((c.blur_weight() - 0.5).abs() < 1e-5);
     }
 
     #[test]

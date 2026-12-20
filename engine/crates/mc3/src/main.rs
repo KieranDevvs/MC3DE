@@ -2612,6 +2612,11 @@ struct Game {
     fe_view: Option<(Vec3, Vec3, Vec3)>,
     /// The traffic's one view in the front end (`fecam::FeCamera::traffic_view`), with `fe_view`.
     fe_traffic_view: Option<Vec3>,
+    /// The front-end camera's blur weight (`fecam::FeCamera::blur_weight`), with `fe_view`.
+    fe_blur: f32,
+    /// The traffic cars and trains listed for the sense of speed's source, and whether it drew them since.
+    sos_lists: senseofspeed::MoverLists,
+    sos_drawn: std::cell::Cell<bool>,
     /// The quad of the menus in the city (FUN_00322210), with `fe_view`.
     fe_panel: Option<mc3_render::panel::Corners>,
     /// The finishing camera player (race +0x738, built by the race start FUN_003D49D0 from the `FinishingCameraNode`
@@ -3288,6 +3293,9 @@ impl Game {
             pre_race_view: None,
             fe_view: None,
             fe_traffic_view: None,
+            fe_blur: 0.0,
+            sos_lists: Default::default(),
+            sos_drawn: Default::default(),
             fe_panel: None,
             finish_cam: None,
             finish_cam_on: false,
@@ -3966,7 +3974,7 @@ impl Game {
                     for a in out {
                         match a {
                             triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => game.racer_actions.push(a),
-                            triggers::Action::Train { record, fire } => train_action(&mut game.trains, &game.race_trains, record, fire),
+                            triggers::Action::Train { record, fire } => { train_action(&mut game.trains, &game.race_trains, record, fire); game.sos_lists.clear_trains(); }
                             triggers::Action::PropState { prop, state } => {
                                 if let Some((pg, _)) = &mut game.prop_glows {
                                     pg.set_state(prop, state, false);
@@ -6736,6 +6744,7 @@ impl Game {
         if let Some(t) = &mut self.traffic {
             t.clear();
         }
+        self.sos_lists.clear_cars();
         self.clear_prop_collection();
         self.reset_peds();
         for ai in self.opponents.iter_mut().filter(|o| o.cop).filter_map(|o| o.cop_ai.as_mut()).filter(|a| a.non_competitor) {
@@ -6787,6 +6796,7 @@ impl Game {
         if let Some(t) = &mut self.traffic {
             t.clear();
         }
+        self.sos_lists.clear_cars();
         self.clear_prop_collection();
         self.reset_peds();
         for ai in self.opponents.iter_mut().filter(|o| o.cop).filter_map(|o| o.cop_ai.as_mut()).filter(|a| a.non_competitor) {
@@ -7378,7 +7388,7 @@ impl Game {
                             continue;
                         }
                         triggers::Action::Train { record, fire } => {
-                            train_action(&mut self.trains, &self.race_trains, record, fire);
+                            train_action(&mut self.trains, &self.race_trains, record, fire); self.sos_lists.clear_trains();
                             continue;
                         }
                         triggers::Action::PropState { prop, state } => {
@@ -8572,7 +8582,7 @@ impl Game {
             for a in rearmed {
                 match a {
                     triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => racer_action(&mut self.opponents, a),
-                    triggers::Action::Train { record, fire } => train_action(&mut self.trains, &self.race_trains, record, fire),
+                    triggers::Action::Train { record, fire } => { train_action(&mut self.trains, &self.race_trains, record, fire); self.sos_lists.clear_trains(); }
                     _ => {
                         if let Some(traffic) = &mut self.traffic {
                             traffic.ambient_action(a);
@@ -11115,6 +11125,16 @@ impl Game {
                 }
             }
         }
+        // The sense of speed's lists (FUN_001C9C78 empties them once drawn); the cars join below in app state 2 only,
+        // not in the front end, the garage or the replay.
+        if self.sos_drawn.take() || self.fe_view.is_some() || self.garage {
+            self.sos_lists.clear();
+        }
+        let blur_player = match (&self.world, &self.car) {
+            (Some(w), Some(c)) if self.fe_view.is_none() && !self.garage && !self.replaying => Some(w.physics.bodies[c.chassis].linvel()),
+            _ => None,
+        };
+        let mut blur_cars: Vec<(u64, mc3_render::sos::Mover)> = Vec::new();
         if let Some(t) = &mut self.traffic {
             // FUN_0022AEC8 pass 1 draws a car only when its view depth |z| is within the draw distance FUN_00229C00,
             // its sphere is in the frustum (FUN_0039C5C0) and the occluders leave it (FUN_0039E8E0) (traffic.md, GU-113 /
@@ -11147,6 +11167,14 @@ impl Game {
                             let alpha = ((((f * 255.0) as i32) & 0xFF) + 1 >> 1) as f32 / 128.0;
                             let c = paint.unwrap_or(Vec3::ONE);
                             colors[range].fill([c.x, c.y, c.z, alpha]);
+                        }
+                    }
+                    if let Some(player) = blur_player {
+                        for (k, (added, p, v)) in t.blur_cars(i).into_iter().enumerate().filter(|&(k, _)| drawn[k]) {
+                            let Some(f) = senseofspeed::car_weight(eye, p, v, player) else { continue };
+                            let nodes = t.shadow_nodes(i).iter().zip(&transforms[k * per..(k + 1) * per]);
+                            let transforms = nodes.map(|(shadow, m)| if *shadow { glam::Mat4::ZERO } else { *m }).collect();
+                            blur_cars.push((added, mc3_render::sos::Mover { model: id, transforms, alpha: mc3_render::sos::alpha_byte(f) }));
                         }
                     }
                     // Pass 0x10: the drop shadows (`CityTraffic::drop_shadows`; the node is not leaned with the body),
@@ -11182,6 +11210,24 @@ impl Game {
                 }
             }
         }
+        // The traffic renderer's list draws the latest started car first; then the trains (slot 6).
+        blur_cars.sort_by_key(|&(added, _)| std::cmp::Reverse(added));
+        blur_cars.into_iter().for_each(|(_, m)| self.sos_lists.add_car(m));
+        if let (Some(t), Some(player)) = (&self.trains, blur_player) {
+            let eye = view.inverse().w_axis.truncate();
+            let view_proj = proj * view;
+            for (model, car, radius, half_length, v) in t.blur_cars() {
+                let p = car.w_axis.truncate();
+                // FUN_00213DD0's gate: the car's sphere (+0x3C + 0.5) in the frustum and past the occluders.
+                if !sphere_in_frustum(&view_proj, p, radius + 0.5) || self.occluder_view.occluded(p, radius + 0.5) {
+                    continue;
+                }
+                if let (Some(f), Some(id)) = (senseofspeed::train_weight(eye, p, half_length, v, player), t.models[model].id) {
+                    self.sos_lists.add_train(mc3_render::sos::Mover { model: id, transforms: t.car_nodes(model, car), alpha: mc3_render::sos::alpha_byte(f) });
+                }
+            }
+        }
+        renderer.set_sos_movers(device, &self.sos_lists.all());
         // The traffic's loose parts (FUN_0022AEC8 after each car's body, 0x22C4B0..): an attached part with its car's
         // gate, a thrown one by its own sphere (radius 2) against the car's draw distance; each at the draw's GS base
         // colour.
@@ -11574,6 +11620,9 @@ impl Game {
     /// FUN_001DC108 (the `mcSenseOfSpeed` draw, slot 14): nothing in the garage (DAT_00619B00 = 5), with more than one
     /// local player or without a car; in the replay see `screen_effects`.
     fn sense_of_speed_draw(&self, view_proj: glam::Mat4) -> Option<mc3_render::sos::SosDraw> {
+        if self.fe_view.is_some() {
+            return Some(self.sense_of_speed.borrow_mut().front_end(self.fe_blur));
+        }
         let (Some(world), Some(car)) = (&self.world, &self.car) else { return None };
         if self.garage || !self.local_controls.is_empty() || !self.screen_effects() {
             return None;
@@ -11588,7 +11637,11 @@ impl Game {
             velocity: world.physics.bodies[car.chassis].linvel(),
             paused: self.hud_paused || self.replay_frozen,
         };
-        Some(self.sense_of_speed.borrow_mut().update(&inputs, &view_proj))
+        let draw = self.sense_of_speed.borrow_mut().update(&inputs, &view_proj);
+        if draw.plain && draw.draws() {
+            self.sos_drawn.set(true);
+        }
+        Some(draw)
     }
 
     fn frame(&self, aspect: f32) -> mc3_render::Frame {
@@ -19015,6 +19068,7 @@ impl App {
         if let Some(cam) = &mut t.fe {
             cam.update(dt);
             self.game.fe_view = Some(cam.view());
+            self.game.fe_blur = cam.blur_weight();
             self.game.fe_panel = cam.panel(city);
         }
     }

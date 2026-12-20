@@ -6,6 +6,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- The speed blur leaves traffic and trains that move along with you sharp, and the camera's flights between the menu
+  screens are blurred, both as on the PS2.
 - Traffic cars slide against other cars with the PS2 game's friction, which depends on the cars in the race.
 - Parts knocked off traffic cars are lit like their car, and can be hit again after they come to rest.
 - Start modes: with no arguments the engine boots as the retail game (the boot movies when exported, the legal

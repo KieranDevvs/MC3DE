@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 369 / 422 items checked (87%)**
+**Progress: 370 / 422 items checked (88%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1706,22 +1706,21 @@ values below are interim placeholders that keep the engine runnable; each must b
         casts against every collider except the car's own body.
       - The traffic shadow is drawn in pass 0x10 by the game (before every traffic and train body of pass 0x20); the
         engine draws it among its model's nodes in pass 0x20.
-- [ ] GU-130 Sense-of-speed interims (R-16; opened 2026-12-13): the effect is ported as glow.md "Sense of speed"
-      traces it (`mc3::senseofspeed`, `mc3_render::sos`), with these interim choices:
-      - The depth remap's block-swizzle sprite lists (0x69FC00 / 0x6A3C00, FUN_001DDC70 / FUN_001DE358) and the
-        PSMT8H / CT16 column trick are taken as their net result per pixel, +0x30 = CLUT[Z16 >> 8] (not decoded
-        bit-exact); the engine's Depth32Float depth stands for the GS Z16 (Z = 65535 · (1 − depth), the traced viewport
-        mapping); with MSAA the depth's sample 0 is read.
-      - Off the PS2 frame size the source pass reads the PS2 frame's pixels as the mean of the scene pixels they cover
-        (as GU-128's glow) and the depth at the pixel centre; the layer sprites are mapped to the scene by the same
-        PS2-pixel convention.
-      - FUN_001C9C78 (the traffic cars and trains that FUN_0022AEC8 / FUN_00213DD0 list, drawn into +0x24 with base
-        colour (0, f, 1 − f, f / 2)) is not drawn.
-      - The front end's branch (app state 7, FUN_003225A0's weight, fade 0.1) is not ported: the port has no 3D front
-        end.
-      - (Resolved 2026-12-20: app state 3 is the Instant Replay, not the pause. The effect is drawn in the pause with
-        the factor +0x44 (0.66), and in the replay during on-board shots only: glow.md, `Game::screen_effects`.)
-      - The cloak's view copy: with MSAA and a cloaked car the source reads the cloak's resolve (the frame so far).
+- [x] GU-130 Sense-of-speed interims (R-16; opened 2026-12-13, resolved 2026-12-20): all read from the executable
+      (glow.md "Sense of speed"); not compared with a running PS2 game.
+      - The depth remap is exact: the two sprite lists FUN_001DDC70 builds (0x69FC00 / 0x6A3C00) and FUN_001DF3D0's
+        8-pixel shifted copy were run through the GS page layout (Z16S, the format of the packet's ZBUF, against CT32):
+        each of a page's 64 x 64 pixels is written once, from its own depth, so +0x30 = CLUT[Z16 >> 8] per pixel.
+      - FUN_001C9C78 is ported: the traffic cars (at most 8, within 40 m, above 10 mph) and trains (at most 4) moving
+        with the player write their weight over the source's alpha, without a depth test (`sos::Mover`,
+        `senseofspeed::MoverLists`); checked live in the career cruise (a traffic car listed at alpha 67..88).
+      - The front end's branch is ported (`SenseOfSpeed::front_end`, `FeCamera::blur_weight`): the camera paths between
+        the menu screens are blurred; seen live from the start screen to the Career screen.
+      - App state 3 is the Instant Replay, not the pause: the effect is drawn in the pause with the factor +0x44
+        (0.66), and in the replay during on-board shots only (`Game::screen_effects`).
+      - PC only, no PS2 counterpart: at other sizes than 512 x 448 the source reads the mean of the scene pixels a PS2
+        pixel covers and the depth at its centre; with MSAA the depth's sample 0 and the resolved frame (the cloak's
+        with a cloaked car) are read. The Depth32Float value gives the same 16-bit Z (Z = 65535 · (1 − depth)).
 - [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes, the falling rain / snow and the loop sound are
       ported as weather.md "Rain" and "Snow" trace them (`mc3::rain`, `mc3::snow`), with these interim choices:
       - The world probe (DAT_00619EEC +0x18 vt+0x60, arguments 0, −1, −1, 1) is the static collision only
@@ -3831,10 +3830,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (car kick-up, ambient carry, node colours from the light rig) ported (`mc3::debris`) and drawn in the engine
       (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); the particle drawing and the effect
       triggers are tracked as R-18 (smoke, sparks, glass, nitrous, backfire, water) and R-16 (rain, snow, fog, sense of
-      speed), both complete. Remaining differences in GU-129, GU-130 and GU-132.)
+      speed), both complete. Remaining differences in GU-129 and GU-132.)
 - [x] X-20 Time of day, weather, lighting and post effects (F-35, F-40, F-42, W-01, W-03 and R-13
       through R-16 complete). Glow tests and dawn, midnight and rainy dusk goldens passed.
-      Remaining glow, precipitation and sense-of-speed differences tracked in GU-128 through GU-130.
+      Remaining glow and precipitation differences tracked in GU-128 and GU-129.
 - [x] X-21 Save data layout (memory card) and options (from X-13: `Career::save` / `load_save` give the career stream as typed
       fields in order; X-21 encodes them with the writers' sizes) (started: the memory-card job queue, CreateSavegame / SaveCareerData
       submissions, the libmc calls, the save directory names (`BESLES-53717<name>`), the files (`<dir>` = the
@@ -4279,7 +4278,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and FUN_001CA438's frame copy into the 256 × 256 +0x24 and its zoom layers (outer / inner corner sets stepped
       i · +0x344 · f towards / away from the centre, colour lerp(+0x32C, +0x320, 1 − w), alpha +0x348 · w · (1 −
       {0.2 .. 1.0}[i − 1]) as GS sprites with +0xC7 set). **Sense of speed ported 2026-12-13** (`mc3::senseofspeed`,
-      `mc3_render::sos`, glow.md "Sense of speed", interims GU-130): the plain-speed packet remaps the Z16 buffer's
+      `mc3_render::sos`, glow.md "Sense of speed", GU-130): the plain-speed packet remaps the Z16 buffer's
       high byte through the fade CLUT (PSMT8H pages, FUN_001E08E8 / FUN_001DE458 / FUN_001DF3D0) into +0x30, which
       becomes +0x24's alpha through +0x34 (frame RGB, depth alpha) and a 256 × 256 copy, so near surfaces (to about
       50 m with the chase camera) blur and the far city and sky do not; the other paths' alpha is FUN_001C9928's
@@ -4297,7 +4296,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_002FFD08 mode 4: four side reflections 2 / 8 in the neon colour × 0.75; `CarLights::reflections`,
       `neon::reflections`). FUN_00251AA8's caps (the glow entries full at pass 4, 500 a frame), the order (sun, props,
       traffic, cars) and FUN_002541B0's 0.5 m move towards the eye are modelled. Golden atlanta_drive_4s re-stored (the
-      street lamps' streaks on the road, the brake streak moved). Left: interims GU-128 / GU-129 / GU-130 and the
+      street lamps' streaks on the road, the brake streak moved). Left: interims GU-128 / GU-129 and the
       white walls pending a PCSX2 capture.)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a

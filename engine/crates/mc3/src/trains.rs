@@ -689,6 +689,22 @@ impl CityTrains {
         out
     }
 
+    /// The train cars as FUN_00213DD0 draws them, the latest added to the renderer's list first (FUN_0024AFE0 adds at
+    /// the head): (model, draw matrix, radius +0x3C, half length +0xF0, velocity +0x80).
+    pub fn blur_cars(&self) -> Vec<(usize, Mat4, f32, f32, Vec3)> {
+        let alpha = (self.accumulator / STEP).clamp(0.0, 1.0);
+        let vels = self.grid_objects().into_iter().map(|(_, v)| v);
+        let cars = self.trains.iter().flat_map(|t| t.draw_matrices_at(alpha)).filter(|(m, _)| *m < self.half_extents.len());
+        let mut out: Vec<_> = cars.zip(vels).map(|((m, mat), v)| (m, mat, self.half_extents[m].1, self.half_extents[m].1, v)).collect();
+        out.reverse();
+        out
+    }
+
+    /// One car's node transforms for train type `model` at `car`.
+    pub fn car_nodes(&self, model: usize, car: Mat4) -> Vec<Mat4> {
+        self.models[model].base.iter().map(|b| car * *b).collect()
+    }
+
     /// Instance transforms per model (indexed like `models[m].scene.instances`).
     pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
         let base = &self.models[model].base;

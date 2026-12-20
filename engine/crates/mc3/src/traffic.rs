@@ -2444,6 +2444,14 @@ impl CityTraffic {
         pooled.chain(scripted).collect()
     }
 
+    /// The cars of `model` in `instance_cars` order, as FUN_0022AEC8 lists them for the sense of speed: (the list stamp,
+    /// the position +0x64, the velocity FUN_0022AAE0).
+    pub fn blur_cars(&self, model: usize) -> Vec<(u64, Vec3, Vec3)> {
+        let m = &self.models[model];
+        let pooled = self.cars[m.first_slot..m.first_slot + m.size].iter();
+        pooled.chain(m.scripted.iter().map(|&k| &self.scripted[k].car)).map(|c| (c.added, c.position, c.heading * c.speed)).collect()
+    }
+
     /// The nodes each car of `model` draws (its instances per car in `instance_transforms`).
     pub fn nodes_per_car(&self, model: usize) -> usize {
         self.models[model].base.len()

@@ -11,6 +11,8 @@
 //!   - +0xD4 clear: the frame copied into +0x24 the same way, then FUN_001C9928's fan writes its alpha only:
 //!     centre (fade · 255 + 1) >> 1, the five rim vertices 0x80, Gouraud (the immediate-mode default IIP 1,
 //!     FUN_0052F678 → FUN_0052EDE0(1)), so alpha = fade + (0x80 − fade) · max(|x|, |y|) over the target.
+//!   - +0xD4 set, last: FUN_001C9C78 (+0xC9) draws the listed traffic cars and trains into +0x24 with the scene's
+//!     camera, alpha only (DAT_70000084 = 8), without a depth test or a blend: [`Mover`].
 //! - **Layers**: for i = 1..+0x340, d = i · +0x344 · f; for each screen corner c, u = normalise(centre − c), the
 //!   outer set c + u · d and the inner set c − u · d, each drawn as a GS sprite from its corner 0 to corner 3 (+0xC7
 //!   set), UV 0.5..255.5 of +0x24, RGBAQ (lerp(+0x32C, +0x320, 1 − w) · 255, ((α_i · 255) + 1) >> 1) with α_i =
@@ -58,6 +60,26 @@ pub struct SosDraw {
     /// `g_motionBlurFadeStart` / `g_motionBlurFadeEnd` (0x614840 / 0x614844).
     pub fade_start: f32,
     pub fade_end: f32,
+}
+
+/// A traffic car or train in FUN_001C9C78's lists: its weight replaces the source's alpha where it draws (also where
+/// the scene hides it: ZTST ALWAYS), so one moving with the player is blurred less than its depth alone says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mover {
+    pub model: super::ModelId,
+    /// Per node of one copy of the model (the scene's first instances); a zero matrix is not drawn.
+    pub transforms: Vec<glam::Mat4>,
+    /// The base colour's alpha byte ((f · 255) + 1) >> 1.
+    pub alpha: u8,
+}
+
+/// The vertex data of a mover's node: the matrix and the alpha byte.
+pub(crate) const MOVER_STRIDE: u64 = 68;
+
+/// The movers' draws: (model, primitive, instance) over one instance buffer.
+pub(crate) struct MoverDraws {
+    pub instances: wgpu::Buffer,
+    pub draws: Vec<(usize, usize, u32)>,
 }
 
 /// One layer sprite: its rectangle in 1/16 PS2 pixels (x0, y0, x1, y1) and RGBAQ bytes.
@@ -168,6 +190,8 @@ pub(crate) struct SosUniform {
     pub rects: [[f32; 4]; 2 * MAX_LAYERS],
     /// Per sprite: the RGBAQ bytes.
     pub colors: [[f32; 4]; 2 * MAX_LAYERS],
+    /// The scene's view-projection, for the movers.
+    pub view_proj: [[f32; 4]; 4],
 }
 
 impl SosUniform {
@@ -194,6 +218,7 @@ pub(crate) struct SosPipelines {
     layer_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     source: wgpu::RenderPipeline,
+    movers: wgpu::RenderPipeline,
     layers: wgpu::RenderPipeline,
 }
 
@@ -227,7 +252,7 @@ impl SosPipelines {
             entries: &[
                 tex(0),
                 samp,
-                super::uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+                super::uniform_entry(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -268,12 +293,42 @@ impl SosPipelines {
                 cache: None,
             })
         };
+        const MOVER_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32];
+        let movers = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sos-movers"),
+            layout: Some(&source_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_sos_mover"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<super::GpuVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                    }),
+                    Some(wgpu::VertexBufferLayout { array_stride: MOVER_STRIDE, step_mode: wgpu::VertexStepMode::Instance, attributes: &MOVER_ATTRS }),
+                ],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_sos_mover"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALPHA })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         // ALPHA 0x44 with As from the shader (As / 0x80), the frame's alpha kept (FBMSK(1, 0)).
         let normal = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add }, alpha: wgpu::BlendComponent::REPLACE };
         SosPipelines {
             sampler: device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
             source: make("sos-source", "fs_sos_source", wgpu::TextureFormat::Rgba8Unorm, None, wgpu::ColorWrites::ALL, false),
             layers: make("sos-layers", "fs_sos_layer", color_format, Some(normal), wgpu::ColorWrites::COLOR, true),
+            movers,
             layout,
             layer_layout,
         }
@@ -321,9 +376,11 @@ impl SosPipelines {
         SosTargets { size, buffer, source, groups, layer_group }
     }
 
-    /// The source pass: the frame so far (group `frame`) and the depth into +0x24.
-    pub fn run(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, t: &SosTargets, s: &SosDraw, frame: usize) {
-        queue.write_buffer(&t.buffer, 0, bytemuck::bytes_of(&SosUniform::new(s, t.size)));
+    /// The source pass: the frame so far (group `frame`) and the depth into +0x24, then on the plain path the
+    /// movers, drawn by `draw` from the buffers it binds.
+    pub fn run(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, t: &SosTargets, s: &SosDraw, frame: usize, view_proj: &glam::Mat4, movers: impl FnOnce(&mut wgpu::RenderPass<'_>)) {
+        let uniform = SosUniform { view_proj: view_proj.to_cols_array_2d(), ..SosUniform::new(s, t.size) };
+        queue.write_buffer(&t.buffer, 0, bytemuck::bytes_of(&uniform));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sos +0x24"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -340,6 +397,10 @@ impl SosPipelines {
         pass.set_pipeline(&self.source);
         pass.set_bind_group(0, &t.groups[frame], &[]);
         pass.draw(0..3, 0..1);
+        if s.plain {
+            pass.set_pipeline(&self.movers);
+            movers(&mut pass);
+        }
     }
 
     /// The layers, in the resumed scene pass: one full-target triangle per sprite, in order.

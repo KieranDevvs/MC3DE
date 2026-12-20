@@ -902,6 +902,8 @@ pub struct Renderer {
     /// The light trails' pipelines and `led` target, and this frame's draw (`set_trails`).
     trails: trails::TrailPipelines,
     trail_draw: Option<trails::TrailDraw>,
+    /// The traffic cars and trains the sense of speed's source takes (`set_sos_movers`).
+    sos_movers: Option<sos::MoverDraws>,
 }
 
 /// The frame-buffer glow's passes (`fbglow`, fbglow.wgsl): four into the work textures, the composite into the scene.
@@ -1800,6 +1802,7 @@ impl Renderer {
             sun_glow: None,
             trails,
             trail_draw: None,
+            sos_movers: None,
             pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, object_rigs: [[[0.0; 4]; 8]; OBJECT_RIGS], white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, grab_pipeline, grab_layout, dynamic: Vec::new(), env,
             reflect,
@@ -1883,6 +1886,29 @@ impl Renderer {
         if let Some(l) = self.dynamic.get_mut(layer.0) {
             l.reflection = on;
         }
+    }
+
+    /// The traffic cars and trains FUN_001C9C78 draws into the sense of speed's source (`sos::Mover`), in order.
+    pub fn set_sos_movers(&mut self, device: &wgpu::Device, movers: &[sos::Mover]) {
+        let mut data: Vec<[f32; 17]> = Vec::new();
+        let mut draws = Vec::new();
+        for mv in movers {
+            let Some(m) = self.models.get(mv.model.0) else { continue };
+            let base = data.len();
+            data.extend(mv.transforms.iter().map(|t| {
+                let mut d = [mv.alpha as f32; 17];
+                d[..16].copy_from_slice(&t.to_cols_array());
+                d
+            }));
+            for b in &m.batches {
+                let nodes = b.instances.clone().filter_map(|slot| m.order.get(slot as usize));
+                draws.extend(nodes.filter(|&&i| mv.transforms.get(i).is_some_and(|t| *t != Mat4::ZERO)).map(|&i| (mv.model.0, b.primitive, (base + i) as u32)));
+            }
+        }
+        self.sos_movers = (!draws.is_empty()).then(|| sos::MoverDraws {
+            instances: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("sos movers"), contents: bytemuck::cast_slice(&data), usage: wgpu::BufferUsages::VERTEX }),
+            draws,
+        });
     }
 
     /// The light trails to draw with the next frames (`trails`, FUN_001D0420): only with one view covering the frame.
@@ -2730,7 +2756,16 @@ impl Renderer {
                             // With MSAA the frame so far is in the part's resolve target (the cloak's when a cloaked
                             // car redirects it), else in the scene target itself.
                             let source = usize::from(targets.msaa.is_some() && cloaked && !phase4 && targets.cloak.resolve.is_some());
-                            self.sos.run(queue, &mut encoder, &targets.sos, s, source);
+                            self.sos.run(queue, &mut encoder, &targets.sos, s, source, &frame.view_proj, |pass| {
+                                let Some(mv) = &self.sos_movers else { return };
+                                pass.set_vertex_buffer(1, mv.instances.slice(..));
+                                for &(model, primitive, instance) in &mv.draws {
+                                    let Some(prim) = self.models.get(model).and_then(|m| m.primitives.get(primitive)) else { continue };
+                                    pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                                    pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                                    pass.draw_indexed(0..prim.index_count, 0, instance..instance + 1);
+                                }
+                            });
                             pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                                 label: Some("scene (after the sense of speed's source)"),
                                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {

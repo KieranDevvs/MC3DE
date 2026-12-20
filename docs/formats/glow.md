@@ -397,7 +397,8 @@ FUN_0052ECB8(0xE, 0x80), ZTST FUN_0052EC98(1), z write and fog off, FUN_0052EEC0
   each 32-bit word: Z16's upper byte for one pixel of each pair) through the CLUT, CLD 1, 7 × 8 pages into +0x30);
   FUN_001DF3D0 copies Z as CT16 into the +0x34 area shifted 8 pixels in 16-pixel columns (ATST NEVER, AFAIL FB_ONLY)
   and pass 1 reads that copy, so the other pixel of each pair is remapped too (packets 0x69FC00 / 0x6A3C00 from
-  FUN_001DDC70 / FUN_001DE358 are block-swizzle sprite lists, taken per pixel: GU-130). Net: **+0x30 = CLUT[Z16 >> 8]
+  FUN_001DDC70 / FUN_001DE358 are block-swizzle sprite lists, 32 sprites of 8 × 8 a page: run through the GS page
+  layout, Z16S against CT32, they write each pixel once from its own Z; with Z16's block order they would not). Net: **+0x30 = CLUT[Z16 >> 8]
   in all four bytes per pixel**. Then three FUN_0052AFB0 copies (RGBAQ 0x80FFFFFF halved, flags 0 / 0, bilinear,
   1:1 copies at integer coordinates so each texel averages its 2 × 2 neighbours up and left): the frame (+0x2C, the
   draw buffer) into +0x34's RGB (FBMSK(1, 0)), +0x30 into +0x34's alpha (FBMSK(0, 1)), +0x34 (512 × 448) into +0x24
@@ -406,9 +407,18 @@ FUN_0052ECB8(0xE, 0x80), ZTST FUN_0052EC98(1), z write and fog off, FUN_0052EEC0
   FUN_00530F30, offset DAT_00715C90 = 0), so with the chase camera's near / far 1 / 1600 the weight is 255 up to about
   49.6 m and 0 beyond about 118.6 m: near surfaces are blurred, the far city and the sky are not. Last,
   FUN_001C9C78 when byte +0xC9 (set): the cars FUN_0022AEC8 (the traffic draw) listed (DAT_006157DC / E0, at most 8,
-  speed above 10 mph, weight clamp((|Δv| · 2.237 − 20) / 100) in (0, 0.98), 0x540 bytes of bone matrices) and the
-  trains (FUN_00213DD0, list DAT_006157B4) drawn into +0x24 with the scene camera and base colour (0, f, 1 − f, f / 2);
-  the lists are then reset (not drawn by the port, GU-130).
+  0x540 bytes of node matrices each, weights DAT_006157E8) and the trains (FUN_00213DD0, 0x70E5C8 / DAT_006157B4, at
+  most 4) drawn into +0x24 with the scene's camera; the lists are then emptied (also by the traffic's and trains'
+  restarts), so they keep their first entries while the plain path does not run.
+  - Listed in app state 2 only, when the car is drawn: f = clamp((|v − the player's body velocity| · 2.2369 − 20) /
+    100, 0, 1) < 0.98; a traffic car within 40 m of the camera and above 10 mph (its velocity FUN_0022AAE0), a train
+    car with its distance less the half length (type +0xF0) under 40 m, at any speed. Both renderers' lists draw the
+    latest added object first.
+  - Every material draws with glow +0xCC (DAT_00615D80, `motion_blur.shadert`: `lighting none`, `ps2blend 0 0 As Cs 0`,
+    texture +0xD0 `none` = white, alpha 0x80), base colour (0, f, 1 − f, f) with the alpha byte ((f · 255) + 1) >> 1,
+    and the state DAT_70000084 = 8 (FBMSK: **alpha only**), _70 = 1 (ATST ALWAYS), _78 = 1 (ZTST ALWAYS), _7C = 0 (no
+    z write; FUN_002AD1D8). So a car's weight replaces the depth weight wherever it draws, also behind other things: a
+    car moving with the player is not blurred, one passing at 118 mph or more keeps the depth's weight.
 - Both: viewport 512 × 448, texture +0x24, normal blend FUN_0052ECB8(0, 0x80), the zoom layers. For i = 1..+0x340:
   d = i · +0x344 · f; for each screen corner c of (−1, −1), (−1, 1), (1, −1), (1, 1), u = normalise(centre − c), the
   outer set c + u · d and the inner set c − u · d; colour = +0x32C + (+0x320 − +0x32C) · (1 − w) in RGB (× 255 bytes),
@@ -427,7 +437,10 @@ blend advanced in the tick on the world step) from the gauge (Zone kind and `ble
 slipstream (`firing`, `charge`), speed, position and body velocity and the view's camera; `mc3_render::sos` draws it
 for one view covering the frame (`Frame::sense_of_speed`): the scene pass ends before the car bodies' step (where the
 colour filter, slot 12, now also draws), a source pass builds +0x24 (256 × 256) from the frame so far and the depth
-buffer as above, and the resumed scene pass draws the layer sprites (normal blend, RGB only). Interims: GU-130.
+buffer as above and then the listed cars and trains (`sos::Mover`, from `senseofspeed::MoverLists`), and the resumed
+scene pass draws the layer sprites (normal blend, RGB only). In the front end `SenseOfSpeed::front_end` runs with the
+camera path's weight (`fecam::FeCamera::blur_weight`). PC only: the sampling at other sizes than 512 × 448 and with
+MSAA (GU-130).
 
 ## Starfield (`.mcstarfield`)
 

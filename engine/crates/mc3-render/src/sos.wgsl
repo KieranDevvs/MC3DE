@@ -8,6 +8,7 @@ struct Sos {
     clut: array<vec4<f32>, 64>,
     rects: array<vec4<f32>, 10>,
     colors: array<vec4<f32>, 10>,
+    view_proj: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var frame: texture_2d<f32>;
@@ -83,6 +84,23 @@ fn fs_sos_source(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let m = min(max(abs(p.x / 128.0 - 1.0), abs(p.y / 128.0 - 1.0)), 1.0);
     let a = floor(sos.scene.w + (128.0 - sos.scene.w) * m);
     return vec4<f32>(floor(t * 127.0 / 128.0), a) / 255.0;
+}
+
+struct MoverOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) alpha: f32,
+};
+
+// FUN_001C9C78: a listed traffic car or train drawn into +0x24 with the scene's camera, its alpha byte only
+// (`motion_blur`: no test, no blend, texture `none` = white at 0x80).
+@vertex
+fn vs_sos_mover(@location(0) p: vec3<f32>, @location(5) m0: vec4<f32>, @location(6) m1: vec4<f32>, @location(7) m2: vec4<f32>, @location(8) m3: vec4<f32>, @location(9) alpha: f32) -> MoverOut {
+    return MoverOut(sos.view_proj * (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0)), alpha);
+}
+
+@fragment
+fn fs_sos_mover(v: MoverOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, v.alpha / 255.0);
 }
 
 // One layer sprite over the frame: the pixel's PS2 position, covered when x0 ≤ 16x < x1 (and y); UV 0.5..255.5

@@ -4,10 +4,12 @@
 
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::tune::Tune;
-use mc3_render::sos::SosDraw;
+use mc3_render::sos::{Mover, SosDraw};
 
 /// m/s → mph (FUN_001DC108's 2.237).
 const MPH: f32 = 2.237;
+/// m/s → mph in the movers' lists (0x400F295F at 0x22C24C).
+const MPH_LIST: f32 = 2.2369;
 
 /// The `mcSenseOfSpeed` fields FUN_001DC108 reads (constructor FUN_001DBEC0; the file sets the four tune fields and
 /// the two fade globals).
@@ -140,6 +142,68 @@ pub struct SenseOfSpeed {
     pub glow: GlowFields,
 }
 
+/// The distance (m) within which FUN_0022AEC8 / FUN_00213DD0 list a car or train for the source.
+const MOVER_RANGE: f32 = 40.0;
+
+/// FUN_0022AEC8 / FUN_00213DD0: the weight of a car or train moving at `velocity` past the player's body velocity:
+/// clamp((|Δv| · 2.2369 − 20) / 100, 0, 1); None from 0.98 (not listed).
+pub fn mover_weight(velocity: Vec3, player: Vec3) -> Option<f32> {
+    let f = (((velocity - player).length() * MPH_LIST - 20.0) / 100.0).clamp(0.0, 1.0);
+    (f < 0.98).then_some(f)
+}
+
+/// A traffic car's weight: within 40 m of the eye and moving faster than 10 mph.
+pub fn car_weight(eye: Vec3, position: Vec3, velocity: Vec3, player: Vec3) -> Option<f32> {
+    mover_weight(velocity, player).filter(|_| (eye - position).length() < MOVER_RANGE && 10.0 < velocity.length() * MPH_LIST)
+}
+
+/// A train car's weight: its near end (the distance less the half length +0xF0) within 40 m; no speed test.
+pub fn train_weight(eye: Vec3, position: Vec3, half_length: f32, velocity: Vec3, player: Vec3) -> Option<f32> {
+    mover_weight(velocity, player).filter(|_| (eye - position).length() - half_length < MOVER_RANGE)
+}
+
+/// The lists FUN_001C9C78 draws and then empties: the traffic (DAT_006157DC / E0, 8 cars) and the trains (0x70E5C8 /
+/// DAT_006157B4, 4). They fill whenever the cars draw, so while the plain path does not run they keep the first entries.
+#[derive(Clone, Debug, Default)]
+pub struct MoverLists {
+    cars: Vec<Mover>,
+    trains: Vec<Mover>,
+}
+
+impl MoverLists {
+    pub fn add_car(&mut self, m: Mover) {
+        if self.cars.len() < 8 {
+            self.cars.push(m);
+        }
+    }
+
+    pub fn add_train(&mut self, m: Mover) {
+        if self.trains.len() < 4 {
+            self.trains.push(m);
+        }
+    }
+
+    /// The traffic's restart (FUN_00219D38).
+    pub fn clear_cars(&mut self) {
+        self.cars.clear();
+    }
+
+    /// A train's placement (FUN_002138C8).
+    pub fn clear_trains(&mut self) {
+        self.trains.clear();
+    }
+
+    pub fn clear(&mut self) {
+        self.clear_cars();
+        self.clear_trains();
+    }
+
+    /// The draw order: the cars, then the trains.
+    pub fn all(&self) -> Vec<Mover> {
+        self.cars.iter().chain(&self.trains).cloned().collect()
+    }
+}
+
 impl SenseOfSpeed {
     pub fn new(tune: SosTune) -> SenseOfSpeed {
         SenseOfSpeed { tune, agro_blend: 0.0, glow: GlowFields::default() }
@@ -158,8 +222,34 @@ impl SenseOfSpeed {
         self.agro_blend = if agro { self.agro_blend + 1.0 / t.agro_in * dt } else { self.agro_blend - 1.0 / t.agro_out * dt }.clamp(0.0, 1.0);
     }
 
+    /// FUN_001DC108 in the front end (app state 7): FUN_001CA438(weight, weight, 0.1) with `weight` the camera path's
+    /// (FUN_003225A0, `fecam::FeCamera::blur_weight`).
+    pub fn front_end(&mut self, weight: f32) -> SosDraw {
+        let (t, g) = (&self.tune, &mut self.glow);
+        g.plain = false;
+        g.alpha = 0.5;
+        g.step = 0.04;
+        g.color_b = Vec3::splat(0.55);
+        g.color_a = Vec3::splat(0.62);
+        g.centre = [0.0, 0.0];
+        SosDraw {
+            plain: false,
+            weight,
+            scale: weight,
+            fade: 0.1,
+            layers: g.layers,
+            step: g.step,
+            alpha: g.alpha,
+            centre: g.centre,
+            color_a: g.color_a.to_array(),
+            color_b: g.color_b.to_array(),
+            fade_start: t.fade_start,
+            fade_end: t.fade_end,
+        }
+    }
+
     /// The rest of FUN_001DC108 for a one-player view with a car (the callers skip it in the garage, DAT_00619B00 =
-    /// 5, with more than one local player, or without a car; the front end's app state 7 is GU-130): returns
+    /// 5, with more than one local player, or without a car; the front end's app state 7 is `front_end`): returns
     /// FUN_001CA438's arguments with the glow fields. `view_proj` is the view's camera (scratchpad 0x700006D0 after
     /// FUN_0052E0C8(0x6BBB70)).
     pub fn update(&mut self, i: &Inputs, view_proj: &Mat4) -> SosDraw {
@@ -236,6 +326,30 @@ mod tests {
 
     fn view_proj() -> Mat4 {
         crate::camera::perspective_rh(1.0, 4.0 / 3.0, 1.0, 1600.0) * Mat4::look_at_rh(Vec3::new(0.0, 2.0, 6.0), Vec3::new(0.0, 1.0, 0.0), Vec3::Y)
+    }
+
+    #[test]
+    fn movers_are_weighted_by_their_speed_past_the_player() {
+        let v = |mph: f32| Vec3::new(0.0, 0.0, -mph / MPH_LIST);
+        // With the player: no blur; 70 mph apart: half; from 118 mph apart not listed.
+        assert_eq!(mover_weight(v(60.0), v(60.0)), Some(0.0));
+        assert!((mover_weight(v(60.0), v(130.0)).unwrap() - 0.5).abs() < 1e-5);
+        assert_eq!(mover_weight(v(0.0), v(118.5)), None);
+        let at = Vec3::new(0.0, 0.0, -39.0);
+        assert_eq!(car_weight(Vec3::ZERO, at, v(60.0), v(60.0)), Some(0.0));
+        assert_eq!(car_weight(Vec3::ZERO, at, v(9.0), v(9.0)), None, "a traffic car at 10 mph or less is not listed");
+        assert_eq!(car_weight(Vec3::ZERO, at * 1.1, v(60.0), v(60.0)), None);
+        // A train's half length counts, its own speed does not.
+        assert_eq!(train_weight(Vec3::ZERO, at * 1.1, 10.0, v(0.0), v(0.0)), Some(0.0));
+    }
+
+    #[test]
+    fn the_front_end_blurs_through_the_fan() {
+        let mut s = SenseOfSpeed::new(SosTune::default());
+        assert!(!s.front_end(0.0).draws());
+        let d = s.front_end(1.0);
+        assert!(d.draws() && !d.plain);
+        assert_eq!((d.scale, d.fade, d.step, d.alpha, d.centre), (1.0, 0.1, 0.04, 0.5, [0.0, 0.0]));
     }
 
     #[test]
