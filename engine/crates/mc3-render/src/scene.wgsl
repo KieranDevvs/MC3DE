@@ -675,6 +675,17 @@ fn shade(in: VertexOut) -> vec4<f32> {
         let f = floor(128.0 * clamp((in.clip_n.z + 1.0) * 0.99, 0.2, 0.9)) / 128.0;
         rgb = mix(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), min(e.rgb * (255.0 / 128.0), vec3<f32>(1.0)), clamp(e.a * f, 0.0, 1.0));
     }
+    // `rubber`'s pass 2 (flags bit 24, GU-172), when the view drew the map: the map (bit 17: `__specular__`) × 63 / 128
+    // laid over by its alpha × ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128 (`envmap::rubber_pass`).
+    if ((material.flags & 16777216u) != 0u && camera.time.z > 0.5) {
+        let ruv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
+        var r = textureSampleLevel(env_tex, env_sampler, ruv, 0.0);
+        if ((material.flags & 131072u) != 0u) {
+            r = textureSampleLevel(specular_tex, env_sampler, ruv, 0.0);
+        }
+        let f = floor(128.0 * clamp(in.clip_n.z + 1.0, 0.8, 1.0)) / 128.0;
+        rgb = mix(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), r.rgb * (63.0 / 128.0), clamp(r.a * f, 0.0, 1.0));
+    }
     // `car_window`'s second pass (flags bit 12; VU program 10 0x39A..0x3E9, vu1.md "specular2_dc"), when the view drew
     // the map: texture 1 (`__envmap__`) at STQ = 1 · (mem 53.x · clip.xy + n_c.xy) + 0.5 (the template's texture matrix:
     // scale 1, slide 0.5; perspective-correct), colour (127, 127, 127, 255 · F) under modulate (TCC 1), the class's

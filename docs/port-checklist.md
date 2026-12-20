@@ -1012,9 +1012,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       draws only the first pass of these templates' two (shaderlib, PS2 section), so the layer the second lays over the
       car is missing:
       - `colored_glass` (program 7 twice; 142 instances in the 94 packs): the second pass layer binds `__envmap__`.
-      - `default_shiny` (program 7 twice; `exh_01` ×14, `grill_00` ×5, …): the second pass layer binds `__envmap__`. The
-        rims' `default_shiny_rim(_no_alpha)` passes are drawn (`RigPasses::Shiny`); this class's setup is not traced.
-      - `rubber` (program 7 twice; 4 instances): the second pass layer binds `__specular__`.
+      - (Ported 2026-12-20: `default_shiny`, on nearly every car's trim. The template factory FUN_003B3800 builds it on
+        class 0x62F3C0 (0x3B3E3C), the rims' `default_shiny_rim`: draw FUN_003BB378, mem 53 = DAT_00618960 =
+        (0.8, 0.2, 0.8, 1). Its pass 2 (program 7, the second layer's `__envmap__`, basecolor 64 64 64 127 under
+        `modulate`, `ps2blend Cs 0 Ad Cd`) is the rim's "add" pass, `RigPasses::Shiny`.)
+      - (Ported 2026-12-20: `rubber`, class 0x62F520 (0x3B3F30). Its draw FUN_003B81B0 uploads mem 53 = (0, 0.8, 1, 1)
+        itself; pass 2 (program 7, `lighting none`, texgen scale / slide 0.5, the second layer's `__specular__`,
+        `modulate`, basecolor 127 127 127 255, `blendset normal`) lays the map × 63 / 128 over pass 1 by its alpha ×
+        ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128: `Model.Rubber` → `extras.mc3.rubber` → `RigPasses::Rubber`, scene.wgsl
+        flags bit 24, `envmap::rubber_pass` (test `rubber_lays_the_map_by_its_fresnel_alpha`). The instance colour is
+        taken as neutral, as for every rig-lit first pass. Rubber instances without a second layer draw one pass.)
+      - `colored_glass` traced, not ported: class 0x62F838; its setup vt+0x3C FUN_003B73B8 writes the instance colour
+        (DAT_70000080 = the glass colour, alpha (a + 1) >> 1), lifts the rig ambient by the headlight / brakelight
+        mode, then uploads mem 53 = DAT_00618970 = (0.9, 0.123, 1, 1.5); the draw FUN_003B7690 restores 0x80FFFFFF.
+        Pass 2 (basecolor 255 = neutral, so mem 42 = the glass colour; `alphafunc greaterequal` 127 with `failalpha
+        rgbonly`) still needs the inherited states and the alpha test folded in.
       - `emissive_headlight` / `_brakelight` / `_taillight` / `_reverselight` and `player_taillight` (program 10
         `specular2_dc`; about 200 instances): the first layer binds the lens texture and `__envmap__`.
       Each needs its class setup (mem 53, basecolor, blend) traced from the template and the class's vt+0x3C, as done

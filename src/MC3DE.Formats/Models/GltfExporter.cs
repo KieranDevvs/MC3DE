@@ -194,6 +194,9 @@ public static class GltfExporter
                 shMc3["shiny"] = shiny.NoAlpha ? "blend" : "add";
                 shMc3["shinyMap"] = shiny.Specular ? "__specular__" : "__envmap__";
             }
+            // `rubber`'s pass 2: the map laid over by a Fresnel alpha (Model.Rubber, GU-172).
+            if (key is not null && model.Rubber.TryGetValue(key, out var rubberSpecular) && mat["extras"]?["mc3"] is JsonObject rbMc3)
+                rbMc3["rubber"] = rubberSpecular ? "__specular__" : "__envmap__";
             // The brakes' shader classes, and the caliper's second pass texture (Model.Brakes).
             if (key is not null && model.Brakes.TryGetValue(key, out var brake) && mat["extras"]?["mc3"] is JsonObject brMc3)
             {

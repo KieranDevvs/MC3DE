@@ -585,6 +585,12 @@ pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5. Its pass 2 (pro
 FresnelScale, FresnelMin, FresnelMax) = clamp((n_c.w + 1) · 0.99, 0.2, 0.9) (mem 53 unhalved, FUN_003B6FF0 →
 FUN_003B5FF0; defaults FUN_003B6EA8). Ported 2026-12-20 (`RigPasses::PaintFresnel`, GU-12).
 
+`default_shiny` is built on the rims' `default_shiny_rim` class (0x62F3C0, FUN_003B3800 at 0x3B3E3C), so its pass 2 is
+that class's "add" pass (below, the rims). `rubber` (class 0x62F520, draw FUN_003B81B0: mem 53 = (0, 0.8, 1, 1)) lays
+the second layer's `__specular__` × 63 / 128 (basecolor 127 under `modulate`) over pass 1 by its alpha × ⌊128 ·
+clamp(n_c.w + 1, 0.8, 1)⌋ / 128. `colored_glass` (class 0x62F838, setup FUN_003B73B8) uploads mem 53 = DAT_00618970 =
+(0.9, 0.123, 1, 1.5). Traced 2026-12-20, GU-172.
+
 **Program 7's texgen (0x160..0x1B4, traced 2026-12-13, R-13).** Program 7 (`noise_cn_pointlight_dc`) tests the
 `texgen` bits 0x30 first (0x15B), as program 6 does, so whatever the `lighting` state the loop runs: the UVs as program
 6's, but the colour is vf13 = (1, 1, 1, F) (`maxw.xyz vf13, vf0, vf0w`) × mem 42 (`mul vf16, vf16, vf11`), F = min(max((n_c.w

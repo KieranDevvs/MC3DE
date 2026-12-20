@@ -196,6 +196,21 @@ pub fn paint_fresnel(c1: Vec3, env: Vec4, n_c_w: f32) -> Vec3 {
     c + (e - c) * (env.w * (128.0 * f).floor() / 128.0).clamp(0.0, 1.0)
 }
 
+/// `rubber`'s class mem 53 (FUN_003B81B0 writes (0, 0.8, 1, 1) itself): the texgen scale and the Fresnel clamp.
+pub const RUBBER_MEM53: [f32; 4] = [0.0, 0.8, 1.0, 1.0];
+
+/// Its pass-2 texgen as scene.wgsl takes it: (mem 53.x, the template's matrix scale, slide, 0).
+pub const RUBBER_TEXGEN: [f32; 4] = [RUBBER_MEM53[0], 0.5, 0.5, 0.0];
+
+/// `rubber`'s pass 2 (GU-172): program 7's texgen colour (1, 1, 1, F) × mem 42 (basecolor 127 127 127 255 under
+/// `modulate`: (127 · 128 / 255, …, 128)), `ftoi0` → (63, 63, 63, ⌊128 · F⌋), then the GS's (T · C) >> 7, laid over
+/// pass 1 by its alpha (`blendset normal`). scene.wgsl flags bit 24 does the same.
+pub fn rubber_pass(c1: Vec3, map: Vec4, n_c_w: f32) -> Vec3 {
+    let f = ((n_c_w + 1.0) * RUBBER_MEM53[3]).max(RUBBER_MEM53[1]).min(RUBBER_MEM53[2]);
+    let c = c1.clamp(Vec3::ZERO, Vec3::ONE);
+    c + (map.truncate() * (63.0 / 128.0) - c) * (map.w * (128.0 * f).floor() / 128.0).clamp(0.0, 1.0)
+}
+
 /// Two normal-blended draws ((Cs − Cd)·As + Cd), the second over the first, as one normal-blended fragment: the
 /// colour and alpha that give c2·a2 + (c1·a1 + Cd·(1 − a1))·(1 − a2) for any Cd (scene.wgsl folds `car_window`'s
 /// passes this way).
@@ -286,6 +301,15 @@ mod tests {
         let c = shiny_blend(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), -0.5);
         assert!((c - Vec3::splat(0.5)).length() < 1e-6);
         assert_eq!(shiny_blend(Vec3::splat(0.4), Vec4::new(1.0, 0.0, 0.0, 0.0), 1.0), Vec3::splat(0.4));
+    }
+
+    #[test]
+    fn rubber_lays_the_map_by_its_fresnel_alpha() {
+        // Facing the view (n_c.w = −1): F = 0.8 → ⌊102.4⌋ / 128 = 102 / 128.
+        let c = rubber_pass(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), -1.0);
+        assert!((c - Vec3::splat(63.0 / 128.0 * 102.0 / 128.0)).length() < 1e-6);
+        // Edge on: F = 1, the map × 63 / 128 alone.
+        assert!((rubber_pass(Vec3::ONE, Vec4::new(1.0, 1.0, 1.0, 1.0), 0.0) - Vec3::splat(63.0 / 128.0)).length() < 1e-6);
     }
 
     #[test]

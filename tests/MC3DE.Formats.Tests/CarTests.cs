@@ -398,12 +398,15 @@ public class CarTests(ITestOutputHelper output)
         Assert.Contains(o, model.MaskedSpecular);
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 0.2f), model.MaskedChrome[o]);
         Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[o]);
-        string sh = model.ShinyRim.Keys.Single();
+        string sh = model.ShinyRim.Keys.Single(k => k.Contains("@default_shiny_rim", StringComparison.Ordinal));
         Assert.EndsWith("@default_shiny_rim#__envmap__", sh);
         Assert.Equal((false, false), model.ShinyRim[sh]);
         Assert.Equal(new System.Numerics.Vector4(255 / 128f, 255 / 128f, 255 / 128f, 1f), model.RigLit[sh]);
         Assert.DoesNotContain(sh, model.RimChrome);
         Assert.DoesNotContain(sh, model.Texgen.Keys);
+        // GU-172: the body's `default_shiny` (the same class) adds the map the same way; `rubber` lays `__specular__`.
+        Assert.Contains(model.ShinyRim, kv => kv.Key.EndsWith("@default_shiny", StringComparison.Ordinal) && kv.Value == (false, false));
+        Assert.Contains(model.Rubber, kv => kv.Key.EndsWith("@rubber", StringComparison.Ordinal) && kv.Value);
     }
 
     /// <summary>

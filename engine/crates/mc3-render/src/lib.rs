@@ -455,7 +455,7 @@ impl ModelBuilder {
                             | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
                             | (matches!(extra, mc3_assets::RigPasses::VertexColour | mc3_assets::RigPasses::Caliper { .. }) as u32) << 15
                             | ((matches!(extra, mc3_assets::RigPasses::Masked { lit: false, .. }) && !m.rim) as u32) << 16
-                            | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. } | mc3_assets::RigPasses::Shiny { specular: true, .. }) as u32) << 17
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. } | mc3_assets::RigPasses::Shiny { specular: true, .. } | mc3_assets::RigPasses::Rubber { specular: true }) as u32) << 17
                             | (matches!(extra, mc3_assets::RigPasses::Masked { overlay: true, .. }) as u32) << 18
                             | (matches!(extra, mc3_assets::RigPasses::Shiny { .. }) as u32) << 19
                             | (matches!(extra, mc3_assets::RigPasses::Shiny { no_alpha: true, .. }) as u32) << 20
@@ -464,7 +464,9 @@ impl ModelBuilder {
                             | (matches!(extra, mc3_assets::RigPasses::Caliper { .. }) as u32) << 21
                             | ((m.brake == Some(mc3_assets::BrakeShader::BikeRotor)) as u32) << 22
                             // Bit 23: `carpaint_novinyl`'s pass 2, the map over the paint by a Fresnel alpha.
-                            | (matches!(extra, mc3_assets::RigPasses::PaintFresnel) as u32) << 23,
+                            | (matches!(extra, mc3_assets::RigPasses::PaintFresnel) as u32) << 23
+                            // Bit 24: `rubber`'s pass 2, the map (bit 17: `__specular__`) by a Fresnel alpha.
+                            | (matches!(extra, mc3_assets::RigPasses::Rubber { .. }) as u32) << 24,
                     ),
                     _ => (m.base, 0),
                 };
@@ -489,6 +491,7 @@ impl ModelBuilder {
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
                     Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Caliper { .. }, .. } => [0.8, 3.0, 0.5, 0.0],
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Rubber { .. }, .. } => crate::envmap::RUBBER_TEXGEN,
                     _ => [0.0; 4],
                 } };
                 let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });

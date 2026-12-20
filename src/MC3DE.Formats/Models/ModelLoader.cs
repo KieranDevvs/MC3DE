@@ -75,6 +75,12 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// registry's (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale), unhalved, whose defaults FUN_003B6EA8
     /// registers as (0, 0.2, 0.9, 0.99) and which no car pack sets. Exported as `extras.mc3.paintFresnel`.</summary>
     public IReadOnlySet<string> PaintFresnel { get; init; } = new HashSet<string>();
+    /// <summary>Cars: `rubber` keys whose second pass layer binds a map (GU-172), value = whether it is `__specular__`
+    /// (every such instance's) rather than `__envmap__`. The class (vtable 0x62F520) draw FUN_003B81B0 uploads mem 53 =
+    /// (0, 0.8, 1, 1); pass 2 (program 7, `lighting none`, `texgen reflect` scale / slide 0.5, `modulate`, basecolor
+    /// 127 127 127 255, `blendset normal`) lays the map × ⌊127 · 128 / 255⌋ / 128 = 63 / 128 over pass 1 by its alpha ×
+    /// ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128. Exported as `extras.mc3.rubber`.</summary>
+    public IReadOnlyDictionary<string, bool> Rubber { get; init; } = new Dictionary<string, bool>();
     /// <summary>Cars: `car_window` keys whose instances bind `__envmap__` as texture 1, with the class's mem 53 parameters
     /// (`WinFresnelEnvScale`, `WinFresnelMin`, `WinFresnelMax`, `WinFresnelScale`, unhalved;
     /// <see cref="CarDefinition.ReadWindowFresnel"/>): VU program 10's second pass lays the map over the glass
@@ -643,6 +649,7 @@ public sealed class ModelLoader
         var slotKeys = new Dictionary<string, IReadOnlyList<string>>();
         var texgenKeys = new Dictionary<string, Vector4>();
         var paintFresnelKeys = new HashSet<string>();
+        var rubberKeys = new Dictionary<string, bool>();
         var windowKeys = new Dictionary<string, Vector4>();
         var carbonKeys = new Dictionary<string, Vector2>();
         var maskedKeys = new Dictionary<string, Vector4>();
@@ -686,6 +693,15 @@ public sealed class ModelLoader
             // 255 / 128 by it, at 0.5 · (0.8 · clip.xy + n_c.xy) + 0.5 (mem 53 = (0.8, 1, 1, 1), FUN_003B5FF0).
             bool sprocket = template == "sprocket" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..];
             if (sprocket) masked = (new Vector4(0.8f, 0.5f, 0.5f, 0.2f), (255, 255, 255, 255));
+            // GU-172: `default_shiny` is class 0x62F3C0, the rims' `default_shiny_rim` (the template factory FUN_003B3800 at 0x3B3E3C; draw
+            // FUN_003BB378, mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1)); its pass 2 (program 7, `texture %1` = the second
+            // layer's map, basecolor 64 64 64 127 under `modulate`, `ps2blend Cs 0 Ad Cd`) is `default_shiny_rim`'s:
+            // the map × 32 / 128 added by pass 1's frame alpha (program 7's texgen is program 11's word for word).
+            if (template == "default_shiny" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is [var dmap, ..] && dmap is "__envmap__" or "__specular__")
+                shinyKeys[key] = (false, dmap == "__specular__");
+            // `rubber` (the factory at 0x3B3F30, vtable 0x62F520): its pass 2 over the map (Model.Rubber).
+            if (template == "rubber" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is [var rmap, ..] && rmap is "__envmap__" or "__specular__")
+                rubberKeys[key] = rmap == "__specular__";
             if (!keyStates.TryGetValue(key, out var ks)) keyStates[key] = ks = [];
             if (masked is not null) ks.Add("3=0,4=1,9=15");
             else ks.Add(template != "carpaint" && TemplateStatesOf(template) is { MultiPass: false } && states.TryGetValue(mat.ShaderIndex, out var ps)
@@ -1387,6 +1403,7 @@ public sealed class ModelLoader
             Opaque = keyTemplates.Where(kv => kv.Value.All(TemplateOpaqueAnyAlpha)).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
             Texgen = texgenKeys,
             PaintFresnel = paintFresnelKeys,
+            Rubber = rubberKeys,
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,
             MaskedChrome = maskedKeys,

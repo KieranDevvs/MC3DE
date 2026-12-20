@@ -149,6 +149,11 @@ pub enum RigPasses {
     /// pass 1 by its alpha × ⌊128 · F⌋ / 128, F = clamp((n_c.w + 1) · 0.99, 0.2, 0.9) (mem 53 = the class's registry
     /// defaults, FUN_003B6EA8; `extras.mc3.paintFresnel`; `envmap::paint_fresnel`).
     PaintFresnel,
+    /// `rubber`'s pass 2 (GU-172; class draw FUN_003B81B0, mem 53 = (0, 0.8, 1, 1); program 7, `lighting none`,
+    /// `texgen reflect` scale / slide 0.5, `modulate`, basecolor 127 127 127 255, normal blend): the map (`__specular__`
+    /// when `specular`) × 63 / 128 laid over pass 1 by its alpha × ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128
+    /// (`extras.mc3.rubber`; `envmap::rubber_pass`).
+    Rubber { specular: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -1084,6 +1089,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__" }
             } else if let Some(dot) = mc3["dot"].as_u64() {
                 RigPasses::Caliper { dot: dot as usize }
+            } else if let Some(map) = mc3["rubber"].as_str() {
+                RigPasses::Rubber { specular: map == "__specular__" }
             } else if mc3["paintFresnel"].as_bool().unwrap_or(false) {
                 RigPasses::PaintFresnel
             } else if mc3["cpv"].as_bool().unwrap_or(false) {
