@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 389 / 425 items checked (92%)**
+**Progress: 390 / 425 items checked (92%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2016,8 +2016,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         cameras too.
       Verified by unit tests and a muted run (chase cameras, a switch during a transition); the wipeout in play and the
       slow motion were not compared with the PS2 game.
-- [ ] GU-120 Cinematic camera and wreck camera reset interims (`cinematic.rs`, `Game::cinematic_update`,
-      `Game::wreck_camera_reset`, X-17; opened 2026-12-13): the views, their set-up FUN_005213A8 and the triggers
+- [x] GU-120 Cinematic camera and wreck camera reset interims (`cinematic.rs`, `Game::cinematic_update`,
+      `Game::wreck_camera_reset`, X-17; opened 2026-12-13, closed 2026-12-20): the views, their set-up FUN_005213A8 and the triggers
       FUN_00517808 are ported (camera.md "Cinematic camera"), with these interim choices:
       - (Resolved 2026-12-20.) The two-wheelers' views run: Tuck from the aero's tucked drag, Wheelie / Nosie from the
         stunt state V +0x10, Turn and Reverse from C +0x20 / +0x24 and wheel 1 (W1). Checked on the
@@ -2025,8 +2025,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Resolved 2026-12-20.) Air (5)'s probes pass the list mask 1, the static list (shadows.md): the port tests the
         city mesh and the static props only. FUN_003A2F50 is the zeroed result record, not a mask.
       - (Resolved by GU-121.) A start resumes the camera's saved state (`SLOT_CINEMATIC`), as the game's one object does.
-      - Results (11) takes the yaw of the camera's matrix relative to the car; when the cinematic camera has never
-        been the view the port uses the current camera's matrix (the game's object keeps its constructed one).
+      - (Resolved 2026-12-20.) Results (11) takes the yaw of the cinematic camera's own matrix relative to the car, the
+        constructed identity (FUN_0031EC58) when it has never been the view.
       - (Resolved 2026-12-20.) The pause camera (player +0x60, `<class>_pause.camtrackcs`): the right stick turns a camera
         round the car while paused and on the results screens, L1 / R1 zoom, the menu hidden until a button press
         (camera.md "Pause camera").
@@ -2034,14 +2034,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         look-back views (FUN_00515C80; `ChaseCamera::pan`). The second time warper +0x2C8 is the explosion's, stopped
         at the finish. No trigger can hold while the pre-race camera is the view: state 2 has the input off and the
         car held (race.md).
-      - The cut to player +0x20 in race states ≥ 9 is taken as none (only zeroes are written to it).
+      - (Resolved 2026-12-20.) Player +0x20, cut to in race states ≥ 9, is the finishing camera (FUN_00518878), ported
+        (`Game::finishing_camera`).
       - (Resolved 2026-12-20.) The hint texts (FUN_00518650) and the pre-race skip they name (triangle or start, always
         in split-screen; race.md "State 2"), the reset flash (player +0x90), the camera reset after a wipeout, and the
         wreck camera circling behind Race Over after drowning (camera.md "Pause camera").
-      - The team games' return to the grid FUN_003E1F88 (FUN_003E2FB0) and its flash are not ported.
-      - Local players 2..4 have no cinematic camera (the game builds one per player); their wreck reset releases
-        LOOKBACK, cuts back to their camera and switches their camFX blocks off.
-      - The wreck reset FUN_005173C0 leaves out the camera manager's vt+0x28 and the replay director's reset (player +0x44, K-05).
+      - (Resolved 2026-12-20.) The team games' return to the grid FUN_003E1F88 runs only off +0x12C4, which nothing sets
+        offline (M-04).
+      - (Resolved 2026-12-20.) Local players 2..4 have the cinematic camera, the wipeout camera and the whole reset
+        FUN_005173C0 (`Game::as_local`); the manager's vt+0x28 and the director's reset change nothing in the port.
+      Verified: unit tests (triggers, set-up, pans, skip); in the port, live: the pause camera, results free look, the
+      skip and hints, the flash, Race Over after drowning, and two players' wreck and results cameras. Not compared
+      with the PS2 (it needs pad input).
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
@@ -3835,7 +3839,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       K-05) are traced, camera.md; 2026-12-13: the cinematic camera (`cinematic.rs`: the `<car>_cinematic` load,
       constructor values for the 79 cars without the file, the 13 view records, the set-up FUN_005213A8, the triggers
       and ends FUN_00517808 for cars, the race-end Finish / Results / Over views) and the wreck reset FUN_005173C0
-      (`Game::wreck_camera_reset`) are ported, interims GU-120; 2026-12-13: the wipeout camera (slot 16, `wipeout.rs`:
+      (`Game::wreck_camera_reset`) are ported (GU-120); 2026-12-13: the wipeout camera (slot 16, `wipeout.rs`:
       the plain tracker with its set-up values, the switch on the wreck / wipeout modes, the cut / 0.5 s blend, the body
       target, the end cut, the damaged-out branch with ReverseOn −1, the jolt shake and the explosion slow motion
       player +0x2C8) is ported, interims GU-121; left elsewhere: the camera director (+0x44, K-05) and FUN_001C6C08

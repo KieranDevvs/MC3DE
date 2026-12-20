@@ -409,8 +409,10 @@ in use), then:
 **FUN_001C6C08 (player +0x90):** the reset flash and its sound ("Pause camera" below).
 Ported 2026-12-13 (`Game::wreck_camera_reset`, called where `Car::update_wreck` rights the player's car): the
 cinematic view ended, LOOKBACK released, the cut to slot 9 + index, the camFX blocks' state +0xA4 = 0 and the view
-reset; the local players get the release, the cut and the camFX part. Not ported (GU-120): the player bytes, the
-manager's vt+0x28, the director's FUN_005175F0 (K-05) and FUN_001C6C08.
+reset; with the reset flash, after a wipeout's recovery too. The manager's vt+0x28 (FUN_0031F2A8) only snaps the current
+camera (its vt+0x2C) and clears the transition, as the cut does; the port makes the replay director (FUN_005175F0) afresh
+at each replay. Every local player has the whole camera set (`Game::as_local` runs the same code on each one's cameras
+and car).
 **FUN_005213A8(scale, special, k)** (k = −1 resets; k ≥ 0 needs +0x6B4 + k set, sets it again and builds view k from the
 0x50-byte record +0x2A4 + 0x50 k, scaling its offsets by `scale` for k = 0 / 1 / 6, …) is the cinematic camera's view set-up (below).
 
@@ -479,7 +481,8 @@ with probes of the static list, list mask 1), since 2026-12-20 the two-wheelers'
 Reverse (the stunt state V +0x10, C +0x20 / +0x24, wheel 1 as W1), the race-end views by `RaceClock` state (Finish at 5 / 6 with the racer finished, Results at 7
 with the relative yaw + π, Over with the CamRotRate orbit at 8 / 10 / 11), the mode-3 blend in over +0x80 and the end
 blend back, the LOOKBACK gate (views ≥ 8) and the CAM_UP gate (FUN_00517638 ignores CAM_UP while +0x4C is current or
-in a transition). Interims and gaps (the other local players) are GU-120.
+in a transition). Each local player has one (`Game::local_cinematic`). Before Results the yaw comes from the cinematic
+camera's own matrix, the constructed identity (FUN_0031EC58) when it was never the view.
 
 ## Wipeout camera (slot 16, player +0x40)
 
@@ -519,7 +522,7 @@ replaces it.
 2.5 s at 0.151, rise 3, fall 5): FUN_0051C190 rises to the warp, the player update FUN_00511FC0 steps it and DAT_00614434
 takes the smallest of the three warps; held past its duration it falls back by itself; FUN_00517808 stops it at the
 race end; its state drives the `Explosion` mix event (0x5166A4, audio.md).
-**Ported 2026-12-13** (`wipeout.rs`, `ChaseCamera::plain` / `turned`, `Game::wipeout_update` / `local_wipeout_update`):
+**Ported 2026-12-13** (`wipeout.rs`, `ChaseCamera::plain` / `turned`, `Game::wipeout_update`, every local player):
 the tune (constructor, set-up, post-load and FUN_00514668 values), the trigger on the wreck / wipeout modes, the cut /
 0.5 s blend, the body target (Rapier centre of mass), the end cut with the look-back warper eased out, the gates
 (LOOKBACK, CAM_UP, the cinematic triggers, the DrivingRumble update), +0x13C (the calipers), the damaged-out branch
@@ -589,8 +592,8 @@ stick of pad 0 over the pause list in a race (state 3 / 4) or a cruise, and over
 local player and no replay, cut-scene, finishing or wipeout camera. A PC pad's shoulder buttons have no pressure, so L1 / R1
 zoom at full rate. The camera starts only while the list itself is up (on the PS2 the switch also happens over a
 sub-screen, where it is not updated). Tried in the port through the control channel 2026-12-20; not compared with the PS2.
-The hint texts (`camera_hint_sprites`) and the reset flash (`Game::start_reset_flash`) are ported; not the flash of
-FUN_003E1F88, the team games' mid-race return to the grid (GU-120).
+The hint texts (`camera_hint_sprites`) and the reset flash (`Game::start_reset_flash`) are ported; FUN_003E1F88,
+the team games' return to the grid, is a network path only (its timer +0x12C4 is set by nothing offline, race.md).
 
 ## Camera director (player +0x44)
 

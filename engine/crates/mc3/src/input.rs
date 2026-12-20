@@ -32,6 +32,7 @@ pub struct Input {
     pan_held: bool,
     /// CAM_UP held last frame on each extra player's pad (slots 1..3).
     pad_cam_held: [bool; 4],
+    pad_pan_held: [bool; 4],
     zone_held: bool,
     music_held: (bool, bool),
     /// The first force-feedback gamepad's two motor effects (small / weak, large / strong), played continuously
@@ -121,7 +122,7 @@ impl Input {
                 None
             }
         });
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], pad_pan_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -270,7 +271,11 @@ impl Input {
         c.cam_pans = PAN_ACTIONS.map(|n| a(n) != 0.0);
         let cam = a("CAM_UP") != 0.0;
         c.cam_up = cam && !self.pad_cam_held[slot];
+        c.cam_up_held = cam;
         self.pad_cam_held[slot] = cam;
+        let pan = c.cam_pans[0] || c.cam_pans[1];
+        c.cam_pan = pan && !self.pad_pan_held[slot];
+        self.pad_pan_held[slot] = pan;
         c
     }
 
