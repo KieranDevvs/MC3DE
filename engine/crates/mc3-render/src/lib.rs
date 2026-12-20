@@ -2021,6 +2021,16 @@ impl Renderer {
         m.update_bounds(transforms);
     }
 
+    /// [`Self::set_instances_colored`] with each instance's light rig (`set_instances_rigged`'s indices).
+    pub fn set_instances_colored_rigged(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], colors: &[[f32; 4]], rigs: &[u32]) {
+        let m = &self.models[model.0];
+        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i], m.dent, rigs.get(i).copied().unwrap_or(0))).collect();
+        if !data.is_empty() {
+            queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
+        }
+        m.update_bounds(transforms);
+    }
+
     /// The objects' own light rigs for the next frames (at most `OBJECT_RIGS`; the rest are dropped): instance rig
     /// index k > 0 (`set_instances_rigged`) takes `rigs[k − 1]`; None: no rig (unlit).
     pub fn set_object_rigs(&mut self, rigs: &[Option<RigTuple>]) {

@@ -276,7 +276,11 @@ polygon (32 bytes): f32 normal[3], f32 area (low byte = material index), u16 ver
 **Surfaces.** The low byte of a polygon's area word indexes the bound's material list, whose entries index
 the material manager's array DAT_00618880. Its constructor FUN_003A9528 → FUN_003A3B08 makes `default` itself in slot
 0 (count 1); FUN_003A9628 then loads `physicslib/physicslist.txt` in order (29 names: alley, cobblestone, death,
-default, dirt, ... wood), giving each new name the next slot, while `default`'s line only fills slot 0. So the ids are
+default, dirt, ... wood), giving each new name the next slot. A known name's file is dropped: FUN_003A9628 refills only a
+material still called `_default` (0x3A96E4), and slot 0 is called `default` (FUN_003A30A8), so it keeps the
+constructor's values (FUN_003A8FB0: friction 1, elasticity 0.1, no particles) whatever `default.physicst` says (elasticity
+0, `ptxindex` 4). An inline `mtl <name>` block in a bound goes through FUN_003A9748, which also returns a known name's
+material unread: every `.bnd` on the disc names `default` (56 blocks) or `ragdoll` (1). So the ids are
 0 default, 1 alley, 2 cobblestone, 3 death, then 4 dirt on as in the file; out of range is slot 0 (FUN_003A3FD8).
 (Until 2026-12-20 the file's order was taken as the ids, which swapped the first four: San Diego's sea was `default`
 and its brick plazas, one under a race checkpoint, `death`. `PhysicsMaterials`, `Surfaces::load`.) The list length is not

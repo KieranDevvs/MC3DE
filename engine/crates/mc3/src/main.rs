@@ -3745,8 +3745,8 @@ impl Game {
             }
         }
         // The traffic's loose parts (traffic_parts.rs; FUN_0022D070: `$/fx/agro_chunk0`, `1`, `2`): `ambient_chunk`
-        // (`lighting dir`, modulate) at the draw's GS base colour, the instance colour; the shader's `none` texture
-        // is white.
+        // (`lighting dir`, modulate): the car's rig × the draw's GS base colour, the instance colour; the shader's
+        // `none` texture is white.
         for k in 0..3 {
             match Scene::load(game.scene_dir.join(format!("agro_chunk{k}.glb"))) {
                 Ok(mut scene) => {
@@ -3754,7 +3754,7 @@ impl Game {
                         if m.base.is_none() {
                             m.base_color = [1.0; 4];
                         }
-                        m.layer = mc3_assets::Layer::None;
+                        m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None, tinted: true, opaque: false, extra: mc3_assets::RigPasses::None };
                     }
                     let one = std::mem::take(&mut scene.instances);
                     scene.instances = (0..traffic_parts::COPIES).flat_map(|_| one.iter().cloned()).collect();
@@ -8803,7 +8803,7 @@ impl Game {
                         }
                     }
                 }
-                // The loose parts: the awake thrown ones only (a plain phInst never activates).
+                // The loose parts: the thrown ones, and any resting one it reaches wakes.
                 if let Some(Some(p)) = &mut self.traffic_parts {
                     p.blast(world, &self.explosions);
                 }
@@ -8886,7 +8886,9 @@ impl Game {
                 hooks.traffic = b.handles();
                 hooks.hitches = b.hitches();
             }
-            if race_props | city_props | !physical.is_empty() {
+            // A resting loose part wakes at any contact (FUN_004DF310).
+            let parts = self.traffic_parts.as_mut().and_then(Option::as_mut).is_some_and(|p| p.activate(world));
+            if race_props | city_props | parts | !physical.is_empty() {
                 before.restore(world);
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
@@ -8954,13 +8956,15 @@ impl Game {
                 let events = t.parts.take_events();
                 if let Some(Some(p)) = &mut self.traffic_parts {
                     p.hold(world);
+                    let mut parts = std::mem::take(&mut t.parts);
                     let velocity = |world: &vehicle::World, slot: usize, at: Vec3| -> (Vec3, Vec3) {
                         match b.handle(slot).filter(|_| t.is_physical(slot)) {
                             Some(h) => (world.point_velocity_before(h, at), world.before.get(&h).map(|v| v.1).unwrap_or(Vec3::ZERO)),
                             None => (t.graph_velocity(slot).unwrap_or(Vec3::ZERO), Vec3::ZERO),
                         }
                     };
-                    p.apply(world, &t.parts, &events, &velocity);
+                    p.apply(world, &mut parts, &events, &velocity);
+                    t.parts = parts;
                     for (k, m) in p.matrices(world) {
                         t.parts.set_matrix(k, m);
                     }
@@ -10592,15 +10596,17 @@ impl Game {
         // The traffic draw's rig (FUN_0022AEC8 pass 1, per car and view): a car is drawn unless its sphere (position
         // +0x64, pool radius +0x270) is outside the frustum (FUN_0039C5C0 = 0), its view depth |z| is beyond the draw
         // distance FUN_00229C00 (a pooled car: DAT_006B7BC4 = DAT_006157D0, 200 m in play; doubled behind the front end)
-        // or the occluders hide it (FUN_0039E8E0); a drawn car's rig is refreshed (FUN_00258750(mAmbientVehicleModifier,
+        // or the occluders hide it (FUN_0039E8E0); the rig of a car that is drawn, or has a thrown part that is, is
+        // refreshed (FUN_00258750(mAmbientVehicleModifier,
         // rig +0x1A0, +0x64, n = 3); the tweak constant / radius 0.1 / 20 after the first player update).
         if let (Some(t), Some(grid), Some((params, intensity))) = (&mut self.traffic, &self.light_grid, &self.rig_params) {
             let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
-            for (slot, p, r) in t.rig_cars() {
-                let depth = (view * p.extend(1.0)).z.abs();
-                if depth <= 200.0 && sphere_in_frustum(&(proj * view), p, r) && !self.occluder_view.occluded(p, r) {
-                    let rig = grid.rig(&q, p, *intensity, 3);
-                    t.set_rig_scale(slot, ((rig.colors[0] + rig.colors[1] + rig.colors[2]) * 0.75 + rig.ambient).clamp(Vec3::ZERO, Vec3::ONE));
+            let eye = view.inverse().w_axis.truncate();
+            let vp = proj * view;
+            for (slot, distance, spheres) in t.rig_cars(eye, 200.0) {
+                let drawn = |&(p, r): &(Vec3, f32)| (view * p.extend(1.0)).z.abs() <= distance && sphere_in_frustum(&vp, p, r) && !self.occluder_view.occluded(p, r);
+                if spheres.iter().any(drawn) {
+                    t.set_rig(slot, grid.rig(&q, spheres[0].0, *intensity, 3));
                 }
             }
         }
@@ -11048,25 +11054,26 @@ impl Game {
                 }
             }
         }
+        // The objects' own light rigs: the train cars', then the loose parts' (one per car with a part drawn).
+        let mut object_rigs: Vec<Option<mc3_render::RigTuple>> = Vec::new();
         if let Some(t) = &self.trains {
             // The segment draw FUN_00213DD0 lights each car with its own rig: FUN_00258750(1.0, manager, rig, the car's
             // position, 3) (the tweak constant / radius 0.1 / 20 after the first player update), uploaded through the
             // hook DAT_00615D08 before the car's model draw (train.shadert, `fs_train`). No light grid: unset (unlit).
             let q = self.rig_params.as_ref().map(|(params, _)| lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params });
-            let mut rigs = Vec::new();
+            let rigs = &mut object_rigs;
             for (i, m) in t.models.iter().enumerate() {
                 if let Some(id) = m.id {
                     let per = t.nodes_per_car(i);
                     let mut index = Vec::new();
                     for car in t.car_matrices(i) {
                         let rig = self.light_grid.as_ref().zip(q.as_ref()).map(|(grid, q)| grid.rig(q, car.w_axis.truncate(), 1.0, 3));
-                        rigs.push(rig.map(|r| (r.directions.map(|d| d.to_array()), r.colors.map(|c| c.to_array()), r.ambient.to_array())));
+                        rigs.push(rig.map(|r| r.tuple()));
                         index.extend(std::iter::repeat_n(rigs.len() as u32, per));
                     }
                     renderer.set_instances_rigged(queue, id, &t.instance_transforms(i), &index);
                 }
             }
-            renderer.set_object_rigs(&rigs);
         }
         if let Some(t) = &mut self.traffic {
             // FUN_0022AEC8 pass 1 draws a car only when its view depth |z| is within the draw distance FUN_00229C00,
@@ -11141,18 +11148,24 @@ impl Game {
         {
             let eye = view.inverse().w_axis.truncate();
             let view_proj = proj * view;
-            let mut per: Vec<(Vec<glam::Mat4>, Vec<[f32; 4]>)> = vec![(Vec::new(), Vec::new()); self.part_models.len()];
+            let mut per: Vec<(Vec<glam::Mat4>, Vec<[f32; 4]>, Vec<u32>)> = vec![Default::default(); self.part_models.len()];
             for d in self.traffic.as_ref().map(|t| t.part_draws(eye, 200.0)).unwrap_or_default() {
                 let depth = (view * d.centre.extend(1.0)).z.abs();
                 if d.distance < depth || !sphere_in_frustum(&view_proj, d.centre, d.radius) || self.occluder_view.occluded(d.centre, d.radius) {
                     continue;
                 }
-                if let Some((m, c)) = per.get_mut(d.model).filter(|(m, _)| m.len() < traffic_parts::COPIES) {
+                if let Some((m, c, g)) = per.get_mut(d.model).filter(|(m, ..)| m.len() < traffic_parts::COPIES) {
+                    // Uploaded once per car (DAT_00615D08), before its first part.
+                    let rig = Some(d.rig.tuple());
+                    if object_rigs.last() != Some(&rig) {
+                        object_rigs.push(rig);
+                    }
                     m.push(d.matrix);
                     c.push(d.colour.to_array());
+                    g.push(object_rigs.len() as u32);
                 }
             }
-            for ((scene, id), (mats, cols)) in self.part_models.iter().zip(per) {
+            for ((scene, id), (mats, cols, rigs)) in self.part_models.iter().zip(per) {
                 let Some(id) = id else { continue };
                 let n = scene.instances.len() / traffic_parts::COPIES;
                 let base: Vec<glam::Mat4> = scene.instances[..n].iter().map(|i| i.transform).collect();
@@ -11160,9 +11173,11 @@ impl Game {
                 let mut c: Vec<[f32; 4]> = cols.iter().flat_map(|c| std::iter::repeat_n(*c, n)).collect();
                 m.resize(scene.instances.len(), glam::Mat4::ZERO);
                 c.resize(scene.instances.len(), [1.0; 4]);
-                renderer.set_instances_colored(queue, *id, &m, &c);
+                let g: Vec<u32> = rigs.iter().flat_map(|g| std::iter::repeat_n(*g, n)).collect();
+                renderer.set_instances_colored_rigged(queue, *id, &m, &c, &g);
             }
         }
+        renderer.set_object_rigs(&object_rigs);
         if let Some(model) = self.car_model {
             let pov = self.car_body_hidden();
             renderer.set_visible(model, !pov);

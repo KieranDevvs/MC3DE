@@ -521,11 +521,10 @@ struct Car {
     glass: u8,
     /// +0x178: the body colour index (the start's random byte % 8; `BodyColorTune`).
     pub colour: u8,
-    /// The object light rig +0x1A0 as the body bits read it (FUN_00227FC8): each channel clamp01(0.75 · (the three
-    /// colours) + ambient). The draw FUN_0022AEC8 refreshes it only for a car it draws (`set_rig_scale`); a car start
-    /// keeps the slot's last one, and until the first draw it is the reset rig's (FUN_002A69E0: colours 0, ambient
-    /// 0.25), so None here means 0.25.
-    rig_scale: Option<Vec3>,
+    /// The object light rig +0x1A0: the body bits' colour scale and the loose parts' lighting. The draw FUN_0022AEC8
+    /// refreshes it only for a car it draws, or one with a thrown part it draws (`set_rig`); a car start keeps the
+    /// slot's last one, and until the first draw it is the reset rig (None: `Rig::RESET`, FUN_002A69E0).
+    rig: Option<crate::lightrig::Rig>,
     /// The drop shadow's ground probe (FUN_0022AEC8 pass 0x10, car +0x17B..+0x19C).
     shadow: ShadowProbe,
     /// +0x155, the burst level (0xFF on an Agro strike, FUN_00229310 bits 0x80; −7 a tick in FUN_00228758). Like
@@ -568,6 +567,8 @@ pub struct PartDraw {
     pub model: usize,
     pub matrix: Mat4,
     pub colour: Vec4,
+    /// The car's light rig +0x1A0 (uploaded through DAT_00615D08 before its first part).
+    pub rig: crate::lightrig::Rig,
     pub centre: Vec3,
     pub radius: f32,
     pub distance: f32,
@@ -3002,11 +3003,12 @@ impl CityTraffic {
                         Vec4::new(byte(body.x), byte(body.y), byte(body.z), 1.0)
                     }
                 };
+                let rig = c.rig.unwrap_or(crate::lightrig::Rig::RESET);
                 for (i, chunk) in m.chunks.iter().enumerate() {
                     let Some(rec) = c.parts.get(i).copied().flatten() else { continue };
                     let rec = self.parts.records[rec as usize];
                     let (matrix, centre, radius) = if rec.detached { (rec.matrix, rec.matrix.w_axis.truncate(), 2.0) } else { (car * rec.matrix, p, r) };
-                    out.push(PartDraw { model: crate::traffic_parts::MODELS[chunk.1.min(3)], matrix, colour, centre, radius, distance: d });
+                    out.push(PartDraw { model: crate::traffic_parts::MODELS[chunk.1.min(3)], matrix, colour, rig, centre, radius, distance: d });
                 }
             }
         }
@@ -3031,22 +3033,39 @@ impl CityTraffic {
     }
 
     /// A car's contact body-bit colour (FUN_00227FC8): the body or forced chunk colour, each channel × the car's
-    /// rig scale (`rig_scale`).
+    /// clamp01(0.75 · (its rig's three colours) + the ambient).
     pub fn bit_colour(&self, slot: usize) -> Option<Vec4> {
         let c = self.car_at(slot)?;
         let colour = self.models[c.pool].bit_colours.map(|b| b[c.colour as usize % 8])?;
-        Some((colour.truncate() * c.rig_scale.unwrap_or(Vec3::splat(0.25))).extend(colour.w))
+        let rig = c.rig.unwrap_or(crate::lightrig::Rig::RESET);
+        let scale = ((rig.colors[0] + rig.colors[1] + rig.colors[2]) * 0.75 + rig.ambient).clamp(Vec3::ZERO, Vec3::ONE);
+        Some((colour.truncate() * scale).extend(colour.w))
     }
 
-    /// The pooled cars the draw FUN_0022AEC8 culls for the rig: (slot, position +0x64, the pool's radius +0x270).
-    pub fn rig_cars(&self) -> Vec<(usize, Vec3, f32)> {
-        self.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(i, c)| (i, c.position, self.models[c.pool].radius)).collect()
+    /// The cars the draw FUN_0022AEC8 culls for the rig (the gate at 0x22B778..0x22B7D0: the car's own view byte, or
+    /// any of its four records'): (slot, the draw distance FUN_00229C00, the spheres of which one must show: the
+    /// position +0x64 with the pool's radius +0x270, then each thrown part's, radius 2; an attached part's byte is
+    /// the car's).
+    pub fn rig_cars(&self, eye: Vec3, base: f32) -> Vec<(usize, f32, Vec<(Vec3, f32)>)> {
+        let n = self.pool_slots();
+        let mut out = Vec::new();
+        for (mi, m) in self.models.iter().enumerate() {
+            let slots = (m.first_slot..m.first_slot + m.size).chain(m.scripted.iter().map(|&k| n + k));
+            for (slot, (active, p, r, d, _)) in slots.zip(self.instance_cars(mi, eye, base)) {
+                let Some(c) = self.car_at(slot).filter(|_| active) else { continue };
+                let thrown = c.parts.iter().flatten().map(|&k| &self.parts.records[k as usize]).filter(|r| r.detached);
+                out.push((slot, d, std::iter::once((p, r)).chain(thrown.map(|r| (r.matrix.w_axis.truncate(), 2.0))).collect()));
+            }
+        }
+        out
     }
 
     /// The draw's rig refresh (0x22B7E8) for a car it drew.
-    pub fn set_rig_scale(&mut self, slot: usize, scale: Vec3) {
-        if let Some(c) = self.cars.get_mut(slot) {
-            c.rig_scale = Some(scale);
+    pub fn set_rig(&mut self, slot: usize, rig: crate::lightrig::Rig) {
+        let n = self.pool_slots();
+        let car = if slot < n { self.cars.get_mut(slot) } else { self.scripted.get_mut(slot - n).map(|s| &mut s.car) };
+        if let Some(c) = car {
+            c.rig = Some(rig);
         }
     }
 

@@ -10,8 +10,10 @@
 //! - FUN_00223DA0 (`PartRing::release`) drops a leaving car's slots.
 //!
 //! The records are level objects: inactive ones are static colliders at their matrix, an active one moves with its
-//! body until the level's sleep object puts it back to inactive (`PartBodies`).
+//! body until the level's sleep object puts it back to inactive, and any contact wakes an inactive one again
+//! (`PartBodies`).
 
+use crate::carsim::surface::Surface;
 use crate::props::{Sleep, SleepAction};
 use crate::vehicle::World;
 use glam::{Mat4, Vec3};
@@ -20,8 +22,16 @@ use rapier3d::prelude::*;
 
 /// The record ring's size (0x6B9EE0..0x6BAAE0, 0x60 each; FUN_00228E00 wraps DAT_00615850 past 0x1F).
 pub const RECORDS: usize = 32;
-/// Instances per part model: enough for every record drawn by two cars (a reused record's old owner keeps it).
-pub const COPIES: usize = 2 * RECORDS;
+/// Instances per part model: every slot of every car, since a record whose ring place was given out again is still
+/// drawn by its old owner too. The city density files' pools hold at most 51 cars, the races at most 206 controlled
+/// ambients (`numControlledAmbients`, the frenzy races).
+pub const COPIES: usize = 4 * (51 + 206);
+/// The level's grid cells (+0xD8, 50 m from FUN_002C25C4's FUN_004E1188(50, …)): an object is listed in the one cell
+/// its bound centre is in (FUN_004E07F8).
+const CELL: f32 = 50.0;
+/// How far a query reaches past its sphere: the margin +0xE0, the largest bound radius seen up to half a cell
+/// (FUN_004E3610). Only the sign matters here: see `found`.
+const REACH: f32 = 25.0;
 /// The chunk models by `m_chunks_<i>_mdlidx` (DAT_00615840[0..3], loaded from `agro_chunk0`, `1`, `2`, `2`).
 pub const MODELS: [usize; 4] = [0, 1, 2, 2];
 /// The archetype's density: DAT_00619EE0, 0.15 from the physics world's set-up FUN_002C25C4 (0x2C2654), × 1000 in
@@ -162,6 +172,21 @@ pub fn polygon_mass(vertices: &[Vec3], polygons: &[&[u32]], centre: Vec3, densit
     (m, Vec3::new((s.y + s.z).abs(), (s.x + s.z).abs(), (s.x + s.y).abs()))
 }
 
+/// The level grid's cell of a bound centre (FUN_004E07F8: ⌊x / 50⌋, ⌊z / 50⌋, from the grid's corner, itself a multiple
+/// of 50).
+fn cell(at: Vec3) -> (i32, i32) {
+    ((at.x / CELL).floor() as i32, (at.z / CELL).floor() as i32)
+}
+
+/// Whether a mover that touches an object at `at` finds it when the grid lists it in cell `c`: the query takes the
+/// cells from its centre − (radius + margin) to + (radius + margin) (FUN_004E8E58). A record is listed elsewhere than it
+/// lies only while attached, when it lies within a few metres of the world's origin, so any reach from that far up to
+/// a cell gives the same four cells.
+fn found(c: (i32, i32), at: Vec3) -> bool {
+    let (lo, hi) = (cell(at - Vec3::splat(REACH)), cell(at + Vec3::splat(REACH)));
+    (lo.0..=hi.0).contains(&c.0) && (lo.1..=hi.1).contains(&c.1)
+}
+
 /// The shared archetype (FUN_004DA038 with agro_chunk0's bound): its mass, inertia, centre and colliders.
 pub struct Archetype {
     pub mass: f32,
@@ -189,6 +214,9 @@ pub struct PartBodies {
     handles: Vec<RigidBodyHandle>,
     sleep: Vec<Option<Sleep>>,
     held: Vec<Option<Pose>>,
+    /// The grid cell each inactive record is listed in. FUN_00228E00 writes a new matrix without the level's vt+0x90,
+    /// so a record given out again while it lay inactive keeps the cell it lay in and no query finds it.
+    cells: Vec<(i32, i32)>,
     /// The archetype's bound as a blast's sphere meets it (a polygon bound, FUN_004A07C0).
     blast_parts: Vec<(Mat4, crate::explosion::Part)>,
     /// The blasts' force and torque on each record for this step (`blast`), taken back after it (`unblast`).
@@ -203,8 +231,9 @@ fn pose_of(m: Mat4) -> Pose {
 impl PartBodies {
     /// FUN_0022D070's records: each added inactive at the identity (FUN_00228A78).
     pub fn new(world: &mut World, arch: Archetype) -> PartBodies {
-        let friction = arch.bound.materials.first().and_then(|m| m.friction).unwrap_or(0.5);
-        let elasticity = arch.bound.materials.first().and_then(|m| m.elasticity).unwrap_or(0.0);
+        // The bound's inline `mtl default` names the material manager's slot 0, which exists already, so its own
+        // values (0.5 / 0.1) are dropped (FUN_003A9748 returns a known name's material, FUN_003A9600).
+        let Surface { friction, elasticity, .. } = Surface::default_surface();
         let mut handles = Vec::new();
         for _ in 0..RECORDS {
             let body = RigidBodyBuilder::fixed()
@@ -225,7 +254,9 @@ impl PartBodies {
             handles.push(h);
         }
         let blast_parts = crate::traffic_body::blast_parts(&arch.bound);
-        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS], blast_parts, blasted: Vec::new() }
+        // The reset calls the level's vt+0x90 after the identity matrix, so the grid lists them there.
+        let cells = vec![cell(arch.cg); RECORDS];
+        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS], cells, blast_parts, blasted: Vec::new() }
     }
 
     /// The records out of the world (the traffic unloads).
@@ -237,10 +268,12 @@ impl PartBodies {
         self.held.fill(None);
     }
 
-    /// Deactivate (level vt+0x54 → vt+0xEC): a fixed body where it is.
+    /// Deactivate (level vt+0x54 → vt+0xEC FUN_004E6CE0): a fixed body where it is, listed in that place's cell
+    /// (FUN_004E2E20).
     fn deactivate(&mut self, world: &mut World, k: usize) {
         self.sleep[k] = None;
         self.held[k] = None;
+        self.cells[k] = cell(self.centre(world, k));
         if let Some(b) = world.physics.bodies.get_mut(self.handles[k]) {
             b.set_gravity_scale(GRAVITY, false);
             b.set_body_type(RigidBodyType::Fixed, true);
@@ -248,22 +281,95 @@ impl PartBodies {
             b.set_angvel(Vec3::ZERO, false);
         }
         crate::props::set_groups(world, self.handles[k], crate::props::inactive_groups());
+        self.list(world, k);
+    }
+
+    /// The record's bound centre in the world.
+    fn centre(&self, world: &World, k: usize) -> Vec3 {
+        world.physics.bodies.get(self.handles[k]).map_or(Vec3::ZERO, |b| b.position().transform_point(self.arch.cg))
+    }
+
+    /// Lets an inactive record be hit only where the level's grid finds it.
+    fn list(&self, world: &mut World, k: usize) {
+        let on = self.sleep[k].is_some() || found(self.cells[k], self.centre(world, k));
+        let colliders: Vec<ColliderHandle> = world.physics.bodies.get(self.handles[k]).map(|b| b.colliders().to_vec()).unwrap_or_default();
+        for c in colliders {
+            if let Some(c) = world.physics.colliders.get_mut(c)
+                && c.is_enabled() != on
+            {
+                c.set_enabled(on);
+            }
+        }
+    }
+
+    /// Activated (level vt+0x104 FUN_004E6DD8): a dynamic body with a fresh sleep object, at rest.
+    fn wake(&mut self, world: &mut World, k: usize) {
+        let h = self.handles[k];
+        if let Some(b) = world.physics.bodies.get_mut(h) {
+            b.set_body_type(RigidBodyType::Dynamic, true);
+            self.sleep[k] = Some(Sleep::new(Sleep::pose(b)));
+        }
+        self.held[k] = None;
+        crate::props::set_groups(world, h, crate::props::awake_groups());
+        self.list(world, k);
+    }
+
+    /// After a step: every inactive record in contact with a moving body is activated, and the caller solves the step
+    /// again. The pair handler FUN_004EACC0 asks each inactive side (FUN_004EB558) its vt+0x60, and a plain phInst's
+    /// (vtable 0x6344D8, FUN_004DF310) always returns the object: there is no threshold, unlike a prop's or a car's
+    /// FUN_004DF4A8 / FUN_004DF520.
+    pub fn activate(&mut self, world: &mut World) -> bool {
+        if self.handles.len() < RECORDS {
+            return false;
+        }
+        let hit: Vec<usize> = (0..RECORDS).filter(|&k| self.sleep[k].is_none() && self.touched(world, k)).collect();
+        for &k in &hit {
+            self.wake(world, k);
+        }
+        !hit.is_empty()
+    }
+
+    /// Whether a dynamic body is in contact with record `k`.
+    fn touched(&self, world: &World, k: usize) -> bool {
+        let Some(body) = world.physics.bodies.get(self.handles[k]) else { return false };
+        body.colliders().iter().any(|&h| {
+            world.physics.narrow_phase.contact_pairs_with(h).any(|pair| {
+                let other = if pair.collider1 == h { pair.collider2 } else { pair.collider1 };
+                let parent = world.physics.colliders.get(other).and_then(|c| c.parent()).and_then(|b| world.physics.bodies.get(b));
+                pair.has_any_active_contact() && parent.is_some_and(|b| b.is_dynamic())
+            })
+        })
     }
 
     /// The ring's level work. `velocity(slot, point)` gives a detaching car's velocity at the point and its spin:
     /// a car with a vehicle (+0x148) its body's (vt+0x40 at +0xA0, and +0xEC), else the graph velocity FUN_0022AAE0
     /// and no spin.
-    pub fn apply(&mut self, world: &mut World, ring: &PartRing, events: &[PartEvent], velocity: &dyn Fn(&World, usize, Vec3) -> (Vec3, Vec3)) {
+    ///
+    /// The events come from the contact callback, inside the bracket from the sleep update (level vt+0x40) to the end
+    /// of the integration (vt+0x44 FUN_004E7218), where a deactivation waits for the end (+0x13). So a record given
+    /// out again while it still flies ends the step with its body's pose for its matrix, not the chunk's.
+    pub fn apply(&mut self, world: &mut World, ring: &mut PartRing, events: &[PartEvent], velocity: &dyn Fn(&World, usize, Vec3) -> (Vec3, Vec3)) {
         if self.handles.len() < RECORDS {
             return;
         }
         for e in events {
             match *e {
                 PartEvent::Place { record, matrix } => {
-                    self.deactivate(world, record);
+                    let (active, frozen) = (self.sleep[record].is_some(), self.held[record].is_some());
+                    if active && !frozen {
+                        self.deactivate(world, record);
+                        if let Some(b) = world.physics.bodies.get(self.handles[record]) {
+                            ring.set_matrix(record, Mat4::from_rotation_translation(*b.rotation(), b.translation()));
+                        }
+                        continue;
+                    }
                     if let Some(b) = world.physics.bodies.get_mut(self.handles[record]) {
                         b.set_position(pose_of(matrix), true);
                     }
+                    if active {
+                        self.deactivate(world, record);
+                    }
+                    self.list(world, record);
                 }
                 PartEvent::Deactivate { record } => {
                     if self.sleep[record].is_some() {
@@ -273,16 +379,14 @@ impl PartBodies {
                 PartEvent::Detach { record, slot } => {
                     let m = ring.records[record].matrix;
                     let (v, w) = velocity(world, slot, m.w_axis.truncate());
-                    let h = self.handles[record];
-                    if let Some(b) = world.physics.bodies.get_mut(h) {
-                        b.set_body_type(RigidBodyType::Dynamic, true);
+                    if let Some(b) = world.physics.bodies.get_mut(self.handles[record]) {
                         b.set_position(pose_of(m), true);
+                    }
+                    self.wake(world, record);
+                    if let Some(b) = world.physics.bodies.get_mut(self.handles[record]) {
                         b.set_linvel(v, true);
                         b.set_angvel(w, true);
-                        self.sleep[record] = Some(Sleep::new(Sleep::pose(b)));
                     }
-                    self.held[record] = None;
-                    crate::props::set_groups(world, h, crate::props::awake_groups());
                 }
             }
         }
@@ -330,29 +434,33 @@ impl PartBodies {
 
     /// The blasts against the records, before the step (F-17, damage.md "The other pair tests"): every awake active
     /// record takes −F at each of its force contacts (FUN_004A07C0 on the bound's polygons) for this step
-    /// (FUN_004DDE20), taken back by [`Self::unblast`] after it. An inactive record never activates: the records are
-    /// plain phInsts (FUN_004DEE28, vtable 0x6344D8), whose activation test vt+0x28 (FUN_005E4F88) returns 0, so
-    /// the pair handler FUN_004EACC0 never wakes one, by a blast or by a contact. A frozen record (sleep state 0)
-    /// takes no force, as a frozen prop (GU-160).
+    /// (FUN_004DDE20), taken back by [`Self::unblast`] after it. An inactive record is activated by any pair, as by a
+    /// contact (`activate`), and takes it too. A frozen record (sleep state 0) takes no force, as a frozen prop
+    /// (GU-160).
     pub fn blast(&mut self, world: &mut World, blasts: &crate::explosion::Explosions) {
         self.blasted.clear();
         if blasts.live_blasts().next().is_none() || self.handles.len() < RECORDS {
             return;
         }
         for k in 0..RECORDS {
-            if self.sleep[k].is_none() || self.held[k].is_some() {
+            if self.held[k].is_some() || (self.sleep[k].is_none() && !found(self.cells[k], self.centre(world, k))) {
                 continue;
             }
-            let Some(body) = world.physics.bodies.get_mut(self.handles[k]) else { continue };
+            let Some(body) = world.physics.bodies.get(self.handles[k]) else { continue };
             let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
             let com = body.center_of_mass();
-            let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
+            let (mut force, mut torque, mut hit) = (Vec3::ZERO, Vec3::ZERO, false);
             for blast in blasts.live_blasts() {
                 for (at, f) in self.blast_parts.iter().flat_map(|(m, p)| p.forces(blast, pose * *m)) {
                     force -= f;
                     torque += (at - com).cross(-f);
+                    hit = true;
                 }
             }
+            if hit && self.sleep[k].is_none() {
+                self.wake(world, k);
+            }
+            let Some(body) = world.physics.bodies.get_mut(self.handles[k]) else { continue };
             if force != Vec3::ZERO {
                 body.add_force(force, true);
                 body.add_torque(torque, true);
@@ -426,22 +534,119 @@ mod tests {
         assert!((i - want).abs().max_element() < 1e-3, "{i} vs {want}");
     }
 
-    /// A thrown record next to a blast takes −F at its polygons' contacts for the step and gives it back after; an
-    /// inactive one takes nothing.
-    #[test]
-    fn blast_pushes_only_awake_records() {
+    fn archetype() -> Archetype {
         let (v, p) = box_bound();
         let polygons = p.into_iter().map(|v| mc3_assets::bnd::Polygon { vertices: v, material: 0, edges: Vec::new() }).collect();
-        let bound = Bound { shape: Shape::Geometry { vertices: v, polygons }, centroid: Vec3::ZERO, cg: Some(Vec3::new(0.061677, -0.034355, 0.0)), materials: Vec::new() };
+        Archetype::new(Bound { shape: Shape::Geometry { vertices: v, polygons }, centroid: Vec3::ZERO, cg: Some(Vec3::new(0.061677, -0.034355, 0.0)), materials: Vec::new() }).unwrap()
+    }
+
+    const STILL: &dyn Fn(&World, usize, Vec3) -> (Vec3, Vec3) = &|_, _, _| (Vec3::ZERO, Vec3::ZERO);
+
+    /// A ball of 100 kg moving at `v`.
+    fn ball(world: &mut World, at: Vec3, v: Vec3) -> RigidBodyHandle {
+        let h = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(at).linvel(v).gravity_scale(0.0).can_sleep(false));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(100.0), Some(h));
+        h
+    }
+
+    /// A part at rest is a fixed collider until anything touches it; the first contact, however light, wakes it.
+    #[test]
+    fn any_contact_wakes_a_resting_record() {
         let mut world = World::flat();
-        let mut bodies = PartBodies::new(&mut world, Archetype::new(bound).unwrap());
+        let mut bodies = PartBodies::new(&mut world, archetype());
+        let mut ring = PartRing::default();
+        let mut slots = [None; 4];
+        let at = Mat4::from_translation(Vec3::new(120.0, 3.0, 80.0));
+        ring.attach(0, &mut slots, &[Mat4::IDENTITY]);
+        assert!(ring.detach(0, 0, Mat4::IDENTITY, at));
+        let events = ring.take_events();
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        bodies.deactivate(&mut world, 0);
+        assert_eq!(bodies.cells[0], (2, 1));
+        world.physics.step();
+        assert!(!bodies.activate(&mut world), "nothing touches it");
+        ball(&mut world, Vec3::new(120.06, 3.75, 80.0), Vec3::new(0.0, -0.5, 0.0));
+        let woken = (0..30).any(|_| {
+            world.physics.step();
+            bodies.activate(&mut world)
+        });
+        assert!(woken && bodies.sleep[0].is_some() && world.physics.bodies[bodies.handles[0]].is_dynamic());
+        assert!(bodies.sleep[1..].iter().all(Option::is_none));
+    }
+
+    /// The matrix written without the level's vt+0x90 (FUN_00228E00): a record that lay far off is not found at its new
+    /// place, one that lay near the origin, or was still active and frozen, is.
+    #[test]
+    fn a_record_given_again_keeps_its_grid_cell() {
+        let mut world = World::flat();
+        let mut bodies = PartBodies::new(&mut world, archetype());
+        let enabled = |world: &World, bodies: &PartBodies, k: usize| world.physics.colliders[world.physics.bodies[bodies.handles[k]].colliders()[0]].is_enabled();
+        let mut ring = PartRing::default();
+        let mut slots = [None; 4];
+        let local = Mat4::from_translation(Vec3::new(0.0, 1.0, -2.0));
+        ring.attach(0, &mut slots, &[local, local, local]);
+        let events = ring.take_events();
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        assert!(enabled(&world, &bodies, 0), "the reset listed it at the origin");
+        for (k, x) in [(0, 300.0), (1, 20.0), (2, 300.0)] {
+            assert!(ring.detach(k, 0, local, Mat4::from_translation(Vec3::new(x, 0.0, 0.0))));
+        }
+        let events = ring.take_events();
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        bodies.deactivate(&mut world, 0);
+        bodies.deactivate(&mut world, 1);
+        bodies.held[2] = Some(*world.physics.bodies[bodies.handles[2]].position());
+        ring.next = 0;
+        ring.attach(1, &mut [None; 4], &[local, local, local]);
+        let events = ring.take_events();
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        assert_eq!([0, 1, 2].map(|k| enabled(&world, &bodies, k)), [false, true, true]);
+        assert_eq!(bodies.cells[..3], [(6, -1), (0, -1), (0, -1)]);
+        assert!(ring.records[..3].iter().all(|r| r.matrix == local));
+        // Thrown, it collides again.
+        assert!(ring.detach(0, 1, local, Mat4::IDENTITY));
+        let events = ring.take_events();
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        assert!(enabled(&world, &bodies, 0));
+    }
+
+    /// A record given out again while it flies keeps its body's pose: the deactivation waits for the step's end.
+    #[test]
+    fn a_flying_record_given_again_keeps_its_pose() {
+        let mut world = World::flat();
+        let mut bodies = PartBodies::new(&mut world, archetype());
+        let mut ring = PartRing::default();
+        let mut slots = [None; 4];
+        let at = Mat4::from_translation(Vec3::new(70.0, 5.0, 0.0));
+        ring.attach(0, &mut slots, &[Mat4::IDENTITY]);
+        ring.detach(0, 0, Mat4::IDENTITY, at);
+        let events = ring.take_events();
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        ring.next = 0;
+        ring.attach(1, &mut [None; 4], &[Mat4::IDENTITY]);
+        let events = ring.take_events();
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        assert!(bodies.sleep[0].is_none() && !ring.records[0].detached);
+        assert!((ring.records[0].matrix.w_axis - at.w_axis).length() < 1e-5);
+        assert_eq!((ring.records[0].owner, bodies.cells[0]), (Some(1), (1, 0)));
+    }
+
+    /// A thrown record next to a blast takes −F at its polygons' contacts for the step and gives it back after; an
+    /// inactive one in reach wakes, one out of reach does not.
+    #[test]
+    fn blast_pushes_and_wakes_records() {
+        let mut world = World::flat();
+        let mut bodies = PartBodies::new(&mut world, archetype());
         let mut ring = PartRing::default();
         let mut slots = [None; 4];
         let at = Mat4::from_translation(Vec3::new(0.0, 2.0, 0.0));
         ring.attach(0, &mut slots, &[Mat4::IDENTITY, Mat4::IDENTITY]);
         assert!(ring.detach(0, 0, Mat4::IDENTITY, at));
         let events = ring.take_events();
-        bodies.apply(&mut world, &ring, &events, &|_, _, _| (Vec3::ZERO, Vec3::ZERO));
+        bodies.apply(&mut world, &mut ring, &events, STILL);
+        // Record 2 rests far off.
+        world.physics.bodies.get_mut(bodies.handles[2]).unwrap().set_position(Pose::from_parts(Vec3::new(200.0, 2.0, 0.0), Rotation::IDENTITY), true);
+        bodies.deactivate(&mut world, 2);
         let mut blasts = crate::explosion::Explosions::default();
         let mut b = crate::explosion::Blast::new(1.0e6, -1.0, -1.0, -1.0, -1.0, Vec3::new(3.0, 2.0, 0.0), true);
         b.radius = 20.0;
@@ -450,8 +655,9 @@ mod tests {
         let expected: Vec3 = bodies.blast_parts.iter().flat_map(|(m, part)| part.forces(&b, at * *m)).map(|(_, f)| -f).sum();
         let f = world.physics.bodies[bodies.handles[0]].user_force();
         assert!(1.0 < expected.length() && expected.x < 0.0 && (f - expected).length() < expected.length() * 1e-4, "{f:?} {expected:?}");
-        assert_eq!(world.physics.bodies[bodies.handles[1]].user_force(), Vec3::ZERO);
-        assert_eq!(bodies.blasted.len(), 1);
+        assert!(bodies.sleep[1].is_some() && world.physics.bodies[bodies.handles[1]].user_force() != Vec3::ZERO);
+        assert!(bodies.sleep[2].is_none());
+        assert_eq!(bodies.blasted.len(), RECORDS - 1);
         bodies.unblast(&mut world);
         assert!(world.physics.bodies[bodies.handles[0]].user_force().length() < 1e-2 * expected.length());
     }

@@ -6,6 +6,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Parts knocked off traffic cars are lit like their car, and can be hit again after they come to rest.
 - Start modes: with no arguments the engine boots as the retail game (the boot movies when exported, the legal
   screen, the title, the save select, the main menu); `--no-intro` goes straight to the main menu with the newest
   save; a scene (or a developer flag) drops into that city as before. The old no-argument fly view is

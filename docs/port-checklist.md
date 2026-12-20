@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 367 / 421 items checked (87%)**
+**Progress: 368 / 422 items checked (87%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,6 +990,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
+- [ ] GU-168 The traffic cars' contact material (V-07, `traffic_body::insert_colliders`; found 2026-12-20 with
+      GU-134; traffic.md "Contact material"): the port gives their boxes the bound file's inline friction 0.5 /
+      elasticity 0.1, which the game never uses. A run-time pool (controlled ambients) has its own material,
+      `CollideFriction` 0.25 / `CollideElasticity` 0.4. A packed pool's box holds the packer's material id (29 + the
+      pool's place), which the running game's manager gives to the racers' cars in the order they are added
+      (FUN_002E4800 → FUN_003A4010, the first free slot) or, past the end, to slot 0 (1 / 0.1). Open: the order the
+      racers' packs are fixed up, and what stands in those slots in the cruise and in arcade.
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
       Customize Vehicle opens Performance and Visual Shops. Keep the shop timeline after purchases.
@@ -1614,21 +1621,19 @@ values below are interim placeholders that keep the engine runnable; each must b
         GS z (the screen matrix's +0x78 / +0x88 depth scale is not applied); x, y and 1 / w are the traced mapping.
         The lines 5 px apart in a 14 px font (line height 28 × 0.5) overlap as traced; not checked live (no profile
         with open races to show the labels).
-- [ ] GU-134 Traffic loose-part interims (R-20; opened 2026-12-14): the parts are ported as traffic.md "Loose
-      parts" traces them (`traffic_parts.rs`), with these interims:
-      - Drawn unlit: `ambient_chunk`'s `lighting dir` (the car's rig, DAT_00615D08 on +0x1A0, uploaded before the
-        first part) is not applied; the instance colour is the GS base colour alone (texture × colour / 128). The
-        draw's rig refresh for a car whose only visible things are its thrown parts (GU-113) is not ported either.
-      - The level's cells: FUN_00228E00 and the reset write a record's matrix without level vt+0x90 (only the reset
-        calls it), so the game's broadphase keeps the object where it was; the engine's fixed collider moves to the
-        new matrix (an attached record's local matrix, near the world origin).
-      - An inactive part is never woken by a later hit: the base phInst's activation (its vt+0x60 / vt+0x78, which
-        FUN_004EB558 / FUN_004DF520 ask) is not traced, so a part at rest stays a fixed collider.
-      - The sleep test sees the last Rapier step's contact impulses (as the props', GU-78), and the archetype's
-        TypeFlags / IncludeFlags (FUN_004D8A28's defaults) are not traced: the parts use the props' groups.
-      - The friction 0.5 / elasticity 0.1 are the bound's inline `mtl default` values, read as `traffic_body` reads
-        the traffic bounds'.
-      - At most 64 instances per part model are drawn (`traffic_parts::COPIES`).
+- [x] GU-134 Traffic loose-part interims (R-20; opened 2026-12-14, closed 2026-12-20; traffic.md "Loose parts"):
+      - Lit by the car's rig +0x1A0 (`Layer::Rig`, the GS base colour as its tint, an object rig per car), and the rig is
+        refreshed for a car of which only a thrown part shows (0x22B778).
+      - A part at rest wakes at any contact or blast: the plain phInst's vt+0x60 FUN_004DF310 always returns the object
+        (`PartBodies::activate`; the note that it never wakes was wrong).
+      - The level's 50 m grid lists a record given out again where it last lay, so the port turns its colliders off
+        there (`cells`); one given out while it flies keeps its body's pose.
+      - The sleep test is the props' (GU-78, closed); TypeFlags 1 and IncludeFlags −1, as the props' groups.
+      - Friction 1 / elasticity 0.1: `mtl default` is the manager's slot 0, which `default.physicst` does not
+        change (city.md "Surfaces"; also fixed in `Surfaces::load`).
+      - Instances for every slot of 51 + 206 cars (the data's largest counts).
+      Checked: five new tests, and a race with a temporary strike trigger (attached and thrown parts shaded, a part at
+      rest moved by the player's car). Not compared with the running PS2 game. The traffic cars' own material is GU-168.
 - [ ] GU-133 Wheel-bone interims (R-19; opened 2026-12-14): the wheel bones are ported as car-definition.md "Wheel
       bones" traces them (`mc3::wheel_pose`, `Car::instance_transforms_with`), with these interims:
       - The frame is built in car space from the sim's body-relative values; the game multiplies the world wheel frame
@@ -4412,7 +4417,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `CityTraffic::contact` (now told whether the other body is a struck car, `TrafficBodies::contacts`' fifth
       field), `CityTraffic::part_draws`, the draw in main.rs; setup exports `agro_chunk0..2.glb` and agro_chunk0's
       bound. The manager reset FUN_00223810 → FUN_00229A50 has no engine path yet (no manager reset is ported).
-      Interims GU-134)
+      Interims GU-134, closed)
 - [x] R-21 Rear-view mirror render, split-screen viewports (2 players) (closed 2026-12-07: the mirror is GU-62 /
       hud.md "Rear-view mirror". The viewports are traced from the player camera's setup FUN_00515408: the session's
       DAT_00619B10 +0x54 picks the layout (0 the whole frame, 1 halves side by side, 2 halves one above the other, 3

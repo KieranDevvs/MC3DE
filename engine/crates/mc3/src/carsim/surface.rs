@@ -74,8 +74,10 @@ impl Surface {
     }
 }
 
-/// The global material list by id: `default`, which the manager makes itself in slot 0 (FUN_003A3B08), then
-/// `physicslist.txt` in order without it (FUN_003A9628: an existing name is filled in where it is).
+/// The global material list by id: `default`, which the manager makes itself in slot 0 (FUN_003A9528 → FUN_003A8FB0 →
+/// FUN_003A3B08), then `physicslist.txt` in order without it. FUN_003A9628 refills an existing name's material only
+/// when it is still called `_default` (0x3A96E4, 0x65CB54), which slot 0 never is (FUN_003A30A8 names it `default`),
+/// so `default.physicst` is never applied: the slot keeps the constructor's friction 1 and elasticity 0.1.
 #[derive(Clone, Debug, Default)]
 pub struct Surfaces {
     pub list: Vec<Surface>,
@@ -85,8 +87,8 @@ impl Surfaces {
     pub fn load(dir: &Path) -> anyhow::Result<Surfaces> {
         let names = mc3_assets::overlay::read_to_string(dir.join("physicslist.txt"))?;
         let rest = names.lines().map(str::trim).filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("default"));
-        let mut list = Vec::new();
-        for name in std::iter::once("default").chain(rest) {
+        let mut list = vec![Surface::default_surface()];
+        for name in rest {
             let text = mc3_assets::overlay::read_to_string(dir.join(format!("{name}.physicst"))).unwrap_or_default();
             list.push(Surface::parse(name, &text));
         }
@@ -111,6 +113,20 @@ impl Surfaces {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Slot 0 is the manager's own `default`, whatever `default.physicst` says.
+    #[test]
+    fn default_keeps_the_constructor_values() {
+        let dir = std::env::temp_dir().join(format!("mc3_surfaces_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("physicslist.txt"), "alley\r\ndefault\r\n").unwrap();
+        std::fs::write(dir.join("default.physicst"), "type: SURFACE\nmtl default {\n\telasticity: 0.0\n\tfriction: 0.3\n}\n").unwrap();
+        std::fs::write(dir.join("alley.physicst"), "type: SURFACE\nmtl alley {\n\tfriction: 0.9\n}\n").unwrap();
+        let s = Surfaces::load(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(s.list[0], Surface::default_surface());
+        assert_eq!((s.list[1].name.as_str(), s.list[1].friction, s.list.len()), ("alley", 0.9, 2));
+    }
 
     #[test]
     fn parses_a_surface_block() {

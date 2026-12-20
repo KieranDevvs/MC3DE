@@ -34,6 +34,16 @@ pub struct Rig {
     pub ambient: Vec3,
 }
 
+impl Rig {
+    /// The reset rig FUN_002A69E0: every direction (0, −1, 0), the colours 0, ambient 0.25.
+    pub const RESET: Rig = Rig { directions: [Vec3::NEG_Y; 3], colors: [Vec3::ZERO; 3], ambient: Vec3::splat(0.25) };
+
+    /// The rig as `Renderer::set_object_rigs` takes it.
+    pub fn tuple(&self) -> mc3_render::RigTuple {
+        (self.directions.map(|d| d.to_array()), self.colors.map(|c| c.to_array()), self.ambient.to_array())
+    }
+}
+
 /// The city's placed lights bucketed by grid cell (column ⌊x/40⌋, row ⌊z/40⌋), as FUN_00259608 links them.
 pub struct LightGrid {
     lights: Vec<PlacedLight>,

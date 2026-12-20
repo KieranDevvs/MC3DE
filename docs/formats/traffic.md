@@ -114,11 +114,33 @@ The `.mcambientwindow` chunks are the parts an Agro-hit car carries and sheds (1
   car's (frustum, the car's draw distance FUN_00229C00, occluders; GU-113). `ambient_chunk.shadert`: `lighting
   dir`, `texcombine modulate`, `blendset normal`, alpha > 0, colour rgb.
 
+- **Woken (traced 2026-12-20).** The records are plain phInsts (FUN_00228A50 → FUN_004DEE28, vtable 0x6344D8, 0x68
+  bytes). For a pair with an inactive side (level state 2) FUN_004EACC0 → FUN_004EB558 asks the object's vt+0x60 and
+  activates what it returns (level vt+0x104 FUN_004E6DD8); the base's FUN_004DF310 returns the object itself, always.
+  So the first contact of any moving body, or of a blast, wakes a part at rest, and the step is solved with it. (The
+  impulse threshold FUN_004DF520 and vt+0x68 / vt+0x6C belong to the next class, 0x634548: the props and cars.)
+- **Level grid (traced 2026-12-20).** The level lists each object in one x / z cell of 50 m (FUN_002C25C4 →
+  FUN_004E1188(50, the city's box ± 50)), that of its bound centre (FUN_004E0980 → FUN_004E07F8; list 2 is always
+  searched, 3 is outside the grid, 1 holds objects sorted later), and a query walks the cells within its radius + the
+  margin +0xE0 (the largest bound radius seen, at most half a cell, FUN_004E3610; FUN_004E8E58). FUN_00228E00
+  writes the new matrix and calls only vt+0x54, which re-lists nothing for an inactive record (the reset FUN_00228A78
+  also calls vt+0x90): a record given out again after lying somewhere is listed there while its matrix is a chunk's,
+  near the world's origin, so nothing meets it unless it lay in one of the four cells about the origin.
+- **Given out again while active.** The contact callback runs between level vt+0x40 (FUN_004E9820) and vt+0x44
+  (FUN_004E7218, after the integration FUN_004F24E8), so the deactivation waits for the end (+0x13). An awake
+  record's matrix is by then its body's again, and its new car draws it at car × that pose; a frozen one, which is
+  not integrated, keeps the chunk's matrix.
+- **Flags and material.** The archetype is the constructor's (FUN_004D8A28 → FUN_004D8A70): TypeFlags DAT_00619ED4 = 1,
+  IncludeFlags DAT_00619ED8 = −1, so it meets everything. Its bound's inline `mtl default { 0.5 / 0.1 }` is not used:
+  the name is the material manager's slot 0 (city.md "Surfaces"), friction 1, elasticity 0.1.
+- **Rig.** The draw refreshes the car's rig (0x22B778..0x22B7F4) when the car's view byte or that of any of its four
+  records is clear, at the car's position.
+
 Ported: `traffic_parts::PartRing` (the records, FUN_00228E00 / FUN_00228B90 / FUN_00223DA0), `PartBodies` (the 32
-records as Rapier bodies: fixed when inactive, dynamic with the props' sleep object when thrown; the bound's box,
-45.0 kg, gravity 2, its material's friction 0.5 / elasticity 0.1 as `traffic_body` uses), `CityTraffic::contact`'s
-knock / strike / throw, `CityTraffic::part_draws`, and the draw in main.rs (`agro_chunk0..2.glb`, exported by setup
-with agro_chunk0's bound). Interims GU-134.
+records as Rapier bodies: fixed when inactive, dynamic with the props' sleep object when thrown or woken, their
+colliders off while the grid lists them elsewhere; the bound's box, 45.0 kg, gravity 2), `CityTraffic::contact`'s
+knock / strike / throw, `CityTraffic::part_draws` / `rig_cars`, and the draw in main.rs (`agro_chunk0..2.glb`,
+exported by setup with agro_chunk0's bound, lit by each car's rig). Closed as GU-134.
 
 ## Pedestrian animation lists (`tune/ped/<city>/`)
 
@@ -850,6 +872,11 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   - **The release** (FUN_00229FC8), in order: FUN_00218310 puts child 0 back; FUN_002187D8 removes the trailer
     object and frees its vehicle; FUN_002644F8 resets the hitch; then FUN_00227C50.
 - Not traced: the level-side caller at 0x4E8970 / 0x4EB0D8 beyond the shared prop path (city.md "Activation"),
-  FUN_00227D60, FUN_0022A278, and `CollideFriction` / `CollideElasticity` (+0x94 / +0x98), which no
-  function on this path reads; the bound's own material (`va_civic_sh`: friction 0.5, elasticity 0.1) is the
-  contact's.
+  FUN_00227D60, FUN_0022A278.
+- **Contact material (found 2026-12-20, GU-168).** The pool's set-up FUN_0021F988 (0x220868) makes a material of its
+  own (pool +0x69C, named after the pool) with `CollideFriction` / `CollideElasticity` (+0x94 / +0x98; 0.25 / 0.4 in
+  all the tunes), adds it to the manager and gives its id to the bounds. The packed pools keep that id from the
+  packer (box +0x1A0: 29, 30, … in pool order, after the 29 names of `physicslist.txt`), and their fixup
+  (0x223128..0x223208) restores the pointers but neither adds the material nor binds it. So the box's id meets
+  whatever the running game put in those slots (the racers' car materials, FUN_002E4800; slot 0 past the end). The
+  port uses the bound file's inline 0.5 / 0.1, which is neither.

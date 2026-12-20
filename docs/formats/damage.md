@@ -188,11 +188,11 @@ and the obstacle refill's sphere vt+0xC8 / vt+0xCC at 0x464F6C / 0x465028; it ne
 vt+0x84 static, vt+0x88 inactive) and calls nothing in the rigid body or level code but the surface lookup
 FUN_004DEFE8. A pedestrian lives in the AI object grid DAT_0061B164 (FUN_004FF8F0), which only the avoidance reads,
 and no pedestrian ragdoll is loaded (ragdoll.md). The traffic's loose parts (traffic.md "Loose parts") are plain
-phInsts: FUN_0022D070's records are built by FUN_00228A50 → FUN_004DEE28 (vtable 0x6344D8), whose activation test
-vt+0x28 FUN_005E4F88 returns 0 (the props' vt+0x28 FUN_005E5020 asks the threshold, vt+0x68 / vt+0x6C), so the pair
-handler FUN_004EACC0 never wakes an inactive record, by a blast or by a contact: only a thrown (active) record meets a
-blast, through its polygon bound (FUN_004A07C0), and takes −F at each contact in FUN_004DDE20. Its contact callback
-vt+0x4C is the base's FUN_004DF308. Ported: `PartBodies::blast` / `unblast`.
+phInsts: FUN_0022D070's records are built by FUN_00228A50 → FUN_004DEE28 (vtable 0x6344D8). The pair handler
+FUN_004EACC0 first asks an inactive side's vt+0x60 (FUN_004EB558), and theirs, FUN_004DF310, always returns the object:
+any blast that meets a record through its polygon bound (FUN_004A07C0) wakes it, as any contact does, and it takes −F at
+each contact in FUN_004DDE20. (Corrected 2026-12-20: vt+0x28 FUN_005E4F88 = 0 only refuses the later threshold test.) Its
+contact callback vt+0x4C is the base's FUN_004DF308. Ported: `PartBodies::blast` / `unblast`.
 
 **Explosion draws (traced and ported 2026-12-14, `Explosion::fireball` / `flare`).** FUN_001C2D10 (0x511CE0, after the
 snow, before the sparks) runs FUN_001C2700 for each live object: fog off, ZTST GEQUAL (FUN_0052EC98(2)), no z write,
