@@ -1794,13 +1794,15 @@ career map element.
   (DAT_00619318): the second stream channel's player (+0x0C → +0x14) is paused (vt+0x18 FUN_0044A578, state 3) and
   every other live voice (list DAT_00619328) but the two stream players is stopped (vt+0x20 FUN_0044A4D8); closing
   (FUN_00207108) resumes that player (vt+0x1C FUN_0044A5E0). Decompiled 2026-12-20: all of it runs only when the
-  manager's byte +4 (the speech switch FUN_001A4C18 tests) is set; the two kept players are those of the stream
-  channels at +0x08 and +0x0C, and the voices live on the list DAT_00619328 linked through +0x38. The two slots are
-  the manager's stream channels, each holding its number at +8: FUN_00205A78(mgr, n, …) walks slots +0x08 and +0x0C
-  for the one whose +8 is n (2 is looked up as 0). Channel 0 is the music (FUN_001AD2A0 and the song pickers
-  FUN_001AD7B8 / FUN_001AD8E8 ask for 0); channel 1 carries one-off streams (the garage drive-out FUN_00332090 and
-  FUN_003ED2A8 ask for 1). So opening the map stops the world's voices, keeps the music and pauses the one-off stream
-  if the +0x0C slot is channel 1; the slots' creation order is still to confirm. Not ported: the port keeps the world's voices as they were while the map is up.
+  manager's byte +4 is set, which is always: the boot FUN_001A12D0 builds the manager with FUN_00205E50(1), and
+  FUN_00447C48 stores that 1 at +4 and starts the sound system. The voices live on the list DAT_00619328, linked
+  through +0x38. The two kept players belong to the manager's stream slots +0x08 and +0x0C. Both are built empty
+  (FUN_00207140 / FUN_00207248 → FUN_00205538(−1)), and FUN_00205740 picks the slot by channel: 0 and 2 go to +0x08
+  (the music: FUN_001AD2A0 and the song pickers FUN_001AD7B8 / FUN_001AD8E8 use 0), 1 to +0x0C (the one-off streams:
+  the garage drive-out FUN_00332090 and FUN_003ED2A8 use 1). FUN_00205A78 finds a slot by the same rule. So opening
+  the map keeps the music playing, pauses the one-off stream and stops every other live voice. Still to trace for
+  the port: which of those stopped voices (engine loops, traffic, rain, walla) their owners start again while or
+  after the map is up. Not ported: the port keeps the world's voices as they were while the map is up.
 - **Opening on an announced race (traced 2026-12-20, not ported).** FUN_0026F5C8 (from FUN_0026F000) shows the
   indicator's city (`hudIndicator` +0x8C; 5 the shown one) and selects the record whose name (+0) matches the
   indicator's +0x88 (FUN_002A4210, FUN_00435F40) when +0x88 is set. FUN_0027AAF0(indicator, args) sets +0x84 = args
