@@ -9044,6 +9044,27 @@ impl Game {
                     }
                 }
             }
+            // The tyres' pushes on inactive props and static traffic cars (FUN_004F1E88).
+            let pushes: Vec<vehicle::WheelPush> = std::iter::once(&mut *car).chain(self.opponents.iter_mut().map(|o| &mut o.car)).flat_map(|c| std::mem::take(&mut c.wheel_pushes)).collect();
+            if !pushes.is_empty() {
+                let local_cars: Vec<Vec3> = std::iter::once(car.chassis)
+                    .chain(self.opponents.iter().filter(|o| o.local.is_some()).map(|o| o.car.chassis))
+                    .filter_map(|h| world.physics.bodies.get(h).map(|b| b.translation()))
+                    .collect();
+                for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+                    p.clock = self.clock;
+                    p.wheel_push(world, &pushes, &local_cars);
+                }
+                if let (Some(b), Some(t)) = (&mut self.traffic_bodies, &mut self.traffic) {
+                    for slot in b.wheel_push(world, &pushes, &traffic_cars) {
+                        if let Some(c) = traffic_cars.iter().find(|c| c.slot == slot) {
+                            let (_, r, _) = c.matrix.to_scale_rotation_translation();
+                            t.clear_roar(slot);
+                            t.set_physical(slot, r);
+                        }
+                    }
+                }
+            }
             // The blasts against the props (F-17): activation past the threshold and −F at each contact for this
             // step (FUN_004EACC0 → FUN_004DDE20), taken back after it.
             if self.explosions.live_blasts().next().is_some() {

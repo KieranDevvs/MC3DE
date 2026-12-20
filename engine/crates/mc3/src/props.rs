@@ -1356,6 +1356,20 @@ impl Props {
         set_groups(world, b.handle, awake_groups());
     }
 
+    /// The wheels' pushes on the inactive props they stand on, before the step (FUN_004F1E88 → FUN_004EAFA0): past its
+    /// threshold a prop activates, as by a contact, and takes the rest of the impulse.
+    pub fn wheel_push(&mut self, world: &mut World, pushes: &[crate::vehicle::WheelPush], players: &[Vec3]) {
+        for p in pushes {
+            let Some(i) = self.bodies.iter().position(|b| b.handle == p.body && b.can_activate()) else { continue };
+            let Some(rest) = p.past(self.bodies[i].threshold) else { continue };
+            log::debug!("prop {:?} activated by a wheel: {:.0} N·s", p.body, p.impulse.length());
+            self.activate_body(i, world, players, Vec3::ZERO, Some(p.at), None);
+            if let Some(b) = world.physics.bodies.get_mut(p.body) {
+                b.apply_impulse_at_point(rest, p.at, true);
+            }
+        }
+    }
+
     /// The blasts against the props, before the step (F-17, damage.md "The other pair tests"): each live blast's
     /// force contacts on each prop's shapes (`explosion::forces`). An inactive prop activates when the pair's summed
     /// impulse, the forces × `dt` (FUN_004A2D60 for force contacts), exceeds its threshold (FUN_004DF520), as by a

@@ -1053,17 +1053,13 @@ impl TrafficBodies {
             let n = phys.wheels.len();
             let first = split.map_or(n, |s| s.first.min(n));
             let lift = phys.wheels.first().map_or(0.0, |w| w[1]);
-            let trailer_handle = trailer_state.as_ref().map(|s| s.0);
             let cast = |world: &World, frame: &Frame, k: usize| {
                 let point = wheel_point(frame, phys.wheels[k]);
                 let (from, to) = wheel_ray(frame, point, phys.travel);
                 let len = (to - from).length();
                 let dir = (to - from) / len;
-                // The probe skips the car's object (FUN_002188B0's argument 8); the trailer's own body too (GU-139).
-                let skip = trailer_handle;
-                let pred = move |_: ColliderHandle, c: &Collider| c.parent().is_none_or(|p| Some(p) != skip);
-                let filter = QueryFilter::default().exclude_rigid_body(handle).predicate(&pred);
-                let hit = world.physics.cast_ray_and_get_normal(&Ray::new(from, dir), len, true, filter).map(|(_, h)| Hit { point: from + dir * h.time_of_impact, normal: h.normal });
+                // The probe skips the car's object alone (FUN_002188B0's argument 8, car +0x30), not its trailer's.
+                let hit = crate::vehicle::wheel_probe(world, handle, true, false, from, dir, len).map(|(_, t, normal)| Hit { point: from + dir * t, normal });
                 (point, hit)
             };
             let gravity = world.physics.gravity * phys.gravity;
@@ -1142,12 +1138,31 @@ impl TrafficBodies {
         self.pending.clear();
     }
 
+    /// The wheels' pushes on the static cars they stand on, before the step (`Props::wheel_push`); returns the slots
+    /// made physical.
+    pub fn wheel_push(&mut self, world: &mut World, pushes: &[crate::vehicle::WheelPush], cars: &[CarPose]) -> Vec<usize> {
+        let mut out = Vec::new();
+        for p in pushes {
+            let Some(c) = cars.iter().find(|c| !c.physical && self.handle(c.slot) == Some(p.body)) else { continue };
+            let Some(b) = self.bodies.get(&c.slot).filter(|b| b.physical.is_none()) else { continue };
+            let Some(Some((phys, _))) = self.pools.get(b.pool) else { continue };
+            let Some(rest) = p.past(phys.impulse_sq.max(0.0).sqrt()) else { continue };
+            if self.go_physical(world, c, c.velocity) {
+                out.push(c.slot);
+                if let Some(b) = world.physics.bodies.get_mut(p.body) {
+                    b.apply_impulse_at_point(rest, p.at, true);
+                }
+            }
+        }
+        out
+    }
+
     /// The blasts against the traffic, before the step (F-17, damage.md "The other pair tests"): each live blast's
     /// force contacts on each car's bound parts, a static 18-wheeler's trailer at its trailer matrix. A static car
     /// whose pair's summed impulse Σ F · `dt` (FUN_004A2D60) passes √ pool +0x290 (FUN_004DF520, unscaled) becomes
     /// physical as by a contact ([`Self::activate`]); returns those slots. Then every awake physical body takes −F at
     /// each contact point for this step (FUN_004DDE20), an 18-wheeler's cab × 0.45 (its contact callback FUN_00227FC8
-    /// scales the contacts against a type-11 object before), taken back by [`Self::unblast`] after it.
+    /// scales the contacts against a type-11 object before), its trailer × 0.25 (FUN_0021E450), taken back by [`Self::unblast`] after it.
     pub fn blast(&mut self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32, cars: &[CarPose]) -> Vec<usize> {
         self.blasted.clear();
         let mut out = Vec::new();
@@ -1183,11 +1198,11 @@ impl TrafficBodies {
                     b.trailer.as_ref().is_some_and(|t| t.held.is_none())
                 }
             };
-            for (h, cab, parts) in self.blast_objects(world, c) {
+            for (h, towed, parts) in self.blast_objects(world, c) {
                 if !awake(h) {
                     continue;
                 }
-                let scale = if cab && towing { 0.45 } else { 1.0 };
+                let scale = if towed { 0.25 } else if towing { 0.45 } else { 1.0 };
                 let Some(body) = world.physics.bodies.get_mut(h) else { continue };
                 let com = body.center_of_mass();
                 let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
@@ -1208,8 +1223,8 @@ impl TrafficBodies {
         out
     }
 
-    /// A car's objects as a blast meets them: its body's (an 18-wheeler's cab with `true`, and while static its trailer
-    /// at the trailer matrix) and a physical trailer's, each with its parts at their world matrices.
+    /// A car's objects as a blast meets them: its body's (an 18-wheeler's cab, and while static its trailer
+    /// at the trailer matrix) and a physical trailer's with `true`, each with its parts at their world matrices.
     #[allow(clippy::type_complexity)]
     fn blast_objects<'a>(&'a self, world: &World, c: &CarPose) -> Vec<(RigidBodyHandle, bool, Vec<(Mat4, &'a crate::explosion::Part)>)> {
         fn place(m: Mat4, parts: &[(Mat4, crate::explosion::Part)]) -> Vec<(Mat4, &crate::explosion::Part)> {
@@ -1221,7 +1236,7 @@ impl TrafficBodies {
         match self.split_parts.get(b.pool).and_then(|s| s.as_ref()) {
             None => vec![(b.handle, false, place(at, self.blast_parts.get(b.pool).map_or(&[][..], |v| &v[..])))],
             Some((cab, trailer)) => match b.trailer.as_ref().and_then(|t| pose(t.handle).map(|m| (t.handle, m))) {
-                Some((th, tm)) => vec![(b.handle, true, place(at, cab)), (th, false, place(tm, trailer))],
+                Some((th, tm)) => vec![(b.handle, false, place(at, cab)), (th, true, place(tm, trailer))],
                 None => {
                     let mut all = place(at, cab);
                     let tm = c.trailer.map_or(at, |m| {
@@ -1229,7 +1244,7 @@ impl TrafficBodies {
                         Mat4::from_rotation_translation(r, t)
                     });
                     all.extend(place(tm, trailer));
-                    vec![(b.handle, true, all)]
+                    vec![(b.handle, false, all)]
                 }
             },
         }
@@ -1807,7 +1822,7 @@ mod tests {
 
     /// A strong blast beside a static 18-wheeler makes it physical; its cab takes 0.45 of the cab parts' force.
     #[test]
-    fn a_blast_makes_an_18_wheeler_physical_and_pushes_its_cab_at_045() {
+    fn a_blast_makes_an_18_wheeler_physical_and_pushes_its_cab_at_045_and_its_trailer_at_025() {
         let (p, bound) = rig();
         let s = trailer_split(&p, &bound).unwrap();
         let mut world = World::flat();
@@ -1831,7 +1846,10 @@ mod tests {
         b.radius = 20.0;
         blasts.start_blast(b);
         assert_eq!(bodies.blast(&mut world, &blasts, 1.0 / 60.0, std::slice::from_ref(&car)), vec![0]);
-        let (cab, _) = bodies.hitch(0).unwrap();
+        let (cab, towed) = bodies.hitch(0).unwrap();
+        let pull: Vec3 = blast_parts(&s.trailer).iter().flat_map(|(m, part)| part.forces(&b, Mat4::from_translation(at) * *m)).map(|(_, f)| -f * 0.25).sum();
+        let f = world.physics.bodies[towed].user_force();
+        assert!(1.0 < pull.length() && (f - pull).length() < pull.length() * 1e-4, "{f:?} {pull:?}");
         let expected: Vec3 = blast_parts(&s.cab).iter().flat_map(|(m, part)| part.forces(&b, Mat4::from_translation(at) * *m)).map(|(_, f)| -f * 0.45).sum();
         let f = world.physics.bodies[cab].user_force();
         assert!(1.0 < expected.length() && (f - expected).length() < expected.length() * 1e-4, "{f:?} {expected:?}");

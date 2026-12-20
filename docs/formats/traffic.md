@@ -774,7 +774,8 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   found again (+0x10C = 0, FUN_0022A828), else, with +0xD0 clear, FUN_0022A278. The second test is z · old heading
   > 0.45, i.e. new heading · old heading < −0.45: a car turned round by more than about 117°.
 - **Contact callback (instance vt+0x54 FUN_00227FC8, per contact pair after the solve).** An 18-wheeler (category
-  6) scales the pair's impulses by 0.45 against a type-11 object. With the damage byte +0x157 not negative: against
+  6) scales the pair's impulses by 0.45 against a type-11 object (a blast); its trailer's own callback FUN_0021E450
+  (vtable 0x624D34 +0x50, type 7) only scales them by 0.25 (both ported, `TrafficBodies::blast`). With the damage byte +0x157 not negative: against
   a player car (type 8, owner +0x5E clear) in Agro's active state (player +0x11C = 1, +0x118 = 3) the strike flag is
   set; against any local player car (type 8, +0x5E clear) with +0x157 = 0, Agro or not, FUN_00513718 passing, the
   statistic `gHTR` is recorded (FUN_004BF040 with the key at 0x640708, mode 0, 1; ported, `stats`); against another traffic

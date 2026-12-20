@@ -98,6 +98,11 @@ pub struct Wheel {
     pub f_lat: f32,
     pub f_long: f32,
     pub reaction: f32,
+    /// The level object under the wheel (+0x48 with a level index, +8 not 0xFFFF): its share m₂ / (m₁ + m₂) of the
+    /// tyre force and whether it is an active one (FUN_004F2218). None on the city.
+    pub ground: Option<(f32, bool)>,
+    /// The force FUN_004F1E88 gives that object at the contact point this step: −(tyre force) · share.
+    pub push: Vec3,
     pub spin: f32,
     pub s_lat: f32,
     pub s_long: f32,
@@ -163,6 +168,8 @@ impl Wheel {
             f_lat: 0.0,
             f_long: 0.0,
             reaction: 0.0,
+            ground: None,
+            push: Vec3::ZERO,
             spin: 0.0,
             s_lat: 0.0,
             s_long: 0.0,
@@ -553,6 +560,7 @@ impl Wheel {
 
     /// FUN_00269E48: tyre forces. Returns the world force to apply at `self.centre` (includes the normal load).
     pub fn tyre_force(&mut self) -> Vec3 {
+        self.push = Vec3::ZERO;
         if !self.contact {
             self.on_ground = false;
             self.skid = 0.0;
@@ -638,7 +646,16 @@ impl Wheel {
         let drag_long = -q * self.tune.surface_drag_coef_long * a_lat * self.v_long * load;
         let lat = self.f_lat + -q * self.tune.surface_drag_coef_lat * a_long * self.v_lat * load;
         let long = -self.f_long - (drag_long + self.sink * drag_long);
-        self.lat_axis * lat + self.long_axis * long + self.normal * self.load
+        let mut tyre = self.lat_axis * lat + self.long_axis * long;
+        // 0x26A6E4..0x26A770: a level object takes the force back at the contact point, scaled by its share of the two
+        // masses (FUN_004F2218); when that object is active the wheel keeps the scaled force too. The load is added after.
+        if let Some((share, active)) = self.ground {
+            self.push = -tyre * share;
+            if active {
+                tyre *= share;
+            }
+        }
+        tyre + self.normal * self.load
     }
 }
 
@@ -690,6 +707,29 @@ pub(crate) mod tests {
             static_fric: 2.21,
             sliding_fric: 1.94,
         }
+    }
+
+    /// FUN_004F2218 at 0x26A6E4: the object under the wheel takes −F · m₂ / (m₁ + m₂) of the tyre force (not of the
+    /// load), and an active one leaves the wheel that share of it.
+    #[test]
+    fn the_ground_object_takes_the_tyre_force_back() {
+        let force = |ground| {
+            let mut w = Wheel::new(tune(), true, Vec3::new(-0.77, 0.32, -1.3));
+            w.set_preload(4000.0, 1.0);
+            w.contact = true;
+            w.load = 4000.0;
+            w.grip = 1.0;
+            w.ground = ground;
+            w.set_contact(Vec3::Y, Vec3::X, Vec3::new(2.0, 0.0, -10.0));
+            let f = w.tyre_force();
+            (f - w.normal * w.load, w.push)
+        };
+        let (full, none) = force(None);
+        assert!(100.0 < full.length() && none == Vec3::ZERO, "{full}");
+        let (kept, push) = force(Some((0.25, true)));
+        assert!((kept - full * 0.25).length() < 0.1 && (push + full * 0.25).length() < 0.1);
+        let (kept, push) = force(Some((0.25, false)));
+        assert!((kept - full).length() < 0.1 && (push + full * 0.25).length() < 0.1);
     }
 
     #[test]

@@ -1550,12 +1550,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Kept: the rotation for a z row exactly along world up (the game's matrix is degenerate), and one step per frame
         on the frame's game time (the game: one per update).
 - [ ] GU-139 Collision interims (V-07; opened 2026-12-14):
-      - The wheel probes take the game's level-table mask only for the static table (car +0xC0 bit 0,
-        `Car::probe_static`); they still skip every dynamic body (`QueryFilter::exclude_dynamic`), where the game's
-        mask 15 also reads the active table (a woken prop, a physical traffic car, another racer under a wheel).
+      - (Resolved 2026-12-20.) The wheel probes meet every list (mask 15), so a woken prop, a physical traffic car or
+        another racer holds a wheel, moves its contact velocity and takes the tyre force back (vehicle-physics.md "What
+        a wheel stands on", `wheel_probe`, `Ground`, `WheelPush`). Watched in a 150 s Atlanta flag race: 191 wheel steps
+        on 50 / 100 kg props and 1.2 to 1.4 t cars. A push that wakes a resting prop was not seen in play (unit test).
+        Interim: a probe starting inside a body looks past it (taken from the bounds' one-sided faces, not traced),
+        the wiped-out riders' bodies are left out (their level types are not traced), and a static 18-wheeler's
+        trailer gives its cab's velocity (the game's trailer instance gives 0, FUN_004DF188).
       - Agro's traffic push (FUN_002C4BE8 argument 5 = 0) is applied after the solve, as the racer push already was:
         the game's callback runs in the collision pass before its solve (FUN_002C4720 is car vt+0x48).
-      - Agro's push and the Zone drain run only for the player car; the normal flattening runs for every racer.
+      - (Resolved 2026-12-20: as the game.) Agro's push and the Zone drain run only for the player car: FUN_002C4720
+        returns for an AI-owned car (owner +0x5E) after the normal flattening, and the abilities need a single local
+        player.
       - Roar's push takes the racers, then the traffic cars in slot order; the game takes its sphere query's order,
         which also orders the draws on DAT_006D5550.
       - A Roar push on a physical traffic car is held for its next awake step (`TrafficBodies::push`); one on a frozen
@@ -1566,10 +1572,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         are applied as Rapier impulses.
       - The position fix's push and turn (FUN_0057B150 → +0xC0 / +0xCC) move the trailer's pose at once, about its
         centre of mass, before the step. The game integrates them in FUN_00579870.
-      - The wheel rays of an 18-wheeler skip its own trailer body as well as the car's. The game's rays exclude only
-        the car object (+0x30).
-      - The trailer's own contact callback FUN_0021E450 (type-11 pairs × 0.25) is not ported. The trailer body's
-        contacts do not feed the car's callback paths (knock, damage bits, sparks), which read the cab's pairs.
+      - (Resolved 2026-12-20.) An 18-wheeler's wheel rays skip its car object alone (+0x30), no longer its trailer.
+      - (Resolved 2026-12-20.) The trailer's own contact callback FUN_0021E450 only scales a blast's contacts by 0.25
+        (type-11 pairs): ported in `TrafficBodies::blast`. Nothing else is in it, so the trailer's contacts feed none of
+        the car's callback paths, as in the port.
 
 - [x] GU-138 Hydraulics map (V-05, controls.md 4.4.1). Each local pad switches independently and returns to
       the current profile bindings. Tested all four slots and concurrent toggles. PC keyboard and mouse retain

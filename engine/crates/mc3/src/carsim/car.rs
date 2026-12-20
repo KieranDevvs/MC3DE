@@ -28,6 +28,17 @@ pub struct Inputs {
     pub handbrake: f32,
 }
 
+/// A level object under a wheel (wheel +0x48).
+#[derive(Clone, Copy, Debug)]
+pub struct Ground {
+    /// Its velocity at the contact point: an active body's (FUN_004DB650 → vt+0x40), a driving traffic car's heading ·
+    /// speed (vt+0x20, FUN_0022A1F0), else 0.
+    pub velocity: Vec3,
+    pub mass: f32,
+    /// Level state 1 / 5.
+    pub active: bool,
+}
+
 pub struct CarSim {
     pub tune: CarTune,
     pub wheels: Vec<Wheel>,
@@ -69,6 +80,8 @@ pub struct CarSim {
     /// The physics surface list and, per wheel, the surface of this frame's probe hit (set by the caller).
     pub surfaces: super::surface::Surfaces,
     pub wheel_surfaces: Vec<Option<usize>>,
+    /// Per wheel, the level object its probe met (`Ground`; None on the city), set before [`CarSim::step`].
+    pub grounds: Vec<Option<Ground>>,
     /// The game's shared LCG (DAT_006D5550), used by the surface bump.
     pub rand: crate::engine_sound::Lcg,
     /// car +0x154: time airborne (the wrapper's vtable +0x38 returns it; −1 on the landing frame).
@@ -259,7 +272,7 @@ impl CarSim {
             [tune.aero.ang_c_damp[1], tune.aero.ang_vel2_damp[1]],
         ];
         let tracks = crate::tyre_tracks::CarTracks::new(&wheels);
-        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, takeoff: Vec3::ZERO, landing: None, idle_time: 0.0, aero_scale: 1.0, tuck: false, extra_drag: 0.0, cg_offset }
+        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), grounds: Vec::new(), rand: Default::default(), airtime: 0.0, takeoff: Vec3::ZERO, landing: None, idle_time: 0.0, aero_scale: 1.0, tuck: false, extra_drag: 0.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -497,6 +510,8 @@ impl CarSim {
         let surfaces = &self.surfaces;
         let wheel_surfaces = &self.wheel_surfaces;
         let rand = &mut self.rand;
+        let grounds = &self.grounds;
+        let mass = self.tune.mass;
         for (i, (w, &hit)) in self.wheels.iter_mut().zip(hits).enumerate() {
             // +0x34 after FUN_00268D60: the hub turned about the steering pivot +0x108.
             let mount_world = rot * w.steered_hub() + pos;
@@ -504,6 +519,8 @@ impl CarSim {
             let len = top + w.bottom();
             let origin = mount_world + up * top;
             w.contact = hit.is_some();
+            let ground = grounds.get(i).copied().flatten().filter(|_| hit.is_some());
+            w.ground = ground.map(|g| (if 0.0 < g.mass { g.mass / (mass + g.mass) } else { 0.0 }, g.active));
             match hit {
                 Some((dist, normal)) => {
                     let t = dist / len;
@@ -512,7 +529,8 @@ impl CarSim {
                     let (axle, wheel_z) = (steer_rot * Vec3::X, steer_rot * Vec3::Z);
                     // Point velocity about the body position (FUN_0057B868: v + ω × (p − body +0x84)).
                     let r = point - (pos + rot * self.cg_offset);
-                    let v = lin + ang.cross(r);
+                    // Less the ground object's velocity there (0x269444..0x2694CC).
+                    let v = lin + ang.cross(r) - ground.map_or(Vec3::ZERO, |g| g.velocity);
                     w.set_contact(normal, axle, v);
                     // Wheel slot +0x18 (FUN_002687B0), called by FUN_00269148 after the contact velocities and before
                     // the suspension: the hit polygon's surface (FUN_004DEFE8), or the default surface.

@@ -438,7 +438,7 @@ Contact-frame velocities (set in FUN_00269148): **v_lat** = +0xA4 along axis A (
    - D_lat = −q·SurfaceDragCoefLat·|v_lat|·v_lat·load';
    - D_long = −q·SurfaceDragCoefLong·|v_long|·v_long·load'.
    - The total force is axisA·(F_lat + D_lat) + axisB·(−F_long − D_long·(1 + sink +0x128)) + load·normal(+0xCC).
-     Dynamic ground objects (FUN_004F2218) may modify it.
+     A level object under the wheel shares it (FUN_004F2218, "What a wheel stands on").
    - It is applied at the wheel centre +0xE4 (FUN_0057A8A0), with the matching torque about the body (FUN_0057AC30).
 8. **Camber and axle:**
    - Camber +0x164 = sign(x)·travel·CamberLimit, written only when CamberLimit is above −1 and not 0 (otherwise the
@@ -470,6 +470,30 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 - **Second contact:** the nearest extra hit whose normal differs from the main hit's (|1 − n·n′| > DAT_00615BC0 = 0)
   and whose t < DAT_00641F58 becomes the wheel's second contact (+0x74, 0x2C bytes).
 - Contact records are 0x2C bytes: +0x00 hit, +0x10 normal, +0x1C t, …. Wheel +0xA0 = hit.
+- With the car's probe radius +0x12C at 0 (its default, 0x25D640) the batch falls to FUN_004E0600, one segment test
+  (level vt+0x60) per wheel. The type mask +0xBC is 0xFFFFFFFF (0x25D5BC), so every level object but the car's own
+  instance counts; an eliminated racer's is 0x800.
+
+### What a wheel stands on (traced 2026-12-20)
+
+Wheel +0x48 is the level instance hit, its +8 the level index (0xFFFF: not a level object).
+
+- **Velocity** (FUN_00269148, 0x269444..0x2694CC): the contact-point velocity is the body's (FUN_0057B9C8: vt+0x40 plus
+  the pending position push +0xE4) less the ground's: an active object's (level state 1 / 5, FUN_004E0098) from its
+  body's vt+0x40 at the point (FUN_004DB650), any other's from the instance's vt+0x20: a driving traffic car's heading
+  +0xE0 · speed +0xEC (FUN_0022A1F0), 0 for the props and an 18-wheeler's trailer (FUN_004DF188). The port leaves the
+  +0xE4 term out, as Rapier corrects positions itself.
+- **Force** (FUN_00269E48, 0x26A6E4..0x26A770): the tyre force with its surface drag, without the normal load, is
+  negated and given to FUN_004F2218(own mass, level, index, force, contact point): × m₂ / (m₁ + m₂), then FUN_004F1E88.
+  When that returns 1 the wheel keeps the scaled force as well; the load is added after. So an object never takes the
+  load from a wheel.
+- **FUN_004F1E88**: an active object takes the force at the point for the step → 1. An inactive one (state 2) with an
+  activation limit above 1e-6 (its vt+0x28, 0x5E5020) takes it as the impulse F / 30: FUN_004EAFA0 compares |J| with the
+  limit (vt+0x70 FUN_004DF520), activates the object past it and applies J · (1 − limit / |J|) → 0. State 0 → 0.
+  State 3 (which objects hold it is not traced) compares |F · dt|² with vt+0x90 (FUN_004EBD78).
+
+Ported: `vehicle::wheel_probe`, `carsim::car::Ground`, `Wheel::ground` / `push`, `Props::wheel_push`,
+`TrafficBodies::wheel_push` (GU-139).
 
 ## Spawn / reset on ground (FUN_002DD2B8)
 

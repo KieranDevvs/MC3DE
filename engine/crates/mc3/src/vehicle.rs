@@ -220,6 +220,46 @@ fn in_static_list(_: ColliderHandle, c: &Collider) -> bool {
     c.collision_groups().memberships.intersects(GROUP_CITY | GROUP_STATIC_PROP)
 }
 
+/// A wheel's push on an inactive level object (FUN_004F1E88, which hands its force on as the impulse F / 30).
+#[derive(Clone, Copy, Debug)]
+pub struct WheelPush {
+    pub body: RigidBodyHandle,
+    pub impulse: Vec3,
+    pub at: Vec3,
+}
+
+impl WheelPush {
+    /// What is left of the impulse past an activation threshold (FUN_004DF520's limit / |J|, taken off by
+    /// FUN_004EAFA0); None when the object holds.
+    pub fn past(&self, limit: f32) -> Option<Vec3> {
+        let j = self.impulse.length();
+        (limit < j && 1e-3 < j).then(|| self.impulse * (1.0 - limit / j))
+    }
+}
+
+/// One wheel probe segment against the level (FUN_0025FEB8 → FUN_004E0600 → level vt+0x60): the nearest hit's collider,
+/// distance and normal, `own` skipped. `fixed`: the static list is searched (car +0xC0 bit 0); `ghost`: only what an
+/// eliminated racer meets. A segment that starts inside a body has no face of it to meet, so it looks past that body.
+/// The wiped-out riders' bodies are left out (GU-139).
+pub(crate) fn wheel_probe(world: &World, own: RigidBodyHandle, fixed: bool, ghost: bool, o: Vec3, d: Vec3, len: f32) -> Option<(ColliderHandle, f32, Vec3)> {
+    let statics = GROUP_CITY | GROUP_STATIC_PROP;
+    let mut inside: Vec<ColliderHandle> = Vec::new();
+    loop {
+        let seen = |h: ColliderHandle, c: &Collider| {
+            let m = c.collision_groups().memberships;
+            let is_static = m.intersects(statics);
+            !inside.contains(&h) && (fixed || !is_static) && (!ghost || is_static) && !m.intersects(crate::ragdoll::GROUP_RIDER)
+        };
+        let filter = QueryFilter::default().exclude_rigid_body(own).predicate(&seen);
+        let (h, hit) = world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter)?;
+        let city = world.physics.colliders.get(h).is_some_and(|c| c.collision_groups().memberships.intersects(statics));
+        if city || 0.0 < hit.time_of_impact {
+            return Some((h, hit.time_of_impact, hit.normal));
+        }
+        inside.push(h);
+    }
+}
+
 impl World {
     /// Records the awake dynamic bodies' velocities; call right before `physics.step()`.
     pub fn snapshot(&mut self) {
@@ -592,6 +632,8 @@ pub struct Car {
     /// vt+0x18 with the level = the contacts' mean point; cleared by vt+0x10 in the wreck recovery (FUN_002C35F8,
     /// 0x2C3B94). The tyre sound then forces the water surface (id 6, audWheel FUN_00570638).
     pub in_fluid: bool,
+    /// The wheels' forces on inactive level objects since the last physics step ([`WheelPush`]).
+    pub wheel_pushes: Vec<WheelPush>,
     /// Car +0xC0 bit 0 (FUN_0025FA30(car, 1, on); +0xC0 starts at 15, 0x25D5C4): the level-table mask of the wheel
     /// probes (FUN_0025FEB8 → level vt+0x64 FUN_004E8040, argument 11), bit 0 the static table (the city's bounds and
     /// the static props). Cleared on entering fluid (0x1BB760), set again by the car reset FUN_002DC140 (0x2DC210;
@@ -1035,6 +1077,7 @@ impl Car {
                 stat_counts: Vec::new(),
                 wipeout: None,
                 in_fluid: false,
+                wheel_pushes: Vec::new(),
                 probe_static: true,
                 fluid_recovery: false,
                 burn_state: 0,
@@ -1137,6 +1180,7 @@ impl Car {
             stat_counts: Vec::new(),
             wipeout: None,
             in_fluid: false,
+            wheel_pushes: Vec::new(),
             probe_static: true,
             fluid_recovery: false,
             burn_state: 0,
@@ -1494,24 +1538,43 @@ impl Car {
         // The aero's controller (+0x1C) is only set for a player's two-wheeler (FUN_0050B920, 0x50BB14).
         sim.tuck = controls.ai.is_none() && sim.wheels.len() == 2 && self.arcade.as_ref().is_some_and(|a| a.inputs.flags & 1 != 0 && a.inputs.stick_y < -0.5);
         let probes = sim.probes(body);
-        let skip_static = |_: ColliderHandle, c: &Collider| !c.collision_groups().memberships.intersects(GROUP_CITY | GROUP_STATIC_PROP);
-        let mut filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
-        if !self.probe_static {
-            filter = filter.predicate(&skip_static);
-        }
-        let mut raw: Vec<Option<(ColliderHandle, f32, Vec3)>> = probes
-            .iter()
-            .map(|&(o, d, len)| world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter).map(|(h, hit)| (h, hit.time_of_impact, hit.normal)))
-            .collect();
+        // The level's batch probe: the car's own instance skipped, the lists of +0xC0 (static, active, inactive) and the
+        // objects whose types meet +0xBC, every one but for an eliminated racer (0x800, FUN_002F3860).
+        let ghost = body.colliders().iter().any(|&c| world.physics.colliders.get(c).is_some_and(|c| c.collision_groups().memberships.intersects(GROUP_GHOST)));
+        let probe_static = self.probe_static;
+        let cast = |o: Vec3, d: Vec3, len: f32| wheel_probe(world, chassis, probe_static, ghost, o, d, len);
+        let mut raw: Vec<Option<(ColliderHandle, f32, Vec3)>> = probes.iter().map(|&(o, d, len)| cast(o, d, len)).collect();
+        let mut points: Vec<Vec3> = probes.iter().zip(&raw).map(|(&(o, d, _), h)| o + d * h.map_or(0.0, |h| h.1)).collect();
         // A two-wheeler's extra probes: the nearest remapped hit becomes the wheel's contact (FUN_0025FEB8).
         for (k, o, d, len, h) in sim.extra_probes(body) {
-            if let Some((c, hit)) = world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter) {
-                let t = hit.time_of_impact + h;
+            if let Some((c, toi, normal)) = cast(o, d, len) {
+                let t = toi + h;
                 if raw[k].is_none_or(|(_, m, _)| t < m) {
-                    raw[k] = Some((c, t, hit.normal));
+                    raw[k] = Some((c, t, normal));
+                    points[k] = o + d * toi;
                 }
             }
         }
+        // The level object under each wheel (wheel +0x48): not the city's or the static props'.
+        let under: Vec<Option<RigidBodyHandle>> = raw
+            .iter()
+            .map(|h| {
+                let c = world.physics.colliders.get((*h)?.0)?;
+                if c.collision_groups().memberships.intersects(GROUP_CITY | GROUP_STATIC_PROP) {
+                    return None;
+                }
+                c.parent()
+            })
+            .collect();
+        sim.grounds = under
+            .iter()
+            .zip(&points)
+            .map(|(h, &p)| {
+                let b = world.physics.bodies.get((*h)?)?;
+                let velocity = if b.is_dynamic() { b.velocity_at_point(p) } else { b.linvel() };
+                Some(crate::carsim::car::Ground { velocity, mass: b.mass(), active: b.is_dynamic() })
+            })
+            .collect();
         let hits: Vec<Option<(f32, Vec3)>> = raw.iter().map(|h| h.map(|(_, t, n)| (t, n))).collect();
         // The hit polygon's surface (bound material list → physicslist.txt); none on untagged colliders.
         sim.wheel_surfaces = raw
@@ -1525,6 +1588,20 @@ impl Car {
             .collect();
         let body = &mut world.physics.bodies[chassis];
         sim.step(body, &hits);
+        // FUN_004F1E88: the tyres' force on what they stand on, at the contact point. An active body takes it for the
+        // step; an inactive one waits for `wheel_push` (its activation threshold).
+        for ((w, h), &at) in sim.wheels.iter().zip(&under).zip(&points) {
+            let Some(h) = h.filter(|_| w.push != Vec3::ZERO) else { continue };
+            match world.physics.bodies.get_mut(h) {
+                Some(b) if b.is_dynamic() => {
+                    log::trace!("wheel on a body of {:.0} kg: {:.0} N", b.mass(), w.push.length());
+                    b.apply_impulse_at_point(w.push * crate::carsim::wheel::DT, at, true);
+                }
+                Some(_) => self.wheel_pushes.push(WheelPush { body: h, impulse: w.push / 30.0, at }),
+                None => {}
+            }
+        }
+        let body = &mut world.physics.bodies[chassis];
         // The arcade controller (owner +0x28, vtable 0x627850, slot +0x14 = FUN_002D53E0) runs last in FUN_002C3338.
         if let Some(arcade) = &mut self.arcade
             && arcade.bike.is_some()
@@ -3309,6 +3386,36 @@ mod surface_material_tests {
         let c = &world.physics.colliders[plain];
         assert_eq!((c.friction(), c.restitution()), (0.5, 0.0), "untagged colliders are left alone");
         assert_eq!(c.friction_combine_rule(), CoefficientCombineRule::Average);
+    }
+}
+
+#[cfg(test)]
+mod wheel_probe_tests {
+    use super::*;
+
+    /// Wheel probes meet dynamic bodies, not the car's own or the one they start in, and a ghost only the statics.
+    #[test]
+    fn probes_meet_moving_bodies() {
+        let mut world = World::flat();
+        let own = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(0.0, 1.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::cuboid(0.5, 0.5, 0.5).collision_groups(groups(GROUP_CAR, Group::ALL)), Some(own));
+        let lid = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(0.0, 0.1, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::cuboid(1.0, 0.1, 1.0).collision_groups(groups(GROUP_CAR, Group::ALL)), Some(lid));
+        world.physics.gravity = Vec3::ZERO;
+        world.physics.step();
+        let y = |fixed, ghost, from: f32| wheel_probe(&world, own, fixed, ghost, Vec3::new(0.0, from, 0.0), -Vec3::Y, 2.0).map(|(_, t, _)| from - t);
+        assert!((y(true, false, 1.0).unwrap() - 0.2).abs() < 0.01);
+        assert!((y(false, false, 1.0).unwrap() - 0.2).abs() < 0.01);
+        assert!(y(true, true, 1.0).unwrap().abs() < 0.01);
+        assert!(y(true, false, 0.1).unwrap().abs() < 0.01);
+        assert!(y(false, true, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_wheel_push_leaves_what_passes_the_threshold() {
+        let p = WheelPush { body: RigidBodyHandle::invalid(), impulse: Vec3::new(0.0, 0.0, 200.0), at: Vec3::ZERO };
+        assert!((p.past(50.0).unwrap().z - 150.0).abs() < 1e-3);
+        assert!(p.past(200.0).is_none());
     }
 }
 
