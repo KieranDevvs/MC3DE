@@ -754,8 +754,8 @@ FUN_0032A710, which puts it on the fitted part: the first row whose name equals 
 slot 0xE, compares without its last two characters), else 1. Inside a part list nothing is set, so the cursor is free.
 
 Port: `body::open_on_fitted`, for the Visual Shop's parts, hood and taillight lists, rims, tyres, riders and bike
-materials; the fitted row is the one with status 4. Open: the Detail Shop, which opens on the movie's row (the Paint
-Shop and the wheel dimensions are ported, below).
+materials; the fitted row is the one with status 4. Open: the Detail Shop's decals, badges, fonts and colours, which
+open on the movie's row (the Paint Shop, the wheel dimensions, the plate styles and vinyls are ported, below).
 FUN_004AF280(config, slot, index, alt), decompiled 2026-12-20 (a jump table of 51 cases, slots 0..0x32 plus 0x33): each
 slot returns the fitted entry's name from the parts tables DAT_00619AD0. Slot 1 the table +0x08 at the config's
 short +0x74 + 2 · index; slot 2 the table +0x10 at short +0x74 + 2 · (index + 2); 3 +0x18 by byte +0x92; 4 +0x120 by
@@ -789,7 +789,19 @@ slots 0x18, 0x19, 0x1A and 0x1F; FUN_003312D0 gives them index 0 when the branch
 the table +0xE8 − 0x30 makes it `rim_<inches>`), +0x18 (profile; −1 reads entry 4, `Profile_4`), +0x14 (width) or
 +0x12 (ride height) of that axle. The branches 0x25..0x27 store no slot. Port: `body::dimension_row`, through
 `open_on_fitted` with the shown car's `Fitment::dimensions` (+0x10..+0x19); checked on every vehicle's movie by
-`every_shop_row_resolves` (Rear Dimensions → Rim Size opens on the rear rim). Still open: the Detail Shop.
+`every_shop_row_resolves` (Rear Dimensions → Rim Size opens on the rear rim).
+
+Detail Shop (2026-12-20). The slots FUN_0032BDD0 stores for its menus: `States` 0x21 slot 0x16 (FUN_004AF280: the
+table +0x60 by the config's +0x3A, the plate style), `Letters` 0x22 slot 0x17 (the config's own text +0x32), the
+vinyl categories `Checkers` 0x64 .. `Fullbody` 0x6D, `Flags` 0x90, `VinylManufacturer` 0x91 and `specificdecals`
+0x82 slot 6 (the table +0x20 by short +0x90, the vinyl), `Vinyl_Color` 0x3B slot 0x2B (index the row − 2: +0x9D or
++0x9E), the decal colours 0x3D / 0x3E slot 0x2C, `Sides slot 1..10` 0x15..0x1E and `Badges_Sides` / `Badges_Rear`
+0x61 / 0x62 slot 2 (index the row − 1, or 10 and 11), `CustomDecalsFonts` 0x7A slot 3, `Parts` 0x81 slot 1;
+`Licence Plate`, `Decals`, `Vinyls`, `Vinyl_Style` 0x72, `Vinyl_Color2` 0x3C and `Manufacturer` 0x80 store none.
+Port: `detail::Catalog::open_on_fitted` puts the plate styles and a vinyl category's list on their status-4 row
+(`sync_rows`' fitted style and vinyl) and the categories on row 1; unit test
+`plate_styles_and_vinyls_open_on_the_fitted_row` on the 350Z's movie. Still open: the decal slots, badges, fonts,
+decal and vinyl colours (slots 1, 2, 3, 0x2B, 0x2C), which open on the movie's row.
 FUN_003312D0's call (decompiled 2026-12-20): the slot is FUN_0032BDD0's for the deepest menu's id (FUN_0032BD28 of
 the menu record +0x1C8 + depth · 0x28), the list +0x3E4, and the index by that id: 0x2D gives 0 when the sub-menu's
 id is 0x25 or 0x26, else 1; 0x30..0x35 FUN_004B5AB8(parts, 4, menu record); 0x3B the depth's `selected` − 2; 0x61

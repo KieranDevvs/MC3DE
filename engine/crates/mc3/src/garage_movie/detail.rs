@@ -13,6 +13,8 @@ pub(super) struct Catalog {
     vinyls: Vec<String>,
     packs: Option<mc3_assets::vinyl::VinylPacks>,
     model: String,
+    /// The shop, branch and highlighted row when the list behind it was last put on its fitted row.
+    opened: Option<[i32; 3]>,
 }
 type Channels = [[u8; 4]; 2];
 #[derive(Clone, Copy)]
@@ -322,7 +324,7 @@ impl Catalog {
             styles,
             editor: None,
             logos: logos::Shop::default(),
-            color_preview: None, vinyl_preview: None,
+            color_preview: None, vinyl_preview: None, opened: None,
             vinyls,
             packs,
             model: sound::vp_name(app.args.car.as_deref()?),
@@ -398,7 +400,44 @@ impl Catalog {
         Some(balance)
     }
 
+    /// FUN_003311A8 / FUN_003312D0 → FUN_0032A710 (customisation.md "The row a list opens on"): when the highlighted
+    /// row changes, the list behind it opens on the fitted entry, else on row 1. `States` (0x21, slot 0x16: the
+    /// config's +0x3A) opens the plate styles on the fitted style, a vinyl category (slot 6: short +0x90) on the fitted
+    /// vinyl; both are the rows `sync_rows` gives status 4. `Vinyl_Style` (0x72) has no slot.
+    fn open_on_fitted(&mut self, p: &mut flash::Player) {
+        let n = |k: &str| p.get_global(k).int();
+        let (now, target, key) = match (group(p, "choice1"), n("choice2"), n("choice3")) {
+            (1, 0, _) if n("choice1") > 0 => {
+                let row = n("selected2");
+                if entry(p, "LicencePlateUpgradeNames", row) != "States" { return; }
+                ([1, 0, row], "selected3", Some("LicencePlatesStyle".to_owned()))
+            }
+            (4, 0, _) if n("choice1") > 0 => {
+                let row = n("selected2");
+                if entry(p, "VinylChoiceNames", row) != "Vinyl_Style" { return; }
+                ([4, 0, row], "selected3", None)
+            }
+            (4, 1, 0) => {
+                let row = n("selected3");
+                ([4, 1, row], "selected4", Some(category(p, row)))
+            }
+            _ => return,
+        };
+        if self.opened.replace(now) == Some(now) {
+            return;
+        }
+        let row = key.and_then(|key| {
+            let Value::Object(o) = p.get_global(&format!("{key}Names")) else { return None };
+            let len = p.get(o, "length").int().clamp(0, 2640);
+            (1..=len).find(|&r| entry(p, &format!("{key}Status"), r) == "4")
+        });
+        p.set_global(target, Value::Int(row.unwrap_or(1)));
+    }
+
     pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
+        if p.get_global("boxisonscreen").int() == 0 {
+            self.open_on_fitted(p);
+        }
         if group(p, "choice1") == 1 && p.get_global("choice2").int() == 2 {
             let editor = self.editor.get_or_insert_with(|| {
                 let letters = app.args.body.plate_letters.unwrap_or_else(|| {
@@ -632,6 +671,36 @@ mod tests {
     }
 
     #[test]
+    fn plate_styles_and_vinyls_open_on_the_fitted_row() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/ds_vp_350z_04.pck");
+        if !file.exists() { return; }
+        let mut p = load_flash(&file).unwrap();
+        p.step().unwrap();
+        let mut shop = Catalog {
+            styles: Vec::new(), editor: None, logos: logos::Shop::default(), color_preview: None, vinyl_preview: None,
+            opened: None, pending: None, packs: None, model: "vp_350z_04".into(), vinyls: Vec::new(),
+        };
+        let row = |p: &flash::Player, key: &str, name: &str| (1..40).find(|&r| entry(p, key, r) == name).unwrap();
+        p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Licence Plate")));
+        p.set_global("selected2", Value::Int(row(&p, "LicencePlateUpgradeNames", "States")));
+        p.set_global_elem("LicencePlatesStyleStatus", 2, Value::Int(4));
+        shop.open_on_fitted(&mut p);
+        assert_eq!(p.get_global("selected3").int(), 3);
+        p.set_global("choice1", Value::Int(row(&p, "UpgradeTypesNames", "Vinyls")));
+        p.set_global("selected2", Value::Int(row(&p, "VinylChoiceNames", "Vinyl_Style")));
+        p.set_global("selected3", Value::Int(5));
+        shop.open_on_fitted(&mut p);
+        assert_eq!(p.get_global("selected3").int(), 1, "the categories have no fitted row");
+        p.set_global("choice2", Value::Int(1));
+        let key = format!("{}Status", category(&p, 1));
+        // The movie starts with `nodecal` fitted; sync_rows gives every row its status.
+        p.set_global_elem(&key, 0, Value::Int(2));
+        p.set_global_elem(&key, 1, Value::Int(4));
+        shop.open_on_fitted(&mut p);
+        assert_eq!(p.get_global("selected4").int(), 2);
+    }
+
+    #[test]
     fn owned_design_is_free_in_the_350z_movie() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let file = assets.join("flash/ds_vp_350z_04.pck");
@@ -640,7 +709,7 @@ mod tests {
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
         let catalog = Catalog {
-            styles: Vec::new(), editor: None, logos: logos::Shop::default(), color_preview: None, vinyl_preview: None, pending: None, packs: None, model: "vp_350z_04".into(),
+            styles: Vec::new(), editor: None, logos: logos::Shop::default(), color_preview: None, vinyl_preview: None, opened: None, pending: None, packs: None, model: "vp_350z_04".into(),
             vinyls: vinyl_names(&std::fs::read_to_string(names).unwrap()),
         };
         let mut record = CarRecord::default();
