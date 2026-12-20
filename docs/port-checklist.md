@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 363 / 421 items checked (86%)**
+**Progress: 364 / 421 items checked (86%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1992,7 +1992,7 @@ values below are interim placeholders that keep the engine runnable; each must b
           in this path. The bike rider's target averaging (V+0x20), FUN_0050A970's side effects and the car model
           +0x184 +0x4C flag are not ported.
         - The shot camera is drawn with the engine's projection (vertical FOV, the root camera's 0.5 / 600 planes).
-- [ ] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened
+- [x] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened
       2026-12-13): the wipeout camera (player +0x40, slot 16) is ported (camera.md "Wipeout camera"), with these
       interim choices:
       - Each switch builds a fresh tracker with the post-load approach rates (5 / 5) and yaw 0; the game reuses its one
@@ -2005,6 +2005,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         camera; byte +0x98 = 1 has no traced reader.
       - The hill-camera writes (+0x1B0 / +0x1B4 on slot 9 + index) that FUN_00515C80 skips while the car is wrecked
         are still computed each step for the camera blended from (`CameraInput::hill`).
+      Closed 2026-12-20 from the exe (camera.md "Goal probe", "Collision masks", "Object reuse", FUN_0031EF80, "Camera
+      switching and transitions"), for every player camera:
+      - The state FUN_00591B50 leaves is kept per player and slot (`CameraState`); the first update copies the goal.
+      - FUN_0031F0D8 / FUN_00320050's pending and reversed transitions (`camera::switch`).
+      - The type mask 0x300 (`GROUP_CAMERA`), FUN_00593620's facing tests and the CollideHeight goal probe.
+      - Byte +0x98 is `IgnoreTimeWarp`, read by FUN_0031EF80: the wipeout camera's smoothing and the transitions run on
+        real time, as does every camera's collision pull.
+      - The hill-camera terms stay as last written (`ChaseCamera::hill_add`).
+      - Found on the way: the post-load FUN_00591B30 sets the near plane 0.5 and the first approach rates for the chase
+        cameras too.
+      Verified by unit tests and a muted run (chase cameras, a switch during a transition); the wipeout in play and the
+      slow motion were not compared with the PS2 game.
 - [ ] GU-120 Cinematic camera and wreck camera reset interims (`cinematic.rs`, `Game::cinematic_update`,
       `Game::wreck_camera_reset`, X-17; opened 2026-12-13): the views, their set-up FUN_005213A8 and the triggers
       FUN_00517808 are ported (camera.md "Cinematic camera"), with these interim choices:

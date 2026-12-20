@@ -63,7 +63,7 @@ impl FlyCamera {
 pub struct ChaseTune {
     pub blend_time: f32,   // BlendTime +0x80 (base default 1.2): a switch to this camera blends over it (K-01)
     pub blend_goal: f32,   // BlendGoal +0x84 (1.0)
-    pub camera_near: f32,  // CameraNear +0x8C (FUN_005917F8: 1.0; the POV post-load forces 0.1)
+    pub camera_near: f32,  // CameraNear +0x8C (the post-load FUN_00591B30: 0.5; the POV's forces 0.1)
     pub camera_far: f32,   // CameraFar +0x90 (FUN_005917F8 / FUN_00591200: 1600)
     pub approach_on: bool, // ApproachOn +0xAC
     pub app_app_on: bool,  // AppAppOn +0xB0
@@ -78,6 +78,7 @@ pub struct ChaseTune {
     pub collide_type: i32, // CollideType +0x170 (1: pull the rendered camera in front of geometry)
     pub collide_min_dist: f32, // CollideMinDist +0x17C
     pub collide_fudge: f32, // CollideFudge +0x174 (camTrack constructor FUN_005917F8: 0.1)
+    pub collide_height: f32, // CollideHeight +0x178 (FUN_005917F8: 0.5; the goal probe's radius)
     pub rev_app_xz: f32,   // RevAppXZPos +0x188 (camTrack constructor FUN_005917F8: 20; the XZ rate in reverse gear)
     pub min_app_xz: f32,   // MinAppXZPos +0x18C
     pub max_app_xz: f32,   // MaxAppXZPos +0x190
@@ -108,7 +109,8 @@ impl ChaseTune {
         ChaseTune {
             blend_time: t.f32("BlendTime", 0.33),
             blend_goal: t.f32("BlendGoal", 1.0),
-            camera_near: t.f32("CameraNear", 1.0),
+            // The post-load FUN_00591B30 sets 0.5 whatever the file says.
+            camera_near: 0.5,
             camera_far: t.f32("CameraFar", 1600.0),
             approach_on: t.f32("ApproachOn", 1.0) != 0.0,
             app_app_on: t.f32("AppAppOn", 1.0) != 0.0,
@@ -122,6 +124,7 @@ impl ChaseTune {
             offset: t.vec3("Offset", Vec3::new(0.0, 0.2, 6.0)),
             collide_type: t.f32("CollideType", 1.0) as i32,
             collide_fudge: t.f32("CollideFudge", 0.1),
+            collide_height: t.f32("CollideHeight", 0.5),
             collide_min_dist: t.f32("CollideMinDist", 0.5),
             rev_app_xz: t.f32("RevAppXZPos", 20.0),
             min_app_xz: t.f32("MinAppXZPos", 2.4),
@@ -316,13 +319,53 @@ pub struct ChaseCamera {
     /// the slope, FUN_00592320 negates TrackTo.x / z, sets the yaw +0x1DC → +0x14 = π and takes the hill pitch
     /// negated (+0x18 + h + (−2h)·|π|/π).
     pub turned: bool,
+    /// Which of the player's camera objects this is (its state is kept between switches, [`CameraState`]).
+    pub slot: Option<u8>,
+    /// +0x1B0 / +0x1B4: the hill camera's look-at lift and goal pitch, as the player update last wrote them (only to
+    /// the camera of slot 9 + index, not in the wreck / wipeout modes); an activation zeroes them.
+    pub hill_add: (f32, f32),
+    /// The time warp DAT_00618E50 of this step: a game step of 1/60 s is 1/60 / warp of real time (DAT_00618E54).
+    pub warp: f32,
+    /// +0x98 (IgnoreTimeWarp): FUN_0031EF80 gives the smoothing the real time instead of the game step. Set on the
+    /// wipeout camera (0x514E64).
+    pub unwarped: bool,
+    /// The 60 Hz frames of this step (the game updates its cameras once a frame, so 1 / warp times per slowed step of
+    /// the port), and the part of one carried to the next step.
+    frames: u32,
+    owed: f32,
 }
 
-/// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
-pub type CameraCast<'a> = &'a dyn Fn(Vec3, Vec3, f32) -> Option<f32>;
+/// [`ChaseCamera::slot`] of the cameras that are not slot 9 + index (0 the POV, 1..4 chase1..4).
+pub const SLOT_REVERSE: u8 = 5;
+pub const SLOT_CINEMATIC: u8 = 6;
+pub const SLOT_WIPEOUT: u8 = 7;
+
+/// What a tracker object keeps while another camera is the view: its activation (FUN_00591B50) leaves the approach
+/// rates +0xC0 / +0xBC, the approach states +0x120..+0x134, the hill pitch +0x208 and the goal yaw +0x1DC → +0x14.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraState {
+    hill: f32,
+    rates: (f32, f32),
+    pos_vel: Vec3,
+    ang_vel: (f32, f32),
+    roll_vel: f32,
+    yaw: f32,
+}
+
+/// The level tests a camera makes (`World::camera_sphere` / `camera_sweep`); the last argument takes the static
+/// objects alone.
+pub struct CameraProbe<'a> {
+    /// (centre, radius) → (normal, depth).
+    pub sphere: &'a dyn Fn(Vec3, f32, bool) -> Option<(Vec3, f32)>,
+    /// (origin, motion, radius) → (the fraction at the first hit, its normal).
+    pub sweep: &'a dyn Fn(Vec3, Vec3, f32, bool) -> Option<(f32, Vec3)>,
+}
 
 impl ChaseCamera {
     pub fn new(tune: ChaseTune, _heading: f32) -> Self {
+        // The post-load FUN_00591B30 (camTrackCS's FUN_0051C710 calls it) copies MaxAppXZPos / MaxAppYPos into the
+        // approach rates.
+        let (rate_xz, rate_y) = (tune.max_app_xz, tune.max_app_y);
         ChaseCamera {
             fov: tune.fov_min,
             fov_offset: 0.0,
@@ -331,9 +374,8 @@ impl ChaseCamera {
             target: Vec3::ZERO,
             speed: 0.0,
             hill: 0.0,
-            // Base constructor FUN_00591200: +0xBC = +0xC0 = 30.
-            rate_xz: 30.0,
-            rate_y: 30.0,
+            rate_xz,
+            rate_y,
             pitch: 0.0,
             yaw: 0.0,
             pos_vel: Vec3::ZERO,
@@ -357,6 +399,12 @@ impl ChaseCamera {
             wipeout: false,
             plain: false,
             turned: false,
+            slot: None,
+            hill_add: (0.0, 0.0),
+            warp: 1.0,
+            unwarped: false,
+            frames: 1,
+            owed: 0.0,
         }
     }
 
@@ -365,6 +413,7 @@ impl ChaseCamera {
     pub fn plain(tune: ChaseTune, rates: (f32, f32)) -> Self {
         let mut c = ChaseCamera::new(tune, 0.0);
         c.plain = true;
+        c.unwarped = true;
         (c.rate_xz, c.rate_y) = rates;
         c
     }
@@ -376,6 +425,27 @@ impl ChaseCamera {
         self.fresh = true;
         self.collided = false;
         self.collide_dist = 0.0;
+        self.hill_add = (0.0, 0.0);
+        self.owed = 0.0;
+        // The POV's activation 0x51AFD0.
+        self.pov_pitch = 0.0;
+    }
+
+    /// The state the object keeps while another camera is the view.
+    pub fn state(&self) -> CameraState {
+        CameraState { hill: self.hill, rates: (self.rate_xz, self.rate_y), pos_vel: self.pos_vel, ang_vel: self.ang_vel, roll_vel: self.roll_vel, yaw: self.manual_yaw }
+    }
+
+    /// Takes a kept state up again. The cinematic and reverse cameras' yaw is set by their own switches.
+    pub fn resume(&mut self, s: &CameraState) {
+        self.hill = s.hill;
+        (self.rate_xz, self.rate_y) = s.rates;
+        self.pos_vel = s.pos_vel;
+        self.ang_vel = s.ang_vel;
+        self.roll_vel = s.roll_vel;
+        if self.slot == Some(SLOT_WIPEOUT) {
+            self.manual_yaw = s.yaw;
+        }
     }
 
     /// A POV camera: `tune` from the same `.campovcs` file supplies BlendTime / BlendGoal / TrackTo.
@@ -459,7 +529,7 @@ impl ChaseCamera {
     /// front of the first hit, easing the distance in at 0.3 per frame (or at MinAppXZPos/s outward).
     /// The sweep radius is the near-plane extent, viewport +0x13C·|(+0x144, +0x148)| = near·|(t·aspect, t)| with
     /// t = tan(fov/2), plus CollideFudge (+0x174).
-    pub fn collide(&mut self, cast: Option<CameraCast>, dt: f32) {
+    pub fn collide(&mut self, probe: Option<&CameraProbe>, dt: f32) {
         self.render_position = self.position;
         self.hit = false;
         if self.pov.is_some() {
@@ -467,7 +537,7 @@ impl ChaseCamera {
         }
         let f = self.frame();
         self.view = Some((-f.z, f.y));
-        let Some(cast) = cast else { return };
+        let Some(probe) = probe else { return };
         if self.tune.collide_type != 1 && self.tune.collide_type != 3 {
             return;
         }
@@ -485,12 +555,19 @@ impl ChaseCamera {
         let rate = self.tune.min_app_xz;
         let toward = |cur: f32, want: f32| -> f32 {
             if rate <= 0.0 || want <= cur {
-                cur + (want - cur) * 0.3
+                (0..self.frames).fold(cur, |c, _| c + (want - c) * 0.3)
             } else {
                 (cur + rate * dt).min(want)
             }
         };
-        match cast(self.target, delta, radius) {
+        // A sphere at the look-at whose hit faces the camera's direction stops it there; else the swept sphere's hit,
+        // when it faces.
+        let facing = |n: Vec3| n.dot(dir) < -1e-5;
+        let hit = match (probe.sphere)(self.target, radius, false) {
+            Some((n, _)) if facing(n) => Some(0.0),
+            _ => (probe.sweep)(self.target, delta, radius, false).filter(|h| facing(h.1)).map(|h| h.0),
+        };
+        match hit {
             Some(frac) => {
                 self.collided = true;
                 self.hit = true;
@@ -503,7 +580,7 @@ impl ChaseCamera {
             None if !self.collided => self.collide_dist = len,
             None => {
                 self.collide_dist = if rate <= 0.0 {
-                    self.collide_dist + (len - self.collide_dist) * 0.3
+                    (0..self.frames).fold(self.collide_dist, |c, _| c + (len - c) * 0.3)
                 } else if self.collide_dist < len {
                     (self.collide_dist + rate * dt).min(len)
                 } else {
@@ -517,19 +594,33 @@ impl ChaseCamera {
         self.render_position = self.target + dir * self.collide_dist;
     }
 
+    /// [`ChaseCamera::update_with`] without a level.
+    #[cfg(test)]
     pub fn update(&mut self, car: &CameraInput, dt: f32) {
+        self.update_with(car, None, dt);
+    }
+
+    pub fn update_with(&mut self, car: &CameraInput, probe: Option<&CameraProbe>, dt: f32) {
         if let Some(p) = self.pov.clone() {
             self.update_pov(&p, car, dt);
             return;
         }
         self.view = None;
+        self.frames = 1;
+        if self.warp < 1.0 && !self.fresh {
+            self.owed += 1.0 / self.warp.max(0.01);
+            self.frames = self.owed as u32;
+            self.owed -= self.frames as f32;
+        }
         let t = self.tune.clone();
         // Sense of speed (FUN_0051C7D0).
         let v = if car.reverse { 0.0 } else { car.speed };
         if self.fresh {
             self.speed = v;
         }
-        self.speed = t.filter * v + (1.0 - t.filter) * self.speed;
+        for _ in 0..self.frames {
+            self.speed = t.filter * v + (1.0 - t.filter) * self.speed;
+        }
         let mut k = 0.0;
         if !self.plain && t.speed_min < t.speed_max {
             let u = if self.speed <= t.speed_min { 0.0 } else if t.speed_max <= self.speed { 1.0 } else { (self.speed - t.speed_min) / (t.speed_max - t.speed_min) };
@@ -552,11 +643,10 @@ impl ChaseCamera {
                 g = -g;
             }
             let l = t.hill_lerp;
-            self.hill = if g < 0.0 {
-                (1.0 - l) * self.hill - l * (t.hill_min * g).min(0.9).asin()
-            } else {
-                (1.0 - l) * self.hill + l * (t.hill_max * g).min(0.9).asin()
-            };
+            let a = if g < 0.0 { -(t.hill_min * g).min(0.9).asin() } else { (t.hill_max * g).min(0.9).asin() };
+            for _ in 0..self.frames {
+                self.hill = (1.0 - l) * self.hill + l * a;
+            }
         }
 
         // Goal (FUN_00592320): look-at and position behind the car.
@@ -572,6 +662,7 @@ impl ChaseCamera {
             m.transform_vector3(Vec3::Z).normalize_or_zero()
         };
         let r = up.cross(f).normalize_or_zero();
+        let by = look;
         let mut goal = look + r * t.offset.x + up * t.offset.y - up.cross(r) * t.offset.z;
         // The goal is turned about the look-at by −(hill pitch + +0x1B4) about up × the goal matrix's z axis
         // (FUN_0023F510, right-handed); +0x1B4 is the hill camera's pitch (the player update), the other term
@@ -590,17 +681,31 @@ impl ChaseCamera {
         if self.manual_yaw != 0.0 {
             goal = look + glam::Quat::from_rotation_y(self.manual_yaw) * (goal - look);
         }
-        if goal.y < look.y {
-            goal.y = look.y;
+        // The goal probe (0x592BE0..0x593150), with no goal yaw: a sphere of CollideHeight at the look-at, else swept to
+        // the goal, against the static objects turns the goal about the look-at: by half the lift angle of the hit's
+        // push over the distance, and about up by twice its sideways angle, at most ±45°.
+        let mut turned_by_probe = false;
+        if let Some(p) = probe
+            && 0.0 < t.collide_height
+            && self.manual_yaw == 0.0
+        {
+            let dist = goal.distance(by);
+            let hit = match (p.sphere)(by, t.collide_height, true) {
+                // The sphere case takes the radius for both lengths.
+                Some((n, _)) => Some((n, t.collide_height, t.collide_height)),
+                None => (p.sweep)(by, goal - by, t.collide_height, true).map(|(f, n)| (n, (1.0 - f) * dist, dist)),
+            };
+            if let Some((n, push, reach)) = hit {
+                let axis = up.cross((goal - by).normalize_or_zero());
+                goal = by + goal_probe_turn(n, push, reach, axis) * (goal - by);
+                turned_by_probe = true;
+            }
         }
         self.target = look;
         let goal_dir = (look - goal).normalize_or_zero();
         let (goal_pitch, goal_yaw) = angles(-goal_dir);
-
-        if self.fresh {
-            self.position = goal;
-            (self.pitch, self.yaw) = (goal_pitch, goal_yaw);
-            self.fresh = false;
+        if turned_by_probe && goal.y < look.y {
+            goal.y = look.y;
         }
 
         // Approach rates (FUN_00593168, AppAppOn).
@@ -638,12 +743,23 @@ impl ChaseCamera {
             self.rate_y = t.min_app_y + (t.max_app_y - t.min_app_y) * u;
         }
 
-        // Smoothing (FUN_005A1840).
-        if !t.approach_on {
+        // FUN_005A1780: the goal is copied on an activation's first update (+0xD4) and with ApproachOn 0, the approach
+        // states and the distance limits left alone.
+        if !t.approach_on || std::mem::take(&mut self.fresh) {
+            self.fresh = false;
             self.position = goal;
             (self.pitch, self.yaw, self.roll) = (goal_pitch, goal_yaw, 0.0);
             return;
         }
+        // Once a frame, with the real frame time when +0x98 is set, else the game step's share.
+        let dt = if self.unwarped { dt } else { dt / self.frames as f32 };
+        for _ in 0..self.frames {
+            self.smooth(&t, look, goal, (goal_pitch, goal_yaw), (near, far), dt);
+        }
+    }
+
+    /// FUN_005A1840: the position, the distance limits and the angles, over `dt`.
+    fn smooth(&mut self, t: &ChaseTune, look: Vec3, goal: Vec3, (goal_pitch, goal_yaw): (f32, f32), (near, far): (f32, f32), dt: f32) {
         let aa = t.app_app_on.then_some(t.app_app);
         approach(goal.x, t.app_pos_min, dt * self.rate_xz, aa, &mut self.position.x, &mut self.pos_vel.x);
         approach(goal.y, t.app_pos_min, dt * self.rate_y, aa, &mut self.position.y, &mut self.pos_vel.y);
@@ -816,20 +932,67 @@ mod tests {
         cam.update(&input, 1.0 / 60.0);
         let full = (cam.position - cam.target).length();
         // A wall halfway: the rendered distance eases toward half at 0.3 per frame.
-        let wall = |_o: Vec3, _m: Vec3, _r: f32| Some(0.5);
-        cam.collide(Some(&wall), 1.0 / 60.0);
+        let wall = |_o: Vec3, m: Vec3, _r: f32, _s: bool| Some((0.5, -m.normalize()));
+        cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &wall }), 1.0 / 60.0);
         let d1 = (cam.render_position - cam.target).length();
         assert!((d1 - (full - 0.3 * (full - 0.5 * full))).abs() < 1e-3, "{d1}");
         for _ in 0..60 {
-            cam.collide(Some(&wall), 1.0 / 60.0);
+            cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &wall }), 1.0 / 60.0);
         }
         assert!(((cam.render_position - cam.target).length() - 0.5 * full).abs() < 1e-3);
         // Clear: it moves back out at MinAppXZPos (2.4 m/s).
-        let clear = |_o: Vec3, _m: Vec3, _r: f32| None;
-        cam.collide(Some(&clear), 1.0 / 60.0);
+        let clear = |_o: Vec3, _m: Vec3, _r: f32, _s: bool| None;
+        cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &clear }), 1.0 / 60.0);
         let d2 = (cam.render_position - cam.target).length();
         assert!((d2 - (0.5 * full + 2.4 / 60.0)).abs() < 1e-3, "{d2}");
     }
+}
+
+/// The goal probe's turn (FUN_00592320's end) for a hit of normal `n` and push `push` at reach `reach`: about up by twice
+/// atan(push · n along `axis` / reach), kept to ±45°, after −½ · atan(push · n.y / reach) about `axis` (up × the view's
+/// back).
+fn goal_probe_turn(n: Vec3, push: f32, reach: f32, axis: Vec3) -> glam::Quat {
+    use std::f32::consts::FRAC_PI_4;
+    let lift = (push * n.y).atan2(reach) * 0.5;
+    let yaw = ((push * n.dot(axis)).atan2(reach) * 2.0).clamp(-FRAC_PI_4, FRAC_PI_4);
+    let about = axis.try_normalize().map_or(glam::Quat::IDENTITY, |a| glam::Quat::from_axis_angle(a, -lift));
+    glam::Quat::from_rotation_y(yaw) * about
+}
+
+/// A camera transition: the old camera, the time left and the total time.
+pub type Blend = Option<(ChaseCamera, f32, f32)>;
+
+/// FUN_0031F0D8(time, manager, `next`, mode 3): blends from `view` to `next` over `time`, or cuts with none. While a
+/// transition runs it only sets the manager's time (+0x14, the fraction's denominator) and tells the transition
+/// (FUN_00320050): `next` is kept as the pending camera, which the end of the transition cuts to; but when the pending
+/// camera is the one being left, the transition turns round (FUN_00320278), and when it is the target nothing changes.
+/// Returns whether `next` became the view.
+pub fn switch(view: &mut ChaseCamera, blend: &mut Blend, pending: &mut Option<ChaseCamera>, next: ChaseCamera, time: f32) -> bool {
+    if time <= 0.0 {
+        *view = next;
+        *blend = None;
+        *pending = None;
+        return true;
+    }
+    let Some((old, left, total)) = blend else {
+        *blend = Some((std::mem::replace(view, next), time, time));
+        *pending = None;
+        return true;
+    };
+    // +0xAC, the eased fraction of the last update.
+    let t = (1.0 - *left / *total * old.tune.blend_goal).clamp(0.0, 1.0);
+    let eased = (1.0 - (t * std::f32::consts::PI).cos()) * 0.5;
+    *total = time;
+    match pending.as_ref().map(|p| p.slot) {
+        Some(p) if p == view.slot => {}
+        Some(p) if p == old.slot => {
+            std::mem::swap(view, old);
+            *left = time * eased;
+            *pending = None;
+        }
+        _ => *pending = Some(next),
+    }
+    false
 }
 
 /// The camera transition blend (FUN_0031F508; camera.md "Camera switching"): with `t` the elapsed fraction, eased by
@@ -972,8 +1135,10 @@ mod blend_tests {
         assert_eq!(cam.fov, 40.0);
         cam.update(&car(60.0), 1.0 / 60.0);
         assert_eq!((cam.fov, cam.far), (40.0, 8.0));
-        // Snapped to the goal behind the car (+z), within the far distance 8 of the look-at (0, 0.65, 0).
+        // Snapped to the goal behind the car (+z) as it is, then within the far distance 8 of the look-at (0, 0.65, 0).
         let mut cam = ChaseCamera::plain(crate::wipeout::tune(), crate::wipeout::START_RATES);
+        cam.update(&car(0.0), 1.0 / 60.0);
+        assert!((cam.position - Vec3::new(0.0, 3.65, 7.5)).length() < 1e-4, "{:?}", cam.position);
         cam.update(&car(0.0), 1.0 / 60.0);
         assert!(0.0 < cam.position.z && (cam.position - Vec3::new(0.0, 0.65, 0.0)).length() <= 8.0 + 1e-4, "{:?}", cam.position);
         // ReverseOn −1: the goal turned by π about the look-at, in front of the car (−z).
@@ -982,5 +1147,90 @@ mod blend_tests {
         cam.update(&car(0.0), 1.0 / 60.0);
         assert!(cam.position.z < 0.0, "{:?}", cam.position);
         assert_eq!(cam.manual_yaw, std::f32::consts::PI);
+    }
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+
+    fn cam(slot: u8) -> ChaseCamera {
+        let mut c = ChaseCamera::new(ChaseTune::default(), 0.0);
+        c.slot = Some(slot);
+        c
+    }
+
+    /// FUN_0031F0D8 / FUN_00320050: a switch during a transition waits for its end; asked for the camera being left
+    /// twice, the transition turns round.
+    #[test]
+    fn a_switch_during_a_transition_is_pending() {
+        let (mut view, mut blend, mut pending) = (cam(1), None, None);
+        assert!(switch(&mut view, &mut blend, &mut pending, cam(2), 1.2));
+        assert_eq!((view.slot, blend.as_ref().map(|b| (b.0.slot, b.1, b.2))), (Some(2), Some((Some(1), 1.2, 1.2))));
+        blend.as_mut().unwrap().1 = 0.3;
+        // The manager's time is the new switch's, the time left stays.
+        assert!(!switch(&mut view, &mut blend, &mut pending, cam(SLOT_WIPEOUT), 0.5));
+        assert_eq!((view.slot, pending.as_ref().unwrap().slot), (Some(2), Some(SLOT_WIPEOUT)));
+        assert_eq!(blend.as_ref().map(|b| (b.1, b.2)), Some((0.3, 0.5)));
+        // Back to the camera being left: pending first, then turned round with the eased fraction's time.
+        blend.as_mut().unwrap().1 = 0.25;
+        switch(&mut view, &mut blend, &mut pending, cam(1), 1.0);
+        assert_eq!(pending.as_ref().unwrap().slot, Some(1));
+        blend.as_mut().unwrap().1 = 0.25;
+        switch(&mut view, &mut blend, &mut pending, cam(1), 1.0);
+        let (old, left, total) = blend.as_ref().unwrap();
+        assert_eq!((view.slot, old.slot, *total), (Some(1), Some(2), 1.0));
+        assert!((left - 0.8535534).abs() < 1e-5 && pending.is_none(), "{left}");
+        // No time: a cut.
+        assert!(switch(&mut view, &mut blend, &mut pending, cam(3), 0.0));
+        assert!(view.slot == Some(3) && blend.is_none());
+    }
+
+    /// The post-load's rates, and what a tracker keeps over a switch: the wipeout camera's yaw too.
+    #[test]
+    fn a_tracker_keeps_its_state() {
+        let t = ChaseTune { max_app_xz: 7.0, max_app_y: 5.0, ..ChaseTune::default() };
+        let mut a = ChaseCamera::new(t.clone(), 0.0);
+        assert_eq!((a.rate_xz, a.rate_y), (7.0, 5.0));
+        (a.rate_xz, a.hill, a.manual_yaw, a.hill_add) = (3.0, 0.1, std::f32::consts::PI, (0.2, 0.3));
+        let mut b = ChaseCamera::new(t.clone(), 0.0);
+        b.resume(&a.state());
+        assert_eq!((b.rate_xz, b.hill, b.manual_yaw, b.hill_add), (3.0, 0.1, 0.0, (0.0, 0.0)));
+        b.slot = Some(SLOT_WIPEOUT);
+        b.resume(&a.state());
+        assert_eq!(b.manual_yaw, std::f32::consts::PI);
+    }
+
+    /// The goal probe: half the lift angle about the view's side axis, twice the sideways angle about up, ±45°.
+    #[test]
+    fn the_goal_probe_turns_the_goal() {
+        // The camera 5 m behind the look-at (+z), the side axis up × back = +x.
+        let back = Vec3::Z * 5.0;
+        let q = goal_probe_turn(Vec3::Y, 0.5, 0.5, Vec3::X);
+        let up = q * back;
+        assert!((up - 5.0 * Vec3::new(0.0, (45f32.to_radians() * 0.5).sin(), (45f32.to_radians() * 0.5).cos())).length() < 1e-4, "{up:?}");
+        let side = goal_probe_turn(Vec3::X, 0.1, 1.0, Vec3::X) * back;
+        let a = 2.0 * 0.1f32.atan();
+        assert!((side - 5.0 * Vec3::new(a.sin(), 0.0, a.cos())).length() < 1e-4, "{side:?}");
+        let far = goal_probe_turn(-Vec3::X, 2.0, 1.0, Vec3::X) * back;
+        assert!((far.x + 5.0 * 45f32.to_radians().sin()).abs() < 1e-4, "{far:?}");
+    }
+
+    /// IgnoreTimeWarp: in slow motion the smoothing takes the real time, so one slowed step at warp 1/4 is four.
+    #[test]
+    fn an_unwarped_camera_smooths_in_real_time() {
+        let run = |unwarped: bool, warp: f32| {
+            let mut c = ChaseCamera::new(ChaseTune { app_inc: 0.0, app_dec: 0.0, collide_height: 0.0, dist_min: 0.0, dist_max: 100.0, ..ChaseTune::default() }, 0.0);
+            c.unwarped = unwarped;
+            let at = |x: f32| CameraInput { pose: Mat4::from_translation(Vec3::X * x), ..Default::default() };
+            c.update(&at(0.0), 1.0 / 60.0);
+            c.warp = warp;
+            c.update(&at(3.0), 1.0 / 60.0);
+            c.position.x
+        };
+        assert_eq!(run(true, 1.0), run(false, 1.0));
+        // Four frames a quarter of a step long against four whole ones.
+        let (slow, real) = (run(false, 0.25), run(true, 0.25));
+        assert!(0.0 < slow && slow * 3.0 < real && real <= 3.0, "{slow} {real}");
     }
 }

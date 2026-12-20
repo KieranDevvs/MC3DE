@@ -2191,7 +2191,7 @@ struct Game {
     /// The nickname without a profile (the options' +0x4F4 lives for the session; the options reset clears it, 0x4BC8DC).
     nickname: String,
     /// Their camera transitions (the old camera, time left, total), as `cam_blend`.
-    local_blend: Vec<Option<(ChaseCamera, f32, f32)>>,
+    local_blend: Vec<camera::Blend>,
     /// Their camera effects (each player's own camFX, the player update 0x516460..0x516904) and, during a
     /// transition, the view they produced, as `camfx` / `blend_view`.
     local_camfx: Vec<Option<camfx::CamFx>>,
@@ -2210,7 +2210,13 @@ struct Game {
     /// factors, all 0 with the option off (`Car::hill_cam`).
     hill_cam: [f32; 4],
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
-    cam_blend: Option<(ChaseCamera, f32, f32)>,
+    cam_blend: camera::Blend,
+    /// The camera a switch during a transition asked for (the transition's +0xA8), cut to when it ends; and the other
+    /// local players'.
+    cam_pending: Option<ChaseCamera>,
+    local_pending: Vec<Option<ChaseCamera>>,
+    /// What each player's cameras keep between switches, by `ChaseCamera::slot` (the game has one object per slot).
+    cam_states: [std::collections::HashMap<u8, camera::CameraState>; 4],
     /// The transition camera's view after this step's camera effects (position, forward, up).
     blend_view: Option<(Vec3, Vec3, Vec3)>,
     fly: FlyCamera,
@@ -3071,6 +3077,9 @@ impl Game {
             cinematic_cam: args.settings.cinematic_camera,
             hill_cam: [0.0; 4],
             cam_blend: None,
+            cam_pending: None,
+            local_pending: Vec::new(),
+            cam_states: Default::default(),
             cinematic: None,
             blend_view: None,
             use_chase: false,
@@ -4072,6 +4081,7 @@ impl Game {
                     None => log::warn!("default camera {start}: no tune; chase1"),
                 }
             }
+            chase.slot = Some(game.cam_index as u8);
             step_camera(&mut chase, &car, &world);
             game.chase = Some(chase);
             let mut car_scene = car_scene;
@@ -4664,6 +4674,7 @@ impl Game {
                         Some(pov) => ChaseCamera::pov(player_chase.tune.clone(), pov),
                         None => ChaseCamera::new(player_chase.tune.clone(), h),
                     };
+                    chase.slot = player_chase.slot;
                     step_camera(&mut chase, &c, &world);
                     game.local_chase.push(chase);
                 }
@@ -4685,6 +4696,7 @@ impl Game {
             game.local_splashes = vec![Vec::new(); args.players.saturating_sub(1)];
             game.local_lap_text = vec![(1, -1.0); args.players.saturating_sub(1)];
             game.local_blend = (0..game.local_chase.len()).map(|_| None).collect();
+            game.local_pending = (0..game.local_chase.len()).map(|_| None).collect();
             game.local_camfx = vec![game.camfx.clone(); game.local_chase.len()];
             game.local_blend_view = vec![None; game.local_chase.len()];
             // The race reset's kind-16 prepares, held until the racers exist.
@@ -6000,10 +6012,13 @@ impl Game {
             }
             car.zones = self.car_path.as_deref().and_then(|p| car_zones(self.tune_dir.as_deref(), p));
             if let Some(chase) = &mut self.chase {
+                let slot = chase.slot;
                 *chase = match chase.pov.clone() {
                     Some(pov) => ChaseCamera::pov(chase.tune.clone(), pov),
                     None => ChaseCamera::new(chase.tune.clone(), spot.3),
                 };
+                chase.slot = slot;
+                self.cam_states = Default::default();
                 step_camera(chase, &car, &world);
             }
             self.world = Some(world);
@@ -6055,11 +6070,7 @@ impl Game {
             if index == self.cam_index {
                 return;
             }
-            let cam = if index == 0 {
-                self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
-            } else {
-                self.chase_tunes.get(index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, car.heading(world)))
-            };
+            let cam = slot_camera(&self.pov_tune, &self.chase_tunes, &self.cam_states[0], index);
             if let Some(cam) = cam {
                 break cam;
             }
@@ -6069,9 +6080,8 @@ impl Game {
         next.aspect = chase.aspect;
         let time = next.tune.blend_time;
         step_camera(&mut next, car, world);
-        let old = std::mem::replace(chase, next);
         // FUN_0031F0D8: no time → cut; otherwise blend from the old camera over the new one's BlendTime.
-        self.cam_blend = (0.0 < time).then_some((old, time, time));
+        camera::switch(chase, &mut self.cam_blend, &mut self.cam_pending, next, time);
         self.prev_cam = None;
         log::info!("camera: {}", if index == 0 { "POV".to_owned() } else { format!("chase{index}") });
     }
@@ -6092,11 +6102,7 @@ impl Game {
             if index == *current {
                 return;
             }
-            let cam = if index == 0 {
-                self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
-            } else {
-                self.chase_tunes.get(index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, o.car.heading(world)))
-            };
+            let cam = slot_camera(&self.pov_tune, &self.chase_tunes, &self.cam_states[slot.min(3)], index);
             if let Some(cam) = cam {
                 break cam;
             }
@@ -6105,9 +6111,8 @@ impl Game {
         next.aspect = chase.aspect;
         let time = next.tune.blend_time;
         step_camera(&mut next, &o.car, world);
-        let old = std::mem::replace(chase, next);
-        if let Some(b) = self.local_blend.get_mut(slot - 1) {
-            *b = (0.0 < time).then_some((old, time, time));
+        if let (Some(b), Some(p)) = (self.local_blend.get_mut(slot - 1), self.local_pending.get_mut(slot - 1)) {
+            camera::switch(chase, b, p, next, time);
         }
     }
 
@@ -6130,6 +6135,10 @@ impl Game {
         if held {
             let Some(tune) = self.reverse_tune.clone() else { return };
             let mut rev = ChaseCamera::new(tune, 0.0);
+            rev.slot = Some(camera::SLOT_REVERSE);
+            if let Some(s) = self.cam_states[slot.min(3)].get(&camera::SLOT_REVERSE) {
+                rev.resume(s);
+            }
             rev.aspect = chase.aspect;
             if 0.0 < o.car.camera_input(world).airtime {
                 let a = self.debris_rand.next() as f32 * 3.0517578e-05;
@@ -6147,6 +6156,9 @@ impl Game {
         }
         if let Some(b) = self.local_blend.get_mut(slot - 1) {
             *b = None;
+        }
+        if let Some(p) = self.local_pending.get_mut(slot - 1) {
+            *p = None;
         }
     }
 
@@ -6177,6 +6189,10 @@ impl Game {
         if held {
             let Some(tune) = self.reverse_tune.clone() else { return };
             let mut rev = ChaseCamera::new(tune, 0.0);
+            rev.slot = Some(camera::SLOT_REVERSE);
+            if let Some(s) = self.cam_states[0].get(&camera::SLOT_REVERSE) {
+                rev.resume(s);
+            }
             rev.aspect = chase.aspect;
             let airborne = match (&self.world, &self.car) {
                 (Some(world), Some(car)) => 0.0 < car.camera_input(world).airtime,
@@ -6206,6 +6222,7 @@ impl Game {
             *chase = saved;
         }
         self.cam_blend = None;
+        self.cam_pending = None;
         self.prev_cam = None;
         self.camera_cut = true;
     }
@@ -6214,11 +6231,7 @@ impl Game {
     /// stepped once.
     fn chosen_camera(&self) -> Option<ChaseCamera> {
         let (world, car) = (self.world.as_ref()?, self.car.as_ref()?);
-        let mut cam = if self.cam_index == 0 {
-            self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
-        } else {
-            self.chase_tunes.get(self.cam_index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, car.heading(world)))
-        }?;
+        let mut cam = slot_camera(&self.pov_tune, &self.chase_tunes, &self.cam_states[0], self.cam_index)?;
         if let Some(c) = &self.chase {
             cam.aspect = c.aspect;
         }
@@ -6268,14 +6281,22 @@ impl Game {
         cine.activate();
         let mut cam = ChaseCamera::new(cine.tune.clone(), 0.0);
         cam.cinematic = true;
+        cam.slot = Some(camera::SLOT_CINEMATIC);
+        if let Some(s) = self.cam_states[0].get(&camera::SLOT_CINEMATIC) {
+            cam.resume(s);
+        }
         cam.manual_yaw = cine.yaw;
         if let Some(c) = &self.chase {
             cam.aspect = c.aspect;
         }
         step_camera(&mut cam, car, world);
         let time = cam.tune.blend_time;
-        let old = self.chase.replace(cam);
-        self.cam_blend = if cut || time <= 0.0 { None } else { old.map(|o| (o, time, time)) };
+        match &mut self.chase {
+            Some(view) => {
+                camera::switch(view, &mut self.cam_blend, &mut self.cam_pending, cam, if cut { 0.0 } else { time });
+            }
+            None => self.chase = Some(cam),
+        }
         self.prev_cam = None;
         self.camera_cut |= cut;
         log::info!("camera: cinematic {}", cinematic::VIEW_NAMES[k as usize]);
@@ -6288,9 +6309,10 @@ impl Game {
             return;
         }
         let Some(next) = self.chosen_camera() else { return };
-        let old = self.chase.replace(next);
-        let time = old.as_ref().map_or(0.0, |o| o.tune.blend_time);
-        self.cam_blend = if 0.0 < time { old.map(|o| (o, time, time)) } else { None };
+        if let Some(view) = &mut self.chase {
+            let time = view.tune.blend_time;
+            camera::switch(view, &mut self.cam_blend, &mut self.cam_pending, next, time);
+        }
         self.prev_cam = None;
         if let Some(c) = &mut self.cinematic {
             c.view = -1;
@@ -6304,6 +6326,7 @@ impl Game {
             self.chase = Some(next);
         }
         self.cam_blend = None;
+        self.cam_pending = None;
         self.prev_cam = None;
         self.camera_cut = true;
     }
@@ -6448,7 +6471,7 @@ impl Game {
             // The camera's +0x1DC → +0x14 is the cinematic object's own yaw.
             let yaw = c.yaw;
             let mut live = None;
-            for cam in self.chase.iter_mut().chain(self.cam_blend.iter_mut().map(|b| &mut b.0)) {
+            for cam in self.chase.iter_mut().chain(self.cam_blend.iter_mut().map(|b| &mut b.0)).chain(self.cam_pending.iter_mut()) {
                 if cam.cinematic {
                     cam.manual_yaw = yaw;
                     live = Some(cam.frame().z);
@@ -6480,10 +6503,15 @@ impl Game {
     }
 
     /// A new wipeout camera (player +0x40) on `car`, activated and stepped once; `turned` with the car damaged out
-    /// (ReverseOn −1).
-    fn wipeout_camera(car: &Car, world: &World, aspect: f32, turned: bool) -> ChaseCamera {
+    /// (ReverseOn −1). The one object per player keeps its approach rates and states and the yaw from its last time as
+    /// the view (`kept`): after a damaged-out switch (yaw π) a later one with ReverseOn 0 still looks from the front.
+    fn wipeout_camera(car: &Car, world: &World, aspect: f32, turned: bool, kept: Option<&camera::CameraState>) -> ChaseCamera {
         let mut cam = ChaseCamera::plain(wipeout::tune(), wipeout::START_RATES);
         cam.wipeout = true;
+        cam.slot = Some(camera::SLOT_WIPEOUT);
+        if let Some(s) = kept {
+            cam.resume(s);
+        }
         cam.turned = turned;
         cam.aspect = aspect;
         step_camera(&mut cam, car, world);
@@ -6510,9 +6538,16 @@ impl Game {
                 // The target is the rider (owner +0x20 +0x40) for a two-wheeler with its rider on, not damaged out and
                 // not in fluid; bikes do not load (F-19), so it is the car body.
                 let aspect = self.chase.as_ref().map_or(4.0 / 3.0, |c| c.aspect);
-                let cam = Self::wipeout_camera(car, world, aspect, exploded);
-                let old = self.chase.replace(cam);
-                self.cam_blend = if cut { None } else { old.map(|o| (o, wipeout::BLEND_TIME, wipeout::BLEND_TIME)) };
+                let cam = Self::wipeout_camera(car, world, aspect, exploded, self.cam_states[0].get(&camera::SLOT_WIPEOUT));
+                // While another transition runs the switch is only pending (asked for again every frame, as
+                // FUN_0031F308 stays 0), and the transition's end cuts to this camera.
+                let shown = match &mut self.chase {
+                    Some(view) => camera::switch(view, &mut self.cam_blend, &mut self.cam_pending, cam, if cut { 0.0 } else { wipeout::BLEND_TIME }),
+                    None => {
+                        self.chase = Some(cam);
+                        true
+                    }
+                };
                 self.prev_cam = None;
                 self.camera_cut |= cut;
                 // The reverse camera, if it was the view, is gone: LOOKBACK (FUN_00515900, run each frame with the
@@ -6531,7 +6566,9 @@ impl Game {
                         fx.blocks[camfx::SHAKE].start_timed(wipeout::JOLT.0, wipeout::JOLT.1);
                     }
                 }
-                log::info!("camera: wipeout ({})", if cut { "cut" } else { "blend" });
+                if shown {
+                    log::info!("camera: wipeout ({})", if cut { "cut" } else { "blend" });
+                }
             }
             wipeout::Action::End => {
                 self.cut_to_chosen();
@@ -6548,11 +6585,7 @@ impl Game {
         let world = self.world.as_ref()?;
         let o = self.opponents.iter().find(|o| o.local == Some(slot))?;
         let index = *self.local_cam_index.get(slot - 1)?;
-        let mut cam = if index == 0 {
-            self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
-        } else {
-            self.chase_tunes.get(index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, o.car.heading(world)))
-        }?;
+        let mut cam = slot_camera(&self.pov_tune, &self.chase_tunes, &self.cam_states[slot.min(3)], index)?;
         if let Some(c) = self.local_chase.get(slot - 1) {
             cam.aspect = c.aspect;
         }
@@ -6576,10 +6609,9 @@ impl Game {
         match wipeout::action(&state) {
             wipeout::Action::None => {}
             wipeout::Action::Start { cut, exploded } => {
-                let cam = Self::wipeout_camera(&o.car, world, chase.aspect, exploded);
-                let old = std::mem::replace(&mut self.local_chase[i], cam);
-                if let Some(b) = self.local_blend.get_mut(i) {
-                    *b = (!cut).then_some((old, wipeout::BLEND_TIME, wipeout::BLEND_TIME));
+                let cam = Self::wipeout_camera(&o.car, world, chase.aspect, exploded, self.cam_states[slot.min(3)].get(&camera::SLOT_WIPEOUT));
+                if let (Some(b), Some(p)) = (self.local_blend.get_mut(i), self.local_pending.get_mut(i)) {
+                    camera::switch(&mut self.local_chase[i], b, p, cam, if cut { 0.0 } else { wipeout::BLEND_TIME });
                 }
                 if let Some(l) = self.local_looking.get_mut(i) {
                     *l = (false, None);
@@ -6594,6 +6626,9 @@ impl Game {
                 }
                 if let Some(b) = self.local_blend.get_mut(i) {
                     *b = None;
+                }
+                if let Some(p) = self.local_pending.get_mut(i) {
+                    *p = None;
                 }
             }
         }
@@ -6637,6 +6672,9 @@ impl Game {
         }
         if let Some(b) = self.local_blend.get_mut(slot - 1) {
             *b = None;
+        }
+        if let Some(p) = self.local_pending.get_mut(slot - 1) {
+            *p = None;
         }
         if let Some(Some(fx)) = self.local_camfx.get_mut(slot - 1) {
             for b in &mut fx.blocks {
@@ -9231,6 +9269,14 @@ impl Game {
                 }
             }
             self.accumulator -= PHYSICS_DT;
+            // The real time of this step (DAT_00618E54): the transitions (their +0x98 = 1, 0x5150D8), the collision's
+            // pull and the wipeout camera's smoothing run on it, the rest of the cameras on the game step.
+            let warp = self.time_scale.clamp(0.01, 1.0);
+            let real_step = PHYSICS_DT / warp;
+            let blends = self.cam_blend.iter_mut().chain(self.local_blend.iter_mut().flatten()).map(|b| &mut b.0);
+            for c in self.chase.iter_mut().chain(&mut self.local_chase).chain(blends) {
+                c.warp = warp;
+            }
             if let Some(chase) = &mut self.chase {
                 step_camera(chase, car, world);
             }
@@ -9242,21 +9288,46 @@ impl Game {
                 // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
                 if let Some(b) = self.local_blend.get_mut(slot - 1) {
                     if let Some((old, left, _)) = b {
-                        step_camera(old, &o.car, world);
-                        *left -= PHYSICS_DT;
+                        step_old_camera(old, &o.car, world);
+                        *left -= real_step;
                     }
-                    if b.as_ref().is_some_and(|b| b.1 <= 0.0) {
+                    let done = b.as_ref().is_some_and(|b| b.1 <= 0.0);
+                    for c in self.local_chase.get(slot - 1).into_iter().chain(b.as_ref().map(|b| &b.0)) {
+                        if let Some(k) = c.slot {
+                            self.cam_states[slot.min(3)].insert(k, c.state());
+                        }
+                    }
+                    if done {
                         *b = None;
+                        // FUN_00320098 → FUN_00320230: the pending camera, by a cut.
+                        if let (Some(p), Some(view)) = (self.local_pending.get_mut(slot - 1).and_then(Option::take), self.local_chase.get_mut(slot - 1)) {
+                            *view = p;
+                            view.activate();
+                            step_camera(view, &o.car, world);
+                        }
                     }
                 }
             }
             // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
             if let Some((old, left, _)) = &mut self.cam_blend {
-                step_camera(old, car, world);
-                *left -= PHYSICS_DT;
+                step_old_camera(old, car, world);
+                *left -= real_step;
+            }
+            for c in self.chase.iter().chain(self.cam_blend.as_ref().map(|b| &b.0)) {
+                if let Some(k) = c.slot {
+                    self.cam_states[0].insert(k, c.state());
+                }
             }
             if self.cam_blend.as_ref().is_some_and(|b| b.1 <= 0.0) {
                 self.cam_blend = None;
+                // FUN_00320098 → FUN_00320230: the pending camera, by a cut.
+                if let Some(mut next) = self.cam_pending.take() {
+                    next.activate();
+                    step_camera(&mut next, car, world);
+                    self.chase = Some(next);
+                    self.prev_cam = None;
+                    self.camera_cut = true;
+                }
             }
             // Camera effects (player update 0x516460..0x516904): the DrivingRumble scale from the speed, then the
             // active blocks on the camera manager's current camera: the chase / POV camera, or during a
@@ -22938,19 +23009,50 @@ mod frustum_tests {
     }
 }
 
+/// The camera object of slot 9 + `index` (0 the POV, 1..4 chase1..4) from the car's tunes, with what it kept.
+fn slot_camera(
+    pov: &Option<(ChaseTune, camera::PovTune)>,
+    chase: &[Option<ChaseTune>],
+    kept: &std::collections::HashMap<u8, camera::CameraState>,
+    index: usize,
+) -> Option<ChaseCamera> {
+    let mut cam = match index.checked_sub(1) {
+        None => pov.clone().map(|(t, p)| ChaseCamera::pov(t, p)),
+        Some(i) => chase.get(i).cloned().flatten().map(|t| ChaseCamera::new(t, 0.0)),
+    }?;
+    cam.slot = Some(index as u8);
+    if let Some(s) = kept.get(&(index as u8)) {
+        cam.resume(s);
+    }
+    Some(cam)
+}
+
 /// One camera step after a physics step: the camera's update, the POV sphere push-out (FUN_00591408) and the chase
 /// collision (FUN_00593620).
 fn step_camera(cam: &mut ChaseCamera, car: &Car, world: &World) {
+    // The player update writes the hill camera's terms (+0x1B0 / +0x1B4) to the camera of slot 9 + index alone, and
+    // not in the wreck / wipeout modes (FUN_00515C80 skips to FUN_00517808).
+    if cam.slot.is_none_or(|s| s <= 4) && car.wreck.is_none() && car.wipeout.is_none() {
+        cam.hill_add = car.camera_input(world).hill.unwrap_or_default();
+    }
+    step_old_camera(cam, car, world);
+}
+
+/// [`step_camera`] for the camera a transition leaves: no longer slot 9 + index, it keeps the hill camera's terms.
+fn step_old_camera(cam: &mut ChaseCamera, car: &Car, world: &World) {
     let mut input = car.camera_input(world);
+    input.hill = Some(cam.hill_add);
     if cam.wipeout {
         // The wipeout camera's target matrix +0x70 is the body's (car +0x68 → +0xC, +0x60: its rotation, position the
-        // centre of mass +0x84; 0x515D5C), and the player update's hill camera terms (+0x1B0 / +0x1B4) go to the
-        // camera of slot 9 + index only (its activation FUN_00591B50 zeroes its own).
+        // centre of mass +0x84; 0x515D5C).
         let body = &world.physics.bodies[car.chassis];
         input.pose = glam::Mat4::from_rotation_translation(*body.rotation(), body.center_of_mass());
-        input.hill = None;
     }
-    cam.update(&input, PHYSICS_DT);
-    cam.push_out(&|c, r| world.sphere_contact(c, r, car.chassis));
-    cam.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+    let probe = camera::CameraProbe {
+        sphere: &|c, r, fixed| world.camera_sphere(c, r, car.chassis, fixed),
+        sweep: &|o, m, r, fixed| world.camera_sweep(o, m, r, car.chassis, fixed),
+    };
+    cam.update_with(&input, Some(&probe), PHYSICS_DT);
+    cam.push_out(&|c, r| world.camera_sphere(c, r, car.chassis, false));
+    cam.collide(Some(&probe), PHYSICS_DT / cam.warp);
 }

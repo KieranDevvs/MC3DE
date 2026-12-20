@@ -611,6 +611,17 @@ pub(crate) fn frozen_groups(big: bool) -> InteractionGroups {
     }
 }
 
+/// The x / z diagonal of a body's bound box in its own frame.
+fn ground_span(world: &World, h: RigidBodyHandle) -> f32 {
+    let Some(body) = world.physics.bodies.get(h) else { return 0.0 };
+    let boxes = body.colliders().iter().filter_map(|&c| {
+        let c = world.physics.colliders.get(c)?;
+        Some(c.shape().compute_aabb(c.position_wrt_parent()?))
+    });
+    let (lo, hi) = boxes.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), b| (lo.min(b.mins), hi.max(b.maxs)));
+    if lo.x <= hi.x { (hi.x - lo.x).hypot(hi.z - lo.z) } else { 0.0 }
+}
+
 /// Sets every collider of `h` to `groups`.
 pub(crate) fn set_groups(world: &mut World, h: RigidBodyHandle, groups: InteractionGroups) {
     let colliders: Vec<ColliderHandle> = world.physics.bodies.get(h).map(|b| b.colliders().to_vec()).unwrap_or_default();
@@ -956,7 +967,12 @@ impl Props {
             // The level's static objects (vt+0x5C FUN_00390A08: classes 5 / 6 / 19 / 20, the race props' `stays`)
             // are typed 0x800 by vt+0xA4 FUN_003908F8, which the Last Man Out ghosts meet.
             if matches!(b.class, 5 | 6 | 19 | 20) || b.stays {
-                set_groups(world, handle, crate::vehicle::groups(crate::vehicle::GROUP_PROP | crate::vehicle::GROUP_STATIC_PROP, Group::ALL));
+                let mut member = crate::vehicle::GROUP_PROP | crate::vehicle::GROUP_STATIC_PROP;
+                // FUN_003908F8 adds 0x100 when the bound's box (+0x08..+0x1C) is longer than 1 m across the ground.
+                if 1.0 < ground_span(world, handle) {
+                    member |= crate::vehicle::GROUP_CAMERA;
+                }
+                set_groups(world, handle, crate::vehicle::groups(member, Group::ALL));
             }
             let parts: Vec<(PartDef, Vec<usize>)> = b
                 .parts

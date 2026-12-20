@@ -23,6 +23,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 - The career in Tokyo plays its own tutorial movies instead of the other cities'.
 - Sound: the tunnel echo is filtered as on the PS2's sound chip, and when every voice is busy the least important,
   oldest sound gives way. Run setup again to export the sound banks (older exports no longer load).
+- The cameras collide with what the PS2's do (buildings, large props and traffic, not small props or other cars), lift over
+  obstacles behind the car, and changing view mid-transition waits for it to finish.
 - The "Press Select" prompt slides in when a career race or tournament is announced, as on the PS2. Run setup again
   to export its picture with a transparent edge.
 - Fixed: with the studio logos left to play out, the intro movie was black and the window froze.

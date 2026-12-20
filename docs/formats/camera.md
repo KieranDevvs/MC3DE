@@ -85,9 +85,14 @@ a = asin(min(0.9, HillMin·g)) downhill or asin(min(0.9, HillMax·g)) uphill (FU
 - Reverse turn (ReverseOn == 1): yaw +0x1DC→+0x14 moves toward ±π (turned) at RevOnApp/s or back to 0 at
   RevOffApp/s; the hill pitch +0x208 flips sign across the turn. The goal is rotated about the look-at by
   −(pitch +0x18 + hill + +0x1B4) about r and by the yaw about up (FUN_0023F510).
-- With CollideHeight > 0 and no manual rotation, a swept probe from the look-at to the goal (collision system
-  vt+0x68 / +0x6C, radius CollideHeight) pulls the goal in, limited to ±45°; the goal never drops below the
-  look-at height.
+- **Goal probe** (the function's end; CollideHeight +0x178 > 0: 0.5 by default, 0.2 for the wipeout camera), only with
+  the manual zoom, yaw and pitch (+0x1DC → +0x10 / +0x14 / +0x18) all 0: against the static list alone (list mask
+  & 0xF1) with the types 0x300, the own car skipped. A sphere of radius h at the look-at L (vt+0x68) that hits gives the
+  normal n, e = h, x = h; else the sphere swept from L to the goal (vt+0x6C): a miss ends it, a hit gives e = the
+  remaining distance, x = the whole one. a = 2·atan2(e·(n·r), x) kept to ±π/4 (r = up × the goal matrix's z row),
+  b = atan2(e·(n·up), x). The goal is turned about L by −b/2 about r, then by a about up, and only then kept at or above
+  L's height; the goal's angles are the turned matrix's, from before that limit. Ported 2026-12-20
+  (`goal_probe_turn`).
 
 **FUN_00593168 (approach rates, when AppAppOn):** u = clamp01((speed − MinSpeed)/(MaxSpeed − MinSpeed));
 target XZ rate = MaxAppXZPos + (MinAppXZPos − MaxAppXZPos)·u (MinAppXZPos when following is broken), the
@@ -100,6 +105,8 @@ the yaw and reverse rules (`ChaseCamera::update`, `ChaseTune::rev_app_xz`; the c
 wipeout camera's is 1).
 
 **Smoothing FUN_005A1780 → FUN_005A1840 (ApproachOn and +0xD4 == 0; otherwise the goal is copied):**
+- The goal's matrix is copied as it is, with no distance limits or approach; the rates (FUN_00593168) are stepped before
+  it and the approach states stay. (Ported 2026-12-20; before, the limits ran on the first update too.)
 - Position x, z approach the goal at rate +0xC0, y at +0xBC (FUN_005A2370(goal, AppPosMin, 0, k·rate, …,
   state +0x12C..+0x134)), k = FUN_0031EF80().
 - With +0xD8 (the far distance) ≠ 0, FUN_005A2088 adjusts the distance.
@@ -120,7 +127,14 @@ wipeout camera's is 1).
 - FUN_005A2370(target, min, max, rate, cam, &cur, &vel): err = |target − cur|; step = err²/min inside `min`,
   capped at `max` when non-zero; with AppAppOn, vel += (step − vel)·AppApp (reset to 0 if it went negative) and
   step = vel; cur moves toward target by step·rate without overshooting. So rates are per-second gains on the error.
-- FUN_0031EF80 = dt (DAT_00618E20 = 1/60; DAT_00618E54 = 1/60 too in another mode).
+- FUN_0031EF80 = the object's dt: the game step DAT_00618E20, or with byte +0x98 (`IgnoreTimeWarp`) set the real frame
+  time DAT_00618E54. Its callers are the smoothing (0x5A186C) and the transition's countdown (0x31F584); the approach
+  rates (0x593190) always take the game step, the collision's pull (0x594500, 0x5945EC) always the real time. Set on
+  the wipeout camera (0x514E64), the transition object (player +0xC, 0x5150D8) and the camera at player +0x60
+  (0x514948); of the tunes only `zone.camtrackcs` has it. So in slow motion a transition keeps its real length.
+  Ported (`ChaseCamera::unwarped`, the step loop's `real_step`). The game updates a camera once a frame, also in slow
+  motion; the port's slowed step stands for 1 / warp frames, so the per-frame filters run that often
+  (`ChaseCamera::frames`).
 - FUN_005A2088: if |pos − look-at| > far (+0xD8) it is set to far; then if < near (+0xDC) it is set to near.
 - Euler order 0x67691C = "zxy": FUN_0023FB18 gives (asin(−z.y), atan2(z.x, z.z), atan2(x.y, y.y)) of the matrix
   rows; index 0 (pitch) approaches at AppXRot, 1 (yaw) and 2 (roll) at AppRot.
@@ -144,7 +158,20 @@ Type 2 only flags a hit at the camera's own position.
 
 ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, goal, approach rates, position and
 angle smoothing and the near/far distance limit, once per physics step. Collision type 1 is ported with a Rapier sphere sweep
-(World::sweep_sphere). Not ported (GU-07): the reverse turn-round, MinMax, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
+(World::camera_sweep).
+
+**Collision masks** (traced 2026-12-20): every player camera has the type mask 0x300 (+0x264; the POV's push-out +0x19C) and
+list mask 0xF, so the collision meets the city (0x900), the static props longer than 1 m across the ground (0x910,
+FUN_003908F8) and the traffic (0x281 / 0x1280), standing or moving, but not small static props (0x810), movable props
+(0x402 / 0x400), cars (8 / 4) or a physical 18-wheeler (1). FUN_00593620 tests a sphere at the look-at first (a hit whose
+normal faces against the camera's direction, n·d < −1e−5, gives fraction 0), then the sweep, whose hit must face the
+same way. Ported (`GROUP_CAMERA`, `World::camera_sphere` / `camera_sweep`, `CameraProbe`).
+
+**Object reuse** (traced 2026-12-20): the game has one object per slot; an activation (FUN_00591B50) resets the snap,
+jolt, collision and hill-camera fields but leaves the approach rates and states, the hill pitch +0x208 and the goal yaw.
+Ported: `CameraState`, kept per player and slot.
+
+Not ported (GU-07): the reverse turn-round, MinMax, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
 base reset at 0x591048. The player's camera update writes them each frame (0x51656C, traced 2026-12-06): with camera
 index 0 (the POV) current, slot 0's +0x154 / +0x158 = the special ability's (player +0xEC) +0x20 / +0x24 (the POV
 update FUN_0051AFD8 adds +0x154 to its FOV and never reads +0x158; ported for the POV); otherwise, when player +0x52
@@ -170,8 +197,10 @@ The engine does the same with the window's aspect (camera.rs `perspective_rh`).
 
 The tracker constructors override the root values: FUN_005917F8 (camTrack base) sets FOV +0x88 = 60, near +0x8C =
 1.0, far +0x90 = 1600; FUN_00591200 (POV base) FOV 60, near 3.0, far 1600. The chase tunes set no CameraNear /
-CameraFar, so chase1..4 use near 1.0 and far 1600; the `_reverse` tunes set 0.5 / 1600 and the POV tunes 0.1 / 1600
-(the POV post-load forces near 0.1). Ported: `ChaseTune::camera_near` / `camera_far` in the projection and the
+CameraFar, the `_reverse` tunes set 0.5 / 1600 and the POV tunes 0.1 / 1600, but the post-loads override the near
+plane: FUN_00591B30 (FUN_0051C710 calls it for camTrackCS) sets 0.5, so chase1..4 use 0.5 and 1600 (corrected
+2026-12-20: the port had 1.0), and the POV's sets 0.1. FUN_00591B30 also copies MaxAppXZPos / MaxAppYPos into the approach
+rates +0xC0 / +0xBC, so a camera starts from those and not the constructor's 30. Ported: `ChaseTune::camera_near` / `camera_far` in the projection and the
 collision sweep radius.
 
 Camera root constructor FUN_0031EC58: FOV +0x88 = 65, near +0x8C = 0.5, far +0x90 = 600, aspect +0x94 = 0 (use
@@ -488,7 +517,9 @@ the tune (constructor, set-up, post-load and FUN_00514668 values), the trigger o
 (LOOKBACK, CAM_UP, the cinematic triggers, the DrivingRumble update), +0x13C (the calipers), the damaged-out branch
 (ReverseOn −1, the jolt shake, the explosion warper with the time scale and the `Explosion` mix event), for the player
 and the other local players. Owner +0x46 is set by a blast's explode result (F-17, damage.md "Blasts", `Car::blast_hit`); the rider
-target needs bikes (F-19). Interims: GU-121.
+target needs bikes (F-19). Since 2026-12-20 (GU-121) the object's rates, states and yaw carry over between switches, a
+switch during another transition waits for its end, the smoothing runs on real time (+0x98) and the camera blended from
+keeps its last hill-camera terms. Not compared with the running PS2 game.
 
 ## Camera director (player +0x44)
 
@@ -518,7 +549,11 @@ shot camera (+0xFC +0x30), whose update cuts the camera manager to it (FUN_0031F
   camera is current goes to FUN_00320050(transition, camera): when the pending camera (+0xA8, 0 at the start)
   differs from the target (+0xA4) it either reverses the blend (FUN_00320278: t → 1 − t, time scaled; when the
   pending camera is the old one, +0xA0) or records the new camera as pending. So repeating a switch to the same
-  target sets pending = target once and then changes nothing; the running blend continues.
+  target sets pending = target once and then changes nothing; the running blend continues. FUN_0031F0D8 writes the mode
+  and the time to the manager in every case, so the running fraction 1 − left / time takes the new time. At the end
+  FUN_00320098 makes the target current and, with a pending camera, FUN_00320230 cuts to it. While any other transition
+  runs, FUN_00515C80 asks for the wipeout camera again every frame, so it comes by that cut. Ported 2026-12-20
+  (`camera::switch`, `Game::cam_pending` / `local_pending`).
 - **Transition (FUN_003200F8 start, FUN_0031F508 update):** at the start, +0xAC = 0, +0xB0 = the old camera's +0x84,
   +0xB4 = the time, and the matrix is the old camera's. Each frame both cameras update (vt+0x30); +0xB4 −= dt
   (FUN_0031EF80); when it reaches 0 (and +0xB0 is 1) the transition ends (FUN_00320098). The fraction

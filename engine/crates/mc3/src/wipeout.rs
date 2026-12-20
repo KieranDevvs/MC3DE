@@ -40,6 +40,7 @@ pub fn tune() -> ChaseTune {
         collide_type: 1,
         collide_min_dist: 0.5,
         collide_fudge: 0.1,
+        collide_height: 0.2,
         rev_app_xz: 1.0,
         min_app_xz: 0.0,
         max_app_xz: 1.0,

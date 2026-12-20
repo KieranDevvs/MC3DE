@@ -870,8 +870,16 @@ pub fn blast_parts(bound: &Bound) -> Vec<(Mat4, crate::explosion::Part)> {
     out
 }
 
-fn kinematic_groups() -> InteractionGroups {
-    crate::props::inactive_groups()
+/// A static car's groups; `type_flags` its pool archetype's, which the cameras' mask 0x300 reads.
+fn kinematic_groups(type_flags: u32) -> InteractionGroups {
+    seen_by_cameras(crate::props::inactive_groups(), type_flags)
+}
+
+fn seen_by_cameras(mut g: InteractionGroups, type_flags: u32) -> InteractionGroups {
+    if type_flags & 0x300 != 0 {
+        g.memberships |= crate::vehicle::GROUP_CAMERA;
+    }
+    g
 }
 
 /// Adds `bound`'s colliders to `handle`, each at `at` × its own pose; returns them with their own poses.
@@ -981,12 +989,12 @@ impl TrafficBodies {
                 let mut parts = Vec::new();
                 match split {
                     Some(s) => {
-                        insert_colliders(world, handle, &s.cab, bound, Pose::IDENTITY, kinematic_groups(), true);
+                        insert_colliders(world, handle, &s.cab, bound, Pose::IDENTITY, kinematic_groups(phys.type_flags), true);
                         let at = c.trailer.map_or(Pose::IDENTITY, |m| trailer_on_car(Pose::from_parts(t, r), pose_of(m)));
-                        parts = insert_colliders(world, handle, &s.trailer, bound, at, kinematic_groups(), true);
+                        parts = insert_colliders(world, handle, &s.trailer, bound, at, kinematic_groups(phys.type_flags), true);
                     }
                     None => {
-                        insert_colliders(world, handle, bound, bound, Pose::IDENTITY, kinematic_groups(), false);
+                        insert_colliders(world, handle, bound, bound, Pose::IDENTITY, kinematic_groups(phys.type_flags), false);
                     }
                 }
                 self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0, parts, trailer: None });
@@ -1313,7 +1321,9 @@ impl TrafficBodies {
             body.set_linvel(velocity, true);
             body.set_angvel(Vec3::ZERO, true);
         }
-        crate::props::set_groups(world, handle, crate::props::awake_groups());
+        // A physical cab has the trailer object's archetype (the default type), else the pool's.
+        let ty = if split.is_some() { DEFAULT_TYPE } else { phys.type_flags };
+        crate::props::set_groups(world, handle, seen_by_cameras(crate::props::awake_groups(), ty));
         if let Some(s) = split {
             let at = c.trailer.map_or(car_pose, pose_of);
             let tb = RigidBodyBuilder::dynamic()
@@ -1479,7 +1489,7 @@ impl TrafficBodies {
             world.physics.remove_body(t.handle);
             let car = world.physics.bodies.get(handle).map(|cb| *cb.position());
             if let (Some(Some((phys, bound))), Some(Some(s)), Some(car), Some(trailer)) = (self.pools.get(b.pool), self.splits.get(b.pool), car, trailer) {
-                b.parts = insert_colliders(world, handle, &s.trailer, bound, trailer_on_car(car, trailer), kinematic_groups(), true);
+                b.parts = insert_colliders(world, handle, &s.trailer, bound, trailer_on_car(car, trailer), kinematic_groups(phys.type_flags), true);
                 if let Some(body) = world.physics.bodies.get_mut(handle) {
                     body.set_additional_mass_properties(MassProperties::new(Vec3::new(0.0, phys.cg_height, 0.0), phys.mass, Vec3::from(phys.inertia)), false);
                 }
@@ -1492,7 +1502,8 @@ impl TrafficBodies {
             body.reset_forces(false);
             body.reset_torques(false);
         }
-        crate::props::set_groups(world, handle, kinematic_groups());
+        let ty = self.pools.get(b.pool).and_then(|p| p.as_ref()).map_or(DEFAULT_TYPE, |(p, _)| p.type_flags);
+        crate::props::set_groups(world, handle, kinematic_groups(ty));
     }
 }
 

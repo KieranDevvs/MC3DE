@@ -73,6 +73,18 @@ pub const GROUP_PROP: Group = Group::GROUP_3;
 pub const GROUP_GHOST: Group = Group::GROUP_7;
 /// The static props (classes 5 / 6 / 19 / 20): typed 0x800 like the city.
 pub const GROUP_STATIC_PROP: Group = Group::GROUP_8;
+/// The objects besides the city a player camera's type mask 0x300 meets (base tracker +0x264, POV +0x19C; written by
+/// the player set-up at 0x514B2C.. for every one): the static props longer than 1 m across the ground (0x910, the
+/// 0x100 of FUN_003908F8) and the traffic cars (0x281 / 0x1280), but not a physical 18-wheeler (the default 1). Cars
+/// (8 / 4), the small static props (0x810) and the movable ones (0x402 / 0x400) pass.
+pub const GROUP_CAMERA: Group = Group::GROUP_10;
+
+/// What a player camera's level tests meet: every object list (the constructors' 0xF in +0x268 / +0x1A0), or with
+/// `fixed` the static one alone (the goal probe's & 0xF1), the car's own instance skipped.
+fn camera_filter(skip: RigidBodyHandle, fixed: bool) -> QueryFilter<'static> {
+    let seen = if fixed { GROUP_CITY | GROUP_STATIC_PROP } else { GROUP_CITY | GROUP_CAMERA };
+    QueryFilter::default().exclude_rigid_body(skip).groups(groups(Group::ALL, seen))
+}
 
 /// FUN_002F3860's groups for an eliminated car.
 pub fn ghost_groups() -> InteractionGroups {
@@ -197,6 +209,12 @@ fn corners(at: &dyn Fn(usize) -> Option<[Vec3; 3]>, i: usize) -> ([Vec3; 4], usi
     }
 }
 
+/// Whether a collider is in the level's static list for a camera: the city or a static prop it meets.
+fn camera_fixed(c: &Collider) -> bool {
+    let g = c.collision_groups().memberships;
+    g.intersects(GROUP_CITY) || g.contains(GROUP_STATIC_PROP | GROUP_CAMERA)
+}
+
 impl World {
     /// Records the awake dynamic bodies' velocities; call right before `physics.step()`.
     pub fn snapshot(&mut self) {
@@ -304,6 +322,24 @@ impl World {
         self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| hit.time_of_impact)
     }
 
+    /// A player camera's sphere test (vt+0x68): (normal, depth).
+    pub fn camera_sphere(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle, fixed: bool) -> Option<(Vec3, f32)> {
+        self.sphere_contact_in(centre, radius, camera_filter(skip, fixed), &|c| !fixed || camera_fixed(c))
+    }
+
+    /// A player camera's swept sphere (vt+0x6C): the fraction of the motion at the first hit and its normal, facing the
+    /// motion.
+    pub fn camera_sweep(&self, origin: Vec3, motion: Vec3, radius: f32, skip: RigidBodyHandle, fixed: bool) -> Option<(f32, Vec3)> {
+        let ball = rapier3d::parry::shape::Ball::new(radius);
+        let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: false, ..Default::default() };
+        let seen = |_: ColliderHandle, c: &Collider| !fixed || camera_fixed(c);
+        let filter = camera_filter(skip, fixed).predicate(&seen);
+        self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| {
+            let n = hit.normal1;
+            (hit.time_of_impact, if 0.0 < n.dot(motion) { -n } else { n })
+        })
+    }
+
     /// Whether a sphere overlaps anything but `skip` (the cinematic Air view's probe, collision vt+0x68).
     pub fn sphere_hit(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> bool {
         let filter = QueryFilter::default().exclude_rigid_body(skip);
@@ -329,12 +365,16 @@ impl World {
     /// box's FUN_00473040, the capsule's FUN_0047B6F0 and a closed convex solid's are the exact contact; a polygon
     /// bound's FUN_0048B9C8 takes the polygon nearest the centre, pushing out of its front ([`sphere_polygon`]).
     pub fn sphere_contact_with(&self, centre: Vec3, radius: f32, filter: QueryFilter) -> Option<(Vec3, f32)> {
+        self.sphere_contact_in(centre, radius, filter, &|_| true)
+    }
+
+    fn sphere_contact_in(&self, centre: Vec3, radius: f32, filter: QueryFilter, seen: &dyn Fn(&Collider) -> bool) -> Option<(Vec3, f32)> {
         let ball = rapier3d::parry::shape::Ball::new(radius);
         let pose = Pose::from_translation(centre);
         let mut best: Option<(Vec3, f32)> = None;
         // A polygon bound's nearest hit, by bound (the city's) or collider.
         let mut nearest: Vec<(Result<usize, ColliderHandle>, (Vec3, f32))> = Vec::new();
-        for (h, co) in self.physics.intersect_shape(pose, &ball, filter) {
+        for (h, co) in self.physics.intersect_shape(pose, &ball, filter).filter(|(_, c)| seen(c)) {
             if let Some(hit) = polygons_contact(co, centre, radius) {
                 let Some(hit) = hit else { continue };
                 let key = self.bounds.get(&h).copied().ok_or(h);
@@ -3482,5 +3522,28 @@ mod sphere_tests {
         world.bounds.insert(b, 0);
         let (n, d) = hit(&world);
         assert!((n - Vec3::Y).length() < 1e-5 && (d - 0.7).abs() < 1e-5, "{n:?} {d}");
+    }
+
+    /// The cameras' mask 0x300: the city and the objects in `GROUP_CAMERA`, the goal probe the fixed ones alone.
+    #[test]
+    fn cameras_meet_their_types() {
+        let mut world = World { physics: PhysicsWorld::new(), surface_names: Vec::new(), before: Default::default(), bounds: Default::default() };
+        let mut wall = |x: f32, member: Group| {
+            let c = ColliderBuilder::cuboid(0.5, 5.0, 5.0).translation(Vec3::new(x, 0.0, 0.0)).collision_groups(groups(member, Group::ALL));
+            world.physics.insert_collider(c, None)
+        };
+        wall(3.0, GROUP_PROP);
+        wall(5.0, GROUP_PROP | GROUP_STATIC_PROP);
+        wall(7.0, GROUP_PROP | GROUP_CAMERA);
+        wall(9.0, GROUP_PROP | GROUP_STATIC_PROP | GROUP_CAMERA);
+        world.physics.step();
+        let none = RigidBodyHandle::invalid();
+        let (f, n) = world.camera_sweep(Vec3::ZERO, Vec3::X * 20.0, 0.5, none, false).unwrap();
+        assert!((f - 0.3).abs() < 1e-3 && (n + Vec3::X).length() < 1e-4, "{f} {n:?}");
+        let (f, _) = world.camera_sweep(Vec3::ZERO, Vec3::X * 20.0, 0.5, none, true).unwrap();
+        assert!((f - 0.4).abs() < 1e-3, "{f}");
+        assert!(world.camera_sphere(Vec3::new(5.0, 0.0, 0.0), 0.5, none, false).is_none());
+        assert!(world.camera_sphere(Vec3::new(6.2, 0.0, 0.0), 0.5, none, true).is_none());
+        assert!(world.camera_sphere(Vec3::new(6.2, 0.0, 0.0), 0.5, none, false).is_some());
     }
 }
