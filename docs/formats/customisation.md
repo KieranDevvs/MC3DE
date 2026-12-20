@@ -1079,7 +1079,10 @@ FUN_005198C0 at 0x325868), and the view draw FUN_005116C0 runs the chain (FUN_00
 player (glow.md "When it runs"). So the game's garage has the frame-buffer glow, and the port's skip contradicts the
 code. It was added because the port's glow clipped the car white against the PCSX2 picture, which points at the
 glow's inputs (the frame alpha the materials write, GU-128) rather than at the pass; keep the skip until those match,
-then drop it and compare again. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
+then drop it and compare again. Tried 2026-12-20 with the cars' `colorwrite rgb` draws keeping the frame alpha
+(glow.md): the plate and taillight halos are gone, but the garage with the glow on (sd_midnight_clear, the 350Z, view
+2) still shows a strong orange halo over the car's lower rear and a blue-white glow on the floor under it, so the
+skip stays. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
 taillights differ from the saved picture. The Scion badge and Change Color
 prompt now appear. The handling readout now matches 25.7 (flash.md, showroom number formatting).
 

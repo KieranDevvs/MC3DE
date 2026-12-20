@@ -203,6 +203,8 @@ struct Batch {
     /// The car model draw sweep of its material (`Material::sweep`): 0..4 the body (game pass 0x100), 5 / 6 the glass
     /// (pass 0x400).
     sweep: Option<u8>,
+    /// Drawn with `colorwrite rgb` (GU-128): the frame alpha is left as it is (`Pipelines::rgb_only`).
+    rgb_only: bool,
     instances: std::ops::Range<u32>,
     /// World bounding box of the batch's instances (min, max), for frustum culling (R-06); updated by
     /// `set_instances`.
@@ -215,6 +217,29 @@ struct Batch {
 /// material order, FUN_002A7EF8 → FUN_002A98C8), then the primitive; other models in primitive order.
 fn draw_order(sweep: Option<u8>) -> u16 {
     sweep.map_or(0, |s| s as u16 + 1)
+}
+
+/// Which of `ordered`'s batches draw with `colorwrite rgb` (GU-128). A material's draw replays its own states and
+/// restores them after (models.md "Who sets what"), so its own `colorwrite` (state 9) applies to it alone; carpaint's
+/// draw FUN_003B6DC8 is the exception and leaves its `colorwrite rgb` behind (`gs::CARS_AFTER_CARPAINT`) for the rest
+/// of the car's pass 0x100. The car draw FUN_002FD4A8 copies the defaults (`colorwrite rgba`) in per car and pass, so
+/// the glass sweeps (pass 0x400) start over.
+fn rgb_only(ordered: &[usize], batches: &[Batch], material: impl Fn(usize) -> Option<(bool, Option<u32>)>) -> Vec<bool> {
+    let mut out = vec![false; batches.len()];
+    let mut left = 0xF;
+    for &b in ordered.iter().filter(|&&b| !glass_sweep(batches[b].sweep)) {
+        let (carpaint, own) = material(b).unwrap_or((false, None));
+        let cw = own.unwrap_or(left);
+        out[b] = cw & 8 == 0 && cw & 7 == 7;
+        if carpaint {
+            left = 7;
+        }
+    }
+    for &b in ordered.iter().filter(|&&b| glass_sweep(batches[b].sweep)) {
+        let cw = material(b).and_then(|m| m.1).unwrap_or(0xF);
+        out[b] = cw & 8 == 0 && cw & 7 == 7;
+    }
+    out
 }
 
 /// `batches` (in their model's draw order) split by object: `key` gives a buffer slot's (rank, scene instance), None
@@ -601,13 +626,20 @@ impl ModelBuilder {
                 };
                 let material = scene.materials.get(primitives[primitive].material);
                 let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
-                batches.push(Batch { primitive, pass, cull, sweep, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
+                batches.push(Batch { primitive, pass, cull, sweep, rgb_only: false, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
         }
         let car = scene.materials.iter().any(|m| m.sweep.is_some());
         let mut ordered: Vec<usize> = (0..batches.len()).collect();
         ordered.sort_by_key(|&b| (draw_order(batches[b].sweep), batches[b].primitive, batches[b].instances.start));
+        let rgb = rgb_only(&ordered, &batches, |b| {
+            let m = scene.materials.get(primitives[batches[b].primitive].material)?;
+            Some((matches!(m.layer, Layer::CarPaint { .. }), m.states.iter().rev().find(|s| s.0 == 9).map(|s| s.1)))
+        });
+        for (batch, rgb) in batches.iter_mut().zip(rgb) {
+            batch.rgb_only = rgb;
+        }
         let matrices: Vec<[f32; 26]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None, 0, [1.0; FADE_VIEWS])).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
@@ -827,6 +859,23 @@ struct Pipelines {
     color_filter: wgpu::RenderPipeline,
     /// The non-city models' passes with back faces culled (the car sweeps' cull 2, `Batch::cull`).
     culled: CulledPipelines,
+    /// The non-city models' passes without the frame alpha write (`colorwrite rgb`, `Batch::rgb_only`): open and
+    /// with back faces culled.
+    rgb: [ModelPipelines; 2],
+}
+
+/// A set of the non-city models' passes (`Pipelines::rgb`).
+struct ModelPipelines {
+    blend_pass: wgpu::RenderPipeline,
+    opaque: wgpu::RenderPipeline,
+    translucent: wgpu::RenderPipeline,
+    card_pass: wgpu::RenderPipeline,
+    type_blend_always: wgpu::RenderPipeline,
+    type_blend_always_noz: wgpu::RenderPipeline,
+    type_cutout: wgpu::RenderPipeline,
+    type_source: wgpu::RenderPipeline,
+    type_gequal_pass: wgpu::RenderPipeline,
+    type_gequal_fail: wgpu::RenderPipeline,
 }
 
 struct CulledPipelines {
@@ -856,6 +905,36 @@ impl Pipelines {
             (&self.type_source, &c.type_source),
             (&self.type_gequal_pass, &c.type_gequal_pass),
             (&self.type_gequal_fail, &c.type_gequal_fail),
+        ]
+        .into_iter()
+        .find(|(p, _)| std::ptr::eq(*p, pipeline))
+        .map_or(pipeline, |(_, c)| c)
+    }
+
+    /// `pipeline` (open or culled) without the frame alpha write: its `rgb` twin, or itself when it has none.
+    fn rgb_only<'a>(&'a self, pipeline: &'a wgpu::RenderPipeline) -> &'a wgpu::RenderPipeline {
+        let (c, [o, oc]) = (&self.culled, &self.rgb);
+        [
+            (&self.blend_pass, &o.blend_pass),
+            (&self.opaque, &o.opaque),
+            (&self.translucent, &o.translucent),
+            (&self.card_pass, &o.card_pass),
+            (&self.type_blend_always, &o.type_blend_always),
+            (&self.type_blend_always_noz, &o.type_blend_always_noz),
+            (&self.type_cutout, &o.type_cutout),
+            (&self.type_source, &o.type_source),
+            (&self.type_gequal_pass, &o.type_gequal_pass),
+            (&self.type_gequal_fail, &o.type_gequal_fail),
+            (&c.blend_pass, &oc.blend_pass),
+            (&c.opaque, &oc.opaque),
+            (&c.translucent, &oc.translucent),
+            (&c.card_pass, &oc.card_pass),
+            (&c.type_blend_always, &oc.type_blend_always),
+            (&c.type_blend_always_noz, &oc.type_blend_always_noz),
+            (&self.type_cutout_culled, &oc.type_cutout),
+            (&c.type_source, &oc.type_source),
+            (&c.type_gequal_pass, &oc.type_gequal_pass),
+            (&c.type_gequal_fail, &oc.type_gequal_fail),
         ]
         .into_iter()
         .find(|(p, _)| std::ptr::eq(*p, pipeline))
@@ -1608,7 +1687,24 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let rgb = |cull: Option<wgpu::Face>| {
+            let m = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_full(label, "vs_main", entry, blend, depth_write, cull, wgpu::ColorWrites::COLOR);
+            ModelPipelines {
+                blend_pass: m("blend-pass-rgb", "fs_blend_pass", Some(normal), true),
+                opaque: m("opaque-rgb", "fs_opaque", None, true),
+                translucent: m("translucent-rgb", "fs_translucent", Some(normal), true),
+                card_pass: m("card-pass-rgb", "fs_translucent", Some(normal), false),
+                type_blend_always: m("type-blend-always-rgb", "fs_blend_always", Some(normal), true),
+                type_blend_always_noz: m("type-blend-always-noz-rgb", "fs_blend_always", Some(normal), false),
+                type_cutout: m("type-cutout-rgb", "fs_type_cutout", None, true),
+                type_source: m("type-source-rgb", "fs_type_source", None, true),
+                type_gequal_pass: m("type-gequal-pass-rgb", "fs_type_gequal_pass", Some(normal), true),
+                type_gequal_fail: m("type-gequal-fail-rgb", "fs_type_gequal_fail", Some(normal), false),
+            }
+        };
+        let rgb = [rgb(None), rgb(Some(wgpu::Face::Back))];
         let pipelines = Pipelines {
+            rgb,
             sky: make_with("sky", "vs_sky", "fs_opaque", None, false),
             opaque: make("opaque", "fs_opaque", None, true),
             base_color: make("base-color", "fs_base_color", Some(inverse), true),
@@ -2791,6 +2887,7 @@ impl Renderer {
                         let thumb = model.thumbs.get(prim.material).and_then(|t| t.as_ref());
                         for &pipeline in pipelines {
                             let pipeline = if batch.cull { p.culled(pipeline) } else { pipeline };
+                            let pipeline = if batch.rgb_only { p.rgb_only(pipeline) } else { pipeline };
                             *drawn += 1;
                             if current != Some(pipeline as *const _) {
                                 pass.set_pipeline(pipeline);
@@ -3463,6 +3560,26 @@ mod cull_tests {
 
 #[cfg(test)]
 mod mip_tests {
+    #[test]
+    fn carpaint_leaves_colorwrite_rgb_for_the_rest_of_the_body() {
+        let batch = |sweep: u8| super::Batch {
+            primitive: 0,
+            pass: super::Pass::Default,
+            cull: true,
+            sweep: Some(sweep),
+            rgb_only: false,
+            instances: 0..1,
+            bounds: std::cell::Cell::new((glam::Vec3::ZERO, glam::Vec3::ZERO)),
+        };
+        // In draw order: a lit part, carpaint, a part without its own colorwrite, one with rgba, one with rgb, then
+        // glass (pass 0x400, the defaults again) without and with its own rgb.
+        let batches = [batch(0), batch(1), batch(2), batch(2), batch(3), batch(5), batch(6)];
+        let materials = [(false, None), (true, Some(7)), (false, None), (false, Some(15)), (false, Some(7)), (false, None), (false, Some(7))];
+        let ordered: Vec<usize> = (0..batches.len()).collect();
+        let rgb = super::rgb_only(&ordered, &batches, |b| Some(materials[b]));
+        assert_eq!(rgb, [false, true, true, false, true, false, true]);
+    }
+
     #[test]
     fn a_car_draws_wheels_then_body_sweeps_then_glass() {
         // FUN_00304278: the wheel models (no sweep), then the body sweeps 0..4 in pass 0x100; FUN_003033E8 the glass

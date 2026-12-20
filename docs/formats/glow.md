@@ -150,7 +150,14 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   entry's (city.md "Colour table"; the entries the meshes use have alpha 1).
 - The HUD draws after the glow (it is not in its source). Cars, trains, pedestrians and particles write per their
   materials' colour masks (the car templates: 40 non-city templates `colorwrite rgba`, 35 `rgb`, 8 `a`, 26 the
-  default), which the port does not model per pass (GU-128).
+  default). The port models the `rgb` mask on the non-city models' passes (cars, traffic, props drawn by their
+  `.type` states; `Batch::rgb_only`, 2026-12-20): a material's own `colorwrite` (state 9) applies to its draw alone,
+  since the material draw restores its states (models.md "Who sets what"), except carpaint's FUN_003B6DC8, which
+  leaves `colorwrite rgb` behind for the rest of the car's pass 0x100 (`gs::CARS_AFTER_CARPAINT`); the car draw
+  FUN_002FD4A8 copies the defaults back per car and pass, so the glass sweeps (pass 0x400) start at `rgba`. Those
+  draws keep the frame alpha under them, so the number plates (`colorwrite rgb`), the carpaint and the lights drawn
+  after it no longer feed the glow. Not modelled yet: `colorwrite a` (alpha only) and the per-pass alpha of the
+  folded layered passes (GU-128).
 
 ## Phase 4: the reflection target and its alpha sprite (traced 2026-12-13)
 

@@ -1809,9 +1809,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         Atlanta opaque vertex has table alpha 1.0, and all 3,059 Atlanta / 3,229 Detroit city textures are PSMT8 / PSMT4
         with TCC 1, TFX modulate and a CT32 CLUT (no TEXA); the colour sprite's RGBAQ (0x80808080), the target's clear
         and the mirrored sky's colour carry no `m_roadShiniess` or other factor (R-16's note), except the rainy sky
-        hat's base colour (ported). Not modelled: draws whose colour mask leaves the frame alpha
-        (`colorwrite rgb`: carpaint and the car materials after it, `doublesided`, water passes 2 / 3, `city_specular`
-        pass 1, `colorwrite a` passes) still write theirs, and the cars, trains, pedestrians, particles and the other
+        hat's base colour (ported). Draws whose colour mask leaves the frame alpha: on the non-city
+        models' passes (`colorwrite rgb`: carpaint and the car materials after it, number plates, any `.type` state
+        with rgb) they keep it (`Batch::rgb_only`, glow.md, 2026-12-20); not modelled yet: `doublesided`, water passes
+        2 / 3, `city_specular` pass 1 and `colorwrite a` passes still write theirs, and the cars, trains, pedestrians, particles and the other
         layered passes write the port's folded alpha (`shade`), not the GS's per pass; the PS2's alpha above 0x80 is
         clamped at 0x80 (the frame is 8-bit unorm with 1.0 = 0x80).
       - A scene that is not 512 × 448 (any but the PS2 look) is copied as the PS2 frame would be: each PS2 pixel is

@@ -67,8 +67,9 @@ impl RenderState {
 
     /// A car material drawn after the car's carpaint: carpaint's draw (FUN_003B6DC8) replays its list `01 01 03 00
     /// 09 07` (lighting dir, blend set 0, colorwrite rgb) and restores nothing, so those carry over to the materials
-    /// after it. Blend set 0 is the defaults' and frame alpha is not modelled, so every pass resolves as over `CARS`
-    /// (`carpaint_leftovers_change_no_pass`).
+    /// after it. Blend set 0 is the defaults', so every pass resolves as over `CARS`
+    /// (`carpaint_leftovers_change_no_pass`); the left-over `colorwrite rgb` is the renderer's (`Batch::rgb_only`:
+    /// those draws keep the frame alpha).
     pub const CARS_AFTER_CARPAINT: RenderState = RenderState { blend: 0, colorwrite: 7, ..RenderState::CARS };
 
     /// The trains (slot 6, FUN_0022FF80, pass mask 0x20): the loop's defaults; the begin FUN_0022FFD8 and the car
@@ -132,8 +133,8 @@ impl RenderState {
     }
 
     /// The engine pass that draws texels as this state does, when it has one (None: the model keeps its pass).
-    /// Frame alpha (colorwrite's a bit, AFAIL FB_ONLY's alpha write) is not modelled: nothing in the port reads the
-    /// frame's alpha yet (R-15).
+    /// The frame alpha write (colorwrite's a bit) is the renderer's (`Batch::rgb_only`); AFAIL FB_ONLY's alpha write
+    /// is not modelled (GU-128).
     pub fn pass(&self) -> Option<Pass> {
         // A test that only drops As = 0 texels: GREATER / NOTEQUAL against AREF 0.
         let drops_zero = matches!(self.atst, GREATER | NOTEQUAL) && self.gs_aref() == 0;
