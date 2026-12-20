@@ -2039,7 +2039,7 @@ impl Car {
     /// One car update's bone writers (FUN_002FC880; car_bones.rs) and the spinner inserts (FUN_002F8580's tail), with
     /// the frame step `dt`. Run after the exhaust effect, which reads the previous frame's bones as the game's does.
     /// `ground_hit` is the draw object's ground probe (FUN_002F7F80), asked only for a car with a neon shadow bone.
-    pub fn update_bones(&mut self, world: &World, dt: f32, garage_raised: Option<bool>, lights: bool, ground_hit: impl FnOnce(&Car) -> Option<(Vec3, Vec3, f32)>) {
+    pub fn update_bones(&mut self, world: &World, dt: f32, garage: bool, garage_raised: Option<bool>, lights: bool, ground_hit: impl FnOnce(&Car) -> Option<(Vec3, Vec3, f32)>) {
         if let Some(sim) = &self.sim {
             for (sp, w) in self.spinners.iter_mut().zip(&sim.wheels) {
                 sp.step(w.spin, w.mount.x < 0.0, dt);
@@ -2059,7 +2059,7 @@ impl Car {
         // FUN_002F7F80's +0xE0: the ground frame, or on a miss the car's matrix with y = −10000.
         let ground = if self.bones.as_ref().is_some_and(|b| 0 <= b.rig.neon_shadow) {
             let rot = glam::Mat3::from_quat(*body.rotation());
-            let frame = match crate::neon::ground_frame(rot, ground_hit(self)) {
+            let frame = match crate::neon::ground_frame(rot, ground_hit(self), crate::neon::ground_lift(garage, self.wheels.len() == 2)) {
                 Some((m, p, _)) => Mat4::from_cols(m.x_axis.extend(0.0), m.y_axis.extend(0.0), m.z_axis.extend(0.0), p.extend(1.0)),
                 None => {
                     let mut m = pose;
@@ -3272,11 +3272,10 @@ impl Car {
         }
     }
 
-    /// The rider's update (owner +0x20 vt+0x10 = FUN_002E5BC0) on the game step `dt` with `steps` update frames per
-    /// clip frame ([`crate::rider::steps`]); `garage`: DAT_00619B00 = 5. With a crash ragdoll its body is first eased
+    /// The rider's update (owner +0x20 vt+0x10 = FUN_002E5BC0) on the game step `dt`; `garage`: DAT_00619B00 = 5. With a crash ragdoll its body is first eased
     /// upright and afterwards its capsules follow the pose; one the update asks for (FUN_002EA4C0) starts here, and
     /// those the reset dropped leave the world.
-    pub fn update_rider(&mut self, world: &mut World, dt: f32, steps: i32, garage: bool) {
+    pub fn update_rider(&mut self, world: &mut World, dt: f32, garage: bool) {
         let (Some(rider), Some(sim)) = (self.rider.as_mut(), self.sim.as_ref()) else { return };
         for r in rider.dropped.drain(..) {
             r.drop_from(world);
@@ -3304,7 +3303,7 @@ impl Car {
             wobble,
         };
         let (pos, rot, lin, ang, com) = (body.translation(), *body.rotation(), body.linvel(), body.angvel(), body.center_of_mass());
-        rider.update(&self.rider_input, &bike, rows.y_axis.y, dt, steps, garage);
+        rider.update(&self.rider_input, &bike, rows.y_axis.y, dt, garage);
         if let (Some(launch), Some(ty)) = (rider.launch.take(), rider.ragdoll_type.clone()) {
             let m = glam::Mat4::from_rotation_translation(rot, pos);
             rider.ragdoll = crate::ragdoll::Ragdoll::start(world, &ty, &rider.channels, m, launch, |p| lin + ang.cross(p - com));

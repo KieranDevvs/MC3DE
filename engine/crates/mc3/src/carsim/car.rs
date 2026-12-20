@@ -657,6 +657,18 @@ impl CarSim {
         }
     }
 
+    /// The gravity force m · 9.8 · BoundGravity (FUN_004DB7C8).
+    fn gravity(&self) -> Vec3 {
+        Vec3::new(0.0, -GRAVITY * self.tune.bound_gravity * self.tune.mass, 0.0)
+    }
+
+    /// FUN_0057BF70(0): the body's force +0x90 as the car's update meets it. The collider's step FUN_004DADB8 integrates,
+    /// clears the force and adds the gravity again, so it is in there before the car's own forces; the port keeps it
+    /// for [`Self::integrate`].
+    pub fn force_so_far(&self, body: &RigidBody) -> Vec3 {
+        Vec3::from(body.user_force()) + self.gravity()
+    }
+
     /// The body's velocity step (FUN_00579870 with FUN_00579CA0 folding the damper impulse into the force): it
     /// replaces Rapier's force integration, so the chassis has gravity scale 0 and the gravity force
     /// (m·9.8·BoundGravity) is added here. Rapier then integrates the position and resolves collisions.
@@ -667,7 +679,7 @@ impl CarSim {
         let rm = Mat3::from_quat(rot);
         let i_body = Mat3::from_diagonal(self.mass_properties().principal_inertia().into());
         let i_world = rm * i_body * rm.transpose();
-        let force = Vec3::from(body.user_force()) + self.damper.imp_lin + Vec3::new(0.0, -GRAVITY * self.tune.bound_gravity * m, 0.0);
+        let force = self.force_so_far(body) + self.damper.imp_lin;
         let torque = Vec3::from(body.user_torque()) + self.damper.imp_ang;
         let mut v: Vec3 = body.linvel();
         let mut w: Vec3 = body.angvel();

@@ -1509,12 +1509,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         props' current matrix origins; the animation voices have no Doppler (flag 8), the port's voice per prop and
         name stands for the one +0x44 voice, and a name the bank lacks plays nothing.
 - [ ] GU-141 Bike interims (V-09; opened 2026-12-14):
-      - The balance's lateral acceleration (FUN_0057BF70(0), the body's force so far ÷ mass) reads the port's
-        accumulated force at the bike update, which holds no gravity (added in the velocity step, GU-06) and the
-        port's order of the tyre, aero and earlier arcade forces.
-      - The reverse push goes through the collider's vt+0x20 (FUN_004DC380): the port applies its FUN_0057A778 force at
-        the rear tyre centre (moment about the body position) and not the instance's vt+0x3C call with F · dt, whose
-        target for a vehicle's instance is not traced.
+      - Settled 2026-12-20: the balance's lateral acceleration (FUN_0057BF70(0)) reads the force +0x90 with the gravity
+        in it (FUN_004DADB8 integrates, clears and adds the gravity again before the car's forces), as does the cars'
+        wheelie assist (0x2D7090): `CarSim::force_so_far`.
+      - Settled 2026-12-20: the reverse push (FUN_004DC380) also calls the instance's vt+0x3C with F · dt, which is the
+        empty 0x4DF180 in every phInst class's table, so the force alone is all of it.
       - The balance's filter takes DAT_0061C31C = 2 (the driving step mode, 0.1); the garage's mode 1 (0.05) never runs
         a bike update in the port.
       - The crash ragdoll (2026-12-14, `ragdoll.rs`): the body is a Rapier dynamic body (mass 100, centre at the holder,
@@ -1535,8 +1534,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         only 0x625448 in vtable 0x625438 holds it, and no indirect call through vt+0x10 reaches the parts at car +0x34
         / +0xF8..+0x11C); live PCSX2 check pending: a read of part 0 +0x10 (the fork's M+0x2DA4 source) over a PCSX2
         bike ride would settle it.
-      - The rider's clip frames advance once per update (FUN_002E5BC0's frame step), and the port updates once per
-        rendered frame, so above the PS2's 25 Hz race frames the clips play faster.
+      - Settled 2026-12-20: a clip frame is 40 ms of game time in every mode (one race update, two garage updates,
+        round(1 / warp) in slow motion), so the port counts time (`rider::CLIP_RATE`) and plays at the game's speed at
+        any frame rate, between clip frames interpolated (PC only).
       - The request pose's scratch buffers (FUN_00459070: not cleared, the stack's old values) start at 0; only
         eldiablo_r's 102-channel impact_legflail leaves channels unwritten.
       - The rider's contact impulse is the Rapier pair's total impulse on the bike (as the damage path), and its
@@ -1546,10 +1546,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         without Zone restores the stock W94 and arcade tune snapshots and re-applies the hydraulics (`hydraulics_reapply`:
         the stock wheel tunes and centre of mass) in place of the whole FUN_002E2290 / FUN_002E2300 / FUN_002E01F8 /
         FUN_002E3C08 chain; the centre of mass's new loads come from `set_com_and_loads` there.
-      - The neon shadow bone's ground frame takes `neon::ground_frame`'s + 0.05 in the garage too (FUN_002F7F80 uses
-        + 0.0025 there when FUN_002C31D8(owner) = 0).
-      - The draw: the opponents' riders are unskinned-lit (the port has no rig for an opponent's car); the cinematic
-        mode's × 0.333 LOD distance is not applied; the player's rider hides with the car body (POV, the replay's
+      - Settled 2026-12-20: the ground frame's lift is 0.0025 for a car in the garage (`neon::ground_lift`).
+      - The draw: the opponents' cars and riders take their own car's rig (FUN_002FB3B0 per car, 2026-12-20) and the replay
+        its × 0.333 LOD distance; the player's rider hides with the car body (POV, the replay's
         hidden-car shots), and FUN_0039E8E0's sphere test (+0x64, radius 1.5) is the renderer's culling.
 - [x] GU-140 Stuck watch interims (V-08; opened 2026-12-14; settled 2026-12-20 from the executable, damage.md "Stuck
       watch"; unit tests, not compared with the running game):
@@ -1806,7 +1805,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         templates; when the view has not drawn the map, the three fall back to their pass-1 texture. `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's.
       - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
-      - The rims take the player car's rig, as every car's materials do.
+      - The rims take their car's rig, as every car's materials do (each opponent its own since 2026-12-20).
       - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read; the carcfg's colour replaces the
         class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
@@ -1830,7 +1829,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         (`cutscene::first_pass_lit_scale`), a pass without `basecolor` taken at 255 (the state the pass inherits is
         not traced). The bike riders (traced 2026-12-13: the car draw FUN_002FD818 copies the car's uploaded rig,
         slot 1 × 0.75, ambient × 5 clamped, `lightrig::rider_rig`) are drawn under it for the player's bike (2026-12-14,
-        main.rs `draw_rider`); the opponents' bikes have no car rig in the port, so their riders take the unlit skin.
+        main.rs `draw_rider`); the opponents' riders under their own car's rig (2026-12-20).
       - The trains (ported 2026-12-13, vu1.md "The trains": each car lit by its own FUN_00258750(1.0, …, 3) rig as an
         instance rig, `Renderer::set_object_rigs`; passes 3 and 1 on program 1's lit branch in one normal-blended
         fragment, `fs_train` / `lighting::train_body`). Pass 2 (ported 2026-12-13): the `train.shadert` class draw

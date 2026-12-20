@@ -4820,7 +4820,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust, water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, false)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: racer_locks(c, cop, game.career.as_ref()), rider_draw: None, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust, water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, false)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: racer_locks(c, cop, game.career.as_ref()), rider_draw: None, rig: lightrig::CarRig::default(), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: !cop && o.competitor, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps))).non_competitor(!o.competitor)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -4879,7 +4879,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None, user: None, rules: None });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, rig: lightrig::CarRig::default(), start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None, user: None, rules: None });
                 if let Some(o) = game.opponents.last_mut() {
                     o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &sound::vp_name(car_path), cfg.as_ref());
                 }
@@ -7353,22 +7353,34 @@ impl Game {
                 }
             }
         }
-        // The player car's light rig (the car update FUN_002FC880 → FUN_002FB3B0 on the game step; the garage's
+        // The cars' light rigs (each car's update FUN_002FC880 → FUN_002FB3B0 on the game step; the garage's
         // FUN_002FAFB8 is stateless, `frame_from`).
-        if let (false, Some(world), Some(car), Some(grid), Some((params, _)), Some((ambient_scale, _, _))) = (self.garage, &self.world, &self.car, &self.light_grid, &self.rig_params, self.car_rig_par) {
-            let pose = car.pose(world);
-            let p = pose.w_axis.truncate();
-            let sun = if self.variant.as_ref().is_some_and(|v| v.1 == "midnight") {
-                lightrig::SunSlot::Headlight(self.strongest_headlight(world, p), pose.z_axis.truncate())
-            } else {
-                // The world probe (DAT_00619EEC +0x18 vt+0x60) from 0.5 m above the car to 75 m up-sun, the car itself
-                // skipped as for the ground probe.
-                let from = p + Vec3::new(0.0, 0.5, 0.0);
-                let to = p - lightrig::sun_direction(params) * 75.0;
-                let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
-                lightrig::SunSlot::Blocked(world.physics.cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, to - from), 1.0, true, filter).is_some())
+        if let (false, Some(world), Some(grid), Some((params, _)), Some((ambient_scale, _, _))) = (self.garage, &self.world, &self.light_grid, &self.rig_params, self.car_rig_par) {
+            let midnight = self.variant.as_ref().is_some_and(|v| v.1 == "midnight");
+            let step = |car: &Car, me: Option<usize>, mut rig: lightrig::CarRig| {
+                let pose = car.pose(world);
+                let p = pose.w_axis.truncate();
+                let sun = if midnight {
+                    lightrig::SunSlot::Headlight(self.strongest_headlight(world, me, p), pose.z_axis.truncate())
+                } else {
+                    // The world probe (DAT_00619EEC +0x18 vt+0x60) from 0.5 m above the car to 75 m up-sun, the car
+                    // itself skipped as for the ground probe.
+                    let from = p + Vec3::new(0.0, 0.5, 0.0);
+                    let to = p - lightrig::sun_direction(params) * 75.0;
+                    let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
+                    lightrig::SunSlot::Blocked(world.physics.cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, to - from), 1.0, true, filter).is_some())
+                };
+                rig.update(grid, params, ambient_scale, p, sun, dt, car.cloaked);
+                rig
             };
-            self.car_rig.update(grid, params, ambient_scale, p, sun, dt, car.cloaked);
+            let player = self.car.as_ref().map(|car| step(car, None, self.car_rig));
+            let rest: Vec<_> = self.opponents.iter().enumerate().map(|(k, o)| step(&o.car, Some(k), o.rig)).collect();
+            if let Some(rig) = player {
+                self.car_rig = rig;
+            }
+            for (o, rig) in self.opponents.iter_mut().zip(rest) {
+                o.rig = rig;
+            }
         }
         // The tyre surface particles (FUN_001F6128 per wheel while the library's frame flag is set, then the system
         // update).
@@ -7485,13 +7497,13 @@ impl Game {
         let lights = !self.garage || self.drive_out.is_some();
         if let Some(world) = &self.world {
             if let Some(car) = &mut self.car {
-                car.update_bones(world, dt, garage_raised, lights, |c| car_ground_hit(world, c));
+                car.update_bones(world, dt, self.garage, garage_raised, lights, |c| car_ground_hit(world, c));
                 if let (Some(l), Some(b)) = (&mut self.car_lights, &car.bones) {
                     l.pose(&b.worlds);
                 }
             }
             for o in &mut self.opponents {
-                o.car.update_bones(world, dt, None, true, |c| car_ground_hit(world, c));
+                o.car.update_bones(world, dt, self.garage, None, true, |c| car_ground_hit(world, c));
                 if let Some(b) = &o.car.bones {
                     o.lights.pose(&b.worlds);
                 }
@@ -10018,15 +10030,13 @@ impl Game {
                 self.start_reset_flash(slot);
             }
         }
-        // The riders (owner +0x20 vt+0x10 = FUN_002E5BC0), once a frame on the game step, one clip frame per update
-        // (DAT_00616258 by the time warp and the step mode).
+        // The riders (owner +0x20 vt+0x10 = FUN_002E5BC0), once a frame on the game step.
         if let Some(world) = &mut self.world {
-            let steps = rider::steps(self.time_scale, self.garage);
             if let Some(car) = &mut self.car {
-                car.update_rider(world, dt, steps, self.garage);
+                car.update_rider(world, dt, self.garage);
             }
             for o in &mut self.opponents {
-                o.car.update_rider(world, dt, steps, self.garage);
+                o.car.update_rider(world, dt, self.garage);
             }
         }
         // Pad vibration (rumble.rs): once a frame after the physics steps, as the game's App_UpdateWorld runs it
@@ -10715,7 +10725,7 @@ impl Game {
             let (frame_z, speed) = match (car, world) {
                 (Some(car), Some(w)) => {
                     let rot = glam::Mat3::from_quat(*w.physics.bodies[car.chassis].rotation());
-                    (neon::ground_frame(rot, car_ground_hit(w, car)).map_or(rot.z_axis, |(f, _, _)| f.z_axis), car.speed(w))
+                    (neon::ground_frame(rot, car_ground_hit(w, car), 0.0).map_or(rot.z_axis, |(f, _, _)| f.z_axis), car.speed(w))
                 }
                 _ => {
                     let hit = world.and_then(|w| w.segment_probe(eye + Vec3::new(0.0, 0.5, 0.0), eye - Vec3::new(0.0, 30.0, 0.0)));
@@ -11541,7 +11551,7 @@ impl Game {
         if let Some(layer) = self.reflection_layer {
             if let Some(world) = &self.world {
                 let entries_full = pass4_full;
-                let ground_y = |c: &Car| car_ground_hit(world, c).map_or(-10000.0, |(p, _, _)| p.y + 0.05);
+                let ground_y = |c: &Car| car_ground_hit(world, c).map_or(-10000.0, |(p, _, _)| p.y + neon::ground_lift(self.garage, c.wheel_count() == 2));
                 let mut locals: Vec<&OpponentCar> = self.opponents.iter().filter(|o| o.local.is_some()).collect();
                 locals.sort_by_key(|o| std::cmp::Reverse(o.local));
                 let car_pass = |lights: &glow::CarLights, c: &Car, head: glam::Vec4, list: &mut Vec<particles::Sprite>| {
@@ -11558,7 +11568,7 @@ impl Game {
                     if let (Some(n), Some(sim)) = (&self.neon, &car.sim)
                         && let Some((lo, hi)) = hull_bounds(sim)
                         && 3 <= sim.wheels.len()
-                        && let Some((frame, pos, p)) = neon::ground_frame(rot, car_ground_hit(world, car))
+                        && let Some((frame, pos, p)) = neon::ground_frame(rot, car_ground_hit(world, car), neon::ground_lift(self.garage, car.wheel_count() == 2))
                     {
                         for s in neon::reflections(n, frame, pos, rot.y_axis, p, lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock, &road_view) {
                             glow::push_reflection(&mut road_list, entries_full, Some(s));
@@ -11586,7 +11596,7 @@ impl Game {
                 && 3 <= sim.wheels.len()
             {
                 let rot = glam::Mat3::from_quat(*world.physics.bodies[car.chassis].rotation());
-                match neon::ground_frame(rot, car_ground_hit(world, car)) {
+                match neon::ground_frame(rot, car_ground_hit(world, car), neon::ground_lift(self.garage, car.wheel_count() == 2)) {
                     Some((frame, pos, p)) => {
                         let g = neon::geometry(n, frame, pos, rot.y_axis, p, lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock);
                         renderer.set_dynamic_triangles(device, glow_layer, &g.glow);
@@ -11599,8 +11609,13 @@ impl Game {
                 }
             }
         }
-        // The objects' own light rigs: the train cars', then the loose parts' (one per car with a part drawn).
+        // The objects' own light rigs: the opponents' cars' (rig k + 1 of `self.opponents[k]`), the train cars', then
+        // the loose parts' (one per car with a part drawn).
         let mut object_rigs: Vec<Option<mc3_render::RigTuple>> = Vec::new();
+        if let Some(world) = &self.world {
+            let eye = self.camera_matrices(aspect).2;
+            object_rigs.extend(self.opponents.iter().map(|o| self.opponent_rig(o, o.car.pose(world).w_axis.truncate(), eye).map(|r| r.tuple())));
+        }
         if let Some(t) = &self.trains {
             // The segment draw FUN_00213DD0 lights each car with its own rig: FUN_00258750(1.0, manager, rig, the car's
             // position, 3) (the tweak constant / radius 0.1 / 20 after the first player update), uploaded through the
@@ -11869,7 +11884,7 @@ impl Game {
         }
         let trim = |world: &World, car: &Car| mc3_assets::trim_lift(car_ground_hit(world, car).map_or(1.0, |(_, _, t)| t), self.garage);
         if let Some(world) = &self.world {
-            for OpponentCar { car: o, model, .. } in &self.opponents {
+            for (k, OpponentCar { car: o, model, .. }) in self.opponents.iter().enumerate() {
                 if let Some(model) = model {
                     renderer.set_trim_lift(queue, *model, trim(world, o));
                     let body = &world.physics.bodies[o.chassis];
@@ -11879,7 +11894,7 @@ impl Game {
                     let (proj, view, eye) = self.camera_matrices(aspect);
                     o.apply_lod(&mut transforms, o.lod_level(m, view, eye, 1.0 / proj.x_axis.x));
                     o.hide_inside(&mut transforms, m, eye);
-                    renderer.set_instances(queue, *model, &transforms);
+                    renderer.set_instances_rigged(queue, *model, &transforms, &vec![k as u32 + 1; transforms.len()]);
                     // Damaged zones copied into its vinyl (FUN_002C8858).
                     if let Some(v) = o.vinyl.as_ref().filter(|v| v.dirty.replace(false)) {
                         renderer.update_texture(queue, *model, v.texture, &v.rgba());
@@ -11956,15 +11971,16 @@ impl Game {
             }
             if let (Some(actor), Some(r)) = (&mut self.player_rider, &car.rider) {
                 let m = self.world.as_ref().and_then(|w| car.rider_matrix(w)).unwrap_or(m);
-                draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), shown && rider::lod(eye.distance(pos)) < 3);
+                draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), shown && rider::lod(eye.distance(pos), self.replaying) < 3);
             }
         }
         if let Some(world) = &self.world {
-            for o in &mut self.opponents {
+            let rigs: Vec<_> = self.opponents.iter().map(|o| self.opponent_rig(o, o.car.pose(world).w_axis.truncate(), eye)).collect();
+            for (o, rig) in self.opponents.iter_mut().zip(rigs) {
                 let (Some(actor), Some(r)) = (&mut o.rider_draw, &o.car.rider) else { continue };
                 let body = &world.physics.bodies[o.car.chassis];
                 let m = o.car.rider_matrix(world).unwrap_or_else(|| glam::Mat4::from_rotation_translation(*body.rotation(), body.translation()));
-                draw_rider(renderer, device, queue, actor, r, m, None, rider::lod(eye.distance(body.translation())) < 3);
+                draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), rider::lod(eye.distance(body.translation()), self.replaying) < 3);
             }
         }
         // The HUD's 3D arrow (FUN_0029C2D0, each HUD draw): toward the race's point for the player (race vt+0xF0).
@@ -12099,11 +12115,11 @@ impl Game {
         }
     }
 
-    /// FUN_002FADA8: the strongest headlight on the player car at `p`: the traffic cars (type 2) in the object grid's
+    /// FUN_002FADA8: the strongest headlight on the car `me` (an opponent's index; None the player's) at `p`: the traffic cars (type 2) in the object grid's
     /// 5 × 5 cells around the car's (FUN_004FF070 with reach 2; positions below the grid's minimum are outside it),
     /// then the vehicle list's other cars (DAT_0070E584: the local players and the competitor AI racers), each by
     /// `lightrig::headlight`, the first strictly strongest (above 0) kept.
-    fn strongest_headlight(&self, world: &World, p: Vec3) -> Option<(Vec3, f32)> {
+    fn strongest_headlight(&self, world: &World, me: Option<usize>, p: Vec3) -> Option<(Vec3, f32)> {
         let mut best: Option<(Vec3, f32)> = None;
         let mut consider = |source: Vec3, z_row: Vec3| {
             let (d, s) = lightrig::headlight(p, source, z_row);
@@ -12121,11 +12137,19 @@ impl Game {
                 }
             }
         }
-        for o in self.opponents.iter().filter(|o| o.competitor) {
-            let m = o.car.pose(world);
+        let others = self.opponents.iter().enumerate().filter(|(k, o)| o.competitor && Some(*k) != me).map(|(_, o)| &o.car);
+        for car in self.car.iter().filter(|_| me.is_some()).chain(others) {
+            let m = car.pose(world);
             consider(m.w_axis.truncate(), m.z_axis.truncate());
         }
         best
+    }
+
+    /// An opponent's light rig as its draw uploads it from `eye` (FUN_002FB1B8's static light added); None without
+    /// the city's light grid.
+    fn opponent_rig(&self, o: &OpponentCar, p: Vec3, eye: Vec3) -> Option<lightrig::Rig> {
+        let (_, y_offset, color) = self.car_rig_par?;
+        (!self.garage && self.light_grid.is_some() && self.rig_params.is_some()).then(|| o.rig.with_static_light(p, eye, y_offset, color, o.car.cloaked))
     }
 
     /// Whether the player's own screen effects are drawn: always in the race, its pause included, and in the Instant
@@ -23034,6 +23058,8 @@ struct OpponentCar {
     car: Car,
     /// Its rider's model (`rider_setup`), when the car is a two-wheeler.
     rider_draw: Option<CutsceneActor>,
+    /// Its own light rig (FUN_002FB3B0, as the player's `Game::car_rig`).
+    rig: lightrig::CarRig,
     /// The racer's start time +0x7C (the record's `UseEarlyStart`; cop records keep 0).
     start_time: f32,
     scene: Scene,

@@ -317,7 +317,7 @@ impl Arcade {
                 let turn = amax * ((spd * spd * steer_in.abs() * w0.steer * (1.0 - opt)) / wheelbase).atan2(-g);
                 // FUN_0057BF70(0): this frame's force so far, ÷ mass; filtered at 0.1 (DAT_0061C31C = 2 while driving;
                 // 0.05 in the garage's step mode 1).
-                let acc = Vec3::from(body.user_force()) / mass;
+                let acc = sim.force_so_far(body) / mass;
                 b.lat_acc = 0.9 * b.lat_acc + 0.1 * acc.dot(lat);
                 let accel = b.lat_acc.atan2(-g);
                 let mut lf = t.lean_factor;

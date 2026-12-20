@@ -252,7 +252,7 @@ impl Arcade {
         let th = sim.inputs.throttle * t.wheelie_angle;
         let t1 = -th * (sim.speed * sim.speed).atan2(-g);
         let mass = sim.tune.mass;
-        let acc = Vec3::from(body.user_force()) / mass;
+        let acc = sim.force_so_far(body) / mass;
         let an = acc.dot(nrm);
         let t2 = if an < 0.0 { an.atan2(-g) * th } else { 0.0 };
         let mut e = (r2y - sl) - (t1 * 0.75 + t2 * 0.25).sin();

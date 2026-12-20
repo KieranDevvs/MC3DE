@@ -65,6 +65,7 @@ pub struct Bike {
 }
 
 /// A rider's clips: the bike pack's sampled clips and its table T (58 entries, `packclip::read_table`).
+#[cfg_attr(test, derive(Clone))]
 pub struct Clips {
     pub clips: Vec<Clip>,
     pub table: Vec<Option<usize>>,
@@ -122,7 +123,7 @@ pub struct Rider {
     pub state: i16,
     clip: Option<usize>,
     frame: i32,
-    sub: i32,
+    sub: f32,
     mode: i32,
     /// +0x198 the idle timer, +0x19C the lean [−1, 1], +0x1A0 its rate, +0x1A4 the cross-fade, +0x1A8 its rate.
     pub idle: f32,
@@ -156,7 +157,7 @@ impl Rider {
             state: -1,
             clip: None,
             frame: 0,
-            sub: 0,
+            sub: 0.0,
             mode: 0,
             idle: 0.0,
             lean: 0.0,
@@ -176,12 +177,12 @@ impl Rider {
 
     /// FUN_002E4CF0 (vt+0x0C): states and timers cleared, the ragdoll dropped (FUN_002EADE0, [`Self::dropped`]),
     /// request 0 with no pending one, the lean rate 5, then the `reset` state clip (T state 6) once when the pack has
-    /// one. DAT_00616258 (the steps per clip frame) = 1 until the next update.
+    /// one.
     pub fn reset(&mut self) {
         self.dropped.extend(self.ragdoll.take());
         self.launch = None;
         self.frame = 0;
-        self.sub = 0;
+        self.sub = 0.0;
         self.mode = 0;
         self.fade_rate = 0.0;
         self.thrown = false;
@@ -214,7 +215,7 @@ impl Rider {
             Some(c) if mode == 3 => self.clips.clips[c].frames as i32 - 1,
             _ => 0,
         };
-        self.sub = 0;
+        self.sub = 0.0;
     }
 
     fn last_frame(&self) -> Option<i32> {
@@ -591,12 +592,11 @@ impl Rider {
         self.lean_rate = rate;
     }
 
-    /// FUN_002E5BC0 (vt+0x10), the rider's update without a ragdoll, on the game step `dt` with `steps` update frames
-    /// per clip frame (DAT_00616258: round(1 / time warp) under a slow motion, else 2 in the garage's step mode 1 and 1
-    /// in a race) and `garage` (DAT_00619B00 = 5, which holds the lean at 0). Leaves the pose in [`Self::channels`].
-    pub fn update(&mut self, input: &Input, b: &Bike, up_y: f32, dt: f32, steps: i32, garage: bool) {
+    /// FUN_002E5BC0 (vt+0x10), the rider's update without a ragdoll, on the game step `dt` (the clips at
+    /// [`CLIP_RATE`]) and `garage` (DAT_00619B00 = 5, which holds the lean at 0). Leaves the pose in [`Self::channels`].
+    pub fn update(&mut self, input: &Input, b: &Bike, up_y: f32, dt: f32, garage: bool) {
         if self.ragdoll.is_some() {
-            self.update_ragdoll(steps);
+            self.update_ragdoll(dt);
             return;
         }
         let f42 = -b.velocity.dot(b.rows.z_axis);
@@ -626,7 +626,7 @@ impl Rider {
         }
         self.lean = self.lean.clamp(-1.0, 1.0);
         self.pose_requests();
-        self.pose_state(steps);
+        self.pose_state();
         // At the last frame of an eject state 0xD..0x11, FUN_002EA4C0 starts the crash ragdoll (with a type and no
         // instance yet) and the eject's fly state 0x15..0x19 follows, held at its last frame.
         if let (Some(c), Some(last)) = (self.clip, self.last_frame())
@@ -638,7 +638,7 @@ impl Rider {
             self.launch = Some(crate::ragdoll::launch(&self.clips.clips[c], garage));
             self.set_state(self.state + 8, 1);
         }
-        self.advance(steps);
+        self.advance(dt);
     }
 
     /// FUN_002E5BC0's ragdoll branch after the body's upright step ([`crate::ragdoll::Ragdoll::upright`], the
@@ -647,7 +647,7 @@ impl Rider {
     /// for 0x19 / 0x28 (FUN_002E9150) and posed without the root's position (FUN_00458C88(…, 0): the skeleton's root
     /// stays at the holder), then the frame step. The tumble states 0x1A..0x1E need the root freed, which only the
     /// contact handler's ragdoll branch does (not reached, ragdoll.rs).
-    fn update_ragdoll(&mut self, steps: i32) {
+    fn update_ragdoll(&mut self, dt: f32) {
         if let (Some(_), Some(last)) = (self.clip, self.last_frame())
             && (0x15..=0x19).contains(&self.state)
             && self.frame == last
@@ -659,20 +659,20 @@ impl Rider {
         let last = clip.frames as i32 - 1;
         let mut v = vec![0.0; self.channels.len()];
         let frame = self.frame.max(0) as usize;
-        if steps == 1 || self.frame == last || self.sub == 0 {
+        if self.frame == last || self.sub == 0.0 {
             clip.sample_into(frame, &mut v);
         } else {
             let (mut a, mut b) = (vec![0.0; v.len()], vec![0.0; v.len()]);
             clip.sample_into(frame, &mut a);
             clip.sample_into(frame + 1, &mut b);
-            lerp_into(self.sub as f32 / steps as f32, &mut v, &a, &b);
+            lerp_into(self.sub, &mut v, &a, &b);
         }
         if matches!(self.state, 4 | 10 | 0x19 | 0x28 | 0x1E | 0x23) {
             self.mirror(&mut v);
         }
         v[..3].fill(0.0);
         self.channels = v;
-        self.advance(steps);
+        self.advance(dt);
     }
 
     /// The ambient states (no request clip involved): the stop pose, the garage idles after 10 s, the shift / brake /
@@ -801,7 +801,7 @@ impl Rider {
     /// The state clip over the request pose: the garage idles (2..5) replace it, the others overlay their channel
     /// triplets that move (any |v| > 0.001, FUN_00458B80); between clip frames the two are interpolated by the
     /// sub-frame. States 4, 10, 0x19, 0x28, 0x1E and 0x23 are mirrored whole (FUN_002E9150).
-    fn pose_state(&mut self, steps: i32) {
+    fn pose_state(&mut self) {
         let Some(ci) = self.clip else { return };
         let clip = &self.clips.clips[ci];
         let last = clip.frames as i32 - 1;
@@ -811,7 +811,7 @@ impl Rider {
         let n = self.channels.len();
         let frame = self.frame.max(0) as usize;
         let mut v = vec![0.0; n];
-        if self.frame == last || self.sub == 0 {
+        if self.frame == last || self.sub == 0.0 {
             if (2..=5).contains(&self.state) {
                 clip.sample_into(frame, &mut self.channels);
             } else {
@@ -822,7 +822,7 @@ impl Rider {
             let (mut a, mut b) = (vec![0.0; n], vec![0.0; n]);
             clip.sample_into(frame, &mut a);
             clip.sample_into(frame + 1, &mut b);
-            let t = self.sub as f32 / steps as f32;
+            let t = self.sub;
             if (2..=5).contains(&self.state) {
                 lerp_into(t, &mut self.channels, &a, &b);
             } else {
@@ -837,41 +837,24 @@ impl Rider {
         }
     }
 
-    /// The clip's frame step: one clip frame per `steps` updates (backwards in mode 3); at the end mode 0 clears the
-    /// state, mode 1 holds the last frame and mode 2 loops.
-    fn advance(&mut self, steps: i32) {
+    /// The clip's frame step at [`CLIP_RATE`]; at the end mode 0 clears the state, mode 1 holds the last frame and
+    /// mode 2 loops. (Mode 3, backwards, is never asked for.)
+    fn advance(&mut self, dt: f32) {
         let Some(last) = self.last_frame() else { return };
-        if self.mode == 3 {
-            if 0 < self.frame {
-                self.sub -= 1;
-                if self.sub < 0 {
-                    self.frame -= 1;
-                    self.sub = steps - 1;
-                }
-            }
-            if self.frame < 0 {
-                self.set_state(-1, 0);
-            }
-            return;
-        }
-        if self.frame < last {
-            self.sub += 1;
-            if steps <= self.sub {
-                self.sub = 0;
-                self.frame += 1;
-            }
+        self.sub += dt * CLIP_RATE;
+        // Whole steps however the frame times add up.
+        while 1.0 - 1e-4 <= self.sub {
+            self.sub = (self.sub - 1.0).max(0.0);
+            self.frame += 1;
         }
         if last <= self.frame {
             match self.mode {
                 1 => {
                     self.frame = last;
-                    self.sub = 0;
+                    self.sub = 0.0;
                 }
                 0 => self.set_state(-1, 0),
-                2 => {
-                    self.frame = 0;
-                    self.sub = 0;
-                }
+                2 => self.frame = 0,
                 _ => {}
             }
         }
@@ -890,9 +873,11 @@ fn overlay(out: &mut [f32], v: &[f32], channels: usize) {
     }
 }
 
-/// FUN_002E9638: the rider's LOD by the distance to the camera (× 0.333 in the cinematic mode 3): below 15 m 0,
+/// FUN_002E9638: the rider's LOD by the distance to the camera (× 0.333 in the Instant Replay, app state
+/// DAT_00619958 +4 = 3): below 15 m 0,
 /// 35 m 1, 50 m 2, else 4; the draw FUN_002E97A8 skips LOD 3 and above.
-pub fn lod(distance: f32) -> u32 {
+pub fn lod(distance: f32, replay: bool) -> u32 {
+    let distance = if replay { distance * 0.333 } else { distance };
     if distance < 15.0 {
         0
     } else if distance < 35.0 {
@@ -904,17 +889,11 @@ pub fn lod(distance: f32) -> u32 {
     }
 }
 
-/// The steps per clip frame DAT_00616258: under a slow motion (time warp below 1) round(1 / warp), else 2 in the
-/// garage's step mode (DAT_0061C31C = 1) and 1 in a race (step mode 2).
-pub fn steps(warp: f32, garage: bool) -> i32 {
-    if warp < 1.0 && 0.0 < warp {
-        (1.0 / warp + 0.5) as i32
-    } else if garage {
-        2
-    } else {
-        1
-    }
-}
+/// The clips' frames per second of game time. The game steps a clip by updates: one clip frame every DAT_00616258 of
+/// them, 1 in a race (two 50 Hz vblanks an update), 2 in the garage (step mode DAT_0061C31C = 1, one vblank) and
+/// round(1 / warp) under a slow motion (DAT_00618E50 below 1), so a clip frame is always 40 ms of game time. The port's
+/// frame rate varies, so it counts the time.
+pub const CLIP_RATE: f32 = 25.0;
 
 #[cfg(test)]
 mod tests {
@@ -967,7 +946,7 @@ mod tests {
         let mut b = Bike { gear: 2, rows, wobble: -1.0, ..Default::default() };
         let input = Input::default();
         for _ in 0..40 {
-            r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+            r.update(&input, &b, 1.0, 1.0 / 25.0, false);
         }
         // The reset clip ran out; idle_sit plays while the timer runs.
         assert_eq!((r.request, r.pending), (0, -1));
@@ -976,20 +955,20 @@ mod tests {
         b.velocity = Vec3::new(0.0, 0.0, -10.0);
         b.speed = 10.0;
         b.throttle = 1.0;
-        r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+        r.update(&input, &b, 1.0, 1.0 / 25.0, false);
         assert_eq!((r.request, r.pending), (0, 1));
         for _ in 0..13 {
-            r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+            r.update(&input, &b, 1.0, 1.0 / 25.0, false);
         }
         assert_eq!(r.request, 1);
         for _ in 0..14 {
-            r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+            r.update(&input, &b, 1.0, 1.0 / 25.0, false);
         }
         assert_eq!(r.request, 2);
         assert!(r.channels.iter().all(|v| v.is_finite()));
         // Steering right leans toward 0.5 at the rate 2.5 / s.
         let right = Input { steer: 1.0, ..Default::default() };
-        r.update(&right, &b, 1.0, 0.1, 1, false);
+        r.update(&right, &b, 1.0, 0.1, false);
         assert!((r.lean - 0.25).abs() < 1e-5, "{}", r.lean);
         // Request 2 (med) turns no handlebar.
         assert_eq!(r.handlebar(), 0.0);
@@ -1005,7 +984,7 @@ mod tests {
         let mut b = Bike { gear: 2, rows: Mat3::IDENTITY, wobble: -1.0, velocity: Vec3::new(0.0, 0.0, -30.0), speed: 30.0, throttle: 1.0, ..Default::default() };
         let input = Input::default();
         for _ in 0..40 {
-            r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+            r.update(&input, &b, 1.0, 1.0 / 25.0, false);
         }
         // 22.35 < 30 m/s ≤ 44.7: the med cloth (10 frames), played once and picked again.
         assert_eq!(r.state, 0x13);
@@ -1015,7 +994,7 @@ mod tests {
         let mut r = Rider::new(clips.with_cloth(cloth(3)), partners());
         b.velocity.z = -10.0;
         for _ in 0..40 {
-            r.update(&input, &b, 1.0, 1.0 / 25.0, 1, false);
+            r.update(&input, &b, 1.0, 1.0 / 25.0, false);
             assert_ne!(r.state, 0x12);
         }
     }
@@ -1039,8 +1018,25 @@ mod tests {
     }
 
     #[test]
-    fn lod_and_steps_follow_the_tables() {
-        assert_eq!((lod(10.0), lod(20.0), lod(40.0), lod(60.0)), (0, 1, 2, 4));
-        assert_eq!((steps(1.0, false), steps(1.0, true), steps(0.25, false)), (1, 2, 4));
+    fn lod_follows_the_table() {
+        assert_eq!((lod(10.0, false), lod(20.0, false), lod(40.0, false), lod(60.0, false)), (0, 1, 2, 4));
+        assert_eq!((lod(60.0, true), lod(150.0, true), lod(151.0, true)), (1, 2, 4));
+    }
+
+    #[test]
+    fn clips_play_at_the_same_rate_at_any_frame_rate() {
+        let Some(clips) = ducati() else { return };
+        let frames = clips.clips[clips.state(6).unwrap()].frames as f32;
+        // The `reset` state plays once: its last frame after (frames - 1) / 25 s.
+        for hz in [25.0, 50.0, 60.0, 144.0] {
+            let mut r = Rider::new(clips.clone(), partners());
+            let mut n = 0;
+            while r.state == 6 {
+                r.update(&Input::default(), &Bike { rows: Mat3::IDENTITY, wobble: -1.0, gear: 2, ..Default::default() }, 1.0, 1.0 / hz, false);
+                n += 1;
+            }
+            let t = n as f32 / hz - (frames - 1.0) / CLIP_RATE;
+            assert!((-1e-3..=1.0 / hz + 1e-3).contains(&t), "{hz}: {t}");
+        }
     }
 }

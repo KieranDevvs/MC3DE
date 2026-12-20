@@ -534,7 +534,7 @@ lights:
 
 ### Player car rig (FUN_002FB3B0, traced 2026-12-13)
 
-The player car is not lit by FUN_00258750 (that is the traffic cars' FUN_0022AEC8 and the debris). Its car update
+Every racer's car has its own (2026-12-20: `OpponentCar::rig`, drawn as an instance rig). The player car is not lit by FUN_00258750 (that is the traffic cars' FUN_0022AEC8 and the debris). Its car update
 FUN_002FC880 (0x2FC86C / 0x2FC960) calls FUN_002FB3B0 each frame, or FUN_002FAFB8 in the garage (app state
 DAT_00619958 +4 = 5); the draw FUN_002FD818 adds the static light FUN_002FB1B8 (0x2FE578) unless DAT_00619B00 = 5.
 Ported: `lightrig::CarRig` (update on the game step), `CarRig::with_static_light` (the draw), `lightrig::garage_rig`.

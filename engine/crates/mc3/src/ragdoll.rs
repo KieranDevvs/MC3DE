@@ -548,7 +548,7 @@ mod tests {
         assert_eq!(rider.state, 0xF);
         let mut world = World::flat();
         for _ in 0..10 {
-            rider.update(&Input::default(), &bike, 1.0, 1.0 / 60.0, 1, false);
+            rider.update(&Input::default(), &bike, 1.0, 1.0 / 60.0, false);
             if let Some(l) = rider.launch.take() {
                 assert_eq!(rider.state, 0x17);
                 rider.ragdoll = Ragdoll::start(&mut world, &ty, &rider.channels, Mat4::from_translation(Vec3::Y), l, |_| Vec3::ZERO);
@@ -559,7 +559,7 @@ mod tests {
         rider.throw(Mat3::IDENTITY, None, &mut rand);
         assert_eq!(rider.state, 0x17);
         for _ in 0..200 {
-            rider.update(&Input::default(), &bike, 1.0, 1.0 / 60.0, 1, false);
+            rider.update(&Input::default(), &bike, 1.0, 1.0 / 60.0, false);
             assert_eq!(&rider.channels[..3], &[0.0; 3]);
             if rider.state == 0x26 {
                 break;

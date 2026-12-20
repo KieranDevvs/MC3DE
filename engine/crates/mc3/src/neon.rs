@@ -68,13 +68,19 @@ fn gs(c: Vec3, a: f32) -> [f32; 4] {
 
 /// The car draw object's ground frame (FUN_002F7F80, +0xE0 / +0x110): a ray from the car's position + 0.5 to − 3.0
 /// (world probe DAT_00619EEC +0x18 vt+0x60). On a hit: up = the hit normal, x = up × the car's z row, z = x × up, at
-/// the hit point + 0.05 in y, and p = the hit fraction along the ray; on a miss the frame is hidden (y = −10000) and
-/// p = 1. Returns (rows, position, p).
-pub fn ground_frame(car_rot: Mat3, hit: Option<(Vec3, Vec3, f32)>) -> Option<(Mat3, Vec3, f32)> {
+/// the hit point + `lift` ([`ground_lift`]) in y, and p = the hit fraction along the ray; on a miss the frame is hidden
+/// (y = −10000) and p = 1. Returns (rows, position, p).
+pub fn ground_frame(car_rot: Mat3, hit: Option<(Vec3, Vec3, f32)>, lift: f32) -> Option<(Mat3, Vec3, f32)> {
     let (point, normal, t) = hit?;
     let x = normal.cross(car_rot.z_axis);
     let z = x.cross(normal);
-    Some((Mat3::from_cols(x, normal, z), point + Vec3::new(0.0, 0.05, 0.0), t))
+    Some((Mat3::from_cols(x, normal, z), point + Vec3::new(0.0, lift, 0.0), t))
+}
+
+/// How far FUN_002F7F80 raises the ground frame: 0.05, but 0.0025 for a car (not a bike, FUN_002C31D8) in the garage
+/// (DAT_00619B00 = 5).
+pub fn ground_lift(garage: bool, bike: bool) -> f32 {
+    if garage && !bike { 0.0025 } else { 0.05 }
 }
 
 /// FUN_002FFD08 mode 1's results: per side the frame as copied to +0xD0 + 0x30·k (turned and moved, before its x

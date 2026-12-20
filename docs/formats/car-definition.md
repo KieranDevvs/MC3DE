@@ -454,8 +454,8 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   FUN_002D8200 / FUN_002E16CC (known), FUN_002EE8B8 / FUN_002EEED0 (known, vehicle-physics.md) and the unidentified
   FUN_002E5BC0 (samples animation frames, FUN_00457BE0 ×20: the rider's pose), FUN_002EA4C0 (spawns the rider
   ragdoll: a down ray, copies the bike matrix to a new body at +0x190, FUN_00444410, an orthonormalised frame) and
-  FUN_002F4788 (render states, FUN_0052E…; draw code). None of them balances the bike. The vehicle-model side caller (0x2F81FC in FUN_002F7F80) only adds 0.0025 (bike) or 0.05 (car) to a draw value
-  at +0x108, nothing physical. Completed 2026-12-13: every caller of FUN_002C31D8 is classified (0x1B9E04 /
+  FUN_002F4788 (render states, FUN_0052E…; draw code). None of them balances the bike. The vehicle-model side caller (0x2F81FC in FUN_002F7F80) only adds 0.05 to a draw value
+  (0.0025 for a car, not a bike, in the garage) at +0x108, nothing physical. Completed 2026-12-13: every caller of FUN_002C31D8 is classified (0x1B9E04 /
   0x1BBE38 / 0x2933EC / 0x293658 the HUD and map icons' bike / car kinds, 0x2E3C08 the carcfg wheel set-up (only cars
   get FUN_002DFCD8's hull lowering), the rest front end, audio and AI), and so is every inline two-wheel test in
   0x250000..0x320000 (a car +0x18 or M+0x3814 load compared with 2): 0x2DCB38 (FUN_002DC910: points the first ragdoll's
