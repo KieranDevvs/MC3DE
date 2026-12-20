@@ -21575,8 +21575,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
 
     /// A MenuConfirm answer (FUN_0034AC50: 1 / 4 yes → FUN_0033BAF0, 2 / 8 no → FUN_0033BA88). Yes to Quit Game
     /// (0x26) releases the profile (the save select's +0x12C, FUN_00577980) and goes back to the title screen
-    /// (FUN_0033A270(0x29)); the race editor's and garage's yes (MenuPause FUN_00358318, MenuModeSelect FUN_00353F38)
-    /// are not ported and close the box. No closes it (FUN_0033A270(0): back to the screen that asked).
+    /// (FUN_0033A270(0x29)); the race editor's and garage's yes are MenuPause
+    /// FUN_00358318 and MenuModeSelect FUN_00353F38. No closes it (FUN_0033A270(0): back to the screen that asked).
     fn confirm_answer(&mut self, answer: u8) {
         let Some(t) = &mut self.title else { return };
         let Some(c) = t.menu.as_mut().and_then(|m| m.confirm.take()) else { return };
@@ -21592,6 +21592,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             t.prev_pad = u32::MAX;
         } else if yes && c.action == pause::Action::RaceEditor {
             self.enter_race_editor();
+        } else if yes && c.action == pause::Action::Garage {
+            // MenuModeSelect FUN_00353F38 in the front end's mode 3 (not the career's 2): the request 0x12 over the
+            // menu's city, and the garage's exit comes back to the front end (FUN_00332220, DAT_0070E568 = 3).
+            self.title = None;
+            self.arcade_garage();
+            self.garage_return = None;
         } else if yes {
             log::info!("message box: {:?} is not ported yet", c.action);
         }

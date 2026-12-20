@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 392 / 425 items checked (92%)**
+**Progress: 393 / 425 items checked (92%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -5670,7 +5670,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
       layout and `bg_main.swf` feed after the title screen; the pause's Go to Menus lands on it (its MenuConfirm
       question and yes ported, and the box's in-race layout, GU-93, frontend.md "Pause"); the network entry is hidden (M-03); `SD_Garage` shows
-      with the loaded save's garage cars (DAT_006E08FC, `Game::main_menu_context`; its confirm's yes is not ported); Career / Tokyo
+      with the loaded save's garage cars (DAT_006E08FC, `Game::main_menu_context`; its confirm's yes ported 2026-12-20, U-04); Career / Tokyo
       open MenuCareer and Arcade MenuArcade, Options MenuGeneral (screen 7, `frontend::options_items`; its linked
       screens are S-04's, all ported 2026-12-08); MenuConfirm
       (screen 6) and its message box ported (Quit Game's yes returns to the title; GU-88); MenuArcade (0x19) traced and ported,
@@ -5710,7 +5710,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (closed 2026-12-15: what stays open belongs to other items: MenuCustom's pedestrians to F-21, the battle
       options in the race to G-02, the dealership and garage screens to U-04 / C-01, the network screens to M-04;
       the load's look settled in GU-165)
-- [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
+- [x] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
       (traced 2026-12-15, frontend.md "Career map (navsys)": the map screen is the career HUD element
       `CareerHudScreen` (FUN_0026D5B0, HUD manager +0x20) opened by Select in a career cruise or race
       (FUN_00513B58 → FUN_00345730 / FUN_003457E0), driving the `navsys` / `navsys_t` / `navsys_inrace` movie through
@@ -5721,6 +5721,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-17: local target selection, city previews and panel texts, GU-166.
       Map routes via Movers and garage, completion percentage, panel illustrations and replay archive
       are live. Remaining detail and reference checks are tracked under GU-166.)
+      (closed 2026-12-20: the four pack kinds load from their garage sub-menus, the garage runs from the career, the
+      race pause and now the main menu (MenuModeSelect's yes FUN_00353F38, request 0x12; checked live: in with the
+      current car, saved on the way out, back at the main menu), and the map screen is live. What stays open is
+      detail: the map's under GU-166, the garage's under GU-167)
       (2026-12-16: garage root, exit and Performance Shop, GU-167, customisation.md)
       (from G-07, 2026-12-14: the vehicle select in app state 6 (MenuVehicle, screen 0x0B) ends with
       `CM_RestartNewCar`, the race editor's test race FUN_00359FE0, race.md "The editor's menus"; ported 2026-12-14

@@ -269,7 +269,8 @@ ported. `mc3 <scene> --name-keyboard TEXT --shot x.png` renders it; the look has
   value is 2 or 8 (FUN_003663C0). MenuConfirm's FUN_0034AC50 then answers: 1 / 4 → FUN_0033BAF0, 2 / 8 →
   FUN_0033BA88 (back to the screen that asked, FUN_0033A270(0)). Yes to 0x26 releases the save select's profile object (+0xB0 +0x12C, FUN_00577980),
   clears DAT_006144F5 and goes back to the title (FUN_0033A270(0x29)); 9 runs MenuPause FUN_00358318, 0x0C
-  MenuModeSelect FUN_00353F38.
+  MenuModeSelect FUN_00353F38 (outside the career's mode 2 the request 0x12 alone; the garage's exit then comes
+  back to the front end. Ported 2026-12-20, `App::confirm_answer`).
 
 Ported (`frontend`, 2026-12-08): the items (network hidden, the garage entry when the loaded save's garage has
 cars, `Game::main_menu_context`), the layout, the
