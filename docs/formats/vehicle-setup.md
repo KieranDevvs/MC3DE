@@ -319,13 +319,14 @@ the part getter FUN_004AF280 names it from list +0x110 [it + 1] (`ab_none`, `ab_
 `ab_l2r`, `ab_r2l`, 0x6698C8). FUN_002CEF38's patterns: 0 (`ab_same`) lowers every wheel; 1..4 lower a first pair
 when neither of its wheels is lowering, else a second (f2b front then rear, b2f rear then front, l2r left (+0x10,
 +0x18) then right, r2l right then left); 255 (`ab_none`) leaves the wheels raised. Ported: `carsim::airride` (all
-patterns; the default 0, as no garage UI exists), `Car::hydraulics_step`.
+patterns), `Car::hydraulics_step`; the garage's Airbags menu sets and shows the pattern (customisation.md
+"Suspension previews"), which is kept with the profile's options.
 
 Ported (`carsim::hydraulics`, `Car::hydraulics_controls` / `hydraulics_step`, `CarSim::hydraulics_reapply`; tune
 exported as `Hydraulics` `H00`..`H28`), with their sounds (audio.md "Suspension"), the demo modes
 (`Hydraulics::set_mode` / `ai_wiggle`, `Car::ai_hydraulics`) and the hydraulics map (`controlmap::
-hydraulics_bindings`, `Input::set_hydraulics_map`). The garage / movie callers of FUN_002D8C60 (0x331098..) wait on
-C-01.
+hydraulics_bindings`, `Input::set_hydraulics_map`). The garage's demo (FUN_002D8C60 at 0x331098..) is ported too
+(customisation.md "Suspension previews").
 
 ## 2.8 Bike wheels: extra probes (FUN_002678A8 mode, FUN_00268A68)
 

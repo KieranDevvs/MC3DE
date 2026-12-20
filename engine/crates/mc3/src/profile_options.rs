@@ -14,6 +14,7 @@ pub struct ProfileOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pad_bindings: Option<Vec<[i32; 2]>>,
     pub vibration: bool,
+    pub airbag_pattern: u8,
     pub cinematic_camera: bool,
     pub camera_shake: bool,
     pub hill_camera: bool,
@@ -47,6 +48,7 @@ impl ProfileOptions {
         ProfileOptions {
             pad_bindings: s.pad_bindings.clone(),
             vibration: s.vibration,
+            airbag_pattern: s.airbag_pattern,
             cinematic_camera: s.cinematic_camera,
             camera_shake: s.camera_shake,
             hill_camera: s.hill_camera,
@@ -76,6 +78,7 @@ impl ProfileOptions {
         let o = self.clone();
         s.pad_bindings = o.pad_bindings;
         s.vibration = o.vibration;
+        s.airbag_pattern = o.airbag_pattern;
         s.cinematic_camera = o.cinematic_camera;
         s.camera_shake = o.camera_shake;
         s.hill_camera = o.hill_camera;
@@ -122,6 +125,7 @@ impl ProfileOptions {
         }
         put(0x2E4, s.sound_mode_index() as u32);
         put(0x560, crate::frontend::LANGUAGES.iter().position(|l| *l == s.lang()).unwrap_or(0) as u32);
+        o[0x55E] = s.airbag_pattern;
         o[0x2D2..0x2D4].copy_from_slice(&(s.subtitles() as u16).to_le_bytes());
         for (i, h) in s.cheat_hotkeys.iter().take(10).enumerate().filter(|(_, h)| !h.is_empty()) {
             let at = 0x363 + i * 0x28;
@@ -140,6 +144,7 @@ impl ProfileOptions {
         ProfileOptions {
             pad_bindings: Some((0..40).map(|i| [word(o, i * 8) as i32, word(o, i * 8 + 4) as i32]).collect()),
             vibration: word(o, 0x280) == 1,
+            airbag_pattern: o[0x55E],
             cinematic_camera: matches!(camera, 1 | 2),
             camera_shake: matches!(camera, 1 | 3),
             hill_camera: word(o, 0x290) == 1,
@@ -190,6 +195,7 @@ mod tests {
         ProfileOptions {
             pad_bindings: Some((0..40).map(|i| [i, 39 - i]).collect()),
             vibration: false,
+            airbag_pattern: 3,
             cinematic_camera: false,
             camera_shake: true,
             hill_camera: false,

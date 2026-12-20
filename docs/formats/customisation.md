@@ -153,8 +153,7 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   move (FUN_00332B58 then lerps only the target and the distance). A move resets the zoom to +0x930
   (FUN_00326228) and FUN_00332B58 lerps the FOV from +0x934 to the live +0x938. Ported (`GarageCamera::control`,
   `App::garage_camera`; unit test `garage_camera_control_like_fun_00336690`); the menu-picked views
-  (FUN_0032D4B8: the garage menu id on top of the stack +0x1B0 → a view) wait for the garage screens, and +0x780
-  stays the constructor's 5.
+  (FUN_0032D4B8) are under "Menu views" below, and +0x780 stays the constructor's 5.
 
 ## Performance upgrades (`mc3::garage`)
 
@@ -732,6 +731,55 @@ loading the shown model for a free drive. Pause resumes or returns to the
 remembered selected2 via fromtestdrive. The two host dialogs and free-drive
 setup are provisional. A native SRT-4 run returned to the same showroom row.
 After leaving the garage, the disposable profile still held one 350Z and $21,181.
+
+### Menu views (FUN_0032D4B8, 2026-12-20)
+
+The garage keeps a stack of entered menus: depth +0x448, ids +0x1B0 + 4i, names +0x1C8 + 0x28i. An id is the place
+of the menu's name in the list FUN_00324010 fills (FUN_0032BD28 looks a name up), and the names are the rows of the
+shop movies' own arrays. With no menu entered the view is the overview (10). Otherwise the top menu picks it:
+
+| View | Menus |
+|---|---|
+| 10 | Upgrade Type, Vinyls, Paint, Windows tinting, Chop Top, Airbags, Hydraulics, Gloss, Metallic, ColorShift, Pearlescent, Matte, Trim, Hud, OneShotKit |
+| 11 | Licence Plate, States, Letters |
+| 0 / 2 | Front Bumper, BrushGuard, FrontGrill / Rear Bumpers |
+| 1 / 3 | Side Parts, MudFlaps / Spoiler, Rider |
+| 4 / 18 | Hoods, AirScoops, Hood_Material, Hood_Style / Tail Lights, Taillight_Material, Taillight_Style |
+| 15 or 19 | Exhaust, Exhaust Color, Nitrous Color, Exhaust_material |
+| 16 | Wheelie Bar |
+| 6 / 7 | Front Window / Rear Window, Louvers |
+| 8 / 17 / 12 | Sides slot 1..4 / 5..7 / 8..10 |
+| 13 | Rims, Tires, Front Dimensions, Rim color, Calipers Color, Insert Color, Tires_Type, Brake; Rims Color only from the overview (+0x4D4 = 10) |
+| 14 / 5 | Front-Rear Dimensions / Rear Dimensions, Ride Height Rear |
+| 20 / 21 | Badges_Sides / Badges_Rear |
+
+Any other menu keeps the current view. The exhaust menus take 19 (Side Exhaust) when the fitted exhaust's name starts
+with `mext` (FUN_0032D478: FUN_004AF280 part 10 against 0x64F8D8, four characters), else 15. With `UseSideExhaust` that
+name is the model's side exhaust node `ExhaustSide` (FUN_00302CC0 registers them): `mext..` are the side pipes,
+`mrext..` the rear ones, and no name in `customexhausts` starts so. The Exhaust menu alone also looks again when its
+highlighted row (`selected3`) changes. Ported: `garage_movie::views`, tested against the shop movies' arrays. A silent
+Impala '64 run checked Rims (13). The exhaust menus are not yet open in the port (GU-167).
+
+### Suspension previews (FUN_00330E90, FUN_00330F98, 2026-12-20)
+
+Highlighting a part row writes its level into the shown car's config (FUN_00330A70 → FUN_004AE470), so the car has the
+part while it is shown. Both functions run each garage frame, two menus deep (Chassis, then the part; the row is
+`selected3`, +0x494):
+
+- **Airbags**: on the frame a row is picked, and while `arc_increment` is 1, the air suspension is switched off
+  (FUN_002CF280). Once settled the row's name picks the pattern from catalogue list 0x24, its index − 1 (the movie's
+  order differs: `ab_none`, `ab_same`, `ab_r2l`, `ab_l2r`, `ab_f2b`, `ab_b2f`), which goes to the options +0x55E, and
+  FUN_002CF420 shows it. In every other menu it is off.
+- **Hydraulics**, second row: on entering it the car is raised (FUN_002D9C88) and the clock DAT_006179C0 is 0;
+  nothing up to 0.1 s; demo mode 3, raised again as it starts, to 0.5 s; mode 0 to 1 s; mode 1 from then on. In every
+  other menu mode 0 and lowered (FUN_002D9C50).
+
+Ported: `garage_movie::suspension::Demo`, `Car::preview_suspension`; the pattern is kept with the profile's options
+(`airbag_pattern`). The port flips only the parts' usable flags for the preview, not the whole config. A silent
+Impala '64 run: body height 0.19 m, 0.47 m as the hydraulics row is entered, about 0.39 m leaning corner to corner
+after, back to 0.19 m on the first row; 0.07 m with `ab_same` and `ab_r2l`. Not compared with the PS2 game.
+
+### Part menus
 
 FUN_0032D4B8 dispatches by committed choice changes (0x331874), with a 0.6 s
 move to the part view. L3 can restore that view from overview. The supported

@@ -66,6 +66,9 @@ pub struct Settings {
     /// Pad vibration: the game's per-player `CM_Feedback` option (options +0x280, reset to on by FUN_004BC790;
     /// rumble.rs).
     pub vibration: bool,
+    /// The airbag pattern of a parked car with air suspension (options +0x55E: 0 `ab_same` .. 4 `ab_r2l`, 255 `ab_none`),
+    /// set by the garage's Airbags menu.
+    pub airbag_pattern: u8,
     /// The game's Steering Sensitivity option, −10..10 as its menu shows it (g = n / 10; FUN_0034FD70 steps g by
     /// 0.1 within −1..1; the options reset FUN_004BC790 sets 0).
     pub steering_sensitivity: i32,
@@ -231,6 +234,7 @@ impl Default for Settings {
             cheat_hotkeys: Vec::new(),
             mouse_steering: false,
             vibration: true,
+            airbag_pattern: 0,
             steering_sensitivity: 0,
             key_bindings: Default::default(),
             hud_aspect: "4:3".into(),

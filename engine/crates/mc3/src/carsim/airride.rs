@@ -34,6 +34,20 @@ pub struct AirTune {
 /// The options reset's airbag pattern (FUN_004BC790: options +0x55E = 0, `ab_same`).
 pub const DEFAULT_PATTERN: u8 = 0;
 
+/// The catalog list +0x110 (0x24): a pattern is its name's index − 1 (`ab_none` 255).
+const PATTERNS: [&str; 6] = ["ab_none", "ab_same", "ab_f2b", "ab_b2f", "ab_l2r", "ab_r2l"];
+
+/// DAT_006E08F6 (options +0x55E), set by FUN_004BBD10.
+static PATTERN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(DEFAULT_PATTERN);
+
+pub fn pattern_named(name: &str) -> Option<u8> {
+    PATTERNS.iter().position(|p| *p == name).map(|i| (i as u8).wrapping_sub(1))
+}
+
+pub fn set_pattern(p: u8) {
+    PATTERN.store(p, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// FUN_002CEF38's pair sequences for the patterns 1..4 (slot pairs: first lowered, then second): f2b front then
 /// rear, b2f rear then front, l2r left then right, r2l right then left.
 const PAIRS: [[(usize, usize); 2]; 4] = [[(0, 1), (2, 3)], [(2, 3), (0, 1)], [(0, 2), (1, 3)], [(1, 3), (0, 2)]];
@@ -66,7 +80,7 @@ impl AirRide {
 
     /// FUN_002CF2B0: on, every wheel raising and moving, the pattern from DAT_006E08F6, the offsets from the wheels.
     pub fn switch_on(&mut self, wheel_offsets: [f32; 4]) {
-        *self = AirRide { usable: self.usable, on: true, pattern: DEFAULT_PATTERN, dir: [-1; 4], offset: wheel_offsets, moving: [true; 4] };
+        *self = AirRide { usable: self.usable, on: true, pattern: PATTERN.load(std::sync::atomic::Ordering::Relaxed), dir: [-1; 4], offset: wheel_offsets, moving: [true; 4] };
     }
 
     /// FUN_002CF280: off, every wheel back to its base, moving.

@@ -98,7 +98,7 @@ impl Hydraulics {
     /// FUN_002D9C88 (without the +0x10 flag, which its callers set): the buttons, directions, offsets, timers, moving
     /// and latch flags cleared, the offsets taken from the wheels, then FUN_002D95D8: every wheel up and moving. Its
     /// re-apply bit 0x80 is the caller's.
-    fn raise(&mut self, wheel_offsets: [f32; 4]) {
+    pub fn raise(&mut self, wheel_offsets: [f32; 4]) {
         self.buttons = [0; 4];
         self.timer = [0.0; 4];
         self.latch = [false; 4];
@@ -108,7 +108,7 @@ impl Hydraulics {
     }
 
     /// FUN_002D9C50 → FUN_002D9618: every wheel back to its base and moving (re-apply bit 0x80 the caller's).
-    fn lower(&mut self) {
+    pub fn lower(&mut self) {
         self.dir = [0; 4];
         self.moving = [true; 4];
     }

@@ -8,6 +8,7 @@ mod paint;
 mod suspension;
 mod vehicles;
 mod views;
+pub(super) use views::side_exhaust;
 use super::{
     App, audio_root, career, current_slot_mut,
     flash::{self, Value},
@@ -229,6 +230,7 @@ pub struct Screen {
     swatches: dealer::Swatches,
     show_specs: bool,
     camera_choice: views::Choice,
+    suspension: suspension::Demo,
     detail: Option<detail::Catalog>,
     paint: Option<paint::Catalog>,
     visual: Option<body::Catalog>,
@@ -554,6 +556,7 @@ impl App {
             swatches: Default::default(),
             show_specs: false,
             camera_choice: Default::default(),
+            suspension: Default::default(),
             sold: false,
             player: p,
             textures: Default::default(),
@@ -736,6 +739,15 @@ impl App {
         if let Err(e) = p.update(dt) {
             log::warn!("garage movie {e:#}");
             return;
+        }
+        // FUN_00330E90 / FUN_00330F98: the mechanic's chassis previews on the shown car.
+        let chassis = s.shop && s.visual.is_none() && s.paint.is_none() && s.detail.is_none();
+        let view = if chassis { s.suspension.view(p, &s.cfg, dt) } else { Default::default() };
+        if let Some(pattern) = view.air {
+            self.args.settings.airbag_pattern = pattern;
+        }
+        if let Some(car) = &mut self.game.car {
+            car.preview_suspension(&view);
         }
         for name in p.sounds.drain(..).flatten() {
             if let Some(sound) = &mut self.sound {
@@ -1104,6 +1116,7 @@ mod tests {
             swatches: Default::default(),
             show_specs: false,
             camera_choice: Default::default(),
+            suspension: Default::default(),
             sold: false,
             player: p,
             textures: Default::default(),

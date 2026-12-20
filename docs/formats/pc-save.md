@@ -39,7 +39,8 @@ name keyboard (frontend.md "Keyboard"). Visual overrides remain open.
 
 Traced and ported 2026-12-20 (`profile_options.rs`). The PS2's options are part of the structure 0x6E0398 that the
 career file stores whole, so each profile has its own. `options` holds player 0's, named as in `settings.json`:
-the control map (+0x000; absent: the `pad_scheme` preset), vibration +0x280, the cinematic camera and camera shake
+the control map (+0x000; absent: the `pad_scheme` preset), vibration +0x280, the airbag
+pattern +0x55E, the cinematic camera and camera shake
 (+0x288: 0 none, 1 both, 2 cinematic only, 3 shake only), hill camera +0x290, mirror +0x298, 3D arrow +0x2A0, default
 camera +0x2A8, mini map +0x2B0, icons +0x2B8, steering sensitivity +0x2C8, subtitles +0x2D2, the four volumes
 +0x2D4, sound mode +0x2E4, the ten hotkey strings +0x363 and the language +0x560. Player 1's copies (+0x140 and the

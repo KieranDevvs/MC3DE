@@ -81,7 +81,7 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
 | 0x363 | ten 0x28-byte strings |
 | 0x4F4 | a string copied with FUN_00435C60 (a different string type) |
 | 0x51E | string |
-| 0x55E | byte; 0x560 u32 (applied to DAT_00619AF8 / DAT_006BE888 on load); then FUN_004BD148 |
+| 0x55E | byte: the airbag pattern (vehicle-setup.md "Air suspension"); 0x560 u32 (applied to DAT_00619AF8 / DAT_006BE888 on load); then FUN_004BD148 |
 | 0x564, 0x565 | bytes |
 | 0x568 | 30 records of 0x104 bytes (FUN_004ADD90: car configurations, the `.carcfg` layout of car-definition.md is 0x104 bytes) |
 | 0x23E0 | one 0x104 configuration per vehicle-list entry (DAT_006E0170 from `vehicle.lst`: 94; 0x607C bytes to +0x845C hold 94) (FUN_004ADD90) |

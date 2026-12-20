@@ -15366,9 +15366,10 @@ impl App {
             _ => garage::GarageCar::default(),
         };
         let (dt, clock) = (self.game.step, self.game.clock);
+        let side_exhaust = self.game.car.as_ref().zip(self.game.car_scene.as_ref()).is_some_and(|(c, s)| garage_movie::side_exhaust(c, s));
         let Some(g) = &mut self.game.garage_cam else { return };
         if let Some(screen) = &mut self.garage_movie {
-            screen.camera_view(g, &mut gp.buttons, clock);
+            screen.camera_view(g, &mut gp.buttons, clock, side_exhaust);
         }
         g.cam.control(&g.shared, &g.views, g.city, gp, car, dt, clock);
         if g.cam.moving() {
@@ -15384,6 +15385,10 @@ impl App {
     /// exit waits on the save message, +0x734, which the port does not show), else the exit at once
     /// (FUN_00332220). No changes test here, unlike the race's.
     fn garage_save_point(&mut self) {
+        // The Airbags menu's pattern (options +0x55E).
+        if self.game.save.as_ref().and_then(|s| s.options.as_ref()).is_some_and(|o| o.airbag_pattern != self.args.settings.airbag_pattern) {
+            profile_options::store(&self.args.settings, &mut self.game.save);
+        }
         if let Some(save) = self.game.save.as_mut().filter(|s| !s.garage.is_empty()) {
             if let Some(slot) = current_slot_mut(save, &self.args) {
                 // Materialize a legacy preset only if it can be read. A missing file must not erase installed parts.
@@ -18911,6 +18916,7 @@ impl App {
                 self.open_pause();
             }
             self.game.rumble.enabled = self.args.settings.vibration;
+            carsim::airride::set_pattern(self.args.settings.airbag_pattern);
             self.input.set_motors(self.game.rumble.motors());
         } else {
             self.input.set_motors([0, 0]);

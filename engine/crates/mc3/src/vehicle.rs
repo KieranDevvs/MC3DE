@@ -220,6 +220,18 @@ fn in_static_list(_: ColliderHandle, c: &Collider) -> bool {
     c.collision_groups().memberships.intersects(GROUP_CITY | GROUP_STATIC_PROP)
 }
 
+/// What the garage shows of the suspension this frame ([`Car::preview_suspension`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SuspensionView {
+    /// The carcfg levels `HydraulicsState0` / `HydraulicsState1` shown; None leaves the car's.
+    pub air_usable: Option<bool>,
+    pub hydraulics_usable: Option<bool>,
+    /// The airbag pattern to show.
+    pub air: Option<u8>,
+    /// The hydraulics demo's clock DAT_006179C0 (0 on the frame it starts).
+    pub hydraulics: Option<f32>,
+}
+
 /// A wheel's push on an inactive level object (FUN_004F1E88, which hands its force on as the impulse F / 30).
 #[derive(Clone, Copy, Debug)]
 pub struct WheelPush {
@@ -679,6 +691,8 @@ pub struct Car {
     pub show_brakes: bool,
     /// The hydraulics (car +0x18C): built for the player (FUN_002DCE28), usable with the carcfg's `HydraulicsState1`.
     pub hydraulics: Option<crate::carsim::hydraulics::Hydraulics>,
+    /// The garage (game state 5) drives the air suspension itself, so the parked car's own switch is off.
+    pub garage_suspension: bool,
     /// The air suspension (car +0x188): built for the player (FUN_002DCDD4), usable with `HydraulicsState0`.
     pub air_ride: Option<crate::carsim::airride::AirRide>,
     /// The controller's HYDRAULICS flag (C+0x28 bit 0x8000) and the button's previous state (the press edge).
@@ -1092,6 +1106,7 @@ impl Car {
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
                 show_brakes: false,
                 hydraulics: sim.tune.carcfg_wheels.as_ref().filter(|_| sim.tune.hydraulics.is_some()).map(|c| crate::carsim::hydraulics::Hydraulics { usable: c.hydraulics, ..Default::default() }),
+                garage_suspension: false,
                 air_ride: sim.tune.carcfg_wheels.as_ref().filter(|_| sim.tune.air_ride.is_some()).map(|c| crate::carsim::airride::AirRide {
                     usable: c.air,
                     offset: [sim.tune.wheel_front.suspension_offset, sim.tune.wheel_front.suspension_offset, sim.tune.wheel_back.suspension_offset, sim.tune.wheel_back.suspension_offset],
@@ -1197,6 +1212,7 @@ impl Car {
             slipstream: None,
             show_brakes: false,
             hydraulics: None,
+            garage_suspension: false,
             air_ride: None,
             hyd_flag: false,
             hyd_held: false,
@@ -2307,6 +2323,65 @@ impl Car {
         }
     }
 
+    /// The garage's suspension previews, each garage frame: FUN_00330E90 (the airbags show the highlighted pattern once
+    /// settled, else they are off) and FUN_00330F98 (the hydraulics hop, rest and rock by the menu's clock). The
+    /// highlighted level is the shown car's carcfg level (FUN_004AE470), so it decides what is usable.
+    pub fn preview_suspension(&mut self, v: &SuspensionView) {
+        self.garage_suspension = true;
+        let free = self.free();
+        let Some(sim) = &mut self.sim else { return };
+        let o: [f32; 4] = std::array::from_fn(|k| sim.wheels.get(k).map_or(0.0, |w| w.offset));
+        let mut reapply = None;
+        if let Some(a) = &mut self.air_ride {
+            if v.air_usable.is_some_and(|u| u != a.usable) {
+                a.usable = !a.usable;
+                reapply = Some(false);
+            }
+            match v.air {
+                Some(p) => {
+                    crate::carsim::airride::set_pattern(p);
+                    if a.can_switch_on(free) {
+                        a.switch_on(o);
+                    }
+                }
+                None => a.switch_off(),
+            }
+        }
+        if let Some(h) = &mut self.hydraulics {
+            if v.hydraulics_usable.is_some_and(|u| u != h.usable) {
+                h.usable = !h.usable;
+                reapply = Some(h.usable && (h.on || h.mode != 0));
+            }
+            match v.hydraulics {
+                Some(0.0) => {
+                    h.raise(o);
+                    reapply = Some(h.usable && (h.on || h.mode != 0));
+                }
+                Some(t) if t <= 0.1 => {}
+                Some(t) if t <= 0.5 => {
+                    if h.mode == 0 {
+                        h.set_mode(3);
+                        h.raise(o);
+                        reapply = Some(h.usable);
+                    }
+                }
+                Some(t) => h.set_mode(u32::from(1.0 < t)),
+                // FUN_002D9C50, whose re-apply bit only matters after a demo.
+                None if !h.on => {
+                    if h.mode != 0 {
+                        h.set_mode(0);
+                        reapply = Some(false);
+                    }
+                    h.lower();
+                }
+                None => {}
+            }
+        }
+        if let Some(on) = reapply {
+            sim.hydraulics_reapply(on);
+        }
+    }
+
     /// Per step, the car update's tail (FUN_002DF0C8 0x2DF7B4..): the air suspension (when usable, outside game state
     /// 5: parked over 1 s below 2.235 m/s with the hydraulics idle → FUN_002CF420 switches it on; otherwise moving
     /// (+0x158 = 0) or the hydraulics busy → FUN_002CF280 off; then FUN_002CEF38), the hydraulics' FUN_002D9800; then
@@ -2321,7 +2396,8 @@ impl Car {
             && a.usable
         {
             let idle = sim.idle_time;
-            if 1.0 < idle && sim.speed < 2.235 && !hyd_busy {
+            if self.garage_suspension {
+            } else if 1.0 < idle && sim.speed < 2.235 && !hyd_busy {
                 if a.can_switch_on(free) {
                     let o: Vec<f32> = sim.wheels.iter().map(|w| w.offset).collect();
                     a.switch_on([o[0], o[1], o[2], o[3]]);

@@ -65,6 +65,52 @@ pub(super) fn label(p: &flash::Player, id: String, item: i32) -> (String, bool) 
     (key, matches!(status, 2 | 3))
 }
 
+/// The previous frame's menu values (garage +0x4A8 and +0x4C4) and the demo's clock DAT_006179C0.
+#[derive(Default)]
+pub(super) struct Demo {
+    choice2: i32,
+    selected3: i32,
+    clock: f32,
+}
+
+impl Demo {
+    /// FUN_00330E90 / FUN_00330F98's tests: two menus deep (Chassis, then Airbags 0x2B or Hydraulics 0x2C).
+    pub(super) fn view(&mut self, p: &flash::Player, cfg: &Upgrades, dt: f32) -> crate::vehicle::SuspensionView {
+        let n = |k: &str| p.get_global(k).int();
+        let (choice2, row) = (n("choice2"), n("selected3"));
+        let (entered, moved) = (choice2 != self.choice2, row != self.selected3);
+        (self.choice2, self.selected3) = (choice2, row);
+        self.clock += dt;
+        let mut v = crate::vehicle::SuspensionView {
+            air_usable: Some(cfg.level(5, 0) != 0),
+            hydraulics_usable: Some(cfg.level(5, 1) != 0),
+            ..Default::default()
+        };
+        if n("choice1") != 3 || choice2 < 1 || n("choice3") > 0 || row < 1 {
+            return v;
+        }
+        match cell(p, "ChassisUpgradeNames", choice2 as usize - 1).text().as_str() {
+            "Airbags" => {
+                v.air_usable = Some(1 < row);
+                if !moved && n("arc_increment") != 1 {
+                    v.air = crate::carsim::airride::pattern_named(&cell(p, "AirbagNames", row as usize - 1).text());
+                }
+            }
+            "Hydraulics" => {
+                v.hydraulics_usable = Some(row == 2);
+                if row == 2 {
+                    if entered || moved {
+                        self.clock = 0.0;
+                    }
+                    v.hydraulics = Some(self.clock);
+                }
+            }
+            _ => {}
+        }
+        v
+    }
+}
+
 pub(super) fn sale(
     s: &Screen,
     mut rec: CarRecord,
@@ -137,5 +183,23 @@ mod tests {
         assert_eq!(cell(&p, "HydraulicsStatus", 1).int(), 2);
         assert_eq!(dollars(&cell(&p, "HydraulicsPrice", 1).text()), 1850);
         assert_eq!(dollars(&cell(&p, "AirbagPrice", 1).text()), 1400);
+        // The demo: the hydraulics' second row restarts the clock, then runs it; the airbags show a settled row.
+        let row = |key: &str, name: &str| (0..8).find(|&i| cell(&p, key, i).text() == name).unwrap() as i32 + 1;
+        let (hyd, air) = (row("ChassisUpgradeNames", "Hydraulics"), row("ChassisUpgradeNames", "Airbags"));
+        let patterns: Vec<_> = (0..6).map(|i| crate::carsim::airride::pattern_named(&cell(&p, "AirbagNames", i).text())).collect();
+        // The menu has its own order, so the pattern goes by name (FUN_004B5AB8 on list 0x24).
+        assert_eq!(patterns, [255, 0, 4, 3, 1, 2].map(Some));
+        let mut d = Demo::default();
+        let mut at = |choice2, row| {
+            for (k, v) in [("choice1", 3), ("choice2", choice2), ("choice3", 0), ("selected3", row), ("arc_increment", 0)] {
+                p.set_global(k, Value::Int(v));
+            }
+            d.view(&p, &Upgrades::default(), 0.25)
+        };
+        assert_eq!(at(0, 1).hydraulics, None);
+        assert_eq!((at(hyd, 1).hydraulics, at(hyd, 2).hydraulics, at(hyd, 2).hydraulics), (None, Some(0.0), Some(0.25)));
+        assert_eq!(at(hyd, 2).hydraulics_usable, Some(true));
+        assert_eq!((at(air, 3).air, at(air, 3).air), (None, Some(4)));
+        assert_eq!(at(0, 1).air_usable, Some(false));
     }
 }
