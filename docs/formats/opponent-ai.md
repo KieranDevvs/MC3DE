@@ -521,6 +521,20 @@ when FUN_003EB4C8(record, team, 0) says it is open and unclaimed again, FUN_0041
 is open (not of its team, blink ≤ 0.0001) and unclaimed, else the nearest open one, and claims it (FUN_003EB538: record
 +0x0C + team = 1). FUN_003EBDB8, the paint, clears all three claims.
 
+### Push back into the corridor (path vt+0x4C FUN_003FB490 → FUN_003FB6F8; traced and ported 2026-12-20)
+
+The last step of FUN_00403450's normal update, after the driver's inputs and in a recovery mode too. It needs path +0x16C
+(1 from behaviour 5's enter FUN_0040B840, 0 from its exit FUN_0040B878; the bomb tag and paint updates store there
+whether the car's nitro +0x180 → +0x20 is clear) and the navigator's flag +0xF8, so it acts on chasing cars on a
+planned route only. Above 5 m/s (DAT_00618AFC), with the car o = −(path +0x30) in (0, 4] m outside the corridor's wall
+(DAT_00618B00 / B04):
+
+- n = corridor vt+0x1C (FUN_005AB530): the normal of the current cell's left wall line when the car is past it (vt+0x20
+  with the wall drawn on two cell lengths), else of the right one, unit, turned toward the middle of the next cell's
+  edge; none past neither.
+- e = −(v · n) − 2 (x-z); only for e > 0 the body gets the acceleration n · min(FUN_005B2580(o, 0, 4, 9.8,
+  DAT_00618B08 · 9.8 = 117.6), 0.75 · e / dt) (FUN_0057AFB0).
+
 ## Difficulty presets
 
 Traced 2026-12-07; ported (`mc3::difficulty`, `mc3_assets::rubberbanding`).

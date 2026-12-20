@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 383 / 424 items checked (90%)**
+**Progress: 384 / 424 items checked (91%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2210,14 +2210,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       drew the wrong image or none (ppf.md "Which image an object draws"), and the car's facing test no longer drops a
       bike's rims (their loop has none). Seen from the side at rest and at speed on a car and a bike; not compared with
       the PS2 game. The bikes' brake discs are GU-169.
-- [ ] GU-170 The chasing racers' push off the walls (opened 2026-12-20; opponent-ai.md "The flag, bomb and paint racers"):
-      path vt+0x4C FUN_003FB490 → FUN_003FB6F8, run after every path's frame, also in a recovery. Not ported. While
-      path +0x16C is set (the chase's enter FUN_0040B840, cleared by its exit FUN_0040B878; the bomb tag and paint
-      updates write it each frame as the car's nitro object +0x180 → +0x20 = 0) and the navigator ran (+0xF8), above
-      5 m/s (DAT_00618AFC), with the wall distance −(path +0x30) in (0, 4] (DAT_00618B00 / B04), it adds to the body
-      (FUN_0057AFB0) along the corridor's direction n (vt+0x1C): e = −(v · n) − 2; when e > 0, n times the smaller of
-      0.75 · e / dt and FUN_005B2580(distance, 0, 4, 9.8, 12 · 9.8). Affects the cops' chase, the user races' racers
-      and the flag, bomb tag and paint racers. Remaining: FUN_005B2580's and the corridor call's outputs, the port.
+- [x] GU-170 The chasing racers' push off the walls (opened and closed 2026-12-20; path vt+0x4C FUN_003FB6F8,
+      opponent-ai.md "Push back into the corridor"): traced and ported (`spline::wall_push`, `corridor_inward`) for the
+      cops' chase, the user races' racers, the hookman's drive to a point and the flag, bomb tag and paint racers. Unit
+      tested and seen acting in a simulated flag race; not compared with the PS2 game.
 - [x] GU-169 The brake discs and calipers (GU-112; opened and closed 2026-12-20). The bikes' discs are placed and spun as
       the parts draw's two-wheeler loop does (FUN_00304278, 0x305F9C; customisation.md "Per-car custom data"), the cars'
       discs are drawn at all (only the caliper mesh was exported), and every brake shader is its own class: the caliper's

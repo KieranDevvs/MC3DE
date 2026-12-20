@@ -1138,6 +1138,48 @@ pub fn beyond_line(cells: &[crate::corridor::Cell], current: usize, a: V2, b: V2
     !same_side(a, b, p, (m[0], m[1]))
 }
 
+/// Corridor vt+0x1C (FUN_005AB530): the unit direction back into the corridor for `p` past the current cell's left or
+/// right wall line (the left wins), None past neither.
+pub fn corridor_inward(cells: &[crate::corridor::Cell], current: usize, p: V2) -> Option<V2> {
+    if cells.len() <= current + 1 {
+        return None;
+    }
+    let v = |q: [f32; 2]| (q[0], q[1]);
+    let (c0, c1) = (&cells[current], &cells[current + 1]);
+    let (a, b) = if beyond_line(cells, current, v(c0.left), v(c1.left), p) {
+        (v(c0.left), v(c1.left))
+    } else if beyond_line(cells, current, v(c0.right), v(c1.right), p) {
+        (v(c0.right), v(c1.right))
+    } else {
+        return None;
+    };
+    let n = (b.1 - a.1, a.0 - b.0);
+    let l = (n.0 * n.0 + n.1 * n.1).sqrt();
+    let k = if 0.0 < l { 1.0 / l } else { 0.0 };
+    let n = (n.0 * k, n.1 * k);
+    // Turned toward the middle of the next cell's edge.
+    let m = c1.mid();
+    Some(if n.0 * m[0] + n.1 * m[1] < n.0 * p.0 + n.1 * p.1 { (-n.0, -n.1) } else { n })
+}
+
+/// FUN_003FB6F8 (path vt+0x4C): the acceleration back into the corridor on a chasing car at `p` with velocity `vel`
+/// and the wall distance `wall` (path +0x30), over a frame of `dt`. Above 5 m/s (DAT_00618AFC, the 3-D speed) and up
+/// to 4 m (DAT_00618B04) outside the wall, moving outward at more than 2 m/s.
+pub fn wall_push(cells: &[crate::corridor::Cell], current: usize, p: V2, vel: glam::Vec3, wall: f32, dt: f32) -> Option<glam::Vec3> {
+    let out = -wall;
+    if vel.length() <= 5.0 || out <= 0.0 || 4.0 < out {
+        return None;
+    }
+    let n = corridor_inward(cells, current, p)?;
+    let excess = -(vel.x * n.0 + vel.z * n.1) - 2.0;
+    if excess <= 0.0 {
+        return None;
+    }
+    // 1 g at the wall to 12 g (DAT_00618B08) at 4 m, at most three quarters of the excess in one frame.
+    let a = lerp_clamped(out, 0.0, 4.0, 9.8, 12.0 * 9.8).min(excess * 0.75 / dt);
+    Some(glam::Vec3::new(n.0 * a, 0.0, n.1 * a))
+}
+
 /// Corridor vt+0x58 (FUN_005AD5F8(d, c, speed)): r = min(speed, 100)·42/100 + 8; with c > 0.2, 5000; with 0 < c,
 /// r / (0.21 − c) / 5. Divided by clamp(d / 3, 0.1, 1) for d ≥ 0, else by lerp(0.1, 0.01) over d / 0.65 from 0 to
 /// −1; at most 5000.
@@ -1908,6 +1950,29 @@ mod tests {
         let (_, d) = fallback_goal(&corridor, 2, (0.0, 41.0)).unwrap();
         assert!((d.1 - 0.45).abs() < 1e-6, "{d:?}");
         assert!(fallback_goal(&corridor, 3, (0.0, 61.0)).is_none());
+    }
+
+    #[test]
+    fn push_off_the_wall() {
+        use crate::corridor::Cell;
+        let cell = |z: f32| Cell { left: [-5.0, z], right: [5.0, z] };
+        let cells = [cell(0.0), cell(20.0), cell(40.0)];
+        assert_eq!(corridor_inward(&cells, 0, (0.0, 10.0)), None);
+        assert_eq!(corridor_inward(&cells, 0, (7.0, 10.0)), Some((-1.0, 0.0)));
+        assert_eq!(corridor_inward(&cells, 0, (-7.0, 10.0)), Some((1.0, 0.0)));
+        // 2 m outside, 10 m/s outward: halfway from 1 g to 12 g, 63.7 m/s².
+        let v = glam::Vec3::new(10.0, 0.0, 10.0);
+        let wall = corridor_wall_distance(&cells, 0, (7.0, 10.0));
+        let a = wall_push(&cells, 0, (7.0, 10.0), v, wall, 1.0 / 60.0).unwrap();
+        assert!((a.x + 6.5 * 9.8).abs() < 1e-3 && a.z == 0.0, "{a:?}");
+        // Barely over the 2 m/s: three quarters of the excess.
+        let a = wall_push(&cells, 0, (7.0, 10.0), glam::Vec3::new(2.4, 0.0, 10.0), wall, 1.0 / 60.0).unwrap();
+        assert!((a.x + 0.4 * 0.75 * 60.0).abs() < 1e-3, "{a:?}");
+        // Inside, going back in, slow or too far out: nothing.
+        assert!(wall_push(&cells, 0, (3.0, 10.0), v, 2.0, 1.0 / 60.0).is_none());
+        assert!(wall_push(&cells, 0, (7.0, 10.0), -v, wall, 1.0 / 60.0).is_none());
+        assert!(wall_push(&cells, 0, (7.0, 10.0), v * 0.3, wall, 1.0 / 60.0).is_none());
+        assert!(wall_push(&cells, 0, (9.5, 10.0), v, -4.5, 1.0 / 60.0).is_none());
     }
 
     #[test]

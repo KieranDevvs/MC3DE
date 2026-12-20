@@ -42,7 +42,7 @@ pub struct FlagAi {
     /// +0x174: 5 the chase, 6 the engage behaviour (flags 1).
     pub behaviour: u8,
     /// Path +8 = 5: the bomb tag class.
-    bomb: bool,
+    pub bomb: bool,
     /// Bomb tag's +0x220: the time until a carrier in Stealth is looked up again.
     hidden: f32,
     planner: ChasePlanner,

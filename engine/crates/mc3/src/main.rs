@@ -8769,6 +8769,27 @@ impl Game {
                     trail_hits.push((draftable.iter().filter(|(id, ..)| *id != Some(o.id)).nth(i).and_then(|d| d.0), f));
                 }
                 o.car.update(world, c, PHYSICS_DT);
+                // FUN_00403450's end, path vt+0x4C (FUN_003FB490 → FUN_003FB6F8), in a recovery too: a chasing car is
+                // pushed back into its road corridor. Path +0x16C: behaviour 5 is current (set by its enter, cleared by
+                // its exit); the bomb tag and paint racers write it as their nitro not burning. The navigator's
+                // flag +0xF8 and the wall distance are the last path frame's.
+                if !held && !kill && !gave_up && o.nav_ran && o.car.free() {
+                    let burning = o.car.nitro.as_ref().is_some_and(|n| n.active);
+                    let chasing = match &o.rules {
+                        Some(flag_ai::RulesAi::Flag(f)) if f.bomb => !burning,
+                        Some(flag_ai::RulesAi::Flag(f)) => f.behaviour == 5,
+                        Some(flag_ai::RulesAi::Paint(_)) => !burning,
+                        None => o.user.is_some() || o.hook.as_ref().is_some_and(|h| h.behaviour == 5) || o.cop_ai.as_ref().is_some_and(|a| a.behaviour == 5),
+                    };
+                    let body = &world.physics.bodies[o.car.chassis];
+                    let p = o.car.pose(world).w_axis;
+                    let push = o.nav.as_ref().filter(|_| chasing).and_then(|n| spline::wall_push(&n.corridor.cells, n.current, (p.x, p.z), body.linvel(), o.wall, PHYSICS_DT));
+                    if let Some(a) = push {
+                        log::debug!("opponent {} t {time:.1}: {:.1} m outside its corridor, pushed back at {:.0} m/s²", o.id, -o.wall, a.length());
+                        let m = body.mass();
+                        world.physics.bodies[o.car.chassis].add_force(a * m, true);
+                    }
+                }
             }
             for a in rearmed {
                 match a {
