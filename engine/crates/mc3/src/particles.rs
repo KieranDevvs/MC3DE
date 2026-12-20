@@ -159,8 +159,8 @@ fn spread(rand: &mut GameRand, v: f32) -> f32 {
 }
 
 /// The particle library's frame flag (DAT_00614704 byte +0, FUN_001D97E0 once a game step): set when the step counter
-/// DAT_00614708 is a multiple of k = (60 when 1 / step > 45, else 30) / 30 = 2 at the game's 60 Hz. (Offline, with
-/// player 0's car of a Zone class and an unidentified flag 0x1000 set, k is 3 times that; GU-132 leaves it at 2.)
+/// DAT_00614708 is a multiple of k = (60 when 1 / step > 45, else 30) / 30 = 2 at the game's 60 Hz; 3 times that
+/// offline while player 0's Zone is pressed on (`ability::Gauge::pressed`).
 /// It gates the wheel surface particles' triggers, the traffic tyre smoke and the effect's wet-road parts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LibraryFlag {
@@ -173,9 +173,9 @@ impl LibraryFlag {
     pub const K: u32 = 2;
 
     /// FUN_001D97E0's flag part, one game step.
-    pub fn step(&mut self) {
+    pub fn step(&mut self, zone: bool) {
         self.counter = self.counter.wrapping_add(1);
-        self.set = self.counter % Self::K == 0;
+        self.set = self.counter % (Self::K * if zone { 3 } else { 1 }) == 0;
     }
 }
 
@@ -1000,15 +1000,16 @@ impl SharedPool {
 mod tests {
     use super::*;
 
-    /// FUN_001D97E0 at 60 Hz: every second step.
+    /// FUN_001D97E0 at 60 Hz: every second step, every sixth in Zone.
     #[test]
     fn the_library_flag_is_set_every_second_step() {
         let mut f = LibraryFlag::default();
         let seq: Vec<bool> = (0..4).map(|_| {
-            f.step();
+            f.step(false);
             f.set
         }).collect();
         assert_eq!(seq, vec![false, true, false, true]);
+        assert_eq!((5..=12).filter(|_| { f.step(true); f.set }).count(), 2);
     }
 
     #[test]

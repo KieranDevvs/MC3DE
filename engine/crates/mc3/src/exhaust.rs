@@ -34,8 +34,8 @@ pub struct EngineSmoke {
     pub emitter: Emitter,
     /// The bone positions in car space (model table +0x3154 / +0x3158: `engine_smk_0` / `engine_smk_1`).
     pub positions: [Vec3; 2],
-    /// Effect byte +0x94: non-zero picks +0x3158 (0x2F0484). The constructor FUN_002ECDE8 does not write it (GU-132:
-    /// taken as 0 until the first reset); the reset FUN_002ED0B8 sets it from one draw of the game's LCG.
+    /// Effect byte +0x94: non-zero picks +0x3158 (0x2F0484). The constructor FUN_002ECDE8 does not write it
+    /// ([`EngineSmoke::new`]); the reset FUN_002ED0B8 sets it from one draw of the game's LCG.
     pub second: bool,
     /// Effect +0x6C (starts at 3.0) and the spawn carry +0x64.
     pub timer: f32,
@@ -46,8 +46,10 @@ pub struct EngineSmoke {
 }
 
 impl EngineSmoke {
+    /// The constructor leaves +0x94 to the allocator, whose fill 0xCD (particles.md "Fresh memory")
+    /// picks the second bone until the first reset.
     pub fn new(ptx: Ptx, fire_radius: f32, positions: [Vec3; 2]) -> EngineSmoke {
-        EngineSmoke { emitter: Emitter::new(ptx, 512), positions, second: false, timer: 3.0, carry: 0.0, fire_radius }
+        EngineSmoke { emitter: Emitter::new(ptx, 512), positions, second: true, timer: 3.0, carry: 0.0, fire_radius }
     }
 
     /// The bone the smoke spawns at (FUN_002EFD98 at 0x2F0484: +0x94 ≠ 0 → +0x3158, else +0x3154).
@@ -152,6 +154,15 @@ impl ExhaustFx {
         self.intensity = 0.0;
         self.puff_amount = 0.0;
         self.trigger = Default::default();
+    }
+
+    /// Another car's reset: the backfire and the engine smoke are the car-effects library's one instance each
+    /// (FUN_002ECDE8 copies its +0x58 / +0x50), so it frees this car's particles in them too.
+    pub fn clear_shared(&mut self) {
+        self.flames.particles.clear();
+        if let Some(e) = &mut self.engine_smoke {
+            e.emitter.particles.clear();
+        }
     }
 
     /// The nitrous colour written into the nitro emitter's `ColorBirth` (+0xB0..+0xB8) before its spawns.

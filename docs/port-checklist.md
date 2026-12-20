@@ -1663,18 +1663,14 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the
       R* logo's scatter and the contact sparks are ported as particles.md "Car exhaust effect" / "Sparks" / "Contact
       sparks" trace them, with these interims:
-      - The nitro's calls on the effect (FUN_002DA940 / FUN_002DA8B8 / FUN_002DA900) are made only when the owner's
-        render object +0x9C is set; that field is not identified, so the port makes them for every car with an effect.
-      - The effect's engine-smoke byte +0x94 is not written by the constructor FUN_002ECDE8 (the allocator
-        FUN_003B1480's fill is not traced): the port starts with 0 (`engine_smk_0`) until the first reset.
-      - The game's backfire (+0x30), engine fire / smoke / sparks (+0x1C / +0x20 / +0x24) and +0x28 emitters are the
-        car-effects library's shared instances (FUN_002ECDE8 copies the library's +0x58 / +0x4C / +0x50 / +0x54 /
-        +0x48), so one car's reset FUN_002ED0B8 frees every car's particles in them; the port gives each car its own,
-        and a reset frees only that car's.
+      - (Resolved 2026-12-20, particles.md "Fresh memory" and "Particle library".) The allocator fills with 0xCD, which
+        settles render +0x9C (always set), the engine-smoke bone before the first reset (the second) and the wake ring's
+        unwritten slots; one car's reset clears every car's backfire and engine smoke; the frame flag's 0x1000 bit is the
+        ability press, ×3 in Zone; FUN_0055F3D8 is the tune loader (tune.md). With it, a press that fires a power-up, or comes
+        outside free driving, no longer toggles the ability (0x50E5C0..0x50E63C). Unit tested, not watched live.
       - The water parts (particles.md "Water", 2026-12-14): their emitters, like the exhaust's, are stepped right
         after the effect's spawns in the car's frame (`WaterFx::update`); the game steps the library's instances in
-        FUN_001D97E0 (App_Update). The wake ring's slots not yet written (the first three frames after the build)
-        start at zero; the game's hold whatever the allocator FUN_003B1480 left (its fill is not traced). A
+        FUN_001D97E0 (App_Update). A
         `rainParticle` drawn at an age of exactly 1 reads record 127 (the game's index 128 would read past the
         table). DAT_00623088 is the port's rain object (`Game::rain`, built for the `rainy` weather as FUN_00511258
         does, but also left out when `fx_splash` is missing).
@@ -1685,11 +1681,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         camera the step is taken with (`Game::camera_matrices`) for DAT_70000640.
       - The R* logo's scatter starts at the logo body's position when it activates (the prop's matrix translation,
         vt+0x24 → +0x24, in the game).
-      - The particle library's frame flag uses k = 2: the ×3 for player 0's Zone-class car needs its first word's
-        +0x28 bit 0x1000, which is not identified.
       - The traffic tyre smoke takes the car's matrix (+0x40..) as the body's pose and FUN_004DB650 as the body's
-        point velocity (linvel + ω × (p − com)); FUN_0055F3D8, which the set-up runs on the smoke's and the glass's
-        params, is not traced.
+        point velocity (linvel + ω × (p − com)).
 - [ ] GU-131 Drop-shadow interims (R-17; opened 2026-12-13): the traffic cars' drop shadow is ported as shadows.md
       "Traffic drop shadow" traces it (`traffic::ShadowProbe`, `drop_shadow_matrix`, `CityTraffic::drop_shadows`), and
       the player cars' and bikes' drop shadow is traced (shadows.md "Car drop shadow") but not drawn, with these interims:

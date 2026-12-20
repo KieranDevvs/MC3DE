@@ -140,7 +140,7 @@ its velocity (+0x70) into the outlet's frame, calls the emitter's spawn vt+0x18(
   per outlet, then puff −= 9·dt.
 
 The nitro (car +0x180, abilities.md) drives +0x92 / +0x91 through its owner (nitro +8 → +8 the render object, whose
-+0x9C must be set (not identified) → +0x214): FUN_002ED7D0 (+0x92 = 1, then FUN_002ED7F0: +0x91 = 1) from the
++0x9C must be set, which it always is ("Fresh memory") → +0x214): FUN_002ED7D0 (+0x92 = 1, then FUN_002ED7F0: +0x91 = 1) from the
 fire FUN_002DA940(obj, 1) (every in-race fire, FUN_002DABC0; the garage's call at 0x337EC4 passes 0 and skips it);
 FUN_002ED800 (+0x92 = 0) from FUN_002DA900, which the burn's end FUN_002DA8B8 follows with FUN_002ED7F0 (the end
 puff) and which the vehicle update FUN_002DDBD8 runs alone every frame the car is out of free driving (0x2DE054,
@@ -156,9 +156,9 @@ skid object +0x29C FUN_0030EF50, the trail +0x284 FUN_00566EB8, +0x124 / +0x128 
 live count +0x14 and +8 zeroed, the spawn carry +0x18 kept. Then one draw of the LCG DAT_006D5558: +0x94 = (bit 16
 of the seed clear), the engine-smoke bone choice below; +0x96 / +0x93 / +0x92 / +0x91 / +0x90 / +0x97 = 0, +0x88 /
 +0x8C / +0x7C / +0x78 = 0. The smoke carry +0x74, the engine smoke's timer +0x6C and carry +0x64 stay. The
-constructor (FUN_002ECDE8) does not write +0x94. The render reset runs from the owner reset FUN_0059AE78 (the
-lost hookman car, race.md). Ported: `ExhaustFx::reset` (GU-132: the shared library emitters are per car in the
-port).
+constructor (FUN_002ECDE8) does not write +0x94, so it starts as 0xCD, the second bone ("Fresh memory"). The render reset runs from the owner reset FUN_0059AE78 (the
+lost hookman car, race.md). Ported: `ExhaustFx::reset` (and
+`clear_shared` for every other car's backfire and engine smoke, which are the library's one instance each).
 
 The rest of FUN_002ED6C8: with the particle library's frame flag (DAT_00614704 byte +0) FUN_002EF7C0 and FUN_002EEED0,
 then FUN_002EE8B8 (all three "Water" below), FUN_002EFD98 ("Damaged-engine smoke"), then +0x96 → +0x97 = 0xFF and,
@@ -212,6 +212,17 @@ every car. Bikes are not run in the port (V-09), so the branch has nothing to dr
 (vtable 0x624078, 0x60), +0x54 sparks (0x20), +0x58 backfire (0x40).
 Ported: the smoke (`exhaust::EngineSmoke`, both bones, +0x94 set by the reset, the count by the fire's radius).
 
+## Fresh memory (2026-12-20)
+
+The allocator (FUN_003B1480 → FUN_003AFDF0) fills what it returns through FUN_0042E6A0 while DAT_00618D3C is set, and
+Game_Main sets it before anything else (0x1A0E0C); DAT_00618D3D is 0, so the fill is the word DAT_00618D38 =
+0xCDCDCDCD (as a float −4.3e8). Fields no constructor writes therefore start at it:
+
+- the exhaust effect's +0x94 (the engine-smoke bone) is non-zero until the first reset;
+- the wake ring's slots lie 4.3e8 m away until written, out of sight;
+- the car render object's +0x9C: neither constructor (FUN_002F63C0, FUN_002F6BF8) nor any store found in the
+  executable writes it, so the nitro's test of it (FUN_002DA8B8, 0x2DA900, 0x2DA940) always passes.
+
 ## Particle library (DAT_00614704; traced 2026-12-13)
 
 A 0x408-byte object (FUN_001D9480 at load, 0x1C7D74; freed by FUN_001D94B0): byte +0 a frame flag, +4 up to 256
@@ -219,10 +230,13 @@ emitter instances, +0x404 their count. FUN_001D9980 / FUN_001D9A20 (name, pool s
 (FUN_001F2D70, vtable 0x624428) and list it; the traffic emitters (0x22D2F4..0x22D3B4) and the car-effects library
 (DAT_006162C0) come from it. The update FUN_001D97E0 (App_Update 0x1A39C8, just before the sparks' FUN_001D5878):
 k = (60 when DAT_00618E28 = 1 / step > 45, else 30) / 30, × 3 offline (FUN_004B7218 = 0) when player 0's car's
-vehicle class passes FUN_004B2030 (the Zone predicate, abilities.md) and its first word's +0x28 has bit 0x1000 (not
-identified); the frame counter DAT_00614708 += 1, DAT_0061470C = counter mod k and the flag = (that is 0); then
+vehicle class passes FUN_004B2030 (the Zone predicate, abilities.md) and its first word's +0x28 has bit 0x1000
+(the controller word: below); the frame counter DAT_00614708 += 1, DAT_0061470C = counter mod k and the flag = (that is 0); then
 every listed instance's vt+0x10. So at 60 Hz the flag is set every 2nd frame (every 6th under the Zone condition).
-Ported: `particles::LibraryFlag`, stepped once per 1/60 s game step before the sparks (GU-132: k = 2 always).
+Bit 0x1000 is turned over by every ability press (FUN_0050E578, 0x50E644: IN_ZONE when no held power-up can fire,
+offline, one local player, car in free driving), also one the ability cannot answer, and cleared with 0x800 by
+FUN_0050E558, which Zone's state 0 calls (FUN_005110E0, 0x511150). So Zone slows the gated effects to every 6th frame.
+Ported: `particles::LibraryFlag`, stepped once per 1/60 s game step before the sparks; `ability::Gauge::pressed`.
 It gates the traffic tyre smoke and the car effect's FUN_002EF7C0 / FUN_002EEED0 below, and the wheel surface
 particles' owner +0x40 vt+0x14 in the owner update (vehicle-physics.md); traffic.md's "debug wheel lines" at the
 same test are the traffic tyre smoke.
@@ -274,7 +288,7 @@ of four frames (+0x40 + 0x30·k the 3 × 4 matrices, +0x150 + 0xC·k the positio
 and fields the update writes but no code reads: +0x110 a tune object (vtable 0x624040, FUN_001DA168: +0x11C 1, +0x120
 / +0x124 3, +0x130.. colour (1, 1, 1, 1), +0x140.. rate (0, 0, 0, −1)), the pairs +0x180 (zeroed on insert, growing by
 3 · dt) and the colours +0x1A0 (rgb 1, alpha 1 when wet else 0, then + rate · dt, clamped at 0). The constructor's
-loops construct nothing (the ring is the allocator's until written). **Update** FUN_001DA3A0(k, matrix, wet): the
+loops construct nothing (the ring is the allocator's fill until written). **Update** FUN_001DA3A0(k, matrix, wet): the
 matrix into the ring slot +0x1E0 with its position y + 0.4, the index advanced (mod 4); the params' Velocity (+0x64)
 and VelocityVar (+0x70) scaled by k; while wet, n = int(2k) plus the carry (its fraction kept), and for each ring
 slot from the newest back, n particles at the slot's position, each through vt+0x1C (FUN_001F49A8) with the slot's

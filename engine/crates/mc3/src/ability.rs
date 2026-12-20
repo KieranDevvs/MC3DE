@@ -337,6 +337,9 @@ pub struct Gauge {
     /// `kAudSfx_SpecialAbility`: DAT_006B50C0 + 0xD8 formatted "%s:%s" with the HUD bank DAT_006B5178, `Hud_MC3`
     /// unless several local players, FUN_00207248), plays (vt+0x10); taken by the game.
     pub charge_sound: bool,
+    /// The controller's flag 0x1000 (+0x28): every press turns it over (FUN_0050E578), whether or not the ability can
+    /// start; Zone's state 0 clears it (FUN_0050E558). It slows the particle library's frame flag.
+    pub pressed: bool,
 }
 
 /// FUN_0050F948's ring (player +0x14C): 16 (object, time) slots and a cursor (+0x80). An object struck within
@@ -421,6 +424,7 @@ impl Gauge {
             roar_push: false,
             struck: StrikeRing::default(),
             agro_mode: None,
+            pressed: false,
             charge_sound: false,
         }
     }
@@ -451,6 +455,7 @@ impl Gauge {
                 self.value = self.shown;
                 if self.kind == Kind::Zone {
                     self.warper.stop(&self.tune.warp);
+                    self.pressed = false;
                 }
                 if self.kind == Kind::Agro {
                     self.agro_mode = Some(false);
@@ -476,6 +481,7 @@ impl Gauge {
     /// FUN_00510D10, the IN_ZONE press (0x513C30): ends an active ability (the value returns to the shown one), else
     /// activates when the camera blend has returned to 0 (FUN_00510B98: needs a charge; spends it, value 1, state 3).
     pub fn toggle(&mut self) {
+        self.pressed = !self.pressed;
         if self.state == 3 {
             self.set_state(0);
             self.value = self.shown;
@@ -882,6 +888,26 @@ mod tests {
         g.delay = 0.0;
         g.strike(Strike::Prop, t.threshold_speed * 0.5);
         assert!((g.value - t.ambient_strike - t.prop_strike * 0.5).abs() < 1e-6);
+    }
+
+    /// FUN_0050E578 / FUN_0050E558: a press flips the flag even without a charge; ending Zone clears it.
+    #[test]
+    fn every_press_turns_the_flag_over() {
+        let Some(t) = tune("zone.specialability") else { return };
+        let mut g = Gauge::new(Kind::Zone, t, true);
+        g.charges = 0;
+        g.toggle();
+        assert!(g.pressed && g.state != 3);
+        g.toggle();
+        assert!(!g.pressed);
+        g.charges = 1;
+        g.toggle();
+        assert!(g.pressed && g.state == 3);
+        g.toggle();
+        assert!(!g.pressed && g.state == 0);
+        g.pressed = true;
+        g.set_state(0);
+        assert!(!g.pressed);
     }
 
     #[test]

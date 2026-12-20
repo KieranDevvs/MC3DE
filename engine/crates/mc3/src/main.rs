@@ -5323,17 +5323,19 @@ impl Game {
     /// The holders once a frame (game step `dt`): the player's IN_ZONE press fires the held type when it can (the
     /// controller's FUN_0050E578 sets flag 0x10, FUN_0050CE60 → FUN_002DB6A0 with LOOKBACK as the backwards flag),
     /// then every racer's holder update FUN_002DAEC8 (the vehicle update FUN_002C35F8 at 0x2C3734). The AI's use is
-    /// not ported.
-    fn powerup_step(&mut self, controls: &Controls, dt: f32) {
+    /// not ported. True when the press fired one.
+    fn powerup_step(&mut self, controls: &Controls, dt: f32) -> bool {
         if self.holders.is_empty() || self.world.is_none() {
-            return;
+            return false;
         }
+        let mut fired = false;
         let mut fx = std::mem::take(&mut self.pending_powerup_fx);
         if controls.in_zone {
             let free = self.car.as_ref().is_some_and(|c| c.free());
             if let (Some(held), Some(h)) = (self.held.get_mut(0), self.holders.get_mut(0)) {
                 let kind = *held;
                 if powerups::fire(0, held, h, controls.lookback, free, &self.powerup_tunes, &mut fx) {
+                    fired = true;
                     log::info!("powerup: the player fires type {kind}{}", if controls.lookback { " backwards" } else { "" });
                 }
             }
@@ -5374,6 +5376,7 @@ impl Game {
                 h.last_impact = 0.0;
             }
         }
+        fired
     }
 
     /// The racers' powerup use in their step FUN_003FC940 (after the reactions, so per physics step): past 5 s of race
@@ -9719,12 +9722,13 @@ impl Game {
         // (GU-79); the forces they leave are taken by the next frame's steps, and the time scale by its step.
         // DAT_00614434 is recomputed each frame from the warpers (FUN_00511FC0); the step above used last frame's.
         self.time_scale = 1.0;
-        self.powerup_step(&controls, dt);
+        let fired = self.powerup_step(&controls, dt);
         // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, only with one local player:
         // 0x513BE8 skips the press when DAT_00619B10 +0x50 ≠ 1, so no player activates one in split-screen).
         let one_player = self.local_controls.is_empty();
         if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &self.world, &self.car) {
-            if controls.in_zone && one_player {
+            // FUN_0050E578: only a press that fires no power-up (flag 0x10), in free driving, is the ability's (0x800).
+            if controls.in_zone && one_player && !fired && car.free() {
                 g.toggle();
                 log::info!("ability {:?}: state {}, charges {}", g.kind, g.state, g.charges);
             }
@@ -9988,7 +9992,8 @@ impl Game {
         while 1.0 / 60.0 <= self.spark_carry {
             self.spark_carry -= 1.0 / 60.0;
             // FUN_001D97E0 (0x1A39C8) comes just before the sparks.
-            self.particle_flag.step();
+            let zone = self.ability.as_ref().is_some_and(|g| g.kind == ability::Kind::Zone && g.pressed);
+            self.particle_flag.step(zone);
             self.spark_list = self.sparks.update(&mut sound::GameRand::shared(), 1.0 / 60.0, 1.0 / 60.0);
             if let Some(g) = &mut self.glass {
                 g.update(1.0 / 60.0, &mut sound::GameRand::shared());
@@ -16337,6 +16342,8 @@ impl App {
         if let Some(fx) = &mut self.game.opponents[i].exhaust {
             fx.reset(&mut sound::GameRand::shared());
         }
+        let others = self.game.opponents.iter_mut().filter_map(|o| o.exhaust.as_mut());
+        self.game.exhaust.iter_mut().chain(others).for_each(exhaust::ExhaustFx::clear_shared);
         if let Some(w) = &mut self.game.opponents[i].water {
             w.reset();
         }

@@ -116,8 +116,10 @@ pub struct Wake {
 }
 
 impl Wake {
+    /// The ring starts as the allocator's fill (particles.md "Fresh memory"): a slot not written yet spawns out of sight.
     pub fn new(ptx: Ptx) -> Wake {
-        Wake { emitter: Emitter::new(ptx, 240), rows: [[Vec3::ZERO; 3]; 4], positions: [Vec3::ZERO; 4], index: 0, carry: 0.0 }
+        let fill = Vec3::splat(f32::from_bits(0xCDCD_CDCD));
+        Wake { emitter: Emitter::new(ptx, 240), rows: [[fill; 3]; 4], positions: [fill; 4], index: 0, carry: 0.0 }
     }
 
     /// Vt+0x10 (FUN_001DA3A0)(k, rows, position, wet): the frame goes into the ring; the params' Velocity (+0x64) and
