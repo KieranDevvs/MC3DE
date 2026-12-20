@@ -754,8 +754,8 @@ FUN_0032A710, which puts it on the fitted part: the first row whose name equals 
 slot 0xE, compares without its last two characters), else 1. Inside a part list nothing is set, so the cursor is free.
 
 Port: `body::open_on_fitted`, for the Visual Shop's parts, hood and taillight lists, rims, tyres, riders and bike
-materials; the fitted row is the one with status 4. Open: the wheel dimension menus, the Paint Shop (slots 1..6, 0x17,
-0x21, 0x28..0x2E) and the Detail Shop, which open on the movie's row.
+materials; the fitted row is the one with status 4. Open: the wheel dimension menus and the Detail Shop, which open on
+the movie's row (the Paint Shop is ported, below).
 FUN_004AF280(config, slot, index, alt), decompiled 2026-12-20 (a jump table of 51 cases, slots 0..0x32 plus 0x33): each
 slot returns the fitted entry's name from the parts tables DAT_00619AD0. Slot 1 the table +0x08 at the config's
 short +0x74 + 2 · index; slot 2 the table +0x10 at short +0x74 + 2 · (index + 2); 3 +0x18 by byte +0x92; 4 +0x120 by
@@ -764,9 +764,24 @@ short +0x90; 7 +0x28 by +0x1D (alt: +0x30 by +0x1E); 8 +0x38 by +0x1C; 9 +0x40 b
 set and the table +0xE4 non-empty, +0xE0 by +0x31); 0xB +0x68 by +0x20; 0xC +0x70 by +0x21; 0x10 by +0x27 (none below
 0); 0x11 +0x98 by +0x24; 0x13 +0xA8 by +0x2C (and +0x50 by +0x2D on the other path); 0x14 +0xB0 by +0x2E; 0x15 +0xB8 by
 +0x23; 0x16 +0x60 by +0x3A; 0x17 the config's own string at +0x32 + index; 0x1C +0xD0 by +0x29; 0x1D +0xC0 by +0x2A;
-0x1E +0xC8 by +0x2B; 0x21 `custom` when +0xA3 is −1, else +0x130 by +0xA3; 0x33 `custom` when +0xAB is −1, else
-+0x178 by +0xAB. Slots without a case (0x28..0x2E among them) return none, so FUN_0032A710 opens those lists on row
-1. Still to port: matching these names to the port's Paint and Detail Shop rows.
+0x1E +0xC8 by +0x2B; the colours 0x21, 0x22, 0x26..0x2E and 0x33 return `custom` when their config byte (+0xA3,
++0xA4, +0xA6, +0xA8, +0xAA, +0xA7, +0xA9, +0x9D / +0x9E by index, +0xA2 or +0xA1 by +0xA0, +0xA5, +0xAB) is −1, else
+the palette's name (tables +0x130..+0x178); 0x2D the table +0x140 by +0xA0. Slots without a case (0x12, 0x20, 0x23,
+0x31, 0x32 and above 0x33) return none, and FUN_0032A710 opens those lists on row 1. (Corrected 2026-12-20: an earlier
+reading cut off at case 0x21 and listed 0x28..0x2E as without a case.)
+
+The menu ids are the order FUN_003243F8 adds 146 names to the garage's table +0x73C (FUN_00324280; FUN_0032BD28 finds
+a name's id). The Paint Shop's, with the slot their case of FUN_0032BDD0 stores: `Paint` 0x0E slot 4 (the types),
+`Gloss` 0x30 .. `ColorShift` 0x32 and the other types slot 5, `Windows tinting` 0x0F slot 0x21, `Color` 0x40 (neon)
+0x22, `Rim color` 0x37 0x26, `Insert Color` 0x43 0x27, `Calipers Color` 0x38 0x28, `Exhaust Color` 0x39 0x29,
+`Nitrous Color` 0x3A 0x2A, `Trim` 0x3F 0x2E, `Hud` 0x77 0x33; `Neon` 0x10 and `Rims Color` 0x42 store none (their
+sub-menus open on row 1). Others: `Rim Size` 0x28 slot 0x18, `Badges_Sides` 0x61 / `Badges_Rear` 0x62 slot 2.
+
+Port, Paint Shop (2026-12-20): `paint::Catalog::open_on_fitted` / `fitted_row`. When the highlighted top row or the
+row of Paint, Rims Color or Neon changes, the list behind it is put on the fitted entry (the same match as the rows'
+status 4), else row 1: the types on the fitted type (`custom_paint[0]` is +0x3B for a custom paint), a type's colours
+only for the fitted type, any type's `custom` row for a custom paint. Unit test `fitted_rows_read_4`. Not run in the
+garage yet, and not compared with the PS2 game. Still open: the wheel dimension menus and the Detail Shop.
 FUN_003312D0's call (decompiled 2026-12-20): the slot is FUN_0032BDD0's for the deepest menu's id (FUN_0032BD28 of
 the menu record +0x1C8 + depth · 0x28), the list +0x3E4, and the index by that id: 0x2D gives 0 when the sub-menu's
 id is 0x25 or 0x26, else 1; 0x30..0x35 FUN_004B5AB8(parts, 4, menu record); 0x3B the depth's `selected` − 2; 0x61

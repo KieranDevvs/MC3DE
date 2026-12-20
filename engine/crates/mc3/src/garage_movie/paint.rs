@@ -20,6 +20,8 @@ pub(super) struct Catalog {
     custom_preview: Option<[u8; 23]>,
     /// The menu whose rows were last marked.
     marked: (i32, i32),
+    /// `choice1`, `choice2` and the highlighted row when the list behind it was last put on its fitted row.
+    opened: Option<[i32; 3]>,
 }
 pub(super) fn entry(p: &flash::Player, key: &str, row: i32) -> String {
     match p.get_global(key) {
@@ -221,7 +223,7 @@ impl Catalog {
             pending: None,
             wheel_preview: None, tint_preview: None,
             installed: app.game.car_paint.as_ref()?.0.clone(),
-            preview: None, custom_preview: None, marked: (0, 0),
+            preview: None, custom_preview: None, marked: (0, 0), opened: None,
         })
     }
     pub(super) fn resolve(&self, p: &flash::Player) -> (String, bool, Option<[u8; 2]>) {
@@ -322,7 +324,58 @@ impl Catalog {
         })
     }
 
+    /// FUN_003311A8 / FUN_003312D0 → FUN_0032A710 (customisation.md "The row a list opens on"): when the highlighted
+    /// row changes, the list behind it is put on the fitted entry's row (FUN_004AF280 names it, `custom` for a custom
+    /// colour), else on row 1. Paint's types open on the fitted type (slot 4, +0x3B); a type's colours on the fitted
+    /// colour only in that type (slot 5). The rims' and neon's sub-menus have no slot and open on row 1.
+    fn open_on_fitted(&mut self, app: &App, p: &mut flash::Player) {
+        let n = |k: &str| p.get_global(k).int();
+        let (c1, c2) = (n("choice1"), n("choice2"));
+        let (depth, top) = if c1 == 0 {
+            let name = entry(p, "UpgradeTypesNames", n("selected1"));
+            (0, MENUS.iter().position(|m| *m == name).map_or(0, |i| i as i32 + 1))
+        } else {
+            (1, menu(p))
+        };
+        if depth == 1 && (!matches!(top, 1 | 3 | 6) || c2 > 0) {
+            return;
+        }
+        let now = [c1, c2, n(if depth == 0 { "selected1" } else { "selected2" })];
+        if self.opened.replace(now) == Some(now) {
+            return;
+        }
+        let cfg = crate::player_carcfg(&app.args);
+        let row = cfg.and_then(|cfg| self.fitted_row(p, &app.args.body, &cfg, depth, top, now[2]));
+        p.set_global(if depth == 0 { "selected2" } else { "selected3" }, Value::Int(row.unwrap_or(1)));
+    }
+
+    /// The fitted row of the list behind row `row` of menu `top` (depth 0: the top menu's rows).
+    fn fitted_row(&self, p: &flash::Player, body: &Body, cfg: &mc3_assets::tune::Tune, depth: i32, top: i32, row: i32) -> Option<i32> {
+        {
+            if (depth, top) == (0, 1) {
+                let group = match (body.paint, body.custom_paint) {
+                    (Some([g, _]), _) => g,
+                    (None, Some(c)) => c[0],
+                    (None, None) => cfg.i32("PaintType", 0) as u8,
+                };
+                return PAINTS.iter().position(|(g, _)| *g == group).map(|i| i as i32 + 1);
+            }
+            let (slot, key) = match depth {
+                0 if matches!(top, 3 | 6) => return None,
+                0 => open_list(top, 0)?,
+                _ => open_list(top, row)?,
+            };
+            let fitted = Self::fitted(body, cfg, slot)?;
+            let names = format!("{key}Names");
+            let Value::Object(o) = p.get_global(&names) else { return None };
+            (1..=p.get(o, "length").int().clamp(0, 200)).find(|&r| self.index(slot, &entry(p, &names, r)) == Some(fitted))
+        }
+    }
+
     pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
+        if p.get_global("boxisonscreen").int() == 0 {
+            self.open_on_fitted(app, p);
+        }
         let open = (menu(p), p.get_global("choice2").int());
         // A list without a nested menu keeps its rows while its picker is open.
         let open = if matches!(open.0, 1 | 3 | 6) { open } else { (open.0, 0) };
@@ -453,7 +506,7 @@ mod tests {
         let shop = Catalog {
             lists: Catalog::lists(&packs).unwrap(),
             pending: None, wheel_preview: None, tint_preview: None, groups: Vec::new(),
-            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
+            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0), opened: None,
         };
         p.set_global("choice1", Value::Int(2));
         for row in 1..=5 {
@@ -505,7 +558,7 @@ mod tests {
             pending: None,
             wheel_preview: None, tint_preview: None,
             groups,
-            preview: None, custom_preview: None, marked: (0, 0),
+            preview: None, custom_preview: None, marked: (0, 0), opened: None,
         };
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
@@ -566,7 +619,7 @@ mod tests {
         let shop = Catalog {
             lists: Catalog::lists(&packs).unwrap(),
             pending: None, wheel_preview: None, tint_preview: None, groups: Vec::new(),
-            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
+            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0), opened: None,
         };
         // No glass and no calipers on the chopper, no calipers on the bike; both end with trim and the HUD.
         for (car, slots) in [
@@ -594,7 +647,7 @@ mod tests {
         let shop = Catalog {
             lists: Catalog::lists(&packs).unwrap(),
             pending: None, wheel_preview: None, tint_preview: None, groups: PaintJob::groups(&packs).unwrap(),
-            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
+            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0), opened: None,
         };
         let mut p = load_flash(&dir.join("flash/ps_vp_350z_04.pck")).unwrap();
         p.step().unwrap();
@@ -616,6 +669,12 @@ mod tests {
         assert_eq!(rows(&mut p, &body, 6, 2), ["nflash_none"]);
         assert_eq!(rows(&mut p, &body, 1, 3), [shop.groups[1][4].name.as_str()]);
         assert!(rows(&mut p, &body, 1, 2).is_empty());
+        // The list behind a highlighted row opens on the fitted entry: paint type 1 (ColorMet, the types' row 3), its
+        // preset 4, the caliper colour; another type's colours and the rims' sub-menu on row 1 (None).
+        let fit = |body: &Body, depth, top, row| shop.fitted_row(&p, body, &cfg, depth, top, row);
+        let calipers = (1..).find(|&r| entry(&p, "ColorCalipersNames", r) == "red");
+        assert_eq!([fit(&body, 0, 1, 1), fit(&body, 0, 4, 4), fit(&body, 0, 3, 3), fit(&body, 1, 1, 2)], [Some(3), calipers, None, None]);
+        assert_eq!(fit(&body, 1, 1, 3).map(|r| entry(&p, "ColorMetNames", r)), Some(shop.groups[1][4].name.clone()));
         body.custom_paint = Some([0; 23]);
         assert_eq!((rows(&mut p, &body, 1, 1), rows(&mut p, &body, 1, 5)), (vec!["custom".into()], vec!["custom".into()]));
     }
@@ -630,7 +689,7 @@ fn every_paint_shop_row_resolves() {
     let packs = mc3_assets::vinyl::VinylPacks::new(pck, ppf).unwrap();
     let shop = Catalog {
         lists: Catalog::lists(&packs).unwrap(), pending: None, wheel_preview: None, tint_preview: None,
-        groups: PaintJob::groups(&packs).unwrap(), installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
+        groups: PaintJob::groups(&packs).unwrap(), installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0), opened: None,
     };
     let mut missing = Vec::new();
     for file in movies.flatten() {
