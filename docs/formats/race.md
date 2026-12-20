@@ -105,7 +105,7 @@ each state's enter function and zeroes +0x10.
   vt+0xE0(1), the movie's `transition` 1 (FUN_003207F8) and race state 8. Ported (`App::race_results`,
   `race::results_order` / `result_value`, `pause::Action::Accept`): the finish-order rows and Accept in
   `ResultsList` (front end +0xEC: FUN_0033C3F8 adds a row, FUN_0033C458 / FUN_0033C488 set columns 2 / 3) laid
-  out by `resultslist.ui`, with `PauseMenuList` hidden; MenuResults' events (FUN_0035CFC8) drop PAUSE
+  out by `resultslist.ui`, with `PauseMenuList` hidden; MenuResults' events (FUN_0035CFC8) drop triangle
   (−0x3FFFF447). The score lists (traced 2026-12-14, FUN_0035D850's second branch): the vehicle list's racers in
   list order (with several local players, FUN_004B7218 ≠ 0, the local players only, FUN_0051A060), each its name
   (FUN_0035D618) and `%5d` of racer +0x40; with session +0x24 FUN_0035D6D0(row, team) first adds a heading row,
@@ -2215,7 +2215,7 @@ and the last run race's history record; the hookman item's text is `ContinueWith
 (the city record's +0x2C list), the side quest's `ContinueWithSideQuest` with `SQ_<class>`. The flags' label +0 is
 the constructor FUN_0037DF28's `ContinueTokyoChallenge` in Tokyo (session +0 = 3), else `ContinueCareer`, unless a
 tournament set it. The activation FUN_0035A6A0 heads the list `RaceOverScreen` (`Replay` in the replay) and
-MenuRaceOver's events (FUN_003802C0) drop PAUSE and back on screen 5. `RestartTournament` (FUN_0033B480(7)) asks
+MenuRaceOver's events (FUN_003802C0) drop triangle and select on screen 5. Start: frontend.md "Start and triangle". `RestartTournament` (FUN_0033B480(7)) asks
 FUN_0033B580's default question (`PM_AreYouSure_Warn` before race state 6 outside the pause manager's state 7, else
 `PM_AreYouSure`); its yes (FUN_0033BAF0 case 7, as 6) is MenuPause's restart FUN_00358088.
 

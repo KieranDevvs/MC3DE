@@ -1085,7 +1085,21 @@ have `menuvideo.ui` too), so the port has no screen for it.
   9. `GE_EXIT_TO_RE` ("Race Editor", action 9) for an editor session (session +0x48, +0x50 < 2);
   10. `GE_EXIT_TO_MC3FE` ("Go to Menus", action 0x16) with byte +0x0C, not from the editor.
   The network variants add `Community` and `ReturnToLobby`.
-- Pause toggling (FUN_0033B2A8, MenuPause event −0x3FFFF447): the pause manager DAT_00619958 goes to state 2 when
+- Start and triangle (traced and ported 2026-12-20, `App::toggle_pause`, `pause::start_opens`). The controls' table at
+  0x714280 (masks) and 0x664300 gives the menu events: cross −0x3FFFF448, triangle −0x3FFFF447, start −0x3FFFF434,
+  select −0x3FFFF433, up / down / left / right −0x3FFFF446 / 445 / 444 / 443, circle / square −0x3FFFF416 / 415. Triangle
+  on the pause list goes back to the race (unless +0xE9, +0x21D or app state 3). The lists ignore the start event: the
+  race manager's FUN_003EA310 reads the newly pressed 0x800 itself.
+  - Not paused (DAT_00619958 +9 = 0): the pause opens (FUN_003460A0) only with +0xE9 clear, DAT_0061442C clear and the
+    race state 3..5. The race-over menu leaves +9 clear (FUN_003EE760 sends no pause request), so at state 11 start does
+    nothing on the menu or on the screens opened from it.
+  - Paused: it resumes (FUN_00346830) only while the pause object's +0x21B is set, for the pad that paused (+0x220). Only
+    MenuPause's build FUN_00358BF0 (not with +0xE9) and the editor's list FUN_0035A140 set it; every MenuSimple
+    activation (FUN_00380018), FUN_0033B580's question and FUN_0037E458 clear it, so start does nothing on the option
+    screens or the question.
+  - In the replay the pause's build hands over to MenuRaceOver (0x359644: vt+0xDC), whose activation clears +0x21B, so
+    start never closes the replay's list. Paused with no screen up (+0xD8 = 1) it opens it.
+- Pause toggling (FUN_0033B2A8, MenuPause's triangle −0x3FFFF447): the pause manager DAT_00619958 goes to state 2 when
   its +9 is set, else to 4 when +8 is (vt+0x0C), then FUN_0033B390. The confirm screen (state 6) answers with
   FUN_0033BA88 (no: back) / FUN_0033BAF0 (yes: runs the pending action +0xFC — 1..3 save / quit, 5 restart, 6 / 7
   …, 0x14 / 0x15 the lobby / replay, 0x24 / 0x25 / 0x26 …).
@@ -1358,7 +1372,9 @@ FUN_0035E2A0 (vtable 0x62A738): the movie +0x120 (FUN_00320458), the appear soun
   page count (+0x14C, the found list +0xA8); past it `message` (+0x26D).
 - Pages FUN_0035F188: past the last FUN_0035F478 deactivates the screen and sets race state 10. Else `initGlobals` 0,
   the countdown 5, the message (the found item's +0x0C string, or when paid as money `$%d %s` with its cash +0x18 and
-  `instead of vehicle`), the movie `reward_<item +0x10>` with `highlightOff` 1, and +0x13C + 1.
+  `instead of vehicle`), the movie `reward_<item +0x10>` (the `UnlockingId`: the `Item` name +0x08 is set for vehicles only;
+  all 138 shipped items have the movie) with `highlightOff` 1, and +0x13C + 1. PC only: a missing movie's page is
+  passed over.
 - Events FUN_0035E910 (gated by vt+0xB8 FUN_0035E450: +0xF8 clear and the list's +0x368 = 0): triangle
   (−0x3FFFF447), up / down (−0x3FFFF446 / 445) and select (−0x3FFFF433) are dropped; cross (−0x3FFFF448) runs the
   ResultsList's selected action record (FUN_005880C0 → FUN_0042A698; the results screen's rows leave their records

@@ -58,6 +58,11 @@ pub struct Page {
 }
 
 impl Page {
+    /// A found item's page: its movie is named by the `UnlockingId`, as only vehicles carry an `Item` name (+0x08).
+    pub fn of(item: &crate::career::RewardItem, paid: bool, text: &dyn Fn(&str) -> String) -> Page {
+        Page::new(&item.unlock, &item.string_id, paid.then_some(item.cash), text)
+    }
+
     pub fn new(name: &str, string_id: &str, paid: Option<i32>, text: &dyn Fn(&str) -> String) -> Page {
         let message = match paid {
             Some(cash) => printf("$%d %s", &[Arg::D(cash), Arg::S(&text("instead of vehicle"))]),
@@ -170,7 +175,8 @@ impl Screen {
     /// page; with the movie loaded, the countdown feeds the items and the front-end movie's globals (`front`, given
     /// the movie's `FlashHeight`), then `initGlobals` 1 goes to the movie once and the appear sound plays.
     pub fn update(&mut self, movie: Option<&mut Player>, front: Option<&mut Player>, text: &dyn Fn(&str) -> String) -> Ask {
-        let Some(movie) = movie else { return Ask::None };
+        // PC only: a movie that is missing or failed is passed over, as its cross could never come.
+        let Some(movie) = movie else { return self.next_page() };
         if movie.get_global("ready").int() == 1 {
             let ask = self.next_page();
             if matches!(ask, Ask::Load(_)) {
@@ -231,5 +237,15 @@ mod tests {
         assert_eq!((s.page, s.countdown, s.message.as_str()), (1, 5, "RW_rims0"));
         assert_eq!(s.next_page(), Ask::Load("reward_vp_skully_01".into()));
         assert_eq!(s.next_page(), Ask::Done);
+    }
+
+    #[test]
+    fn a_part_reward_has_its_unlocking_id_movie_and_a_missing_movie_is_passed() {
+        let text = |id: &str| id.to_string();
+        let item = crate::career::RewardItem { string_id: "Part_Text".into(), unlock: "Part0".into(), subtype: 2, ..Default::default() };
+        let mut s = Screen::new(Look::default(), String::new(), 1, 0, 0, vec![Page::of(&item, false, &text)]);
+        assert_eq!(s.update(None, None, &text), Ask::Load("reward_Part0".into()));
+        assert_eq!(s.message, "Part_Text");
+        assert_eq!(s.update(None, None, &text), Ask::Done);
     }
 }

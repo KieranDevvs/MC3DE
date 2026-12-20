@@ -14910,7 +14910,8 @@ impl App {
 
     /// The pause toggle (PAUSE / start; FUN_0033B2A8).
     fn toggle_pause(&mut self) {
-        // PAUSE (event −0x3FFFF447) goes to the screen up: MenuResults' events (vt+0x1C FUN_0035CFC8) drop it.
+        // Start is read by the race manager (FUN_003EA310), not the menus, whose own start event 0xC0000BCC none of
+        // these handles.
         if self.results_up() || self.navsys.is_some() {
             return;
         }
@@ -14920,13 +14921,20 @@ impl App {
             return;
         }
         if self.pause.is_some() {
-            // MenuPause's events (FUN_00357960) drop PAUSE while the pause object's race-over byte +0xE9 is set, and
-            // MenuRaceOver's (FUN_003802C0) on screen 5.
-            if self.game.race_lost || self.game.race_over_menu {
+            // Paused, it resumes while the pause object's +0x21B is set: the pause list's build FUN_00358BF0 sets it
+            // (not with the race-over byte +0xE9), and every screen over the list clears it (FUN_00380018, the question
+            // FUN_0033B580), as does the replay's list, MenuRaceOver's (FUN_00358BF0 at 0x359644 hands over to it), which
+            // only its items close. The race-over menu does not pause the game: its race state 11 fails the test below.
+            let over_list = self.pause.as_ref().is_some_and(|p| p.confirm.is_some() || !p.back.is_empty());
+            if self.game.race_lost || self.game.race_over_menu || self.game.replaying || over_list {
                 return;
             }
             self.close_pause();
         } else if self.game.chase.is_some() || self.game.editor.is_some() {
+            let state = self.game.race.as_ref().map(|(_, c)| c.state).or(self.game.cruise_clock.as_ref().map(|c| c.state));
+            if !self.game.replaying && !pause::start_opens(state) {
+                return;
+            }
             self.open_pause();
         }
     }
@@ -15100,6 +15108,14 @@ impl App {
             }
             p.heading = heading;
             self.editor_pause_reactivate();
+            return;
+        }
+        // Triangle on the pause list itself (event 0xC0000BB9 in MenuPause's FUN_00357960): back to the race, unless the
+        // race is over (+0xE9) or in the replay; MenuRaceOver's (FUN_003802C0) drops it on screen 5.
+        if pressed & 0x10 != 0 {
+            if !self.game.race_lost && !self.game.race_over_menu && !self.game.replaying && !self.results_up() {
+                self.close_pause();
+            }
             return;
         }
         if let Some(pause::Action::IgTune(line)) = stepped {
@@ -16415,7 +16431,7 @@ impl App {
         let text = |id: &str| strings.get(id).to_string();
         let pages = self.game.reward_pages.iter().map(|(i, paid)| {
             let it = &c.rewards.items[*i];
-            rewards_screen::Page::new(&it.name, &it.string_id, paid.then_some(it.cash), &text)
+            rewards_screen::Page::of(it, *paid, &text)
         }).collect();
         let screen = rewards_screen::Screen::new(look, c.race_title.clone(), c.race_rank, c.race_prize, c.kb.money, pages);
         let flash = tune.parent().unwrap_or(&tune).join("flash");
@@ -16451,7 +16467,7 @@ impl App {
         for &i in &found {
             let it = c.rewards.items[i].clone();
             kinds[it.subtype.min(4) as usize] = true;
-            log::info!("career reward: {} ({})", it.name, self.game.strings.get(&it.string_id));
+            log::info!("career reward: {} ({})", it.unlock, self.game.strings.get(&it.string_id));
             if it.subtype != 1 {
                 continue;
             }

@@ -108,6 +108,7 @@ Controls (FUN_001BF200; only while playing, pad state > 3, not desynced, not end
 - 0x80 Square `REPLAY_RemoveText` "Toggle Text": FUN_001BF1F0 toggles S+4.
 - 0x10 Triangle `REPLAY_Triangle` "Change Camera": read by the director, FUN_0051D7D8 (below).
 - Start opens the `Replay` pause menu (FUN_003EA310 near 0x3EA77C: FUN_003465D0(fe, "Replay") + FUN_001BF128).
+  It never closes it (frontend.md "Start and triangle"); `ContinueReplay` does.
 HUD: FUN_001BB1E0 (Game_Loop 0x1A2D34) draws the four strings stacked with font R+0x3C when S+4 is set, pad
 state > 3, the player HUD's splash 0x18 is not showing and front end +0xD8 == 1. The normal HUD draws no elements
 in state 3 (FUN_002721E8), splashes channel 2 only (hud.md). Race finish events are not reported in state 3

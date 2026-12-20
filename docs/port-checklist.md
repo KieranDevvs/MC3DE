@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 365 / 421 items checked (87%)**
+**Progress: 366 / 421 items checked (87%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1224,19 +1224,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       prompt for Vanessa (PCH Sprint, $500) and moving Carlos (Freeway Haul, $700). Their labels
       disappeared on challenge. FUN_003E8900 checks open then put-aside records and loops indefinitely
       on a missing UID. PC omits that invalid label. PC line spacing is documented under GU-154.
-- [ ] GU-152 The race-over menu (G-04, `replay::menu_items`, `App::open_race_over_menu`, `Career::continue_hookman` /
-      `continue_side_quest` / `continue_with_hookman` / `continue_with_side_quest`; opened 2026-12-14; race.md "The
-      race-over menu"). Interims: the pause object's +0x21C at its construction (each load builds the front end,
-      FUN_00341D70 from 0x1AA018) is taken as clear, so the replay's list has the career branch only through flag +6;
-      the port hides a missing rival follow-up and reopens deferred races before loading. The campaign test
-      exercises a deferred San Diego rival and both city unlocks. PAUSE is dropped while the menu or a screen opened from it is up (MenuRaceOver's
-      FUN_003802C0 drops it on screen 5; the option screens' own PAUSE over it is not traced); the menu replaces a
-      pause list up at state 11 (FUN_003465D0 switches the screen); `RestartTournament`'s question takes the pause
-      manager's state 2 (`PM_AreYouSure_Warn` before race state 6). Rites of Passage verified through
-      Continue Career, navigation tutorial and San Diego cruise (race.md). Other branches pending. A won career race ends on
-      `RACE OVER` with `Continue Career` (or the hookman's `Continue Racing <name>` and `Look For Other Races`), which
-      leaves for the career's next state; a tournament's race offers `Continue Tournament` (the next race) and
-      `Restart Tournament` (the series' first race after `PM_AreYouSure`).
+- [x] GU-152 The race-over menu (G-04, `replay::menu_items`, `App::open_race_over_menu`, `Career::continue_hookman` /
+      `continue_side_quest` / `continue_with_hookman` / `continue_with_side_quest`; opened 2026-12-14, closed
+      2026-12-20; race.md "The race-over menu", frontend.md "Start and triangle"). The open points: the pause object's
+      +0x21C has no value at construction (FUN_00338E58 clears its neighbours and skips it); state 7's enter writes it
+      before every race-over menu, so it only matters for a replay's list after the reload, where the port keeps it
+      clear. Start does nothing on the menu, its option screens or a question (FUN_003EA310, +0x21B), nor on the replay's
+      list; on the plain pause list it resumes, and so does triangle (that was missing), and it opens the pause in race
+      states 3..5 only (the port opened it in any). `RestartTournament` asks `PM_AreYouSure_Warn` only outside app
+      state 7 before race state 6. PC only: an item without a matching offer is hidden (the game would spin).
+      Checked in the game through the control channel with career saves: a tournament (Accept pages, options, restart
+      question, replay and its list, Continue to the second race, Restart to the first), a side quest (Continue loads its
+      next race), a San Diego rival (Continue, its reward movie, then the rival's race) and a lost race; the first career
+      win by `tools/career_smoke.py`. Found on the way: a reward that is not a vehicle asked for the movie `reward_`
+      and the rewards screen never ended; the movie's name is the `UnlockingId` (`Page::of`). Not compared with the
+      running PS2 game.
 - [ ] GU-151 The tournaments' races (G-04, `Career::tournament_race` / `tournament_score` / `tournament_standings`,
       `App::tournament_activate` / `tournament_frame` / `open_tour_page`; opened 2026-12-14; progress.md "In its
       races"). Interims: the activation runs once the race's load is done (the game's FUN_004D3458 at the build),

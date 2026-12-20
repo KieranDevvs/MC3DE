@@ -778,9 +778,22 @@ impl PauseMenu {
     }
 }
 
+/// Whether start opens the pause (FUN_003EA310, not paused): race states 3 (countdown) to 5 only, so neither before the
+/// countdown nor once the race is over. `None` without a race clock (the free roam's running state).
+pub fn start_opens(race_state: Option<u8>) -> bool {
+    race_state.is_none_or(|s| (3..6).contains(&s))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_pauses_from_the_countdown_to_the_finish() {
+        let open: Vec<u8> = (0..=11).filter(|&s| start_opens(Some(s))).collect();
+        assert_eq!(open, [3, 4, 5]);
+        assert!(start_opens(None));
+    }
 
     fn labels(c: &Context) -> Vec<String> {
         items(c).iter().map(|i| i.label.to_string()).collect()
