@@ -767,6 +767,11 @@ set and the table +0xE4 non-empty, +0xE0 by +0x31); 0xB +0x68 by +0x20; 0xC +0x7
 0x1E +0xC8 by +0x2B; 0x21 `custom` when +0xA3 is −1, else +0x130 by +0xA3; 0x33 `custom` when +0xAB is −1, else
 +0x178 by +0xAB. Slots without a case (0x28..0x2E among them) return none, so FUN_0032A710 opens those lists on row
 1. Still to port: matching these names to the port's Paint and Detail Shop rows.
+FUN_003312D0's call (decompiled 2026-12-20): the slot is FUN_0032BDD0's for the deepest menu's id (FUN_0032BD28 of
+the menu record +0x1C8 + depth · 0x28), the list +0x3E4, and the index by that id: 0x2D gives 0 when the sub-menu's
+id is 0x25 or 0x26, else 1; 0x30..0x35 FUN_004B5AB8(parts, 4, menu record); 0x3B the depth's `selected` − 2; 0x61
+10; 0x62 11; 0x80 / 0x81 0 for sub-id 0x13, 1 for 0x14; others 0. At depth 0 it runs only for top menus 0x0E,
+0x0F, 0x10, 0x38..0x3A, 0x3F, 0x42, 0x48, 0x49, 0x77, 0x78 and 0x83, and only when the row changed or +0x4A4 is set.
 Checked live: a Viper saved with Davin rims opens Rims on them (Installed) and moves off and back; Tires likewise. Not
 compared with the PS2 game.
 
