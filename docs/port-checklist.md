@@ -1980,8 +1980,9 @@ values below are interim placeholders that keep the engine runnable; each must b
           wreck and wipeout recovery (`Game::replay_director_reset`, live and replayed, with its `rand()` draws;
           `--replay-check 3000` still exact), and at the finishing grid, where the player's reset FUN_00513758 runs
           FUN_005173C0 outside app states 5 / 7 (0x5138F8; `place_on_finishing_grid`). The grid return FUN_003E1F88
-          is a network path only (camera.md). The player reset's other work at the grid (the ability component, the
-          time warpers, the crumb) is not run there.
+          is a network path only (camera.md). The player reset's other work runs there too (the trip flush, the
+          crumb, the ability component, both time warpers, the time scale); not its +0x70 / +0x88 / +0x90 calls
+          (FUN_00272690, FUN_005688D0, FUN_001C69F0) or car model +0x184 +0x4C = 1, which are not traced.
         - The level queries are Rapier's (`ReplayLevel`), the player chassis skipped where the game skips the car:
           the game's object lists and type masks (0x110C, 0x500, 0x100) are not modelled, so traffic and opponent
           bodies count in every test. A sphere hit's push-out uses the deepest contact.

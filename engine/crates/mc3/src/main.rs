@@ -7084,9 +7084,23 @@ impl Game {
         }
         self.prev_pose = None;
         self.accumulator = 0.0;
-        // The player's reset vt+0x24 is FUN_00513758, which outside app states 5 / 7 runs the player camera reset
-        // FUN_005173C0 (0x5138F8) and with it the replay director's reset, before the finishing camera takes the view.
+        // The player's reset vt+0x24 is FUN_00513758: the trip meter flushed (FUN_00514358), the crumb (+0xA0..+0xB0)
+        // cleared, the ability component (+0xEC, FUN_00510200) and the two time warpers (+0x284 look-back, +0x2C8
+        // explosion; FUN_0051C150) reset, the time scale DAT_00614434 = 1, and outside app states 5 / 7 the player
+        // camera reset FUN_005173C0 (0x5138F8) with the replay director's reset, before the finishing camera takes the
+        // view. (Its cruise respawn needs session race type 1, which never reaches the finishing grid.)
         if player_placed {
+            if self.car.is_some() {
+                self.trip.flush(&mut self.stats, self.city_id, self.vehicle_id, &mut self.play_time);
+            }
+            self.crumb = None;
+            if let Some(g) = &mut self.ability {
+                g.reset();
+            }
+            for warp in [&mut self.lookback_warp, &mut self.explosion_warp].into_iter().flatten() {
+                warp.0 = ability::TimeWarper::new(warp.0.enabled);
+            }
+            self.time_scale = 1.0;
             self.wreck_camera_reset();
             self.replay_director_reset();
         }
