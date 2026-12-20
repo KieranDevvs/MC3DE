@@ -327,6 +327,8 @@ impl Ragdoll {
             .lock_rotations()
             .additional_mass_properties(MassProperties::new(Vec3::ZERO, ty.mass, ty.inertia));
         let body = world.physics.insert_body(body);
+        // `rider_ragdoll.bnd` is one composite.
+        world.bound_types.insert(body, 16);
         let frames = ty.frames(channels)?;
         let colliders = ty
             .bounds

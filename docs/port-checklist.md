@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 387 / 425 items checked (91%)**
+**Progress: 388 / 425 items checked (91%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1660,7 +1660,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         (speed above 90 mph; lights on) (C-05).
       - FUN_002F94C8's recapture of the trunk and hood locals (render +0x250 / +0x220) on a part change (car +0x1814)
         is not ported; the engine keeps the rest locals, which is what the constructor's capture holds.
-- [ ] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the
+- [x] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the
       R* logo's scatter and the contact sparks are ported as particles.md "Car exhaust effect" / "Sparks" / "Contact
       sparks" trace them, with these interims:
       - (Resolved 2026-12-20, particles.md "Fresh memory" and "Particle library".) The allocator fills with 0xCD, which
@@ -1672,13 +1672,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         draws nothing and its place in the step does not show. A `rainParticle` (life 0.699996, no variance) never
         has an age of exactly 1 at a 1/60 or 1/30 s step. The R* logo's vt+0x24 (0x5C32C0) is its own matrix +0x30, and it
         does not move before it activates. The scrape tests use the contacts' averaged normal (sound, damage, sparks).
-      - Open: a contact pair's first object (particles.md "Contact record") is ported for the city; against a composite
-        prop (first in the game; the export does not mark composites) and between cars (the broad phase's order, not
-        traced) the port takes the own body, for the sparks' point (a few centimetres apart) and the 0.7 limit. The traffic
-        sparks' range test takes the step's camera (`Game::camera_matrices`) for the eye DAT_70000640; the rain
-        object DAT_00623088 is also left out when `fx_splash` is missing.
-      - The traffic tyre smoke takes the car's matrix (+0x40..) as the body's pose and FUN_004DB650 as the body's
-        point velocity (linvel + ω × (p − com)).
+      - (Closed 2026-12-20.) A contact pair's first object is traced and ported (particles.md "Contact record",
+        `World::other_is_first`): bound type, then active before inactive, then the broad phase's sweep. The prop export
+        marks composites (`composite`; older exports lack it and take the prop's own shape type). The last notes are the
+        game's own behaviour: the traffic sparks' range test uses the step's camera (DAT_70000640), the tyre smoke the
+        body's pose and point velocity (vt+0x40: linvel + ω × (p − com)). Verified by unit tests and the traced code,
+        not watched live.
 - [ ] GU-131 Drop-shadow interims (R-17; opened 2026-12-13): the traffic cars' drop shadow is ported as shadows.md
       "Traffic drop shadow" traces it (`traffic::ShadowProbe`, `drop_shadow_matrix`, `CityTraffic::drop_shadows`), and
       the player cars' and bikes' drop shadow is traced (shadows.md "Car drop shadow") but not drawn, with these interims:

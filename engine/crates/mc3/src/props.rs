@@ -55,6 +55,9 @@ struct Archetype {
     #[serde(default = "thirty")]
     activation: f32,
     shapes: Vec<Shape>,
+    /// The bound is a composite (type 16; `PropArchetype.Composite`).
+    #[serde(default)]
+    composite: bool,
     /// The type's bound sound records (city.md "Prop sounds"; `PropPhysics.ReadSounds`).
     #[serde(default)]
     sounds: Vec<SoundDef>,
@@ -700,6 +703,7 @@ fn insert_body(world: &mut World, arch: &Archetype, placement: Mat4, kind: Rigid
         .gravity_scale(arch.gravity)
         .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, Vec3::from(arch.inertia)));
     let handle = world.physics.insert_body(body);
+    world.bound_types.insert(handle, if arch.composite { 16 } else { arch.shapes.first().map_or(3, |s| s.kind as u8) });
     for shape in &arch.shapes {
         let Some(c) = collider(shape) else { continue };
         let surface = shape.surface.as_deref().map(|s| world.surface_index(s)).unwrap_or(0);

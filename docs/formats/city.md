@@ -714,7 +714,7 @@ at y 3.5 so the composite spans 0 – 7.15); a composite's AABB is the union of 
 material 14 is `prop` in `physicslist.txt`. Atlanta midnight: 69 archetypes on 4,549 placed instances; e.g. trash
 can 50 (inertia 18.7, 4.08, 18.7), vending machine 100, bus stop 150, street lights 50 – 100. Most are a composite
 holding one capsule or box. `mc3de propphysics` (and `mc3de world`, per variant) writes
-`<variant>_props_physics.json` (geometry shapes with their vertices and polygons); `mc3::props` turns it into bodies,
+`<variant>_props_physics.json` (geometry shapes with their vertices and polygons; `composite` marks a type-16 bound); `mc3::props` turns it into bodies,
 type 3 as its hull only when the polygons close around a convex solid, else as their triangles (GU-82).
 
 Level entries (vt+0x5C, called by vt+0x38 FUN_0038D588): classes 9 / 10 / 11 / 23 / 24 FUN_00388230 (level

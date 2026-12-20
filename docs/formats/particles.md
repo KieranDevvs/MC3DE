@@ -528,10 +528,15 @@ and the impulse sums (FUN_004A2D60) negate for the second, so n pushes the first
 normalise the sum (0x2D34D0.., 0x1D4834..; the first contact's when the sum is under 0.001) without turning it to the
 own side, which matters only to the 0.7 limit (n.y > 0.5). The pair's first object is the one with the higher bound type byte (+4; FUN_004DC5D0, and FUN_004DC660
 against a placed bound): the city's 9 / 10 and a composite prop's 16 come before a car's 3, a car before a capsule or
-box (1 / 2); equal types keep the caller's order (the broad phase's, not traced). So on the ground n points down and
-the limit stays 0.6.
+box (1 / 2); a traffic car is a box and an
+18-wheeler's trailer a composite. Equal types: an active object before an inactive one (FUN_004EA1C8 → FUN_004DC7C0),
+and of two active ones the first the broad phase meets. That sweep (FUN_004E5118, level vt+0xAC, once a step) sorts
+the active objects by bounding sphere centre − radius along one axis (+0xF0) and calls each pair the lower first. It
+counts the pairs whose spheres do not meet as the axis's misses (+0xFC + 4 · axis; the other two lose 1/32 a step)
+and reorders the axes +0xF0 / +0xF4 / +0xF8 by them, starting at x, y, z with none (0x4E0FD8). So on the ground n
+points down and the limit stays 0.6.
 
-Ported: `sparks::contact_normal` / `pair_normal` with `other_is_first` (the city; against props and cars the own body), `sparks::ContactRule` (`roof`, `scrape`, `scraping`, `TRAFFIC_CONTACT`), `Car::collide` (the racers'),
+Ported: `sparks::contact_normal` / `pair_normal` with `World::other_is_first` (`vehicle::Sweep`; the spheres are the Rapier shapes'), `sparks::ContactRule` (`roof`, `scrape`, `scraping`, `TRAFFIC_CONTACT`), `Car::collide` (the racers'),
 `traffic_body::contact_sparks` with `TrafficBodies::spark_pairs` (GU-132).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)

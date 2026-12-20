@@ -180,13 +180,6 @@ pub fn contact_normal(contacts: impl IntoIterator<Item = (Vec3, usize)>) -> Vec3
     if 0.001 < len { sum / len } else { first.unwrap_or(Vec3::ZERO) }
 }
 
-/// The game's first object of a pair is the one of the higher bound type (FUN_004DC5D0: the city's 9 / 10 over a car's
-/// 3), whose points (+0x20) and normal the callbacks read: the other object when it is the city. Between a car and a
-/// prop or another car the own body is taken (GU-132).
-pub fn other_is_first(other: &rapier3d::prelude::Collider) -> bool {
-    other.collision_groups().memberships.intersects(crate::vehicle::GROUP_CITY)
-}
-
 /// [`contact_normal`] of a Rapier pair, pushing `collider1` when `first`.
 pub fn pair_normal(pair: &rapier3d::prelude::ContactPair, first: bool) -> Vec3 {
     // Rapier's normal runs from collider 1 to collider 2.

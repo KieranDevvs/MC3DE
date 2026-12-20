@@ -1289,7 +1289,7 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
             ["name"] = a.Name, ["kind"] = a.Kind, ["mass"] = a.Mass, ["fixed"] = a.StaysPut, ["gravity"] = a.GravityScale, ["elasticity"] = a.ContactElasticity, ["activation"] = a.ActivationScale,
             ["inertia"] = new System.Text.Json.Nodes.JsonArray(a.Inertia.X, a.Inertia.Y, a.Inertia.Z),
             ["offset"] = new System.Text.Json.Nodes.JsonArray(a.Offset.X, a.Offset.Y, a.Offset.Z), ["shapes"] = shapes,
-            ["queries_frozen"] = a.QueriesWhileFrozen,
+            ["queries_frozen"] = a.QueriesWhileFrozen, ["composite"] = a.Composite,
             ["bound_min"] = new System.Text.Json.Nodes.JsonArray(a.BoundMin.X, a.BoundMin.Y, a.BoundMin.Z),
             ["bound_max"] = new System.Text.Json.Nodes.JsonArray(a.BoundMax.X, a.BoundMax.Y, a.BoundMax.Z),
             ["type_frame"] = a.TypeFrame,

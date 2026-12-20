@@ -107,6 +107,58 @@ pub struct World {
     /// The city colliders' bound: the export makes one mesh per (bound, surface), the game tests a bound's polygons
     /// together (FUN_0048B9C8).
     bounds: std::collections::HashMap<ColliderHandle, usize>,
+    /// The bound type byte (+4) of the bodies that are not polygon geometry (3): 1 capsule, 2 box, 16 composite.
+    pub bound_types: std::collections::HashMap<RigidBodyHandle, u8>,
+    sweep: Sweep,
+}
+
+/// The level's broad phase (FUN_004E5118, level vt+0xAC, once a step): the active objects sorted by bounding sphere
+/// centre − radius along one axis, every pair called with the lower object first. Overlaps on the axis whose spheres do
+/// not meet count as that axis's misses (+0xFC); the axes (+0xF0 the sweep's, +0xF4, +0xF8) are then reordered by misses.
+struct Sweep {
+    axes: [usize; 3],
+    misses: [i32; 3],
+    /// Each active body's lower end on the axis the last sweep used.
+    low: std::collections::HashMap<RigidBodyHandle, f32>,
+}
+
+impl Default for Sweep {
+    /// 0x4E0FD8: x, y, z with no misses.
+    fn default() -> Sweep {
+        Sweep { axes: [0, 1, 2], misses: [0; 3], low: Default::default() }
+    }
+}
+
+impl Sweep {
+    fn step(&mut self, spheres: &[(RigidBodyHandle, Vec3, f32)]) {
+        let axis = self.axes[0];
+        let mut order: Vec<_> = spheres.iter().map(|&(h, c, r)| (h, c, r, c[axis] - r)).collect();
+        order.sort_by(|a, b| a.3.total_cmp(&b.3));
+        let mut misses = 0;
+        for (i, a) in order.iter().enumerate() {
+            for b in &order[i + 1..] {
+                if (a.1 - b.1).length_squared() < (a.2 + b.2).powi(2) {
+                    continue;
+                }
+                // The pair that ends the row is counted too (0x4E53BC is before the test at 0x4E53C8).
+                misses += 1;
+                if a.1[axis] + a.2 < b.3 {
+                    break;
+                }
+            }
+        }
+        self.low = order.iter().map(|o| (o.0, o.3)).collect();
+        self.misses[axis] = misses;
+        for k in [1, 2] {
+            let m = &mut self.misses[self.axes[k]];
+            *m -= *m >> 5;
+        }
+        for k in [0, 1, 0] {
+            if self.misses[self.axes[k + 1]] < self.misses[self.axes[k]] {
+                self.axes.swap(k, k + 1);
+            }
+        }
+    }
 }
 
 /// FUN_002390A8 for a polygon of three or four corners: a sphere against a one-sided polygon of front normal `n`: (the normal, the depth).
@@ -281,6 +333,41 @@ impl World {
                 self.before.insert(h, (b.linvel(), b.angvel(), b.center_of_mass()));
             }
         }
+        let mut spheres = Vec::new();
+        for &h in self.before.keys() {
+            let merged = self.physics.bodies[h]
+                .colliders()
+                .iter()
+                .filter_map(|&c| self.physics.colliders.get(c))
+                .map(|c| c.shape().compute_bounding_sphere(c.position()))
+                .reduce(|a, b| a.merged(&b));
+            if let Some(b) = merged {
+                spheres.push((h, b.center, b.radius));
+            }
+        }
+        spheres.sort_by_key(|s| s.0.into_raw_parts());
+        self.sweep.step(&spheres);
+    }
+
+    /// Whether `other` is the first object of its contact pair with `own`, whose point and normal the contact callbacks
+    /// read: the higher bound type (FUN_004DC5D0: the city's 9 / 10, a composite's 16, a car's 3, a box's 2, a
+    /// capsule's 1); between equal types an active object before an inactive one (FUN_004EA1C8) and of two active ones
+    /// the one the sweep meets first.
+    pub fn other_is_first(&self, own: RigidBodyHandle, other: &Collider) -> bool {
+        if other.collision_groups().memberships.intersects(GROUP_CITY) {
+            return true;
+        }
+        let Some(h) = other.parent() else { return false };
+        let kind = |h| self.bound_types.get(&h).copied().unwrap_or(3);
+        match kind(h).cmp(&kind(own)) {
+            std::cmp::Ordering::Greater => true,
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Equal => match (self.sweep.low.get(&own), self.sweep.low.get(&h)) {
+                (Some(a), Some(b)) => b < a,
+                (None, Some(_)) => true,
+                _ => false,
+            },
+        }
     }
 
     /// A body's linear velocity before the last step (a body that was asleep or not dynamic: its current one).
@@ -343,7 +430,7 @@ impl World {
         }
         // The broad-phase BVH used by scene queries is built during a step.
         physics.step();
-        Ok(World { physics, surface_names, before: Default::default(), bounds })
+        Ok(World { physics, surface_names, before: Default::default(), bounds, bound_types: Default::default(), sweep: Default::default() })
     }
 
     /// Gives every surface-tagged collider its `.physicst` friction (+0x28) and elasticity (+0x2C) with Rapier's
@@ -489,7 +576,7 @@ impl World {
             None,
         );
         physics.step();
-        World { physics, surface_names: Vec::new(), before: Default::default(), bounds: Default::default() }
+        World { physics, surface_names: Vec::new(), before: Default::default(), bounds: Default::default(), bound_types: Default::default(), sweep: Default::default() }
     }
 
     /// Height of the ground below (x, z), casting down from `from_y`.
@@ -2216,7 +2303,7 @@ impl Car {
     /// the summed contact impulse on the car (FUN_004A3B30, N·s; here Rapier's normal impulses), ignored at ≤ 30;
     /// with relative speed s = |v_car − v_other| > 5 m/s the hit is an impact when |cos(v_rel, n)| ≥ 0.6 (0.7 when
     /// the contact normal's y > 0.5) and a scrape otherwise. n is the contacts' averaged
-    /// normal, pushing the pair's first object (`sparks::pair_normal`, `sparks::other_is_first`).
+    /// normal, pushing the pair's first object (`sparks::pair_normal`, [`World::other_is_first`]).
     /// `v_car` is the car's velocity before the physics step (interim ordering, GU-04).
     /// The summed contact impulse between this car and the body `other` this physics step (FUN_004A3B30 over the
     /// pair's contacts, signed onto this car), None without an active contact.
@@ -2281,7 +2368,7 @@ impl Car {
                 if s <= 5.0 {
                     continue;
                 }
-                let n = crate::sparks::pair_normal(pair, first != crate::sparks::other_is_first(oc));
+                let n = crate::sparks::pair_normal(pair, first != world.other_is_first(self.chassis, oc));
                 let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
                 let c = rel.dot(n) / s;
                 out.push((force, !(thr <= c || c <= -thr)));
@@ -2681,8 +2768,8 @@ impl Car {
                 let rel = v_car - v_other;
                 let mut scratch = 0.0;
                 let f = j.length();
-                let city = world.physics.colliders.get(other).filter(|c| crate::sparks::other_is_first(c));
-                let n = crate::sparks::pair_normal(pair, first != city.is_some());
+                let lead = world.physics.colliders.get(other).filter(|c| world.other_is_first(self.chassis, c));
+                let n = crate::sparks::pair_normal(pair, first != lead.is_some());
                 if 5.0 < rel.length() && 0.0 < f {
                     let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
                     let c = rel.dot(n) / rel.length();
@@ -2704,7 +2791,7 @@ impl Car {
                     // The velocities at the own side's point, the sparks at the first object's.
                     let mut world_points: Vec<Vec3> = points.iter().map(|&p| pose.transform_point(p)).collect();
                     let own_point = world_points[0];
-                    if let Some(c) = city {
+                    if let Some(c) = lead {
                         let on = pair.manifolds().iter().flat_map(|m| m.points.iter().map(move |p| if first { p.local_p2 } else { p.local_p1 }));
                         world_points = on.map(|p| c.position().transform_point(p)).collect();
                     }
@@ -3434,6 +3521,19 @@ mod surface_material_tests {
     use super::*;
 
     /// GU-112: the level-0 rim only when slow and near, the blur by the turn per 40 ms.
+    /// FUN_004E5118: the lower end first, and an axis with more misses than another gives way to it.
+    #[test]
+    fn the_sweep_orders_pairs_and_changes_axis() {
+        let h = |i| RigidBodyHandle::from_raw_parts(i, 0);
+        let mut s = Sweep::default();
+        // Two in a column over x: they overlap on the x axis and never touch.
+        s.step(&[(h(0), Vec3::new(0.5, 0.0, 0.0), 1.0), (h(1), Vec3::new(0.0, 10.0, 0.0), 1.0)]);
+        assert!(s.low[&h(1)] < s.low[&h(0)]);
+        assert_eq!((s.axes[0], s.misses), (1, [1, 0, 0]));
+        s.step(&[(h(0), Vec3::new(0.5, 0.0, 0.0), 1.0), (h(1), Vec3::new(0.0, 10.0, 0.0), 1.0)]);
+        assert!(s.low[&h(0)] < s.low[&h(1)]);
+    }
+
     #[test]
     fn brakes_heat_with_speed_and_cool() {
         let dt = 0.04;
@@ -3907,7 +4007,7 @@ mod sphere_tests {
         assert_eq!(polygons_contact(&ColliderBuilder::ball(1.0).build(), Vec3::ZERO, 1.0), None);
         // Behind the wall by 0.5 and above the floor by 0.3: one bound keeps the nearer polygon (the floor), two bounds
         // the deeper hit (out through the wall's front).
-        let mut world = World { physics: PhysicsWorld::new(), surface_names: Vec::new(), before: Default::default(), bounds: Default::default() };
+        let mut world = World { physics: PhysicsWorld::new(), surface_names: Vec::new(), before: Default::default(), bounds: Default::default(), bound_types: Default::default(), sweep: Default::default() };
         let a = world.physics.insert_collider(mesh(vec![[0, 1, 2], [0, 2, 3]]), None);
         let b = world.physics.insert_collider(mesh(vec![[4, 5, 6], [4, 6, 7]]), None);
         world.physics.step();
@@ -3923,7 +4023,7 @@ mod sphere_tests {
     /// The cameras' mask 0x300: the city and the objects in `GROUP_CAMERA`, the goal probe the fixed ones alone.
     #[test]
     fn cameras_meet_their_types() {
-        let mut world = World { physics: PhysicsWorld::new(), surface_names: Vec::new(), before: Default::default(), bounds: Default::default() };
+        let mut world = World { physics: PhysicsWorld::new(), surface_names: Vec::new(), before: Default::default(), bounds: Default::default(), bound_types: Default::default(), sweep: Default::default() };
         let mut wall = |x: f32, member: Group| {
             let c = ColliderBuilder::cuboid(0.5, 5.0, 5.0).translation(Vec3::new(x, 0.0, 0.0)).collision_groups(groups(member, Group::ALL));
             world.physics.insert_collider(c, None)

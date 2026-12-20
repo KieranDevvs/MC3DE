@@ -671,6 +671,16 @@ pub fn geometry(vertices: &[Vec3], polygons: &[&[u32]]) -> Option<ColliderBuilde
     (!parts.is_empty()).then(|| ColliderBuilder::compound(parts))
 }
 
+/// The bound's type byte (+4), for the contact pair's order (`World::other_is_first`).
+pub fn bound_type(bound: &Bound) -> u8 {
+    match bound.shape {
+        Shape::Hotdog { .. } => 1,
+        Shape::Box { .. } => 2,
+        Shape::Geometry { .. } => 3,
+        Shape::Composite { .. } => 16,
+    }
+}
+
 /// The traffic bound's colliders (bnd.rs): boxes as cuboids about their centroid, capsules along y, geometry as its
 /// polygons (`geometry`), composites as their children placed by their matrices.
 pub fn colliders(bound: &Bound) -> Vec<ColliderBuilder> {
@@ -1006,6 +1016,7 @@ impl TrafficBodies {
                     .gravity_scale(phys.gravity)
                     .additional_mass_properties(MassProperties::new(Vec3::new(0.0, phys.cg_height, 0.0), phys.mass, Vec3::from(phys.inertia)));
                 let handle = world.physics.insert_body(body);
+                world.bound_types.insert(handle, bound_type(bound));
                 let mut parts = Vec::new();
                 match split {
                     Some(s) => {
@@ -1368,6 +1379,8 @@ impl TrafficBodies {
                 .additional_mass_properties(MassProperties::new(s.trailer_cg, s.trailer_mass, s.trailer_inertia))
                 .linvel(velocity);
             let th = world.physics.insert_body(tb);
+            world.bound_types.insert(th, bound_type(&s.trailer));
+            world.bound_types.insert(handle, bound_type(&s.cab));
             insert_colliders(world, th, &s.trailer, self.materials[b.pool], Pose::IDENTITY, crate::props::awake_groups(), true);
             let (Some(cb), Some(tb)) = (world.physics.bodies.get(handle), world.physics.bodies.get(th)) else { return true };
             let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, Vec3::ZERO, Vec3::ZERO);
@@ -1442,11 +1455,11 @@ impl TrafficBodies {
                     if other_body.is_some() && other_body == own {
                         continue;
                     }
-                    let city = crate::sparks::other_is_first(oc);
+                    let lead = world.other_is_first(b.handle, oc);
                     let mut points = Vec::new();
                     for m in pair.manifolds() {
                         for p in &m.points {
-                            points.push(match (city, first) {
+                            points.push(match (lead, first) {
                                 (false, true) => co.position().transform_point(p.local_p1),
                                 (false, false) => co.position().transform_point(p.local_p2),
                                 (true, true) => oc.position().transform_point(p.local_p2),
@@ -1459,7 +1472,7 @@ impl TrafficBodies {
                     }
                     out.push(SparkPair {
                         slot,
-                        normal: crate::sparks::pair_normal(pair, first != city),
+                        normal: crate::sparks::pair_normal(pair, first != lead),
                         v_self: world.point_velocity_before(b.handle, points[0]),
                         v_other_point: other_body.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, points[0])),
                         v_other: other_body.map_or(Vec3::ZERO, |h| world.linvel_before(h)),
