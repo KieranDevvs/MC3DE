@@ -1338,7 +1338,11 @@ object). In state 0 the render object's lights flag +0x1C0 is written 0 each upd
 - **State 2** (burn-out): the aero flag +0x7C0 = 1, throttle and handbrake held at 1. At the end time: end = clock + 0.65,
   nitro (car sim +0x180) +0x12 = 2 and FUN_002DA940(nitro, 0), handbrake 0, state 3.
 - **State 3** (leaving under nitro): aero 1, throttle 1. At the end time DAT_006179C4 = 0 and state 4.
-- **State 4** waits (DAT_006179C4 += dt) on FUN_003373B0; **state 5** places the car, swaps the two car records
+- **State 4** waits (DAT_006179C4 += dt) on FUN_003373B0, which is the controller check, not a load: the pad slot of
+  FUN_004B71D0(0); after more than 16 frames with its state DAT_006BB574[slot · 0x70] not 4 (connected) it sets the lost
+  flag +0x1C8B (count +0x1C87), and a reconnection clears both and reapplies the menu view (FUN_0032D4B8(…, 1)). So
+  the car leaves and the next one follows at once unless the pad is out (traced 2026-12-20; the PC has no such pause,
+  GU-150). **State 5** places the car, swaps the two car records
   (+0x72C ^= 1) and loads the next car's configuration. The new car starts 2 m up and is stepped 60 times, then
   FUN_00326228(0.6, garage, 10, 1) brings the camera back to the overview; state 0.
 
@@ -1350,6 +1354,6 @@ While +0x734 is not 0 the movie's rows are shut (FUN_00335068).
 Port: `garage::DriveOut`, `GarageCamera::follow`, `Car::garage_nitro`, `App::preview_vehicle`. Accept and Back are
 ignored during it, and the row selected at its end is the one loaded. The leaving car's
 `garage/<class>` stream plays in the speech slot, in mix group 2 (`Player Car`) without the beep (FUN_002058B0 then
-FUN_00205A20(mgr, 1, 2); `Speech::garage_drive_out`); audio exported before 2026-12-20 lacks its name. The port still loads the next car behind its loading screen, where the
-game swaps it in place. Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
+FUN_00205A20(mgr, 1, 2); `Speech::garage_drive_out`); audio exported before 2026-12-20 lacks its name. The port still loads the next car behind its loading screen (`begin_loading`, a
+whole reload), where the game swaps it in place in state 5; porting that needs a car-only load path. Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
 
