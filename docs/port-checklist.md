@@ -1021,6 +1021,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       visual categories and materials, exhaust, neon flashing,
       decal fonts, ownership and unlock coverage, suspension, cheat override
       and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
+      2026-12-20: the hydraulics demo is traced, not ported (its menu 0x2C is not matched to one of the movie's
+      screens yet): FUN_00330F98, each garage frame, timer DAT_006179C0. In menu 0x2C (FUN_0032BD28) with +0x494 = 2
+      and either the choice +0x478 ≠ +0x4A8 or +0x4C4 ≠ 2, the car's hydraulics are raised (FUN_002D9C88) and the
+      timer is 0; then nothing for 0.1 s, demo mode 3 (and raised again) to 0.5 s, mode 0 to 1 s, mode 1 after. In any
+      other menu mode 0 and lowered (FUN_002D9C50). `Hydraulics::set_mode` / `raise` / `lower` are ported.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -5536,10 +5541,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the save point. Remaining actions and views through FUN_0032D4B8 are open (GU-167))
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
-      ported, `GameAudio::music_garage` / `garage_sounds`; from A-08: the Garage mix event's start on entering the
-      garage and its stop on leaving still have to be called from the port's garage scene, audio.md "Event slots";
-      from V-05: the garage / movie code's hydraulics demo modes, FUN_002D8C60 at 0x331098 / 0x33112C / 0x331164,
-      `Hydraulics::set_mode`, vehicle-setup.md "Hydraulics")
+      ported, `GameAudio::music_garage` / `garage_sounds`, and since 2026-12-20 start and stop with the port's garage,
+      `App::sync_menu_music`: offline test, and the list seen loading on a silent live entry. From V-05: the garage's
+      hydraulics demo, FUN_00330F98, is traced and waits in GU-167.) Open here: the scene's geometry and lighting
+      against the original, and the menus' remaining views (both GU-167)
 - [x] C-02 Dealerships: buy/sell cars, car classes (2026-12-08: `garage::Garage` slots with profile names; buying is
       the movie's charge plus `readytoduplicate` (FUN_00333D28) with the rating FUN_0032F578 (`garage::rating`),
       rename / `DeleteProfile` (FUN_004BB6A0), selling at 80 %; reward cars FUN_003DD9B8 → FUN_0032EE98 (`add`);

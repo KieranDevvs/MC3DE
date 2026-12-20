@@ -2966,7 +2966,6 @@ impl GameAudio {
 
     /// FUN_00207700 (garage entry FUN_001BE2B0): unless +0x70 is set, DAT_00615710 = 1, the `Garage` mix event (6)
     /// starts and the garage banks load; FUN_00207838 (leave) undoes it while DAT_00615710 is set.
-    #[allow(dead_code, reason = "the garage state comes with C-01")]
     pub fn garage_sounds(&mut self, on: bool) {
         if on && !self.fe_bank && !self.garage_bank {
             self.garage_bank = true;
@@ -2982,7 +2981,6 @@ impl GameAudio {
     }
 
     /// Music event 0 (the garage state's entry FUN_001BE2B0 → FUN_001ADC58): the `garage` list starts.
-    #[allow(dead_code, reason = "the garage state comes with C-01")]
     pub fn music_garage(&mut self) {
         self.music.enter_list(&self.audio, "garage");
     }
@@ -3711,6 +3709,31 @@ mod tests {
             a.update_mix(1.0 / 60.0);
         }
         assert!(0.9 < a.mix_factors(8).0, "{:?}", a.mix_factors(8));
+    }
+
+    /// The garage's entry and leave: a song of the `garage` list starts and the `Garage` mix event runs, and both end.
+    #[test]
+    fn garage_music_and_mix_event() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio");
+        if !root.join("tune/playlist/city/atlanta/music/garage.play").exists() {
+            return;
+        }
+        let mut a = GameAudio::with(Audio::offline(), &root, None, Some("atlanta"), engine_sound::AudioLevels::default());
+        a.garage_sounds(true);
+        a.music_garage();
+        for _ in 0..30 {
+            a.update_music(None, None, 1.0 / 60.0);
+        }
+        assert!(a.garage_bank && a.mix_events[6].state <= 1);
+        assert_eq!(a.music.playlist.songs.len(), 7);
+        assert!(a.music.slot.busy(MUSIC) && a.music.playlist.songs[a.music.index as usize].contains("Instrumental"));
+        a.music_leave_list();
+        a.garage_sounds(false);
+        for _ in 0..240 {
+            a.update_music(None, None, 1.0 / 60.0);
+        }
+        assert!(!a.garage_bank && a.mix_events[6].state > 1);
+        assert!(a.music.playlist.songs.is_empty());
     }
 
     /// The trains' sounds (`TRAIN`, `TRAIN_HORN`) resolve in each train city's `Ambient_<letter>` bank and in

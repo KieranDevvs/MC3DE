@@ -635,8 +635,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   DAT_00619B00 = 3 (the race editor's test drive, G-07). `Garage`: FUN_00207700 (the garage entry FUN_001BE2B0)
   does nothing while +0x70 is set; else DAT_00615710 = 1, event 6 starts and the garage banks (0x63F148, 0x63F157) and
   the `culture` speech set load; FUN_00207838 (the leave) undoes them while DAT_00615710 is set. Its groups are 2, 5,
-  9 and 0. Ported: `GameAudio::front_end_sounds` / `_off` with the port's front end (`App::sync_front_end_music`,
-  the mixer updated there too), `garage_sounds` for C-01.
+  9 and 0. Ported: `GameAudio::front_end_sounds` / `_off` with the port's front end (`App::sync_menu_music`,
+  the mixer updated there too), `garage_sounds` with the port's garage.
   `Speech` (7) is started (FUN_00206880(manager, 7)) by the handlers of events 0x35 (narrator, FUN_001B8938), 0x1F,
   0x2F..0x31, 0x33 (garage), 0x34 (pre-race lines) and 0x32 (race result, on a win) before their line, when the speech
   volume (manager +0x14 → +0x0C) is not 0; the cop lines and the pre-race chatter (0x07) do not start it. The speech
@@ -772,8 +772,10 @@ FUN_001AD628 as in a race. The leave handlers FUN_001ADD38 / FUN_001ADE80 clear 
 +0x1C; the leaving state's sound calls end the song. Every city's `frontend` is the one song `music\HipHop\MFresh_FrontEnd`,
 `garage` 7 `music\Instrumental\…` songs and `raceeditor` the 113 of the race list. Ported for the
 front end (`GameAudio::music_front_end` / `music_leave_list`; the port's front end is the title and its menus while no
-movie plays and nothing loads, `App::sync_front_end_music`; the music update runs there too). The garage and race
-editor lists are ported (`music_garage`, `music_race_editor`) and start with those states (C-01, G-07).
+movie plays and nothing loads, `App::sync_menu_music`; the music update runs there too). The garage's
+list starts and ends with the port's garage (`App::sync_menu_music`, 2026-12-20; the mix event before the list on entry,
+after it on the leave). The race editor's list is ported (`music_race_editor`) but not started: the editor's own update
+FUN_00318360 posts only events 34 / 35 (next / previous song), and the poster of event 6 is not found.
 
 Song pick (playlist object, vtable 0x6247B0; FUN_00209430 → FUN_00209270): with n songs and the last index at +0x08:
 n = 0 or 1 → 0; n = 2 → the other one; n < 32 → a random song whose bit is set in the unplayed mask (+0x0C, refilled

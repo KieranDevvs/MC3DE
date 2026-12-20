@@ -18282,6 +18282,8 @@ struct App {
     script_start: Instant,
     /// The front end's music list is up (music events 2 / 3, FUN_001BE628 / FUN_001BE9A0).
     fe_music: bool,
+    /// The garage's music list and mix event are up (music events 0 / 1, FUN_001BE2B0 / FUN_001BE4C8).
+    garage_music: bool,
     movie_keys: movie::SkipInput,
     /// The in-race pause menu while paused (G-09), its font (`smallspace`) and last update's pad word.
     pause: Option<Paused>,
@@ -18705,7 +18707,7 @@ impl App {
             self.game.fe_view = None;
             self.game.fe_panel = None;
         }
-        self.sync_front_end_music();
+        self.sync_menu_music();
         if self.title.is_some() {
             if let Some(s) = &mut self.sound {
                 // The wrapper's target eye +0x650 is the walla's point (stored at 0x322550 and 0x322F64 by FUN_001A4458).
@@ -18716,7 +18718,7 @@ impl App {
             self.update_title();
             self.update_fe_camera(dt);
             self.update_fe_city(dt);
-            self.sync_front_end_music();
+            self.sync_menu_music();
             return;
         }
         if let Some((p, left)) = &mut self.pause_closing {
@@ -20778,9 +20780,30 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// The front end's sounds (audio.md "Front-end, garage and race-editor music", "Event slots"): entering the front
     /// end (FUN_001BE628) starts the `Frontend` mix event and the `frontend` music list, leaving it (FUN_001BE9A0)
     /// stops both; here the front end is the title and
-    /// its menus while no movie plays (a movie is its own app state, K-04).
-    fn sync_front_end_music(&mut self) {
-        let on = self.title.is_some() && self.movie.is_none() && self.loading.is_none();
+    /// its menus while no movie plays (a movie is its own app state, K-04). The garage's likewise: its entry
+    /// FUN_001BE2B0 starts the `Garage` mix event (FUN_00207700) and then the `garage` list (event 0), its leave
+    /// FUN_001BE4C8 ends the list (event 1) before the mix event (FUN_00207838). The state left goes first.
+    fn sync_menu_music(&mut self) {
+        let idle = self.movie.is_none() && self.loading.is_none();
+        let garage = idle && self.title.is_none() && self.game.garage_cam.is_some();
+        if self.garage_music && !garage {
+            self.garage_music = false;
+            if let Some(s) = &mut self.sound {
+                s.music_leave_list();
+                s.garage_sounds(false);
+            }
+        }
+        self.sync_front_end_music(idle && self.title.is_some());
+        if garage && !self.garage_music {
+            self.garage_music = true;
+            if let Some(s) = &mut self.sound {
+                s.garage_sounds(true);
+                s.music_garage();
+            }
+        }
+    }
+
+    fn sync_front_end_music(&mut self, on: bool) {
         if on == self.fe_music {
             return;
         }
@@ -21829,7 +21852,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // 0x619B06, then app states 8 and 0x10: the front end is entered again after the movie, through the legal
             // screen and the title's camera path.
             self.title = None;
-            self.sync_front_end_music();
+            self.sync_menu_music();
             self.begin_loading_as(front_end_args(&self.args), true, Some(loadscreen::LoadType::Legal));
         }
     }
@@ -23454,7 +23477,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, nav_transfer: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, nav_transfer: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);
