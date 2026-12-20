@@ -1070,7 +1070,10 @@ garageShared ambient, intensity and light colour. Four muted rear-view renders
 of sd_midnight_clear isolated the white clipping to framebuffer glow. Disabling
 prop glows alone did not resolve it. Skip the street framebuffer filter only
 inside the garage, keeping prop glows and the garage light rig. This remains
-interim. The door opening, floor, background geometry, paint brightness and
+interim. Evidence so far (2026-12-20): the garage reloads game states 0..2 before its front end (app state 5,
+"Where the garage runs"), and state 2's load FUN_001BE078 reads the session's `hdrparam0` glow params
+(FUN_001C9120, glow.md), so the glow is set up in the garage too; whether app state 5's frame runs the pass chain
+FUN_001CD4E8 (glow object +0xC6) is not traced yet. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
 taillights differ from the saved picture. The Scion badge and Change Color
 prompt now appear. The handling readout now matches 25.7 (flash.md, showroom number formatting).
 
