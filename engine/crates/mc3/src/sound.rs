@@ -3078,6 +3078,25 @@ impl GameAudio {
     /// A front-end sound (the menus' common.txt `UI_*` entries) in `bank`: the front end's `Hud_MC3_FE` (FUN_002078D8,
     /// on entering the front end FUN_001BE628) or the race's HUD bank. The menus bind their sound objects to the
     /// sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868); like [`Self::play_hud`], played at the voice level.
+    /// The career map's opening (FUN_0026ED40 → FUN_00207068 on the sound manager, frontend.md "Sounds"): the stream
+    /// slot +0x0C's voice (channel 1: the speech lines) is paused (vt+0x18), and every other live voice but the two
+    /// slots' (+0x08: the music or the walla) is stopped (vt+0x20). The loops' owners start theirs again as they do
+    /// after any stop.
+    pub fn map_open(&mut self) {
+        let keep: Vec<_> = [self.music.voice.id(), self.speech.current].into_iter().flatten().collect();
+        self.audio.stop_all_except(&keep);
+        if let Some(id) = self.speech.current {
+            self.audio.pause(id);
+        }
+    }
+
+    /// The career map's closing (FUN_00207108): the slot +0x0C's voice resumes (vt+0x1C).
+    pub fn map_close(&mut self) {
+        if let Some(id) = self.speech.current {
+            self.audio.resume(id);
+        }
+    }
+
     pub fn play_menu(&mut self, bank: &str, name: &str) {
         let key = format!("{bank}:{name}");
         if !self.hud_sounds.contains_key(&key) {

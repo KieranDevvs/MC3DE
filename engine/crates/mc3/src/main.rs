@@ -15793,6 +15793,9 @@ impl App {
             Err(e) => log::warn!("navsys: {e:#}"),
         }
         self.input.set_motors([0, 0]);
+        if let Some(sound) = &mut self.sound {
+            sound.map_open();
+        }
         log::info!("navsys: open `{name}` (city {city}, race type {race_type})");
         let menu = nav_menu::Menu::new(self, city, mask);
         let mut screen = NavsysScreen { menu, city, n, name, player, textures: Default::default(), close_in: -1, sounds: Vec::new(), chosen: false };
@@ -15844,6 +15847,9 @@ impl App {
             // FUN_0026ED40(0): unless closed by a choice, +0x280 `ScreenDisappear` (`UI_SCREEN_DISAPPEAR`).
             if !s.chosen && let Some(sound) = &mut self.sound {
                 sound.play_menu("Hud_MC3", "UI_SCREEN_DISAPPEAR");
+            }
+            if let Some(sound) = &mut self.sound {
+                sound.map_close();
             }
             s.n.hide(&mut s.player);
             self.game.hidden_navsys = Some(s.n);

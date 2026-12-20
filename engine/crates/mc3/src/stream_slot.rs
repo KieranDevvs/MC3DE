@@ -166,6 +166,11 @@ pub struct StreamVoice {
 }
 
 impl StreamVoice {
+    /// The slot's voice, while it has one.
+    pub fn id(&self) -> Option<VoiceId> {
+        self.id
+    }
+
     pub fn new(root: &Path, walla_level: f32) -> StreamVoice {
         StreamVoice { root: root.to_path_buf(), id: None, loading: None, next: None, channel: MUSIC, volume: 1.0, cache: HashMap::new(), walla_level }
     }

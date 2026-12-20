@@ -288,6 +288,9 @@ struct Voice {
     wet: bool,
     /// The SPU2 voice (0..47) SCREAM allocated, if any.
     slot: Option<usize>,
+    /// Paused by [`Audio::pause`]: neither advances nor sounds until [`Audio::resume`] (the voice's vt+0x18
+    /// FUN_0044A578 / vt+0x1C FUN_0044A5E0).
+    paused: bool,
 }
 
 /// A bank tone's SCREAM voice: its sound's group (the voice range it allocates from), the tone's reverb bit and its
@@ -616,6 +619,9 @@ impl Mixer {
         let mixes = self.mix;
         let (master, music, effects, output_rate) = (self.master * um, self.music * umu, self.effects * ue, self.output_rate);
         self.voices.retain_mut(|v| {
+            if v.paused {
+                return true;
+            }
             let (mix_vol, mix_pitch) = mixes.get(v.mix as usize).copied().unwrap_or((1.0, 1.0));
             let mut step = v.sound.rate as f64 / output_rate as f64 * (v.pitch * mix_pitch) as f64;
             let mut total = v.sound.frames();
@@ -793,7 +799,7 @@ impl Audio {
             None => None,
         };
         let wet = spu.zip(slot).is_some_and(|(s, v)| routes_to_reverb(v, s.reverb));
-        m.voices.push(Voice { id, sound: sound.clone(), next: None, position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new), wet, slot });
+        m.voices.push(Voice { id, sound: sound.clone(), next: None, position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new), wet, slot, paused: false });
         id
     }
 
@@ -859,6 +865,25 @@ impl Audio {
         self.mixer.lock().unwrap().remove(|v| v.id != id);
     }
 
+    /// Stops every voice but `keep` (the career map's FUN_00207068 over the voice list DAT_00619328, vt+0x20).
+    pub fn stop_all_except(&self, keep: &[VoiceId]) {
+        self.mixer.lock().unwrap().remove(|v| keep.contains(&v.id));
+    }
+
+    /// Pauses a voice where it is (vt+0x18 FUN_0044A578); it still counts as playing.
+    pub fn pause(&self, id: VoiceId) {
+        if let Some(v) = self.mixer.lock().unwrap().voices.iter_mut().find(|v| v.id == id) {
+            v.paused = true;
+        }
+    }
+
+    /// Resumes a paused voice (vt+0x1C FUN_0044A5E0).
+    pub fn resume(&self, id: VoiceId) {
+        if let Some(v) = self.mixer.lock().unwrap().voices.iter_mut().find(|v| v.id == id) {
+            v.paused = false;
+        }
+    }
+
     pub fn set_group_volume(&self, group: Group, volume: f32) {
         let mut m = self.mixer.lock().unwrap();
         match group {
@@ -913,6 +938,25 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_map_stops_all_but_the_kept_voices_and_a_paused_one_waits() {
+        let sound = |v: i16| Sound { pcm: vec![v; 100].into(), channels: 1, rate: 24000, loop_start: None };
+        let a = Audio::offline();
+        let kept = a.play(&sound(0x4000), Group::Effects, 1.0, 1.0, [1.0, 1.0]);
+        let paused = a.play(&sound(0x2000), Group::Effects, 1.0, 1.0, [1.0, 1.0]);
+        let gone = a.play(&sound(0x1000), Group::Effects, 1.0, 1.0, [1.0, 1.0]);
+        a.stop_all_except(&[kept, paused]);
+        a.pause(paused);
+        assert!(!a.is_playing(gone));
+        let out = a.render_offline(0.01, 24000);
+        assert_eq!(out[0], 0.5);
+        assert!(!a.is_playing(kept) && a.is_playing(paused));
+        a.resume(paused);
+        let out = a.render_offline(0.01, 24000);
+        assert_eq!((out[0], out[196], out[200]), (0.25, 0.25, 0.0));
+        assert!(!a.is_playing(paused));
+    }
 
     #[test]
     fn a_chained_stream_follows_without_a_gap() {

@@ -1800,9 +1800,11 @@ career map element.
   (FUN_00207140 / FUN_00207248 → FUN_00205538(−1)), and FUN_00205740 picks the slot by channel: 0 and 2 go to +0x08
   (the music: FUN_001AD2A0 and the song pickers FUN_001AD7B8 / FUN_001AD8E8 use 0), 1 to +0x0C (the one-off streams:
   the garage drive-out FUN_00332090 and FUN_003ED2A8 use 1). FUN_00205A78 finds a slot by the same rule. So opening
-  the map keeps the music playing, pauses the one-off stream and stops every other live voice. Still to trace for
-  the port: which of those stopped voices (engine loops, traffic, rain, walla) their owners start again while or
-  after the map is up. Not ported: the port keeps the world's voices as they were while the map is up.
+  the map keeps the music (or walla) playing, pauses the channel 1 stream (the speech lines, `Speech::current`) and
+  stops every other live voice. Ported 2026-12-20: `GameAudio::map_open` / `map_close` (`Audio::stop_all_except`,
+  `pause`, `resume`), called by `App::navsys_open` and the close. Interim (GU-166): the port's sound owners (engine,
+  rain, traffic, props) keep updating while the map is up, so their loops start again at once; which of the game's
+  owners run behind the map, and so when its loops come back, is not traced. Not ported: the port keeps the world's voices as they were while the map is up.
 - **Opening on an announced race (traced 2026-12-20, not ported).** FUN_0026F5C8 (from FUN_0026F000) shows the
   indicator's city (`hudIndicator` +0x8C; 5 the shown one) and selects the record whose name (+0) matches the
   indicator's +0x88 (FUN_002A4210, FUN_00435F40) when +0x88 is set. FUN_0027AAF0(indicator, args) sets +0x84 = args
