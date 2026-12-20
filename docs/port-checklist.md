@@ -1406,8 +1406,17 @@ values below are interim placeholders that keep the engine runnable; each must b
         readers are not ported: FUN_00334690 (the garage's random paint for a shown car without it, C-02),
         FUN_003475C8 / FUN_003790B0 (online, M-04) and FUN_001A6798's car compare (the port reloads everything,
         E-05).
-      - DAT_0070E568 (FUN_00334F68's store of the session mode) has no port counterpart; nothing that reads it is
-        traced.
+      - (Resolved 2026-12-20.) DAT_0070E568's readers are the garage's exit FUN_00332220 and the two leavings of app
+        state 5 (FUN_001A5A28, FUN_001A6798: DAT_00619B00 back from 5 to it unless DAT_006179B5). `garage_return`
+        does both.
+      - Traced 2026-12-20, to port: the garage outside the career with a showroom car. DAT_006179B5 is set with
+        DAT_006F2CF0 (the race's car is a showroom one: FUN_0034C870), by a test drive (0x3358B4) and by the career's
+        start without a car (FUN_003496C8); the front end's entries clear it. The garage's constructor FUN_00324DC8
+        then shows the showroom config (DAT_006E2778) of the set-up car's own vehicle, garage slots or not, with
+        DAT_006179B4 = 1 and DAT_006179B6 = 100, and FUN_003375C0 (0x3377A8) steers the movie to the showroom on that
+        vehicle (DAT_006179B6 its row) and clears DAT_006179B5. With it clear and no slots it shows showroom record 69
+        (0x6E6D8C) and sets all three the same way; else the current slot DAT_006E08FD. The port always takes the
+        current slot, or the race's car without slots, and opens the movie at its root.
       - The `CruiseStartData` written for the new city is kept in the knowledge base (and saved) but the port's
         cruise does not start from it. Its reader (traced 2026-12-14) is the player controller's reset FUN_00513758:
         in the career with session race type 1 and knowledge base +0x30 not 5 and equal to the set-up's city
@@ -1418,8 +1427,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         in the city the car last drove in; ported, race.md "Cruise start", GU-148. A city move leaves +0x30 at the old
         city, so the new city's cruise starts at its base race's `PlayerPosDir` unless a crumb is written there.
       - In the career cruise the `Changing_City` finish does not report a result (the port reports race state 6 only
-        for races, as for the cruise's picks); whether FUN_003EE308 reports one here (race +0x0D unset) is not
-        checked.
+        for races, as for the cruise's picks); traced 2026-12-20, to port: the game does report one.
+        FUN_003E7EA8 (the travel and the cruise's picks) sets the racer's +0x5D (race +0xF5) before state 6, whose
+        FUN_003EE308 runs FUN_003DD8A8 (the score FUN_004CED58 / FUN_004CEE10 / FUN_004CF0D0 added to the knowledge
+        base +0xAC0, once, race +0x0E) and FUN_003DDBB8(race, 0): with race +0x0D unset, FUN_004BFD60(root, 0) in root
+        state 3 (the tasks' event FUN_004D3660, the percentages) and the save flag +0x20.
       - Career cruise now runs the garage lines without RaceProgress. Class 19 colliders follow the
         door animation. Checked in hidden native runs with a Scion tC through San Diego garage entry
         and exit, San Diego to Atlanta and Atlanta to Detroit. Arcade garage return and matching
