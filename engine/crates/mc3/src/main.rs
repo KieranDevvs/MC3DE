@@ -7110,6 +7110,12 @@ impl Game {
             if let Some(s) = self.snow.first_mut() {
                 s.first = true;
             }
+            // +0x70 FUN_00272690: the HUD reset, as at the cruise's lost hookman (the splash channels emptied, the
+            // ability and slipstream bars' loops stopped, the maps' zoom reset; the other elements' vt+0x34 are no-ops
+            // or state the port draws from the game).
+            self.splashes.clear();
+            self.hud_reset = true;
+            self.map_zoom_reset.set(true);
         }
         log::info!("race end: {placed} racers on the finishing grid");
     }

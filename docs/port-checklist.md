@@ -1983,8 +1983,8 @@ values below are interim placeholders that keep the engine runnable; each must b
           is a network path only (camera.md). The player reset's other work runs there too (the trip flush, the
           crumb, the ability component, both time warpers, the time scale, the reset flash stopped by FUN_001C69F0 on
           +0x90, and the view's precipitation re-armed by FUN_005688D0 on +0x88: its first-draw byte +0x88 = 1,
-          `Snow::first`, weather.md). Not ported: the HUD manager's reset (+0x70, FUN_00272690: vt+0x34 on each of its elements, then
-          FUN_00271E30; the elements' resets not traced) and car +0x184 +0x4C = 1: a byte of the slipstream turbo object, 1 from its constructor
+          `Snow::first`, weather.md). The HUD reset (+0x70, FUN_00272690) runs there too, as the port's cruise lost-hookman reset does (splashes, bar loops,
+          map zoom). Car +0x184 +0x4C = 1 needs nothing: a byte of the slipstream turbo object, 1 from its constructor
           (0x2E0804) and this reset (0x513988), written by the director's shots (FUN_00509160 0x5093B8: 1 in shot
           modes 4 / 5, else 0; 0x50A534) and its reset (0x51EA24: 0 in state 3). No reader was found (not in the
           turbo's own functions FUN_002E08B0 / 0B20 / 0CA8 / 12D8 / 12F0 / 14D0 / 1560, nor through any car +0x184
