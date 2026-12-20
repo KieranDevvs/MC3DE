@@ -878,5 +878,18 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   all the tunes), adds it to the manager and gives its id to the bounds. The packed pools keep that id from the
   packer (box +0x1A0: 29, 30, … in pool order, after the 29 names of `physicslist.txt`), and their fixup
   (0x223128..0x223208) restores the pointers but neither adds the material nor binds it. So the box's id meets
-  whatever the running game put in those slots (the racers' car materials, FUN_002E4800; slot 0 past the end). The
-  port uses the bound file's inline 0.5 / 0.1, which is neither.
+  whatever the running game put in those slots. Three places add a material (manager vt+0x14): the run-time pools, the
+  car packs (FUN_002E4800) and the list. A race's load FUN_001A9C38 runs them in this order, each taking the first free
+  slot (FUN_003A4010):
+  1. 0x1A9E38 FUN_003E9FF0 → race vt+0xBC FUN_003D3668 → FUN_0021A678 → FUN_0021A510: the controlled ambients' run-time
+     pools, by density row.
+  2. 0x1AA000 FUN_00401D70: the AI cars in racer order. FUN_002E4288 loads a type once for all of them (shared flag 1,
+     FUN_00416510), so they share one material, and the last car of the type to run FUN_002DF0C8 sets it each step.
+  3. 0x1AA064 FUN_00519ED8: each local player's car, its own (flag 0, FUN_0050BC48).
+
+  The unload FUN_003A40D0 nulls a slot and leaves the count, so FUN_003A3FD8 returns null for an id in a freed slot and
+  the contact's friction and elasticity are 0 (FUN_004DD248 at 0x4DD2E8); an id past the count gives slot 0 (1 / 0.1).
+  The manager belongs to game state 0 (FUN_002C2988 at 0x1A936C), so a smaller race after a larger one in the same city
+  and time meets freed slots. The garage holds one car, or two once the car was changed (FUN_00325A20 loads the next
+  beside it). A packed pool's own removal (0x21F688) looks its material up by pointer and finds none. Ported: `matslots`,
+  `TrafficBodies::set_materials`.

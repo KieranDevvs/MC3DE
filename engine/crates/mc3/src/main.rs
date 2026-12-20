@@ -128,6 +128,7 @@ mod impact_sound;
 mod input;
 mod rumble;
 mod lightrig;
+mod matslots;
 mod loadscreen;
 mod movie;
 mod subtitle;
@@ -2445,6 +2446,10 @@ struct Game {
     city_key: Option<(String, bool)>,
     /// The session this game was loaded for (`session_key`).
     session_key: Option<SessionKey>,
+    /// The physics material slots the race's cars and pools take (None until the first step), and the count the loaded
+    /// city's earlier races and garage visits left.
+    material_slots: Option<matslots::Slots>,
+    material_count: usize,
     /// This game's city was kept from the last one (its uploaded model is reused, `upload`).
     city_kept: bool,
     /// The city's model, uploaded on the loading thread (`App::poll_loading`) for `upload` to take.
@@ -2994,6 +2999,11 @@ impl Game {
         Ok(game)
     }
 
+    /// How many local players the game has (session +0x50).
+    fn local_players(&self) -> usize {
+        1 + self.opponents.iter().filter(|o| o.local.is_some()).count()
+    }
+
     /// The session's city is Tokyo (DAT_00619B10 +0 = 3).
     fn tokyo(&self) -> bool {
         self.variant.as_ref().is_some_and(|v| v.0 == "tokyo")
@@ -3192,6 +3202,8 @@ impl Game {
             env: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| Environment::load(args.tune.as_deref(), stem)),
             city_model: None,
             city_key: None,
+            material_slots: None,
+            material_count: 0,
             city_kept: false,
             session_key: None,
             built_city: None,
@@ -5961,6 +5973,8 @@ impl Game {
             b.remove_all(w);
         }
         self.traffic_bodies = None;
+        self.material_slots = None;
+        self.material_count = 0;
         if let (Some(Some(p)), Some(w)) = (&mut self.traffic_parts, &mut self.world) {
             p.remove_all(w);
         }
@@ -8767,7 +8781,33 @@ impl Game {
             if let Some(Some(p)) = &mut self.traffic_parts {
                 p.pre_step(world);
             }
+            // The material manager's slots (GU-168): filled by the race's load; the car updates above wrote theirs.
+            let slots = self.material_slots.get_or_insert_with(|| {
+                let (locals, ai): (Vec<_>, Vec<_>) = self.opponents.iter().enumerate().partition(|(_, o)| o.local.is_some());
+                let ai: Vec<(usize, &str, matslots::Values)> = ai.into_iter().map(|(k, o)| (k, o.vp.as_str(), vehicle::material(world, o.car.chassis))).collect();
+                let players: Vec<(Option<usize>, matslots::Values)> = std::iter::once((None, vehicle::material(world, car.chassis)))
+                    .chain(locals.into_iter().map(|(k, o)| (Some(k), vehicle::material(world, o.car.chassis))))
+                    .collect();
+                let slots = matslots::Slots::race(self.material_count, &self.traffic.as_ref().map(|t| t.runtime_pools()).unwrap_or_default(), &ai, &players);
+                log::info!("material slots from {}: {slots}", matslots::FIRST);
+                slots
+            });
+            slots.write(
+                std::iter::once((None, car.material_written.take()))
+                    .chain(self.opponents.iter_mut().enumerate().map(|(k, o)| (Some(k), o.car.material_written.take())))
+                    .filter_map(|(k, v)| Some((k, v?))),
+            );
+            for (k, v) in slots.shared() {
+                if let Some(o) = self.opponents.get(k) {
+                    vehicle::set_material(world, o.car.chassis, v);
+                }
+            }
             if let Some(b) = &mut self.traffic_bodies {
+                let pools = self.traffic.as_ref().map(|t| t.body_pools_collide()).unwrap_or_default();
+                b.set_materials(world, |p| match p.material {
+                    Some(id) => slots.packed(id, |k| pools.get(k).copied().unwrap_or_default()),
+                    None => p.collide,
+                });
                 b.pre_step(world, &traffic_cars);
             }
             // Traffic against traffic (FUN_002297B8, from the braking step): an obstacle car whose bound touched a
@@ -21417,6 +21457,18 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     }
                     if game.city_kept {
                         game.city_model = self.game.city_model;
+                    }
+                    // The material manager lives as long as the game's state 0: the same city, time, weather and player
+                    // count. The garage holds one car, and the next one beside it while it changes (FUN_00325A20).
+                    let same = match (&self.game.variant, &game.variant) {
+                        (Some(a), Some(b)) => a == b && self.game.local_players() == game.local_players(),
+                        _ => false,
+                    };
+                    if same {
+                        game.material_count = self.game.material_slots.as_ref().map_or(self.game.material_count, |s| s.count());
+                    }
+                    if game.garage {
+                        game.material_count = game.material_count.max(if same && self.game.garage { 2 } else { 1 });
                     }
                     game.stats = std::mem::take(&mut self.game.stats);
                     // The loader built the race before receiving the active profile and any unsaved results.

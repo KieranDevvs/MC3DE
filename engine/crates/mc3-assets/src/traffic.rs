@@ -442,6 +442,7 @@ pub fn pool_physics(tune: &VehicleTune, wheels: Vec<[f32; 3]>, mass: f32, inerti
         inertia,
         gravity,
         type_flags,
+        collide: (tune.collide_friction, tune.collide_elasticity),
         ..Default::default()
     };
     if !wheels.is_empty() {
@@ -484,6 +485,11 @@ pub struct PoolPhysics {
     /// The archetype's +0x10 `TypeFlags` (the level probes' type masks): 0x1280 in every packed pool; a run-time
     /// pool's `.phys` value, else the archetype default 1 (DAT_00619ED4).
     pub type_flags: u32,
+    /// A packed pool's material id, the packer's, in its box bound (+0x1A0): 29 + the pool's place (traffic.md "Contact
+    /// material"). None for a run-time pool.
+    pub material: Option<u32>,
+    /// +0x94 `CollideFriction`, +0x98 `CollideElasticity`: the run-time pool's own material.
+    pub collide: (f32, f32),
 }
 
 /// The packed traffic manager (`resources/city/<city>_traffic.pck`, traffic.md "The manager is packed data"): the
@@ -513,6 +519,7 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
         let wheels = (0..n).map(|i| Ok([f(0x36C + 0xC * i)?, f(0x370 + 0xC * i)?, f(0x374 + 0xC * i)?])).collect::<anyhow::Result<Vec<_>>>()?;
         let arch = at(u32_at(at(u32_at(p + 0x698)?)?)?)?;
         let a = |o: usize| -> anyhow::Result<f32> { Ok(f32::from_bits(u32_at(arch + o)?)) };
+        let bound = at(u32_at(arch + 0xC)?)?;
         let physics = PoolPhysics {
             grip: f(0x70)?,
             travel: f(0x7C)?,
@@ -530,6 +537,9 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
             inertia: [a(0x24)?, a(0x28)?, a(0x2C)?],
             gravity: a(0x3C)?,
             type_flags: u32_at(arch + 0x10)?,
+            // Every packed pool's bound is a box (type +0x04 = 2, FUN_0046D808).
+            material: if pck.get(bound + 4) == Some(&2) { Some(u32_at(bound + 0x1A0)?) } else { None },
+            collide: (f(0x94)?, f(0x98)?),
         };
         let text_at = |o: usize| -> anyhow::Result<String> {
             let t = pck.get(o..o + 0x20).context("name past the end")?;
@@ -709,7 +719,9 @@ mcAmbientWindow {
         for city in ["atlanta", "detroit", "sd"] {
             let path = path.with_file_name(format!("{city}_traffic.pck"));
             let pools = packed_pools(&crate::overlay::read(&path).unwrap()).unwrap();
-            for p in &pools {
+            for (k, p) in pools.iter().enumerate() {
+                // The box bound's material id, the packer's: 29 + the pool's place.
+                assert_eq!((p.physics.material, p.physics.collide), (Some(29 + k as u32), (0.25, 0.4)), "{city} {}", p.name);
                 assert!(!p.physics.wheels.is_empty() && p.physics.mass > 0.0 && p.physics.impulse_sq > 0.0, "{city} {}: {:?}", p.name, p.physics);
                 // Every packed pool's archetype is typed 0x1280 (the stuck watch's push-out probes type 0x1000).
                 assert_eq!(p.physics.type_flags, 0x1280, "{city} {}", p.name);

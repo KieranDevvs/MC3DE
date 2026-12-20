@@ -617,6 +617,9 @@ pub fn wheel(w: &mut Wheel, i: &WheelInput, acc: &mut Accum) {
     w.compression = w.compression.clamp(-travel, travel);
 }
 
+/// The manager's slot 0 (`Surface::default_surface`).
+const DEFAULT_MATERIAL: (f32, f32) = (1.0, 0.1);
+
 /// DAT_00619ED4: an archetype's type flags as constructed (FUN_004D8A70).
 const DEFAULT_TYPE: u32 = 1;
 
@@ -826,6 +829,8 @@ pub struct Report {
 
 /// The traffic cars' bodies, per pool its physics constants and colliders.
 pub struct TrafficBodies {
+    /// Per pool: the friction and elasticity its cars have now.
+    materials: Vec<(f32, f32)>,
     pools: Vec<Option<(PoolPhysics, Bound)>>,
     /// Per pool, an 18-wheeler's cab and trailer (pool category 6).
     splits: Vec<Option<TrailerSplit>>,
@@ -883,9 +888,7 @@ fn seen_by_cameras(mut g: InteractionGroups, type_flags: u32) -> InteractionGrou
 }
 
 /// Adds `bound`'s colliders to `handle`, each at `at` × its own pose; returns them with their own poses.
-fn insert_colliders(world: &mut World, handle: RigidBodyHandle, bound: &Bound, materials: &Bound, at: Pose, groups: InteractionGroups, hooks: bool) -> Vec<(ColliderHandle, Pose)> {
-    let friction = materials.materials.first().and_then(|m| m.friction).unwrap_or(0.5);
-    let elasticity = materials.materials.first().and_then(|m| m.elasticity).unwrap_or(0.0);
+fn insert_colliders(world: &mut World, handle: RigidBodyHandle, bound: &Bound, (friction, elasticity): (f32, f32), at: Pose, groups: InteractionGroups, hooks: bool) -> Vec<(ColliderHandle, Pose)> {
     let mut out = Vec::new();
     for col in colliders(bound) {
         let own = *col.build().position();
@@ -946,7 +949,23 @@ impl TrafficBodies {
         let splits: Vec<Option<TrailerSplit>> = pools.iter().enumerate().map(|(k, p)| p.as_ref().filter(|_| towing.get(k).copied().unwrap_or(false)).and_then(|(p, b)| trailer_split(p, b))).collect();
         let parts = pools.iter().map(|p| p.as_ref().map(|(_, b)| blast_parts(b)).unwrap_or_default()).collect();
         let split_parts = splits.iter().map(|s| s.as_ref().map(|s| (blast_parts(&s.cab), blast_parts(&s.trailer)))).collect();
-        TrafficBodies { pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new(), towing: towing.to_vec(), blast_parts: parts, split_parts, blasted: Vec::new() }
+        let materials = pools.iter().map(|p| p.as_ref().map_or((0.0, 0.0), |(p, _)| if p.material.is_some() { DEFAULT_MATERIAL } else { p.collide })).collect();
+        TrafficBodies { materials, pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new(), towing: towing.to_vec(), blast_parts: parts, split_parts, blasted: Vec::new() }
+    }
+
+    /// Each pool's contact material for the coming step: the packed ones share theirs with the racers, whose cars
+    /// change it (`matslots`).
+    pub fn set_materials(&mut self, world: &mut World, of: impl Fn(&PoolPhysics) -> (f32, f32)) {
+        let new: Vec<(f32, f32)> = self.pools.iter().map(|p| p.as_ref().map_or((0.0, 0.0), |(p, _)| of(p))).collect();
+        if new == self.materials {
+            return;
+        }
+        for b in self.bodies.values().filter(|b| new[b.pool] != self.materials[b.pool]) {
+            for h in std::iter::once(b.handle).chain(b.trailer.as_ref().map(|t| t.handle)) {
+                crate::vehicle::set_material(world, h, new[b.pool]);
+            }
+        }
+        self.materials = new;
     }
 
     pub fn remove_all(&mut self, world: &mut World) {
@@ -977,6 +996,7 @@ impl TrafficBodies {
         let dt = world.physics.integration_parameters.dt;
         for c in cars {
             let Some(Some((phys, bound))) = self.pools.get(c.pool) else { continue };
+            let material = self.materials[c.pool];
             let split = self.splits.get(c.pool).and_then(|s| s.as_ref());
             let (_, r, t) = c.matrix.to_scale_rotation_translation();
             if !self.bodies.contains_key(&c.slot) {
@@ -989,12 +1009,12 @@ impl TrafficBodies {
                 let mut parts = Vec::new();
                 match split {
                     Some(s) => {
-                        insert_colliders(world, handle, &s.cab, bound, Pose::IDENTITY, kinematic_groups(phys.type_flags), true);
+                        insert_colliders(world, handle, &s.cab, material, Pose::IDENTITY, kinematic_groups(phys.type_flags), true);
                         let at = c.trailer.map_or(Pose::IDENTITY, |m| trailer_on_car(Pose::from_parts(t, r), pose_of(m)));
-                        parts = insert_colliders(world, handle, &s.trailer, bound, at, kinematic_groups(phys.type_flags), true);
+                        parts = insert_colliders(world, handle, &s.trailer, material, at, kinematic_groups(phys.type_flags), true);
                     }
                     None => {
-                        insert_colliders(world, handle, bound, bound, Pose::IDENTITY, kinematic_groups(phys.type_flags), false);
+                        insert_colliders(world, handle, bound, material, Pose::IDENTITY, kinematic_groups(phys.type_flags), false);
                     }
                 }
                 self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0, parts, trailer: None });
@@ -1301,7 +1321,7 @@ impl TrafficBodies {
     /// FUN_002642C8 with the anchors at −CG and the pivot at the trailer wheels' mean + anchor B).
     fn go_physical(&mut self, world: &mut World, c: &CarPose, velocity: Vec3) -> bool {
         let Some(b) = self.bodies.get_mut(&c.slot).filter(|b| b.physical.is_none() && b.stamp == c.stamp) else { return false };
-        let Some(Some((phys, bound))) = self.pools.get(b.pool) else { return false };
+        let Some(Some((phys, _))) = self.pools.get(b.pool) else { return false };
         let split = self.splits.get(b.pool).and_then(|s| s.as_ref());
         let Some(body) = world.physics.bodies.get(b.handle) else { return false };
         b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
@@ -1333,7 +1353,7 @@ impl TrafficBodies {
                 .additional_mass_properties(MassProperties::new(s.trailer_cg, s.trailer_mass, s.trailer_inertia))
                 .linvel(velocity);
             let th = world.physics.insert_body(tb);
-            insert_colliders(world, th, &s.trailer, bound, Pose::IDENTITY, crate::props::awake_groups(), true);
+            insert_colliders(world, th, &s.trailer, self.materials[b.pool], Pose::IDENTITY, crate::props::awake_groups(), true);
             let (Some(cb), Some(tb)) = (world.physics.bodies.get(handle), world.physics.bodies.get(th)) else { return true };
             let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, Vec3::ZERO, Vec3::ZERO);
             let hb = hitch_body(tb, s.trailer_mass, s.trailer_inertia, Vec3::ZERO, Vec3::ZERO);
@@ -1488,8 +1508,8 @@ impl TrafficBodies {
             let trailer = world.physics.bodies.get(t.handle).map(|tb| *tb.position());
             world.physics.remove_body(t.handle);
             let car = world.physics.bodies.get(handle).map(|cb| *cb.position());
-            if let (Some(Some((phys, bound))), Some(Some(s)), Some(car), Some(trailer)) = (self.pools.get(b.pool), self.splits.get(b.pool), car, trailer) {
-                b.parts = insert_colliders(world, handle, &s.trailer, bound, trailer_on_car(car, trailer), kinematic_groups(phys.type_flags), true);
+            if let (Some(Some((phys, _))), Some(Some(s)), Some(car), Some(trailer)) = (self.pools.get(b.pool), self.splits.get(b.pool), car, trailer) {
+                b.parts = insert_colliders(world, handle, &s.trailer, self.materials[b.pool], trailer_on_car(car, trailer), kinematic_groups(phys.type_flags), true);
                 if let Some(body) = world.physics.bodies.get_mut(handle) {
                     body.set_additional_mass_properties(MassProperties::new(Vec3::new(0.0, phys.cg_height, 0.0), phys.mass, Vec3::from(phys.inertia)), false);
                 }
@@ -1622,6 +1642,8 @@ mod tests {
             inertia: [1501.2, 1624.7, 1195.7],
             gravity: 2.0,
             type_flags: 0x1280,
+            material: Some(29),
+            collide: (0.25, 0.4),
         }
     }
 
@@ -1662,6 +1684,8 @@ mod tests {
             inertia: [418014.375, 360064.66, 97503.94],
             gravity,
             type_flags: 1,
+            material: None,
+            collide: (0.25, 0.4),
         };
         let child = |size: Vec3, centroid: Vec3| (Bound { shape: Shape::Box { size }, centroid, cg: None, materials: Vec::new() }, [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]);
         let bound = Bound {

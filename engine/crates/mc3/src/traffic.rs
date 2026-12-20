@@ -2588,6 +2588,19 @@ impl CityTraffic {
         self.models.iter().map(|m| m.physics.clone()).collect()
     }
 
+    /// Per pool: `CollideFriction` / `CollideElasticity`.
+    pub fn body_pools_collide(&self) -> Vec<(f32, f32)> {
+        self.models.iter().map(|m| m.physics.as_ref().map_or((0.0, 0.0), |(p, _)| p.collide)).collect()
+    }
+
+    /// The pools a race built at run time, in the order FUN_0021A510 makes them: by density row.
+    pub fn runtime_pools(&self) -> Vec<usize> {
+        let row = |m: &TrafficModel| self.density.vehicles.iter().position(|v| v.name.eq_ignore_ascii_case(&m.name)).unwrap_or(usize::MAX);
+        let mut pools: Vec<usize> = (0..self.models.len()).filter(|&k| self.models[k].paint.is_none()).collect();
+        pools.sort_by_key(|&k| row(&self.models[k]));
+        pools
+    }
+
     /// Per pool: its cars tow a trailer (pool +0x294 = 6, FUN_00224230).
     pub fn body_towing(&self) -> Vec<bool> {
         self.models.iter().map(|m| m.category == 6).collect()

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 368 / 422 items checked (87%)**
+**Progress: 369 / 422 items checked (87%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -990,19 +990,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       a car with a vehicle; the despawn skips path cars) and come back through FUN_00229FC8 (`return_scripted`: a
       handed-over car as a pool car in a borrowed slot; a path car posed at the body, refused by FUN_0022A828 when it
       moved over 6.5 m or turned round, which its path drive ignores until the hand-over); their lamps follow the body.
-- [ ] GU-168 The traffic cars' contact material (V-07, `traffic_body::insert_colliders`; found 2026-12-20 with
-      GU-134; traffic.md "Contact material"): the port gives their boxes the bound file's inline friction 0.5 /
-      elasticity 0.1, which the game never uses. A run-time pool (controlled ambients) has its own material,
-      `CollideFriction` 0.25 / `CollideElasticity` 0.4. A packed pool's box holds the packer's material id (29 + the
-      pool's place), which the running game's manager gives to the racers' cars in the order they are added
-      (FUN_002E4800 → FUN_003A4010, the first free slot) or, past the end, to slot 0 (1 / 0.1). Traced: only the pools
-      and the car packs add materials. The race load FUN_001A9C38 adds them in this order: the controlled ambients'
-      run-time pools (0x1A9E38 FUN_003E9FF0, race vt+0xBC FUN_003D3668 → FUN_0021A678 → FUN_0021A510), the AI cars in racer
-      order (0x1AA000 FUN_00401D70; FUN_002E4288 loads a shared type once, so one material a type), then the players'
-      (0x1AA064 FUN_00519ED8, one each). A car's material is the one FUN_002DF0C8 changes each step
-      (`carsim::bound_material`), so a packed traffic car has the friction a racer has at that moment. Open: a race's
-      unload leaves null slots (FUN_003A40D0) below an unchanged count, and FUN_003A3FD8 returns the null; what the
-      contact solver does with it is not traced. Then port.
+- [x] GU-168 The traffic cars' contact material (V-07, `matslots.rs`, `TrafficBodies::set_materials`; found and closed
+      2026-12-20; traffic.md "Contact material"). The port gave their boxes the bound file's inline 0.5 / 0.1, which the
+      game never uses. A run-time pool has its own 0.25 / 0.4. A packed pool's box holds the packer's id (29 + its place),
+      which finds the race's slots: the run-time pools, one per AI car type, the local players' cars; a slot freed since
+      the city was loaded gives 0 / 0, an id past the count slot 0 (1 / 0.1). AI cars of one type now share their
+      material too. Checked: the packs' ids in all four cities, unit tests of the order, the freed slots and the shared
+      type, and the slots logged in a race (2 pools, 3 cars) and the cruise. Not compared with the running PS2 game.
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
       Customize Vehicle opens Performance and Visual Shops. Keep the shop timeline after purchases.

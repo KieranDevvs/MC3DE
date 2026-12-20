@@ -502,6 +502,8 @@ pub struct Car {
     /// The ported game simulation, and for each of its wheels the visual wheel index.
     pub sim: Option<CarSim>,
     sim_visual: Vec<usize>,
+    /// The bound material this step's update wrote (FUN_002DF0C8), until `matslots` takes it.
+    pub material_written: Option<(f32, f32)>,
     /// The arcade layer (turn assist and 180s) on top of the simulation.
     pub arcade: Option<crate::carsim::arcade::Arcade>,
     /// Player-controller drive state (controller +0x44, FUN_0050EC10): 1 forward, 2 reverse, 3 braking forward,
@@ -916,6 +918,7 @@ impl Car {
             let controller = DynamicRayCastVehicleController::new(chassis);
             let spinners = vec![crate::car_bones::Spinner::default(); sim.wheels.len()];
             return Ok(Car {
+                material_written: None,
                 chassis,
                 no_damage: false,
                 controller,
@@ -1014,6 +1017,7 @@ impl Car {
         }
 
         Ok(Car {
+            material_written: None,
             chassis,
             no_damage: false,
             controller,
@@ -1400,13 +1404,8 @@ impl Car {
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.busy());
         let up_y = (body.rotation() * Vec3::Y).y;
         let (friction, elasticity) = sim.wrapper_kinematics(arcade_blocks, up_y, body.translation());
-        let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
-        for h in colliders {
-            if let Some(c) = world.physics.colliders.get_mut(h) {
-                c.set_friction(friction);
-                c.set_restitution(elasticity);
-            }
-        }
+        set_material(world, chassis, (friction, elasticity));
+        self.material_written = Some((friction, elasticity));
         let body = &world.physics.bodies[chassis];
         sim.step_inputs(body);
         let probes = sim.probes(body);
@@ -3105,6 +3104,23 @@ pub fn lod_level(r: &[f32; 8], chassis: Mat4, view: Mat4, eye: Vec3, slope_x: f3
         level += 1;
     }
     level as u8
+}
+
+/// Gives every collider of `body` a material's friction and elasticity.
+pub fn set_material(world: &mut World, body: RigidBodyHandle, (friction, elasticity): (f32, f32)) {
+    let colliders: Vec<ColliderHandle> = world.physics.bodies.get(body).map(|b| b.colliders().to_vec()).unwrap_or_default();
+    for h in colliders {
+        if let Some(c) = world.physics.colliders.get_mut(h) {
+            c.set_friction(friction);
+            c.set_restitution(elasticity);
+        }
+    }
+}
+
+/// The friction and elasticity of `body`'s colliders.
+pub fn material(world: &World, body: RigidBodyHandle) -> (f32, f32) {
+    let first = world.physics.bodies.get(body).and_then(|b| b.colliders().first());
+    first.and_then(|&h| world.physics.colliders.get(h)).map_or((0.0, 0.0), |c| (c.friction(), c.restitution()))
 }
 
 #[cfg(test)]
