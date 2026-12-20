@@ -527,7 +527,7 @@ manager never hands them out).
   FUN_003E18F8's entry: among the others whose flag is ≥ 150 m (x / z) from this entry's return, the one whose
   distance to this flag is closest to this flag-to-return distance. +0x12C0 (teams) = session +0x24 ≠ 0 unless
   DAT_00618AE0 +4 → +0x10 is 0xE. Per vehicle: two copies of its matrix (+0x12C8 / +0x12CC, 0x30 each), bomb tag's
-  damage +0x44 = 1 (FUN_002C31D8), holder +0x31 = 0. Then FUN_003E1758(race, 0).
+  damage +0x44 = 1 for a bike (FUN_002C31D8; it is 1 already), holder +0x31 = 0. Then FUN_003E1758(race, 0).
 - FUN_003E1758(race, s) places the flags at entry s (+0x1384 = s): for each flag k (0..2; with mode 2 only the
   first time, +0x139E, or a flag without a carrier) the ground timer +0x12E0[k] = 360, the re-pick block +0x12EC[k] =
   0 and its racer +0x12F8[k] = none, the carry time +0x12D4[k] = 0, +0x1340[k] = entry + 0x0C·k, the flag at that

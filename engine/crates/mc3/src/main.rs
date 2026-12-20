@@ -2760,6 +2760,10 @@ struct Game {
     race_props: Option<props::Props>,
     /// The props' activation sounds since the last sound update (source 0 the city's, 1 the race's).
     prop_sounds: Vec<(u8, props::SoundEvent)>,
+    /// The instance slots the marker models were loaded with.
+    marker_slots: usize,
+    /// The marker columns' road reflections queued by the last view draw, drawn by the next one (FUN_00251AA8).
+    column_reflections: Vec<particles::Sprite>,
     /// The HUD's 3D arrow (hud.md "3D arrow"): its tune, model and the model's matrix this frame (None: not drawn).
     hud_arrow: Option<(hud::ArrowTune, Scene, Option<ModelId>)>,
     hud_arrow_matrix: Option<glam::Mat4>,
@@ -3456,6 +3460,8 @@ impl Game {
             race_body_json: None,
             race_props: None,
             prop_sounds: Vec::new(),
+            marker_slots: 0,
+            column_reflections: Vec::new(),
             hud_arrow: None,
             hud_arrow_matrix: None,
             hud_paused: false,
@@ -3790,6 +3796,7 @@ impl Game {
                 game.tour_slots = args.tour_markers;
             }
             let slots = count + game.tour_slots + if matches!(kind, 10 | 11 | 15) { ctf::COLUMNS } else { 0 };
+            game.marker_slots = slots;
             // The marker draw sets the defaults (FUN_002A4EF0) and fog off (state 2 = 0, FUN_0052EE00(0)); the flares'
             // templates (`cp_flarebg`, `cp_flaretop`: alphafunc less 0, failalpha rgbaonly) blend every texel without
             // depth, the arrow's pass 1 (`blendset add`, alphafunc always) adds with depth.
@@ -10860,6 +10867,8 @@ impl Game {
             let n = marks.len();
             // The instance slots made at the load: the checkpoints, or the cruise's 16 and its tournament slots.
             let slots = if self.race.is_some() { n } else { self.cruise_marks.len() + self.tour_slots } + if self.ctf.is_some() { ctf::COLUMNS } else { 0 };
+            // The loading screen draws before the race's class is made.
+            let slots = slots.max(self.marker_slots);
             let mut mats = vec![vec![glam::Mat4::ZERO; slots]; 5];
             let mut cols = vec![vec![[0.0f32; 4]; slots]; 5];
             let mut discs = Vec::new();
@@ -11282,16 +11291,17 @@ impl Game {
             glow::push(rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
         }
         // Capture the flag's column reflections (race vt+0xA8 at 0x511D68, after the glow lists): FUN_00251AA8's caps
-        // (this view's glow entries full; 500 a frame). The game's list draws them in the next frame's pass 4 right
-        // after the sun's entry; the port draws them in this frame at that place (the columns stand still).
-        if !column_reflections.is_empty() {
+        // (this view's glow entries full; 500 a frame). The list draws them in the next view draw's pass 4, right after
+        // the sun's entry: this one draws the last one's.
+        let mut ours = std::mem::take(&mut self.column_reflections);
+        if !ours.is_empty() || !column_reflections.is_empty() {
             let full = 350 / glow_players.max(1) <= glow_entries.len();
             let at = usize::from(self.env.as_ref().and_then(|e| e.sun.as_ref()).is_some_and(|p| p.drawn())).min(road_list.len());
-            let mut ours = Vec::new();
+            road_list.splice(at..at, ours.drain(..));
             for r in column_reflections {
                 glow::push_reflection(&mut ours, full, Some(r));
             }
-            road_list.splice(at..at, ours);
+            self.column_reflections = ours;
             road_list.truncate(500);
         }
         if let Some((star3, cone4)) = self.prop_glow_layers {

@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 396 / 425 items checked (93%)**
+**Progress: 397 / 425 items checked (93%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1319,21 +1319,21 @@ values below are interim placeholders that keep the engine runnable; each must b
         (`numWaypoints 0`), so the port's opponents have nothing to head for.
       - The FUN_003DE380 time-out (no message) is the port's `tick_time` without its finish events, as capture the
         flag's; the class update ends the race on the next frame.
-- [ ] GU-146 Capture the flag interims (G-02, `mc3::ctf`; opened 2026-12-14; race.md "Capture the flag, trial and
+- [x] GU-146 Capture the flag interims (G-02, `mc3::ctf`; opened 2026-12-14, closed 2026-12-20; race.md "Capture the flag, trial and
       bomb tag"):
       - Drawn since 2026-12-14: the flag and base columns (FUN_003E4918 → FUN_003CA320: the marker flares in
         `m_smoke1Color`, the discs of radius 6 / 9, the spinning `ctf_flag`, the `m_lightGlowColor` road reflection),
         bomb tag's carrier bar (FUN_003E4A90) and the world icons (FUN_003E4810, `icons::ctf_icon`). The column's
-        `ctf_flag` draws `flag_icon.shadert`'s passes under the defaults' depth state since 2026-12-20 (GU-145). Interims:
-        the columns' reflections join
-        this frame's road list after the sun's entry, where the game's queue (after the glow lists) draws them in
-        the next frame's pass 4; the bar is a normal-blend layer (`DynKind::Blend`) for FUN_0052ECB8(0, 0x80) with z
-        test 2 (GEQUAL) and no z write on the 8 × 8 white DAT_006F4864. Live check pending (PCSX2): a column
-        and the bar over an AI carrier in bomb tag.
+        `ctf_flag` draws `flag_icon.shadert`'s passes under the defaults' depth state since 2026-12-20 (GU-145). Resolved
+        2026-12-20: the columns' reflections are drawn by the next view draw, as the game's queue does; the bar's
+        FUN_0052ECB8(0, 0x80) is GS alpha 0x44, the normal blend the port draws it with. Not compared with PCSX2 (a
+        column and the bar over a carrier), which needs a pad. The loading screen's frames, drawn before the race's
+        class exists, stopped every race of types 10 / 11 / 15 with a panic (the column slots had no transforms): fixed.
       - The local map's bases and flags (FUN_00282A10 / FUN_00282828) and the HUD flag element (manager +0x64,
         FUN_002794A0 / FUN_00279738) are drawn since 2026-12-14 (`hud::CtfMap`, `hud::FlagHud`; hud.md "Flag
         element"), with their team colours (TeamRed / TeamBlue, `RedColor` / `BlueColor`).
-      - Bomb tag (15, 3 shipped races): the set-up's damage +0x44 = 1 (FUN_002C31D8, untraced) is not applied; its
+      - Bomb tag (15, 3 shipped races): the set-up's damage +0x44 = 1 has no effect (resolved 2026-12-20): it is
+        for bikes alone (FUN_002C31D8), and the byte is 1 from the constructor (0x2D29FC) with no other store; its
         rules run as capture the flag's without the steal, with message 5. (The respawn point FUN_003E2B60 and bomb
         tag's carrier damage mode 1 are ported, 2026-12-14: `Ctf::track` / `Ctf::bomb_mode`; FUN_0025F918 counts the
         wheels on the ground, wheel +0x171.)
@@ -1345,20 +1345,21 @@ values below are interim placeholders that keep the engine runnable; each must b
         MenuCustomRaceType or `--flag-mode` / `--team-mode`: FUN_003E18F8's pairing, the three flag slots and bases,
         FUN_003E1E00's own-flag rule, the team scores FUN_003DD030, the team limit, the steal's team carry time, the
         team splashes 25 / 26 with FUN_003E3EE8's texts, vt+0x8C's team result, vt+0xF0's team points, the base
-        columns `redcp` / `bluecp`, the map's team colours and the drop counter's team score). Interims: an entry no
-        `FlagReturn` reaches takes its flag for +0x0C / +0x30 too (no shipped race has one); the AI racers' teams
-        (FUN_00401D70) are counted over the competing AI racers in vehicle-list order. The network paths are not
-        ported (M-04). Live check pending (PCSX2): a basewar race with balanced teams (the map, columns and
-        splashes).
+        columns `redcp` / `bluecp`, the map's team colours and the drop counter's team score). Resolved
+        2026-12-20: every entry of a shipped race has its `FlagReturn`, so what an entry without one holds at +0x0C /
+        +0x30 never shows; the AI racers' teams follow the racer list's index as FUN_00401D70 does. The network paths are not
+        ported (M-04). A basewar race with balanced teams was not compared with PCSX2, which needs a pad.
       - (Resolved 2026-12-20.) The AI racers play: race types 10 / 11, 15 and 20 have path classes of their own
         (0x631358, 0x631240, 0x6313D0; an earlier note here said no AI reads the flag, which was wrong). Traced and
         ported as `mc3::flag_ai`, opponent-ai.md "The flag, bomb and paint racers". Simulated in Atlanta: the racers
         pick the flag up, take it from each other and bring it to the base (Downtown, four returns in 300 s), and
         paint racers spread over the checkpoints. No shipped bomb tag race has AI racers, so that class is covered by
-        unit tests alone. Interim: the way out's rays (list mask 0xF, nothing left out) skip the racer's own car;
-        whether the game's ray from the car's origin meets its own bound is not traced.
+        unit tests alone. The way out's rays start
+        inside the racer's own car, whose bound a ray from inside does not meet (vehicle-physics.md "What a wheel
+        stands on"), so leaving it out is the same.
       - The FUN_003DE380 time-out of a capture-the-flag racer (vt+0x12C FUN_003DE548: racer +2 / +0, no message)
-        is the port's `tick_time` without its finish events; the race ends on the next frame's class update.
+        is the port's `tick_time` without its finish events; the race ends on the next frame's class update, as the
+        game's (FUN_003EAFA0 runs the class update, then FUN_003DE380).
 - [x] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
       Closed 2026-12-20: every open value is traced and ported; none of it was compared with the running PS2 game (no
       pad input through PINE).
