@@ -7293,13 +7293,14 @@ impl Game {
     }
 
     /// Runs `act` on the replay director with this frame's inputs (`replay::Frame`: the player car, the level's probes,
-    /// the road graph, the world step DAT_00618E20 (0 while paused), the race state, clock and type) and the shared
+    /// the road graph, the world step DAT_00618E20 (its last value while paused: App_UpdateWorld skips the step
+    /// FUN_00433440 when the pause manager's +9 is set, 0x1A37BC), the race state, clock and type) and the shared
     /// `rand()`.
     fn replay_director(&mut self, paused: bool, act: impl FnOnce(&mut replay::Director, &replay::Frame, &mut dyn FnMut() -> u32)) {
         let (Some(r), Some(w), Some(car)) = (self.replay.as_mut(), &self.world, &self.car) else { return };
         let level = ReplayLevel { world: w, car: car.chassis };
         let (race_state, clock, race_type) = self.race.as_ref().map_or((0, 0.0, 0), |(p, c)| (c.state as i32, c.time, p.race_type));
-        let f = replay::Frame { car: replay_car(w, car), scene: &level, graph: self.ai_graph.as_ref(), step: if paused { 0.0 } else { self.step }, paused, race_state, clock, race_type };
+        let f = replay::Frame { car: replay_car(w, car), scene: &level, graph: self.ai_graph.as_ref(), step: self.step, paused, race_state, clock, race_type };
         let mut rand = sound::GameRand::shared();
         act(&mut r.director, &f, &mut || rand.next());
     }
