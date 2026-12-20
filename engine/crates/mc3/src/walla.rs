@@ -34,7 +34,8 @@ impl WallaMap {
     }
 
     /// FUN_001BD660(map, &out, uvw): the byte at (int)(w · height) · width + (int)(u · width). The game does not test
-    /// the range; outside the map the port reads nothing (GU-143).
+    /// the range, so past a row's end it reads the next row, as here. Only San Diego's sea bed (z −1562) lies before the
+    /// map; the game reads whatever is in memory there, the port nothing (colour 0).
     pub fn cell(&self, u: f32, w: f32) -> Option<u8> {
         let i = (w * self.height as f32) as i32 as i64 * self.width as i64 + (u * self.width as f32) as i32 as i64;
         usize::try_from(i).ok().and_then(|i| self.cells.get(i)).copied()
@@ -126,7 +127,7 @@ pub enum SlotCall {
 }
 
 /// The slot's state the update reads: FUN_00205CD0(mgr, 2) (the slot's owner is 2 and its stream plays) and
-/// FUN_00205C50(mgr, 2) (owner 2 and the voice holds a handle, vt+0x50 FUN_005CCE70).
+/// FUN_00205C50(mgr, 2) (owner 2 and the voice was started and has not ended, vt+0x50 FUN_005CCE70).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SlotState {
     pub playing: bool,
@@ -143,12 +144,15 @@ pub struct WallaFrame {
 }
 
 /// The player the update follows (FUN_001BD4C8: offline, player 0): its car's position, speed and whether its tyre
-/// object's SndFx (audWheel +0x68, FUN_002D1C48) is set.
+/// object's SndFx (audWheel +0x68, FUN_002D1C48) is set. A player without a car (the front end) is at its camera
+/// (FUN_0051B808), heard only near `point`.
 #[derive(Clone, Copy, Debug)]
 pub struct WallaPlayer {
     pub position: Vec3,
     pub speed: f32,
     pub inside: bool,
+    /// Without a car: +0x20 (FUN_001A4458, the menu camera's target eye).
+    pub point: Option<Vec3>,
 }
 
 #[derive(Clone, Debug)]
@@ -225,7 +229,11 @@ impl CityWalla {
         let mut inside = false;
         if let Some(p) = player {
             inside = p.inside;
-            volume = self.volume(p.speed);
+            // FUN_001BCF78: without a car 1 within 100 of the point on every axis, else 0.
+            volume = match p.point {
+                Some(at) => (p.position - at).abs().cmple(Vec3::splat(100.0)).all() as i32 as f32,
+                None => self.volume(p.speed),
+            };
             let u = (p.position.x + self.offset.0) / self.size.0;
             let w = (p.position.z + self.offset.1) / self.size.1;
             if let Some(c) = self.map.cell(u, w) {
@@ -323,7 +331,7 @@ mod tests {
     fn a_new_cell_starts_and_queues_then_queues_each_frame() {
         let mut w = walla();
         let mut r = GameRand::new(1);
-        let p = WallaPlayer { position: Vec3::new(50.0, 0.0, -50.0), speed: 0.0, inside: false };
+        let p = WallaPlayer { position: Vec3::new(50.0, 0.0, -50.0), speed: 0.0, inside: false, point: None };
         // u = 0.75, w = 0.25: cell (row 0, column 1) = colour 1.
         let f = w.update(Some(p), SlotState::default(), &mut r);
         assert_eq!(w.current, 1);
@@ -338,6 +346,18 @@ mod tests {
         assert_eq!(w.current, 2);
         assert!(f.calls.is_empty());
         assert!((1..=100).contains(&f.register));
+    }
+
+    /// PCSX2, title screen with the Music option at 0: no stream while the camera flew in from over 100 m away, then one.
+    #[test]
+    fn in_the_menus_it_starts_once_the_camera_is_near_its_target() {
+        let mut w = walla();
+        let mut r = GameRand::new(1);
+        let far = WallaPlayer { position: Vec3::new(-70.0, 0.0, -50.0), speed: 0.0, inside: false, point: Some(Vec3::new(50.0, 0.0, -50.0)) };
+        let f = w.update(Some(far), SlotState::default(), &mut r);
+        assert!(f.calls.is_empty() && f.volume == 0.0);
+        let f = w.update(Some(WallaPlayer { position: Vec3::new(-49.0, 0.0, -50.0), ..far }), SlotState::default(), &mut r);
+        assert!(f.calls.len() == 2 && f.volume == 1.0);
     }
 
     #[test]

@@ -272,6 +272,8 @@ pub struct VoiceId(u64);
 struct Voice {
     id: VoiceId,
     sound: Sound,
+    /// The stream to go on with at the end ([`Audio::set_next`]).
+    next: Option<Sound>,
     position: f64,
     volume: f32,
     pitch: f32,
@@ -615,9 +617,9 @@ impl Mixer {
         let (master, music, effects, output_rate) = (self.master * um, self.music * umu, self.effects * ue, self.output_rate);
         self.voices.retain_mut(|v| {
             let (mix_vol, mix_pitch) = mixes.get(v.mix as usize).copied().unwrap_or((1.0, 1.0));
-            let step = v.sound.rate as f64 / output_rate as f64 * (v.pitch * mix_pitch) as f64;
-            let total = v.sound.frames();
-            let ch = v.sound.channels as usize;
+            let mut step = v.sound.rate as f64 / output_rate as f64 * (v.pitch * mix_pitch) as f64;
+            let mut total = v.sound.frames();
+            let mut ch = v.sound.channels as usize;
             let gain = v.volume * mix_vol * master * match v.group {
                 Group::Music => music,
                 Group::Effects => effects,
@@ -636,6 +638,18 @@ impl Mixer {
                     None => 1.0,
                 };
                 let mut i = v.position as usize;
+                if i + 1 >= total
+                    && v.sound.loop_start.is_none()
+                    && let Some(next) = v.next.take().filter(|n| 1 < n.frames())
+                {
+                    // AUDVAG's reader opens the queued file when the playing one's data runs out (0x495C..0x4A20).
+                    v.sound = next;
+                    v.position = 0.0;
+                    i = 0;
+                    step = v.sound.rate as f64 / output_rate as f64 * (v.pitch * mix_pitch) as f64;
+                    total = v.sound.frames();
+                    ch = v.sound.channels as usize;
+                }
                 if i + 1 >= total {
                     match v.sound.loop_start {
                         Some(start) if start + 1 < total => {
@@ -779,7 +793,7 @@ impl Audio {
             None => None,
         };
         let wet = spu.zip(slot).is_some_and(|(s, v)| routes_to_reverb(v, s.reverb));
-        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new), wet, slot });
+        m.voices.push(Voice { id, sound: sound.clone(), next: None, position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new), wet, slot });
         id
     }
 
@@ -854,6 +868,25 @@ impl Audio {
         }
     }
 
+    /// The sound a stream voice goes on with, in the same voice and without a gap, when the playing one ends; the last
+    /// one given counts (AUDVAG command 0x2014).
+    pub fn set_next(&self, id: VoiceId, sound: &Sound) {
+        if let Some(v) = self.mixer.lock().unwrap().voices.iter_mut().find(|v| v.id == id) {
+            v.next = Some(sound.clone());
+        }
+    }
+
+    /// Mix group `mix`'s volume factor.
+    pub fn mix_volume(&self, mix: usize) -> f32 {
+        self.mixer.lock().unwrap().mix[mix].0
+    }
+
+    /// The Music group's level without the user's slider (port-only), which the game's own tests do not know.
+    pub fn music_group_level(&self) -> f32 {
+        let m = self.mixer.lock().unwrap();
+        m.music * m.mix[0].0
+    }
+
     /// The Music group's level now: its volume, its mix factor and the user's slider (FUN_00208678's reading).
     pub fn music_level(&self) -> f32 {
         let m = self.mixer.lock().unwrap();
@@ -880,6 +913,20 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chained_stream_follows_without_a_gap() {
+        let sound = |v: i16, n: usize, channels: u16| Sound { pcm: vec![v; n * channels as usize].into(), channels: channels as _, rate: 24000, loop_start: None };
+        let a = Audio::offline();
+        let id = a.play_mixed(&sound(0x2000, 100, 2), Group::Effects, 9, 1.0, 1.0, [1.0, 1.0], None);
+        a.set_next(id, &sound(0x1000, 100, 1));
+        a.set_next(id, &sound(0x4000, 100, 1));
+        let out = a.render_offline(0.01, 24000);
+        let at = |frame: usize| out[frame * 2];
+        assert_eq!((at(98), at(99), at(197)), (0.25, 0.5, 0.5));
+        assert_eq!(at(199), 0.0);
+        assert!(!a.is_playing(id));
+    }
 
     #[test]
     fn a_load_screen_clip_loops_at_its_padded_size_and_keeps_its_level() {

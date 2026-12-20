@@ -821,7 +821,7 @@ enter FUN_001A8E70 (vtable 0x6238F8) and released by FUN_001A44C0 at its leave F
   the colour is 0 and the volume 1. Then record 7's value = `rand() % 100 + 1` (vt+0x2C FUN_00209940, a shared draw
   every frame). With the colour below the set's count: the same colour as +0x00 → if channel 2 is not playing
   (FUN_00205CD0: a slot whose +0x10 is 2 and whose stream plays) and the volume is not 0 and it is not busy
-  (FUN_00205C50: vt+0x50, a handle), a pick (FUN_00209430) starts (FUN_002058B0(0, mgr, 2, song)) and a second pick
+  (FUN_00205C50: vt+0x50, below), a pick (FUN_00209430) starts (FUN_002058B0(0, mgr, 2, song)) and a second pick
   is queued (FUN_00205678); while playing a pick is queued every frame. A new colour → +0x00 = it, a pick, and as
   above start + queue when not busy (volume not 0), or only queue when busy. Last FUN_00205D50(volume, mgr, 2).
 - Channel 2 is the music slot +8 (FUN_00205538(0): voice FUN_00449B58, vtable 0x6327F8): FUN_002058B0 sets +0x0C = 2
@@ -837,8 +837,31 @@ enter FUN_001A8E70 (vtable 0x6238F8) and released by FUN_001A44C0 at its leave F
 - The session reset FUN_001A43E8 → FUN_001BCDE8: FUN_001BCE30 (record 7 = 0; FUN_00205A78(mgr, 2, 0) stops channel
   2 while it owns the slot), +0x20 = 0, +0x00 = −1, +0x24 / +0x28 = 0. FUN_001BCE78 (each list's vt+0x14(list, x, 0),
   +0x00 = −1) is called by FUN_001A44F8 while the sound manager's +0x78 is set and by FUN_001A4600 (from the garage
-  entry FUN_001BE2B0) while its +0x7C is set; neither flag nor the list call is traced further.
-- Ported (`mc3::walla`, `GameAudio::update_walla` / `walla_reset`; interims in GU-143).
+  entry FUN_001BE2B0) while its +0x7C is set; both below.
+- Corrections and the shared slot in full (traced 2026-12-20, checked on PCSX2 with the Music option written to 0):
+  - FUN_00205C50 ("busy") is owner 2 and the voice's +0x0C: 1 at its play FUN_0044A1E8, 2 once the stream is active,
+    0 at its stop or natural end (FUN_0044AAE8). Not a handle.
+  - FUN_002058B0 refuses the music at a Music option of 0.005 or less (FUN_00208060), so FUN_001ADEC8, which finds
+    channel 0 idle, picks again every frame: a shared draw, +0x71 = 1 and the title splash restarted each frame
+    (nothing of it shows). After a step (FUN_001AD7B8) it waits 10 s (+0x0C).
+  - FUN_00206B00 stops a playing stream for a pending one only while +0x18 is set, or when the music takes the voice
+    back from the walla. FUN_00205D50 clears +0x18 of a voice that cannot be heard. So a song that plays when the
+    option goes to 0 keeps the voice, silent, and the walla's queued streams chain behind it in the Music group; the
+    walla gets the voice at the next reset that stops channel 0. Seen: owner 0, wanted 2, a stream pending and colour 3
+    for over 100 s, then owner 2 after the reset.
+  - With the manager's +0x70 (the front end's sounds) +0x18 is cleared while the stream is not open yet.
+  - Manager +0x75 is its pause (vt+0x0C FUN_002074D0, vt+0x10 FUN_00207510 resumes); +0x72 is set by online menus only.
+    +0x78 / +0x7C are the stream directories `racestreams` / `frontendstreams`; the list call vt+0x14 (FUN_00208FB8)
+    looks each name up in them, so FUN_001BCE78 only resets the colour.
+  - A player without a car (the menus; FUN_0051B808) is at its camera, and the volume is 1 within 100 of +0x20 on every
+    axis, else 0. FUN_001A4458 sets +0x20 to the menu camera's target eye (0x322550, 0x322F64, 0x337D94). Seen: no
+    stream during the title's flight until the camera was within 100 of its end.
+  - The constructor's draw is the only shared one reached by direct calls in the level state's enter; the explosion
+    pool's follow in the race load.
+  - Positions off the map: only San Diego's sea bed (y −3, z −1562) among the four cities' ground. Elsewhere past a
+    row's end the game reads the next row.
+- Ported (`mc3::walla`, `mc3::stream_slot`, `GameAudio::update_streams` / `walla_reset`, `Audio::set_next` for the
+  gapless chain). The options reach every group's level when they change (`GameAudio::sync_options`).
 
 ## Speech playlists (F-106)
 

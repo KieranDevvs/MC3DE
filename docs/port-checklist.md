@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 372 / 422 items checked (88%)**
+**Progress: 373 / 422 items checked (88%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1446,26 +1446,20 @@ values below are interim placeholders that keep the engine runnable; each must b
         door animation. Checked in hidden native runs with a Scion tC through San Diego garage entry
         and exit, San Diego to Atlanta and Atlanta to Detroit. Arcade garage return and matching
         PCSX2 crossings remain unchecked.
-- [ ] GU-143 City walla interims (W-06, `walla.rs`, `GameAudio::update_walla`; opened 2026-12-14; audio.md "City
-      walla"):
-      - The walla's state is the game's, but its stream is a port voice beside the music's (group 9 `CityWalla` ×
-        the SFX option, the mix events' factor), not the music slot itself: with the Music option at 0 the port's
-        music keeps picking and playing (silently) where the game's FUN_002058B0 refuses to start it (FUN_00208060),
-        and when the walla's gate closes because the music came back on, the port stops the walla's voice (the
-        game's music takes the slot in its next slot update); closing because the SFX option fell below 0.005 leaves
-        it as the game does.
-      - FUN_00205C50 ("busy", the voice holds a handle) is taken as "playing"; the stream ends are the port mixer's
-        (a chain starts the queued stream on the first update after the voice stops, not sample-exact as AUDVAG's
-        reader); a voice's group volume for the 0.005 test is `CityWalla.Volume` × the SFX option.
-      - A position outside the map (the game reads whatever lies past the 128 × 128 bytes, FUN_001BD660, no range
-        test) takes colour 0 in the port.
-      - The constructor's shared draw is made after the port's world load (`load_scene`, after `load_rest`), not at
-        its place among the level state's other load-time draws; a reload that keeps the city keeps no object in the
-        port (a fresh one is made without the draw, its lists' pick state new).
-      - The manager's +0x72 (set by FUN_00206830 from the online menus 0x371C78..) and +0x75 (FUN_002074D0 /
-        FUN_00207510, no direct callers) are taken as clear; FUN_001BCE78's list call on +0x78 / +0x7C is not run;
-        the session's +0x10B is taken as 1 (the `_nt` lists unused), as race.md finds it.
-      - Not checked on PCSX2: the walla's audibility with the radio off (pending a live check with pad input).
+- [x] GU-143 City walla interims (W-06, `walla.rs`, `stream_slot.rs`, `GameAudio::update_streams`; opened 2026-12-14,
+      closed 2026-12-20; audio.md "City walla"):
+      - The music and the walla share the manager's one stream slot, with its rules for who has the voice, the options'
+        tests and the volume call. The queued stream follows without a gap.
+      - "Busy" is the voice's started flag. +0x75 is the pause, +0x72 online only, and the list call on +0x78 / +0x7C
+        only looks names up.
+      - The constructor's draw comes before the race load's, and a kept city keeps its walla.
+      - In the menus the walla follows the camera (it was taken as colour 0 at full volume).
+      - Off the map: only San Diego's sea bed, where the game reads stray memory and the port colour 0.
+      - Checked on PCSX2 by writing the Music option to 0: a playing song keeps the voice, after a reset the walla has
+        it, and the menus' flight keeps it silent until 100 m from its end. The port starts it the same way, in the
+        menus and the career cruise. Read from memory on PCSX2, not listened to; the radio stepped off with the pad was
+        not tried (the same test FUN_00208090).
+      - Found with it: option changes did not reach the mixer groups until the audio was built again.
 - [ ] GU-142 Prop effects interims (W-04, `propfx.rs`; opened 2026-12-14):
       - The striking body's velocity (FUN_00388FB0: the contact list's other object, +0x0C → +0x40) is the linear
         velocity of the first other body whose pair impulse passed the threshold (`pair_impulses` order), zero for the

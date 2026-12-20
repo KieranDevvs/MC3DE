@@ -134,6 +134,7 @@ mod movie;
 mod subtitle;
 mod pause;
 mod sound;
+mod stream_slot;
 mod particlefog;
 mod rain;
 mod snow;
@@ -2939,7 +2940,7 @@ impl Game {
     }
 
     /// `load` with the city scene kept from the running game (`take_city`), as the game's reloads keep game state 0.
-    fn load_keeping(args: &Args, kept: Option<Scene>) -> Result<Game> {
+    fn load_keeping(args: &Args, kept: Option<KeptCity>) -> Result<Game> {
         // The replay's reload starts from the seeds the recorded load started from (GU-122: the engine's load draws
         // what the game's state-3 reload FUN_001A6798(app, 0) keeps), so its draws repeat.
         if let Some(r) = &args.replay_seed {
@@ -2954,10 +2955,11 @@ impl Game {
         Ok(game)
     }
 
-    fn load_scene(args: &Args, kept: Option<Scene>) -> Result<Game> {
+    fn load_scene(args: &Args, kept: Option<KeptCity>) -> Result<Game> {
         let t = Instant::now();
         let city_kept = kept.is_some();
-        let city = match kept {
+        let (kept_city, kept_walla) = kept.map_or((None, None), |k| (Some(k.city), k.walla));
+        let city = match kept_city {
             Some(city) => city,
             None => {
                 let mut city = Scene::load(&args.scene)?;
@@ -2981,27 +2983,26 @@ impl Game {
             city.triangle_count(),
             t.elapsed().as_secs_f32()
         );
-        let mut game = Game::load_rest(Game::base(args, city), args)?;
+        let base = Game::base(args, city);
+        // FUN_001A8E70 (the level state's enter) ends with FUN_001A4488: the city walla, whose register-7 record takes
+        // one shared rand() draw, the state's only one, before the later states' (the explosion pool's). A reload that
+        // keeps the city keeps the object with its lists' pick states; the race's load then sets its colour to −1
+        // (FUN_001A44F8 → FUN_001BCE78, `walla_reset`).
+        let walla = kept_walla.or_else(|| {
+            let ((city, time, weather), tune) = (base.variant.clone()?, base.tune_dir.clone()?);
+            let bounds = match career::CITIES.iter().position(|c| c.eq_ignore_ascii_case(&city)) {
+                Some(i) if i < 3 => walla::CITY_BOUNDS[i],
+                _ => base.city.city_bounds.map_or(([0.0; 3], [0.0; 3]), |b| ([b[0], b[1], b[2]], [b[3], b[4], b[5]])),
+            };
+            let (w, register) = walla::CityWalla::load(&std::path::Path::new(&tune).join("audio"), &city, bounds, time == "midnight", weather == "rainy", true, &mut sound::GameRand::shared());
+            mc3_audio::scream::GLOBALS.lock().unwrap().regs[6] = register;
+            Some(w)
+        });
+        let mut game = Game::load_rest(base, args)?;
         game.city_key = Some((args.scene.clone(), args.garage));
         game.city_kept = city_kept;
         game.session_key = session_key(args);
-        // FUN_001A8E70 (the level state's enter) ends with FUN_001A4488: the city walla, whose register-7 record
-        // takes one shared rand() draw. A reload that keeps the city keeps the game's object (no draw; GU-143).
-        if !args.garage
-            && let (Some((city, time, weather)), Some(tune)) = (game.variant.clone(), game.tune_dir.clone())
-        {
-            let index = career::CITIES.iter().position(|c| c.eq_ignore_ascii_case(&city));
-            let bounds = match index {
-                Some(i) if i < 3 => walla::CITY_BOUNDS[i],
-                _ => game.city.city_bounds.map_or(([0.0; 3], [0.0; 3]), |b| ([b[0], b[1], b[2]], [b[3], b[4], b[5]])),
-            };
-            let mut rand = if city_kept { sound::GameRand::new(0) } else { sound::GameRand::shared() };
-            let (w, register) = walla::CityWalla::load(&std::path::Path::new(&tune).join("audio"), &city, bounds, time == "midnight", weather == "rainy", true, &mut rand);
-            if !city_kept {
-                mc3_audio::scream::GLOBALS.lock().unwrap().regs[6] = register;
-            }
-            game.walla = Some(w);
-        }
+        game.walla = walla;
         Ok(game)
     }
 
@@ -3018,11 +3019,11 @@ impl Game {
     /// The city scene for a load with `args` when it is in this game's world (same scene file and garage props):
     /// taken out, as the old game is neither updated nor drawn behind the loading screen; its uploaded model goes to
     /// the new game at the swap.
-    fn take_city(&mut self, args: &Args) -> Option<Scene> {
+    fn take_city(&mut self, args: &Args) -> Option<KeptCity> {
         let key = (args.scene.clone(), args.garage);
         (self.city_model.is_some() && self.city_key.as_ref() == Some(&key)).then(|| {
             self.city_key = None;
-            std::mem::take(&mut self.city)
+            KeptCity { city: std::mem::take(&mut self.city), walla: self.walla.take() }
         })
     }
 
@@ -13042,6 +13043,12 @@ fn session_key(args: &Args) -> Option<SessionKey> {
     })
 }
 
+/// Game state 0 of a running game, which a reload of the same city keeps (`Game::take_city`).
+struct KeptCity {
+    city: Scene,
+    walla: Option<walla::CityWalla>,
+}
+
 struct Loading {
     /// Nothing the game reloads has changed (`session_key`): no loading screen, the last picture stays until the race is
     /// up again (the port builds it anew, about a second; the game keeps its states).
@@ -14485,7 +14492,7 @@ impl Loading {
     /// pack falling back to the generic one like every type's, FUN_0042A2B8). `clip`: the audio the load-screen clip
     /// plays on and the `rand()` it is picked with, before the movie (FUN_001AAE98 makes the clip, then the movie);
     /// types 0..2 only. `kept`: the running game's city (`Game::take_city`).
-    fn start(args: &Args, legal: bool, restart: bool, entry: Option<loadscreen::LoadType>, clip: Option<(&sound::GameAudio, &mut sound::GameRand)>, kept: Option<Scene>) -> Loading {
+    fn start(args: &Args, legal: bool, restart: bool, entry: Option<loadscreen::LoadType>, clip: Option<(&sound::GameAudio, &mut sound::GameRand)>, kept: Option<KeptCity>) -> Loading {
         use loadscreen::LoadType;
         let legal = legal || entry == Some(LoadType::Legal);
         let ty = if legal {
@@ -14585,13 +14592,13 @@ impl Loading {
     }
 
     /// A load without a loading screen (`quiet`): neither the clip nor the movie is picked, so no `rand()` is drawn.
-    fn quiet(args: &Args, kept: Option<Scene>) -> Loading {
+    fn quiet(args: &Args, kept: Option<KeptCity>) -> Loading {
         let rx = Loading::spawn(args, kept);
         Loading { quiet: true, player: None, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, label: String::new(), last: Instant::now(), restart: true, legal: false, front_end: false, ty: loadscreen::LoadType::Race, clip: None, fade: Default::default(), pass_acc: 0.0, shown: true, skip: false }
     }
 
     /// The load on its own thread.
-    fn spawn(args: &Args, kept: Option<Scene>) -> std::sync::mpsc::Receiver<Result<Game>> {
+    fn spawn(args: &Args, kept: Option<KeptCity>) -> std::sync::mpsc::Receiver<Result<Game>> {
         let (tx, rx) = std::sync::mpsc::channel();
         let a = args.clone();
         // The load's by-value `Game` hops need more than a spawned thread's default 2 MiB as fields grow (build.rs).
@@ -18395,7 +18402,10 @@ impl App {
         self.sync_front_end_music();
         if self.title.is_some() {
             if let Some(s) = &mut self.sound {
-                s.update_music(dt);
+                // The wrapper's target eye +0x650 is the walla's point (stored at 0x322550 and 0x322F64 by FUN_001A4458).
+                let target = self.title.as_ref().and_then(|t| t.fe.as_ref()).map(|c| c.eye);
+                let player = self.game.fe_view.map(|v| walla::WallaPlayer { position: v.0, speed: 0.0, inside: false, point: target });
+                s.update_music(self.game.walla.as_mut(), player, dt);
             }
             self.update_title();
             self.update_fe_camera(dt);
@@ -18634,12 +18644,13 @@ impl App {
             sound.update_traffic(&mut self.game.traffic_sound, &listeners);
             sound.update_trains(&self.game.trains.as_ref().map(|t| t.voices(&self.game.ambient_bank())).unwrap_or_default(), &listeners);
             // The city walla (FUN_001A4360 → FUN_001BD108), for player 0's car.
-            if let Some(walla) = &mut self.game.walla {
+            // With the music and the slot they share.
+            {
                 let car = match (&self.game.world, &self.game.car) {
-                    (Some(w), Some(c)) => Some((c.pose(w).w_axis.truncate(), w.physics.bodies[c.chassis].linvel().length())),
+                    (Some(w), Some(c)) => Some(walla::WallaPlayer { position: c.pose(w).w_axis.truncate(), speed: w.physics.bodies[c.chassis].linvel().length(), inside: false, point: None }),
                     _ => None,
                 };
-                sound.update_walla(walla, car);
+                sound.update_streams(self.game.walla.as_mut(), car, dt);
             }
             // The rain object's loop (FUN_00564F30: only while it is active, the `rainy` weather).
             sound.rain_loop(self.game.rain.first().filter(|r| r.tune.active).map(|r| r.loop_volume()));
@@ -18851,6 +18862,8 @@ impl App {
             // its channel emptied first), the id looked up in the string tables.
             for id in sound.take_music_titles() {
                 let text = self.game.strings.get(&id).to_owned();
+                // With the Music option at 0 one comes every frame: the emptied ones are dropped here.
+                self.game.splashes.pop_if(|s| s.index == 24);
                 self.game.splashes.push(hud::SplashEvent { index: 24, at: self.game.clock, text });
             }
         }

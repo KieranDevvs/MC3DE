@@ -6,6 +6,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Changing a volume option, or loading a save with its own volumes, takes effect at once.
+- With the music off, the city's ambience plays in the menus too, and its streams follow each other without a gap.
 - The music on loading screens repeats until the load is done, and cruises have their own loading screens.
 - Falling rain and snow no longer fade into the fog, and each split-screen view has its own weather.
 - Headlights in the rear-view mirror no longer vanish when they reach its edge.
