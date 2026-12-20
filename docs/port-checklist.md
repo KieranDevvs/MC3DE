@@ -1070,7 +1070,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       air/hydraulics, showroom test drive and return, free paint presets and state plate backgrounds.
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
-      vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
+      vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting
       (2026-12-20: both 0.03 s camera moves at the garage's start are re-centres on the overview the camera
       already stands on, as the port starts; every other camera move time is a code constant
       the port matches, customisation.md "Camera move times"; the row-opening cheat override DAT_00619B22 is never set in the retail
