@@ -160,6 +160,8 @@ public class CarTests(ITestOutputHelper output)
         using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
         var loader = new ModelLoader(assets);
         var seen = new SortedSet<string>();
+        string[] slots = [.. "rgba".Select(x => $"chrome_color_{x}"), .. "rgba".Select(x => $"side_exhaust_chrome_color_{x}")];
+        int slotted = 0;
         foreach (var pkgPath in loader.PackagePaths)
         {
             var pkg = loader.Package(pkgPath);
@@ -167,10 +169,17 @@ public class CarTests(ITestOutputHelper output)
             var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
             if (def is null) continue;
             var data = pkg.Read(def);
+            // The slots the car's colours are written to each frame.
+            if (CarDefinition.ReadChromeSlots(data) is { } found)
+                for (int i = 0; i < 8; i++)
+                    if (found[i] is { } slot) { Assert.Equal(slots[i], slot); slotted++; }
             var bindings = CarDefinition.ReadShaderBindings(data) ?? [];
             for (int i = 0; i < bindings.Count; i++)
             {
                 if (bindings[i].Template is not ("chrome" or "aa_chrome" or "exhaust_chrome" or "masked_chrome")) continue;
+                // Only a key without a `~` suffix takes the car's colour, so no own colour may equal the registry's.
+                if (CarDefinition.ChromeHasOwnColour(data, bindings[i].Template, i))
+                    Assert.NotEqual(CarDefinition.ChromeSetup(data, bindings[i].Template, -1), CarDefinition.ChromeSetup(data, bindings[i].Template, i));
                 var (tg, c) = CarDefinition.ChromeSetup(data, bindings[i].Template, i)!.Value;
                 Assert.Equal(bindings[i].Template == "aa_chrome" ? 0.2f : 0.8f, tg.X);
                 Assert.Equal((0.5f, 0.5f), (tg.Y, tg.Z));
@@ -178,6 +187,8 @@ public class CarTests(ITestOutputHelper output)
             }
         }
         foreach (var s in seen) output.WriteLine(s);
+        output.WriteLine($"{slotted} colour slots");
+        Assert.True(slotted > 400, $"{slotted} colour slots");
         Assert.Contains("chrome __envmap__ (255,255,255) lift 1", seen);
         var model = loader.LoadCar("vp_350z_04.dat");
         Assert.Equal(new System.Numerics.Vector4(0.8f, 0.5f, 0.5f, 1f), model.Texgen["colour:chrome#__envmap__"]);

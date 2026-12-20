@@ -921,6 +921,36 @@ impl Material {
         }
     }
 
+    /// The body's chrome classes with the car's colours (r, g, b, lift). The car pack's model object names the registry
+    /// slots the car update FUN_002FC880 writes every frame: +0x84..+0x8A `chrome_color_r..a` (`chrome`, `aa_chrome`,
+    /// `masked_chrome`; FUN_002F7F00), +0x8C..+0x92 `side_exhaust_chrome_color_r..a` (`exhaust_chrome`; FUN_002F7E10)
+    /// and +0x7C..+0x82 `trim_color_r..a` (`aa_trim`; FUN_002F7C98 with 0.9 for r, g and b). An instance with its own
+    /// arguments keeps them: the exporter ends its key with `~r,g,b,lift`.
+    pub fn set_body_chrome(&mut self, chrome: [f32; 4], exhaust: [f32; 4]) {
+        let key = self.name.split('#').next().unwrap_or_default();
+        let template = key.rsplit(['@', ':']).next().unwrap_or_default();
+        let c = match template {
+            _ if self.name.contains('~') => return,
+            "chrome" | "aa_chrome" | "masked_chrome" => chrome,
+            "exhaust_chrome" => exhaust,
+            "aa_trim" => [0.9, 0.9, 0.9, 0.0],
+            _ => return,
+        };
+        let Layer::Rig { scale, texgen, extra, .. } = &mut self.layer else { return };
+        if let RigPasses::Masked { texgen, .. } = extra {
+            // `texcombine modulate`: basecolor / 255.
+            let alpha = scale[3];
+            *scale = wheel_scale(c, 0.0).map(|x| x * 128.0 / 255.0);
+            scale[3] = alpha;
+            texgen[3] = c[3];
+            return;
+        }
+        *scale = wheel_scale(c, scale[3]);
+        if let Some(t) = texgen.as_mut().filter(|_| template != "aa_trim") {
+            t[3] = c[3];
+        }
+    }
+
     /// A brake caliper with the car's caliper colour (`caliperR..A`, FUN_002F7A98): FUN_003B94E8 writes `basecolor` as
     /// the rim insert's draw does.
     pub fn set_caliper(&mut self, c: [f32; 4]) {
@@ -1087,6 +1117,30 @@ mod data_tests {
         }
         let passes: Vec<_> = instances.iter().map(|i| i.pass).collect();
         assert_eq!(passes, [Pass::TypeOpaque, Pass::Default, Pass::Blend]);
+    }
+
+    #[test]
+    fn body_chrome_takes_the_car_colours() {
+        let make = |name: &str, extra: RigPasses| {
+            let masked = matches!(extra, RigPasses::Masked { .. });
+            Material { name: name.into(), base: None, base_color: [1.0; 4], layer: Layer::Rig { scale: if masked { [1.0; 4] } else { [0.0, 255.0 / 128.0, 0.0, 1.0] }, morph: false, texgen: (!masked).then_some([0.8, 0.5, 0.5, 1.0]), tinted: false, opaque: true, extra }, uv_scroll: [0.0; 2], tex_matrix: None, slot: Some("__envmap__".into()), states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false, brake: None }
+        };
+        let set = |name: &str| {
+            let mut m = make(name, RigPasses::None);
+            m.set_body_chrome([1.0, 1.0, 1.0, 0.2], [1.0, 0.0, 0.0, 0.5]);
+            let Layer::Rig { scale, texgen: Some(t), .. } = m.layer else { panic!() };
+            (scale, t[3])
+        };
+        let full = 255.0 / 128.0;
+        assert_eq!(set("colour:chrome#__envmap__"), ([full, full, full, 1.0], 0.2));
+        assert_eq!(set("colour:exhaust_chrome#__envmap__"), ([full, 0.0, 0.0, 1.0], 0.5));
+        assert_eq!(set("colour:aa_trim#__metalflake__"), ([229.0 / 128.0, 229.0 / 128.0, 229.0 / 128.0, 1.0], 1.0));
+        // Its own arguments, and another class.
+        assert_eq!(set("colour:chrome#__envmap__~0,255,0,1"), ([0.0, full, 0.0, 1.0], 1.0));
+        assert_eq!(set("colour:car_decal#__logo__"), ([0.0, full, 0.0, 1.0], 1.0));
+        let mut m = make("logo@masked_chrome", RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 1.0], specular: false, lit: false, overlay: false });
+        m.set_body_chrome([1.0, 0.0, 1.0, 0.2], [0.0; 4]);
+        assert!(matches!(m.layer, Layer::Rig { scale: [1.0, 0.0, 1.0, 1.0], extra: RigPasses::Masked { texgen: [0.8, 0.5, 0.5, 0.2], .. }, .. }), "{:?}", m.layer);
     }
 
     #[test]

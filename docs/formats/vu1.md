@@ -567,9 +567,15 @@ uploads (`UNPACK` 0x6C014035):
 | `aa_trim` (0x28, vtable 0x62F1F4) | FUN_003BB620 | (0.439, 1, 1, 1) (FUN_003B5FF0) | scale 1, slide 0.5 | basecolor = `trim_color_r..b` × 255 (alpha 0x80); the ambient re-uploaded as amb + (1 − amb) × `trim_color_a` (FUN_002AE1D0) |
 | `aa_chrome` (0x29, vtable 0x62F1B0) | FUN_003BBB88 | (0.2, 1, 1, 1) | scale 0.5, slide 0.5 | basecolor = `chrome_color_r..b`, the same ambient lift by `chrome_color_a` |
 | `chrome` (0x10, vtable 0x62F310) | FUN_003BC570 → vt+0x3C FUN_003BC230 | (0.8, 1, 1, 1) | scale 0.5, slide 0.5 | basecolor = `chrome_color_r..b` (defaults 1), lift `chrome_color_a` (1); an instance with four arguments (+0x54) its own (r, g, b, lift); `chrome headlight` (+0x55): lift = `headlights_on` (default 0, FUN_003C2168), colour moved toward DAT_006D4C60 by it |
-| `exhaust_chrome` (0x11, vtable 0x62F2B8) | FUN_003BCAE8 → FUN_003BC898 (mem 53 by FUN_003B6088) | (0.8, 1, 1, 1) | scale 0.5, slide 0.5 | basecolor = `side_exhaust_chrome_color_r..b` (defaults 0, 1, 0), lift `_a` (1); own arguments when +0x50 |
+| `exhaust_chrome` (0x11, vtable 0x62F2B8) | FUN_003BCAE8 → FUN_003BC898 (mem 53 by FUN_003B6088) | (0.8, 1, 1, 1) | scale 0.5, slide 0.5 | basecolor = `side_exhaust_chrome_color_r..b` (defaults 0, 1, 0), lift `_a` (1); own arguments when +0x50; see below |
 | `masked_chrome` (0x12, vtable 0x62F260) | FUN_003BD0C8 → FUN_003BCE08 | (0.8, 1, 1, 1) | pass 2: scale 0.5, slide 0.5 | basecolor = `chrome_color_r..b`, lift `chrome_color_a`; own arguments (six or more) when +0x40 |
 | `carpaint_novinyl` (0x3E, vtable 0x62E8FC) | FUN_003B6FF0 | the registry's (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale), defaults (0, 0.2, 0.9, 0.99) (FUN_003B6EA8) | scale 0.5, slide 0.5 | template basecolor 255 |
+
+The registry defaults above never reach the screen on a configured car. FUN_002FC880 writes the car's colours every
+frame into the slots the pack's model object (pack root +0x08) already holds: +0x7C..+0x82 `trim_color_r..a` (0.9 each,
+FUN_002F7C98; alpha GU-171), +0x84..+0x8A `chrome_color_r..a` (`ChromeColor`, FUN_002F7F00) and +0x8C..+0x92
+`side_exhaust_chrome_color_r..a` (`ExhaustChromeColor`, FUN_002F7E10). Both index `chromecolors`, whose first entry is
+(1, 1, 1, 0.2), so stock chrome has lift 0.2. Instances with their own arguments keep them.
 
 Every car pack keeps the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale` 0), so `aa_trim` is the paint map ×
 255 / 128 unlit (the lift makes the rig 1) at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first

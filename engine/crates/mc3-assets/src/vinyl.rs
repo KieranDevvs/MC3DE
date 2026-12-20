@@ -412,6 +412,16 @@ pub fn rim_chrome_color(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[f3
     chrome_color(list, int("RimChromecolor")? as i8, int("RimCustomX").unwrap_or(0) as u8, int("RimCustomY").unwrap_or(0) as u8, int("RimCustomA").unwrap_or(0) as u8)
 }
 
+/// The body's chrome colour (`ChromeColor`, car +0x1300) and the exhaust's (`ExhaustChromeColor`, +0x1320), see
+/// [`chrome_color`] and `Material::set_body_chrome`.
+pub fn body_chrome_colors(cfg: &crate::tune::Tune, list: &ColorList) -> Option<[[f32; 4]; 2]> {
+    let byte = |k: String| cfg.i32(&k, 0) as u8;
+    let get = |key: &str, custom: &str| {
+        chrome_color(list, cfg.i32(key, 0) as i8, byte(format!("{custom}X")), byte(format!("{custom}Y")), byte(format!("{custom}A")))
+    };
+    Some([get("ChromeColor", "ChromeCustom")?, get("ExhaustChromeColor", "ExhaustCustom")?])
+}
+
 /// Root field of the wheel insert colours (`wheelinserts`, FUN_002CC410).
 pub const WHEEL_INSERTS: usize = 0x80;
 

@@ -2068,6 +2068,12 @@ fn apply_car_paint(
                 m.set_rim_chrome(c);
             }
         }
+        // The body's and the exhaust's chrome colours, written every frame too (FUN_002F7F00, FUN_002F7E10).
+        if let Some([body, exhaust]) = vinyl::body_chrome_colors(cfg, &packs.color_list(vinyl::CHROME_COLORS)?) {
+            for m in &mut scene.materials {
+                m.set_body_chrome(body, exhaust);
+            }
+        }
         // The rims' insert colour (`davin_speed_reflector_insert`): the carcfg's `RimInsertColor` (car +0x1330), written
         // into the rim model's `rim_insert_color_r..a` every frame (FUN_002F7D90), the class draw's `basecolor`.
         if let Some(c) = vinyl::rim_insert_color(cfg, &packs.color_list(vinyl::WHEEL_INSERTS)?) {

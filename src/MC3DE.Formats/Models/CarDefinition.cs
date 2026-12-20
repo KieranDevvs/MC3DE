@@ -1023,8 +1023,7 @@ public static class CarDefinition
         if (cls is not { } c) return null;
         string[] comp = ["r", "g", "b", "a"];
         float[] v = Enumerable.Range(0, 4).Select(i => ReadRegistryValue(data, c.Prefix + comp[i]) ?? c.Defaults[i]).ToArray();
-        if (c.OwnFlag is int flag && ShaderTableObjects(data) is { } table && index >= 0 && index < table.Objects.Count && table.Objects[index] is int entry
-            && ShaderInstance(data, entry) is int obj && obj + 0x58 <= data.Length && data[obj + flag] != 0)
+        if (c.OwnFlag is int flag && ChromeInstance(data, index) is int obj && data[obj + flag] != 0)
         {
             v = Enumerable.Range(0, 4).Select(i => BitConverter.ToSingle(data, obj + 0x30 + 4 * i)).ToArray();
             // `chrome headlight`: the lift is `headlights_on` and the colour moves toward DAT_006D4C60 by it.
@@ -1037,6 +1036,52 @@ public static class CarDefinition
         }
         int B(float f) => (int)(f * 255f) & 0xFF;
         return (new System.Numerics.Vector4(c.X, 0.5f, 0.5f, v[3]), (B(v[0]), B(v[1]), B(v[2]), 255));
+    }
+
+    private static int? ChromeInstance(byte[] data, int index) =>
+        ShaderTableObjects(data) is { } table && index >= 0 && index < table.Objects.Count && table.Objects[index] is int entry
+            && ShaderInstance(data, entry) is int obj && obj + 0x58 <= data.Length ? obj : null;
+
+    /// <summary>Whether a chrome instance carries its own colour (<see cref="ChromeSetup"/>), which the car's
+    /// `ChromeColor` / `ExhaustChromeColor` does not change.</summary>
+    public static bool ChromeHasOwnColour(byte[] data, string template, int index) =>
+        template switch { "chrome" => 0x54, "exhaust_chrome" => 0x50, "masked_chrome" => 0x40, _ => (int?)null } is int flag
+            && ChromeInstance(data, index) is int obj && data[obj + flag] != 0;
+
+    /// <summary>The registry names of the car's colour slots (the model object +0x84..+0x92, which FUN_002F7F00 and
+    /// FUN_002F7E10 write): `chrome_color_r..a` then `side_exhaust_chrome_color_r..a`, null for a slot of −1.</summary>
+    public static string?[]? ReadChromeSlots(byte[] data)
+    {
+        if (data.Length < 0x100) return null;
+        uint baseAddr = U32(data, 0);
+        long Off(uint p) => p == 0 ? -1 : (long)p - baseAddr + 0x80;
+        long m = Off(U32(data, 0x88));
+        if (m < 0x80 || m + 0x94 > data.Length) return null;
+        string? NameAt(long n)
+        {
+            if (n < 0x80 || n + 12 > data.Length || Off(U32(data, (int)n + 4)) is var at && (at < 0x80 || at >= data.Length)) return null;
+            var text = data.AsSpan((int)at);
+            int end = text.IndexOf((byte)0);
+            return end is > 0 and < 48 && !text[..end].ContainsAnyExceptInRange((byte)'!', (byte)'~') ? System.Text.Encoding.ASCII.GetString(text[..end]) : null;
+        }
+        // The node (aligned) whose word +`field` is `value`.
+        long Node(uint value, int field)
+        {
+            var word = BitConverter.GetBytes(value);
+            for (int at = 0x80; data.AsSpan(at).IndexOf(word) is >= 0 and var r; at += r + 1)
+                if ((at + r) % 4 == 0 && NameAt(at + r - field) is not null) return at + r - field;
+            return -1;
+        }
+        // From a node back to the list's head, which no node points to.
+        long head = -1;
+        for (int at = 0x80; head < 0 && data.AsSpan(at).IndexOf("chrome_color_r\0"u8) is >= 0 and var r; at += r + 1)
+            head = Node((uint)(at + r - 0x80 + baseAddr), 4);
+        if (head < 0) return null;
+        for (long before = head; before >= 0; before = Node((uint)(before - 0x80 + baseAddr), 0)) head = before;
+        var names = new List<string>();
+        for (long n = head; NameAt(n) is { } name && names.Count < 256; n = Off(U32(data, (int)n))) names.Add(name);
+        return Enumerable.Range(0, 8).Select(i => (int)BitConverter.ToInt16(data, (int)m + 0x84 + 2 * i))
+            .Select(i => i >= 0 && i < names.Count ? names[i] : null).ToArray();
     }
 
     /// <summary>
