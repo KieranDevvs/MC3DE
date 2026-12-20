@@ -19576,7 +19576,11 @@ impl App {
             };
             self.game.splashes.push(hud::SplashEvent { index: 29, at: self.game.clock, text });
         }
+        // The game's pause holds the sound (DAT_00619958 +9 set by its request 1 FUN_001A73D0, with the sound manager's
+        // vt+0x0C: the pause menu, the career map, the paused Instant Replay; audio.md "The pause").
+        let sound_paused = (self.pause.is_some() && !self.race_runs_behind()) || self.navsys.is_some() || (self.game.replaying && self.replay_paused);
         if let Some(sound) = &mut self.sound {
+            sound.set_paused(sound_paused);
             let listeners = self.game.listeners();
             self.game.city_sounds(sound, prop_sounds);
             // The city walla (FUN_001A4360 → FUN_001BD108), for player 0's car.

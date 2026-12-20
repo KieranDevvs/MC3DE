@@ -572,6 +572,29 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   are 0x94 bytes: id +0x00, the four names +0x04 / +0x24 / +0x44 / +0x64, the four curves +0x84..+0x90. These ramp
   the volume and pitch of each mix group in and out around an event.
 
+### The pause (traced and ported 2026-12-20, GU-166)
+
+- The pause manager DAT_00619958 (vtable 0x623808; requests queued by vt+0x0C FUN_001A5278, run by FUN_001A5340):
+  request 1, in states 2 / 3 / 6, runs FUN_001A73D0: each local player's car audio vt+0x30(1), then the sound
+  manager's vt+0x0C FUN_002074D0, and +9 = 1 (the game is paused). Request 2 (FUN_001A74C8) calls vt+0x10 (0x1A7548).
+  The pause menu's opening FUN_0033BD30 (from FUN_00339228) also calls vt+0x0C; its close FUN_0033B2A8, shared by
+  the pause menu and the career map, calls vt+0x10.
+- FUN_002074D0: unless +0x74, FUN_00207548 → FUN_00447D68 → FUN_0044DF08(1); +0x75 = 1. FUN_00207510: unless +0x74,
+  FUN_00207568 → FUN_0044DF08(0); +0x75 = 0. +0x74 follows the per-frame hold request +0x73 in the manager update
+  FUN_00206DB8 (it pauses while +0x73 is set) and is clear in play.
+- FUN_0044DF08(p) walks the groups (DAT_0070F198, linked through +0x28; built by FUN_0044DBD0: +0x20 `MuteOnPause`,
+  +0x21 `PauseOnSilence`, +0x22 the voices' pause, +0x23 the pause) with FUN_0044DE70: on a change +0x23 = p, and for
+  a `MuteOnPause` group its volume is recomputed (vt+0x28 FUN_00208678 → FUN_0044DD28: 0 while +0x23 and +0x20 are
+  set, else +0x10) and +0x22 = p (1 instead when `PauseOnSilence` is set and the volume is below 0.005). The voices
+  follow through FUN_0044ACA0 (flag 0x10: vt+0x18 pause while their group's +0x22, else vt+0x1C resume), and a new
+  play FUN_0044A1E8 does nothing below 0.005. The shipped `volumegroup.mix` sets `MuteOnPause` on every group but
+  `Pause` (10) and `PauseOnSilence` on none: while paused every voice holds silently, music, walla and speech
+  included, and only group 10's sounds (the menus' and the career map's cursor sounds) play.
+- Ported: `Audio::set_pause_mask` (held voices neither advance nor sound; a play in a held group starts nothing),
+  `GameAudio::set_paused` from `volumegroup.mix`'s `MuteOnPause`, driven each frame by the pause menu (unless the
+  race runs behind it), the career map and the paused Instant Replay. Interim (GU-166): the movies' audio (the career
+  map's archive plays clips while paused) is kept out of the pause, as its route in the game is not traced.
+
 ### Mix events (traced 2026-12-02; ported as `mc3::audio_mix`, applied by `GameAudio`)
 
 - **Groups** (sound manager FUN_00205EE0, objects FUN_002085F8 at +0x10 + 4·i): 0 `Music`, 1 `Speech`, 2 `Player Car`,

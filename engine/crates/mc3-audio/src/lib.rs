@@ -291,6 +291,8 @@ struct Voice {
     /// Paused by [`Audio::pause`]: neither advances nor sounds until [`Audio::resume`] (the voice's vt+0x18
     /// FUN_0044A578 / vt+0x1C FUN_0044A5E0).
     paused: bool,
+    /// Kept out of the game's pause ([`Audio::set_pause_mask`]): the movies' audio.
+    exempt: bool,
 }
 
 /// A bank tone's SCREAM voice: its sound's group (the voice range it allocates from), the tone's reverb bit and its
@@ -544,6 +546,8 @@ struct Mixer {
     mix: [(f32, f32); 14],
     /// The SPU2's 48 voices: the playing bank tone holding each (None = free).
     slots: [Option<Slot>; 48],
+    /// The mix groups the game's pause holds (bit i = group i; [`Audio::set_pause_mask`]).
+    pause_mask: u16,
     /// Seconds mixed, for SCREAM's 240 Hz voice ages.
     clock: f64,
     /// Core 1's effect unit and its input this buffer (interleaved left / right per frame).
@@ -567,6 +571,7 @@ impl Mixer {
             user: [1.0; 3],
             mix: [(1.0, 1.0); 14],
             slots: [None; 48],
+            pause_mask: 0,
             clock: 0.0,
             reverb: reverb::Reverb::default(),
             wet: Vec::new(),
@@ -599,6 +604,11 @@ impl Mixer {
         }
     }
 
+    /// Whether mix group `mix` is in the pause's mask.
+    fn held(mask: u16, mix: u8) -> bool {
+        1u16.checked_shl(mix.into()).is_some_and(|b| mask & b != 0)
+    }
+
     fn remove(&mut self, keep: impl Fn(&Voice) -> bool) {
         let gone: Vec<VoiceId> = self.voices.iter().filter(|v| !keep(v)).map(|v| v.id).collect();
         self.voices.retain(|v| keep(v));
@@ -618,8 +628,9 @@ impl Mixer {
         let [um, umu, ue] = self.user;
         let mixes = self.mix;
         let (master, music, effects, output_rate) = (self.master * um, self.music * umu, self.effects * ue, self.output_rate);
+        let pause_mask = self.pause_mask;
         self.voices.retain_mut(|v| {
-            if v.paused {
+            if v.paused || (!v.exempt && Mixer::held(pause_mask, v.mix)) {
                 return true;
             }
             let (mix_vol, mix_pitch) = mixes.get(v.mix as usize).copied().unwrap_or((1.0, 1.0));
@@ -791,6 +802,10 @@ impl Audio {
         let mut m = self.mixer.lock().unwrap();
         let id = VoiceId(m.next_id);
         m.next_id += 1;
+        // A group muted by the pause has volume 0, and the play FUN_0044A1E8 starts nothing below 0.005.
+        if Mixer::held(m.pause_mask, mix) {
+            return id;
+        }
         let slot = match spu {
             Some(s) => match m.allocate(id, s.group, s.priority) {
                 None => return id,
@@ -799,7 +814,7 @@ impl Audio {
             None => None,
         };
         let wet = spu.zip(slot).is_some_and(|(s, v)| routes_to_reverb(v, s.reverb));
-        m.voices.push(Voice { id, sound: sound.clone(), next: None, position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new), wet, slot, paused: false });
+        m.voices.push(Voice { id, sound: sound.clone(), next: None, position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new), wet, slot, paused: false, exempt: false });
         id
     }
 
@@ -863,6 +878,21 @@ impl Audio {
 
     pub fn stop(&self, id: VoiceId) {
         self.mixer.lock().unwrap().remove(|v| v.id != id);
+    }
+
+    /// The game's pause (the sound manager's vt+0x0C FUN_002074D0 → FUN_0044DF08(1) over the groups DAT_0070F198;
+    /// vt+0x10 FUN_00207510 → FUN_0044DF08(0) ends it): a group with `MuteOnPause` gets volume 0 (FUN_0044DD28) and
+    /// its voices hold where they are (FUN_0044DE70 sets +0x22, FUN_0044ACA0 pauses them), and no new voice starts in
+    /// it. `mask`: bit i for mix group i; 0 resumes.
+    pub fn set_pause_mask(&self, mask: u16) {
+        self.mixer.lock().unwrap().pause_mask = mask;
+    }
+
+    /// Keeps a voice out of [`Audio::set_pause_mask`].
+    pub fn exempt_from_pause(&self, id: VoiceId) {
+        if let Some(v) = self.mixer.lock().unwrap().voices.iter_mut().find(|v| v.id == id) {
+            v.exempt = true;
+        }
     }
 
     /// Stops every voice but `keep` (the career map's FUN_00207068 over the voice list DAT_00619328, vt+0x20).
@@ -956,6 +986,23 @@ mod tests {
         let out = a.render_offline(0.01, 24000);
         assert_eq!((out[0], out[196], out[200]), (0.25, 0.25, 0.0));
         assert!(!a.is_playing(paused));
+    }
+
+    #[test]
+    fn the_pause_holds_its_groups_and_starts_nothing_in_them() {
+        let sound = |v: i16| Sound { pcm: vec![v; 100].into(), channels: 1, rate: 24000, loop_start: None };
+        let a = Audio::offline();
+        let held = a.play_mixed(&sound(0x4000), Group::Effects, 2, 1.0, 1.0, [1.0, 1.0], None);
+        let menu = a.play_mixed(&sound(0x2000), Group::Effects, 10, 1.0, 1.0, [1.0, 1.0], None);
+        a.set_pause_mask(!(1 << 10));
+        let refused = a.play_mixed(&sound(0x1000), Group::Effects, 2, 1.0, 1.0, [1.0, 1.0], None);
+        assert!(!a.is_playing(refused));
+        let out = a.render_offline(0.01, 24000);
+        assert_eq!(out[0], 0.25);
+        assert!(a.is_playing(held) && !a.is_playing(menu));
+        a.set_pause_mask(0);
+        let out = a.render_offline(0.01, 24000);
+        assert_eq!(out[0], 0.5);
     }
 
     #[test]

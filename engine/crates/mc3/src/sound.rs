@@ -1797,6 +1797,10 @@ struct SpeechFrame {
 
 pub struct GameAudio {
     audio: Audio,
+    /// The groups the game's pause holds ([`mute_on_pause`]).
+    mute_on_pause: u16,
+    /// The game's pause is on ([`GameAudio::set_paused`]).
+    paused: bool,
     /// The player's car sounds (player 0's vehAudio).
     car: CarAudio,
     /// The other local players' car sounds (M-01: each local player's vehAudio is built as the player's, 0x50C7E0).
@@ -1863,6 +1867,16 @@ pub struct GameAudio {
     groups: GroupVolumes,
     /// The options the levels above were made with (`sync_options`).
     options: Option<[f32; 4]>,
+}
+
+/// The mix groups 0..13 (FUN_00205EE0's order) by their `volumegroup.mix` block.
+const MIX_BLOCKS: [&str; 14] = ["Music", "Speech", "PlayerCar", "OpponentCar", "CarImpacts", "Impacts", "HudAndCheckpoints", "AmbientEffects", "Traffic", "CityWalla", "Pause", "PlayerCarImpact", "Powerups", "PropWhooshBys"];
+
+/// The groups whose `MuteOnPause` (+0x20, FUN_004501F0) is set, bit i for group i (every group but `Pause` in the
+/// shipped file). Without the file none is held.
+fn mute_on_pause(mix: Option<&mc3_assets::tune::Tune>) -> u16 {
+    let Some(m) = mix else { return 0 };
+    MIX_BLOCKS.iter().enumerate().filter(|(_, b)| m.bool(&format!("{b}.MuteOnPause"), false)).fold(0, |a, (i, _)| a | 1 << i)
 }
 
 /// `volumegroup.mix`'s `Volume` of the groups set by the manager, before the options.
@@ -2532,7 +2546,19 @@ impl GameAudio {
 
     /// Starts a movie soundtrack (music group: the movie player's own volume path is not traced).
     pub fn play_movie(&self, sound: &mc3_audio::Sound) -> mc3_audio::VoiceId {
-        self.audio.play(sound, mc3_audio::Group::Music, 1.0, 1.0, mc3_audio::CENTRE)
+        let id = self.audio.play(sound, mc3_audio::Group::Music, 1.0, 1.0, mc3_audio::CENTRE);
+        // Interim (GU-166): the movies' audio route is not traced, so the pause leaves it alone.
+        self.audio.exempt_from_pause(id);
+        id
+    }
+
+    /// The game's pause on the sound manager (DAT_00619958's request 1 FUN_001A73D0 and the pause menu's
+    /// FUN_0033BD30 call vt+0x0C; request 2 FUN_001A74C8 and FUN_0033B2A8 call vt+0x10): every mix group with
+    /// `MuteOnPause` holds (`Audio::set_pause_mask`). Applied on a change only.
+    pub fn set_paused(&mut self, paused: bool) {
+        if std::mem::replace(&mut self.paused, paused) != paused {
+            self.audio.set_pause_mask(if paused { self.mute_on_pause } else { 0 });
+        }
     }
 
     pub fn stop_voice(&self, id: mc3_audio::VoiceId) {
@@ -2574,6 +2600,7 @@ impl GameAudio {
 
     /// `city`: the city file prefix ("atlanta", "detroit", "sd", "tokyo"), for the city's surface bank.
     pub fn with(audio: Audio, root: &Path, car: Option<&str>, city: Option<&str>, levels: engine_sound::AudioLevels) -> GameAudio {
+        let mute_on_pause = mute_on_pause(mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).ok().as_ref());
         // The mixer groups' levels from `tune/audio/volumegroup.mix` (class `mix`, FUN_004501F0: Volume +0x10);
         // `volumegroup.xmix` is not read by the game.
         let groups = GroupVolumes::load(root);
@@ -2598,7 +2625,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        let mut all = GameAudio { audio, car, local_cars: Vec::new(), music, speech, upgrade_line_pending: false, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume: 0.0, whoosh_volume: 0.0, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume: 0.0, traffic_impacts: HashMap::new(), default_volume: 0.0, rain: None, ambient_volume: 0.0, groups, options: None };
+        let mut all = GameAudio { audio, car, local_cars: Vec::new(), music, speech, upgrade_line_pending: false, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], reverb: Default::default(), fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume: 0.0, whoosh_volume: 0.0, traffic_voices: HashMap::new(), train_voices: HashMap::new(), traffic_volume: 0.0, traffic_impacts: HashMap::new(), default_volume: 0.0, rain: None, ambient_volume: 0.0, groups, options: None, mute_on_pause, paused: false };
         all.sync_options();
         all
     }
@@ -3686,6 +3713,14 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_group_but_pause_is_held_by_the_pause() {
+        let text: String = MIX_BLOCKS.iter().map(|b| format!("{b} {{\n MuteOnPause {} \n}}\n", u8::from(*b != "Pause"))).collect();
+        let mix = mc3_assets::tune::Tune::parse(&format!("mix {{\n{text}}}\n"));
+        assert_eq!(mute_on_pause(Some(&mix)), 0x3FFF & !(1 << 10));
+        assert_eq!(mute_on_pause(None), 0);
+    }
+
     #[test]
     fn garage_upgrade_line_is_reported_once_after_four_changes() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-audio-assets");
