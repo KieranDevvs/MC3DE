@@ -648,6 +648,7 @@ impl App {
             c.select(self, &mut s.player)
         } else if let Some(v) = &mut s.visual {
             let before = v.wheel_preview();
+            v.open_on_fitted(&mut s.player);
             v.preview(self, &s.player);
             let after = v.wheel_preview();
             if before != after && s.player.get_global("gotoinstallation").int() == 0 {

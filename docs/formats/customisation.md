@@ -725,8 +725,8 @@ index − count (`UseSideExhaust` 1), in the record too (FUN_004AE5E0 case 10).
 
 Port (`garage_movie/body.rs`): all of these open, preview, sell and save. A row whose part is not in the car's model is
 disabled: a few d_ cars' movies name another car's parts, and three of them (GT750, H3T, Super Hemi) list rear tips
-though their models have no rear outlets. Row 0 of the Exhaust menu is taken as the car's own, free part. The lists open on the movie's
-first row; FUN_0032A710 opens them on the fitted one.
+though their models have no rear outlets. Row 0 of the Exhaust menu is taken as the car's own, free part. The lists open on the
+fitted row ("The row a list opens on").
 
 Checked live on a throw-away career with a Bel Air '57: wheelie bar 1 ($450) and side exhaust `mrext2` ($100) were
 previewed, bought and saved ($22,000 to $21,450, record bytes 0x1A4 = 3 and 0x1AF = 0x81), and the stock bar
@@ -743,13 +743,19 @@ spoiler that draws nothing. The export lists such entries (`extras.mc3.emptyPart
 resolves every row the shops can reach on all 93 vehicles; the GT750, H3T and Super Hemi lists that name other cars' parts
 cannot be reached, as their first menu holds only Wheels.
 
-### The row a list opens on (traced 2026-12-20, not ported)
+### The row a list opens on (2026-12-20)
 
-FUN_0032A710, called by FUN_003312D0 (0x331648) and active on the frames a menu changed (DAT_006179B7 / B8 / B9), sets the
-new list's `selected<n>` to the fitted part's row + 1: the first row whose name equals FUN_004AF280's for the slot (a
-scoop, slot 0xE, compares without its last two characters), or 1 when none does. Depth `n`: `selected4` for slots 0x17,
-0x13, 0xE, 0xF, 0x14, 6 and 2 (a bike's slot 0x14: `selected2`) and for the wheel dimension menus 0x25..0x27;
-`selected5` slot 1; `selected6` slot 3; `selected2` slots 4, 0x21, 0x28, 0x29, 0x2A, 0x2E, 0x33; else `selected3`.
+FUN_00331670 reads the movie's `selected1..7` into +0x48C and raises three flags for the deepest list `d` (+0x448 menus
+entered): B9 when `selected<d+1>` changed, B7 / B8 when the menu was left or entered (DAT_006179B7..B9). On any of them
+FUN_003311A8 sets `selected<d+2>`, the list behind the highlighted row, to 1, and FUN_003312D0 (0x331648) calls
+FUN_0032A710, which puts it on the fitted part: the first row whose name equals FUN_004AF280's for the slot (a scoop,
+slot 0xE, compares without its last two characters), else 1. Inside a part list nothing is set, so the cursor is free.
+
+Port: `body::open_on_fitted`, for the Visual Shop's parts, hood and taillight lists, rims, tyres, riders and bike
+materials; the fitted row is the one with status 4. Open: the wheel dimension menus, the Paint Shop (slots 1..6, 0x17,
+0x21, 0x28..0x2E) and the Detail Shop, which open on the movie's row.
+Checked live: a Viper saved with Davin rims opens Rims on them (Installed) and moves off and back; Tires likewise. Not
+compared with the PS2 game.
 
 ### Bike menus: riders and muffler material (2026-12-20)
 

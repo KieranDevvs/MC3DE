@@ -22,6 +22,8 @@ pub(super) struct Catalog {
     bike: bool,
     fitment: crate::garage::Fitment,
     dimensions: Option<crate::garage::Fitment>,
+    /// The entered menus and the highlighted row the next list was last set for.
+    opened: Option<[i32; 6]>,
 }
 
 /// A part menu of the Visual Shop (FUN_0032BDD0: the menu picks the movie's arrays and the config slot).
@@ -129,6 +131,42 @@ fn top(p: &flash::Player) -> String {
 /// The Wheels menu is up. It is the only row on 27 cars, so its place is not fixed.
 pub(super) fn in_wheels(p: &flash::Player) -> bool {
     top(p) == "Wheels"
+}
+
+/// The status array of the list behind the highlighted row, `depth` menus deep (FUN_0032BDD0).
+fn next_list(p: &flash::Player, depth: i32) -> Option<String> {
+    let name = |key: &str, field: &str| Some(entry(p, key, usize::try_from(p.get_global(field).int() - 1).ok()?).text());
+    let kind = match depth {
+        0 => find_kind(&name("UpgradeTypesNames", "selected1").filter(|n| n == "Exhaust_material")?, 0)?,
+        1 => match top(p).as_str() {
+            "Wheels" => return Some(WheelKind::parse(&name("WheelUpgradesNames", "selected2")?)?.status().into()),
+            "Rider" => find_kind(&name("RiderNames", "selected2")?, 0)?,
+            "Body Upgrades" => find_kind(&name("BodyUpgradeNames", "selected2")?, 0)?,
+            _ => return None,
+        },
+        2 if top(p) == "Body Upgrades" => find_kind(&name("BodyUpgradeNames", "choice2")?, p.get_global("selected3").int())?,
+        _ => return None,
+    };
+    Some(format!("{}Status", KINDS[kind].arrays()))
+}
+
+/// FUN_003311A8 / FUN_0032A710: when the highlighted row or the entered menu changes, the list behind it is set to the
+/// fitted part's row, or to the first.
+fn open_on_fitted(p: &mut flash::Player, opened: &mut Option<[i32; 6]>) {
+    let n = |k: String| p.get_global(&k).int();
+    let choices: [i32; 5] = std::array::from_fn(|i| n(format!("choice{}", i + 1)));
+    let depth = choices.iter().take_while(|&&c| c > 0).count() as i32;
+    let mut now = [n(format!("selected{}", depth + 1)); 6];
+    now[1..].copy_from_slice(&choices);
+    if depth > 4 || opened.replace(now) == Some(now) {
+        return;
+    }
+    let row = next_list(p, depth).and_then(|key| {
+        let Value::Object(o) = p.get_global(&key) else { return None };
+        let len = p.get(o, "length").int().clamp(0, 200);
+        (1..=len).find(|&row| paint::entry(p, &key, row) == "4")
+    });
+    p.set_global(&format!("selected{}", depth + 2), Value::Int(row.unwrap_or(1)));
 }
 
 fn find_kind(menu: &str, sub: i32) -> Option<usize> {
@@ -343,6 +381,7 @@ impl Catalog {
         let fitment = fitment_of(&body, &cfg);
         Some(Self {
             dimensions: None,
+            opened: None,
             wheels: [WheelKind::Rim, WheelKind::Tyre].map(|kind| wheel_catalog(app, p, fitment, kind)),
             pending_wheel: None,
             bike: car.wheel_count() == 2,
@@ -475,6 +514,12 @@ impl Catalog {
         let mut fit = self.fitment;
         item.put(&mut fit);
         (fit != self.fitment).then_some(fit)
+    }
+
+    pub(super) fn open_on_fitted(&mut self, p: &mut flash::Player) {
+        if p.get_global("boxisonscreen").int() == 0 {
+            open_on_fitted(p, &mut self.opened);
+        }
     }
 
     pub(super) fn preview(&mut self, app: &mut App, p: &flash::Player) {
@@ -934,6 +979,22 @@ fn every_shop_row_resolves() {
         let row = list(&p, "UpgradeTypesNames").iter().position(|m| m == "Wheels").unwrap();
         p.set_global("choice1", Value::Int(row as i32 + 1));
         assert!(in_wheels(&p), "{vp}");
+        // Each wheel list opens on its fitted row, the next one on the first.
+        let menus = list(&p, "WheelUpgradesNames");
+        let mut opened = None;
+        for (kind, label) in [(WheelKind::Rim, "Rims"), (WheelKind::Tyre, "Tires")] {
+            let rows = list(&p, kind.names()).len();
+            let Some(at) = menus.iter().position(|m| m == label).filter(|_| rows > 0) else { continue };
+            for i in 0..rows {
+                p.set_global_elem(kind.status(), i, Value::Int(if i + 1 == rows { 4 } else { 2 }));
+            }
+            p.set_global("selected2", Value::Int(at as i32 + 1));
+            open_on_fitted(&mut p, &mut opened);
+            assert_eq!(p.get_global("selected3").int(), rows as i32, "{vp} {label}");
+            p.set_global("selected3", Value::Int(1));
+            open_on_fitted(&mut p, &mut opened);
+            assert_eq!(p.get_global("selected3").int(), 1, "an unchanged highlight keeps the row");
+        }
         // The GT750, H3T and Super Hemi movies hold other cars' parts, but their Visual Shop lists only Wheels.
         let mut menus = list(&p, "UpgradeTypesNames");
         if menus.iter().any(|m| m == "Body Upgrades") {
