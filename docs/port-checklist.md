@@ -1970,8 +1970,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Menu:
         - (Resolved 2026-12-20: the ended menu keeps the `Replay` heading in the game too. FUN_00339020, called with
           the `EndReplay` label, is an empty function (0x339020 `jr ra`), so nothing changes the heading.)
-        - The help text's front end +0xD8 == 1 test is taken as "no pause screen up". It uses the pause list's
-          `smallspace` font (R+0x3C is not mapped).
+        - (Resolved 2026-12-20: the help text's front end +0xD8 == 1 is "no screen up": the screen switch
+          FUN_00339D58 maps screen 1 to no menu object (its default case), as the port takes it; the font R+0x3C is
+          `smallspace` (FUN_002BB830(0x63B933), replay.md), which the port uses.)
       - Director (replay.md §4):
         - (Resolved 2026-12-20: DAT_0061B1EC counts the selectors built in the session, one per player at every
           race load including the replay's reload (FUN_0051D070 0x51D1E0; nothing counts down), and DAT_0061B1F0 is 1
