@@ -745,7 +745,7 @@ impl Gear {
 /// City map rectangles (x min, x max, z min, z max) from FUN_002580B0 by the game's city index
 /// (0 sd, 1 atlanta, 2 detroit; city table at 0x4B7618). Tokyo (3) reads its rectangle from the city manager
 /// (+0x238..+0x24C), not traced (GU-21).
-fn city_rect(city: &str, bounds: Option<[f32; 6]>) -> Option<[f32; 4]> {
+pub fn city_rect(city: &str, bounds: Option<[f32; 6]>) -> Option<[f32; 4]> {
     match city {
         "sd" => Some([-1160.0, 1680.0, -1240.0, 1800.0]),
         "atlanta" => Some([-1360.0, 1080.0, -1360.0, 1160.0]),
@@ -2497,6 +2497,8 @@ pub struct Hud {
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
     global_icons: Option<Tune>,
+    /// The global map's square (x, y, size) in frame pixels (`map_<players>_..hudmapglobal`, HUD anchor `globalMap`).
+    global_view: Option<[f32; 3]>,
     race_text: Option<RaceText>,
     mirror: Option<Mirror>,
     splashes: Splashes,
@@ -2564,6 +2566,47 @@ impl Hud {
             for (half, color) in [(base * map.cp_bkg_mult, map.cp_bkg[0]), (base, fg)] {
                 let (a, d) = (w / FRAME_W * half, h / FRAME_H * half);
                 out.push(Sprite::new(map.damage, [x + w * u - a, y + h * v - d, 2. * a, 2. * d], [l, top, r, b], color));
+            }
+        }
+    }
+
+    /// FUN_002885F8 in app state 6, the race editor's map (HUD +0x1C): the city's map at opacity 0.55 (the full-screen
+    /// fill before it has `BackgoundColor`'s alpha 0), then FUN_0027EED8: the working copy's checkpoints
+    /// (FUN_0027EAC0, `points` with their colour index), the snapped point in the active colour blinking with the game
+    /// clock, and the cursor: `ui_re_select` (`select`) at zoom 10 blending white and red with |sin(clock ·
+    /// FlagBlinkSpeedModifier)|, or the triangle without the texture.
+    #[allow(clippy::too_many_arguments)]
+    pub fn editor_map(&self, car: &HudInput, points: &[((f32, f32), usize)], snapped: (f32, f32), cursor: (f32, f32), select: Option<UiTexture>, rect: (f32, f32, f32, f32), out: &mut Vec<Sprite>) {
+        let (Some(map), Some(t), Some(bounds), Some([vx, vy, size])) = (&self.local_map, &self.global_icons, city_rect(&car.city, car.city_bounds), self.global_view) else {
+            return;
+        };
+        // FUN_0027D3F8 draws nothing without the city's texture, and the icons need it drawn.
+        let Some(city) = map.maps.iter().find(|(c, _)| *c == car.city).map(|(_, t)| *t) else { return };
+        let (x, y, w, h) = rect;
+        let (sx, sy) = (w / FRAME_W, h / FRAME_H);
+        let view = [vx, vy, size, size];
+        out.push(Sprite::new(city, [x + sx * vx, y + sy * vy, sx * size, sy * size], [0., 1., 1., 0.], [1., 1., 1., 0.55]));
+        let mut quad = |pos, half: f32, texture, uv, color| {
+            let (u, v) = global_point(bounds, view, pos);
+            out.push(Sprite::new(texture, [x + sx * (u - half), y + sy * (v - half), 2. * sx * half, 2. * sy * half], uv, color));
+        };
+        let base = 1.5 * t.f32("CircleZoom", 0.0);
+        let pulse = (car.clock * map.cp_blink).sin().abs() * 0.5 + 0.5;
+        let [l, b, r, top] = map.cp_uv;
+        for (pos, slot, alpha) in points.iter().map(|&(p, k)| (p, k, 1.0)).chain([(snapped, CheckpointColor::Active as usize, pulse)]) {
+            for (half, mut color) in [(base * map.cp_bkg_mult, map.cp_bkg[0]), (base, map.cp_colors[slot])] {
+                color[3] *= alpha;
+                quad(pos, half, map.damage, [l, top, r, b], color);
+            }
+        }
+        let k = (car.clock * map.flag_blink).sin().abs();
+        let color = [1.0, 1.0 - k, 1.0 - k, 1.0];
+        match select {
+            Some(tex) => quad(cursor, 15.0, tex, [0., 1., 1., 0.], color),
+            None => {
+                let (u, v) = global_point(bounds, view, cursor);
+                let p = |a: f32, b: f32| [x + sx * (u + 10.0 * a), y + sy * (v + 10.0 * b)];
+                out.push(Sprite { texture: map.white, dst: [0.; 4], uv: [0., 0., 1., 1.], color, corners: Some([p(0., -1.1), p(0., -1.1), p(-0.7, 1.1), p(0.7, 1.1)]), mask: None });
             }
         }
     }
@@ -2644,7 +2687,12 @@ impl Hud {
         let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
         let flag = FlagHud::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("flag element: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, global_icons: Tune::load(tune_dir.join("hud/dynamic/map.hudmapglobalshared")).ok(),
+        let dynamic = tune_dir.join("hud").join("dynamic");
+        let global_view = Tune::load(dynamic.join(slot.hud())).ok().zip(Tune::load(dynamic.join(slot.inst("map", "hudmapglobal"))).ok()).map(|(hud, t)| {
+            let (ax, ay) = anchor(&hud, "globalMap", slot);
+            [ax + t.f32("PosX", 0.0), ay + t.f32("PosY", 0.0), t.f32("MapScreenSize", 0.0)]
+        });
+        Hud { speedometer, tachometer, gear, global_view, global_icons: Tune::load(tune_dir.join("hud/dynamic/map.hudmapglobalshared")).ok(),
             local_map, race_text, mirror, splashes, map_prompt, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
     }
 

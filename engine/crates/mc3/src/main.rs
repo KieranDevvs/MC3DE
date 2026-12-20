@@ -1216,6 +1216,9 @@ struct EditorLive {
     /// e+0x0C: the panel's `pause.swf` (FUN_00320458), with its uploaded textures.
     panel: Option<flash::Player>,
     panel_textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    layout: userraces::EditorLayout,
+    /// The global map's cursor `ui_re_select` (HUD map +0x3C); the inner None when it could not be read.
+    select: Option<Option<mc3_render::ui::UiTexture>>,
     /// MenuRacename (screen 0x40): the front end's keyboard over the save slot screen, and its font and atlas.
     kb: Option<NameKeyboard>,
     kb_assets: Option<(font::Font, mc3_render::ui::UiTexture, (f32, f32))>,
@@ -1224,7 +1227,7 @@ struct EditorLive {
 impl EditorLive {
     /// FUN_001AA730's editor (FUN_0031ACE0 → FUN_00315810, `Editor::start`): the cursor at the city's first `.loc`
     /// record's start beacon, the working copy FUN_00315D00's (`0o0o0o0o0`, the defaults) in the page city, the
-    /// camera on the cursor (its first snap eases it, GU-157).
+    /// camera at the world's origin, easing to the cursor from the first snap.
     fn new(tune: &std::path::Path, city: usize, races: userraces::UserRaces, working: Option<userraces::UserRace>) -> Result<EditorLive> {
         let name = career::CITIES.get(city).copied().context("no such city")?;
         let aib = tune.parent().unwrap_or(tune).join("city").join(name).join(format!("{name}_city.aib"));
@@ -1236,7 +1239,8 @@ impl EditorLive {
         let mut race = working.unwrap_or_else(|| userraces::UserRace::blank("0o0o0o0o0".into(), city as u8));
         // FUN_00315810: the working copy's city is the page city.
         race.city = city as u8;
-        let cam = camfx::Frame { x: Vec3::X, y: Vec3::Y, z: Vec3::Z, pos: at + Vec3::new(0.0, 4.0, 0.0) };
+        // A new player's +0x70 camera (FUN_005A27A0 on the root FUN_0031EC58): no turn, at the world's origin.
+        let cam = camfx::Frame { x: Vec3::X, y: Vec3::Y, z: Vec3::Z, pos: Vec3::ZERO };
         Ok(EditorLive {
             ed: userraces::Editor::start(at),
             race,
@@ -1251,6 +1255,8 @@ impl EditorLive {
             current: 0,
             panel: None,
             panel_textures: std::collections::HashMap::new(),
+            layout: Tune::load(tune.join("raceeditor/editor.parfileio")).map(|t| userraces::EditorLayout::from_tune(&t)).unwrap_or_default(),
+            select: None,
             kb: None,
             kb_assets: None,
         })
@@ -14188,8 +14194,8 @@ fn world_label_layers(game: &Game, font: &font::Font, white: mc3_render::ui::UiT
 }
 
 /// The race editor's panel FUN_00319840 (renderer 0x511F34) in `rect`: nothing while the simulation is paused
-/// (DAT_00619958 +9, which also covers a front-end screen being up) or with select's map (e+0x16, FUN_00319140, not
-/// ported); with the map shown (e+0x15) the panel's globals and its `pause.swf` drawn without a step (FUN_00320F80(…,
+/// (DAT_00619958 +9, which also covers a front-end screen being up); select's help (e+0x16, FUN_00319140): the same
+/// movie and ten texts through one box; with the panel shown (e+0x15) the panel's globals and its `pause.swf` drawn without a step (FUN_00320F80(…,
 /// 0)), then its texts (`Editor::panel_texts`) in `smallspace` at e+0x4C in the colour e+0x60 (RGB bytes, alpha
 /// (255 + 1) >> 1), laid out in the 512 x 448 frame.
 fn editor_panel_layers(
@@ -14204,23 +14210,37 @@ fn editor_panel_layers(
     let paused = game.hud_paused;
     let strings = &game.strings;
     let Some(e) = game.editor.as_deref_mut() else { return (triangles, sprites) };
-    if paused || e.ed.map_held || !e.ed.map {
+    if paused || !(e.ed.map || e.ed.map_held) {
         return (triangles, sprites);
     }
     let frame = (hud::FRAME_W, hud::FRAME_H);
     if let Some(p) = &mut e.panel {
         let section = frontend::race_type_label(i32::from(e.race.race_type), e.race.laps == 1).and_then(|id| strings.lookup(id)).unwrap_or("").to_string();
         let first = p.get_global("showMenus").int() == 0;
-        for (k, v) in userraces::panel_globals(first, section, frame) {
+        let globals = if e.ed.map_held {
+            userraces::help_globals(&e.layout, first, strings.get("Show_Help").to_string(), frame)
+        } else {
+            userraces::panel_globals(&e.layout, first, section, frame)
+        };
+        for (k, v) in globals {
             p.set_global(k, v);
         }
         triangles = flash_triangles(ui, device, queue, p, &mut e.panel_textures, (ox, oy, fw, fh));
     }
     let byte = |c: f32| ((c * 255.0) as i32 & 0xFF) as f32 / 128.0;
-    let c = userraces::PANEL_COLOR;
+    let l = e.layout;
+    let c = l.color;
     let color = [byte(c[0]), byte(c[1]), byte(c[2]), ((((c[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0];
-    let scale = userraces::PANEL_SCALE;
-    for t in e.ed.panel_texts(&e.race, &e.graph, |id| strings.get(id).to_string(), frame) {
+    let scale = l.scale;
+    if e.ed.map_held {
+        let mut pen = 0.0;
+        let (at, right) = ((l.x as f32, l.help_y as f32), frame.0 - 2.0 * l.x as f32);
+        let scales = (l.help_scale * userraces::HELP_BOX.0, l.help_scale * userraces::HELP_BOX.1);
+        for id in userraces::HELP_TEXTS {
+            pen = font.layout_pen(strings.get(id), at, pen, scales, userraces::HELP_COLOR, right, &mut sprites) + userraces::HELP_GAP;
+        }
+    }
+    for t in if e.ed.map_held { Vec::new() } else { e.ed.panel_texts(&l, &e.race, &e.graph, |id| strings.get(id).to_string(), frame) } {
         match t.align {
             userraces::PanelAlign::Left => {
                 font.layout_box(&t.text, t.x, t.y, scale, color, font::Align::Left, Some(&mut sprites));
@@ -15299,8 +15319,18 @@ impl App {
                 e.panel = None;
             }
         }
-        let input = userraces::EditorInput { pressed, sticks, fast: false, songs_locked: false, blocked: false, message_running, dt };
+        let input = userraces::EditorInput { pressed, sticks, fast: !e.ed.map, songs_locked: false, blocked: false, message_running, dt };
+        // e+0x28 of the map: FUN_005128D8 shows it each frame while the panel (e+0x15) is hidden.
         let out = e.ed.update(&input, &mut e.race, &e.graph, &mut e.cam, false);
+        if !e.ed.map
+            && let Some(bounds) = hud::city_rect(fecam::CITIES[e.city], self.game.city.city_bounds)
+        {
+            e.ed.keep_on_map(bounds);
+        }
+        // The song step: audio event 0x23 is MUSIC_UP's, 0x22 MUSIC_DOWN's.
+        if let (Some(event), Some(s)) = (out.song, &mut self.sound) {
+            if event == 0x23 { s.next_track() } else { s.previous_track() }
+        }
         // FUN_00317348 with 31 checkpoints: splash 0x18, its channel emptied first.
         if out.full {
             let text = self.game.strings.get("RE_MAX_CHECKPOINTS_PLACED").to_owned();
@@ -19141,7 +19171,8 @@ impl App {
             *c = self.input.pad_controls(i + 1);
         }
         // MUSIC_UP / MUSIC_DOWN (0x50E37C..: events 35 / 34 unless DAT_00619958 +8, the pause).
-        if let Some(s) = &mut self.sound {
+        // The race editor runs FUN_005128D8 in place of the players' controls (FUN_0051A100): its songs are R2 / L2.
+        if let Some(s) = self.sound.as_mut().filter(|_| self.game.editor.is_none()) {
             if controls.music_up {
                 s.next_track();
             }
@@ -22548,6 +22579,25 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     hd.career_icons(&input, area, rect, &mut nav_base);
                 }
             }
+        }
+        // FUN_002721E8 in app state 6, unpaused: the global map, while the editor's panel is hidden.
+        if let (Some(hd), Some(mut input)) = (g.huds.first().filter(|_| !self.game.hud_paused && self.game.editor.as_ref().is_some_and(|e| !e.ed.map)), g.huds.first().and_then(|h| hud_input(h, &self.game, &self.args.settings)))
+            && let Some(e) = self.game.editor.as_deref_mut()
+        {
+            let select = *e.select.get_or_insert_with(|| {
+                let tune = self.game.tune_dir.as_deref()?;
+                navsys_draw::load_texture(&mut g.ui, &g.device, &g.queue, std::path::Path::new(tune), "ui_re_select", Default::default())
+                    .map_err(|e| log::warn!("race editor: {e:#}"))
+                    .ok()
+            });
+            input.city = fecam::CITIES[e.city].to_owned();
+            let n = e.race.checkpoints.len();
+            let points: Vec<_> = e.race.checkpoints.iter().enumerate().map(|(i, c)| {
+                let p = c.point(&e.graph);
+                ((p.x, p.z), userraces::map_color(i, n, e.race.laps))
+            }).collect();
+            let (s, c) = (e.ed.snapped, e.ed.cursor_point);
+            hd.editor_map(&input, &points, (s.x, s.z), (c.x, c.z), select, rect, &mut nav_base);
         }
         let mut garage_bars=Vec::new();
         let rect = if self.garage_movie.is_some() {

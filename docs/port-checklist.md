@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 393 / 425 items checked (92%)**
+**Progress: 394 / 425 items checked (93%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1186,29 +1186,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       builds the race anew (about a second) but keeps the last picture up; another race, car, city, time, weather or
       player count, the garage and the race editor load behind the screen. Checked in a hidden run (Atlanta circuit):
       Restart 1 s without a screen, Next Race with one. Not compared with a running game.
-- [ ] GU-157 The race editor's host (G-07, `EditorLive`, `App::race_editor_frame` / `editor_select` /
-      `editor_confirm`, `mc3 <city scene> --car <car> --race-editor`; opened 2026-12-14; race.md "The editor's menus").
-      Ported from the exe on 2026-12-20 (race.md, "The host"): the showroom's first car at the world's origin, the
-      camera's lens, the sounds, the messages (`Race Created`, `RaceLoaded`, the checkpoint limit), the pause closing
-      after a load, clear or random race, the boot's frame count as the random seed, the locked cities, and the name
-      keyboard's kept heading and cursor. A press that closed the pause also placed a checkpoint; fixed. Checked in
-      hidden runs: the car's ground in all four cities, and in San Diego the sounds' names, a random race and a clear.
-      Still interim: the camera starts 4 m above the cursor looking along −z until the first snap eases it (its first
-      pose is not traced); the HUD's global map (+0x1C) is not drawn and its speed e+0x28 is unused; R2 / L2 step the
-      songs through the game loop's MUSIC_UP / MUSIC_DOWN only;
-      FUN_0033BF48's front-end entry is the port's front end. The 3-D markers
-      and labels are drawn (`Game::editor_markers`, `worldlabel::editor_text`), and the panel FUN_00319840
-      (`editor_panel_layers`). Select's view FUN_00319140 is the help list (race.md), not a map: it is not drawn, as
-      FUN_002BC8A0's box bit 0x400 and its pen write-back with the box scales are not ported. Loading a race of
-      another city reloads the editor there (`App::editor_in_city`, the scene's time and weather kept); the vehicle
-      select's test race moved to U-04. The entries are wired:
-      MenuConfirm 9's yes (the main menu's `GE_EXIT_TO_RE`, the pause's Exit to Race Editor in a user race with one
-      player) runs FUN_00358318 as `App::enter_race_editor` (the session's city, the working copy a user race left);
-      the front end's own city / car for app state 6 is the session's scene. Checked with an input script: start
-      opens EditorPause, Race Options steps the type, Generate Random Race's yes makes a race. Live checks pending:
-      the editor's camera and cursor against PCSX2; the panel's texts (`RE_Current_CP` at (70, 84) and `RE_Radius`
-      right-aligned to W − 70 on the same row overlap in English at scale 1 in the port), the markers' looks, and
-      the name keyboard's heading and cursor when screen 0x40 opens.
+- [x] GU-157 The race editor's host (G-07, `EditorLive`, `App::race_editor_frame` / `editor_select` /
+      `editor_confirm`, `mc3 <city scene> --car <car> --race-editor`; opened 2026-12-14, resolved 2026-12-20 from the
+      exe; race.md "The editor's menus" and "The host"). The showroom's first car at the world's origin, the camera's
+      lens and its first pose (the origin), the sounds, the messages, the pause closing after a load, clear or random
+      race, the boot's frame count as the random seed, the locked cities, the name keyboard's kept heading and cursor.
+      The panel's layout is `raceeditor/editor.parfileio` (the constructor's values had been used, so the texts
+      overlapped); select's help view FUN_00319140; the global map while the panel is hidden, with the checkpoints, the
+      snapped point and the cursor, and the fast cursor with it; R2 / L2 step the songs. A press that closed the pause
+      also placed a checkpoint; fixed. FUN_0033BF48's front-end entry is the port's front end. Checked in hidden runs:
+      the car's ground in all four cities, and in San Diego the panel, the help, the map before and after a random
+      race, a clear and the sounds' names. Not compared with PCSX2 (pad input); the songs were not listened to.
 - [x] GU-156 The arcade's user races (type −1) and the road graph (G-07, `ArcadeLists::user_race`,
       `frontend::walk_user_races`; opened 2026-12-14, resolved 2026-12-20 from the exe). The front end holds a road
       graph (FUN_001BE628 and FUN_00322618 use DAT_0061B170 without a null test; only the graph's destructor
@@ -5464,7 +5452,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       first fill FUN_004191B0(…, 1, 1) is traced and ported, `AiRoute::chase_fill`: a car near no segment of its plan
       gets an empty window and drives by FUN_0040BD20; the racers' remaining stalls are FUN_0040BD20's edge goals,
       GU-159. Ticked: the editor, its menus, saves and the user races with opponents are hosted; Select's help list
-      FUN_00319140 stays in GU-157, the racers' live behaviour in GU-159)
+      FUN_00319140 is ported under GU-157, the racers' live behaviour in GU-159)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

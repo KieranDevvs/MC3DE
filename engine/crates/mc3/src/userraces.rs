@@ -485,15 +485,51 @@ pub fn column_style(k: u8, mode4: bool) -> usize {
     }
 }
 
-/// The editor's panel layout (FUN_00315810): e+0x3C the movie's `targetMenuHeight`, e+0x40 / e+0x44 the panel's y
-/// / x (frame pixels), e+0x54 the line step; the text scale e+0x4C 1.0 and colour e+0x60..+0x6C (e+0x48 70 and
-/// e+0x50 0.8 are not read by the draw).
-pub const PANEL_HEIGHT: i32 = 50;
-pub const PANEL_Y: i32 = 90;
-pub const PANEL_X: i32 = 70;
-pub const PANEL_STEP: i32 = 20;
-pub const PANEL_SCALE: f32 = 1.0;
-pub const PANEL_COLOR: [f32; 4] = [0.7, 0.5, 0.14, 1.0];
+/// The editor's text layout: the constructor's values (FUN_00315810), then `raceeditor/editor.parfileio` over them
+/// (FUN_0031AD58, the fields FUN_0031AD88 registers).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EditorLayout {
+    /// `RaceInfoHeight` e+0x3C and `RaceInfo Y` e+0x40, the panel's.
+    pub height: i32,
+    pub y: i32,
+    /// `X Pos` e+0x44 (the panel and the help) and `Y Pos` e+0x48 (the help).
+    pub x: i32,
+    pub help_y: i32,
+    /// `Text Scale` e+0x4C, `Help Text Scale` e+0x50, `Line Height` e+0x54 and `Text Color` e+0x60.
+    pub scale: f32,
+    pub help_scale: f32,
+    pub step: i32,
+    pub color: [f32; 4],
+}
+
+impl Default for EditorLayout {
+    fn default() -> Self {
+        EditorLayout { height: 50, y: 90, x: 70, help_y: 70, scale: 1.0, help_scale: 0.8, step: 20, color: [0.7, 0.5, 0.14, 1.0] }
+    }
+}
+
+impl EditorLayout {
+    pub fn from_tune(t: &mc3_assets::tune::Tune) -> Self {
+        let d = EditorLayout::default();
+        let int = |k: &str, v: i32| t.f32(k, v as f32) as i32;
+        let mut color = d.color;
+        if let Some(v) = t.get("TextColor") {
+            for (c, x) in color.iter_mut().zip(v) {
+                *c = x.parse().unwrap_or(*c);
+            }
+        }
+        EditorLayout {
+            height: int("RaceInfoHeight", d.height),
+            y: int("RaceInfoY", d.y),
+            x: int("XPos", d.x),
+            help_y: int("YPos", d.help_y),
+            scale: t.f32("TextScale", d.scale),
+            help_scale: t.f32("HelpTextScale", d.help_scale),
+            step: int("LineHeight", d.step),
+            color,
+        }
+    }
+}
 
 /// A panel text's box (FUN_002BC8A0 through the box FUN_002BB7C8 builds, its flags set by the panel).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -520,7 +556,7 @@ pub struct PanelText {
 /// `alphaRim` 95; then every draw `sectionName` (the race type's name, FUN_0033EBD0 on the working copy's type and
 /// laps), `offSetX` (e+0x44 − 30) · 640 / W, `offSetY` (e+0x40 − 3) · 480 / H, `targetMenuHeight` e+0x3C,
 /// `targetMenuWidth` 700 and `highlightOff` 1.
-pub fn panel_globals(first: bool, section: String, (w, h): (f32, f32)) -> Vec<(&'static str, crate::flash::Value)> {
+pub fn panel_globals(l: &EditorLayout, first: bool, section: String, (w, h): (f32, f32)) -> Vec<(&'static str, crate::flash::Value)> {
     use crate::flash::Value;
     let mut g = Vec::new();
     if first {
@@ -537,13 +573,59 @@ pub fn panel_globals(first: bool, section: String, (w, h): (f32, f32)) -> Vec<(&
     }
     g.extend([
         ("sectionName", Value::Str(section)),
-        ("offSetX", Value::Float((PANEL_X - 30) as f32 * 640.0 / w)),
-        ("offSetY", Value::Float((PANEL_Y - 3) as f32 * 480.0 / h)),
-        ("targetMenuHeight", Value::Int(PANEL_HEIGHT)),
+        ("offSetX", Value::Float((l.x - 30) as f32 * 640.0 / w)),
+        ("offSetY", Value::Float((l.y - 3) as f32 * 480.0 / h)),
+        ("targetMenuHeight", Value::Int(l.height)),
         ("targetMenuWidth", Value::Int(700)),
         ("highlightOff", Value::Int(1)),
     ]);
     g
+}
+
+/// Select's help view FUN_00319140: its box's own scales (+0x30 = 0.8, +0x34 = 0.9, over e+0x50), the gap after each text, its colour 0xCCCCCC with alpha 1 (bytes over 0x80, the alpha halved), and the
+/// ten strings in order.
+pub const HELP_BOX: (f32, f32) = (0.8, 0.9);
+pub const HELP_GAP: f32 = 7.0;
+pub const HELP_LINES: i32 = 18;
+pub const HELP_COLOR: [f32; 4] = [204.0 / 128.0, 204.0 / 128.0, 204.0 / 128.0, 1.0];
+pub const HELP_TEXTS: [&str; 10] = [
+    "RE_Help_Help",
+    "RE_Help_Toggle_Map",
+    "RE_Help_Delete_CP",
+    "RE_Help_Place_CP",
+    "RE_Help_Camera",
+    "RE_Help_Menu",
+    "RE_Help_Mod_CP_Value",
+    "RE_Help_Select_Dif_CP",
+    "RE_Help_CP_Rad_Ht",
+    "RE_Help_Grab_CP",
+];
+
+/// The help view's `pause.swf` globals: the panel's, with the string `Show_Help` as `sectionName`, `offSetY` (e+0x48
+/// − 2) · 480 / H and `targetMenuHeight` e+0x54 · 18.
+pub fn help_globals(l: &EditorLayout, first: bool, section: String, (w, h): (f32, f32)) -> Vec<(&'static str, crate::flash::Value)> {
+    use crate::flash::Value;
+    let mut g = panel_globals(l, first, section, (w, h));
+    for (k, v) in &mut g {
+        match *k {
+            "offSetY" => *v = Value::Float((l.help_y - 2) as f32 * 480.0 / h),
+            "targetMenuHeight" => *v = Value::Int(l.step * HELP_LINES),
+            _ => {}
+        }
+    }
+    g
+}
+
+/// FUN_0027EAC0's colour of checkpoint `i` of `n` on the global map (an index into the HUD map's checkpoint colours
+/// +0x380..: 1 inactive, 2 last, 4 second next): the first is second next, or last with more than one lap; the last
+/// is last, or inactive with more than one lap; the others are inactive.
+pub fn map_color(i: usize, n: usize, laps: u8) -> usize {
+    match (i, laps < 2) {
+        (0, true) => 4,
+        (0, false) => 2,
+        (_, true) if i + 1 == n => 2,
+        _ => 1,
+    }
 }
 
 /// One FUN_003EFB88 label (race.md "The editor's draw"): the text at `pos`'s projection plus `offset` × the frame
@@ -784,17 +866,17 @@ impl Editor {
     /// `RACE_HAS_CP_ON_RAILROAD`; with none, the last road read (the last entry's, or the cursor's edge's without
     /// entries) being a railway shows `NO_AI_ON_RAILROAD`: at (0, H − 85), centred and wrapped (flags 9) in the box
     /// from +0x14 = 95 to +0x18 = W − 95.
-    pub fn panel_texts(&self, race: &UserRace, graph: &RoadGraph, get: impl Fn(&str) -> String, (w, h): (f32, f32)) -> Vec<PanelText> {
-        let y = (PANEL_Y - 6) as f32;
-        let x = PANEL_X as f32;
+    pub fn panel_texts(&self, l: &EditorLayout, race: &UserRace, graph: &RoadGraph, get: impl Fn(&str) -> String, (w, h): (f32, f32)) -> Vec<PanelText> {
+        let y = (l.y - 6) as f32;
+        let x = l.x as f32;
         let both = |a: &str, b: String| format!("{} {}", get(a), b);
         let sel = self.selected.map_or("-".to_string(), |s| s.to_string());
         let right = PanelAlign::Right(w - x);
         let mut out = vec![
             PanelText { text: both("RE_Current_CP", sel), x, y, align: PanelAlign::Left },
-            PanelText { text: get("RE_Help_Help"), x, y: y + PANEL_STEP as f32, align: PanelAlign::Left },
+            PanelText { text: get("RE_Help_Help"), x, y: y + l.step as f32, align: PanelAlign::Left },
             PanelText { text: both("RE_Radius", self.cursor.width.to_string()), x: 0.0, y, align: right },
-            PanelText { text: both("RE_Height", self.cursor.height.to_string()), x: 0.0, y: y + PANEL_STEP as f32, align: right },
+            PanelText { text: both("RE_Height", self.cursor.height.to_string()), x: 0.0, y: y + l.step as f32, align: right },
         ];
         let kind = |edge: u16| graph.edges.get(edge as usize).and_then(|e| graph.roads.get(e.road as usize)).map(|r| r.kind);
         let rail = |text: &str| PanelText { text: get(text), x: 0.0, y: h - 85.0, align: PanelAlign::CentreWrap { left: 95.0, right: w - 95.0 } };
@@ -930,6 +1012,15 @@ impl Editor {
             out.sounds.push(0xC8);
         }
         out
+    }
+
+    /// FUN_0027EAC0 / FUN_0027EED8, the global map's draw: the snapped point and the cursor are kept inside the city
+    /// map's world rectangle (x0, x1, z0, z1), in place.
+    pub fn keep_on_map(&mut self, [x0, x1, z0, z1]: [f32; 4]) {
+        for p in [&mut self.snapped, &mut self.cursor_point] {
+            p.x = p.x.min(x1).max(x0);
+            p.z = p.z.min(z1).max(z0);
+        }
     }
 
     /// FUN_00317480: the cursor's stick move. Each stick byte b gives dz((b − 127.5) / 127.5 clamped to ±1, 0.3)
@@ -1538,6 +1629,24 @@ mod tests {
     }
 
     #[test]
+    fn editor_layout_map_and_help() {
+        let t = mc3_assets::tune::Tune::parse("type: a\nparFileIO {\n  TextScale 0.5 \n  XPos 54 \n  RaceInfoY 81 \n  TextColor 1.0\t0.75\t0.5\t1.0 \n}\n");
+        let l = EditorLayout::from_tune(&t);
+        assert_eq!(l, EditorLayout { scale: 0.5, x: 54, y: 81, color: [1.0, 0.75, 0.5, 1.0], ..Default::default() });
+        // FUN_00319140's movie values.
+        let g = help_globals(&l, false, "Help".into(), (512.0, 448.0));
+        assert!(g.contains(&("targetMenuHeight", crate::flash::Value::Int(360))));
+        assert!(g.contains(&("offSetX", crate::flash::Value::Float(30.0))));
+        // FUN_0027EAC0's colours: one lap, then more; one checkpoint is the first.
+        assert_eq!([0, 1, 2].map(|i| map_color(i, 3, 1)), [4, 1, 2]);
+        assert_eq!([0, 1, 2].map(|i| map_color(i, 3, 3)), [2, 1, 1]);
+        assert_eq!(map_color(0, 1, 1), 4);
+        let mut ed = Editor::start(Vec3::new(500.0, 2.0, -500.0));
+        ed.keep_on_map([-100.0, 100.0, -200.0, 200.0]);
+        assert_eq!((ed.cursor_point, ed.snapped), (Vec3::new(100.0, 2.0, -200.0), Vec3::new(100.0, 2.0, -200.0)));
+    }
+
+    #[test]
     fn editor_panel_texts_and_rails() {
         let Some(g) = sd_graph() else { return };
         let rail = (0..g.edges.len() as u16).find(|&e| g.roads.get(g.edges[e as usize].road as usize).is_some_and(|r| r.kind == 3));
@@ -1545,24 +1654,24 @@ mod tests {
         let mut r = UserRace::blank("T".into(), 0);
         let mut ed = Editor::new(Checkpoint { edge: road, pos: 0, width: 25, height: 150 }, Vec3::ZERO);
         let get = |id: &str| id.to_string();
-        let t = ed.panel_texts(&r, &g, get, (512.0, 448.0));
+        let t = ed.panel_texts(&EditorLayout::default(), &r, &g, get, (512.0, 448.0));
         assert_eq!(t.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["RE_Current_CP -", "RE_Help_Help", "RE_Radius 25", "RE_Height 150"]);
         assert_eq!((t[0].x, t[0].y, t[1].y), (70.0, 84.0, 104.0));
         assert_eq!((t[2].x, t[2].align), (0.0, PanelAlign::Right(442.0)));
         let Some(rail) = rail else { return };
         // The cursor on a railway with no entries; then an entry on it.
         ed.cursor.edge = rail;
-        assert_eq!(ed.panel_texts(&r, &g, get, (512.0, 448.0))[4].text, "NO_AI_ON_RAILROAD");
+        assert_eq!(ed.panel_texts(&EditorLayout::default(), &r, &g, get, (512.0, 448.0))[4].text, "NO_AI_ON_RAILROAD");
         r.checkpoints = vec![Checkpoint { edge: rail, pos: 0, width: 25, height: 150 }, Checkpoint { edge: road, pos: 0, width: 25, height: 150 }];
         ed.cursor.edge = road;
         ed.selected = Some(1);
-        let t = ed.panel_texts(&r, &g, get, (512.0, 448.0));
+        let t = ed.panel_texts(&EditorLayout::default(), &r, &g, get, (512.0, 448.0));
         assert_eq!((t[0].text.as_str(), t[4].text.as_str(), t[4].y), ("RE_Current_CP 1", "RACE_HAS_CP_ON_RAILROAD", 363.0));
         assert_eq!(t[4].align, PanelAlign::CentreWrap { left: 95.0, right: 417.0 });
-        let g0 = panel_globals(true, "Circuit".into(), (512.0, 448.0));
+        let g0 = panel_globals(&EditorLayout::default(), true, "Circuit".into(), (512.0, 448.0));
         assert_eq!(g0.len(), 14);
         assert!(matches!(g0.iter().find(|(k, _)| *k == "offSetX").unwrap().1, crate::flash::Value::Float(x) if x == 50.0));
-        assert_eq!(panel_globals(false, String::new(), (512.0, 448.0)).len(), 6);
+        assert_eq!(panel_globals(&EditorLayout::default(), false, String::new(), (512.0, 448.0)).len(), 6);
     }
 
     #[test]

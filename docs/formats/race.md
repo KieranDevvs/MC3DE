@@ -857,7 +857,7 @@ The only race-editor data on the disc: text layout for the editor's menus. Regis
 the tune registry removes (tune.md), so they match the file's keys: `Text Scale` → `TextScale` f32 +0x4C,
 `Line Height` int +0x54, `Help Text Scale` f32 +0x50, `X Pos` int +0x44, `Y Pos` int +0x48, `RaceInfoHeight` int
 +0x3C, `RaceInfo Y` int +0x40, `Text Color` vec4 +0x60. Shipped values: 0.54, 20, 0.73, 54, 100, 0, 81,
-(1, 0.788, 0.359, 1). User races are saved to and loaded from the memory card (`SaveRaceEditorData` /
+(1, 0.788, 0.359, 1). They replace the constructor's values (`userraces::EditorLayout`). User races are saved to and loaded from the memory card (`SaveRaceEditorData` /
 `LoadRaceEditorData`, X-21 / X-22).
 
 ## User races (the race editor's records, `file01`)
@@ -1069,8 +1069,8 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
 - FUN_0031A598(e, n): the network slot n (record 60 + n, 0x6C201E) → the working copy, DAT_00616465 = n; in the
   session's city the HUD message slot 0x17 (FUN_00296968 / FUN_00296BA8 with `RaceLoaded` / FUN_00296758) and
   e+0x14 = e+0x15 = 1, e+0x16 = 0; else the set-up's city = the record's and LoadRaceEditor.
-- The editor object (0xC0 bytes, DAT_00616468, vtable 0x6284B0, built on FUN_0055F268 with the sound bank
-  `raceeditor\editor` FUN_0031AD58): FUN_00315810 sets e+0xB0 the label style FUN_003EEB58 at scale 1.3, a = 25, c
+- The editor object (0xC0 bytes, DAT_00616468, vtable 0x6284B0, built on FUN_0055F268, the tune base; the
+  constructor ends by loading `raceeditor\editor` over its layout, FUN_0031AD58 → FUN_0055F3D8, "Race editor layout"): FUN_00315810 sets e+0xB0 the label style FUN_003EEB58 at scale 1.3, a = 25, c
   = 150, e+0x10 = 0, the cursor's points (e+0x24, e+0x30) at the page city's first `.loc` record's start beacon
   (city record DAT_00619D4C + city · 0x4C → +0x20 → +0x14), the close view (e+0x13 = 1) with the map (e+0x15 = 1),
   edge 0, position 0, e+0x14 = e+0x16 = e+0x12 = e+0x19 = 0, selection −1, DAT_00616465 = DAT_00616467 = 0; the
@@ -1131,7 +1131,8 @@ FUN_00318360 (called from the game loop at 0x1A3558 / 0x1A3580) reads the newly 
   `RE_Help_Select_Dif_CP`, `RE_Help_CP_Rad_Ht`, `RE_Help_Grab_CP`, the box's y origin +8 raised by 7 after each.
   FUN_002BC8A0 multiplies its scales by the box's +0x30 / +0x34, starts the pen at the box's +4 / +8 (+0x14 when
   wrapping out of range) and afterwards writes it back: with flag 0x100 x 0 and y (int)(pen y) + the font's +0x28,
-  else the pen. Bit 0x400 is not traced; not ported (GU-157).
+  else the pen. FUN_002BC8A0 never reads bit 0x400. Flag 8 wraps at +0x18 on the scaled x, new lines from +0x14 =
+  0. Ported (`userraces::help_globals`, `HELP_TEXTS`, `Font::layout_pen`).
 - FUN_003181E8 (the frame while e+0x10): polls the save manager (FUN_001AE720(DAT_006144F0)); nothing while it
   runs; on 0 e+0x10 = 0, the pause closes (FUN_0033B2A8), the front end +0xF8 vt+0xA8(1) and the HUD is shown again
   (FUN_00272BF8(hud, 1), FUN_00272A28(hud, 0)); the card errors −20..−9 set the front end's +0x21A to 1, 0 (−19), 3,
@@ -1258,10 +1259,31 @@ The host, traced 2026-12-20:
 - The name keyboard is the front end's one object: MenuRacename sets neither its heading text nor its cursor, so both
   are what the last keyboard screen left.
 
+The rest, traced 2026-12-20:
+
+- The camera is a new player's +0x70 (FUN_005A27A0 on the root FUN_0031EC58): no turn, at the world's origin, and
+  nothing else writes it before the first snap, so the editor opens easing from the origin to the cursor.
+- In app state 6 FUN_0051A100 runs FUN_005128D8 for player 0 in place of the players' updates, so the control map's
+  MUSIC_UP / MUSIC_DOWN are not read: the songs are R2 (audio event 0x23, next) and L2 (0x22, previous). The lock
+  bit (front end +0x128 +0x44 bit 0) is the keyboard being up, which only happens while paused.
+- The global map (HUD +0x1C, vtable 0x625ED0, draw FUN_002885F8, shown byte +0x28 through vt+0x40): FUN_005128D8 shows
+  it every frame while e+0x15 is 0 and hides it otherwise, so square swaps the panel and the map. The cursor is fast
+  (400) while it is shown. Its square is `map_1_player_game-player_0.hudmapglobal` (−160, 40, 325) from the HUD
+  anchor `globalMap`. The full-screen fill has `BackgoundColor`'s alpha 0 and shows nothing; the city's map is drawn
+  at 0.55 in this state (else `StandardOpacity`). The location lists are cleared each frame (FUN_00271C30 →
+  FUN_0028A4E8) and only the career fills them; there are no racers and FUN_0027F160 skips the player.
+- FUN_0027FED0 goes to FUN_0027EED8 in state 6. First FUN_0027EAC0: each checkpoint's dot at CircleZoom over its
+  RegularHeightBkgColor ring, the first in SecondNextCheckointColor (LastCheckpointColor with laps ≥ 2), the last in
+  LastCheckpointColor (InactiveCheckointColor with laps ≥ 2), the others inactive; then the snapped point e+0x30 in
+  ActiveCheckointColor, both its colours' alpha × (|sin(DAT_0070E524 · ActiveCheckpointBlinkSpeedModifier)| · 0.5 +
+  0.5). Then the cursor e+0x24: `ui_re_select` (map +0x3C) at zoom 10, its colour red · k + white · (1 − k), k =
+  |sin(DAT_0070E524 · FlagBlinkSpeedModifier)|; a plain triangle without the texture. Both points are first clamped,
+  in place, to the city map's world rectangle (`Editor::keep_on_map`, `Hud::editor_map`).
+
 The vehicle select and its `CM_RestartNewCar` are ported (frontend.md "Vehicle select"; FUN_00315FE0's type rule is
 if / else: below two checkpoints type 0 unless DAT_00616466, else a type other than 7 / 4 / 0x14 becomes 7).
 
-Leads: the select map FUN_00319140, and the vtable 0x628360.. (methods
+Leads: the vtable 0x628360.. (methods
 0x315028..0x315660).
 
 ## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)

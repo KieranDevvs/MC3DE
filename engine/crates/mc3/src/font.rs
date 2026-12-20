@@ -254,6 +254,22 @@ impl Font {
         }
     }
 
+    /// FUN_002BC8A0 through a box with flags 0x50A and its own scales (+0x30 / +0x34): the text wrapped from 0 to
+    /// `right` on the scaled x, its pen (from the box's +8, `pen_y`) in unscaled units under the scales, at the
+    /// origin `x`, `y`. Returns the pen y flag 0x100 writes back: its whole part plus the line height.
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout_pen(&self, text: &str, (x, y): (f32, f32), pen_y: f32, (sx, sy): (f32, f32), color: [f32; 4], right: f32, out: &mut Vec<Sprite>) -> f32 {
+        let wrapped = self.wrap_from(text, 1.0, 0.0, right / sx);
+        let start = out.len();
+        self.layout_with(&wrapped, 0.499, pen_y + 0.499, 1.0, color, None, out);
+        for s in &mut out[start..] {
+            let [a, b, w, h] = s.dst;
+            s.dst = [x + self.half + a * sx, y + self.half + b * sy, w * sx, h * sy];
+        }
+        let last = pen_y + 0.499 + wrapped.matches('\n').count() as f32 * self.line_height;
+        last.trunc() + self.line_height
+    }
+
     pub fn layout(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], out: &mut Vec<Sprite>) {
         self.layout_with(text, x, y, scale, color, None, out);
     }
