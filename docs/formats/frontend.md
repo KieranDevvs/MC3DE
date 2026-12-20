@@ -1795,9 +1795,12 @@ career map element.
   every other live voice (list DAT_00619328) but the two stream players is stopped (vt+0x20 FUN_0044A4D8); closing
   (FUN_00207108) resumes that player (vt+0x1C FUN_0044A5E0). Decompiled 2026-12-20: all of it runs only when the
   manager's byte +4 (the speech switch FUN_001A4C18 tests) is set; the two kept players are those of the stream
-  channels at +0x08 and +0x0C, and the voices live on the list DAT_00619328 linked through +0x38. Which streams those
-  channels carry (+0x08 the music channel 0 by FUN_001AD2A0's use is an inference, not yet confirmed) is the remaining
-  trace. Not ported: the port keeps the world's voices as they were while the map is up.
+  channels at +0x08 and +0x0C, and the voices live on the list DAT_00619328 linked through +0x38. The two slots are
+  the manager's stream channels, each holding its number at +8: FUN_00205A78(mgr, n, …) walks slots +0x08 and +0x0C
+  for the one whose +8 is n (2 is looked up as 0). Channel 0 is the music (FUN_001AD2A0 and the song pickers
+  FUN_001AD7B8 / FUN_001AD8E8 ask for 0); channel 1 carries one-off streams (the garage drive-out FUN_00332090 and
+  FUN_003ED2A8 ask for 1). So opening the map stops the world's voices, keeps the music and pauses the one-off stream
+  if the +0x0C slot is channel 1; the slots' creation order is still to confirm. Not ported: the port keeps the world's voices as they were while the map is up.
 - **Opening on an announced race (traced 2026-12-20, not ported).** FUN_0026F5C8 (from FUN_0026F000) shows the
   indicator's city (`hudIndicator` +0x8C; 5 the shown one) and selects the record whose name (+0) matches the
   indicator's +0x88 (FUN_002A4210, FUN_00435F40) when +0x88 is set. FUN_0027AAF0(indicator, args) sets +0x84 = args
