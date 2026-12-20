@@ -1072,8 +1072,14 @@ prop glows alone did not resolve it. Skip the street framebuffer filter only
 inside the garage, keeping prop glows and the garage light rig. This remains
 interim. Evidence so far (2026-12-20): the garage reloads game states 0..2 before its front end (app state 5,
 "Where the garage runs"), and state 2's load FUN_001BE078 reads the session's `hdrparam0` glow params
-(FUN_001C9120, glow.md), so the glow is set up in the garage too; whether app state 5's frame runs the pass chain
-FUN_001CD4E8 (glow object +0xC6) is not traced yet. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
+(FUN_001C9120, glow.md), so the glow is set up in the garage too; and it is drawn there: the app's frame
+FUN_001A2998 calls the views' draw FUN_0051A4C8 (0x1A2AF4) whenever the player list DAT_0061B1E0 exists, the garage's
+front-end constructor FUN_00324DC8 creates that list (FUN_00519888 at 0x324FD8; its destructor FUN_003257A8 frees it,
+FUN_005198C0 at 0x325868), and the view draw FUN_005116C0 runs the chain (FUN_001CD4B0 at 0x511C18) with one local
+player (glow.md "When it runs"). So the game's garage has the frame-buffer glow, and the port's skip contradicts the
+code. It was added because the port's glow clipped the car white against the PCSX2 picture, which points at the
+glow's inputs (the frame alpha the materials write, GU-128) rather than at the pass; keep the skip until those match,
+then drop it and compare again. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
 taillights differ from the saved picture. The Scion badge and Change Color
 prompt now appear. The handling readout now matches 25.7 (flash.md, showroom number formatting).
 
