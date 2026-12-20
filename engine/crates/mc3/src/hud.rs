@@ -810,6 +810,33 @@ struct LocalMap {
     flag_uv: [f32; 4],
 }
 
+/// The career map's textures (FUN_0027D100: map +0x9C `icon_garage`, +0xA0 `icon_trophy`, +0xA8 `icon_star`, +0xA4
+/// `icon_warehouse`, +0xAC `icon_diamond`) and scales from map.hudmapsharedalltypes (plain, `…Max`): CruisingHookScale
+/// +0xC0, FillerScale +0xF0, GarageIconScale +0x140, MoverIconScale +0x170, TournIconScale +0x1A0, SideQuestZoom +0x250.
+struct NavIcons {
+    textures: [UiTexture; 5],
+    scales: [(f32, f32); 6],
+}
+
+impl NavIcons {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path) -> anyhow::Result<NavIcons> {
+        let mut textures = Vec::new();
+        for name in ["icon_garage", "icon_trophy", "icon_star", "icon_warehouse", "icon_diamond"] {
+            textures.push(crate::navsys_draw::load_texture(ui, device, queue, tune_dir, name, Default::default())?);
+        }
+        let all = Tune::load(tune_dir.join("hud/dynamic/map.hudmapsharedalltypes"))?;
+        let pair = |a: &str, b: &str| (all.f32(a, 0.0), all.f32(b, 0.0));
+        Ok(NavIcons {
+            textures: textures.try_into().map_err(|_| anyhow::anyhow!("icons"))?,
+            scales: [
+                pair("CruisingHookScale", "CruisingHookScaleMax"), pair("FillerScale", "FillerScaleMax"),
+                pair("GarageIconScale", "GarageIconScaleMax"), pair("MoverIconScale", "MoverIconScaleMax"),
+                pair("TournIconScale", "TournIconScaleMax"), pair("SideQuestZoom", "SideQuestZoomMax"),
+            ],
+        })
+    }
+}
+
 /// Capture the flag / trial / bomb tag on the local map (FUN_00282A10, race types 10 / 11 / 15): the bases (race
 /// +0x134C; with two, +0x1358 / +0x1364) and the flags on the ground (+0x1304.., while +0x12D0.. is set), as (x, z).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2497,6 +2524,7 @@ pub struct Hud {
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
     global_icons: Option<Tune>,
+    nav_icons: Option<NavIcons>,
     /// The global map's square (x, y, size) in frame pixels (`map_<players>_..hudmapglobal`, HUD anchor `globalMap`).
     global_view: Option<[f32; 3]>,
     race_text: Option<RaceText>,
@@ -2538,34 +2566,78 @@ pub fn nav_point(car: &HudInput, viewport: [f32; 4], pos: glam::Vec3) -> Option<
 }
 
 impl Hud {
-    /// GU-166: use map.hudmapsharedalltypes colours with a temporary checkpoint cell.
-    /// Draw the selected entry last so co-located events cannot cover it.
-    pub fn nav_events(&self, car: &HudInput, viewport: [f32; 4], rect: (f32, f32, f32, f32), events: &[crate::nav_events::Event], selected: usize, vehicle: Option<(i32, i32)>, out: &mut Vec<Sprite>) {
+    /// The career map's records (FUN_002885F8 on the map element, vtable 0x625E18): the open races first
+    /// (FUN_00280648), then the tournaments, garages and movers (FUN_0027D768), the destination last (FUN_002813A8).
+    /// The destination pulses: colour and size from the plain to the `…Selected` / `…Max` values by
+    /// f = sin(t · ActiveCheckpointBlinkSpeedModifier) · 0.5 + 0.5 (FUN_0028A190 / FUN_0028A200), t the system clock.
+    /// City races are checkpoint circles at FillerScale, a hookman's race his triangle at CruisingHookScale, Tokyo's
+    /// races before `TokyoRacesComplete` `icon_diamond` and club races `icon_star` at SideQuestZoom, tournaments
+    /// `icon_trophy`, garages `icon_garage` and movers `icon_warehouse` at their scales (FUN_00283A98: a world-aligned
+    /// square of half size 1.5 · scale, normal blend).
+    #[allow(clippy::too_many_arguments)]
+    pub fn nav_events(&self, car: &HudInput, viewport: [f32; 4], rect: (f32, f32, f32, f32), events: &[crate::nav_events::Event], target: Option<usize>, vehicle: Option<(i32, i32)>, out: &mut Vec<Sprite>) {
         use crate::nav_events::EventKind;
-        let (Some(map), Some(t)) = (&self.local_map, &self.global_icons) else { return };
+        let (Some(map), Some(icons)) = (&self.local_map, &self.nav_icons) else { return };
         let (x, y, w, h) = rect;
-        let [l, b, r, top] = map.cp_uv;
-        let base = 1.5 * t.f32("CircleZoom", 0.);
-        for i in (0..events.len()).filter(|&i| i != selected).chain((selected < events.len()).then_some(selected)) {
-            let event = &events[i];
-            let Some((u, v)) = nav_point(car, viewport, event.pos) else { continue };
-            let k = match event.kind {
-                EventKind::Garage => 0,
-                EventKind::TokyoCity => 6,
-                EventKind::City => 1,
-                EventKind::Club if !event.fits(vehicle) => 7,
-                EventKind::Club if (0..7).contains(&event.class) => 11 + event.class as usize,
-                EventKind::Club => 2,
-                EventKind::Tournament if event.class != crate::tasks::ANY_CLASS => if event.fits(vehicle) { 2 } else { 8 },
-                EventKind::Tournament if event.group != crate::tasks::ANY_GROUP => if event.fits(vehicle) { 9 } else { 10 },
-                EventKind::Tournament => 3,
-                EventKind::Hookman => 4,
-                EventKind::Mover => 5,
+        let (sx, sy) = (w / FRAME_W, h / FRAME_H);
+        let f = (car.system_clock * map.cp_blink).sin() * 0.5 + 0.5;
+        let rank = |e: &crate::nav_events::Event| match e.kind {
+            _ if e.uid.is_some() => 0,
+            EventKind::Tournament => 1,
+            EventKind::Garage => 2,
+            _ => 3,
+        };
+        let mut order: Vec<usize> = (0..events.len()).filter(|&i| Some(i) != target).collect();
+        order.sort_by_key(|&i| rank(&events[i]));
+        order.extend(target.filter(|&i| i < events.len()));
+        let (group, class) = vehicle.unwrap_or((-1, -1));
+        for i in order {
+            let e = &events[i];
+            let Some((u, v)) = nav_point(car, viewport, e.pos) else { continue };
+            let (cx, cy) = (x + w * u, y + h * v);
+            let pulse = Some(i) == target;
+            let mix = |[normal, selected]: [[f32; 4]; 2]| if pulse { std::array::from_fn(|k| selected[k] * f + normal[k] * (1. - f)) } else { normal };
+            let size = |(lo, hi): (f32, f32)| if pulse { hi * f + lo * (1. - f) } else { lo };
+            let colour = |k: usize| mix(map.event_colors[k]);
+            let mut square = |texture, uv, half: f32, color| {
+                out.push(Sprite::new(texture, [cx - sx * half, cy - sy * half, 2. * sx * half, 2. * sy * half], uv, color));
             };
-            let fg = map.event_colors[k][(i == selected) as usize];
-            for (half, color) in [(base * map.cp_bkg_mult, map.cp_bkg[0]), (base, fg)] {
-                let (a, d) = (w / FRAME_W * half, h / FRAME_H * half);
-                out.push(Sprite::new(map.damage, [x + w * u - a, y + h * v - d, 2. * a, 2. * d], [l, top, r, b], color));
+            let icon = [0., 1., 1., 0.];
+            match e.kind {
+                _ if e.heading.is_some() && e.kind != EventKind::TokyoCity => {
+                    let (fx, fz) = e.heading.unwrap_or((0., 1.));
+                    let scale = size(icons.scales[0]);
+                    for (scale, color) in [(scale * map.outline_mult, map.outline_color), (scale, colour(4))] {
+                        let vertex = |a: f32, b: f32| [cx + sx * scale * (a * fz + b * fx), cy + sy * scale * (b * fz - a * fx)];
+                        let tip = vertex(0.0, -1.1);
+                        out.push(Sprite { texture: map.white, dst: [0.; 4], uv: [0., 0., 1., 1.], color, corners: Some([tip, tip, vertex(-0.7, 1.1), vertex(0.7, 1.1)]), mask: None });
+                    }
+                }
+                EventKind::City | EventKind::Hookman => {
+                    let half = 1.5 * size(icons.scales[1]);
+                    let [l, b, r, top] = map.cp_uv;
+                    square(map.damage, [l, top, r, b], half * map.cp_bkg_mult, map.cp_bkg[0]);
+                    square(map.damage, [l, top, r, b], half, colour(1));
+                }
+                EventKind::TokyoCity => square(icons.textures[4], icon, 1.5 * size(icons.scales[5]), colour(6)),
+                EventKind::Club => {
+                    let k = if e.class == class && (0..7).contains(&class) { 11 + class as usize } else { 7 };
+                    square(icons.textures[2], icon, 1.5 * size(icons.scales[5]), colour(k));
+                }
+                EventKind::Tournament => {
+                    // FUN_0027D768 kinds 2..4: the car fits when both its group and its class pass.
+                    let fits = (e.group == crate::tasks::ANY_GROUP || e.group == group) && (e.class == crate::tasks::ANY_CLASS || e.class == class);
+                    let k = if e.class != crate::tasks::ANY_CLASS {
+                        if fits { 2 } else { 8 }
+                    } else if e.group != crate::tasks::ANY_GROUP {
+                        if fits { 9 } else { 10 }
+                    } else {
+                        3
+                    };
+                    square(icons.textures[1], icon, 1.5 * size(icons.scales[4]), colour(k));
+                }
+                EventKind::Garage => square(icons.textures[0], icon, 1.5 * size(icons.scales[2]), colour(0)),
+                EventKind::Mover => square(icons.textures[3], icon, 1.5 * size(icons.scales[3]), colour(5)),
             }
         }
     }
@@ -2692,7 +2764,8 @@ impl Hud {
             let (ax, ay) = anchor(&hud, "globalMap", slot);
             [ax + t.f32("PosX", 0.0), ay + t.f32("PosY", 0.0), t.f32("MapScreenSize", 0.0)]
         });
-        Hud { speedometer, tachometer, gear, global_view, global_icons: Tune::load(tune_dir.join("hud/dynamic/map.hudmapglobalshared")).ok(),
+        let nav_icons = NavIcons::load(ui, device, queue, tune_dir).map_err(|e| log::warn!("career map icons: {e:#}")).ok();
+        Hud { speedometer, tachometer, gear, global_view, nav_icons, global_icons: Tune::load(tune_dir.join("hud/dynamic/map.hudmapglobalshared")).ok(),
             local_map, race_text, mirror, splashes, map_prompt, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
     }
 

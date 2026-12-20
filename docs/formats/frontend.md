@@ -1769,6 +1769,21 @@ career map element.
   without a reward; the two rewards go to `txtRacePrize2` / `…Brand`. The mini box: a city race `nv_cityRaceMiniBoxMsg`
   over `name / prize`; a hookman his name over the same; a club `nv_<class>` over `prize / nv_cc_<class>`; a tournament
   its short name over `prize / ` its class, group (`nv_cc_group_<g>`) or reward; a location its name alone.
+- **The map icons (traced and ported 2026-12-20, `Hud::nav_events`).** FUN_002885F8 on the career map element
+  (vtable 0x625E18) draws the open races (FUN_00280648, kb order), then the locations (FUN_0027D768: tournaments,
+  then garages and movers) and the destination last (FUN_002813A8 via FUN_00289F60). City races are checkpoint
+  circles at FillerScale on RegularHeightBkgColor; a race with a hookman is his triangle (FUN_0027FCA0 / FUN_0027FE20:
+  outline × RacerIconBkgZoomMultiplier, then CruisingHookColor at CruisingHookScale) on his car, or before he is out
+  at the start turned by (x − z / 2) degrees (FUN_00280600); Tokyo's races before `TokyoRacesComplete` are
+  `icon_diamond`, club races `icon_star` (the car's class in its class colour, others `nonCurrentSQ`) at
+  SideQuestZoom; tournaments `icon_trophy` (a class restriction in `TournTypeRest…`, a group one in
+  `TournClassRest…`, `…WrongCar` unless both the car's group and class pass), garages `icon_garage`, movers
+  `icon_warehouse` (FUN_0027D100 loads the five; FUN_00283A98 draws a world-aligned square of half size 1.5 · scale).
+  Only the destination (DAT_00615C1C for an open race, the kb's target name for a location, FUN_0028AAA8) pulses:
+  colour and size go from the plain to the `…Selected` / `…Max` values by sin(t · ActiveCheckpointBlinkSpeedModifier)
+  · 0.5 + 0.5 (FUN_0028A190 / FUN_0028A200). The cursor itself is only the movie's box. Inferred: garages before
+  movers (categories 4 and 5 hold one of each); not ported: a hookman idling while another challenge runs is not
+  drawn (FUN_003FE6B8).
 - **The picture** is +0x270, an index into `raceinfotextures.txt`: the record's type (0..6 the clubs, 10, 11, 13, 14,
   15), a class tournament's class, or for a hookman the texture `hookmanImageMap.txt` gives (FUN_0028D7B8).
 - **The question** +0x294: 3 `Change city to race?` (another city) and 2 `Change car in garage?` (the class differs,

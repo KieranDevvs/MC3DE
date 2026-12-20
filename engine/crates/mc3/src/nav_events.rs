@@ -28,6 +28,9 @@ pub struct Event {
     pub race: Option<i16>,
     /// +0x10: world metres.
     pub pos: Vec3,
+    /// A hookman race's map triangle (FUN_00280648): the +Z row (x, z) of his car, or before he is out of the race's
+    /// start turned by FUN_00280600 (x − z / 2 degrees). None: no triangle.
+    pub heading: Option<(f32, f32)>,
     /// +0x00.
     pub name: String,
     /// +0x04: the hookman's text, and his name in the city's table.
@@ -104,7 +107,7 @@ fn description_id(c: &Career, o: &OpenRace, tokyo: bool) -> String {
 }
 
 /// FUN_002A3830's record of an open race, at `live` with its hookman shown (FUN_00270F68) or at its start.
-pub fn race_event(c: &Career, strings: &Strings, o: &OpenRace, live: Option<Vec3>) -> Option<Event> {
+pub fn race_event(c: &Career, strings: &Strings, o: &OpenRace, live: Option<(Vec3, (f32, f32))>) -> Option<Event> {
     let (city, race) = (o.r.city as usize, o.r.race as usize);
     let rec = c.t.recs.get(city)?.get(race)?;
     let name = c.t.races.get(city)?.get(race)?;
@@ -112,11 +115,14 @@ pub fn race_event(c: &Career, strings: &Strings, o: &OpenRace, live: Option<Vec3
         && !c.t.generic("TokyoRacesComplete").is_some_and(|id| c.u.is_unlocked(&c.kb.p, career::Kind::Builtin(career::reward::GENERIC), id, false));
     let club = o.r.side_quest >= 0;
     let hookman = live.filter(|_| !club).and_then(|_| c.t.hookmen.get(city)?.get(o.r.hookman as usize));
-    let pos = live.filter(|_| !club).unwrap_or(Vec3::from_array(rec.start));
+    let start = Vec3::from_array(rec.start);
+    let pos = live.filter(|_| !club).map_or(start, |(p, _)| p);
+    let heading = (!club && 0 <= o.r.hookman).then(|| live.map_or_else(|| start_heading(start), |(_, h)| h));
     pos.is_finite().then(|| Event {
         uid: Some(o.r.uid),
         race: Some(o.r.race),
         pos,
+        heading,
         name: strings.lookup(&format!("CM_{name}")).unwrap_or_else(|| strings.get(name)).to_owned(),
         hookman: hookman.map(|id| (strings.get(id).to_owned(), id.clone())),
         prize: prize(o.prize),
@@ -137,17 +143,24 @@ pub fn race_event(c: &Career, strings: &Strings, o: &OpenRace, live: Option<Vec3
     })
 }
 
+/// FUN_00280600 / FUN_0023F7B8: a waiting hookman's triangle turns by (x − z / 2) degrees of the race's start; the
+/// matrix's +Z row is (sin a, cos a).
+fn start_heading(p: Vec3) -> (f32, f32) {
+    let a = (p.x - p.z * 0.5) * 0.01745328;
+    (a.sin(), a.cos())
+}
+
 /// FUN_00270F68: where a hookman race's record stands. In the session's city his car, unless another challenge runs
 /// while he idles (FUN_003FE6B8) or he is not out (the race then shows as a city race at its start); in another city
 /// the race's start.
-pub fn hookman_position(app: &App, o: &OpenRace) -> Option<Vec3> {
+pub fn hookman_position(app: &App, o: &OpenRace) -> Option<(Vec3, (f32, f32))> {
     let c = app.career.as_ref()?;
     let game = &app.game;
     if o.r.hookman < 0 {
         return None;
     }
     if o.r.city as u16 != game.city_id {
-        return c.t.recs.get(o.r.city as usize)?.get(o.r.race as usize).map(|r| Vec3::from_array(r.start));
+        return c.t.recs.get(o.r.city as usize)?.get(o.r.race as usize).map(|r| (Vec3::from_array(r.start), start_heading(Vec3::from_array(r.start))));
     }
     let world = game.world.as_ref()?;
     let busy = game.hookmen.followed.is_some() || game.hookmen.raced.is_some();
@@ -155,7 +168,10 @@ pub fn hookman_position(app: &App, o: &OpenRace) -> Option<Vec3> {
         .iter()
         .filter(|a| a.local.is_none() && !a.car.ghost)
         .find(|a| a.hook.as_ref().is_some_and(|h| h.uid == o.r.uid && !(busy && h.state == 0)))
-        .map(|a| a.car.pose(world).w_axis.truncate())
+        .map(|a| {
+            let m = a.car.pose(world);
+            (m.w_axis.truncate(), (m.z_axis.x, m.z_axis.z))
+        })
 }
 
 /// FUN_002A4368 / FUN_002A33F0's +0x20 (625): another class's race is left out within 25 m of a record.
@@ -221,6 +237,7 @@ fn locations(app: &App, c: &Career, city: usize) -> Vec<Event> {
         uid: None,
         race: None,
         pos,
+        heading: None,
         name: strings.get(name).to_owned(),
         hookman: None,
         prize: None,
@@ -267,7 +284,7 @@ pub mod tests {
 
     pub fn event(kind: EventKind, pos: Vec3) -> Event {
         Event {
-            uid: None, race: None, pos, name: String::new(), hookman: None, prize: None, rewards: [None, None], kind,
+            uid: None, race: None, pos, heading: None, name: String::new(), hookman: None, prize: None, rewards: [None, None], kind,
             group: ANY_GROUP, class: ANY_CLASS, type_label: None, description: String::new(),
         }
     }
@@ -299,6 +316,12 @@ pub mod tests {
         assert!(e.fits(Some((0, 3))) && !e.fits(Some((1, 2))));
         let e = Event { class: ANY_CLASS, ..e };
         assert!(e.fits(Some((1, 2))) && !e.fits(Some((0, 2))) && !e.fits(None));
+    }
+
+    #[test]
+    fn a_waiting_hookman_turns_by_his_start() {
+        let (x, z) = start_heading(Vec3::new(100.0, 0.0, 20.0));
+        assert!((x - 90f32.to_radians().sin()).abs() < 1e-5 && (z - 90f32.to_radians().cos()).abs() < 1e-5);
     }
 
     #[test]

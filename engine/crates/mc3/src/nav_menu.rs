@@ -30,7 +30,7 @@ fn cycle(i: usize, count: usize, back: bool) -> usize {
     }
 }
 
-fn same_destination(e: &Event, target: &Event) -> bool {
+pub fn same_destination(e: &Event, target: &Event) -> bool {
     match target.uid {
         Some(uid) => e.uid == Some(uid) && e.race == target.race,
         None => {
@@ -321,6 +321,7 @@ impl NavsysScreen {
         &mut self,
         hd: &hud::Hud,
         input: &hud::HudInput,
+        target: Option<&Event>,
         area: [f32; 4],
         rect: (f32, f32, f32, f32),
         out: &mut Vec<mc3_render::ui::Sprite>,
@@ -333,7 +334,7 @@ impl NavsysScreen {
             area,
             rect,
             &self.menu.lists[self.city],
-            self.menu.selected[self.city],
+            target.and_then(|t| self.menu.lists[self.city].iter().position(|e| same_destination(e, t))),
             self.menu.car,
             out,
         );

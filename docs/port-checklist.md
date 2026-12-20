@@ -1054,7 +1054,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       hookmen's portraits and the questions are the game's (FUN_002A3E90, FUN_0026F8B8; frontend.md "The lists").
       The invented routing through the movers and the garage is removed: another city or a wrong car only gives the
       game's notice. Checked live through the control channel on a San Diego save (`tools/nav_smoke.py`).
-      Open: the map's glyphs, tutFlagImage, controller loss, the opening on an announced event (the indicator's
+      The map's icons are the game's textures, sizes, colours and destination pulse (FUN_002885F8; frontend.md
+      "The map icons"). Open: tutFlagImage, controller loss, the opening on an announced event (the indicator's
       +0x88 / +0x8C, FUN_0026F5C8), the L1 / R1 and selection sounds (+0x278 / +0x27C) and sound parity.
       2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.

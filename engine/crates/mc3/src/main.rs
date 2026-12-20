@@ -22725,7 +22725,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
             if let (Some(area), Some(mut input)) = (g.nav_layers.viewport(s.city, s.menu.locked[s.city]), hud_input(hd, &self.game, &self.args.settings)) {
                 input.city = fecam::CITIES[s.city].to_owned();
-                s.draw_destinations(hd, &input, area, rect, &mut nav_base);
+                s.draw_destinations(hd, &input, self.game.nav_target.as_ref(), area, rect, &mut nav_base);
                 if s.city == s.menu.home {
                     hd.career_icons(&input, area, rect, &mut nav_base);
                 }
