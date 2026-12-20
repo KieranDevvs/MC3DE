@@ -152,7 +152,7 @@ fn next_list(p: &flash::Player, depth: i32) -> Option<String> {
 
 /// FUN_003311A8 / FUN_0032A710: when the highlighted row or the entered menu changes, the list behind it is set to the
 /// fitted part's row, or to the first.
-fn open_on_fitted(p: &mut flash::Player, opened: &mut Option<[i32; 6]>) {
+fn open_on_fitted(p: &mut flash::Player, opened: &mut Option<[i32; 6]>, fit: Option<&crate::garage::Fitment>) {
     let n = |k: String| p.get_global(&k).int();
     let choices: [i32; 5] = std::array::from_fn(|i| n(format!("choice{}", i + 1)));
     let depth = choices.iter().take_while(|&&c| c > 0).count() as i32;
@@ -161,12 +161,40 @@ fn open_on_fitted(p: &mut flash::Player, opened: &mut Option<[i32; 6]>) {
     if depth > 4 || opened.replace(now) == Some(now) {
         return;
     }
-    let row = next_list(p, depth).and_then(|key| {
+    let dimension = fit.filter(|_| depth == 2 && top(p) == "Wheels").map(|fit| dimension_row(p, fit));
+    let row = dimension.unwrap_or_else(|| next_list(p, depth).and_then(|key| {
         let Value::Object(o) = p.get_global(&key) else { return None };
         let len = p.get(o, "length").int().clamp(0, 200);
         (1..=len).find(|&row| paint::entry(p, &key, row) == "4")
-    });
+    }));
     p.set_global(&format!("selected{}", depth + 2), Value::Int(row.unwrap_or(1)));
+}
+
+/// FUN_003312D0 cases 0x28..0x2A and 0x2D: a dimension's values open on the fitted one, the front axle's under
+/// Front-Rear and Front Dimensions (ids 0x25 / 0x26), the rear's under Rear (FUN_004AF280 slots 0x18, 0x19, 0x1A,
+/// 0x1F: config +0x16, +0x18, +0x14, +0x12 per axle; a profile of −1 reads `Profile_4`).
+fn dimension_row(p: &flash::Player, fit: &crate::garage::Fitment) -> Option<i32> {
+    let name = |key: &str, field: &str| paint::entry(p, key, p.get_global(field).int());
+    let axle = match name("WheelUpgradesNames", "choice2").as_str() {
+        "Front-Rear Dimensions" | "Front Dimensions" => 0,
+        "Rear Dimensions" => 1,
+        _ => return None,
+    };
+    let category = name("WheelDimensionNames", "selected3");
+    let key = match category.as_str() {
+        "Rim Size" => "RimSize",
+        "Tire Profile" => "TiresProfile",
+        "Tire Width" => "TiresWidth",
+        "Ride Height" => "RideHeight",
+        _ => return None,
+    };
+    let names = format!("{key}Names");
+    let Value::Object(o) = p.get_global(&names) else { return None };
+    let len = p.get(o, "length").int().clamp(0, 200);
+    (1..=len).find(|&row| dimension(&paint::entry(p, &names, row), &category).is_some_and(|(base, value)| {
+        let fitted = fit.dimensions[base + axle];
+        value == if base == 8 && fitted == 255 { 4 } else { fitted }
+    }))
 }
 
 fn find_kind(menu: &str, sub: i32) -> Option<usize> {
@@ -518,7 +546,7 @@ impl Catalog {
 
     pub(super) fn open_on_fitted(&mut self, p: &mut flash::Player) {
         if p.get_global("boxisonscreen").int() == 0 {
-            open_on_fitted(p, &mut self.opened);
+            open_on_fitted(p, &mut self.opened, Some(&self.fitment));
         }
     }
 
@@ -986,11 +1014,25 @@ fn every_shop_row_resolves() {
                 p.set_global_elem(kind.status(), i, Value::Int(if i + 1 == rows { 4 } else { 2 }));
             }
             p.set_global("selected2", Value::Int(at as i32 + 1));
-            open_on_fitted(&mut p, &mut opened);
+            open_on_fitted(&mut p, &mut opened, None);
             assert_eq!(p.get_global("selected3").int(), rows as i32, "{vp} {label}");
             p.set_global("selected3", Value::Int(1));
-            open_on_fitted(&mut p, &mut opened);
+            open_on_fitted(&mut p, &mut opened, None);
             assert_eq!(p.get_global("selected3").int(), 1, "an unchanged highlight keeps the row");
+        }
+        // A dimension's values open on the fitted one: the rear axle's under Rear Dimensions.
+        let dims = list(&p, "WheelDimensionNames");
+        let rims = list(&p, "RimSizeNames");
+        if let (Some(at), Some(size), Some(last)) = (menus.iter().position(|m| m == "Rear Dimensions"),
+            dims.iter().position(|d| d == "Rim Size"), rims.iter().rposition(|r| dimension(r, "Rim Size").is_some()))
+        {
+            let mut fit = crate::garage::Fitment::default();
+            fit.dimensions[7] = dimension(&rims[last], "Rim Size").unwrap().1;
+            p.set_global("choice2", Value::Int(at as i32 + 1));
+            p.set_global("selected3", Value::Int(size as i32 + 1));
+            open_on_fitted(&mut p, &mut opened, Some(&fit));
+            assert_eq!(p.get_global("selected4").int(), last as i32 + 1, "{vp} rim size");
+            p.set_global("choice2", Value::Int(0));
         }
         // The GT750, H3T and Super Hemi movies hold other cars' parts, but their Visual Shop lists only Wheels.
         let mut menus = list(&p, "UpgradeTypesNames");

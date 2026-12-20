@@ -754,8 +754,8 @@ FUN_0032A710, which puts it on the fitted part: the first row whose name equals 
 slot 0xE, compares without its last two characters), else 1. Inside a part list nothing is set, so the cursor is free.
 
 Port: `body::open_on_fitted`, for the Visual Shop's parts, hood and taillight lists, rims, tyres, riders and bike
-materials; the fitted row is the one with status 4. Open: the wheel dimension menus and the Detail Shop, which open on
-the movie's row (the Paint Shop is ported, below).
+materials; the fitted row is the one with status 4. Open: the Detail Shop, which opens on the movie's row (the Paint
+Shop and the wheel dimensions are ported, below).
 FUN_004AF280(config, slot, index, alt), decompiled 2026-12-20 (a jump table of 51 cases, slots 0..0x32 plus 0x33): each
 slot returns the fitted entry's name from the parts tables DAT_00619AD0. Slot 1 the table +0x08 at the config's
 short +0x74 + 2 · index; slot 2 the table +0x10 at short +0x74 + 2 · (index + 2); 3 +0x18 by byte +0x92; 4 +0x120 by
@@ -781,7 +781,15 @@ Port, Paint Shop (2026-12-20): `paint::Catalog::open_on_fitted` / `fitted_row`. 
 row of Paint, Rims Color or Neon changes, the list behind it is put on the fitted entry (the same match as the rows'
 status 4), else row 1: the types on the fitted type (`custom_paint[0]` is +0x3B for a custom paint), a type's colours
 only for the fitted type, any type's `custom` row for a custom paint. Unit test `fitted_rows_read_4`. Not run in the
-garage yet, and not compared with the PS2 game. Still open: the wheel dimension menus and the Detail Shop.
+garage yet, and not compared with the PS2 game.
+
+Wheel dimensions (2026-12-20): `Rim Size` 0x28, `Tire Profile` 0x29, `Tire Width` 0x2A and `Ride Height` 0x2D store
+slots 0x18, 0x19, 0x1A and 0x1F; FUN_003312D0 gives them index 0 when the branch above (+0x1F0, depth 1) is
+`Front-Rear Dimensions` 0x25 or `Front Dimensions` 0x26, else 1. FUN_004AF280 then names the config's +0x16 (rim;
+the table +0xE8 − 0x30 makes it `rim_<inches>`), +0x18 (profile; −1 reads entry 4, `Profile_4`), +0x14 (width) or
++0x12 (ride height) of that axle. The branches 0x25..0x27 store no slot. Port: `body::dimension_row`, through
+`open_on_fitted` with the shown car's `Fitment::dimensions` (+0x10..+0x19); checked on every vehicle's movie by
+`every_shop_row_resolves` (Rear Dimensions → Rim Size opens on the rear rim). Still open: the Detail Shop.
 FUN_003312D0's call (decompiled 2026-12-20): the slot is FUN_0032BDD0's for the deepest menu's id (FUN_0032BD28 of
 the menu record +0x1C8 + depth · 0x28), the list +0x3E4, and the index by that id: 0x2D gives 0 when the sub-menu's
 id is 0x25 or 0x26, else 1; 0x30..0x35 FUN_004B5AB8(parts, 4, menu record); 0x3B the depth's `selected` − 2; 0x61
