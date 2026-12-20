@@ -131,7 +131,8 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   v = (int)((FUN_0025BFF8 flash · 0.5 + 0.5) · 255) & 0xFF (the flash is always 0: v = 0x7F), so mem 42's RGB and the
   sky's colour are 127 / 255 of the clear-weather value (alpha unchanged); this holds for every FUN_0025C1E8 draw
   (the main view, phase 4's mirrored sky, the car environment map). Port: `mc3_render::sky_base_scale`.
-- Props (begin FUN_0038BE98): 0x84 is not set, so the defaults' 0xF stands and props write As.
+- Props (begin FUN_0038BE98): 0x84 is not set, so the defaults' 0xF stands and props write As. In pass
+  0x20 (most props) As is the inverted distance fade, 0 for an unfaded prop, so those add nothing to the glow.
 - **Phase 4 rewrites it** (below): after the city's phase 2 every frame alpha ≥ 0x80 becomes the reflection
   target's alpha. Phase 2 draws only the mesh slot +0x18 (the roads and ground); the buildings (slot +0x14) and the
   signs (+0x20) draw in phase 8 with alpha 0 (city.md "Render passes", corrected 2026-12-14), after phase 4.

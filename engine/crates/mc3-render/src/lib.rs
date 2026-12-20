@@ -332,6 +332,8 @@ struct GpuModel {
     /// Per view (the index in `render_views`): which buffer slots are drawn (R-06: the city's visibility lists); None
     /// or a missing view = every slot.
     masks: Vec<Option<Vec<bool>>>,
+    /// Per buffer slot, each view's prop fade (`set_view_fades`); empty = 1 everywhere.
+    fades: Vec<[f32; FADE_VIEWS]>,
 }
 
 /// An uploaded scene not yet in a renderer (`Renderer::add_built`).
@@ -560,7 +562,7 @@ impl ModelBuilder {
         let car = scene.materials.iter().any(|m| m.sweep.is_some());
         let mut ordered: Vec<usize> = (0..batches.len()).collect();
         ordered.sort_by_key(|&b| (draw_order(batches[b].sweep), batches[b].primitive, batches[b].instances.start));
-        let matrices: Vec<[f32; 22]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None, 0)).collect();
+        let matrices: Vec<[f32; 26]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None, 0, [1.0; FADE_VIEWS])).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
             contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
@@ -589,6 +591,7 @@ impl ModelBuilder {
             pass_0x20: None,
             car,
             masks: Vec::new(),
+            fades: Vec::new(),
         })
     }
 }
@@ -638,6 +641,11 @@ impl Renderer {
 }
 
 impl GpuModel {
+    /// Buffer slot `slot`'s prop fades (`Renderer::set_view_fades`).
+    fn fade(&self, slot: usize) -> [f32; FADE_VIEWS] {
+        self.fades.get(slot).copied().unwrap_or([1.0; FADE_VIEWS])
+    }
+
     /// Recomputes the batches' world boxes from new instance transforms (indexed like the scene's instances).
     fn update_bounds(&self, transforms: &[Mat4]) {
         for b in &self.batches {
@@ -676,6 +684,7 @@ struct Pipelines {
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
     prop_pass: wgpu::RenderPipeline,
     prop_default: wgpu::RenderPipeline,
+    water: wgpu::RenderPipeline,
     /// Flare cards (`city_flarebg.shadert`: blendset normal, alphafunc less 0 + failalpha rgbaonly = colour, no depth).
     card_pass: wgpu::RenderPipeline,
     /// `train.shadert` (GU-22): base pass, then the diffuse with alpharef 5 / failalpha depthonly.
@@ -843,14 +852,19 @@ impl DynLayer {
 /// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier, the dent table (slot + 1, 0: no morph; a car
 /// model's, `Renderer::set_model_dent`) and the light rig (0: the frame's car rig, k: object rig k − 1,
 /// `Renderer::set_object_rigs`).
-const INSTANCE_STRIDE: u64 = 88;
+const INSTANCE_STRIDE: u64 = 104;
+/// The views with a prop fade of their own (`Renderer::set_view_fades`).
+pub const FADE_VIEWS: usize = 4;
+/// The fades' place in an instance's data, in floats.
+const FADE_OFFSET: usize = 22;
 
-fn instance_data(transform: &Mat4, color: [f32; 4], dent: Option<u8>, rig: u32) -> [f32; 22] {
-    let mut d = [0.0; 22];
+fn instance_data(transform: &Mat4, color: [f32; 4], dent: Option<u8>, rig: u32, fade: [f32; FADE_VIEWS]) -> [f32; 26] {
+    let mut d = [0.0; 26];
     d[..16].copy_from_slice(&transform.to_cols_array());
     d[16..20].copy_from_slice(&color);
     d[20] = dent.map_or(0.0, |s| s as f32 + 1.0);
     d[21] = rig as f32;
+    d[FADE_OFFSET..].copy_from_slice(&fade);
     d
 }
 
@@ -1399,8 +1413,8 @@ impl Renderer {
         const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 10 => Float32x4];
         // Instance: model matrix columns, then a colour multiplier (PS2 scale, 1 = neutral).
-        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 7] =
-            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 11 => Float32, 12 => Float32];
+        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 8] =
+            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 11 => Float32, 12 => Float32, 13 => Float32x4];
         // One pipeline per GS render state (city passes from FUN_00256268): fragment entry point (alpha test),
         // blend equation and depth write.
         let normal = wgpu::BlendState {
@@ -1508,8 +1522,9 @@ impl Renderer {
             icon: make_depth("icon", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::LessEqual),
             icon_always: make_depth("icon-always", "vs_unfogged", "fs_additive", Some(additive), false, None, wgpu::ColorWrites::ALL, wgpu::CompareFunction::Always),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
-            prop_pass: make("prop-pass", "fs_prop_pass", Some(normal), true),
-            prop_default: make("prop-default", "fs_prop_default", Some(normal), true),
+            prop_pass: make_with("prop-pass", "vs_prop", "fs_prop_pass", Some(normal), true),
+            prop_default: make_with("prop-default", "vs_prop_default", "fs_base_color", Some(inverse), true),
+            water: make("water", "fs_water", Some(normal), true),
             card_pass: make("card-pass", "fs_translucent", Some(normal), false),
             // train.shadert: pass 3 writes Cs where its alpha passes, else pass 1 blends normally (both write depth).
             train_pass: make("train-pass", "fs_train", Some(normal), true),
@@ -1854,7 +1869,7 @@ impl Renderer {
         });
         let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-instance"),
-            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0)),
+            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], None, 0, [1.0; FADE_VIEWS])),
             usage: wgpu::BufferUsages::VERTEX,
         });
         self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0, after_glow: false, after_sun: false, reflection: false });
@@ -2018,7 +2033,7 @@ impl Renderer {
     /// Replaces a model's instance transforms (indexed like the scene's `instances`).
     pub fn set_instances(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4], m.dent, 0)).collect();
+        let data: Vec<[f32; 26]> = m.order.iter().enumerate().map(|(k, &i)| instance_data(&transforms[i], [1.0; 4], m.dent, 0, m.fade(k))).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
@@ -2028,7 +2043,7 @@ impl Renderer {
     /// Replaces a model's instance transforms and colour multipliers (indexed like the scene's `instances`).
     pub fn set_instances_colored(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], colors: &[[f32; 4]]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i], m.dent, 0)).collect();
+        let data: Vec<[f32; 26]> = m.order.iter().enumerate().map(|(k, &i)| instance_data(&transforms[i], colors[i], m.dent, 0, m.fade(k))).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
@@ -2040,7 +2055,7 @@ impl Renderer {
     /// train car, FUN_00213DD0).
     pub fn set_instances_rigged(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], rigs: &[u32]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4], m.dent, rigs.get(i).copied().unwrap_or(0))).collect();
+        let data: Vec<[f32; 26]> = m.order.iter().enumerate().map(|(k, &i)| instance_data(&transforms[i], [1.0; 4], m.dent, rigs.get(i).copied().unwrap_or(0), m.fade(k))).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
@@ -2050,7 +2065,7 @@ impl Renderer {
     /// [`Self::set_instances_colored`] with each instance's light rig (`set_instances_rigged`'s indices).
     pub fn set_instances_colored_rigged(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], colors: &[[f32; 4]], rigs: &[u32]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 22]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i], m.dent, rigs.get(i).copied().unwrap_or(0))).collect();
+        let data: Vec<[f32; 26]> = m.order.iter().enumerate().map(|(k, &i)| instance_data(&transforms[i], colors[i], m.dent, rigs.get(i).copied().unwrap_or(0), m.fade(k))).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
@@ -2131,6 +2146,25 @@ impl Renderer {
             m.masks.resize(view + 1, None);
         }
         m.masks[view] = mask.map(|k| m.order.iter().map(|&i| k.get(i).copied().unwrap_or(true)).collect());
+    }
+
+    /// The props' distance fade in view `view` (below `FADE_VIEWS`), indexed like the scene's `instances`: the alpha
+    /// passes' base colour alpha of FUN_0038C520 / 0x80 (1 = full strength). `Pass::Prop` multiplies its alpha by it;
+    /// `Pass::PropDefault` takes the game's inverted alpha, 1 − it. Other passes ignore it.
+    pub fn set_view_fades(&mut self, queue: &wgpu::Queue, model: ModelId, view: usize, fades: &[f32]) {
+        if view >= FADE_VIEWS {
+            return;
+        }
+        let m = &mut self.models[model.0];
+        m.fades.resize(m.order.len(), [1.0; FADE_VIEWS]);
+        for (slot, &i) in m.order.iter().enumerate() {
+            let f = fades.get(i).copied().unwrap_or(1.0);
+            if m.fades[slot][view] != f {
+                m.fades[slot][view] = f;
+                let at = slot as u64 * INSTANCE_STRIDE + ((FADE_OFFSET + view) * 4) as u64;
+                queue.write_buffer(&m.instance_buffer, at, bytemuck::bytes_of(&f));
+            }
+        }
     }
 
     /// Drops every model but `keep` (a load's new game replaces the old one's models; a kept city stays). Returns
@@ -2380,7 +2414,8 @@ impl Renderer {
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
             // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
-            time: [frame.time, self.ps2_mips as u32 as f32, frame.env_map.is_some() as u32 as f32, 0.0],
+            // w: the view, which picks the props' fade (`set_view_fades`).
+            time: [frame.time, self.ps2_mips as u32 as f32, frame.env_map.is_some() as u32 as f32, view.min(FADE_VIEWS - 1) as f32],
             car_rig: rig_rows(frame.car_rig),
             object_rigs: self.object_rigs,
             car_dent: std::array::from_fn(|r| {
@@ -2457,8 +2492,8 @@ impl Renderer {
                 (Pass::TemplateCutout, vec![&p.cutout_pass, &p.cutout_fail]),
             ]),
             main(one(Pass::BaseColor, &[&p.base_color])),
-            // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
-            main(one(Pass::Water, &[&p.prop_default])),
+            // City water: drawn in the opaque slot with its own blended passes.
+            main(one(Pass::Water, &[&p.water])),
             // The non-city models' materials: the default pass and the `.type` materials by their resolved states
             // (mc3_assets::gs), in model order.
             main(models_group()),

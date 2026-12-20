@@ -5700,7 +5700,7 @@ impl Game {
     /// without a PVS slot (players 3 and 4, GU-124) or a city without a PVS draws every object.
     /// The library props' mesh passes draw only the props the view's collection keeps with a mesh fade above 0
     /// (FUN_0038C520 / FUN_0038CB68, `PropGlows::meshes`).
-    fn update_city_vis(&mut self, renderer: &mut Renderer, view_index: usize, (proj, view, eye): (glam::Mat4, glam::Mat4, Vec3), occluders: &occlusion::OccluderView) {
+    fn update_city_vis(&mut self, renderer: &mut Renderer, queue: &wgpu::Queue, view_index: usize, (proj, view, eye): (glam::Mat4, glam::Mat4, Vec3), occluders: &occlusion::OccluderView) {
         let Some(city) = self.city_model else { return };
         let split = !self.local_controls.is_empty();
         let mut mask = match &mut self.city_vis {
@@ -5730,11 +5730,14 @@ impl Game {
             };
             let drawn = pg.meshes(&v);
             let m = mask.get_or_insert_with(|| vec![true; self.city.instances.len()]);
-            for (on, k) in m.iter_mut().zip(parts.iter()) {
-                if let Some(k) = k {
-                    *on &= drawn.get(*k).copied().unwrap_or(true);
+            let mut fades = vec![1.0; m.len()];
+            for ((on, fade), k) in m.iter_mut().zip(&mut fades).zip(parts.iter()) {
+                if let Some(&b) = k.and_then(|k| drawn.get(k)) {
+                    *on &= b != 0;
+                    *fade = propglow::mesh_strength(b);
                 }
             }
+            renderer.set_view_fades(queue, city, view_index, &fades);
         }
         renderer.set_view_mask(city, view_index, mask.as_deref());
     }
@@ -10764,7 +10767,7 @@ impl Game {
         }
         // FUN_0025A550 (the city draw's lists) and the props' collection for the mesh passes, for this view.
         let occ = std::mem::take(&mut self.occluder_view);
-        self.update_city_vis(renderer, 0, (proj, view, view.inverse().w_axis.truncate()), &occ);
+        self.update_city_vis(renderer, queue, 0, (proj, view, view.inverse().w_axis.truncate()), &occ);
         self.occluder_view = occ;
         // The car lamps (FUN_0030FE30 from the car draw, pass 0x400 of the car renderer, slot 10), each record faced
         // with its cut and queued, in the renderer's list order: each car joins at the head when built (FUN_002F6BF8 →
@@ -12388,7 +12391,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             over = s;
         }
     }
-    let views = split_views(&mut game, &mut renderer, args.split, w as f32 / h as f32);
+    let views = split_views(&mut game, &mut renderer, &queue, args.split, w as f32 / h as f32);
     let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &views, Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
@@ -12403,7 +12406,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
 /// display's × w / h, FUN_00530F30); mode 0 is the whole frame.
 /// With more than one local player only their viewports are drawn (a three-player session leaves the fourth
 /// quarter to the clear colour, GU-76); `--split` alone draws the player's view in every viewport.
-fn split_views(game: &mut Game, renderer: &mut Renderer, mode: u32, aspect: f32) -> Vec<(mc3_render::Frame, Option<[f32; 4]>)> {
+fn split_views(game: &mut Game, renderer: &mut Renderer, queue: &wgpu::Queue, mode: u32, aspect: f32) -> Vec<(mc3_render::Frame, Option<[f32; 4]>)> {
     let players = game.local_controls.len() as u32 + 1;
     (0..if players > 1 { players } else { 4 })
         .map_while(|player| mc3_render::split_viewport(mode, player).map(|r| (player, r)))
@@ -12418,7 +12421,7 @@ fn split_views(game: &mut Game, renderer: &mut Renderer, mode: u32, aspect: f32)
             // FUN_0025A550 per view, with the view's own occluders (FUN_0039E818).
             let m = game.player_matrices(player as usize, a);
             let occ = game.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, m.2, m.0 * m.1)).unwrap_or_default();
-            game.update_city_vis(renderer, player as usize, m, &occ);
+            game.update_city_vis(renderer, queue, player as usize, m, &occ);
             (game.player_frame(player as usize, a), (mode != 0).then_some(rect))
         })
         .collect()
@@ -21757,7 +21760,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             g.ui.draw(&g.device, &g.queue, view, w, h, &garage_bars);
         };
         // One view per local player in the session's layout (M-01); the whole frame with one player.
-        let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, self.args.split, aspect) };
+        let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, &mut g.renderer, &g.queue, self.args.split, aspect) };
         g.renderer.render_views(&g.device, &g.queue, &view, &g.targets, &views, |frame_view, w, h| {
             if ps2_frame.is_some() {
                 draw_layers(frame_view, w, h, &hud);

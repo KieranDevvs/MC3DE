@@ -155,7 +155,9 @@ FUN_0025A550(pvs, view, camera):
 - **Props' fade colour** (FUN_0038C520, traced 2026-12-20): every mesh pass sets the base colour DAT_70000080 = 0xFFFFFF
   with an alpha from the prop's mesh fade byte b (+0x203C; 0 = skipped) and the pass: a = 255 in passes 2, 4 and 0x40
   and 0 in the others while b ≥ 0x40; below, a = 4b in passes 2, 4 and 0x40 and 255 − 4b in the others; alpha =
-  (a + 1) >> 1. So only the last quarter of the fade shows. Not applied by the port (GU-124).
+  (a + 1) >> 1. So only the last quarter of the fade
+  shows. Pass 0x20 blends (Cd − Cs)·As + Cs, where the inverted alpha makes 0 opaque. Ported 2026-12-20:
+  `propglow::mesh_strength`, `Renderer::set_view_fades`.
 
 Ported: `mc3_assets::pvs` reads the object and grid, `mc3::cityvis` runs FUN_0025A550 per view (two; the views'
 draw masks go to the renderer, `Renderer::set_view_mask`), the exporter tags each city part with its object
@@ -656,7 +658,8 @@ lod flags in the prop type: +0x94 alpha, +0x95 reflect, +0x96 ground. The per-pr
 class vt FUN_0038EC00 with the pass) draws the type's mesh (+0xB4) in pass 0x40 for alpha, 4 for reflect, 2 for
 ground and 0x20 when none is set; lit types (+0x97 lights) also draw glows in pass 4 (FUN_0025A1A8) and lights in
 pass 0x200 (FUN_00259FA0). +0x99 animates the matrix's second row scale. The begin FUN_0038BE98 sets blend set 0,
-ATST GREATER, AREF 0x2D for passes 2, 4 and 0x40, a raw ALPHA 0x01 for pass 8, and only fog for the rest.
+ATST GREATER, AREF 0x2D for passes 2, 4 and 0x40, a raw ALPHA 0x01 with ATST ALWAYS for passes 8 and 0x20 (both branch
+to 0x38C2A4; corrected 2026-12-20), and only fog for the rest.
 
 The library's shared material table is at root +0x0C (`ModelLoader.LoadPropLibrary`; the city export appends it).
 

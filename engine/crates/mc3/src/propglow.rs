@@ -90,6 +90,13 @@ pub fn mesh_fade(p: &LitProp, depth: f32, split: bool) -> u8 {
     }
 }
 
+/// FUN_0038C520's base colour alpha for a mesh fade byte b, / 0x80: a = 255 from b = 0x40, else 4b, then (a + 1) >> 1.
+/// Passes 8 and 0x20 invert a, which is exactly 0x80 − this.
+pub fn mesh_strength(b: u8) -> f32 {
+    let a = if b < 0x40 { (b as u32) << 2 } else { 255 };
+    ((a + 1) >> 1) as f32 / 128.0
+}
+
 fn draw_distance(p: &LitProp, split: bool) -> f32 {
     if split { p.draw_distance * 0.5 } else { p.draw_distance }
 }
@@ -495,12 +502,12 @@ impl PropGlows {
     }
 
     /// The props the mesh passes draw for this view (R-06), by index into the library's props: those collected
-    /// (FUN_0038C520(manager, 1)) whose mesh fade (`mesh_fade`) is above 0.
-    pub fn meshes(&self, v: &View) -> Vec<bool> {
-        let mut on = vec![false; self.lib.props.len()];
+    /// (FUN_0038C520(manager, 1)) whose mesh fade (`mesh_fade`) is above 0; its byte, 0 = not drawn.
+    pub fn meshes(&self, v: &View) -> Vec<u8> {
+        let mut on = vec![0; self.lib.props.len()];
         for (k, _) in self.collected(v) {
             let p = &self.lib.props[k];
-            on[k] = mesh_fade(p, v.view.transform_point3(p.world_centre()).z, v.split) != 0;
+            on[k] = mesh_fade(p, v.view.transform_point3(p.world_centre()).z, v.split);
         }
         on
     }
@@ -594,6 +601,12 @@ mod tests {
         // D = 100, F = 75: full to d = 37.5, then (75 − d) · 255 / 37.5, 0 from d = 75 (radius 2: depth − 2).
         let p = prop(100.0, 2.0);
         assert_eq!(mesh_fade(&p, -30.0, false), 255);
+        // The base alpha (FUN_0038C520): full from byte 0x40, (4b + 1) >> 1 below; the inverted one sums to 0x80 with it.
+        assert_eq!([255, 0x40, 0x3F, 1].map(|b| mesh_strength(b) * 128.0), [128.0, 128.0, 126.0, 2.0]);
+        for b in 1..=255u32 {
+            let inverted = if b < 0x40 { 255 - 4 * b } else { 0 };
+            assert_eq!(((inverted + 1) >> 1) as f32 / 128.0, 1.0 - mesh_strength(b as u8));
+        }
         assert_eq!(mesh_fade(&p, -39.5, false), 255);
         // d = 58: 17 · 6.8 = 115.6 → 115.
         assert_eq!(mesh_fade(&p, -60.0, false), 115);

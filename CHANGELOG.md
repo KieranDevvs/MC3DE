@@ -6,6 +6,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Street props dissolve at the end of their draw distance instead of vanishing, and solid props no longer glow.
 - The speed blur leaves traffic and trains that move along with you sharp, and the camera's flights between the menu
   screens are blurred, both as on the PS2.
 - Traffic cars slide against other cars with the PS2 game's friction, which depends on the cars in the race.

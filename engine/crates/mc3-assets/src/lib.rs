@@ -224,8 +224,8 @@ pub enum Pass {
     /// always, (Cd − Cs)·As + Cs with As = the texture alpha × the base colour's alpha (the traffic fade, GU-115),
     /// z write; drawn right after the opaque step.
     BaseColor,
-    /// City props without lod flags (game pass 0x20): the render-state defaults (0x615D10: normal blend, alpha test
-    /// NOTEQUAL 0 with failing texels discarded, z write) plus the prop begin's fogblend on (GU-29).
+    /// City props without lod flags (game pass 0x20): (Cd − Cs)·As + Cs with the inverted distance fade as the base
+    /// alpha (0 = opaque), alpha test ALWAYS, z write, fog (FUN_0038BE98's branch 0x38C2A4, GU-124).
     PropDefault,
     /// City water (`water.shadert`): its passes set the defaults state with normal blending (alpha test NOTEQUAL 0,
     /// failing texels discarded, z write, fog), drawn after the opaque pass.

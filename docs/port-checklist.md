@@ -358,6 +358,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         export as `propdefault` (`Pass::PropDefault`, `fs_prop_default`: alpha ≠ 0 passes, failing texels dropped,
         normal blend, z write, fog), drawn before the flagged props; flagged props keep the begin's pass-2/4/0x40
         states (`Pass::Prop`). State changes made by individual material classes belong to R-09 / F-34
+      - Corrected 2026-12-20 (GU-124): pass 0x20 does have a set-up. The begin branches at 0x38C01C to 0x38C2A4, pass
+        8's: raw ALPHA 0x01 = (Cd − Cs)·As + Cs, ATST ALWAYS. With FUN_0038C520's inverted base alpha an unfaded prop
+        has As 0: opaque, no texel dropped, and frame alpha 0, so it no longer feeds the glow. Ported
+        (`vs_prop_default`, `fs_base_color`).
 - [x] GU-34 Exhaust outlets per car: the exhaust effect (FUN_002ED808) takes 9·dt off the flame timer per exhaust
       outlet. The outlet tables are precompiled in each car pack's vehicle model object (found by its wheel count
       +0x3814; e.g. the 350Z's at file 0x20D0): `carexhaust0/1` bone indices +0x1590, per rear-bumper variant pairs
@@ -1934,10 +1938,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The second list set is the car environment map's view (traced 2026-12-20, city.md "Visibility"): ready to port
         with GU-126's city draw. The meshes it needs are already exported, but both building slots (+0x14, +0x20) are
         exported as `CityPass.Decal` and only +0x14 is reflected, so the export needs a tag for it.
-      - Prop meshes: the fade's colour alpha is traced (city.md "Visibility", 2026-12-20) but not applied: a collected
-        prop draws at full strength until its fade byte reaches 0 (d ≥ 0.75 D). Left: the blend each prop pass uses
-        with it (passes 8 and 0x20 take the inverted alpha). The race props (their own models) are not masked by the
-        collection.
+      - (Resolved 2026-12-20: the props' distance fade is drawn. `Renderer::set_view_fades` carries each prop's base
+        alpha per view: `Pass::Prop` multiplies by it, `Pass::PropDefault` takes the inverted one, so the last quarter
+        of the fade dissolves the prop. This also corrected pass 0x20's state, see GU-29. Verified by the unit test
+        `mesh_strength` and the goldens; not compared with a running PS2 game. The race props, their own models, are
+        not masked or faded. A neutral-tint card material inside a mixed `Prop` mesh would fade where the game's
+        `basecolor` replaces the alpha.)
       - Draw order: the port draws by batch (pass, mesh), not in the lists' order (matters only for blended passes,
         R-08).
 - [ ] GU-123 Loading-screen interims (`loadscreen.rs`, `Loading`, `App::begin_loading` / `draw_loading`, E-05;

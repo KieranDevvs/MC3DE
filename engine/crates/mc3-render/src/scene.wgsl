@@ -59,6 +59,7 @@ struct VertexIn {
     @location(10) dent: vec4<f32>,  // carpaint only: dent vector − 127.5, zone + 1 (0 = none)
     @location(11) dented: f32,      // per instance: the car's dent table + 1 (0 = none)
     @location(12) rig: f32,         // per instance: 0 the frame's car rig, k the object rig k − 1 (R-13)
+    @location(13) fade: vec4<f32>,  // per instance: the props' distance fade in each view (camera.time.w)
 };
 
 struct VertexOut {
@@ -91,6 +92,26 @@ var<private> unfogged_add: vec3<f32>;
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
     return scene_vertex(v);
+}
+
+// City props (FUN_0038C520): the mesh fade is the base colour's alpha, which a material with a `basecolor` of its own
+// (the cards' tint) replaces.
+@vertex
+fn vs_prop(v: VertexIn) -> VertexOut {
+    var out = scene_vertex(v);
+    if (all(material.base_color == vec4<f32>(1.0))) {
+        out.color.a *= v.fade[u32(camera.time.w)];
+    }
+    return out;
+}
+
+// Props in pass 0x20 (no lod flags): FUN_0038BE98 branches (0x38C01C) to pass 8's set-up 0x38C2A4: raw ALPHA 0x01 =
+// (Cd − Cs)·As + Cs, ATST ALWAYS. The base alpha is inverted, so an unfaded prop has As 0 and is opaque.
+@vertex
+fn vs_prop_default(v: VertexIn) -> VertexOut {
+    var out = scene_vertex(v);
+    out.color.a *= 1.0 - v.fade[u32(camera.time.w)];
+    return out;
 }
 
 // Row j of rig r (0: the frame's car rig, k > 0: object rig k − 1; car_rig's layout).
@@ -222,7 +243,7 @@ fn fs_decal(in: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_base_color(in: VertexOut) -> @location(0) vec4<f32> {
-    // `ambient_body`: alpha test always, ps2blend Cd Cs 0 As 0 = (Cd − Cs)·As + Cs (pipeline `inverse`), As = the
+    // `ambient_body` and the props of pass 0x20 (As from `vs_prop_default`): alpha test always, ps2blend Cd Cs 0 As 0 = (Cd − Cs)·As + Cs (pipeline `inverse`), As = the
     // texture alpha × the instance's base-colour alpha (the traffic fade f, GU-115; 0 = opaque).
     let c = shade(in);
     return fogged(in, vec4<f32>(c.rgb, clamp(c.a, 0.0, 1.0)));
@@ -368,9 +389,9 @@ fn fs_prop_pass(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_prop_default(in: VertexOut) -> @location(0) vec4<f32> {
-    // Props in pass 0x20 (no lod flags): the state defaults table 0x615D10 restored before the prop renderer
-    // (FUN_002A4EF0): ATST NOTEQUAL, AREF 0, AFAIL KEEP; blend set 0; z write; fogblend on from FUN_0038BE98.
+fn fs_water(in: VertexOut) -> @location(0) vec4<f32> {
+    // City water: the state defaults table 0x615D10 (FUN_002A4EF0): ATST NOTEQUAL, AREF 0, AFAIL KEEP; blend set 0;
+    // z write.
     let c = shade(in);
     if (c.a <= 0.0) {
         discard;
