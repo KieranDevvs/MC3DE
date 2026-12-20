@@ -1091,6 +1091,19 @@ public sealed class ModelLoader
                     parts.Add(bp with { Transform = Matrix4x4.CreateScale(s) * mirror * Matrix4x4.CreateTranslation(w) });
                 }
 
+                // A bike's discs (the parts draw's two-wheeler loop, 0x305F9C): the same model on both sides of the wheel bone,
+                // which it spins with. Rows 1 and 2 are the rotor size in inches; the axle row is +0x11D8 = 0.89 for the
+                // right disc, at +v along the axle, and 0.89 again on its copy for the left one at −v (no mirroring).
+                if (cfg is not null && wheels.Count == 2 && bikeWidths is { } dw && LoadBrake(cfg.Int("BrakeMdlIdx")) is { } disc
+                    && BikeRotors.Read(this, carName) is { } rotors)
+                {
+                    float v = axle == 0 ? dw.Front : dw.Rear, size = rotors.Size[axle] * 0.0254f;
+                    if (rotors.Right[axle])
+                        parts.Add(disc with { Transform = Matrix4x4.CreateScale(0.89f, size, size) * Matrix4x4.CreateTranslation(w + new Vector3(v, 0, 0)) });
+                    if (rotors.Left[axle])
+                        parts.Add(disc with { Transform = Matrix4x4.CreateScale(0.89f * 0.89f, size, size) * Matrix4x4.CreateTranslation(w - new Vector3(v, 0, 0)) });
+                }
+
                 if (rim is not { } rp) continue;
                 if (wheels.Count == 2 && bikeWidths is not null)
                 {
@@ -1825,6 +1838,28 @@ public sealed class ModelLoader
 
     /// <summary>The `brakes` list entry's model (customwheels.txt; like the rims, the index among brake.ppf's non-empty
     /// slots: cars 0..3 = slots 1 / 3 / 5 / 7).</summary>
+    /// <summary>The brake discs of `default.mccarcustom` (FUN_002CB588: the vehicle's +0x12F4..+0x12FC), front then rear;
+    /// the constructor's values (0x2C5894: every disc, 10 inches) without the file.</summary>
+    public sealed record BikeRotors(bool[] Left, bool[] Right, float[] Size)
+    {
+        public static BikeRotors Read(ModelLoader loader, string carName)
+        {
+            string path = $"tune/vehicle/customdata/{carName}/default.mccarcustom";
+            return Parse(loader.Exists(path) ? System.Text.Encoding.Latin1.GetString(loader.ReadFile(path)) : "");
+        }
+
+        public static BikeRotors Parse(string text)
+        {
+            var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            float Value(string name, float fallback) => Array.IndexOf(words, name) is >= 0 and var i && i + 1 < words.Length
+                && float.TryParse(words[i + 1], System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : fallback;
+            return new(
+                [Value("m_hasLeftBrakeRotors_0", 1) != 0, Value("m_hasLeftBrakeRotors_1", 1) != 0],
+                [Value("m_hasRightBrakeRotors_0", 1) != 0, Value("m_hasRightBrakeRotors_1", 1) != 0],
+                [Value("m_brakeRotorSizes_0", 10), Value("m_brakeRotorSizes_1", 10)]);
+        }
+    }
+
     private ModelPart? LoadBrake(int model)
     {
         const string brakePath = "resources/vehicle/brake.ppf";

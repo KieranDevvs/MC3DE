@@ -2218,11 +2218,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       drew the wrong image or none (ppf.md "Which image an object draws"), and the car's facing test no longer drops a
       bike's rims (their loop has none). Seen from the side at rest and at speed on a car and a bike; not compared with
       the PS2 game. The bikes' brake discs are GU-169.
-- [ ] GU-169 A bike's brake discs are not drawn (GU-112; opened 2026-12-20): the parts draw's two-wheeler loop
-      (FUN_00304278, 0x305F9C) draws the caliper model (+0xD0, carcfg `BrakeMdlIdx`) on both sides of each wheel, each
-      side with its own matrix and switched by the vehicle bytes +0x12F4 / +0x12F5 and +0x12F6 / +0x12F7 (front / rear;
-      written at 0x2C5894..0x2C58B8), the far side before the rim and the near side after the tyre. The export places
-      calipers on four-wheelers only.
+- [ ] GU-169 The brake discs' material (GU-112; opened 2026-12-20). Done 2026-12-20: a bike's discs are drawn
+      (customisation.md "Per-car custom data"), placed and spun as the parts draw's two-wheeler loop does (FUN_00304278,
+      0x305F9C). Open, for these and the cars' calipers alike: `brake_rotor`, `bike_brake_rotor(_no_glow)` and
+      `brake_caliper` are drawn as their plain first texture. Their templates are masked chrome (pass 1 writes the
+      texture's alpha, pass 2 lays texture %1 by it through program 6, `texgen reflect` at 0.5), as `more_chrome_wheel`
+      does through program 17, and the `_no_glow` pair suggests a glow in the rotor classes' draws, not traced. The
+      game draws the far disc before the rim and the near one after the tyre; the port leaves that to the depth test.
 - [x] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:

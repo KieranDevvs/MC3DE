@@ -24,7 +24,16 @@ their readers are separate and not traced here.
 ## Per-car custom data: `tune/vehicle/customdata/<vp>/default.mccarcustom` (`mcCarCustom`, FUN_002CB588)
 
 Fields on the car object: `m_hasLeftBrakeRotors_0/1` bool +0x12F4 / +0x12F5, `m_hasRightBrakeRotors_0/1` bool
-+0x12F6 / +0x12F7, `m_brakeRotorSizes_0/1` f32 +0x12F8 / +0x12FC, `m_hasXenonHeadlights` bool +0x11ED.
++0x12F6 / +0x12F7, `m_brakeRotorSizes_0/1` f32 +0x12F8 / +0x12FC, `m_hasXenonHeadlights` bool +0x11ED. The constructor (0x2C5888) sets
+every rotor and 10.0.
+
+The rotor fields serve the bikes only (traced and ported 2026-12-20, GU-169): the parts draw's two-wheeler loop
+(FUN_00304278, 0x305F9C) draws the `brake.ppf` model of `BrakeMdlIdx` (4..17 are the bikes' discs) with the wheel bone's
+matrix, so it spins: rows normalised, rows 1 and 2 × size · 0.0254 (the size is in inches), row 0 × vehicle +0x11D8 =
+0.89. The right disc (+0x12F6 + wheel) sits at +v along the bone's row 0 (v = the bone data's +0x24, the tyre's
+half-width input), the left one (+0x12F4 + wheel) is a copy at −v with row 0 × 0.89 once more and no mirroring. Like
+the calipers it is drawn only on the viewing player's vehicle. Four-wheelers keep the caliper rule
+(car-definition.md). `ModelLoader.BikeRotors`.
 
 ## Licence plates (`__licenseplate__`, `mc3_assets::plate`)
 

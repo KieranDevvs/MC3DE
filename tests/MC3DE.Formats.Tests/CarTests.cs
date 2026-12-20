@@ -678,6 +678,16 @@ public class CarTests(ITestOutputHelper output)
         Assert.True(500 < swaps);
     }
 
+    /// <summary>GU-169: the rotor fields of `default.mccarcustom`, and the constructor's values without them.</summary>
+    [Fact]
+    public void Bike_rotors_read_their_fields()
+    {
+        var r = ModelLoader.BikeRotors.Parse("type: a\nmcCarCustom {\n  m_hasLeftBrakeRotors_1 0\n  m_hasRightBrakeRotors_0 0\n  m_brakeRotorSizes_0 14.5\n}");
+        Assert.Equal(new[] { true, false }, r.Left);
+        Assert.Equal(new[] { false, true }, r.Right);
+        Assert.Equal(new[] { 14.5f, 10f }, r.Size);
+    }
+
     private sealed class Vec3Near(float eps) : IEqualityComparer<System.Numerics.Vector3>
     {
         public bool Equals(System.Numerics.Vector3 a, System.Numerics.Vector3 b) => System.Numerics.Vector3.Distance(a, b) <= eps;

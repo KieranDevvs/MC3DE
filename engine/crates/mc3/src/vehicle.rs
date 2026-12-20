@@ -2009,7 +2009,9 @@ impl Car {
                 // The caliper rides the axle bone (no spin); drawn only when `show_brakes` (FUN_00304278's flag).
                 let fixed = crate::wheel_pose::brake(&input, &params) * Mat4::from_translation(-visual.centre);
                 for &part in &visual.brakes {
-                    out[part] = if self.show_brakes { chassis * fixed * self.rest[part] } else { Mat4::ZERO };
+                    // A bike's discs are on the wheel bone (FUN_00304278, 0x305F9C).
+                    let moved = if self.wheels.len() == 2 { local } else { fixed };
+                    out[part] = if self.show_brakes { chassis * moved * self.rest[part] } else { Mat4::ZERO };
                 }
             }
             return out;
