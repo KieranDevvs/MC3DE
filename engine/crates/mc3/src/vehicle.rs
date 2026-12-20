@@ -309,8 +309,8 @@ impl WheelPush {
 
 /// One wheel probe segment against the level (FUN_0025FEB8 → FUN_004E0600 → level vt+0x60): the nearest hit's collider,
 /// distance and normal, `own` skipped. `fixed`: the static list is searched (car +0xC0 bit 0); `ghost`: only what an
-/// eliminated racer meets. A segment that starts inside a body has no face of it to meet, so it looks past that body.
-/// The wiped-out riders' bodies are left out (GU-139).
+/// eliminated racer meets. A segment that starts inside a body looks past it: the box's exit face fails its test
+/// (FUN_00472A60), a capsule gives nothing (FUN_0047BFA8) and a polygon is met from its front only (FUN_0023BF40).
 pub(crate) fn wheel_probe(world: &World, own: RigidBodyHandle, fixed: bool, ghost: bool, o: Vec3, d: Vec3, len: f32) -> Option<(ColliderHandle, f32, Vec3)> {
     let statics = GROUP_CITY | GROUP_STATIC_PROP;
     let mut inside: Vec<ColliderHandle> = Vec::new();
@@ -318,7 +318,7 @@ pub(crate) fn wheel_probe(world: &World, own: RigidBodyHandle, fixed: bool, ghos
         let seen = |h: ColliderHandle, c: &Collider| {
             let m = c.collision_groups().memberships;
             let is_static = m.intersects(statics);
-            !inside.contains(&h) && (fixed || !is_static) && (!ghost || is_static) && !m.intersects(crate::ragdoll::GROUP_RIDER)
+            !inside.contains(&h) && (fixed || !is_static) && (!ghost || is_static)
         };
         let filter = QueryFilter::default().exclude_rigid_body(own).predicate(&seen);
         let (h, hit) = world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter)?;
@@ -1722,7 +1722,11 @@ impl Car {
             .zip(&points)
             .map(|(h, &p)| {
                 let b = world.physics.bodies.get((*h)?)?;
-                let velocity = if b.is_dynamic() { b.velocity_at_point(p) } else { b.linvel() };
+                let mut velocity = if b.is_dynamic() { b.velocity_at_point(p) } else { b.linvel() };
+                // A thrown rider's (the articulated collider's vt+0x40 FUN_0057E1D8): each axis within ±20.
+                if world.physics.colliders.get(b.colliders().first().copied()?).is_some_and(|c| c.collision_groups().memberships.intersects(crate::ragdoll::GROUP_RIDER)) {
+                    velocity = velocity.clamp(Vec3::splat(-20.0), Vec3::splat(20.0));
+                }
                 Some(crate::carsim::car::Ground { velocity, mass: b.mass(), active: b.is_dynamic() })
             })
             .collect();
@@ -3680,6 +3684,12 @@ mod wheel_probe_tests {
         assert!(y(true, true, 1.0).unwrap().abs() < 0.01);
         assert!(y(true, false, 0.1).unwrap().abs() < 0.01);
         assert!(y(false, true, 1.0).is_none());
+        // A thrown rider (type 0x2000) is one of them: the wheels' mask takes every type.
+        let rider = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(4.0, 0.5, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.1).collision_groups(crate::ragdoll::rider_groups()), Some(rider));
+        world.physics.step();
+        let t = wheel_probe(&world, own, true, false, Vec3::new(4.0, 1.0, 0.0), -Vec3::Y, 2.0).unwrap().1;
+        assert!((t - 0.4).abs() < 0.01);
     }
 
     #[test]

@@ -479,7 +479,9 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   (0x21CD5C..0x21CE60; only the racers' branch multiplies by +0x228), × +0xBA; any category counts for the rumble.
   Any push with `AgroFeedback`, for a local human player, rumbles (FUN_0045AB80 100 on a wheel, else vt+0x24(7)).
   Ported (`Gauge::roar_push` for the racers, `Gauge::roar_traffic_push` and `CityTraffic::roar_side` for the
-  traffic, main.rs; GU-139 for the order and a push on a sleeping body).
+  traffic, main.rs). The query's order: the level's 50 m grid cells row by row (z, then x), in each the active
+  records, then the inactive objects (FUN_004E6A40, FUN_004E6608; lists are filled at the head); ported by cell and
+  kind (`roar_cell`). A push on a frozen car wakes it (city.md "Sleep").
 - **Roar's shockwave** (FUN_00510B98 → FUN_001C2430(f12 0.4, f13 3.0, f14 0, car +0x14 → +0x18 + 0x10 the matrix,
   8, −1, owner)): FUN_001C2430 takes a free object of the 8-slot explosion pool DAT_006145C8 (+0x48 busy), copies
   the matrix, stores 0.4 / 3.0 / 8 / the owner (+0x38 / +0x34 / +0x3C / +0x30) and starts its sound emitter
@@ -552,7 +554,8 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   `ImpactAffectsPlayer` clear the callback then gives every contact of the pair a fixed zero impulse
   (FUN_004A3AC8(pair, 1): +0x50 = 1, +0x54.. = DAT_006BBC20 = 0), so the player drives through the struck body.
   Ported (`Gauge::strike_push`, main.rs; the suppression in `props::ContactHooks`): for opponents and physical
-  traffic cars, applied after the step's solve rather than before it (GU-139); the trailer's push is open (V-07).
+  traffic cars and an 18-wheeler's trailer (`Gauge::trailer_push`). It runs between two of Rapier's steps, which
+  comes to the same as before the game's solve: both integrate it with the next solve's impulses (GU-139).
 - **Reset** (FUN_00510200; the player setup and the racer finish FUN_003F4D10): charges 0, state 0, the shown value,
   value, rate, hold-off, Agro timer, blend and FOV offset 0, distance scale 1, the warper re-initialised (FUN_0051C150),
   the +0xD8 table and +0xE0 cleared, the charge-up object stopped. Ported (`Gauge::reset`, called on the player's

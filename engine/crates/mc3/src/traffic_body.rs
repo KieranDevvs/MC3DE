@@ -919,19 +919,27 @@ fn insert_colliders(world: &mut World, handle: RigidBodyHandle, bound: &Bound, (
     out
 }
 
-/// A body as the joint step reads it, with the pending force and torque.
-fn hitch_body(body: &RigidBody, mass: f32, inertia: Vec3, force: Vec3, torque: Vec3) -> HitchBody {
+/// A body as the joint step reads it, with the pending force and torque. The game's body holds the last solve's
+/// contact impulses `j` (linear, angular) apart until it integrates them (+0xA8 / +0xB4), and the joint reads them as
+/// force, 60 J (FUN_0057BF70 / FUN_0057BFE8). Rapier has them in the velocity of an `awake` body already, so they are
+/// taken out of it there; a held body's velocity is 0.
+fn hitch_body(body: &RigidBody, mass: f32, inertia: Vec3, force: Vec3, torque: Vec3, j: (Vec3, Vec3), awake: bool) -> HitchBody {
     let inv = |v: f32| if v != 0.0 { 1.0 / v } else { 0.0 };
-    HitchBody {
+    let mut b = HitchBody {
         inv_mass: inv(mass),
         inv_inertia: Vec3::new(inv(inertia.x), inv(inertia.y), inv(inertia.z)),
         rot: Mat3::from_quat(*body.rotation()),
         com: body.center_of_mass(),
         linvel: body.linvel(),
         angvel: body.angvel(),
-        force,
-        torque,
+        force: force + j.0 * 60.0,
+        torque: torque + j.1 * 60.0,
+    };
+    if awake {
+        b.linvel -= j.0 * b.inv_mass;
+        b.angvel -= b.inv_world() * j.1;
     }
+    b
 }
 
 /// The trailer matrix's place on the car's body (FUN_00227C50: trailer × car⁻¹).
@@ -1089,7 +1097,7 @@ impl TrafficBodies {
             let pending = self.pending.remove(&c.slot).unwrap_or_default();
             // The trailer's wheels, on its own matrix (trailer +0x160), then the hitch.
             let mut trl = Step::default();
-            if let (Some(s), Some(tr), Some((_, trot, torigin, tcom, tlin, tang, ..))) = (split, &mut b.trailer, trailer_state.as_ref()) {
+            if let (Some(s), Some(tr), Some((_, trot, torigin, tcom, tlin, tang, _, tj, tjw))) = (split, &mut b.trailer, trailer_state.as_ref()) {
                 let tframe = Frame::of(*trot, *torigin);
                 if tr.sleep.state == 1 {
                     for k in first..n {
@@ -1101,8 +1109,8 @@ impl TrafficBodies {
                 }
                 let (Some(cb), Some(tb)) = (world.physics.bodies.get(handle), world.physics.bodies.get(tr.handle)) else { continue };
                 let awake = |state: u8, f: Vec3, m: f32| if state == 1 { f + gravity * m } else { Vec3::ZERO };
-                let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, awake(sleep.state, cab.acc.force + pending.0, s.cab_mass), if sleep.state == 1 { cab.acc.torque + pending.1 } else { Vec3::ZERO });
-                let hb = hitch_body(tb, s.trailer_mass, s.trailer_inertia, awake(tr.sleep.state, trl.acc.force, s.trailer_mass), if tr.sleep.state == 1 { trl.acc.torque } else { Vec3::ZERO });
+                let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, awake(sleep.state, cab.acc.force + pending.0, s.cab_mass), if sleep.state == 1 { cab.acc.torque + pending.1 } else { Vec3::ZERO }, (j, jw), sleep.state == 1);
+                let hb = hitch_body(tb, s.trailer_mass, s.trailer_inertia, awake(tr.sleep.state, trl.acc.force, s.trailer_mass), if tr.sleep.state == 1 { trl.acc.torque } else { Vec3::ZERO }, (*tj, *tjw), tr.sleep.state == 1);
                 let out = tr.hitch.step(&ha, &hb);
                 cab.acc.force += out.force[0];
                 cab.acc.torque += out.torque[0];
@@ -1118,16 +1126,18 @@ impl TrafficBodies {
             // The cab.
             if sleep.state != 1 {
                 // Frozen or asleep: no wheels (FUN_004F24E8 skips a record whose sleep object is not awake), no
-                // integration; the impulses alone can wake it.
+                // integration; the impulses and a force from outside (Roar's push) can wake it (FUN_0057C060). A quiet
+                // step clears them (FUN_00578BB0).
                 let jj = j + cab.impulse;
-                let action = sleep.update(Vec3::ZERO, Vec3::ZERO, jj / mass, jj / mass, Vec3::ZERO, pose);
-                apply_sleep(world, handle, &mut b.held, action, phys.gravity, inertia, rot, jj / mass, jw + cab.angular);
+                let dv = (jj + pending.0 * dt) / mass;
+                let action = sleep.update(Vec3::ZERO, Vec3::ZERO, dv, jj / mass, Vec3::ZERO, pose);
+                apply_sleep(world, handle, &mut b.held, action, phys.gravity, inertia, rot, dv, jw + cab.angular + pending.1 * dt);
             } else {
                 b.time += dt;
                 // The sleep test with this step's forces (the wheels, the hitch and gravity), the contact and hitch
                 // impulses and the wheels' push (+0xC0; +0xD8 is 0 there, FUN_005792E0 clears it after each
                 // integration).
-                let dv = ((cab.acc.force + gravity * mass) * dt + j + cab.impulse) / mass;
+                let dv = ((cab.acc.force + pending.0 + gravity * mass) * dt + j + cab.impulse) / mass;
                 let action = sleep.update(linvel, angvel, dv, (j + cab.impulse) / mass, cab.acc.push, pose);
                 apply_step(world, handle, &cab, pending);
                 apply_sleep(world, handle, &mut b.held, action, phys.gravity, inertia, rot, dv, jw + cab.angular);
@@ -1271,8 +1281,8 @@ impl TrafficBodies {
         }
     }
 
-    /// Adds a force and a torque to the body of the car in `slot` for its next awake step (GU-139: a push on a frozen
-    /// or asleep body is dropped).
+    /// Adds a force and a torque to the body of the car in `slot` for its next step; a frozen or asleep one is woken by
+    /// it when it would move the car (the sleep test FUN_004F27F0 counts the force).
     pub fn push(&mut self, slot: usize, force: Vec3, torque: Vec3) {
         let e = self.pending.entry(slot).or_default();
         e.0 += force;
@@ -1383,8 +1393,8 @@ impl TrafficBodies {
             world.bound_types.insert(handle, bound_type(&s.cab));
             insert_colliders(world, th, &s.trailer, self.materials[b.pool], Pose::IDENTITY, crate::props::awake_groups(), true);
             let (Some(cb), Some(tb)) = (world.physics.bodies.get(handle), world.physics.bodies.get(th)) else { return true };
-            let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, Vec3::ZERO, Vec3::ZERO);
-            let hb = hitch_body(tb, s.trailer_mass, s.trailer_inertia, Vec3::ZERO, Vec3::ZERO);
+            let ha = hitch_body(cb, s.cab_mass, s.cab_inertia, Vec3::ZERO, Vec3::ZERO, Default::default(), false);
+            let hb = hitch_body(tb, s.trailer_mass, s.trailer_inertia, Vec3::ZERO, Vec3::ZERO, Default::default(), false);
             let hitch = Hitch::new(&ha, &hb, -s.cab_cg, -s.trailer_cg, s.pivot - s.trailer_cg);
             let sleep = Sleep::new(Sleep::pose(tb));
             b.trailer = Some(Trailer { handle: th, wheels: vec![Wheel::default(); phys.wheels.len()], sleep, held: None, time: 0.0, hitch });
@@ -1610,6 +1620,20 @@ fn apply_sleep(world: &mut World, h: RigidBodyHandle, held: &mut Option<Pose>, a
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hitch sees an awake body before its last contacts, with their impulses as force; the sum is the same.
+    #[test]
+    fn the_hitch_reads_the_contacts_as_force() {
+        let mut world = crate::vehicle::World::flat();
+        let h = world.physics.insert_body(RigidBodyBuilder::dynamic().linvel(Vec3::X * 3.0).angvel(Vec3::Y * 2.0));
+        let body = &world.physics.bodies[h];
+        let j = (Vec3::X * 10.0, Vec3::Y * 4.0);
+        let b = hitch_body(body, 10.0, Vec3::splat(4.0), Vec3::ZERO, Vec3::ZERO, j, true);
+        assert!((b.linvel - Vec3::X * 2.0).length() < 1e-5 && (b.angvel - Vec3::Y).length() < 1e-5);
+        assert!((b.linvel + b.force * b.inv_mass / 60.0 - body.linvel()).length() < 1e-5);
+        let b = hitch_body(body, 10.0, Vec3::splat(4.0), Vec3::ZERO, Vec3::ZERO, j, false);
+        assert_eq!((b.linvel, b.force), (Vec3::X * 3.0, Vec3::X * 600.0));
+    }
 
     /// FUN_001D4628: out of range beyond 300 m; roof sparks only on a car lying over; scrape sparks from the graph
     /// velocity against the other body's.
@@ -1872,6 +1896,48 @@ mod tests {
         assert!(1.0 < expected.length() && (f - expected).length() < expected.length() * 1e-4, "{f:?} {expected:?}");
         bodies.unblast(&mut world);
         assert!(world.physics.bodies[cab].user_force().length() < 1e-2 * expected.length());
+    }
+
+    /// Roar's push on a frozen car: too weak to move it, it is cleared; past the sleep test's limit it wakes the car.
+    #[test]
+    fn a_push_wakes_a_frozen_car() {
+        let mut world = crate::vehicle::World::flat();
+        let mut bodies = TrafficBodies::new(vec![Some((civic(), bound_box()))], &[false]);
+        let car = CarPose {
+            slot: 0,
+            stamp: 1,
+            pool: 0,
+            matrix: Mat4::from_translation(Vec3::new(0.0, 0.05, 0.0)),
+            velocity: Vec3::ZERO,
+            physical: false,
+            steer: 0x8000,
+            speed: 0.0,
+            roar: false,
+            trailer: None,
+        };
+        bodies.pre_step(&mut world, std::slice::from_ref(&car));
+        assert!(bodies.force(&mut world, &car));
+        let physical = CarPose { physical: true, ..car };
+        let h = bodies.handle(0).unwrap();
+        let mut step = |bodies: &mut TrafficBodies| {
+            bodies.pre_step(&mut world, std::slice::from_ref(&physical));
+            world.physics.step();
+            bodies.hold(&mut world);
+            world.physics.bodies[h].linvel().x
+        };
+        for _ in 0..900 {
+            if bodies.bodies[&0].held.is_some() {
+                break;
+            }
+            step(&mut bodies);
+        }
+        assert!(bodies.bodies[&0].held.is_some(), "the car froze");
+        bodies.push(0, Vec3::X * 100.0, Vec3::ZERO);
+        assert_eq!(step(&mut bodies), 0.0);
+        assert!(bodies.bodies[&0].held.is_some());
+        bodies.push(0, Vec3::X * 1e5, Vec3::ZERO);
+        assert!(0.5 < step(&mut bodies));
+        assert!(bodies.bodies[&0].held.is_none());
     }
 
     /// A forced 18-wheeler on flat ground: two bodies, the hitch keeps the anchors within the slack and both sit on

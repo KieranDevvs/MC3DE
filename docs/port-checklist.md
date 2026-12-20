@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 395 / 425 items checked (93%)**
+**Progress: 396 / 425 items checked (93%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1518,7 +1518,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         a bike update in the port.
       - The crash ragdoll (2026-12-14, `ragdoll.rs`): the body is a Rapier dynamic body (mass 100, centre at the holder,
         rotations locked: the game's spin stays 0) with the twelve capsules as density-0 colliders re-placed each frame;
-        Rapier's velocity-level contacts (FUN_002E5898's friction 0.5, restitution 0.05, multiply rule) stand for the game's, where
+        A wheel on the ragdoll pushes it at the point (FUN_0057A778), which turns the game's body; the port's
+        rotations are locked. Rapier's velocity-level contacts (FUN_002E5898's friction 0.5, restitution 0.05, multiply rule) stand for the game's, where
         the held root's contact entry FUN_0057E2B0 applies no impulse (+0x1F0 = 0, +499 = 0) and only the collision
         phase's push (body vt+0x2C) moves it, so the game's body is not slowed by the ground (whether it then sinks
         through needs a live check). Gravity is
@@ -1561,29 +1562,34 @@ values below are interim placeholders that keep the engine runnable; each must b
         them; ported (`TrafficBodies::handles_typed`).
       - Kept: the rotation for a z row exactly along world up (the game's matrix is degenerate), and one step per frame
         on the frame's game time (the game: one per update).
-- [ ] GU-139 Collision interims (V-07; opened 2026-12-14):
+- [x] GU-139 Collision interims (V-07; opened 2026-12-14, closed 2026-12-20):
       - (Resolved 2026-12-20.) The wheel probes meet every list (mask 15), so a woken prop, a physical traffic car or
         another racer holds a wheel, moves its contact velocity and takes the tyre force back (vehicle-physics.md "What
         a wheel stands on", `wheel_probe`, `Ground`, `WheelPush`). Watched in a 150 s Atlanta flag race: 191 wheel steps
         on 50 / 100 kg props and 1.2 to 1.4 t cars. A push that wakes a resting prop was not seen in play (unit test).
-        Interim: a probe starting inside a body looks past it (taken from the bounds' one-sided faces, not traced),
-        the wiped-out riders' bodies are left out (their level types are not traced), and a static 18-wheeler's
-        trailer gives its cab's velocity (the game's trailer instance gives 0, FUN_004DF188).
-      - Agro's traffic push (FUN_002C4BE8 argument 5 = 0) is applied after the solve, as the racer push already was:
-        the game's callback runs in the collision pass before its solve (FUN_002C4720 is car vt+0x48).
+        Traced since: a probe that starts inside a body looks past it, as ported (the box's exit face fails
+        FUN_00472A60's test, a capsule gives nothing by FUN_0047BFA8, FUN_0023BF40 meets a polygon from its front
+        only). The wiped-out riders' bodies (type 0x2000) are met too, now ported, with the contact velocity held to
+        ±20 an axis (FUN_0057E1D8). A static 18-wheeler's trailer does give its cab's velocity: it is part of the
+        cab's composite until FUN_00218380 adds its own level object.
+      - (Resolved 2026-12-20: the same.) Agro's push is set before the game's solve and after the port's. The pair's
+        own contacts are given no impulse either way (`ImpactAffectsPlayer` 0), and what the game sets before a solve
+        is integrated with that solve's impulses in the next step, as Rapier does with what is set between two steps.
+        The solver does not read the forces (FUN_0057C060's one caller is the sleep test).
       - (Resolved 2026-12-20: as the game.) Agro's push and the Zone drain run only for the player car: FUN_002C4720
         returns for an AI-owned car (owner +0x5E) after the normal flattening, and the abilities need a single local
         player.
-      - Roar's push takes the racers, then the traffic cars in slot order; the game takes its sphere query's order,
-        which also orders the draws on DAT_006D5550.
-      - A Roar push on a physical traffic car is held for its next awake step (`TrafficBodies::push`); one on a frozen
-        or asleep body is dropped (whether the game's accumulated force reaches the sleep test is not traced).
-      - The hitch (FUN_002646B8) runs once per physics step, before Rapier's step. Its predicted accelerations hold
-        the wheels' forces, gravity and a held push, but not the step's contact impulses: Rapier solves those inside
-        its step, so they reach the joint only as the next step's velocities. The limit impulses (J_ang) and λ · dt
-        are applied as Rapier impulses.
-      - The position fix's push and turn (FUN_0057B150 → +0xC0 / +0xCC) move the trailer's pose at once, about its
-        centre of mass, before the step. The game integrates them in FUN_00579870.
+      - (Resolved 2026-12-20.) Roar's push takes the sphere query's order: the 50 m grid cells row by row, in each the
+        active objects before the inactive ones (FUN_004E6A40, FUN_004E6608). Ported (`roar_cell`). Of two cars of one
+        kind in one cell the game takes the last to enter first; the port keeps the racers' and the slots' order,
+        which only swaps which of two random draws each gets.
+      - (Resolved 2026-12-20.) A push on a frozen or asleep traffic car wakes it when its force would move it (the
+        sleep test FUN_004F27F0 counts force · dt through FUN_0057C060), else it is cleared (FUN_00578BB0). The port
+        dropped them all. In three simulated Atlanta races 6 of 28 pushes met such a car.
+      - (Resolved 2026-12-20.) The hitch reads the last contacts as force (60 J, FUN_0057BF70) against the velocity
+        before them. Ported for the normal impulses; the friction's stay in the velocity, as Rapier leaves them.
+      - (Resolved 2026-12-20: the same.) The position fix's push moves the trailer before the step, the game's in the
+        integration (FUN_00579870), so both collide at the moved pose.
       - (Resolved 2026-12-20.) An 18-wheeler's wheel rays skip its car object alone (+0x30), no longer its trailer.
       - (Resolved 2026-12-20.) The trailer's own contact callback FUN_0021E450 only scales a blast's contacts by 0.25
         (type-11 pairs): ported in `TrafficBodies::blast`. Nothing else is in it, so the trailer's contacts feed none of

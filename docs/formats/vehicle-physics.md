@@ -476,12 +476,18 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 
 ### What a wheel stands on (traced 2026-12-20)
 
+A segment that starts inside an object's bound does not meet it: a box gives its exit face, which FUN_00472A60 rejects
+(the end must be behind the face), a capsule returns at once (FUN_0047B400 → FUN_0047BFA8), and a polygon is met from
+its front only (FUN_0023BF40). A thrown rider's ragdoll (type 0x2000) is met as any body; its contact velocity is held
+to ±20 an axis (FUN_0057E1D8).
+
 Wheel +0x48 is the level instance hit, its +8 the level index (0xFFFF: not a level object).
 
 - **Velocity** (FUN_00269148, 0x269444..0x2694CC): the contact-point velocity is the body's (FUN_0057B9C8: vt+0x40 plus
   the pending position push +0xE4) less the ground's: an active object's (level state 1 / 5, FUN_004E0098) from its
   body's vt+0x40 at the point (FUN_004DB650), any other's from the instance's vt+0x20: a driving traffic car's heading
-  +0xE0 · speed +0xEC (FUN_0022A1F0), 0 for the props and an 18-wheeler's trailer (FUN_004DF188). The port leaves the
+  +0xE0 · speed +0xEC (FUN_0022A1F0), 0 for the props (FUN_004DF188). An
+  18-wheeler's trailer is part of the cab's object until it is physical. The port leaves the
   +0xE4 term out, as Rapier corrects positions itself.
 - **Force** (FUN_00269E48, 0x26A6E4..0x26A770): the tyre force with its surface drag, without the normal load, is
   negated and given to FUN_004F2218(own mass, level, index, force, contact point): × m₂ / (m₁ + m₂), then FUN_004F1E88.
