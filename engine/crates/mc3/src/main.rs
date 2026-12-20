@@ -17841,6 +17841,12 @@ impl App {
             // The front end never runs before these movies, so the boot flag 0x619B07 is still 1.
             if let Some(p) = &mut self.movie {
                 if movie::should_skip(&p.name, true, p.start.elapsed().as_secs_f32(), input) {
+                    if movie::boot_logo(&p.name) {
+                        // A single press dismisses the consecutive studio logos, leaving mc3intro queued.
+                        while self.movie_queue.front().is_some_and(|name| movie::boot_logo(name)) {
+                            self.movie_queue.pop_front();
+                        }
+                    }
                     self.end_movie();
                 } else {
                     // FUN_005A0628 on each loaded subtitle object, after the skip test.
@@ -19871,6 +19877,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 }
                 match pressed {
                     _ if self.movie.is_some() => {
+                        self.movie_keys.device_press |= pressed && !repeat;
                         // Mapped keys feed the movie skip test as pad changes (Input::movie_key: PAUSE = start,
                         // POPUP_SELECT = cross, from pc_controls_keyboard_only.map).
                         if let (false, Some(bits)) = (repeat, self.input.movie_key(code)) {
@@ -21220,6 +21227,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::MouseInput { button, state, .. } => {
+                if self.movie.is_some() && state == ElementState::Pressed {
+                    self.movie_keys.device_press = true;
+                }
                 if button == MouseButton::Right {
                     self.looking = state == ElementState::Pressed;
                 }

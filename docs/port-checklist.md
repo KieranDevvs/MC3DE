@@ -5577,6 +5577,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `Press_Start` string; ported as the screen after the legal load (`Title`): start / cross enter the game in
       place of the save game select (screen 0x28, U-03 / S-01), 30 s idle replays `mc3intro`. `--flash bg_savegame
       --flash-global PressStart=…` renders it headless)
+      PC boot override: one key, mouse click or pad press skips both studio logos. Verified with
+      injected Enter and Triangle during rockstar and Space during sdlogo (movies.md).
 - [x] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
       Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that keeps frenzy / autocross out of Next Race, is set to 1 / 2 only on the
       network paths (traced 2026-12-08: FUN_00371C78 = 1 and FUN_00371B98 = 2 in the network screens, FUN_00345198's

@@ -66,6 +66,8 @@ impl MovieFile {
 /// were newly pressed.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SkipInput {
+    /// Includes unmapped PC keys and mouse clicks, only used for boot logos.
+    pub device_press: bool,
     pub changed: bool,
     pub pressed: u32,
 }
@@ -73,23 +75,30 @@ pub struct SkipInput {
 pub const START: u32 = 0x800;
 pub const CROSS: u32 = 0x40;
 
-/// FUN_00364A90's skip test. `elapsed` is the movie's clock (+0x408, 1/60 s per update). `boot` is the flag at
-/// 0x619B07: 1 in the executable's data, cleared only by the front-end screen constructor FUN_00362F10, so it is set
-/// for the boot movies. With `boot` set, `rockstar` cannot be skipped, `sdlogo` skips on any pad change after 4 s
-/// and `mc3intro` on any change after 0.5 s. Otherwise a new start or cross press skips after 0.5 s (strncmp
-/// prefixes of 8 / 6 / 8 characters, as in the game).
+/// The two studio logos at the head of the boot movies, by the game's name prefixes.
+pub fn boot_logo(name: &str) -> bool {
+    ["rockstar", "sdlogo"].iter().any(|prefix| {
+        name.get(..prefix.len()).is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+    })
+}
+
+/// FUN_00364A90's skip test, with a PC override for the two boot logos. `elapsed` is the movie's clock (+0x408, 1/60 s
+/// per update). `boot` is the flag at 0x619B07: 1 in the executable's data, cleared only by the front-end screen
+/// constructor FUN_00362F10, so it is set for the boot movies.
+///
+/// PC override: with `boot` set, any new key, click or pad press skips `rockstar` and `sdlogo` at once. The game never
+/// skips `rockstar` and skips `sdlogo` on any pad change after 4 s.
+///
+/// As in the game, `mc3intro` skips on any pad change after 0.5 s, and every other movie on a new start or cross press
+/// after 0.5 s (strncmp prefixes of 8 / 6 / 8 characters).
 pub fn should_skip(name: &str, boot: bool, elapsed: f32, input: SkipInput) -> bool {
+    if boot && boot_logo(name) {
+        return input.device_press || input.pressed != 0;
+    }
     if !input.changed {
         return false;
     }
-    let is = |p: &str| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p);
-    if boot && is("rockstar") {
-        return false;
-    }
-    if boot && is("sdlogo") {
-        return elapsed > 4.0;
-    }
-    if is("mc3intro") {
+    if name.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("mc3intro")) {
         return elapsed > 0.5;
     }
     input.pressed & (START | CROSS) != 0 && elapsed > 0.5
@@ -113,17 +122,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skip_rules_follow_fun_00364a90() {
-        let any = SkipInput { changed: true, pressed: 0 };
-        let start = SkipInput { changed: true, pressed: START };
-        assert!(!should_skip("rockstar", true, 10.0, start));
+    fn boot_logo_override_preserves_other_skip_rules() {
+        let any = SkipInput { changed: true, ..Default::default() };
+        let start = SkipInput { changed: true, pressed: START, ..Default::default() };
+        let click = SkipInput { device_press: true, ..Default::default() };
+        for logo in ["rockstar", "SDLogo"] {
+            assert!(should_skip(logo, true, 0.0, click));
+            assert!(should_skip(logo, true, 0.0, start));
+            assert!(!should_skip(logo, true, 5.0, any)); // release only
+            assert!(!should_skip(logo, true, 5.0, SkipInput::default()));
+        }
+        assert!(!should_skip("story/sgameint", true, 2.0, click));
         assert!(should_skip("rockstar", false, 1.0, start));
         assert!(!should_skip("sdlogo", true, 3.9, any));
-        assert!(should_skip("sdlogo", true, 4.1, any));
         assert!(should_skip("mc3intro", true, 0.6, any));
         assert!(!should_skip("mc3intro", true, 0.4, any));
         assert!(!should_skip("story/sgameint", true, 2.0, any));
-        assert!(should_skip("story/sgameint", true, 2.0, SkipInput { changed: true, pressed: CROSS }));
+        assert!(should_skip("story/sgameint", true, 2.0, SkipInput { changed: true, pressed: CROSS, ..Default::default() }));
         assert!(!should_skip("t180", false, 0.4, start));
     }
 

@@ -10,6 +10,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
   screen, the title, the save select, the main menu); `--no-intro` goes straight to the main menu with the newest
   save; a scene (or a developer flag) drops into that city as before. The old no-argument fly view is
   `mc3 atlanta_midnight_clear`; `--intro` is now a hidden no-op.
+- One key, mouse click or pad press skips both studio logos at boot (the PS2 game does not allow it).
 - Gamepad vibration from the game's own effects (skids, bumps, surfaces, impacts, wrecks, boosts); setting
   `vibration`.
 

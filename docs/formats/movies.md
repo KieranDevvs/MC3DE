@@ -101,6 +101,10 @@ Skipping (FUN_00364A90, every update):
   circle 0x20, cross 0x40, square 0x80, select 0x100, L3 0x200, R3 0x400, start 0x800, up 0x1000, right 0x2000,
   down 0x4000, left 0x8000. This agrees with all the default maps (controls.md 4.4).
 
+PC override: during rockstar or sdlogo a fresh keyboard, mouse button or pad press ends the
+current movie and removes consecutive studio logos from the queue. The main intro remains queued.
+Releases and keyboard repeats alone do not skip logos. The console rules above describe the reference.
+
 On the keyboard the engine uses the game's unused PC map (`pc_controls_keyboard_only.map`). PAUSE (DIK 25, P)
 stands for start, POPUP_SELECT (DIK 28, Enter) for cross, and any other mapped key is a plain pad change.
 

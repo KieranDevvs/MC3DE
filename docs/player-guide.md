@@ -94,9 +94,10 @@ that is an engine debug key.
 | P | Print the fly camera as a `--cam` argument |
 | Esc | Quit (during a movie it counts as a skip input) |
 
-Movies follow the game's skip rules:
-- The Rockstar logo cannot be skipped.
-- The SD logo skips on any input after 4 s.
+### Skipping movies
+
+- Press a keyboard key or a controller button, or click the mouse during either Rockstar logo.
+  One press skips both logos and starts the main intro immediately.
 - The intro skips on any input after 0.5 s.
 - Other movies skip on Start or Cross after 0.5 s. On the keyboard these are P and Enter.
 
