@@ -262,8 +262,10 @@ flag, detonate, paint and tag races.
     (`ShieldFx::bubble`, `mc3_render::Distort` over the cloak's copy; the export `powerup_shield.glb` and the car
     bound's centroid `Bound.Centroid`); the decompile's rig is three directions (0, 1, 0), colours 0, ambient 0.5
     (the cloak's lit colour). The damage object's +0x34 is the response's raw impact (|impulse| less its upward part,
-    before the scale; 0x2D43CC) and +0x38.. its contact point turned into the car's frame (0x2D4368..), +0x34 zeroed
-    by FUN_002D4E40.
+    before the scale; 0x2D43CC) and +0x38.. the pair's first contact point on the car's own side (pair +0x20 / +0x2C,
+    0x2D2E18) turned into the car's frame (0x2D4368..). +0x34 is zeroed by FUN_002D4E40, which the owner update
+    FUN_002C35F8 calls after the holder update FUN_002DAEC8 (0x2C3734), so the Shield's tick reads the frame's last
+    impact first.
     Quad mode 0x10 (× 16); Stealth FUN_002F3860 / 38C0 the ghost (race.md, Last Man Out) with +0x281 flickering
     while less than 1 s is left (FUN_002F37B0, rand < time left); the flag is the cloaked draw (traced 2026-12-08; ported as `Car::cloaked` / `Renderer::set_cloak`, GU-103): the car's
     light setup FUN_002FB1B8 is skipped and FUN_002FB3B0 zeroes the three light colours with ambient 0.5, the

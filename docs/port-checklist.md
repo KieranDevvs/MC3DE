@@ -1081,20 +1081,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       Found on the way and ported: Tokyo's own tutorial movies (FUN_001A99C0, `movie::tokyo_tutorial`). Not compared
       with a running game (pad input); the comparison stays listed in pcsx2-parity.md.
 - [ ] GU-162 The Shield's bubble (G-10, `powerups::ShieldFx`, `mc3_render::Distort`; opened 2026-12-14; abilities.md
-      "Shield's draw"). Interim: the damage object's +0x34 is taken as zeroed by FUN_002D4E40 before each frame's
-      contacts (its caller not traced) and +0x38 as the pair's first contact point (the response's argument a2 not
-      traced); only local players' contacts fill them (AI cars' glow only decays); the view copy is the cloak's (after
+      "Shield's draw"). Interim: the view copy is the cloak's (after
       the cars' body step, not at the draw's own point) and its alpha is opaque (GU-103); the two copy passes are
       blended as one (alpha 1 − (1 − a)²) with the third pass on top; no fog. The rings' bolts (`bolt.rs`) go to one
       additive layer drawn with the other dynamic layers (not at the bubble's point), fogged as that layer is (the
-      fog state under FUN_002F50B8 not traced). The shot draw (`ShotDraw`): its pause test DAT_00619958 +9 is taken
-      as the HUD's pause; its bolts share the rings' layer. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
-      `model_uv_pass`): the model draw's second argument (0.2, 0.2, 0.9, 0.2) (vt+0x20 FUN_003B1D88's parameter array,
-      its use by `distort.shadert` not traced) is not applied; its view and occlusion tests (FUN_00531710,
-      FUN_0039E8E0(|max| · 1.2)) are not ported (always drawn); the rig's lit colour (one direction, clamped at 1, ×2
+      fog state under FUN_002F50B8 not traced). The shot draw (`ShotDraw`): its bolts share the rings' layer. Ice's cube (FUN_002F2E80, `mc3_render::Distort` with
+      `model_uv_pass`): the rig's lit colour (one direction, clamped at 1, ×2
       for modulate2x) is applied to the copy and `fx_icecube` passes in world space. The Disruptor's
       sphere (`DisruptorOverlay::sphere`) uses the same copy (not its own after the quads, FUN_0052AFB0 at the end of
-      FUN_001C70E0), and its depth test (DAT_7000006C = 5, not mapped) is taken as the Shield's. Live check pending
+      FUN_001C70E0), and its depth test (DAT_7000006C = 5, not mapped) is taken as the Shield's. Settled 2026-12-20:
+      the owner update FUN_002C35F8 runs the holders (0x2C3734) before the damage object's FUN_002D4E40, so the glow reads
+      the frame's last impact and +0x34 is zeroed after it (the port zeroed it per physics step, losing hits); +0x38 is the
+      pair's first contact on the car's own side (0x2D2E18); AI cars' contacts fill both as the player's; Ice's view and
+      occlusion tests are ported; the model draw's second argument is the shader parameter array, which `distort`
+      (FUN_003C3A60 → FUN_002B2118) never reads; DAT_00619958 +9 is the game's pause flag (race.md). Live check pending
       (PCSX2): the bubble's size, place, colour and pulse on a Shield; the Disruptor's sphere; a deflection's bolt and
       sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking and locked; Ice's cube.
 - [x] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14, resolved 2026-12-20 from

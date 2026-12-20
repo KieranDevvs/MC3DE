@@ -5311,6 +5311,13 @@ impl Game {
             }
         }
         self.powerup_fx(fx);
+        // The damage objects' update FUN_002D4E40 comes after the holders' in FUN_002C35F8 (0x2C3734, then 0x2C4148 /
+        // 0x2C435C): the frame's last raw impact (+0x34) is read by the Shield's tick above, then zeroed.
+        for car in self.car.iter_mut().chain(self.opponents.iter_mut().map(|o| &mut o.car)) {
+            if let Some(h) = car.health.as_mut() {
+                h.last_impact = 0.0;
+            }
+        }
     }
 
     /// The racers' powerup use in their step FUN_003FC940 (after the reactions, so per physics step): past 5 s of race
@@ -5423,7 +5430,7 @@ impl Game {
     /// raised by +0xE0 (FUN_002BFC98: an identity matrix there), and the shared explosion object (+0xE4) given the
     /// car's matrix (whatever occupies either slot now, as the game's stale pointers do).
     fn powerup_tick(&mut self, i: usize, kind: u32) {
-        // The Shield's FUN_002F3E80 with the car's damage object +0x34 / +0x38 (only local players' contacts fill
+        // The Shield's FUN_002F3E80 with the car's damage object +0x34 / +0x38 (every racer's contacts fill
         // them, `Car::collide`), and its sparks at a hit ≥ 0.9.
         if kind == powerups::SHIELD {
             let (impact, contact) = self.racer_car_ref(i).and_then(|c| c.health.as_ref()).map_or((0.0, Vec3::ZERO), |h| (h.last_impact, h.last_contact));
@@ -11394,16 +11401,25 @@ impl Game {
         // Ice's cube (FUN_002F2E80) on each racer car in Ice: the car's rows × (|max x · 2.2|, |max y| (× the time left
         // / 2.5 below 2.5 s), |max z · 2.2|) at its position, through `distort.shadert` (`fx_icecube` at the model UVs,
         // `__envmap__` third) with word 0x33 = Ice +0xCC (−0.035), 0x35 = (0.5, 0.2, 0.7, 1), its rig (0.707, −0.707,
-        // 0) × 0.25 and ambient 0.25, no depth write. Its view and occlusion tests (FUN_00531710, FUN_0039E8E0) and the
-        // model draw's second argument (0.2, 0.2, 0.9, 0.2) are not ported (GU-162).
+        // 0) × 0.25 and ambient 0.25, no depth write. Drawn when the sphere of the bound's |max| × 1.2 at the
+        // car's position is in the view (FUN_00531710) and not occluded (FUN_0039E8E0). The model draw's second argument
+        // (0.2, 0.2, 0.9, 0.2) reaches the shader's draw as its parameter array, which `distort` never reads.
         if let (Some((scene, ids)), Some(world)) = (&self.ice_models, &self.world) {
             for (i, &id) in ids.iter().enumerate() {
                 let left = self.holders.get(i).and_then(|h| h.active).filter(|a| a.kind == powerups::ICE).map(|a| a.timer);
                 let car = left.and(self.racer_car_ref(i));
-                renderer.set_visible(id, car.is_some());
-                let (Some(car), Some(left)) = (car, left) else { continue };
+                let (Some(car), Some(left)) = (car, left) else {
+                    renderer.set_visible(id, false);
+                    continue;
+                };
                 let pose = car.pose(world);
                 let (mx, mz) = car.bound_extents().map_or((0.0, 0.0), |(x, z, _)| (x, z));
+                let (centre, radius) = (pose.w_axis.truncate(), Vec3::new(mx, car.bound_top(), mz).length() * 1.2);
+                let drawn = sphere_in_frustum(&(proj * view), centre, radius) && !self.occluder_view.occluded(centre, radius);
+                renderer.set_visible(id, drawn);
+                if !drawn {
+                    continue;
+                }
                 let my = car.bound_top().abs() * if left < 2.5 { left / 2.5 } else { 1.0 };
                 let at = glam::Mat4::from_cols(pose.x_axis * (mx * 2.2).abs(), pose.y_axis * my, pose.z_axis * (mz * 2.2).abs(), pose.w_axis);
                 let m: Vec<glam::Mat4> = scene.instances.iter().map(|i| at * i.transform).collect();
@@ -11412,8 +11428,8 @@ impl Game {
             }
         }
         // The shot draw FUN_002F1868 per racer with a shot (holder +0x78): seeking, or locked on its target
-        // (FUN_002F1360, with the target's sparks unless it is in Shield). The pause test (DAT_00619958 +9) is taken
-        // as the HUD's pause (GU-162).
+        // (FUN_002F1360, with the target's sparks unless it is in Shield). The pause test is the
+        // game's pause flag (DAT_00619958 +9).
         if let Some(world) = &self.world {
             for i in 0..self.holders.len() {
                 let Some(shot) = self.holders[i].shot else { continue };

@@ -2424,8 +2424,8 @@ impl Car {
     /// with the pair's contact points in car space, the damage fraction before and after, and the scratch: |s_car² −
     /// s_other²| / 10000 of the contact point speeds in the scrape case (relative speed > 5 m/s and |cos(v_rel, n)|
     /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8). `racers` are the
-    /// racers' chassis (archetype type flags 8 / 4), for the wipeout branch. Only local players' cars call this (owner
-    /// +0x5E clear). The pair's contact sparks go to [`Self::sparks`]; `shot_kind` is the holder's shot type
+    /// racers' chassis (archetype type flags 8 / 4), for the wipeout branch. Every racer calls this (the AI through FUN_0041C420;
+    /// the pad effects inside are the local players', owner +0x5E clear). The pair's contact sparks go to [`Self::sparks`]; `shot_kind` is the holder's shot type
     /// (FUN_002DB480: `pickups::NONE` without one).
     ///
     /// [`Health::respond`]: crate::carsim::damage::Health::respond
@@ -2433,8 +2433,6 @@ impl Car {
         let two_wheeler = self.wheels.len() == 2;
         let mut wiped = None;
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
-        // FUN_002D4E40 zeroes +0x34 (taken as before this frame's contacts, GU-162).
-        health.last_impact = 0.0;
         let bodies = &world.physics.bodies;
         let Some(body) = bodies.get(self.chassis) else { return };
         let pose = *body.position();
@@ -2519,7 +2517,7 @@ impl Car {
                 let before = health.fraction();
                 let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
                 let blow = crate::carsim::damage::Blow { blast: false, two_wheeler, player, racer: other_handle.is_some_and(|h| racers.contains(&h)) };
-                // +0x38: the contact point in the car's frame (the pair's first point, GU-162).
+                // +0x38: the contact point in the car's frame (the pair's first contact, its own side: list +0x20 / +0x2C, 0x2D2E18).
                 health.last_contact = points[0];
                 let r = health.respond(j, up, scale, lean != 0, blow);
                 let (impact, flipped, end_lean, wreck) = (r.impact, r.flipped, r.end_lean, r.wreck);
