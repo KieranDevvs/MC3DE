@@ -5917,6 +5917,9 @@ impl Game {
                 let id = renderer.add_model(device, queue, &m.scene);
                 // The traffic renderer: slot 5 (pack root +0x120), cars drawn in pass 0x20.
                 renderer.set_pass_0x20(id, Some(5));
+                // Its drop-shadow nodes in pass 0x10.
+                let shadows: Vec<bool> = m.shadows.iter().copied().cycle().take(m.scene.instances.len()).collect();
+                renderer.set_pass_0x10(id, &shadows);
                 m.id = Some(id);
                 log::debug!("traffic model {} uploaded: {} instances", m.name, m.scene.instances.len());
             }
@@ -10431,11 +10434,7 @@ impl Game {
                 if 0.003 < f && !self.occluder_view.occluded(cp.position, cp.radius) {
                     // FUN_003C9E30's probe (marker position ± 1 m) for the disc frame.
                     let from = cp.position + Vec3::Y;
-                    let normal = self.world.as_ref().and_then(|w| {
-                        w.physics
-                            .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 2.0, true, rapier3d::prelude::QueryFilter::exclude_dynamic())
-                            .map(|(_, h)| h.normal)
-                    });
+                    let normal = self.world.as_ref().and_then(|w| w.segment_probe(from, from - 2.0 * Vec3::Y)).map(|(_, n)| n);
                     discs.extend(markers::discs(style, markers::ground_rows(normal), cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
                 }
                 // The flares: DAT_70000080 = `m_smoke1Color`, DAT_70000098 alpha = the part alpha (no distance fade).
@@ -11198,20 +11197,9 @@ impl Game {
                         }
                     }
                     // Pass 0x10: the drop shadows (`CityTraffic::drop_shadows`; the node is not leaned with the body),
-                    // cast against every collider but the car's own body (GU-131).
-                    let (world, bodies) = (self.world.as_ref(), self.traffic_bodies.as_ref());
-                    let mut cast = |slot: usize, from: Vec3, to: Vec3| -> Option<(f32, Vec3)> {
-                        let world = world?;
-                        let mut filter = rapier3d::prelude::QueryFilter::default();
-                        if let Some(h) = bodies.and_then(|b| b.handle(slot)) {
-                            filter = filter.exclude_rigid_body(h);
-                        }
-                        let len = from.y - to.y;
-                        world
-                            .physics
-                            .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), len, true, filter)
-                            .map(|(_, h)| (from.y - h.time_of_impact, h.normal))
-                    };
+                    // cast against the static list (0x22C94C: the same arguments as the rain's probes).
+                    let world = self.world.as_ref();
+                    let mut cast = |from: Vec3, to: Vec3| world?.segment_probe(from, to).map(|(p, n)| (p.y, n));
                     let shadows = if settings::shadows() {
                         t.drop_shadows(i, &view, &drawn, &mut cast)
                     } else {
@@ -11836,16 +11824,11 @@ impl Game {
     }
 }
 
-/// Sphere against the six clip planes of a view-projection (wgpu depth 0..1): false when wholly outside one.
 /// FUN_002F7F80's ground probe for a car's draw object: a ray from the car's position + 0.5 down 3.5 m (to − 3.0),
-/// the car itself skipped; (hit point, normal, fraction along the ray).
+/// against the static list (`World::segment_probe`); (hit point, normal, fraction along the ray).
 fn car_ground_hit(world: &World, car: &Car) -> Option<(Vec3, Vec3, f32)> {
     let from = world.physics.bodies[car.chassis].translation() + Vec3::new(0.0, 0.5, 0.0);
-    let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
-    world
-        .physics
-        .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 3.5, true, filter)
-        .map(|(_, h)| (from - Vec3::Y * h.time_of_impact, h.normal, h.time_of_impact / 3.5))
+    world.segment_probe(from, from - 3.5 * Vec3::Y).map(|(p, n)| (p, n, (from.y - p.y) / 3.5))
 }
 
 /// The hull bound's AABB (car-sim +0x08 / +0x14), None without a bound.
@@ -11854,6 +11837,7 @@ fn hull_bounds(sim: &carsim::car::CarSim) -> Option<(Vec3, Vec3)> {
     (!verts.is_empty()).then(|| verts.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v)))))
 }
 
+/// Sphere against the six clip planes of a view-projection (wgpu depth 0..1): false when wholly outside one.
 fn sphere_in_frustum(m: &glam::Mat4, c: Vec3, r: f32) -> bool {
     let rows = [m.row(0), m.row(1), m.row(2), m.row(3)];
     let planes = [rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1], rows[2], rows[3] - rows[2]];

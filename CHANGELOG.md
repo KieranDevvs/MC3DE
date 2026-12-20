@@ -6,6 +6,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Traffic shadows, neon, rain splashes and marker discs lie on the road, not on cars or loose props in the way.
 - Cars reflect the buildings around them. This needs the cities exported again (`mc3de world`, or a new setup).
 - Street props dissolve at the end of their draw distance instead of vanishing, and solid props no longer glow.
 - The speed blur leaves traffic and trains that move along with you sharp, and the camera's flights between the menu

@@ -219,7 +219,7 @@ pub struct TrafficModel {
     wheel_phase: f32,
     /// Per template instance: on the `drop_shadow` bonetag's bone (FUN_0021F98C keeps its index at +0x360), the
     /// node FUN_0022AEC8's pass 0x10 lays on the ground (`CityTraffic::drop_shadows`).
-    shadows: Vec<bool>,
+    pub shadows: Vec<bool>,
     /// Per template instance: on the `trailer` bonetag's bone or one under it (model +0x364), which the draw poses
     /// at the trailer matrix (`instance_transforms`).
     trailer_nodes: Vec<bool>,
@@ -2464,10 +2464,10 @@ impl CityTraffic {
 
     /// FUN_0022AEC8's pass 0x10 for the cars of `model`, in `instance_cars` order: a car pass 1 drew in this view
     /// (`drawn`, byte +0x15C + view clear) whose view depth +0x160 (|z| in `view`) is at most 60 m (DAT_006157D8;
-    /// the switch DAT_00615821 is 1 and nothing writes it) probes the ground (`ShadowProbe::update`; `cast(slot, from,
-    /// to)`, the slot as `body_cars` numbers it) and, while the probe hit, draws its drop-shadow node at
+    /// the switch DAT_00615821 is 1 and nothing writes it) probes the ground (`ShadowProbe::update`; `cast(from,
+    /// to)`) and, while the probe hit, draws its drop-shadow node at
     /// `drop_shadow_matrix` (the model's vt+0x20 with the node mask +0x2B0, sweep 0). None: no shadow this frame.
-    pub fn drop_shadows(&mut self, model: usize, view: &Mat4, drawn: &[bool], cast: &mut dyn FnMut(usize, Vec3, Vec3) -> Option<(f32, Vec3)>) -> Vec<Option<Mat4>> {
+    pub fn drop_shadows(&mut self, model: usize, view: &Mat4, drawn: &[bool], cast: &mut dyn FnMut(Vec3, Vec3) -> Option<(f32, Vec3)>) -> Vec<Option<Mat4>> {
         let n = self.pool_slots();
         let m = &self.models[model];
         let (axle, slots) = (m.axle, (m.first_slot..m.first_slot + m.size).chain(m.scripted.iter().map(|&k| n + k)).collect::<Vec<_>>());
@@ -2492,7 +2492,7 @@ impl CityTraffic {
                 // physical car's is its position.
                 let point = if c.body.is_some() { c.position } else { curve.unwrap_or(c.position + c.heading * axle) };
                 let (position, physical) = (c.position, c.body.is_some());
-                let (normal, y) = c.shadow.update(point, position, physical, |from, to| cast(slot, from, to))?;
+                let (normal, y) = c.shadow.update(point, position, physical, |from, to| cast(from, to))?;
                 Some(drop_shadow_matrix(matrix, normal, y))
             })
             .collect()

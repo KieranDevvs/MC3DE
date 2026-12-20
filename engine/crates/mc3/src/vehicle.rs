@@ -420,11 +420,15 @@ impl World {
         self.physics.cast_ray_and_get_normal(&ray, 2000.0, true, QueryFilter::default()).map(|(_, hit)| (from_y - hit.time_of_impact, hit.normal))
     }
 
-    /// The first static surface on the segment `from` → `to` (the rain's probes, collision vt+0x60): its point and
-    /// normal. Cars and other dynamic bodies are not tested (GU-129).
+    /// The first static surface on the segment `from` → `to` (the rain's, the marker discs' and the traffic
+    /// drop shadows' probes, collision vt+0x60): its point and
+    /// normal. FUN_004E76D0 with the arguments (0, −1, −1, 1): no object left out, every type, and list mask 1 = the
+    /// level's static list alone (FUN_004E03B8), i.e. the city mesh and the static props (level vt+0x84). Cars, traffic
+    /// and knockable props are active or inactive objects (vt+0x88, state 2) in the other lists.
     pub fn segment_probe(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
         let ray = Ray::new(from, to - from);
-        self.physics.cast_ray_and_get_normal(&ray, 1.0, true, QueryFilter::exclude_dynamic()).map(|(_, hit)| (ray.point_at(hit.time_of_impact), hit.normal))
+        let filter = QueryFilter::only_fixed().groups(groups(Group::ALL, GROUP_CITY | GROUP_STATIC_PROP));
+        self.physics.cast_ray_and_get_normal(&ray, 1.0, true, filter).map(|(_, hit)| (ray.point_at(hit.time_of_impact), hit.normal))
     }
 
     pub fn ground_height(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
@@ -3127,6 +3131,24 @@ pub fn material(world: &World, body: RigidBodyHandle) -> (f32, f32) {
 mod surface_material_tests {
     use super::*;
     use crate::carsim::surface::{Surface, Surfaces};
+
+    #[test]
+    fn the_segment_probe_meets_the_static_list_only() {
+        let mut w = World::flat();
+        // At x = 0 a traffic-like body, at 10 a knockable prop, at 20 a static prop, all 1 m high.
+        let mut add = |x: f32, body: RigidBodyBuilder, g: InteractionGroups| {
+            let h = w.physics.insert_body(body.translation(Vec3::new(x, 0.5, 0.0)));
+            w.physics.insert_collider(ColliderBuilder::cuboid(0.5, 0.5, 0.5).collision_groups(g), Some(h));
+        };
+        add(0.0, RigidBodyBuilder::kinematic_position_based(), groups(Group::ALL, Group::ALL));
+        add(10.0, RigidBodyBuilder::fixed(), crate::props::inactive_groups());
+        add(20.0, RigidBodyBuilder::fixed(), groups(GROUP_PROP | GROUP_STATIC_PROP, Group::ALL));
+        w.physics.step();
+        let height = |x: f32| w.segment_probe(Vec3::new(x, 3.0, 0.0), Vec3::new(x, -1.0, 0.0)).map(|(p, n)| ((p.y * 100.0).round() / 100.0 + 0.0, n.y.round()));
+        assert_eq!([0.0, 10.0, 20.0].map(height), [Some((0.0, 1.0)), Some((0.0, 1.0)), Some((1.0, 1.0))]);
+        // Only the segment's own length.
+        assert!(w.segment_probe(Vec3::new(0.0, 3.0, 0.0), Vec3::new(0.0, 2.0, 0.0)).is_none());
+    }
 
     #[test]
     fn tagged_colliders_take_their_surface_material_and_multiply() {

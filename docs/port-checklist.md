@@ -1706,10 +1706,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         array `*(draw object + 0x2C)`) can settle it, and a race cannot be reached in PCSX2 without pad input (PINE,
         `tools/pine.py`, has none). When drawn, its pose is the model pose of the `neon` bone (bone 15 on the 350Z, the
         `drop_shadow` tag 16 = bone + 1), which no code found sets apart from the skeleton (rest at the car origin).
-      - The traffic probe's collision query (DAT_00619EEC vt+0x18 → +0x60 with 0, −1, −1, 1) is not traced: the port
-        casts against every collider except the car's own body.
-      - The traffic shadow is drawn in pass 0x10 by the game (before every traffic and train body of pass 0x20); the
-        engine draws it among its model's nodes in pass 0x20.
+      - (Resolved 2026-12-20: the traffic probe's query is FUN_004E76D0 with no object left out, every type, and list
+        mask 1, the static list alone: the city mesh and the static props, never cars, traffic or knockable props
+        (shadows.md). Ported as `World::segment_probe`, unit tested.)
+      - (Resolved 2026-12-20: the traffic shadows draw in their own pass 0x10 step before every traffic and train body,
+        `Renderer::set_pass_0x10`. Checked by rendering one street with the shadow setting on and off.)
 - [x] GU-130 Sense-of-speed interims (R-16; opened 2026-12-13, resolved 2026-12-20): all read from the executable
       (glow.md "Sense of speed"); not compared with a running PS2 game.
       - The depth remap is exact: the two sprite lists FUN_001DDC70 builds (0x69FC00 / 0x6A3C00) and FUN_001DF3D0's
@@ -1727,9 +1728,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         with a cloaked car) are read. The Depth32Float value gives the same 16-bit Z (Z = 65535 · (1 − depth)).
 - [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes, the falling rain / snow and the loop sound are
       ported as weather.md "Rain" and "Snow" trace them (`mc3::rain`, `mc3::snow`), with these interim choices:
-      - The world probe (DAT_00619EEC +0x18 vt+0x60, arguments 0, −1, −1, 1) is the static collision only
-        (`World::segment_probe`: cars and other dynamic bodies are not tested), and every hit counts as a polygon hit
-        (the game also needs the hit object to yield a polygon, bound types 0x0B / 0x10, before it builds the frame).
+      - (Resolved 2026-12-20: the world probe, DAT_00619EEC +0x18 vt+0x60 with 0, −1, −1, 1, meets the static list
+        only: the city mesh and the static props. The port also hit traffic and knockable props until then.)
+      - Every hit of that probe counts as a polygon hit (the game also needs the hit object to yield a polygon, bound types 0x0B / 0x10, before it builds the frame).
       - The target car's ground frame on a miss: FUN_002F7F80 leaves its rows as they were (only the position drops);
         the port uses the car's own z row.
       - One view: only the main view's rain object is updated and drawn (each view has its own, FUN_00511258).

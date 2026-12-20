@@ -326,6 +326,9 @@ struct GpuModel {
     /// Drawn in the game's pass 0x20 at this renderer slot (the traffic 5, the trains 6), after the city's additive
     /// and decal slots, instead of with the other non-city models.
     pass_0x20: Option<u8>,
+    /// Per buffer slot of a pass-0x20 model: drawn in pass 0x10 instead, before every body (the traffic's drop-shadow
+    /// nodes, FUN_0022AEC8); empty = none.
+    pass_0x10: Vec<bool>,
     /// A car (its materials carry draw sweeps): drawn by the car renderer (slot 10) in the game's passes 0x100 (the
     /// body sweeps 0..4, FUN_00304278) and 0x400 (the glass sweeps 5 / 6, FUN_003033E8), after the city's blend slot.
     car: bool,
@@ -591,6 +594,7 @@ impl ModelBuilder {
             overlay: false,
             cloak: None,
             pass_0x20: None,
+            pass_0x10: Vec::new(),
             car,
             masks: Vec::new(),
             fades: Vec::new(),
@@ -2229,6 +2233,13 @@ impl Renderer {
         self.models[model.0].pass_0x20 = slot;
     }
 
+    /// The instances (indexed like the scene's) of a pass-0x20 model that draw in pass 0x10, before every pass-0x20
+    /// model: the traffic's drop shadows. A batch goes by its first instance (a shadow node's mesh is its own).
+    pub fn set_pass_0x10(&mut self, model: ModelId, shadows: &[bool]) {
+        let m = &mut self.models[model.0];
+        m.pass_0x10 = m.order.iter().map(|&i| shadows.get(i).copied().unwrap_or(false)).collect();
+    }
+
     /// Draws `model` cloaked (Stealth, car +0x281): after the non-city models, the view is copied into a 256 × 256
     /// render texture and the model's batches sample it through `distort.shadert`'s coordinates.
     pub fn set_cloak(&mut self, model: ModelId, on: bool) {
@@ -2508,6 +2519,7 @@ impl Renderer {
         #[derive(Clone, Copy, PartialEq)]
         enum Draws {
             Main,
+            Pass0x10,
             Pass0x20,
             CarBody,
             CarGlass,
@@ -2546,6 +2558,8 @@ impl Renderer {
                 (Pass::TemplateDecalBlend, vec![&p.template_blend_z]),
                 (Pass::TemplateCutoutDecal, vec![&p.cutout_decal_pass, &p.cutout_decal_fail]),
             ]),
+            // Pass 0x10: the traffic's drop shadows (FUN_0022AEC8), before every body of pass 0x20.
+            (Draws::Pass0x10, models_group()),
             // Pass 0x20 (FUN_0024A810's slot order): slot 4 the props without lod flags, slot 5 the traffic, slot 6
             // the trains. The traffic's `ambient_body` / opaque nodes (Pass::BaseColor / Pass::Opaque) draw here too,
             // among the model's other materials (the main steps skip pass-0x20 models).
@@ -2602,7 +2616,7 @@ impl Renderer {
                     .filter(|m| m.visible && !m.overlay && m.cloak.is_none())
                     .filter(|m| match draws {
                         Draws::Main => m.pass_0x20.is_none() && !m.car,
-                        Draws::Pass0x20 => m.pass_0x20.is_some(),
+                        Draws::Pass0x10 | Draws::Pass0x20 => m.pass_0x20.is_some(),
                         Draws::CarBody | Draws::CarGlass => m.car,
                     })
                     .collect();
@@ -2615,6 +2629,9 @@ impl Renderer {
                     for &bi in &model.ordered {
                         let batch = &model.batches[bi];
                         if matches!(draws, Draws::CarBody | Draws::CarGlass) && glass_sweep(batch.sweep) != (*draws == Draws::CarGlass) {
+                            continue;
+                        }
+                        if matches!(draws, Draws::Pass0x10 | Draws::Pass0x20) && model.pass_0x10.get(batch.instances.start as usize).copied().unwrap_or(false) != (*draws == Draws::Pass0x10) {
                             continue;
                         }
                         let Some((step, pipelines)) = group.iter().find(|g| g.0 == batch.pass) else { continue };

@@ -175,7 +175,16 @@ written) is set:
 
 Ported: `traffic::ShadowProbe` (the cache), `drop_shadow_matrix`, `CityTraffic::drop_shadows` and `shadow_nodes`;
 the engine's traffic draw replaces the shadow node's transform (it is not leaned with the body; hidden without a hit
-or past 60 m). Interims (GU-131): the query's collider filter, and the draw in pass 0x20 among the model's nodes.
+or past 60 m). The shadows draw in a step
+of their own before pass 0x20's bodies (`Renderer::set_pass_0x10`).
+
+**The query** (traced 2026-12-20): level vt+0x60 = FUN_004E76D0(segment, result, left-out object 0, type mask −1,
+include mask −1, list mask 1), the nearest hit. FUN_004E03B8 maps the level's four lists to the bits 1, 2, 4, 8; bit 1
+is the static list: the city mesh and what vt+0x84 (FUN_004E3918, state 0) adds, the static props. Traffic and
+knockable props enter through vt+0x88 (FUN_004E39C8, state 2) and are in other lists, so the probe passes through them.
+The rain's probes (FUN_00564F30 at 0x565268, 0x5652A4, 0x565358, 0x56537C), the car's ground frame (0x2F805C) and the
+marker discs' probe (0x3C9ED0) pass the same arguments. Port:
+`World::segment_probe`.
 
 ## PC graphics options (PC-03)
 
