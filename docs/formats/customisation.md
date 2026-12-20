@@ -93,6 +93,14 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   the keys `CarSpot%s` / `CarAngle%s` take the city records' names (DAT_00619D4C, 0x4C bytes each: sd, atlanta,
   detroit, tokyo), the spots at +0x0C + 12 · city and the angles at +0x3C + 4 · city. FUN_00325B38 turns the car
   (FUN_00244F20) by the session city's angle less the first city's. Ported (`garage::Shared`).
+- **Camera move times** (2026-12-20). Every call of the camera move FUN_00326228(time, garage, view, …) passes a
+  constant, and none reads `Camera Transition Time` +0x64 (0.3 in the data; parsed by the port, unused): 0.6 s
+  (0x3F19999A) for the menu views (FUN_0032D4B8 at 0x32D4F0 / 0x32D7B0 / 0x32D7D4), the drive-out (0x3320B8),
+  FUN_00333198 (0x333724, 0x33396C) and FUN_003375C0 (0x338454); 0.3 s and 3.0 s in the idle tour FUN_00336690;
+  0.03 s (0x3CF5C28F) to the overview at the front end's construction (FUN_00324DC8, 0x325694) and in FUN_003375C0
+  (0x337AE4, behind the pause flag +9 and +0x1C). The port's moves use the same 0.6, 0.3 and 3.0 s. Open: the two
+  0.03 s moves, where the port starts on the overview (`GarageCamera::new`); the camera's pose before them is not
+  traced.
 - **Where the garage runs.** The career's garage (root state 7, from `SD_Garage` FUN_003498C8 or the pause's Go to
   Garage) leaves through FUN_004C00D0's request 0x12: app state 5 (FUN_001A6470) sets DAT_00619B00 = 5, shows
   loading screen 1, tears down and reloads game states 0..2 (only 1..2 when state 0 is still loaded, after
@@ -686,8 +694,8 @@ Garage-to-garage loads carry the current in-memory save so pending changes survi
 choice1=3 uses ShowRoomNames and ShowRoomPrice at the same index. The career checks VP
 rules, model availability, garage capacity, prior ownership and balance before charging.
 The car name supplies the initial version name. The host uses a temporary garage load for
-browsing. The selected slot is unchanged until Load or Buy is confirmed. The delay and
-confirmation layout are provisional. See the follow-up below for test drives and camera transitions.
+browsing. The selected slot is unchanged until Load or Buy is confirmed. The delay is the
+game's 0.5 s hold (FUN_00333A48, "Drive-out"); the confirmation layout is provisional. See the follow-up below for test drives and camera transitions.
 
 vs_<vehicle>.pck handles Body Upgrades. Match each named row against whole tokens in the
 exported high-detail node paths and the matching mc3.parts key. Never use a movie row as
