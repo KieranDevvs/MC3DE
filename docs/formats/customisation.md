@@ -725,14 +725,32 @@ the `customexhausts` count (64) is a rear tip (`ExhaustRear`, `UseSideExhaust` 0
 index − count (`UseSideExhaust` 1), in the record too (FUN_004AE5E0 case 10).
 
 Port (`garage_movie/body.rs`): all of these open, preview, sell and save. A row whose part is not in the car's model is
-disabled: the rear tips of every car without side exhausts (their models are not exported) and a few d_ cars whose
-movies name another car's parts. The Rider and bike Exhaust_material menus are not open. The lists open on the movie's
+disabled: a few d_ cars' movies name another car's parts, and three of them (GT750, H3T, Super Hemi) list rear tips
+though their models have no rear outlets. Row 0 of the Exhaust menu is taken as the car's own, free part. The Rider and bike Exhaust_material menus are not open. The lists open on the movie's
 first row; FUN_0032A710 opens them on the fitted one.
 
 Checked live on a throw-away career with a Bel Air '57: wheelie bar 1 ($450) and side exhaust `mrext2` ($100) were
 previewed, bought and saved ($22,000 to $21,450, record bytes 0x1A4 = 3 and 0x1AF = 0x81), and the stock bar
 read Purchased after a reload. Every other menu is checked against the movies and models only, not live, and nothing
 was compared with the PS2 game.
+
+### Rear exhaust tips (2026-12-20)
+
+`resources/vehicle/exhaust.ppf` holds 64 one-mesh models in the order of the `customexhausts` names. FUN_002FC838
+(0x2FD0B0) puts entry car +0x11E4 (`ExhaustRear`) into model object +0xD4, and the parts draw FUN_00304278 draws it
+before the wheels, only while car +0x11EC (`UseSideExhaust`) is 0. It stands at the two bones +0x2E94 + 8 · rear
+bumper, entry −1 drawing nothing. The second copy's x row is negated, a mirrored tip.
+
+- Materials: `chrome` and `black_matte`, with `aa_chrome` on 29 and 33. Tip 61's chrome binds `__specular__`.
+- Colour: FUN_00302A68 looks up the tip's own `chrome_color_r..a` slots, and FUN_002F7E10 writes `ExhaustChromeColor`
+  there and into the body's `side_exhaust_chrome_color_r..a`.
+- Port: `mc3de exhausts` (a setup step) writes `exhausts/exhausts.glb`; `mc3::exhaust_tips` mounts the fitted tip on
+  the player's and opponents' cars, or all 64 in the garage, where the config picks the one shown. The engine's shake
+  (FUN_002FC288, car_bones.rs) moves them.
+
+Checked live on a throw-away career with a 350Z: the stock tip drew at both outlets, `ext02_kng_m61150` was
+previewed and bought for $121 ($20,010 to $19,889), and the save held `ExhaustRear` 1 with record bits 1 and 5. Not
+checked live: other cars, and exhaust colours on a tip. Nothing was compared with the PS2 game.
 
 ### Hood scoops (2026-12-20)
 

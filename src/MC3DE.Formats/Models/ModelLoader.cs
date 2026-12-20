@@ -614,7 +614,7 @@ public sealed class ModelLoader
     private static readonly HashSet<string> RigPrograms = ["cpv_distort_vtx_dc", "noise_cn_lighttexgen_dc", "noise_cn_pointlight_dc",
         "noise_pointlight_dc", "specular2_dc", "carbon_fiber_dc", "distort_dc", "skinned_fresnel", "texgen_fresnel_dc", "light_texgen_dc", BuiltinDir];
 
-    public Model LoadCar(string packagePath, bool rimsOnly = false)
+    public Model LoadCar(string packagePath, bool rimsOnly = false, bool tipsOnly = false)
     {
         var pkg = Package(packagePath);
         string carName = Path.GetFileNameWithoutExtension(packagePath);
@@ -859,6 +859,41 @@ public sealed class ModelLoader
                 MeshPath = part.MeshPath + (look == 0 ? "" : $"@look{look}"), Rim = look, Mesh = merged,
                 MaterialTextures = merged.Materials.Select(Key).ToList(),
             };
+        }
+
+        // A rear exhaust tip (C-05; customisation.md "Rear exhaust tips"): slot `ExhaustRear` of `exhaust.ppf` (model object
+        // +0xD4, FUN_002FC838), one mesh of `chrome` / `aa_chrome` (their registry colour is the car's ExhaustChromeColor:
+        // FUN_00302A68 resolves the tip's own `chrome_color_r..a` slots, FUN_002F7E10 writes them) and `black_matte`.
+        ModelPart? TipPart(int slot)
+        {
+            if (LoadSlot(ExhaustPath, slot).Parts.FirstOrDefault() is not { } part) return null;
+            if (RebasedSlot(Ppf(ExhaustPath), slot) is not { } sdata || CarDefinition.ReadShaderBindings(sdata) is not { } binds) return null;
+            var tstates = CarDefinition.ReadShaderStates(sdata);
+            string? Key(MeshMaterial m)
+            {
+                if (m.ShaderIndex >= binds.Count) return null;
+                var (template, names) = binds[m.ShaderIndex];
+                string key;
+                var pass = TemplateFirstPass(template);
+                if (CarDefinition.ChromeSetup(sdata, template, m.ShaderIndex) is { } chrome && names is [var env, ..] && env is "__envmap__" or "__specular__")
+                {
+                    key = $"colour:exhaust_tip_{template}#{env}";
+                    slotKeys[key] = [env];
+                    texgenKeys[key] = chrome.Texgen;
+                    (pass.R, pass.G, pass.B, pass.A) = chrome.Color;
+                }
+                else key = $"colour:exhaust_tip_{template}";
+                if (tstates.TryGetValue(m.ShaderIndex, out var st) && st.TryGetValue(8, out uint bc) && !slotKeys.ContainsKey(key))
+                    (pass.R, pass.G, pass.B, pass.A) = ((int)(bc & 0xFF), (int)(bc >> 8 & 0xFF), (int)(bc >> 16 & 0xFF), (int)(bc >> 24) * 2);
+                var pc = slotKeys.ContainsKey(key) ? CarDefinition.PreviewColour(template) : Vector4.One;
+                _slotTextures.TryAdd(key, new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [(byte)(pc.X * 255), (byte)(pc.Y * 255), (byte)(pc.Z * 255), 255] });
+                (keyPasses.TryGetValue(key, out var set) ? set : keyPasses[key] = []).Add(pass);
+                (keyTemplates.TryGetValue(key, out var ts) ? ts : keyTemplates[key] = []).Add(template);
+                (keyStates.TryGetValue(key, out var ks) ? ks : keyStates[key] = []).Add(st is null ? "" : string.Join(",", st
+                    .Where(e => StateIds.Contains(e.Key)).OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}")));
+                return key;
+            }
+            return part with { MaterialTextures = part.Mesh.Materials.Select(Key).ToList() };
         }
 
         ModelPart? RimPart(int slot, int matrix, int look = 0)
@@ -1298,8 +1333,14 @@ public sealed class ModelLoader
                 index++;
             }
         }
-        var source = rimsOnly
-            ? new Model("vehicle:rims", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
+        if (tipsOnly)
+        {
+            parts.Clear();
+            for (int slot = 0; slot < Ppf(ExhaustPath).Slots.Count; slot++)
+                if (TipPart(slot) is { } part) parts.Add(part with { MeshPath = $"exhaust.ppf#{slot}", Transform = Matrix4x4.Identity });
+        }
+        var source = rimsOnly || tipsOnly
+            ? new Model(tipsOnly ? "vehicle:exhausts" : "vehicle:rims", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
             : new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
@@ -1943,6 +1984,7 @@ public sealed class ModelLoader
     }
 
     private const string BrakePath = "resources/vehicle/brake.ppf";
+    private const string ExhaustPath = "resources/vehicle/exhaust.ppf";
 
     private (int Slot, ModelPart Part)? LoadBrake(int model)
     {

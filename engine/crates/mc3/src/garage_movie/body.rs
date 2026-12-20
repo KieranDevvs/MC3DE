@@ -15,8 +15,6 @@ struct Part {
 pub(super) struct Catalog {
     parts: Vec<Part>,
     current: [u8; KINDS.len()],
-    /// The `customexhausts` count.
-    rear: u16,
     scoop: ScoopRule,
     preview: Option<(usize, u8)>,
     wheels: [Vec<Option<WheelItem>>; 2],
@@ -60,16 +58,18 @@ const KINDS: [Kind; 16] = [
     kind("Tail Lights", 2, "TaillightsMaterial", "TaillightMaterialIdx", 0),
     kind("Exhaust", 0, "ExhaustTips", EXHAUST, 0x1A7),
 ];
+/// The Exhaust menu's part index is its record bit: a rear tip (`ExhaustRear`), then the side exhausts
+/// (`ExhaustSide`) after the `customexhausts` names (FUN_004AE5E0 case 10).
 const EXHAUST: &str = "ExhaustSide";
-/// No side exhaust is fitted.
-const NONE: u8 = 255;
 
-/// How the Hoods menu fits a scoop. A scoop's part index here is its record bit: the hood count + the kit 0..4.
+/// How the Hoods and Exhaust menus fit their parts. A scoop's part index here is its record bit: the hood count + the kit 0..4.
 #[derive(Clone, Copy)]
 struct ScoopRule {
     hoods: u8,
     /// The turbo level (config +0x55), the size a kit is fitted at.
     turbo: u8,
+    /// The `customexhausts` count, for the Exhaust menu.
+    tips: u8,
 }
 
 /// The Hoods row of `KINDS` and `Body::KEYS`.
@@ -108,23 +108,26 @@ fn find_kind(menu: &str, sub: i32) -> Option<usize> {
     KINDS.iter().position(|k| k.menu == menu && k.sub == sub)
 }
 
-/// The part's byte and bit in the car record (FUN_00327D08). `rear` = the `customexhausts` count, which the side
-/// exhausts follow in their slot (FUN_004AE5E0 case 10). The materials have single bits: the carbon hood 0x0E, the
+/// The part the car came with: index 0, or the Exhaust menu's first row (the car's own tip or side exhaust).
+fn is_stock(kind: &Kind, row: usize, mesh: u8) -> bool {
+    if kind.key == EXHAUST { row == 0 } else { mesh == 0 }
+}
+
+/// The part's byte and bit in the car record (FUN_00327D08). The materials have single bits: the carbon hood 0x0E, the
 /// taillights' normal 0x1A, carbon 0x10 and chrome 0x0F.
-fn owned_bit(kind: &Kind, mesh: u8, rear: u16) -> (u16, u8) {
+fn owned_bit(kind: &Kind, mesh: u8) -> (u16, u8) {
     let (base, bit) = match (kind.key, mesh) {
         ("CarbonFiberHood", _) => (0x1B6, 0x0E),
         ("TaillightMaterialIdx", 0) => (0x1B6, 0x1A),
         ("TaillightMaterialIdx", 1) => (0x1B6, 0x10),
         ("TaillightMaterialIdx", _) => (0x1B6, 0x0F),
-        (EXHAUST, _) => (kind.owned, rear + u16::from(mesh)),
         _ => (kind.owned, u16::from(mesh)),
     };
     (base + bit / 8, 1 << (bit % 8))
 }
 
 /// The list index of a row's part name: a node of the model, or the fixed names of the material switches.
-fn part_index(node: impl Fn(&str, &str) -> Option<u8>, hoods: u8, key: &str, row: usize, name: &str) -> Option<u8> {
+fn part_index(node: impl Fn(&str, &str) -> Option<u8>, hoods: u8, tips: &[String], key: &str, row: usize, name: &str) -> Option<u8> {
     match name {
         // The movie's scoop names stop before the size digit.
         _ if key == "HoodIdx" && name.starts_with("mscp") =>
@@ -132,7 +135,10 @@ fn part_index(node: impl Fn(&str, &str) -> Option<u8>, hoods: u8, key: &str, row
         "normal_hood" | "normal_taillights" => Some(0),
         "carbon_hood" | "carbon_taillights" => Some(1),
         "chrome_taillights" => Some(2),
-        _ if row == 0 && key != EXHAUST => Some(0),
+        _ if key == EXHAUST => tips.iter().position(|t| t.eq_ignore_ascii_case(name))
+            .or_else(|| Some(tips.len() + usize::from(node(key, name)?)))
+            .and_then(|n| u8::try_from(n).ok()),
+        _ if row == 0 => Some(0),
         _ => node(key, name),
     }
 }
@@ -148,11 +154,15 @@ fn choose(body: &mut Body, mut fitment: crate::garage::Fitment, scoop: ScoopRule
     if kind < Body::KEYS.len() {
         return body.choose(kind, mesh);
     }
+    let side = mesh.checked_sub(scoop.tips);
     for ((key, _), v) in crate::garage::Fitment::ACCESSORIES.iter().zip(&mut fitment.accessories) {
-        if *key == KINDS[kind].key {
-            *v = mesh;
-        } else if KINDS[kind].key == EXHAUST && *key == "UseSideExhaust" {
-            *v = 1;
+        match (KINDS[kind].key, *key, side) {
+            (EXHAUST, "UseSideExhaust", _) => *v = u8::from(side.is_some()),
+            (EXHAUST, "ExhaustSide", Some(n)) => *v = n,
+            (EXHAUST, "ExhaustRear", None) => *v = mesh,
+            (EXHAUST, ..) => {}
+            (part, key, _) if part == key => *v = mesh,
+            _ => {}
         }
     }
     body.fitment = Some(fitment);
@@ -203,15 +213,20 @@ impl Catalog {
         let cfg = crate::player_carcfg(&app.args)?;
         let body = app.args.body;
         let value = |key| body.value(key, Some(&cfg)) as u8;
+        let tips: Vec<String> = app.game.tune_dir.as_deref()
+            .and_then(|dir| mc3_assets::overlay::read_to_string(std::path::Path::new(dir).join("vehicle/customdata/customexhausts.txt")).ok())
+            .map_or_else(Vec::new, |text| wheel_names(&text, "exhausts").into_iter().map(str::to_string).collect());
         let scoop = ScoopRule {
+            tips: tips.len() as u8,
             hoods: car.body_count("HoodIdx"),
             turbo: crate::installed_parts(app.args.performance, Some(&cfg))[3],
         };
-        let mut current = KINDS.map(|k| if k.key == EXHAUST && value("UseSideExhaust") == 0 { NONE } else { value(k.key) });
+        let mut current = KINDS.map(|k| match k.key {
+            EXHAUST if value("UseSideExhaust") == 0 => value("ExhaustRear"),
+            EXHAUST => scoop.tips + value(EXHAUST),
+            key => value(key),
+        });
         current[HOOD] = scoop.shown(current[HOOD], value("BlowerIdx"));
-        let rear = app.game.tune_dir.as_deref()
-            .and_then(|dir| mc3_assets::overlay::read_to_string(std::path::Path::new(dir).join("vehicle/customdata/customexhausts.txt")).ok())
-            .map_or(0, |text| wheel_names(&text, "exhausts").len() as u16);
         let record = app.args.car.as_deref()
             .and_then(|car| Some(app.game.save.as_ref()?.car_record(&sound::vp_name(car))))
             .unwrap_or_default();
@@ -229,14 +244,15 @@ impl Catalog {
             let open = unlocks::open_rows(len, unlocks.part(rule(k.key)));
             for row in 0..len {
                 let name = entry(p, &names, row).text();
-                let mesh = part_index(|k, n| car.body_index(k, n), scoop.hoods, k.key, row, &name);
+                let mesh = part_index(|k, n| car.body_index(k, n), scoop.hoods, &tips, k.key, row, &name)
+                    .filter(|&m| k.key != EXHAUST || m >= scoop.tips || car.has_outlets());
                 let Some(mesh) = mesh else {
                     p.set_global_elem(&status, row, Value::Int(0));
                     continue;
                 };
                 let price = dollars(&entry(p, &prices, row).text());
-                let (at, bit) = owned_bit(k, mesh, rear);
-                let owned = mesh == 0
+                let (at, bit) = owned_bit(k, mesh);
+                let owned = is_stock(k, row, mesh)
                     || (kind < Body::KEYS.len() && body.owned_mask(kind) & (1 << mesh) != 0)
                     || record.visual_owned.iter().any(|&(o, bits)| o == at && bits & bit != 0);
                 let available = owned || (row < open && price > 0);
@@ -271,7 +287,6 @@ impl Catalog {
             fitment,
             parts,
             current,
-            rear,
             scoop,
             preview: None,
         })
@@ -472,16 +487,16 @@ impl App {
         let body = &mut current_slot_mut(save, &self.args)?.body;
         let old = catalog.current[part.kind];
         let k = &KINDS[part.kind];
-        let bit = owned_bit(k, part.mesh, catalog.rear);
+        let bit = owned_bit(k, part.mesh);
         let plain = part.kind < Body::KEYS.len();
         let owned = (plain && body.owned_mask(part.kind) & (1 << part.mesh) != 0)
             || record.visual_owned.iter().any(|&(o, bits)| o == bit.0 && bits & bit.1 != 0);
-        let cost = if part.mesh == 0 || owned {
+        let cost = if is_stock(k, part.row, part.mesh) || owned {
             0
         } else {
             part.price
         };
-        if cost < 0 || cost > c.kb.money || (old >= 24 && old != NONE) {
+        if cost < 0 || cost > c.kb.money || (old >= 24 && k.key != EXHAUST) {
             return None;
         }
         let money = c.kb.money - cost;
@@ -493,10 +508,8 @@ impl App {
         if plain {
             body.remember(part.kind, (1 << old) | (1 << part.mesh));
         } else {
-            if old != NONE {
-                let (at, bits) = owned_bit(k, old, catalog.rear);
-                record.remember_visual(at, bits);
-            }
+            let (at, bits) = owned_bit(k, old);
+            record.remember_visual(at, bits);
             record.remember_visual(bit.0, bit.1);
         }
         catalog.fitment = body.fitment.unwrap_or(catalog.fitment);
@@ -684,12 +697,15 @@ fn rim_model_skips_commented_entries() {
 #[test]
 fn part_rows_resolve_to_the_models_tables() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+    let Ok(text) = std::fs::read_to_string(root.join("assets/tune/vehicle/customdata/customexhausts.txt")) else { return };
+    let tips: Vec<String> = wheel_names(&text, "exhausts").into_iter().map(str::to_string).collect();
     for (vp, arrays, want) in [
         ("vp_belair_57", "HoodStyle", &[0u8, 2, 8, 4, 7, 9, 5, 10, 3, 6, 11, 13, 12, 14, 15] as &[u8]),
         ("vp_belair_57", "WheelieBar", &[0, 1, 2, 3, 4, 5, 6]),
         ("vp_belair_57", "MudFlap", &[0, 1, 2, 3]),
         ("vp_belair_57", "ChopTop", &[0, 1]),
-        ("vp_belair_57", "ExhaustTips", &[0, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3, 4, 5]),
+        ("vp_belair_57", "ExhaustTips", &[64, 70, 71, 72, 73, 74, 75, 76, 65, 66, 67, 68, 69]),
+        ("vp_350z_04", "ExhaustTips", &[5, 0, 1, 3, 4, 2, 45, 46, 44, 29, 32, 33, 30, 31, 37, 38, 34, 36, 35]),
         ("vp_belair_57", "TaillightsMaterial", &[0, 2, 1]),
         ("vp_hummer_02", "BrushGuard", &[0, 3, 1, 4, 5]),
         ("vp_hummer_02", "OneShotKit", &[0, 1, 2]),
@@ -705,7 +721,7 @@ fn part_rows_resolve_to_the_models_tables() {
         let key = KINDS.iter().find(|k| k.arrays == arrays).unwrap().key;
         let names = format!("BodyUpgrade{arrays}Names");
         let got: Vec<u8> = (0..want.len())
-            .map(|r| part_index(|k, n| crate::vehicle::node_index(&nodes, k, n), 11, key, r, &entry(&p, &names, r).text()).unwrap())
+            .map(|r| part_index(|k, n| crate::vehicle::node_index(&nodes, k, n), 11, &tips, key, r, &entry(&p, &names, r).text()).unwrap())
             .collect();
         assert_eq!(got, want, "{vp} {arrays}");
     }
@@ -715,31 +731,35 @@ fn part_rows_resolve_to_the_models_tables() {
 #[test]
 fn part_choices_and_record_bits() {
     let of = |arrays: &str| KINDS.iter().position(|k| k.arrays == arrays).unwrap();
-    let bit = |arrays: &str, mesh| owned_bit(&KINDS[of(arrays)], mesh, 64);
+    let bit = |arrays: &str, mesh| owned_bit(&KINDS[of(arrays)], mesh);
     assert_eq!(bit("SideSkirt", 9), (0x195, 2));
     assert_eq!(bit("Louvers", 3), (0x1B1, 8));
-    assert_eq!(bit("ExhaustTips", 2), (0x1A7 + 8, 4));
+    assert_eq!([2, 66].map(|m| bit("ExhaustTips", m)), [(0x1A7, 4), (0x1A7 + 8, 4)]);
     assert_eq!(bit("HoodMaterial", 1), (0x1B7, 0x40));
     assert_eq!([0, 1, 2].map(|m| bit("TaillightsMaterial", m)), [(0x1B9, 4), (0x1B8, 1), (0x1B7, 0x80)]);
     let mut cfg = crate::carconfig::default_config(&mut 0);
     cfg[0x28] = 4;
     let mut body = Body::default();
-    choose(&mut body, crate::garage::Fitment::read(&cfg), ScoopRule { hoods: 11, turbo: 0 }, of("ExhaustTips"), 7);
-    let value = |k| body.value(k, None);
-    assert_eq!((value("ExhaustSide"), value("UseSideExhaust"), value("WheelieBarIdx")), (7, 1, 4));
+    let scoop = ScoopRule { hoods: 11, turbo: 0, tips: 64 };
+    let exhaust = |body: &Body| ["ExhaustRear", "UseSideExhaust", "ExhaustSide", "WheelieBarIdx"].map(|k| body.value(k, None));
+    choose(&mut body, crate::garage::Fitment::read(&cfg), scoop, of("ExhaustTips"), 71);
+    assert_eq!(exhaust(&body), [0, 1, 7, 4]);
+    let fitted = body.fitment.unwrap();
+    choose(&mut body, fitted, scoop, of("ExhaustTips"), 9);
+    assert_eq!(exhaust(&body), [9, 0, 7, 4]);
 }
 
 /// FUN_0032AC58 / FUN_00327D08: the second kit on a level 1 turbo, its record bit, then a plain hood.
 #[test]
 fn scoops_sit_on_the_first_hood() {
-    let scoop = ScoopRule { hoods: 11, turbo: 1 };
+    let scoop = ScoopRule { hoods: 11, turbo: 1, tips: 64 };
     let fitment = crate::garage::Fitment::read(&crate::carconfig::default_config(&mut 0));
     let mut body = Body::default();
     choose(&mut body, fitment, scoop, HOOD, 12);
     let parts = |b: &Body| (b.value("HoodIdx", None) as u8, b.value("BlowerIdx", None) as u8);
     assert_eq!(parts(&body), (1, 8));
     assert_eq!(scoop.shown(1, 8), 12);
-    assert_eq!(owned_bit(&KINDS[HOOD], 12, 0), (0x198, 0x10));
+    assert_eq!(owned_bit(&KINDS[HOOD], 12), (0x198, 0x10));
     assert_eq!([0, 1, 2, 3].map(|t| crate::garage::scoop_level(8, t)), [3, 8, 13, 8]);
     let fitted = body.fitment.unwrap();
     choose(&mut body, fitted, scoop, HOOD, 4);

@@ -937,7 +937,8 @@ impl Material {
         let c = match template {
             _ if self.name.contains('~') => return,
             "chrome" | "aa_chrome" | "masked_chrome" => chrome,
-            "exhaust_chrome" => exhaust,
+            // The rear tips' chrome is their own model's `chrome_color_r..a`, which FUN_002F7E10 gives the same colour.
+            "exhaust_chrome" | "exhaust_tip_chrome" | "exhaust_tip_aa_chrome" => exhaust,
             "aa_trim" => [0.9, 0.9, 0.9, 0.0],
             _ => return,
         };

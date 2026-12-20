@@ -86,6 +86,12 @@ To refresh them alone from the repository root, run
 `dotnet run --project src/MC3DE.Tool -c Release -- rims game/ASSETS.DAT out/engine/rims`.
 The stock meshes remain available without this folder.
 
+### Rear exhaust tips
+
+Setup exports the 64 rear exhaust tips as one GLB. To refresh it alone, run
+`dotnet run --project src/MC3DE.Tool -c Release -- exhausts game/ASSETS.DAT out/engine/exhausts`.
+Without it cars have no rear tips.
+
 ### Shared car tyre meshes
 
 Setup exports 88 tyre slots under tires. Existing installations can refresh

@@ -1030,8 +1030,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-20: the airbag and hydraulics previews (FUN_00330E90 / FUN_00330F98) and every menu's view (FUN_0032D4B8)
       are ported (customisation.md "Suspension previews", "Menu views"); seen live on the Impala '64, not compared with
       the PS2 game. The wheelie bar, chop top, one-shot kit, mud flap, brush guard, grille, louvre, side exhaust, hood
-      material and taillight material menus are open (FUN_0032BDD0, customisation.md "Part menus"). Still open: rear
-      exhaust tips (models not exported), the rider and the bikes' exhaust material.
+      material, taillight material and rear exhaust tip menus are open (FUN_0032BDD0, customisation.md "Part menus",
+      "Rear exhaust tips"). Still open: the rider and the bikes' exhaust material.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -1916,7 +1916,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         object order, and every car's glass after every car's body.
       - Cars: the wheel models (tyre, rim, caliper: no sweep) draw unculled and batched by mesh before the body,
         not wheel by wheel through the sweeps with FUN_00304278's cull 2 / 0 (by its eleventh argument, untraced);
-        the model +0xD4 (FUN_00302A64's `chrome_color` names; drawn first) is not identified. A multi-pass template (no exported states)
+        the model +0xD4, drawn first, is the rear exhaust tip (drawn since 2026-12-20, with the same gap). A multi-pass template (no exported states)
         draws culled in the default pass whatever its passes' own `cull` (only `sprocket`, a bike template, sets one).
       - Cars: a material key whose shader instances disagree, or that mixes single- and multi-pass templates, keeps
         the default pass; carpaint (and its states' effect on the materials after it, none on any resolved pass) is
@@ -5584,7 +5584,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-167 showroom stat text matches all three Scion values (FUN_0020E800, flash.md).
       GU-167 window and side decals, badges, previews and purchase records (customisation.md).
       GU-167 the airbag patterns and hydraulics play on the shown car (customisation.md "Suspension previews").
-      GU-167 ten more part menus preview, sell and save (customisation.md "Part menus"), rear exhaust tips excepted.
+      GU-167 ten more part menus preview, sell and save (customisation.md "Part menus"), and the rear
+      exhaust tips draw, preview, sell and save ("Rear exhaust tips").
       GU-167 hood scoops, sized by the turbo, and the career's share of open rows (body parts, rims, vinyls, plates;
       customisation.md "Hood scoops", "Which rows are open").
       GU-167 Detail Shop plate letters: seven slots, live preview, cancel and install verified on the 350Z.
@@ -5600,8 +5601,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       design, custom paint and vinyl colours and six component colours (pc-save.md, 350Z CLI round trip).
       Six body ownership masks and vinyl purchases shared across versions. Plate text survives
       conversion and feeds the renderer. Other visual purchase bytes preserved.
-      2026-12-20: blower combinations done (customisation.md "Hood scoops"). Open: the rear exhaust tips
-      (`customexhausts`, models not exported), the rider menu and the bikes' exhaust material.)
+      2026-12-20: blower combinations done (customisation.md "Hood scoops"). Rear exhaust
+      tips done too (customisation.md "Rear exhaust tips"). Open: the rider menu and the bikes' exhaust material.)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,

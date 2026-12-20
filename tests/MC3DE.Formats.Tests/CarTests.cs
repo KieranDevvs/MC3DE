@@ -6,6 +6,17 @@ namespace MC3DE.Formats.Tests;
 
 public class CarTests(ITestOutputHelper output)
 {
+    /// <summary>C-05: exhaust.ppf's 64 tips, in `customexhausts` order, use only these three materials.</summary>
+    [GameFact]
+    public void Exhaust_tips_export_with_their_materials()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var model = new ModelLoader(assets).LoadCar("vp_350z_04.dat", tipsOnly: true);
+        Assert.Equal(Enumerable.Range(0, 64).Select(i => $"exhaust.ppf#{i}"), model.Parts.Select(p => p.MeshPath));
+        Assert.Equal(["colour:exhaust_tip_aa_chrome#__envmap__", "colour:exhaust_tip_black_matte", "colour:exhaust_tip_chrome#__envmap__", "colour:exhaust_tip_chrome#__specular__"],
+            model.Parts.SelectMany(p => p.MaterialTextures).Distinct().Order(StringComparer.Ordinal));
+    }
+
     [GameFact]
     public void Wheel_positions_are_found_for_cars()
     {

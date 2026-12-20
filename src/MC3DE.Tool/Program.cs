@@ -460,6 +460,21 @@ rims.SetAction(r =>
     Console.WriteLine($"Exported {count} rims with {model.Parts.Count(p => p.Rim == 0) - count} spinner inserts.");
 });
 
+// Rear exhaust tips (C-05): the 64 models of exhaust.ppf, by the config's ExhaustRear.
+var exhaustsOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
+var exhausts = new Command("exhausts", "Export the rear exhaust tips by ExhaustRear.") { archiveArg, exhaustsOut };
+exhausts.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var loader = new ModelLoader(archive) { BakeCityLayers = false };
+    var model = loader.LoadCar("vp_350z_04.dat", tipsOnly: true);
+    var dir = r.GetValue(exhaustsOut)!;
+    dir.Create();
+    // One file: the models share their three materials.
+    GltfExporter.Export(model, loader, Path.Combine(dir.FullName, "exhausts.glb"));
+    Console.WriteLine($"Exported {model.Parts.Count} exhaust tips.");
+});
+
 // mc3de riders <archive> <outdir>: the 70 skinned rider models (rider.ppf) as rider_NN.glb, bind pose
 var ridersOut = new Argument<DirectoryInfo>("outdir") { Description = "Output directory." };
 var riders = new Command("riders", "Export the rider models (resources/vehicle/rider.ppf) as skinned glTF (.glb).") { archiveArg, ridersOut };
@@ -1147,6 +1162,7 @@ setup.SetAction(r =>
     }
     rc |= Step("tires", Path.Combine(outDir.FullName, "tires"), "tires", assetsDat, Path.Combine(outDir.FullName, "tires"));
     rc |= Step("rims", Path.Combine(outDir.FullName, "rims"), "rims", assetsDat, Path.Combine(outDir.FullName, "rims"));
+    rc |= Step("exhausts", Path.Combine(outDir.FullName, "exhausts"), "exhausts", assetsDat, Path.Combine(outDir.FullName, "exhausts"));
     // Bike riders (F-19): the 70 skinned rider models (rider.ppf slots, bind pose, per-shader textures) as riders/rider_NN.glb.
     rc |= Step("riders", Path.Combine(outDir.FullName, "riders"), "riders", assetsDat, Path.Combine(outDir.FullName, "riders"));
     rc |= Step("peds", Path.Combine(outDir.FullName, "peds"), "peds", assetsDat, Path.Combine(outDir.FullName, "peds"));
@@ -1194,7 +1210,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, tires, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, rims, exhausts, tires, riders, peds, collision, propPhysics, racePropPhysics, propWindows, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 

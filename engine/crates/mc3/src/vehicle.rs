@@ -798,6 +798,11 @@ impl Car {
         node_index(&self.body_nodes, key, name)
     }
 
+    /// Whether the model has rear outlets for exhaust tips (exhaust_tips.rs).
+    pub fn has_outlets(&self) -> bool {
+        self.bones.as_ref().is_some_and(|b| !b.rig.tips.is_empty())
+    }
+
     /// The length of the model's list for a part key.
     pub fn body_count(&self, key: &str) -> u8 {
         self.body_nodes.iter().filter(|n| n.1 == key).map(|n| n.2 + 1).max().unwrap_or(0)
@@ -986,7 +991,7 @@ impl Car {
             let (lo, hi) = bounds(i);
             if is_tyre(&inst.name) {
                 tyres.push((i, (lo + hi) * 0.5, (hi.y - lo.y) * 0.5));
-            } else if !is_rim(&inst.name) && !is_brake(&inst.name) {
+            } else if !is_rim(&inst.name) && !is_brake(&inst.name) && !crate::exhaust_tips::is_tip(&inst.name) {
                 body_lo = body_lo.min(lo);
                 body_hi = body_hi.max(hi);
             }
@@ -1981,7 +1986,14 @@ impl Car {
         if let Some(a) = &mut self.arcade {
             a.set_wheelie_bar(value("WheelieBarIdx"));
         }
-        let value = |k: &str| if k == "ExhaustSide" && value("UseSideExhaust") == 0 { -1 } else { value(k) };
+        // The rear tips need it clear, and stand on the shown rear bumper's outlets (FUN_00304278, exhaust_tips.rs).
+        let side = value("UseSideExhaust") != 0;
+        let value = |k: &str| match k {
+            "ExhaustSide" if !side => -1,
+            crate::exhaust_tips::OUTLET if side => -1,
+            crate::exhaust_tips::OUTLET => value("RearBumperIdx"),
+            _ => value(k),
+        };
         self.hidden = self.parts.iter().map(|p| hide_part(p, &value)).collect();
     }
 

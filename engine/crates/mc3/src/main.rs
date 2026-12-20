@@ -70,6 +70,7 @@ mod neon;
 mod cityvis;
 mod occlusion;
 mod exhaust;
+mod exhaust_tips;
 mod glow;
 mod wheel_fx;
 mod wheel_pose;
@@ -4057,6 +4058,10 @@ impl Game {
             }
             // R-08: the car draw FUN_002FD4A8 copies the state defaults before each car's materials.
             car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
+            let tip = player_carcfg(args).map_or(0, |c| c.i32("ExhaustRear", 0) as u8);
+            if let Err(e) = exhaust_tips::mount(&mut car_scene, &game.scene_dir, (!args.garage).then_some(tip)) {
+                log::warn!("{e:#}");
+            }
             let shift = car_scene.spawn_shift;
             let garage = args.garage.then(|| garage_view(game.tune_dir.as_deref(), &game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default(), &sound::vp_name(car_path), args.garage_view)).flatten();
             let (x, ground, z, heading, up) = match args.spawn.filter(|_| garage.is_none()) {
@@ -4608,6 +4613,10 @@ impl Game {
                     // Its sound records' upgrade levels (the default carcfg's are 0).
                     let audio_levels = cfg.as_ref().map(|c| engine_sound::AudioLevels::from_levels(&crate::garage::Upgrades::from_carcfg(c).state)).unwrap_or_default();
                     let mut opponent_vinyl = None;
+                    let tip = cfg.as_ref().map_or(0, |c| c.i32("ExhaustRear", 0) as u8);
+                    if let Err(e) = exhaust_tips::mount(&mut scene, &game.scene_dir, Some(tip)) {
+                        log::warn!("opponent {vp}: {e:#}");
+                    }
                     if let Some(cfg) = &cfg {
                         // Its paint job, plate and vinyl, as the player's (apply_car_paint).
                         let choice = mc3_assets::vinyl::CarVinyl::from_carcfg(cfg);
@@ -6123,8 +6132,8 @@ impl Game {
             self.props = None;
             self.race_props = None;
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
-            let mut car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
-            car_scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
+            // The scene the renderer draws: its mounted wheels and exhaust tips are instances of their own.
+            let car_scene = self.car_scene.clone().context("no car")?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1, false))?;
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             car.player_setup();
