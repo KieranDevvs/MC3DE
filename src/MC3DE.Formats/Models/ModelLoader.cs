@@ -1190,12 +1190,16 @@ public sealed class ModelLoader
                     radial = 2 * w.Y;
                     widthScale = 1;
                 }
+                // The right wheel bone is turned by π about y (FUN_002F8580's FUN_0023F2D0), not mirrored, so its tyre, rim
+                // and spinner keep their handedness; the caliper's copy of the axle bone has row 0 negated (0x305994).
+                var turn = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, -1) : Matrix4x4.Identity;
                 var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
-                var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(widthScale, radial, radial) * mirror * Matrix4x4.CreateTranslation(w);
+                var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(widthScale, radial, radial) * turn * Matrix4x4.CreateTranslation(w);
                 parts.Add(tp with { Transform = t });
 
                 // The brake caliper (model +0xD0, FUN_00304278 0x30470C..): the `brake.ppf` model of BrakeMdlIdx at the
-                // axle bone (it steers but does not spin), scaled uniformly by min(RimSize, cap) × 0.0254, the cap by
+                // axle bone (it steers but does not spin): row 0 keeps the tyre's 2 · width, rows 1 and 2 are
+                // min(RimSize, cap) × 0.0254, the cap by
                 // the brake model (model +0x11C8: 0 → front 15 / rear 13, 1 and 2 → 17 / 15, 3 → 19 / 17). The game
                 // draws it only on the viewing player's car (the engine hides it on the others).
                 if (cfg is not null && wheels.Count != 2 && BrakePart(cfg.Int("BrakeMdlIdx")) is { } bp)
@@ -1203,7 +1207,7 @@ public sealed class ModelLoader
                     int brake = cfg.Int("BrakeMdlIdx");
                     int cap = brake switch { 1 or 2 => 17, 3 => 19, _ => 15 } - (axle == 0 ? 0 : 2);
                     float s = Math.Min(cfg.Int($"RimSize{axle}", 18), cap) * 0.0254f;
-                    parts.Add(bp with { Transform = Matrix4x4.CreateScale(s) * mirror * Matrix4x4.CreateTranslation(w) });
+                    parts.Add(bp with { Transform = Matrix4x4.CreateScale(widthScale, s, s) * mirror * Matrix4x4.CreateTranslation(w) });
                 }
 
                 // A bike's discs (the parts draw's two-wheeler loop, 0x305F9C): the same model on both sides of the wheel bone,
@@ -1228,7 +1232,7 @@ public sealed class ModelLoader
                 {
                     // Bike rim: the tyre's matrix with its radial rows × vehicle +0x11D4 = 0.85 (chopper) or +0x11D0 = 0.7.
                     float rr = radial * (chopper ? 0.85f : 0.7f);
-                    parts.AddRange(rims.Select(r => r with { Transform = Matrix4x4.CreateScale(widthScale, rr, rr) * mirror * Matrix4x4.CreateTranslation(w) }));
+                    parts.AddRange(rims.Select(r => r with { Transform = Matrix4x4.CreateScale(widthScale, rr, rr) * turn * Matrix4x4.CreateTranslation(w) }));
                     continue;
                 }
                 if (cfg is not null && wheels.Count != 2)
@@ -1238,7 +1242,7 @@ public sealed class ModelLoader
                     // DAT_00669840): same centre and width scale as the tyre, diameter × ratio = the rim's own size.
                     float ratio = CarConfig.ProfileRatios[Math.Clamp(cfg.Int($"TireProfile{axle}"), 0, CarConfig.ProfileRatios.Length - 1)];
                     // The spinner insert: the second matrix's radial rows take the same ratio (0x3046EC); placed like the rim.
-                    parts.AddRange(rims.Concat(spinners).Select(r => r with { Transform = Matrix4x4.CreateScale(widthScale, radial * ratio, radial * ratio) * mirror * Matrix4x4.CreateTranslation(w) }));
+                    parts.AddRange(rims.Concat(spinners).Select(r => r with { Transform = Matrix4x4.CreateScale(widthScale, radial * ratio, radial * ratio) * turn * Matrix4x4.CreateTranslation(w) }));
                     continue;
                 }
                 var rb = Bounds(rp.Mesh);
@@ -1248,11 +1252,11 @@ public sealed class ModelLoader
                 float target = cfg?.RimRadius(axle) is > 0 and var r ? r : inner * radial;
                 float rs = rimRadius > 0 ? target / rimRadius : 1;
                 // Seat the rim's outer face flush with the tyre's outer sidewall (not centred in the tyre).
-                // Meshes are modelled for the left side (-X outward); the mirror flips the right side.
+                // Meshes are modelled for the left side (-X outward); the turn faces the right side outward.
                 float tyreOuterX = (b.Min.X - centre.X) * widthScale;
                 float rimOuterX = (rb.Min.X - rc.X) * rs;
                 var seat = Matrix4x4.CreateTranslation(tyreOuterX - rimOuterX, 0, 0);
-                parts.AddRange(rims.Select(r0 => r0 with { Transform = Matrix4x4.CreateTranslation(-rc) * Matrix4x4.CreateScale(rs) * seat * mirror * Matrix4x4.CreateTranslation(w) }));
+                parts.AddRange(rims.Select(r0 => r0 with { Transform = Matrix4x4.CreateTranslation(-rc) * Matrix4x4.CreateScale(rs) * seat * turn * Matrix4x4.CreateTranslation(w) }));
             }
         }
         else warnings.Add("Wheel positions not found.");

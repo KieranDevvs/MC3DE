@@ -242,9 +242,9 @@ impl Spinner {
     }
 
     /// Flag +0x16B (set by the configuration apply FUN_002C6678 when it changes the rims): the rates restart at
-    /// −1.5π · dt on the left and 1.5π · dt on the right. Not raised yet: the engine has no rim change on a built
-    /// car (GU-133).
-    #[allow(dead_code)]
+    /// −1.5π · dt on the left and 1.5π · dt on the right, after that update's step (0x2F93A8). Every car gets one: the
+    /// set-ups FUN_0050B920 / FUN_00416250 / FUN_0050B708 apply the whole configuration again once its render object
+    /// exists.
     pub fn kick(&mut self, left: bool, dt: f32) {
         let r = dt * 9.424_778 * 0.5;
         self.rate = if left { -r } else { r };

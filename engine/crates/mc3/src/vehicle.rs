@@ -805,6 +805,8 @@ pub struct Car {
     part_bones: Vec<Option<u16>>,
     /// The spinner inserts' entries (render object +0x134), per simulation wheel.
     spinners: Vec<crate::car_bones::Spinner>,
+    /// Render object +0x16B: the first update kicks the spinners.
+    spinner_kick: bool,
     /// `brakeTemp` (render object +0x158): the brake discs' glow, 0..1.
     pub brake_temp: f32,
 }
@@ -1177,6 +1179,7 @@ impl Car {
                 bones: Car::bones_of(scene),
                 part_bones: scene.instances.iter().map(|i| i.bone).collect(),
                 spinners,
+                spinner_kick: true,
                 brake_temp: 0.0,
                 spawn: (position, rotation),
                 steer_angle: 0.0,
@@ -1280,6 +1283,7 @@ impl Car {
             bones: Car::bones_of(scene),
             part_bones: scene.instances.iter().map(|i| i.bone).collect(),
             spinners: Vec::new(),
+            spinner_kick: false,
             brake_temp: 0.0,
             spawn: (position, rotation),
             steer_angle: 0.0,
@@ -1991,6 +1995,10 @@ impl Car {
             for &part in &w.spinners {
                 self.rest[part] = about(rim) * self.rest[part];
             }
+            // The caliper's axle row is the tyre's 2 · width (FUN_00304278).
+            for &part in &w.brakes {
+                self.rest[part] = about(Mat4::from_scale(Vec3::new(sx, 1.0, 1.0))) * self.rest[part];
+            }
         }
     }
 
@@ -2006,7 +2014,11 @@ impl Car {
         if let Some(sim) = &self.sim {
             for (sp, w) in self.spinners.iter_mut().zip(&sim.wheels) {
                 sp.step(w.spin, w.mount.x < 0.0, dt);
+                if self.spinner_kick {
+                    sp.kick(w.mount.x < 0.0, dt);
+                }
             }
+            self.spinner_kick = false;
             self.brake_temp = brake_temp(self.brake_temp, sim.inputs.brake, world.physics.bodies[self.chassis].linvel().length(), dt);
         }
         let body = &world.physics.bodies[self.chassis];

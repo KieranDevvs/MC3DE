@@ -222,7 +222,9 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
     (only while short of it), decays by rate · 0.1 · dt, is clamped to ±3π · dt, and the angle adds it, less its
     truncated turns (angle − (int)(angle / 2π) · 2π). Flag +0x16B (set by the configuration apply FUN_002C6678,
     0x2C681C, when it sets the rims on a car with a render object; cleared by the constructor and FUN_002F94C8) sets
-    the rates to −1.5π · dt on the left and +1.5π · dt on the right once. The parts draw FUN_00304278 hands the rim's
+    the rates to −1.5π · dt on the left and +1.5π · dt on the right once, after the step (0x2F93A8). The race set-ups
+    (FUN_0050B920, FUN_00416250, FUN_0050B708) apply the configuration a second time with everything on (a2 = 1) once
+    the render object exists, so each car gets one kick at its first update. The parts draw FUN_00304278 hands the rim's
     lodgroup draw two consecutive matrices: the wheel bone's (rim-scaled) and the axle bone turned about x by the
     spinner angle (FUN_0023F1A0; on the right after turning about y by π, FUN_0023F2D0), its rows 1 and 2 × the same
     profile ratio. The lodgroup draw FUN_002A7EF8 loads each sub-mesh's matrix by its mesh header's byte +6 (× 0x30,
@@ -236,9 +238,10 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
 
   The parts draw FUN_00304278 reads the posed world matrices (render object +0xD0 → +8, 0x30 each): the tyre and
   the rim on the wheel bone (the rim's two radial rows × the profile ratio), the brake caliper on a copy of the axle
-  bone with rows 1 and 2 normalised then × min(rim inches, cap) × 0.0254 (row 0 keeps the 2 · width scale). The
-  export places the wheel parts at the rest pose (mount, unturned) and mirrors the right side in x; the engine moves
-  them by posed × rest⁻¹ (`Car::instance_transforms_with`); the differences are GU-133.
+  bone with rows 1 and 2 normalised then × min(rim inches, cap) × 0.0254 (row 0 keeps the 2 · width scale, and is negated on the
+  right at 0x305994: the caliper is mirrored, the tyre and rim are only turned). The export places the wheel parts the
+  same way at the rest pose (mount, unturned); the engine moves them by posed × rest⁻¹
+  (`Car::instance_transforms_with`). Render +0xA0 is the body matrix FUN_002DA1C0 copies just before FUN_002FC880.
 
 - **Brake discs and calipers** (GU-169; traced and ported 2026-12-20). A `brake.ppf` model 0..3 is a car's caliper
   (`brake_caliper`) and its disc (`brake_rotor`, one quad); 4..17 are the bikes' discs (`bike_brake_rotor` for the ring,

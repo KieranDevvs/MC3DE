@@ -1634,22 +1634,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       rest moved by the player's car). Not compared with the running PS2 game. The traffic cars' own material is GU-168.
 - [ ] GU-133 Wheel-bone interims (R-19; opened 2026-12-14): the wheel bones are ported as car-definition.md "Wheel
       bones" traces them (`mc3::wheel_pose`, `Car::instance_transforms_with`), with these interims:
-      - The frame is built in car space from the sim's body-relative values; the game multiplies the world wheel frame
-        by the inverse of the render object's matrix +0xA0, which is taken to be the body matrix the frame was placed
-        from (where +0xA0 is written relative to the sim step is not traced); the engine then draws with its
-        interpolated chassis.
-      - The export places the right-hand tyre, rim and brake mirrored in x; the game turns the wheel bone by π about y
-        (so an asymmetric rim is not mirrored) and draws the brake on the unturned axle bone.
-      - The brake caliper keeps the export's uniform min(rim inches, cap) · 0.0254 scale and the engine turns it with
-        the unscaled cambered frame (rows 1 / 2 normalised); the parts draw's copy keeps row 0 at 2 · width and
-        normalises rows 1 / 2 after the camber turn.
+      - (Resolved 2026-12-20, traced.) Render +0xA0 is the body's matrix, copied by FUN_002DA1C0 (0x2DA210..0x2DA290)
+        after the physics steps and right before each car's FUN_002FC880 (0x2DA294), so the axle frame × its inverse is
+        the wheel in car space, as the engine builds it. The engine's interpolated chassis is the PC's own.
+      - (Resolved 2026-12-20, checked in a Gallardo's export.) The right-hand tyre, rim and spinner are turned by π
+        about y, not mirrored; the caliper is mirrored, as FUN_00304278 negates its row 0 (0x305994). The caliper's
+        row 0 is 2 · tyre width, rows 1 and 2 min(rim inches, cap) · 0.0254. Cars need exporting again.
       - The tyre's and rim's rest scale is the export's (`CarConfig` widths and diameters, or `rescale_wheels`); the
         engine divides the posed bone by a rest bone with the carcfg's (2 · width, diameter, diameter), so the two
         must agree for the camber turn to land on the scaled rows as the game's does.
-      - The spinner inserts (`rim.ppf#N@spinner`) are placed and mirrored like the rim and moved by the axle × the
-        spinner turn ÷ the rim's rest; the export takes the rim model's level 0 only (as for the rim). The +0x16B kick
-        (FUN_002C6678 setting the rims on a car with a render object) is not raised: the engine has no rim change on a
-        built car, and whether the race setup's apply runs after the render object exists is not traced.
+      - The spinner inserts: the export takes the rim model's level 0 only (as for the rim).
+      - (Resolved 2026-12-20, traced.) The +0x16B kick: the race set-ups (FUN_0050B920 at 0x50BA30, FUN_00416250 at
+        0x416388, FUN_0050B708 at 0x50B80C) apply the whole configuration again once the render object exists, so every
+        car's first update kicks its spinners (`Car::spinner_kick`).
       - The other bone writers (car-definition.md "Other bone writers", `mc3::car_bones`) pose in car space once per
         frame after the exhaust effect, from the sim's throttle / brake / speed and the engine's vibration of that
         frame; the trunk spring samples the body's velocity (Rapier's `velocity_at_point`) at the previous frame's
@@ -1658,8 +1655,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Resolved 2026-12-20, seen on a Gallardo and a Corvette Z06, not against PCSX2.) The garage's aero flag flips
         every 5 s (`car_bones::GarageAero`) and its lights flag keeps the pop-ups down. Left with the showroom's
         drive-out, which the port lacks (FUN_00332090, states 2 and 3 of FUN_003375C0): lights on, aero up.
-      - FUN_002F94C8's recapture of the trunk and hood locals (render +0x250 / +0x220) on a part change (car +0x1814)
-        is not ported; the engine keeps the rest locals, which is what the constructor's capture holds.
+      - (Resolved 2026-12-20, traced.) FUN_002F94C8's capture of the trunk and hood locals (render +0x250 / +0x220,
+        0x2FA1B4..0x2FA2E8) runs when a configuration was applied (car +0x1814), before that update poses any bone. In a
+        race that is the first update, in the garage the car has no damage to swing the trunk, so it holds the rest
+        locals the engine keeps.
 - [x] GU-132 Particle interims (R-18; opened 2026-12-13): the nitro's exhaust calls, the effect's reset, the
       R* logo's scatter and the contact sparks are ported as particles.md "Car exhaust effect" / "Sparks" / "Contact
       sparks" trace them, with these interims:
