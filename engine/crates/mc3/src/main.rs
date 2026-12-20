@@ -1988,6 +1988,36 @@ fn overview(scene: &Scene) -> FlyCamera {
 /// (customisation.md, `mc3_assets::paint`; without the reflected city lights) and the chosen vinyl, the clean vinyl
 /// from `resources/vehicle/decal.pck` + `.ppf` with its CLUT recoloured (FUN_002CA068), as `__decal__` (vinyl.md),
 /// and the licence plate (`__licenseplate__`, `mc3_assets::plate`).
+/// The stored configuration as its constructor leaves it (FUN_004ADBC0; car-definition.md "The stored configuration"),
+/// which a racer keeps when no `.carcfg` is loaded onto it. Fields left out are 0. The plate is FUN_004AD720's: one
+/// unused draw, four letters `rand % 26` and three digits `rand % 10`.
+fn default_carcfg(rand: &mut sound::GameRand) -> Tune {
+    let mut text = String::from(
+        "type: a\nCarCfg {\n Camber0 -2.5\n Camber1 -1.0\n RimSize0 16\n RimSize1 16\n TireProfile0 -1\n TireProfile1 -1\n UseSideExhaust 1\n \
+         LicenseBG 5\n NumGradients 3\n UseDefaultVinylColor 1\n VinylColorB 2\n ChromeDecalColorIdx 1\n DecalColorIdx 1\n NitrousColor 1\n \
+         HudColor 255\n VinylColorAAlpha 80\n VinylColorBX 128\n VinylColorBY 128\n VinylColorBAlpha 80\n",
+    );
+    rand.next();
+    for k in 1..=7 {
+        let r = rand.next();
+        let letter = if k <= 4 { b'A' + (r % 26) as u8 } else { b'0' + (r % 10) as u8 };
+        text += &format!(" letter{k} {letter}\n");
+    }
+    Tune::parse(&(text + "}\n"))
+}
+
+#[test]
+fn default_carcfg_is_the_constructors() {
+    let cfg = default_carcfg(&mut sound::GameRand::new(1));
+    assert_eq!(cfg.f32("RimSize0", 0.0), 16.0);
+    assert_eq!(cfg.f32("PaintPreset", 0.0), 0.0);
+    let a = carsim::carcfg::WheelSettings::from_carcfg(&cfg);
+    let b = carsim::carcfg::WheelSettings::opponent_default();
+    assert_eq!((a.rim, a.profile, a.width, a.ride, a.camber), (b.rim, b.profile, b.width, b.ride, b.camber));
+    assert!((1..=4).all(|k| (65.0..91.0).contains(&cfg.f32(&format!("letter{k}"), 0.0))));
+    assert!((5..=7).all(|k| (48.0..58.0).contains(&cfg.f32(&format!("letter{k}"), 0.0))));
+}
+
 fn apply_car_paint(
     scene: &mut Scene,
     assets: &std::path::Path,
@@ -4565,7 +4595,9 @@ impl Game {
                     };
                     // FUN_003E8718: a hookman car's `CarConfig` (FUN_004BB5A8, applied by FUN_004AFE60).
                     let cfg_name = cfg_name.or_else(|| hook.and_then(|h| h.0.config.clone()).filter(|n| dir.join(format!("{n}.carcfg")).is_file()));
-                    let cfg = cfg_name.as_ref().and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok());
+                    let loaded = cfg_name.as_ref().and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok());
+                    let stored_default = loaded.is_none();
+                    let cfg = Some(loaded.unwrap_or_else(|| default_carcfg(&mut sound::GameRand::shared())));
                     // Its name: seeded by the set-up slot's name's hash when it has one, else the car's vehicle table
                     // index; the local players' and earlier racers' names are skipped.
                     let seed = match &named {
@@ -4606,7 +4638,7 @@ impl Game {
                                 c.vinyl = opponent_vinyl.take();
                                 // The export sized the tyres for the stock `<vp>.carcfg`; with the default carcfg the
                                 // game draws the default's sizes.
-                                if cfg.is_none() {
+                                if stored_default {
                                     if let Ok(stock) = Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))) {
                                         c.rescale_wheels(&carsim::carcfg::WheelSettings::from_carcfg(&stock), &wheels);
                                     }
@@ -11432,7 +11464,10 @@ impl Game {
                     let body = &world.physics.bodies[o.chassis];
                     let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
                     let mut transforms = o.instance_transforms_with(world, m);
-                    o.hide_inside(&mut transforms, m, self.camera_matrices(aspect).2);
+                    // Its level and camera volumes as the player's (the same draw, FUN_002FD818).
+                    let (proj, view, eye) = self.camera_matrices(aspect);
+                    o.apply_lod(&mut transforms, o.lod_level(m, view, eye, 1.0 / proj.x_axis.x));
+                    o.hide_inside(&mut transforms, m, eye);
                     renderer.set_instances(queue, *model, &transforms);
                     // Damaged zones copied into its vinyl (FUN_002C8858).
                     if let Some(v) = o.vinyl.as_ref().filter(|v| v.dirty.replace(false)) {

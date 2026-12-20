@@ -2970,6 +2970,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       30 / 50 / 100 / 110 (all 94 cars), scaled by FOV and a view-angle factor 1..3, and level 3 (no `vlow`) hides
       the car (car-definition.md "LOD selection"); the med / low meshes are exported (`extras.mc3.lod`, rule in
       `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
+      Corrected 2026-12-20: only the player's car picked a level; the opponents drew all three on top of each other (boxy
+      wheel wells, no tail lights). They now pick theirs as the player's car does (the same draw, FUN_002FD818).
 - [x] F-17 Car damage model (closed 2026-12-14; Pulse's blast is G-10's, interims GU-160) (`.damage`, 79 files; deformation, detachable parts, `huddamage`; MC3 has no detachable
       parts, 2026-12-13: no exe string names one, and the 94 race-time car packages' meshes are only the shell, the
       trunk / spoiler bones, the suspension arms and axles, and the bikes' forks, swing arms and handlebars) (from GU-80: a traffic

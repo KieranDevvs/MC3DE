@@ -572,7 +572,9 @@ renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `
      TypeName.
   3. Otherwise the TypeName alone, `<vp>.carcfg`.
 
-  A failed load keeps the default. For competitors with a setup name, FUN_004ADD20 then applies the setup's byte
+  A failed load keeps the default, which still paints the car: type 0, preset 0 of `paintjobs` and the constructor's
+  other values (car-definition.md "The stored configuration"; `default_carcfg`, 2026-12-20. Before, such a racer kept the
+  export's placeholder red). For competitors with a setup name, FUN_004ADD20 then applies the setup's byte
   +0x29C. The shipped carcfgs all sit directly in `customdata` (1,086 files), so step 2 never matches. Every opponent
   whose car has a stock `<vp>.carcfg` (50 cars, the cop Impalas included) drives with that file's paint, plate,
   vinyl, wheels and part kits; +0xDD is not a file field, so `ModValue` survives the load.
