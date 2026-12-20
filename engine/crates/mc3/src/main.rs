@@ -16889,11 +16889,25 @@ impl App {
             Some(pause::Action::RestartReplay) => self.start_replay(),
             // A tournament's page: its `Accept` (FUN_004AA7B0) moves the results menu on.
             Some(pause::Action::Accept) if self.game.tour_page != 0 => {
-                self.close_pause();
-                self.game.tour_page = 0;
-                if let Some(s) = self.career.as_mut().and_then(|c| c.tasks.flow_tournament()) {
+                let step = self.career.as_mut().and_then(|c| c.tasks.flow_tournament()).map_or(3, |s| {
                     s.t.menu_step = (s.t.menu_step + 1).min(3);
-                    log::info!("tournament: results menu step {}", s.t.menu_step);
+                    s.t.menu_step
+                });
+                log::info!("tournament: results menu step {step}");
+                self.game.tour_page = 0;
+                if step == 3 {
+                    self.close_pause();
+                    return;
+                }
+                // The standings fill the same list while the screen's movie runs on (no hide before step 3).
+                let Some(old) = self.pause.take() else { return };
+                self.tournament_frame();
+                match &mut self.pause {
+                    Some(p) => (p.player, p.textures) = (old.player, old.textures),
+                    None => {
+                        self.pause = Some(old);
+                        self.close_pause();
+                    }
                 }
             }
             Some(pause::Action::Accept) => {

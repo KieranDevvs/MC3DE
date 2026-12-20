@@ -338,8 +338,8 @@ impl Tournament {
     }
 
     /// FUN_004A7400 at the start of a race: `racing` opponents take part (the racers past the player's), none has
-    /// been counted and the results menu is at its first step. The game keeps the count in a byte (+0x45) and walks
-    /// the opponents' array with it; the port keeps it within the defined opponents.
+    /// been counted and the results menu is at its first step. The game keeps the count in a byte (+0x45). The
+    /// task has set the race's racer count to the defined opponents, so the limit here never takes effect.
     pub fn race_start(&mut self, racing: usize) {
         self.racing = (racing & 0xFF).min(self.opponents.len());
         self.opponents.iter_mut().for_each(|o| o.1 = false);
@@ -602,6 +602,8 @@ mod tests {
             assert!(0.0 < d.prize && d.if_won.is_some() && d.if_lost.is_none(), "{name}");
             assert!(!d.opponents.is_empty() && d.opponents.len() < d.points.len() + 1, "{name}: {} opponents, {} points", d.opponents.len(), d.points.len());
             assert!(d.race_count() >= 3 && d.sequence.iter().all(|e| !e.movie || [TOURNAMENT_TUTORIAL, AUTOCROSS_TUTORIAL].contains(&e.name.as_str())), "{name}: {:?}", d.sequence);
+            // Autocross has at most eight slots (FUN_003F2B88), so every opponent gets one.
+            assert!(d.opponents.len() <= 8, "{name}");
             n += 1;
         }
         assert_eq!(n, 19);

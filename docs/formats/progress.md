@@ -286,8 +286,13 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
     generation (FUN_004C3D48) and root +0x20; with `menuOn` FUN_004AA330 the page `TournamentResults` (at the last
     race) or `TournamentStandings`, the player and the opponents sorted by points; 3 when the menu is done (vt+0xB0)
     race state 9 (FUN_003EDAD8). FUN_004AA7B0 moves +0xF0 on (to 3 at most) once the menu is neither shown nor
-    busy. With the pause request set, the menu is paused (`Controller_<n>_Disconnect`, `Disconnected`) until
+    busy (vt+0xB0 FUN_00587CC8 hidden, vt+0xAC FUN_0033FCA0 moving: states 3 to 6); the list is hidden (vt+0xA8(1), at
+    once) only at 3, so the standings replace the results in the open screen. With the pause request set, the menu is paused (`Controller_<n>_Disconnect`, `Disconnected`) until
     FUN_004A7B10 clears it. Both menus' vt+0x6C run every frame.
+  - Order in a frame (traced 2026-12-20): the race update FUN_003F32C0 runs FUN_003DE5C8, and in it the tasks' update
+    FUN_004D3508, before the live places FUN_003DBD20. In autocross FUN_003F26C8 has just ranked the racer list by
+    time, so the player scores by that place, not by the live 1. The task sets the race's racer count to its
+    `Opponents` count, which is also autocross's slot count (session +0x40, at most 8): +0x45 never passes +0x44.
   - Draw FUN_004A84D0's race branch: with +0xF0 at 1 or 2 and `menuOn`, FUN_0052F678 and the menu's draw.
 
 ## Task manager (FUN_004D18D0, vtable 0x634258; ported, `taskmgr`)

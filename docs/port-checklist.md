@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 375 / 422 items checked (89%)**
+**Progress: 376 / 422 items checked (89%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1248,24 +1248,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       win by `tools/career_smoke.py`. Found on the way: a reward that is not a vehicle asked for the movie `reward_`
       and the rewards screen never ended; the movie's name is the `UnlockingId` (`Page::of`). Not compared with the
       running PS2 game.
-- [ ] GU-151 The tournaments' races (G-04, `Career::tournament_race` / `tournament_score` / `tournament_standings`,
-      `App::tournament_activate` / `tournament_frame` / `open_tour_page`; opened 2026-12-14; progress.md "In its
-      races"). Interims: the activation runs once the race's load is done (the game's FUN_004D3458 at the build),
-      and only for a race (not the replay's re-simulation); the racing count is kept within the defined opponents
-      (the game walks its +0x48 array with the byte +0x45 unchecked); in autocross the slots are taken as finished
-      and placed (FUN_003F26C8's ranking) from the player's finish on (FUN_003F29D0 marks them; which frame
-      FUN_003F26C8 runs in is not traced) and the standings name an opponent past the racers (SDAutoX's seventh,
-      autocross has six slots; the game reads vt+0x5C(i + 1) past the list) by its `Name` text; each page opens once
-      when its step starts (the game refills it each frame while `menuOn`) and its `Accept` steps on (the menu's
-      shown / busy tests of FUN_004AA7B0, vt+0xB0 / vt+0xAC, and the `TournamentInput` press FUN_00421258 are not
-      modelled); the pause request +0x21E (a controller's disconnect, `Controller_<n>_Disconnect`) is taken as clear;
-      the pause object's +0x21C is not kept (only the replay menu's career branch reads it, not ported); the list is
-      drawn with the pause font, not `smallspace`. The race-over menu, through which a tournament goes on to its next
-      race, and `RestartTournament` are ported (GU-152). The campaign test checks three SDAutoX rounds,
-      final retirement, one payout and save reload using simulated finishes (progress.md). Live check
-      pending: a career tournament race (e.g. SDDub's first) skips the results screen, holds race state 8 with the
-      `Tournament` section, shows `TournamentRaceResults` (the player's row amber) then `TournamentStandings`, and
-      the last race's `TournamentResults` pays the prize on the rewards screen.
+- [x] GU-151 The tournaments' races (G-04, `Career::tournament_race` / `tournament_score` / `tournament_standings`,
+      `App::tournament_activate` / `tournament_frame` / `open_tour_page`; opened 2026-12-14, resolved 2026-12-20 from
+      the exe; progress.md "In its races"). The activation is the end of the race state's load (FUN_001A9C38 at
+      0x1AA15C), so a replay or a quiet restart does not run it. The task itself sets the racer count to the names it
+      defines, autocross's slots included, so the count never passes the list and no name is read past it. Autocross
+      is ranked every unpaused frame before the update (FUN_003F26C8), and the tasks score before the live places are
+      written (FUN_003F32C0), so the player scores by time. `Accept` counts only while the list is shown and at rest;
+      the standings then replace the results in the same open screen (ported; it closed and reopened before). The font
+      is `smallspace` and the pause object's +0x21C is `Game::won_menu`, as they were. PC: no
+      `Controller_<n>_Disconnect` pause, since the keyboard always plays. Verified: unit tests (scoring, prize, series
+      end) and a live run of SDAutoX's first race by checkpoint teleports (8 rows, player amber, both pages, the
+      race-over menu). Not compared on PCSX2, which needs a pad.
 - [x] GU-150 The tournaments in the cruise (G-04, `TaskMgr::activate_cruise` / `cruise_update` / `cruise_labels`,
       `worldlabel::tournament_label`; opened 2026-12-14; progress.md "Tournament task", "In the cruise"). Interims:
       the activation runs at the cruise's first update rather than at the game state's build (nothing reads the
