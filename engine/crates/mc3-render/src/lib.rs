@@ -889,6 +889,8 @@ pub enum DynKind {
     BlendUnfogged,
     /// Additive blend (Cs·As + Cd), no depth write.
     Additive,
+    /// As [`DynKind::Additive`] with the VU fog bit clear (the explosions' flare, FUN_001C2700).
+    AdditiveUnfogged,
     /// Additive blend (Cs·As + Cd), ZTST ALWAYS, no depth write, unfogged (the Disruptor's overlay).
     AdditiveAlways,
     /// The breakable window's pane (FUN_001C4E70 under FUN_001C2FC0's state): fogged, normal blend, alpha test
@@ -2846,8 +2848,8 @@ impl Renderer {
                         pass.set_pipeline(&p.sprite_additive);
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
-                    DynKind::AdditiveAlways => {
-                        pass.set_pipeline(&p.icon_always);
+                    DynKind::AdditiveAlways | DynKind::AdditiveUnfogged => {
+                        pass.set_pipeline(if layer.kind == DynKind::AdditiveAlways { &p.icon_always } else { &p.icon });
                         pass.draw_indexed(0..layer.index_count, 0, 0..1);
                     }
                     DynKind::WindowPane | DynKind::WindowShard => {

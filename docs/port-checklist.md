@@ -1139,18 +1139,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       it, and the jolt is only for a player's car. The pools update once a physics step with its dt, as the game's
       frame (FUN_002BF8F0 / FUN_001C2CB0 at 0x1A38F4 / 0x1A3914, not while paused: App_UpdateWorld leaves at 0x1A387C);
       the objects run with the game step DAT_00618E20 (ported 2026-12-20, the real frame time before).
-      The explosion draws (2026-12-14, damage.md "Explosion draws"): every fireball's sprites go to one layer and every
-      flare to another, so two live objects do not interleave as FUN_001C2D10's per-object order does; the fireballs'
-      64 · 8 `rand()` draws are taken at the port's world load (the game's FUN_001C2B28 runs in its race load); the
-      shared voice is stopped and restarted by each start (what vt+0x10 FUN_0044B1B0 does to a voice still playing is
-      not traced), and always in `Hud_MC3` (the bank FUN_00207248 picks, `Hud_MC3_LM` with several local players, is
-      not followed). Flag 8's draw FUN_001C0698 (Roar's shockwave, ported 2026-12-14: `Explosion::shockwave_ring` /
-      `shockwave_smoke`): the smoke spawns once a 1/60 step after the objects' update, not in the draw; FUN_0023F578's
-      translation words are never written (stale stack), taken as 0; the system velocity is the owner's body velocity (the chain +4 → +0x68 → +0xC → +0x40, which the holder FUN_002DAEC8 integrates as the car's velocity); the
-      ring is drawn in the cards' pass (normal blend, no depth write, LEQUAL, both faces) with fog, where
-      FUN_001C2700 turns fog off; the VU1 words 0x33..0x35 and the light rig (`lighting none`) are not modelled;
-      Roar's update copying the car matrix to its shockwave object (abilities.md) is not ported, so Roar's ring and smoke stay where it started (Pulse's follow its car, vt+0x28). Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is the instance flags, whose bit 0 only marks what the level's reset removes (FUN_004E1448), so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (FUN_002DAEC8 in the owners' update, 0x1A3900, after the blast pool's: the moves touch only the centre and the update only time and radius, so the order does not matter, and a new blast meets the next step at its first radius in both). Live check pending (PCSX2): Roar's ring and smoke beside the car. Their flag-2 sparks and chunks
-      are thrown once a real frame after the chunks' update with the real frame time. Live check pending
+      The explosion draws (2026-12-20, damage.md "Explosion draws"): each pool object's fireball, flare and ring are
+      drawn in that order, object by object, without fog (FUN_001C2D10 / FUN_001C2700); Roar's ring follows its car
+      while Roar is active (FUN_00510500); flag 2's spark count follows the game step; the smoke spawns once per local
+      view. The shared voice restarts as vt+0x10 FUN_0044B1B0 does; its bank is `Hud_MC3_LM` only in a network game
+      (FUN_004B7218, M-04). The fireballs' 64 · 8 `rand()` draws are taken at the port's world load (the game's
+      FUN_001C2B28 runs in its race load). Left, all in flag 8's smoke FUN_001C0698: FUN_0023F578 never writes the
+      turn's translation words (sp+0x104..0x10C, stale stack, scaled by the radius 30u), taken as 0 (they need a read
+      of the running game with Roar or Pulse started: pad input); the smoke spawns with the 1/60 step after the
+      objects' update, so none is added while paused, where the game's draw adds some. Pulse (G-10, 2026-12-14): the blast's u16 +0xA copy of the car instance's +0xA (FUN_002F5DF8) is the instance flags, whose bit 0 only marks what the level's reset removes (FUN_004E1448), so the blast meets its own car too (its centre 0.1 m below the car's origin lies inside the hull, where no face is lit); the two `Fx::Tick` moves run where the port handles the holders' requests (FUN_002DAEC8 in the owners' update, 0x1A3900, after the blast pool's: the moves touch only the centre and the update only time and radius, so the order does not matter, and a new blast meets the next step at its first radius in both). Live check pending (PCSX2): Roar's ring and smoke beside the car. Live check pending
       (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
       d² ≈ 2.4 kN on a 2 m² face).
 - [x] GU-159 A user race's opponents (G-07, `userraces::to_race` / `RacerAi`, `Arcade::race_setup`; opened 2026-12-14;

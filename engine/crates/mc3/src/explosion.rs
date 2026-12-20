@@ -213,15 +213,14 @@ pub fn damage_impulse(impulse: Vec3, distance: f32, max_damage: f32, scale: f32)
 }
 
 /// A bound a blast's sphere meets, by the other's type (FUN_0046C8D0), in world space.
-pub enum Target<'a> {
+/// Types 2 (through FUN_004A0798) and 3 are [`hull_forces`].
+pub enum Target {
     /// Type 0 (FUN_004A00A8): its centre (the matrix origin, FUN_0046BCD0) and radius (+0x38). No exported prop or
     /// traffic bound is a sphere yet.
     #[allow(dead_code)]
     Sphere { centre: Vec3, radius: f32 },
     /// Type 1 (FUN_004A0368): the matrix origin (+0x24), its y row (+0x0C), the radius +0x4C and length +0x50.
     Capsule { origin: Vec3, axis: Vec3, radius: f32, length: f32 },
-    /// Types 2 (through FUN_004A0798) and 3: FUN_004A07C0 on the polygons, at `position` with `rotation`.
-    Polygons { position: Vec3, rotation: Mat3, polygons: &'a [Polygon<'a>] },
 }
 
 /// The sphere's contact with d = c − the other's centre (FUN_004A00A8, default mode): none when |d|² is 0; D² =
@@ -254,7 +253,6 @@ pub fn forces(blast: &Blast, target: &Target) -> Vec<(Vec3, Vec3)> {
                 })
                 .collect()
         }
-        Target::Polygons { position, rotation, polygons } => hull_forces(blast, position, rotation, polygons),
     }
 }
 
@@ -356,6 +354,9 @@ impl Part {
         }
     }
 }
+
+/// A sprite's centre, size and GS colour bytes.
+pub type Sprite = (Vec3, f32, [u8; 4]);
 
 /// An object of the explosion pool DAT_006145C8 (0x60 bytes).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -616,20 +617,11 @@ impl Explosions {
         self.puffs = (0..8).map(|_| puffs(rand)).collect();
     }
 
-    /// The draws (FUN_001C2D10 → FUN_001C2700 per live object, pool order): the fireballs' sprites (flag 1) and the
-    /// flares (flag 4).
-    pub fn draws(&self, ramp: &[u8]) -> (Vec<(Vec3, f32, [u8; 4])>, Vec<(Vec3, f32, [u8; 4])>) {
-        let (mut fire, mut flares) = (Vec::new(), Vec::new());
-        for (k, o) in self.objects.iter().enumerate() {
-            let Some(o) = o else { continue };
-            if o.flags & 1 != 0 {
-                fire.extend(o.fireball(self.puffs.get(k).map_or(&[][..], |p| &p[..]), ramp));
-            }
-            if o.flags & 4 != 0 {
-                flares.push(o.flare());
-            }
-        }
-        (fire, flares)
+    /// Pool object `k`'s draws (FUN_001C2D10 → FUN_001C2700): the fireball's sprites (flag 1) and the flare (flag 4).
+    pub fn draws(&self, k: usize, ramp: &[u8]) -> (Vec<Sprite>, Option<Sprite>) {
+        let Some(o) = self.objects[k] else { return Default::default() };
+        let fire = if o.flags & 1 != 0 { o.fireball(self.puffs.get(k).map_or(&[][..], |p| &p[..]), ramp) } else { Vec::new() };
+        (fire, (o.flags & 4 != 0).then(|| o.flare()))
     }
 
     /// FUN_002BF9F0's slot: the first free one of 12 (none: no blast).
@@ -701,7 +693,7 @@ mod tests {
         let mut blast = Blast::new(1000.0, -1.0, -1.0, -1.0, -1.0, Vec3::new(4.0, 0.0, 0.0), true);
         blast.radius = 3.0;
         let polys: Vec<Polygon> = (0..6).map(|i| Polygon { vertices: &b.quads[i], normal: b.normals[i], area: b.areas[i] }).collect();
-        let f = forces(&blast, &Target::Polygons { position: Vec3::ZERO, rotation: Mat3::IDENTITY, polygons: &polys });
+        let f = hull_forces(&blast, Vec3::ZERO, Mat3::IDENTITY, &polys);
         assert_eq!(f.len(), 1);
         assert!(0.0 < f[0].1.x && f[0].1.y.abs() < 1e-3 && f[0].1.z.abs() < 1e-3);
     }

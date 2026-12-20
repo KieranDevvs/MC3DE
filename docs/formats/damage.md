@@ -270,10 +270,13 @@ FUN_001C0698.
     0). The camera-facing matrix built first (the camera's inverse, rows × 15u, at the origin + 0.5 y, z row negated
     when DAT_006145A4 = 0; it is 1) gives only the origin.
 
-Ported: the fireball's sprites and the flares (`Explosions::draws`, two layers between the snow and the sparks), the
-sound (`GameAudio::play_explosion`) and flag 8's ring and smoke (`Explosion::shockwave_ring` / `shockwave_smoke`, the
-exported `fx_shockwave_roar_2.glb` in two instances of the cards' pass with U slid by ±0.15 a second, the `roarPtx`
-emitter on `fx_smoke_particle`). Interims: GU-160.
+Ported: each pool object's fireball sprites, flare (`Explosions::draws`) and flag 8's ring
+(`Explosion::shockwave_ring`: the exported `fx_shockwave_roar_2.glb`, two passes with U slid by ±0.15 a second) in
+their own layers, object by object, without fog (2026-12-20; before, one shared fogged layer each), between the snow
+and the sparks; the sound (`GameAudio::play_explosion`) and the smoke (`shockwave_smoke`, the `roarPtx` emitter on
+`fx_smoke_particle`), spawned once per local player's view since the draw runs in each (FUN_0051A4C8 → FUN_005116C0).
+Roar's update FUN_00510500 copies the car's matrix to its object while Roar is active, so the ring follows the car.
+Left: GU-160.
 
 **Jolt (traced 2026-12-13).** JoltThreshold (vehDamage +0x24) has one reader, the contact callback FUN_002D2CC8
 (0x2D3134..0x2D3248), after the scrape and before the response: with s = |summed impulse| (FUN_004A3B30) × 0.33333
