@@ -2843,7 +2843,7 @@ struct Game {
     last_view_proj: Option<glam::Mat4>,
     last_eye: Vec3,
     /// The world labels of this update (FUN_003E91B8, the career cruise's race labels), drawn before the HUD, and
-    /// their colour (0x6D4EF0, GU-135: the ingame `pausemenulist.ui` `RegColor`), read at the first use.
+    /// their colour (0x6D4EF0: the ingame `pausemenulist.ui` `RegColor`), read at the first use.
     world_labels: Vec<worldlabel::Label>,
     label_color: Option<[f32; 3]>,
 }
@@ -12448,6 +12448,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     game.sync(&mut renderer, &device, &queue, w as f32 / h.max(1) as f32);
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    ui.stretch = args.settings.hud_aspect.eq_ignore_ascii_case("stretch");
     // The PS2 look draws the HUD (and --pause's screen) into its 512 x 448 frame, before the post pass (R-23).
     // --split draws one HUD per viewport, each from its slot's tunes (U-06; the player count is the layout's view
     // count: two players, layouts 1 / 2, three or four, layout 3).
@@ -12500,7 +12501,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
                 },
             };
             let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [x0 + (v.pos[0] - stage[0]) * sx, y0 + (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
-            triangles.push(mc3_render::ui::UiTriangles { texture, vertices, prim: Default::default() });
+            triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
         }
     }
     // --pause: the pause menu (G-09) opened on the shot's frame and stepped --flash-frames times at 60 Hz.
@@ -13367,7 +13368,7 @@ fn flash_texture(
         flash::TextureKey::White => return Ok(ui.white()),
     };
     let s = pack.sampling(object)?;
-    let sampling = mc3_render::ui::UiSampling { repeat_u: s.repeat_u, repeat_v: s.repeat_v, bilinear: s.bilinear };
+    let sampling = mc3_render::ui::UiSampling { repeat_u: s.repeat_u, repeat_v: s.repeat_v, bilinear: s.bilinear, gs: s.bilinear };
     Ok(ui.add_texture_sampled(device, queue, tex.width, tex.height, &tex.rgba, sampling))
 }
 
@@ -13402,7 +13403,7 @@ fn flash_triangles(
             },
         };
         let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [x0 + (v.pos[0] - stage[0]) * sx, y0 + (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
-        triangles.push(mc3_render::ui::UiTriangles { texture, vertices, prim: Default::default() });
+        triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
     }
     triangles
 }
@@ -14085,8 +14086,8 @@ fn world_label_layers(game: &Game, font: &font::Font, white: mc3_render::ui::UiT
             }
         }
         for (points, color) in d.strips {
-            let vertices = points.iter().map(|p| mc3_render::ui::UiVertex { pos: [p[0] * sx + ox, p[1] * sy + oy], uv: [0.0, 0.0], color }).collect();
-            lines.push(mc3_render::ui::UiTriangles { texture: white, vertices, prim: mc3_render::ui::UiPrim::LineStrip });
+            let vertices = points.windows(2).flat_map(|w| mc3_render::ui::gs_line(w[0], w[1])).map(|p| mc3_render::ui::UiVertex { pos: [p[0] * sx + ox, p[1] * sy + oy], uv: [0.0, 0.0], color }).collect();
+            lines.push(mc3_render::ui::UiTriangles { texture: white, vertices });
         }
     }
     // The race editor's labels (FUN_00318ED8 → FUN_00318B58 → FUN_003EFB88), in `Editor::draw_list`'s order; none
@@ -22098,6 +22099,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     }
 
     fn draw(&mut self) {
+        if let Some(g) = &mut self.gfx {
+            g.ui.stretch = self.args.settings.hud_aspect.eq_ignore_ascii_case("stretch");
+        }
         self.poll_switch();
         self.poll_loading();
         if self.movie_wipe.is_some() {

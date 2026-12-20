@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 390 / 425 items checked (92%)**
+**Progress: 391 / 425 items checked (92%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1606,20 +1606,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       and its matching save slot. Offline tests cover the bit threshold, one-shot delivery and duplicate slots.
       FUN_001A4DC8 at 0x1A4F54 and 0x1A4F94 reads race +0x99 + i * 0xA4, i.e. racer +1, the arrested byte
       already settled by GU-60 (cleared at 0x3D9E10, no offline setter). It suppresses losses after the win test.
-- [ ] GU-135 2D layer interims (R-24; opened 2026-12-14):
-      - (Resolved 2026-12-20: the filter and wrap of the HUD sprites and fonts are traced and ported, tex.md "Sampling
-        state of loaded `.tex` files". Checked in a circuit race and the main menu.) Open from it: the HUD sprites' own
-        positions may lack the half pixel between the GS's and the port's sample points that the text now has.
-      - Flash textures use wgpu's bilinear filter for the GS's (TEX1_1 MMAG 1). The two have not been compared
-        texel for texel against PCSX2.
-      - GS lines (`UiPrim::Lines` / `LineStrip`) are wgpu's one-pixel lines; the GS's line rasterization rule (which
-        pixels a diagonal and its end points cover) is not compared against PCSX2.
-      - World labels (`worldlabel.rs`): the colour 0x6D4EF0 is the front end's pause list `RegColor`, whose value
-        depends on the layout last loaded (0.8 0.5 0.12 in `ui/ingame/en`, 0.5 0.3 0 in others); the port reads the
-        ingame `pausemenulist.ui` of the language. The projection's depth test uses the port's NDC z × 4095 for the
-        GS z (the screen matrix's +0x78 / +0x88 depth scale is not applied); x, y and 1 / w are the traced mapping.
-        The lines 5 px apart in a 14 px font (line height 28 × 0.5) overlap as traced; not checked live (no profile
-        with open races to show the labels).
+- [x] GU-135 2D layer interims (R-24; opened 2026-12-14, closed 2026-12-20; tex.md "Sampling state of loaded `.tex` files"):
+      - The HUD sprites' and fonts' filter and wrap are the game's. Bilinear sprites and Flash shapes are sampled half a GS
+        pixel before the pixel's centre, as FUN_0052AFB0's whole coordinates and the GS's sample point give.
+      - The bilinear filter's 1/16 weights and the line rule (one GS pixel thick; `gs_line`) are taken from PCSX2's
+        software renderer source, the agreed reference for hardware-only values. The two end pixels' diamond rule of a
+        line is not kept.
+      - World labels: the colour is always the ingame `pausemenulist.ui`'s. The depth is the GS's, so a label hides
+        within about 16 near planes of the camera (race.md "World labels").
+      Verified: unit tests (line coverage, label depth); in the port, the HUD, pause menu, main menu, PS2 look, and two
+      cruise labels with their underline in San Diego, hidden with the car on the marker. No picture was compared with
+      PCSX2's output.
 - [x] GU-134 Traffic loose-part interims (R-20; opened 2026-12-14, closed 2026-12-20; traffic.md "Loose parts"):
       - Lit by the car's rig +0x1A0 (`Layer::Rig`, the GS base colour as its tint, an object rig per car), and the rig is
         refreshed for a car of which only a thrown part shows (0x22B778).

@@ -62,6 +62,17 @@ shared by name (FUN_00521ED0), so the last change counts for every user. Changes
 Port: `UiSampling::TEX` / `TEX_NEAREST`, `font::smooth`. A GS pixel samples at its whole coordinate and the port's at its centre,
 so the game's x − 0.5 is x in the port and its unshifted x is x + 0.5. Not compared with the PS2 game.
 
+The sprite draw FUN_0052AFB0 puts whole pixels into XYZ2, plus half a pixel (+ 8 in 12.4) when its tenth argument is set;
+every HUD call (0x2799F0..0x29AC34) passes 0. The orthographic cameras of the HUD, the maps, the labels and Flash
+(FUN_00531418) are whole frames without an offset. So bilinear sprites and Flash shapes are sampled half a GS pixel
+before the port's pixel centre. The port keeps the corners and moves the sampling instead (`UiSampling::gs`,
+ui.wgsl `gs_uv`), so nothing at the frame's edge is uncovered. Nearest ones at whole positions come out the same either
+way. Filter: PCSX2's software renderer (GSDrawScanline, read 2026-12-20, the agreed reference) takes u − half a texel
+and cuts the fraction to 4 bits (`srl16<12>`, `lerp16_4`); `gs_uv` does the same.
+GS lines: its GSRasterizer::DrawEdgeLine lights one pixel per step along the longer axis, the nearest across it, with a
+diamond rule for the two end pixels. `gs_line` draws that as a band one GS pixel thick (the end rule is not kept, at most
+one pixel at an end).
+
 ## Sampling state (TEX1)
 
 Texture objects keep their TEX1 at +0x88 (low word) / +0x8C (high word). Every packed texture read so far (Atlanta's

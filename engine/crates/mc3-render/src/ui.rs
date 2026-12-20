@@ -11,15 +11,18 @@ pub struct UiSampling {
     pub repeat_u: bool,
     pub repeat_v: bool,
     pub bilinear: bool,
+    /// Sampled as the GS samples it (bilinear textures): at a pixel's whole coordinate, half a GS pixel before the
+    /// centre, with the filter's weights cut to 1/16 (tex.md "Sampling state").
+    pub gs: bool,
 }
 
 impl UiSampling {
     /// A `.tex` with `flags2` 0: FUN_0052B8A0 loads it bilinear and repeating.
-    pub const TEX: UiSampling = UiSampling { repeat_u: true, repeat_v: true, bilinear: true };
+    pub const TEX: UiSampling = UiSampling { repeat_u: true, repeat_v: true, bilinear: true, gs: true };
     /// The same with flag 0x40000 cleared: the damage meter, speedometer and tachometer.
-    pub const TEX_NEAREST: UiSampling = UiSampling { bilinear: false, ..UiSampling::TEX };
+    pub const TEX_NEAREST: UiSampling = UiSampling { bilinear: false, gs: false, ..UiSampling::TEX };
     /// A texture cut out of a `.tex`, whose edges have no neighbours to repeat.
-    pub const CUT: UiSampling = UiSampling { repeat_u: false, repeat_v: false, bilinear: true };
+    pub const CUT: UiSampling = UiSampling { repeat_u: false, repeat_v: false, bilinear: true, gs: true };
 }
 
 /// A texture registered with the 2D layer.
@@ -69,26 +72,23 @@ pub struct UiVertex {
     pub color: [f32; 4],
 }
 
-/// The GS primitive a batch is drawn as (PRIM 3 triangles, 1 lines, 2 a line strip). The immediate path
-/// FUN_00530200(type, n) draws every type the executable passes it: 1 (lines: FUN_00210480, FUN_00502DC0), 2 (line
-/// strips: FUN_003EED00's label lines), 3, 4 and 5 (triangles, strips and fans, which callers here split into
-/// triangles). GS lines are one pixel wide and not anti-aliased (PRIM AA1 is never set on this path).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum UiPrim {
-    #[default]
-    Triangles,
-    /// Pairs of vertices.
-    Lines,
-    /// One connected strip per batch.
-    LineStrip,
+/// A GS line (PRIM 1 / 2, AA1 off) from `a` to `b` as two triangles, all in GS pixels: the GS lights one pixel per step
+/// along the longer axis, the nearest to the line across it (PCSX2's GSRasterizer::DrawEdgeLine), so it is a band one
+/// pixel thick across that axis, half a pixel on from the GS's whole coordinates. The end pixels' diamond rule is not
+/// kept.
+pub fn gs_line(a: [f32; 2], b: [f32; 2]) -> [[f32; 2]; 6] {
+    let (dx, dy) = ((b[0] - a[0]).abs(), (b[1] - a[1]).abs());
+    let t = if dy <= dx { [0.0, 0.5] } else { [0.5, 0.0] };
+    let p = |q: [f32; 2], s: f32| [q[0] + 0.5 + s * t[0], q[1] + 0.5 + s * t[1]];
+    let (a0, a1, b0, b1) = (p(a, -1.0), p(a, 1.0), p(b, -1.0), p(b, 1.0));
+    [a0, b0, a1, b0, b1, a1]
 }
 
-/// Primitives sharing one texture (triangles: three vertices each), drawn with normal alpha blending.
+/// Triangles sharing one texture (three vertices each), drawn with normal alpha blending.
 #[derive(Clone, Debug)]
 pub struct UiTriangles {
     pub texture: UiTexture,
     pub vertices: Vec<UiVertex>,
-    pub prim: UiPrim,
 }
 
 #[repr(C)]
@@ -99,13 +99,12 @@ struct Vertex {
     color: [f32; 4],
     mask_uv: [f32; 2],
     mode: f32,
+    /// 1 for a texture sampled as the GS does (`UiSampling::gs`); the mask's likewise.
+    gs: [f32; 2],
 }
 
 pub struct UiLayer {
     pipeline: wgpu::RenderPipeline,
-    /// The same pipeline over line lists and line strips (`UiPrim`).
-    lines: wgpu::RenderPipeline,
-    line_strip: wgpu::RenderPipeline,
     /// The same with blend src · alpha + dst (masks with `additive`).
     additive: wgpu::RenderPipeline,
     screen_buffer: wgpu::Buffer,
@@ -115,6 +114,10 @@ pub struct UiLayer {
     /// Samplers other than the default one, made on first use.
     samplers: Vec<(UiSampling, wgpu::Sampler)>,
     textures: Vec<(wgpu::BindGroup, u32, u32)>,
+    /// The textures with `UiSampling::gs`, by texture index.
+    gs: Vec<bool>,
+    /// The 2D frame fills the target instead of keeping 4:3 (the `hud_aspect` setting).
+    pub stretch: bool,
     /// Textures that can be rewritten each frame (movie frames), by texture index.
     dynamic: Vec<(usize, wgpu::Texture)>,
     /// 1x1 opaque white: the mask of unmasked sprites.
@@ -131,7 +134,7 @@ impl UiLayer {
             label: Some("ui screen"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                 count: None,
             }],
@@ -162,9 +165,9 @@ impl UiLayer {
             bind_group_layouts: &[Some(&screen_layout), Some(&texture_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        const ATTRS: [wgpu::VertexAttribute; 5] =
-            wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32];
-        let make_prim = |blend: wgpu::BlendState, topology: wgpu::PrimitiveTopology| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        const ATTRS: [wgpu::VertexAttribute; 6] =
+            wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32, 5 => Float32x2];
+        let make = |blend: wgpu::BlendState| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -177,7 +180,7 @@ impl UiLayer {
                     attributes: &ATTRS,
                 })],
             },
-            primitive: wgpu::PrimitiveState { topology, ..Default::default() },
+            primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
@@ -193,10 +196,7 @@ impl UiLayer {
             multiview_mask: None,
             cache: None,
         });
-        let make = |blend: wgpu::BlendState| make_prim(blend, wgpu::PrimitiveTopology::TriangleList);
         let pipeline = make(wgpu::BlendState::ALPHA_BLENDING);
-        let lines = make_prim(wgpu::BlendState::ALPHA_BLENDING, wgpu::PrimitiveTopology::LineList);
-        let line_strip = make_prim(wgpu::BlendState::ALPHA_BLENDING, wgpu::PrimitiveTopology::LineStrip);
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let additive = make(wgpu::BlendState { color: add, alpha: add });
         let screen_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -212,7 +212,7 @@ impl UiLayer {
         });
         // Glyphs are drawn at their pixel size: nearest filtering keeps them crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { ..Default::default() });
-        UiLayer { pipeline, lines, line_strip, additive, screen_buffer, screen_group, texture_layout, sampler, samplers: Vec::new(), textures: Vec::new(),
+        UiLayer { pipeline, additive, screen_buffer, screen_group, texture_layout, sampler, samplers: Vec::new(), textures: Vec::new(), gs: Vec::new(), stretch: false,
             dynamic: Vec::new(), white: UiTexture(0) }
     }
 
@@ -275,6 +275,7 @@ impl UiLayer {
             ],
         });
         self.textures.push((group, width, height));
+        self.gs.push(sampling.gs);
         UiTexture(self.textures.len() - 1)
     }
 
@@ -300,6 +301,7 @@ impl UiLayer {
             ],
         });
         self.textures.push((group, width, height));
+        self.gs.push(false);
         self.dynamic.push((self.textures.len() - 1, texture));
         UiTexture(self.textures.len() - 1)
     }
@@ -322,18 +324,27 @@ impl UiLayer {
         (w, h)
     }
 
-    /// Draws primitive batches (`UiPrim`: triangle lists, line lists, line strips; vertex colours and UVs per vertex,
-    /// e.g. the front end's Flash shapes and text, the world labels' lines) over the output, in order, with the
+    /// The screen uniform: the target's size, and half a GS pixel in target pixels. The 2D frame is 512 x 448 GS
+    /// pixels over the target, or over its 4:3 part without `stretch`; a 512 x 448 target is that frame itself.
+    fn screen(&self, width: u32, height: u32) -> [f32; 4] {
+        let (w, h) = (width as f32, height as f32);
+        let (fw, fh) = if self.stretch || (width, height) == (512, 448) { (w, h) } else { (w.min(h * 4.0 / 3.0), h.min(w * 3.0 / 4.0)) };
+        [w, h, 0.5 * fw / 512.0, 0.5 * fh / 448.0]
+    }
+
+    /// Draws triangle batches (colours and UVs per vertex, e.g. the front end's Flash shapes and text, the world
+    /// labels' lines) over the output, in order, with the
     /// sprites' blending and no mask.
     pub fn draw_triangles(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, width: u32, height: u32, batches: &[UiTriangles]) {
         let count: usize = batches.iter().map(|b| b.vertices.len()).sum();
         if count == 0 {
             return;
         }
-        queue.write_buffer(&self.screen_buffer, 0, bytemuck::cast_slice(&[width as f32, height as f32, 0.0, 0.0]));
+        queue.write_buffer(&self.screen_buffer, 0, bytemuck::cast_slice(&self.screen(width, height)));
         let mut vertices = Vec::with_capacity(count);
         for b in batches {
-            vertices.extend(b.vertices.iter().map(|v| Vertex { pos: v.pos, uv: v.uv, color: v.color, mask_uv: [0.5, 0.5], mode: 0.0 }));
+            let gs = [self.gs[b.texture.0] as u32 as f32, 0.0];
+            vertices.extend(b.vertices.iter().map(|v| Vertex { pos: v.pos, uv: v.uv, color: v.color, mask_uv: [0.5, 0.5], mode: 0.0, gs }));
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ui triangles"),
@@ -362,11 +373,7 @@ impl UiLayer {
             for b in batches {
                 let n = b.vertices.len() as u32;
                 if n > 0 {
-                    pass.set_pipeline(match b.prim {
-                        UiPrim::Triangles => &self.pipeline,
-                        UiPrim::Lines => &self.lines,
-                        UiPrim::LineStrip => &self.line_strip,
-                    });
+                    pass.set_pipeline(&self.pipeline);
                     pass.set_bind_group(1, &self.textures[b.texture.0].0, &[]);
                     pass.draw(start..start + n, 0..1);
                 }
@@ -381,7 +388,7 @@ impl UiLayer {
         if sprites.is_empty() {
             return;
         }
-        queue.write_buffer(&self.screen_buffer, 0, bytemuck::cast_slice(&[width as f32, height as f32, 0.0, 0.0]));
+        queue.write_buffer(&self.screen_buffer, 0, bytemuck::cast_slice(&self.screen(width, height)));
         let mut vertices = Vec::with_capacity(sprites.len() * 6);
         for s in sprites {
             let [x, y, w, h] = s.dst;
@@ -391,7 +398,8 @@ impl UiLayer {
                 Some(m) => (m.uv, if m.additive { 2.0 } else if m.dest_alpha { 1.0 } else { 0.0 }),
                 None => ([[0.5, 0.5]; 4], 0.0),
             };
-            let v = |p: [f32; 2], u: f32, vv: f32, mi: usize| Vertex { pos: p, uv: [u, vv], color: s.color, mask_uv: muv[mi], mode };
+            let gs = [self.gs[s.texture.0] as u32 as f32, s.mask.is_some_and(|m| self.gs[m.texture.0]) as u32 as f32];
+            let v = |p: [f32; 2], u: f32, vv: f32, mi: usize| Vertex { pos: p, uv: [u, vv], color: s.color, mask_uv: muv[mi], mode, gs };
             let q = s.mask.and_then(|m| m.corner_uv).unwrap_or([[u0, v0], [u1, v0], [u0, v1], [u1, v1]]);
             let c = [tl, tr, bl, br];
             vertices.extend([0, 1, 2, 1, 3, 2].map(|i| v(c[i], q[i][0], q[i][1], i)));
@@ -435,5 +443,34 @@ impl UiLayer {
             }
         }
         queue.submit([encoder.finish()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pixels of a one-pixel-per-unit target whose centres the band's two triangles cover.
+    fn covered(a: [f32; 2], b: [f32; 2]) -> Vec<(i32, i32)> {
+        let t = gs_line(a, b);
+        let inside = |t: &[[f32; 2]], p: [f32; 2]| {
+            let e = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+            let s = [e(t[0], t[1]), e(t[1], t[2]), e(t[2], t[0])];
+            s.iter().all(|v| 0.0 < *v) || s.iter().all(|v| *v < 0.0)
+        };
+        (0..12).flat_map(|y| (0..12).map(move |x| (x, y))).filter(|&(x, y)| t.chunks(3).any(|t| inside(t, [x as f32 + 0.5, y as f32 + 0.5]))).collect()
+    }
+
+    #[test]
+    fn a_gs_line_lights_the_nearest_pixel_per_step() {
+        // x from 0.9 to 8.9 (steps 1..=8), y = 2 + 0.27 x: the nearest whole y at each step.
+        let y = |x: f32| 2.0 + 0.27 * x;
+        let mut want: Vec<_> = (1..=8).map(|x| (x, (y(x as f32) + 0.5).floor() as i32)).collect();
+        want.sort_by_key(|p| (p.1, p.0));
+        assert_eq!(covered([0.9, y(0.9)], [8.9, y(8.9)]), want);
+        // The same line with its axes swapped.
+        let mut want: Vec<_> = want.into_iter().map(|(x, y)| (y, x)).collect();
+        want.sort_by_key(|p| (p.1, p.0));
+        assert_eq!(covered([y(0.9), 0.9], [y(8.9), 8.9]), want);
     }
 }

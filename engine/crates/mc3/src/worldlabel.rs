@@ -36,11 +36,12 @@ pub struct Projected {
 
 /// FUN_00531678 through the port's view-projection: the screen matrix FUN_00530F30 maps clip x and y to GS
 /// 2048 + x / w · W / 2 and 2048 − y / w · H / 2 (+0x50 = W / 2, +0x64 = −H / 2, +0x80 / +0x84 = 2048 with
-/// DAT_0061C390 / 394 = 0). The depth is the port's (NDC z · 4095, GU-135), not the GS's +0x78 / +0x88 scale.
+/// DAT_0061C390 / 394 = 0), and its depth to 65535 · (1 − NDC z) (+0x78 / +0x88 = ∓32767.5, DAT_0070E5C0 = 65535 for the
+/// 16-bit Z buffer). So a label's z < 4095 hides it while its marker is within about 16 near planes of the camera.
 pub fn project(view_proj: glam::Mat4, p: glam::Vec3, (w, h): (f32, f32)) -> Projected {
     let c = view_proj * p.extend(1.0);
     let inv_w = 1.0 / c.w;
-    Projected { x: 2048.0 + c.x * inv_w * w * 0.5, y: 2048.0 - c.y * inv_w * h * 0.5, z: c.z * inv_w * 4095.0, inv_w }
+    Projected { x: 2048.0 + c.x * inv_w * w * 0.5, y: 2048.0 - c.y * inv_w * h * 0.5, z: 65535.0 * (1.0 - c.z * inv_w), inv_w }
 }
 
 /// A text line to draw: FUN_002BC8A0 at (x, y) frame pixels, centred (width 0) or right-aligned, colour in GS
@@ -341,6 +342,8 @@ mod tests {
         let p = project(vp, Vec3::new(0.0, 0.0, -10.0), (512.0, 448.0));
         assert!((p.x - 2048.0).abs() < 1e-3 && (p.y - 2048.0).abs() < 1e-3);
         assert!((p.inv_w - 0.1).abs() < 1e-6 && 0.0 < p.z && p.z < 4095.0);
+        // 16 near planes (8 m) away and nearer, the GS depth passes 4095.
+        assert!(4095.0 < project(vp, Vec3::new(0.0, 0.0, -7.9), (512.0, 448.0)).z);
     }
 
     #[test]

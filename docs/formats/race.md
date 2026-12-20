@@ -1662,7 +1662,9 @@ draws up to four lines at a world point (ported, `worldlabel.rs`):
 - The marker goes through the view camera (FUN_00531678 with the translation as the world matrix; 0x70000710 =
   world · view · camera +0x10 · the screen matrix +0x50, FUN_0052E4E0). The screen matrix FUN_00530F30: +0x50 = W/2,
   +0x64 = −H/2, +0x80 / +0x84 = 2048 (DAT_0070E5B8 = 2048 − W/2 plus W/2; DAT_0061C390 / 394 = 0). Drawn only for
-  0 < 1/w < 1, 1024 < x, y < 3071 and 0 < z < 4095.
+  0 < 1/w < 1, 1024 < x, y < 3071 and 0 < z < 4095. z = 65535 · (1 − depth) (+0x78 / +0x88 = ∓DAT_0070E5C0 / 2, 65535 for
+  the 16-bit Z buffer, 0x527D2C), so the last test hides a label within about 16 near planes of the camera: 8 m with a
+  chase camera (near 0.5), 1.6 m with the POV (0.1).
 - x, y += the offset × (W, H) (DAT_0070E510 / 514). Variant 0 (centred, box flags (&~6) | 1): y = min(y, 1875).
   Variant 1 (right, (&~3) | 4): x = max(min(x, 2295), widest + 1800), y = max(min(y, 2213), 1850). Frame pixel = GS −
   2048 + size / 2. The box (FUN_002BB7C8) gets width +0x18 = 0.
@@ -1675,7 +1677,8 @@ draws up to four lines at a world point (ported, `worldlabel.rs`):
   f0 = x + 2.5 (variant 0) or x + 5, at y + 5; L = line 1's width + 5, variant 0 f0 += L / 2. The underline (f0 − L) →
   f0; variant 1 then a leader to the projected point: straight when f0 < its x, else down 55 first.
 - The colour 0x6D4EF0 is copied each draw by FUN_003DB350 from the front end's pause list (DAT_00617ADC +0xC → +0xF0
-  → +0x3E0, `RegColor`); the port reads the ingame `pausemenulist.ui` (GU-135).
+  → +0x3E0, `RegColor`). The front end is built again on `tune/ui/ingame` for a race (frontend.md), so it is that folder's
+  `pausemenulist.ui` of the language: 0.5 0.3 0, German 0.413 0.489 0.613.
 
 Callers: the cruise's FUN_003E91B8 (vt+0x110; ported, `worldlabel::cruise_labels`): while the race state is below 5
 and FUN_003E97A0 does not hold, a label per shown checkpoint (+0xE0 + player · 0xA4 hidden bits, uid +0x1370) at its

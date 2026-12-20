@@ -7,7 +7,8 @@
 
 struct Screen {
     size: vec2<f32>,
-    _pad: vec2<f32>,
+    // Half a GS pixel, in target pixels.
+    half_gs: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> screen: Screen;
@@ -22,6 +23,7 @@ struct VIn {
     @location(2) color: vec4<f32>,
     @location(3) mask_uv: vec2<f32>,
     @location(4) mode: f32,
+    @location(5) gs: vec2<f32>,
 };
 
 struct VOut {
@@ -30,6 +32,7 @@ struct VOut {
     @location(1) color: vec4<f32>,
     @location(2) mask_uv: vec2<f32>,
     @location(3) mode: f32,
+    @location(4) gs: vec2<f32>,
 };
 
 @vertex
@@ -40,13 +43,25 @@ fn vs_ui(v: VIn) -> VOut {
     o.color = v.color;
     o.mask_uv = v.mask_uv;
     o.mode = v.mode;
+    o.gs = v.gs;
     return o;
+}
+
+// A bilinear texture as the GS samples it: a GS pixel takes the texture coordinate at its whole position, half a GS
+// pixel before its centre, and the filter's weights are the fraction's top 4 bits (PCSX2's GSDrawScanline: u - half a
+// texel, >> 12).
+fn gs_uv(uv: vec2<f32>, size: vec2<f32>) -> vec2<f32> {
+    let at = (uv - dpdx(uv) * screen.half_gs.x - dpdy(uv) * screen.half_gs.y) * size - 0.5;
+    // 1/256 of a texel keeps whole positions from rounding down a step.
+    return (floor(at * 16.0 + 0.0625) / 16.0 + 0.5) / size;
 }
 
 @fragment
 fn fs_ui(v: VOut) -> @location(0) vec4<f32> {
-    let c = textureSample(tex, samp, v.uv) * v.color;
-    var m = textureSample(mask_tex, mask_samp, v.mask_uv).a;
+    let uv = mix(v.uv, gs_uv(v.uv, vec2<f32>(textureDimensions(tex))), v.gs.x);
+    let mask_uv = mix(v.mask_uv, gs_uv(v.mask_uv, vec2<f32>(textureDimensions(mask_tex))), v.gs.y);
+    let c = textureSample(tex, samp, uv) * v.color;
+    var m = textureSample(mask_tex, mask_samp, mask_uv).a;
     if (any(v.mask_uv < vec2<f32>(0.0)) || any(v.mask_uv > vec2<f32>(1.0))) {
         m = 0.0;
     }
