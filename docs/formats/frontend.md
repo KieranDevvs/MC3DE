@@ -1575,7 +1575,7 @@ The menus' per-city points are the front end's 3D camera, not the race's:
 - The first city is San Diego at midnight, clear (the session DAT_00619B10 read live at the title: city 0, time 1,
   weather 0).
 - The entry's loads are ported 2026-12-15 (`App::front_end_load`, loading.md "Game states and the front end's
-  entry", GU-165): after Go to Menus the race's cars are gone and the city is kept behind `transition`.
+  entry"): after Go to Menus the race's cars are gone and the city is kept behind `transition`.
 
 ## Career map (navsys; U-04, traced 2026-12-15)
 

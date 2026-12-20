@@ -6,6 +6,9 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Leaving a race for the menus, starting a race and playing a movie wipe the last picture to black as on the PS2,
+  instead of cutting to black.
+- Quit Game closes the game at once. It could stay open until the mouse moved.
 - The camera behind the menus moves as on the PS2: its flights last as long, every options screen has its own view, and
   Quit Game flies back to the title. The city's traffic can be heard behind the menus.
 - Changing a volume option, or loading a save with its own volumes, takes effect at once.

@@ -132,6 +132,7 @@ mod matslots;
 mod loadscreen;
 mod movie;
 mod subtitle;
+mod pages;
 mod pause;
 mod sound;
 mod stream_slot;
@@ -12595,6 +12596,8 @@ struct Gfx {
     huds: Vec<hud::Hud>,
     /// The control channel's pending `shot`: saved from the next presented frame, then answered.
     shot: Option<(String, std::sync::mpsc::Sender<String>)>,
+    /// The last two pictures, which the loading screens draw over.
+    pages: Option<pages::Pages>,
 }
 
 impl Gfx {
@@ -12621,6 +12624,14 @@ impl Gfx {
         }
     }
 
+    /// One loading-thread pass's draw (FUN_001AACD8): the movie over the next frame buffer as it is. Nothing when the
+    /// window's frames cannot be copied.
+    fn draw_pass(&mut self, p: &flash::Player, textures: &mut std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>, rect: (f32, f32, f32, f32), frame: &wgpu::Texture) {
+        let Some(view) = pages::Pages::next(&mut self.pages, &self.device, frame) else { return };
+        let triangles = flash_triangles(&mut self.ui, &self.device, &self.queue, p, textures, rect);
+        self.ui.draw_triangles(&self.device, &self.queue, &view, self.config.width, self.config.height, &triangles);
+    }
+
     /// Presents `frame`, first saving it for a pending control `shot`.
     fn present(&mut self, mut frame: GameFrame) {
         if let Some((path, reply)) = self.shot.take() {
@@ -12630,6 +12641,7 @@ impl Gfx {
                 Err(e) => format!("error: shot: {e:#}"),
             });
         }
+        pages::Pages::keep(&mut self.pages, &self.device, &self.queue, &frame.texture);
         if let Some(surface) = frame.present.take() { self.queue.present(surface); }
     }
 }
@@ -18037,6 +18049,12 @@ struct App {
     movie_queue: std::collections::VecDeque<String>,
     title: Option<Title>,
     movie: Option<Playing>,
+    /// The `transition` screen before the next queued movie (FUN_001A5A28), and that it has run.
+    movie_wipe: Option<MovieWipe>,
+    movie_wiped: bool,
+    /// The title menus have been up, which clears the boot flag 0x619B07 (FUN_00362F10): the movies before have no
+    /// `transition`.
+    boot_over: bool,
     /// Pad word last update and the keyboard's share of the skip input (FUN_00364A90).
     movie_prev_pad: u32,
     /// The title's exit (triangle there): the event loop ends at its next wait.
@@ -18208,6 +18226,14 @@ struct Playing {
     subs_t: f32,
 }
 
+/// The loader FUN_001A5A28 makes before a movie's state loads (type 5) and ends at once (FUN_001AAAB8).
+struct MovieWipe {
+    player: flash::Player,
+    textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    last: Instant,
+    pass_acc: f32,
+}
+
 impl App {
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         let window = Arc::new(event_loop.create_window(
@@ -18225,10 +18251,8 @@ impl App {
         if let Some(f) = surface.get_capabilities(&adapter).formats.into_iter().find(|f| !f.is_srgb()) {
             config.format = f;
         }
-        // The control channel's `shot` reads the presented frame back.
-        if self.args.control.is_some() && surface.get_capabilities(&adapter).usages.contains(wgpu::TextureUsages::COPY_SRC) {
-            config.usage |= wgpu::TextureUsages::COPY_SRC;
-        }
+        // The frame buffers the loading screens draw over (`pages`), and the control channel's `shot`, copy the frame.
+        config.usage |= pages::Pages::USAGE & surface.get_capabilities(&adapter).usages;
         config.present_mode = if self.args.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&device, &config);
         self.init_graphics(DisplayTarget::Desktop(window, surface), device, queue, config)
@@ -18243,7 +18267,7 @@ impl App {
         let (_, device, queue) = pollster::block_on(gpu(&instance, None))?;
         let (width, height) = self.args.size;
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | pages::Pages::USAGE,
             format: wgpu::TextureFormat::Rgba8Unorm,
             color_space: wgpu::SurfaceColorSpace::Srgb,
             width: width.max(1), height: height.max(1),
@@ -18285,14 +18309,31 @@ impl App {
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
         let huds = load_huds(&mut ui, &device, &queue, &self.game, &self.args.settings, self.args.players);
         let panel = mc3_render::panel::Panel::new(&device, renderer.color_format);
-        self.gfx = Some(Gfx { display, device, queue, config, targets, renderer, ui, panel, nav_layers: Default::default(), font, huds, shot: None });
+        self.gfx = Some(Gfx { display, device, queue, config, targets, renderer, ui, panel, nav_layers: Default::default(), font, huds, shot: None, pages: None });
         Ok(())
     }
 
     /// Starts the next queued movie when none is playing; returns true while a movie is on screen.
     fn movie_active(&mut self) -> bool {
         while self.movie.is_none() {
+            if self.movie_wipe.is_some() {
+                return true;
+            }
+            if self.boot_over && !self.movie_wiped && !self.movie_queue.is_empty() && self.gfx.is_some() {
+                self.movie_wiped = true;
+                let tune = std::path::PathBuf::from(self.args.tune.as_deref().unwrap_or("../out/assets/tune"));
+                let path = tune.parent().unwrap_or(&tune).join("flash").join("transition.pck");
+                let player = mc3_assets::overlay::read(&path).map_err(anyhow::Error::from).and_then(mc3_assets::flash::FlashPack::parse).and_then(flash::Player::new);
+                match player {
+                    Ok(player) => {
+                        self.movie_wipe = Some(MovieWipe { player, textures: Default::default(), last: Instant::now(), pass_acc: 0.0 });
+                        return true;
+                    }
+                    Err(e) => log::warn!("transition before a movie: {e:#}"),
+                }
+            }
             let Some(name) = self.movie_queue.pop_front() else { return false };
+            self.movie_wiped = false;
             let Some(g) = &mut self.gfx else { self.movie_queue.push_front(name); return true };
             let movies = self.game.scene_dir.join("movies");
             let city = self.session_city.unwrap_or(self.game.city_id as i32);
@@ -18985,6 +19026,38 @@ impl App {
         }
     }
 
+    /// The `transition` screen before a movie: told to leave from its first pass, it wipes the last picture to black and
+    /// ends after 54 passes (PCSX2: the title's replay, frames 3409 to 3463).
+    fn draw_movie_wipe(&mut self, frame: GameFrame) {
+        let (Some(g), Some(m)) = (&mut self.gfx, &mut self.movie_wipe) else { return };
+        let dt = m.last.elapsed().as_secs_f32();
+        m.last = Instant::now();
+        let rect = ui_rect(&self.args.settings, g.config.width as f32, g.config.height as f32);
+        let mut done = !frame.texture.usage().contains(pages::Pages::USAGE);
+        for _ in 0..loadscreen::passes_due(&mut m.pass_acc, dt, loadscreen::LOADING_VBLANKS, 8) {
+            m.player.set_global("StartOfTransitionOut", flash::Value::Int(1));
+            done |= m.player.get_global("EndOfTransitionOut").int() == 1;
+            if let Err(e) = m.player.update(loadscreen::PASS_STEP) {
+                log::warn!("transition: {e:#}");
+                done = true;
+            }
+            g.draw_pass(&m.player, &mut m.textures, rect, &frame.texture);
+            if done {
+                break;
+            }
+        }
+        if frame.texture.usage().contains(pages::Pages::USAGE) {
+            pages::Pages::show(&mut g.pages, &g.device, &g.queue, &frame.texture);
+        } else {
+            let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, g.config.width as f32, g.config.height as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
+            g.ui.draw(&g.device, &g.queue, &frame.texture.create_view(&Default::default()), g.config.width, g.config.height, &black);
+        }
+        g.present(frame);
+        if done {
+            self.movie_wipe = None;
+        }
+    }
+
     /// One frame of the loading screen (`Loading`): the loading thread's passes due by now (FUN_001AAB40, one per
     /// `loadscreen::LOADING_VBLANKS` vblanks), each FUN_001AAC20's end test and clip fade, then FUN_001AACD8's fixed
     /// 1/30 s movie step. True once the game is loaded, the clip has faded out and stopped, and the movie's transition
@@ -19024,9 +19097,13 @@ impl App {
                     pass_ready &= p.get_global("EndOfTransitionOut").int() == 1;
                 }
                 // FUN_001AACD8 → FUN_001AC250: the movie's fixed step.
+                let rect = ui_rect(&self.args.settings, g.config.width as f32, g.config.height as f32);
                 match p.update(loadscreen::PASS_STEP) {
                     // After a step: the clip stands at 100 until its own script has run.
-                    Ok(_) => l.shown |= loadscreen::legal_shown(p),
+                    Ok(_) => {
+                        l.shown |= loadscreen::legal_shown(p);
+                        g.draw_pass(p, &mut l.textures, rect, &frame.texture);
+                    }
                     Err(e) => {
                         log::warn!("loading screen: {e:#}");
                         l.player = None;
@@ -19048,15 +19125,21 @@ impl App {
                 }
             }
         }
-        if let Some(p) = &l.player {
-            triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut l.textures, ui_rect(&self.args.settings, w, h));
-        }
         let view = frame.texture.create_view(&Default::default());
-        let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
-        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
-        g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
-        // Port-only: the game's wait text where the screen draws nothing (`transition` is black here, GU-165).
-        if l.player.is_none() || l.ty == loadscreen::LoadType::Transition {
+        if l.player.is_some() && frame.texture.usage().contains(pages::Pages::USAGE) {
+            pages::Pages::show(&mut g.pages, &g.device, &g.queue, &frame.texture);
+        } else {
+            // No movie, or a window whose frames cannot be copied: over black.
+            if let Some(p) = &l.player {
+                triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut l.textures, ui_rect(&self.args.settings, w, h));
+            }
+            let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
+            g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
+            g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
+        }
+        // Port-only: the game's wait text where the screen shows nothing (`transition` once its wipe has covered it).
+        let wiped = l.ty == loadscreen::LoadType::Transition && l.loaded.is_none() && l.player.as_ref().is_some_and(|p| p.get_global("EndOfTransitionIn").int() == 1);
+        if l.player.is_none() || wiped {
             if let Some(font) = &g.font {
                 let scale = (h / 720.0).max(0.5) * 1.5;
                 let mut text = Vec::new();
@@ -21417,6 +21500,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         let (cursor, buttons) = self.menu_cursor();
         let wheel = self.take_wheel();
         let Some(t) = &mut self.title else { return };
+        self.boot_over = true;
         let dt = t.last.elapsed().as_secs_f32().min(0.1);
         t.last = Instant::now();
         // A button held from the movies does not count until it is released (the first update only records it).
@@ -21536,6 +21620,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     fn draw(&mut self) {
         self.poll_switch();
         self.poll_loading();
+        if self.movie_wipe.is_some() {
+            if let Some(frame) = self.gfx.as_ref().and_then(Gfx::acquire) {
+                self.draw_movie_wipe(frame);
+            }
+            return;
+        }
         // Between two queued movies the last picture stays; the load's end waits for the last of them.
         if self.movie.is_none() && !self.movie_queue.is_empty() && self.loading.is_some() {
             return;
@@ -22052,6 +22142,8 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if self.quit {
+            // winit waits for one more window message before it looks at the exit, with no limit unless it polls.
+            el.set_control_flow(winit::event_loop::ControlFlow::Poll);
             el.exit();
             return;
         }
@@ -23143,7 +23235,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, nav_transfer: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, nav_transfer: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);

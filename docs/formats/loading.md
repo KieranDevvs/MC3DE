@@ -84,6 +84,12 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
     the main thread does the load.
 - **Thread loop.** Until FUN_001AAC20 is true, the thread calls FUN_001AACD8 each pass. That function steps the
   movie by a **fixed 1/30 s** (FUN_001AC250 → FUN_00320AE8(0.0333…)) and draws it (FUN_0052EC98(1)).
+- **Frame buffers** (traced 2026-12-20). No pass clears the frame: FUN_005295E8 sends the drawing environment,
+  FUN_0052EC98(1) sets the depth test to always, and only the movie's shapes are drawn. The display has two buffers
+  (DAT_0061C39D = 1, index DAT_00715A38 & 1), each holding its own last picture and getting every other pass.
+  `transition` has only black shapes: its script picks one of four wipes (`random(4)`, the frames of sprite 21) and the
+  shapes pile up over the last picture until it is black. Seen on PCSX2 at the title's idle replay: dark rings close
+  over the title. Ported as `pages.rs`.
 - **End of load.** Two calls end the load:
   - FUN_001AADD8 (from the race state's load FUN_001A9C38 at 0x1AA134, and from the garage state's enter 0x1BE2B0)
     sets +0x4004 (so FUN_001AC1E8 sets `StartOfTransitionOut` = 1) and starts a **1.0 s** clip fade
@@ -140,8 +146,8 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 - **Progress bar and spinner.** `spinningStar`, `panelloader` and the counter (146 in the render) are movie-side
   animation. The game sets no progress value, so there is no real progress bar to port.
 
-- **Loading indicator (port-only, 2026-12-20).** The loading screens show only their own movies. `transition`, which
-  draws black in the port (GU-165), also shows the `CF_WaitWhileLoading` text. The one added symbol is the intro's
+- **Loading indicator (port-only, 2026-12-20).** The loading screens show only their own movies. `transition`
+  also shows the `CF_WaitWhileLoading` text once its wipe has covered the picture and the load still runs. The one added symbol is the intro's
   (`movie::spinner`, below).
 - **Boot load (port-only order, 2026-12-20).** The game loads after the boot movies, so its legal screen fades in
   during the load and out after it. The port loads under the movies. The legal screen then got
@@ -237,7 +243,16 @@ shows `transition`; `loading_generic` shows only when nothing is loaded (the fir
 city, time or weather changed; the legal screen after the intro movies (U-02).
 
 App state 4 (a movie, FUN_001A5A28) unloads states 3..8, shows type 5 unless 0x619B07, restores DAT_00619B00 from
-DAT_0070E568 when it is 5 and the showroom flag DAT_006179B5 is clear, and loads state 5 (the movie).
+DAT_0070E568 when it is 5 and the showroom flag DAT_006179B5 is clear, and loads state 5 (the movie). 0x619B07 is 1 in
+the data and cleared only by the title menu (0x362F74), so only the boot movies go without. The screen is ended at once
+(FUN_001AAAB8), so `StartOfTransitionOut` is 1 from the first pass: PCSX2 (2026-12-20, the title's 30 s idle replay)
+had the loader up for frames 3409 to 3463 and 6495 to 6549, 54 passes each time. Ported as `App::draw_movie_wipe`.
+
+**What the entry leaves** (traced 2026-12-20). FUN_001A3AA8(app, 0) resets the music and audio objects (FUN_001A43E8),
+the traffic (FUN_00219D38), the pedestrians (FUN_0045E7C8), the object grid (FUN_004FFA30), the road graph
+(FUN_005026A0), the city's props to their placements (FUN_003920C8), the prop manager (FUN_0038D330) and the explosions
+(FUN_001C2AF8). State 8's load then puts every road and the pedestrians at level 3 (FUN_004B9820, FUN_004B9918) and
+starts the `front-end` music. So a race without traffic still has traffic behind the menus afterwards.
 
 `transition.pck` (FUN_001AB138 case 5): mode 4 (`generic`) with the same `_global` values as the generic screen
 (FUN_001AA9E8's first argument is 0); `$/flash/transition` missing falls back to `loading_generic_<letter>` as every
@@ -251,7 +266,7 @@ type does.
 | 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
 | 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (rate checked on PCSX2) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
 | 4 | Restart reload scope (FUN_001A6798: keep what is unchanged, unload states 4..8) | ported ("Race load" above) | FUN_001A6798, FUN_001A6050, FUN_001A6470 |
-| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | ported (`App::front_end_load`, type 5 `LoadType::Transition`; the movie's type 5 not; GU-165) | FUN_001A5B08, FUN_001A5A28 |
+| 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | ported (`App::front_end_load`, type 5 `LoadType::Transition`, the movie's `App::draw_movie_wipe`) | FUN_001A5B08, FUN_001A5A28 |
 | 6 | Tips visibility (the `TipsList` script) | left to the movie's own script, as the game does | `loading_generic_a.pck` ActionScript |
 | 7 | Network loading screens `loading_network_<l><NN>` | traced (pick); out of scope while network is hidden (M-03) | FUN_001AB138 case 2 |
 | 8 | Free-roam variant switch through the background loader (no stall) | ported (port-only) | main.rs W-01 hotkeys |
@@ -299,7 +314,7 @@ type does.
   from a game with a race, a player car, the garage or the race editor loads the set-up's city with none of them
   (as the default start loads) behind `transition` when the city, time and weather are the loaded ones (the city
   scene kept), else `loading_generic`; the menus show when the screen ends. The session's save goes on with the
-  new game. Interims GU-165.
+  new game.
 - **Variant hotkeys:** `App::start_switch` loads the scene on a worker thread; `poll_switch` applies it
   (`Game::switch_to`). The console's `city` / `time` / `weather` still switch at once. Neither runs while a load is
   in progress.
