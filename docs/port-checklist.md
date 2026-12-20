@@ -2011,7 +2011,9 @@ values below are interim placeholders that keep the engine runnable; each must b
           the same initial values), and no float load of +0x148..+0x154 in the traffic code (0x210000..0x23FFFF) is on
           the manager (the word loads at +0x148 there are the cars' physics bodies). The car +0x184 +0x4C
           byte has no reader (above).
-        - The shot camera is drawn with the engine's projection (vertical FOV, the root camera's 0.5 / 600 planes).
+        - (Resolved 2026-12-20: the shot camera's projection. It is a root camera (FUN_005A2690 → FUN_0031EC58: near
+          0.5, far 600, aspect from the viewport) projected through FUN_0031EE38 → FUN_005311F0 like every camera,
+          with the FOV vertical (tan(fov / 2) on y, × aspect on x; camera.md), which is what the port draws.)
 - [x] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened
       2026-12-13): the wipeout camera (player +0x40, slot 16) is ported (camera.md "Wipeout camera"), with these
       interim choices:
