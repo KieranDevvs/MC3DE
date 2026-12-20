@@ -1453,6 +1453,7 @@ const SPLASH_MOVERS: [(usize, &str); 6] =
 /// The splash tunes of the image splashes 0..3 (FUN_00295830).
 const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")];
 
+/// The race editor's messages. 23 (+0x68) is `splash_winrace` (50 characters, no sound): the editor's `Race Created` / `RaceLoaded`.
 /// The text splashes ported (FUN_00295830 builds them with FUN_002977C8, the dynamic text class, font `smallspace`,
 /// channel 0, the standard animation): 9 and 10 (manager +0x30 / +0x34) take `splash_player_winlose`.
 /// 24 (+0x6C) is `splash_music`, the song title (channel 2, 100 characters, no sound). 21 (+0x60) is `splash_pickup`
@@ -1460,7 +1461,7 @@ const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2",
 /// 29 (+0x80) is `splash_collectable` (channel 0, 30 characters, no sound), the R* logo message (FUN_00397EC8).
 /// 14 (+0x44) is `splash_hookman` (channel 0, 60 characters, no sound) and 16 / 17 (+0x4C / +0x50)
 /// `splash_hookman_timer` (channels 1 / 0, 40 characters, no sound): the cruise's hookman texts (FUN_003E7610).
-const SPLASH_TEXTS: [(usize, &str); 10] = [
+const SPLASH_TEXTS: [(usize, &str); 11] = [
     (9, "splash_player_winlose"),
     (10, "splash_player_winlose"),
     (14, "splash_hookman"),
@@ -1468,6 +1469,7 @@ const SPLASH_TEXTS: [(usize, &str); 10] = [
     (16, "splash_hookman_timer"),
     (17, "splash_hookman_timer"),
     (21, "splash_pickup"),
+    (23, "splash_winrace"),
     (24, "splash_music"),
     (27, "splash_lastman_elimination"),
     (29, "splash_collectable"),
@@ -1539,6 +1541,11 @@ pub fn load_splash_anims(tune_dir: &Path) -> Vec<Option<SplashAnim>> {
 /// that clears its channel (`splash_clears_channel`) cuts the showing entry short and drops the rest before it is added.
 pub fn splash_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>]) -> Vec<(usize, f32, f32)> {
     (0..3).flat_map(|c| channel_spans(events, anims, c)).collect()
+}
+
+/// FUN_00296A50: splash `index` is in its channel's ring at `now`, showing or waiting.
+pub fn splash_queued(events: &[SplashEvent], anims: &[Option<SplashAnim>], index: u8, now: f32) -> bool {
+    splash_spans(events, anims).into_iter().any(|(i, _, end)| events[i].index == index && events[i].at <= now && now < end)
 }
 
 fn channel_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>], channel: u8) -> Vec<(usize, f32, f32)> {
@@ -2969,6 +2976,19 @@ mod tests {
         // Each sound 0.1 s into its splash.
         assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 10.05, 10.15), vec![(2, 0)]);
         assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 11.05, 11.15), vec![(1, 0)]);
+    }
+
+    #[test]
+    fn a_splash_is_queued_until_it_ends() {
+        let anims = vec![Some(SplashAnim::load(&Tune::parse("type: a\nX {\n anim.AnimLength 3.0\n}\n"))); 24];
+        let e = |index, at| SplashEvent { index, at, text: String::new() };
+        let events = [e(23, 1.0)];
+        assert!(!splash_queued(&events, &anims, 23, 0.5));
+        assert!(splash_queued(&events, &anims, 23, 1.0));
+        assert!(!splash_queued(&events, &anims, 23, 4.0));
+        // Waiting behind another splash of its channel counts too.
+        let events = [e(15, 1.0), e(9, 1.0)];
+        assert!(splash_queued(&events, &anims, 9, 2.0));
     }
 
     #[test]

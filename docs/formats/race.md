@@ -1236,6 +1236,28 @@ its screens over it (the screens' `.ui` files are the classes' names: `menuracee
 items, MenuConfirm's yes actions, and the save into the profile (`Save::user_races`); MenuConfirm 9's yes from the
 main menu and the race pause enters it (`App::enter_race_editor`).
 
+The host, traced 2026-12-20:
+
+- After MenuConfirm's yes FUN_0033BAF0 ends in FUN_0033BA28, a switch on the question's id: 0x0D, 0x0E, 0x10 and
+  0x11 (load, recent slot, clear, random race) call FUN_0033B1B0, which hides every screen and unpauses: editing
+  goes on. The pad's last word (DAT_006BB588) is kept while paused, so the confirming press is not new to the editor.
+- The player's car: FUN_00511258 builds one for every local player, here the showroom's first record (0x6E2778,
+  copied to the set-up's +0x120 by FUN_001A6050). With DAT_00616466 set FUN_003D3A68 leaves reset point 0 at the
+  world's origin with heading 0, so the car stands at (0, 0, 0), dropped by the reset's ray.
+- The camera +0x70 (FUN_005A27A0): FOV 65, near 0.1, far 600, as in the front end.
+- Messages: a load in the session's city (FUN_0031A7A8, FUN_0031A598) shows `RaceLoaded` and the random race
+  `Race Created` in splash 0x17 (`splash_winrace`, 50 characters, no sound); a 32nd checkpoint shows
+  `RE_MAX_CHECKPOINTS_PLACED` in splash 0x18 (`splash_music`). Each empties the splash's channel first. While 0x17 is
+  queued (FUN_00296A50) the panel stays up; then e+0x14 = e+0x15 = 0 and it hides.
+- FUN_002721E8 in app state 6, unpaused, draws the splashes and the global map (HUD +0x1C) only.
+- Sounds: FUN_00318AF0 plays `<HUD bank>:<name>` (`Hud_MC3`) on a player in mix group 6: the table DAT_006B50C0's
+  entries 43 UI_SCREEN_APPEAR, 44 UI_SCREEN_DISAPPEAR, 46 UI_NAV2_DOWN, 48 UI_NAV3_LEFT, 50 UI_NAV4_RIGHT and 53
+  UI_SEL_X_BUTTON (`userraces::editor_sound`).
+- The random race's seed DAT_00618E3C counts the frames since the boot (zeroed by FUN_00433328, counted by
+  FUN_00433440).
+- The name keyboard is the front end's one object: MenuRacename sets neither its heading text nor its cursor, so both
+  are what the last keyboard screen left.
+
 The vehicle select and its `CM_RestartNewCar` are ported (frontend.md "Vehicle select"; FUN_00315FE0's type rule is
 if / else: below two checkpoints type 0 unless DAT_00616466, else a type other than 7 / 4 / 0x14 becomes 7).
 

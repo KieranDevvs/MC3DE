@@ -1188,20 +1188,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       Restart 1 s without a screen, Next Race with one. Not compared with a running game.
 - [ ] GU-157 The race editor's host (G-07, `EditorLive`, `App::race_editor_frame` / `editor_select` /
       `editor_confirm`, `mc3 <city scene> --car <car> --race-editor`; opened 2026-12-14; race.md "The editor's menus").
-      Interim: the editor runs in the driving scene with the player's car left at its spawn (whether app state 6
-      makes a car, FUN_001AA730's loads, is not traced); the camera's lens is the free camera's (FOV 60, near 0.5,
-      far 20000; the player's camera +0x6C → +0x70 lens is not traced) and it starts 4 m above the cursor looking
-      along −z until the first snap eases it; the random race's seed counts the editor's frames, not the boot's
-      (DAT_00618E3C); the HUD message slot 0x17 counts as done at once and the HUD map (e+0x28 speed) is off; R2 / L2
-      step the songs through the game loop's MUSIC_UP / MUSIC_DOWN only; the sounds (DAT_006B50C0 entries 43 / 44 /
-      46 / 48 / 50 / 53 through the editor's player e+0xB4, whose bank FUN_00318AF0's vt+0x28 picks, untraced) are
-      logged, not played; the name keyboard (screen 0x40, MenuRacename, `NameKeyboard::for_racename`) draws no
-      heading text and starts with its cursor reset (FUN_0034EDF8 sets neither: the shared keyboard keeps the last
-      keyboard screen's heading +0xC4 and cursor); FUN_0033BAF0's tail FUN_0033BA28 is not traced, so after a load / clear / random
-      the screen stays; FUN_0033BF48's front-end entry is the port's front end; every city counts as unlocked.
-      (2026-12-14: app state 6's enter FUN_001A6050 is traced: the editor's session is a user race set up by
-      FUN_00315FE0 with DAT_00616466 = 1 and DAT_00619B00 = 4, its car the showroom's first record (set-up +0x120);
-      whether game state 3's reload then places that car is not traced, so the port keeps the spawn.) The 3-D markers
+      Ported from the exe on 2026-12-20 (race.md, "The host"): the showroom's first car at the world's origin, the
+      camera's lens, the sounds, the messages (`Race Created`, `RaceLoaded`, the checkpoint limit), the pause closing
+      after a load, clear or random race, the boot's frame count as the random seed, the locked cities, and the name
+      keyboard's kept heading and cursor. A press that closed the pause also placed a checkpoint; fixed. Checked in
+      hidden runs: the car's ground in all four cities, and in San Diego the sounds' names, a random race and a clear.
+      Still interim: the camera starts 4 m above the cursor looking along −z until the first snap eases it (its first
+      pose is not traced); the HUD's global map (+0x1C) is not drawn and its speed e+0x28 is unused; R2 / L2 step the
+      songs through the game loop's MUSIC_UP / MUSIC_DOWN only;
+      FUN_0033BF48's front-end entry is the port's front end. The 3-D markers
       and labels are drawn (`Game::editor_markers`, `worldlabel::editor_text`), and the panel FUN_00319840
       (`editor_panel_layers`). Select's view FUN_00319140 is the help list (race.md), not a map: it is not drawn, as
       FUN_002BC8A0's box bit 0x400 and its pen write-back with the box scales are not ported. Loading a race of
@@ -5469,7 +5464,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       first fill FUN_004191B0(…, 1, 1) is traced and ported, `AiRoute::chase_fill`: a car near no segment of its plan
       gets an empty window and drives by FUN_0040BD20; the racers' remaining stalls are FUN_0040BD20's edge goals,
       GU-159. Ticked: the editor, its menus, saves and the user races with opponents are hosted; Select's help list
-      FUN_00319140, FUN_0033BA28 and the editor's sound bank stay in GU-157, the racers' live behaviour in GU-159)
+      FUN_00319140 stays in GU-157, the racers' live behaviour in GU-159)
 - [x] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
       (closed 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
       strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`

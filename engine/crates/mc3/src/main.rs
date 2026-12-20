@@ -1207,9 +1207,8 @@ struct EditorLive {
     city: usize,
     /// The editor screens open over EditorPause (the front end's screen stack).
     screens: Vec<userraces::EditorScreen>,
-    /// The frames the editor has run (the seed the random race takes; the game's DAT_00618E3C counts every frame
-    /// since the boot, GU-157).
-    frames: u32,
+    /// FUN_004D42A8 for each city (the page cities the screens offer).
+    unlocked: [bool; 4],
     /// The editor's pad last frame (`DAT_006BB588`, the newly pressed bits against it).
     prev_pad: u32,
     /// DAT_00616465: the slot last loaded or saved.
@@ -1247,7 +1246,7 @@ impl EditorLive {
             races,
             city,
             screens: Vec::new(),
-            frames: 0,
+            unlocked: [true; 4],
             prev_pad: 0,
             current: 0,
             panel: None,
@@ -1278,7 +1277,7 @@ impl EditorLive {
             saved,
             raceable: userraces::raceable(&self.race, &self.graph),
             city: self.city,
-            unlocked: [true; 4],
+            unlocked: self.unlocked,
             has_races: [true; 4],
             in_race: false,
         }
@@ -3040,6 +3039,10 @@ impl Game {
     }
 
     fn load_scene(args: &Args, kept: Option<KeptCity>) -> Result<Game> {
+        // App state 6's enter FUN_001A6050: the set-up's configuration (+0x120) is the showroom's first record
+        // 0x6E2778, so the editor's player has that stock car whatever the session's was.
+        let editor_args = args.race_editor.then(|| garage_movie::editor_car(args)).flatten();
+        let args = editor_args.as_ref().unwrap_or(args);
         let t = Instant::now();
         let city_kept = kept.is_some();
         let (kept_city, kept_walla) = kept.map_or((None, None), |k| (Some(k.city), k.walla));
@@ -4119,6 +4122,12 @@ impl Game {
                 // The garage floor is under the building's roof: probed from 2 m above the spot.
                 _ if let Some(((x, y, z), heading)) = garage.as_ref().map(|g| g.0) => (x, world.ground_height(x, z, y + 2.0).unwrap_or(y), z, heading, None),
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
+                // With DAT_00616466 set (app state 6's enter) the race loader FUN_003D3A68 leaves reset point 0 at the
+                // origin, heading 0; then the reset's ray as below (FUN_002DCFD8).
+                None if args.race_editor => match world.ground_hit(0.0, 0.0, 1.0).filter(|(g, _)| *g >= -3.0) {
+                    Some((y, n)) => (0.0, y, 0.0, 0.0, Some(n)),
+                    None => (0.0, 0.0, 0.0, 0.0, None),
+                },
                 // FUN_00513758 in the career cruise: the saved start (FUN_005611D8 stores it as the car's respawn
                 // +0x80, angles (0, yaw · 0.017453292, 0)), dropped by FUN_002DCFD8 (a ray from y + 1 to y − 3,
                 // ground-aligned on a hit), without the reset point's shift.
@@ -5014,6 +5023,9 @@ impl Game {
         if args.race_editor {
             match EditorLive::new(&tune_root, game.city_id as usize, game.save.as_ref().map(|s| s.user_races()).unwrap_or_default(), args.user_race.clone()) {
                 Ok(mut e) => {
+                    for (c, u) in e.unlocked.iter_mut().enumerate() {
+                        *u = game.career.as_ref().is_none_or(|(_, u, p)| career::city_unlocked(u, p, c, game.cheats.unlock));
+                    }
                     log::info!("race editor: city {}, cursor at {:?}", game.city_id, e.ed.cursor_point);
                     // FUN_00315810's e+0x0C: `pause.swf` (`system` / `lang` as every movie update sets them).
                     e.panel = load_flash(&tune_root.parent().unwrap_or(&tune_root).join("flash").join("pause.pck")).map(|mut p| {
@@ -5023,7 +5035,7 @@ impl Game {
                     });
                     game.editor = Some(Box::new(e));
                     game.use_chase = false;
-                    // The race HUD is not drawn in the editor (its map and messages are the panel, not ported).
+                    // FUN_002721E8 in app state 6 draws the splashes and the global map (+0x1C, not ported here) only.
                     game.hud_on = false;
                 }
                 Err(e) => log::warn!("race editor: {e:#}"),
@@ -12152,11 +12164,11 @@ impl Game {
         if let Some((eye, fwd, up)) = self.fe_view {
             return (camera::perspective_rh(fecam::FOV.to_radians(), aspect, fecam::NEAR, fecam::FAR), camera::look_to_rh(eye, fwd, up), eye);
         }
-        // The race editor: the player's camera the editor moves (its −z row forward, y row up; the lens is the free
-        // camera's, GU-157).
+        // The race editor: the player's camera +0x70 the editor moves (its −z row forward, y row up), the lens of
+        // FUN_005A27A0 (vtable 0x6360D0) as in the front end: FOV 65, near 0.1, far 600.
         if let Some(e) = &self.editor {
             let c = &e.cam;
-            return (camera::perspective_rh(self.fly.fov.to_radians(), aspect, 0.5, 20000.0), camera::look_to_rh(c.pos, -c.z, c.y), c.pos);
+            return (camera::perspective_rh(fecam::FOV.to_radians(), aspect, fecam::NEAR, fecam::FAR), camera::look_to_rh(c.pos, -c.z, c.y), c.pos);
         }
         // The replay's shot camera (a root camera: near 0.5, far 600), which its update cuts to unless the intro or a
         // cutscene holds the view (FUN_005099E8); it looks along its −z row.
@@ -13813,6 +13825,25 @@ impl CarSelect {
     }
 }
 
+/// What the last keyboard screen left in the front end's one keyboard object (+0x128): the heading +0xC4 and the
+/// cursor +0x57 / +0x59 / +0x5B. MenuRacename sets neither.
+#[derive(Clone)]
+struct LastKeyboard {
+    heading: String,
+    cursor: (usize, usize, usize),
+}
+
+static LAST_KEYBOARD: std::sync::Mutex<Option<LastKeyboard>> = std::sync::Mutex::new(None);
+
+impl Drop for NameKeyboard {
+    fn drop(&mut self) {
+        let left = LastKeyboard { heading: std::mem::take(&mut self.heading), cursor: (self.kb.row, self.kb.col, self.kb.cell) };
+        if let Ok(mut l) = LAST_KEYBOARD.lock() {
+            *l = Some(left);
+        }
+    }
+}
+
 /// The on-screen keyboard as the save game select opens it (FUN_0037E4D8: heading `KB_EnterSaveName`, the name at
 /// most 8 characters (FUN_005861F8), shift off and not allowed, punctuation keys off (FUN_0037E808: +0x54 = 1)).
 struct NameKeyboard {
@@ -13889,8 +13920,7 @@ impl NameKeyboard {
     /// the key colour 0.6 grey, at most 17 characters (FUN_005861F8(0x11)), shift allowed (+0x52 = 1), the side
     /// column off (+0x4D = +0x53 = 0), punctuation off (+0x54 = 1), the heading at (110, 95) (front end +0x124
     /// vt+0x94), and the text the nickname, then the slot's record name (FUN_00584438 twice). The activation sets no
-    /// heading text (+0xC4 keeps the last keyboard screen's) nor resets the cursor; here no heading text and the cursor
-    /// reset (GU-157).
+    /// heading text (+0xC4 keeps the last keyboard screen's) nor resets the cursor (`LAST_KEYBOARD`).
     fn for_racename(tune: &std::path::Path, lang: &'static str, name: &str) -> NameKeyboard {
         let load = |n: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, n)).map_err(|e| log::warn!("keyboard: {e:#}")).unwrap_or_default();
         let mut kb = keyboard::Keyboard::new(10, 0x78, keyboard::DIGITS | keyboard::LETTERS | keyboard::PUNCT_C | keyboard::SIDE);
@@ -13899,11 +13929,28 @@ impl NameKeyboard {
         kb.side_enabled = false;
         kb.set_max_len(17);
         kb.reset();
+        let last = LAST_KEYBOARD.lock().unwrap().clone();
+        if let Some(l) = &last {
+            (kb.row, kb.col, kb.cell) = l.cursor;
+        }
         kb.set_text(name);
         let mut look = keyboard::Look::from_tune(&load("chatkeyboard.ui")).save_select((125.0, 155.0));
         look.text_top = -21.0;
-        NameKeyboard { kb, look, heading: String::new(), heading_pos: (110.0, 95.0) }
+        NameKeyboard { kb, look, heading: last.map(|l| l.heading).unwrap_or_default(), heading_pos: (110.0, 95.0) }
     }
+}
+
+#[test]
+fn the_race_name_keyboard_keeps_the_last_heading_and_cursor() {
+    let tune = std::path::Path::new("no-such-folder");
+    let mut first = NameKeyboard::for_save(tune, "en");
+    first.kb.pad(0x4000);
+    let cursor = (first.kb.row, first.kb.col, first.kb.cell);
+    drop(first);
+    let next = NameKeyboard::for_racename(tune, "en", "A");
+    assert_eq!(next.heading, "KB_EnterSaveName");
+    assert_eq!((next.kb.row, next.kb.col, next.kb.cell), cursor);
+    assert_eq!(next.kb.text, "A");
 }
 
 /// MenuCtrlConfig (screen 0x0C, frontend.md "Controller config (MenuCtrlConfig)"): the working map (0x6F40D8 + slot ·
@@ -15240,9 +15287,9 @@ impl App {
         let Some(e) = self.game.editor.as_deref_mut() else { return };
         let pressed = (pad ^ e.prev_pad) & pad;
         e.prev_pad = pad;
-        e.frames = e.frames.wrapping_add(1);
         e.screens.clear();
-        // The HUD's message (slot 0x17) is not drawn yet: it counts as done at once (GU-157).
+        // FUN_00296A50(splash manager, 0x17): the message is still queued.
+        let message_running = hud::splash_queued(&self.game.splashes, &self.game.splash_anims, 23, self.game.clock);
         // FUN_00318360's head: the panel movie's `ShowBar` 0, then (after the song step) its update FUN_00320AE8(…,
         // dt −1: the frame step).
         if let Some(p) = &mut e.panel {
@@ -15252,10 +15299,25 @@ impl App {
                 e.panel = None;
             }
         }
-        let input = userraces::EditorInput { pressed, sticks, fast: false, songs_locked: false, blocked: false, message_running: false, dt };
+        let input = userraces::EditorInput { pressed, sticks, fast: false, songs_locked: false, blocked: false, message_running, dt };
         let out = e.ed.update(&input, &mut e.race, &e.graph, &mut e.cam, false);
-        if !out.sounds.is_empty() || out.full {
-            log::debug!("race editor: sounds {:?}{}", out.sounds, if out.full { ", RE_MAX_CHECKPOINTS_PLACED" } else { "" });
+        // FUN_00317348 with 31 checkpoints: splash 0x18, its channel emptied first.
+        if out.full {
+            let text = self.game.strings.get("RE_MAX_CHECKPOINTS_PLACED").to_owned();
+            self.game.splashes.push(hud::SplashEvent { index: 24, at: self.game.clock, text });
+        }
+        // FUN_00318AF0(e, name): `<HUD bank>:<name>` on the editor's player e+0xB4, whose group is the sound manager's
+        // +0x28 (`Hud And Checkpoints`) and volume 1 (FUN_00315810).
+        for offset in &out.sounds {
+            match userraces::editor_sound(*offset) {
+                Some(name) => {
+                    log::debug!("race editor: sound {name}");
+                    if let Some(s) = &mut self.sound {
+                        s.play_hud(name);
+                    }
+                }
+                None => log::warn!("race editor: no sound entry at {offset:#x}"),
+            }
         }
         if pressed != 0 {
             log::debug!("race editor: {} checkpoints, selected {:?}, cursor edge {} at {}", e.race.checkpoints.len(), e.ed.selected, e.ed.cursor.edge, e.ed.cursor.pos);
@@ -15344,8 +15406,12 @@ impl App {
     /// (FUN_00317178), 0x11 the random race (FUN_00316DA0).
     fn editor_confirm(&mut self, n: u8) {
         let saved = self.game.save.is_some();
+        let frames = self.frames as u32;
         let Some(e) = self.game.editor.as_deref_mut() else { return };
+        // FUN_0033BAF0's tail FUN_0033BA28: after ids 0x0D, 0x0E, 0x10 and 0x11 FUN_0033B1B0 closes the pause (every
+        // screen hidden, the unpause request) and the editing goes on.
         let mut close = false;
+        let mut message = None;
         let mut store = false;
         match n {
             10 => {
@@ -15360,8 +15426,12 @@ impl App {
                     e.race = r;
                     e.current = e.menu.load_slot;
                     e.ed.message = true;
+                    e.ed.map = true;
+                    e.ed.map_held = false;
+                    message = Some("RaceLoaded");
                     log::info!("race editor: loaded slot {} `{}`", e.current, e.race.name);
                 }
+                close = true;
             }
             0x0D => {
                 let city = e.menu.load_city;
@@ -15380,6 +15450,8 @@ impl App {
                         e.ed.message = true;
                         e.ed.map = true;
                         e.ed.map_held = false;
+                        message = Some("RaceLoaded");
+                        close = true;
                     } else {
                         self.editor_in_city(r.city as usize, r);
                         return;
@@ -15403,14 +15475,25 @@ impl App {
                 store = saved;
                 close = true;
             }
-            0x10 => e.ed.clear(&mut e.race),
+            0x10 => {
+                e.ed.clear(&mut e.race);
+                close = true;
+            }
             0x11 => {
-                e.ed.random(&mut e.race, &e.graph, e.frames);
+                // DAT_00618E3C counts the frames since the boot (cleared by FUN_00433328, counted by FUN_00433440).
+                e.ed.random(&mut e.race, &e.graph, frames);
                 log::info!("race editor: random race of {} checkpoints", e.race.checkpoints.len());
+                message = Some("Race Created");
+                close = true;
             }
             _ => {}
         }
         let items = e.items(e.screen(), saved);
+        // The player's HUD's splash 0x17, its channel emptied first (FUN_00296968 / FUN_00296758).
+        if let Some(id) = message {
+            let text = self.game.strings.get(id).to_owned();
+            self.game.splashes.push(hud::SplashEvent { index: 23, at: self.game.clock, text });
+        }
         if store {
             let races = e.races.clone();
             if let Some(s) = &mut self.game.save {
@@ -18346,7 +18429,9 @@ fn game_audio(args: &Args) -> sound::GameAudio {
     let root = audio_root(args);
     let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
     let levels = installed_parts(args.performance, player_carcfg(args).as_ref());
-    let mut audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref(), engine_sound::AudioLevels::from_levels(&levels));
+    // The race editor's player has the showroom's first car (`Game::load_scene`).
+    let editor = args.race_editor.then(|| garage_movie::editor_car(args)).flatten();
+    let mut audio = sound::GameAudio::new(&root, editor.as_ref().unwrap_or(args).car.as_deref(), city.as_deref(), engine_sound::AudioLevels::from_levels(&levels));
     let st = &args.settings;
     audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
     audio.set_music_channel(st.music_channel_index());
@@ -18952,6 +19037,14 @@ impl App {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
+        // The pad's last word DAT_006BB588 is kept while paused too, so the press that closes the editor's pause is not
+        // a new press to the editor.
+        if self.pause.is_some() && self.game.editor.is_some() {
+            let pad = self.input.pad_buttons();
+            if let Some(e) = self.game.editor.as_deref_mut() {
+                e.prev_pad = pad;
+            }
+        }
         self.game.play_time += dt;
         // The menus' cursor sounds (taken every frame so they do not pile up without audio): the front end's bank
         // `Hud_MC3_FE` (FUN_002078D8) while it runs, else the race's `Hud_MC3` (FUN_00207248).

@@ -1500,6 +1500,21 @@ pub fn name_free(races: &UserRaces, city: usize, slot: usize, name: &str) -> boo
     (0..15).filter(|&i| i != slot).all(|i| races.0.get(city * 15 + i).is_none_or(|r| r.name != name))
 }
 
+/// The editor's sounds by their offset in the HUD sound table DAT_006B50C0 (entry = offset / 4, `common.txt`'s `Name`
+/// lines): 43 `kAudSfx_ScreenAppear`, 44 `ScreenDisappear`, 46 `SelectDown`, 48 `SelectLeft`, 50 `SelectRight`, 53
+/// `SelectXButton`, in the one-player HUD bank 0x6B5178 (`Hud_MC3`, FUN_00207248).
+pub fn editor_sound(offset: u32) -> Option<&'static str> {
+    Some(match offset {
+        0xAC => "Hud_MC3:UI_SCREEN_APPEAR",
+        0xB0 => "Hud_MC3:UI_SCREEN_DISAPPEAR",
+        0xB8 => "Hud_MC3:UI_NAV2_DOWN",
+        0xC0 => "Hud_MC3:UI_NAV3_LEFT",
+        0xC8 => "Hud_MC3:UI_NAV4_RIGHT",
+        0xD4 => "Hud_MC3:UI_SEL_X_BUTTON",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

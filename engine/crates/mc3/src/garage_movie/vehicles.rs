@@ -46,6 +46,16 @@ fn first_showroom_model(file: &std::path::Path) -> Option<String> {
     (model.starts_with("vp_") && model.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).then_some(model)
 }
 
+/// The race editor's car: `args` with the showroom's first car, stock.
+pub(crate) fn editor_car(args: &crate::Args) -> Option<crate::Args> {
+    args.car.as_ref()?;
+    let dir = std::path::Path::new(&args.scene).parent()?.to_path_buf();
+    let tune = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
+    let model = first_showroom_model(&tune.parent()?.join("flash/toplevel.pck"))?;
+    let path = dir.join(format!("{model}.glb"));
+    path.is_file().then(|| crate::Args { car: Some(path.to_string_lossy().into_owned()), carcfg: None, body: Default::default(), chase: None, ..args.clone() })
+}
+
 fn cell(p: &flash::Player, key: &str, index: usize) -> String {
     match p.get_global(key) {
         Value::Object(o) => p.get(o, &index.to_string()).text(),

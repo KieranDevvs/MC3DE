@@ -9,6 +9,7 @@ mod paint;
 mod suspension;
 mod unlocks;
 mod vehicles;
+pub(crate) use vehicles::editor_car;
 mod views;
 pub(super) use views::side_exhaust;
 use super::{
