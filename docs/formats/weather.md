@@ -117,7 +117,7 @@ FUN_00521ED0 → +0x110). The S / C / T fields are not read by the update or the
   `BirthHeightVar` it respawns.
 - **Draw** FUN_00568BF0 (0x511CC0, right after the rain's draw and before the sparks; skipped when DAT_00619B00 = 5
   or the rain object is under cover, +0x14C0): the centre +0x13C = +0xA4. The first draw (+0x88, set by the
-  constructor) moves every grid entry by centre − +0x74 (FUN_005695A8; +0x74 = centre), sets birth = centre.y +
+  constructor and again by the player reset FUN_00513758 through FUN_005688D0) moves every grid entry by centre − +0x74 (FUN_005695A8; +0x74 = centre), sets birth = centre.y +
   `BirthHeightMod` and death = centre.y + `DeathHeightMod` and runs FUN_00568118(0.1) 500 times. Every draw then
   rotates the grid while the centre is beyond the threshold from +0x74: FUN_00569690 (centre.x < +0x74 −
   `ThresholdX`: each row's last entry moves Stride · +0x9C back in x and to the row's front; +0x74 −= +0x9C),

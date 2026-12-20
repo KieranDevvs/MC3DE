@@ -7105,6 +7105,11 @@ impl Game {
             self.replay_director_reset();
             // +0x90 FUN_001C69F0: the reset flash stopped (start 0, length 0.25 s, flag 0).
             self.reset_flash[0] = None;
+            // +0x88 FUN_005688D0: the view's precipitation (`snow`) draws as its first again, re-centring its grid and
+            // pre-running its particles.
+            if let Some(s) = self.snow.first_mut() {
+                s.first = true;
+            }
         }
         log::info!("race end: {placed} racers on the finishing grid");
     }
