@@ -1443,9 +1443,7 @@ impl TrafficBodies {
                         continue;
                     }
                     let mut points = Vec::new();
-                    let mut normal = Vec3::ZERO;
                     for m in pair.manifolds() {
-                        normal += if first { m.data.normal } else { -m.data.normal };
                         for p in &m.points {
                             points.push(co.position().transform_point(if first { p.local_p1 } else { p.local_p2 }));
                         }
@@ -1455,7 +1453,7 @@ impl TrafficBodies {
                     }
                     out.push(SparkPair {
                         slot,
-                        normal: normal.normalize_or_zero(),
+                        normal: crate::sparks::pair_normal(pair, first),
                         v_self: world.point_velocity_before(b.handle, points[0]),
                         v_other_point: other_body.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, points[0])),
                         v_other: other_body.map_or(Vec3::ZERO, |h| world.linvel_before(h)),

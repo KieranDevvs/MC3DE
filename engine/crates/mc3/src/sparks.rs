@@ -167,6 +167,25 @@ pub fn scraping(rel: Vec3, n: Vec3) -> bool {
     c < thr && -thr < c
 }
 
+/// The contact callbacks' normal (FUN_002D2CC8 0x2D34D0.., FUN_001D4628 0x1D4834..): the sum of every contact's normal
+/// (+0x38), normalised; the first contact's when the sum is shorter than 0.001. `contacts` are unit normals with the
+/// number of contact points that share each, pushing the own body.
+pub fn contact_normal(contacts: impl IntoIterator<Item = (Vec3, usize)>) -> Vec3 {
+    let mut first = None;
+    let sum = contacts.into_iter().filter(|&(_, n)| 0 < n).fold(Vec3::ZERO, |sum, (v, n)| {
+        first.get_or_insert(v);
+        sum + v * n as f32
+    });
+    let len = sum.length();
+    if 0.001 < len { sum / len } else { first.unwrap_or(Vec3::ZERO) }
+}
+
+/// [`contact_normal`] of a Rapier pair, on the side of `collider1` when `first`.
+pub fn pair_normal(pair: &rapier3d::prelude::ContactPair, first: bool) -> Vec3 {
+    // Rapier's normal runs from collider 1 to collider 2.
+    contact_normal(pair.manifolds().iter().map(|m| (if first { -m.data.normal } else { m.data.normal }, m.points.len())))
+}
+
 fn pack(c: [f32; 4]) -> u32 {
     let b = |x: f32| ((x * 255.0) as i32 as u32) & 0xFF;
     b(c[0]) | b(c[1]) << 8 | b(c[2]) << 16 | ((c[3] * 255.0) as i32 as u32) << 24
@@ -448,6 +467,15 @@ mod tests {
         assert!(!scraping(v, wall));
         let up = Vec3::new(0.0, 1.0, 0.0);
         assert!(scraping(Vec3::new(0.0, c, (1.0 - c * c).sqrt()) * 10.0, up));
+    }
+
+    #[test]
+    fn the_contact_normal_is_the_mean_over_the_points() {
+        let n = contact_normal([(Vec3::X, 3), (Vec3::Y, 4), (Vec3::Z, 0)]);
+        assert!((n - Vec3::new(0.6, 0.8, 0.0)).length() < 1e-6);
+        // Opposite contacts cancel: the first one's.
+        assert_eq!(contact_normal([(Vec3::X, 1), (-Vec3::X, 1)]), Vec3::X);
+        assert_eq!(contact_normal([]), Vec3::ZERO);
     }
 
     #[test]

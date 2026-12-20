@@ -2215,7 +2215,8 @@ impl Car {
     /// FUN_002D2CC8 (vtable slot 0x6277DC) issues them to the audImpact Hit (FUN_002D1860 → vt+0x18): the force is
     /// the summed contact impulse on the car (FUN_004A3B30, N·s; here Rapier's normal impulses), ignored at ≤ 30;
     /// with relative speed s = |v_car − v_other| > 5 m/s the hit is an impact when |cos(v_rel, n)| ≥ 0.6 (0.7 when
-    /// the contact normal's y > 0.5) and a scrape otherwise. n is the impulse direction (pushing the car).
+    /// the contact normal's y > 0.5) and a scrape otherwise. n is the contacts' averaged
+    /// normal pushing the car (`sparks::pair_normal`).
     /// `v_car` is the car's velocity before the physics step (interim ordering, GU-04).
     /// The summed contact impulse between this car and the body `other` this physics step (FUN_004A3B30 over the
     /// pair's contacts, signed onto this car), None without an active contact.
@@ -2267,20 +2268,19 @@ impl Car {
                 if !pair.has_any_active_contact() {
                     continue;
                 }
-                let sign = if pair.collider1 == col { 1.0 } else { -1.0 };
-                let j: Vec3 = pair.total_impulse() * sign;
-                let force = j.length();
+                let first = pair.collider1 == col;
+                let force = pair.total_impulse().length();
                 if force <= 30.0 {
                     continue;
                 }
-                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                let other = if first { pair.collider2 } else { pair.collider1 };
                 let v_other = world.physics.colliders.get(other).and_then(|c| c.parent()).map_or(Vec3::ZERO, |h| world.linvel_before(h));
                 let rel = v_car - v_other;
                 let s = rel.length();
                 if s <= 5.0 {
                     continue;
                 }
-                let n = j / force;
+                let n = crate::sparks::pair_normal(pair, first);
                 let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
                 let c = rel.dot(n) / s;
                 out.push((force, !(thr <= c || c <= -thr)));
@@ -2680,8 +2680,8 @@ impl Car {
                 let rel = v_car - v_other;
                 let mut scratch = 0.0;
                 let f = j.length();
+                let n = crate::sparks::pair_normal(pair, first);
                 if 5.0 < rel.length() && 0.0 < f {
-                    let n = j / f;
                     let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
                     let c = rel.dot(n) / rel.length();
                     if !(thr <= c || c <= -thr) {
@@ -2709,7 +2709,7 @@ impl Car {
                     if up.y < 0.1 {
                         calls.extend(rule.roof(&world_points, v_self, dt));
                     }
-                    if crate::sparks::scraping(rel, j / f) {
+                    if crate::sparks::scraping(rel, n) {
                         let v_other = other_handle.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, world_points[0]));
                         calls.extend(rule.scrape(&world_points, v_self, v_other, dt, &mut crate::sound::GameRand::shared()));
                     }

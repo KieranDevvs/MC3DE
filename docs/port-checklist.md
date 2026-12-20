@@ -1668,19 +1668,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         unwritten slots; one car's reset clears every car's backfire and engine smoke; the frame flag's 0x1000 bit is the
         ability press, ×3 in Zone; FUN_0055F3D8 is the tune loader (tune.md). With it, a press that fires a power-up, or comes
         outside free driving, no longer toggles the ability (0x50E5C0..0x50E63C). Unit tested, not watched live.
-      - The water parts (particles.md "Water", 2026-12-14): their emitters, like the exhaust's, are stepped right
-        after the effect's spawns in the car's frame (`WaterFx::update`); the game steps the library's instances in
-        FUN_001D97E0 (App_Update). A
-        `rainParticle` drawn at an age of exactly 1 reads record 127 (the game's index 128 would read past the
-        table). DAT_00623088 is the port's rain object (`Game::rain`, built for the `rainy` weather as FUN_00511258
-        does, but also left out when `fx_splash` is missing).
-      - The contact sparks (2026-12-13): each contact's point is taken on the car's own side (the game's contact
-        +0x20 is the pair's first instance's point, a few centimetres apart); the racers' scrape test uses the pair's
-        summed impulse direction as `Car::collide`'s scratch does, the traffic's the manifolds' summed normals from the
-        car to the other, for the contacts' summed normal (+0x38); the traffic's range test takes the eye of the
-        camera the step is taken with (`Game::camera_matrices`) for DAT_70000640.
-      - The R* logo's scatter starts at the logo body's position when it activates (the prop's matrix translation,
-        vt+0x24 → +0x24, in the game).
+      - (Resolved 2026-12-20.) The emitters' stepping order: every shipped vehicle particle has `Rate` 0, so the update
+        draws nothing and its place in the step does not show. A `rainParticle` (life 0.699996, no variance) never
+        has an age of exactly 1 at a 1/60 or 1/30 s step. The R* logo's vt+0x24 (0x5C32C0) is its own matrix +0x30, and it
+        does not move before it activates. The scrape tests use the contacts' averaged normal (sound, damage, sparks).
+      - Open: which of two objects is a contact pair's first (particles.md "Contact record"). The port takes the own
+        body, for the contact's point (a few centimetres apart) and for the 0.7 limit's upward normal. The traffic
+        sparks' range test takes the step's camera (`Game::camera_matrices`) for the eye DAT_70000640; the rain
+        object DAT_00623088 is also left out when `fx_splash` is missing.
       - The traffic tyre smoke takes the car's matrix (+0x40..) as the body's pose and FUN_004DB650 as the body's
         point velocity (linvel + ω × (p − com)).
 - [ ] GU-131 Drop-shadow interims (R-17; opened 2026-12-13): the traffic cars' drop shadow is ported as shadows.md

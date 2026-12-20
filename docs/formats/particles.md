@@ -522,7 +522,13 @@ with the car's trailer hitch +0xF8 → +0xC0): nothing when the first contact's 
 graph velocity (FUN_0022AAE0) less the other body's; constants life 1, size 0.2, (0.8, 0.7, 0.5, 1) → (0.8, 0.7, 0.5,
 0), roof spread (2, 2, 2), scrape spread (1, 6, 1), k = 6, scrape floor −100000.
 
-Ported: `sparks::ContactRule` (`roof`, `scrape`, `scraping`, `TRAFFIC_CONTACT`), `Car::collide` (the racers'),
+**Contact record** (list +0x0C + 0x80 · i): +0x20 / +0x2C the point on the pair's first / second instance, +0x38 the
+normal, +0x44 the depth. The position push FUN_004DDAD0 gives the first instance +n · depth and the second −n · depth,
+and the impulse sums (FUN_004A2D60) negate for the second, so n pushes the first. Both callbacks sum the normals and
+normalise the sum (0x2D34D0.., 0x1D4834..; the first contact's when the sum is under 0.001) without turning it to the
+own side, which matters only to the 0.7 limit (n.y > 0.5). Which of two objects is the pair's first is not traced.
+
+Ported: `sparks::contact_normal` / `pair_normal` (the own body taken as the first), `sparks::ContactRule` (`roof`, `scrape`, `scraping`, `TRAFFIC_CONTACT`), `Car::collide` (the racers'),
 `traffic_body::contact_sparks` with `TrafficBodies::spark_pairs` (GU-132).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
