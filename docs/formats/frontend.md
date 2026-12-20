@@ -1816,8 +1816,14 @@ career map element.
   Cross play the clip. See movies.md. The PC retains the paused map during playback. The selected
   index and screen survive a skip. Career completion and Tokyo completion use separate percentage
   fields. The exact rounding of the integer readout needs reference comparison.
-- FUN_0026E7E0 draws panel art over Flash, with the centre, size and tint in careerhud.ui for raceDesc and movieDesc.
-  tutFlagImage remains open.
+- FUN_0026E7E0 draws panel art over Flash, with the centre, size and tint in careerhud.ui: `raceDesc` with a record's
+  box (`ShowRace` 1), `movieDesc` and over it `tutFlagImage` with a clip's (`ShowRace` 2). There is no per-clip test:
+  the flag image's texture is `hud_tutorial_small` (set on opening in a cruise, 0x26E59C; 34 × 34 at (170, 89), the
+  title strip's icon) and both restart their 0.5 s effect when the clip box changes (FUN_00290428, 0x26E198). Ported
+  2026-12-20 (`panel_images`; the effects' fade is not).
+- PC: no controller-lost message (+0x276, `nocontroller` / `txt_nocontroller` from the pause screen's +0x21E,
+  FUN_0028F6D8 `Controller_<n>_Disconnect`), as the port has no controller-lost pause (GU-150): the keyboard always
+  plays.
 - Hidden PAL check on a copy of a campaign save. See
   `python -B tools/nav_smoke.py <profile.json>` for the required starting conditions. The check
   uses input through the map, lists the city's records and drives into the garage. The control state's

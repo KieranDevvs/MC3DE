@@ -22737,9 +22737,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             _ => Default::default(),
         };
         if let (Some(s), Some(hd)) = (self.navsys.as_mut().filter(|s| !s.n.hidden), g.huds.first()) {
-            if let (Some(tune), Some((key, image))) = (self.game.tune_dir.as_deref(), s.panel_image()) {
-                nav_title.extend(g.nav_layers.panel(&mut g.ui, &g.device, &g.queue, std::path::Path::new(tune),
-                    self.args.settings.lang(), key, &image, rect));
+            if let Some(tune) = self.game.tune_dir.as_deref() {
+                for (key, image) in s.panel_images() {
+                    nav_title.extend(g.nav_layers.panel(&mut g.ui, &g.device, &g.queue, std::path::Path::new(tune),
+                        self.args.settings.lang(), key, &image, rect));
+                }
             }
             if let (Some(area), Some(mut input)) = (g.nav_layers.viewport(s.city, s.menu.locked[s.city]), hud_input(hd, &self.game, &self.args.settings)) {
                 input.city = fecam::CITIES[s.city].to_owned();

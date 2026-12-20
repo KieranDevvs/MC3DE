@@ -1055,7 +1055,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       The invented routing through the movers and the garage is removed: another city or a wrong car only gives the
       game's notice. Checked live through the control channel on a San Diego save (`tools/nav_smoke.py`).
       The map's icons are the game's textures, sizes, colours and destination pulse (FUN_002885F8; frontend.md
-      "The map icons"). Open: tutFlagImage, controller loss, the opening on an announced event (traced, frontend.md
+      "The map icons"). 2026-12-20: tutFlagImage drawn; PC: no controller-lost message (no such pause, GU-150). Open: the opening on an announced event (traced, frontend.md
       "Opening on an announced race": hangs on whether race +0x13B4 is 0 in a cruise, which needs a live read) and FUN_00207068's stop of the world's voices while the map is up (traced; the
       map's own browse and close sounds are ported, frontend.md "Sounds").
       2026-12-16: the HUD retains the hidden wrapper

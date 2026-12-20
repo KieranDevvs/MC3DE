@@ -190,17 +190,18 @@ impl NavsysScreen {
             log::info!("navsys city {} locked {locked}", self.city);
         }
     }
-    pub fn panel_image(&self) -> Option<(&'static str, String)> {
+    /// FUN_0026E7E0: with the box up, `raceDesc` for a record (`ShowRace` 1), or `movieDesc` and over it
+    /// `tutFlagImage` (`hud_tutorial_small`, set on opening at 0x26E59C; careerhud.ui 34 × 34 at (170, 89)) for a clip.
+    pub fn panel_images(&self) -> Vec<(&'static str, String)> {
         if self.n.box_on == 0 {
-            return None;
+            return Vec::new();
         }
         match self.n.show_race {
-            1 => Some(("raceDesc", self.menu.illustration.clone()?)),
-            2 => Some((
-                "movieDesc",
-                self.menu.clips.get(self.menu.clip)?.texture.clone(),
-            )),
-            _ => None,
+            1 => self.menu.illustration.iter().map(|i| ("raceDesc", i.clone())).collect(),
+            2 => self.menu.clips.get(self.menu.clip).map_or_else(Vec::new, |clip| {
+                vec![("movieDesc", clip.texture.clone()), ("tutFlagImage", "hud_tutorial_small".to_owned())]
+            }),
+            _ => Vec::new(),
         }
     }
 

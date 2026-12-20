@@ -50,6 +50,8 @@ def run(folder, source, folder_shots=None):
         inputs(send, "circle 1 right")
         clip = panel(send)
         assert clip["panel"] == 2 and clip["clip"] != initial["clip"], clip
+        if folder_shots:
+            send(f"shot {folder_shots / 'nav_clip.png'}")
         inputs(send, "cross 1 up cross")
         wait_for(send, "movie started", lambda s: s["app"] == "movie")
         inputs(send, "2 start")
