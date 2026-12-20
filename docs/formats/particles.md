@@ -526,9 +526,12 @@ graph velocity (FUN_0022AAE0) less the other body's; constants life 1, size 0.2,
 normal, +0x44 the depth. The position push FUN_004DDAD0 gives the first instance +n · depth and the second −n · depth,
 and the impulse sums (FUN_004A2D60) negate for the second, so n pushes the first. Both callbacks sum the normals and
 normalise the sum (0x2D34D0.., 0x1D4834..; the first contact's when the sum is under 0.001) without turning it to the
-own side, which matters only to the 0.7 limit (n.y > 0.5). Which of two objects is the pair's first is not traced.
+own side, which matters only to the 0.7 limit (n.y > 0.5). The pair's first object is the one with the higher bound type byte (+4; FUN_004DC5D0, and FUN_004DC660
+against a placed bound): the city's 9 / 10 and a composite prop's 16 come before a car's 3, a car before a capsule or
+box (1 / 2); equal types keep the caller's order (the broad phase's, not traced). So on the ground n points down and
+the limit stays 0.6.
 
-Ported: `sparks::contact_normal` / `pair_normal` (the own body taken as the first), `sparks::ContactRule` (`roof`, `scrape`, `scraping`, `TRAFFIC_CONTACT`), `Car::collide` (the racers'),
+Ported: `sparks::contact_normal` / `pair_normal` with `other_is_first` (the city; against props and cars the own body), `sparks::ContactRule` (`roof`, `scrape`, `scraping`, `TRAFFIC_CONTACT`), `Car::collide` (the racers'),
 `traffic_body::contact_sparks` with `TrafficBodies::spark_pairs` (GU-132).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)

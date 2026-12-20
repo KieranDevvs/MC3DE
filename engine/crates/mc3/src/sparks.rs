@@ -169,7 +169,7 @@ pub fn scraping(rel: Vec3, n: Vec3) -> bool {
 
 /// The contact callbacks' normal (FUN_002D2CC8 0x2D34D0.., FUN_001D4628 0x1D4834..): the sum of every contact's normal
 /// (+0x38), normalised; the first contact's when the sum is shorter than 0.001. `contacts` are unit normals with the
-/// number of contact points that share each, pushing the own body.
+/// number of contact points that share each, pushing the pair's first object.
 pub fn contact_normal(contacts: impl IntoIterator<Item = (Vec3, usize)>) -> Vec3 {
     let mut first = None;
     let sum = contacts.into_iter().filter(|&(_, n)| 0 < n).fold(Vec3::ZERO, |sum, (v, n)| {
@@ -180,7 +180,14 @@ pub fn contact_normal(contacts: impl IntoIterator<Item = (Vec3, usize)>) -> Vec3
     if 0.001 < len { sum / len } else { first.unwrap_or(Vec3::ZERO) }
 }
 
-/// [`contact_normal`] of a Rapier pair, on the side of `collider1` when `first`.
+/// The game's first object of a pair is the one of the higher bound type (FUN_004DC5D0: the city's 9 / 10 over a car's
+/// 3), whose points (+0x20) and normal the callbacks read: the other object when it is the city. Between a car and a
+/// prop or another car the own body is taken (GU-132).
+pub fn other_is_first(other: &rapier3d::prelude::Collider) -> bool {
+    other.collision_groups().memberships.intersects(crate::vehicle::GROUP_CITY)
+}
+
+/// [`contact_normal`] of a Rapier pair, pushing `collider1` when `first`.
 pub fn pair_normal(pair: &rapier3d::prelude::ContactPair, first: bool) -> Vec3 {
     // Rapier's normal runs from collider 1 to collider 2.
     contact_normal(pair.manifolds().iter().map(|m| (if first { -m.data.normal } else { m.data.normal }, m.points.len())))

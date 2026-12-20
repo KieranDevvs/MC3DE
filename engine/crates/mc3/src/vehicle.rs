@@ -2216,7 +2216,7 @@ impl Car {
     /// the summed contact impulse on the car (FUN_004A3B30, N·s; here Rapier's normal impulses), ignored at ≤ 30;
     /// with relative speed s = |v_car − v_other| > 5 m/s the hit is an impact when |cos(v_rel, n)| ≥ 0.6 (0.7 when
     /// the contact normal's y > 0.5) and a scrape otherwise. n is the contacts' averaged
-    /// normal pushing the car (`sparks::pair_normal`).
+    /// normal, pushing the pair's first object (`sparks::pair_normal`, `sparks::other_is_first`).
     /// `v_car` is the car's velocity before the physics step (interim ordering, GU-04).
     /// The summed contact impulse between this car and the body `other` this physics step (FUN_004A3B30 over the
     /// pair's contacts, signed onto this car), None without an active contact.
@@ -2274,13 +2274,14 @@ impl Car {
                     continue;
                 }
                 let other = if first { pair.collider2 } else { pair.collider1 };
-                let v_other = world.physics.colliders.get(other).and_then(|c| c.parent()).map_or(Vec3::ZERO, |h| world.linvel_before(h));
+                let Some(oc) = world.physics.colliders.get(other) else { continue };
+                let v_other = oc.parent().map_or(Vec3::ZERO, |h| world.linvel_before(h));
                 let rel = v_car - v_other;
                 let s = rel.length();
                 if s <= 5.0 {
                     continue;
                 }
-                let n = crate::sparks::pair_normal(pair, first);
+                let n = crate::sparks::pair_normal(pair, first != crate::sparks::other_is_first(oc));
                 let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
                 let c = rel.dot(n) / s;
                 out.push((force, !(thr <= c || c <= -thr)));
@@ -2680,7 +2681,8 @@ impl Car {
                 let rel = v_car - v_other;
                 let mut scratch = 0.0;
                 let f = j.length();
-                let n = crate::sparks::pair_normal(pair, first);
+                let city = world.physics.colliders.get(other).filter(|c| crate::sparks::other_is_first(c));
+                let n = crate::sparks::pair_normal(pair, first != city.is_some());
                 if 5.0 < rel.length() && 0.0 < f {
                     let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
                     let c = rel.dot(n) / rel.length();
@@ -2699,8 +2701,14 @@ impl Car {
                 // row y below 0.1), then the scrape's (its LCG draw made whatever the holder); none while the
                 // holder's shot (FUN_002DB480, owner +0x44) is a Shield.
                 if 30.0 < f && health.damage < health.tune.max_damage {
-                    let world_points: Vec<Vec3> = points.iter().map(|&p| pose.transform_point(p)).collect();
-                    let v_self = world.point_velocity_before(self.chassis, world_points[0]);
+                    // The velocities at the own side's point, the sparks at the first object's.
+                    let mut world_points: Vec<Vec3> = points.iter().map(|&p| pose.transform_point(p)).collect();
+                    let own_point = world_points[0];
+                    if let Some(c) = city {
+                        let on = pair.manifolds().iter().flat_map(|m| m.points.iter().map(move |p| if first { p.local_p2 } else { p.local_p1 }));
+                        world_points = on.map(|p| c.position().transform_point(p)).collect();
+                    }
+                    let v_self = world.point_velocity_before(self.chassis, own_point);
                     // The first wheel on the ground (+0x171): its centre's y (+0xE8).
                     let floor = self.sim.as_ref().and_then(|s| s.wheels.iter().find(|w| w.on_ground)).map_or(-100000.0, |w| w.centre.y);
                     let rule = crate::sparks::ContactRule::car(&health.tune, floor);
@@ -2710,7 +2718,7 @@ impl Car {
                         calls.extend(rule.roof(&world_points, v_self, dt));
                     }
                     if crate::sparks::scraping(rel, n) {
-                        let v_other = other_handle.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, world_points[0]));
+                        let v_other = other_handle.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, own_point));
                         calls.extend(rule.scrape(&world_points, v_self, v_other, dt, &mut crate::sound::GameRand::shared()));
                     }
                     if shot_kind != crate::powerups::SHIELD {

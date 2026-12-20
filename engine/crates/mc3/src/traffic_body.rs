@@ -1442,10 +1442,16 @@ impl TrafficBodies {
                     if other_body.is_some() && other_body == own {
                         continue;
                     }
+                    let city = crate::sparks::other_is_first(oc);
                     let mut points = Vec::new();
                     for m in pair.manifolds() {
                         for p in &m.points {
-                            points.push(co.position().transform_point(if first { p.local_p1 } else { p.local_p2 }));
+                            points.push(match (city, first) {
+                                (false, true) => co.position().transform_point(p.local_p1),
+                                (false, false) => co.position().transform_point(p.local_p2),
+                                (true, true) => oc.position().transform_point(p.local_p2),
+                                (true, false) => oc.position().transform_point(p.local_p1),
+                            });
                         }
                     }
                     if points.is_empty() {
@@ -1453,7 +1459,7 @@ impl TrafficBodies {
                     }
                     out.push(SparkPair {
                         slot,
-                        normal: crate::sparks::pair_normal(pair, first),
+                        normal: crate::sparks::pair_normal(pair, first != city),
                         v_self: world.point_velocity_before(b.handle, points[0]),
                         v_other_point: other_body.map_or(Vec3::ZERO, |h| world.point_velocity_before(h, points[0])),
                         v_other: other_body.map_or(Vec3::ZERO, |h| world.linvel_before(h)),

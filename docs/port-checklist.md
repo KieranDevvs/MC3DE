@@ -1672,8 +1672,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         draws nothing and its place in the step does not show. A `rainParticle` (life 0.699996, no variance) never
         has an age of exactly 1 at a 1/60 or 1/30 s step. The R* logo's vt+0x24 (0x5C32C0) is its own matrix +0x30, and it
         does not move before it activates. The scrape tests use the contacts' averaged normal (sound, damage, sparks).
-      - Open: which of two objects is a contact pair's first (particles.md "Contact record"). The port takes the own
-        body, for the contact's point (a few centimetres apart) and for the 0.7 limit's upward normal. The traffic
+      - Open: a contact pair's first object (particles.md "Contact record") is ported for the city; against a composite
+        prop (first in the game; the export does not mark composites) and between cars (the broad phase's order, not
+        traced) the port takes the own body, for the sparks' point (a few centimetres apart) and the 0.7 limit. The traffic
         sparks' range test takes the step's camera (`Game::camera_matrices`) for the eye DAT_70000640; the rain
         object DAT_00623088 is also left out when `fx_splash` is missing.
       - The traffic tyre smoke takes the car's matrix (+0x40..) as the body's pose and FUN_004DB650 as the body's
