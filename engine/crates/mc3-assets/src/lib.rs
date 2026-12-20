@@ -412,6 +412,8 @@ pub struct Scene {
     /// Cars: the LOD rule (`extras.mc3.lodRule`): switch distances D0..D3, lodgroup centre (x, y, z), radius
     /// (car-definition.md "LOD selection").
     pub lod_rule: Option<[f32; 8]>,
+    /// Cars: body parts without a mesh (`extras.mc3.emptyParts`): config key, index, node name.
+    pub empty_parts: Vec<(String, u8, String)>,
     /// Cars: the exhaust outlet tags (`extras.mc3.exhaust`: `carexhaust<k>` / `b<n>_exhaust<k>` → rows x, y, z and
     /// position in car space; particles.md "Car exhaust effect").
     pub exhaust: Vec<(String, [f32; 12])>,
@@ -640,6 +642,13 @@ impl Scene {
             .and_then(|v| v["mc3"]["drivingRumble"].as_array().cloned())
             .filter(|a| a.len() == 3)
             .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
+        let empty_parts = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|mut v| serde_json::from_value(v["mc3"]["emptyParts"].take()).ok())
+            .unwrap_or_default();
         let lod_rule = doc
             .as_json()
             .extras
@@ -759,6 +768,7 @@ impl Scene {
             city_bounds,
             driving_rumble,
             impact_shake,
+            empty_parts,
             lod_rule,
             exhaust,
             exhaust_rule,

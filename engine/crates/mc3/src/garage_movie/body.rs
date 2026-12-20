@@ -870,3 +870,54 @@ fn scoops_sit_on_the_first_hood() {
     assert_eq!(parts(&body), (4, 0));
     assert_eq!(scoop.shown(4, 0), 4);
 }
+
+#[test]
+fn a_part_built_from_anothers_mesh_keeps_its_own_index() {
+    let nodes = [("mbumf7", "mbumf7", 7), ("mbumf8", "mbumf8", 8), ("mbumf9", "mbumf8", 9)]
+        .map(|(part, mesh, i)| (format!("vroot_f_bumpers_{part}_gto70_{mesh}_gto70_geo_mesh_pck"), "FrontBumperIdx".to_string(), i));
+    let find = |name| crate::vehicle::node_index(&nodes, "FrontBumperIdx", name);
+    assert_eq!((find("mbumf8_gto70"), find("mbumf9_gto70"), find("mbumf6_gto70")), (Some(8), Some(9), None));
+}
+
+/// Every part and rim the shops can reach, on every vehicle.
+#[test]
+fn every_shop_row_resolves() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+    let data = root.join("assets/tune/vehicle/customdata");
+    let read = |f: &str| std::fs::read_to_string(data.join(f));
+    let (Ok(exhausts), Ok(riders), Ok(wheels), Ok(movies)) = (read("customexhausts.txt"), read("customriders.txt"),
+        read("customwheels.txt"), std::fs::read_dir(root.join("assets/flash"))) else { return };
+    let tips: Vec<String> = wheel_names(&exhausts, "exhausts").into_iter().map(str::to_string).collect();
+    let riders = rider_names(&riders);
+    let rims = wheel_names(&wheels, "rims");
+    let mut missing = Vec::new();
+    for file in movies.flatten() {
+        let name = file.file_name().into_string().unwrap();
+        let Some(vp) = name.strip_prefix("vs_").and_then(|n| n.strip_suffix(".pck")) else { continue };
+        let Ok(scene) = mc3_assets::Scene::load(root.join(format!("engine/{vp}.glb"))) else { continue };
+        let nodes = crate::vehicle::body_nodes(&scene);
+        let mut p = crate::load_flash(&file.path()).unwrap();
+        p.step().unwrap();
+        let list = |p: &flash::Player, key: &str| -> Vec<String> {
+            let Value::Object(o) = p.get_global(key) else { return Vec::new() };
+            (0..p.get(o, "length").int().clamp(0, 200) as usize).map(|i| entry(p, key, i).text()).collect()
+        };
+        missing.extend(list(&p, "RimsNames").into_iter().filter(|r| !rims.iter().any(|n| n.eq_ignore_ascii_case(r))).map(|r| format!("{vp} {r}")));
+        // The GT750, H3T and Super Hemi movies hold other cars' parts, but their Visual Shop lists only Wheels.
+        let mut menus = list(&p, "UpgradeTypesNames");
+        if menus.iter().any(|m| m == "Body Upgrades") {
+            menus.extend(list(&p, "BodyUpgradeNames"));
+        }
+        menus.extend(list(&p, "RiderNames"));
+        let hoods = nodes.iter().filter(|n| n.1 == "HoodIdx").map(|n| n.2 + 1).max().unwrap_or(0);
+        for k in KINDS.iter().filter(|k| menus.iter().any(|m| m == k.menu)) {
+            let names = format!("{}Names", k.arrays());
+            for (row, part) in list(&p, &names).iter().enumerate() {
+                if part_index(|k, n| crate::vehicle::node_index(&nodes, k, n), hoods, &tips, &riders, k.key, row, part).is_none() {
+                    missing.push(format!("{vp} {names} {part}"));
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}

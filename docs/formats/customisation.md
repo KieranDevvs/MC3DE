@@ -291,9 +291,8 @@ string names a part, so the choice is by index, not by name.
   (+0x119C), +0x3034 front grill (+0x11A0), +0x30F4 wheelie bar (+0x11A8), +0x2F54 side exhaust (+0x11E8), and
   +0x2E94 two entries per rear bumper (its exhaust tags `bumr<n>_ext0/1`, no meshes). Index 0 is the stock part
   (`*_stk_<car>`). The 350Z: 21 front / rear bumpers, skirts and spoilers, 11 hoods and taillights.
-- **Ported (2026-12-13).** `CarDefinition.ReadParts` reads the tables; the exporter writes every part mesh whose file
-  name (its node path, `vroot_<bone>_<node>_<node>_geo…`) holds a table node as whole `_` words, tagged with each such
-  node's key and index (`extras.mc3.parts`: a part nested in another, e.g. a grill under the stock hood, carries
+- **Ported (2026-12-13).** `CarDefinition.ReadParts` reads the tables; the exporter writes every part mesh, tagged with
+  the key and index of each table node on its bone's parent chain (`extras.mc3.parts`: a part nested in another, e.g. a grill under the stock hood, carries
   both); the engine hides a part unless the car's `.carcfg` selects every tag (`Car::select_parts`), for the player,
   the opponents and the split-screen players. Checked with the 350Z's `vp_350z_04_1` / `_7` configs (lip and
   full-carbon spoilers, rear bumpers, taillights). The rig materials whose blend writes Cs whatever the alpha
@@ -733,6 +732,16 @@ Checked live on a throw-away career with a Bel Air '57: wheelie bar 1 ($450) and
 previewed, bought and saved ($22,000 to $21,450, record bytes 0x1A4 = 3 and 0x1AF = 0x81), and the stock bar
 read Purchased after a reload. Every other menu is checked against the movies and models only, not live, and nothing
 was compared with the PS2 game.
+
+A part may be built from another's mesh: the GTO's `mbumf9_rkstrsd_gto70` holds `mbumf8_rkstrsd_gto70_geo1`. Reading
+the part from the file name gave 22 such files on 10 cars a second index, so the engine never drew them and the shop shut
+their rows; 14 shipped `.carcfg` presets use one (`vp_gto_70_9`: bumper 9). The mesh's bone, from the LOD descriptors,
+decides it since 2026-12-20; it agrees with the name for every other part file of the 93 vehicles.
+
+Three parts on sale have a table entry but no mesh: `ssplr5_rkstrsd_g5` (G500, G55) and `msplr1_rkstrsd_z81` ('81 Z28), each a
+spoiler that draws nothing. The export lists such entries (`extras.mc3.emptyParts`) so that the rows sell. A test
+resolves every row the shops can reach on all 93 vehicles; the GT750, H3T and Super Hemi lists that name other cars' parts
+cannot be reached, as their first menu holds only Wheels.
 
 ### Bike menus: riders and muffler material (2026-12-20)
 

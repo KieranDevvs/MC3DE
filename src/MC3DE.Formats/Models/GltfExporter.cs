@@ -355,6 +355,8 @@ public static class GltfExporter
             if (model.SpawnShift is float shift) mc3["spawnShift"] = shift;
             if (model.DrivingRumble is { } r) mc3["drivingRumble"] = new JsonArray(r.Select(v => (JsonNode)v).ToArray());
             if (model.ImpactShake is { } js) mc3["impactShake"] = new JsonArray(js.Select(v => (JsonNode)v).ToArray());
+            if (model.EmptyParts is { Count: > 0 } ep)
+                mc3["emptyParts"] = new JsonArray(ep.Select(q => (JsonNode)new JsonArray(q.Key, q.Index, q.Node)).ToArray());
             if (model.LodRule is { } lr) mc3["lodRule"] = new JsonArray(lr.Select(v => (JsonNode)v).ToArray());
             // Exhaust outlets: tag → rows x, y, z then position (12 floats, car space).
             if (model.Exhausts is { Count: > 0 } ex)

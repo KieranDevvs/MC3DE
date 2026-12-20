@@ -782,12 +782,16 @@ pub(crate) fn body_nodes(scene: &mc3_assets::Scene) -> Vec<(String, String, u8)>
     scene.instances.iter().filter(|i| i.lod.unwrap_or(0) == 0)
         .flat_map(|i| i.parts.iter().filter(|(k, _)| crate::garage::Body::KEYS.contains(&k.as_str())
                 || crate::garage::Fitment::ACCESSORIES.iter().any(|(a, _)| a == k))
-            .map(|(k, n)| (i.name.to_ascii_lowercase().replace(['/', '.'], "_"), k.clone(), *n))).collect()
+            .map(|(k, n)| (i.name.to_ascii_lowercase().replace(['/', '.'], "_"), k.clone(), *n)))
+        .chain(scene.empty_parts.iter().map(|(k, i, n)| (format!("_{}_", n.to_ascii_lowercase()), k.clone(), *i))).collect()
 }
 
 pub(crate) fn node_index(nodes: &[(String, String, u8)], key: &str, name: &str) -> Option<u8> {
     let token = format!("_{}_", name.to_ascii_lowercase());
-    let mut matches = nodes.iter().filter(|(node, k, _)| k == key && node.contains(&token)).map(|x| x.2);
+    // A node is `<group>_<part>_<mesh>` and a part may use another's mesh, so the name counts where it comes first.
+    let at = |node: &str| node.find(&token);
+    let part = nodes.iter().filter(|n| n.1 == key).filter_map(|n| at(&n.0)).min()?;
+    let mut matches = nodes.iter().filter(|n| n.1 == key && at(&n.0) == Some(part)).map(|n| n.2);
     let first = matches.next()?;
     (first < 24 && matches.all(|n| n == first)).then_some(first)
 }

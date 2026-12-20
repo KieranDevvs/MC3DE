@@ -1748,6 +1748,7 @@ mod tests {
             spawn_shift: None,
             city_bounds: None,
             lod_rule: None,
+            empty_parts: Vec::new(),
             driving_rumble: None,
             impact_shake: None,
             exhaust_rule: None,

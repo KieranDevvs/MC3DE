@@ -2295,7 +2295,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (body table +0x2FB4 index 1, `BodyIdx` 1), the Ducati Smart's `ext_h` / `ext_m` on `exhaust` and the Lux's
       `exhaust_h` / `exhaust_m` on `exhaust_bone` (side-exhaust table +0x2F54 index 0). The export falls back to the
       bone chain when a file's name holds no table node (`CarDefinition.MeshLodBones`, which also gives the LOD
-      level); after a re-export of the 94 cars no file is left without an owner (257 before).
+      level); after a re-export of the 94 cars no file is left without an owner (257 before). 2026-12-20: the bone chain
+      decides for every file, the name only where no descriptor lists it (22 parts built from another's mesh had two
+      indices and were never drawn; customisation.md "Part menus").
 - [x] GU-109 The pop-up headlights' pose (F-18; opened and closed 2026-12-13): FUN_00308230 is no animator. It binds
       a node to the record of a given kind in the model's camera volumes (model +0x3888), and the car draw hides the
       node while the camera is inside that volume (R-27). Nothing moves the headlight bones, so the rest pose the

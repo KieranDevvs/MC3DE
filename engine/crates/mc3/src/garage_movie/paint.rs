@@ -620,3 +620,37 @@ mod tests {
         assert_eq!((rows(&mut p, &body, 1, 1), rows(&mut p, &body, 1, 5)), (vec!["custom".into()], vec!["custom".into()]));
     }
 }
+
+/// Every row of every list of the Paint Shop, on every vehicle.
+#[test]
+fn every_paint_shop_row_resolves() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+    let read = |name: &str| mc3_assets::overlay::read(dir.join("resources/vehicle").join(name));
+    let (Ok(pck), Ok(ppf), Ok(movies)) = (read("decal.pck"), read("decal.ppf"), std::fs::read_dir(dir.join("flash"))) else { return };
+    let packs = mc3_assets::vinyl::VinylPacks::new(pck, ppf).unwrap();
+    let shop = Catalog {
+        lists: Catalog::lists(&packs).unwrap(), pending: None, wheel_preview: None, tint_preview: None,
+        groups: PaintJob::groups(&packs).unwrap(), installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
+    };
+    let mut missing = Vec::new();
+    for file in movies.flatten() {
+        let name = file.file_name().into_string().unwrap();
+        if !name.starts_with("ps_vp_") || !name.ends_with(".pck") { continue; }
+        let mut p = load_flash(&file.path()).unwrap();
+        p.step().unwrap();
+        for (row, sub) in (1..=9).flat_map(|r| (0..=5).map(move |s| (r, s))) {
+            p.set_global("choice1", Value::Int(row));
+            // Paint, neon and the HUD colours have submenus.
+            let m = menu(&p);
+            if m == 0 || matches!(m, 1 | 3 | 6) == (sub == 0) || (m != 1 && sub > 2) { continue; }
+            let Some((slot, key)) = open_list(m, sub) else { continue };
+            let names = format!("{key}Names");
+            let Value::Object(o) = p.get_global(&names) else { missing.push(format!("{name} {names}")); continue };
+            for r in 1..=p.get(o, "length").int() {
+                let colour = entry(&p, &names, r);
+                if shop.index(slot, &colour).is_none() { missing.push(format!("{name} {names} {colour}")); }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}

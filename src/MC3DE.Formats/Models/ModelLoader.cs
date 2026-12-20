@@ -139,6 +139,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Cars: the LOD rule: the four switch distances (<see cref="CarDefinition.ReadLodDistances"/>), then the
     /// lodgroup's centre (x, y, z) and radius (<see cref="CarDefinition.ReadLodSphere"/>).</summary>
     public float[]? LodRule { get; init; }
+    /// <summary>Cars: the body parts with a slot table entry but no mesh (the '81 Z28's `msplr1_…` draws no spoiler).</summary>
+    public List<(string Key, int Index, string Node)>? EmptyParts { get; init; }
     /// <summary>Cars: the exhaust outlet frames (tag → rest-pose bone matrix in car space).</summary>
     public IReadOnlyDictionary<string, System.Numerics.Matrix4x4>? Exhausts { get; init; }
 
@@ -1092,30 +1094,31 @@ public sealed class ModelLoader
 
         // Body parts (customisation.md "Body parts"): every part of the model's slot tables, tagged with its `.carcfg`
         // key and index; the engine draws the one the car's config selects (FUN_00302478 hides the rest). A part file
-        // is named by its node path (`vroot_<bone>_<node>_<node>_geo…`, `<node>_geo`), so it belongs to the table node
-        // its name holds as whole `_`-separated words. The blowers (`BlowerIdx`, the `mscp_*` roots; `lv0..2` are kit
+        // is named by its node path and its mesh (`vroot_<bone>_<node>_<mesh>_geo…`, `<node>_geo`). The blowers (`BlowerIdx`, the `mscp_*` roots; `lv0..2` are kit
         // levels, each its own index) tag their files the same way.
         var slotParts = CarDefinition.ReadParts(data).ToList();
-        // A file whose name holds no table node is matched through its mesh's bone (GU-110): the LOD descriptors give
-        // each mesh's level and bone, and the draw mask hides a bone with its table node, so every table node on the
-        // bone's parent chain owns the file (the 300C's `lonsht1_dub_300c` hangs on `body_chpd_300c`, BodyIdx 1; the
+        // The LOD descriptors give each mesh's level and bone, and the draw mask hides a bone with its table node, so
+        // every table node on the bone's parent chain owns the file (GU-110; the 300C's `lonsht1_dub_300c` hangs on `body_chpd_300c`, BodyIdx 1; the
         // Ducati Smart's `ext_*` and the Lux's `exhaust_*` on the side-exhaust node, ExhaustSide 0).
+        // The name cannot decide it: a part may use another's mesh (the GTO's `mbumf9_…_mbumf8_…_geo1`, FrontBumperIdx
+        // 9 only). It is read, as whole `_`-separated words, only for a file no descriptor lists.
         var meshLodBones = CarDefinition.MeshLodBones(data);
         var skeletonBones = bones;
         foreach (var e in pkg.Entries.DistinctBy(e => e.Name).Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase)))
         {
             string file = Path.GetFileName(e.Name);
             string stem = "_" + file[..^".mesh.pck".Length] + "_";
-            var owners = slotParts.Where(p => stem.Contains($"_{p.Node}_", StringComparison.OrdinalIgnoreCase)).ToList();
-            // Every table node on the file's path (a part nested in another, e.g. a grill under the stock hood, hides
+            // Every table node on the bone's path (a part nested in another, e.g. a grill under the stock hood, hides
             // with either: FUN_00302478 drops each unselected node).
-            // The pop-up headlights are drawn whatever the config, at the rest pose (GU-109).
-            if (owners.Count == 0 && skeletonBones is not null && meshLodBones.TryGetValue(file[..^".pck".Length], out var lb))
+            List<(string Key, int Index, string Node)> owners;
+            if (skeletonBones is not null && meshLodBones.TryGetValue(file[..^".pck".Length], out var lb))
             {
                 var chain = new List<string>();
                 for (int k = lb.Bone; k >= 0 && k < skeletonBones.Count && chain.Count < 64; k = skeletonBones[k].Parent) chain.Add(skeletonBones[k].Name);
                 owners = slotParts.Where(p => chain.Contains(p.Node, StringComparer.OrdinalIgnoreCase)).ToList();
             }
+            else owners = slotParts.Where(p => stem.Contains($"_{p.Node}_", StringComparison.OrdinalIgnoreCase)).ToList();
+            // The pop-up headlights are drawn whatever the config, at the rest pose (GU-109).
             owners.RemoveAll(o => o.Key == CarDefinition.PopupHeadlights && owners.Count > 1);
             // A pop-up headlight file keeps its bone's tag (key PopupHeadlights, the +0x2DD4 entry) though the config
             // never hides it: the camera volume of kind 12 hides the bound entry's (R-27).
@@ -1353,6 +1356,7 @@ public sealed class ModelLoader
             Skeleton = bones?.Select(b => (b.Parent, CarDefinition.EulerMatrix(b.Rotation) with { Translation = b.Offset })).ToList(),
             BoneRig = bones is null ? null : CarDefinition.ReadBoneRig(data) is { } rig ? rig with { HalfRaise = string.Equals(carName, "vp_slr_mclaren_04", StringComparison.OrdinalIgnoreCase) } : null,
             ExhaustBones = exhaustBones,
+            EmptyParts = slotParts.Where(p => p.Key != CarDefinition.PopupHeadlights && !parts.Any(q => q.Slots?.Contains((p.Key, p.Index)) == true)).ToList(),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
         };
         return source with {
