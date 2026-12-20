@@ -995,8 +995,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       elasticity 0.1, which the game never uses. A run-time pool (controlled ambients) has its own material,
       `CollideFriction` 0.25 / `CollideElasticity` 0.4. A packed pool's box holds the packer's material id (29 + the
       pool's place), which the running game's manager gives to the racers' cars in the order they are added
-      (FUN_002E4800 → FUN_003A4010, the first free slot) or, past the end, to slot 0 (1 / 0.1). Open: the order the
-      racers' packs are fixed up, and what stands in those slots in the cruise and in arcade.
+      (FUN_002E4800 → FUN_003A4010, the first free slot) or, past the end, to slot 0 (1 / 0.1). Traced: only the pools
+      and the car packs add materials. The race load FUN_001A9C38 adds them in this order: the controlled ambients'
+      run-time pools (0x1A9E38 FUN_003E9FF0, race vt+0xBC FUN_003D3668 → FUN_0021A678 → FUN_0021A510), the AI cars in racer
+      order (0x1AA000 FUN_00401D70; FUN_002E4288 loads a shared type once, so one material a type), then the players'
+      (0x1AA064 FUN_00519ED8, one each). A car's material is the one FUN_002DF0C8 changes each step
+      (`carsim::bound_material`), so a packed traffic car has the friction a racer has at that moment. Open: a race's
+      unload leaves null slots (FUN_003A40D0) below an unchanged count, and FUN_003A3FD8 returns the null; what the
+      contact solver does with it is not traced. Then port.
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
       Customize Vehicle opens Performance and Visual Shops. Keep the shop timeline after purchases.
