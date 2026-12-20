@@ -161,7 +161,7 @@ Selector (FUN_0051D070, 0x200 bytes, vtable 0x634CF8), fields:
 
 Reset FUN_0051BBF8 → FUN_0051E888: if DAT_0061B1EC < 5 (or DAT_0061B1F0 clear): +4 toggles off if it was on,
 else +4 = 1 when rand (DAT_006D5558) > 0.75 (p = 0.25); with DAT_0061B1EC ≥ 5 and DAT_0061B1F0 set, +4 = 1.
-Clears car-model +0x184 +0x4C in state 3, reshuffles the deck (FUN_00520570), picks the first shot
+Clears car +0x184 +0x4C (a byte of the slipstream turbo object, no reader found; GU-122) in state 3, reshuffles the deck (FUN_00520570), picks the first shot
 (FUN_0051E1C0).
 
 Deck (FUN_005206C8): 11 entries {type, uses}: types 0,1,2,3,4,5,6,6,6,6 and entry 10 = 0 (zero-filled when

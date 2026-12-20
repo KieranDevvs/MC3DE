@@ -1984,8 +1984,11 @@ values below are interim placeholders that keep the engine runnable; each must b
           crumb, the ability component, both time warpers, the time scale, the reset flash stopped by FUN_001C69F0 on
           +0x90). Not ported: the HUD manager's reset (+0x70, FUN_00272690: vt+0x34 on each of its elements, then
           FUN_00271E30; the elements' resets not traced), +0x88's FUN_005688D0 (its byte +0x88 = 1; the object is
-          not identified) and car model +0x184 +0x4C = 1 (the flag the director reads through FUN_00263588; no
-          meaning traced).
+          not identified) and car +0x184 +0x4C = 1: a byte of the slipstream turbo object, 1 from its constructor
+          (0x2E0804) and this reset (0x513988), written by the director's shots (FUN_00509160 0x5093B8: 1 in shot
+          modes 4 / 5, else 0; 0x50A534) and its reset (0x51EA24: 0 in state 3). No reader was found (not in the
+          turbo's own functions FUN_002E08B0 / 0B20 / 0CA8 / 12D8 / 12F0 / 14D0 / 1560, nor through any car +0x184
+          load), so it has no effect to port. (The director's car flag FUN_00263588 is another bit: +0x0C bit 0.)
         - The level queries are Rapier's (`ReplayLevel`), the player chassis skipped where the game skips the car:
           the game's object lists and type masks (0x110C, 0x500, 0x100) are not modelled, so traffic and opponent
           bodies count in every test. A sphere hit's push-out uses the deepest contact.
