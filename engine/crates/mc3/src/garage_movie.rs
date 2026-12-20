@@ -645,7 +645,7 @@ impl App {
         let (id, enabled) = if let Some(c) = &mut s.detail {
             c.select(self, &mut s.player)
         } else if let Some(c) = &mut s.paint {
-            c.select(self, &s.player)
+            c.select(self, &mut s.player)
         } else if let Some(v) = &mut s.visual {
             let before = v.wheel_preview();
             v.preview(self, &s.player);

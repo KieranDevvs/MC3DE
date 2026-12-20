@@ -18,6 +18,8 @@ pub(super) struct Catalog {
     installed: PaintJob,
     preview: Option<[u8; 2]>,
     custom_preview: Option<[u8; 23]>,
+    /// The menu whose rows were last marked.
+    marked: (i32, i32),
 }
 pub(super) fn entry(p: &flash::Player, key: &str, row: i32) -> String {
     match p.get_global(key) {
@@ -35,6 +37,32 @@ fn menu(p: &flash::Player) -> i32 {
 const MENUS: [&str; 9] = ["Paint", "Windows tinting", "Rims Color", "Calipers Color", "Exhaust Color", "Neon", "Nitrous Color", "Hud", "Trim"];
 /// `Finish::slot` of the first of `Body::CHROME_KEYS`.
 const CHROME: usize = 12;
+/// `Finish::slot` of the neon's flash rate, `NeonFlashRate` +0x9F (part slot 0x2F, the names at 0x669920).
+const FLASH: usize = 14;
+const FLASH_RATES: [&str; 6] = ["nflash_none", "nflash_default", "nflash_1", "nflash_2", "nflash_3", "nflash_4"];
+/// The paint menu's rows: job group, list, `Finish::slot` of its custom row.
+const PAINTS: [(u8, &str); 5] = [(4, "ColorMTL"), (0, "ColorGL"), (1, "ColorMet"), (3, "ColorPrl"), (2, "ColorCS")];
+
+/// The open colour list: its slot (7 + group for paint) and the names' prefix.
+fn open_list(menu: i32, nested: i32) -> Option<(usize, &'static str)> {
+    Some(match (menu, nested) {
+        (1, 1..=5) => {
+            let (group, key) = PAINTS[nested as usize - 1];
+            (7 + usize::from(group), key)
+        }
+        (2, _) => (6, "ColorWindowsTint"),
+        (3, 1) => (0, "ColorRims"),
+        (3, 2) => (1, "ColorRimsInsert"),
+        (4, _) => (2, "ColorCalipers"),
+        (5, _) => (CHROME + 1, "ColorExhaust"),
+        (9, _) => (CHROME, "ColorTrim"),
+        (6, 1) => (3, "ColorNeon"),
+        (6, 2) => (FLASH, "FlashingNeon"),
+        (7, _) => (4, "ColorNitrous"),
+        (8, _) => (5, "ColorHud"),
+        _ => return None,
+    })
+}
 
 impl Catalog {
     fn list(&self, slot: usize) -> &mc3_assets::vinyl::ColorList {
@@ -62,49 +90,25 @@ impl Catalog {
                 };
                 let row = n("selected2");
                 let name = entry(p, &format!("{key}Names"), row);
-                let enabled = (row == 1 || (row == 2 && menu == 3))
-                    && entry(p, &format!("{key}Status"), row) != "6";
+                let enabled = (1..=2).contains(&row) && entry(p, &format!("{key}Status"), row) != "6";
                 return (name, enabled, None);
             }
-            (1, 1..=5) => {
-                let (kind, key) = [(4, "ColorMTL"), (0, "ColorGL"), (1, "ColorMet"),
-                    (3, "ColorPrl"), (2, "ColorCS")][nested as usize - 1];
-                let row = n("selected3");
-                if entry(p, &format!("{key}Names"), row) != "custom" {
+            menu => {
+                let Some((slot, key)) = open_list(menu.0, menu.1) else { return (String::new(), false, None) };
+                let row = n(if matches!(menu.0, 1 | 3 | 6) { "selected3" } else { "selected2" });
+                if (7..CHROME).contains(&slot) && entry(p, &format!("{key}Names"), row) != "custom" {
                     return (String::new(), false, None);
                 }
-                (7 + kind, key, row)
+                (slot, key, row)
             }
-            (2, _) => (6, "ColorWindowsTint", n("selected2")),
-            (3, 1) => (0, "ColorRims", n("selected3")),
-            (3, 2) => (1, "ColorRimsInsert", n("selected3")),
-            (4, _) => (2, "ColorCalipers", n("selected2")),
-            (5, _) => (CHROME + 1, "ColorExhaust", n("selected2")),
-            (9, _) => (CHROME, "ColorTrim", n("selected2")),
-            (6, 1) => (3, "ColorNeon", n("selected3")),
-            (7, _) => (4, "ColorNitrous", n("selected2")),
-            (8, _) => (5, "ColorHud", n("selected2")),
-            _ => return (String::new(), false, None),
         };
         let name = entry(p, &format!("{key}Names"), row);
         let status = entry(p, &format!("{key}Status"), row);
         let raw = entry(p, &format!("{key}Price"), row);
-        let price = if status == "3" { 0 } else { dollars(&raw) };
-        let id = if slot == 4 {
-            // FUN_004AFAC8's nitrous names follow the inserts' order, with nbc_default first.
-            match name.strip_prefix("nbc_") {
-                Some("default") => "black",
-                Some(id) => id,
-                None => &name,
-            }
-        } else {
-            &name
-        };
-        let index = if id == "custom" {
-            Some(255)
-        } else { self.list(slot).colors.iter().position(|(_, k)| k == id) };
-        let allowed = matches!(status.as_str(), "1" | "2" | "3")
-            && (raw == "$0.00" || price > 0 || status == "3");
+        let price = if matches!(status.as_str(), "3" | "4") { 0 } else { dollars(&raw) };
+        let index = self.index(slot, &name);
+        let allowed = matches!(status.as_str(), "1" | "2" | "3" | "4")
+            && (raw.trim_start_matches('$') == "0.00" || price > 0 || matches!(status.as_str(), "3" | "4"));
         let item = index.filter(|_| allowed).and_then(|i| {
             Some(Finish {
                 slot,
@@ -113,6 +117,68 @@ impl Catalog {
             })
         });
         (name, item.is_some(), item)
+    }
+
+    fn index(&self, slot: usize, name: &str) -> Option<usize> {
+        if name == "custom" {
+            return Some(255);
+        }
+        let find = |id: &str| self.list(slot).colors.iter().position(|(_, k)| k == id);
+        match slot {
+            FLASH => FLASH_RATES.iter().position(|k| *k == name),
+            7..CHROME => self.groups[slot - 7].iter().position(|j| j.name == name),
+            // FUN_004AFAC8's nitrous names follow the inserts' order, with nbc_default first.
+            4 => match name.strip_prefix("nbc_") {
+                Some("default") => find("black"),
+                id => find(id.unwrap_or(name)),
+            },
+            _ => find(name),
+        }
+    }
+
+    /// The fitted index of a slot, 255 for custom; a paint's only in its own group, but a custom paint in all
+    /// (FUN_004AF280 part 5).
+    fn fitted(body: &Body, cfg: &mc3_assets::tune::Tune, slot: usize) -> Option<usize> {
+        let int = |key: &str| usize::from(cfg.i32(key, 0) as u8);
+        let pick = |own: Option<u8>, key: &str| Some(own.map_or_else(|| int(key), usize::from));
+        match slot {
+            0..6 => pick(body.colors[slot], Body::COMPONENT_KEYS[slot]),
+            6 => pick(body.window_tint, "WindowTintIdx"),
+            7..CHROME => {
+                let [group, index] = match (body.paint, body.custom_paint) {
+                    (Some([g, i]), _) => [usize::from(g), usize::from(i)],
+                    (None, Some(_)) => [0, 255],
+                    (None, None) => [int("PaintType"), int("PaintPreset")],
+                };
+                (index == 255 || group == slot - 7).then_some(index)
+            }
+            FLASH => pick(body.neon_flash_rate, "NeonFlashRate"),
+            _ => pick(body.chrome[slot - CHROME], Body::CHROME_KEYS[slot - CHROME]),
+        }
+    }
+
+    /// The rows of the menu just opened. FUN_0032A098: 4 fitted, 3 bought, else 2. FUN_00328158: the neon's Flashing
+    /// row is open (1) while the car has neon, else shut (6).
+    fn sync_rows(&self, app: &App, p: &mut flash::Player, menu: i32, nested: i32) {
+        let Some(cfg) = crate::player_carcfg(&app.args) else { return };
+        if (menu, nested) == (6, 0) {
+            let lit = Self::fitted(&app.args.body, &cfg, 3) != Some(0);
+            p.set_global_elem("ColorNeonTypeStatus", 1, Value::Int(if lit { 1 } else { 6 }));
+        }
+        let Some((slot, key)) = open_list(menu, nested) else { return };
+        self.mark(p, key, slot, Self::fitted(&app.args.body, &cfg, slot));
+        if let (Some(save), Some(car)) = (&app.game.save, &app.args.car) {
+            Self::sync_editors(p, &save.car_record(&sound::vp_name(car)));
+        }
+    }
+
+    fn mark(&self, p: &mut flash::Player, key: &str, slot: usize, fitted: Option<usize>) {
+        let (names, status) = (format!("{key}Names"), format!("{key}Status"));
+        let Value::Object(rows) = p.get_global(&names) else { return };
+        for row in 1..=p.get(rows, "length").int() {
+            let on = fitted.is_some() && self.index(slot, &entry(p, &names, row)) == fitted;
+            p.set_global_elem(&status, row as usize - 1, Value::Int(if on { 4 } else { 2 }));
+        }
     }
 
     // FUN_00327D08 group zero, in Body::COMPONENT_KEYS order, glass, paint, then trim and exhaust.
@@ -155,7 +221,7 @@ impl Catalog {
             pending: None,
             wheel_preview: None, tint_preview: None,
             installed: app.game.car_paint.as_ref()?.0.clone(),
-            preview: None, custom_preview: None,
+            preview: None, custom_preview: None, marked: (0, 0),
         })
     }
     pub(super) fn resolve(&self, p: &flash::Player) -> (String, bool, Option<[u8; 2]>) {
@@ -256,11 +322,21 @@ impl Catalog {
         })
     }
 
-    pub(super) fn select(&mut self, app: &mut App, p: &flash::Player) -> (String, bool) {
+    pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
+        let open = (menu(p), p.get_global("choice2").int());
+        // A list without a nested menu keeps its rows while its picker is open.
+        let open = if matches!(open.0, 1 | 3 | 6) { open } else { (open.0, 0) };
+        if self.marked != open {
+            self.marked = open;
+            self.sync_rows(app, p, open.0, open.1);
+        }
         let (name, enabled, next) = self.resolve(p);
         if p.get_global("boxisonscreen").int() == 0 {
             self.pending = self.finish(p).2;
-            app.game.garage_neon = self.pending.filter(|f| f.slot == 3).and_then(|f| {
+            app.game.garage_neon = self.pending.filter(|f| matches!(f.slot, 3 | FLASH)).and_then(|f| {
+                if f.slot == FLASH {
+                    return app.game.neon.map(|n| Some(crate::neon::Neon { flash_rate: f.index.into(), ..n }));
+                }
                 if f.index == 0 { return Some(None); }
                 if f.index == 255 && p.get_global("choice3").int() == 0 { return None; }
                 let [x, y, _] = Self::wheel(p);
@@ -311,6 +387,7 @@ impl Catalog {
     }
     pub(super) fn install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
+        self.marked = (0, 0);
         if let Some(f) = self.pending.take() {
             if (7..CHROME).contains(&f.slot) {
                 let bytes = self.custom_preview?;
@@ -323,7 +400,9 @@ impl Catalog {
                 return Some(balance);
             }
             return apply_finish(app, p, f.price, |body, _| {
-                if f.slot >= CHROME {
+                if f.slot == FLASH {
+                    body.neon_flash_rate = Some(f.index);
+                } else if f.slot >= CHROME {
                     body.chrome[f.slot - CHROME] = Some(f.index);
                     body.custom_chrome[f.slot - CHROME] = (f.index == 255).then(|| Self::wheel(p));
                 } else if f.slot == 6 {
@@ -374,7 +453,7 @@ mod tests {
         let shop = Catalog {
             lists: Catalog::lists(&packs).unwrap(),
             pending: None, wheel_preview: None, tint_preview: None, groups: Vec::new(),
-            installed: PaintJob::default(), preview: None, custom_preview: None,
+            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
         };
         p.set_global("choice1", Value::Int(2));
         for row in 1..=5 {
@@ -426,7 +505,7 @@ mod tests {
             pending: None,
             wheel_preview: None, tint_preview: None,
             groups,
-            preview: None, custom_preview: None,
+            preview: None, custom_preview: None, marked: (0, 0),
         };
         let mut p = load_flash(&file).unwrap();
         p.step().unwrap();
@@ -460,6 +539,8 @@ mod tests {
             (7, 0, 1, 4, 0, 0),
             (7, 0, 3, 4, 6, 0),
             (8, 0, 1, 5, 11, 0),
+            (6, 2, 2, FLASH, 1, 0),
+            (6, 2, 6, FLASH, 5, 0),
             (5, 0, 3, CHROME + 1, 3, 0),
             (5, 0, 6, CHROME + 1, 255, 1000),
         ] {
@@ -485,7 +566,7 @@ mod tests {
         let shop = Catalog {
             lists: Catalog::lists(&packs).unwrap(),
             pending: None, wheel_preview: None, tint_preview: None, groups: Vec::new(),
-            installed: PaintJob::default(), preview: None, custom_preview: None,
+            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
         };
         // No glass and no calipers on the chopper, no calipers on the bike; both end with trim and the HUD.
         for (car, slots) in [
@@ -502,5 +583,40 @@ mod tests {
             }).collect();
             assert_eq!(found, slots, "{car}");
         }
+    }
+
+    #[test]
+    fn fitted_rows_read_4() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        if !dir.join("flash/ps_vp_350z_04.pck").exists() || !dir.join("resources/vehicle/decal.pck").exists() { return; }
+        let read = |name: &str| mc3_assets::overlay::read(dir.join("resources/vehicle").join(name)).unwrap();
+        let packs = mc3_assets::vinyl::VinylPacks::new(read("decal.pck"), read("decal.ppf")).unwrap();
+        let shop = Catalog {
+            lists: Catalog::lists(&packs).unwrap(),
+            pending: None, wheel_preview: None, tint_preview: None, groups: PaintJob::groups(&packs).unwrap(),
+            installed: PaintJob::default(), preview: None, custom_preview: None, marked: (0, 0),
+        };
+        let mut p = load_flash(&dir.join("flash/ps_vp_350z_04.pck")).unwrap();
+        p.step().unwrap();
+        let mut cfg = mc3_assets::tune::Tune::default();
+        cfg.set_i32("PaintType", 1);
+        cfg.set_i32("PaintPreset", 4);
+        cfg.set_i32("CaliperColor", 2);
+        let mut body = Body::default();
+        body.chrome[1] = Some(255);
+        let rows = |p: &mut flash::Player, body: &Body, menu, nested| {
+            let (slot, key) = open_list(menu, nested).unwrap();
+            shop.mark(p, key, slot, Catalog::fitted(body, &cfg, slot));
+            let Value::Object(o) = p.get_global(&format!("{key}Status")) else { panic!("{key}") };
+            (1..=p.get(o, "length").int()).filter(|r| entry(p, &format!("{key}Status"), *r) == "4").map(|r| entry(p, &format!("{key}Names"), r)).collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&mut p, &body, 4, 0), ["red"]);
+        assert_eq!(rows(&mut p, &body, 5, 0), ["custom"]);
+        assert_eq!(rows(&mut p, &body, 7, 0), ["nbc_default"]);
+        assert_eq!(rows(&mut p, &body, 6, 2), ["nflash_none"]);
+        assert_eq!(rows(&mut p, &body, 1, 3), [shop.groups[1][4].name.as_str()]);
+        assert!(rows(&mut p, &body, 1, 2).is_empty());
+        body.custom_paint = Some([0; 23]);
+        assert_eq!((rows(&mut p, &body, 1, 1), rows(&mut p, &body, 1, 5)), (vec!["custom".into()], vec!["custom".into()]));
     }
 }

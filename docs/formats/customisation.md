@@ -1094,7 +1094,15 @@ Load the two neon textures in the garage even when the car starts with none.
 Preview the current colour using the driving geometry and remove both
 dynamic layers for None. On the 350Z the white and red previews changed
 the light under the sill, Back removed it, and installation cost $250.
-The Flashing row has status 6 in the stock 350Z pack and remains disabled.
+The packs shut the Flashing row (status 6). FUN_00328158 opens it, status 1, while the Neon menu is up and the config's
+`NeonIdx` (+0xA4) is not 0. Its rows are the rates 0..5 (`nflash_none`, `_default`, `_1` to `_4`, the table at 0x669920),
+free, written to `NeonFlashRate` (+0x9F, part slot 0x2F). Its price box stays blank and its label follows `selected2`,
+the row above, in every pack: the movie's own slip. Ported 2026-12-20; checked live on a 350Z: shut without neon, open
+once red neon was bought for $250, and rate 5 saved.
+
+The shop also marks the rows of the list being opened, as FUN_0032A098 does for every part slot: 4 ("Installed") for the
+fitted colour, 3 for a bought custom editor, else 2. A fitted custom paint marks `custom` in all five paint groups
+(FUN_004AF280 part 5 gives no group for it), and the movie opens a marked editor without charging.
 
 ### Custom body paint
 

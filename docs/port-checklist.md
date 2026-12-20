@@ -1024,7 +1024,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
-      visual categories and materials, neon flashing,
+      visual categories and materials,
       ownership and unlock coverage, suspension, cheat override
       and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
       2026-12-20: the airbag and hydraulics previews (FUN_00330E90 / FUN_00330F98) and every menu's view (FUN_0032D4B8)
@@ -5580,7 +5580,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-167 per-slot wheel dimensions, camber and accessory bytes, selected bumper exhaust origins.
       GU-167 vinyl colour pairs, two custom channels, L2/R2 opacity, previews and shared editor unlock.
       GU-167 live control testing can run with --hidden (engine/README.md).
-      GU-167 neon colour preview, cancellation and pulse rate save conversion. Flashing menu still gated.
+      GU-167 neon colour preview, cancellation and pulse rate save conversion. The Flashing menu opens with neon
+      fitted, and the Paint Shop marks what is installed (customisation.md "Neon in the Color Shop").
       GU-167 component colour editors and per-model unlocks. Live rim and caliper previews.
       GU-167 named and custom window tints and decal colours, preview, purchase and save (customisation.md).
       GU-167 showroom stat text matches all three Scion values (FUN_0020E800, flash.md).
