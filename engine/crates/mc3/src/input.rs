@@ -266,6 +266,7 @@ impl Input {
         c.nitro = a("NITRO") != 0.0;
         c.hydraulics = a("HYDRAULICS") != 0.0;
         c.wheels = WHEEL_ACTIONS.map(|n| a(n) != 0.0);
+        c.cam_pans = PAN_ACTIONS.map(|n| a(n) != 0.0);
         let cam = a("CAM_UP") != 0.0;
         c.cam_up = cam && !self.pad_cam_held[slot];
         self.pad_cam_held[slot] = cam;
@@ -291,6 +292,7 @@ impl Input {
             cam_up: false,
             cam_up_held: false,
             cam_pan: false,
+            cam_pans: [false; 4],
             lookback: action("LOOKBACK", &[]),
             horn: action("HORN", &[]),
             headlights: action("HEADLIGHTS", &[]),
@@ -311,7 +313,7 @@ impl Input {
         // triangle), edge taken below.
         let mut cam = action("CAM_UP", &[]);
         // CAM_PAN_LEFT / RIGHT (the PC keyboard map binds neither; the pad maps' D-pad left / right).
-        let mut pan = action("CAM_PAN_LEFT", &[]) || action("CAM_PAN_RIGHT", &[]);
+        let mut pans = PAN_ACTIONS.map(|n| action(n, &[]));
         // IN_ZONE press edge (keyboard map key 44 = Z; pad map below).
         let mut zone = action("IN_ZONE", &[]);
         let (mut mu, mut md) = (action("MUSIC_UP", &[]), action("MUSIC_DOWN", &[]));
@@ -358,11 +360,15 @@ impl Input {
                 *w |= a(n) != 0.0;
             }
             cam |= a("CAM_UP") != 0.0;
-            pan |= a("CAM_PAN_LEFT") != 0.0 || a("CAM_PAN_RIGHT") != 0.0;
+            for (p, n) in pans.iter_mut().zip(PAN_ACTIONS) {
+                *p |= a(n) != 0.0;
+            }
         }
         c.cam_up = cam && !self.cam_held;
         c.cam_up_held = cam;
         self.cam_held = cam;
+        let pan = pans[0] || pans[1];
+        c.cam_pans = pans;
         c.cam_pan = pan && !self.pan_held;
         self.pan_held = pan;
         // MUSIC_UP / MUSIC_DOWN press edges (keyboard map keys 13 / 12, pad 8192 / 32768).
@@ -379,6 +385,7 @@ impl Input {
 }
 
 /// WHEEL_FRONT_LEFT..BACK_RIGHT (map actions 36..39), in the hydraulics' slot order.
+const PAN_ACTIONS: [&str; 4] = ["CAM_PAN_LEFT", "CAM_PAN_RIGHT", "CAM_PAN_UP", "CAM_PAN_DOWN"];
 const WHEEL_ACTIONS: [&str; 4] = ["WHEEL_FRONT_LEFT", "WHEEL_FRONT_RIGHT", "WHEEL_BACK_LEFT", "WHEEL_BACK_RIGHT"];
 
 #[cfg(test)]

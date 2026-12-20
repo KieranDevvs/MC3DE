@@ -303,6 +303,8 @@ pub struct ChaseCamera {
     pov_frame: (Vec3, Vec3),
     /// POV +0x144 == −1: looking back (LOOKBACK, FUN_00515900).
     pub look_back: bool,
+    /// POV +0x18C: the look-back view's pan ([`ChaseCamera::pan`]), 0 while it looks forward.
+    pub pov_yaw: f32,
     /// +0x1DC → +0x14: an extra yaw of the goal about the look-at (FUN_00592320, with ReverseOn 0 it is used as set);
     /// LOOKBACK gives the reverse camera a random one while airborne.
     pub manual_yaw: f32,
@@ -417,6 +419,7 @@ impl ChaseCamera {
             pov_pitch: 0.0,
             pov_frame: (-Vec3::Z, Vec3::Y),
             look_back: false,
+            pov_yaw: 0.0,
             manual_yaw: 0.0,
             manual_pitch: 0.0,
             manual_zoom: 0.0,
@@ -470,6 +473,20 @@ impl ChaseCamera {
         c.unwarped = true;
         c.slot = Some(SLOT_PAUSE);
         c
+    }
+
+    /// The look-back pans of FUN_00515C80 over the real frame time `dt`, with CAM_PAN left / right / up / down held:
+    /// the reverse camera's yaw by ∓2·dt and pitch by ±1.25·dt within 0..0.4π, or the POV's look-back yaw the other way
+    /// round (zeroed while it looks forward, 0x516848).
+    pub fn pan(&mut self, [left, right, up, down]: [bool; 4], dt: f32) {
+        let pick = |a: bool, b: bool| if a { 1.0 } else if b { -1.0 } else { 0.0 };
+        let (x, y) = (pick(left, right), pick(up, down));
+        if self.pov.is_some() {
+            self.pov_yaw = if self.look_back { self.pov_yaw + x * 2.0 * dt } else { 0.0 };
+        } else if self.slot == Some(SLOT_REVERSE) {
+            self.manual_yaw -= x * 2.0 * dt;
+            self.manual_pitch = (self.manual_pitch + y * 1.25 * dt).clamp(0.0, 0.4 * std::f32::consts::PI);
+        }
     }
 
     /// FUN_00516C18 with the menu hidden: the right stick (`x`, `y` after its dead zone, y up) turns the goal and `z`
@@ -550,7 +567,7 @@ impl ChaseCamera {
             self.pov_pitch = target;
         }
         self.fov = p.ss_fov + car.slip_fov + car.nitro_fov + self.fov_offset;
-        // Looking back (+0x144 == −1): ReverseOffset, the pitch negated and the yaw π − +0x18C (+0x18C = 0).
+        // Looking back (+0x144 == −1): ReverseOffset, the pitch negated and the yaw π − +0x18C (+0x18C).
         let mut offset = if self.look_back { p.reverse_offset } else { p.offset };
         if let Some((front, back)) = car.wheel_z {
             if !self.look_back {
@@ -562,7 +579,7 @@ impl ChaseCamera {
         let rot = glam::Quat::from_axis_angle(x.normalize_or_zero(), pitch);
         let (y, mut z) = (rot * y, rot * z);
         if self.look_back {
-            z = glam::Quat::from_axis_angle(y.normalize_or_zero(), std::f32::consts::PI) * z;
+            z = glam::Quat::from_axis_angle(y.normalize_or_zero(), std::f32::consts::PI - self.pov_yaw) * z;
         }
         self.position = m.transform_point3(offset);
         self.target = m.transform_point3(self.tune.track_to);
@@ -1312,6 +1329,23 @@ mod switch_tests {
         assert!(cam.manual_yaw == yaw && cam.manual_zoom == 10.0);
         cam.free_look(1.0, 0.0, 0.0, 1.0 / 60.0);
         assert!(yaw < cam.manual_yaw);
+    }
+
+    #[test]
+    fn the_look_back_views_pan() {
+        let mut rev = ChaseCamera::new(ChaseTune::default(), 0.0);
+        rev.slot = Some(SLOT_REVERSE);
+        rev.pan([true, true, true, false], 0.1);
+        assert!((rev.manual_yaw + 0.2).abs() < 1e-6 && (rev.manual_pitch - 0.125).abs() < 1e-6);
+        rev.pan([false, true, false, true], 1.0);
+        assert!((rev.manual_yaw - 1.8).abs() < 1e-6 && rev.manual_pitch == 0.0);
+        let mut pov = ChaseCamera::pov(ChaseTune::default(), PovTune::from_tune(&Tune::default()));
+        pov.look_back = true;
+        pov.pan([true, false, true, false], 0.1);
+        assert!((pov.pov_yaw - 0.2).abs() < 1e-6 && pov.manual_pitch == 0.0);
+        pov.look_back = false;
+        pov.pan([true, false, false, false], 0.1);
+        assert_eq!(pov.pov_yaw, 0.0);
     }
 
     #[test]

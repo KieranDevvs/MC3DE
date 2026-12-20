@@ -39,6 +39,9 @@ pub struct Controls {
     /// A CAM_PAN_LEFT / CAM_PAN_RIGHT (actions 22 / 23) press edge (FUN_0050B3A8): starts the cinematic Hydraulics
     /// view (FUN_00517808). The keyboard map binds neither; the PS2 pad maps do.
     pub cam_pan: bool,
+    /// CAM_PAN_LEFT / RIGHT / UP / DOWN (actions 22..25) held: they turn the reverse, look-back and cinematic views
+    /// (FUN_00515C80).
+    pub cam_pans: [bool; 4],
     /// LOOKBACK (action 10) held: the reverse camera / the POV looking back (FUN_00515900).
     pub lookback: bool,
     /// HORN (action 17) held: FUN_002D1A78 on the vehicle audio (controls.md §3, bit 0x40).

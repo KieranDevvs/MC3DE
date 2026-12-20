@@ -6600,7 +6600,7 @@ impl Game {
                 self.cinematic_start(cinematic::FINISH);
             }
         } else if matches!(state, 5..=7) && view <= cinematic::RESULTS {
-            // View 11 runs the free look FUN_00516C18 (the pause camera +0x60; ported for the pause alone).
+            // View 11 runs the free look FUN_00516C18 (the pause camera +0x60, `pause_look_update`).
             if view != cinematic::RESULTS {
                 let yaw = self.cinematic_relative_yaw();
                 self.cinematic_start(cinematic::RESULTS);
@@ -6609,12 +6609,12 @@ impl Game {
                 }
             }
         } else if matches!(state, 5..=8 | 10 | 11) {
-            // The orbit: yaw −= CamRotRate · step; then Over (the pause camera +0x64 is never on here in the port).
+            // The orbit: yaw −= CamRotRate · step; then Over unless the pause camera is on (+0x64).
             let rate = self.camfx.as_ref().map_or(0.3, |f| f.rot_rate);
             if let Some(c) = &mut self.cinematic {
                 c.yaw -= rate * dt;
             }
-            if view != cinematic::OVER {
+            if view != cinematic::OVER && self.pause_look.is_none() {
                 self.cinematic_start(cinematic::OVER);
             }
         } else if self.cinematic_current() == 0
@@ -6641,6 +6641,13 @@ impl Game {
             // The tail: AirRide's enable byte set again unless the air suspension is on.
             if !input.air_ride.is_some_and(|(_, on)| on) {
                 c.enabled[cinematic::AIR_RIDE as usize] = true;
+            }
+            // FUN_00515C80 before FUN_00517808: with the cinematic camera the manager's current one CAM_PAN left / right
+            // turn Hydraulics' yaw by ∓2 · step, AirRide's while LOOKBACK is held.
+            let current = self.cam_blend.is_none() && self.chase.as_ref().is_some_and(|c| c.cinematic);
+            if current && (c.view == cinematic::HYDRAULICS || (c.view == cinematic::AIR_RIDE && controls.lookback)) {
+                let [left, right, ..] = controls.cam_pans;
+                c.yaw += 2.0 * self.step * if left { -1.0 } else if right { 1.0 } else { 0.0 };
             }
             // The camera's +0x1DC → +0x14 is the cinematic object's own yaw.
             let yaw = c.yaw;
@@ -6705,8 +6712,14 @@ impl Game {
 
     /// The pause's free look FUN_00516C18 and the camera manager's update in FUN_00516AD8 (camera.md "Pause camera"),
     /// once a frame while the race is paused: `sticks` the pad's, `pad` / `pressed` its buttons, `list` with the pause
-    /// list up and idle. True while the front end is hidden (or just came back), so the menu takes no input.
-    fn pause_look_update(&mut self, sticks: [u8; 4], pad: u32, pressed: u32, list: bool, dt: f32) -> bool {
+    /// list up and idle; `running` on the results screens, where the race's own steps move the cameras and the view starts
+    /// from the Results / Over yaw (copied to the pause camera each frame, 0x517BC8). True while the front end is hidden (or just came back), so the menu takes no input.
+    fn pause_look_update(&mut self, sticks: [u8; 4], pad: u32, pressed: u32, list: bool, running: bool, dt: f32) -> bool {
+        // Nothing while a cut-scene's (+0x14 / +0x18 / +0x1C / +0x20) or the wipeout camera is the view.
+        let busy = self.replaying || self.pre_race_view.is_some() || self.cutscene.as_ref().is_some_and(|c| c.view.is_some()) || !self.use_chase || !self.local_chase.is_empty() || self.wipeout_current() != 0;
+        if busy {
+            return false;
+        }
         let axis = |b: u8| {
             let v = ((b as f32 - 127.5) * 0.007_843_138).clamp(-1.0, 1.0);
             if v.abs() <= 0.3 { 0.0 } else { (v.abs() - 0.3) / 0.7 * v.signum() }
@@ -6716,8 +6729,7 @@ impl Game {
         let held = |bit: u32| if pad & bit != 0 { 1.0 } else { 0.0 };
         let z = held(4) - held(8);
         if self.pause_look.is_none() {
-            let busy = self.replaying || self.cutscene.as_ref().is_some_and(|c| c.view.is_some()) || !self.use_chase || !self.local_chase.is_empty() || self.wipeout_current() != 0;
-            if busy || !list || (x.abs() <= 0.25 && y.abs() <= 0.25) {
+            if !list || (x.abs() <= 0.25 && y.abs() <= 0.25) {
                 return false;
             }
             let (Some(tune), true) = (self.pause_tune.clone(), self.world.is_some() && self.car.is_some()) else { return false };
@@ -6727,6 +6739,9 @@ impl Game {
             cam.aspect = view.aspect;
             if view.slot == Some(camera::SLOT_REVERSE) {
                 cam.manual_yaw = std::f32::consts::PI;
+            }
+            if let Some(c) = self.cinematic.as_ref().filter(|c| running && cinematic::RESULTS <= c.view) {
+                cam.manual_yaw = c.yaw;
             }
             step_camera(&mut cam, car, world);
             let from = view.clone();
@@ -6750,7 +6765,13 @@ impl Game {
             return false;
         }
         let (Some(world), Some(car), Some(view)) = (&self.world, &self.car, &mut self.chase) else { return true };
+        if view.slot != Some(camera::SLOT_PAUSE) {
+            return true;
+        }
         view.free_look(x, y, z, dt);
+        if running {
+            return true;
+        }
         // The race's steps stand still, so the view is not drawn between two of them.
         self.prev_cam = None;
         look.owed = (look.owed + dt).min(0.1);
@@ -7188,7 +7209,7 @@ impl Game {
             (w, s)
         };
         // The engine-only inputs (camera, music, the debug reset) are not recorded; live they pass through.
-        let keep = |q: Controls, c: &Controls| Controls { cam_up: c.cam_up, cam_up_held: c.cam_up_held, cam_pan: c.cam_pan, music_up: c.music_up, music_down: c.music_down, reset: c.reset, ai: c.ai, ..q };
+        let keep = |q: Controls, c: &Controls| Controls { cam_up: c.cam_up, cam_up_held: c.cam_up_held, cam_pan: c.cam_pan, cam_pans: c.cam_pans, music_up: c.music_up, music_down: c.music_down, reset: c.reset, ai: c.ai, ..q };
         let controls = if playing { replay::read_controls(&mut r.coder, controls.sensitivity) } else { keep(replay::write_controls(&mut r.coder, &controls), &controls) };
         for c in &mut self.local_controls {
             *c = if playing { replay::read_controls(&mut r.coder, c.sensitivity) } else { keep(replay::write_controls(&mut r.coder, c), c) };
@@ -9913,15 +9934,24 @@ impl Game {
             self.local_wipeout_update(slot);
         }
         // The look-back slow motion (FUN_00515C80, the reverse camera current, one local player): airborne over 0.25 s
-        // with the reverse camera's yaw (+0x1DC → +0x14) or pitch (+0x18, from CAM_PAN_UP / DOWN; not bound on the
-        // keyboard, 0) set starts it (FUN_0051C190); on the ground (airtime ≤ 0) it stops (FUN_0051C208). The player
+        // with the reverse camera's yaw (+0x1DC → +0x14) or pitch (+0x18, from CAM_PAN_UP / DOWN)
+        // set starts it (FUN_0051C190); on the ground (airtime ≤ 0) it stops (FUN_0051C208). The player
         // update then steps it (FUN_00511FC0) and the time scale takes the smaller warp.
+        // Before it CAM_PAN turns the look-back views, over the real frame time.
+        if let Some(chase) = self.chase.as_mut().filter(|_| self.cam_blend.is_none()) {
+            chase.pan(controls.cam_pans, dt);
+        }
+        for (i, chase) in self.local_chase.iter_mut().enumerate() {
+            if self.local_blend.get(i).is_none_or(Option::is_none) && let Some(l) = self.local_controls.get(i) {
+                chase.pan(l.cam_pans, dt);
+            }
+        }
         if let Some((w, t)) = &mut self.lookback_warp {
             let reverse = self.looking_back && self.saved_chase.is_some();
             if let (true, Some(world), Some(car), Some(chase)) = (reverse, &self.world, &self.car, &self.chase) {
                 let airtime = car.camera_input(world).airtime;
                 if 0.25 < airtime {
-                    if chase.manual_yaw != 0.0 {
+                    if chase.manual_yaw != 0.0 || chase.manual_pitch != 0.0 {
                         w.start(t);
                     }
                 } else if airtime <= 0.0 {
@@ -15140,6 +15170,10 @@ impl App {
     fn open_pause_screen(&mut self, paused: Paused) {
         self.pause_closing = None;
         self.race_ctrl = None;
+        // A new screen replaces the front end's state 0x25.
+        if let Some(l) = &mut self.game.pause_look {
+            l.hidden = false;
+        }
         if self.pause_font.is_none() {
             if let Some(g) = &mut self.gfx {
                 let fonts = self.game.scene_dir.join("strings").join("fonts");
@@ -15362,7 +15396,9 @@ impl App {
     }
 
     fn close_pause(&mut self) {
-        self.game.pause_look_end();
+        if !self.race_runs_behind() {
+            self.game.pause_look_end();
+        }
         if let Some(mut p) = self.pause.take() {
             if let Some(player) = &mut p.player {
                 player.set_global("showMenus", flash::Value::Int(0));
@@ -17600,12 +17636,13 @@ impl App {
         let mut pressed = (pad ^ self.menu_prev_pad) & pad;
         self.menu_prev_pad = pad;
         // The pause camera: the right stick turns it, the menu hidden.
-        if !self.race_runs_behind() {
+        {
+            let running = self.race_runs_behind();
             let list = self.race_ctrl.is_none()
                 && self.pause.as_ref().is_some_and(|p| p.confirm.is_none() && p.back.is_empty() && p.rewards.is_none())
-                && self.game.race.as_ref().is_none_or(|(_, c)| matches!(c.state, 3 | 4));
+                && self.game.race.as_ref().is_none_or(|(_, c)| if running { matches!(c.state, 7 | 8 | 11) } else { matches!(c.state, 3 | 4) });
             let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
-            if self.game.pause_look_update(sticks, pad, pressed, list, dt) {
+            if self.game.pause_look_update(sticks, pad, pressed, list, running, dt) {
                 return;
             }
         }

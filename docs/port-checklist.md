@@ -2027,19 +2027,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Resolved by GU-121.) A start resumes the camera's saved state (`SLOT_CINEMATIC`), as the game's one object does.
       - Results (11) takes the yaw of the camera's matrix relative to the car; when the cinematic camera has never
         been the view the port uses the current camera's matrix (the game's object keeps its constructed one).
-      - The pause camera (player +0x60, `<class>_pause.camtrackcs`) ported 2026-12-20: the right stick turns a camera
-        round the car while paused, L1 / R1 zoom, the menu hidden until a button press (camera.md "Pause camera"). Left:
-        the same free look on the results screen (its view 11 calls FUN_00516C18).
-      - Not modelled: the cut to player +0x20 in race states ≥ 9 (no writer traced; taken as none), the Results
-        free look (FUN_00516C18 there, FUN_00516980, FUN_005169F0, the yaw copies
-        to it), the CAM_PAN yaw turns of the Hydraulics / AirRide views while current, the second time warper +0x2C8,
-        and the triggers while the pre-race camera is the view or blends out (the port's pre-race camera is not a
-        manager camera; FUN_0031EE10 holds them during the blend).
+      - (Resolved 2026-12-20.) The pause camera (player +0x60, `<class>_pause.camtrackcs`): the right stick turns a camera
+        round the car while paused and on the results screens, L1 / R1 zoom, the menu hidden until a button press
+        (camera.md "Pause camera").
+      - (Resolved 2026-12-20.) CAM_PAN turns the Hydraulics view, AirRide's with LOOKBACK held, and the reverse and POV
+        look-back views (FUN_00515C80; `ChaseCamera::pan`). The second time warper +0x2C8 is the explosion's, stopped
+        at the finish. No trigger can hold while the pre-race camera is the view: state 2 has the input off and the
+        car held (race.md).
+      - The cut to player +0x20 in race states ≥ 9 is taken as none (only zeroes are written to it).
+      - Left: the reset flash (player +0x90, FUN_001C6C08: 0.25 s of 0xCCCCCC and HUD_HAND_OF_GOD) and the hint texts
+        `hud_pause_camera` / `hud_skip_camera` (FUN_00518650), traced in camera.md "Pause camera", not ported.
       - Local players 2..4 have no cinematic camera (the game builds one per player); their wreck reset releases
         LOOKBACK, cuts back to their camera and switches their camFX blocks off.
-      - The wreck reset FUN_005173C0 leaves out the player bytes +0x5C / +0x64 / +0x6C and +0x78 = 5.0 (unmapped),
-        the camera manager's vt+0x28 and the replay director's reset (player +0x44, K-05); FUN_001C6C08 (player
-        +0x90) is not mapped.
+      - The wreck reset FUN_005173C0 leaves out +0x78 = 5.0 (the skip hint's time), the
+        camera manager's vt+0x28 and the replay director's reset (player +0x44, K-05).
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the

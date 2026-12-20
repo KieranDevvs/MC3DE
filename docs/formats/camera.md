@@ -374,8 +374,9 @@ or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is cur
   +0x1DC → +0x14 by ±2·dt (real frame time) and CAM_PAN_UP / DOWN (24 / 25) its pitch +0x18 by ±1.25·dt, clamped to
   0..1.2566. With one local player and no network session, the car airborne over 0.25 s (vt+0x38) and player +0x50
   set, a non-zero yaw or pitch starts the slow motion FUN_0051C190(player +0x284) (`lookback.timewarper`: 0.3 for
-  1 s); airtime ≤ 0 stops it. Ported for the start / stop (`Game::lookback_warp`); the pans are not bound on the
-  keyboard.
+  1 s); airtime ≤ 0 stops it. The POV looking back turns its yaw +0x18C by +2·dt for LEFT and −2·dt for RIGHT (0x516258; the
+  view's yaw is π − +0x18C), zeroed while it looks forward (0x516854). Ported (`Game::lookback_warp`, `ChaseCamera::pan`);
+  the shipped keyboard map binds no CAM_PAN.
 - **Cut FUN_0031F088:** sets the manager mode +0x10 = 4 (unless a transition is involved), the current camera +0x30,
   the camera's manager / viewport (FUN_0031EDF8). FUN_0031F2A8 activates the current and transition cameras
   (vt+0x2C) and clears the mode; the base activation FUN_00591B50 sets +0xD4 = 1 (the next update copies the goal:
@@ -478,7 +479,7 @@ with probes of the static list, list mask 1), since 2026-12-20 the two-wheelers'
 Reverse (the stunt state V +0x10, C +0x20 / +0x24, wheel 1 as W1), the race-end views by `RaceClock` state (Finish at 5 / 6 with the racer finished, Results at 7
 with the relative yaw + π, Over with the CamRotRate orbit at 8 / 10 / 11), the mode-3 blend in over +0x80 and the end
 blend back, the LOOKBACK gate (views ≥ 8) and the CAM_UP gate (FUN_00517638 ignores CAM_UP while +0x4C is current or
-in a transition). Interims and gaps (the free look and pause camera, the other local players) are GU-120.
+in a transition). Interims and gaps (the other local players) are GU-120.
 
 ## Wipeout camera (slot 16, player +0x40)
 
@@ -564,12 +565,30 @@ is updated (vt+0x2C), so the view moves though the world is stopped.
 and the FOV offset. FUN_005169F0 (unpause) with +0x64 = 1 settles the manager, then goes back to +0x6C: the POV by a cut (+0x13C
 = 0), any other by a 0.5 s mode-3 blend (+0x13C = 1); +0x64 = 0.
 
+**Results and Over** (FUN_00517808): Results' start runs FUN_00516980 and copies its goal yaw, pitch and zoom to the pause
+camera (0x517BC8), as every Over frame does while +0x64 = 0; view 11 and, once view 12 is up, view 12 call FUN_00516C18 each
+frame, the race's own update moving the cameras. With +0x64 = 1 Over is not started. The finishing camera (+0x14..+0x20) blocks it.
+
+**Race Over in a pause** (front end +0xE9, after drowning): FUN_00516C18 only adds CamRotRate · DAT_00618E20 to the wipeout
+camera's goal yaw, and FUN_00516AD8 updates the manager every frame. The reset FUN_005173C0 has cut to the chosen camera by
+then (0x2C3C7C), so nothing turns on screen. Not ported: the yaw a later wipeout camera would start from.
+
+**Hint texts** FUN_00518650 (the player's draw, 0x511F08), both at (18, frame height − 72), scale 0.6, colour 0xF5E6BF, the
+player's font (+0x68): `hud_pause_camera` ("∆ Back") in front end state 0x25 with +0x64 = 1; `hud_skip_camera` ("∆ To Skip")
+in race state 2 from a race timer (+0x18) of 2 s, outside app state 3, for the 5 s of player +0x78 (set by FUN_005173C0),
+fading over its last second.
+
+**Reset flash** (player +0x90, FUN_001C68D0; "hand of God"): FUN_001C6C08 stamps the clock and plays `kAudSfx_HandOfGod`
+(HUD_HAND_OF_GOD, DAT_006B50C0 +0x34); FUN_001C6A10 (0x5116C0's draw) covers the player's view with 0xCCCCCC for 0.25 s at
+alpha 0.5 + 0.5 · cos(π/2 · t / 0.25), so from opaque to half. Fired by the car's reset and wreck recovery (FUN_002C35F8
+0x2C3C90 / 0x2C3D90), FUN_003E1F88, FUN_003E7B08 and 0x512474.
+
 **Port** (`ChaseCamera::pause` / `free_look`, `Game::pause_look_update` / `pause_look_end`, `World::camera_sides`): the right
-stick of pad 0 over the pause list, in a race (state 3 / 4) or a cruise, with one local player and no replay, cut-scene or
-wipeout camera. A PC pad's shoulder buttons have no pressure, so L1 / R1 zoom at full rate. The camera starts only while the
-pause list itself is up (on the PS2 the switch also happens over a sub-screen, where it is not updated). Tried in the
-port through the control channel 2026-12-20; not compared with the PS2. Not ported: the same free look on the results
-screen.
+stick of pad 0 over the pause list in a race (state 3 / 4) or a cruise, and over the results and race-over screens, with one
+local player and no replay, cut-scene, finishing or wipeout camera. A PC pad's shoulder buttons have no pressure, so L1 / R1
+zoom at full rate. The camera starts only while the list itself is up (on the PS2 the switch also happens over a
+sub-screen, where it is not updated). Tried in the port through the control channel 2026-12-20; not compared with the PS2.
+The hint texts and the reset flash are not ported yet (GU-120).
 
 ## Camera director (player +0x44)
 
