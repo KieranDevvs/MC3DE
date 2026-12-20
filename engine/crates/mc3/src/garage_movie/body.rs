@@ -36,11 +36,17 @@ struct Kind {
     owned: u16,
 }
 
+impl Kind {
+    fn arrays(&self) -> String {
+        format!("{}{}", if self.key == RIDER { "Rider" } else { "BodyUpgrade" }, self.arrays)
+    }
+}
+
 const fn kind(menu: &'static str, sub: i32, arrays: &'static str, key: &'static str, owned: u16) -> Kind {
     Kind { menu, sub, arrays, key, owned }
 }
 
-const KINDS: [Kind; 16] = [
+const KINDS: [Kind; 29] = [
     kind("Front Bumper", 0, "FrontBumper", "FrontBumperIdx", 0x18E),
     kind("Rear Bumpers", 0, "RearBumper", "RearBumperIdx", 0x191),
     kind("Side Parts", 0, "SideSkirt", "SideSkirtIdx", 0x194),
@@ -57,7 +63,17 @@ const KINDS: [Kind; 16] = [
     kind("Hoods", 2, "HoodMaterial", "CarbonFiberHood", 0),
     kind("Tail Lights", 2, "TaillightsMaterial", "TaillightMaterialIdx", 0),
     kind("Exhaust", 0, "ExhaustTips", EXHAUST, 0x1A7),
+    // The bikes' own menu over the taillights' arrays and slot (jump table 0x64F690, entry 131).
+    kind("Exhaust_material", 0, "TaillightsMaterial", "TaillightMaterialIdx", 0),
+    rider("CJ"), rider("Enzo"), rider("Gomez"), rider("Kioshi"), rider("Lil"), rider("Malik"),
+    rider("Mary"), rider("Mike"), rider("Ron"), rider("Vito"), rider("Cop"), rider("Starter"),
 ];
+/// A group of the Rider menu (slot 0x30, arrays `Rider<group>..`). Riders are free and have no record bits: the slot's
+/// size in FUN_004AF0D8 is 0.
+const fn rider(group: &'static str) -> Kind {
+    kind(group, 0, group, RIDER, 0)
+}
+const RIDER: &str = "RiderIdx";
 /// The Exhaust menu's part index is its record bit: a rear tip (`ExhaustRear`), then the side exhausts
 /// (`ExhaustSide`) after the `customexhausts` names (FUN_004AE5E0 case 10).
 const EXHAUST: &str = "ExhaustSide";
@@ -104,13 +120,23 @@ fn submenu(menu: &str) -> Option<&'static str> {
     }
 }
 
+/// The entered row of the shop's first list.
+fn top(p: &flash::Player) -> String {
+    usize::try_from(p.get_global("choice1").int() - 1).map_or_else(|_| String::new(), |i| entry(p, "UpgradeTypesNames", i).text())
+}
+
 fn find_kind(menu: &str, sub: i32) -> Option<usize> {
     KINDS.iter().position(|k| k.menu == menu && k.sub == sub)
 }
 
-/// The part the car came with: index 0, or the Exhaust menu's first row (the car's own tip or side exhaust).
+/// The part the car came with: index 0, or the Exhaust menu's first row (the car's own tip or side exhaust). The
+/// taillight material (slot 0x14) is owned through its record bits alone (FUN_0032A098).
 fn is_stock(kind: &Kind, row: usize, mesh: u8) -> bool {
-    if kind.key == EXHAUST { row == 0 } else { mesh == 0 }
+    match kind.key {
+        EXHAUST => row == 0,
+        "TaillightMaterialIdx" => false,
+        _ => mesh == 0,
+    }
 }
 
 /// The part's byte and bit in the car record (FUN_00327D08). The materials have single bits: the carbon hood 0x0E, the
@@ -126,8 +152,15 @@ fn owned_bit(kind: &Kind, mesh: u8) -> (u16, u8) {
     (base + bit / 8, 1 << (bit % 8))
 }
 
+/// `customriders`: each group's name and count, its riders named `<name>_<n>` in record order.
+fn rider_names(text: &str) -> Vec<String> {
+    wheel_names(text, "riders").chunks_exact(2)
+        .flat_map(|g| (0..g[1].parse().unwrap_or(0)).map(|n: u8| format!("{}_{n}", g[0])))
+        .collect()
+}
+
 /// The list index of a row's part name: a node of the model, or the fixed names of the material switches.
-fn part_index(node: impl Fn(&str, &str) -> Option<u8>, hoods: u8, tips: &[String], key: &str, row: usize, name: &str) -> Option<u8> {
+fn part_index(node: impl Fn(&str, &str) -> Option<u8>, hoods: u8, tips: &[String], riders: &[String], key: &str, row: usize, name: &str) -> Option<u8> {
     match name {
         // The movie's scoop names stop before the size digit.
         _ if key == "HoodIdx" && name.starts_with("mscp") =>
@@ -138,6 +171,7 @@ fn part_index(node: impl Fn(&str, &str) -> Option<u8>, hoods: u8, tips: &[String
         _ if key == EXHAUST => tips.iter().position(|t| t.eq_ignore_ascii_case(name))
             .or_else(|| Some(tips.len() + usize::from(node(key, name)?)))
             .and_then(|n| u8::try_from(n).ok()),
+        _ if key == RIDER => riders.iter().position(|r| r.eq_ignore_ascii_case(name)).and_then(|n| u8::try_from(n).ok()),
         _ if row == 0 => Some(0),
         _ => node(key, name),
     }
@@ -216,6 +250,9 @@ impl Catalog {
         let tips: Vec<String> = app.game.tune_dir.as_deref()
             .and_then(|dir| mc3_assets::overlay::read_to_string(std::path::Path::new(dir).join("vehicle/customdata/customexhausts.txt")).ok())
             .map_or_else(Vec::new, |text| wheel_names(&text, "exhausts").into_iter().map(str::to_string).collect());
+        let riders = app.game.tune_dir.as_deref()
+            .and_then(|dir| mc3_assets::overlay::read_to_string(std::path::Path::new(dir).join("vehicle/customdata/customriders.txt")).ok())
+            .map_or_else(Vec::new, |text| rider_names(&text));
         let scoop = ScoopRule {
             tips: tips.len() as u8,
             hoods: car.body_count("HoodIdx"),
@@ -231,9 +268,19 @@ impl Catalog {
             .and_then(|car| Some(app.game.save.as_ref()?.car_record(&sound::vp_name(car))))
             .unwrap_or_default();
         let unlocks = app.visual_unlocks();
+        let menus: Vec<String> = ["UpgradeTypesNames", "BodyUpgradeNames", "RiderNames"].iter()
+            .flat_map(|list| (0..24).map(|i| entry(p, list, i).text()).take_while(|n| !n.is_empty()).collect::<Vec<_>>())
+            .collect();
+        for (i, group) in menus.iter().filter(|m| KINDS.iter().any(|k| k.key == RIDER && k.menu == *m)).enumerate() {
+            p.set_global_elem("RiderStatus", i, Value::Int(if unlocks.rider_group(group) { 1 } else { 5 }));
+        }
         let mut parts = Vec::new();
         for (kind, k) in KINDS.iter().enumerate() {
-            let base = format!("BodyUpgrade{}", k.arrays);
+            // One-shot kits, grilles and the taillight material each serve two menus; a movie lists one of them.
+            if !menus.iter().any(|m| m == k.menu) {
+                continue;
+            }
+            let base = k.arrays();
             let status = format!("{base}Status");
             let names = format!("{base}Names");
             let prices = format!("{base}Price");
@@ -241,15 +288,23 @@ impl Catalog {
                 continue;
             };
             let len = p.get(array, "length").int().clamp(0, 24) as usize;
-            let open = unlocks::open_rows(len, unlocks.part(rule(k.key)));
+            let share = if k.key == RIDER { unlocks.rider_skins() } else { unlocks.part(rule(k.key)) };
+            let open = unlocks::open_rows(len, share);
             for row in 0..len {
                 let name = entry(p, &names, row).text();
-                let mesh = part_index(|k, n| car.body_index(k, n), scoop.hoods, &tips, k.key, row, &name)
+                let mesh = part_index(|k, n| car.body_index(k, n), scoop.hoods, &tips, &riders, k.key, row, &name)
                     .filter(|&m| k.key != EXHAUST || m >= scoop.tips || car.has_outlets());
                 let Some(mesh) = mesh else {
                     p.set_global_elem(&status, row, Value::Int(0));
                     continue;
                 };
+                if k.key == RIDER {
+                    // FUN_0032A098 marks no rider as fitted: 1 open, 5 shut.
+                    let available = row < open && unlocks.rider_group(k.menu);
+                    p.set_global_elem(&status, row, Value::Int(if row < open { 1 } else { 5 }));
+                    parts.push(Part { kind, row, mesh, name, status: status.clone(), price: 0, available });
+                    continue;
+                }
                 let price = dollars(&entry(p, &prices, row).text());
                 let (at, bit) = owned_bit(k, mesh);
                 let owned = is_stock(k, row, mesh)
@@ -320,6 +375,16 @@ impl Catalog {
     }
 
     fn selected(&self, p: &flash::Player) -> Option<&Part> {
+        let row = |field: &str| usize::try_from(p.get_global(field).int() - 1).ok();
+        let (kind, row) = match top(p).as_str() {
+            "Rider" => (find_kind(&entry(p, "RiderNames", row("choice2")?).text(), 0)?, row("selected3")?),
+            menu @ "Exhaust_material" => (find_kind(menu, 0)?, row("selected2")?),
+            _ => return self.selected_body(p),
+        };
+        self.parts.iter().find(|v| v.kind == kind && v.row == row)
+    }
+
+    fn selected_body(&self, p: &flash::Player) -> Option<&Part> {
         let item = usize::try_from(p.get_global("choice2").int() - 1).ok()?;
         let menu = entry(p, "BodyUpgradeNames", item).text();
         let (sub, field) = match submenu(&menu) {
@@ -339,7 +404,7 @@ impl Catalog {
                 (p.get_global("selected1").int() - 1).max(0) as usize,
             )
             .text();
-            let enabled = matches!(id.as_str(), "Body Upgrades" | "Wheels");
+            let enabled = matches!(id.as_str(), "Body Upgrades" | "Wheels" | "Rider" | "Exhaust_material");
             return (id, enabled);
         }
         if p.get_global("choice1").int() == 2 {
@@ -355,7 +420,16 @@ impl Catalog {
             let (id, enabled, _) = wheel_selection(p, self.fitment);
             return (id, enabled);
         }
-        if p.get_global("choice2").int() == 0 {
+        let bike = match top(p).as_str() {
+            "Rider" if p.get_global("choice2").int() == 0 => {
+                let id = entry(p, "RiderNames", (p.get_global("selected2").int() - 1).max(0) as usize).text();
+                let ok = self.parts.iter().any(|v| KINDS[v.kind].key == RIDER && KINDS[v.kind].menu == id && v.available);
+                return (id, ok);
+            }
+            "Rider" | "Exhaust_material" => true,
+            _ => false,
+        };
+        if !bike && p.get_global("choice2").int() == 0 {
             let id = entry(
                 p,
                 "BodyUpgradeNames",
@@ -367,7 +441,7 @@ impl Catalog {
         }
         let item = (p.get_global("choice2").int() - 1).max(0) as usize;
         let menu = entry(p, "BodyUpgradeNames", item).text();
-        if let Some(group) = submenu(&menu).filter(|_| p.get_global("choice3").int() == 0) {
+        if let Some(group) = submenu(&menu).filter(|_| !bike && p.get_global("choice3").int() == 0) {
             let row = p.get_global("selected3").int().max(1);
             let ok = find_kind(&menu, row).is_some_and(|k| self.parts.iter().any(|v| v.kind == k));
             return (entry(p, group, row as usize - 1).text(), ok);
@@ -433,6 +507,23 @@ impl App {
         if let Some(car) = &mut self.game.car {
             car.select_parts(|key| body.value(key, cfg.as_ref()));
         }
+        self.show_rider(body, cfg);
+    }
+
+    /// Puts the configuration's rider on the bike when another one sits there.
+    fn show_rider(&mut self, body: Body, cfg: Option<mc3_assets::tune::Tune>) {
+        let game = &mut self.game;
+        let name = crate::rider_name(body.value(RIDER, cfg.as_ref()).max(0) as usize);
+        if game.player_rider.as_ref().is_none_or(|r| r.name == name) {
+            return;
+        }
+        let (Some(mut cfg), Some(car), Some(vp), Some(tune)) = (cfg, &mut game.car, self.args.car.as_deref(), game.tune_dir.as_deref()) else { return };
+        body.apply_parts(&mut cfg);
+        let Some(mut rider) = crate::rider_setup(car, &game.scene_dir, std::path::Path::new(tune), &sound::vp_name(vp), Some(&cfg)) else { return };
+        if let Some(i) = game.shelved_riders.iter().position(|r| r.name == name) {
+            rider.model = game.shelved_riders.swap_remove(i).model;
+        }
+        game.shelved_riders.extend(game.player_rider.replace(rider));
     }
 
     /// The car's parts with its scoop at a turbo level's size; None when that changes nothing (FUN_0032D7F0).
@@ -473,8 +564,10 @@ impl App {
             return None;
         }
         let catalog = s.visual.as_mut()?;
-        let mut changed = catalog.parts.iter().filter(|v| {
-            catalog.current[v.kind] != v.mesh && entry(&s.player, &v.status, v.row).int() == 4
+        let rider = catalog.selected(&s.player).filter(|v| KINDS[v.kind].key == RIDER);
+        let mut changed = catalog.parts.iter().filter(|v| match rider {
+            Some(r) => v.kind == r.kind && v.row == r.row,
+            None => catalog.current[v.kind] != v.mesh && entry(&s.player, &v.status, v.row).int() == 4,
         });
         let part = changed.next()?.clone();
         if !part.available || changed.next().is_some() {
@@ -496,7 +589,7 @@ impl App {
         } else {
             part.price
         };
-        if cost < 0 || cost > c.kb.money || (old >= 24 && k.key != EXHAUST) {
+        if cost < 0 || cost > c.kb.money || (old >= 24 && !matches!(k.key, EXHAUST | RIDER)) {
             return None;
         }
         let money = c.kb.money - cost;
@@ -507,7 +600,7 @@ impl App {
         choose(body, catalog.fitment, catalog.scoop, part.kind, part.mesh);
         if plain {
             body.remember(part.kind, (1 << old) | (1 << part.mesh));
-        } else {
+        } else if k.key != RIDER {
             let (at, bits) = owned_bit(k, old);
             record.remember_visual(at, bits);
             record.remember_visual(bit.0, bit.1);
@@ -721,10 +814,18 @@ fn part_rows_resolve_to_the_models_tables() {
         let key = KINDS.iter().find(|k| k.arrays == arrays).unwrap().key;
         let names = format!("BodyUpgrade{arrays}Names");
         let got: Vec<u8> = (0..want.len())
-            .map(|r| part_index(|k, n| crate::vehicle::node_index(&nodes, k, n), 11, &tips, key, r, &entry(&p, &names, r).text()).unwrap())
+            .map(|r| part_index(|k, n| crate::vehicle::node_index(&nodes, k, n), 11, &tips, &[], key, r, &entry(&p, &names, r).text()).unwrap())
             .collect();
         assert_eq!(got, want, "{vp} {arrays}");
     }
+}
+
+#[test]
+fn riders_follow_the_custom_list() {
+    let names = rider_names("riders { a 2 ; note\n b 1 }");
+    assert_eq!(names, ["a_0", "a_1", "b_0"]);
+    let at = |name: &str| part_index(|_, _| None, 0, &[], &names, RIDER, 0, name);
+    assert_eq!((at("b_0"), at("c_0")), (Some(2), None));
 }
 
 /// The record bits of FUN_00327D08, and a part written over the car's other accessory bytes.
@@ -747,6 +848,9 @@ fn part_choices_and_record_bits() {
     let fitted = body.fitment.unwrap();
     choose(&mut body, fitted, scoop, of("ExhaustTips"), 9);
     assert_eq!(exhaust(&body), [9, 0, 7, 4]);
+    let fitted = body.fitment.unwrap();
+    choose(&mut body, fitted, scoop, of("Cop"), 5);
+    assert_eq!(body.value(RIDER, None), 5);
 }
 
 /// FUN_0032AC58 / FUN_00327D08: the second kit on a level 1 turbo, its record bit, then a plain hood.

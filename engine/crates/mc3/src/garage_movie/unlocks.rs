@@ -45,6 +45,17 @@ impl<F: Fn(&str) -> bool> Unlocks<F> {
         if self.bike || (self.open)(&format!("{group}_Vinyls")) { 1.0 } else { 0.0 }
     }
 
+    /// A group of the Rider menu (FUN_00329870).
+    pub(super) fn rider_group(&self, group: &str) -> bool {
+        (self.open)(&format!("Rider_{group}"))
+    }
+
+    /// The outfits of a rider group: the second share needs either rule, the whole list both.
+    pub(super) fn rider_skins(&self) -> f32 {
+        let won = ["Rider_Skins1", "Rider_Skins2"].iter().filter(|r| (self.open)(r)).count();
+        [0.35, 0.7, 1.0][won]
+    }
+
     /// Rims open by the number of rules won. None won also gives the whole list: no test covers it.
     pub(super) fn rims(&self) -> f32 {
         let (prefix, shares): (_, &[f32]) = match (self.bike, self.class) {
@@ -86,6 +97,9 @@ fn shares_follow_the_rules_won() {
     assert_eq!(of(4, false, &[]).rims(), 1.0);
     assert_eq!(of(5, true, &["ChopperRims0", "ChopperRims1"]).rims(), 0.67);
     assert_eq!(of(6, true, &["SportBikeRims0"]).rims(), 0.53);
+    let rider = of(6, true, &["Rider_Mary", "Rider_Skins1"]);
+    assert_eq!((rider.rider_group("Mary"), rider.rider_group("CJ")), (true, false));
+    assert_eq!([open_rows(3, of(6, true, &[]).rider_skins()), open_rows(3, rider.rider_skins())], [1, 2]);
     // The Bel Air's fifteen hoods: three stay shut.
     assert_eq!([open_rows(15, 0.8), open_rows(15, 1.0), open_rows(11, 0.8)], [12, 15, 8]);
 }

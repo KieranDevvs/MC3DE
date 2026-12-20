@@ -726,13 +726,46 @@ index − count (`UseSideExhaust` 1), in the record too (FUN_004AE5E0 case 10).
 
 Port (`garage_movie/body.rs`): all of these open, preview, sell and save. A row whose part is not in the car's model is
 disabled: a few d_ cars' movies name another car's parts, and three of them (GT750, H3T, Super Hemi) list rear tips
-though their models have no rear outlets. Row 0 of the Exhaust menu is taken as the car's own, free part. The Rider and bike Exhaust_material menus are not open. The lists open on the movie's
+though their models have no rear outlets. Row 0 of the Exhaust menu is taken as the car's own, free part. The lists open on the movie's
 first row; FUN_0032A710 opens them on the fitted one.
 
 Checked live on a throw-away career with a Bel Air '57: wheelie bar 1 ($450) and side exhaust `mrext2` ($100) were
 previewed, bought and saved ($22,000 to $21,450, record bytes 0x1A4 = 3 and 0x1AF = 0x81), and the stock bar
 read Purchased after a reload. Every other menu is checked against the movies and models only, not live, and nothing
 was compared with the PS2 game.
+
+### Bike menus: riders and muffler material (2026-12-20)
+
+A bike movie's first list is Rider, Wheels and, on aprilia_mille_04, ducati_ss1000_04, kwz_cop_98, monster_sr4_04 and
+ninja_03, Exhaust_material.
+
+- Exhaust_material (menu 131, 0x32C780) is the Tail Lights material: same arrays, slot 0x14, `TaillightMaterialIdx`
+  and record bits. FUN_0032A098 marks slot 0x14 bought from those bits alone, so material 0 is not free by itself.
+- Rider (menu 120) lists twelve groups, `RiderNames`. FUN_00329870 opens a group (status 1, else 5) by the GENERIC rule
+  `Rider_<group>` (format 0x64E0D4). Each group's outfits are `Rider<group>Names` / `Status` / `Price`, all $0.
+- An outfit's index is its place in `customriders` (`<name>_<n>`, 70 names), slot 0x30, `RiderIdx` (+0x2D).
+  FUN_0032A098 writes 1 for the open ones and 5 for the rest, never fitted or bought. Slot 0x30 has no record bits.
+
+Port: `garage_movie/body.rs`; the highlighted rider is loaded onto the shown bike (`App::show_rider`).
+
+Checked live on a throw-away career with a Ninja ZX-12R: `cjrider_0` replaced the stock rider for $0, the second Gomez
+outfit read Locked, the carbon muffler was previewed and bought for $100 ($20,010 to $19,910), and the save held
+`RiderIdx` 0, `TaillightMaterialIdx` 1. The other bikes were not opened, and nothing was compared with the PS2 game.
+
+### Custom window lettering (traced 2026-12-20, not ported)
+
+`CustomFrontMsg1..8` (+0x63), `CustomRearMsg1..8` (+0x6B) and the font (+0x92, for both windows) are read by the car
+setup at 0x2C6B6C..0x2C6BC8 into car +0x10B8 / +0x10D8 (one word per letter) and +0x1168 / +0x116C (font). Config +0x61
+and +0x62 go to car +0x10B4 / +0x10B5 and switch each window from its decal to the lettering.
+
+FUN_002C9670 writes the lettering into the car's decal sheet in place of window decal 0 / 1, a 128 x 16 area at (0, 0) /
+(0, 16), all doubled in the garage (DAT_00619B00 = 5). Letters of 0x24 or more are blanks; leading and trailing ones are
+dropped and the rest is centred by the font's letter width (DAT_006199F8, a byte per font). Letter n is cell
+(n mod columns, n / columns) of the font's sheet, columns = sheet width / letter width, 16 high. The font sheet is
+entry `font` of the list at DAT_006160CC +0x18 and its palette replaces the decal's.
+
+The Detail Shop's `DecalCustomFontNames` / `DecalCustomFontStatus` menu picks the font (slot 3) and FUN_00326878 hands
+the eight letters to the movie.
 
 ### Rear exhaust tips (2026-12-20)
 
@@ -788,7 +821,7 @@ The movies' status arrays are samples. Entering a visual list writes every row: 
 `hood`, `taillight`, `frontgrill` (louvers too), `exhaust`. A name the career data does not register counts as won
 (FUN_004D4260). With no rim rule won every test is missed and the whole list opens. DAT_00619B22 opens all rows.
 
-Port: `garage_movie/unlocks.rs` for all rows of the table but the rider's. Without a career every row is open.
+Port: `garage_movie/unlocks.rs`. Without a career every row is open.
 
 ### Showroom, camera and shop follow-up (GU-167, 2026-12-17)
 

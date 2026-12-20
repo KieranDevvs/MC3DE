@@ -53,6 +53,7 @@ fn rows(menu: &str) -> Option<&'static str> {
     Some(match menu {
         "Body Upgrades" => "BodyUpgradeNames",
         "Wheels" => "WheelUpgradesNames",
+        "Rider" => "RiderNames",
         "Paint" => "PaintTypeNames",
         "Rims Color" => "ColorRimsTypeNames",
         "Neon" => "ColorNeonTypeNames",

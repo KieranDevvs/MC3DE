@@ -1075,6 +1075,11 @@ fn draw_rider(renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queu
     renderer.set_instances(queue, id, &vec![m; actor.scene.instances.len()]);
 }
 
+/// A rider model's actor name, by its `RiderIdx`.
+fn rider_name(idx: usize) -> String {
+    format!("rider {idx}")
+}
+
 /// The rider set-up for a two-wheeler (FUN_00416B00 / 0x50C49C → FUN_002E53E8): its clips from the bike pack
 /// `resources/vehicle/<vp>/<vp>_g.pck` (table T at root +0x4C) and its model, the `rider.ppf` slot of the rider record
 /// the profile's +0x1214 names (decal.pck root +0x40, 0xC0 bytes each, record i streaming slot i): the carcfg's
@@ -1097,7 +1102,7 @@ fn rider_setup(car: &mut Car, scene_dir: &std::path::Path, tune_root: &std::path
             Ok(c) => clips = clips.with_cloth(c),
             Err(e) => log::warn!("{vp}: no rider cloth ({e:#})"),
         }
-        let actor = skinned_actor("rider", &scene_dir.join("riders").join(format!("rider_{idx:02}.glb")), tune_root)?;
+        let actor = skinned_actor(&rider_name(idx), &scene_dir.join("riders").join(format!("rider_{idx:02}.glb")), tune_root)?;
         Ok((clips, actor, tune))
     };
     match load() {
@@ -2612,6 +2617,8 @@ struct Game {
     car_rig: lightrig::CarRig,
     /// The player's rider model (`rider_setup`), when the car is a two-wheeler.
     player_rider: Option<CutsceneActor>,
+    /// Riders the garage's Rider menu took off again, hidden; their uploaded models are kept for the next look.
+    shelved_riders: Vec<CutsceneActor>,
     /// The player car's zone dents (FUN_002C7730 per zone), for the carpaint deformation.
     car_dents: [f32; 16],
     /// The player's special-ability gauge (player +0xEC), by the car's vehicle class.
@@ -3323,6 +3330,7 @@ impl Game {
             car_rig_par: None,
             car_rig: lightrig::CarRig::default(),
             player_rider: None,
+            shelved_riders: Vec::new(),
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
             sense_of_speed: Box::new(std::cell::RefCell::new(senseofspeed::SenseOfSpeed::load(Some(std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune")))))),
@@ -11717,6 +11725,9 @@ impl Game {
                 _ => None,
             };
             let shown = !self.car_body_hidden();
+            for id in self.shelved_riders.iter().filter_map(|r| r.model) {
+                renderer.set_visible(id, false);
+            }
             if let (Some(actor), Some(r)) = (&mut self.player_rider, &car.rider) {
                 let m = self.world.as_ref().and_then(|w| car.rider_matrix(w)).unwrap_or(m);
                 draw_rider(renderer, device, queue, actor, r, m, rig.map(|r| lightrig::rider_rig(&r)), shown && rider::lod(eye.distance(pos)) < 3);

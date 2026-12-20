@@ -1031,7 +1031,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       are ported (customisation.md "Suspension previews", "Menu views"); seen live on the Impala '64, not compared with
       the PS2 game. The wheelie bar, chop top, one-shot kit, mud flap, brush guard, grille, louvre, side exhaust, hood
       material, taillight material and rear exhaust tip menus are open (FUN_0032BDD0, customisation.md "Part menus",
-      "Rear exhaust tips"). Still open: the rider and the bikes' exhaust material.
+      "Rear exhaust tips"), and so are the bikes' rider and muffler material menus ("Bike menus").
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -5589,6 +5589,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-167 hood scoops, sized by the turbo, and the career's share of open rows (body parts, rims, vinyls, plates;
       customisation.md "Hood scoops", "Which rows are open").
       GU-167 Detail Shop plate letters: seven slots, live preview, cancel and install verified on the 350Z.
+      GU-167 the bikes' rider and muffler material menus (customisation.md "Bike menus").
       C-03 / C-05: untagged tyre meshes now draw solid rubber in the native scene loader (car-definition.md).
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
       `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were
@@ -5602,7 +5603,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Six body ownership masks and vinyl purchases shared across versions. Plate text survives
       conversion and feeds the renderer. Other visual purchase bytes preserved.
       2026-12-20: blower combinations done (customisation.md "Hood scoops"). Rear exhaust
-      tips done too (customisation.md "Rear exhaust tips"). Open: the rider menu and the bikes' exhaust material.)
+      tips done too (customisation.md "Rear exhaust tips"). The rider menu and the
+      bikes' muffler material are done (customisation.md "Bike menus"). Open: the custom lettering on the front and
+      rear windows, traced but neither drawn nor editable (customisation.md "Custom window lettering").)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,
