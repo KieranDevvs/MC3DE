@@ -112,6 +112,13 @@ pub fn picture_rect(width: f32, height: f32) -> [f32; 4] {
 }
 
 /// Resolves a movie name (`rockstar`, `story/sgameint`) or path to its `.mjv` and `.wav`.
+/// FUN_001A99C0: with the session in Tokyo (+0x00 = 3) a movie whose name starts with `Tutorial` is tried in
+/// `TokyoTut` first (`TokyoTut%s` with the name from its '/').
+pub fn tokyo_tutorial(name: &str, session_city: i32) -> Option<String> {
+    let rest = name.strip_prefix("Tutorial").filter(|_| session_city == 3)?;
+    Some(format!("TokyoTut{}", &rest[rest.find('/')?..]))
+}
+
 pub fn resolve(name: &str, movies_dir: &Path) -> (PathBuf, PathBuf) {
     let p = Path::new(name);
     let base = if p.extension().is_some() { p.with_extension("") } else if p.is_absolute() || p.exists() { p.to_path_buf() } else { movies_dir.join(name.to_lowercase()) };
@@ -141,6 +148,13 @@ pub fn spinner(white: UiTexture, clock: f32, w: f32, h: f32) -> Vec<Sprite> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tokyo_has_its_own_tutorials() {
+        assert_eq!(tokyo_tutorial("Tutorial/T180", 3).as_deref(), Some("TokyoTut/T180"));
+        assert_eq!(tokyo_tutorial("Tutorial/T180", 0), None);
+        assert_eq!(tokyo_tutorial("Story/Sgameint", 3), None);
+    }
 
     #[test]
     fn boot_logo_override_preserves_other_skip_rules() {

@@ -121,21 +121,23 @@ impl Subtitles {
 
     /// FUN_005A0070 over a file's bytes: a header line, then per line the eight columns. `time correction` adds its
     /// time to every later line, `position` / `size` set the box from the time and end columns, other rows are
-    /// lines. A start time with ':' (no shipped file has one) stops the read when it is not 11 characters; its
-    /// minutes form is not ported (the line is skipped).
+    /// lines. A start time with ':' (no shipped file has one) is `hh:mm:ss:ff`, read as mm · 60 + ss.ff; it or its end
+    /// not being 11 characters stops the read. The end is then the start's time: the game reads the start's digits
+    /// again (0x5A0070 takes both from the start's ':').
     pub fn parse(kind: Kind, data: &[u8]) -> Subtitles {
         let mut s = Subtitles::new(kind);
         let mut correction = 0.0;
         for raw in data.split_inclusive(|&b| b == b'\n').skip(1) {
             let f = fields(raw, 8);
-            if f[0].contains(&b':') {
-                if f[0].len() != 11 {
-                    break;
+            let (t, e) = match f[0].iter().position(|&b| b == b':') {
+                None => (atof(&f[0]), atof(&f[7])),
+                Some(_) if f[0].len() != 11 || f[7].len() != 11 => break,
+                Some(i) => {
+                    let digits = |a: usize, b: usize| String::from_utf8_lossy(f[0].get(i + a..(i + b).min(11)).unwrap_or_default()).into_owned();
+                    let t = atof(digits(1, 3).as_bytes()) * 60.0 + atof(format!("{}.{}", digits(4, 6), digits(7, 11)).as_bytes());
+                    (t, t)
                 }
-                log::warn!("subtitles: a ':' time is not ported");
-                continue;
-            }
-            let (t, e) = (atof(&f[0]), atof(&f[7]));
+            };
             match f[1].as_slice() {
                 b"time correction" => correction += t,
                 b"position" => s.position = (t, e),
@@ -222,6 +224,14 @@ mod tests {
         assert_eq!(s.lines.len(), 1);
         assert_eq!((s.lines[0].start, s.lines[0].end, s.lines[0].thought), (11.5, 17.0, true));
         assert_eq!(s.lines[0].text[4], "Hola");
+    }
+
+    /// The `hh:mm:ss:ff` times: minutes and seconds count, the end repeats the start, another length ends the file.
+    #[test]
+    fn parse_reads_minutes() {
+        let csv = b"h\n00:01:02:50,A,,,,,FALSE,00:01:09:00\n70,B,,,,,FALSE,71\n1:02,C,,,,,FALSE,1:03\n80,D,,,,,FALSE,81\n";
+        let s = Subtitles::parse(Kind::Main, csv);
+        assert_eq!(s.lines.iter().map(|l| (l.start, l.end)).collect::<Vec<_>>(), [(62.5, 62.5), (70.0, 71.0)]);
     }
 
     #[test]

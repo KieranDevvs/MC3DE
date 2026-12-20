@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 356 / 421 items checked (85%)**
+**Progress: 357 / 421 items checked (85%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1063,13 +1063,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       open: the recording's camera path looks motion-blurred (not traced; `Turbo Color` DAT_006C2E60 suspected); the
       traffic behind the menus is silent in the port (FUN_001A32B0 does feed its sound views, FUN_002169A0). Pending
       live check (PCSX2): the main menu, save select and arcade points, and a path's length.
-- [ ] GU-163 Movie subtitles (K-03, `subtitle.rs`, `subtitle_sprites`, `Font::load`; opened 2026-12-14; movies.md "Movie
-      subtitles"). Interim: the port makes fresh subtitle objects per movie, the game per movie state entry
-      (FUN_001A99C0; only the boot trio shares one, and it has no subtitle files); a start time with ':' (no shipped
-      file) is skipped, not read as minutes; `bigstencil.fonttex` names 9 pages and the disc ships 8, so its 3
-      page-8 symbols draw nothing (the game's handling of the missing texture not traced); the 512 × 448 frame is
-      mapped onto the port's 4:3 picture rectangle. Pending live check (PCSX2): a story movie's subtitle placement,
-      size and colours with the option on, and a tutorial's `_tut` captions with it off.
+- [x] GU-163 Movie subtitles (K-03, `subtitle.rs`, `subtitle_sprites`, `Font::load`; opened 2026-12-14, resolved
+      2026-12-20 from the exe; movies.md "Movie subtitles"). Fresh subtitle objects per movie equal the game's: the movie
+      state is entered once per movie, and the boot trio has no subtitle files. A start time with ':' (none in the 524
+      files) is read as FUN_005A0070 reads it, its end repeating the start. `bigstencil`'s missing ninth page draws with
+      the renderer's white default texture (FUN_00522618 / FUN_005226D0); its symbols U+2206, U+2297 and U+3007 cannot
+      occur in subtitles, whose text is widened bytes. The 512 × 448 frame fills the 4:3 picture, as everything 2D does.
+      Found on the way and ported: Tokyo's own tutorial movies (FUN_001A99C0, `movie::tokyo_tutorial`). Not compared
+      with a running game (pad input); the comparison stays listed in pcsx2-parity.md.
 - [ ] GU-162 The Shield's bubble (G-10, `powerups::ShieldFx`, `mc3_render::Distort`; opened 2026-12-14; abilities.md
       "Shield's draw"). Interim: the damage object's +0x34 is taken as zeroed by FUN_002D4E40 before each frame's
       contacts (its caller not traced) and +0x38 as the pair's first contact point (the response's argument a2 not
@@ -5733,7 +5734,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `position` / `size`. Ported 2026-12-14: `subtitle.rs` loads both files per movie (`_tut` with the option
       off) and the movie draw lays the current line out in the object's font and box over the picture; checked in a
       windowed run of `story/sgameint` with the option on (the line centred and wrapped in `minidub` at the bottom
-      of the picture). Interims GU-163)
+      of the picture))
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:
       `mc3de movies <VIDEO> out/engine/movies --engine` pre-converts with ffmpeg to `.mjv` (JPEG frames) + `.wav`
       (the game's IMA decode); the engine plays them with `--movie name[,name]` / `--intro` (`mc3::movie`, GU-28)
@@ -5905,7 +5906,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       cannot show Japanese and there is nothing to port. Closed 2026-12-07.
 - [x] L-03 Localised legal screens and subtitles (U-02, K-03, A-07). Checked the five PAL legal packs
       and story and forced tutorial cues in all five languages. Speech has no separate subtitle path.
-      Movie rendering differences remain in GU-163.
+      Movie rendering: GU-163.
 
 ## 18. PC-specific improvements (`PC`)
 

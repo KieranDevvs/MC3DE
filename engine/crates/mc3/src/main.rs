@@ -14355,6 +14355,7 @@ impl App {
     fn begin_loading_as(&mut self, mut args: Args, restart: bool, entry: Option<loadscreen::LoadType>) {
         // A variant still loading belongs to the game being replaced.
         self.pending_switch = None;
+        self.session_city = None;
         // Every load collides with its own city: the arguments may still hold the last city's collision (an arcade
         // race, the garage's city change or the race editor's load in another city).
         let collision = data::collision_for_load(&args.scene, args.collision.as_deref(), args.car.is_some()).filter(|c| std::path::Path::new(c).is_file());
@@ -17671,6 +17672,9 @@ struct App {
     /// A movie the career root asked for is queued or playing (its end goes to `Career::movie_done`).
     /// DAT_00617AEC: the career was entered from MenuCareer's Tokyo branch (the menu's heading and city on return).
     career_tokyo: bool,
+    /// The session's city (DAT_00619B14 +0x00) where the career has set it since the last load: a cruise or race start
+    /// writes it (FUN_004C0270, FUN_004C03B0), a movie start keeps it (FUN_004C0540). None: the loaded city.
+    session_city: Option<i32>,
     career_movie: bool,
     /// The next load is the career's (`Game::career_session`).
     career_session: bool,
@@ -17885,7 +17889,11 @@ impl App {
         while self.movie.is_none() {
             let Some(name) = self.movie_queue.pop_front() else { return false };
             let Some(g) = &mut self.gfx else { self.movie_queue.push_front(name); return true };
-            let (mjv, wav) = movie::resolve(&name, &self.game.scene_dir.join("movies"));
+            let movies = self.game.scene_dir.join("movies");
+            let city = self.session_city.unwrap_or(self.game.city_id as i32);
+            let tokyo = movie::tokyo_tutorial(&name, city).filter(|n| movie::MovieFile::open(&movie::resolve(n, &movies).0).is_ok());
+            let name = tokyo.unwrap_or(name);
+            let (mjv, wav) = movie::resolve(&name, &movies);
             let file = match movie::MovieFile::open(&mjv) {
                 Ok(f) => f,
                 Err(e) => {
@@ -19499,6 +19507,17 @@ impl App {
         let out = std::mem::take(&mut c.out);
         let state = c.root.left_state;
         log::info!("career: state {state}, {out:?}");
+        for e in &out {
+            match e {
+                taskmgr::Effect::Cruise(city) => self.session_city = Some(*city),
+                taskmgr::Effect::Race(uid) => {
+                    if let Some(i) = c.kb.find_open(*uid) {
+                        self.session_city = Some(c.kb.open[i].r.city as i32);
+                    }
+                }
+                _ => {}
+            }
+        }
         match state {
             5 => {
                 let Some(name) = out.iter().rev().find_map(|e| if let taskmgr::Effect::Movie(n) = e { Some(n.clone()) } else { None }) else { return };
@@ -22668,7 +22687,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, nav_transfer: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, nav_transfer: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);

@@ -72,13 +72,14 @@ impl Font {
             Ok(image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8())
         };
         // A page past the textures the disc has (`bigstencil` names 9 pages, with 3 symbols on its page 8, and ships
-        // 8) draws nothing: a transparent texture stands in (GU-163).
+        // 8) draws with the renderer's default texture, the white DAT_006F4864 (FUN_00522618 gives 0 for a missing
+        // texture, FUN_005226D0 selects the default for 0): a solid block in the text's colour.
         let page = |k: usize, file: String| -> Result<image::RgbaImage> {
             match read_page(file) {
                 Ok(img) => Ok(img),
                 Err(e) if 0 < k => {
-                    log::warn!("font {name}: {e:#}; its glyphs on page {k} draw nothing");
-                    Ok(image::RgbaImage::new(1, 1))
+                    log::warn!("font {name}: {e:#}; its glyphs on page {k} draw white");
+                    Ok(image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])))
                 }
                 Err(e) => Err(e),
             }

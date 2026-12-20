@@ -39,7 +39,11 @@ pack 60 frames and checks bitmap and glyph output.
 
 Correction: FUN_005A0070 is the subtitle loader, not a texture bind. The movie object (0x440 bytes, FUN_003643F0) is
 created by the movie state's enter FUN_001A99C0 → FUN_003646D0 (DAT_00617BCC) and freed on leaving (0x364708), so its
-two subtitle objects start fresh on each entry. FUN_003643F0 builds them (0x3B0 bytes each, FUN_0059FCB8, vtable
+two subtitle objects start fresh on each entry. FUN_001A99C0 plays the session's movie (+0xE8); with the session's
+city +0x00 = 3 (Tokyo) and a name starting with `Tutorial` it tries `TokyoTut` + the name from its '/' first, and the
+name itself when that does not play (`movie::tokyo_tutorial`, ported 2026-12-20: until then Tokyo played the other
+cities' 27 tutorials). The career's movie start FUN_004C0540 keeps the session's city, which its last cruise
+(FUN_004C0270) or race (FUN_004C03B0) start wrote. FUN_003643F0 builds them (0x3B0 bytes each, FUN_0059FCB8, vtable
 0x635F98) at movie +4 and +8:
 - +4 with the font `minidub`, +8 (the `_h` lines) with `bigstencil` (FUN_005A0028 → FUN_002BB830 under `$/fonts`;
   no name would give `navigator_large`);
@@ -82,7 +86,7 @@ end or the next line's start, whichever comes first.
 
 Engine (`mc3::subtitle`, K-03): the movie start loads both files by the option, the update steps the clock after the
 skip test, and the draw lays the current line out in `minidub` (wrapped, centred) or `bigstencil` (wrapped, left)
-in the 512 × 448 frame and maps it onto the picture rectangle; interims GU-163.
+in the 512 × 448 frame and maps it onto the picture rectangle.
 
 The `texture/movie_*.tex` entries are unrelated to the loader. No PS2 executable string names a `_x` suffix: the 216
 `*_x.csv` subtitle files (beside each name) are never opened, like the Xbox `xbox/` UI folders.
@@ -182,4 +186,4 @@ Local PAL verification covered 106 pairs. An independent scan found JPEG
 start and end markers for all 104,936 indexed frames and stereo 48 kHz
 WAV headers. A second pass skipped all 106 pairs. The hidden career run
 played the 1,140-frame Tutorial/Tcustom with visible captions. This
-does not establish PCSX2 subtitle alignment for GU-163.
+does not establish PCSX2 subtitle alignment (pcsx2-parity.md, "Movies").
