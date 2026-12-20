@@ -1353,10 +1353,17 @@ values below are interim placeholders that keep the engine runnable; each must b
         (FUN_00401D70) are counted over the competing AI racers in vehicle-list order. The network paths are not
         ported (M-04). Live check pending (PCSX2): a basewar race with balanced teams (the map, columns and
         splashes).
-      - The AI racers have no capture-the-flag code of their own (no AI reads the flag, base or carrier fields; the
-        shipped races' routes are empty, and the race has no checkpoints): the port's opponents without a route
-        have nothing to head for. Live check pending (PCSX2): what the AI racers do in an arcade capture-the-flag
-        race.
+      - Open, corrected 2026-12-20: the AI racers do play capture the flag (the port's sit still). Race types 10 / 11 give
+        them the path class FUN_004131B8 (vtable 0x631358; bomb tag 15 FUN_0040FED0, 0x631240; paint 20 FUN_00414460,
+        0x6313D0), whose vt+0x44 FUN_00413958 picks the target +0x1C4 each frame for one flag: carrying (holder +0x31)
+        its base (race +0x134C, or + 0xC · team with session +0x28), behaviour 5; the flag on the ground (+0x12D0) the
+        flag (+0x1304), behaviour 5; else the carrier (+0x1328): a point target (path +0x1D0, position +0x204) at the
+        carrier's matrix position, not moved while it has Stealth (FUN_002DB4A0 = 4), or with teams and the carrier on
+        its own team FUN_00413438's pick (the first rival without Stealth, or a later one within 100 m), then
+        FUN_00413360: behaviour 6 with flags 1 within 50 m, else 5. Two or more flags (+0x1394): FUN_00413598. The
+        reset FUN_004132C8 starts behaviour 5 (the chase, as the user races' `userraces::RacerAi`). vt+0x48
+        FUN_00413D90: stuck (recovery FUN_0040F760) for 17 s, or with the target more than 2.5 m above and steeper than
+        0.5 within 50 m for 6 s, it drives to the farthest of 13 rays of 150 m.
       - The FUN_003DE380 time-out of a capture-the-flag racer (vt+0x12C FUN_003DE548: racer +2 / +0, no message)
         is the port's `tick_time` without its finish events; the race ends on the next frame's class update.
 - [x] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
