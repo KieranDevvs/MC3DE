@@ -32,10 +32,10 @@ public class TextureTests
     }
 
     [Fact]
-    public void Opaque_formats_ignore_palette_alpha_and_alpha_formats_keep_it()
+    public void Every_format_keeps_its_palette_alpha()
     {
         var pal = Palette(256, _ => (1, 2, 3, 40));
-        Assert.Equal(255, Texture.Read(Build(1, 1, TexFormat.P8, 1, pal, [0])).ToRgba()[3]);
+        Assert.Equal(40, Texture.Read(Build(1, 1, TexFormat.P8, 1, pal, [0])).ToRgba()[3]);
         Assert.Equal(40, Texture.Read(Build(1, 1, TexFormat.PA8, 1, pal, [0])).ToRgba()[3]);
     }
 

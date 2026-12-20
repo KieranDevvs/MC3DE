@@ -1483,6 +1483,9 @@ fn splash_clears_channel(index: u8) -> bool {
     matches!(index, 23 | 24)
 }
 
+/// `splash_race_announcement` (FUN_003E6BF8).
+pub const SPLASH_ANNOUNCEMENT: u8 = 28;
+
 /// A queued splash: the manager index, the game clock when queued (FUN_00296758) and, for a text splash, its text
 /// (FUN_00296BA8).
 #[derive(Clone, Debug, PartialEq)]
@@ -1608,6 +1611,86 @@ pub fn splash_sounds(events: &[SplashEvent], anims: &[Option<SplashAnim>], befor
 struct SplashImage {
     texture: UiTexture,
     size: (f32, f32),
+}
+
+/// The map prompt (`hudIndicator`, vtable 0x625CB0, HUD manager +0x38; built only in career with a session type 0..2,
+/// the cruise: 0x2712CC): the language's `hud_messageOn_<lang>` ("Press Select") slides in from the left when a race
+/// announcement (`SplashEvent` queued by FUN_003E6BF8) reaches the head of its channel, whose draw calls FUN_0027AAF0.
+struct MapPrompt {
+    texture: UiTexture,
+    /// PosX / PosY and ActivePosX / ActivePosY (FUN_0027B0B8, both at the same anchor), sizeX / sizeY and ActiveSizeX / Y.
+    rest: [f32; 4],
+    active: [f32; 4],
+    uv: [f32; 4],
+    times: PromptTimes,
+}
+
+/// The prompt's times: `delayLimit`, `transTimeLimit`, `timeLimit` (s).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PromptTimes {
+    pub delay: f32,
+    pub slide: f32,
+    pub hold: f32,
+}
+
+/// How far the prompt is out at `now` (0 at rest, 1 in place; FUN_0027ADA8's factor taken from 1), for the rising times
+/// `starts` at which it was started. FUN_0027AF50: state 1 the delay, 2 in, 3 held, 4 out. A start (FUN_0027AAF0)
+/// zeroes the delay's and the hold's clocks; during the way out it turns the slide back with its clock at 1 − t.
+pub fn prompt_slide(starts: &[f32], t: PromptTimes, now: f32) -> f32 {
+    // (state, when the state's clock was 0).
+    let mut s: Option<(u8, f32)> = None;
+    let run = |mut s: Option<(u8, f32)>, until: f32| {
+        while let Some((state, from)) = s {
+            let end = from + if state == 1 { t.delay } else if state == 3 { t.hold } else { t.slide };
+            if until <= end {
+                break;
+            }
+            s = (state < 4).then_some((state + 1, end));
+        }
+        s
+    };
+    for &at in starts.iter().take_while(|&&at| at <= now) {
+        s = Some(match run(s, at) {
+            None => (1, at),
+            Some((4, from)) => (2, at - (1.0 - (at - from))),
+            Some((2, from)) => (2, from),
+            Some((state, _)) => (state, at),
+        });
+    }
+    match run(s, now) {
+        Some((2, from)) => ((now - from) / t.slide).min(1.0),
+        Some((3, _)) => 1.0,
+        Some((4, from)) => 1.0 - ((now - from) / t.slide).min(1.0),
+        _ => 0.0,
+    }
+}
+
+impl MapPrompt {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, lang: &str, slot: Slot) -> anyhow::Result<MapPrompt> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let hud = Tune::load(dir.join(slot.hud()))?;
+        let t = Tune::load(dir.join(slot.inst("indicator", "hudindicator")))?;
+        let img = image::open(mc3_assets::overlay::resolve(hud_dir.join(format!("hud_messageon_{lang}.png"))))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let (ax, ay) = anchor(&hud, "origin", slot);
+        let v = |k: &str| t.f32(k, 0.0);
+        let uv = |k: &str, d: f32| -> [f32; 2] { std::array::from_fn(|i| t.get(k).and_then(|v| v.get(i)?.parse().ok()).unwrap_or(d)) };
+        let (a, b) = (uv("selectOn.uvDataMin", 0.0), uv("selectOn.uvDataMax", 1.0));
+        Ok(MapPrompt {
+            texture: ui.add_texture(device, queue, w, h, &img),
+            rest: [ax + v("PosX"), ay + v("PosY"), v("sizeX"), v("sizeY")],
+            active: [ax + v("ActivePosX"), ay + v("ActivePosY"), v("ActiveSizeX"), v("ActiveSizeY")],
+            // FUN_00276810: the top edge takes the larger v (the HUD textures are stored upside down).
+            uv: [a[0], b[1], b[0], a[1]],
+            times: PromptTimes { delay: v("delayLimit"), slide: v("transTimeLimit"), hold: v("timeLimit") },
+        })
+    }
+
+    /// FUN_0027AE98: the box centred at its position (FUN_00276810), from rest to in place; off the frame at rest.
+    fn draw(&self, sx: f32, sy: f32, out_by: f32, out: &mut Vec<Sprite>) {
+        let [x, y, w, h]: [f32; 4] = std::array::from_fn(|i| self.rest[i] + (self.active[i] - self.rest[i]) * out_by);
+        out.push(Sprite { texture: self.texture, dst: [(x - w * 0.5) * sx, (y - h * 0.5) * sy, w * sx, h * sy], uv: self.uv, color: [1.0; 4], corners: None, mask: None });
+    }
 }
 
 /// The splash manager (`splashscrmgr`, HUD manager +0x50, constructor FUN_00295830): image splashes 0..3 = `msg_1`,
@@ -2340,6 +2423,8 @@ pub struct HudInput {
     pub race_times: Option<RaceTimes>,
     /// Every HUD splash queued this race, in order.
     pub splashes: Vec<SplashEvent>,
+    /// The queue times of the announcements (splash 28) that start the map prompt (`MapPrompt`).
+    pub map_prompts: Vec<f32>,
     /// The rear-view mirror's view, when it is shown.
     pub mirror: Option<MirrorInput>,
     pub city: String,
@@ -2374,6 +2459,7 @@ pub struct Hud {
     race_text: Option<RaceText>,
     mirror: Option<Mirror>,
     splashes: Splashes,
+    map_prompt: Option<MapPrompt>,
     damage_ring: Option<DamageRing>,
     nitro_bar: Option<NitroBar>,
     turbo_bar: Option<TurboBar>,
@@ -2501,6 +2587,7 @@ impl Hud {
     pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path, lang: &str, slot: Slot) -> Hud {
         let mirror = Mirror::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("mirror: {e:#}")).ok();
         let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir, fonts_dir, lang);
+        let map_prompt = MapPrompt::load(ui, device, queue, tune_dir, hud_dir, lang, slot).map_err(|e| log::warn!("map prompt: {e:#}")).ok();
         let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir, slot).map_err(|e| log::warn!("race text: {e:#}")).ok();
         let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, slot, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
@@ -2517,7 +2604,7 @@ impl Hud {
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
         let flag = FlagHud::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("flag element: {e:#}")).ok();
         Hud { speedometer, tachometer, gear, global_icons: Tune::load(tune_dir.join("hud/dynamic/map.hudmapglobalshared")).ok(),
-            local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
+            local_map, race_text, mirror, splashes, map_prompt, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, flag, stretch: false, slot }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -2537,6 +2624,18 @@ impl Hud {
         // +0x50: the splash manager.
         if !car.splashes_hidden {
             self.splashes.draw(sx, sy, &car.splashes, car.clock, self.slot, &mut out);
+        }
+        // +0x38: the map prompt, started as each announcement's splash comes up.
+        if let Some(p) = self.map_prompt.as_ref().filter(|_| !car.elements_hidden && !car.map_prompts.is_empty()) {
+            let starts: Vec<f32> = splash_spans(&car.splashes, &self.splashes.anims)
+                .into_iter()
+                .filter(|&(i, ..)| car.splashes[i].index == SPLASH_ANNOUNCEMENT && car.map_prompts.contains(&car.splashes[i].at))
+                .map(|(_, start, _)| start)
+                .collect();
+            let by = prompt_slide(&starts, p.times, car.clock);
+            if 0.0 < by {
+                p.draw(sx, sy, by, &mut out);
+            }
         }
         if ox != 0.0 || oy != 0.0 {
             for s in &mut out {
@@ -2730,6 +2829,23 @@ mod flag_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FUN_0027AF50's states for the disc's times (0.2 s, 0.5 s, 5 s): delay, in, held, out; a start while held keeps it
+    /// up, one on the way out brings it back.
+    #[test]
+    fn the_map_prompt_slides() {
+        let t = PromptTimes { delay: 0.2, slide: 0.5, hold: 5.0 };
+        let at = |starts: &[f32], now| prompt_slide(starts, t, now);
+        assert_eq!(at(&[10.0], 9.0), 0.0);
+        assert_eq!(at(&[10.0], 10.1), 0.0);
+        assert!((at(&[10.0], 10.45) - 0.5).abs() < 1e-4);
+        assert_eq!(at(&[10.0], 12.0), 1.0);
+        assert!((at(&[10.0], 15.95) - 0.5).abs() < 1e-4);
+        assert_eq!(at(&[10.0], 17.0), 0.0);
+        assert_eq!(at(&[10.0, 14.0], 18.9), 1.0);
+        assert_eq!(at(&[10.0, 14.0], 20.0), 0.0);
+        assert_eq!(at(&[10.0, 15.9], 16.5), 1.0);
+    }
 
     #[test]
     fn the_arrow_is_lit_by_the_hud_lights_through_its_scale() {

@@ -5,11 +5,11 @@ namespace MC3DE.Formats.Textures;
 /// <summary>Pixel formats seen in .tex files. All are palettized.</summary>
 public enum TexFormat : ushort
 {
-    /// <summary>8-bit indices, 256-colour palette, opaque.</summary>
+    /// <summary>8-bit indices, 256-colour palette (its alpha is 255 in every file).</summary>
     P8 = 1,
     /// <summary>8-bit indices, 256-colour palette with alpha.</summary>
     PA8 = 14,
-    /// <summary>4-bit indices, 16-colour palette, opaque.</summary>
+    /// <summary>4-bit indices, 16-colour palette; 18 images carry alpha (e.g. `hud_messageon_en`).</summary>
     P4 = 15,
     /// <summary>4-bit indices, 16-colour palette with alpha.</summary>
     PA4 = 16,
@@ -61,7 +61,11 @@ public sealed class Texture
     public int LevelCount { get; init; }
 
     public int BitsPerIndex => Format is TexFormat.P4 or TexFormat.PA4 ? 4 : 8;
-    public bool HasAlpha => Format is TexFormat.PA8 or TexFormat.PA4;
+    /// <summary>
+    /// Whether the palette holds any alpha below 255. The format does not decide it: the reader FUN_00524920 keeps
+    /// the palette's alpha byte for 1 / 14 / 15 / 16 alike (FUN_00524870; DAT_0061C28C = 1 and never written).
+    /// </summary>
+    public bool HasAlpha => Enumerable.Range(0, Palette.Length / 4).Any(i => Palette[i * 4 + 3] != 255);
 
     public (int Width, int Height) MipSize(int level) => (Math.Max(1, Width >> level), Math.Max(1, Height >> level));
 
@@ -119,7 +123,6 @@ public sealed class Texture
             rgba[i * 4 + 1] = Palette[index * 4 + 1];
             rgba[i * 4 + 2] = Palette[index * 4];
             rgba[i * 4 + 3] = Palette[index * 4 + 3];
-            if (!HasAlpha) rgba[i * 4 + 3] = 255;
         }
         return rgba;
     }

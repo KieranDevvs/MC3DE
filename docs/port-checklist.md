@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 359 / 421 items checked (85%)**
+**Progress: 361 / 421 items checked (86%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1204,7 +1204,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       one writer (App_Main, 0x1A0E0C) sets it at boot, and the allocator hook DAT_006D59CC is only ever pushed as 0 or
       restored. The same fill was read live in PCSX2 (locations.md). So the byte is 0xCD, which FUN_003F3DC8 tests
       against 0: respawning at the last checkpoint is allowed, as the port has it (asserted in `user_race_set_up`).
-- [ ] GU-154 The cruise offers' markers (G-04, `cruise::look` / `Mark` / `place_marks`, `App::cruise_markers`; opened
+- [x] GU-154 The cruise offers' markers (G-04, `cruise::look` / `Mark` / `place_marks`, `App::cruise_markers`; opened
       2026-12-14; race.md "The offers' markers"). No interims: the 16 markers start hidden (FUN_003C9670's state 3),
       each shown offer's marker sits at its start beacon in look 7 / 10 / 12 / 13, the rest fade out, and the draw is
       the race markers' with the outer disc radius `BeaconGlowRadius`, no arrow (race type 1) and no fade-back of a
@@ -1213,8 +1213,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       control-channel positioning. Gaslamp Quarter showed a flare, discs, four readable lines and
       the localized Circle prompt. The flash launched the selected $500 two-lap circuit. Map,
       labels and markers share offer filtering. PC line spacing expands to avoid glyph overlap
-      (race.md "World labels"). 2026-12-18: redcp visible on Freeway Haul entry. Pending sideracecp, tournamentcp
-      and marker fade when following a rival. Unit tests cover look selection and slot fading.
+      (race.md "World labels"). 2026-12-18: redcp visible on Freeway Haul entry. 2026-12-20, closed: a career
+      saved by the rival-chain test with the first tournaments open, driven through the control channel in San Diego:
+      sideracecp (Unbeatable Street Racers, two starts) and tournamentcp (City Tournament) show with the inner disc
+      colours of their `.mccp` files; flashing the rival Carlos cut the offers from 9 to 1 and the side quest's
+      marker was gone. The fade itself is covered by the unit test; tokyoracecp was not seen, nor was anything
+      compared with a running game.
 - [x] GU-153 Rival car world labels (G-04, race.md "World labels", closed 2026-12-18).
       Native San Diego at 960x720 displayed the leader, name, race, type, prize and bound Circle
       prompt for Vanessa (PCH Sprint, $500) and moving Carlos (Freeway Haul, $700). Their labels
@@ -1251,7 +1255,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       pending: a career tournament race (e.g. SDDub's first) skips the results screen, holds race state 8 with the
       `Tournament` section, shows `TournamentRaceResults` (the player's row amber) then `TournamentStandings`, and
       the last race's `TournamentResults` pays the prize on the rewards screen.
-- [ ] GU-150 The tournaments in the cruise (G-04, `TaskMgr::activate_cruise` / `cruise_update` / `cruise_labels`,
+- [x] GU-150 The tournaments in the cruise (G-04, `TaskMgr::activate_cruise` / `cruise_update` / `cruise_labels`,
       `worldlabel::tournament_label`; opened 2026-12-14; progress.md "Tournament task", "In the cruise"). Interims:
       the activation runs at the cruise's first update rather than at the game state's build (nothing reads the
       marker before), and only the cruise's load builds the narrator pool (the game's speech set-up builds it at
@@ -1263,6 +1267,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x21 is not posted (as for the race picks). Live check pending: a career cruise in San Diego with the
       `SDAutoX` tournament unlocked shows `TournamentAnnouncement` once with the narrator line, the label at the
       first autocross race's start, and a flash there starts the series (`Prepare_For_Tournament`).
+      Settled 2026-12-20: the two timing differences have no visible or audible effect (above); the map record is
+      ported (`nav_events`, GU-166's screen); event 0x21 plays nothing (audio.md); the callback FUN_0027AAF0 is the
+      HUD's "Press Select" prompt, ported as `hud::MapPrompt` (hud.md "The indicator"). Seen in a hidden run of a
+      San Diego career with the first tournaments open: each tournament announced once, the prompt in, held and
+      out, the map's Tournament entries, the start label, and the flash → `Prepare_For_Tournament` → the
+      Tournaments tutorial. Not compared with the running PS2 game (no pad input through PINE).
 - [ ] GU-149 The race end's resets (G-04, `Props::reset_all`, `Peds::reset`, `PropGlows::clear_collected`,
       `Windows::reset`, `Game::race_outro` / `finishing_camera`; opened 2026-12-14; race.md "The finishing grid").
       Ported: the props' reset FUN_003920C8 at the outro and the finishing camera; 2026-12-14: the peds' reset

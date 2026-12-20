@@ -66,6 +66,15 @@ FUN_001E6434 sets; M-03).
   `timeLimit`, and slides it back (update FUN_0027AF50, states 1..4 on the race step; draw FUN_0027AE98). Its only
   starter FUN_0027AAF0 is a member-function pointer at 0x660D28 among the career challenge strings
   (`CC_new_race_available`, `CC_RaceToRaceStart_*`): a career message (X-13).
+  Traced and ported 2026-12-20 (`hud::MapPrompt`; the image reads "Press Select", the career map's button): built
+  only in career with a session type 0..2 (0x2712CC), anchor 8 `origin`, drawn after the splashes (0x272604).
+  FUN_003E6BF8 hands the callback to splash 28, and the splash manager runs it when that splash first reaches the
+  head of its channel (FUN_00296390, entry +8), so a queued announcement restarts the prompt as it comes up. The
+  callers are the race announcements (FUN_003E6980) and the tournament's (FUN_004A7B60); the missed one-shot
+  race's splash has no prompt. FUN_0027AAF0 zeroes the delay and hold clocks: from rest → state 1 (`delayLimit`
+  0.2 s), 2 in (`transTimeLimit` 0.5 s), 3 held (`timeLimit` 5 s), 4 out; a start in state 4 goes back to 2 with
+  the slide's clock at 1 − t. The box is the linear mix of the two (FUN_0027ADA8, FUN_0028A200), centred at its
+  position, white, normal blend.
 
 Per-frame draw (0x272478..0x27266C, each element's vt+0x30): after FUN_0052F678 and the +0x90 branch (FUN_0029C2D0
 on +0x0C / +0x10), the damage meter +0x3C, then +0x24, then +0x40, +0x44, +0x48, +0x4C, +0x54, +0x58, +0x5C,

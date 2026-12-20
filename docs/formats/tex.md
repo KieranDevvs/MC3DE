@@ -19,11 +19,16 @@ its expected size exactly.
 
 | Value | Name | Indices | Palette | Alpha | Count |
 |---|---|---|---|---|---|
-| 1  | P8  | 8-bit | 256 | ignored (always 255) | 163 |
+| 1  | P8  | 8-bit | 256 | used (255 in every file) | 163 |
 | 14 | PA8 | 8-bit | 256 | used | 452 |
-| 15 | P4  | 4-bit | 16  | ignored | 207 |
+| 15 | P4  | 4-bit | 16  | used (below 255 in 18 images) | 207 |
 | 16 | PA4 | 4-bit | 16  | used | 896 |
 
+- **The format does not decide the alpha** (corrected 2026-12-20): the reader FUN_00524920 loads the palette with the
+  same FUN_00524870 for 1, 14, 15 and 16, alpha × 0x80 / 0xFF (DAT_0061C294), into the same 8- or 4-bit image (type
+  5 / 6); the paths that would drop it need DAT_0061C28C = 0, which is 1 in the data and never written. The 15s with
+  alpha: `hud_messageon*`, `hud_messageoff`, `background_corner_botleft`, `bar_right`, `icon_garage`,
+  `illustration_race_tournament`, `ui_typing`.
 - 4-bit indices: low nibble is the first (left) pixel.
 - Palette entries are **B, G, R, A** (alpha 0-255); corrected 2026-12-07 (GU-39): the PS2 copies of the 27
   `vehicle/shared_texture` images in `shared_tex.ppf` (GS CLUTs, R first) equal these files exactly once red and

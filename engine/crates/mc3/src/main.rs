@@ -2385,6 +2385,8 @@ struct Game {
     /// The HUD splashes queued this race (FUN_00296758 indices into the splash manager's list) and the game clock
     /// when each was queued, in order.
     splashes: Vec<hud::SplashEvent>,
+    /// The queue times of the announcements that bring up the map prompt (`hud::MapPrompt`).
+    map_prompts: Vec<f32>,
     /// The lap counter's last shown lap (+0xA4, setup 1) and best lap (+0xBC, setup −1), for its messages.
     lap_text: (i32, f32),
     /// The string tables (`<data>/strings`) for the splash texts.
@@ -3155,6 +3157,7 @@ impl Game {
             places: Vec::new(),
             lead_offsets: ([0.0; 8], [0.0; 8]),
             splashes: Vec::new(),
+            map_prompts: Vec::new(),
             lap_text: (1, -1.0),
             strings: strings::Strings::default(),
             hide_countdown: false,
@@ -12606,6 +12609,7 @@ fn hud_input(hud: &hud::Hud, game: &Game, settings: &settings::Settings) -> Opti
         }
     }
     // Each local player's HUD has its own splash queue (M-01).
+    input.map_prompts = game.map_prompts.clone();
     input.splashes = match player {
         0 => game.splashes.clone(),
         k => game.local_splashes.get(k - 1).cloned().unwrap_or_default(),
@@ -15439,8 +15443,8 @@ impl App {
             // FUN_003E6980: a race without a hookman → `CC_new_race_available`; a hookman's (event 0x34 with its city
             // and hookman) → `CC_looking_for_a_challenger` with the hookman's name (city record +0x2C), after
             // `<city>_colon` and a line break (the format "%s\n%s" at 0x660CFA) for another city. Splash 28
-            // `splash_race_announcement` (FUN_003E6BF8; its extra argument from 0x660D24 and the HUD +0x38 is not
-            // ported, nor the race's `CM_<name>` line +0x13BC).
+            // `splash_race_announcement` (FUN_003E6BF8) with the map prompt (`hud::MapPrompt`; the race's `CM_<name>`
+            // line +0x13BC it is given has no reader).
             if o.r.hookman != -1 {
                 self.game.speech_events.push((sound::speech_event::HOOKMAN, (o.r.city as u8 as u32) | (o.r.hookman as u8 as u32) << 8));
             }
@@ -15458,7 +15462,8 @@ impl App {
                 }
             };
             log::info!("career cruise: race {:#x} (city {}, race {}) activated: {text:?}", o.r.uid, o.r.city, o.r.race);
-            self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
+            self.game.splashes.push(hud::SplashEvent { index: hud::SPLASH_ANNOUNCEMENT, at: now, text });
+            self.game.map_prompts.push(now);
             cr.schedule(&mut c.kb, city as i8, now, false);
         }
         // FUN_003E6CB0: `AnnounceRace` (knowledge base +0xC8E, set by the movie and tutorial tasks) is cleared once the
@@ -15475,8 +15480,8 @@ impl App {
         for ev in c.tournament_cruise(&tick) {
             match ev {
                 // FUN_004A7B60: `TournamentAnnouncement` (%s the `NameLong` text), after `<city>_colon` and a line
-                // break ("%s\n%s", 0x6682F4) for another city; splash 28 (FUN_003E6BF8; the map callback FUN_0027AAF0
-                // with the city and `NameShort` is U-04's) and audio event 0x35 (the narrator pool).
+                // break ("%s\n%s", 0x6682F4) for another city; splash 28 (FUN_003E6BF8) with the map prompt
+                // (`hud::MapPrompt`; its city and `NameShort` have no reader) and audio event 0x35 (the narrator pool).
                 taskmgr::TourEvent::Announce { name_long, city: at_city } => {
                     let strings = &self.game.strings;
                     let line = strings.get("TournamentAnnouncement").replacen("%s", strings.get(&name_long), 1);
@@ -15487,7 +15492,8 @@ impl App {
                         format!("{colon}\n{line}")
                     };
                     log::info!("career cruise: tournament {name_long} announced: {text:?}");
-                    self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
+                    self.game.splashes.push(hud::SplashEvent { index: hud::SPLASH_ANNOUNCEMENT, at: now, text });
+                    self.game.map_prompts.push(now);
                     self.game.speech_events.push((sound::speech_event::NARRATOR, 0));
                 }
                 taskmgr::TourEvent::Start => tour_started = true,
@@ -15569,7 +15575,7 @@ impl App {
             if cr.tick(&mut c.kb, self.game.step) {
                 log::info!("career cruise: one-shot race missed");
                 let text = self.game.strings.get("CC_one_shot_race_missed").to_owned();
-                self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
+                self.game.splashes.push(hud::SplashEvent { index: hud::SPLASH_ANNOUNCEMENT, at: now, text });
             }
             return;
         };

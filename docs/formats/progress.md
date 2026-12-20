@@ -251,7 +251,7 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
     (Tokyo). With FUN_003E97A0 clear the map record is added (FUN_0028A570) and, not yet announced: the text
     `TournamentAnnouncement` with the `NameLong` text, after `<city>_colon` and a line break ("%s\n%s") when +0x86
     is not the session's city; +0x108 = the city, +0x10C = the `NameShort` text; FUN_003E6BF8 (splash 28 with the
-    map callback FUN_0027AAF0 on +0x104), audio event 0x35, announced. Then, with a marker and FUN_003E97A0 clear,
+    map prompt's callback FUN_0027AAF0 on +0x104, hud.md "The indicator"), audio event 0x35, announced. Then, with a marker and FUN_003E97A0 clear,
     the marker steps (FUN_003CA058) and with the headlights held (car +0x13E) a hit (FUN_003DC4A0(300, race
     +0x1394)) starts the series when not started and armed (+0xE5): +0xE4, FUN_004A90C8, the tutorial skip, root
     state 6, FUN_003E7EA8 with `Prepare_For_Tournament`, announced; a hit otherwise does nothing; every other
