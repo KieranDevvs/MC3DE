@@ -2027,6 +2027,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - (Resolved by GU-121.) A start resumes the camera's saved state (`SLOT_CINEMATIC`), as the game's one object does.
       - Results (11) takes the yaw of the camera's matrix relative to the car; when the cinematic camera has never
         been the view the port uses the current camera's matrix (the game's object keeps its constructed one).
+      - The pause camera (player +0x60, `<class>_pause.camtrackcs`: the right stick turns a camera round the car while
+        paused, the menu hidden) is traced in full 2026-12-20 (camera.md "Pause camera", collision type 3) and not ported
+        yet: load the tune, the goal pitch and zoom, the side limits, the hidden menu state 0x25, the same free look in
+        Results.
       - Not modelled: the cut to player +0x20 in race states ≥ 9 (no writer traced; taken as none), the free look
         and pause camera (player +0x60 / +0x64: FUN_00516C18 in Results, FUN_00516980, FUN_005169F0, the yaw copies
         to it), the CAM_PAN yaw turns of the Hydraulics / AirRide views while current, the second time warper +0x2C8,

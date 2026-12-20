@@ -151,7 +151,12 @@ position pulled toward the look-at:
 - with a hit, d = fraction·distance, at least CollideMinDist; +0x23C eases to d by 0.3 per frame when moving in
   (or with MinAppXZPos ≤ 0), otherwise at MinAppXZPos/s; with no hit after one, it eases back to the full
   distance the same way and clears the state once there;
-- type 3 also probes with four material masks (0x800, 0x1000, 0xC, 0x10) to classify the sides (bits 2-5).
+- type 3 (the pause camera) finds which way the camera may turn. With a = up × direction and b = direction × a, the main
+  hit's normal n sets +0x238 bit 8 (n·a < −0.001) or 0x10 (> 0.001) and bit 2 (n·b > 0.001) or 4 (< −0.001), each pair
+  exclusive. With the fraction in 0..1 (so only on a hit), four more sweeps along the same path, radius less 0.1, by the type
+  masks 0x800 (the city and the static props), 0x1000 (moving traffic), 0xC (cars) and 0x10 (the larger static props) each
+  add their own facing hit's bits (kept in 0x400, 0x800, 0x2000, 0x1000), so a corner blocks both ways. Bit 0x20 is set
+  when the hit is nearer than CollideMinDist; only then do the bits limit the stick ("Pause camera").
 Type 2 only flags a hit at the camera's own position.
 
 ## Port (engine/crates/mc3/src/camera.rs)
@@ -522,6 +527,42 @@ and the other local players. Owner +0x46 is set by a blast's explode result (F-1
 target needs bikes (F-19). Since 2026-12-20 (GU-121) the object's rates, states and yaw carry over between switches, a
 switch during another transition waits for its end, the smoothing runs on real time (+0x98) and the camera blended from
 keeps its last hill-camera terms. Not compared with the running PS2 game.
+
+## Pause camera (player +0x60, traced 2026-12-20)
+
+A camTrackCS (FUN_0051C580 at 0x514F54) the right stick turns round the car while the game is paused, the menu hidden.
+
+**Set-up** (0x514F48..0x514FAC): collision mask +0x264 = 0x300, TrackTo (0, 0.65, 0), Offset (0, 1, 5), CollideMinDist
++0x17C = 3.5. FUN_00514668 loads `tune/camera/<class>_pause.camtrackcs` (0x66EF58 `%s_pause`; eight ship: chopper, copcar,
+culture, luxury, muscle, performance, sportbike, suv), then sets BlendTime 0.8, ApproachOn 0 (the goal is copied each update),
+FOV min / max +0x278 / +0x27C = 40 / 50, SSSpeedMin / Max 0, CollideFudge +0x174 = 1, CollideHeight +0x178 = 1, +0x98
+IgnoreTimeWarp = 1 and calls vt+0x40(3): CollideType 3.
+
+**Call** FUN_00512C78 (from the player manager's update FUN_0051A100 while the game is paused, 0x51A2C0) → FUN_00516AD8:
+outside the replay FUN_00516C18 runs, then with +0x64 = 1 and the front end in state 0x25 (FUN_003463A0) the camera manager
+is updated (vt+0x2C), so the view moves though the world is stopped.
+
+**FUN_00516C18(player):** only for the pausing player (front end +0x220 = player +0x58), one local player (DAT_00619B10 +0x50
+= 1) and the front end up (FUN_00346180 = 0). Nothing while the manager's camera is +0x40 (wipeout, also in a transition),
++0x14, +0x20, +0x18 or +0x1C.
+- x, y = the right stick (pad record 0x6BB540 + 0x1C0 n, +4 / +5): (byte − 127.5) · 0.007843138, clamped to ±1, dead zone
+  0.3 (FUN_0058EF38: (|v| − 0.3) / 0.7); y negated. zoom = L1 − R1 pressure / 255 (+0x10, +0x11).
+- With +0x64 = 0 and |x| or |y| above 0.25: a running transition is stepped until the manager settles (FUN_00320098 and
+  vt+0x30, twice at most), then +0x64 = 1, +0x6C = the current camera; from the POV (+0x24) the car's +0x13C = 1 and a
+  cut (FUN_0031F088), from any other a mode-3 blend over the pause camera's BlendTime 0.8; from the reverse camera (+0x38) the
+  goal yaw starts at π.
+- While +0x64 = 1: a press of cross, triangle, circle, square or start, or a pad record state (+0x34) of 3, puts the menu back
+  (FUN_003468B8: front end out of state 0x25). Otherwise any input sends the front end to state 0x25, which has no screen
+  (FUN_00346868), when FUN_003463D0 allows it: race state 3 / 4 with the pause list up and idle, or states 7, 8, 0xB with
+  a results screen up and idle.
+- In state 0x25: pitch +0x1DC → +0x18 += y · dt · 1.25, clamped to (−π/4, 0.4π); yaw → +0x14 += x · dt · 2; with no collision
+  state (+0x238 = 0) zoom → +0x1C += z · dt · 10, clamped to ±(FOV max − min) and copied to the FOV offset +0x154. dt is the
+  real frame time DAT_00618E54. The collision's side bits (+0x238 with 0x20) stop the pitch (4: no negative y, 2: no
+  positive y) and the yaw (0x10: no positive x, 8: no negative x).
+
+**Pause / unpause:** FUN_00516980 (pause, and Results' / Over's start) with +0x64 = 0 zeroes +0x6C, the goal's pitch, yaw, zoom
+and the FOV offset. FUN_005169F0 (unpause) with +0x64 = 1 settles the manager, then goes back to +0x6C: the POV by a cut (+0x13C
+= 0), any other by a 0.5 s mode-3 blend (+0x13C = 1); +0x64 = 0.
 
 ## Camera director (player +0x44)
 
