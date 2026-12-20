@@ -128,7 +128,6 @@ mod impact_sound;
 mod input;
 mod rumble;
 mod lightrig;
-mod loadbar;
 mod loadscreen;
 mod movie;
 mod subtitle;
@@ -2923,7 +2922,6 @@ impl Game {
             city.triangle_count(),
             t.elapsed().as_secs_f32()
         );
-        loadbar::step(loadbar::SCENE);
         let mut game = Game::load_rest(Game::base(args, city), args)?;
         game.city_key = Some((args.scene.clone(), args.garage));
         game.city_kept = city_kept;
@@ -3832,7 +3830,6 @@ impl Game {
                 t.road_density = f.road_density();
             }
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
-            loadbar::step(loadbar::TRAFFIC);
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.race_bangers = race.as_ref().or(cruise_base.as_ref()).map(|r| r.bangers.clone()).unwrap_or_default();
             game.career_logos = args.career_logos;
@@ -4808,7 +4805,6 @@ impl Game {
                 // The garage is the front end (game state 4): no race HUD.
                 game.hud_on = false;
             }
-            loadbar::step(loadbar::PROPS);
             game.load_props();
             game.load_race_props();
             log::info!("driving: spawn ({x:.0}, {ground:.1}, {z:.0})");
@@ -12289,9 +12285,20 @@ fn gpu_memory(device: &wgpu::Device) {
     }
 }
 
+/// An image taken from the window's swapchain (or the offscreen target). It must be presented: Vulkan never gets back
+/// one that is dropped, and once the two or three there are have gone, every later frame waits a second and shows
+/// nothing. So take one only when it will be drawn.
 struct GameFrame {
     texture: wgpu::Texture,
     present: Option<wgpu::SurfaceTexture>,
+}
+
+impl Drop for GameFrame {
+    fn drop(&mut self) {
+        if self.present.is_some() && !std::thread::panicking() {
+            log::error!("a frame was taken from the window and not shown");
+        }
+    }
 }
 
 enum DisplayTarget {
@@ -12331,7 +12338,8 @@ impl Gfx {
             DisplayTarget::Desktop(_, surface) => match surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) =>
                     Some(GameFrame { texture: frame.texture.clone(), present: Some(frame) }),
-                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                // A timeout means no image is free, so waiting again would not help: a new swapchain has its own.
+                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Timeout => {
                     surface.configure(&self.device, &self.config);
                     None
                 }
@@ -12341,7 +12349,7 @@ impl Gfx {
     }
 
     /// Presents `frame`, first saving it for a pending control `shot`.
-    fn present(&mut self, frame: GameFrame) {
+    fn present(&mut self, mut frame: GameFrame) {
         if let Some((path, reply)) = self.shot.take() {
             let r = control::read_frame(&self.device, &self.queue, &frame.texture).and_then(|(px, w, h)| Ok(image::save_buffer(&path, &px, w, h, image::ColorType::Rgba8).map(|_| (w, h))?));
             let _ = reply.send(match r {
@@ -12349,7 +12357,7 @@ impl Gfx {
                 Err(e) => format!("error: shot: {e:#}"),
             });
         }
-        if let Some(surface) = frame.present { self.queue.present(surface); }
+        if let Some(surface) = frame.present.take() { self.queue.present(surface); }
     }
 }
 
@@ -12744,9 +12752,7 @@ struct Loading {
     /// The loaded game while its city's model is uploaded on a thread (`App::poll_loading`).
     uploading: Option<std::sync::mpsc::Receiver<Game>>,
     loaded: Option<Game>,
-    /// The loading indicator (port-only) and the `CF_WaitWhileLoading` text beside it.
-    progress: loadbar::Progress,
-    bar: loadbar::Bar,
+    /// The `CF_WaitWhileLoading` text, for a screen that draws nothing itself (port-only).
     label: String,
     last: Instant,
     /// A restart from the pause menu: the old race stays still until the new one is up.
@@ -14236,18 +14242,15 @@ impl Loading {
         });
         let (tx, rx) = std::sync::mpsc::channel();
         let a = args.clone();
-        let progress = loadbar::Progress::default();
-        let p = progress.clone();
         // The load's by-value `Game` hops need more than a spawned thread's default 2 MiB as fields grow (build.rs).
         std::thread::Builder::new()
             .name("game load".into())
             .stack_size(GAME_STACK)
             .spawn(move || {
-                p.attach();
                 let _ = tx.send(Game::load_keeping(&a, kept));
             })
             .expect("spawn the game load thread");
-        Loading { player, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, progress, bar: Default::default(), label, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0 }
+        Loading { player, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, label, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0 }
     }
 }
 
@@ -18447,7 +18450,6 @@ impl App {
         let game = match &l.uploading {
             None => match l.rx.try_recv() {
                 Ok(Ok(game)) if !game.city_kept => {
-                    l.progress.set(loadbar::LOADED);
                     let builder = g.renderer.model_builder(&g.device, &g.queue);
                     let (tx, rx) = std::sync::mpsc::channel();
                     std::thread::Builder::new()
@@ -18469,7 +18471,6 @@ impl App {
         match game {
             Ok(Ok(game)) => {
                 log::info!("loaded; loading screen: transition out");
-                l.progress.set(loadbar::READY);
                 l.loaded = Some(game);
                 // FUN_001AADD8 (the race state's load end 0x1AA134, the garage state's enter 0x1BE440): +0x4004,
                 // so the pass sets `StartOfTransitionOut`, and the clip's 1.0 s fade. The loader's destructor
@@ -18496,7 +18497,6 @@ impl App {
         let (Some(g), Some(l)) = (&mut self.gfx, &mut self.loading) else { return false };
         let dt = l.last.elapsed().as_secs_f32();
         l.last = Instant::now();
-        l.bar.update(dt, l.progress.get());
         // FUN_001A6470 sets the garage's step mode (1 vblank) once its states are loaded, before the destructor waits.
         let vblanks = if l.loaded.is_some() && l.ty == loadscreen::LoadType::Garage { loadscreen::GARAGE_VBLANKS } else { loadscreen::LOADING_VBLANKS };
         let passes = loadscreen::passes_due(&mut l.pass_acc, dt, vblanks, 8);
@@ -18551,17 +18551,15 @@ impl App {
         let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
         g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
-        // The port's loading indicator, over every loading screen; its text only where the screen draws
-        // nothing (`transition` is black here, GU-165).
-        let mut bar = l.bar.sprites(g.ui.white(), w, h);
+        // Port-only: the game's wait text where the screen draws nothing (`transition` is black here, GU-165).
         if l.player.is_none() || l.ty == loadscreen::LoadType::Transition {
             if let Some(font) = &g.font {
                 let scale = (h / 720.0).max(0.5) * 1.5;
-                let [x, y, bw, _] = loadbar::Bar::rect(w, h);
-                font.layout(&l.label, x + (bw - font.line_width(&l.label, scale)) * 0.5, y - font.line_height() * scale * 1.2, scale, [1.0; 4], &mut bar);
+                let mut text = Vec::new();
+                font.layout(&l.label, (w - font.line_width(&l.label, scale)) * 0.5, h * 0.96 - font.line_height() * scale * 1.2, scale, [1.0; 4], &mut text);
+                g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &text);
             }
         }
-        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &bar);
         g.present(frame);
         ready
     }
@@ -20936,17 +20934,20 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if self.movie.is_none() && !self.movie_queue.is_empty() && self.loading.is_some() {
             return;
         }
+        // A movie that has run out ends before a frame is taken: see `GameFrame`.
+        if self.movie.as_ref().is_some_and(|p| p.file.frame_at(p.start.elapsed().as_secs_f64()).is_none()) {
+            self.end_movie();
+            return;
+        }
         let intro_waits = self.intro_waits();
-        let Some(g) = &mut self.gfx else { return };
-        let Some(frame) = g.acquire() else { return };
         if self.movie.is_none() && self.loading.is_some() {
             // The legal screen only covers a load still running when the boot movies end (port-only). The game loads
             // after the movies, so there the screen has faded in before its fade-out; here the load is mostly done by
             // then, and the fade-out of a screen never shown was some 8 s of black.
             let done = if self.loading.as_ref().is_some_and(|l| l.legal && l.loaded.is_some()) {
-                drop(frame);
                 true
             } else {
+                let Some(frame) = self.gfx.as_ref().and_then(Gfx::acquire) else { return };
                 self.draw_loading(frame)
             };
             if done {
@@ -21057,6 +21058,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
             return;
         }
+        let Some(frame) = self.gfx.as_ref().and_then(Gfx::acquire) else { return };
         if self.movie.is_none() && self.title.is_some() {
             self.draw_title(frame);
             return;
@@ -21064,37 +21066,31 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         let Some(g) = &mut self.gfx else { return };
         if let Some(p) = &mut self.movie {
             let view = frame.texture.create_view(&Default::default());
-            match p.file.frame_at(p.start.elapsed().as_secs_f64()) {
-                Some(i) => {
-                    if p.shown != Some(i) {
-                        match p.file.decode(i) {
-                            Ok(rgba) => g.ui.update_texture(&g.queue, p.texture, &rgba),
-                            Err(e) => log::warn!("movie frame {i}: {e:#}"),
-                        }
-                        p.shown = Some(i);
-                    }
-                    let (w, h) = (g.config.width as f32, g.config.height as f32);
-                    let rect = movie::picture_rect(w, h);
-                    let mut sprites = vec![
-                        mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
-                        mc3_render::ui::Sprite::new(p.texture, rect, [0.0, 0.0, 1.0, 1.0], [1.0; 4]),
-                    ];
-                    if let Some(fonts) = &self.sub_fonts {
-                        let movie_size = (p.file.width as f32, p.file.height as f32);
-                        let col = subtitle::column(self.args.settings.lang());
-                        sprites.extend(subtitle_sprites(&p.subs, fonts, movie_size, col, rect));
-                    }
-                    if intro_waits {
-                        sprites.extend(loadbar::spinner(g.ui.white(), p.start.elapsed().as_secs_f32(), w, h));
-                    }
-                    g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
-                    g.present(frame);
+            // The clock may pass the end since the test above: the last picture then stays for this frame.
+            let i = p.file.frame_at(p.start.elapsed().as_secs_f64()).unwrap_or(p.file.frames().saturating_sub(1));
+            if p.shown != Some(i) {
+                match p.file.decode(i) {
+                    Ok(rgba) => g.ui.update_texture(&g.queue, p.texture, &rgba),
+                    Err(e) => log::warn!("movie frame {i}: {e:#}"),
                 }
-                None => {
-                    drop(frame);
-                    self.end_movie();
-                }
+                p.shown = Some(i);
             }
+            let (w, h) = (g.config.width as f32, g.config.height as f32);
+            let rect = movie::picture_rect(w, h);
+            let mut sprites = vec![
+                mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
+                mc3_render::ui::Sprite::new(p.texture, rect, [0.0, 0.0, 1.0, 1.0], [1.0; 4]),
+            ];
+            if let Some(fonts) = &self.sub_fonts {
+                let movie_size = (p.file.width as f32, p.file.height as f32);
+                let col = subtitle::column(self.args.settings.lang());
+                sprites.extend(subtitle_sprites(&p.subs, fonts, movie_size, col, rect));
+            }
+            if intro_waits {
+                sprites.extend(movie::spinner(g.ui.white(), p.start.elapsed().as_secs_f32(), w, h));
+            }
+            g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
+            g.present(frame);
             return;
         }
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;

@@ -4,6 +4,7 @@
 //! the soundtrack starts with it.
 
 use anyhow::{Context, Result, bail};
+use mc3_render::ui::{Sprite, UiTexture};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -115,6 +116,26 @@ pub fn resolve(name: &str, movies_dir: &Path) -> (PathBuf, PathBuf) {
     let p = Path::new(name);
     let base = if p.extension().is_some() { p.with_extension("") } else if p.is_absolute() || p.exists() { p.to_path_buf() } else { movies_dir.join(name.to_lowercase()) };
     (base.with_extension("mjv"), base.with_extension("wav"))
+}
+
+/// The loading symbol over the intro movie while it cannot be skipped yet (port-only, docs/formats/loading.md): eight dots in a ring in the lower right corner, the brightest running
+/// round once a second.
+pub fn spinner(white: UiTexture, clock: f32, w: f32, h: f32) -> Vec<Sprite> {
+    let (ring, dot) = (h * 0.026, h * 0.0055);
+    let (cx, cy) = (w - h * 0.075, h - h * 0.075);
+    let mut out = Vec::new();
+    // A dark edge first: the movie may be white behind the symbol.
+    for (size, dark) in [(dot * 1.5, true), (dot, false)] {
+        for i in 0..8 {
+            let a = i as f32 / 8.0 * std::f32::consts::TAU;
+            let age = (clock - i as f32 / 8.0).rem_euclid(1.0);
+            let alpha = 1.0 - 0.85 * age;
+            let (x, y) = (cx + ring * a.sin(), cy - ring * a.cos());
+            let color = if dark { [0.0, 0.0, 0.0, alpha * 0.6] } else { [1.0, 1.0, 1.0, alpha] };
+            out.push(Sprite::new(white, [x - size, y - size, size * 2.0, size * 2.0], [0.0, 0.0, 1.0, 1.0], color));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

@@ -129,15 +129,19 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 - **Progress bar and spinner.** `spinningStar`, `panelloader` and the counter (146 in the render) are movie-side
   animation. The game sets no progress value, so there is no real progress bar to port.
 
-- **Loading indicator (port-only, 2026-12-20, `loadbar.rs`).** A thin bar at the bottom of every loading screen eases
-  towards the stage the loading threads have reached (scene file, traffic, props, GPU upload). `transition`, which
-  draws black in the port (GU-165), also shows the `CF_WaitWhileLoading` text.
+- **Loading indicator (port-only, 2026-12-20).** The loading screens show only their own movies. `transition`, which
+  draws black in the port (GU-165), also shows the `CF_WaitWhileLoading` text. The one added symbol is the intro's
+  (`movie::spinner`, below).
 - **Boot load (port-only order, 2026-12-20).** The game loads after the boot movies, so its legal screen fades in
   during the load and out after it. The port loads under the movies. The legal screen then got
   `StartOfTransitionOut` on its first pass and ran its whole exit unseen, some 8 s of black with the placeholder
   game's race music. Now the front end follows `mc3intro` at once. The intro cannot be skipped while the load runs
   and shows a ring of dots in the corner until then. The legal screen appears only when the load outlasts the
   movies (none exported, or a very slow disk).
+- **Window frames (port, fixed 2026-12-20).** A movie's end used to take a swapchain image and drop it unshown. Vulkan
+  does not get such an image back, so after both logos had played out none was left: every frame of `mc3intro` waited
+  1 s and drew nothing while its sound went on. Skipping the logos hid it. A frame is now taken only when it will be
+  shown (`GameFrame` logs an error otherwise), and a timeout makes a new swapchain.
 - **GPU upload (port).** The city's model is uploaded on its own thread (`App::poll_loading`,
   `mc3_render::ModelBuilder`). On the drawing thread it stopped the picture for 0.2 to 0.3 s at every city load.
 
