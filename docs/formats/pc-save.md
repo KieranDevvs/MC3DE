@@ -89,8 +89,8 @@ DAT_00619AD0 pointed to 0x14BA670. The Scion tC tables at +0x68/70/78/98/80/A8 h
 mesh for the stock spoiler. All 2,569 vinyl names at +0x20 matched decaltextures.txt in order.
 
 Export unions the six masks across versions at record +0x18E/191/194/19D/197/1A0.
-Import shares those masks by vehicle name. Special blower combinations and applying
-other catalogue bits to the PC shops remain open.
+Import shares those masks by vehicle name. Hood scoops use bits 11..15 of the hood slot (customisation.md "Hood scoops"). Applying
+other catalogue bits to the PC shops remains open.
 
 Optional `body.logos` stores fourteen signed indices from +0x74..+0x8F, ending before Vinyl.
 Window purchases use +8..+0x18 of the car record, side designs and badges +0x19..+0x24.

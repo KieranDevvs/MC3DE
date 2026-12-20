@@ -725,14 +725,52 @@ the `customexhausts` count (64) is a rear tip (`ExhaustRear`, `UseSideExhaust` 0
 index − count (`UseSideExhaust` 1), in the record too (FUN_004AE5E0 case 10).
 
 Port (`garage_movie/body.rs`): all of these open, preview, sell and save. A row whose part is not in the car's model is
-disabled: the rear tips of every car without side exhausts (their models are not exported), the `mscp_*` hood scoops
-and a few d_ cars whose movies name another car's parts. Status 5 rows stay locked. The Rider and bike
-Exhaust_material menus are not open.
+disabled: the rear tips of every car without side exhausts (their models are not exported) and a few d_ cars whose
+movies name another car's parts. The Rider and bike Exhaust_material menus are not open. The lists open on the movie's
+first row; FUN_0032A710 opens them on the fitted one.
 
 Checked live on a throw-away career with a Bel Air '57: wheelie bar 1 ($450) and side exhaust `mrext2` ($100) were
 previewed, bought and saved ($22,000 to $21,450, record bytes 0x1A4 = 3 and 0x1AF = 0x81), and the stock bar
 read Purchased after a reload. Every other menu is checked against the movies and models only, not live, and nothing
 was compared with the PS2 game.
+
+### Hood scoops (2026-12-20)
+
+The Hoods, Style list of 14 cars ends with five scoop kits, named `mscp_<kit>_lv` without the size digit. Every one
+of those cars lists 11 hoods and 17 `BlowerIdx` entries: none, `mscp_stk`, then the five kits at `lv0`, `lv1`, `lv2`.
+
+- **Fitting** (FUN_0032AC58): a row starting `mscp` sets the hood to the first name starting `mhd1` (FUN_004B5A20,
+  entry 1, which has no row of its own) and `BlowerIdx` to the row's name + the turbo level (FUN_004AE568 category 0
+  part 3). Any other hood sets `BlowerIdx` 0. The label is the same name + level (FUN_0032B5F8).
+- **Turbo** (FUN_0032D7F0, every frame in the Turbo menu and under Auto Upgrade): the last digit of the fitted kit's
+  name becomes the shown car's turbo level, so the scoop grows with the highlighted row. Levels past 2 change nothing.
+- **Record**: bit hood-count + (b - 2) mod (blower-count / 3) of the hood slot, as above. One purchase covers all sizes.
+
+Port: `garage_movie/body.rs` `ScoopRule`, `garage::scoop_level`. Auto Upgrade resizes the scoop when installed, not
+while its summary is open (the port asks in a dialog). Checked live on a throw-away Bel Air '57 career: the third kit
+cost $800, a level 1 turbo $640, and the save held hood 1, blower 9, hood bit 13 and $20,010.
+
+### Which rows are open (FUN_0032A098, FUN_00329B20, 2026-12-20)
+
+The movies' status arrays are samples. Entering a visual list writes every row: 4 fitted, 3 bought, 5 shut, else 2
+(plates 1). The open rows are the first (int)(length x share):
+
+| List | Share |
+|---|---|
+| Body parts | 1.0 once the GENERIC rule `<class><part>` is won, else 0.8 |
+| Plates | 1.0 with `RockstarPlates`, else 0.8 |
+| Vinyls of a car | 1.0 with `<group>_Vinyls`, else 0. A bike's list is always open |
+| Rims of a car | by the number of `Rims0..8` won, from 1: 0.32, 0.42, 0.51, 0.57, 0.67, 0.72, 0.78, 0.91, 1.0 |
+| Rims, chopper / sport bike | `ChopperRims0..2`: 0.33, 0.67, 1.0 / `SportBikeRims0..1`: 0.53, 1.0 |
+| Rider skins | 0.35, 0.70, 1.0 with none, one, two of `Rider_Skins1..2` |
+| Every other list | 1.0 |
+
+`<class>` is FUN_00324D38's name for the vehicle class: `Culture`, `SUV_Truck`, `High_End_Culture`, `Luxury_Sedan`,
+`Classic_Muscle`, `Chopper`, `Sport_Bike`, `Specialty`. `<part>`: `frontbumper`, `rearbumper`, `skirt`, `spoiler`,
+`hood`, `taillight`, `frontgrill` (louvers too), `exhaust`. A name the career data does not register counts as won
+(FUN_004D4260). With no rim rule won every test is missed and the whole list opens. DAT_00619B22 opens all rows.
+
+Port: `garage_movie/unlocks.rs` for all rows of the table but the rider's. Without a career every row is open.
 
 ### Showroom, camera and shop follow-up (GU-167, 2026-12-17)
 

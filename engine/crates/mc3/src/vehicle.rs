@@ -798,6 +798,11 @@ impl Car {
         node_index(&self.body_nodes, key, name)
     }
 
+    /// The length of the model's list for a part key.
+    pub fn body_count(&self, key: &str) -> u8 {
+        self.body_nodes.iter().filter(|n| n.1 == key).map(|n| n.2 + 1).max().unwrap_or(0)
+    }
+
     /// Car vt+0x34 (0x5BE2E0): no car mode (car +0x15C == 0: not on the start line, finished, wrecked or wiped out).
     pub fn free(&self) -> bool {
         self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none() && self.wipeout.is_none()

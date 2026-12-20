@@ -243,10 +243,43 @@ impl Catalog {
             for row in 1..=length(p, &names) {
                 let id = entry(p, &names, row);
                 let Some(index) = vinyl_index(&self.vinyls, &self.model, &id) else { continue };
-                if record.owns_vinyl(index) && matches!(entry(p, &status, row).as_str(), "1" | "2") {
+                if record.owns_vinyl(index) && matches!(entry(p, &status, row).as_str(), "1" | "2" | "5") {
                     p.set_global_elem(&status, (row - 1) as usize, Value::Int(3));
                 }
             }
+        }
+    }
+
+    /// FUN_0032A098 for the plates and vinyls: a shut row reads 5, an open one 2 (plates 1), a bought one 3 and the
+    /// fitted one 4.
+    fn sync_rows(&self, app: &App, p: &mut flash::Player) {
+        let fitted = app.args.body.vinyl.unwrap_or(0);
+        let unlocks = app.visual_unlocks();
+        let mut lists = vec![("LicencePlatesStyle".to_owned(), unlocks.plates(), 1)];
+        for group in 1..=32 {
+            let name = entry(p, "VinylUpgradesNames", group);
+            if !name.is_empty() && name != "undefined" {
+                lists.push((format!("{}Vinyl", category(p, group)), unlocks.vinyls(&name), 2));
+            }
+        }
+        for (key, share, open) in lists {
+            let names = format!("{key}Names");
+            let Value::Object(rows) = p.get_global(&names) else { continue };
+            let len = p.get(rows, "length").int().clamp(0, 2640) as usize;
+            let count = unlocks::open_rows(len, share);
+            for row in 0..len {
+                let id = entry(p, &names, row as i32 + 1);
+                let on = if open == 1 {
+                    app.args.body.plate.and_then(|i| self.styles.get(usize::from(i))).is_some_and(|s| s.name.eq_ignore_ascii_case(&id))
+                } else {
+                    vinyl_index(&self.vinyls, &self.model, &id) == Some(fitted)
+                };
+                let status = if on { 4 } else if row < count { open } else { 5 };
+                p.set_global_elem(&format!("{key}Status"), row, Value::Int(status));
+            }
+        }
+        if let Some(save) = &app.game.save {
+            self.sync_owned(p, &save.car_record(&self.model));
         }
     }
 
@@ -278,9 +311,7 @@ impl Catalog {
             model: sound::vp_name(app.args.car.as_deref()?),
             pending: None,
         };
-        if let Some(save) = &app.game.save {
-            catalog.sync_owned(p, &save.car_record(&catalog.model));
-        }
+        catalog.sync_rows(app, p);
         Some(catalog)
     }
     fn unlock_vinyl(p: &mut flash::Player) {
@@ -427,7 +458,10 @@ impl Catalog {
             return (id, self.pending.is_some());
         }
         let row = n("selected3");
-        if n("boxisonscreen") == 0 && entry(p, "LicencePlatesStylePrice", row) == "$0.00" {
+        if n("boxisonscreen") == 0
+            && entry(p, "LicencePlatesStylePrice", row) == "$0.00"
+            && entry(p, "LicencePlatesStyleStatus", row) != "5"
+        {
             self.pending = self
                 .styles
                 .iter()
@@ -453,7 +487,7 @@ impl Catalog {
                 price
             }
         };
-        apply_finish(app, p, cost, |body, record| match item {
+        let balance = apply_finish(app, p, cost, |body, record| match item {
             Item::Logo(purchase) => purchase.install(body, record),
             Item::Channels(colors, _) => body.vinyl_colors = colors,
             Item::Color(finish, _) => body.decal_finish = Some(finish),
@@ -468,7 +502,9 @@ impl Catalog {
                 body.vinyl = Some(i);
                 body.vinyl_colors = None;
             }
-        })
+        })?;
+        self.sync_rows(app, p);
+        Some(balance)
     }
 }
 #[cfg(test)]

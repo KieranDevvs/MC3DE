@@ -6,6 +6,7 @@ mod logos;
 pub(super) mod drive;
 mod paint;
 mod suspension;
+mod unlocks;
 mod vehicles;
 mod views;
 pub(super) use views::side_exhaust;
@@ -231,6 +232,8 @@ pub struct Screen {
     show_specs: bool,
     camera_choice: views::Choice,
     suspension: suspension::Demo,
+    /// The turbo level the shown car's scoop is sized for, while the Turbo menu is open.
+    scoop: Option<u8>,
     detail: Option<detail::Catalog>,
     paint: Option<paint::Catalog>,
     visual: Option<body::Catalog>,
@@ -557,6 +560,7 @@ impl App {
             show_specs: false,
             camera_choice: Default::default(),
             suspension: Default::default(),
+            scoop: None,
             sold: false,
             player: p,
             textures: Default::default(),
@@ -594,6 +598,7 @@ impl App {
         let json: serde_json::Value =
             serde_json::from_slice(&mc3_assets::overlay::read(path).ok()?).ok()?;
         let mods = serde_json::from_value(json["Mods"].clone()).ok()?;
+        let resize = quote.is_some() || cfg.state[3] != s.cfg.state[3];
         let perf = Performance {
             parts: cfg.state,
             changed_bits: cfg.changed,
@@ -605,6 +610,9 @@ impl App {
         save.money = balance;
         c.kb.money = balance;
         self.game.save_changed = true;
+        if resize {
+            self.keep_scoop();
+        }
         s.installed(cfg, &rec, balance);
         log::info!("garage installed {vp} {:?}, money {balance}", perf.parts);
         Some(())
@@ -748,6 +756,13 @@ impl App {
         }
         if let Some(car) = &mut self.game.car {
             car.preview_suspension(&view);
+        }
+        let scoop = if chassis { body::turbo_row(p) } else { None };
+        if scoop != std::mem::replace(&mut s.scoop, scoop) {
+            match scoop {
+                Some(level) => self.preview_scoop(level),
+                None => self.keep_scoop(),
+            }
         }
         for name in p.sounds.drain(..).flatten() {
             if let Some(sound) = &mut self.sound {
@@ -1117,6 +1132,7 @@ mod tests {
             show_specs: false,
             camera_choice: Default::default(),
             suspension: Default::default(),
+            scoop: None,
             sold: false,
             player: p,
             textures: Default::default(),

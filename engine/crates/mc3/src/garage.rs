@@ -455,6 +455,15 @@ impl DecalFinish {
     }
 }
 
+/// `BlowerIdx` of the scoop kits: five kits (`mscp_<kit>_lv<n>`) at three sizes follow the stock entry 1. Returns the
+/// same kit at the turbo level's size (FUN_0032D7F0 rewrites the name's last digit; other levels have no name, so the
+/// setter leaves the kit alone).
+pub fn scoop_level(blower: u8, turbo: u8) -> u8 {
+    if blower < 2 || turbo > 2 { blower } else { 2 + (blower - 2) % SCOOPS + SCOOPS * turbo }
+}
+/// A third of the blower list, the modulus of FUN_00327D08 (all 14 cars with scoops list 17 entries).
+pub const SCOOPS: u8 = 5;
+
 /// Per-version PS2 fields that do not belong to a performance level or
 /// a named bumper/paint selection. Keep the camber bit pattern on export.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
