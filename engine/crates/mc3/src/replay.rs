@@ -1357,6 +1357,17 @@ pub fn longest_edge(g: &mc3_assets::roadgraph::RoadGraph, road: u16) -> Option<u
     found
 }
 
+/// DAT_0061B1EC: the shot selectors built this session (FUN_0051D070 0x51D1E0 counts one up for every player's
+/// director, FUN_00514A88, at each race load; nothing counts down).
+pub static SELECTORS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// DAT_0061B1F0: 1 in the executable's data, cleared when an orbit starts (0x51DC84); nothing sets it again.
+pub static ORBIT_FLAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// A player's director built at a race load (FUN_0051D070's count).
+pub fn selectors_built(players: u32) {
+    SELECTORS.fetch_add(players, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The replay director's shot selector (FUN_0051D070, player +0x44 → +0xFC; docs/formats/replay.md §4): it picks
 /// shots from the deck, places them (trackside dollies, chase, crane, car-mounted and the presets, each checked with
 /// ray tests), cuts on its rules, holds the finish shot from 2.0–2.5 s before the recorded finish and once a replay may
@@ -1635,6 +1646,7 @@ impl Director {
                 self.holding = true;
                 self.request = Some(true);
                 self.orbits += 1;
+                ORBIT_FLAG.store(false, std::sync::atomic::Ordering::Relaxed);
                 return true;
             }
         }

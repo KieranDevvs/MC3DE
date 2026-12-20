@@ -157,7 +157,8 @@ Selector (FUN_0051D070, 0x200 bytes, vtable 0x634CF8), fields:
   +0x168 orbit direction; +0x170 finish gate record, +0x174 finish time, +0x180..+0x1AC car matrix snapshots,
   +0x1E0 shot deck.
 - DAT_0061B1E8 orbit cooldown (s, decremented by player 0's selector), DAT_0061B1EC selectors built,
-  DAT_0061B1F0 (cleared after an orbit; its setter not found).
+  DAT_0061B1F0 (1 in the executable's data, cleared when an orbit starts at 0x51DC84; no setter). DAT_0061B1EC is
+  counted up by every selector built (0x51D1E0: one per player's director, FUN_00514A88, at every race load).
 
 Reset FUN_0051BBF8 → FUN_0051E888: if DAT_0061B1EC < 5 (or DAT_0061B1F0 clear): +4 toggles off if it was on,
 else +4 = 1 when rand (DAT_006D5558) > 0.75 (p = 0.25); with DAT_0061B1EC ≥ 5 and DAT_0061B1F0 set, +4 = 1.

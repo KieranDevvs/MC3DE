@@ -1973,9 +1973,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         - The help text's front end +0xD8 == 1 test is taken as "no pause screen up". It uses the pause list's
           `smallspace` font (R+0x3C is not mapped).
       - Director (replay.md §4):
-        - One selector (DAT_0061B1EC = 1) and DAT_0061B1F0 clear (its setter was not found), so the orbit bit
-          toggles off after an orbit-allowed replay. The selector lives in the recording: a new race starts a new
-          one, where the game keeps it for the session.
+        - (Resolved 2026-12-20: DAT_0061B1EC counts the selectors built in the session, one per player at every
+          race load including the replay's reload (FUN_0051D070 0x51D1E0; nothing counts down), and DAT_0061B1F0 is 1
+          in the executable's data and only cleared when an orbit starts (0x51DC84). `replay::SELECTORS` /
+          `ORBIT_FLAG` carry both across loads; from the fifth selector on, an orbit is allowed at every reset
+          until the first orbit of the session.)
         - The director is reset at the replay start (the reload's race reset) and, since 2026-12-20, at player 1's
           wreck and wipeout recovery (`Game::replay_director_reset`, live and replayed, with its `rand()` draws;
           `--replay-check 3000` still exact), and at the finishing grid, where the player's reset FUN_00513758 runs
