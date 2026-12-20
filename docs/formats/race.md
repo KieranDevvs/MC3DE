@@ -913,11 +913,16 @@ pedestrian options as the set-up's [0..4]):
   4·(x + z, 2y, z − x), 4·(−x + z, 2y, −z − x), 4·(−x − z, 2y, −z + x) for i = 0..3; y from a ray (mask by
   DAT_00619EEC vt+0x60) from y + 3 to y − 3, the hit's y + 1 on a hit; heading atan2(−x, −z); flags +1 = 1, +2..+7
   = 0, +0x10 = 0; bytes +0x5C / +0x5D / +0x61 = 0xFB / 0xFC / 0xFC when the profile's FUN_004D4930 / FUN_004D4908 /
-  FUN_004D4958 are set. The records come from FUN_003D1060 → FUN_003D1148 (throttle limit +0x0C 1, the rubber band
+  FUN_004D4958 are set (never used, traced 2026-12-20: only FUN_003FC768 takes a record's +0x58..+0x61, to path
+  +0x1A0..+0x1A9, and FUN_00402700 calls it for the racer path alone (0x4028E0), not for the user-race path of
+  0x402874). The ray passes nothing left out, type and include masks −1 and list mask 1 (0x3D4714..0x3D4760): the
+  static list, so the city and the static props, not the other cars (shadows.md "The query"). The records come from FUN_003D1060 → FUN_003D1148 (throttle limit +0x0C 1, the rubber band
   +0x14..+0x34 −1, the personality bytes +0x58..+0x61 −1, +9 = 1 a competitor, no route) and take no mask (the
   session's +0x3D4 is the `.rac` parser's). Ported 2026-12-14 (`userraces::to_race` / `grid_offset` /
   `DEFAULT_CAR`, the ray and the slot's config in the opponent load; MenuCustom's opponents and the mediator's slots
-  from the arcade, `--opponents N,M` from the command line; GU-159).
+  from the arcade, `--opponents N,M` from the command line; GU-159). The arcade's mediator set-up FUN_004CD108 takes the
+  race index −1 for a user race (its own test of set-up +0x48 at 0x4CD168, not FUN_004BE668, which would give the
+  slot byte +0x47), so it finds no race record.
 - Their path (traced 2026-12-14, opponent-ai.md "Racer creation and path classes"): with session +0x48 every racer
   gets the user-race path FUN_00415CF8 (vtable 0x6314E8, racer +0x84 = 7) on the base FUN_003F99E8: the target
   object at +0x1D4 (FUN_004FE1E0, its vtable 0x631448 at +0x1E0, the checkpoint at +0x1E4, its index +0x1E8 = −1),

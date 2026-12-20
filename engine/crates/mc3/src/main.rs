@@ -4538,11 +4538,11 @@ impl Game {
                     };
                     scene.resolve_material_states(mc3_assets::gs::RenderState::CARS);
                     let heading = (-o.direction.x).atan2(-o.direction.z);
-                    // A user race's racer (FUN_003D3A68): the collision ray (DAT_00619EEC vt+0x60) from y + 3 down to
-                    // y − 3; on a hit the point is 1 m above it.
+                    // A user race's racer (FUN_003D3A68): the collision segment (DAT_00619EEC vt+0x60 at 0x3D475C, list
+                    // mask 1: the static list alone, no cars) from y + 3 down to y − 3; on a hit 1 m above it.
                     let mut position = o.position;
-                    if is_user && let Some((y, _)) = world.ground_hit(position.x, position.z, position.y + 3.0).filter(|(y, _)| position.y - 3.0 <= *y) {
-                        position.y = y + 1.0;
+                    if is_user && let Some((p, _)) = world.segment_probe(position + Vec3::Y * 3.0, position - Vec3::Y * 3.0) {
+                        position.y = p.y + 1.0;
                     }
                     let start = mc3_assets::reset::ResetPoint { position, heading, name: String::new() };
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();

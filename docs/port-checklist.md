@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 377 / 422 items checked (89%)**
+**Progress: 378 / 422 items checked (90%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1141,12 +1141,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       are thrown once a real frame after the chunks' update with the real frame time. Live check pending
       (PCSX2): a gas pump knocked over beside the car (a small push: 30000 with the blast 5 m down gives about A · S /
       d² ≈ 2.4 kN on a 2 m² face).
-- [ ] GU-159 A user race's opponents (G-07, `userraces::to_race` / `RacerAi`, `Arcade::race_setup`; opened 2026-12-14;
-      race.md "Racing a user race"). Interims: the arcade's mediator set-up for a user race takes the race index −1
-      (no record; what FUN_004BE668 returns for the set-up of a user race is not traced); the personality bytes
-      +0x5C / +0x5D / +0x61 (0xFB / 0xFC / 0xFC with the profile's FUN_004D4930 / FUN_004D4908 / FUN_004D4958) are
-      not kept, as the port's personality reactions read none of them; the height ray hits every body (the
-      collision's vt+0x60 mask is not traced). Live check pending (PCSX2): an arcade user race with opponents; in a
+- [x] GU-159 A user race's opponents (G-07, `userraces::to_race` / `RacerAi`, `Arcade::race_setup`; opened 2026-12-14;
+      race.md "Racing a user race"). Closed 2026-12-20, its three interims traced: FUN_004CD108 gives the mediator the
+      race index −1 for a user race itself (as ported); the personality bytes +0x5C / +0x5D / +0x61 never reach a
+      user race's path (FUN_003FC768's one call is the racer path's, 0x4028E0), so nothing is missing; the height ray
+      has list mask 1, the static list alone, now `World::segment_probe` (it could hit a car before). Not compared
+      with the running PS2 game (no pad input through PINE). History: In a
       run (`--user-race scratch/file01_test:0 --opponents 3,0`, sd) the racer ahead-left of the start reaches its
       checkpoints, while the two right of the start do not reach checkpoint 0. Traced (2026-12-14): their chase plans
       one intersection (road 228 to road 228 gives intersection 98, ~430 m ahead; the racer on intersection 94 gives
@@ -1162,7 +1162,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       ground) all three racers now drive by FUN_0040BD20: the ahead-left one reaches checkpoints 0 and 1 and then
       follows edge goals west, away from checkpoint 2; the two right of the start stay near their grid spots, as
       FUN_00506718's plan from road 228 to road 228 has fewer than two intersections, so the goal is the midpoint of
-      the edge under the car. Live checks pending (PCSX2): whether the game's racers hold there too (the goal drive
+      the edge under the car. Unseen on the PS2: whether the game's racers hold there too (the goal drive
       FUN_003FA988 at an edge midpoint) and a cop chase with an empty first window (no cop chase came up in a run of
       `sd_cruise_easy_cruise_race01`).
 - [x] GU-158 Restart / Next Race reload scope (E-05 / G-07, `session_key`, `Loading::quiet`; opened 2026-12-14, resolved
