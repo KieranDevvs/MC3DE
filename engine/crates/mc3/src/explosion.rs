@@ -144,6 +144,12 @@ pub fn nearest_feature(r: f32, c: Vec3, v: &[Vec3], n: Vec3) -> Option<(u8, Vec3
 /// normal, at Σ w (P + e) / Σ w in world space, e = v − P (halved on a face) shortened to length h. Returns (point,
 /// force on the blast); the bound's body takes the opposite (FUN_004DDE20).
 pub fn hull_forces(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Polygon]) -> Vec<(Vec3, Vec3)> {
+    hull_contacts(blast, position, rotation, polygons).into_iter().map(|(at, f, _)| (at, f)).collect()
+}
+
+/// [`hull_forces`] with each contact's blast side point (+0x20), FUN_002390A8's c − r · unit(c − P): in the bound's own
+/// frame, as FUN_004A07C0 leaves it.
+fn hull_contacts(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Polygon]) -> Vec<(Vec3, Vec3, Vec3)> {
     let c = rotation.transpose() * (blast.centre - position);
     let r = blast.radius;
     let inv_m2 = 1.0 / (blast.floor * blast.floor);
@@ -180,7 +186,7 @@ pub fn hull_forces(blast: &Blast, position: Vec3, rotation: Mat3, polygons: &[Po
             continue;
         }
         let f = q * poly.area * sum_wg / sum_w * blast.strength;
-        out.push((rotation * (at / sum_w) + position, rotation * n * f));
+        out.push((rotation * (at / sum_w) + position, rotation * n * f, c - (c - p).normalize_or(n) * r));
     }
     out
 }
@@ -333,13 +339,19 @@ impl Part {
 
     /// The blast's force contacts (point, force on the blast) on this part placed at `m` (no scale).
     pub fn forces(&self, blast: &Blast, m: Mat4) -> Vec<(Vec3, Vec3)> {
+        self.contacts(blast, m).into_iter().map(|(at, f, _)| (at, f)).collect()
+    }
+
+    /// [`Self::forces`] with the contacts' +0x20: a capsule's is the same point, a polygon's is in the part's frame.
+    pub fn contacts(&self, blast: &Blast, m: Mat4) -> Vec<(Vec3, Vec3, Vec3)> {
         match self {
             Part::Capsule { radius, length } => {
-                forces(blast, &Target::Capsule { origin: m.w_axis.truncate(), axis: m.y_axis.truncate(), radius: *radius, length: *length })
+                let t = Target::Capsule { origin: m.w_axis.truncate(), axis: m.y_axis.truncate(), radius: *radius, length: *length };
+                forces(blast, &t).into_iter().map(|(at, f)| (at, f, at)).collect()
             }
             Part::Polygons(list) => {
                 let polys: Vec<Polygon> = list.iter().map(|(v, n, a)| Polygon { vertices: v, normal: *n, area: *a }).collect();
-                forces(blast, &Target::Polygons { position: m.w_axis.truncate(), rotation: Mat3::from_mat4(m), polygons: &polys })
+                hull_contacts(blast, m.w_axis.truncate(), Mat3::from_mat4(m), &polys)
             }
         }
     }

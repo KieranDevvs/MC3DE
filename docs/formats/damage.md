@@ -122,8 +122,8 @@ DAT_006160A8 (0x110 bytes from +0x10; FUN_002BF9B0), adds it to the physics worl
 20), +0x64 = rate (default 160 m/s), growing +0x6C = 1, +0x78 = 1 (the strength's per-frame factor), and +0x70 = +0x74
 = (r₁ − r₀) / rate, the time left (0.11875 s with the defaults); +0xFC = harmful (FUN_001C2430 passes 1), +0x100 the
 owner. Pulse's (abilities.md) are S 150000, m 0 (so 1), r₀ 40, r₁ 50, rate 80. Each frame (FUN_002BF8F0 → FUN_002BF698
-→ FUN_0049F990) the time left drops by dt and S ·= +0x78; below 0, or S = 0, the blast leaves the world (FUN_004E9718),
-else while growing r += rate · dt, stopping at r₁ (the world is told of the new box, vt+0x20).
+→ FUN_0049F990) the time left drops by dt and S ·= +0x78; below 0, or S = 0, the blast leaves the world (level vt+0x20, FUN_004E2288),
+else while growing r += rate · dt, stopping at r₁ (and it is queued for the next collision phase, FUN_004E9718, below).
 
 Against another bound the sphere's pair test goes by the other's type (FUN_0046C8D0, vt+0xA0 with type 12 handled
 by the other): 0 sphere vt+0x84 (FUN_004A00A8), 1 capsule vt+0x88 (FUN_004A0368), 2 box vt+0x90 → vt+0x94, 3
@@ -192,6 +192,16 @@ sparks and zones are the contacts' +0x20, which FUN_004A07C0 fills with FUN_0023
 frame (only +0x2C, the force's point, is brought to the world): read as world points they lie by the city's origin, so
 no zone holds one and no spark is seen; the port runs neither. The jolt needs a player's car on the other side. The
 rider's handler (FUN_002C5308, vt+0x1C) gets the pair's own impulse.
+
+**What a blast queries (traced and ported 2026-12-20).** Each update that leaves a blast alive puts it on the world's
+query list (FUN_002BF698 → FUN_004E9718, world +0x28, at most 120), which the next collision phase runs with the mask
+0xF (FUN_004EA080): the active records that are frozen or asleep (FUN_004EA1C8; the awake ones query the blast
+themselves), then the inactive and static objects. A composite's children are tested one by one (FUN_00478058). The
+force on a frozen body stays in its accumulators, as a frozen record is not integrated, until the next sleep test
+(FUN_004F27F0 → FUN_0057C060) wakes it with them or clears them (FUN_00578BB0). A traffic car's pair runs its contact
+callback FUN_00227FC8 after the scaling: damage bits, loose parts, sounds and, past 10000 N·s, the chunks and bits at
+FUN_004A3168's mean of both sides' points, which for a polygon bound mixes hull-frame and world points (about halfway
+to the city's origin); the sparks' points are all hull-frame and are not run.
 
 **The peds and the loose parts (traced 2026-12-14).** The pedestrians are no physics objects, so no blast reaches
 them: the pedestrian code (0x45D000..0x46C000, the manager, its instances and walkers) calls the level DAT_00619EEC

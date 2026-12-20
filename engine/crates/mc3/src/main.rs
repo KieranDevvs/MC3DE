@@ -9392,7 +9392,9 @@ impl Game {
                 // The cars' contact callback (FUN_00227FC8): damage per pair; a player in Agro's active state makes a
                 // static car physical first (FUN_0021DC08).
                 let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
-                for (slot, j, is_player, point, other) in b.contacts(world, Some(car.chassis)) {
+                let mut contacts = b.contacts(world, Some(car.chassis));
+                contacts.extend(b.take_blast_pairs());
+                for (slot, j, is_player, point, other) in contacts {
                     // A local player touching an undamaged car: the statistic gHTR (0x228110; offline, FUN_00513718).
                     if is_player && t.untouched(slot) {
                         self.stats.count("gHTR");

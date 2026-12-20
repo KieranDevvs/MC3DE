@@ -1123,18 +1123,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       traffic (`TrafficBodies::blast`) and the thrown loose parts (`PartBodies::blast`, 2026-12-14; a frozen record takes no
       force, as a frozen prop); the peds are no physics objects (damage.md "The peds and the loose parts"). The traffic (2026-12-14): as the props,
       taken before the step (after the bodies' pre-step, so an 18-wheeler's hitch step does not see the force); a
-      traffic text bound's polygons take FUN_003A8380's normal and area word with the polygon's material byte; a
-      frozen or asleep body takes no force; the blast pair's traffic contact callback FUN_00227FC8 is not run (its
-      damage bits, chunks past 10000 N·s and sounds), only its 0.45 on an 18-wheeler's cab (a physical trailer, type
-      7, takes the full force: its callback is not traced). The props (2026-12-14): their forces and activation are taken before
-      the step from the poses at its start (the game's pair handler runs in the collision step); a composite
-      (type-16) archetype's children each meet the blast as their own shape (the sphere's pair test has no type-16
-      case, and how the world hands a composite's children to it is not traced); a box's quads are rebuilt from the
-      extent of its exported inline vertices (the size and centroid fields FUN_0046DB00 reads are not located); a
+      traffic text bound's polygons take FUN_003A8380's normal and area word with the polygon's material byte; the blast pair runs the contact callback FUN_00227FC8 (2026-12-20: damage bits, parts, sounds, the
+      chunks and bits past 10000 N·s; a cab × 0.45, a trailer × 0.25, FUN_0021E450). The props (2026-12-14): their forces and activation are taken before
+      the step from the poses at its start (the game's pair handler runs in the collision step); a composite (type-16) archetype's children each meet the blast as their own shape (FUN_00478058 tests every child whose bounding sphere the blast's overlaps); a box's quads are rebuilt from the
+      extent of its exported inline vertices (corner · size + centroid, FUN_0046DB00, so the extent is the size); a
       hull exported before its stored normals and area words (`normals` / `areas`, the props JSON before the next
-      world export) takes FUN_003A8380's normal and area with no material byte; a frozen prop (sleep state 0) takes
-      no force (when the game clears a frozen body's force, which its next sleep test reads, is not traced); a
-      prop activated by a blast plays its activation's effects with the striking velocity 0 (the blast's +0x40). The force is the step's user force on the chassis, which the car sim integrates
+      world export) takes FUN_003A8380's normal and area with no material byte; a frozen prop, traffic car,
+      trailer or loose part takes the force in its next sleep test, which wakes it or clears it (FUN_0057C060 /
+      FUN_00578BB0; ported 2026-12-20, it was ignored before); a prop activated by a blast plays its activation's
+      effects with the striking velocity 0 (the blast has no active record, so no body). The force is the step's user force on the chassis, which the car sim integrates
       (`CarSim::integrate`), computed before the car update from the pose at the step's start (the game applies the
       contacts' forces in the pair handler FUN_004DDE20 during the collision step). The racers' blast callback is
       settled (2026-12-20, damage.md "The racers' callback"): damage by distance (it had used the raw push), the impact

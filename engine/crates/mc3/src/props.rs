@@ -787,6 +787,9 @@ pub struct Props {
     blast_shapes: Vec<Vec<BlastShape>>,
     /// The blasts' force and torque on each body for this step (`blast`), taken back after it (`unblast`).
     blasted: Vec<(RigidBodyHandle, Vec3, Vec3)>,
+    /// The blasts' force and torque on frozen bodies: FUN_004DDE20 adds them to the accumulators, which only the next
+    /// sleep test reads (FUN_0057C060: it wakes the body with them or, quiet, clears them, FUN_00578BB0).
+    frozen_push: HashMap<usize, (Vec3, Vec3)>,
 }
 
 /// A tooling matrix (row vectors, row-major) as a glam matrix.
@@ -1026,6 +1029,7 @@ impl Props {
         Props {
             blast_shapes,
             blasted: Vec::new(),
+            frozen_push: HashMap::new(),
             bodies,
             sounds: Vec::new(),
             armed: Default::default(),
@@ -1068,7 +1072,7 @@ impl Props {
     }
 
     /// FUN_003889D0's tail for the windows (after the solve): a kind-3 archetype with +0x92 = 1 sets state 2 and is
-    /// handed back to the level as inactive, at its instance's placement (GU-142), so the next hit activates it again.
+    /// handed back to the level as inactive, at its instance's placement, so the next hit activates it again.
     pub fn hand_back(&mut self, world: &mut World) {
         for b in self.bodies.iter_mut().filter(|b| b.window && b.stays && b.active) {
             let (t, r) = pose_of(b.placement_inv.inverse());
@@ -1209,15 +1213,18 @@ impl Props {
     pub fn pre_step(&mut self, world: &mut World) {
         let dt = world.physics.integration_parameters.dt;
         let g = world.physics.gravity;
-        for b in self.bodies.iter_mut().filter(|b| b.active) {
+        let pushed = std::mem::take(&mut self.frozen_push);
+        for (i, b) in self.bodies.iter_mut().enumerate().filter(|(_, b)| b.active) {
             let Some(sleep) = &mut b.sleep else { continue };
             let Some(arch) = self.archetypes.get(b.ty) else { continue };
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let mass = arch.mass.max(1e-6);
-            let (j, jw) = contact_impulse(world, body, body.center_of_mass());
+            let (j, mut jw) = contact_impulse(world, body, body.center_of_mass());
             let frozen = sleep.state == 0;
             let (v, w, dv) = if frozen {
-                (Vec3::ZERO, Vec3::ZERO, j / mass)
+                let (f, t) = pushed.get(&i).copied().unwrap_or_default();
+                jw += t * dt;
+                (Vec3::ZERO, Vec3::ZERO, (j + f * dt) / mass)
             } else {
                 let (v, w) = (body.linvel(), body.angvel());
                 let drag = arch.damping.as_ref().map_or(Vec3::ZERO, |d| d.forces(mass, Vec3::from(arch.inertia), *body.rotation(), v, w, dt).0);
@@ -1421,15 +1428,20 @@ impl Props {
                 }
             }
             let b = &self.bodies[i];
-            if !b.active || b.held.is_some() {
+            if !b.active {
                 continue;
             }
+            let frozen = b.held.is_some();
             let Some(body) = world.physics.bodies.get_mut(handle) else { continue };
             let com = body.center_of_mass();
             let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
             for (at, f) in pairs.iter().flat_map(|(_, c)| c) {
                 force -= *f;
                 torque += (*at - com).cross(-*f);
+            }
+            if frozen {
+                self.frozen_push.insert(i, (force, torque));
+                continue;
             }
             body.add_force(force, true);
             body.add_torque(torque, true);
@@ -2056,29 +2068,59 @@ mod tests {
         assert_eq!(plays, 2);
     }
 
-    #[test]
-    fn a_frozen_prop_is_solved_with_its_mass_held_and_woken_by_the_hit() {
-        let mut world = World::flat();
+    /// A 50 kg planter, active, settled and frozen.
+    fn frozen_planter(world: &mut World) -> Props {
         let json = serde_json::json!({"archetypes":[{"name":"a_prop_planter_01x","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],
             "shapes":[{"type":2,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
                 "vertices":[[-0.5,0,-0.5],[0.5,0,-0.5],[0.5,0,0.5],[-0.5,0,0.5],[-0.5,1,-0.5],[0.5,1,-0.5],[0.5,1,0.5],[-0.5,1,0.5]]}]}],
             "bodies":[{"archetype":0,"class":9,"index":3,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]});
-        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        let mut props = Props::from_json(json, world, &Scene::default()).unwrap();
         // Active and settled on the ground, then frozen.
         props.bodies[0].active = true;
         props.bodies[0].moved = true;
         let h = props.bodies[0].handle;
         props.bodies[0].sleep = Some(Sleep::new(Sleep::pose(&world.physics.bodies[h])));
         world.physics.bodies[h].set_body_type(RigidBodyType::Dynamic, true);
-        set_groups(&mut world, h, awake_groups());
+        set_groups(world, h, awake_groups());
         for _ in 0..200 {
-            props.pre_step(&mut world);
+            props.pre_step(world);
             world.physics.step();
-            props.hold(&mut world);
+            props.hold(world);
             if props.bodies[0].held.is_some() {
                 break;
             }
         }
+        assert!(props.bodies[0].held.is_some(), "it freezes");
+        props
+    }
+
+    #[test]
+    fn a_blast_wakes_a_frozen_prop_on_the_next_step() {
+        let mut world = World::flat();
+        let mut props = frozen_planter(&mut world);
+        let mut blasts = crate::explosion::Explosions::default();
+        let mut b = crate::explosion::Blast::new(30.0, -1.0, -1.0, -1.0, -1.0, Vec3::new(10.0, 0.5, 3.0), true);
+        b.radius = 5.0;
+        blasts.start_blast(b);
+        // A weak one is cleared by the quiet test.
+        props.blast(&mut world, &blasts, 1.0 / 60.0, &[Vec3::ZERO]);
+        props.unblast(&mut world);
+        props.pre_step(&mut world);
+        assert!(props.bodies[0].held.is_some() && props.frozen_push.is_empty());
+        blasts.blasts[0].as_mut().unwrap().strength = 300000.0;
+        props.blast(&mut world, &blasts, 1.0 / 60.0, &[Vec3::ZERO]);
+        props.unblast(&mut world);
+        assert!(props.bodies[0].held.is_some());
+        props.pre_step(&mut world);
+        assert!(props.bodies[0].held.is_none());
+        assert!(world.physics.bodies[props.bodies[0].handle].linvel().z < -0.5);
+    }
+
+    #[test]
+    fn a_frozen_prop_is_solved_with_its_mass_held_and_woken_by_the_hit() {
+        let mut world = World::flat();
+        let mut props = frozen_planter(&mut world);
+        let h = props.bodies[0].handle;
         let at = props.bodies[0].held.expect("it freezes").translation;
         // A 400 kg ball at 6 m/s: against a fixed body it would stop or bounce; against the 50 kg prop it carries on.
         let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(at.x - 1.0, 0.5, 0.0)).linvel(Vec3::new(6.0, 0.0, 0.0)));

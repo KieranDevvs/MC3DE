@@ -850,6 +850,8 @@ pub struct TrafficBodies {
     /// Forces and torques added between steps (Roar's push, FUN_0057AFB0 / FUN_0057B018..): the body's accumulators,
     /// taken by the next step's integration.
     pending: HashMap<usize, (Vec3, Vec3)>,
+    /// The blasts' force and torque on frozen trailers, by slot, for their next sleep test (as `pending` for the cars).
+    trailer_push: HashMap<usize, (Vec3, Vec3)>,
     /// Per pool, pool +0x294 = 6 (the 18-wheelers).
     towing: Vec<bool>,
     /// Per pool, its bound's parts as a blast meets them, in the car frame ([`blast_parts`]); with a split, the cab's
@@ -858,6 +860,9 @@ pub struct TrafficBodies {
     split_parts: Vec<Option<(Vec<(Mat4, crate::explosion::Part)>, Vec<(Mat4, crate::explosion::Part)>)>>,
     /// The blasts' force and torque on each body for this step (`blast`), taken back after it (`unblast`).
     blasted: Vec<(RigidBodyHandle, Vec3, Vec3)>,
+    /// The step's blast pairs of the cars' own objects (not a trailer's) for the contact callback: the slot, the
+    /// summed impulse (an 18-wheeler's scaled) and the contacts' mean point (FUN_004A3168).
+    blast_pairs: Vec<(usize, f32, Vec3)>,
 }
 
 /// A traffic bound's parts as a blast's sphere meets them (`explosion::Part`), each with its matrix in the bound's
@@ -968,7 +973,7 @@ impl TrafficBodies {
         let parts = pools.iter().map(|p| p.as_ref().map(|(_, b)| blast_parts(b)).unwrap_or_default()).collect();
         let split_parts = splits.iter().map(|s| s.as_ref().map(|s| (blast_parts(&s.cab), blast_parts(&s.trailer)))).collect();
         let materials = pools.iter().map(|p| p.as_ref().map_or((0.0, 0.0), |(p, _)| if p.material.is_some() { DEFAULT_MATERIAL } else { p.collide })).collect();
-        TrafficBodies { materials, pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new(), towing: towing.to_vec(), blast_parts: parts, split_parts, blasted: Vec::new() }
+        TrafficBodies { materials, pools, splits, bodies: std::collections::BTreeMap::new(), pending: HashMap::new(), trailer_push: HashMap::new(), towing: towing.to_vec(), blast_parts: parts, split_parts, blasted: Vec::new(), blast_pairs: Vec::new() }
     }
 
     /// Each pool's contact material for the coming step: the packed ones share theirs with the racers, whose cars
@@ -1145,7 +1150,8 @@ impl TrafficBodies {
             if let (Some(s), Some(tr), Some((th, trot, _, _, tlin, tang, tpose, tj, tjw))) = (split, &mut b.trailer, trailer_state) {
                 let m = s.trailer_mass;
                 if tr.sleep.state != 1 {
-                    let jj = tj + trl.impulse;
+                    let (f, t) = self.trailer_push.remove(&c.slot).unwrap_or_default();
+                    let (jj, tjw) = (tj + trl.impulse + f * dt, tjw + t * dt);
                     let action = tr.sleep.update(Vec3::ZERO, Vec3::ZERO, jj / m, jj / m, Vec3::ZERO, tpose);
                     apply_sleep(world, th, &mut tr.held, action, phys.gravity, s.trailer_inertia, trot, jj / m, tjw + trl.angular);
                 } else {
@@ -1157,6 +1163,7 @@ impl TrafficBodies {
             }
         }
         self.pending.clear();
+        self.trailer_push.clear();
     }
 
     /// The wheels' pushes on the static cars they stand on, before the step (`Props::wheel_push`); returns the slots
@@ -1181,11 +1188,12 @@ impl TrafficBodies {
     /// The blasts against the traffic, before the step (F-17, damage.md "The other pair tests"): each live blast's
     /// force contacts on each car's bound parts, a static 18-wheeler's trailer at its trailer matrix. A static car
     /// whose pair's summed impulse Σ F · `dt` (FUN_004A2D60) passes √ pool +0x290 (FUN_004DF520, unscaled) becomes
-    /// physical as by a contact ([`Self::activate`]); returns those slots. Then every awake physical body takes −F at
-    /// each contact point for this step (FUN_004DDE20), an 18-wheeler's cab × 0.45 (its contact callback FUN_00227FC8
+    /// physical as by a contact ([`Self::activate`]); returns those slots. Then every physical body takes −F at
+    /// each contact point (FUN_004DDE20), an awake one for this step, a frozen one for its next sleep test, an 18-wheeler's cab × 0.45 (its contact callback FUN_00227FC8
     /// scales the contacts against a type-11 object before), its trailer × 0.25 (FUN_0021E450), taken back by [`Self::unblast`] after it.
     pub fn blast(&mut self, world: &mut World, blasts: &crate::explosion::Explosions, dt: f32, cars: &[CarPose]) -> Vec<usize> {
         self.blasted.clear();
+        self.blast_pairs.clear();
         let mut out = Vec::new();
         if blasts.live_blasts().next().is_none() {
             return out;
@@ -1208,7 +1216,7 @@ impl TrafficBodies {
                 }
             }
         }
-        let mut done = Vec::new();
+        let (mut done, mut pairs, mut resting) = (Vec::new(), Vec::new(), Vec::new());
         for c in cars {
             let Some(b) = self.bodies.get(&c.slot).filter(|b| b.physical.is_some() && b.stamp == c.stamp) else { continue };
             let towing = self.towing.get(b.pool).copied().unwrap_or(false);
@@ -1220,27 +1228,41 @@ impl TrafficBodies {
                 }
             };
             for (h, towed, parts) in self.blast_objects(world, c) {
-                if !awake(h) {
-                    continue;
-                }
+                let awake = awake(h);
                 let scale = if towed { 0.25 } else if towing { 0.45 } else { 1.0 };
                 let Some(body) = world.physics.bodies.get_mut(h) else { continue };
                 let com = body.center_of_mass();
                 let (mut force, mut torque) = (Vec3::ZERO, Vec3::ZERO);
                 for blast in blasts.live_blasts() {
-                    for (at, f) in parts.iter().flat_map(|(m, p)| p.forces(blast, *m)) {
-                        force -= f * scale;
+                    let (mut sum, mut mean, mut n) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+                    for (at, f, own) in parts.iter().flat_map(|(m, p)| p.contacts(blast, *m)) {
+                        sum -= f * scale;
                         torque += (at - com).cross(-f * scale);
+                        mean += at + own;
+                        n += 2.0;
+                    }
+                    force += sum;
+                    if !towed && 0.0 < n {
+                        pairs.push((c.slot, sum.length() * dt, mean / n));
                     }
                 }
-                if force != Vec3::ZERO {
+                if force != Vec3::ZERO && !awake {
+                    // The next sleep test reads it (FUN_0057C060).
+                    resting.push((c.slot, towed, force, torque));
+                } else if force != Vec3::ZERO {
                     body.add_force(force, true);
                     body.add_torque(torque, true);
                     done.push((h, force, torque));
                 }
             }
         }
+        for (slot, towed, force, torque) in resting {
+            let e = if towed { &mut self.trailer_push } else { &mut self.pending }.entry(slot).or_default();
+            e.0 += force;
+            e.1 += torque;
+        }
         self.blasted = done;
+        self.blast_pairs = pairs;
         out
     }
 
@@ -1441,6 +1463,13 @@ impl TrafficBodies {
             }
         }
         out
+    }
+
+    /// The blasts' pairs of the step as [`Self::contacts`] gives the others. The mean point takes the contacts' +0x20
+    /// as the game does, for a polygon in the bound's own frame, so it lies about halfway to the city's origin. The
+    /// callback's sparks are at those +0x20 points, by the origin, and are not run.
+    pub fn take_blast_pairs(&mut self) -> Vec<(usize, f32, bool, Vec3, Option<usize>)> {
+        std::mem::take(&mut self.blast_pairs).into_iter().map(|(slot, j, at)| (slot, j, false, at, None)).collect()
     }
 
     /// FUN_001D4628's input for every contact pair of every car (after the solve, as [`Self::contacts`]): the slot, the
@@ -1887,6 +1916,10 @@ mod tests {
         b.radius = 20.0;
         blasts.start_blast(b);
         assert_eq!(bodies.blast(&mut world, &blasts, 1.0 / 60.0, std::slice::from_ref(&car)), vec![0]);
+        // Its pair goes to the contact callback once.
+        let pairs = bodies.take_blast_pairs();
+        assert!(pairs.len() == 1 && pairs[0].0 == 0 && 0.0 < pairs[0].1 && !pairs[0].2);
+        assert!(bodies.take_blast_pairs().is_empty());
         let (cab, towed) = bodies.hitch(0).unwrap();
         let pull: Vec3 = blast_parts(&s.trailer).iter().flat_map(|(m, part)| part.forces(&b, Mat4::from_translation(at) * *m)).map(|(_, f)| -f * 0.25).sum();
         let f = world.physics.bodies[towed].user_force();

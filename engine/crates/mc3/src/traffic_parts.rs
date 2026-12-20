@@ -221,6 +221,9 @@ pub struct PartBodies {
     blast_parts: Vec<(Mat4, crate::explosion::Part)>,
     /// The blasts' force and torque on each record for this step (`blast`), taken back after it (`unblast`).
     blasted: Vec<(RigidBodyHandle, Vec3, Vec3)>,
+    /// The blasts' force and torque on frozen bodies: FUN_004DDE20 adds them to the accumulators, which only the next
+    /// sleep test reads (FUN_0057C060: it wakes the body with them or, quiet, clears them, FUN_00578BB0).
+    frozen_push: std::collections::HashMap<usize, (Vec3, Vec3)>,
 }
 
 fn pose_of(m: Mat4) -> Pose {
@@ -256,7 +259,7 @@ impl PartBodies {
         let blast_parts = crate::traffic_body::blast_parts(&arch.bound);
         // The reset calls the level's vt+0x90 after the identity matrix, so the grid lists them there.
         let cells = vec![cell(arch.cg); RECORDS];
-        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS], cells, blast_parts, blasted: Vec::new() }
+        PartBodies { arch, handles, sleep: vec![None; RECORDS], held: vec![None; RECORDS], cells, blast_parts, blasted: Vec::new(), frozen_push: Default::default() }
     }
 
     /// The records out of the world (the traffic unloads).
@@ -398,11 +401,14 @@ impl PartBodies {
         let dt = world.physics.integration_parameters.dt;
         let g = world.physics.gravity;
         let mass = self.arch.mass.max(1e-6);
+        let pushed = std::mem::take(&mut self.frozen_push);
         for k in 0..RECORDS {
             let Some(sleep) = &mut self.sleep[k] else { continue };
             let Some(body) = world.physics.bodies.get(self.handles[k]) else { continue };
-            let (j, jw) = crate::props::contact_impulse(world, body, body.center_of_mass());
-            let (v, w, dv) = if sleep.state == 0 { (Vec3::ZERO, Vec3::ZERO, j / mass) } else { (body.linvel(), body.angvel(), (g * GRAVITY * mass * dt + j) / mass) };
+            let (j, mut jw) = crate::props::contact_impulse(world, body, body.center_of_mass());
+            let (f, t) = pushed.get(&k).copied().filter(|_| sleep.state == 0).unwrap_or_default();
+            jw += t * dt;
+            let (v, w, dv) = if sleep.state == 0 { (Vec3::ZERO, Vec3::ZERO, (j + f * dt) / mass) } else { (body.linvel(), body.angvel(), (g * GRAVITY * mass * dt + j) / mass) };
             let action = sleep.update(v, w, dv, j / mass, Vec3::ZERO, Sleep::pose(body));
             let (r, pose) = (*body.rotation(), *body.position());
             let h = self.handles[k];
@@ -443,7 +449,7 @@ impl PartBodies {
             return;
         }
         for k in 0..RECORDS {
-            if self.held[k].is_some() || (self.sleep[k].is_none() && !found(self.cells[k], self.centre(world, k))) {
+            if self.sleep[k].is_none() && !found(self.cells[k], self.centre(world, k)) {
                 continue;
             }
             let Some(body) = world.physics.bodies.get(self.handles[k]) else { continue };
@@ -461,7 +467,9 @@ impl PartBodies {
                 self.wake(world, k);
             }
             let Some(body) = world.physics.bodies.get_mut(self.handles[k]) else { continue };
-            if force != Vec3::ZERO {
+            if force != Vec3::ZERO && self.held[k].is_some() {
+                self.frozen_push.insert(k, (force, torque));
+            } else if force != Vec3::ZERO {
                 body.add_force(force, true);
                 body.add_torque(torque, true);
                 self.blasted.push((self.handles[k], force, torque));
