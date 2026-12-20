@@ -2547,7 +2547,9 @@ impl GameAudio {
     /// Starts a movie soundtrack (music group: the movie player's own volume path is not traced).
     pub fn play_movie(&self, sound: &mc3_audio::Sound) -> mc3_audio::VoiceId {
         let id = self.audio.play(sound, mc3_audio::Group::Music, 1.0, 1.0, mc3_audio::CENTRE);
-        // Interim (GU-166): the movies' audio route is not traced, so the pause leaves it alone.
+        // The movies' audio is not a sound manager voice: the player (FUN_003A29C0 → FUN_003A15C0) decodes it into
+        // its ring buffer (vtable 0x62DE80) and sends it to the SPU2 through libsdr's sceSdRemote (FUN_00544A50,
+        // called from 0x3A13F8 / 0x3A1940 / 0x3A1C30), so the sound manager's pause cannot hold it.
         self.audio.exempt_from_pause(id);
         id
     }

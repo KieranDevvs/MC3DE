@@ -1105,8 +1105,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       "The map icons"). 2026-12-20: tutFlagImage drawn; PC: no controller-lost message (no such pause, GU-150). Open: the opening on an announced event (traced, frontend.md
       "Opening on an announced race": hangs on whether race +0x13B4 is 0 in a cruise, which needs a live read) (the map's sounds: 2026-12-20, FUN_00207068's stop is ported, `GameAudio::map_open` /
       `map_close`, and the game's pause holds every voice outside group 10 `Pause` while the map, the pause menu or
-      the paused replay is up, `GameAudio::set_paused`, audio.md "The pause"; interim: the movies' audio, which the
-      map's archive plays while paused, is kept out of the pause because its route is not traced; frontend.md "Sounds").
+      the paused replay is up, `GameAudio::set_paused`, audio.md "The pause"; the movies' audio stays out of it, as in the game,
+      where it reaches the SPU2 through libsdr and not the sound manager; frontend.md "Sounds").
       2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
       The Flash player itself is still loaded on each opening. Seen 2026-12-15 through the control channel (a new

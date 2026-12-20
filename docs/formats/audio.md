@@ -592,8 +592,11 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   included, and only group 10's sounds (the menus' and the career map's cursor sounds) play.
 - Ported: `Audio::set_pause_mask` (held voices neither advance nor sound; a play in a held group starts nothing),
   `GameAudio::set_paused` from `volumegroup.mix`'s `MuteOnPause`, driven each frame by the pause menu (unless the
-  race runs behind it), the career map and the paused Instant Replay. Interim (GU-166): the movies' audio (the career
-  map's archive plays clips while paused) is kept out of the pause, as its route in the game is not traced.
+  race runs behind it), the career map and the paused Instant Replay. The movies' audio (the career map's archive plays
+  clips while paused) is kept out of the pause, as in the game: the movie player decodes it into its own ring
+  buffer (FUN_003A29C0 → FUN_003A15C0; vtable 0x62DE80) and sends it to the SPU2 through libsdr's sceSdRemote
+  (FUN_00544A50, the `sceSdRemoteInit` RPC; called from 0x3A13F8, 0x3A1940 and 0x3A1C30), not through SCREAM's
+  voices or the sound manager's groups.
 
 ### Mix events (traced 2026-12-02; ported as `mc3::audio_mix`, applied by `GameAudio`)
 
