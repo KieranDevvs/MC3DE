@@ -3507,7 +3507,13 @@ impl Game {
                 }
                 // FUN_003D6E88 keeps an `Opponent` block only when its bit of the session mask is set (+0x3D4,
                 // FUN_004CD2B0; the arcade's opponent count clears the competitors past it).
-                let kept = args.race_setup.as_ref().map_or_else(|| race::opponent_mask(args.opponents), |s| s.mask);
+                // `--race` alone with several players takes MenuCustom's cap of 3 (FUN_0034B3A8 / FUN_0034C870): its start
+                // grid has no room for the rows behind.
+                let count = args.opponents.or_else(|| {
+                    let racers = r.opponents.iter().filter(|o| o.competitor).count() as i32;
+                    (args.players > 1).then_some((racers.min(3), racers))
+                });
+                let kept = args.race_setup.as_ref().map_or_else(|| race::opponent_mask(count), |s| s.mask);
                 // A user race makes its racers itself (FUN_003D3A68), without the mask.
                 if kept != u32::MAX && !is_user {
                     let total = r.opponents.len();

@@ -5933,7 +5933,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `--shot`. The rear-view mirror is off with more than one player, as FUN_00292CA0's +0x51 requires one. The
       layout's writer is FUN_0034C870 (MenuCustom's GO, multiplayer.md): set-up +0x54 = 0 with one player, 2 with
       two (stacked), and any other count asserts, so 3 or 4 players are not reachable from the disc; two players
-      cap the opponents at 3 and take controller index i. Each HUD shows its own player's car (speed, revs, gear, damage,
+      cap the opponents at 3 and take controller index i (2026-12-20: `--race --players 2` without `--opponents` kept all
+      of the file's racers, whose second row ran into the parked players at the go; it now takes the cap too; the menu
+      path always had it). Each HUD shows its own player's car (speed, revs, gear, damage,
       nitro, map position) and race record (checkpoints, laps, place); the map shows the AI racers, then the other
       local players in player order (FUN_0027E7A8: the racers' icon and colour +0x40, moved onto the map's edge). Each local player's HUD has its own splash queue (FUN_003ED650
       queues the countdown on every local player's HUD +0x50; their time bonuses and result splashes go to their
