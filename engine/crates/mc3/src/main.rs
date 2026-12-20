@@ -11624,9 +11624,11 @@ impl Game {
             let tris: Vec<mc3_render::DynTri> = bolts.iter().flat_map(|b| bolt::ribbons(b, right, up)).map(|(corners, uv, colors)| mc3_render::DynTri { corners, uv, colors }).collect();
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
+        let trim = |world: &World, car: &Car| mc3_assets::trim_lift(car_ground_hit(world, car).map_or(1.0, |(_, _, t)| t), self.garage);
         if let Some(world) = &self.world {
             for OpponentCar { car: o, model, .. } in &self.opponents {
                 if let Some(model) = model {
+                    renderer.set_trim_lift(queue, *model, trim(world, o));
                     let body = &world.physics.bodies[o.chassis];
                     let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
                     let mut transforms = o.instance_transforms_with(world, m);
@@ -11644,6 +11646,7 @@ impl Game {
         }
         if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
             renderer.set_brake_temp(queue, model, car.brake_temp);
+            renderer.set_trim_lift(queue, model, trim(world, car));
             let body = &world.physics.bodies[car.chassis];
             let (pos, rot) = (body.translation(), *body.rotation());
             let chassis = match self.prev_pose {

@@ -321,6 +321,8 @@ struct GpuModel {
     wheel_params: Vec<(WheelPart, wgpu::Buffer, MaterialParams)>,
     /// The brake discs' materials (`set_brake_temp`).
     brake_params: Vec<(mc3_assets::BrakeShader, wgpu::Buffer, MaterialParams)>,
+    /// The trim materials (`set_trim_lift`).
+    trim_params: Vec<wgpu::Buffer>,
     /// Per material: its thumbnail variants (PS2 look only), or None.
     thumbs: Vec<Option<ThumbVariants>>,
     /// Per buffer slot: the instance's draw bounding sphere (world centre, radius), when exported.
@@ -403,6 +405,7 @@ impl ModelBuilder {
         let mut decal_params = Vec::new();
         let mut wheel_params = Vec::new();
         let mut brake_params = Vec::new();
+        let mut trim_params = Vec::new();
         let mut thumbs = Vec::new();
         let material_groups = scene
             .materials
@@ -490,12 +493,13 @@ impl ModelBuilder {
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("material params"),
                     contents: bytemuck::bytes_of(&params),
-                    usage: if window || wheel.is_some() || m.brake.is_some() || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
+                    usage: if window || wheel.is_some() || m.brake.is_some() || m.is_decal() || m.is_trim() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
                 });
                 if window { window_params.push((buffer.clone(), tint)); }
                 if let Some(part) = wheel { wheel_params.push((part, buffer.clone(), params)); }
                 if let Some(b) = m.brake.filter(|b| *b != mc3_assets::BrakeShader::Caliper) { brake_params.push((b, buffer.clone(), params)); }
                 if m.is_decal() { decal_params.push((buffer.clone(), params)); }
+                if m.is_trim() { trim_params.push(buffer.clone()); }
                 let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
@@ -609,6 +613,7 @@ impl ModelBuilder {
             decal_params,
             wheel_params,
             brake_params,
+            trim_params,
             spheres,
             _thumb_textures: thumb_textures,
             textures,
@@ -663,6 +668,14 @@ impl Renderer {
                 }
             }
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
+        }
+    }
+
+    /// The car's trim lift this frame (`mc3_assets::trim_lift`).
+    pub fn set_trim_lift(&self, queue: &wgpu::Queue, id: ModelId, lift: f32) {
+        let Some(model) = self.models.get(id.0) else { return };
+        for buffer in &model.trim_params {
+            queue.write_buffer(buffer, std::mem::offset_of!(MaterialParams, texgen) as u64 + 12, bytemuck::bytes_of(&lift));
         }
     }
 

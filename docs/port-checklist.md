@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 384 / 425 items checked (90%)**
+**Progress: 385 / 425 items checked (91%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1002,11 +1002,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       the city was loaded gives 0 / 0, an id past the count slot 0 (1 / 0.1). AI cars of one type now share their
       material too. Checked: the packs' ids in all four cities, unit tests of the order, the freed slots and the shared
       type, and the slots logged in a race (2 pools, 3 cars) and the cruise. Not compared with the running PS2 game.
-- [ ] GU-171 `aa_trim`'s ambient lift (opened 2026-12-20). FUN_002FC880 (0x2FCF24..0x2FCF4C) writes `trim_color` as
-      (0.9, 0.9, 0.9) and leaves the fourth float from the shadow colour just before it (0x2FCEE8): (1 - car +0x110) x 0.75,
-      or without the 0.75 in app state 5 (DAT_00619B00). +0x110 is the ground probe's hit fraction (FUN_002F7F80, 1 on a
-      miss), so the lift follows the car's height each frame. Ported: the 0.9. Interim: the lift stays at the pack's 1.
-      Remaining: the per-frame lift, which the engine's material buffer does not update yet.
+- [x] GU-171 `aa_trim`'s ambient lift (opened and closed 2026-12-20). FUN_002FC880 (0x2FCF24..0x2FCF4C) writes `trim_color`
+      as (0.9, 0.9, 0.9) and leaves the fourth float from the shadow colour just before it (0x2FCEE8): (1 - car +0x110) x
+      0.75, or without the 0.75 in the garage (DAT_00619B00 = 5). +0x110 is the ground probe's hit fraction (FUN_002F7F80,
+      1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
+      where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
+      garage; not compared with the PS2 game.
 - [ ] GU-167 Garage movies (C-01 / C-05 / U-04, garage_movie.rs, 2026-12-16). The original
       toplevel and mechanical shop run with localised selection names and single-part career purchases.
       Customize Vehicle opens Performance and Visual Shops. Keep the shop timeline after purchases.
@@ -1869,7 +1870,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         +0x84..+0x8A of the body array. Resolved 2026-12-20: no code looks these names up, the pack's model object holds
         the slots already (+0x7C `trim_color_*`, +0x84 `chrome_color_*`, +0x8C `side_exhaust_chrome_color_*`; every
         pack, test `Chrome_slots_carry_their_texgen`), so the body and exhaust chrome take the car's colours and lift
-        (`Material::set_body_chrome`; the pack's green exhaust default is never seen). Trim lift: GU-171. `headlights_on` (0 in the packs) has no runtime writer (traced 2026-12-13, vu1.md "The point-light
+        (`Material::set_body_chrome`; the pack's green exhaust default is never seen). Trim lift: GU-171 (closed). `headlights_on` (0 in the packs) has no runtime writer (traced 2026-12-13, vu1.md "The point-light
         branch is never selected"), so `chrome headlight` stays at lift 0 as in the game.
       - `aa_chrome`'s draw also switches an anti-aliasing state when DAT_00618980 (FUN_002AD160(1, 1, 0, 0),
         FUN_0052FA68(DAT_00618984)); not modelled.

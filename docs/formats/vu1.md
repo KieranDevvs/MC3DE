@@ -573,7 +573,7 @@ uploads (`UNPACK` 0x6C014035):
 
 The registry defaults above never reach the screen on a configured car. FUN_002FC880 writes the car's colours every
 frame into the slots the pack's model object (pack root +0x08) already holds: +0x7C..+0x82 `trim_color_r..a` (0.9 each,
-FUN_002F7C98; alpha GU-171), +0x84..+0x8A `chrome_color_r..a` (`ChromeColor`, FUN_002F7F00) and +0x8C..+0x92
+FUN_002F7C98; alpha = the lift (1 - the ground probe's hit fraction) x 0.75, x 1 in the garage, GU-171), +0x84..+0x8A `chrome_color_r..a` (`ChromeColor`, FUN_002F7F00) and +0x8C..+0x92
 `side_exhaust_chrome_color_r..a` (`ExhaustChromeColor`, FUN_002F7E10). Both index `chromecolors`, whose first entry is
 (1, 1, 1, 0.2), so stock chrome has lift 0.2. Instances with their own arguments keep them.
 

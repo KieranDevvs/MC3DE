@@ -921,6 +921,11 @@ impl Material {
         }
     }
 
+    /// `aa_trim`, whose ambient lift follows the car's height ([`trim_lift`]).
+    pub fn is_trim(&self) -> bool {
+        self.slot.as_deref() == Some("__metalflake__") && self.name.starts_with("colour:aa_trim#")
+    }
+
     /// The body's chrome classes with the car's colours (r, g, b, lift). The car pack's model object names the registry
     /// slots the car update FUN_002FC880 writes every frame: +0x84..+0x8A `chrome_color_r..a` (`chrome`, `aa_chrome`,
     /// `masked_chrome`; FUN_002F7F00), +0x8C..+0x92 `side_exhaust_chrome_color_r..a` (`exhaust_chrome`; FUN_002F7E10)
@@ -974,6 +979,13 @@ impl Material {
             *scale = insert_scale(c);
         }
     }
+}
+
+/// `trim_color_a`: FUN_002FC880 sets only r, g and b of the colour it passes to FUN_002F7C98 (0x2FCF24..0x2FCF4C), so the
+/// fourth float is still the shadow's alpha stored there just before (0x2FCEE8): 1 − the ground probe's hit fraction
+/// (car +0x110, 1 on a miss), × 0.75 outside the garage (DAT_00619B00 ≠ 5).
+pub fn trim_lift(hit: f32, garage: bool) -> f32 {
+    (1.0 - hit) * if garage { 1.0 } else { 0.75 }
 }
 
 pub fn wheel_scale(c: [f32; 4], alpha: f32) -> [f32; 4] {
@@ -1135,6 +1147,7 @@ mod data_tests {
         assert_eq!(set("colour:chrome#__envmap__"), ([full, full, full, 1.0], 0.2));
         assert_eq!(set("colour:exhaust_chrome#__envmap__"), ([full, 0.0, 0.0, 1.0], 0.5));
         assert_eq!(set("colour:aa_trim#__metalflake__"), ([229.0 / 128.0, 229.0 / 128.0, 229.0 / 128.0, 1.0], 1.0));
+        assert_eq!([trim_lift(0.25, true), trim_lift(0.2, false), trim_lift(1.0, false)], [0.75, 0.6, 0.0]);
         // Its own arguments, and another class.
         assert_eq!(set("colour:chrome#__envmap__~0,255,0,1"), ([0.0, full, 0.0, 1.0], 1.0));
         assert_eq!(set("colour:car_decal#__logo__"), ([0.0, full, 0.0, 1.0], 1.0));
