@@ -260,6 +260,7 @@ impl NavsysScreen {
             {
                 self.menu.clip =
                     cycle(self.menu.clip, self.menu.clips.len(), pressed & 0x9000 != 0);
+                self.sounds.push(if pressed & 0x9000 != 0 { "UI_NAV3_LEFT" } else { "UI_NAV4_RIGHT" });
                 self.refresh_clip(app);
             }
             return pad;
@@ -275,9 +276,11 @@ impl NavsysScreen {
         if matches!(pressed & 0xf000, 0x1000 | 0x2000 | 0x4000 | 0x8000) && count > 1 {
             self.menu.selected[city] =
                 cycle(self.menu.selected[city], count, pressed & 0x9000 != 0);
+            self.sounds.push(if pressed & 0x9000 != 0 { "UI_NAV3_LEFT" } else { "UI_NAV4_RIGHT" });
             self.refresh_panel(app);
         } else if city != 3 && matches!(pressed & 12, 4 | 8) && pad & 12 != 12 {
             self.city = cycle(city, 3, pressed & 4 != 0);
+            self.sounds.push(if pressed & 4 != 0 { "UI_NAV3_LEFT" } else { "UI_NAV4_RIGHT" });
             self.refresh_panel(app);
         }
         if self.menu.locked[self.city] || self.menu.event(self.city).is_none() {

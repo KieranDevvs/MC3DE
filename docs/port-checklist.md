@@ -1056,7 +1056,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       game's notice. Checked live through the control channel on a San Diego save (`tools/nav_smoke.py`).
       The map's icons are the game's textures, sizes, colours and destination pulse (FUN_002885F8; frontend.md
       "The map icons"). Open: tutFlagImage, controller loss, the opening on an announced event (the indicator's
-      +0x88 / +0x8C, FUN_0026F5C8), the L1 / R1 and selection sounds (+0x278 / +0x27C) and sound parity.
+      +0x88 / +0x8C, FUN_0026F5C8) and FUN_00207068's stop of the world's voices while the map is up (traced; the
+      map's own browse and close sounds are ported, frontend.md "Sounds").
       2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
       The Flash player itself is still loaded on each opening. Seen 2026-12-15 through the control channel (a new

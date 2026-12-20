@@ -15742,7 +15742,7 @@ impl App {
         self.input.set_motors([0, 0]);
         log::info!("navsys: open `{name}` (city {city}, race type {race_type})");
         let menu = nav_menu::Menu::new(self, city, mask);
-        let mut screen = NavsysScreen { menu, city, n, name, player, textures: Default::default(), close_in: -1 };
+        let mut screen = NavsysScreen { menu, city, n, name, player, textures: Default::default(), close_in: -1, sounds: Vec::new(), chosen: false };
         screen.refresh_panel(self);
         self.navsys = Some(screen);
     }
@@ -15766,19 +15766,32 @@ impl App {
                     sound.play_menu("Hud_MC3_FE", &name);
                 }
             }
+            // FUN_0026EB70 / FUN_0026EBE0 / FUN_0026EC50 / FUN_0026ECC8 / FUN_0026F1A8: the element's sound objects
+            // (common.txt `SelectLeft` / `SelectRight`, bound to group 10 `Pause`), stopped and started.
+            for name in s.sounds.drain(..) {
+                if let Some(sound) = &mut self.sound {
+                    sound.play_menu("Hud_MC3", name);
+                }
+            }
             if s.movie_panel(self) {
                 false
             } else {
                 if s.n.exiting() {
                     s.close_in = 2;
                 }
-                s.resolve_destination(self)
+                let chosen = s.resolve_destination(self);
+                s.chosen |= chosen;
+                chosen
             }
         } else {
             s.close_in -= 1;
             s.close_in == -1
         };
         if close {
+            // FUN_0026ED40(0): unless closed by a choice, +0x280 `ScreenDisappear` (`UI_SCREEN_DISAPPEAR`).
+            if !s.chosen && let Some(sound) = &mut self.sound {
+                sound.play_menu("Hud_MC3", "UI_SCREEN_DISAPPEAR");
+            }
             s.n.hide(&mut s.player);
             self.game.hidden_navsys = Some(s.n);
             self.last = Instant::now();
@@ -18781,6 +18794,10 @@ struct NavsysScreen {
     player: flash::Player,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     close_in: i32,
+    /// The map element's sounds to play (+0x278 `UI_NAV3_LEFT`, +0x27C `UI_NAV4_RIGHT`).
+    sounds: Vec<&'static str>,
+    /// +0x274: closed by a choice (no `UI_SCREEN_DISAPPEAR`).
+    chosen: bool,
 }
 
 struct App {

@@ -1784,6 +1784,17 @@ career map element.
   · 0.5 + 0.5 (FUN_0028A190 / FUN_0028A200). The cursor itself is only the movie's box. Inferred: garages before
   movers (categories 4 and 5 hold one of each); not ported: a hookman idling while another challenge runs is not
   drawn (FUN_003FE6B8).
+- **Sounds (traced 2026-12-20).** The element's three sound objects (FUN_0026D4E0 at 0x26D76C: FUN_00449AF8 on the
+  `common.txt` entries DAT_006B50C0 +0xC0 `SelectLeft` → +0x278, +0xC8 `SelectRight` → +0x27C, +0xB0
+  `ScreenDisappear` → +0x280, all bound to the manager's +0x38, group 10 `Pause`) are stopped (vt+0x20) and started
+  (vt+0x10): the previous / next record (FUN_0026EB70 / FUN_0026EBE0) and clip (FUN_0026EC50 / FUN_0026ECC8) play
+  left / right, L1 (city + 2) left and R1 (city + 1) right (FUN_0026F1A8), and closing without a choice (+0x274
+  clear, 0x26EF34) plays `UI_SCREEN_DISAPPEAR` (`UI_NAV3_LEFT`, `UI_NAV4_RIGHT`, `UI_SCREEN_DISAPPEAR` in the race's
+  `Hud_MC3` bank). Ported (`NavsysScreen::sounds`). Opening also calls FUN_00207068 on the sound manager
+  (DAT_00619318): the second stream channel's player (+0x0C → +0x14) is paused (vt+0x18 FUN_0044A578, state 3) and
+  every other live voice (list DAT_00619328) but the two stream players is stopped (vt+0x20 FUN_0044A4D8); closing
+  (FUN_00207108) resumes that player (vt+0x1C FUN_0044A5E0). Not ported: the port keeps the world's voices as they
+  were while the map is up.
 - **The picture** is +0x270, an index into `raceinfotextures.txt`: the record's type (0..6 the clubs, 10, 11, 13, 14,
   15), a class tournament's class, or for a hookman the texture `hookmanImageMap.txt` gives (FUN_0028D7B8).
 - **The question** +0x294: 3 `Change city to race?` (another city) and 2 `Change car in garage?` (the class differs,
