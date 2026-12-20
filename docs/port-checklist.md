@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 394 / 425 items checked (93%)**
+**Progress: 395 / 425 items checked (93%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1382,19 +1382,20 @@ values below are interim placeholders that keep the engine runnable; each must b
         0x221E: `0/∞` (`hud::points_text`; seen in an Atlanta tag race with `--point-limit 0`).
       - Online-only parts not ported: the network it pick (DAT_00619D5C vt+0xE4), scoring (vt+0x120), the racer
         count's absent slots, `GM_IT_%s` with the player's name, the `nTAG` record (vt+0x130 FUN_003CFCB8).
-- [ ] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14; race.md "Garage doors"):
+- [x] GU-144 Garage line interims (G-01, `App::garage_line`; opened 2026-12-14, closed 2026-12-20; race.md
+      "Garage doors"):
       - Outside the career the session city's line (and the pause's Go to Garage) loads the garage (FUN_00353F38's
         request 0x12, `App::arcade_garage`) over the race's scene with the garage's current slot's car, and its exit
         (FUN_00332220 with DAT_0070E568 = 1, the arcade race's session mode) reloads the race's set-up (request 6) with
-        that slot's car. Interims: DAT_0070E568 is kept only as `garage_return` (its value 3, the front end's exit 0x16, is the port's
-        fallback). The roam race's city change reloads the new city's scene of the same time and weather
-        with no race: the game's reload finds the cleared race name (FUN_003E9FF0 returns 0, which FUN_001A9C38
-        ignores), so its session runs a roam race with nothing loaded; that race's states and the player's start in
-        it are not traced (the port's no-race free roam, reset point 0). Traced so far (2026-12-14): FUN_003E9FF0
-        with an empty name (session type ≠ 1, not the editor) runs only FUN_003D59E0 on the race, so neither the
-        race file's load (race vt+0x54), the racers' set-up FUN_003D7E68 nor the grid start FUN_003D3A68 (which
-        rewrites reset point 0) runs; FUN_001A9C38 then goes on with the level's load as for any race. Open: the
-        race object's states without a loaded file and where the player's car starts (with G-01's roam class).
+        that slot's car. DAT_0070E568 is
+        `garage_return` (none: the front end's exit 0x16).
+      - The roam race's city change clears the race name (resolved 2026-12-20). FUN_003E9FF0 then runs only
+        FUN_003D59E0, so the new city has a type 0 race as its constructor made it: no racers, the car on point 0 of
+        the city's `.reset`, the roads at the race cap, the garage lines live, and the pre-race and countdown lengths
+        of the race before (the race state DAT_00619DB8 is one object for the whole program, FUN_003ECAD8 from
+        App_Init, and no load resets +0x18 / +0x1C / +0x24). Ported as an empty `Args::race` (`empty_roam`,
+        `Args::race_lengths`). Checked hidden: started in the three cities, and driven through San Diego's door to
+        Atlanta on a profile edited to open it, where Restart now stays in Atlanta (it went back to the race before).
       - The car config's +0xDE (the other cities' lines, traced 2026-12-14): every garage slot has it (its writers are
         the purchases FUN_00333D28 / FUN_00334E80 and the reward FUN_0032EE98, setting 1; the reset FUN_004ADC38,
         clearing; the copy FUN_004ADD90, keeping), so the port's player config has it when taken from a slot
@@ -1421,9 +1422,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         now. Ported (`App::arcade_garage`, `restore_showroom`, `preview_vehicle`, `reload_garage`). Checked in hidden
         runs on disposable profiles from a San Diego cruise race in a Supra: with two slots the showroom opens on it,
         Back brings the slot's 350Z and the race goes on with that; with none a browsed Elise stays and drives out;
-        a Scion tC bought for $16,000 left $4,010 in the save. Interim: with no profile loaded a purchase answers
-        `CF_Unavailable` (the game always has one in memory). A test drive went
+        a Scion tC bought for $16,000 left $4,010 in the save. A test drive went
         out, back to the showroom and on to the race.
+      - Found with it: after `IO_ContinueNoSave` the port had no profile, so no car could be bought, in the career
+        either. The game keeps its profile in memory (0x6E0398): now `Save::unsaved`, never written (`Game::saved`).
+        Checked hidden: the career's first car bought without a save, no file made.
       - The `CruiseStartData` written for the new city is kept in the knowledge base (and saved) but the port's
         cruise does not start from it. Its reader (traced 2026-12-14) is the player controller's reset FUN_00513758:
         in the career with session race type 1 and knowledge base +0x30 not 5 and equal to the set-up's city
@@ -1440,8 +1443,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         state 3 (the tasks' event FUN_004D3660, the percentages) and the save flag +0x20.
       - Career cruise now runs the garage lines without RaceProgress. Class 19 colliders follow the
         door animation. Checked in hidden native runs with a Scion tC through San Diego garage entry
-        and exit, San Diego to Atlanta and Atlanta to Detroit. Arcade garage return and matching
-        PCSX2 crossings remain unchecked.
+        and exit, San Diego to Atlanta and Atlanta to Detroit. Not compared with PCSX2, which needs a pad.
 - [x] GU-143 City walla interims (W-06, `walla.rs`, `stream_slot.rs`, `GameAudio::update_streams`; opened 2026-12-14,
       closed 2026-12-20; audio.md "City walla"):
       - The music and the walla share the manager's one stream slot, with its rules for who has the voice, the options'

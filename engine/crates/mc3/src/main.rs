@@ -484,6 +484,9 @@ struct Args {
     career_logos: Option<(usize, u32)>,
     /// A career race's current record for its loading screen (FUN_001AB138 in career).
     career_load: Option<(loadscreen::CareerRace, loadscreen::CareerTexts)>,
+    /// The race-state object's pre-race and countdown lengths and its hidden countdown (DAT_00619DB8 +0x18, +0x1C,
+    /// +0x24), kept from the race before by a load with an empty race name (`race` is `Some("")`).
+    race_lengths: (f32, f32, bool),
     /// The replay's reload (pause-manager state 3, FUN_001A5918 → FUN_001BB0B8): the recorded simulation seed put
     /// back where the play state's enter would step it (X-22), and (interim, GU-122) the simulation and `rand()`
     /// seeds the recorded race's load started from.
@@ -709,6 +712,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         career_logos: None,
         replay_seed: None,
         career_load: None,
+        race_lengths: (0.5, 3.0, false),
     };
     // Any flag outside FRONT_END_FLAGS is a developer run: without a scene it keeps the old default (Atlanta at midnight
     // under the fly camera).
@@ -1506,6 +1510,11 @@ fn race_loc(path: &std::path::Path) -> Result<(String, Vec<mc3_assets::race::Loc
     let (city, list) = mc3_assets::race::parse_loc(&read("loc")?, &read("locinf")?)?;
     let current = list.iter().position(|r| r.name.eq_ignore_ascii_case(&key));
     Ok((city, list, current))
+}
+
+/// The roam race of a load without a race name: no `.rac`, so no start (the city's `.reset` point 0), no racers.
+fn empty_roam((before, countdown, hidden): (f32, f32, bool)) -> mc3_assets::race::Race {
+    mc3_assets::race::Race { race_type: "roam".into(), before_countdown: Some(before), countdown: Some(countdown), dont_show_countdown: hidden, ..Default::default() }
 }
 
 fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Race, std::path::PathBuf)> {
@@ -2926,10 +2935,19 @@ impl Game {
     /// The save manager has a name (+0x293E0 non-empty): a loaded or made save, or `startsaving`; the game options
     /// then show `autosave_on`.
     fn autosave_on(&self) -> bool {
-        self.save.is_some() || self.start_saving
+        self.saved() || self.start_saving
+    }
+
+    /// The profile has a save (the save manager's name +0x293E0): going on without saving keeps one in memory only
+    /// (`Save::unsaved`), as the game always has its profile there (0x6E0398).
+    fn saved(&self) -> bool {
+        self.save.as_ref().is_some_and(|s| !s.profile.is_empty())
     }
 
     fn store_save(&mut self, why: &str) {
+        if !self.saved() {
+            return;
+        }
         let Some(s) = &mut self.save else { return };
         s.set_stats(&self.stats);
         let Some(dir) = save::Save::dir() else { return };
@@ -3011,11 +3029,11 @@ impl Game {
         if !self.local_controls.is_empty() || !(self.save_changed || self.career_changed) || !self.autosave_on() {
             return;
         }
-        if self.career_session && self.save.is_some() {
+        if self.career_session && self.saved() {
             self.career_save_due = true;
             return;
         }
-        if self.save.is_none() {
+        if !self.saved() {
             // `startsaving` names no card directory: the write fails (-0x10) and the save message is
             // `IO_JustActivatedSaving_Error` (FUN_00332780 / FUN_00577D20 test FUN_001AFF18).
             log::info!("race end: {}", self.strings.get("IO_JustActivatedSaving_Error"));
@@ -3516,7 +3534,13 @@ impl Game {
             _ => None,
         };
         let is_user = user.is_some();
-        let loaded = args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()?.map(|(r, p)| (r, Some(p)));
+        // An empty race name (the garage lines' city change outside the career): FUN_003E9FF0 loads nothing, so the
+        // roam race stays as its constructor made it, with the race state's lengths of the race before.
+        let loaded = match args.race.as_deref() {
+            Some("") => Some((empty_roam(args.race_lengths), None)),
+            Some(r) => Some(load_race(&tune_root, r).map(|(r, p)| (r, Some(p)))?),
+            None => None,
+        };
         let (race, race_path) = match loaded.or(user.map(|r| (r, None))) {
             // The race +0x664 takes DAT_00619D84 when it is non-zero (race.md "Laps").
             Some((mut r, p)) => {
@@ -3930,7 +3954,8 @@ impl Game {
             f
         });
         game.road_density = race.as_ref().zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_road_density(r.density, args.traffic.unwrap_or(4), p.race_type as usize));
-        game.ped_density = race.as_ref().zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_ped_density(r.density, args.peds.unwrap_or(4), p.race_type as usize));
+        // Nothing is parsed for an empty race name: the pedestrians keep their load's density.
+        game.ped_density = race.as_ref().filter(|_| args.race.as_deref() != Some("")).zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_ped_density(r.density, args.peds.unwrap_or(4), p.race_type as usize));
         // Autocross (type 21): the loader FUN_003F1CC0 reads `<race>.autox` beside the `.rac` and draws the slots'
         // cars (FUN_003F2B88); the set-up vt+0xEC (FUN_003F20F0 → FUN_003F2D28) the slots' times and the target, from
         // the player's car (the session car) and the weather (session +8, rain 2); the start vt+0x30 (FUN_003F23A8)
@@ -3986,7 +4011,7 @@ impl Game {
         });
         game.strings = strings::Strings::load(&game.scene_dir.join("strings"), args.settings.lang());
         // FUN_003D1388 also runs for races without physical opponents (including autocross).
-        game.player_name = race::local_player_name(&game.strings, 0, args.players, game.save.as_ref().map(|s| s.nickname()));
+        game.player_name = race::local_player_name(&game.strings, 0, args.players, game.save.as_ref().filter(|_| game.saved()).map(|s| s.nickname()));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -4641,7 +4666,7 @@ impl Game {
                 let tokyo = game.variant.as_ref().is_some_and(|v| v.0 == "tokyo");
                 // The local players are named first (FUN_003EDF18 calls FUN_003D1388 before FUN_003DD2D0), so the
                 // opponents skip their names.
-                let nickname = game.save.as_ref().map(|s| s.nickname().to_string());
+                let nickname = game.save.as_ref().filter(|_| game.saved()).map(|s| s.nickname().to_string());
                 let mut names: Vec<String> = (0..args.players).map(|i| race::local_player_name(&game.strings, i, args.players, nickname.as_deref())).collect();
                 for (slot, o) in r.opponents.iter().enumerate() {
                     let vp = o.car.to_ascii_lowercase();
@@ -15092,7 +15117,7 @@ impl Loading {
         };
         let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let flash_dir = tune.parent().unwrap_or(&tune).join("flash");
-        let race = (!legal).then(|| args.race.as_deref()).flatten().and_then(|name| {
+        let race = (!legal).then(|| args.race.as_deref().filter(|n| !n.is_empty())).flatten().and_then(|name| {
             let (r, path) = load_race(&tune, name).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
             let race_type = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
             let (_, list, current) = race_loc(&path).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
@@ -15358,7 +15383,7 @@ impl App {
     /// back (FUN_0033A270(fe, 0)) and Continue (FUN_0033B2A8).
     fn editor_select(&mut self, a: userraces::EditorAction) {
         use userraces::{EditorAction, EditorScreen};
-        let saved = self.game.save.is_some();
+        let saved = self.game.saved();
         let lang = self.args.settings.lang();
         let Some(tune) = self.game.tune_dir.clone().map(std::path::PathBuf::from) else { return };
         let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
@@ -15410,7 +15435,7 @@ impl App {
     /// (`Paused::new`): the kept list would show the items from before the screen above changed the working copy
     /// (`RE_TEST_RACE` disabled after a random race). Nothing unless EditorPause is the screen shown.
     fn editor_pause_reactivate(&mut self) {
-        let saved = self.game.save.is_some();
+        let saved = self.game.saved();
         let Some(e) = self.game.editor.as_deref() else { return };
         let Some(p) = &mut self.pause else { return };
         if !e.screens.is_empty() || !p.back.is_empty() || p.confirm.is_some() {
@@ -15421,7 +15446,7 @@ impl App {
 
     /// A value item's left / right on an editor screen: the step, then the screen's items again (vt+0xE4).
     fn editor_menu_step(&mut self, a: userraces::EditorAction, dir: i32) {
-        let saved = self.game.save.is_some();
+        let saved = self.game.saved();
         let Some(e) = self.game.editor.as_deref_mut() else { return };
         let ctx = e.context(saved);
         userraces::editor_step(a, dir, &mut e.race, &mut e.ed, &mut e.menu, &ctx);
@@ -15435,7 +15460,7 @@ impl App {
     /// the load (FUN_0035C0E8), 0x0E the recent slot (FUN_0031A598), 0x0F the save (FUN_00359F98), 0x10 the clear
     /// (FUN_00317178), 0x11 the random race (FUN_00316DA0).
     fn editor_confirm(&mut self, n: u8) {
-        let saved = self.game.save.is_some();
+        let saved = self.game.saved();
         let frames = self.frames as u32;
         let Some(e) = self.game.editor.as_deref_mut() else { return };
         // FUN_0033BAF0's tail FUN_0033BA28: after ids 0x0D, 0x0E, 0x10 and 0x11 FUN_0033B1B0 closes the pause (every
@@ -15753,7 +15778,7 @@ impl App {
             self.game.save_changed = true;
         }
         if self.game.autosave_on() {
-            if self.game.save.is_none() {
+            if !self.game.saved() {
                 log::info!("garage: {}", self.game.strings.get("IO_JustActivatedSaving_Error"));
             } else if self.career.is_some() {
                 self.career_save("garage");
@@ -16560,16 +16585,22 @@ impl App {
                 return;
             }
             // The set-up's city, its race name cleared and request 6 (LoadRace, FUN_001A6798): the reload's race load
-            // finds no name (FUN_003E9FF0 returns 0, ignored by FUN_001A9C38), so the city is loaded with an empty
-            // roam race; the set-up's time and weather are kept.
+            // finds no name (FUN_003E9FF0 returns 0, ignored by FUN_001A9C38), so the city runs an empty roam race
+            // from its `.reset` point 0; the set-up's time and weather are kept, and the race state's lengths (one
+            // object for the whole program, FUN_003ECAD8 from App_Init; nothing resets them).
             let stem = std::path::Path::new(&self.args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             let mut parts = stem.splitn(3, '_').skip(1);
             let (Some(time), Some(weather), Some(name)) = (parts.next(), parts.next(), career::CITIES.get(city)) else { return };
             let mut args = self.args.clone();
             args.scene = variant_scene(&self.args.scene, name, time, weather);
-            args.race = None;
+            args.race = Some(String::new());
+            if let Some((_, clock)) = &self.game.race {
+                args.race_lengths = (clock.pre_race, clock.countdown, self.game.hide_countdown);
+            }
             args.user_race = None;
             log::info!("garage line: restart in {name} ({})", args.scene);
+            // The set-up itself changes: a restart or the garage's exit stays in the new city.
+            self.args = args.clone();
             self.begin_loading(args, true);
             return;
         }
@@ -17942,7 +17973,7 @@ impl Paused {
         let context = pause::Context { race_type, race_state, race_over, career: game.career_session, editor: game.from_editor, editor_session: game.editor_session, flags: pause::RaceFlags { replay_ready: game.replay_ready, ..game.race_flags }, ..Default::default() };
         // In the replay (pause-manager state 3) the menu is FUN_0035A9C0's `Replay` list (FUN_0035A6A0).
         let items = if let Some(e) = editor {
-            e.items(userraces::EditorScreen::Pause, game.save.is_some())
+            e.items(userraces::EditorScreen::Pause, game.saved())
         } else if game.replaying {
             replay::menu_items(&replay::MenuContext { replay: true, ended: game.replay_ended, career: game.career_session, won: game.won_menu, tokyo: game.tokyo(), flags: context.flags, ..Default::default() })
         } else {
@@ -20800,7 +20831,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             }
         }
         self.args.collision = data::collision_for(scene).filter(|c| std::path::Path::new(c).is_file());
-        self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());
+        self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone()).filter(|p| !p.is_empty());
     }
 
     /// The career's race (state 4): the race set-up block the entry filled (`Career::session`, DAT_00619B14: the
@@ -21205,7 +21236,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             (self.args.team_mode, self.args.flag_mode, self.args.time_limit, self.args.flag_option) = (Some(a.battle.teams), Some(a.battle.ctf_mode), Some(a.battle.time), Some(a.battle.flag));
             // The race reload builds the game from the arguments: the profile chosen in the front end goes with it
             // (its racer name is the nickname).
-            self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());
+            self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone()).filter(|p| !p.is_empty());
             self.args.traffic = a.traffic_option();
             self.args.peds = a.ped_option();
             self.args.powerups = a.custom.map(|o| o.powerups);
@@ -22023,7 +22054,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             Some(pause::Action::ContinueNoSave) => {
                 log::info!("save game select: continue without saving");
                 let save_mode = t.save_mode;
-                self.select_profile(None);
+                let nickname = self.game.nickname.clone();
+                self.select_profile(Some(save::Save::unsaved(&nickname)));
                 if save_mode {
                     self.close_save_list();
                 }

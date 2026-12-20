@@ -111,7 +111,8 @@ then 1; worker command 0x14), errors `SS_NotEnoughSpaceOnCard` / `SS_NoMemoryCar
   percentage, `San Diego` / `Atlanta` / `Detroit` / `Tokyo` from 0x675074.., not the string table) with the load
   action FUN_0037E2D8; then while there is room (min(saves + free / 0x9B, 5)) `SS_CreateNewSavegame` (FUN_0037E4D8:
   the keyboard, screen 0x11, heading `KB_EnterSaveName`), else `SS_NotEnoughSpaceForSavegame` without an action;
-  then two blank rows (flag 1, no action) and `IO_ContinueNoSave` (FUN_0037E230: no save, state 0x0E). The saving
+  then two blank rows (flag 1, no action) and `IO_ContinueNoSave` (FUN_0037E230: no save, state 0x0E; the
+  profile stays in memory, the port's `Save::unsaved`). The saving
   variant (DAT_006144F5 set, the game options' `CM_ManualSave`, FUN_0034FDF0) labels a save `%s ( %s)` (0x6750D0:
   `SS_Overwrite`, then the name; a classic save `SS_SaveAs`) with FUN_0037E3C8: MenuConfirm 2 (`PM_Overwrite`, Yes /
   No with No selected; a classic save asks 1, `PM_OverwriteClassic`), whose yes (FUN_0033BAF0 case 2) runs

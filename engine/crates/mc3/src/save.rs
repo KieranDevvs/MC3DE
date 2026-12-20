@@ -115,6 +115,11 @@ impl Save {
         Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new(), cars: Vec::new(), user_races: None, options: None }
     }
 
+    /// The profile of a session without a save (`IO_ContinueNoSave`): it has no name and is never written.
+    pub fn unsaved(nickname: &str) -> Save {
+        Save { nickname: Some(nickname.to_string()), ..Save::new("") }
+    }
+
     /// The statistics table as the engine holds it.
     pub fn stats(&self) -> crate::stats::Stats {
         let mut s = crate::stats::Stats::new();
@@ -358,6 +363,13 @@ impl Save {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsaved_profile_keeps_the_nickname_only() {
+        let s = Save::unsaved("Kit");
+        assert_eq!((s.profile.as_str(), s.nickname(), s.garage.len()), ("", "Kit", 0));
+        assert!(s.career().is_none());
+    }
 
     #[test]
     fn round_trip() {

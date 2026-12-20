@@ -934,6 +934,9 @@ mod tests {
 
     #[test]
     fn clock_runs_pre_race_countdown_then_race() {
+        // A load without a race name keeps the lengths of the race before (`empty_roam`).
+        let kept = RaceClock::new(&crate::empty_roam((0.5, 0.8, true)), 0.0, 0.0);
+        assert_eq!((kept.race_type, kept.pre_race, kept.countdown, kept.time), (0, 0.5, 0.8, -1.3));
         let r = Race { before_countdown: Some(0.5), countdown: Some(3.0), ..Default::default() };
         let mut c = RaceClock::new(&r, 0.0, 0.0);
         assert_eq!(c.time, -3.5);

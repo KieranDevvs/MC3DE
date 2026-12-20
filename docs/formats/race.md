@@ -2017,7 +2017,8 @@ destination is the session city, two triggers join the positional list (FUN_005A
   FUN_004C0930(root, 3), FUN_004BFB88; with race +0x10 = 1 (the cruise) FUN_003E7EA8(race, `Changing_City`). The arcade
   restart clears the set-up's race name +0x68 (FUN_004BE760 → FUN_00432E08 on +0x68), so the reload's FUN_003E9FF0
   finds no name (strlen 0, not the editor) and returns 0, which its caller FUN_001A9C38 (0x1A9E38) ignores: the
-  session runs a roam race with nothing loaded. Outside the career the garage (request 0x12, FUN_001A6470) keeps the
+  session runs a roam race with nothing loaded: the car on the `.reset` file's point 0 and the race state's lengths
+  of the race before (nothing resets DAT_00619DB8 +0x18 / +0x1C / +0x24; GU-144). Outside the career the garage (request 0x12, FUN_001A6470) keeps the
   session mode (an arcade race's 1, roam's 0) in DAT_0070E568, and its exit FUN_00332220 then requests 6 (3, entered
   from the front end, requests 0x16 instead; 2 is the career's path): the race's set-up
   reloads with the session's car config now the garage's shown one. The +0xDE flag is set in every garage slot
