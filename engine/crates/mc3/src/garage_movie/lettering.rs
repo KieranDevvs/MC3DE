@@ -36,7 +36,7 @@ pub(super) fn fitted(app: &App) -> Lettering {
 /// The window (0 front, 1 rear) whose custom decal menu is entered.
 fn window(p: &flash::Player) -> Option<usize> {
     let n = |k| p.get_global(k).int();
-    ((n("choice1"), n("choice2"), n("choice4")) == (2, 1, 3)).then(|| usize::try_from(n("choice3") - 1).ok()).flatten().filter(|w| *w < 2)
+    ((detail::group(p, "choice1"), n("choice2"), n("choice4")) == (2, 1, 3)).then(|| usize::try_from(n("choice3") - 1).ok()).flatten().filter(|w| *w < 2)
 }
 
 pub(super) fn label(p: &flash::Player) -> Option<String> {
@@ -55,7 +55,7 @@ pub(super) fn label(p: &flash::Player) -> Option<String> {
 /// The lettering's price while its row is highlighted and not bought yet.
 pub(super) fn price(app: &App, p: &flash::Player) -> Option<i32> {
     let n = |k| p.get_global(k).int();
-    if (n("choice1"), n("choice2"), n("choice4"), n("selected4")) != (2, 1, 0, 3) || !matches!(n("choice3"), 1 | 2) || owns(app, OWNED) {
+    if (detail::group(p, "choice1"), n("choice2"), n("choice4"), n("selected4")) != (2, 1, 0, 3) || !matches!(n("choice3"), 1 | 2) || owns(app, OWNED) {
         return None;
     }
     Some(dollars(&entry(p, "DecalCategoryPrice", 3))).filter(|v| *v > 0)
@@ -65,7 +65,7 @@ pub(super) fn price(app: &App, p: &flash::Player) -> Option<i32> {
 /// lettering, and both decal colours while the car has no decal at all.
 pub(super) fn sync(app: &App, p: &mut flash::Player, logos: &[i16; 14]) {
     let text = fitted(app);
-    if p.get_global("choice1").int() != 2 {
+    if detail::group(p, "choice1") != 2 {
         return;
     }
     let bare = logos[..12].iter().all(|l| *l == 0) && text.on == [0; 2];

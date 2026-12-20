@@ -5596,7 +5596,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       customisation.md "Hood scoops", "Which rows are open").
       GU-167 Detail Shop plate letters: seven slots, live preview, cancel and install verified on the 350Z.
       GU-167 custom window lettering, eight letters and thirteen fonts (customisation.md).
-      GU-167 the bikes' rider and muffler material menus (customisation.md "Bike menus").
+      GU-167 the bikes' rider and muffler material menus (customisation.md "Bike menus") and vinyls ("A bike's Detail
+      Shop").
       C-03 / C-05: untagged tyre meshes now draw solid rubber in the native scene loader (car-definition.md).
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
       `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were

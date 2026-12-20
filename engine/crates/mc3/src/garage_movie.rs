@@ -675,7 +675,9 @@ impl App {
         s.update_hud(&self.game.strings, &id, pad, dt);
         s.trail(&self.game.strings, &id);
         let p = &mut s.player;
-        let label = if !s.shop { self.vehicle_label(p) } else { None };
+        // FUN_0032B5F8: the vinyls have no names (0x64CF74, a space).
+        let vinyls = s.detail.is_some() && detail::group(p, "choice1") == 4 && p.get_global("choice3").int() > 0;
+        let label = if !s.shop { self.vehicle_label(p) } else { vinyls.then(|| " ".into()) };
         p.set_global(
             "Names",
             Value::Str(label.unwrap_or_else(|| self.game.strings.get(&id).into())),

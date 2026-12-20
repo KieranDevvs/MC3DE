@@ -1127,6 +1127,17 @@ The loop at 0x328C24 writes wheel i to count - 1 - i. Pearlescent uses two
 wheels in their original order. Previews use the same PaintJob decoder as
 an installed custom save. Check other vehicles and PS2 lighting separately.
 
+### A bike's Detail Shop (2026-12-20)
+
+A bike's movie lists Licence Plate and Vinyls only, so the port finds the first list's rows by name (it took Vinyls as
+row 4 before, which shut them on 14 bikes). Their one category, `specificdecals`, has the arrays `SpecialVynilNames` /
+`Status` / `Price` (0x64E33C, 0x64EDBC) and is entered with `choice3` 1 at once. FUN_0032B5F8 shows a space (0x64CF74)
+for every vinyl's name, on cars too. The `kwz_cop_98` movie lists Checkers without arrays and spells one colour `yelow`,
+which is no colour of the list: both rows stay shut.
+
+Checked live on a Ninja: `vnyl_modern_22_ninja_03` bought for $1,000, drawn and saved. Tests resolve every vinyl and
+plate of the 93 movies. Not compared with the PS2 game.
+
 ### Vinyl colour editor
 
 The Detail Shop uses ColorVynilsNames. FUN_0032B404 through 0x32B524

@@ -39,7 +39,7 @@ struct Row {
 fn route(p: &flash::Player) -> Result<Row, (String, bool)> {
     let n = |k| p.get_global(k).int();
     let menu = |key, row, enabled| Err((entry(p, key, row), enabled));
-    let (group, choice, pos, cat) = (n("choice1"), n("choice2"), n("choice3"), n("choice4"));
+    let (group, choice, pos, cat) = (detail::group(p, "choice1"), n("choice2"), n("choice3"), n("choice4"));
     let (a, b, c) = (n("selected2"), n("selected3"), n("selected4"));
     match (group, choice, pos, cat) {
         (3, 0, _, _) => menu("BadgesPositionsNames", a, matches!(a, 1 | 2)),

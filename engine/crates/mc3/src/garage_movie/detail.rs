@@ -27,12 +27,24 @@ enum Item {
     Vinyl(u16, i32),
     Channels(Option<Channels>, i32),
 }
+/// The row of the shop's first list at `var` by its cars' place: 1 plates, 2 decals, 3 badges, 4 vinyls (0 none).
+/// A bike's movie lists only the plates and the vinyls.
+pub(super) fn group(p: &flash::Player, var: &str) -> i32 {
+    match entry(p, "UpgradeTypesNames", p.get_global(var).int()).as_str() {
+        "Licence Plate" => 1,
+        "Decals" => 2,
+        "Badges" => 3,
+        "Vinyls" => 4,
+        _ => 0,
+    }
+}
+/// The movie's array base (`<base>Names` ...) for a row of `VinylUpgradesNames`.
 fn category(p: &flash::Player, row: i32) -> String {
-    let name = entry(p, "VinylUpgradesNames", row);
-    if name == "VinylManufacturer" {
-        "Manufacturer".into()
-    } else {
-        name
+    match entry(p, "VinylUpgradesNames", row).as_str() {
+        "VinylManufacturer" => "ManufacturerVinyl".into(),
+        // A bike's one list (0x64D719, 0x64E33C).
+        "specificdecals" => "SpecialVynil".into(),
+        name => format!("{name}Vinyl"),
     }
 }
 fn vinyl_names(file: &str) -> Vec<String> {
@@ -58,15 +70,16 @@ fn vinyl_index(names: &[String], model: &str, id: &str) -> Option<u16> {
 }
 pub(super) fn label(p: &flash::Player) -> String {
     let n = |key| p.get_global(key).int();
-    if matches!(n("choice1"), 2 | 3) {
-        if n("choice1") == 2 && matches!(n("choice2"), 3 | 4) {
+    let (top, group) = (n("choice1"), group(p, "choice1"));
+    if matches!(group, 2 | 3) {
+        if group == 2 && matches!(n("choice2"), 3 | 4) {
             entry(p, if n("choice2") == 4 { "ColorDecalsChromeNames" } else { "ColorDecalsNormalNames" }, n("selected3"))
         } else {
             logos::label(p)
         }
-    } else if n("choice1") == 0 {
+    } else if top == 0 {
         entry(p, "UpgradeTypesNames", n("selected1"))
-    } else if n("choice1") == 4 {
+    } else if group == 4 {
         if n("choice2") == 0 {
             entry(p, "VinylChoiceNames", n("selected2"))
         } else if n("choice2") == 2 {
@@ -76,7 +89,7 @@ pub(super) fn label(p: &flash::Player) -> String {
         } else {
             entry(
                 p,
-                &format!("{}VinylNames", category(p, n("choice3"))),
+                &format!("{}Names", category(p, n("choice3"))),
                 n("selected4"),
             )
         }
@@ -242,8 +255,8 @@ impl Catalog {
         if record.visual_owned.is_empty() { return; }
         for group in 1..=length(p, "VinylUpgradesNames") {
             let key = category(p, group);
-            let names = format!("{key}VinylNames");
-            let status = format!("{key}VinylStatus");
+            let names = format!("{key}Names");
+            let status = format!("{key}Status");
             for row in 1..=length(p, &names) {
                 let id = entry(p, &names, row);
                 let Some(index) = vinyl_index(&self.vinyls, &self.model, &id) else { continue };
@@ -263,7 +276,7 @@ impl Catalog {
         for group in 1..=32 {
             let name = entry(p, "VinylUpgradesNames", group);
             if !name.is_empty() && name != "undefined" {
-                lists.push((format!("{}Vinyl", category(p, group)), unlocks.vinyls(&name), 2));
+                lists.push((category(p, group), unlocks.vinyls(&name), 2));
             }
         }
         for (key, share, open) in lists {
@@ -319,8 +332,9 @@ impl Catalog {
         Some(catalog)
     }
     fn unlock_vinyl(p: &mut flash::Player) {
-        if entry(p, "ColorVynilsNames", 8) == "custom" && entry(p, "ColorVynilsStatus", 8) == "2" {
-            p.set_global_elem("ColorVynilsStatus", 7, Value::Int(3));
+        if let Some(row) = (1..=32).find(|&r| entry(p, "ColorVynilsNames", r) == "custom")
+            && entry(p, "ColorVynilsStatus", row) == "2" {
+            p.set_global_elem("ColorVynilsStatus", (row - 1) as usize, Value::Int(3));
         }
     }
 
@@ -385,7 +399,7 @@ impl Catalog {
     }
 
     pub(super) fn select(&mut self, app: &mut App, p: &mut flash::Player) -> (String, bool) {
-        if p.get_global("choice1").int() == 1 && p.get_global("choice2").int() == 2 {
+        if group(p, "choice1") == 1 && p.get_global("choice2").int() == 2 {
             let editor = self.editor.get_or_insert_with(|| {
                 let letters = app.args.body.plate_letters.unwrap_or_else(|| {
                     let cfg = crate::player_carcfg(&app.args);
@@ -401,10 +415,11 @@ impl Catalog {
         }
         if self.editor.take().is_some() { self.preview(app, None); }
         let n = |key| p.get_global(key).int();
+        let (top, group) = (n("choice1"), group(p, "choice1"));
         if n("boxisonscreen") == 0 {
             self.pending = None;
         }
-        if n("choice1") == 4 && n("choice2") == 2 {
+        if group == 4 && n("choice2") == 2 {
             if n("boxisonscreen") == 0 {
                 self.pending = self.packs.as_ref().and_then(|packs| channels(p, packs));
                 if let Some(Item::Channels(colors, _)) = self.pending {
@@ -415,7 +430,7 @@ impl Catalog {
             return (label(p), self.pending.is_some());
         }
         self.preview_channels(app, None);
-        if n("choice1") == 2 && matches!(n("choice2"), 3 | 4) {
+        if group == 2 && matches!(n("choice2"), 3 | 4) {
             if n("boxisonscreen") == 0 {
                 let choice = self.packs.as_ref().and_then(|packs| decal_choice(p, packs));
                 let next = choice.map(|(f, _, _)| f)
@@ -429,7 +444,7 @@ impl Catalog {
             return (label(p), self.pending.is_some());
         }
         if self.color_preview.take().is_some() { app.game.garage_decal_update = Some(None); }
-        if matches!(n("choice1"), 2 | 3) {
+        if matches!(group, 2 | 3) {
             if n("boxisonscreen") != 0 { return (label(p), self.pending.is_some()); }
             self.logos.sync(app, p);
             if let Some((enabled, text)) = self.logos.lettering.select(app, p, self.packs.as_ref()) {
@@ -442,27 +457,27 @@ impl Catalog {
         }
         self.logos.restore(app);
         let id = label(p);
-        if n("choice1") == 0 {
+        if top == 0 {
             return (
                 id,
-                n("selected1") == 1 || (matches!(n("selected1"), 2..=4) && self.packs.is_some()),
+                match self::group(p, "selected1") { 0 => false, 1 => true, _ => self.packs.is_some() },
             );
         }
         if n("choice2") == 0 {
             let installed = app.args.body.vinyl.is_some_and(|i| i > 0)
                 && app.game.car.as_ref().is_some_and(|car| car.vinyl.is_some());
             return (id, n("selected2") == 1 ||
-                (n("choice1") == 4 && n("selected2") == 2 && installed) ||
-                (n("choice1") == 1 && n("selected2") == 2 && self.packs.is_some()));
+                (group == 4 && n("selected2") == 2 && installed) ||
+                (group == 1 && n("selected2") == 2 && self.packs.is_some()));
         }
-        if n("choice1") == 4 {
+        if group == 4 {
             if n("choice3") == 0 {
                 return (id.clone(), !id.is_empty());
             }
             let row = n("selected4");
             let key = category(p, n("choice3"));
-            let price = entry(p, &format!("{key}VinylPrice"), row);
-            let status = entry(p, &format!("{key}VinylStatus"), row);
+            let price = entry(p, &format!("{key}Price"), row);
+            let status = entry(p, &format!("{key}Status"), row);
             let cost = if status == "3" { 0 } else { dollars(&price) };
             if n("boxisonscreen") == 0
                 && matches!(status.as_str(), "1" | "2" | "3")
@@ -633,8 +648,8 @@ mod tests {
         for group in 1..=32 {
             let key = category(&p, group);
             if key.is_empty() || key == "undefined" { continue; }
-            let names = format!("{key}VinylNames");
-            let status = format!("{key}VinylStatus");
+            let names = format!("{key}Names");
+            let status = format!("{key}Status");
             let Value::Object(rows) = p.get_global(&names) else { continue };
             for row in 1..=p.get(rows, "length").int() {
                 if vinyl_index(&catalog.vinyls, &catalog.model, &entry(&p, &names, row)) != Some(348) { continue; }
@@ -666,5 +681,43 @@ mod tests {
         assert_eq!(vinyl_index(&names, "vp_demo", "stripe"), Some(2));
         assert_eq!(vinyl_index(&names, "vp_car", "stripe"), Some(1));
         assert_eq!(vinyl_index(&names, "vp_car", "stripe2"), None);
+    }
+
+    /// Every vinyl and plate the Detail Shop can reach, on every vehicle.
+    #[test]
+    fn every_detail_shop_row_resolves() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        let read = |f: &str| std::fs::read_to_string(assets.join("tune/vehicle/customdata").join(f));
+        let (Ok(vinyls), Ok(plates), Ok(movies)) = (read("decaltextures.txt"), read("customplates.txt"), std::fs::read_dir(assets.join("flash"))) else { return };
+        let (vinyls, plates) = (vinyl_names(&vinyls), parse_styles(&plates));
+        let mut missing = Vec::new();
+        for file in movies.flatten() {
+            let name = file.file_name().into_string().unwrap();
+            let Some(vp) = name.strip_prefix("ds_").and_then(|n| n.strip_suffix(".pck")).filter(|n| n.starts_with("vp_")) else { continue };
+            let mut p = load_flash(&file.path()).unwrap();
+            p.step().unwrap();
+            let len = |p: &flash::Player, key: &str| match p.get_global(key) { Value::Object(o) => p.get(o, "length").int(), _ => 0 };
+            for row in 1..=len(&p, "UpgradeTypesNames") {
+                p.set_global("choice1", Value::Int(row));
+                if group(&p, "choice1") == 0 { missing.push(format!("{vp} row {row}")); }
+            }
+            assert_eq!(group(&p, "choice1"), 4, "{vp}: vinyls are last");
+            p.set_global("choice2", Value::Int(1));
+            for list in 1..=len(&p, "VinylUpgradesNames") {
+                p.set_global("choice3", Value::Int(list));
+                let rows = len(&p, &format!("{}Names", category(&p, list)));
+                // The police bike lists Checkers without its array.
+                if rows == 0 && entry(&p, "VinylUpgradesNames", list) != "Checkers" { missing.push(format!("{vp} list {list}")); }
+                for row in 1..=rows {
+                    p.set_global("selected4", Value::Int(row));
+                    if vinyl_index(&vinyls, vp, &label(&p)).is_none() { missing.push(format!("{vp} {list} {}", label(&p))); }
+                }
+            }
+            for row in 1..=len(&p, "LicencePlatesStyleNames") {
+                let id = entry(&p, "LicencePlatesStyleNames", row);
+                if !plates.iter().any(|s| s.name.eq_ignore_ascii_case(&id)) { missing.push(format!("{vp} {id}")); }
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
     }
 }
