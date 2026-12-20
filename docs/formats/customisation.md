@@ -754,8 +754,8 @@ FUN_0032A710, which puts it on the fitted part: the first row whose name equals 
 slot 0xE, compares without its last two characters), else 1. Inside a part list nothing is set, so the cursor is free.
 
 Port: `body::open_on_fitted`, for the Visual Shop's parts, hood and taillight lists, rims, tyres, riders and bike
-materials; the fitted row is the one with status 4. Open: the Detail Shop's decals, badges, fonts and colours, which
-open on the movie's row (the Paint Shop, the wheel dimensions, the plate styles and vinyls are ported, below).
+materials; the fitted row is the one with status 4. Open: the Detail Shop's decals, badges, fonts and vinyl colours,
+which open on the movie's row (the Paint Shop, the wheel dimensions, the plate styles and vinyls are ported, below).
 FUN_004AF280(config, slot, index, alt), decompiled 2026-12-20 (a jump table of 51 cases, slots 0..0x32 plus 0x33): each
 slot returns the fitted entry's name from the parts tables DAT_00619AD0. Slot 1 the table +0x08 at the config's
 short +0x74 + 2 · index; slot 2 the table +0x10 at short +0x74 + 2 · (index + 2); 3 +0x18 by byte +0x92; 4 +0x120 by
@@ -800,8 +800,11 @@ vinyl categories `Checkers` 0x64 .. `Fullbody` 0x6D, `Flags` 0x90, `VinylManufac
 `Licence Plate`, `Decals`, `Vinyls`, `Vinyl_Style` 0x72, `Vinyl_Color2` 0x3C and `Manufacturer` 0x80 store none.
 Port: `detail::Catalog::open_on_fitted` puts the plate styles and a vinyl category's list on their status-4 row
 (`sync_rows`' fitted style and vinyl) and the categories on row 1; unit test
-`plate_styles_and_vinyls_open_on_the_fitted_row` on the 350Z's movie. Still open: the decal slots, badges, fonts,
-decal and vinyl colours (slots 1, 2, 3, 0x2B, 0x2C), which open on the movie's row.
+`plate_styles_and_vinyls_open_on_the_fitted_row` on the 350Z's movie. The decal colours (slot 0x2C) both open on the
+fitted finish's name (FUN_004AF280: the chrome table +0x150 by +0xA1 when +0xA0 is set, else +0x158 by +0xA2,
+`custom` for −1), so a chrome finish leaves the normal list on row 1 unless the names agree;
+`Catalog::fitted_decal_color` from `Body::decal_finish` or the car's config, same test. Still open: the decal slots,
+badges, fonts and vinyl colours (slots 1, 2, 3, 0x2B), which open on the movie's row.
 FUN_003312D0's call (decompiled 2026-12-20): the slot is FUN_0032BDD0's for the deepest menu's id (FUN_0032BD28 of
 the menu record +0x1C8 + depth · 0x28), the list +0x3E4, and the index by that id: 0x2D gives 0 when the sub-menu's
 id is 0x25 or 0x26, else 1; 0x30..0x35 FUN_004B5AB8(parts, 4, menu record); 0x3B the depth's `selected` − 2; 0x61
