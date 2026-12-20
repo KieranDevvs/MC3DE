@@ -99,8 +99,10 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   FUN_00333198 (0x333724, 0x33396C) and FUN_003375C0 (0x338454); 0.3 s and 3.0 s in the idle tour FUN_00336690;
   0.03 s (0x3CF5C28F) to the overview at the front end's construction (FUN_00324DC8, 0x325694) and in FUN_003375C0
   (0x337AE4, behind the pause flag +9 and +0x1C). The port's moves use the same 0.6, 0.3 and 3.0 s. Open: the two
-  0.03 s moves, where the port starts on the overview (`GarageCamera::new`); the camera's pose before them is not
-  traced.
+  0.03 s moves, where the port starts on the overview (`GarageCamera::new`); FUN_00326228 starts every move from the camera
+  object's current eye (garage +0xC, +0x34..+0x3C, stored relative to the car spot +0x8D4 + 12 · city) and target
+  (+0xA4..+0xAC), returns at once when the view is already the current one (+0x4D4) unless forced, and sets the time
+  +0x92C; what that camera holds before the front end's construction is not traced.
 - **Where the garage runs.** The career's garage (root state 7, from `SD_Garage` FUN_003498C8 or the pause's Go to
   Garage) leaves through FUN_004C00D0's request 0x12: app state 5 (FUN_001A6470) sets DAT_00619B00 = 5, shows
   loading screen 1, tears down and reloads game states 0..2 (only 1..2 when state 0 is still loaded, after
