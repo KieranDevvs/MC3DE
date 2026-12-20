@@ -552,6 +552,7 @@ impl Catalog {
         if matches!(group, 2 | 3) {
             if n("boxisonscreen") != 0 { return (label(p), self.pending.is_some()); }
             self.logos.sync(app, p);
+            self.logos.open_on_fitted(app, p, self.packs.as_ref());
             if let Some((enabled, text)) = self.logos.lettering.select(app, p, self.packs.as_ref()) {
                 self.pending = text.map(Item::Lettering);
                 return (label(p), enabled);

@@ -754,8 +754,8 @@ FUN_0032A710, which puts it on the fitted part: the first row whose name equals 
 slot 0xE, compares without its last two characters), else 1. Inside a part list nothing is set, so the cursor is free.
 
 Port: `body::open_on_fitted`, for the Visual Shop's parts, hood and taillight lists, rims, tyres, riders and bike
-materials; the fitted row is the one with status 4. Open: the Detail Shop's decals, badges and fonts, which open on the
-movie's row (the Paint Shop, the wheel dimensions, the plate styles and vinyls are ported, below).
+materials; the fitted row is the one with status 4. The Paint Shop, the wheel dimensions and the Detail Shop are ported
+too (below).
 FUN_004AF280(config, slot, index, alt), decompiled 2026-12-20 (a jump table of 51 cases, slots 0..0x32 plus 0x33): each
 slot returns the fitted entry's name from the parts tables DAT_00619AD0. Slot 1 the table +0x08 at the config's
 short +0x74 + 2 · index; slot 2 the table +0x10 at short +0x74 + 2 · (index + 2); 3 +0x18 by byte +0x92; 4 +0x120 by
@@ -807,8 +807,13 @@ fitted finish's name (FUN_004AF280: the chrome table +0x150 by +0xA1 when +0xA0 
 `VinylChoiceNames`, index 0) opens the vinyl colours on channel A's fitted colour: FUN_004AF280 slot 0x2B reads +0x9D
 in the table +0x160, which is pack root +0x84 (the port's `VINYL_COLORS`; the calipers' slot 0x28 reads the same table
 and the port's caliper list is root +0x84 too), `custom` for −1; the `default` row is never matched, as +0x9C is not
-read. `Catalog::fitted_vinyl_color` from `Body::vinyl_colors` or `VinylColorA` / `B`; same test. Still open: the
-decal slots, badges and fonts (slots 1, 2, 3), which open on the movie's row.
+read. `Catalog::fitted_vinyl_color` from `Body::vinyl_colors` or `VinylColorA` / `B`; same test. The logo strips
+(`logos::behind` / `fitted_row`): `Badges_Sides` / `Badges_Rear` open on strips 12 / 13, `Sides slot N` on strip N + 1,
+and under `Front Window` / `Rear Window` both `Manufacturer` and `Parts` on strip 0 / 1 (FUN_004AF280 slots 1 / 2: the
+`big` or `logos` name of logotextures.txt at the strip's short, +0x74 + 2 · strip; a negative index reads none).
+`CustomDecalsFonts` (0x7A, slot 3: the table +0x18 by the font +0x92) opens the fonts on the fitted font
+(`lettering::fonts_behind` / `font_row`, the names `sync_fonts` matches). Unit test
+`logo_lists_open_on_the_strips_fitted_logo` on the 350Z's movie. Every list FUN_003312D0 positions is now ported.
 FUN_003312D0's call (decompiled 2026-12-20): the slot is FUN_0032BDD0's for the deepest menu's id (FUN_0032BD28 of
 the menu record +0x1C8 + depth · 0x28), the list +0x3E4, and the index by that id: 0x2D gives 0 when the sub-menu's
 id is 0x25 or 0x26, else 1; 0x30..0x35 FUN_004B5AB8(parts, 4, menu record); 0x3B the depth's `selected` − 2; 0x61

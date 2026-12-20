@@ -156,6 +156,21 @@ fn font_index(packs: &VinylPacks, name: &str) -> Option<u8> {
         .map(|(i, _)| i)
 }
 
+/// FUN_003312D0 under a window's custom decal: with `CustomDecalsFonts` (0x7A, slot 3) highlighted, the menu path
+/// and row whose fonts list (`selected6`) opens on the fitted font (FUN_004AF280: the table +0x18 by +0x92).
+pub(super) fn fonts_behind(p: &flash::Player) -> Option<[i32; 4]> {
+    let n = |k| p.get_global(k).int();
+    let w = window(p)?;
+    let row = n("selected5");
+    (n("choice5") == 0 && entry(p, "DecalCustomChoiceNames", row) == "CustomDecalsFonts").then_some([2, 1, w as i32 + 1, 100 + row])
+}
+
+/// The fonts list's row of the fitted font, else 1.
+pub(super) fn font_row(app: &App, p: &flash::Player, packs: Option<&VinylPacks>) -> i32 {
+    let font = fitted(app).font;
+    packs.and_then(|packs| (1..=13).find(|&r| font_index(packs, &entry(p, "DecalCustomFontNames", r)) == Some(font))).unwrap_or(1)
+}
+
 /// FUN_0032A098 for the fonts: 4 fitted, else 3 once one was bought, else 2.
 fn sync_fonts(app: &App, p: &mut flash::Player, packs: Option<&VinylPacks>, font: u8) {
     let Some(packs) = packs else { return };

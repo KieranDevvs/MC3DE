@@ -9,6 +9,48 @@ pub(super) struct Shop {
     lists: Option<[Vec<String>; 2]>,
     cfg: Option<mc3_assets::tune::Tune>,
     pub lettering: lettering::Editor,
+    /// The menu path and highlighted row when the list behind it was last put on its fitted row.
+    opened: Option<[i32; 4]>,
+}
+
+/// The logo list behind the highlighted row (FUN_003312D0; customisation.md "The row a list opens on"): its menu
+/// path and row, strip, arrays and the `selected` it opens at. `Badges_Sides` / `Badges_Rear` (0x61 / 0x62, slot 2,
+/// index 10 / 11: strips 12 / 13), `Sides slot N` (0x15.., slot 2, index N − 1: strip N + 1), and under a window the
+/// `Manufacturer` and `Parts` categories (0x80 / 0x81, slot 1, index 0 under `Front Window` 0x13, 1 under `Rear Window`
+/// 0x14: strips 0 / 1).
+fn behind(p: &flash::Player) -> Option<([i32; 4], usize, &'static str, &'static str)> {
+    let n = |k| p.get_global(k).int();
+    let (group, choice, pos) = (detail::group(p, "choice1"), n("choice2"), n("choice3"));
+    match (group, choice, pos) {
+        (3, 0, _) if n("choice1") > 0 => {
+            let a = n("selected2");
+            matches!(a, 1 | 2).then_some(([3, 0, 0, a], 11 + a as usize, "Badges", "selected3"))
+        }
+        (2, 2, 0) => {
+            let b = n("selected3");
+            (1..=10).contains(&b).then_some(([2, 2, 0, b], b as usize + 1, "DecalSideCategory1", "selected4"))
+        }
+        (2, 1, 1 | 2) if n("choice4") == 0 => {
+            let c = n("selected4");
+            let key = match c {
+                1 => "DecalFrontWindowCategory1",
+                2 => "DecalFrontWindowCategory2",
+                _ => return None,
+            };
+            Some(([2, 1, pos, c], pos as usize - 1, key, "selected5"))
+        }
+        _ => None,
+    }
+}
+
+/// The row of `key`'s list named as strip `strip`'s fitted logo (FUN_004AF280 slots 1 / 2: the `big` or `logos`
+/// name at the strip's short, config +0x74 + 2 · strip), else 1.
+fn fitted_row(p: &flash::Player, key: &str, tables: &[Vec<String>; 2], logos: &[i16; 14], strip: usize) -> i32 {
+    let names = format!("{key}Names");
+    let name = usize::try_from(logos[strip]).ok().and_then(|i| tables[usize::from(strip >= 2)].get(i));
+    let Value::Object(o) = p.get_global(&names) else { return 1 };
+    let len = p.get(o, "length").int().clamp(0, 200);
+    name.and_then(|name| (1..=len).find(|&r| entry(p, &names, r).eq_ignore_ascii_case(name))).unwrap_or(1)
 }
 
 #[derive(Clone, Copy)]
@@ -127,6 +169,40 @@ impl Shop {
         }
     }
 
+    fn tables(&mut self, app: &App) -> Option<&[Vec<String>; 2]> {
+        if self.lists.is_none() {
+            let path = std::path::Path::new(app.game.tune_dir.as_deref()?)
+                .join("vehicle/customdata/logotextures.txt");
+            let text = mc3_assets::overlay::read_to_string(path).ok()?;
+            self.lists = Some([list(&text, "big"), list(&text, "logos")]);
+        }
+        self.lists.as_ref()
+    }
+
+    /// FUN_003311A8 / FUN_003312D0 → FUN_0032A710: the logo list behind the highlighted row opens on the strip's
+    /// fitted logo, else on row 1.
+    pub fn open_on_fitted(&mut self, app: &App, p: &mut flash::Player, packs: Option<&VinylPacks>) {
+        if let Some(now) = lettering::fonts_behind(p) {
+            if self.opened.replace(now) != Some(now) {
+                p.set_global("selected6", Value::Int(lettering::font_row(app, p, packs)));
+            }
+            return;
+        }
+        let Some((now, strip, key, target)) = behind(p) else { return };
+        if self.opened.replace(now) == Some(now) {
+            return;
+        }
+        if self.cfg.is_none() {
+            self.cfg = crate::player_carcfg(&app.args);
+        }
+        let logos = self.cfg.as_ref().map(|cfg| fitted(app, cfg));
+        let row = match (logos, self.tables(app)) {
+            (Some(logos), Some(tables)) => fitted_row(p, key, tables, &logos, strip),
+            _ => 1,
+        };
+        p.set_global(target, Value::Int(row));
+    }
+
     pub fn restore(&mut self, app: &mut App) {
         self.rows = None;
         if self.preview.take().is_some() {
@@ -163,12 +239,7 @@ impl Shop {
         r: Row,
     ) -> Option<Purchase> {
         let names = format!("{}Names", r.key);
-        if self.lists.is_none() {
-            let path = std::path::Path::new(app.game.tune_dir.as_deref()?)
-                .join("vehicle/customdata/logotextures.txt");
-            let text = mc3_assets::overlay::read_to_string(path).ok()?;
-            self.lists = Some([list(&text, "big"), list(&text, "logos")]);
-        }
+        self.tables(app)?;
         let table = &self.lists.as_ref()?[usize::from(r.strip >= 2)];
         let lookup = |p: &flash::Player, row| {
             let name = entry(p, &names, row);
@@ -288,6 +359,51 @@ mod tests {
         assert!(loaded.owns_logo(12, 75));
         assert!(!loaded.owns_logo(0, 136));
         assert!(!loaded.owns_logo(2, 96));
+    }
+
+    #[test]
+    fn logo_lists_open_on_the_strips_fitted_logo() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        let file = assets.join("flash/ds_vp_350z_04.pck");
+        let names = assets.join("tune/vehicle/customdata/logotextures.txt");
+        if !file.exists() || !names.exists() { return; }
+        let text = std::fs::read_to_string(names).unwrap();
+        let tables = [list(&text, "big"), list(&text, "logos")];
+        let mut p = load_flash(&file).unwrap();
+        p.step().unwrap();
+        let top = |p: &flash::Player, name: &str| (1..20).find(|&r| entry(p, "UpgradeTypesNames", r) == name).unwrap();
+        // Decals → Body → Sides slot 3: strip 4.
+        p.set_global("choice1", Value::Int(top(&p, "Decals")));
+        p.set_global("choice2", Value::Int(2));
+        p.set_global("selected3", Value::Int(3));
+        let (_, strip, key, target) = behind(&p).unwrap();
+        assert_eq!((strip, key, target), (4, "DecalSideCategory1", "selected4"));
+        assert_eq!(entry(&p, "DecalPositionsBodyNames", 3), "Sides slot 3");
+        let want = 3;
+        let name = entry(&p, &format!("{key}Names"), want).to_ascii_lowercase();
+        let mut logos = [0; 14];
+        logos[strip] = tables[1].iter().position(|t| *t == name).unwrap() as i16;
+        assert_eq!(fitted_row(&p, key, &tables, &logos, strip), want);
+        logos[strip] = -1;
+        assert_eq!(fitted_row(&p, key, &tables, &logos, strip), 1);
+        // Badges → Rear: strip 13.
+        p.set_global("choice1", Value::Int(top(&p, "Badges")));
+        p.set_global("choice2", Value::Int(0));
+        p.set_global("selected2", Value::Int(2));
+        assert_eq!(behind(&p).map(|b| (b.1, b.2)), Some((13, "Badges")));
+        // Decals → Windows → Rear Window → Parts: strip 1.
+        p.set_global("choice1", Value::Int(top(&p, "Decals")));
+        p.set_global("choice2", Value::Int(1));
+        p.set_global("choice3", Value::Int(2));
+        p.set_global("selected4", Value::Int(2));
+        assert_eq!([1, 2].map(|r| entry(&p, "DecalPositionsWindowNames", r)), ["Front Window", "Rear Window"]);
+        assert_eq!([1, 2].map(|r| entry(&p, "DecalCategoryNames", r)), ["Manufacturer", "Parts"]);
+        assert_eq!(behind(&p).map(|b| (b.1, b.3)), Some((1, "selected5")));
+        // The rear window's custom decal, CustomDecalsFonts highlighted.
+        p.set_global("choice4", Value::Int(3));
+        let fonts = (1..10).find(|&r| entry(&p, "DecalCustomChoiceNames", r) == "CustomDecalsFonts");
+        p.set_global("selected5", Value::Int(fonts.unwrap()));
+        assert!(lettering::fonts_behind(&p).is_some() && behind(&p).is_none());
     }
 
     #[test]
