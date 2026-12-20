@@ -608,7 +608,8 @@ pub const RACE_END_WAIT: f32 = 3.1;
 pub struct MenuContext {
     /// The pause manager's state 3 (DAT_00619958 +4): the replay.
     pub replay: bool,
-    /// R+0x38: the replay ended (the heading label becomes `EndReplay`, FUN_00339020(…, 0x656B5F)).
+    /// R+0x38: the replay ended (FUN_00339020(…, 0x656B5F) passes the label `EndReplay` to an empty function, so the
+    /// heading stays `Replay`).
     pub ended: bool,
     /// Career (DAT_00619B00 == 2).
     pub career: bool,

@@ -128,7 +128,7 @@ request 0xF (→ request 1, pause), car controller bytes restored):
 - the stream is exhausted (FUN_004308B8 → 0, from FUN_001BEE80 / FUN_001BB040);
 - desync (above).
 Replay menu (FUN_0035A9C0, heading `Replay` FUN_00346FD8(0x656B3C)): `ContinueReplay` (only while not ended;
-FUN_00357F68: resume to the saved pause state, close menu) or, when ended, the label `EndReplay`; then
+FUN_00357F68: resume to the saved pause state, close menu) or, when ended, the label `EndReplay` (passed to FUN_00339020, an empty function: the heading stays `Replay`); then
 `RestartReplay` (FUN_00357FF8: request 0xE again); then the common items from `CM_Options` on (the state-3 guards
 drop Garage / tuning). Handler table: {handler, name} at 0x656B70.. (0x357F68 ContinueReplay, 0x357FF8
 RestartReplay, 0x358088 RestartRace, 0x358418 NextRace, 0x3597D8 LookForOtherRaces, 0x33B480 RestartTournament,
