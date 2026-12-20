@@ -75,6 +75,9 @@ pub struct Cutscene {
     time: f32,
     /// The `Data` animations by name (cast order).
     anims: Vec<(String, Option<Frames>)>,
+    /// The cast's `Bookmarks` (+0x10C18, in frames) and how many were used (+0x10C14).
+    bookmarks: Vec<f32>,
+    bookmark: usize,
     /// The first `Data` entry of kind `CAMERA` (2).
     camera_data: Option<usize>,
     /// The camera's animation (index into `anims`) and its phase (+0x14 / +0x18).
@@ -227,6 +230,8 @@ impl Cutscene {
             done,
             parked: None,
             time: 0.0,
+            bookmarks: cast.bookmarks.clone(),
+            bookmark: 0,
             camera_data: cast.data.iter().position(|(k, _)| k.eq_ignore_ascii_case("CAMERA")),
             anims,
             camera: None,
@@ -245,6 +250,28 @@ impl Cutscene {
     /// 2) in seconds: its frame count / 30.
     pub fn camera_length(&self) -> f32 {
         self.camera_data.and_then(|k| self.anims[k].1.as_ref()).map_or(0.0, |f| f.len() as f32 / 30.0)
+    }
+
+    /// The scene still has camera to play.
+    pub fn plays(&self) -> bool {
+        !self.ended && self.time < self.camera_length()
+    }
+
+    /// The skip FUN_00311F40: on to the next bookmark, unless the scene is past it: the time, and the camera's and
+    /// every actor's phase (FUN_00312238: bookmark / the camera's frames). False with none left.
+    pub fn skip(&mut self) -> bool {
+        let Some(&frame) = self.bookmarks.get(self.bookmark) else { return false };
+        self.bookmark += 1;
+        if frame / 30.0 < self.time {
+            return false;
+        }
+        self.time = frame / 30.0;
+        let phase = frame / (self.camera_length() * 30.0).max(1.0);
+        self.phase = phase;
+        for e in &mut self.entities {
+            e.phase = phase;
+        }
+        true
     }
 
     /// FUN_0026CD48: place the scene (a race cutscene's `Pos` / `EndPos` direction, cutscenes.md).
@@ -463,5 +490,24 @@ mod tests {
         assert_eq!(cs2.actors()[0].position, Vec3::new(271.694, 0.0, -720.654));
         // Curve data (the per-actor `.anim` path) loads too.
         Cutscene::load(&dir, true).unwrap();
+    }
+
+    /// The skip over a shipped scene's bookmarks (skipped without the exported data): forward to each, never back.
+    #[test]
+    fn the_skip_goes_to_the_next_bookmark() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/cutscene");
+        let Ok(dirs) = std::fs::read_dir(&root) else { return };
+        let Some(mut scene) = dirs.flatten().filter_map(|d| Cutscene::load(&d.path(), false).ok()).find(|c| c.bookmarks.first().is_some_and(|b| 0.0 < *b) && 0.0 < c.camera_length()) else { return };
+        let first = scene.bookmarks[0];
+        assert!(scene.skip());
+        assert_eq!(scene.time, first / 30.0);
+        assert!((scene.phase - first / 30.0 / scene.camera_length()).abs() < 1e-5);
+        scene.bookmark = 0;
+        scene.time += 1.0;
+        let time = scene.time;
+        assert!(!scene.skip());
+        assert_eq!(scene.time, time);
+        scene.bookmark = scene.bookmarks.len();
+        assert!(!scene.skip());
     }
 }

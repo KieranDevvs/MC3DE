@@ -406,7 +406,7 @@ in use), then:
 - **FUN_00517490(−1, player, 4):** the switch to slot 9 + index in mode 4, a cut (FUN_0031F088).
 - **FUN_00518B58(player +0x10):** the camFX's three effect slots' +0x214 − 0xA8 · i words = 0 (i = 0..2).
 - the camera manager's (+8) vt+0x28, and FUN_005213A8(1.0, +0x4C, −1) again.
-**FUN_001C6C08 (player +0x90):** +0 = DAT_0070E524, +0x0C = 1, then its +0x10 object's vt+0x10.
+**FUN_001C6C08 (player +0x90):** the reset flash and its sound ("Pause camera" below).
 Ported 2026-12-13 (`Game::wreck_camera_reset`, called where `Car::update_wreck` rights the player's car): the
 cinematic view ended, LOOKBACK released, the cut to slot 9 + index, the camFX blocks' state +0xA4 = 0 and the view
 reset; the local players get the release, the cut and the camFX part. Not ported (GU-120): the player bytes, the
@@ -570,25 +570,27 @@ camera (0x517BC8), as every Over frame does while +0x64 = 0; view 11 and, once v
 frame, the race's own update moving the cameras. With +0x64 = 1 Over is not started. The finishing camera (+0x14..+0x20) blocks it.
 
 **Race Over in a pause** (front end +0xE9, after drowning): FUN_00516C18 only adds CamRotRate · DAT_00618E20 to the wipeout
-camera's goal yaw, and FUN_00516AD8 updates the manager every frame. The reset FUN_005173C0 has cut to the chosen camera by
-then (0x2C3C7C), so nothing turns on screen. Not ported: the yaw a later wipeout camera would start from.
+camera's goal yaw, and FUN_00516AD8 updates the manager every frame, so the wreck camera circles the car behind the menu. The
+wreck recovery leaves out the reset FUN_005173C0 in that case (0x2C3C68). Ported (`Game::pause_look_update`).
 
-**Hint texts** FUN_00518650 (the player's draw, 0x511F08), both at (18, frame height − 72), scale 0.6, colour 0xF5E6BF, the
-player's font (+0x68): `hud_pause_camera` ("∆ Back") in front end state 0x25 with +0x64 = 1; `hud_skip_camera` ("∆ To Skip")
-in race state 2 from a race timer (+0x18) of 2 s, outside app state 3, for the 5 s of player +0x78 (set by FUN_005173C0),
+**Hint texts** FUN_00518650 (the player's draw, 0x511F08), both at (18, frame height − 72), scale 0.6, colour 0xF5E6BF (blue first: pale blue), the
+player's font (+0x68, `smallspace`): `hud_pause_camera` ("∆ Back") in front end state 0x25 with +0x64 = 1; `hud_skip_camera` ("∆ To Skip")
+in race state 2 when the pre-race (+0x18) is longer than 2 s, outside app state 3, for the 5 s of player +0x78 (set by FUN_005173C0),
 fading over its last second.
 
 **Reset flash** (player +0x90, FUN_001C68D0; "hand of God"): FUN_001C6C08 stamps the clock and plays `kAudSfx_HandOfGod`
 (HUD_HAND_OF_GOD, DAT_006B50C0 +0x34); FUN_001C6A10 (0x5116C0's draw) covers the player's view with 0xCCCCCC for 0.25 s at
-alpha 0.5 + 0.5 · cos(π/2 · t / 0.25), so from opaque to half. Fired by the car's reset and wreck recovery (FUN_002C35F8
-0x2C3C90 / 0x2C3D90), FUN_003E1F88, FUN_003E7B08 and 0x512474.
+alpha 0.5 + 0.5 · cos(π/2 · t / 0.25), so from opaque to half. Fired by the wreck's and the wipeout's recovery
+(FUN_002C35F8 0x2C3C90 and its first part, each right after the camera reset FUN_005173C0), the stuck watch's drop (0x512474:
+owner +0x24 state 4, driving freely or wrecked), the lost hookman follow FUN_003E7B08 and the grid return FUN_003E1F88.
 
 **Port** (`ChaseCamera::pause` / `free_look`, `Game::pause_look_update` / `pause_look_end`, `World::camera_sides`): the right
 stick of pad 0 over the pause list in a race (state 3 / 4) or a cruise, and over the results and race-over screens, with one
 local player and no replay, cut-scene, finishing or wipeout camera. A PC pad's shoulder buttons have no pressure, so L1 / R1
 zoom at full rate. The camera starts only while the list itself is up (on the PS2 the switch also happens over a
 sub-screen, where it is not updated). Tried in the port through the control channel 2026-12-20; not compared with the PS2.
-The hint texts and the reset flash are not ported yet (GU-120).
+The hint texts (`camera_hint_sprites`) and the reset flash (`Game::start_reset_flash`) are ported; not the flash of
+FUN_003E1F88, the team games' mid-race return to the grid (GU-120).
 
 ## Camera director (player +0x44)
 

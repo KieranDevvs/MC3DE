@@ -78,6 +78,8 @@ Gamepads use the PS2 control schemes A, B and C (`pad_scheme` setting, default A
 | Handbrake | R1 | L3 | Cross |
 | Stunt / lean | L1 | L1 | Circle |
 
+Triangle or Start (Escape, B or P on the keyboard) skips the shot before a race.
+
 With an Xbox-style pad, Cross is A, Square is X, Circle is B and Triangle is Y. Triangle (Y) also resets the car;
 that is an engine debug key.
 

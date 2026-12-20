@@ -28,6 +28,7 @@ pub struct Input {
     /// SHIFT_UP / SHIFT_DOWN held last frame, for the press edges.
     shift_held: (bool, bool),
     cam_held: bool,
+    skip_held: u32,
     pan_held: bool,
     /// CAM_UP held last frame on each extra player's pad (slots 1..3).
     pad_cam_held: [bool; 4],
@@ -120,7 +121,7 @@ impl Input {
                 None
             }
         });
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, skip_held: 0, pan_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0], hydraulics_on: [false; 4], hydraulics_map: PadMap::from_bindings(&crate::controlmap::hydraulics_bindings()), script_pad: None, agent_sticks: None, agent_drive: None }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -293,6 +294,7 @@ impl Input {
             cam_up_held: false,
             cam_pan: false,
             cam_pans: [false; 4],
+            skip: false,
             lookback: action("LOOKBACK", &[]),
             horn: action("HORN", &[]),
             headlights: action("HEADLIGHTS", &[]),
@@ -369,6 +371,10 @@ impl Input {
         self.cam_held = cam;
         let pan = pans[0] || pans[1];
         c.cam_pans = pans;
+        // Raw pad bits 0x810, newly pressed; on the keyboard the map's POPUP_BACK and PAUSE keys stand for them.
+        let skip = (self.pad_buttons() | self.menu_keys(keys)) & 0x810;
+        c.skip = skip & !self.skip_held != 0;
+        self.skip_held = skip;
         c.cam_pan = pan && !self.pan_held;
         self.pan_held = pan;
         // MUSIC_UP / MUSIC_DOWN press edges (keyboard map keys 13 / 12, pad 8192 / 32768).

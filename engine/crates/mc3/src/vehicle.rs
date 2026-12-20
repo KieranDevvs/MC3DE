@@ -42,6 +42,9 @@ pub struct Controls {
     /// CAM_PAN_LEFT / RIGHT / UP / DOWN (actions 22..25) held: they turn the reverse, look-back and cinematic views
     /// (FUN_00515C80).
     pub cam_pans: [bool; 4],
+    /// The controller's bit 0x400 (FUN_0050EB88): the pad's triangle or start newly pressed, past the map: the
+    /// pre-race skip.
+    pub skip: bool,
     /// LOOKBACK (action 10) held: the reverse camera / the POV looking back (FUN_00515900).
     pub lookback: bool,
     /// HORN (action 17) held: FUN_002D1A78 on the vehicle audio (controls.md §3, bit 0x40).
@@ -3378,9 +3381,10 @@ impl Car {
     /// The stuck watch's step (vehicle manager list +0x54 → vt+0x10 FUN_0030DFE8) on the game step `dt`, and what it
     /// asks for: the turn about the world up through the body point (FUN_0023F088 on the body rows, +0x84 kept), or
     /// the drop (0x30E250..0x30E460) with the traffic bodies `traffic` typed 0x1000 for its push-out.
-    pub fn update_stuck(&mut self, world: &mut World, traffic: &[RigidBodyHandle], dt: f32) {
+    /// True on the drop (state 4).
+    pub fn update_stuck(&mut self, world: &mut World, traffic: &[RigidBodyHandle], dt: f32) -> bool {
         use crate::carsim::stuck::{StuckAction, StuckInput};
-        let (Some(stuck), Some(sim)) = (self.stuck.as_mut(), self.sim.as_mut()) else { return };
+        let (Some(stuck), Some(sim)) = (self.stuck.as_mut(), self.sim.as_mut()) else { return false };
         let body = &world.physics.bodies[self.chassis];
         let com = body.center_of_mass();
         let rot = *body.rotation();
@@ -3437,8 +3441,10 @@ impl Car {
                 body.set_linvel(Vec3::ZERO, true);
                 body.set_angvel(Vec3::ZERO, true);
                 log::info!("stuck: dropped upright at ({:.1}, {:.1}, {:.1})", p.x, p.y, p.z);
+                return true;
             }
         }
+        false
     }
 
     /// The zone dents for the carpaint deformation (FUN_002C7730 per zone, 0 without zones).

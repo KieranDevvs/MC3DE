@@ -174,7 +174,11 @@ count +0xC4) through FUN_00313EE0: `ref` (1) or `val` (0) at +0, the kind looked
 0x616450 (only `ENTITY` = 0 and `LEVEL` = 1; any other word hangs the game, so `LIGHTS` cannot be used here), the
 name at +0x0C (and, for `val` without a match, a second word at +0x8C), then the entry's own loader (vtable +0x18C,
 slot +0x0C). `Data { … }` entries go to scene +0xC8 (0x10C bytes each, count +0xC0) through their vtable's slot +0x0C;
-`Bookmarks n { … }` reads n integers (as floats) into scene +0x10C18 (count +0x10C10) and FUN_003126A0.
+`Bookmarks n { … }` reads n integers (as floats) into scene +0x10C18 (count +0x10C10) and FUN_003126A0. They are the
+skip points, in frames: FUN_00311F40 takes the next one (+0x10C14) and, unless the scene is already past it, sets the
+scene time +8 to bookmark / 30 and every phase to bookmark / the camera's frames (FUN_00312238). 178 of the 396 casts
+have them; without one the skip does nothing to the scene. Ported (`Cutscene::skip`), unit-tested only: the races whose
+scenes have bookmarks list 8 or 9 opponents and scenes for 2 to 6 racers.
 Cast entries (FUN_00313E08, vtable 0x628320) create their object (+8) through the table DAT_00711C10[kind · 2 + ref]
 (filled by FUN_003116F0): only `ENTITY` has real creators — FUN_00314720 (`val`: a new actor that loads the entity,
 FUN_00314170) and FUN_00314758 (`ref`: a new actor with +0x40 = 1 bound to an object already in the world, looked up

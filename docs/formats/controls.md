@@ -300,7 +300,7 @@ car+0x15C == 0, so the brake-to-reverse rule above holds in manual too.
 | 0x40 | `A(17) ≠ 0` (HORN held) | FUN_002D1A78(veh+0xC, bit), only when `*(DAT_00619DB8+4) < 6` and `*(DAT_00619958+9) == 0` |
 | 0x80 | lean trigger edge (below) | arcade lean start |
 | 0x100 / 0x200 | SHIFT_UP / SHIFT_DOWN press (manual only) | §2.4 |
-| 0x400 | FUN_0050EB88: raw pad buttons newly pressed, `(DAT_006BB588 ^ DAT_006BB57C) & DAT_006BB57C & 0x810`, read straight from the pad, not through the map | not used here |
+| 0x400 | FUN_0050EB88: raw pad buttons newly pressed, `(DAT_006BB588 ^ DAT_006BB57C) & DAT_006BB57C & 0x810`, read straight from the pad, not through the map (triangle or start) | the pre-race skip FUN_003ED320 (race.md) |
 | 0x800 / 0x1000 | FUN_0050E578 (IN_ZONE with no usable zone, when `*(DAT_00619D5C+0x10) < 0`, `*(DAT_00619B10+0x50) == 1` and car+0x15C == 0): sets 0x800 and toggles 0x1000 | not used here |
 | 0x8000 | HYDRAULICS (26) press toggles it (FUN_0050CDB0), only if car+0x18C == 0 or FUN_002D8C50() ≠ 0; calls FUN_0050CD28(C, on) | FUN_0050E3F8 enables/disables hydraulics car+0x18C (+0x10) |
 | 0x10000..0x80000 | Press(36..39) WHEEL_FRONT_LEFT/FRONT_RIGHT/BACK_LEFT/BACK_RIGHT (only when car+0x18C ≠ 0) | FUN_0050E3F8: hyd+0x18..+0x24 = 1 |

@@ -2265,6 +2265,16 @@ struct Game {
     /// (+0x6C), the front end's state 0x25 (the menu hidden) and the part of a 60 Hz frame owed.
     pause_tune: Option<ChaseTune>,
     pause_look: Option<PauseLook>,
+    /// The car-reset flash of each local player (player +0x90, FUN_001C6C08): the game clock it started at.
+    reset_flash: [Option<f32>; 4],
+    /// Real time owed to the turning camera behind Race Over after drowning.
+    race_lost_owed: f32,
+    /// HUD_HAND_OF_GOD is due (the flash's sound).
+    reset_sound: bool,
+    /// Player +0x78: the seconds the pre-race skip's hint still shows (5 at the camera reset FUN_005173C0).
+    skip_hint: f32,
+    /// The pre-race was skipped: the speech stops (FUN_00205A78(…, 1, 0)).
+    stop_speech: bool,
     /// The camera a switch during a transition asked for (the transition's +0xA8), cut to when it ends; and the other
     /// local players'.
     cam_pending: Option<ChaseCamera>,
@@ -3161,6 +3171,11 @@ impl Game {
             cam_blend: None,
             pause_tune: None,
             pause_look: None,
+            reset_flash: [None; 4],
+            reset_sound: false,
+            race_lost_owed: 0.0,
+            skip_hint: 5.0,
+            stop_speech: false,
             cam_pending: None,
             local_pending: Vec::new(),
             cam_states: Default::default(),
@@ -6496,10 +6511,17 @@ impl Game {
             self.chase = Some(next);
         }
         self.pause_look = None;
+        self.skip_hint = 5.0;
         self.cam_blend = None;
         self.cam_pending = None;
         self.prev_cam = None;
         self.camera_cut = true;
+    }
+
+    /// FUN_001C6C08 on player +0x90: the reset flash starts, with its sound.
+    fn start_reset_flash(&mut self, slot: usize) {
+        self.reset_flash[slot.min(3)] = Some(self.clock);
+        self.reset_sound = true;
     }
 
     /// What FUN_00517808 reads from the player's controller and car (`cinematic::TriggerInput`).
@@ -6717,6 +6739,30 @@ impl Game {
     fn pause_look_update(&mut self, sticks: [u8; 4], pad: u32, pressed: u32, list: bool, running: bool, dt: f32) -> bool {
         // Nothing while a cut-scene's (+0x14 / +0x18 / +0x1C / +0x20) or the wipeout camera is the view.
         let busy = self.replaying || self.pre_race_view.is_some() || self.cutscene.as_ref().is_some_and(|c| c.view.is_some()) || !self.use_chase || !self.local_chase.is_empty() || self.wipeout_current() != 0;
+        // Race Over after drowning (front end +0xE9): the wipeout camera's goal turns by CamRotRate and the manager keeps
+        // updating (FUN_00516C18's first branch, FUN_00516AD8).
+        if self.race_lost && !running && self.wipeout_current() != 0 {
+            let rate = self.camfx.as_ref().map_or(0.3, |f| f.rot_rate);
+            self.prev_cam = None;
+            if let (Some(world), Some(car), Some(view)) = (&self.world, &self.car, &mut self.chase) {
+                self.race_lost_owed = (self.race_lost_owed + dt).min(0.1);
+                while PHYSICS_DT <= self.race_lost_owed {
+                    self.race_lost_owed -= PHYSICS_DT;
+                    view.manual_yaw += rate * PHYSICS_DT;
+                    view.warp = 1.0;
+                    step_camera(view, car, world);
+                    if let Some((old, left, _)) = &mut self.cam_blend {
+                        old.warp = 1.0;
+                        step_old_camera(old, car, world);
+                        *left -= PHYSICS_DT;
+                        if *left <= 0.0 {
+                            self.cam_blend = None;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
         if busy {
             return false;
         }
@@ -7209,7 +7255,7 @@ impl Game {
             (w, s)
         };
         // The engine-only inputs (camera, music, the debug reset) are not recorded; live they pass through.
-        let keep = |q: Controls, c: &Controls| Controls { cam_up: c.cam_up, cam_up_held: c.cam_up_held, cam_pan: c.cam_pan, cam_pans: c.cam_pans, music_up: c.music_up, music_down: c.music_down, reset: c.reset, ai: c.ai, ..q };
+        let keep = |q: Controls, c: &Controls| Controls { cam_up: c.cam_up, cam_up_held: c.cam_up_held, cam_pan: c.cam_pan, cam_pans: c.cam_pans, skip: c.skip, music_up: c.music_up, music_down: c.music_down, reset: c.reset, ai: c.ai, ..q };
         let controls = if playing { replay::read_controls(&mut r.coder, controls.sensitivity) } else { keep(replay::write_controls(&mut r.coder, &controls), &controls) };
         for c in &mut self.local_controls {
             *c = if playing { replay::read_controls(&mut r.coder, c.sensitivity) } else { keep(replay::write_controls(&mut r.coder, c), c) };
@@ -7520,6 +7566,28 @@ impl Game {
             }
             mark = Instant::now();
         };
+        // The pre-race's skip (FUN_003ED320 → FUN_003ED2A8): triangle or start, and always with two or more local
+        // players: the timer to the end, the pre-race camera to its last frame, the cutscene to its next bookmark and
+        // the speech stopped. (FUN_00402390 moves the racers along a `PreRacePath`, which no shipped race has.)
+        if let Some((_, clock)) = self.race.as_mut().filter(|(_, c)| c.state == 2 && !self.replaying) {
+            if controls.skip || !self.local_controls.is_empty() {
+                if clock.timer < clock.pre_race {
+                    log::info!("race: pre-race skipped");
+                }
+                clock.skip_pre_race();
+                self.stop_speech = true;
+                if let Some(v) = self.pre_race_cam.as_mut().and_then(|c| c.skip(dt)) {
+                    self.pre_race_view = Some(v);
+                }
+                if let Some(cs) = &mut self.cutscene {
+                    cs.skip();
+                }
+            }
+            clock.scene_plays = self.cutscene.as_ref().is_some_and(|c| c.plays());
+            if 2.0 < clock.pre_race {
+                self.skip_hint -= dt;
+            }
+        }
         // The cutscene scene (FUN_003122B0) with the game's step DAT_00618E20 (the frame time capped at 1/60 s).
         if let Some(cs) = &mut self.cutscene {
             cs.update(dt);
@@ -9974,11 +10042,24 @@ impl Game {
         // only the local players' cars have one (the player set-up 0x50C218).
         if let Some(world) = &mut self.world {
             let traffic = self.traffic_bodies.as_ref().map(|b| b.handles_typed(0x1000)).unwrap_or_default();
-            if let Some(car) = &mut self.car {
-                car.update_stuck(world, &traffic, dt);
+            // The player's update flashes on the drop while the car drives freely or is wrecked (0x512438..0x512474).
+            let mut dropped = Vec::new();
+            if let Some(car) = &mut self.car
+                && car.update_stuck(world, &traffic, dt)
+                && (car.free() || car.wreck.is_some())
+            {
+                dropped.push(0);
             }
-            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
-                o.car.update_stuck(world, &traffic, dt);
+            for o in &mut self.opponents {
+                if let Some(slot) = o.local
+                    && o.car.update_stuck(world, &traffic, dt)
+                    && (o.car.free() || o.car.wreck.is_some())
+                {
+                    dropped.push(slot);
+                }
+            }
+            for slot in dropped {
+                self.start_reset_flash(slot);
             }
         }
         // The riders (owner +0x20 vt+0x10 = FUN_002E5BC0), once a frame on the game step, one clip frame per update
@@ -10021,7 +10102,7 @@ impl Game {
         // The wreck's delay and recovery: the vehicle manager's owner loop after the vibration list (FUN_0059BE80's last
         // loop over list +4 → owner +0x1C vt+0x10 FUN_002C35F8 → damage vt+0x10 FUN_002D4E40; GU-79); the local
         // players' too (M-01).
-        let mut recovered = Vec::new();
+        let (mut recovered, mut righted) = (Vec::new(), Vec::new());
         if let Some(world) = &mut self.world {
             // The recovery's owner +0x44 → FUN_002DADE8 empties the powerup holder (+0x3C = 0x10).
             // Every racer's owner update runs it (the AI's damage object 0x631658 takes the same path, FUN_0041C420).
@@ -10038,7 +10119,9 @@ impl Game {
                     }
                 } else {
                     // Outside the wreck: the wipeout (mode 8) and the tip-over check.
-                    o.car.update_wipeout(world, real_dt);
+                    if o.car.update_wipeout(world, real_dt) {
+                        righted.extend(o.local);
+                    }
                 }
             }
         }
@@ -10047,7 +10130,13 @@ impl Game {
             // The local players' camera reset (FUN_005173C0).
             if let Some(slot) = self.opponents.get(i - 1).and_then(|o| o.local) {
                 self.local_wreck_camera_reset(slot);
+                self.start_reset_flash(slot);
             }
+        }
+        // The wipeout's recovery resets a local player's camera too (0x2C35F8's first part).
+        for slot in righted {
+            self.local_wreck_camera_reset(slot);
+            self.start_reset_flash(slot);
         }
         // Outside the wreck, the wipeout (mode 8) and the tip-over check; its recovery re-initialises the player's
         // look-back warper (FUN_0051C150) and resets the ability component (FUN_00510200) keeping its charges (+0xF4).
@@ -10063,6 +10152,8 @@ impl Game {
                 g.reset();
                 g.charges = charges;
             }
+            self.wreck_camera_reset();
+            self.start_reset_flash(0);
         }
         if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
             && car.update_wreck(world, real_dt)
@@ -10083,8 +10174,12 @@ impl Game {
                 }
             }
             self.reset_holder(0);
-            // The player's camera reset (FUN_005173C0 on player +0x6C).
-            self.wreck_camera_reset();
+            // The player's camera reset (FUN_005173C0 on player +0x6C) and the reset flash; neither when the recovery
+            // opened Race Over (0x2C3C68), which keeps the wipeout camera.
+            if !self.race_lost_pause {
+                self.wreck_camera_reset();
+                self.start_reset_flash(0);
+            }
             // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
             // ability component (+0xEC) reset (FUN_00510200).
             if let Some((w, _)) = &mut self.lookback_warp {
@@ -14183,6 +14278,40 @@ fn editor_panel_layers(
     (triangles, sprites)
 }
 
+/// FUN_00518650: the pause camera's `hud_pause_camera` while the menu is hidden, or the pre-race's `hud_skip_camera` for
+/// 5 s of a pre-race over 2 s, fading over the last (camera.md "Hint texts").
+fn camera_hint_sprites(game: &Game, font: &font::Font, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
+    let mut out = Vec::new();
+    let pre_race = !game.replaying && game.race.as_ref().is_some_and(|(_, c)| c.state == 2 && 2.0 < c.pre_race);
+    let (id, alpha) = if pre_race && 0.0 <= game.skip_hint {
+        ("hud_skip_camera", game.skip_hint.min(1.0))
+    } else if game.pause_look.as_ref().is_some_and(|l| l.hidden) {
+        ("hud_pause_camera", 1.0)
+    } else {
+        return out;
+    };
+    let [r, g, b, _] = replay::HELP_COLOUR;
+    font.layout_box(game.strings.get(id), 18.0, hud::FRAME_H - 72.0, 0.6, [r, g, b, alpha], font::Align::Left, Some(&mut out));
+    let (x0, y0, w, h) = rect;
+    let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
+    for s in &mut out {
+        s.dst = [x0 + s.dst[0] * fx, y0 + s.dst[1] * fy, s.dst[2] * fx, s.dst[3] * fy];
+    }
+    out
+}
+
+/// The reset flash FUN_001C6A10 over each local player's view: 0xCCCCCC at 0.5 + 0.5 · cos(π/2 · t / 0.25) for 0.25 s.
+fn reset_flash_sprites(game: &Game, white: mc3_render::ui::UiTexture, split: u32, w: f32, h: f32) -> Vec<mc3_render::ui::Sprite> {
+    let mut out = Vec::new();
+    for (slot, at) in game.reset_flash.iter().enumerate() {
+        let Some(t) = at.map(|a| game.clock - a).filter(|t| (0.0..=0.25).contains(t)) else { continue };
+        let a = 0.5 + 0.5 * (t / 0.25 * std::f32::consts::FRAC_PI_2).cos();
+        let Some([x, y, vw, vh]) = (if split == 0 { Some([0.0, 0.0, 1.0, 1.0]) } else { mc3_render::split_viewport(split, slot as u32) }) else { continue };
+        out.push(mc3_render::ui::Sprite::new(white, [x * w, y * h, vw * w, vh * h], [0.0, 0.0, 1.0, 1.0], [0.8, 0.8, 0.8, a]));
+    }
+    out
+}
+
 fn replay_help_sprites(game: &Game, hud: Option<&hud::Hud>, font: &font::Font, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
     let mut out = Vec::new();
     let state = game.race.as_ref().map_or(0, |(_, c)| c.state);
@@ -16202,7 +16331,7 @@ impl App {
             self.game.player_won = true;
             let text = self.game.strings.get("Prepare_For_Tournament").to_owned();
             self.game.splashes.push(hud::SplashEvent { index: 22, at: now, text });
-            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
+            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, scene_plays: false, results_due: false });
             if !self.game.race_reported {
                 self.race_pay();
                 self.race_result(0);
@@ -16282,7 +16411,7 @@ impl App {
         self.game.player_won = true;
         let text = self.game.strings.get("Prepare_To_Race").to_owned();
         self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, scene_plays: false, results_due: false });
         self.career_call(|c| c.race_picked(uid));
         self.game.flush_trips();
         self.game.race_reported = true;
@@ -16407,7 +16536,7 @@ impl App {
             self.game.player_won = true;
             let text = self.game.strings.get("Changing_City").to_owned();
             self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
+            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, scene_plays: false, results_due: false });
         }
     }
 
@@ -16438,7 +16567,7 @@ impl App {
         self.game.player_won = true;
         let text = self.game.strings.get(text).to_owned();
         self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, scene_plays: false, results_due: false });
         if let Some(cr) = &mut self.game.cruise {
             cr.picked = true;
         }
@@ -16606,6 +16735,7 @@ impl App {
                 // the others are no-ops (0x5BC0E8 and the like) or belong to elements the port draws from game state
                 // (the lap counter, not shown in the cruise) or lacks (the powerup element, the maps' vt+0x40 / FUN_00286840).
                 self.game.hud_reset = true;
+                self.game.start_reset_flash(0);
                 self.game.map_zoom_reset.set(true);
                 let t = text(self, "hud_you_lost");
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
@@ -19339,6 +19469,12 @@ impl App {
             // The `Explosion` mix event from the explosion slow motion's state (0x5166A4).
             if let Some((w, _)) = &self.game.explosion_warp {
                 sound.explosion_warp(w.state);
+            }
+            if std::mem::take(&mut self.game.reset_sound) {
+                sound.play_hud("Hud_MC3:HUD_HAND_OF_GOD");
+            }
+            if std::mem::take(&mut self.game.stop_speech) {
+                sound.stop_speech();
             }
             if std::mem::take(&mut self.game.death_sound) {
                 sound.play_hud("Impacts_2:SPLASH");
@@ -22307,7 +22443,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                 self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("replay font: {e:#}")).ok();
             }
         }
-        if (self.game.garage || !self.game.world_labels.is_empty() || self.game.editor.is_some()) && self.pause_font.is_none() {
+        if (self.game.garage || !self.game.world_labels.is_empty() || self.game.editor.is_some() || self.game.race.as_ref().is_some_and(|(_, c)| c.state == 2)) && self.pause_font.is_none() {
             let fonts = self.game.scene_dir.join("strings").join("fonts");
             self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("label font: {e:#}")).ok();
         }
@@ -22392,13 +22528,21 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             Some(s) if !s.n.hidden => flash_triangles(&mut g.ui, &g.device, &g.queue, &s.player, &mut s.textures, rect),
             _ => Vec::new(),
         }};
+        let reset_flash = reset_flash_sprites(&self.game, g.ui.white(), self.args.split, lw as f32, lh as f32);
+        let camera_hint = self.pause_font.as_ref().filter(|_| self.navsys.is_none()).map_or_else(Vec::new, |f| camera_hint_sprites(&self.game, f, rect));
         let draw_layers = |view: &wgpu::TextureView, w: u32, h: u32, hud: &[mc3_render::ui::Sprite]| {
             // The race's draw (FUN_003DB350 → the labels) runs before the HUD's (FUN_002721E8, 0x511F00).
             if !label_text.is_empty() || !label_lines.is_empty() {
                 g.ui.draw(&g.device, &g.queue, view, w, h, &label_text);
                 g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &label_lines);
             }
+            if !reset_flash.is_empty() {
+                g.ui.draw(&g.device, &g.queue, view, w, h, &reset_flash);
+            }
             g.ui.draw(&g.device, &g.queue, view, w, h, hud);
+            if !camera_hint.is_empty() {
+                g.ui.draw(&g.device, &g.queue, view, w, h, &camera_hint);
+            }
             // The editor's panel (0x511F34) after the HUD's draw (0x511F00).
             if !panel_triangles.is_empty() || !panel_text.is_empty() {
                 g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &panel_triangles);

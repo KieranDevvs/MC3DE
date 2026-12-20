@@ -60,6 +60,12 @@ each state's enter function and zeroes +0x10.
   entry, / 30); timer 0; with `AudioDelayCountdown` the countdown is at least 0.5; clock = −(+0x18 + +0x1C).
   Update FUN_003ED320: timer += dt, clock = min(clock + dt, −countdown); once timer ≥ +0x18 (and no cutscene or
   camera is still playing) → state 3.
+  The skip FUN_003ED2A8: each frame with the controller's bit 0x400 (triangle or start newly pressed, controls.md), or
+  always with two or more local players: timer = +0x18, the speech channel stopped (FUN_00205A78(…, 1, 0)), the
+  pre-race cameras to their last frame (vt+0xCC FUN_003DEF98 → FUN_003F0F38), an intro cutscene to its next bookmark
+  (FUN_003DF690 → FUN_00311F40, cutscenes.md) and the racers along a `PreRacePath` (FUN_00402390 → FUN_003FA750; no
+  shipped race has one). Its guard +0x2A is only ever cleared. Ported 2026-12-20 (`RaceClock::skip_pre_race`,
+  `PreRaceCamera::skip`, `Cutscene::skip`); on the keyboard POPUP_BACK, PAUSE and Escape stand for the two buttons.
 - Pre-race camera player (race +0x730, class vtable 0x6305E0 on a root camera: FOV +0x88 = 40, near 0.5, far 600;
   ported as `race::PreRaceCamera`): FUN_003F0ED0 starts it (+0x1A0 = 1, entry times 0); FUN_003DF068 (race
   vtable +0xD0, from the state 2 update) runs FUN_003F17A8 per player: for each entry not past frames − 1

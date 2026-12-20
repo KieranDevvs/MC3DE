@@ -3249,6 +3249,15 @@ impl GameAudio {
         self.opponent_engines.clear();
     }
 
+    /// FUN_00205A78(manager, 1, 0): the speech channel stops (the pre-race skip).
+    pub fn stop_speech(&mut self) {
+        self.speech.ready = None;
+        self.speech.loading = None;
+        if let Some(v) = self.speech.current.take() {
+            self.audio.stop(v);
+        }
+    }
+
     /// A speech event from the game (FUN_001A4660 → FUN_001A4C18; `speech_event`), `heli` its last argument.
     pub fn speech_event(&mut self, id: u8, arg: u32) {
         use garage_pool::*;

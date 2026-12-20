@@ -55,6 +55,8 @@ pub struct RaceClock {
     pub hold: bool,
     /// +0x31: state 7's enter goes straight to 8 (no results screen; set by a tournament's race).
     pub skip_results: bool,
+    /// State 2 waits on: the intro cutscene still plays (FUN_003DF5A8).
+    pub scene_plays: bool,
     /// State 7's timer just ran out: race vt+0x100 runs again, which fills the results list anew (FUN_0035D208).
     pub results_due: bool,
 }
@@ -66,7 +68,7 @@ impl RaceClock {
     pub fn new(race: &Race, camera_length: f32, cutscene_length: f32) -> RaceClock {
         let countdown = race.countdown.unwrap_or(3.0);
         let pre_race = race.before_countdown.unwrap_or(0.5).max(camera_length).max(cutscene_length);
-        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, step: 0.0, hold: false, skip_results: false, results_due: false, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
+        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, step: 0.0, hold: false, skip_results: false, scene_plays: false, results_due: false, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
     }
 
     /// FUN_003F4D10 with every local player finished: state 6 (the finish wait; its update counts timer / clock and
@@ -74,6 +76,13 @@ impl RaceClock {
     pub fn finish(&mut self) {
         self.state = 6;
         self.timer = 0.0;
+    }
+
+    /// The pre-race skip's part here (FUN_003ED2A8): the timer goes to the pre-race's end.
+    pub fn skip_pre_race(&mut self) {
+        if self.state == 2 {
+            self.timer = self.pre_race;
+        }
     }
 
     /// One update with the step dt; true on the frame the race starts.
@@ -84,7 +93,7 @@ impl RaceClock {
             2 => {
                 self.timer += dt;
                 self.time = (self.time + dt).min(-self.countdown);
-                if self.timer >= self.pre_race {
+                if self.timer >= self.pre_race && !self.scene_plays {
                     // FUN_003EDD08: timer 0, clock = −countdown. With `AudioDelayCountdown` (+0x25) a countdown below
                     // the start speech's length less 1.2 s would give −(length − 1.2), but that length (audio event
                     // 0x0B → FUN_001BA140) is always 0, so the clock is −countdown for every race.
@@ -1077,6 +1086,13 @@ impl PreRaceCamera {
         (self.frames.len() as f32 - 1.0) < self.time
     }
 
+    /// The skip FUN_003DEF98 → FUN_003F0F38: the time goes to the last frame (FUN_003F07B0: frames − 1) and one update
+    /// poses it, which ends the camera.
+    pub fn skip(&mut self, dt: f32) -> Option<(Vec3, [Vec3; 3])> {
+        self.time = self.time.max(self.frames.len() as f32 - 1.0);
+        self.update(dt)
+    }
+
     fn pose(&self, k: usize) -> (Vec3, glam::Quat) {
         let v = &self.frames[k.min(self.frames.len() - 1)];
         let r = crate::camfx::euler_rows(Vec3::new(v[3], v[4], v[5]));
@@ -1147,5 +1163,30 @@ mod camera_tests {
             n += 1;
         }
         assert_eq!(n, 59);
+    }
+
+    /// The skip (FUN_003ED2A8): the camera poses its last frame and is done, the clock goes on to the countdown, but
+    /// not while an intro cutscene still plays.
+    #[test]
+    fn the_pre_race_skip_ends_the_camera_and_state_2() {
+        let anim = mc3_assets::anim1::Anim {
+            flags: 0,
+            header: [0.0; 3],
+            values_per_frame: 10,
+            frames: (0..30).map(|k| vec![k as f32 * 0.1, 1.0, 0.0, 0.0, 0.0, 0.0, 35.0, 1.4, 0.0, 0.0]).collect(),
+        };
+        let mut cam = PreRaceCamera::new(anim, Vec3::ZERO, -Vec3::Z, true);
+        let (p, _) = cam.skip(1.0 / 60.0).unwrap();
+        assert!((p.x - 2.9).abs() < 1e-3 && cam.done(), "{p:?}");
+        assert!(cam.skip(1.0 / 60.0).is_none());
+        let mut clock = RaceClock::new(&Race::default(), 10.0, 0.0);
+        clock.update(1.0 / 60.0);
+        clock.skip_pre_race();
+        clock.scene_plays = true;
+        clock.update(1.0 / 60.0);
+        assert_eq!(clock.state, 2);
+        clock.scene_plays = false;
+        clock.update(1.0 / 60.0);
+        assert_eq!((clock.state, clock.time), (3, -clock.countdown));
     }
 }

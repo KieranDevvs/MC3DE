@@ -2035,12 +2035,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         at the finish. No trigger can hold while the pre-race camera is the view: state 2 has the input off and the
         car held (race.md).
       - The cut to player +0x20 in race states ≥ 9 is taken as none (only zeroes are written to it).
-      - Left: the reset flash (player +0x90, FUN_001C6C08: 0.25 s of 0xCCCCCC and HUD_HAND_OF_GOD) and the hint texts
-        `hud_pause_camera` / `hud_skip_camera` (FUN_00518650), traced in camera.md "Pause camera", not ported.
+      - (Resolved 2026-12-20.) The hint texts (FUN_00518650) and the pre-race skip they name (triangle or start, always
+        in split-screen; race.md "State 2"), the reset flash (player +0x90), the camera reset after a wipeout, and the
+        wreck camera circling behind Race Over after drowning (camera.md "Pause camera").
+      - The team games' return to the grid FUN_003E1F88 (FUN_003E2FB0) and its flash are not ported.
       - Local players 2..4 have no cinematic camera (the game builds one per player); their wreck reset releases
         LOOKBACK, cuts back to their camera and switches their camFX blocks off.
-      - The wreck reset FUN_005173C0 leaves out +0x78 = 5.0 (the skip hint's time), the
-        camera manager's vt+0x28 and the replay director's reset (player +0x44, K-05).
+      - The wreck reset FUN_005173C0 leaves out the camera manager's vt+0x28 and the replay director's reset (player +0x44, K-05).
 - [ ] GU-118 Pedestrian interims (F-21; opened 2026-12-13): the engine's pedestrians (`peds`, `load_peds`) spawn,
       despawn and animate as traced (peds.md "Spawning"), with these interim choices:
       - (Ported 2026-12-13, peds.md "Walking".) Walkers walk the mesh in the default reaction state 5 with the
