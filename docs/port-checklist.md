@@ -1966,7 +1966,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         checked for an effect on the simulation.
       - Frame rate: the engine records one packet per rendered frame, so above 60 Hz the 128 KiB stream fills sooner
         than on the PS2 (the cap still drops silently).
-      - Race end: FUN_003ECB40 case 6 is modelled by holding the port's race clock in state 6 at 3.1 s.
+      - (Resolved 2026-12-20: race end. FUN_003ECB40 case 6 offline (DAT_00619D5C +0x10 < 0; ≥ 0 is online) calls
+        FUN_001BAEC8 every frame from 3.1 s while the pause manager is in state 3 and not paused (+9), so the replay
+        ends there; the timer keeps counting, but the end opens the menu and pauses. The port holds the clock in
+        state 6 at 3.1 s and ends the replay the same frame, which looks the same.)
       - Menu:
         - (Resolved 2026-12-20: the ended menu keeps the `Replay` heading in the game too. FUN_00339020, called with
           the `EndReplay` label, is an empty function (0x339020 `jr ra`), so nothing changes the heading.)
