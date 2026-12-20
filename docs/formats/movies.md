@@ -103,7 +103,8 @@ Skipping (FUN_00364A90, every update):
 
 PC override: during rockstar or sdlogo a fresh keyboard, mouse button or pad press ends the
 current movie and removes consecutive studio logos from the queue. The main intro remains queued.
-Releases and keyboard repeats alone do not skip logos. The console rules above describe the reference.
+Releases and keyboard repeats alone do not skip logos. `mc3intro` at boot skips only once the game has loaded
+(loading.md "Boot load"); a ring of dots in the corner shows that it has not. The console rules above describe the reference.
 
 On the keyboard the engine uses the game's unused PC map (`pc_controls_keyboard_only.map`). PAUSE (DIK 25, P)
 stands for start, POPUP_SELECT (DIK 28, Enter) for cross, and any other mapped key is a plain pad change.

@@ -98,7 +98,8 @@ that is an engine debug key.
 
 - Press a keyboard key or a controller button, or click the mouse during either Rockstar logo.
   One press skips both logos and starts the main intro immediately.
-- The intro skips on any input after 0.5 s.
+- The intro skips on any input after 0.5 s, once the game has loaded. Until then a loading symbol turns in the
+  lower right corner.
 - Other movies skip on Start or Cross after 0.5 s. On the keyboard these are P and Enter.
 
 ## 3. Settings

@@ -127,6 +127,7 @@ mod impact_sound;
 mod input;
 mod rumble;
 mod lightrig;
+mod loadbar;
 mod loadscreen;
 mod movie;
 mod subtitle;
@@ -2382,6 +2383,8 @@ struct Game {
     city_key: Option<(String, bool)>,
     /// This game's city was kept from the last one (its uploaded model is reused, `upload`).
     city_kept: bool,
+    /// The city's model, uploaded on the loading thread (`App::poll_loading`) for `upload` to take.
+    built_city: Option<mc3_render::BuiltModel>,
     /// (city, time, weather) parsed from the scene name, e.g. atlanta / midnight / clear; enables switching.
     variant: Option<(String, String, String)>,
     scene_dir: std::path::PathBuf,
@@ -2897,6 +2900,7 @@ impl Game {
             city.triangle_count(),
             t.elapsed().as_secs_f32()
         );
+        loadbar::step(loadbar::SCENE);
         let mut game = Game::load_rest(Game::base(args, city), args)?;
         game.city_key = Some((args.scene.clone(), args.garage));
         game.city_kept = city_kept;
@@ -3115,6 +3119,7 @@ impl Game {
             city_model: None,
             city_key: None,
             city_kept: false,
+            built_city: None,
             variant: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| {
                 let parts: Vec<&str> = stem.split('_').collect();
                 (parts.len() == 3 && CITIES.contains(&parts[0])).then(|| (parts[0].to_owned(), parts[1].to_owned(), parts[2].to_owned()))
@@ -3804,6 +3809,7 @@ impl Game {
                 t.road_density = f.road_density();
             }
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
+            loadbar::step(loadbar::TRAFFIC);
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.race_bangers = race.as_ref().or(cruise_base.as_ref()).map(|r| r.bangers.clone()).unwrap_or_default();
             game.career_logos = args.career_logos;
@@ -4779,6 +4785,7 @@ impl Game {
                 // The garage is the front end (game state 4): no race HUD.
                 game.hud_on = false;
             }
+            loadbar::step(loadbar::PROPS);
             game.load_props();
             game.load_race_props();
             log::info!("driving: spawn ({x:.0}, {ground:.1}, {z:.0})");
@@ -4810,7 +4817,10 @@ impl Game {
         // A kept city keeps its model (the swap hands it over); its instances are reset below.
         let city = match self.city_model.filter(|_| self.city_kept) {
             Some(id) => id,
-            None => renderer.add_model(device, queue, &self.city),
+            None => match self.built_city.take() {
+                Some(m) => renderer.add_built(m),
+                None => renderer.add_model(device, queue, &self.city),
+            },
         };
         // The props' break parts are drawn only once their parent breaks (`Props::break_parts`).
         if let Some(transforms) = props::hidden_parts(&self.city) {
@@ -12708,7 +12718,13 @@ struct Loading {
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     rx: std::sync::mpsc::Receiver<Result<Game>>,
+    /// The loaded game while its city's model is uploaded on a thread (`App::poll_loading`).
+    uploading: Option<std::sync::mpsc::Receiver<Game>>,
     loaded: Option<Game>,
+    /// The loading indicator (port-only) and the `CF_WaitWhileLoading` text beside it.
+    progress: loadbar::Progress,
+    bar: loadbar::Bar,
+    label: String,
     last: Instant,
     /// A restart from the pause menu: the old race stays still until the new one is up.
     restart: bool,
@@ -14166,7 +14182,8 @@ impl Loading {
                 }
             })
         };
-        let strings = (!legal).then(|| strings::Strings::load_tables(&std::path::Path::new(&args.scene).parent().unwrap_or(std::path::Path::new("")).join("strings"), args.settings.lang(), &["mcloadstrings"]));
+        let strings = strings::Strings::load_tables(&std::path::Path::new(&args.scene).parent().unwrap_or(std::path::Path::new("")).join("strings"), args.settings.lang(), &["mcloadstrings"]);
+        let label = strings.get("CF_WaitWhileLoading").to_string();
         let info = race.as_ref().map(|(t, listed)| loadscreen::RaceInfo { race_type: *t, listed: listed.as_ref().map(|(n, l)| (n.as_str(), *l)) });
         let player = pack_name.and_then(|name| {
             let path = flash_dir.join(format!("{name}.pck"));
@@ -14174,9 +14191,9 @@ impl Loading {
             let mut p = mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
             log::info!("loading screen {name}");
             p.set_global("showMenus", flash::Value::Int(1));
-            if let Some(strings) = &strings {
+            if !legal {
                 let garage = if ty == LoadType::Garage { career::CITIES.iter().position(|c| *c == city).map_or("", loadscreen::garage_name) } else { "" };
-                for (k, v) in loadscreen::globals(strings, mode, game, &city, if matches!(mode, loadscreen::ARCADE | loadscreen::CAREER | loadscreen::CHALLENGE) { info.as_ref() } else { None }, args.career_load.as_ref().filter(|_| matches!(mode, loadscreen::CAREER | loadscreen::CHALLENGE)).map(|(_, t)| t), garage, loadscreen::career_start_money(&tune)) {
+                for (k, v) in loadscreen::globals(&strings, mode, game, &city, if matches!(mode, loadscreen::ARCADE | loadscreen::CAREER | loadscreen::CHALLENGE) { info.as_ref() } else { None }, args.career_load.as_ref().filter(|_| matches!(mode, loadscreen::CAREER | loadscreen::CHALLENGE)).map(|(_, t)| t), garage, loadscreen::career_start_money(&tune)) {
                     p.set_global(k, match v {
                         loadscreen::Global::Str(s) => flash::Value::Str(s.into()),
                         loadscreen::Global::Int(i) => flash::Value::Int(i),
@@ -14189,15 +14206,18 @@ impl Loading {
         });
         let (tx, rx) = std::sync::mpsc::channel();
         let a = args.clone();
+        let progress = loadbar::Progress::default();
+        let p = progress.clone();
         // The load's by-value `Game` hops need more than a spawned thread's default 2 MiB as fields grow (build.rs).
         std::thread::Builder::new()
             .name("game load".into())
             .stack_size(GAME_STACK)
             .spawn(move || {
+                p.attach();
                 let _ = tx.send(Game::load_keeping(&a, kept));
             })
             .expect("spawn the game load thread");
-        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0 }
+        Loading { player, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, progress, bar: Default::default(), label, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0 }
     }
 }
 
@@ -17839,8 +17859,9 @@ impl App {
             input.pressed |= (pad ^ self.movie_prev_pad) & pad;
             self.movie_prev_pad = pad;
             // The front end never runs before these movies, so the boot flag 0x619B07 is still 1.
+            let wait = self.intro_waits();
             if let Some(p) = &mut self.movie {
-                if movie::should_skip(&p.name, true, p.start.elapsed().as_secs_f32(), input) {
+                if !wait && movie::should_skip(&p.name, true, p.start.elapsed().as_secs_f32(), input) {
                     if movie::boot_logo(&p.name) {
                         // A single press dismisses the consecutive studio logos, leaving mc3intro queued.
                         while self.movie_queue.front().is_some_and(|name| movie::boot_logo(name)) {
@@ -17894,7 +17915,8 @@ impl App {
             self.update_pause(dt);
             return;
         }
-        if self.loading.as_ref().is_some_and(|l| l.restart) {
+        // Nothing of the placeholder game runs behind the boot load to the front end either (its race music played).
+        if self.loading.as_ref().is_some_and(|l| l.restart || l.legal || self.args.front_end) {
             return;
         }
         if self.title.is_none() {
@@ -18377,35 +18399,74 @@ impl App {
         }
     }
 
+    /// The last boot movie plays over a load still running (port-only): it cannot be skipped yet, so that it never
+    /// gives way to a wait, and shows the loading symbol.
+    fn intro_waits(&self) -> bool {
+        self.movie_queue.is_empty() && self.loading.as_ref().is_some_and(|l| l.legal && l.loaded.is_none())
+    }
+
+    /// Takes the loading thread's game when it is done, then uploads its city's model on a second thread: that upload
+    /// took 0.2..0.3 s on the drawing thread, a visible freeze. Runs under the boot movies too, so that the front end
+    /// is ready when they end.
+    fn poll_loading(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+        let (Some(g), Some(l)) = (&self.gfx, &mut self.loading) else { return };
+        if l.loaded.is_some() {
+            return;
+        }
+        let game = match &l.uploading {
+            None => match l.rx.try_recv() {
+                Ok(Ok(game)) if !game.city_kept => {
+                    l.progress.set(loadbar::LOADED);
+                    let builder = g.renderer.model_builder(&g.device, &g.queue);
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::Builder::new()
+                        .name("city upload".into())
+                        .stack_size(GAME_STACK)
+                        .spawn(move || {
+                            let mut game = game;
+                            game.built_city = Some(builder.build(&game.city));
+                            let _ = tx.send(game);
+                        })
+                        .expect("spawn the city upload thread");
+                    l.uploading = Some(rx);
+                    return;
+                }
+                r => r,
+            },
+            Some(rx) => rx.try_recv().map(Ok),
+        };
+        match game {
+            Ok(Ok(game)) => {
+                log::info!("loaded; loading screen: transition out");
+                l.progress.set(loadbar::READY);
+                l.loaded = Some(game);
+                // FUN_001AADD8 (the race state's load end 0x1AA134, the garage state's enter 0x1BE440): +0x4004,
+                // so the pass sets `StartOfTransitionOut`, and the clip's 1.0 s fade. The loader's destructor
+                // (FUN_001AAE30) then waits for both; its 0.5 s fade replaces only a fade not yet stepped.
+                l.fade.start(loadscreen::ClipFade::LOADED);
+            }
+            Ok(Err(e)) => {
+                eprintln!("load failed: {e:#}");
+                std::process::exit(1);
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => {
+                eprintln!("load failed: the loader stopped");
+                std::process::exit(1);
+            }
+        }
+    }
+
     /// One frame of the loading screen (`Loading`): the loading thread's passes due by now (FUN_001AAB40, one per
     /// `loadscreen::LOADING_VBLANKS` vblanks), each FUN_001AAC20's end test and clip fade, then FUN_001AACD8's fixed
     /// 1/30 s movie step. True once the game is loaded, the clip has faded out and stopped, and the movie's transition
     /// out has ended.
     fn draw_loading(&mut self, frame: GameFrame) -> bool {
         let (Some(g), Some(l)) = (&mut self.gfx, &mut self.loading) else { return false };
-        if l.loaded.is_none() {
-            match l.rx.try_recv() {
-                Ok(Ok(game)) => {
-                    log::info!("loaded; loading screen: transition out");
-                    l.loaded = Some(game);
-                    // FUN_001AADD8 (the race state's load end 0x1AA134, the garage state's enter 0x1BE440): +0x4004,
-                    // so the pass sets `StartOfTransitionOut`, and the clip's 1.0 s fade. The loader's destructor
-                    // (FUN_001AAE30) then waits for both; its 0.5 s fade replaces only a fade not yet stepped.
-                    l.fade.start(loadscreen::ClipFade::LOADED);
-                }
-                Ok(Err(e)) => {
-                    eprintln!("load failed: {e:#}");
-                    std::process::exit(1);
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    eprintln!("load failed: the loader stopped");
-                    std::process::exit(1);
-                }
-            }
-        }
         let dt = l.last.elapsed().as_secs_f32();
         l.last = Instant::now();
+        l.bar.update(dt, l.progress.get());
         // FUN_001A6470 sets the garage's step mode (1 vblank) once its states are loaded, before the destructor waits.
         let vblanks = if l.loaded.is_some() && l.ty == loadscreen::LoadType::Garage { loadscreen::GARAGE_VBLANKS } else { loadscreen::LOADING_VBLANKS };
         let passes = loadscreen::passes_due(&mut l.pass_acc, dt, vblanks, 8);
@@ -18460,6 +18521,17 @@ impl App {
         let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
         g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
+        // The port's loading indicator, over every loading screen; its text only where the screen draws
+        // nothing (`transition` is black here, GU-165).
+        let mut bar = l.bar.sprites(g.ui.white(), w, h);
+        if l.player.is_none() || l.ty == loadscreen::LoadType::Transition {
+            if let Some(font) = &g.font {
+                let scale = (h / 720.0).max(0.5) * 1.5;
+                let [x, y, bw, _] = loadbar::Bar::rect(w, h);
+                font.layout(&l.label, x + (bw - font.line_width(&l.label, scale)) * 0.5, y - font.line_height() * scale * 1.2, scale, [1.0; 4], &mut bar);
+            }
+        }
+        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &bar);
         g.present(frame);
         ready
     }
@@ -20797,10 +20869,24 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
 
     fn draw(&mut self) {
         self.poll_switch();
+        self.poll_loading();
+        // Between two queued movies the last picture stays; the load's end waits for the last of them.
+        if self.movie.is_none() && !self.movie_queue.is_empty() && self.loading.is_some() {
+            return;
+        }
+        let intro_waits = self.intro_waits();
         let Some(g) = &mut self.gfx else { return };
         let Some(frame) = g.acquire() else { return };
         if self.movie.is_none() && self.loading.is_some() {
-            let done = self.draw_loading(frame);
+            // The legal screen only covers a load still running when the boot movies end (port-only). The game loads
+            // after the movies, so there the screen has faded in before its fade-out; here the load is mostly done by
+            // then, and the fade-out of a screen never shown was some 8 s of black.
+            let done = if self.loading.as_ref().is_some_and(|l| l.legal && l.loaded.is_some()) {
+                drop(frame);
+                true
+            } else {
+                self.draw_loading(frame)
+            };
             if done {
                 let Some(g) = &mut self.gfx else { return };
                 if let Some((game, legal, front_end)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal, l.front_end))) {
@@ -20935,6 +21021,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                         let movie_size = (p.file.width as f32, p.file.height as f32);
                         let col = subtitle::column(self.args.settings.lang());
                         sprites.extend(subtitle_sprites(&p.subs, fonts, movie_size, col, rect));
+                    }
+                    if intro_waits {
+                        sprites.extend(loadbar::spinner(g.ui.white(), p.start.elapsed().as_secs_f32(), w, h));
                     }
                     g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
                     g.present(frame);

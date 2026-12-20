@@ -129,6 +129,18 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 - **Progress bar and spinner.** `spinningStar`, `panelloader` and the counter (146 in the render) are movie-side
   animation. The game sets no progress value, so there is no real progress bar to port.
 
+- **Loading indicator (port-only, 2026-12-20, `loadbar.rs`).** A thin bar at the bottom of every loading screen eases
+  towards the stage the loading threads have reached (scene file, traffic, props, GPU upload). `transition`, which
+  draws black in the port (GU-165), also shows the `CF_WaitWhileLoading` text.
+- **Boot load (port-only order, 2026-12-20).** The game loads after the boot movies, so its legal screen fades in
+  during the load and out after it. The port loads under the movies. The legal screen then got
+  `StartOfTransitionOut` on its first pass and ran its whole exit unseen, some 8 s of black with the placeholder
+  game's race music. Now the front end follows `mc3intro` at once. The intro cannot be skipped while the load runs
+  and shows a ring of dots in the corner until then. The legal screen appears only when the load outlasts the
+  movies (none exported, or a very slow disk).
+- **GPU upload (port).** The city's model is uploaded on its own thread (`App::poll_loading`,
+  `mc3_render::ModelBuilder`). On the drawing thread it stopped the picture for 0.2 to 0.3 s at every city load.
+
 **What the engine shows today:**
 
 | Load | Engine |
@@ -137,7 +149,7 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 | Career race | `loadscreen_career_*` (`career_pack`, `CareerTexts`, `App::career_load_screen`) |
 | Restart / Next Race / replay | generic |
 | Garage | `loadscreen_garage_<l>`, mode 0, `NameOfGarage` (ported 2026-12-13) |
-| Boot after the boot movies (the default start) | legal |
+| Boot after the boot movies (the default start) | none when the load is done, else legal |
 | Load-screen clip | every type 0 / 1 / 2 load (ported 2026-12-13, section 4) |
 | Movie step | 1/30 s per pass at the PAL pass rate (ported 2026-12-13) |
 

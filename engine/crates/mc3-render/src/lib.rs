@@ -327,6 +327,265 @@ struct GpuModel {
     masks: Vec<Option<Vec<bool>>>,
 }
 
+/// An uploaded scene not yet in a renderer (`Renderer::add_built`).
+pub struct BuiltModel(GpuModel);
+
+/// Uploads scenes without the renderer (`Renderer::model_builder`).
+pub struct ModelBuilder {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    material_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    white: wgpu::TextureView,
+    ps2_mips: bool,
+}
+
+impl ModelBuilder {
+    pub fn build(&self, scene: &Scene) -> BuiltModel {
+        let (device, queue) = (&self.device, &self.queue);
+        let (textures, views): (Vec<wgpu::Texture>, Vec<wgpu::TextureView>) =
+            scene.textures.iter().map(|t| texture_with_levels(device, queue, t.width, t.height, &t.rgba, if self.ps2_mips { &t.mips } else { &[] })).unzip();
+
+        // City thumbnails (GU-111): with the PS2 look, like the game's own mip levels.
+        let mut thumb_textures = Vec::new();
+        let thumb_views: Vec<Option<wgpu::TextureView>> = scene
+            .textures
+            .iter()
+            .map(|t| {
+                let th = t.thumb.as_ref().filter(|_| self.ps2_mips)?;
+                let (tex, _) = texture_with_levels(device, queue, 16, 16, th, &[]);
+                let view = tex.create_view(&wgpu::TextureViewDescriptor { mip_level_count: Some(1), ..Default::default() });
+                thumb_textures.push(tex);
+                Some(view)
+            })
+            .collect();
+        let mut window_params = Vec::new();
+        let mut decal_params = Vec::new();
+        let mut wheel_params = Vec::new();
+        // The loader gives each brake primitive its own material.
+        let brakes: std::collections::HashSet<_> = scene.instances.iter()
+            .filter(|i| i.name.contains("brake.ppf"))
+            .flat_map(|i| scene.meshes[i.mesh].primitives.iter().map(|p| p.material))
+            .collect();
+        let mut thumbs = Vec::new();
+        let material_groups = scene
+            .materials
+            .iter()
+            .enumerate()
+            .map(|(index, m)| {
+                let wheel = if m.rim { Some(WheelPart::Rim) }
+                    else if m.rim_insert { Some(WheelPart::Insert) }
+                    else if brakes.contains(&index) { Some(WheelPart::Caliper) }
+                    else { None };
+                let (kind, layer, tint, scale) = match m.layer {
+                    Layer::None => (0, None, [1.0; 4], [1.0; 2]),
+                    Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
+                    Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
+                    Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
+                    Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
+                    Layer::Rig { scale, .. } => (0, None, scale, [1.0; 2]),
+                    Layer::BaseColor => (0, None, [1.0; 4], [1.0; 2]),
+                    Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
+                    Layer::CarPaint { vinyl, params, .. } => (5, vinyl, params, [1.0; 2]),
+                };
+                // Car paint: bit 1 the paint map replaces the base texture, bit 2 a vinyl is bound.
+                let (base, paint_flags) = match m.layer {
+                    Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
+                    // Bit 3: lit by the car rig; bit 5: the base texture through `texgen reflect`.
+                    // Bit 6: the instance colour multiplies the rig's sum and gives the alpha (`tinted`).
+                    // Bits 10 / 11: the texgen samples the environment map / its specular copy (the chrome classes,
+                    // R-11), when the view drew it.
+                    // Bit 12: `car_window`'s second pass, the map over the glass (texgen = its mem 53 parameters).
+                    // Bit 13: carbon fibre's passes 2 and 3 (texgen.xy = pass 1's mem 52 UV scale and offset).
+                    // Bit 14: masked_chrome's pass 2, the map by the texture's alpha (texgen = its class setup's).
+                    // Bit 15: VU program 1's lit branch, the rig × the vertex colour / 255 (`RigPasses::VertexColour`).
+                    // Bit 16: masked_chrome's pass 2 runs program 7, whose texgen colour is (1, 1, 1, F) × mem 42 (no
+                    // rig); the rims' `more_chrome_wheel` (`rim`) runs program 17 and `sprocket` (`lit`) program 6, both
+                    // rig-lit. Bit 17: that pass (or `Shiny`'s) lays `__specular__` instead of `__envmap__`. Bit 18: the
+                    // rims' `tex_overlay`, the base texture over the chrome. Bits 19 / 20: `default_shiny_rim` /
+                    // `_no_alpha`'s pass 2 (program 11's texgen; texgen = (mem 53.x, scale, slide, 0)).
+                    Layer::Rig { texgen, tinted, opaque, extra, .. } => (
+                        m.base,
+                        8 | (texgen.is_some() as u32) << 5
+                            | (tinted as u32) << 6
+                            | (opaque as u32) << 7
+                            | ((texgen.is_some() && m.slot.as_deref() == Some("__envmap__")) as u32) << 10
+                            | ((texgen.is_some() && m.slot.as_deref() == Some("__specular__")) as u32) << 11
+                            | (matches!(extra, mc3_assets::RigPasses::Window { .. }) as u32) << 12
+                            | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
+                            | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15
+                            | ((matches!(extra, mc3_assets::RigPasses::Masked { lit: false, .. }) && !m.rim) as u32) << 16
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. } | mc3_assets::RigPasses::Shiny { specular: true, .. }) as u32) << 17
+                            | (matches!(extra, mc3_assets::RigPasses::Masked { overlay: true, .. }) as u32) << 18
+                            | (matches!(extra, mc3_assets::RigPasses::Shiny { .. }) as u32) << 19
+                            | (matches!(extra, mc3_assets::RigPasses::Shiny { no_alpha: true, .. }) as u32) << 20,
+                    ),
+                    _ => (m.base, 0),
+                };
+                // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
+                // Bit 8: the instance colour is the base colour (`ambient_body`); bit 9: a material of a model that has
+                // such materials, which ignores the instance colour.
+                let base_colored = scene.materials.iter().any(|x| x.layer == Layer::BaseColor);
+                let instance_flags = match m.layer {
+                    Layer::BaseColor => 1 << 8,
+                    _ if base_colored => 1 << 9,
+                    _ => 0,
+                };
+                let flags = base.is_some() as u32 | paint_flags | (m.slide_sine.is_some() as u32) << 4 | instance_flags;
+                let (uv_scroll, pad) = match m.slide_sine {
+                    Some([a, f, c]) => ([f, 0.0], [a, c, 0.0, 0.0]),
+                    None => (m.uv_scroll, [0.0; 4]),
+                };
+                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
+                    Layer::Rig { texgen: Some(t), .. } => t,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
+                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
+                    _ => [0.0; 4],
+                } };
+                let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });
+                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("material params"),
+                    contents: bytemuck::bytes_of(&params),
+                    usage: if window || wheel.is_some() || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
+                });
+                if window { window_params.push((buffer.clone(), tint)); }
+                if let Some(part) = wheel { wheel_params.push((part, buffer.clone(), params)); }
+                if m.is_decal() { decal_params.push((buffer.clone(), params)); }
+                let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
+                let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
+                let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &self.material_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(base_view) },
+                            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(layer_view) },
+                            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                        ],
+                    })
+                };
+                let thumb_of = |t: Option<usize>| t.and_then(|i| Some((thumb_views.get(i)?.as_ref()?, scene.textures[i].level_count as u32)));
+                let (base_thumb, layer_thumb) = (thumb_of(base), thumb_of(layer));
+                thumbs.push((base_thumb.is_some() || layer_thumb.is_some()).then(|| ThumbVariants {
+                    levels: [base_thumb.map_or(u32::MAX, |t| t.1), layer_thumb.map_or(u32::MAX, |t| t.1)],
+                    groups: [
+                        base_thumb.map(|(b, _)| group(b, layer_view)),
+                        layer_thumb.map(|(l, _)| group(base_view, l)),
+                        base_thumb.zip(layer_thumb).map(|((b, _), (l, _))| group(b, l)),
+                    ],
+                }));
+                group(base_view, layer_view)
+            })
+            .collect();
+
+        let mut primitives = Vec::new();
+        let mut mesh_primitives = Vec::new();
+        for mesh in &scene.meshes {
+            let start = primitives.len();
+            for p in &mesh.primitives {
+                // The morph stage runs in programs 13 (carpaint) and 10 (`specular2_dc`); program 15 reads +128 as
+                // skin weights.
+                let morph = matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::CarPaint { .. } | Layer::Rig { morph: true, .. }));
+                // VU program 1's lit branch reads the +128 alpha byte too (vu1.md "Program 1"): a packed car mesh
+                // exports it as `_DENT`.w (the raw fourth byte + 1), COLOR_0.a being forced to 0x80.
+                let cpv = matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::Rig { extra: mc3_assets::RigPasses::VertexColour, .. }));
+                let vertices: Vec<GpuVertex> = p
+                    .vertices
+                    .iter()
+                    .map(|v| GpuVertex {
+                        position: v.position,
+                        normal: v.normal,
+                        color: if cpv && 0.5 < v.dent[3] { [v.color[0], v.color[1], v.color[2], (v.dent[3] - 1.0) / 128.0] } else { v.color },
+                        uv0: v.uv0,
+                        uv1: v.uv1,
+                        dent: if morph && 0.5 < v.dent[3] { [v.dent[0] - 127.5, v.dent[1] - 127.5, v.dent[2] - 127.5, v.dent[3]] } else { [0.0; 4] },
+                    })
+                    .collect();
+                primitives.push(GpuPrimitive {
+                    vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("mesh vertices"),
+                        contents: bytemuck::cast_slice(&vertices),
+                        // COPY_DST: skinned characters rewrite their vertices each frame (`update_vertices`).
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    }),
+                    indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("mesh indices"),
+                        contents: bytemuck::cast_slice(&p.indices),
+                        usage: wgpu::BufferUsages::INDEX,
+                    }),
+                    index_count: p.indices.len() as u32,
+                    material: p.material,
+                    bounds: std::cell::Cell::new(vertex_bounds(&p.vertices)),
+                });
+            }
+            mesh_primitives.push(start..primitives.len());
+        }
+        // Instances sorted by (pass, mesh): each run of one mesh in one pass is a batch.
+        let mut order: Vec<usize> = (0..scene.instances.len()).collect();
+        order.sort_by_key(|&i| (scene.instances[i].pass, scene.instances[i].mesh));
+        let mut batches = Vec::new();
+        let mut i = 0;
+        while i < order.len() {
+            let (mesh, pass) = (scene.instances[order[i]].mesh, scene.instances[order[i]].pass);
+            let mut j = i;
+            while j < order.len() && scene.instances[order[j]].mesh == mesh && scene.instances[order[j]].pass == pass {
+                j += 1;
+            }
+            for primitive in mesh_primitives[mesh].clone() {
+                let bounds = world_bounds(primitives[primitive].bounds.get(), order[i..j].iter().map(|&k| &scene.instances[k].transform));
+                // `ambient_body` (Layer::BaseColor) in an opaque node blends by its base colour's alpha (GU-115).
+                let pass = match pass {
+                    Pass::Opaque if scene.materials.get(primitives[primitive].material).is_some_and(|m| m.layer == Layer::BaseColor) => Pass::BaseColor,
+                    // R-08: a material whose render states resolved to a pass (cars, `Scene::resolve_material_states`).
+                    Pass::Default => scene.materials.get(primitives[primitive].material).and_then(|m| m.pass).unwrap_or(Pass::Default),
+                    p => p,
+                };
+                let material = scene.materials.get(primitives[primitive].material);
+                let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
+                batches.push(Batch { primitive, pass, cull, sweep, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
+            }
+            i = j;
+        }
+        let car = scene.materials.iter().any(|m| m.sweep.is_some());
+        let mut ordered: Vec<usize> = (0..batches.len()).collect();
+        ordered.sort_by_key(|&b| (draw_order(batches[b].sweep), batches[b].primitive, batches[b].instances.start));
+        let matrices: Vec<[f32; 22]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None, 0)).collect();
+        let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("instances"),
+            contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        let spheres = order.iter().map(|&i| scene.instances[i].sphere.map(glam::Vec4::from)).collect();
+        BuiltModel(GpuModel {
+            material_groups,
+            thumbs,
+            window_params,
+            decal_params,
+            wheel_params,
+            spheres,
+            _thumb_textures: thumb_textures,
+            textures,
+            primitives,
+            mesh_primitives,
+            instance_buffer,
+            order,
+            ordered,
+            batches,
+            visible: true,
+            dent: None,
+            overlay: false,
+            cloak: None,
+            pass_0x20: None,
+            car,
+            masks: Vec::new(),
+        })
+    }
+}
+
 impl Renderer {
     pub fn set_decal_color(&self, queue: &wgpu::Queue, id: ModelId, color: Option<mc3_assets::vinyl::DecalColor>) {
         let Some(model) = self.models.get(id.0) else { return };
@@ -1695,246 +1954,25 @@ impl Renderer {
 
     /// Uploads a scene. Its instance transforms start as the scene's and can be replaced with [`Self::set_instances`].
     pub fn add_model(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> ModelId {
-        let (textures, views): (Vec<wgpu::Texture>, Vec<wgpu::TextureView>) =
-            scene.textures.iter().map(|t| texture_with_levels(device, queue, t.width, t.height, &t.rgba, if self.ps2_mips { &t.mips } else { &[] })).unzip();
+        let built = self.model_builder(device, queue).build(scene);
+        self.add_built(built)
+    }
 
-        // City thumbnails (GU-111): with the PS2 look, like the game's own mip levels.
-        let mut thumb_textures = Vec::new();
-        let thumb_views: Vec<Option<wgpu::TextureView>> = scene
-            .textures
-            .iter()
-            .map(|t| {
-                let th = t.thumb.as_ref().filter(|_| self.ps2_mips)?;
-                let (tex, _) = texture_with_levels(device, queue, 16, 16, th, &[]);
-                let view = tex.create_view(&wgpu::TextureViewDescriptor { mip_level_count: Some(1), ..Default::default() });
-                thumb_textures.push(tex);
-                Some(view)
-            })
-            .collect();
-        let mut window_params = Vec::new();
-        let mut decal_params = Vec::new();
-        let mut wheel_params = Vec::new();
-        // The loader gives each brake primitive its own material.
-        let brakes: std::collections::HashSet<_> = scene.instances.iter()
-            .filter(|i| i.name.contains("brake.ppf"))
-            .flat_map(|i| scene.meshes[i.mesh].primitives.iter().map(|p| p.material))
-            .collect();
-        let mut thumbs = Vec::new();
-        let material_groups = scene
-            .materials
-            .iter()
-            .enumerate()
-            .map(|(index, m)| {
-                let wheel = if m.rim { Some(WheelPart::Rim) }
-                    else if m.rim_insert { Some(WheelPart::Insert) }
-                    else if brakes.contains(&index) { Some(WheelPart::Caliper) }
-                    else { None };
-                let (kind, layer, tint, scale) = match m.layer {
-                    Layer::None => (0, None, [1.0; 4], [1.0; 2]),
-                    Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
-                    Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
-                    Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
-                    Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
-                    Layer::Rig { scale, .. } => (0, None, scale, [1.0; 2]),
-                    Layer::BaseColor => (0, None, [1.0; 4], [1.0; 2]),
-                    Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
-                    Layer::CarPaint { vinyl, params, .. } => (5, vinyl, params, [1.0; 2]),
-                };
-                // Car paint: bit 1 the paint map replaces the base texture, bit 2 a vinyl is bound.
-                let (base, paint_flags) = match m.layer {
-                    Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
-                    // Bit 3: lit by the car rig; bit 5: the base texture through `texgen reflect`.
-                    // Bit 6: the instance colour multiplies the rig's sum and gives the alpha (`tinted`).
-                    // Bits 10 / 11: the texgen samples the environment map / its specular copy (the chrome classes,
-                    // R-11), when the view drew it.
-                    // Bit 12: `car_window`'s second pass, the map over the glass (texgen = its mem 53 parameters).
-                    // Bit 13: carbon fibre's passes 2 and 3 (texgen.xy = pass 1's mem 52 UV scale and offset).
-                    // Bit 14: masked_chrome's pass 2, the map by the texture's alpha (texgen = its class setup's).
-                    // Bit 15: VU program 1's lit branch, the rig × the vertex colour / 255 (`RigPasses::VertexColour`).
-                    // Bit 16: masked_chrome's pass 2 runs program 7, whose texgen colour is (1, 1, 1, F) × mem 42 (no
-                    // rig); the rims' `more_chrome_wheel` (`rim`) runs program 17 and `sprocket` (`lit`) program 6, both
-                    // rig-lit. Bit 17: that pass (or `Shiny`'s) lays `__specular__` instead of `__envmap__`. Bit 18: the
-                    // rims' `tex_overlay`, the base texture over the chrome. Bits 19 / 20: `default_shiny_rim` /
-                    // `_no_alpha`'s pass 2 (program 11's texgen; texgen = (mem 53.x, scale, slide, 0)).
-                    Layer::Rig { texgen, tinted, opaque, extra, .. } => (
-                        m.base,
-                        8 | (texgen.is_some() as u32) << 5
-                            | (tinted as u32) << 6
-                            | (opaque as u32) << 7
-                            | ((texgen.is_some() && m.slot.as_deref() == Some("__envmap__")) as u32) << 10
-                            | ((texgen.is_some() && m.slot.as_deref() == Some("__specular__")) as u32) << 11
-                            | (matches!(extra, mc3_assets::RigPasses::Window { .. }) as u32) << 12
-                            | (matches!(extra, mc3_assets::RigPasses::Carbon { .. }) as u32) << 13
-                            | (matches!(extra, mc3_assets::RigPasses::Masked { .. }) as u32) << 14
-                            | (matches!(extra, mc3_assets::RigPasses::VertexColour) as u32) << 15
-                            | ((matches!(extra, mc3_assets::RigPasses::Masked { lit: false, .. }) && !m.rim) as u32) << 16
-                            | (matches!(extra, mc3_assets::RigPasses::Masked { specular: true, .. } | mc3_assets::RigPasses::Shiny { specular: true, .. }) as u32) << 17
-                            | (matches!(extra, mc3_assets::RigPasses::Masked { overlay: true, .. }) as u32) << 18
-                            | (matches!(extra, mc3_assets::RigPasses::Shiny { .. }) as u32) << 19
-                            | (matches!(extra, mc3_assets::RigPasses::Shiny { no_alpha: true, .. }) as u32) << 20,
-                    ),
-                    _ => (m.base, 0),
-                };
-                // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
-                // Bit 8: the instance colour is the base colour (`ambient_body`); bit 9: a material of a model that has
-                // such materials, which ignores the instance colour.
-                let base_colored = scene.materials.iter().any(|x| x.layer == Layer::BaseColor);
-                let instance_flags = match m.layer {
-                    Layer::BaseColor => 1 << 8,
-                    _ if base_colored => 1 << 9,
-                    _ => 0,
-                };
-                let flags = base.is_some() as u32 | paint_flags | (m.slide_sine.is_some() as u32) << 4 | instance_flags;
-                let (uv_scroll, pad) = match m.slide_sine {
-                    Some([a, f, c]) => ([f, 0.0], [a, c, 0.0, 0.0]),
-                    None => (m.uv_scroll, [0.0; 4]),
-                };
-                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
-                    Layer::Rig { texgen: Some(t), .. } => t,
-                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Window { params }, .. } => params,
-                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Carbon { uv }, .. } => [uv[0], uv[1], 0.0, 0.0],
-                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Masked { texgen, .. }, .. } => texgen,
-                    Layer::Rig { texgen: None, extra: mc3_assets::RigPasses::Shiny { .. }, .. } => crate::envmap::SHINY_TEXGEN,
-                    _ => [0.0; 4],
-                } };
-                let window = matches!(m.layer, Layer::Rig { extra: mc3_assets::RigPasses::Window { .. }, .. });
-                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("material params"),
-                    contents: bytemuck::bytes_of(&params),
-                    usage: if window || wheel.is_some() || m.is_decal() { wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::UNIFORM },
-                });
-                if window { window_params.push((buffer.clone(), tint)); }
-                if let Some(part) = wheel { wheel_params.push((part, buffer.clone(), params)); }
-                if m.is_decal() { decal_params.push((buffer.clone(), params)); }
-                let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
-                let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
-                let group = |base_view: &wgpu::TextureView, layer_view: &wgpu::TextureView| {
-                    device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: None,
-                        layout: &self.material_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(base_view) },
-                            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(layer_view) },
-                            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                        ],
-                    })
-                };
-                let thumb_of = |t: Option<usize>| t.and_then(|i| Some((thumb_views.get(i)?.as_ref()?, scene.textures[i].level_count as u32)));
-                let (base_thumb, layer_thumb) = (thumb_of(base), thumb_of(layer));
-                thumbs.push((base_thumb.is_some() || layer_thumb.is_some()).then(|| ThumbVariants {
-                    levels: [base_thumb.map_or(u32::MAX, |t| t.1), layer_thumb.map_or(u32::MAX, |t| t.1)],
-                    groups: [
-                        base_thumb.map(|(b, _)| group(b, layer_view)),
-                        layer_thumb.map(|(l, _)| group(base_view, l)),
-                        base_thumb.zip(layer_thumb).map(|((b, _), (l, _))| group(b, l)),
-                    ],
-                }));
-                group(base_view, layer_view)
-            })
-            .collect();
+    /// What it takes to upload a scene away from the renderer, e.g. on a loading thread while frames are drawn.
+    pub fn model_builder(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> ModelBuilder {
+        ModelBuilder {
+            device: device.clone(),
+            queue: queue.clone(),
+            material_layout: self.material_layout.clone(),
+            sampler: self.sampler.clone(),
+            white: self.white.clone(),
+            ps2_mips: self.ps2_mips,
+        }
+    }
 
-        let mut primitives = Vec::new();
-        let mut mesh_primitives = Vec::new();
-        for mesh in &scene.meshes {
-            let start = primitives.len();
-            for p in &mesh.primitives {
-                // The morph stage runs in programs 13 (carpaint) and 10 (`specular2_dc`); program 15 reads +128 as
-                // skin weights.
-                let morph = matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::CarPaint { .. } | Layer::Rig { morph: true, .. }));
-                // VU program 1's lit branch reads the +128 alpha byte too (vu1.md "Program 1"): a packed car mesh
-                // exports it as `_DENT`.w (the raw fourth byte + 1), COLOR_0.a being forced to 0x80.
-                let cpv = matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::Rig { extra: mc3_assets::RigPasses::VertexColour, .. }));
-                let vertices: Vec<GpuVertex> = p
-                    .vertices
-                    .iter()
-                    .map(|v| GpuVertex {
-                        position: v.position,
-                        normal: v.normal,
-                        color: if cpv && 0.5 < v.dent[3] { [v.color[0], v.color[1], v.color[2], (v.dent[3] - 1.0) / 128.0] } else { v.color },
-                        uv0: v.uv0,
-                        uv1: v.uv1,
-                        dent: if morph && 0.5 < v.dent[3] { [v.dent[0] - 127.5, v.dent[1] - 127.5, v.dent[2] - 127.5, v.dent[3]] } else { [0.0; 4] },
-                    })
-                    .collect();
-                primitives.push(GpuPrimitive {
-                    vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("mesh vertices"),
-                        contents: bytemuck::cast_slice(&vertices),
-                        // COPY_DST: skinned characters rewrite their vertices each frame (`update_vertices`).
-                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    }),
-                    indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("mesh indices"),
-                        contents: bytemuck::cast_slice(&p.indices),
-                        usage: wgpu::BufferUsages::INDEX,
-                    }),
-                    index_count: p.indices.len() as u32,
-                    material: p.material,
-                    bounds: std::cell::Cell::new(vertex_bounds(&p.vertices)),
-                });
-            }
-            mesh_primitives.push(start..primitives.len());
-        }
-        // Instances sorted by (pass, mesh): each run of one mesh in one pass is a batch.
-        let mut order: Vec<usize> = (0..scene.instances.len()).collect();
-        order.sort_by_key(|&i| (scene.instances[i].pass, scene.instances[i].mesh));
-        let mut batches = Vec::new();
-        let mut i = 0;
-        while i < order.len() {
-            let (mesh, pass) = (scene.instances[order[i]].mesh, scene.instances[order[i]].pass);
-            let mut j = i;
-            while j < order.len() && scene.instances[order[j]].mesh == mesh && scene.instances[order[j]].pass == pass {
-                j += 1;
-            }
-            for primitive in mesh_primitives[mesh].clone() {
-                let bounds = world_bounds(primitives[primitive].bounds.get(), order[i..j].iter().map(|&k| &scene.instances[k].transform));
-                // `ambient_body` (Layer::BaseColor) in an opaque node blends by its base colour's alpha (GU-115).
-                let pass = match pass {
-                    Pass::Opaque if scene.materials.get(primitives[primitive].material).is_some_and(|m| m.layer == Layer::BaseColor) => Pass::BaseColor,
-                    // R-08: a material whose render states resolved to a pass (cars, `Scene::resolve_material_states`).
-                    Pass::Default => scene.materials.get(primitives[primitive].material).and_then(|m| m.pass).unwrap_or(Pass::Default),
-                    p => p,
-                };
-                let material = scene.materials.get(primitives[primitive].material);
-                let (cull, sweep) = material.map_or((false, None), |m| (m.cull, m.sweep));
-                batches.push(Batch { primitive, pass, cull, sweep, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
-            }
-            i = j;
-        }
-        let car = scene.materials.iter().any(|m| m.sweep.is_some());
-        let mut ordered: Vec<usize> = (0..batches.len()).collect();
-        ordered.sort_by_key(|&b| (draw_order(batches[b].sweep), batches[b].primitive, batches[b].instances.start));
-        let matrices: Vec<[f32; 22]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], None, 0)).collect();
-        let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("instances"),
-            contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        });
-        let spheres = order.iter().map(|&i| scene.instances[i].sphere.map(glam::Vec4::from)).collect();
-        self.models.push(GpuModel {
-            material_groups,
-            thumbs,
-            window_params,
-            decal_params,
-            wheel_params,
-            spheres,
-            _thumb_textures: thumb_textures,
-            textures,
-            primitives,
-            mesh_primitives,
-            instance_buffer,
-            order,
-            ordered,
-            batches,
-            visible: true,
-            dent: None,
-            overlay: false,
-            cloak: None,
-            pass_0x20: None,
-            car,
-            masks: Vec::new(),
-        });
+    /// Adds a model [`ModelBuilder::build`] uploaded.
+    pub fn add_built(&mut self, model: BuiltModel) -> ModelId {
+        self.models.push(model.0);
         ModelId(self.models.len() - 1)
     }
 
