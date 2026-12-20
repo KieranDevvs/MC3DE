@@ -673,7 +673,12 @@ The per-class fixups are the jump table at 0x65BA70 (FUN_0038F118). Each class's
 **Prop passes.** The prop template parser FUN_00395410 (keys `lod`, `alpha`, `reflect`, `ground`) stores three
 lod flags in the prop type: +0x94 alpha, +0x95 reflect, +0x96 ground. The per-prop draw FUN_00396DA8 (called by the
 class vt FUN_0038EC00 with the pass) draws the type's mesh (+0xB4) in pass 0x40 for alpha, 4 for reflect, 2 for
-ground and 0x20 when none is set; lit types (+0x97 lights) also draw glows in pass 4 (FUN_0025A1A8) and lights in
+ground and 0x20 when none is set (no shipped type sets more than one flag: of 276 444 placed props in every
+library, 50 436 are `alpha`, 36 `reflect` and 36 `ground`, the last two only in the `_garage_props` libraries, where
+each garage has a mirrored copy of its room under the floor, `reflect`, and the mostly transparent floor over it,
+`ground`). The export labels them `prop` (alpha), `propreflect`, `propground` and `propdefault` (none); the engine
+draws `propground` in the opaque step and `propreflect` with the additive slot in phase 4 (into the reflection
+target when the phase has one; glow.md "Phase 4"), 2026-12-20; lit types (+0x97 lights) also draw glows in pass 4 (FUN_0025A1A8) and lights in
 pass 0x200 (FUN_00259FA0). +0x99 animates the matrix's second row scale. The begin FUN_0038BE98 sets blend set 0,
 ATST GREATER, AREF 0x2D for passes 2, 4 and 0x40, a raw ALPHA 0x01 with ATST ALWAYS for passes 8 and 0x20 (both branch
 to 0x38C2A4; corrected 2026-12-20), and only fog for the rest.

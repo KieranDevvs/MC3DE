@@ -196,7 +196,7 @@ public class CityTests
         Assert.Equal(3608, pvs.Where(p => p.Pvs!.Value.Kind == 1).Select(p => p.Pvs!.Value.Index).Distinct().Count());
         Assert.All(pvs, p => Assert.NotNull(p.Sphere));
         // The sky and the prop library carry none.
-        Assert.All(model.Parts.Where(p => p.Pass is CityPass.Sky or CityPass.Prop or CityPass.PropDefault or CityPass.Card), p => Assert.Null(p.Pvs));
+        Assert.All(model.Parts.Where(p => p.Pass is CityPass.Sky or CityPass.Prop or CityPass.PropReflect or CityPass.PropGround or CityPass.PropDefault or CityPass.Card), p => Assert.Null(p.Pvs));
         var data = assets.Read(assets.Entries.First(e => e.Name == City + ".pck"));
         uint b = BitConverter.ToUInt32(data, 0);
         int R(uint ptr) => (int)(ptr - b) + 0x80;

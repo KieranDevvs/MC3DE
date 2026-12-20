@@ -2760,6 +2760,8 @@ impl Renderer {
                 (Pass::Opaque, vec![&p.opaque]),
                 (Pass::TemplateOpaque, vec![&p.template_blend_z]),
                 (Pass::TemplateCutout, vec![&p.cutout_pass, &p.cutout_fail]),
+                // Pass 2's prop slot (slot 4): the `ground` props (the garages' floors).
+                (Pass::PropGround, vec![&p.prop_pass]),
             ]),
             main(one(Pass::BaseColor, &[&p.base_color])),
             // City water: drawn in the opaque slot with its own blended passes.
@@ -2774,6 +2776,8 @@ impl Renderer {
                 (Pass::Additive, vec![&p.additive]),
                 (Pass::AdditiveCulled, vec![&p.additive_culled]),
                 (Pass::TemplateAdditive, vec![&p.template_blend_noz]),
+                // Pass 4's prop slot (slot 4): the `reflect` props (the garages' mirrored rooms).
+                (Pass::PropReflect, vec![&p.prop_pass]),
             ]),
             // Pass 0x8 (mesh slots +0x14, then +0x20, per object: FUN_00256FB8 / FUN_0024C330).
             main(vec![

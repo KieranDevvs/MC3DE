@@ -1071,7 +1071,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting
-      (the garage does draw the frame-buffer glow, customisation.md; the port's skip waits on GU-128's frame alpha)
+      (the garage draws the frame-buffer glow, now on in the port: its mirrored room and floor draw in their traced prop
+      passes, 2026-12-20; the resulting floor look is not yet compared with PCSX2, customisation.md)
       (2026-12-20: both 0.03 s camera moves at the garage's start are re-centres on the overview the camera
       already stands on, as the port starts; every other camera move time is a code constant
       the port matches, customisation.md "Camera move times"; the row-opening cheat override DAT_00619B22 is never set in the retail

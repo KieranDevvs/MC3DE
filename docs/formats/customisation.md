@@ -1068,9 +1068,8 @@ to avoid a sideways snap on the first control step after crossing minus pi.
 EE 0x14A79C4 holds 0.129996, 998.8740, 0.680715, consistent with the existing
 garageShared ambient, intensity and light colour. Four muted rear-view renders
 of sd_midnight_clear isolated the white clipping to framebuffer glow. Disabling
-prop glows alone did not resolve it. Skip the street framebuffer filter only
-inside the garage, keeping prop glows and the garage light rig. This remains
-interim. Evidence so far (2026-12-20): the garage reloads game states 0..2 before its front end (app state 5,
+prop glows alone did not resolve it. The port skipped the frame-buffer glow inside the garage until 2026-12-20,
+when it was traced and the skip removed: the garage reloads game states 0..2 before its front end (app state 5,
 "Where the garage runs"), and state 2's load FUN_001BE078 reads the session's `hdrparam0` glow params
 (FUN_001C9120, glow.md), so the glow is set up in the garage too; and it is drawn there: the app's frame
 FUN_001A2998 calls the views' draw FUN_0051A4C8 (0x1A2AF4) whenever the player list DAT_0061B1E0 exists, the garage's
@@ -1081,8 +1080,16 @@ code. It was added because the port's glow clipped the car white against the PCS
 glow's inputs (the frame alpha the materials write, GU-128) rather than at the pass; keep the skip until those match,
 then drop it and compare again. Tried 2026-12-20 with the cars' `colorwrite rgb` draws keeping the frame alpha
 (glow.md): the plate and taillight halos are gone, but the garage with the glow on (sd_midnight_clear, the 350Z, view
-2) still shows a strong orange halo over the car's lower rear and a blue-white glow on the floor under it, so the
-skip stays. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
+2) still showed a strong orange halo over the car's lower rear and a blue-white glow on the floor under it. Its
+source was the garage library's room: each garage is a mirrored copy of the room under the floor (prop flag
+`reflect`, pass 4) and a mostly transparent floor (`ground`, pass 2; its texture alpha is 3..26 of 128, so with the
+prop begin's GREATER 0x2D test most of it does not draw), and the export had put both in the `alpha` pass after the
+city, so the mirrored room's full alpha reached the glow. Drawn in their own passes (city.md "Prop passes": the
+mirror into phase 4's reflection target, the floor in the opaque phase), the halos are gone and the glow is on in
+the garage as in the game. Interim (GU-167): the floor now shows mostly the clear colour, with the reflection only
+where floor texels pass the test and write their alpha; that follows the traced states but is not compared with a
+PCSX2 picture of a garage floor, and the car renderer's phase-4 work (the car mirrored into the target) is not
+drawn. The car's own rig there is traced (`lightrig::garage_rig`). The door opening, floor, background geometry, paint brightness and
 taillights differ from the saved picture. The Scion badge and Change Color
 prompt now appear. The handling readout now matches 25.7 (flash.md, showroom number formatting).
 

@@ -272,7 +272,13 @@ pub enum Pass {
     /// Normal blending with alpha test GREATER 0 (`road_reflector.shadert`: alpharef 0), drawn after the city.
     Translucent,
     /// City prop libraries (FUN_0038BE98, passes 2 / 4 / 0x40): normal blend, alpha test GREATER AREF 0x2D, fog.
+    /// `Prop` is a type with the `alpha` flag (pass 0x40, after the city's blend slot).
     Prop,
+    /// A prop type with the `reflect` flag (pass 4): drawn with the city's additive slot in phase 4, into the
+    /// reflection target when the phase has one (the garages' mirrored rooms).
+    PropReflect,
+    /// A prop type with the `ground` flag (pass 2): drawn in the city's opaque phase (the garages' floors).
+    PropGround,
     /// Prop flare cards (light cards, smoke, fire; shader class 0x13 `city_flarebg`): normal blend, no depth write.
     /// By their prop type's lod flags (FUN_00396DA8): none → pass 0x20, `alpha` → 0x40 (`CardAlpha`), `reflect` /
     /// `ground` → 4 / 2 (`CardReflect`).
@@ -864,6 +870,8 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "sky" => Pass::Sky,
                 "skyreflect" => Pass::SkyReflect,
                 "prop" => Pass::Prop,
+                "propreflect" => Pass::PropReflect,
+                "propground" => Pass::PropGround,
                 "propdefault" => Pass::PropDefault,
                 "card" => Pass::Card,
                 "cardalpha" => Pass::CardAlpha,

@@ -12293,10 +12293,9 @@ impl Game {
             frame.clear_color = env.clear_color;
             frame.sky_base = env.sky_base;
             frame.color_filter = env.color_filter;
-            // Drawn by the renderer only for a single view (FUN_001CD4B0 runs while the session has one local player).
-            // GU-167: the street blur chain clips the garage walls and reflective paint.
-            // Preserve the original ambient and directional rig inside the garage.
-            if !self.garage && settings::effects_quality() >= 1 {
+            // Drawn by the renderer only for a single view (FUN_001CD4B0 runs while the session has one local player),
+            // the garage included (its front end creates the player list the views' draw needs; customisation.md).
+            if settings::effects_quality() >= 1 {
                 frame.fb_glow = env.fb_glow;
             }
             // FUN_0024FFB0 at 0x511D48 (the renderer draws it for a single view): the camera's x / y rows and its far
