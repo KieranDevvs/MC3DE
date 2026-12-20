@@ -277,7 +277,7 @@ impl Cruise {
             if self.picked || picked.is_some() || !flashing || o.raced {
                 continue;
             }
-            let cp = Checkpoint { position: o.start, height: HEIGHT, radius: self.tune.activation_radius };
+            let cp = Checkpoint { position: o.start, height: HEIGHT, radius: self.tune.activation_radius, range: 0.0 };
             if hit(&cp, car, false, i == MARKERS - 1).0 {
                 inside = true;
                 if self.armed {
@@ -296,7 +296,7 @@ impl Cruise {
 /// FUN_003DC3A8: the player's car `car` inside the raced hookman car's marker (the hit test without the flash).
 pub fn entered(c: &Cruise, offers: &[Offer], car: Vec3) -> Option<u16> {
     let (i, o) = offers.iter().enumerate().find(|(_, o)| o.raced)?;
-    let cp = Checkpoint { position: o.start, height: HEIGHT, radius: c.tune.activation_radius };
+    let cp = Checkpoint { position: o.start, height: HEIGHT, radius: c.tune.activation_radius, range: 0.0 };
     hit(&cp, car, false, i == MARKERS - 1).0.then_some(o.uid)
 }
 

@@ -31,11 +31,13 @@ pub struct Record {
     pub timer: f32,
     /// +0x10: the painter (a local player's index, or the local player count + an AI racer's), −1 none.
     pub racer: i32,
+    /// +0x0C..+0x0E: per team, an AI racer is on its way to it (FUN_003EB538); a paint clears all three.
+    pub claims: [bool; 3],
 }
 
 impl Default for Record {
     fn default() -> Record {
-        Record { team: 0, time: -1.0, timer: 0.0, racer: -1 }
+        Record { team: 0, time: -1.0, timer: 0.0, racer: -1, claims: [false; 3] }
     }
 }
 
@@ -228,6 +230,8 @@ impl Paint {
         let neutral = self.neutral;
         let r = &mut self.records[k];
         r.timer = BLINK;
+        // FUN_003EBDB8's end: no AI racer is on its way to it any more.
+        r.claims = [false; 3];
         let team = if r.team == 0 || !neutral {
             r.team = team;
             r.racer = racer;

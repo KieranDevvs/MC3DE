@@ -83,6 +83,7 @@ mod race;
 mod racestats;
 mod cruise;
 mod ctf;
+mod flag_ai;
 mod paint;
 mod hookman;
 mod console;
@@ -4654,7 +4655,10 @@ impl Game {
                                 // not follow the route.
                                 let class = classes.get(&vp).copied();
                                 let cop = matches!(class, Some(9 | 10));
-                                let route = if cop || hook.is_some() || is_user { None } else { game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g)) };
+                                // The path class of a race without a route (racer +0x84 = 4, 5 or 6).
+                                let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+                                let rules_ai = if cop || hook.is_some() || is_user { None } else { flag_ai::RulesAi::new(kind) };
+                                let route = if cop || hook.is_some() || is_user || rules_ai.is_some() { None } else { game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g)) };
                                 // A hookman car (record type 1): its driver on the cruise route, the race's laps its own.
                                 let hook_ai = hook.map(|(h, laps, f)| {
                                     let follow = f.as_ref().map(|(r, l, sc, _)| (r.clone(), *l, sc.clone()));
@@ -4663,8 +4667,8 @@ impl Game {
                                     ai
                                 });
                                 // A user race's racer: the user-race path FUN_00415CF8 (racer +0x84 = 7).
-                                let user_ai = is_user.then(|| userraces::RacerAi::new(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0)));
-                                if route.is_none() && !cop && hook.is_none() && user_ai.is_none() {
+                                let user_ai = is_user.then(|| userraces::RacerAi::new(kind));
+                                if route.is_none() && !cop && hook.is_none() && user_ai.is_none() && rules_ai.is_none() {
                                     log::info!("opponent {vp}: no route: it stays where it is");
                                 }
                                 // The light groups with its carcfg's part kits (0 with the default carcfg).
@@ -4689,7 +4693,7 @@ impl Game {
                                         h.rearm(&mut r);
                                     }
                                     h
-                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false, lead: f32::MAX, hook: hook_ai, user: user_ai });
+                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false, lead: f32::MAX, hook: hook_ai, user: user_ai, rules: rules_ai });
                                 if let Some(o) = game.opponents.last_mut() {
                                     o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &vp, cfg.as_ref());
                                 }
@@ -4740,7 +4744,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None, user: None });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone(), water: game.water_tunes.as_ref().map(|t| water::WaterFx::new(t, true)), wheel_fx: game.wheel_fx.as_ref().map(|w| w.fresh()), car: c, rider_draw: None, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, powerup_timer: 0.0, racer_stepped: false, competitor: true, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX, hook: None, user: None, rules: None });
                 if let Some(o) = game.opponents.last_mut() {
                     o.rider_draw = rider_setup(&mut o.car, &game.scene_dir, &tune_root, &sound::vp_name(car_path), cfg.as_ref());
                 }
@@ -8217,6 +8221,30 @@ impl Game {
                 })
                 .collect();
             let mut trail_hits: Vec<(Option<usize>, f32)> = Vec::new();
+            // The vehicle list as the flag racers' target picks read it (`flag_ai`).
+            let flag_list = vehicle_list(&self.opponents);
+            let mut flag_vehicles: Vec<flag_ai::Vehicle> = match &self.ctf {
+                Some(c) => {
+                    let hidden = stealthed(&flag_list, &self.holders);
+                    flag_list
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| {
+                            let car = v.map_or(&*car, |k| &self.opponents[k].car);
+                            let m = car.pose(world);
+                            flag_ai::Vehicle { pos: m.w_axis.truncate(), vel: world.physics.bodies[car.chassis].linvel(), z_row: m.z_axis.truncate(), team: c.team(i), stealth: hidden[i], target: None }
+                        })
+                        .collect()
+                }
+                None => Vec::new(),
+            };
+            for (i, v) in flag_list.iter().enumerate().take(flag_vehicles.len()) {
+                if let Some(flag_ai::RulesAi::Flag(f)) = v.and_then(|k| self.opponents[k].rules.as_ref()) {
+                    flag_vehicles[i].target = f.target(&flag_vehicles).map(|t| t.pos);
+                }
+            }
+            let paint_locals = 1 + self.opponents.iter().filter(|o| o.local.is_some()).count();
+            let mut paint_ai = 0;
             // The cars a cop watches and chases (FUN_00412538): the player (busy while car +0x15C holds a mode: the
             // start line, the finish, the wreck) and the AI racers (cop records have racer +0x84 = 3, which the watch skips). No powerups
             // are ported, so nobody is in Stealth.
@@ -8419,7 +8447,9 @@ impl Game {
                 let (mut recovering, mut gave_up) = (false, false);
                 if !held && !kill {
                     o.monitor(world, time, PHYSICS_DT);
-                    gave_up = !o.cop && o.recovery.take_give_up();
+                    // Only path types 2 and 3 are reset in place; the flag racers take it for their way out, and the
+                    // user races' (7) and paint's (6) leave it.
+                    gave_up = !o.cop && o.user.is_none() && o.rules.is_none() && o.recovery.take_give_up();
                     recovering = !gave_up && o.recovery.mode != 0;
                 }
                 // A cop path's vt+0x44 (FUN_00411570) and its behaviour's goal; in state 7 it may set the body's
@@ -8559,6 +8589,52 @@ impl Game {
                     }
                     cop_drive = Some(u.drive(self.ai_graph.as_ref(), &me));
                 }
+                // A flag, bomb tag or paint racer's path frame (vt+0x44, its behaviour's goal, vt+0x48).
+                let paint_index = paint_locals + paint_ai;
+                paint_ai += usize::from(o.local.is_none());
+                if let (Some(rules), false, false) = (&mut o.rules, held || recovering, kill) {
+                    let pose = o.car.pose(world);
+                    let body = &world.physics.bodies[o.car.chassis];
+                    let (half_width, half_length, _) = o.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
+                    let me = cop::CopCar {
+                        pos: at,
+                        rot: glam::Mat3::from_mat4(pose),
+                        vel: body.linvel(),
+                        speed: body.linvel().length(),
+                        steer: o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer),
+                        width: half_width,
+                        length: half_length,
+                    };
+                    cop_drive = match rules {
+                        flag_ai::RulesAi::Flag(f) => match (&self.ctf, flag_list.iter().position(|v| *v == Some(k))) {
+                            (Some(c), Some(i)) => {
+                                let before = (f.aim, f.behaviour);
+                                if f.pick(c, i, &flag_vehicles, PHYSICS_DT) {
+                                    o.path_nitro = 2;
+                                }
+                                flag_vehicles[i].target = f.target(&flag_vehicles).map(|t| t.pos);
+                                if before != (f.aim, f.behaviour) {
+                                    log::debug!("flag racer {} t {time:.1}: {:?}, behaviour {}", o.id, f.aim, f.behaviour);
+                                }
+                                let ray = |a: Vec3, b: Vec3| world.body_segment_hit(a, b, o.car.chassis).map(|(t, n)| (t, n.y));
+                                Some(f.drive(self.ai_graph.as_ref(), &me, &flag_vehicles, &mut || o.recovery.take_give_up(), PHYSICS_DT, &ray))
+                            }
+                            _ => Some(cop::CopDrive::Stop),
+                        },
+                        flag_ai::RulesAi::Paint(a) => match &mut self.paint {
+                            Some(p) => {
+                                let before = a.target;
+                                let team = p.teams.get(paint_index).copied().unwrap_or(0);
+                                a.pick(p, team, at, &o.progress.checkpoints);
+                                if before != a.target {
+                                    log::debug!("paint racer {} t {time:.1}: checkpoint {:?}", o.id, a.target);
+                                }
+                                Some(a.drive(self.ai_graph.as_ref(), &me))
+                            }
+                            None => Some(cop::CopDrive::Stop),
+                        },
+                    };
+                }
                 // The AI's draws: the shared simulation stream DAT_006D5550 ((x >> 16) & 0x7FFF over 32768).
                 let mut sim_rand = engine_sound::Lcg::default();
                 let mut rand = || sim_rand.next01();
@@ -8619,6 +8695,15 @@ impl Game {
                             let out = o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram);
                             if let Some(u) = &mut o.user {
                                 *u.route_mut() = o.route.take();
+                            }
+                            out
+                        }
+                        Some(cop::CopDrive::Route) if o.rules.is_some() => {
+                            let planned = o.rules.as_mut().and_then(|r| r.route_mut().take());
+                            o.route = planned;
+                            let out = o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram);
+                            if let Some(r) = &mut o.rules {
+                                *r.route_mut() = o.route.take();
                             }
                             out
                         }
@@ -10498,7 +10583,7 @@ impl Game {
             let mut cols = vec![vec![[0.0f32; 4]; slots]; 5];
             let mut discs = Vec::new();
             for (k, &(position, radius)) in marks.iter().enumerate() {
-                let cp = race::Checkpoint { position, height: markers::FLARE_HEIGHT, radius };
+                let cp = race::Checkpoint { position, height: markers::FLARE_HEIGHT, radius, range: 0.0 };
                 let cp = &cp;
                 let Some(part) = parts.get(k) else { continue };
                 // FUN_003CB6E8 skips a marker whose +0xF1 is clear (a blink's off phase).
@@ -22409,6 +22494,8 @@ struct OpponentCar {
     hook: Option<hookman::HookmanAi>,
     /// A user race's racer's path (FUN_00415CF8, `userraces::RacerAi`).
     user: Option<userraces::RacerAi>,
+    /// A flag, trial, bomb tag or paint racer's path (`flag_ai`).
+    rules: Option<flag_ai::RulesAi>,
     /// A local player's racer +0x5D (won) as its finish left it (as `Game::player_won`).
     won: bool,
 }

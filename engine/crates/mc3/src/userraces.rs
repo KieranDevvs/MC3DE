@@ -374,7 +374,7 @@ impl RacerAi {
             Some(k) => {
                 self.finished = false;
                 self.target = Some(k);
-                self.chase.retarget(checkpoints[k].position, checkpoints[k].radius);
+                self.chase.retarget(checkpoints[k].position, checkpoints[k].range);
             }
             None => self.finished = true,
         }
@@ -1832,7 +1832,7 @@ mod tests {
         assert_eq!(grid_offset(d, 2), Vec3::new(-4.0, 0.0, 4.0));
         assert_eq!(grid_offset(d, 3), Vec3::new(4.0, 0.0, 4.0));
         assert_eq!(grid_offset(d, 4), Vec3::ZERO);
-        let cps: Vec<crate::race::Checkpoint> = [0.0, 100.0, 50.0].iter().map(|&x| crate::race::Checkpoint { position: Vec3::new(x, 0.0, 0.0), height: 10.0, radius: 8.0 }).collect();
+        let cps: Vec<crate::race::Checkpoint> = [0.0, 100.0, 50.0].iter().map(|&x| crate::race::Checkpoint { position: Vec3::new(x, 0.0, 0.0), height: 10.0, radius: 8.0, range: 6.0 }).collect();
         // The record's next checkpoint first.
         let mut a = RacerAi::new(7);
         assert!(!a.frame(Some(1), 0, &cps, Vec3::ZERO, 0.0));

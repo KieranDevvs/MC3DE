@@ -70,6 +70,10 @@ impl PointChase {
         (self.point, self.radius) = (point, radius);
     }
 
+    pub fn route_mut(&mut self) -> &mut Option<crate::ai_route::AiRoute> {
+        &mut self.planner.route
+    }
+
     /// The path frame with behaviour 5: FUN_0040BA58's waypoints once the x-z distance reaches both the range and
     /// 1 + 79·k m (as the cop's chase; nothing below either), else
     /// FUN_0040BD20: within the range in x-z done (FUN_0040E9F0 clears the planner's roads), the stop; within 80 m the

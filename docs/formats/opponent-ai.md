@@ -472,6 +472,55 @@ FUN_004CFE50 when one is found) can rewrite these and the race's ahead / behind 
 floats each, FUN_003DC378 / FUN_003DC390). The base race constructor zeroes both tables (0x3D2140), and those two
 setters have no other caller, so they are 0 without a preset (below).
 
+### The flag, bomb and paint racers (traced and ported 2026-12-20, `mc3::flag_ai`)
+
+The race type picks these path classes before the record's type is looked at. Each resets to behaviour 5 (the chase,
+FUN_003FC3D8(path, 5, 0); path +0x10 = its planner's route object) and holds the race at +0x1C0 and a target object at
++0x1C4 (vt+0x30 0x5C8120 and its kin return it). Each update ends with the personality reactions FUN_003FC940.
+FUN_00403450 resets only path types 2 / 3 in place when the recovery monitor gives up, so not these or the user race's.
+
+**Capture the flag / trial** (10 / 11; FUN_004131B8, vtable 0x631358, path +8 = 4; init FUN_00413278, reset
+FUN_004132C8, update vt+0x44 FUN_00413958). "The point" is the path's own target object +0x1D0 (FUN_0041C310, vtable
+0x6312B8) with its position at +0x204, zero rows and velocity, range 0.5.
+
+- One flag (race +0x1394 < 2). Carrying (holder +0x31): the point at the base (race +0x134C, or + 0xC · team when
+  session +0x28 ≠ 0), behaviour 5. The flag on the ground (+0x12D0): the point at the flag (+0x1304), behaviour 5. Else
+  the carrier (+0x1328): with teams (+0x12C0) and a carrier of its own team, FUN_00413438's rival; otherwise the point at
+  the carrier's position, left where it was while the carrier has Stealth (FUN_002DB4A0 = 4). Then FUN_00413360.
+- FUN_00413438: over the vehicle list (DAT_0070E584), leaving out Stealth and its own team: the first, or the first later
+  one within 100 m (3-D).
+- FUN_00413360: the target within 50 m (3-D): behaviour 6 with flags 1 (engage: the target's position one second ahead,
+  at full speed for the point, whose heading is zero), else 5.
+- Two flags, FUN_00413598 (own = the slot of its team, other = the other). Carrying: the point at base own. Both flags
+  on the ground: its own when that is the nearer and more than √40 m from its base, else the other, the behaviour left as
+  it is. Own on the ground, the other carried: that carrier unless in Stealth, then FUN_00413438, then FUN_00413360. Own
+  carried: when the carrier is of its team, or FUN_00413B38 counts more than one (the flag racers, of its team with
+  teams, whose target stands exactly at the carrier and whose distance to it is below 10,000 and below this racer's
+  *squared* distance): the other flag when on the ground (behaviour 5), else FUN_00413438; otherwise the point at the
+  carrier as above, behaviour 5; then FUN_00413360.
+- vt+0x48 FUN_00413D90, after the goal: the way out, +0x220 its time, +0x224 its point, +0x230 looking for a ramp. With
+  none running: the target within 50 m (x-z), more than 2.5 m above and steeper than 0.5 starts it for 6 s with +0x230;
+  else a recovery give-up (FUN_0040F760) for 17 s. At the start (each frame without +0x230) 13 rays at k · 2π/13, (cos,
+  sin) in (x, z), run from the car to 150 m out 1 m higher (vt+0x60, list mask 0xF); the longest gives the point, a hit
+  on a normal y of 0.5..0.91 counting as 300 − its distance with +0x230. The goal is cleared (FUN_003FDAE8: speed scale
+  1, floor 0) and set to the point, direction the unit vector to it.
+
+**Bomb tag** (15; FUN_0040FED0, 0x631240, +8 = 5; reset FUN_0040FFC8, update FUN_004105B8, two flags FUN_00410328, way
+out FUN_00410A68, the same). Differences: the base always + 0xC · team (0 without teams); with one flag the point is set
+to the carrier before its Stealth is tested, so it always follows; a carrier of its own team then gives a rival
+(FUN_004101C8). With two flags: its own flag whenever both are on the ground; own on the ground and the other carried:
+that carrier or a rival; own carried: the carrier (in Stealth the point, looked up every 2 s, +0x220), and with teams,
+more than one chaser (FUN_00410810, which now counts this racer too) and the other flag on the ground, that flag.
+FUN_00410090 is FUN_00413360 with a nitro request (FUN_003FB8C0) when the target lies within 0.1 rad of the car's
+velocity. No shipped bomb tag race has AI racers.
+
+**Paint** (20; FUN_00414460, 0x6313D0, +8 = 6; reset FUN_00414580, update FUN_00414838; no way out, vt+0x48 empty). The
+chase runs with its lead off and its done test on (as the user race's) at a target object (vtable 0x631448) on
+checkpoint +0x1DC, range its +0x120 (a). The target is dropped once its record has the racer's team. Without one, or
+when FUN_003EB4C8(record, team, 0) says it is open and unclaimed again, FUN_004145F8 takes the nearest checkpoint that
+is open (not of its team, blink ≤ 0.0001) and unclaimed, else the nearest open one, and claims it (FUN_003EB538: record
++0x0C + team = 1). FUN_003EBDB8, the paint, clears all three claims.
+
 ## Difficulty presets
 
 Traced 2026-12-07; ported (`mc3::difficulty`, `mc3_assets::rubberbanding`).

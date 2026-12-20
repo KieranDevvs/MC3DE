@@ -469,6 +469,36 @@ pub fn chase_fallback(g: &RoadGraph, cop: Vec3, z_row: Vec3, target: Vec3, remem
     Goal { point, dir, speed: factor(dir), floor: 0.0 }
 }
 
+/// Behaviour 5's path frame with its lead on and its done test off (the constructor's +0x159 = +0x15A = 1):
+/// FUN_0040BA58's waypoints once a route is planned, else the goal FUN_0040BD20.
+pub fn chase_drive(planner: &mut ChasePlanner, remembered: &mut Option<(Vec3, Vec3)>, g: Option<&RoadGraph>, me: &CopCar, t: &Target) -> CopDrive {
+    let z_row = me.rot.z_axis;
+    // FUN_0040BA58: waypoints only beyond 1 + 79 · clamp((v · 2.2369 − 10) / 90, 0, 1) m.
+    let k = ((me.speed * 2.2369 - 10.0) / 90.0).clamp(0.0, 1.0);
+    let to = t.pos - me.pos;
+    let d = (to.x * to.x + to.z * to.z).sqrt();
+    let routed = match g {
+        Some(g) if 1.0 + 79.0 * k < d => {
+            // FUN_0040B960: a new route clears the remembered goal.
+            if planner.replan(g, me.pos, z_row, t.pos) {
+                *remembered = None;
+            }
+            // The window only with both roads found (+0x188 / +0x18A) and the behaviour not done (+4).
+            planner.start.is_some() && planner.end.is_some() && planner.route.as_ref().is_some_and(|r| !r.done)
+        }
+        _ => false,
+    };
+    match (routed, chase_goal(me.pos, me.speed, t), g) {
+        (true, ..) => CopDrive::Route,
+        (false, Some(goal), _) => CopDrive::Goal(goal),
+        (false, None, Some(g)) => {
+            let window = planner.route.as_ref().map(|r| &r.window.waypoints).filter(|w| 2 <= w.len()).map(|w| (Vec3::new(w[0].x, 0.0, w[0].z), Vec3::new(w[1].x, 0.0, w[1].z)));
+            CopDrive::Goal(chase_fallback(g, me.pos, z_row, t.pos, remembered, window))
+        }
+        (false, None, None) => CopDrive::Goal(Goal { point: t.pos, dir: (t.pos - me.pos).normalize_or_zero(), speed: 1.0, floor: 0.0 }),
+    }
+}
+
 /// FUN_0040A508 (behaviour 6's enter): the lead +0x14, a random 5..15 m with flag 0x10 (the simulation LCG draw
 /// `rand01` in [0, 1)), else 1.
 pub fn engage_lead(flags: u32, rand01: f32) -> f32 {
@@ -633,6 +663,7 @@ impl ChasePlanner {
         // FUN_0040B960 then fills the window with FUN_004191B0's first-plan test (`chase_fill`).
         let mut route = AiRoute::planned(chase_route(&self.plan), 1, Vec::new(), graph);
         route.chase_fill(graph, cop);
+        log::debug!("chase plan from ({:.0}, {:.0}) to ({:.0}, {:.0}): {:?}, window {}", cop.x, cop.z, target.x, target.z, self.plan.iter().map(|r| graph.roads[*r as usize].unknown_08.map(|v| v as i32)).collect::<Vec<_>>(), route.window.waypoints.len());
         self.route = Some(route);
         true
     }
@@ -1287,31 +1318,8 @@ impl CopAi {
         let drive = match (self.behaviour, target) {
             (3 | 4, _) => self.cruise_drive(g, me, neighbours, draw),
             (5, Some(t)) => {
-                // FUN_0040BA58: waypoints only beyond 1 + 79 · clamp((v · 2.2369 − 10) / 90, 0, 1) m.
-                let k = ((me.speed * 2.2369 - 10.0) / 90.0).clamp(0.0, 1.0);
-                let to = t.pos - me.pos;
-                let d = (to.x * to.x + to.z * to.z).sqrt();
-                let routed = match g {
-                    Some(g) if 1.0 + 79.0 * k < d => {
-                        // FUN_0040B960: a new route clears the remembered goal.
-                        if self.planner.replan(g, me.pos, z_row, t.pos) {
-                            self.chase_goal = None;
-                        }
-                        // The window only with both roads found (+0x188 / +0x18A) and the behaviour not done (+4).
-                        self.planner.start.is_some() && self.planner.end.is_some() && self.planner.route.as_ref().is_some_and(|r| !r.done)
-                    }
-                    _ => false,
-                };
                 let tgt = Target { pos: t.pos, vel: t.vel, z_row: t.z_row };
-                match (routed, chase_goal(me.pos, me.speed, &tgt), g) {
-                    (true, ..) => CopDrive::Route,
-                    (false, Some(goal), _) => CopDrive::Goal(goal),
-                    (false, None, Some(g)) => {
-                        let window = self.planner.route.as_ref().map(|r| &r.window.waypoints).filter(|w| 2 <= w.len()).map(|w| (Vec3::new(w[0].x, 0.0, w[0].z), Vec3::new(w[1].x, 0.0, w[1].z)));
-                        CopDrive::Goal(chase_fallback(g, me.pos, z_row, t.pos, &mut self.chase_goal, window))
-                    }
-                    (false, None, None) => CopDrive::Goal(Goal { point: t.pos, dir: (t.pos - me.pos).normalize_or_zero(), speed: 1.0, floor: 0.0 }),
-                }
+                chase_drive(&mut self.planner, &mut self.chase_goal, g, me, &tgt)
             }
             (6, Some(t)) => {
                 let tgt = Target { pos: t.pos, vel: t.vel, z_row: t.z_row };

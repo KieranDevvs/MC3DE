@@ -820,7 +820,7 @@ impl TournamentTask {
         }
         self.part.update(tick.dt);
         if tick.flashing {
-            let cp = crate::race::Checkpoint { position: glam::Vec3::from_array(m), height: 300.0, radius: tick.radius };
+            let cp = crate::race::Checkpoint { position: glam::Vec3::from_array(m), height: 300.0, radius: tick.radius, range: 0.0 };
             if crate::race::hit(&cp, glam::Vec3::from_array(tick.car), false, false).0 {
                 if !self.t.started && self.armed {
                     self.enter_marker(c);

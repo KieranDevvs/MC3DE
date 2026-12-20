@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 383 / 423 items checked (91%)**
+**Progress: 383 / 424 items checked (90%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1353,17 +1353,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         (FUN_00401D70) are counted over the competing AI racers in vehicle-list order. The network paths are not
         ported (M-04). Live check pending (PCSX2): a basewar race with balanced teams (the map, columns and
         splashes).
-      - Open, corrected 2026-12-20: the AI racers do play capture the flag (the port's sit still). Race types 10 / 11 give
-        them the path class FUN_004131B8 (vtable 0x631358; bomb tag 15 FUN_0040FED0, 0x631240; paint 20 FUN_00414460,
-        0x6313D0), whose vt+0x44 FUN_00413958 picks the target +0x1C4 each frame for one flag: carrying (holder +0x31)
-        its base (race +0x134C, or + 0xC · team with session +0x28), behaviour 5; the flag on the ground (+0x12D0) the
-        flag (+0x1304), behaviour 5; else the carrier (+0x1328): a point target (path +0x1D0, position +0x204) at the
-        carrier's matrix position, not moved while it has Stealth (FUN_002DB4A0 = 4), or with teams and the carrier on
-        its own team FUN_00413438's pick (the first rival without Stealth, or a later one within 100 m), then
-        FUN_00413360: behaviour 6 with flags 1 within 50 m, else 5. Two or more flags (+0x1394): FUN_00413598. The
-        reset FUN_004132C8 starts behaviour 5 (the chase, as the user races' `userraces::RacerAi`). vt+0x48
-        FUN_00413D90: stuck (recovery FUN_0040F760) for 17 s, or with the target more than 2.5 m above and steeper than
-        0.5 within 50 m for 6 s, it drives to the farthest of 13 rays of 150 m.
+      - (Resolved 2026-12-20.) The AI racers play: race types 10 / 11, 15 and 20 have path classes of their own
+        (0x631358, 0x631240, 0x6313D0; an earlier note here said no AI reads the flag, which was wrong). Traced and
+        ported as `mc3::flag_ai`, opponent-ai.md "The flag, bomb and paint racers". Simulated in Atlanta: the racers
+        pick the flag up, take it from each other and bring it to the base (Downtown, four returns in 300 s), and
+        paint racers spread over the checkpoints. No shipped bomb tag race has AI racers, so that class is covered by
+        unit tests alone. Interim: the way out's rays (list mask 0xF, nothing left out) skip the racer's own car;
+        whether the game's ray from the car's origin meets its own bound is not traced.
       - The FUN_003DE380 time-out of a capture-the-flag racer (vt+0x12C FUN_003DE548: racer +2 / +0, no message)
         is the port's `tick_time` without its finish events; the race ends on the next frame's class update.
 - [x] GU-145 Tag race interims (G-02, `mc3::tag`; opened 2026-12-14; race.md "Tag"):
@@ -2214,6 +2210,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       drew the wrong image or none (ppf.md "Which image an object draws"), and the car's facing test no longer drops a
       bike's rims (their loop has none). Seen from the side at rest and at speed on a car and a bike; not compared with
       the PS2 game. The bikes' brake discs are GU-169.
+- [ ] GU-170 The chasing racers' push off the walls (opened 2026-12-20; opponent-ai.md "The flag, bomb and paint racers"):
+      path vt+0x4C FUN_003FB490 → FUN_003FB6F8, run after every path's frame, also in a recovery. Not ported. While
+      path +0x16C is set (the chase's enter FUN_0040B840, cleared by its exit FUN_0040B878; the bomb tag and paint
+      updates write it each frame as the car's nitro object +0x180 → +0x20 = 0) and the navigator ran (+0xF8), above
+      5 m/s (DAT_00618AFC), with the wall distance −(path +0x30) in (0, 4] (DAT_00618B00 / B04), it adds to the body
+      (FUN_0057AFB0) along the corridor's direction n (vt+0x1C): e = −(v · n) − 2; when e > 0, n times the smaller of
+      0.75 · e / dt and FUN_005B2580(distance, 0, 4, 9.8, 12 · 9.8). Affects the cops' chase, the user races' racers
+      and the flag, bomb tag and paint racers. Remaining: FUN_005B2580's and the corridor call's outputs, the port.
 - [x] GU-169 The brake discs and calipers (GU-112; opened and closed 2026-12-20). The bikes' discs are placed and spun as
       the parts draw's two-wheeler loop does (FUN_00304278, 0x305F9C; customisation.md "Per-car custom data"), the cars'
       discs are drawn at all (only the caliper mesh was exported), and every brake shader is its own class: the caliper's

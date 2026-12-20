@@ -373,6 +373,13 @@ impl World {
         self.physics.cast_ray(&Ray::new(from, to - from), 1.0, true, filter).is_some()
     }
 
+    /// The first hit of the segment `from` → `to` on any body but `skip` (collision vt+0x60 with the list mask 0xF):
+    /// its fraction and normal.
+    pub fn body_segment_hit(&self, from: Vec3, to: Vec3, skip: RigidBodyHandle) -> Option<(f32, Vec3)> {
+        let filter = QueryFilter::default().exclude_rigid_body(skip).exclude_sensors();
+        self.physics.cast_ray_and_get_normal(&Ray::new(from, to - from), 1.0, true, filter).map(|(_, hit)| (hit.time_of_impact, hit.normal))
+    }
+
     /// The deepest overlap of a sphere with the static world (the camera's sphere test, collision vt+0x68):
     /// (normal pointing out of the surface toward the centre, depth).
     pub fn sphere_contact(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> Option<(Vec3, f32)> {

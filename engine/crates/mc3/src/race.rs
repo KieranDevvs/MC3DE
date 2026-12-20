@@ -15,12 +15,14 @@ pub const RACE_TYPES: [&str; 23] = [
     "bomb_tag", "lose_the_cops", "destroy", "frenzy", "last_man_out", "paint", "autocross", "ordered_track",
 ];
 
-/// A checkpoint's test values: position (+0x110), height c (+0x11C) and radius b (+0x124).
+/// A checkpoint's test values: position (+0x110), height c (+0x11C), radius b (+0x124) and a (+0x120), the range an AI
+/// racer's chase of it ends in (FUN_00414430).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Checkpoint {
     pub position: Vec3,
     pub height: f32,
     pub radius: f32,
+    pub range: f32,
 }
 
 /// FUN_003DC4A0(height, radius, …, checkpoint, car, wide, last, out): with d² the horizontal distance² (x, z)
@@ -374,7 +376,7 @@ impl RaceProgress {
         let checkpoints = race
             .checkpoints
             .iter()
-            .map(|c| Checkpoint { position: Vec3::new(c[0], c[1], c[2]), height: c[5], radius: c[4] })
+            .map(|c| Checkpoint { position: Vec3::new(c[0], c[1], c[2]), height: c[5], radius: c[4], range: c[3] })
             .collect();
         // Frenzy's set-up FUN_003F7640: laps 0x7FFFFFFF (endless) unless its +0x13EE (3 laps), which nothing sets.
         let laps = if race_type == 18 { i32::MAX } else { race.laps.unwrap_or(1) };
@@ -986,7 +988,7 @@ mod tests {
 
     #[test]
     fn hit_uses_radius_plus_0_9_and_the_height_band() {
-        let cp = Checkpoint { position: Vec3::ZERO, height: 5.0, radius: 10.0 };
+        let cp = Checkpoint { position: Vec3::ZERO, height: 5.0, radius: 10.0, range: 7.5 };
         assert!(hit(&cp, Vec3::new(10.9, 0.0, 0.0), false, false).0);
         assert!(!hit(&cp, Vec3::new(10.91, 0.0, 0.0), false, false).0);
         assert!(hit(&cp, Vec3::new(15.0, 0.0, 0.0), true, false).0);
