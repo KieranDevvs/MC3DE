@@ -637,12 +637,45 @@ public class CarTests(ITestOutputHelper output)
         using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
         var loader = new ModelLoader(assets);
         var pack = loader.Ppf("resources/vehicle/rim.ppf");
-        var spinners = Enumerable.Range(0, pack.Slots.Count).Where(s => ModelLoader.SlotLevel0(pack, s)?.Any(m => m.Matrix == 1) == true).ToList();
+        var spinners = Enumerable.Range(0, pack.Slots.Count).Where(s => ModelLoader.SlotLevel(pack, s, 0)?.Any(m => m.Matrix == 1) == true).ToList();
         output.WriteLine("spinner rims: " + string.Join(", ", spinners));
         Assert.Equal(new[] { 25, 26, 27, 28, 30, 31, 33, 37 }, spinners);
-        var level0 = ModelLoader.SlotLevel0(pack, 28)!;
+        var level0 = ModelLoader.SlotLevel(pack, 28, 0)!;
         Assert.Equal(2, level0.Count);
         Assert.All(level0, m => Assert.Contains(pack.Meshes(28), x => x.Header == m.Header));
+    }
+
+    /// <summary>
+    /// GU-112: every rim has a level-1 mesh, and each of its spin-blur materials names the `_m`, `_b1` and `_b2`
+    /// textures of one base (FUN_003BD390), all in its own slot.
+    /// </summary>
+    [GameFact]
+    public void Rims_have_a_level_one_mesh_with_three_blur_textures()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var pack = new ModelLoader(assets).Ppf("resources/vehicle/rim.ppf");
+        int rims = 0, swaps = 0;
+        for (int slot = 0; slot < pack.Slots.Count; slot++)
+        {
+            if (pack.Meshes(slot).Count == 0) continue;
+            rims++;
+            var level = ModelLoader.SlotLevel(pack, slot, 1)!;
+            Assert.Contains(level, m => m.Matrix == 0);
+            Assert.Null(ModelLoader.SlotLevel(pack, slot, 3));
+            var data = ModelLoader.RebasedSlot(pack, slot)!;
+            var own = pack.Textures(slot).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in pack.Meshes(slot).Where(m => level.Any(l => l.Header == m.Header)).SelectMany(m => m.Mesh.ToMesh().Materials))
+            {
+                if (CarDefinition.RimBlurTextures(data, m.ShaderIndex) is not { } blur) continue;
+                Assert.All(blur, n => Assert.Contains(n, own));
+                if (blur[0] == blur[1]) continue;
+                Assert.Equal(new[] { blur[0] + "_b1", blur[0] + "_b2" }, blur[1..]);
+                swaps++;
+            }
+        }
+        output.WriteLine($"{rims} rims, {swaps} swapping materials");
+        Assert.Equal(183, rims);
+        Assert.True(500 < swaps);
     }
 
     private sealed class Vec3Near(float eps) : IEqualityComparer<System.Numerics.Vector3>

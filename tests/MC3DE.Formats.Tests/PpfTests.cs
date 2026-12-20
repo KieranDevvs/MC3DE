@@ -47,7 +47,7 @@ public class PpfTests
         })
         {
             var (offset, _) = pack.Blocks(slot)[block];
-            var t = new PpfTexture(slot, 0, offset + 0x90, new Tex0(tex0), indexBytes, indexBytes + 1024, name);
+            var t = new PpfTexture(slot, 0, offset + 0x90, new Tex0(tex0), indexBytes, indexBytes + 1024, name, offset + 0x90 + indexBytes, slot, 0);
             var ps2 = pack.DecodeRgba(t);
             var pc = Texture.Read(Read($"vehicle/shared_texture/texture/{name}.tex")).ToRgba();
             Assert.Equal(pc.Length, ps2.Length);
@@ -60,7 +60,7 @@ public class PpfTests
     public void Vehicle_packs_decode_every_texture()
     {
         using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
-        foreach (var (path, expected) in new[] { ("resources/vehicle/tire.ppf", 294), ("resources/vehicle/rim.ppf", 881) })
+        foreach (var (path, expected) in new[] { ("resources/vehicle/tire.ppf", 294), ("resources/vehicle/rim.ppf", 881), ("resources/vehicle/brake.ppf", 46), ("resources/vehicle/rider.ppf", 73) })
         {
             var pack = new PpfPack(assets.Read(assets.Entries.First(e => e.Name == path)));
             int count = 0;
@@ -68,9 +68,56 @@ public class PpfTests
                 foreach (var t in pack.Textures(s))
                 {
                     Assert.Equal(t.Tex0.Width * t.Tex0.Height * 4, pack.DecodeRgba(t).Length);
+                    Assert.NotNull(t.Name);
                     count++;
                 }
             Assert.Equal(expected, count);
         }
+    }
+
+    /// <summary>
+    /// A slot with two textures of one size: each reads its own image block (+0x4C) and the CLUT at the last level's
+    /// u16 +0x80; one whose handle (+0x50) names another slot reads that slot.
+    /// </summary>
+    [Fact]
+    public void Slot_textures_read_the_block_their_object_names()
+    {
+        const int block = 0x90 + 64 + 1024 + 0x70, sector = 2048;
+        var data = new byte[sector * 5];
+        void U32(int at, uint v) => BitConverter.TryWriteBytes(data.AsSpan(at), v);
+        "pf05"u8.CopyTo(data);
+        U32(4, 2);
+        U32(12, 2u << 20 | 1);
+        U32(16, 2u << 20 | 3);
+        for (int i = 0; i < 2; i++)
+        {
+            int at = sector + i * block;
+            U32(at + 0x10, 0xCDCDCDCD);
+            data.AsSpan(at + 0x90, 64).Fill(1);
+            U32(at + 0x90 + 64 + 4, i == 0 ? 0x800000FFu : 0x8000FF00u);
+        }
+        // An 8 x 8 PSMT8 level uploaded in its own format.
+        void Texture(int at, int offset, uint handle)
+        {
+            U32(at, PpfPack.TextureVtable);
+            U32(at + 8, 3 | 3 << 5 | 0x13 << 10);
+            U32(at + 12, 5u << 16 | 1);
+            BitConverter.TryWriteBytes(data.AsSpan(at + 16), 1UL << 14 | 0x13UL << 20 | 3UL << 26 | 3UL << 30 | 1UL << 34);
+            U32(at + 0x4C, (uint)offset);
+            U32(at + 0x50, handle);
+            U32(at + 0x80, 4);
+            data[at + 0x86] = 1;
+        }
+        Texture(sector + 2 * block + 0x40, 0, 0);
+        Texture(sector + 2 * block + 0x100, block, 0);
+        Texture(3 * sector + 0x100, block, 5u << 23);
+        var pack = new PpfPack(data);
+        var own = pack.Textures(0);
+        Assert.Equal(2, own.Count);
+        Assert.Equal(new byte[] { 255, 0, 0 }, pack.DecodeRgba(own[0])[..3]);
+        Assert.Equal(new byte[] { 0, 255, 0 }, pack.DecodeRgba(own[1])[..3]);
+        var other = Assert.Single(pack.Textures(1));
+        Assert.Equal(0, other.DataSlot);
+        Assert.Equal(new byte[] { 0, 255, 0 }, pack.DecodeRgba(other)[..3]);
     }
 }

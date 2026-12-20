@@ -11,7 +11,7 @@ namespace MC3DE.Formats.Models;
 /// <param name="Lod">Cars: the LOD level the part belongs to (0 high, 1 med, 2 low); null = drawn at every level (wheels).</param>
 /// <param name="Pvs">Cities: the part's object in the potentially-visible set (city.md "City root" +0x1C): kind 0 an
 /// instance (index into the PVS's instance array +0x08), 1 a placement (its placement array +0x0C).</param>
-public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null, Vector4? Sphere = null, (int Kind, int Index)? Pvs = null, IReadOnlyDictionary<int, int>? States = null, int? Bone = null, bool Reflected = false);
+public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null, IReadOnlyList<(string Key, int Index)>? Slots = null, Vector4? Sphere = null, (int Kind, int Index)? Pvs = null, IReadOnlyDictionary<int, int>? States = null, int? Bone = null, bool Reflected = false, int Rim = 0);
 
 /// <summary>
 /// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
@@ -785,23 +785,25 @@ public sealed class ModelLoader
         // keep the base path with their own %0 texture by name (the slot's first texture when none matches).
         var rimKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var rimInsertKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        ModelPart? RimPart(int slot, int matrix)
+        // GU-112: `look` 0 is the level-0 rim (slow and near); 1..3 the level-1 rim with the spin-blur textures `_m` /
+        // `_m_b1` / `_m_b2` (FUN_00304278's level, FUN_003BD4E8's pick; vu1.md "Rim level and spin blur").
+        ModelPart? RimPart(int slot, int matrix, int look = 0)
         {
             if (LoadSlot(RimPath, slot).Parts.FirstOrDefault() is not { } part) return null;
             var pack = Ppf(RimPath);
-            // The rim model's level 0 (the slot's lodgroup): its sub-meshes on matrix 0 are the rim, drawn with the wheel
+            // The rim model's level (the slot's lodgroup): its sub-meshes on matrix 0 are the rim, drawn with the wheel
             // bone; those on matrix 1 the spinner insert, drawn with the parts draw's second matrix (the axle turned by
             // the spinner angle, FUN_00304278; car-definition.md "Spinners", R-19). Without a lodgroup the slot's largest
             // mesh is the rim.
-            if (SlotLevel0(pack, slot) is { } level0)
+            if (SlotLevel(pack, slot, look == 0 ? 0 : 1) is { } level)
             {
-                var meshes = pack.Meshes(slot).Where(m => level0.Contains((m.Header, matrix))).Select(m => m.Mesh.ToMesh()).ToList();
+                var meshes = pack.Meshes(slot).Where(m => level.Contains((m.Header, matrix))).Select(m => m.Mesh.ToMesh()).ToList();
                 if (meshes.Count == 0) return null;
                 var merged = MergeMeshes(meshes);
-                part = part with { MeshPath = matrix == 0 ? part.MeshPath : part.MeshPath + "@spinner", Mesh = merged,
+                part = part with { MeshPath = part.MeshPath + RimSuffix(look, matrix), Rim = look, Mesh = merged,
                     MaterialTextures = merged.Materials.Select(_ => part.MaterialTextures.FirstOrDefault()).ToList() };
             }
-            else if (matrix != 0) return null;
+            else if (matrix != 0 || look != 0) return null;
             if (RebasedSlot(pack, slot) is not { } sdata || CarDefinition.ReadShaderBindings(sdata) is not { } binds) return part;
             var rstates = CarDefinition.ReadShaderStates(sdata);
             var named = pack.Textures(slot).Where(t => t.Name is not null).GroupBy(t => t.Name!, StringComparer.OrdinalIgnoreCase)
@@ -863,6 +865,7 @@ public sealed class ModelLoader
                     return key;
                 }
                 string? own = names is [var first, ..] ? Named(first) : null;
+                if (0 < look && CarDefinition.RimBlurTextures(sdata, m.ShaderIndex) is { } blur) own = Named(blur[look - 1]) ?? own;
                 // `default_shiny_rim(_no_alpha)` (class vtable 0x62F3C0, bucket 1; draw FUN_003BB378: FUN_003B5F50, vt+0x3C
                 // FUN_003BB2D8 = pass 1's states (FUN_002B2118) and mem 53 = DAT_00618960 = (0.8, 0.2, 0.8, 1), no writer;
                 // then the template): both passes run program 11. Pass 1 (`lighting dir`, `texgen passthru`) is its lit
@@ -1034,8 +1037,11 @@ public sealed class ModelLoader
         if (wheels.Count > 0 && Exists("resources/vehicle/tire.ppf"))
         {
             int? rimSlot = cfg is null ? StockRimSlot(carName) : RimSlot(cfg.RimModel) ?? StockRimSlot(carName);
-            var rim = rimSlot is int rsl ? RimPart(rsl, 0) : null;
-            var spinner = rimSlot is int ssl ? RimPart(ssl, 1) : null;
+            // The viewer shows the level-0 rim alone; the engine picks one look per wheel.
+            var looks = Enumerable.Range(0, BakeCityLayers ? 1 : RimLooks);
+            var rims = rimSlot is int rsl ? looks.Select(l => RimPart(rsl, 0, l)).OfType<ModelPart>().ToList() : [];
+            var spinners = rimSlot is int ssl ? looks.Select(l => RimPart(ssl, 1, l)).OfType<ModelPart>().ToList() : [];
+            var rim = rims.FirstOrDefault();
             if (rim is null) warnings.Add("No rim found.");
             foreach (var w in wheels)
             {
@@ -1090,7 +1096,7 @@ public sealed class ModelLoader
                 {
                     // Bike rim: the tyre's matrix with its radial rows × vehicle +0x11D4 = 0.85 (chopper) or +0x11D0 = 0.7.
                     float rr = radial * (chopper ? 0.85f : 0.7f);
-                    parts.Add(rp with { Transform = Matrix4x4.CreateScale(widthScale, rr, rr) * mirror * Matrix4x4.CreateTranslation(w) });
+                    parts.AddRange(rims.Select(r => r with { Transform = Matrix4x4.CreateScale(widthScale, rr, rr) * mirror * Matrix4x4.CreateTranslation(w) }));
                     continue;
                 }
                 if (cfg is not null && wheels.Count != 2)
@@ -1099,10 +1105,8 @@ public sealed class ModelLoader
                     // matrix after multiplying its two radial rows by the profile's rim-to-tyre ratio (FUN_002CA708 →
                     // DAT_00669840): same centre and width scale as the tyre, diameter × ratio = the rim's own size.
                     float ratio = CarConfig.ProfileRatios[Math.Clamp(cfg.Int($"TireProfile{axle}"), 0, CarConfig.ProfileRatios.Length - 1)];
-                    parts.Add(rp with { Transform = Matrix4x4.CreateScale(widthScale, radial * ratio, radial * ratio) * mirror * Matrix4x4.CreateTranslation(w) });
                     // The spinner insert: the second matrix's radial rows take the same ratio (0x3046EC); placed like the rim.
-                    if (spinner is { } sp)
-                        parts.Add(sp with { Transform = Matrix4x4.CreateScale(widthScale, radial * ratio, radial * ratio) * mirror * Matrix4x4.CreateTranslation(w) });
+                    parts.AddRange(rims.Concat(spinners).Select(r => r with { Transform = Matrix4x4.CreateScale(widthScale, radial * ratio, radial * ratio) * mirror * Matrix4x4.CreateTranslation(w) }));
                     continue;
                 }
                 var rb = Bounds(rp.Mesh);
@@ -1116,7 +1120,7 @@ public sealed class ModelLoader
                 float tyreOuterX = (b.Min.X - centre.X) * widthScale;
                 float rimOuterX = (rb.Min.X - rc.X) * rs;
                 var seat = Matrix4x4.CreateTranslation(tyreOuterX - rimOuterX, 0, 0);
-                parts.Add(rp with { Transform = Matrix4x4.CreateTranslation(-rc) * Matrix4x4.CreateScale(rs) * seat * mirror * Matrix4x4.CreateTranslation(w) });
+                parts.AddRange(rims.Select(r0 => r0 with { Transform = Matrix4x4.CreateTranslation(-rc) * Matrix4x4.CreateScale(rs) * seat * mirror * Matrix4x4.CreateTranslation(w) }));
             }
         }
         else warnings.Add("Wheel positions not found.");
@@ -1190,10 +1194,11 @@ public sealed class ModelLoader
             for (int slot = 0; slot < pack.Slots.Count; slot++)
             {
                 if (pack.Meshes(slot).Count == 0) continue;
+                foreach (int look in Enumerable.Range(0, BakeCityLayers ? 1 : RimLooks))
                 foreach (int matrix in new[] { 0, 1 })
-                    if (RimPart(slot, matrix) is { } part)
+                    if (RimPart(slot, matrix, look) is { } part)
                         parts.Add(part with {
-                            MeshPath = $"rim.ppf#{index}" + (matrix == 1 ? "@spinner" : ""),
+                            MeshPath = $"rim.ppf#{index}" + RimSuffix(look, matrix),
                             Transform = Matrix4x4.Identity
                         });
                 index++;
@@ -1760,6 +1765,9 @@ public sealed class ModelLoader
     }
 
     private const string RimPath = "resources/vehicle/rim.ppf";
+    /// <summary>The looks exported per rim: the level-0 mesh and the level-1 mesh in its three spin-blur textures.</summary>
+    private const int RimLooks = 4;
+    private static string RimSuffix(int look, int matrix) => (look == 0 ? "" : $"@look{look}") + (matrix == 1 ? "@spinner" : "");
 
     /// <summary>
     /// A vehicle-pack slot's bytes with the slot's load address (+ 0x80) written over its first word, so that
@@ -1767,12 +1775,12 @@ public sealed class ModelLoader
     /// (its shader table, instances and bindings, tag delta +0x1308).
     /// </summary>
     /// <summary>
-    /// A `rim.ppf` slot's level-0 sub-meshes (slot offset of each mesh header, matrix index): the slot's lodgroup (tag
-    /// 0x7A9420 in the slot's tag set, + 0x1308) L+0 → the level's mesh list { u16, u16 count, vtable, ptr headers };
+    /// A `rim.ppf` slot's sub-meshes on one level (slot offset of each mesh header, matrix index): the slot's lodgroup (tag
+    /// 0x7A9420 in the slot's tag set, + 0x1308) L+4 · level → the level's mesh list { u16, u16 count, vtable, ptr headers };
     /// the lodgroup draw FUN_002A7EF8 loads each sub-mesh's matrix from its header byte +6 (0 the wheel matrix, 1 the
     /// spinner insert's). Null when the slot has no lodgroup.
     /// </summary>
-    public static HashSet<(int Header, int Matrix)>? SlotLevel0(PpfPack pack, int slot)
+    public static HashSet<(int Header, int Matrix)>? SlotLevel(PpfPack pack, int slot, int level)
     {
         if (pack.SlotBase(slot) is not { } b) return null;
         var s = pack.Slot(slot).ToArray();
@@ -1780,7 +1788,7 @@ public sealed class ModelLoader
         for (int o = 0; o + 0x14 <= s.Length; o += 4)
         {
             if (BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(o)) != 0x7A9420 + 0x1308) continue;
-            int list = Off(o + 0x10);
+            int list = Off(o + 0x10 + 4 * level);
             if (list < 0 || list + 0xC > s.Length) return null;
             int count = BinaryPrimitives.ReadUInt16LittleEndian(s.AsSpan(list + 2)), headers = Off(list + 8);
             var result = new HashSet<(int, int)>();

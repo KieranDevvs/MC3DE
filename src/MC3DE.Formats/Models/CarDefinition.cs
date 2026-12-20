@@ -716,6 +716,44 @@ public static class CarDefinition
         ReadShaderBindings(data)?.Select(s => (s.Template, s.Bindings.FirstOrDefault(n => !n.StartsWith("__", StringComparison.Ordinal)))).ToList();
 
     /// <summary>
+    /// GU-112: the spin-blur textures of a rim's shader instance (`more_chrome_wheel`, `single_pass_wheel`,
+    /// `wheel_floating_poly`), as FUN_003BD390 resolved them into +0x38 / +0x3C / +0x40 (`_m`, `_m_b1`, `_m_b2`), by the
+    /// pick FUN_003BD4E8 makes for a spin up to π / 8, up to π / 2 and above: a missing one takes the next lower, and
+    /// all three are the first while the flag +0x4C is clear (`noswap`). Null for other templates.
+    /// </summary>
+    public static string[]? RimBlurTextures(byte[] data, int index)
+    {
+        if (ReadShaderBindings(data) is not { } binds || index < 0 || index >= binds.Count
+            || binds[index].Template is not ("more_chrome_wheel" or "single_pass_wheel" or "wheel_floating_poly")
+            || ShaderTableObjects(data) is not { } table || table.Objects[index] is not int obj) return null;
+        obj = ShaderInstance(data, obj) ?? obj;
+        if (obj + 0x50 > data.Length) return null;
+        var names = new string[3];
+        for (int i = 0; i < 3; i++)
+            if (BoundTextureName(data, U32(data, obj + 0x38 + 4 * i)) is { } name && (i == 0 || data[obj + 0x4C] != 0)) names[i] = name;
+            else if (i == 0) return null;
+            else names[i] = names[i - 1];
+        return names;
+    }
+
+    /// <summary>A texture pointer's name: a by-name binding (vtable 0x007A1260, name +8) or the pack's resident texture
+    /// object (tag 0x007A14A0, name +0x78).</summary>
+    private static string? BoundTextureName(byte[] data, uint p)
+    {
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint q) => q >= baseAddr && q - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint q) => (int)(q - baseAddr + 0x80);
+        if (!Valid(p)) return null;
+        int b = Reb(p);
+        if (b + 0x7C > data.Length) return null;
+        int nameAt = Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureBindingVtable + dl) ? b + 8
+            : Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureObjectTag + dl) ? b + 0x78 : -1;
+        if (nameAt < 0 || !Valid(U32(data, nameAt))) return null;
+        int s = Reb(U32(data, nameAt)), end = Array.IndexOf(data, (byte)0, s);
+        return end <= s ? null : System.Text.Encoding.ASCII.GetString(data, s, end - s);
+    }
+
+    /// <summary>
     /// The texture names of one pass layer of a shader instance: a layer at <paramref name="layer"/> (the instance's
     /// first at +8, each next one at its +0x1C) holds its texture array at +8 (count byte +0x18), each entry a by-name
     /// binding (vtable 0x007A1260, name +8) or the pack's resident texture object (tag 0x007A14A0, name +0x78).
@@ -731,17 +769,8 @@ public static class CarDefinition
         int arr = Reb(U32(data, obj + 0x10));
         for (int i = 0; i < 8 && arr + 4 * i + 4 <= data.Length; i++)
         {
-            uint p = U32(data, arr + 4 * i);
-            if (!Valid(p)) break;
-            int b = Reb(p);
-            if (b + 0x7C > data.Length) break;
-            // A by-name binding (name +8), or the pack's resident texture object itself (name +0x78).
-            int nameAt = Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureBindingVtable + dl) ? b + 8
-                : Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureObjectTag + dl) ? b + 0x78 : -1;
-            if (nameAt < 0 || !Valid(U32(data, nameAt))) break;
-            int s = Reb(U32(data, nameAt)), end = Array.IndexOf(data, (byte)0, s);
-            if (end <= s) break;
-            names.Add(System.Text.Encoding.ASCII.GetString(data, s, end - s));
+            if (BoundTextureName(data, U32(data, arr + 4 * i)) is not { } name) break;
+            names.Add(name);
         }
         return names;
     }

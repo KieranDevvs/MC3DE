@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 380 / 422 items checked (90%)**
+**Progress: 381 / 423 items checked (90%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1783,8 +1783,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-127 Rim chrome interims (R-13; opened 2026-12-13): the rims' chrome classes are drawn as vu1.md
       "`light_texgen_dc`" traces them (program 17's texgen, the class draw's lift and colour, the carcfg's
       `RimChromecolor` through FUN_002FC880 / FUN_002F7D10), with these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
-      - `more_chrome_wheel`'s spin-blur pick (FUN_003BD4E8: the `_m_b1` / `_m_b2` texture above π / 8 / π / 2 of
-        `rimSpeed`) is not modelled: pass 1's mask is always the `_m` texture (GU-112).
+      - Resolved 2026-12-20: the spin-blur pick and the rim's level (GU-112).
       - Drawn since 2026-12-13: `more_chrome_wheel` over `__specular__` (144 instances: pass 2 lays the 64 × 64 copy,
         `extras.mc3.maskedMap`, flags bit 17), `davin_speed_reflector_insert` (program 1's lit branch with `basecolor`
         from the carcfg's `RimInsertColor`, below), `wheel_inner` / `wheel_floating_poly` / `single_pass_wheel`
@@ -1798,8 +1797,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         templates; when the view has not drawn the map, the three fall back to their pass-1 texture. `more_chrome_wheel` pass 1's vertex
         alpha is taken as 0x80, as masked_chrome's.
       - `more_chrome_wheel_hi_lod_aa`'s anti-aliasing toggle (FUN_002AD160(1, 1, 0, 0)) is not modelled.
-      - Only the rim's LOD-0 mesh is drawn (the slot's three meshes are not switched), and the rims take the player
-        car's rig, as every car's materials do.
+      - The rims take the player car's rig, as every car's materials do.
       - The instances' own colour arguments (+0x30..+0x3C, byte +0x40) are not read; the carcfg's colour replaces the
         class default on every rim key. Cars without a carcfg keep the default (1, 1, 1, 0.2).
       - The base renderer (VU program 1, vu1.md "Program 1"; ported 2026-12-13 for `wheel_inner`, `wheel_floating_poly`,
@@ -2204,7 +2202,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         them in frames and channels) as floats, not through the pack clips' quantisation.
       - (Resolved, exact.) The "size scale" +0x15C is a playback rate: every read of it (0x45F664, 0x45FD54, 0x45FD6C)
         passes it to FUN_004633C8, the clip controller's rates, and the draw does not scale the body.
-- [ ] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
+- [x] GU-112 The rim draw's type and spin constants (R-28; opened 2026-12-13): FUN_00304278 passes the rim mesh's
       virtual draw (FUN_003B23C8 → resource +0x20, vt +0x20) a type, 0 when the wheel spins at most π/8 per frame and
       the camera is within 7 + 7 · (D − 0.305) / 0.406 m, else 1, and writes |spin| to the wheel shaders' constants
       (FUN_003033A0). The port draws every rim the same way and ignores the constants. Open: what types 0 / 1 and
@@ -2214,9 +2212,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       `_m` / `_m_b1` / `_m_b2` textures; vu1.md "`light_texgen_dc`", GU-127).
       Unblocked and traced 2026-12-20 (vu1.md "Rim level and spin blur"): the class is the static vtable 0x62E4C0, so no
       live read is needed. The type is the lodgroup level: a wheel turning faster than π / 8 a frame, or past ~12 m,
-      draws the rim's level-1 mesh, whose mask texture steps `_m` → `_m_b1` → `_m_b2` at π / 8 and π / 2. The port
-      draws level 0 always, so its wheels never blur. To port: export level 1 of each rim in the three variants
-      (`ModelLoader.RimPart`, `SlotLevel0`), tag the parts, and pick per wheel each frame in the engine.
+      draws the rim's level-1 mesh, whose mask texture steps `_m` → `_m_b1` → `_m_b2` at π / 8 and π / 2. Closed
+      2026-12-20: the four looks are exported and picked per wheel (`vehicle::rim_look`). On the way: the vehicle packs'
+      textures were read by a size code taken for an image id, so most rim faces, small tyre textures and 37 calipers
+      drew the wrong image or none (ppf.md "Which image an object draws"), and the car's facing test no longer drops a
+      bike's rims (their loop has none). Seen from the side at rest and at speed on a car and a bike; not compared with
+      the PS2 game. The bikes' brake discs are GU-169.
+- [ ] GU-169 A bike's brake discs are not drawn (GU-112; opened 2026-12-20): the parts draw's two-wheeler loop
+      (FUN_00304278, 0x305F9C) draws the caliper model (+0xD0, carcfg `BrakeMdlIdx`) on both sides of each wheel, each
+      side with its own matrix and switched by the vehicle bytes +0x12F4 / +0x12F5 and +0x12F6 / +0x12F7 (front / rear;
+      written at 0x2C5894..0x2C58B8), the far side before the rim and the near side after the tyre. The export places
+      calipers on four-wheelers only.
 - [x] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:

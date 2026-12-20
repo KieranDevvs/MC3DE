@@ -6,16 +6,19 @@ namespace MC3DE.Formats.Archives;
 /// <summary>A texture found inside a pf05 slot.</summary>
 /// <param name="Slot">Slot index.</param>
 /// <param name="ObjectOffset">Offset of the texture object (vtable 0x007A27A8) in the slot.</param>
-/// <param name="DataOffset">Offset of the texel data (indices, then CLUT) in the slot.</param>
-/// <param name="Name">Name from the matching named-texture entry, if any.</param>
-public sealed record PpfTexture(int Slot, int ObjectOffset, int DataOffset, Tex0 Tex0, int IndexBytes, int TotalBytes, string? Name);
+/// <param name="DataOffset">Offset of level 0's indices in <paramref name="DataSlot"/>.</param>
+/// <param name="Name">The object's name (+0x78), or that of the matching named-texture entry, if any.</param>
+/// <param name="ClutOffset">Offset of the CLUT in <paramref name="DataSlot"/>.</param>
+/// <param name="DataSlot">The slot holding the texels (a variant rim shares its sibling's).</param>
+/// <param name="Upload">The level word +0x08 (<see cref="Textures.CityTexture.Upload"/>).</param>
+public sealed record PpfTexture(int Slot, int ObjectOffset, int DataOffset, Tex0 Tex0, int IndexBytes, int TotalBytes, string? Name, int ClutOffset, int DataSlot, uint Upload);
 
 /// <summary>
 /// A "pf05" streamed pack (.ppf). See docs/formats/ppf.md.
 /// <code>
 /// 0x00 "pf05", u32 count, u32 0x11000, u32 entries[count]   entry: low 19 bits = sector offset, bits 20+ = sector count
 /// </code>
-/// A slot is a 0x90-byte header, then texel data for its textures in order, then serialised objects
+/// A slot is its textures' image blocks (a 0x90-byte header, indices, CLUT), then serialised objects
 /// (texture objects with a GS TEX0 value, named entries, mesh data) and VIF batches.
 /// </summary>
 public sealed class PpfPack
@@ -67,85 +70,48 @@ public sealed class PpfPack
     }
 
     /// <summary>
-    /// Texture objects in a slot, in order. Texel data is laid out consecutively from the end of the slot
-    /// header in the same order (verified on tire.ppf slot 0: a 128x128 PSMT8 tyre texture).
+    /// Texture objects in a slot, in order. The class is the city's texture object (<see cref="Textures.CityTextures"/>):
+    /// level 0's image block at +0x4C in the slot the handle +0x50 names (pack &lt;&lt; 23 | slot; pack 0 = this slot),
+    /// its texels 0x90 bytes in; +0x80 u16 the last level's index bytes / 16, after which the CLUT lies, and +0x86 the
+    /// level count. +0x08 is the upload word, the same for every image of one size and format.
     /// </summary>
     public IReadOnlyList<PpfTexture> Textures(int slot)
     {
         var s = Slot(slot);
         var names = NamedEntries(s);
+        uint? slotBase = SlotBase(slot);
         var result = new List<PpfTexture>();
-        // Several texture objects can share one image (e.g. LOD/state variants of a rim). Field +8 identifies
-        // the image; distinct images are stored consecutively from the end of the slot header, in order of
-        // first appearance.
-        var imageOffsets = new Dictionary<uint, int>();
-        int next = SlotHeader;
-        for (int o = SlotHeader; o + 0x18 <= s.Length; o += 16)
+        for (int o = SlotHeader; o + 0x90 <= s.Length; o += 16)
         {
             if (BinaryPrimitives.ReadUInt32LittleEndian(s[o..]) != TextureVtable) continue;
-            uint imageId = BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 8)..]);
+            uint upload = BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 8)..]);
             int indexBytes = BinaryPrimitives.ReadUInt16LittleEndian(s[(o + 12)..]) * 256;
             int totalBytes = BinaryPrimitives.ReadUInt16LittleEndian(s[(o + 14)..]) * 256;
             var tex0 = new Tex0(BinaryPrimitives.ReadUInt64LittleEndian(s[(o + 16)..]));
             if (totalBytes <= 0 || tex0.Width > 1024 || tex0.Height > 1024) continue;
-            if (!imageOffsets.TryGetValue(imageId, out int data))
-            {
-                if (next + totalBytes > s.Length) continue;
-                imageOffsets[imageId] = data = next;
-                next += totalBytes;
-            }
-            result.Add(new PpfTexture(slot, o, data, tex0, indexBytes, totalBytes, names.GetValueOrDefault(o)));
+            uint handle = BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 0x50)..]);
+            int dataSlot = handle >> 23 != 0 ? (int)(handle & 0x7FFFFF) : slot;
+            int last = Math.Clamp((int)s[o + 0x86], 1, 4) - 1;
+            long data = BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 0x4C)..]) + (long)SlotHeader;
+            long clut = BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 0x4C + 12 * last)..]) + (long)SlotHeader
+                + 16 * BinaryPrimitives.ReadUInt16LittleEndian(s[(o + 0x80)..]);
+            // Filler in the object area can hold the tag too: a real object's image block has its header's fill.
+            if (dataSlot >= Slots.Count || Slots[dataSlot].Length < Math.Max(totalBytes, Math.Max(data, clut + 64))
+                || BinaryPrimitives.ReadUInt32LittleEndian(Slot(dataSlot)[((int)data - 0x80)..]) != 0xCDCDCDCD) continue;
+            string? name = names.GetValueOrDefault(o);
+            if (slotBase is { } b && BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 0x78)..]) - b is var at && at < s.Length
+                && s[(int)at..].IndexOf((byte)0) is > 0 and < 64 and var end)
+                name = System.Text.Encoding.ASCII.GetString(s.Slice((int)at, end));
+            result.Add(new PpfTexture(slot, o, (int)data, tex0, indexBytes, totalBytes, name, (int)clut, dataSlot, upload));
         }
         return result;
     }
 
-    /// <summary>Decodes a slot texture to RGBA8. Supports PSMT8 (swizzled as PSMCT32) and PSMCT32.</summary>
+    /// <summary>Decodes a slot texture's level 0 to RGBA8, as a city texture.</summary>
     public byte[] DecodeRgba(PpfTexture t)
     {
-        var s = Slot(t.Slot);
-        int w = t.Tex0.Width, h = t.Tex0.Height;
-        var rgba = new byte[w * h * 4];
-        switch (t.Tex0.Psm)
-        {
-            case Psm.T8:
-            {
-                var idx = Gs.UnswizzleT8(s.Slice(t.DataOffset, Math.Min(w * h, t.IndexBytes == 0 ? w * h : t.IndexBytes)), w, h);
-                var clut = s.Slice(t.DataOffset + (t.IndexBytes == 0 ? w * h : t.IndexBytes), 1024);
-                for (int i = 0; i < w * h; i++)
-                {
-                    int c = Gs.Csm1(idx[i]) * 4;
-                    rgba[i * 4] = clut[c]; rgba[i * 4 + 1] = clut[c + 1]; rgba[i * 4 + 2] = clut[c + 2];
-                    rgba[i * 4 + 3] = t.Tex0.HasAlpha ? Gs.Alpha(clut[c + 3]) : (byte)255;
-                }
-                break;
-            }
-            case Psm.T4:
-            {
-                int indexBytes = t.IndexBytes == 0 ? w * h / 2 : t.IndexBytes;
-                var idx = Gs.UnswizzleT4(s.Slice(t.DataOffset, indexBytes), w, h);
-                var clut = s.Slice(t.DataOffset + indexBytes, 64); // 16 entries, linear
-                for (int i = 0; i < w * h; i++)
-                {
-                    int c = idx[i] * 4;
-                    rgba[i * 4] = clut[c]; rgba[i * 4 + 1] = clut[c + 1]; rgba[i * 4 + 2] = clut[c + 2];
-                    rgba[i * 4 + 3] = t.Tex0.HasAlpha ? Gs.Alpha(clut[c + 3]) : (byte)255;
-                }
-                break;
-            }
-            case Psm.Ct32:
-            {
-                var px = s.Slice(t.DataOffset, w * h * 4);
-                for (int i = 0; i < w * h; i++)
-                {
-                    rgba[i * 4] = px[i * 4]; rgba[i * 4 + 1] = px[i * 4 + 1]; rgba[i * 4 + 2] = px[i * 4 + 2];
-                    rgba[i * 4 + 3] = t.Tex0.HasAlpha ? Gs.Alpha(px[i * 4 + 3]) : (byte)255;
-                }
-                break;
-            }
-            default:
-                throw new NotSupportedException($"Texture format {t.Tex0.Psm} is not supported yet.");
-        }
-        return rgba;
+        var s = Slot(t.DataSlot);
+        return Formats.Textures.CityTextures.Decode(s[t.DataOffset..], s[t.ClutOffset..], t.Tex0, t.Upload);
     }
 
     /// <summary>

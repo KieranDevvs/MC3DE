@@ -1723,7 +1723,7 @@ mod tests {
                 mesh: 0,
                 transform: Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
                 name: "lib.pck#prop9.0@0x100".into(),
-                lod: None,
+                lod: None, rim_look: 0,
                 parts: Vec::new(),
                 sphere: None,
                 pvs: None,
@@ -1895,7 +1895,7 @@ mod tests {
             "bodies":[{"archetype":0,"class":9,"index":6,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1],
                 "parts":[{"archetype":1,"offset":[0,0,0]},{"archetype":2,"offset":[0,0,0.5]}]}]});
         let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
-        let inst = |name: &str| mc3_assets::Instance { pass: Default::default(), mesh: 0, transform: at(10.0), name: name.into(), lod: None, parts: Vec::new(), sphere: None, pvs: None, reflected: false, states: Vec::new(), bone: None };
+        let inst = |name: &str| mc3_assets::Instance { pass: Default::default(), mesh: 0, transform: at(10.0), name: name.into(), lod: None, rim_look: 0, parts: Vec::new(), sphere: None, pvs: None, reflected: false, states: Vec::new(), bone: None };
         let scene = Scene { instances: vec![inst("lib.pck#prop9.6@0x10"), inst("lib.pck#prop9.6~0@0x20"), inst("lib.pck#prop9.6~1@0x30")], ..Default::default() };
         let mut props = Props::from_json(json, &mut world, &scene).unwrap();
         // The parts are not drawn before the break.

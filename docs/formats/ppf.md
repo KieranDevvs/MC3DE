@@ -61,7 +61,8 @@ Vehicle packs (`resources/vehicle/*.ppf`: tire, rim, brake, shared_tex, ...) are
 textures (`PpfPack.cs`, `mc3de ppf`). A slot is:
 
 1. a 0x90-byte header;
-2. **texel data**, one block per distinct image, consecutively, in order of first appearance;
+2. **image blocks**, one per texture object: a 0x90-byte header (+0x0C u32 the length, +0x10 0xCDCDCDCD fill; the
+   slot's own header is the first block's) then the indices and the CLUT, in the order of the objects;
 3. a **serialised object area** using the slot's own load address for pointers;
 4. VIF mesh batches (geometry, e.g. tyres).
 
@@ -69,7 +70,7 @@ Objects in the object area:
 
 | Vtable | Layout | Meaning |
 |---|---|---|
-| `0x007A27A8` | `+8` image id, `+12` u16 index bytes/256, `+14` u16 total bytes/256, `+16` u64 **GS TEX0** | texture; objects with the same image id share one image (LOD/state variants) |
+| `0x007A27A8` | `+8` upload word, `+12` u16 index bytes/256, `+14` u16 total bytes/256 (both GS memory), `+16` u64 **GS TEX0** (0x10 bytes per level); `+0x4C` u32 level 0's block offset, `+0x50` handle (pack << 23 \| slot; 12 bytes per level); `+0x78` ptr name, `+0x80` u16 last level's index bytes/16, `+0x86` u8 levels | texture, the city's class (city.md) |
 | `0x007A2568` | `+8` ptr name (string follows the entry), `+12` ptr texture object | named texture, e.g. `whl_tir_bfghrch_blk_H`, `whld_rm_cobalt_05_M_b1` |
 
 Texel encoding: PSMT8 and PSMT4 indices are stored **swizzled as PSMCT32** (uploaded as 32-bit for speed;
@@ -79,7 +80,16 @@ Alpha is PS2-range (0x80 = opaque). TEX0's TBP0/CBP are 0 on disc (assigned at u
 Some textures carry detail only in alpha with a black palette (e.g. tyre sidewalls), shaded by the
 shader at runtime.
 
-Results: tire.ppf 294 textures, rim.ppf 881 (699 PSMT8 + 182 PSMT4), all decode.
+Results: tire.ppf 294 textures, rim.ppf 881 (699 PSMT8 + 182 PSMT4), brake.ppf 46, rider.ppf 73, all decode.
+
+**Which image an object draws (corrected 2026-12-20, GU-112).** +0x08 was read as an image id, so every object of one
+size in a slot decoded to the slot's first image: 698 of rim.ppf's textures, 196 of tire.ppf's and 3 of rider.ppf's
+came out wrong (a rim's `_m` face and both blurs showed its `_h` image). It is the upload word (log2 width, log2
+height, format), as ppf `shared_tex` already suggested. The texels are at the block +0x4C names, + 0x90, in the slot the
+handle names: 57 rim textures and 44 of the 46 calipers' lie in another slot (rims that differ only by their spinner,
+calipers that differ only by shape). The CLUT follows the last level's indices (+0x80 × 16 bytes). Every block so
+found has its header's fill. `PpfPack.Textures`; tests `Slot_textures_read_the_block_their_object_names`,
+`Vehicle_packs_decode_every_texture`.
 
 `shared_tex.ppf` slots 0-16 have no object area. Each holds **image blocks**: a 0x90-byte header (+0x0C u32 the
 block's length with the header, 256-aligned except at a slot's end; +0x10 0xCDCDCDCD fill; +0x00..+0x08 zero)

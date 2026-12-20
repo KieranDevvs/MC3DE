@@ -500,6 +500,8 @@ pub struct Car {
     rest: Vec<Mat4>,
     /// Each instance's LOD level (None: every level) and the car's LOD rule (Scene::lod_rule).
     lods: Vec<Option<u8>>,
+    /// Per instance: its rim look (`Instance::rim_look`).
+    rim_looks: Vec<u8>,
     lod_rule: Option<[f32; 8]>,
     /// Each instance's body-part slots (Instance::parts) and whether the car's config leaves it out
     /// (`select_parts`; customisation.md "Body parts").
@@ -654,6 +656,26 @@ pub struct Wipeout {
     pub dir: Vec3,
     /// Damage +0x2C = WipeoutDelay, counted down by the real frame time (FUN_002D4E40).
     pub delay: f32,
+}
+
+/// The rim a wheel draws (vu1.md "Rim level and spin blur"): the level-0 mesh (0) while the wheel turns at most π / 8
+/// a frame and the camera is within R = 7 + 7 · (D − 0.305) / 0.406 m, D the front rim's diameter (FUN_00304278);
+/// else the level-1 mesh with the texture FUN_003BD4E8 takes for the turn: `_m` (1) up to π / 8, `_m_b1` (2) up to
+/// π / 2, `_m_b2` (3) above. The turn per frame is the pose record's +0xC, spin · dt · 0.9 (FUN_002F8580); dt is the
+/// PS2's 40 ms frame at any refresh rate.
+fn rim_look(spin: f32, distance: f32, rim_diameter: f32) -> u8 {
+    const FRAME: f32 = 0.04;
+    let turn = (spin * FRAME * 0.9).abs();
+    let reach = 7.0 + 7.0 * (rim_diameter - 0.305) / 0.406;
+    if std::f32::consts::FRAC_PI_2 < turn {
+        3
+    } else if 0.392_699_1 < turn {
+        2
+    } else if reach < distance {
+        1
+    } else {
+        0
+    }
 }
 
 fn body_nodes(scene: &mc3_assets::Scene) -> Vec<(String, String, u8)> {
@@ -938,6 +960,7 @@ impl Car {
                 wheels,
                 rest: scene.instances.iter().map(|i| i.transform).collect(),
                 lods: scene.instances.iter().map(|i| i.lod).collect(),
+                rim_looks: scene.instances.iter().map(|i| i.rim_look).collect(),
                 lod_rule: scene.lod_rule,
                 parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
                 body_nodes: body_nodes(scene),
@@ -1037,6 +1060,7 @@ impl Car {
             wheels,
             rest: scene.instances.iter().map(|i| i.transform).collect(),
             lods: scene.instances.iter().map(|i| i.lod).collect(),
+            rim_looks: scene.instances.iter().map(|i| i.rim_look).collect(),
             lod_rule: scene.lod_rule,
             parts: scene.instances.iter().map(|i| i.parts.clone()).collect(),
             body_nodes: body_nodes(scene),
@@ -1824,6 +1848,7 @@ impl Car {
     /// wheel of `whl_l0`, `whl_l1`, `whl_r0`, `whl_r1` (tyre, rim and brake) is left out while the eye is inside.
     pub fn hide_inside(&self, transforms: &mut [Mat4], chassis: Mat4, eye: Vec3) {
         self.cull_inner_rims(transforms, eye);
+        self.pick_rims(transforms, eye);
         if self.volumes.is_empty() {
             return;
         }
@@ -1870,8 +1895,11 @@ impl Car {
     /// wheel centre + 0.3 m (DAT_00616348) along it for the front wheels (loop entry 0, `whl_l0` / `whl_r0`), the
     /// centre itself for the rear (0, $f21), and v = normalise(q − eye): v · row0 < −0.05 makes the draw type 3
     /// (argument 11 is always 1), which skips the rim and the brake. So a wheel seen from the car's inner side draws
-    /// its tyre only (R-28).
+    /// its tyre only (R-28). The bikes' loop (model +0xE4 set, 0x305F9C) has no such test: their rims always draw.
     fn cull_inner_rims(&self, transforms: &mut [Mat4], eye: Vec3) {
+        if self.wheels.len() == 2 {
+            return;
+        }
         for w in &self.wheels {
             let Some(&tyre) = w.parts.first() else { continue };
             let t = transforms[tyre];
@@ -1883,6 +1911,26 @@ impl Car {
             let q = if w.front { centre + row0.normalize_or_zero() * 0.3 } else { centre };
             if (q - eye).normalize_or_zero().dot(row0) < -0.05 {
                 for &i in w.parts[1..].iter().chain(&w.brakes).chain(&w.spinners) {
+                    transforms[i] = Mat4::ZERO;
+                }
+            }
+        }
+    }
+
+    /// Leaves one look of each wheel's rim (FUN_00304278's level, FUN_003BD4E8's blur; `rim_look`). An export without
+    /// the level-1 looks keeps its one rim.
+    fn pick_rims(&self, transforms: &mut [Mat4], eye: Vec3) {
+        if self.rim_looks.iter().all(|&l| l == 0) {
+            return;
+        }
+        let rim = self.sim.as_ref().and_then(|s| s.tune.carcfg_wheels.as_ref()).map_or_else(|| crate::carsim::carcfg::WheelSettings::opponent_default().rim[0], |w| w.rim[0]);
+        for (k, w) in self.wheels.iter().enumerate() {
+            let Some(&tyre) = w.parts.first() else { continue };
+            let spin = self.sim.as_ref().and_then(|s| self.sim_visual.iter().position(|&v| v == k).and_then(|i| s.wheels.get(i))).map_or(0.0, |w| w.spin);
+            let centre = transforms[tyre].transform_point3(self.rest[tyre].inverse().transform_point3(w.centre));
+            let look = rim_look(spin, centre.distance(eye), rim);
+            for &i in w.parts[1..].iter().chain(&w.spinners) {
+                if self.rim_looks[i] != look {
                     transforms[i] = Mat4::ZERO;
                 }
             }
@@ -3139,6 +3187,19 @@ pub fn material(world: &World, body: RigidBodyHandle) -> (f32, f32) {
 #[cfg(test)]
 mod surface_material_tests {
     use super::*;
+
+    /// GU-112: the level-0 rim only when slow and near, the blur by the turn per 40 ms.
+    #[test]
+    fn rim_look_by_turn_and_distance() {
+        let per_frame = |turn: f32| turn / (0.04 * 0.9);
+        assert_eq!(rim_look(0.0, 6.9, 0.305), 0);
+        assert_eq!(rim_look(0.0, 7.1, 0.305), 1);
+        assert_eq!(rim_look(0.0, 13.9, 0.711), 0);
+        assert_eq!(rim_look(per_frame(0.39), 1.0, 0.4), 0);
+        assert_eq!(rim_look(per_frame(-0.40), 1.0, 0.4), 2);
+        assert_eq!(rim_look(per_frame(1.57), 50.0, 0.4), 2);
+        assert_eq!(rim_look(per_frame(1.58), 1.0, 0.4), 3);
+    }
     use crate::carsim::surface::{Surface, Surfaces};
 
     #[test]

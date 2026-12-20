@@ -17,7 +17,8 @@ public sealed record CityTexture(int ObjectOffset, int Level, Tex0 Tex0, int Ind
     public uint Upload { get; init; }
     public int UploadWidth => 1 << (int)(Upload & 31);
     public int UploadHeight => 1 << (int)((Upload >> 5) & 31);
-    public Psm UploadPsm => (Psm)((Upload >> 10) & 0x3F);
+    public Psm UploadPsm => PsmOf(Upload);
+    internal static Psm PsmOf(uint upload) => (Psm)((upload >> 10) & 0x3F);
 
     /// <summary>Slot index in the city's .ppf for streamed levels.</summary>
     public int Slot => (int)(StreamRef & 0x7FFFFF);
@@ -94,7 +95,7 @@ public static class CityTextures
         // Level data: indices only. CLUT: after the last level's indices (possibly another slot).
         var indices = Locate(data, pack, t.DataOffset, t.StreamRef, t.StreamOffset + 0x90, t.IndexBytes);
         var clut = clutBytes == 0 ? [] : Locate(data, pack, t.Clut.DataOffset, t.Clut.StreamRef, t.Clut.StreamOffset + 0x90, clutBytes);
-        return Decode(indices, clut, t);
+        return Decode(indices, clut, t.Tex0, t.Upload);
     }
 
     /// <summary>The object's levels 1.. decoded in order, stopping at the first that does not decode (the PS2's own
@@ -126,22 +127,23 @@ public static class CityTextures
         return slot.Slice(slotOffset, length);
     }
 
-    private static byte[] Decode(ReadOnlySpan<byte> s, ReadOnlySpan<byte> clutData, CityTexture t)
+    /// <summary>One level from its indices and CLUT; <paramref name="upload"/> is its <see cref="CityTexture.Upload"/>.</summary>
+    internal static byte[] Decode(ReadOnlySpan<byte> s, ReadOnlySpan<byte> clutData, Tex0 tex0, uint upload)
     {
-        int w = t.Tex0.Width, h = t.Tex0.Height;
+        int w = tex0.Width, h = tex0.Height;
         var rgba = new byte[w * h * 4];
-        switch (t.Tex0.Psm)
+        switch (tex0.Psm)
         {
             case Psm.T8:
             {
                 // A level uploaded in its own format (the smallest) is in linear order.
-                var idx = t.UploadPsm == Psm.T8 ? s[..(w * h)].ToArray() : Gs.UnswizzleT8(s[..(w * h)], w, h);
+                var idx = CityTexture.PsmOf(upload) == Psm.T8 ? s[..(w * h)].ToArray() : Gs.UnswizzleT8(s[..(w * h)], w, h);
                 var clut = clutData[..1024];
                 for (int i = 0; i < w * h; i++)
                 {
                     int c = Gs.Csm1(idx[i]) * 4;
                     rgba[i * 4] = clut[c]; rgba[i * 4 + 1] = clut[c + 1]; rgba[i * 4 + 2] = clut[c + 2];
-                    rgba[i * 4 + 3] = t.Tex0.HasAlpha ? Gs.Alpha(clut[c + 3]) : (byte)255;
+                    rgba[i * 4 + 3] = tex0.HasAlpha ? Gs.Alpha(clut[c + 3]) : (byte)255;
                 }
                 break;
             }
@@ -149,20 +151,20 @@ public static class CityTextures
             {
                 // Read through GS local memory as FUN_002B7ED8 uploads it: the level at a fresh block, written as its
                 // upload image (buffer width ⌈w / 64⌉), sampled as PSMT4 with the TEX0's TBW.
-                var idx = t.Upload == 0
+                var idx = upload == 0
                     ? Gs.UnswizzleT4(s[..(w * h / 2)], w, h)
-                    : Gs.ReadT4AfterUpload(s[..(w * h / 2)], t.UploadWidth, t.UploadHeight, t.UploadPsm, w, h, Math.Max(1, t.Tex0.Tbw));
+                    : Gs.ReadT4AfterUpload(s[..(w * h / 2)], 1 << (int)(upload & 31), 1 << (int)((upload >> 5) & 31), CityTexture.PsmOf(upload), w, h, Math.Max(1, tex0.Tbw));
                 var clut = clutData[..64];
                 for (int i = 0; i < w * h; i++)
                 {
                     int c = idx[i] * 4;
                     rgba[i * 4] = clut[c]; rgba[i * 4 + 1] = clut[c + 1]; rgba[i * 4 + 2] = clut[c + 2];
-                    rgba[i * 4 + 3] = t.Tex0.HasAlpha ? Gs.Alpha(clut[c + 3]) : (byte)255;
+                    rgba[i * 4 + 3] = tex0.HasAlpha ? Gs.Alpha(clut[c + 3]) : (byte)255;
                 }
                 break;
             }
             default:
-                throw new NotSupportedException($"City texture format {t.Tex0.Psm} not supported yet.");
+                throw new NotSupportedException($"City texture format {tex0.Psm} not supported yet.");
         }
         return rgba;
     }

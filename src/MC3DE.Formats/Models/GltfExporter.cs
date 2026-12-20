@@ -310,6 +310,12 @@ public static class GltfExporter
                 // The mesh the car environment map draws for the object (city.md "Visibility").
                 if (part.Reflected) pvsMc3["reflected"] = true;
             }
+            if (part.Rim != 0)
+            {
+                // Cars: the level-1 rim's spin-blur look (1..3, GU-112); the engine draws one look per wheel.
+                if (node["extras"]?["mc3"] is not JsonObject rimMc3) node["extras"] = new JsonObject { ["mc3"] = rimMc3 = new JsonObject() };
+                rimMc3["rimLook"] = part.Rim;
+            }
             if (part.Bone is int bone)
             {
                 // Cars: the skeleton bone the part is drawn with (R-19; `extras.mc3.skeleton`).

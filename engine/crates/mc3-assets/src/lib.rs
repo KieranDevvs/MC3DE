@@ -300,6 +300,9 @@ pub struct Instance {
     pub name: String,
     /// Cars: the LOD level of the part (`extras.mc3.lod`: 0 high, 1 med, 2 low); None = every level (wheels).
     pub lod: Option<u8>,
+    /// Cars: a rim part's look (`extras.mc3.rimLook`): 0 the level-0 mesh, 1..3 the level-1 mesh with its spin-blur
+    /// textures `_m`, `_m_b1`, `_m_b2` (GU-112); one look is drawn per wheel.
+    pub rim_look: u8,
     /// Cars: the body-part slots on the part's node path (`extras.mc3.parts`: `.carcfg` key, part index); drawn only
     /// when the car's config selects every one (customisation.md "Body parts"). Empty: always drawn.
     pub parts: Vec<(String, u8)>,
@@ -831,7 +834,8 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
             .filter_map(|p| Some((p[0].as_u64()? as u8, p[1].as_u64()? as u32)))
             .collect();
         let bone = extras.as_ref().and_then(|v| v["mc3"]["bone"].as_u64()).map(|b| b as u16);
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, parts, sphere, pvs, reflected, states, bone });
+        let rim_look = extras.as_ref().and_then(|v| v["mc3"]["rimLook"].as_u64()).unwrap_or(0) as u8;
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod, rim_look, parts, sphere, pvs, reflected, states, bone });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);
@@ -1095,7 +1099,7 @@ mod data_tests {
     fn scaling_a_pass_leaves_shared_meshes_alone_in_other_passes() {
         let mat = Material { name: "m".into(), base: None, base_color: [1.0, 0.5, 1.0, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None, states: Vec::new(), pass: None, sweep: None, cull: false, rim: false, rim_insert: false };
         let mesh = Mesh { name: "a".into(), primitives: vec![Primitive { vertices: vec![], indices: vec![], material: 0 }] };
-        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
+        let inst = |pass| Instance { pass, mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, rim_look: 0, parts: vec![], sphere: None, pvs: None, reflected: false, states: vec![], bone: None };
         let mut s = Scene { meshes: vec![mesh], materials: vec![mat], instances: vec![inst(Pass::Opaque), inst(Pass::Additive), inst(Pass::Additive)], ..Default::default() };
         s.scale_pass_colors(Pass::Additive, [0.5, 0.5, 0.5, 1.0]);
         assert_eq!(s.instances[0].mesh, 0);

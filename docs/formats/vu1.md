@@ -448,7 +448,14 @@ The blur pick FUN_003BD4E8 belongs to `more_chrome_wheel`, `single_pass_wheel` a
 store it resolved: instance +0x38 / +0x3C / +0x40 the `_m` / `_m_b1` / `_m_b2` textures, +0x44 / +0x48 the thresholds
 π / 2 and π / 8, +0x4C the flag (0 for `noswap`). Surveyed: all 183 non-empty `rim.ppf` slots have levels 0, 1 and 2
 and no 3; every one of those instances has the three textures and the same thresholds (4 have the flag clear). Level 0
-is drawn only below π / 8, where the pick is `_m`, so the blur shows on level 1 alone.
+is drawn only below π / 8, where the pick is `_m`, so the blur shows on level 1 alone. The turn is the pose record's
++0xC = ω · dt · 0.9 (FUN_002F8580). D is the front rim's diameter: the tyre's diameter × the profile's rim ratio.
+The bikes' loop (model +0xE4 set, 0x305F9C) picks the same way but has no facing test, so a bike's rim always draws.
+
+Ported 2026-12-20: each rim and spinner is exported in four looks (`extras.mc3.rimLook`: 0 level 0; 1, 2, 3 level 1
+over `_m`, `_m_b1`, `_m_b2`; `CarDefinition.RimBlurTextures`) and the engine leaves one per wheel (`vehicle::rim_look`,
+`Car::pick_rims`), with dt fixed at the PS2's 40 ms frame so the blur does not depend on the refresh rate (PC choice).
+Compared by eye against the old export only; not with the PS2 game.
 
 The templates (`shaderlib/*.shadert`): `more_chrome_wheel_hi_lod` is one pass, `ps2microcode light_texgen_dc`,
 `lighting dir`, `texture %0`, `texcombine modulate2x`, `ps2blend 0 0 As Cs 0`, `texgen reflect` (scale / slide 0.5),

@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(vis.views[0].env_instances, want);
         assert!(vis.views[0].env_placements.is_empty());
         // The mask takes the objects' +0x14 parts only.
-        let part = |index, reflected| mc3_assets::Instance { pass: Default::default(), mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: Vec::new(), sphere: None, pvs: Some((0, index)), reflected, states: Vec::new(), bone: None };
+        let part = |index, reflected| mc3_assets::Instance { pass: Default::default(), mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, rim_look: 0, parts: Vec::new(), sphere: None, pvs: Some((0, index)), reflected, states: Vec::new(), bone: None };
         assert_eq!(vis.env_mask(0, &[part(want[0], true), part(want[0], false), part(1, true)]), [true, false, false]);
         // Without the view's map, and in the fallback, the lists are empty.
         vis.update(0, eye, &up, &occ, None);

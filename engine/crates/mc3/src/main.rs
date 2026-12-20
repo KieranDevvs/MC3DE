@@ -1763,7 +1763,7 @@ fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, slots: [u8; 2]) -> Resu
         let slot = slots[usize::from(matrix.w_axis.z >= 0.0)];
         changed |= !tyre.name.ends_with(&format!("tire.ppf#{slot}"));
         // Stock tyres include a mesh-specific centring offset. Start at the actual hub.
-        let hub = scene.instances.iter().filter(|i| i.name.contains("rim.ppf") && !i.name.ends_with("@spinner"))
+        let hub = scene.instances.iter().filter(|i| i.name.contains("rim.ppf") && !i.name.ends_with("@spinner") && i.rim_look == 0)
             .min_by(|a,b| {
                 let distance = |v: glam::Vec4| (v - matrix.w_axis).length_squared();
                 distance(a.transform.w_axis).total_cmp(&distance(b.transform.w_axis))
@@ -1792,7 +1792,7 @@ fn mount_tyres(scene: &mut Scene, dir: &std::path::Path, slots: [u8; 2]) -> Resu
 
 fn mount_rim(scene: &mut Scene, dir: &std::path::Path, index: u8) -> Result<()> {
     let matrices: Vec<_> = scene.instances.iter()
-        .filter(|i| i.name.contains("rim.ppf") && !i.name.ends_with("@spinner"))
+        .filter(|i| i.name.contains("rim.ppf") && !i.name.ends_with("@spinner") && i.rim_look == 0)
         .map(|i| i.transform).collect();
     anyhow::ensure!(matches!(matrices.len(), 2 | 4), "unsupported rim mounts");
     let mut parts = Scene::load(dir.join(format!("rims/rim_{index}.glb")))?;

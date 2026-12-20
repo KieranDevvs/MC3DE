@@ -457,7 +457,7 @@ rims.SetAction(r =>
         GltfExporter.Export(model with { Parts = group.ToList() }, loader, Path.Combine(dir.FullName, $"rim_{index}.glb"));
         count++;
     }
-    Console.WriteLine($"Exported {count} rims with {model.Parts.Count - count} spinner inserts.");
+    Console.WriteLine($"Exported {count} rims with {model.Parts.Count(p => p.Rim == 0) - count} spinner inserts.");
 });
 
 // mc3de riders <archive> <outdir>: the 70 skinned rider models (rider.ppf) as rider_NN.glb, bind pose
