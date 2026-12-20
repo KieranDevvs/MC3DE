@@ -110,6 +110,7 @@ mod taskmgr;
 mod career_root;
 mod careerstream;
 mod userraces;
+mod profile_options;
 mod ps2save;
 mod carconfig;
 #[allow(dead_code)]
@@ -237,6 +238,9 @@ enum ReplayFrame {
 
 #[derive(Clone)]
 struct Args {
+    /// `--language` / `--rear-mirror`: they stay over a loaded profile's options.
+    forced_language: Option<String>,
+    forced_mirror: Option<u8>,
     scene: String,
     collision: Option<String>,
     car: Option<String>,
@@ -545,6 +549,17 @@ fn hidden_control_is_silent_and_opt_in() {
     assert!(!parse_args_from(["--mute"].map(String::from).into_iter()).unwrap().hidden);
 }
 
+impl Args {
+    fn force_options(&mut self) {
+        if let Some(l) = &self.forced_language {
+            self.settings.language = l.clone();
+        }
+        if let Some(m) = self.forced_mirror {
+            self.settings.rear_mirror = m;
+        }
+    }
+}
+
 fn parse_args() -> Result<Args> {
     parse_args_from(std::env::args().skip(1))
 }
@@ -552,6 +567,8 @@ fn parse_args() -> Result<Args> {
 fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     let settings = settings::Settings::load();
     let mut out = Args {
+        forced_language: None,
+        forced_mirror: None,
         unlock_profile: None,
         bench: 0,
         reset_point: 0,
@@ -803,9 +820,9 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             "--fxaa" => out.settings.fxaa = true,
             "--ps2-look" => out.settings.ps2_look = true,
             "--hud-aspect" => out.settings.hud_aspect = value()?,
-            "--language" => out.settings.language = value()?,
+            "--language" => out.forced_language = Some(value()?),
             "--music-channel" => out.settings.music_channel = value()?,
-            "--rear-mirror" => out.settings.rear_mirror = value()?.parse().map_err(|e| anyhow::anyhow!("--rear-mirror: {e}"))?,
+            "--rear-mirror" => out.forced_mirror = Some(value()?.parse().map_err(|e| anyhow::anyhow!("--rear-mirror: {e}"))?),
             "--overlay" => out.overlay = true,
             "--bench" => out.bench = value()?.parse()?,
             "--input-script" => out.input_script = parse_input_script(&value()?)?,
@@ -857,6 +874,12 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
     let base = std::path::Path::new(&out.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     mc3_assets::overlay::set(&base, out.settings.mods.iter().map(std::path::PathBuf::from).collect());
     settings::set_graphics(&out.settings);
+    // `--profile`'s options, as the save game select loads them.
+    let path = out.profile.as_deref().and_then(|n| Some(save::Save::file(&save::Save::dir()?, n)));
+    if let Some(o) = path.filter(|p| p.is_file()).and_then(|p| save::Save::load(&p).ok()?.options) {
+        o.apply(&mut out.settings);
+    }
+    out.force_options();
     settings::set_game_volumes(out.settings.game_volumes);
     settings::sync_sound_mode(out.settings.sound_mode_index());
     out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
@@ -13089,20 +13112,23 @@ impl CtrlConfig {
         (screen, c)
     }
 
+    /// The profile's map: `pad_bindings`, else the `pad_scheme` preset.
+    fn profile_bindings(presets: &[(String, controlmap::Bindings)], settings: &settings::Settings) -> Option<controlmap::Bindings> {
+        if let Some(b) = settings.pad_bindings.as_deref().filter(|b| b.len() == 40) {
+            return Some(std::array::from_fn(|i| (b[i][0], b[i][1])));
+        }
+        let k = match settings.pad_scheme.to_ascii_lowercase().as_str() {
+            "b" => 1,
+            "c" => 2,
+            _ => 0,
+        };
+        presets.get(k).map(|p| p.1)
+    }
+
     /// The working map and rows on `screen`, the first selectable row selected.
     fn new(tune: &std::path::Path, settings: &settings::Settings, screen: &mut Paused) -> CtrlConfig {
         let presets = CtrlConfig::presets(tune);
-        let bindings = match settings.pad_bindings.as_deref() {
-            Some(b) if b.len() == 40 => std::array::from_fn(|i| (b[i][0], b[i][1])),
-            _ => {
-                let k = match settings.pad_scheme.to_ascii_lowercase().as_str() {
-                    "b" => 1,
-                    "c" => 2,
-                    _ => 0,
-                };
-                presets.get(k).map(|p| p.1).unwrap_or([(0, 0); 40])
-            }
-        };
+        let bindings = CtrlConfig::profile_bindings(&presets, settings).unwrap_or([(0, 0); 40]);
         let mut c = CtrlConfig { bindings, presets, capture: None, wait: 0.7, marked: false };
         c.rebuild(screen);
         screen.menu.select_first();
@@ -13415,6 +13441,9 @@ fn export_ps2_save(args: &Args, out: &std::path::Path) -> Result<()> {
         .iter()
         .map(|g| (vehicles.iter().position(|v| v.eq_ignore_ascii_case(&g.car)), g.config.as_deref().and_then(carcfg), g.name.clone(), g.performance))
         .collect();
+    if let Some(options) = &s.options {
+        options.put(&mut o);
+    }
     ps2save::put_garage(&mut o, &slots, s.current, &mut seed);
     for (i, slot) in s.garage.iter().take(garage::GARAGE_SLOTS).enumerate() {
         ps2save::put_body(&mut o, i, slot.body);
@@ -13472,6 +13501,7 @@ fn import_ps2_save(args: &Args, folder: &std::path::Path) -> Result<()> {
     s.nickname = Some(if p.nickname.is_empty() { profile.clone() } else { p.nickname.clone() });
     s.garage = p.slots.iter().enumerate().map(|(i, (car, n, perf))| save::SavedSlot { car: car.clone(), name: n.clone(), config: None, body: ps2save::read_body(options, i), performance: Some(*perf) }).collect();
     s.current = p.current;
+    s.options = Some(profile_options::ProfileOptions::read(options));
     for (i, r) in &p.cars {
         if let Some(v) = vehicles.get(*i) {
             s.import_record(v, r);
@@ -14827,7 +14857,7 @@ impl App {
                     player.set_global("sliderOn", flash::Value::Int(0));
                 }
             } else if left.items.iter().any(|i| i.value) {
-                self.args.settings.save();
+                profile_options::store(&self.args.settings, &mut self.game.save);
             }
             p.heading = heading;
             self.editor_pause_reactivate();
@@ -15019,7 +15049,7 @@ impl App {
         let (Some(c), Some(p)) = (&mut self.race_ctrl, &mut self.pause) else { return };
         let Some(b) = ctrl_config_step(c, p, pressed, dt, sticks, tune.as_deref(), lang) else { return };
         self.args.settings.pad_bindings = Some(b.iter().map(|&(d, k)| [d, k]).collect());
-        self.args.settings.save();
+        profile_options::store(&self.args.settings, &mut self.game.save);
         self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
         self.race_ctrl = None;
         if let Some(p) = &mut self.pause
@@ -18770,7 +18800,7 @@ impl App {
                 return;
             }
             if pressed & 0x10 != 0 {
-                self.args.settings.save();
+                profile_options::store(&self.args.settings, &mut self.game.save);
                 if let Some(t) = &mut self.title {
                     t.options_link = None;
                 }
@@ -18949,7 +18979,7 @@ impl App {
         if pressed & 0x10 != 0 {
             t.keys_cfg = None;
             t.options_link = None;
-            self.args.settings.save();
+            profile_options::store(&self.args.settings, &mut self.game.save);
             return;
         }
         // Square (the screen's `..Clear Control` prompt; Delete on the keyboard) leaves the action without keys.
@@ -19036,7 +19066,7 @@ impl App {
     /// Triangle's leave (FUN_0050AE88 into the options, FUN_0050B428 on the player's controller, FUN_0033A270).
     fn save_ctrl_config(&mut self, b: controlmap::Bindings) {
         self.args.settings.pad_bindings = Some(b.iter().map(|&(d, k)| [d, k]).collect());
-        self.args.settings.save();
+        profile_options::store(&self.args.settings, &mut self.game.save);
         self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
         if let Some(t) = &mut self.title {
             t.ctrl = None;
@@ -19116,7 +19146,7 @@ impl App {
                 h.resize(i + 1, String::new());
             }
             h[i] = code;
-            self.args.settings.save();
+            profile_options::store(&self.args.settings, &mut self.game.save);
         }
         let Some(t) = &mut self.title else { return };
         let Some(a) = &mut t.options_link else { return };
@@ -20352,7 +20382,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if self.args.settings.lang() != code {
             log::info!("language: {code}");
             self.args.settings.language = code.into();
-            self.args.settings.save();
+            profile_options::store(&self.args.settings, &mut self.game.save);
             self.game.strings = strings::Strings::load(&self.game.scene_dir.join("strings"), code);
             let lang = self.args.settings.lang();
             if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
@@ -20414,12 +20444,41 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     // its retired tasks, stats and vehicle unlocks.
     fn select_profile(&mut self, save: Option<save::Save>) {
         self.career = None;
+        let mut save = save;
+        if let Some(s) = &mut save {
+            match &s.options {
+                Some(o) => self.apply_options(&o.clone()),
+                None => s.options = Some(profile_options::ProfileOptions::of(&self.args.settings)),
+            }
+        }
         self.game.stats = save.as_ref().map_or_else(stats::Stats::new, save::Save::stats);
         self.game.save = save;
         self.game.start_saving = false;
         self.game.save_changed = false;
         if let Some((tables, _, profile)) = &mut self.game.career {
             *profile = career::Profile::new(tables);
+        }
+    }
+
+    /// The save load's options (FUN_001B07C0: the structure copied back by FUN_004BC1B8, the language +0x560 taken up).
+    /// Command-line options stay over them.
+    fn apply_options(&mut self, o: &profile_options::ProfileOptions) {
+        let lang = self.args.settings.lang();
+        o.apply(&mut self.args.settings);
+        self.args.force_options();
+        let s = &self.args.settings;
+        settings::set_game_volumes(s.game_volumes);
+        settings::sync_sound_mode(s.sound_mode_index());
+        self.input.set_sensitivity(s.steering_sensitivity as f32 * 0.1);
+        if let Some(tune) = &self.game.tune_dir {
+            let presets = CtrlConfig::presets(std::path::Path::new(tune));
+            if let Some(b) = CtrlConfig::profile_bindings(&presets, s) {
+                self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
+            }
+        }
+        if s.lang() != lang {
+            self.game.strings = strings::Strings::load(&self.game.scene_dir.join("strings"), s.lang());
+            self.load_pause_font();
         }
     }
 
@@ -20472,6 +20531,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if typed {
             s.nickname = Some(name.to_string());
         }
+        s.options = Some(profile_options::ProfileOptions::of(&self.args.settings));
         s.set_stats(&self.game.stats);
         if let Err(e) = s.store(path) {
             log::warn!("save list: {e:#}");
@@ -20487,7 +20547,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
 
     /// Leaves the save list and the options screens under it for the main menu.
     fn close_save_list(&mut self) {
-        self.args.settings.save();
+        profile_options::store(&self.args.settings, &mut self.game.save);
         let Some(t) = &mut self.title else { return };
         t.saves = None;
         t.save_mode = false;
@@ -20716,7 +20776,9 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.manual_save(&name, &path, true);
             return;
         }
-        let s = save::Save::new(&name);
+        let mut s = save::Save::new(&name);
+        let hotkeys = ps2save::taunts(&|id| self.game.strings.lookup(id).map(str::to_string));
+        s.options = Some(profile_options::ProfileOptions::reset(self.args.settings.lang(), hotkeys));
         if let Err(e) = s.store(&path) {
             log::warn!("name keyboard: {e:#}");
             return;

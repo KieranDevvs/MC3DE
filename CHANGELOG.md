@@ -14,6 +14,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 - The title follows the intro movie at once, without the black screen and stray music in between. The intro shows a
   loading symbol until it can be skipped, loading screens show a progress bar, and a city's upload no longer freezes
   the picture.
+- Each profile keeps its own game options (controls, camera, HUD, volumes, subtitles, language); a new profile starts
+  from the game's defaults in the language in use.
 - Gamepad vibration from the game's own effects (skids, bumps, surfaces, impacts, wrecks, boosts); setting
   `vibration`.
 

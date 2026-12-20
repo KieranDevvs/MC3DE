@@ -5744,7 +5744,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] S-01 Save format for career/garage/options (new PC format, versioned)
       GU-67 Autocross personal best restored at race start, retry and profile reload. Beachcross results
       now keep the profile name and rank against timed rivals. See pc-save.md and race.md.
-      Profile-specific options and remaining garage configuration fields are still open.
+      2026-12-20: each profile keeps its own options (`options`: controls, camera, HUD, audio, subtitles, hotkeys,
+      language), loaded and reset as FUN_001B07C0 / FUN_00577980 do and carried by the PS2 import and export
+      (pc-save.md "Options").
+      Remaining garage configuration fields and career change tracking are still open.
       (started 2026-12-08: `saves/<profile>.json` in the per-user folder, version 1, docs/formats/pc-save.md,
       `save.rs`: profile name, garage slots (car, profile name), current slot, money and the career stream's typed
       fields; `--profile NAME` loads it (or writes a new one) and MenuCareer / the arcade car select read its
@@ -5763,7 +5766,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       profile name since the engine's files are named by profile, frontend.md "Save game select");
       2026-12-16: optional per-slot performance saved at garage exit and on reward creation. Two copies of
       the same model round-tripped through PS2 folders and loaded with distinct physics (pc-save.md).
-      Open: visual config, options and remaining career change tracking)
+      Open: visual config and remaining career change tracking)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [x] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
       (2026-12-08: `mc3 --import-ps2-save <BESLES-53717name folder>` reads the card's save folder: the stamp check,

@@ -1,8 +1,7 @@
 //! User settings (E-07): `settings.json` in the per-user config folder (`%APPDATA%\MC3DE` on Windows,
 //! `$XDG_CONFIG_HOME/mc3de` or `~/.config/mc3de` elsewhere; `MC3_SETTINGS` overrides the file path). Written with
 //! the defaults on first run; unknown or missing fields fall back to the defaults. Command-line options override it.
-//! These are engine/PC options, not the game's own option screen (its volumes and settings live in the save data,
-//! X-21).
+//! It also holds the game's own options as last used; a loaded profile brings its own copy (`profile_options`, S-01).
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -299,7 +298,7 @@ impl Settings {
         }
     }
 
-    fn clamped(mut self) -> Settings {
+    pub fn clamped(mut self) -> Settings {
         self.width = self.width.clamp(320, 16384);
         self.height = self.height.clamp(240, 16384);
         self.render_scale = if self.render_scale.is_finite() { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };

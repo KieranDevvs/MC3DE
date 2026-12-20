@@ -74,6 +74,15 @@ const TAUNTS: [&str; 10] = [
     "HK_Know_Any_Cheats",
 ];
 
+/// The reset's ten strings: each text's characters cut to their low byte, at most 0x27 of them; the index without one.
+pub fn taunts(text: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    TAUNTS
+        .iter()
+        .enumerate()
+        .map(|(i, id)| text(id).map_or_else(|| i.to_string(), |t| t.chars().take(0x27).map(|c| c as u32 as u8 as char).collect()))
+        .collect()
+}
+
 fn put_u32(b: &mut [u8], at: usize, v: u32) {
     b[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
@@ -105,14 +114,10 @@ pub fn default_options(env: &OptionsEnv) -> Vec<u8> {
     for (k, v) in [8.0f32, 10.0, 10.0, 6.0].into_iter().enumerate() {
         o[0x2D4 + 4 * k..0x2D8 + 4 * k].copy_from_slice(&(v * 0.1f32).to_le_bytes());
     }
-    for (i, id) in TAUNTS.iter().enumerate() {
-        let s = match (env.text)(id) {
-            // The wide text keeps each character's low byte.
-            Some(t) => t.chars().map(|c| (c as u32 & 0xFF) as u8).collect::<Vec<u8>>(),
-            None => i.to_string().into_bytes(),
-        };
-        let n = s.len().min(0x27);
-        o[0x363 + i * 0x28..0x363 + i * 0x28 + n].copy_from_slice(&s[..n]);
+    for (i, s) in taunts(env.text).iter().enumerate() {
+        for (k, c) in s.chars().enumerate() {
+            o[0x363 + i * 0x28 + k] = c as u8;
+        }
     }
     // FUN_004BD148: per vehicle a default configuration; the first 30 are the garage slots (`blank`), then the
     // vehicle's own (TypeName and profile name the vehicle, its `.carcfg` read on top); its record +4 = 0.

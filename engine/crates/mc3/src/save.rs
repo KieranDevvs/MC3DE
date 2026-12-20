@@ -97,6 +97,9 @@ pub struct Save {
     /// until the editor saves one, which stands for `file01`'s defaults (FUN_00315D00).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_races: Option<Vec<crate::userraces::UserRace>>,
+    /// The profile's options; a save written before the field leaves the ones in use alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<crate::profile_options::ProfileOptions>,
 }
 
 /// A profile found in the saves folder (the save game select's card entries, FUN_001AFC68).
@@ -109,7 +112,7 @@ pub struct Listed {
 
 impl Save {
     pub fn new(profile: &str) -> Save {
-        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new(), cars: Vec::new(), user_races: None }
+        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new(), cars: Vec::new(), user_races: None, options: None }
     }
 
     /// The statistics table as the engine holds it.
@@ -515,6 +518,16 @@ mod tests {
         s.set_user_races(&u);
         let back = Save::parse(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.user_races(), u);
+    }
+
+    #[test]
+    fn options_are_optional() {
+        let mut s = Save::new("P");
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(!text.contains("options"));
+        assert_eq!(Save::parse(&text).unwrap().options, None);
+        s.options = Some(crate::profile_options::ProfileOptions::reset("it", Vec::new()));
+        assert_eq!(Save::parse(&serde_json::to_string(&s).unwrap()).unwrap(), s);
     }
 
     #[test]

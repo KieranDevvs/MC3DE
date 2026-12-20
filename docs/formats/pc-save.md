@@ -21,6 +21,7 @@ named after their PS2 sources:
 | `nickname` | options +0x4F4 (DAT_006E088C) | the nickname (MenuNickname, frontend.md): a new save's is its profile name; optional, a save without it keeps the profile name |
 | `stats` | the statistics table career +0xAC8 (written in the career stream by FUN_004C7318) | `[{"key": "gHTR", "sid": 0, "value": {"t": "Int", "v": 3}, "mode": 0}, …]`: the key's four characters, its `sId`, the value (Int / Float) and the combine mode 0..4 (`stats::Mode`); optional. Loaded with the save; a new save's is empty (a new career clears the table) |
 | `user_races` | the card's `file01` (16,506 bytes: the 6-byte header and 75 × 0xDC records, race.md "User races") | the race editor's 75 user races in record order, each `{"name", "city", "time", "weather", "race_type", "traffic", "peds", "checkpoints": [{"edge", "pos", "width", "height"}, …], "laps"}`; optional: absent stands for `file01`'s defaults (FUN_00315D00), and a list that is not 75 long is read as them. The editor's save (FUN_0031A978, `UserRaces::store`) writes it |
+| `options` | options +0x000..+0x2E4, +0x363, +0x560 | the profile's options ("Options" below); optional: a save without it leaves the options in use alone |
 | `career` | the `XJ97` career stream (FUN_004BFB10) | the stream's typed fields in write order as `[label, {"t": Int/Bool/Str/Float/Bytes, "v": …}]`; empty until the career runs in the engine (`CareerRoot::save` / `load_save`) |
 
 Example:
@@ -32,7 +33,33 @@ Example:
 Who reads it: the save game select (frontend.md "Save game select": the folder's first five files in name order,
 the newest by file time selected; choosing one loads it for the session), MenuCareer (the garage count and current slot's name, frontend.md "Career menu") and MenuArcade's car
 select (the garage slots before the showroom; a slot's car model is loaded for the race). A new save is made by the save game select's
-name keyboard (frontend.md "Keyboard"). Visual overrides and profile-specific options remain open.
+name keyboard (frontend.md "Keyboard"). Visual overrides remain open.
+
+## Options
+
+Traced and ported 2026-12-20 (`profile_options.rs`). The PS2's options are part of the structure 0x6E0398 that the
+career file stores whole, so each profile has its own. `options` holds player 0's, named as in `settings.json`:
+the control map (+0x000; absent: the `pad_scheme` preset), vibration +0x280, the cinematic camera and camera shake
+(+0x288: 0 none, 1 both, 2 cinematic only, 3 shake only), hill camera +0x290, mirror +0x298, 3D arrow +0x2A0, default
+camera +0x2A8, mini map +0x2B0, icons +0x2B8, steering sensitivity +0x2C8, subtitles +0x2D2, the four volumes
++0x2D4, sound mode +0x2E4, the ten hotkey strings +0x363 and the language +0x560. Player 1's copies (+0x140 and the
+odd words of +0x280..) have no engine counterpart; the PS2 export leaves them at their defaults. The music channel
+(DAT_006144D0) is outside the structure and is not saved per profile.
+
+- **Load** (FUN_001B07C0, 0x1B0A64): FUN_004BC1B8 copies the structure back, FUN_004BBE80 takes up the volumes and
+  +0x560 becomes the language DAT_00619AF8 / DAT_006BE888. Ported: `App::apply_options`, and `--profile` at start.
+- **New save** (FUN_0037EBC8 state 4 → FUN_00577980 → FUN_004BB5F8): the options are reset. The language in use stays
+  (FUN_004BC790 with DAT_0061C4A4 set writes DAT_00619AF8 to +0x560), the subtitles are on for one other than English
+  and the hotkeys are the ten `HK_` texts (savegame.md). Ported: `ProfileOptions::reset`.
+- **Continue Without Saving** (FUN_0037E230): reset only while DAT_00623141 is clear, that is before any profile was
+  loaded or made; otherwise the session's options stay. The engine keeps the options in use in both cases (a PC
+  choice: they are `settings.json`'s).
+- **Writing:** a PS2 setter marks the options changed (FUN_004BBFE8) and a save point writes them. PC choice, as with
+  the nickname: leaving an options screen writes them at once, replacing only `options` in the file.
+
+`--language` and `--rear-mirror` stay over a profile's options. Checked in the menus: a German profile with its own
+volumes and sensitivity loads over English settings, a changed sensitivity reaches its file, and a new save resets
+all but the language; `--export-ps2-save` then `--import-ps2-save` gives the same options back.
 
 ## Installed performance (C-05, S-01)
 
@@ -146,7 +173,7 @@ engine without the career). The statistics go into the save with every write. Th
 at the race-end save point of a career session the career's stream (FUN_004BFB10, `ghTP` taking the play time) and the
 slot bytes (overall percentage, `CurrentCareerCity`) go into the save (`App::career_save`), and the first Continue
 loads the stream back (FUN_004BF990). The statistics are one table: the career's calls run on the game's. Open:
-the other options' setters (the engine keeps them in settings.json), the save prompt, the save
+the save prompt, the save
 message. The manual save is ported (frontend.md "Save game select": the save list).
 
 **The save message (MenuSaveMessage, screen 0x15; traced 2026-12-08).** Constructor FUN_0035F780 (vtable 0x62A848, on
@@ -186,7 +213,7 @@ layout; putting it on a `.ps2` card image is left to a card tool (or a PCSX2 fol
 its career file named the same): the file must carry the data's stamp (the game refuses others with error −10); the
 options give the profile name (+0x2E8; the folder name without the prefix when empty), the nickname (+0x4F4), the
 garage slots (count +0x564, current +0x565, each slot's TypeName, profile name, installed performance,
-change word and rating. Front and rear bumpers, skirts and spoilers are included. Paint is still omitted) and the non-zero car records (+0x845C, by `vehicle.lst`
+change word and rating. Front and rear bumpers, skirts and spoilers are included. Paint is still omitted), player 0's options ("Options") and the non-zero car records (+0x845C, by `vehicle.lst`
 index); the career stream is read through a new career (`Career::load_save`, the game's FUN_004BF990 order, which must
 use every byte) and stored as the profile's career fields with its statistics and money; the slot bytes 0x12928 /
 0x12929 give the percentage and city; the folder's `file01`, when it reads and differs from the defaults, gives
