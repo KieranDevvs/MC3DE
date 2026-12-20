@@ -1730,8 +1730,7 @@ career map element.
 - **2026-12-17 (GU-166, U-04, G-01).** A running career cruise without a race clock has implicit
   state 4. Select pauses it. `nav_events.rs` uses the same offers as cruise beacons, live hookman
   positions, tournament markers and the map tune's garagePos and moverPos. The D-pad steps through
-  each city's list. L1/R1 cycle the three mainland cities. Tokyo stays separate. An unlocked away
-  city previews open races and the garage. Locked cities use `hud_map_<city>_locked` and
+  each city's list. L1/R1 cycle the three mainland cities. Tokyo stays separate. Locked cities use `hud_map_<city>_locked` and
   `hud_map_locked` at the tune's lockOffset. Neither preview accepts a destination.
 - `nav_menu.rs` projects the selected point into Flash coordinates. The panel updates both the live
   strings and the wrapper's resend buffers. The shipped navsys movie needs BoxLockedMessage zero
@@ -1748,32 +1747,44 @@ career map element.
   appearing during a new challenge. This does not run the player's loss reset.
   Native check with a disposable profile: declined Vanessa and selected Carlos without reloading.
   Confirmed both PCH Sprint and Freeway Haul on separate runs.
-- Interim details include the checkpoint sprite on the local map, event glyphs, mini-box name fallback,
-  list order, lock placement and reward text. Controller loss, sound parity and live PCSX2 comparison
-  remain open.
-- GU-166 / GU-144, mainland routing. The English strings behind FUN_0026F8B8's prompts 3 and 2 ask
-  for Movers and the garage. Cross, Up, Cross accepts the route. A different unlocked city targets
-  the local Movers first. A mismatched side quest or tournament targets the local garage. The visible
-  markers include running tournament tasks by the first race of their sequence. Browsing never arms
-  their street triggers. PerformanceGroup and VehicleClass use the same gates as FUN_004A84D0.
-  The wrong-car colours and side quest class colours come from map.hudmapsharedalltypes.
-- PC continuation across loads is an inference. A route retains a race uid and race index, or a
-  static kind, position and name. Only crossing the matching door carries the selection through
-  the load. On arrival resolve against the new list, using a spawned rival's live position, or route
-  via the garage again if the vehicle does not qualify. A stale offer is dropped. Selecting another
-  destination replaces the route. The pending route is session-only.
+- Interim details include the checkpoint sprite on the local map, event glyphs and lock placement. Controller
+  loss, sound parity and live PCSX2 comparison remain open.
+- **The lists (traced and ported 2026-12-20, `nav_events::collect`).** FUN_002A3E90 fills a city's list on each opening:
+  - The map locations of that city (FUN_002A3630, from the HUD's six vectors): kind 4 a running tournament (type
+    0xD), 5 the movers (0xF), 6 a garage (0xE). FUN_00289308 names them (`GARAGE_SD`, `MOVERS_SD`, … with `_DESC`);
+    FUN_00288EA0 always adds the four garages, San Diego's and Atlanta's movers once Atlanta's `C` rule passes
+    (FUN_004D42E8(1)) and Detroit's once its own does.
+  - The open races (FUN_002A3830). One without a club: a hookman's shows at his car (type 9; FUN_00270F68), in another
+    city at the race's start; with no car out, or while another challenge runs and he idles, it is a city race
+    (type 10, or 11 in Tokyo before `TokyoRacesComplete`) at its start. A club race of the driven car's class always
+    shows (type = the class). The other classes whose side quest is unlocked (FUN_004D4310) come after, in turns
+    (the first race of each class, then the second, …), each only when no record stands within 25 m (+0x20 = 625,
+    FUN_002A4368).
+  - The list is sorted by world x, then z (FUN_002A4060 / FUN_002A3FE8). It opens on the city's garage
+    (FUN_0026F660; Tokyo's on its first record) or the kept target (FUN_0026F4E0).
+- **The panel (FUN_0026F8B8, ported 2026-12-20, `Navsys::event_panel`).** `txtRaceName` the `CM_` name,
+  `txtRaceHookman` the hookman, `txtRaceType` the race type, `txtRaceDifficulty` always empty (FUN_0026D4E0),
+  `txtRaceDescription` (FUN_00270700) `<hookman>_desc_<races beaten>`, `sidequest_<class>_desc_<beaten>` or
+  `filler_race_desc_<uid % 5>` (`tokyo_race_desc_…`), a location's its own. The prize line is dropped below 0, and at 0
+  without a reward; the two rewards go to `txtRacePrize2` / `…Brand`. The mini box: a city race `nv_cityRaceMiniBoxMsg`
+  over `name / prize`; a hookman his name over the same; a club `nv_<class>` over `prize / nv_cc_<class>`; a tournament
+  its short name over `prize / ` its class, group (`nv_cc_group_<g>`) or reward; a location its name alone.
+- **The picture** is +0x270, an index into `raceinfotextures.txt`: the record's type (0..6 the clubs, 10, 11, 13, 14,
+  15), a class tournament's class, or for a hookman the texture `hookmanImageMap.txt` gives (FUN_0028D7B8).
+- **The question** +0x294: 3 `Change city to race?` (another city) and 2 `Change car in garage?` (the class differs,
+  or without a class the group) are notices: `OK` alone and `BoxLockedMessage` 1 (FUN_00290D80), so the movie never
+  sets `SetAsTarget` and no destination is made. The port's earlier routing through the movers and the garage was an
+  invention and is gone (2026-12-20).
 - Circle opens the clip list. Left and Right cycle entries. Cross opens Play, default No. Up and
   Cross play the clip. See movies.md. The PC retains the paused map during playback. The selected
   index and screen survive a skip. Career completion and Tokyo completion use separate percentage
   fields. The exact rounding of the integer readout needs reference comparison.
-- FUN_0026E7E0 draws panel art over Flash. Use the centre, size and tint in careerhud.ui for
-  raceDesc and movieDesc. The PC maps race types and club classes to named illustrations by
-  inference. Individual rival portraits and tutFlagImage remain open.
-- Hidden PAL checks on copies of two campaign saves with the stock Scion tC. See
+- FUN_0026E7E0 draws panel art over Flash, with the centre, size and tint in careerhud.ui for raceDesc and movieDesc.
+  tutFlagImage remains open.
+- Hidden PAL check on a copy of a campaign save. See
   `python -B tools/nav_smoke.py <profile.json>` for the required starting conditions. The check
-  uses input through the map and places the car outside the trigger circles before driving through
-  them. The control state's `navigation` object exposes the current city, open map panel, active
-  destination and any final destination beyond the current stop.
+  uses input through the map, lists the city's records and drives into the garage. The control state's
+  `navigation` object exposes the current city, open map panel and active destination.
 - Ported 2026-12-15 (`navsys.rs`, `App::navsys_open` / `navsys_update`, GU-166): Select in a career cruise or race
   opens the movie over the paused game with the fixed and opening texts and the legend colours (FUN_002704B0,
   FUN_0028EFE8; in a race FUN_002705A0's next two checkpoints), steps it with pad 0's keys, and closes on

@@ -13,7 +13,7 @@ pub struct Menu {
     clips: Vec<crate::nav_movies::Clip>,
     clip: usize,
     illustration: Option<String>,
-    challenge: Option<(u16, bool)>,
+    challenge: Option<(Event, bool)>,
     lists: [Vec<Event>; 4],
     selected: [usize; 4],
     pub locked: [bool; 4],
@@ -39,26 +39,19 @@ fn same_destination(e: &Event, target: &Event) -> bool {
     }
 }
 
-fn restored_index(list: &[Event], target: &Event) -> usize {
-    list.iter()
-        .position(|e| same_destination(e, target))
-        .unwrap_or(0)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Travel,
-    Garage,
-    Target,
-}
-
-fn action(home: usize, city: usize, e: &Event, car: Option<(i32, i32)>) -> Action {
+/// FUN_0026F8B8's prompt +0x294: the question and whether it is only a notice (`BoxLockedMessage`: the movie then
+/// never sets `SetAsTarget`). 3 another city, 2 a car that does not fit, 4 a garage, 5 the movers, 1 a race.
+fn prompt(home: usize, city: usize, e: &Event, car: Option<(i32, i32)>) -> (&'static str, bool) {
     if home != city {
-        Action::Travel
+        ("Change city to race?", true)
     } else if !e.fits(car) {
-        Action::Garage
+        ("Change car in garage?", true)
     } else {
-        Action::Target
+        (match e.kind {
+            EventKind::Garage => "Set garage as destination?",
+            EventKind::Mover => "Set movers as destination?",
+            _ => "Set race as destination?",
+        }, false)
     }
 }
 
@@ -100,27 +93,30 @@ impl Menu {
                 .filter_map(|o| o.hook.as_ref())
                 .nth(k)
             {
-                m.challenge = Some((h.uid, hooks.followed.is_some()));
-                return m;
-            }
-        }
-        m.lists[home] = nav_events::collect(app);
-        if let Some(target) = &app.game.nav_target {
-            m.selected[home] = restored_index(&m.lists[home], target);
-        }
-        if home != 3 {
-            if let Some(c) = &app.career {
-                for city in 0..3 {
-                    if city == home {
-                        continue;
-                    }
-                    m.locked[city] =
-                        !career::city_unlocked(&c.u, &c.kb.p, city, app.game.cheats.unlock);
-                    if !m.locked[city] {
-                        m.lists[city] = nav_events::other_city(app, city)
-                    }
+                let event = app.career.as_ref().and_then(|c| {
+                    let o = &c.kb.open[c.kb.find_open(h.uid)?];
+                    nav_events::race_event(c, &app.game.strings, o, nav_events::hookman_position(app, o))
+                });
+                if let Some(event) = event {
+                    m.challenge = Some((event, hooks.followed.is_some()));
+                    return m;
                 }
             }
+        }
+        // FUN_0026F000: every city's list, each on its garage (FUN_0026F660; Tokyo's on its first record), the shown
+        // one on the kept target (FUN_0026F4E0).
+        for city in 0..4 {
+            m.lists[city] = nav_events::collect(app, city);
+            if city < 3 {
+                m.selected[city] = m.lists[city].iter().position(|e| e.kind == EventKind::Garage).unwrap_or(0);
+            }
+            m.locked[city] = city != home
+                && app.career.as_ref().is_some_and(|c| !career::city_rule(&c.u, &c.kb.p, city));
+        }
+        if let Some(target) = &app.game.nav_target
+            && let Some(k) = m.lists[home].iter().position(|e| same_destination(e, target))
+        {
+            m.selected[home] = k;
         }
         m
     }
@@ -135,7 +131,9 @@ impl NavsysScreen {
         serde_json::json!({
             "city": self.city, "locked": self.menu.locked[self.city],
             "name": event.map(|e| &e.name), "count": self.menu.lists[self.city].len(),
-            "action": event.map(|e| format!("{:?}", action(self.menu.home, self.city, e, self.menu.car))),
+            "prompt": event.map(|e| prompt(self.menu.home, self.city, e, self.menu.car).0),
+            "kind": event.map(|e| format!("{:?}", e.kind)), "x": event.map(|e| e.pos.x), "image": self.menu.illustration,
+            "line": [&self.n.texts[61], &self.n.texts[62]], "description": &self.n.texts[37],
             "panel": self.n.show_race, "clips": self.menu.clips.len(),
             "clip": self.menu.clips.get(self.menu.clip).map(|c| &c.name),
         })
@@ -145,51 +143,23 @@ impl NavsysScreen {
         let Some(c) = &app.career else { return };
         let strings = &app.game.strings;
         if self.n.mask == navsys::RACE {
-            self.n.race_panel(&mut self.player, c, strings, None);
+            // FUN_0026F108.
+            let current = c.kb.current_index().and_then(|i| c.kb.open.get(i));
+            if let Some(e) = current.and_then(|o| nav_events::race_event(c, strings, o, None)) {
+                self.n.event_panel(&mut self.player, strings, &e, ("Set race as destination?", false));
+            }
             return;
         }
         let city = strings.get(fecam::CITIES[self.city]);
         self.n.set_text(26, city);
         self.player.set_global("txt_city", Value::Str(city.into()));
-        if let Some((uid, following)) = self.menu.challenge {
+        if let Some((event, following)) = &self.menu.challenge {
             self.n
-                .challenge_panel(&mut self.player, c, strings, uid, following);
+                .challenge_panel(&mut self.player, strings, event, *following);
             return;
         }
         let locked = self.menu.locked[self.city];
-        self.menu.illustration = self.menu.event(self.city).map(|e| {
-            let image = match e.kind {
-                EventKind::Garage => "garage",
-                EventKind::Mover => "movers",
-                EventKind::Tournament => "race_tournament",
-                EventKind::Club => match e.class {
-                    0 => "race_culture",
-                    1 => "race_suv",
-                    2 => "race_highend",
-                    3 => "race_luxury",
-                    4 => "race_muscle",
-                    5 => "race_chopper",
-                    6 => "race_sportbike",
-                    _ => "cityrace",
-                },
-                _ => match e
-                    .race
-                    .and_then(|r| c.t.recs.get(self.city)?.get(r as usize))
-                {
-                    Some(r) => match r.race_type {
-                        4 => "race_unordered",
-                        5 | 6 | 8 | 9 => "race_time",
-                        7 if r.laps > 1 => "race_circuit",
-                        7 | 22 => "race_ordered",
-                        18 => "race_frenzy",
-                        21 => "race_autocross",
-                        _ => "cityrace",
-                    },
-                    None => "cityrace",
-                },
-            };
-            format!("navsys_illustration_{image}")
-        });
+        self.menu.illustration = self.menu.event(self.city).zip(app.game.tune_dir.as_deref()).and_then(|(e, tune)| e.image(std::path::Path::new(tune)));
         self.player
             .set_global("CityLocked", Value::Int(locked as i32));
         self.n.destination_enabled(
@@ -200,15 +170,8 @@ impl NavsysScreen {
         self.player
             .set_global("ShowTriangle", Value::Int(self.n.show_triangle));
         if let Some(e) = self.menu.event(self.city) {
-            self.n.event_panel(&mut self.player, c, strings, e);
-            let choice = action(self.menu.home, self.city, e, vehicle(app));
-            let prompt = match choice {
-                Action::Travel => Some("Change city to race?"),
-                Action::Garage => Some("Change car in garage?"),
-                Action::Target => None,
-            };
-            self.n.route_panel(&mut self.player, strings, e, prompt);
-            log::info!("navsys action {choice:?}");
+            let prompt = prompt(self.menu.home, self.city, e, self.menu.car);
+            self.n.event_panel(&mut self.player, strings, e, prompt);
             log::info!(
                 "navsys city {} entry {}/{} {:?} {} {:?}",
                 self.city,
@@ -347,40 +310,11 @@ impl NavsysScreen {
         if e.uid.is_some_and(|uid| c.kb.find_open(uid).is_none()) {
             return false;
         }
-        match action(self.menu.home, self.city, e, vehicle(app)) {
-            Action::Travel => {
-                if self.city >= 3
-                    || self.menu.home >= 3
-                    || !career::city_unlocked(&c.u, &c.kb.p, self.city, app.game.cheats.unlock)
-                {
-                    return false;
-                }
-                log::info!("navsys travel to {} for {}", self.city, e.name);
-                let Some(mover) = self.menu.lists[self.menu.home]
-                    .iter()
-                    .find(|x| x.kind == EventKind::Mover)
-                else {
-                    return false;
-                };
-                app.game.nav_route = Some((self.city, e.clone()));
-                app.game.nav_target = Some(mover.clone());
-            }
-            Action::Garage => {
-                let Some(garage) = self.menu.lists[self.menu.home]
-                    .iter()
-                    .find(|x| x.kind == EventKind::Garage)
-                else {
-                    return false;
-                };
-                app.game.nav_route = Some((self.city, e.clone()));
-                app.game.nav_target = Some(garage.clone());
-            }
-            Action::Target => {
-                log::info!("navsys destination {} {:?}", e.name, e.pos);
-                app.game.nav_route = None;
-                app.game.nav_target = Some(e.clone());
-            }
+        if prompt(self.menu.home, self.city, e, self.menu.car).1 {
+            return false;
         }
+        log::info!("navsys destination {} {:?}", e.name, e.pos);
+        app.game.nav_target = Some(e.clone());
         true
     }
     pub fn draw_destinations(
@@ -422,44 +356,6 @@ impl NavsysScreen {
 }
 
 impl App {
-    /// Resolve against the new cruise, never against coordinates from the preview.
-    pub fn arrive_at_destination(&mut self) {
-        if self.nav_transfer.is_none()
-            || self.game.cruise.is_none()
-            || self.game.garage
-            || self.loading.is_some()
-            || self.movie.is_some()
-            || self.game.cruise_clock.is_some()
-        {
-            return;
-        }
-        let Some((city, target)) = self.nav_transfer.take() else {
-            return;
-        };
-        if self.game.city_id as usize != city {
-            return;
-        }
-        let events = nav_events::collect(self);
-        let Some(e) = events.into_iter().find(|e| same_destination(e, &target)) else {
-            log::info!("navsys offer expired: {}", target.name);
-            return;
-        };
-        if action(city, city, &e, vehicle(self)) == Action::Target {
-            log::info!(
-                "navsys arrived in {city}, destination {} {:?}",
-                e.name,
-                e.pos
-            );
-            self.game.nav_target = Some(e);
-        } else {
-            log::info!("navsys vehicle incompatible with {}", e.name);
-            self.game.nav_target = nav_events::collect(self)
-                .into_iter()
-                .find(|x| x.kind == EventKind::Garage);
-            self.game.nav_route = Some((city, e));
-        }
-    }
-
     pub fn track_nav_target(&mut self) {
         let Some(e) = self.game.nav_target.as_mut() else {
             return;
@@ -496,61 +392,27 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nav_events::tests::event;
     #[test]
-    fn selection_follows_a_moving_uid_and_distinguishes_static_locations() {
-        let mut target = Event {
-            uid: Some(9),
-            pos: glam::Vec3::ZERO,
-            name: String::new(),
-            prize: None,
-            race: None,
-            group: crate::tasks::ANY_GROUP,
-            class: crate::tasks::ANY_CLASS,
-            kind: EventKind::Hookman,
-        };
-        let mut other = target.clone();
-        other.uid = Some(10);
-        let mut moved = target.clone();
-        moved.pos = glam::Vec3::X;
-        assert_eq!(restored_index(&[other, moved.clone()], &target), 1);
-        assert_eq!(restored_index(&[], &target), 0);
-        for e in [&mut moved, &mut target] {
-            e.uid = None;
-            e.kind = EventKind::Tournament;
-        }
-        assert_eq!(restored_index(&[moved, target.clone()], &target), 1);
+    fn a_target_is_kept_by_its_race_or_its_place() {
+        let target = Event { uid: Some(9), race: Some(2), ..event(EventKind::Hookman, glam::Vec3::ZERO) };
+        let moved = Event { pos: glam::Vec3::X, kind: EventKind::City, ..target.clone() };
+        assert!(same_destination(&moved, &target));
+        assert!(!same_destination(&Event { uid: Some(10), ..target.clone() }, &target));
+        assert!(!same_destination(&Event { race: Some(3), ..target.clone() }, &target));
+        let garage = event(EventKind::Garage, glam::Vec3::ZERO);
+        assert!(same_destination(&garage, &garage));
+        assert!(!same_destination(&Event { pos: glam::Vec3::X, ..garage.clone() }, &garage));
     }
+
     #[test]
-    fn routes_prioritise_movers_then_garage_then_the_event() {
-        let mut e = Event {
-            uid: None,
-            pos: glam::Vec3::ZERO,
-            name: "cup".into(),
-            prize: None,
-            race: None,
-            group: 1,
-            class: 3,
-            kind: EventKind::Tournament,
-        };
-        assert_eq!(action(0, 1, &e, None), Action::Travel);
-        assert_eq!(action(1, 1, &e, Some((0, 3))), Action::Garage);
-        assert_eq!(action(1, 1, &e, Some((1, 0))), Action::Garage);
-        assert_eq!(action(1, 1, &e, Some((1, 3))), Action::Target);
-        let mut other = e.clone();
-        other.name = "other".into();
-        assert!(!same_destination(&other, &e));
-        e.class = crate::tasks::ANY_CLASS;
-        e.group = crate::tasks::ANY_GROUP;
-        assert_eq!(action(1, 1, &e, None), Action::Target);
-        e.uid = Some(4);
-        e.race = Some(20);
-        e.kind = EventKind::City;
-        let mut arrived = e.clone();
-        arrived.kind = EventKind::Hookman;
-        arrived.pos = glam::Vec3::X;
-        assert!(same_destination(&e, &arrived));
-        arrived.race = Some(30);
-        assert!(!same_destination(&e, &arrived));
+    fn another_city_and_a_wrong_car_only_give_a_notice() {
+        let e = Event { class: 3, ..event(EventKind::Tournament, glam::Vec3::ZERO) };
+        assert_eq!(prompt(0, 1, &e, Some((1, 3))), ("Change city to race?", true));
+        assert_eq!(prompt(1, 1, &e, Some((1, 2))), ("Change car in garage?", true));
+        assert_eq!(prompt(1, 1, &e, Some((1, 3))), ("Set race as destination?", false));
+        let garage = event(EventKind::Garage, glam::Vec3::ZERO);
+        assert_eq!(prompt(1, 1, &garage, None), ("Set garage as destination?", false));
     }
 
     #[test]

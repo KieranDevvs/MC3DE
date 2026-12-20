@@ -98,6 +98,8 @@ pub struct Navsys {
     pub box_on_map: bool,
     pub box_on_race: bool,
     pub mini_box_changed: bool,
+    /// 0x6BDD40: the last prize text, which the mini box reuses.
+    pub money: String,
     /// +0xD5: hidden (set by the constructor and FUN_0028EEC8, cleared by FUN_0028EE80).
     pub hidden: bool,
 }
@@ -124,6 +126,7 @@ impl Navsys {
             box_on_map: false,
             box_on_race: false,
             mini_box_changed: false,
+            money: String::new(),
             hidden: true,
         }
     }
@@ -167,40 +170,52 @@ impl Navsys {
     fn panel_prize(&mut self, strings: &crate::strings::Strings, prize: Option<i32>) {
         if let Some(cash) = prize.filter(|&n| n >= 0) {
             self.set_text(33, strings.get("Prize:"));
-            self.set_text(30, &crate::loadscreen::money(cash));
+            self.money = crate::loadscreen::money(cash);
+            self.set_text(30, &self.money.clone());
         }
     }
 
-    /// Read the exact open-race record. Recomputing the prize would advance
-    /// the career RNG, and the last race's payout is rank-adjusted.
-    pub fn race_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, uid: Option<u16>) {
-        self.panel_defaults(strings, "Set race as destination?");
-        let index = match uid {
-            Some(id) => c.kb.find_open(id),
-            None => c.kb.current_index(),
-        };
-        if let Some(o) = index.and_then(|i| c.kb.open.get(i)) {
-            let (city, race) = (o.r.city as usize, o.r.race as usize);
-            if let Some(name) = c.t.races.get(city).and_then(|l| l.get(race)) {
-                self.set_text(29, strings.lookup(&format!("CM_{name}")).unwrap_or_else(|| strings.get(name)));
-            }
-            if let Some(id) = c.t.recs.get(city).and_then(|l| l.get(race))
-                .and_then(|r| crate::frontend::race_type_label(r.race_type, r.laps == 1))
-            {
-                self.set_text(37, strings.get(id));
-            }
-            if let Some(name) = c.t.hookmen.get(city).and_then(|l| l.get(o.r.hookman as usize)) {
-                self.set_text(34, strings.get(name));
-            }
-            if o.is_filler() {
-                let tokyo = city == 3 && !c.t.generic("TokyoRacesComplete").is_some_and(|id|
-                    c.u.is_unlocked(&c.kb.p, crate::career::Kind::Builtin(crate::career::reward::GENERIC), id, false));
-                self.set_text(61, strings.get(if tokyo { "nv_tokyoRaceMiniBoxMsg" } else { "nv_cityRaceMiniBoxMsg" }));
-            } else if let Some(class) = crate::hud::VEHICLE_CLASSES.get(o.r.side_quest as usize) {
-                self.set_text(61, strings.get(&format!("nv_{class}")));
-            }
-            self.panel_prize(strings, (o.prize >= 0.0).then_some(o.prize as i32));
+    /// The selected record's panel (FUN_0026F8B8): the names, the race type (35), the description (37), the prize and
+    /// rewards and the mini box's two lines. `prompt`: the question (12) and whether it is only a notice (`OK`).
+    pub fn event_panel(&mut self, p: &mut Player, strings: &crate::strings::Strings, e: &crate::nav_events::Event, (prompt, notice): (&str, bool)) {
+        use crate::nav_events::EventKind;
+        self.panel_defaults(strings, prompt);
+        self.set_text(38, strings.get(if notice { "OK" } else { "Yes" }));
+        self.set_text(29, &e.name);
+        self.set_text(34, e.hookman.as_ref().map_or("", |(name, _)| name.as_str()));
+        self.set_text(35, e.type_label.map_or("", |id| strings.get(id)));
+        self.set_text(37, &e.description);
+        if matches!(e.kind, EventKind::Garage | EventKind::Mover) {
+            self.money = crate::loadscreen::money(0);
         }
+        self.panel_prize(strings, e.prize);
+        for (i, reward) in [31, 32].into_iter().zip(&e.rewards) {
+            self.set_text(i, reward.as_deref().unwrap_or(""));
+        }
+        let class = crate::hud::VEHICLE_CLASSES.get(e.class as usize);
+        let group = crate::career::GROUPS.get(e.group as usize);
+        let cc = |id: String| strings.lookup(&id).unwrap_or_default().to_owned();
+        let money = &self.money;
+        let (line1, line2) = match e.kind {
+            EventKind::TokyoCity => (strings.get("nv_tokyoRaceMiniBoxMsg").to_owned(), format!("{} / {money}", e.name)),
+            EventKind::City => (strings.get("nv_cityRaceMiniBoxMsg").to_owned(), format!("{} / {money}", e.name)),
+            EventKind::Hookman => (self.texts[34].clone(), format!("{} / {money}", e.name)),
+            EventKind::Tournament => (e.name.clone(), match (class, group, &e.rewards[0]) {
+                (Some(class), ..) => format!("{money} / {}", cc(format!("nv_cc_{class}"))),
+                (_, Some(group), _) => format!("{money} / {}", cc(format!("nv_cc_group_{group}"))),
+                (_, _, Some(reward)) => format!("{money} / {reward}"),
+                _ => money.clone(),
+            }),
+            EventKind::Garage | EventKind::Mover => (e.name.clone(), String::new()),
+            EventKind::Club => {
+                let class = class.copied().unwrap_or_default();
+                (strings.get(&format!("nv_{class}")).to_owned(), format!("{money} / {}", cc(format!("nv_cc_{class}"))))
+            }
+        };
+        self.set_text(61, &line1);
+        self.set_text(62, &line2);
+        self.box_locked = i32::from(notice);
+        self.write(p, 43, self.box_locked);
         self.panel_send(p);
     }
 
@@ -210,10 +225,8 @@ impl Navsys {
     }
 
     /// FUN_0026F0C8 / FUN_00290248 and prompt types 7 and 8 of FUN_0026F8B8.
-    pub fn challenge_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, uid: u16, following: bool) {
-        self.race_panel(p, c, strings, Some(uid));
-        self.set_text(12, strings.get(if following { "Continue Follow?" } else { "Continue meet me there?" }));
-        self.send(p, 12);
+    pub fn challenge_panel(&mut self, p: &mut Player, strings: &crate::strings::Strings, e: &crate::nav_events::Event, following: bool) {
+        self.event_panel(p, strings, e, (if following { "Continue Follow?" } else { "Continue meet me there?" }, false));
         self.open_challenge(p);
     }
 
@@ -227,61 +240,12 @@ impl Navsys {
         self.write(p, 0, 1);
     }
 
-    /// FUN_0026F8B8 prompt types 2 and 3, and the class / group requirements.
-    pub fn route_panel(&mut self, p: &mut Player, strings: &crate::strings::Strings, event: &crate::nav_events::Event, prompt: Option<&str>) {
-        if let Some(key) = prompt {
-            self.set_text(12, strings.get(key));
-            self.send(p, 12);
-        }
-        let class = crate::hud::VEHICLE_CLASSES.get(event.class as usize);
-        let group = crate::career::GROUPS.get(event.group as usize);
-        if let Some(name) = class {
-            let key = if event.kind == crate::nav_events::EventKind::Tournament {
-                format!("nv_cc_{name}")
-            } else {
-                format!("nv_{name}")
-            };
-            self.set_text(61, strings.get(&key));
-            self.send(p, 61);
-        }
-        if let Some(name) = group {
-            let row = if class.is_some() { 62 } else { 61 };
-            let key = format!("nv_cc_group_{name}");
-            self.set_text(row, strings.lookup(&key).unwrap_or(name));
-            self.send(p, row);
-        }
-    }
-
     pub fn clip_panel(&mut self, p: &mut Player, strings: &crate::strings::Strings, clip: &crate::nav_movies::Clip) {
         self.panel_defaults(strings, "Play Movie?");
         self.set_text(29, strings.get(&clip.name));
         self.set_text(51, strings.get(&format!("nv_{}", clip.category)));
         self.send(p, 51);
         self.destination_enabled(p, true);
-        self.panel_send(p);
-    }
-
-    pub fn event_panel(&mut self, p: &mut Player, c: &crate::career_root::Career, strings: &crate::strings::Strings, event: &crate::nav_events::Event) {
-        use crate::nav_events::EventKind;
-        if let Some(uid) = event.uid {
-            self.race_panel(p, c, strings, Some(uid));
-            if self.texts[61].is_empty() {
-                self.set_text(61, &event.name);
-                self.send(p, 61);
-            }
-            return;
-        }
-        self.panel_defaults(strings, match event.kind {
-            EventKind::Garage => "Set garage as destination?",
-            EventKind::Mover => "Set movers as destination?",
-            _ => "Set race as destination?",
-        });
-        self.set_text(29, &event.name);
-        self.set_text(61, &event.name);
-        if matches!(event.kind, EventKind::Tournament) {
-            self.set_text(37, strings.get("Tournament"));
-            self.panel_prize(strings, event.prize);
-        }
         self.panel_send(p);
     }
 

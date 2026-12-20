@@ -2551,7 +2551,7 @@ impl Hud {
             let Some((u, v)) = nav_point(car, viewport, event.pos) else { continue };
             let k = match event.kind {
                 EventKind::Garage => 0,
-                EventKind::City if car.city == "tokyo" => 6,
+                EventKind::TokyoCity => 6,
                 EventKind::City => 1,
                 EventKind::Club if !event.fits(vehicle) => 7,
                 EventKind::Club if (0..7).contains(&event.class) => 11 + event.class as usize,

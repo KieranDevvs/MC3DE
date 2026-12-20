@@ -2776,7 +2776,6 @@ struct Game {
     // Closed career map wrapper, scoped to this game just like the HUD.
     hidden_navsys: Option<navsys::Navsys>,
     nav_target: Option<nav_events::Event>,
-    nav_route: Option<(usize, nav_events::Event)>,
     /// The sense-of-speed object (DAT_00614714) with the glow object's blur fields (R-16, `senseofspeed`): the Agro
     /// blend advances in the tick, the rest runs in the view's frame.
     sense_of_speed: Box<std::cell::RefCell<senseofspeed::SenseOfSpeed>>,
@@ -3472,7 +3471,6 @@ impl Game {
             replay_frozen: false,
             hidden_navsys: None,
             nav_target: None,
-            nav_route: None,
             neon: None,
             garage_neon: None,
             neon_textures: Vec::new(),
@@ -16357,7 +16355,6 @@ impl App {
 
     /// The front end entered at DAT_00617984 = 2 (FUN_00344CD8): MenuCareer, screen 0x1C over `bg_career`.
     fn open_career_menu(&mut self) {
-        self.nav_transfer = None;
         self.front_end();
         match CareerMenu::open(&self.args, &self.game, self.career_tokyo) {
             Ok(c) => {
@@ -16670,7 +16667,6 @@ impl App {
             if self.game.cruise_clock.is_some() { return; }
             if city != self.game.city_id as usize && !self.career.as_ref().is_some_and(|c|
                 career::city_rule(&c.u, &c.kb.p, city)) { return; }
-            self.nav_transfer = self.game.nav_route.take().filter(|(dest, _)| *dest == city);
         }
         if city == self.game.city_id as usize {
             if !career {
@@ -16826,7 +16822,6 @@ impl App {
         self.game.hookmen = hookman::Hookmen::default();
         self.game.hook_start = None;
         self.game.nav_target = None;
-        self.game.nav_route = None;
         // PC: discard queued instructions from the abandoned challenge, without
         // resetting gauges, traffic announcements or the song title.
         self.game.splashes.retain(|e| !matches!(e.index, 14 | 16 | 17));
@@ -16926,8 +16921,7 @@ impl App {
                 self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
                 self.reset_challenge_car(i);
                 self.game.nav_target = None;
-                self.game.nav_route = None;
-                // FUN_00281578: the map waypoint DAT_00615C1C = −1 and the race start block
+                        // FUN_00281578: the map waypoint DAT_00615C1C = −1 and the race start block
                 // cleared, then named "" in the session's city (FUN_004C7A40(kb, −1), FUN_004C7AA0(kb, "")).
                 if let Some(c) = &mut self.career {
                     c.kb.set_start(None);
@@ -17569,7 +17563,6 @@ impl App {
 
     /// App state 0x16: the front end over the frozen race, the audio started afresh, at the main menu.
     fn front_end(&mut self) {
-        self.nav_transfer = None;
         self.garage_return = None;
         self.discard_replay();
         self.input.set_motors([0, 0]);
@@ -18841,7 +18834,6 @@ struct App {
     open_garage_movie: bool,
     garage_movie: Option<garage_movie::Screen>,
     navsys: Option<NavsysScreen>,
-    nav_transfer: Option<(usize, nav_events::Event)>,
     pause_font: Option<font::Font>,
     /// The movie subtitles' fonts (`minidub`, `bigstencil`; K-03), loaded with the first subtitled movie.
     sub_fonts: Option<[font::Font; 2]>,
@@ -19430,7 +19422,6 @@ impl App {
             for city in std::mem::take(&mut self.game.garage_lines) {
                 self.garage_line(city);
             }
-            self.arrive_at_destination();
             self.track_nav_target();
             self.cruise_offers();
             self.cruise_markers();
@@ -20939,7 +20930,6 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// city's `.loc` race, the conditions' time and weather, the mediator's racer slots) loaded as a race from the
     /// front end (FUN_001A6798). The results going back to `Career::event` are open (G-04).
     fn career_race(&mut self) {
-        self.nav_transfer = None;
         let Some(c) = &self.career else { return };
         let Some(s) = c.session.clone() else {
             log::warn!("career: race without a set-up block");
@@ -21824,7 +21814,6 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             "city": self.game.city_id,
             "map": self.navsys.as_ref().map(|s| s.map_state()),
             "target": self.game.nav_target.as_ref().map(|e| &e.name),
-            "via": self.game.nav_route.as_ref().map(|(city, e)| (city, &e.name)),
         });
         let rivals = serde_json::Value::Array(rivals);
         format!(
@@ -24124,7 +24113,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, nav_transfer: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, !args.hidden, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_wipe: None, movie_wiped: false, boot_over: false, movie_prev_pad: 0, fe_music: false, garage_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, open_garage_movie: false, garage_movie: None, navsys: None, pause_font: None, sub_fonts: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, mouse_at: (0.5, 0.5), mouse_moved: false, race_ctrl: None, career: None, career_movie: false, career_session: false, garage_return: None, test_drive: None, career_tokyo: false, session_city: None, replay_paused: false, replay_advance: false, replay_pending: None, replay_idle: 0.0, replay_keys: 0, car_choices: None, control: None, control_waits: Vec::new(), frames: 0, loading: Some(loading), pending_switch: None, args };
     app.open_garage_movie = app.game.garage;
     if let Some(port) = app.args.control {
         app.control = Some(control::listen(port).with_context(|| format!("--control: listen on 127.0.0.1:{port}"))?);

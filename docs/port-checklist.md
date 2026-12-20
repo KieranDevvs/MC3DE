@@ -1048,12 +1048,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       Locked cities show the locked map and padlock. Unlocked cities support routing through Movers.
       2026-12-18: opening during a rival challenge asks whether to continue. No restores the
       cruise list and releases the driver. Yes resumes the chase. Native checks in frontend.md.
-      GU-144: confirmed city changes target Movers. Wrong vehicles route to the garage. Restricted
-      club races and running tournaments appear with vehicle eligibility colours. Arrival rechecks
-      the selected event. Race and movie panels draw illustrations and thumbnails. Circle opens
+      Race and movie panels draw illustrations and thumbnails. Circle opens
       the task-filtered archive, with playback and return to the selected clip (frontend.md).
-      Open: exact list order, portrait and glyph mapping, tutFlagImage, controller loss, eligibility
-      edge cases and sound parity. The session route across city and garage loads is inferred.
+      2026-12-20: the lists (contents, 25 m rule, order, first selection), the panel's texts, the pictures with the
+      hookmen's portraits and the questions are the game's (FUN_002A3E90, FUN_0026F8B8; frontend.md "The lists").
+      The invented routing through the movers and the garage is removed: another city or a wrong car only gives the
+      game's notice. Checked live through the control channel on a San Diego save (`tools/nav_smoke.py`).
+      Open: the map's glyphs, tutFlagImage, controller loss, the opening on an announced event (the indicator's
+      +0x88 / +0x8C, FUN_0026F5C8), the L1 / R1 and selection sounds (+0x278 / +0x27C) and sound parity.
       2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
       The Flash player itself is still loaded on each opening. Seen 2026-12-15 through the control channel (a new
