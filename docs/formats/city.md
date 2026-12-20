@@ -140,8 +140,14 @@ FUN_0025A550(pvs, view, camera):
   placements the same up to 3,000. Then the radius follows the measured frame time DAT_00618E58 (EE timer, s) ·
   1000: above +0x7110 the counter counts up and from the fifth such frame each shrinks the radius by +0x711C (not
   below +0x44); below +0x710C the counter counts down and when it reaches 0 (or was 0) it restarts at 10 and grows
-  the radius by +0x7120 (not above +0x48); in between nothing changes. At the race's 40 ms (two 50 Hz vblanks) the
-  radius stays.
+  the radius by +0x7120 (not above +0x48); in between nothing changes, the counter
+  included. A race frame is two 50 Hz vblanks, 40 ms, exactly the slow threshold, and FUN_00433440 stores the raw
+  timer difference (counts · 3.390842e-9 s), so about every other frame lies above it and the radius always shrinks
+  to +0x44. Measured on PCSX2 (2026-12-20, the title's idle replay, read over PINE): 500 frames of 39.74..40.16 ms,
+  240 above 40; thresholds 34.000 / 40.000, bounds 650 / 1100. With +0x4C cleared in memory during the replay to force
+  the fallback, the radius went 1100 → 650 in 33 frames (1.5 s; the first six ran 42..68 ms), the counter counting
+  late frames only, and stayed; the PVS path set it back to 1100. Ported as `CityVis::advance`: a 25 Hz clock of real
+  time whose every other frame is late (PCSX2 has no pattern in the order; the port's is fixed).
 - With DAT_700005A0 set, each listed object is also tested against a second frustum (view + 1, or 3 for view 1) with
   |depth| < 100 into a second set (≤ 50 instances, ≤ 100 placements), drawn in pass 8 through vt+0x24 when root
   +0x1D0 is set (FUN_00563C58). Traced and ported 2026-12-20

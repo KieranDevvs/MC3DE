@@ -5734,7 +5734,8 @@ impl Game {
                 if !v.reset_done {
                     v.reset(split);
                 }
-                v.update(view_index, eye, &occlusion::frustum_planes(proj * view), occluders, cityvis::PS2_FRAME_MS, env.as_ref());
+                v.update(view_index, eye, &occlusion::frustum_planes(proj * view), occluders, env.as_ref());
+                v.advance(view_index, self.frame_dt);
                 let reflected = env.is_some().then(|| v.env_mask(view_index, &self.city.instances));
                 renderer.set_env_mask(city, reflected.as_deref());
                 Some(v.mask(view_index, &self.city.instances))

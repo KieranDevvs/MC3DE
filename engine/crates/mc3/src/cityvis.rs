@@ -83,12 +83,17 @@ struct View {
     env_placements: Vec<u32>,
     /// +0x34: the last update took the fallback.
     fallback: bool,
+    /// The real time since the last PS2 frame, and which of `PS2_FRAME_MS` the next one measures.
+    time: f32,
+    late: bool,
 }
 
-/// GU-124: the frame time the port gives the radius rule: the race's two 50 Hz vblanks (DAT_0061C31C = 2), at which
-/// the pack's thresholds (34 / 40 ms) neither grow nor shrink it. The PS2 measures its real frame time (DAT_00618E58,
-/// from the EE timer), which exceeds this only when a frame overruns.
-pub const PS2_FRAME_MS: f32 = 40.0;
+/// A race frame on the PS2: two 50 Hz vblanks (DAT_0061C31C = 2).
+const PS2_FRAME: f32 = 0.04;
+/// What the EE timer gives for it (DAT_00618E58 · 1000): 40 ms give or take up to 0.2, so about every other frame
+/// lies above the slow threshold of exactly 40 and none below the fast one of 34 (PCSX2, the title's idle replay,
+/// 2026-12-20: 240 of 500 frames above). The port alternates.
+const PS2_FRAME_MS: [f32; 2] = [39.99, 40.01];
 
 pub struct CityVis {
     pub pvs: CityPvs,
@@ -137,9 +142,9 @@ impl CityVis {
     }
 
     /// FUN_0025A550 for `view` (< `VIEWS`): `planes` are the view's six frustum planes (left, right, bottom, top,
-    /// near, far as `occlusion::frustum_planes`), `frame_ms` the frame time the game measures (DAT_00618E58 · 1000),
+    /// near, far as `occlusion::frustum_planes`),
     /// `env` the car environment map's camera when the view draws one.
-    pub fn update(&mut self, view: usize, eye: Vec3, planes: &[Vec4; 6], occluders: &OccluderView, frame_ms: f32, env: Option<&EnvView>) {
+    pub fn update(&mut self, view: usize, eye: Vec3, planes: &[Vec4; 6], occluders: &OccluderView, env: Option<&EnvView>) {
         let pvs = &self.pvs;
         if !pvs.inside(eye) {
             return;
@@ -236,23 +241,44 @@ impl CityVis {
                         }
                     }
                 }
-                // The radius follows the frame time.
-                if self.pvs.slow_ms < frame_ms {
-                    v.counter += 1;
-                    if 5 <= v.counter {
-                        v.radius = (v.radius - pvs.shrink).max(pvs.radius_min);
-                    }
-                } else if frame_ms < self.pvs.fast_ms {
-                    let fire = v.counter == 0 || {
-                        v.counter -= 1;
-                        v.counter == 0
-                    };
-                    if fire {
-                        v.counter = 10;
-                        v.radius = (v.radius + pvs.grow).min(pvs.radius_max);
-                    }
-                }
             }
+        }
+    }
+
+    /// The end of FUN_0025A550's fallback (0x25AE90): the radius follows the measured frame time.
+    fn follow_frame(&mut self, view: usize, frame_ms: f32) {
+        let (pvs, v) = (&self.pvs, &mut self.views[view]);
+        if !v.fallback {
+            return;
+        }
+        if pvs.slow_ms < frame_ms {
+            v.counter += 1;
+            if 5 <= v.counter {
+                v.radius = (v.radius - pvs.shrink).max(pvs.radius_min);
+            }
+        } else if frame_ms < pvs.fast_ms {
+            let fire = v.counter == 0 || {
+                v.counter -= 1;
+                v.counter == 0
+            };
+            if fire {
+                v.counter = 10;
+                v.radius = (v.radius + pvs.grow).min(pvs.radius_max);
+            }
+        }
+    }
+
+    /// Runs the radius rule for the PS2 frames in `dt` seconds of real time, after the view's `update`. Nothing
+    /// takes the counter back between late frames, so a fallback shrinks to the lower bound within 1.5 s.
+    pub fn advance(&mut self, view: usize, dt: f32) {
+        // A hitch longer than this adds nothing: the radius is at its bound by then.
+        self.views[view].time += dt.clamp(0.0, 4.0);
+        while PS2_FRAME <= self.views[view].time {
+            let v = &mut self.views[view];
+            v.time -= PS2_FRAME;
+            let ms = PS2_FRAME_MS[v.late as usize];
+            v.late = !v.late;
+            self.follow_frame(view, ms);
         }
     }
 
@@ -401,7 +427,7 @@ mod tests {
         let up = crate::occlusion::frustum_planes(Mat4::perspective_rh(0.2, 1.0, 0.5, 1600.0) * Mat4::look_at_rh(eye, eye + Vec3::Y, Vec3::X));
         let from = Vec3::new(-60.0, 0.0, 60.0);
         let env = EnvView { planes: planes(from, from + Vec3::X), eye: from, forward: Vec3::NEG_X, occluders: &occ };
-        vis.update(0, eye, &up, &occ, 40.0, Some(&env));
+        vis.update(0, eye, &up, &occ, Some(&env));
         assert!(!vis.fallback(0) && vis.visible(0).0.is_empty());
         // Only the x = 20 column is nearer than 100 m along the view (x = 60 is 120 m away), in list order.
         let want: Vec<u32> = listed.into_iter().filter(|i| i % 4 == 0).collect();
@@ -412,9 +438,9 @@ mod tests {
         let part = |index, reflected| mc3_assets::Instance { pass: Default::default(), mesh: 0, transform: Mat4::IDENTITY, name: String::new(), lod: None, parts: Vec::new(), sphere: None, pvs: Some((0, index)), reflected, states: Vec::new(), bone: None };
         assert_eq!(vis.env_mask(0, &[part(want[0], true), part(want[0], false), part(1, true)]), [true, false, false]);
         // Without the view's map, and in the fallback, the lists are empty.
-        vis.update(0, eye, &up, &occ, 40.0, None);
+        vis.update(0, eye, &up, &occ, None);
         assert!(vis.views[0].env_instances.is_empty());
-        vis.update(0, Vec3::new(60.0, 50.0, 60.0), &up, &occ, 40.0, Some(&env));
+        vis.update(0, Vec3::new(60.0, 50.0, 60.0), &up, &occ, Some(&env));
         assert!(vis.fallback(0) && vis.views[0].env_instances.is_empty());
     }
 
@@ -431,27 +457,27 @@ mod tests {
         // The planes of a camera far back on the row, looking +x: every listed sphere is ahead.
         let eye = Vec3::new(60.0, 5.0, 60.0);
         let p = planes(Vec3::new(-200.0, 5.0, 60.0), Vec3::new(400.0, 5.0, 60.0));
-        vis.update(0, eye, &p, &occ, 40.0, None);
+        vis.update(0, eye, &p, &occ, None);
         assert!(!vis.fallback(0));
         assert_eq!(vis.visible(0), (&[4u32, 5, 6][..], &[1u32][..]));
         // The PVS frame resets the fallback radius to +0x48 + (+0x44 − +0x48) · blend.
         assert_eq!(vis.radius(0), 1100.0);
-        vis.update(0, Vec3::new(100.0, 5.0, 60.0), &p, &occ, 40.0, None);
+        vis.update(0, Vec3::new(100.0, 5.0, 60.0), &p, &occ, None);
         assert_eq!(vis.visible(0), (&[7u32, 4, 6][..], &[][..]));
         // Above the cell's height + 10 with the gate set (as packed): the fallback (every cell in the disc ahead adds
         // its own instance).
-        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, 40.0, None);
+        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, None);
         assert!(vis.fallback(0));
         let (inst, _) = vis.visible(0);
         assert!(inst.len() > 3);
         // After the session start's reset the gate is off: the cell's list again, at any height.
         vis.reset(false);
-        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, 40.0, None);
+        vis.update(0, Vec3::new(100.0, 50.0, 60.0), &p, &occ, None);
         assert!(!vis.fallback(0));
         assert_eq!(vis.visible(0).0, &[7u32, 4, 6][..]);
         // Outside the bounds: kept.
         let before = vis.visible(0).0.to_vec();
-        vis.update(0, Vec3::new(-10.0, 5.0, 60.0), &p, &occ, 40.0, None);
+        vis.update(0, Vec3::new(-10.0, 5.0, 60.0), &p, &occ, None);
         assert_eq!(vis.visible(0).0, &before[..]);
     }
 
@@ -462,31 +488,59 @@ mod tests {
         let p = planes(Vec3::new(-200.0, 5.0, 60.0), Vec3::new(400.0, 5.0, 60.0));
         // Steady at 40 ms (two 50 Hz vblanks): 34 ≤ 40 ≤ 40, no change.
         for _ in 0..20 {
-            vis.update(0, eye, &p, &occ, 40.0, None);
+            vis.update(0, eye, &p, &occ, None);
+            vis.follow_frame(0, 40.0);
         }
         assert_eq!(vis.radius(0), 800.0);
         // Slow frames: the fifth and every one after shrink by 40, down to 650.
         for k in 1..=4 {
-            vis.update(0, eye, &p, &occ, 60.0, None);
+            vis.update(0, eye, &p, &occ, None);
+            vis.follow_frame(0, 60.0);
             assert_eq!(vis.radius(0), 800.0, "frame {k}");
         }
-        vis.update(0, eye, &p, &occ, 60.0, None);
+        vis.update(0, eye, &p, &occ, None);
+            vis.follow_frame(0, 60.0);
         assert_eq!(vis.radius(0), 760.0);
         for _ in 0..10 {
-            vis.update(0, eye, &p, &occ, 60.0, None);
+            vis.update(0, eye, &p, &occ, None);
+            vis.follow_frame(0, 60.0);
         }
         assert_eq!(vis.radius(0), 650.0);
         // Fast frames count the counter (15 after the slow ones) down; at 0 it grows by 10 and restarts at 10.
         for _ in 0..14 {
-            vis.update(0, eye, &p, &occ, 20.0, None);
+            vis.update(0, eye, &p, &occ, None);
+            vis.follow_frame(0, 20.0);
         }
         assert_eq!(vis.radius(0), 650.0);
-        vis.update(0, eye, &p, &occ, 20.0, None);
+        vis.update(0, eye, &p, &occ, None);
+            vis.follow_frame(0, 20.0);
         assert_eq!(vis.radius(0), 660.0);
         for _ in 0..10 {
-            vis.update(0, eye, &p, &occ, 20.0, None);
+            vis.update(0, eye, &p, &occ, None);
+            vis.follow_frame(0, 20.0);
         }
         assert_eq!(vis.radius(0), 670.0);
+    }
+
+    #[test]
+    fn fallback_radius_shrinks_at_the_race_rate() {
+        // As read from the running game with its PVS switched off: 1100 to 650 in about a second and a half.
+        let mut vis = CityVis::new(grid());
+        vis.views[0].radius = 1100.0;
+        let (occ, eye) = (OccluderView::default(), Vec3::new(60.0, 5.0, 60.0));
+        let p = planes(Vec3::new(-200.0, 5.0, 60.0), Vec3::new(400.0, 5.0, 60.0));
+        let mut run = |seconds: f32| {
+            for _ in 0..(seconds * 100.0) as i32 {
+                vis.update(0, eye, &p, &occ, None);
+                vis.advance(0, 0.01);
+            }
+            vis.radius(0)
+        };
+        assert_eq!(run(0.3), 1100.0);
+        let mid = run(0.5);
+        assert!(650.0 < mid && mid < 1100.0, "{mid}");
+        assert_eq!(run(0.7), 650.0);
+        assert_eq!(run(5.0), 650.0);
     }
 
     #[test]
@@ -501,7 +555,7 @@ mod tests {
         let eye = Vec3::new(100.0, 5.0, 20.0);
         // Looking +x from cell (2, 0): instances behind the camera are culled by their own sphere test.
         let p = planes(eye, eye + Vec3::X);
-        vis.update(0, eye, &p, &occ, 40.0, None);
+        vis.update(0, eye, &p, &occ, None);
         let (inst, _) = vis.visible(0);
         let mut sorted = inst.to_vec();
         sorted.sort();

@@ -1916,9 +1916,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-124 City visibility interims (`cityvis.rs`, `PropGlows::meshes`, R-06; opened 2026-12-13): the PVS, its
       fallback and the props' mesh collection are ported (city.md "Visibility", glow.md "Prop light glows"), with
       these interim choices:
-      - Frame time: the fallback radius rule reads the PS2's measured frame time (DAT_00618E58); the port passes the
-        race's nominal 40 ms (two 50 Hz vblanks), at which the pack's thresholds (34 / 40 ms) leave the radius alone.
-        A PS2 frame that overruns would shrink it (PCSX2 check).
+      - (Resolved 2026-12-20: the fallback radius's frame time. The race's 40 ms frames measure a hair above or below
+        the slow threshold of 40, about half each, so without a cell list the radius shrinks from 1100 to 650 in
+        1.5 s; the port had kept it. Seen on PCSX2 in the title's idle replay with the PVS switched off in memory;
+        ported as `CityVis::advance`, unit tested. City.md "Visibility".)
       - (Resolved 2026-12-20: views 3 and 4 are PC only. The disc's split screen is one or two players, any other count
         asserts, so the PVS's two view slots are all the game needs.)
       - (Resolved 2026-12-20: nothing to port for the car's own occluder. FUN_002F6BF8 loads it at 0x2F7120 from
