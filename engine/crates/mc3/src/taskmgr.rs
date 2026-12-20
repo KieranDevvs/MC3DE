@@ -709,8 +709,10 @@ pub struct TournamentTask {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TourEvent {
     /// The announcement (FUN_003E6BF8, splash 28, and audio event 0x35): `TournamentAnnouncement` with the
-    /// `NameLong` text, after `<city>_colon` and a line break when `city` is not the session's city.
-    Announce { name_long: String, city: i32 },
+    /// `NameLong` text, after `<city>_colon` and a line break when `city` is not the session's city. The map prompt
+    /// holds `city` (+0x108) and the `NameShort` text (+0x10C, from the definition's +0x20), which the map's
+    /// opening selects (FUN_0026F5C8).
+    Announce { name_long: String, name_short: String, city: i32 },
     /// The series started at the marker (FUN_003E7EA8 with `Prepare_For_Tournament`).
     Start,
 }
@@ -811,7 +813,7 @@ impl TournamentTask {
             return;
         }
         if !tick.busy && !self.announced {
-            out.push(TourEvent::Announce { name_long: self.t.def.name_long.clone(), city: self.city });
+            out.push(TourEvent::Announce { name_long: self.t.def.name_long.clone(), name_short: self.t.def.name_short.clone(), city: self.city });
             self.announced = true;
         }
         let Some(m) = self.marker else { return };
@@ -1765,7 +1767,8 @@ mod tests {
         // Flashing inside at the first update neither starts nor arms it; the announcement is made once.
         let at = |dx: f32| [start[0] + dx, start[1] + 0.5, start[2]];
         let mut tick = CruiseTick { busy: false, flashing: true, car: at(0.0), radius: 8.0, session_city: 0, dt: 0.0 };
-        assert_eq!(mgr.cruise_update(&mut c, &tick), vec![TourEvent::Announce { name_long: "TM_SDAutoX_Tournament_Name_Long".into(), city: 0 }]);
+        let ev = mgr.cruise_update(&mut c, &tick);
+        assert!(matches!(&ev[..], [TourEvent::Announce { name_long, city: 0, .. }] if name_long == "TM_SDAutoX_Tournament_Name_Long"), "{ev:?}");
         let Task::Tournament(s) = &mgr.running[k].task else { unreachable!() };
         assert!(s.announced && !s.armed && !s.t.started);
         // A busy update does not step the part; a clear one does (FUN_003CA058: 4/s fading in).

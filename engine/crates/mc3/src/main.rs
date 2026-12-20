@@ -2482,6 +2482,9 @@ struct Game {
     splashes: Vec<hud::SplashEvent>,
     /// The queue times of the announcements that bring up the map prompt (`hud::MapPrompt`).
     map_prompts: Vec<f32>,
+    /// Each announcement's queue time, city and the name its map record carries (race +0x13B8 / +0x13BC, the
+    /// tournament task's +0x108 / +0x10C), which the map's opening selects (FUN_0026F5C8).
+    map_targets: Vec<(f32, i32, String)>,
     /// The lap counter's last shown lap (+0xA4, setup 1) and best lap (+0xBC, setup −1), for its messages.
     lap_text: (i32, f32),
     /// The string tables (`<data>/strings`) for the splash texts.
@@ -3325,6 +3328,7 @@ impl Game {
             lead_offsets: ([0.0; 8], [0.0; 8]),
             splashes: Vec::new(),
             map_prompts: Vec::new(),
+            map_targets: Vec::new(),
             lap_text: (1, -1.0),
             strings: strings::Strings::default(),
             hide_countdown: false,
@@ -15766,6 +15770,19 @@ impl App {
             .and_then(|c| fecam::CITIES.iter().position(|k| k.eq_ignore_ascii_case(c)))
             .unwrap_or(0);
         let mask = if (0..=2).contains(&race_type) { navsys::CRUISE } else { navsys::RACE };
+        let mut menu = nav_menu::Menu::new(self, city, mask);
+        // FUN_0026F5C8 (frontend.md "Opening on an announced race"): with the prompt holding an announcement, its city
+        // is shown and its record selected; then FUN_0027AE58 frees the name and FUN_0027ABC0 takes the prompt down.
+        let held = self.gfx.as_ref().and_then(|g| g.huds.first()).and_then(|h| h.map_prompt_holder(&self.game.splashes, &self.game.map_prompts, self.game.clock));
+        let target = held.and_then(|at| self.game.map_targets.iter().find(|t| t.0 == at).cloned());
+        let city = match target.and_then(|(at, c, name)| menu.select_announced(c, &name).map(|shown| (at, shown))) {
+            Some((at, shown)) if mask == navsys::CRUISE => {
+                self.game.map_prompts.retain(|&t| t > at);
+                log::info!("navsys: opened on the announced record (city {shown})");
+                shown
+            }
+            _ => city,
+        };
         let name = navsys::Navsys::movie_name(mask, city);
         let Some(tune) = self.game.tune_dir.as_deref().map(std::path::Path::new) else { return };
         let Some(mut player) = load_flash(&tune.parent().unwrap_or(tune).join("flash").join(format!("{name}.pck"))) else { return };
@@ -15797,7 +15814,6 @@ impl App {
             sound.map_open();
         }
         log::info!("navsys: open `{name}` (city {city}, race type {race_type})");
-        let menu = nav_menu::Menu::new(self, city, mask);
         let mut screen = NavsysScreen { menu, city, n, name, player, textures: Default::default(), close_in: -1, sounds: Vec::new(), chosen: false };
         screen.refresh_panel(self);
         self.navsys = Some(screen);
@@ -16527,6 +16543,12 @@ impl App {
             log::info!("career cruise: race {:#x} (city {}, race {}) activated: {text:?}", o.r.uid, o.r.city, o.r.race);
             self.game.splashes.push(hud::SplashEvent { index: hud::SPLASH_ANNOUNCEMENT, at: now, text });
             self.game.map_prompts.push(now);
+            // FUN_003E6980: +0x13B8 the race's city, +0x13BC its `CM_<race>` text (the map record's name).
+            if let Some(name) = c.t.races.get(o.r.city as usize).and_then(|l| l.get(o.r.race as usize)) {
+                let strings = &self.game.strings;
+                let shown = strings.lookup(&format!("CM_{name}")).unwrap_or_else(|| strings.get(name)).to_owned();
+                self.game.map_targets.push((now, o.r.city as i32, shown));
+            }
             cr.schedule(&mut c.kb, city as i8, now, false);
         }
         // FUN_003E6CB0: `AnnounceRace` (knowledge base +0xC8E, set by the movie and tutorial tasks) is cleared once the
@@ -16545,7 +16567,7 @@ impl App {
                 // FUN_004A7B60: `TournamentAnnouncement` (%s the `NameLong` text), after `<city>_colon` and a line
                 // break ("%s\n%s", 0x6682F4) for another city; splash 28 (FUN_003E6BF8) with the map prompt
                 // (`hud::MapPrompt`; its city and `NameShort` have no reader) and audio event 0x35 (the narrator pool).
-                taskmgr::TourEvent::Announce { name_long, city: at_city } => {
+                taskmgr::TourEvent::Announce { name_long, name_short, city: at_city } => {
                     let strings = &self.game.strings;
                     let line = strings.get("TournamentAnnouncement").replacen("%s", strings.get(&name_long), 1);
                     let text = if at_city == city as i32 {
@@ -16557,6 +16579,7 @@ impl App {
                     log::info!("career cruise: tournament {name_long} announced: {text:?}");
                     self.game.splashes.push(hud::SplashEvent { index: hud::SPLASH_ANNOUNCEMENT, at: now, text });
                     self.game.map_prompts.push(now);
+                    self.game.map_targets.push((now, at_city, self.game.strings.get(&name_short).to_owned()));
                     self.game.speech_events.push((sound::speech_event::NARRATOR, 0));
                 }
                 taskmgr::TourEvent::Start => tour_started = true,

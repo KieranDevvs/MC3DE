@@ -1678,6 +1678,17 @@ pub struct PromptTimes {
 /// `starts` at which it was started. FUN_0027AF50: state 1 the delay, 2 in, 3 held, 4 out. A start (FUN_0027AAF0)
 /// zeroes the delay's and the hold's clocks; during the way out it turns the slide back with its clock at 1 − t.
 pub fn prompt_slide(starts: &[f32], t: PromptTimes, now: f32) -> f32 {
+    match prompt_state(starts, t, now) {
+        Some((2, from)) => ((now - from) / t.slide).min(1.0),
+        Some((3, _)) => 1.0,
+        Some((4, from)) => 1.0 - ((now - from) / t.slide).min(1.0),
+        _ => 0.0,
+    }
+}
+
+/// The prompt's state at `now` (1 the delay, 2 in, 3 held, 4 out) and when its clock was 0; None at rest (state 0,
+/// where FUN_0027AF50 frees the announcement's name +0x88).
+pub fn prompt_state(starts: &[f32], t: PromptTimes, now: f32) -> Option<(u8, f32)> {
     // (state, when the state's clock was 0).
     let mut s: Option<(u8, f32)> = None;
     let run = |mut s: Option<(u8, f32)>, until: f32| {
@@ -1698,12 +1709,7 @@ pub fn prompt_slide(starts: &[f32], t: PromptTimes, now: f32) -> f32 {
             Some((state, _)) => (state, at),
         });
     }
-    match run(s, now) {
-        Some((2, from)) => ((now - from) / t.slide).min(1.0),
-        Some((3, _)) => 1.0,
-        Some((4, from)) => 1.0 - ((now - from) / t.slide).min(1.0),
-        _ => 0.0,
-    }
+    run(s, now)
 }
 
 impl MapPrompt {
@@ -2771,6 +2777,21 @@ impl Hud {
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
     /// called at 0x272560..0x2725E4): tachometer +0x2C, gear +0x34, speedometer +0x28, then the local map +0x18.
+    /// The queue time of the announcement whose city and name the map prompt holds at `now` (FUN_0027AAF0 copies them
+    /// to +0x8C / +0x88 as each announcement's splash comes up; +0x88 is freed when the prompt is back at rest,
+    /// FUN_0027AF50): the latest started one while the prompt is up.
+    pub fn map_prompt_holder(&self, events: &[SplashEvent], prompts: &[f32], now: f32) -> Option<f32> {
+        let p = self.map_prompt.as_ref()?;
+        let started: Vec<(f32, f32)> = splash_spans(events, &self.splashes.anims)
+            .into_iter()
+            .filter(|&(i, start, _)| events[i].index == SPLASH_ANNOUNCEMENT && prompts.contains(&events[i].at) && start <= now)
+            .map(|(i, start, _)| (start, events[i].at))
+            .collect();
+        let starts: Vec<f32> = started.iter().map(|s| s.0).collect();
+        prompt_state(&starts, p.times, now)?;
+        started.iter().max_by(|a, b| a.0.total_cmp(&b.0)).map(|s| s.1)
+    }
+
     /// Whether splash `index` is showing at `now` (its span in `splash_spans` holds it).
     pub fn splash_showing(&self, events: &[SplashEvent], index: u8, now: f32) -> bool {
         splash_spans(events, &self.splashes.anims).into_iter().any(|(i, start, end)| events[i].index == index && start <= now && now < end)
@@ -3009,6 +3030,13 @@ mod tests {
     fn a_race_without_a_limit_counts_to_infinity() {
         assert_eq!(points_text(3, 500), "3/500");
         assert_eq!(points_text(120, 0), "120/\u{221E}");
+    }
+
+    #[test]
+    fn the_map_prompt_holds_its_announcement_until_it_is_back_at_rest() {
+        let t = PromptTimes { delay: 1.0, slide: 0.5, hold: 5.0 };
+        let state = |now| prompt_state(&[0.0], t, now).map(|s| s.0);
+        assert_eq!([state(0.5), state(1.25), state(3.0), state(6.75), state(7.5)], [Some(1), Some(2), Some(3), Some(4), None]);
     }
 
     #[test]

@@ -120,6 +120,19 @@ impl Menu {
         }
         m
     }
+    /// FUN_0026F5C8, tried first by the cruise's list set-up (FUN_0026F4E0 / FUN_0026F660): while the map prompt
+    /// holds an announcement, its city (+0x8C; 5 the session's) is shown and the record whose name equals the held
+    /// name (+0x88; FUN_002A4210 → FUN_00435F40) is selected. Returns the city on a match.
+    pub fn select_announced(&mut self, city: i32, name: &str) -> Option<usize> {
+        if self.challenge.is_some() {
+            return None;
+        }
+        let city = if city == 5 { self.home } else { usize::try_from(city).ok().filter(|&c| c < 4)? };
+        let k = self.lists[city].iter().position(|e| e.name == name)?;
+        self.selected[city] = k;
+        Some(city)
+    }
+
     fn event(&self, city: usize) -> Option<&Event> {
         self.lists[city].get(self.selected[city])
     }

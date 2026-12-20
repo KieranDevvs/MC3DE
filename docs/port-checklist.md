@@ -1102,10 +1102,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       The invented routing through the movers and the garage is removed: another city or a wrong car only gives the
       game's notice. Checked live through the control channel on a San Diego save (`tools/nav_smoke.py`).
       The map's icons are the game's textures, sizes, colours and destination pulse (FUN_002885F8; frontend.md
-      "The map icons"). 2026-12-20: tutFlagImage drawn; PC: no controller-lost message (no such pause, GU-150). Open: the opening on an announced event (traced, frontend.md
-      "Opening on an announced race"; 2026-12-20 the +0x13B4 question is resolved from the exe: the find_hook race sets
-      it to 1 and the tournament task to 2, so the map selects the announced record and takes the prompt down; the
-      selection is still to port) (the map's sounds: 2026-12-20, FUN_00207068's stop is ported, `GameAudio::map_open` /
+      "The map icons"). 2026-12-20: tutFlagImage drawn; PC: no controller-lost message (no such pause, GU-150). 2026-12-20: the opening on an announced event is ported (frontend.md "Opening on an
+      announced race": the find_hook race's +0x13B4 is 1 and the tournament task's +0x104 2, so the map shows the
+      announced city, selects its record and takes the prompt down). Open: the session city's selection after a match
+      in another city (FUN_00289CD0's stored record; the port keeps its kept target or garage) (the map's sounds: 2026-12-20, FUN_00207068's stop is ported, `GameAudio::map_open` /
       `map_close`, and the game's pause holds every voice outside group 10 `Pause` while the map, the pause menu or
       the paused replay is up, `GameAudio::set_paused`, audio.md "The pause"; the movies' audio stays out of it, as in the game,
       where it reaches the SPU2 through libsdr and not the sound manager; frontend.md "Sounds").

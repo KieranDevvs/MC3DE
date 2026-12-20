@@ -1806,7 +1806,7 @@ career map element.
   FUN_001A73D0), which holds every voice outside group 10 `Pause` and lets none start (audio.md "The pause"): the
   kept music and the stopped loops are silent until the close, and the loops' owners start theirs again after it.
   Ported with the pause (`GameAudio::set_paused`).
-- **Opening on an announced race (traced 2026-12-20; the selection not ported yet).** FUN_0026F5C8 (from FUN_0026F000) shows the
+- **Opening on an announced race (traced and ported 2026-12-20).** FUN_0026F5C8 (from FUN_0026F000) shows the
   indicator's city (`hudIndicator` +0x8C; 5 the shown one) and selects the record whose name (+0) matches the
   indicator's +0x88 (FUN_002A4210, FUN_00435F40) when +0x88 is set. FUN_0027AAF0(indicator, args) sets +0x84 = args
   +0, +0x8C = args +4 and copies the string at args +8 to +0x88 only when +0x84 ≠ 0; the indicator's update
@@ -1825,7 +1825,12 @@ career map element.
   indicator's +0x8C (unless 5) and the list record whose name +0 equals +0x88 (FUN_002A4210 → FUN_00435F40) is
   selected; on a match FUN_0027AE58 frees +0x88 and FUN_0027ABC0 takes the prompt down at once (+0xE0 = 0, state 1,
   +0x84 = 0), and the kept target and the garage default are skipped for that city. The port's race records carry the
-  same `CM_<race>` text as their name. Not ported yet: the port opens on the garage or the kept target.
+  same `CM_<race>` text as their name. Ported: `Game::map_targets` (each announcement's city and record name, the
+  tournament's from `NameShort`), `Hud::map_prompt_holder` (the latest started announcement while `prompt_state` is
+  not at rest), `Menu::select_announced`, and `App::navsys_open` showing that city (the movie chosen by it, as the
+  game chooses it after the set-up) and dropping the taken announcements from the prompt. Not ported: on a match in
+  another city the game gives the session's city FUN_00289CD0's stored record (FUN_0026F4E0's loop); the port keeps
+  that city on its kept target or garage.
 - **The picture** is +0x270, an index into `raceinfotextures.txt`: the record's type (0..6 the clubs, 10, 11, 13, 14,
   15), a class tournament's class, or for a hookman the texture `hookmanImageMap.txt` gives (FUN_0028D7B8).
 - **The question** +0x294: 3 `Change city to race?` (another city) and 2 `Change car in garage?` (the class differs,
