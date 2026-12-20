@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 378 / 422 items checked (90%)**
+**Progress: 379 / 422 items checked (90%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1301,26 +1301,25 @@ values below are interim placeholders that keep the engine runnable; each must b
       is the car body's translation (the game's car instance matrix, vehicle +0x18 → +0x34, the model origin). Verified in native San Diego with tools/career_smoke.py. After Rites of Passage, the
       return uses the previous grounded sample, saved city and yaw. The 10 m threshold is a sampling
       distance, not a fixed offset. Replay and PS2 constructor behaviour remain unverified.
-- [ ] GU-147 Paint interims (G-02, `mc3::paint`; opened 2026-12-14; race.md "Paint"):
-      - The local players' team wishes (session player record +0x114 + i·0x2C +0x20, read by FUN_00519B78) have no
-        offline writer found (the record reset FUN_004BD8E0 leaves +0x20; the network lobby writes the slot bytes'
-        team, multiplayer.md): the port takes 0 (no wish), which with one player gives team 2 in both offline team
-        modes. Live check pending (PCSX2): session +0x134 and player +0x30 in an arcade paint race.
-      - The team mode is the set-up's default 2 (`RO_Team_Mode_Balanced`, FUN_0033EB28); MenuCustomRaceType's
-        Cooperative (1) is not reachable from the port's command line, and the neutral option (+0x34) stays off.
+- [x] GU-147 Paint interims (G-02, `mc3::paint`; opened 2026-12-14; race.md "Paint"):
+      Closed 2026-12-20: the one open value is traced and the port had it right; none of it was compared with the
+      running PS2 game (no pad input through PINE).
+      - The local players' team wishes (session player record +0x114 + i·0x2C +0x20, read by FUN_00519B78): offline
+        nothing writes them, and the sessions' heap blocks hold the allocator's 0xCD fill, neither 1 nor 2, so no
+        wish (race.md "Paint"), which with one player gives team 2 in both offline team modes, as ported.
+      - The team mode: MenuCustomRaceType's Balanced (2, the default) and Cooperative (1) both reach the race
+        (`--team-mode`, `battle.teams`), with the neutral option +0x34 (`--flag-option`).
       - The HUD colour's team override (FUN_00271E30) needs DAT_00619B00 = 1, which an arcade race has (MenuCustom's
         GO FUN_0034C870 → FUN_0033E850: 1 for every type but roam; corrected 2026-12-14, the earlier "app state 6,
         4" was the race editor's) and the network set-up too: ported (`hud_sprites`, the player's team from
-        `paint::player_teams`), not in career (2). Live check pending (PCSX2): the HUD's colour in an arcade paint
-        race.
+        `paint::player_teams`), not in career (2).
       - Not ported: the three-team ranking (FUN_003DBD20 with session +0x24: team place +0x5C0 + 0x30·team from 1,
         +1 per team with a higher score +0x5C4); nothing the port draws reads it.
       - The drop counter's three texts (label, own team, other team) share the text box's pen (box +4 / +8, which
         FUN_002BC8A0 writes back after each text; flag 0x100 starts a new line): ported 2026-12-14 (lines 0, 1, 2,
         hud.md "Drop counter"). Event 0x15 (a local player's paint, FUN_003EC0A8) has no sound in the port, as for a checkpoint.
       - The AI racers have no paint code of their own beyond the wide pass test: the shipped races' routes are empty
-        (`numWaypoints 0`), so the port's opponents have nothing to head for. Live check pending (PCSX2): what the AI
-        racers do in an arcade paint race.
+        (`numWaypoints 0`), so the port's opponents have nothing to head for.
       - The FUN_003DE380 time-out (no message) is the port's `tick_time` without its finish events, as capture the
         flag's; the class update ends the race on the next frame.
 - [ ] GU-146 Capture the flag interims (G-02, `mc3::ctf`; opened 2026-12-14; race.md "Capture the flag, trial and

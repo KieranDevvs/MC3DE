@@ -680,6 +680,11 @@ each +0 team 0, +4 −1.0, +8 0, +0x0C..+0x0E cleared, +0x10 −1, +0x14 −1.0)
   racer built from the race's cop records (a cop car's record while they last) keeps the constructor's 0. Every
   shipped paint race has 7 opponents and no cops: with one player and the default mode 2 the player and opponents
   1, 3, 5 are team 2, opponents 0, 2, 4, 6 team 1.
+  Offline no player has a wish (traced 2026-12-20). The three sessions (DAT_00619B10 / B14 / B18) are 992-byte heap
+  blocks (FUN_004B6A38), which the allocator fills with 0xCD (FUN_003AFDF0); the record's constructor FUN_004BD800 and
+  reset FUN_004BD8E0 leave +0x20 alone, and the copies FUN_004BD840 and FUN_004B6E50 only pass it between sessions.
+  The only stores of a value are the network's (0x1B2B4C a zero, 0x1B4AC8, 0x1B63E4 / 0x1B6448), found by scanning
+  every function that indexes the records. 0xCDCDCDCD is neither 1 nor 2, so FUN_00519B78 takes it as none.
 - Helpers. FUN_003EC018 (the AI gate) and FUN_003EC050 (vt+0x74, the player gate) call the repaint gate FUN_003EBF58
   with the racer's team; FUN_003EBAB0 (the AI paint) and FUN_003EC0A8 (vt+0x78, the player paint, then event 0x15
   for the player) call FUN_003EBDB8 with the painter (the local count + the AI index, or the player index) and its
