@@ -1042,6 +1042,12 @@ mod tests {
         assert!(!travel.move_city(3));
         assert!(!travel.root.changed);
         assert!(travel.move_city(1));
+        // The travel's finish reports event 0 from the cruise (FUN_003EE308): what the move queued stays (here
+        // the arrival's movie, state 5), and with no race entered nothing is paid.
+        let queued = travel.root.state;
+        let money = travel.pay_race(1, 1, &|id: &str| id.to_string());
+        travel.event(0, None);
+        assert_eq!((money, travel.root.state, travel.root.last_event, travel.kb.city), (0, queued, 0, 1));
         assert!(travel.root.changed);
         assert_eq!(travel.kb.cruise_start[4], tag);
         assert_eq!(reload(&mut travel).kb.city, 1);

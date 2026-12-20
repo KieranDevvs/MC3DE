@@ -16579,6 +16579,12 @@ impl App {
             let text = self.game.strings.get("Changing_City").to_owned();
             self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
             self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, scene_plays: false, results_due: false });
+            // FUN_003E7EA8 leaves race +0x0D unset, so state 6's enter reports event 0, as for a tournament's marker.
+            if !self.game.race_reported {
+                self.race_pay();
+                self.race_result(0);
+                self.game.flush_trips();
+            }
         }
     }
 

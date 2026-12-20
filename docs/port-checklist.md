@@ -1426,9 +1426,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00514080 (FUN_004C7A38 at 0x514148) writes +0x30 = the session's city with +0x20..+0x2C, so the gate passes
         in the city the car last drove in; ported, race.md "Cruise start", GU-148. A city move leaves +0x30 at the old
         city, so the new city's cruise starts at its base race's `PlayerPosDir` unless a crumb is written there.
-      - In the career cruise the `Changing_City` finish does not report a result (the port reports race state 6 only
-        for races, as for the cruise's picks); traced 2026-12-20, to port: the game does report one.
-        FUN_003E7EA8 (the travel and the cruise's picks) sets the racer's +0x5D (race +0xF5) before state 6, whose
+      - (Resolved 2026-12-20.) In the career cruise the `Changing_City` finish reports event 0, as a tournament's
+        marker does (`garage_line`; unit test of the career side, not watched in a run). FUN_003E7EA8 sets the racer's +0x5D (race +0xF5) before state 6, whose
         FUN_003EE308 runs FUN_003DD8A8 (the score FUN_004CED58 / FUN_004CEE10 / FUN_004CF0D0 added to the knowledge
         base +0xAC0, once, race +0x0E) and FUN_003DDBB8(race, 0): with race +0x0D unset, FUN_004BFD60(root, 0) in root
         state 3 (the tasks' event FUN_004D3660, the percentages) and the save flag +0x20.
