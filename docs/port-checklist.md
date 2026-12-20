@@ -1960,8 +1960,10 @@ values below are interim placeholders that keep the engine runnable; each must b
           Because the engine's load draws on both seeds, the reload first restores the simulation and `rand()`
           seeds (DAT_006D5550 / DAT_006D5558) that the recorded load started from (`replay::Seeds`). It then puts
           back the recorded seed after its own seed step.
-        - The reload builds the race from the career's current state, so props that changed since the recording
-          (an R* logo collected) can differ from the recorded run.
+        - (Resolved 2026-12-20: the reload builds the race from the career's current state, as the game's does. An R*
+          logo's bit is set in the profile when it is collected (FUN_004C9468), and every build of the race world
+          disables a logo whose bit is set (vt+0x50 FUN_00397CB8), so the game's reload FUN_001A6798 leaves it out of
+          the replay too; race.md "R* logos".)
       - Audio: the determinism checks run muted. The engine sounds' draws on DAT_006D5550 while unmuted are not
         checked for an effect on the simulation.
       - Frame rate: the engine records one packet per rendered frame, so above 60 Hz the 128 KiB stream fills sooner
