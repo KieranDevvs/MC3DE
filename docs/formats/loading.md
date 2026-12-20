@@ -97,6 +97,13 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
   once when the clip is made: the sound manager DAT_00619318's group 0 (+0x10, `Music`), vtable 0x624778, vt+0x28 =
   FUN_00208678: the group's level +0x10 (FUN_0044DD28; the tune's `Volume`, `volumegroup.mix` `Music.Volume`, or 0
   while muted on pause, +0x23 / +0x20) × the option copy at 0x6F2CC0 for the group's category +0x30 (2, Music).
+  FUN_003A15B8 then writes base × fade straight to the voice, so no later group or mix change moves the clip. The
+  pause screens' ways out (FUN_00357E70, FUN_00357FF8) resume the sound manager (vt+0x10) first, so a Restart reads
+  the live level.
+- **Stream** (traced 2026-12-20). FUN_003A15C0(voice, stream, 0, 0, 24000): the two zeros are format flags (16-bit,
+  mono), not loop flags. The buffer is the file's length rounded up to 512 bytes, the rest zero; its class (vtable
+  0x62DE58) always reports the whole size as readable (FUN_003A2270) and wraps its read position there (FUN_003A22F8),
+  so the clip loops for the whole load.
 - **Pass rate** (traced 2026-12-13). Each pass draws through the frame start FUN_005295E8, which waits on
   DAT_006F48A4 until DAT_0061C31C vblanks have passed since the previous frame start (the vblank handler 0x5280B0
   counts DAT_006F48B0 down and signals). DAT_0061C31C is the app's step mode +0x58, set by FUN_001A7000: 2 in the
@@ -104,7 +111,11 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
   FUN_001A71F0 (state 4), 1 in the garage's FUN_001A7150 (FUN_001A6470, after its states load). The refresh is
   DAT_0061C4A8: 50 on the PAL disc (FUN_0052D4C0: the boot path names `SLES`, so DAT_0061C4A4 = 1), else 60. So a
   load runs 25 passes a second (the garage 50 after its states load) and the movie plays at 25 × 1/30 = 0.83 × its
-  own speed, provided a pass's work fits in its two vblanks.
+  own speed, provided a pass's work fits in its two vblanks. It does: PCSX2 (2026-12-20, read over PINE every 0.2 s:
+  the loader DAT_006144BC, the frame count DAT_00715A38, the vblank count DAT_006F4860) showed 5 passes per 10 vblanks
+  in every sample of the three front-end loads of a boot without input (211 passes in 422 vblanks, then 52 and 270
+  passes), apart from the first 0.4 s to 0.6 s of the last two, before their first full rate. DAT_0061C31C was 2. A race load (type 2) was not
+  measured: it needs pad input, and runs the same thread and frame start.
 - **Minimum display time.** The screen ends only when the clip has faded out **and** the movie has set
   `EndOfTransitionOut` = 1. There is no fixed minimum time; the minimum is the fade plus the movie's
   transition-out length after loading ends.
@@ -114,7 +125,7 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 |---|---|---|
 | 0 | The race editor's load, app state 6 FUN_001A6050 | generic |
 | 1 | Garage, FUN_001A6470 (two calls) | garage |
-| 2 | Race, FUN_001A6798 (LoadRace: app state 2; Restart / Next Race when a state 0..3 reloads) | arcade / network / career |
+| 2 | Race or cruise, FUN_001A6798 (LoadRace: app state 2; Restart / Next Race when a state 0..3 reloads) | arcade / network / career |
 | 3 | Front-end enter FUN_001A5B08, when game state 2's vt+0x0C is 0 | generic city load |
 | 4 | Front-end enter FUN_001A5B08, legal flags 0x619B06 / 0x619B07 | legal |
 | 5 | FUN_001A5B08 otherwise, and app state 4's enter FUN_001A5A28 (unless 0x619B07) | `transition.pck` |
@@ -237,8 +248,8 @@ type does.
 | # | Task | Status | Start from |
 |---|---|---|---|
 | 1 | Garage loading screen: `loadscreen_garage_<l>`, mode 0, `NameOfGarage` by city | ported | FUN_001AB138 case 1, FUN_001A6470 |
-| 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported (GU-123) | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
-| 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (a pass's work fitting its vblanks: PCSX2 check, GU-123) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
+| 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
+| 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (rate checked on PCSX2) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
 | 4 | Restart reload scope (FUN_001A6798: keep what is unchanged, unload states 4..8) | ported ("Race load" above) | FUN_001A6798, FUN_001A6050, FUN_001A6470 |
 | 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | ported (`App::front_end_load`, type 5 `LoadType::Transition`; the movie's type 5 not; GU-165) | FUN_001A5B08, FUN_001A5A28 |
 | 6 | Tips visibility (the `TipsList` script) | left to the movie's own script, as the game does | `loading_generic_a.pck` ActionScript |
@@ -260,15 +271,17 @@ type does.
 
 - **Types** (`loadscreen::LoadType`, `Loading::start`): legal 4; a pause Restart / Next Race 0; a `--garage` load 1;
   a load with a race 2 (arcade or career pack); a race load of an unchanged session, the Instant Replay's too, has no screen;
-  otherwise 3 (a boot without `--race`, and the career cruise: GU-123); the front end's entry 5 or 3 (below).
+  a cruise (no race, a car) is app state 2 too, so also 2: with no current race record (FUN_004C7D28 = 0) the career's
+  shows `loadscreen_career_filler_<letter>NN`, the arcade's an arcade pack; otherwise 3 (a city without a car,
+  port-only); the front end's entry 5 or 3 (below).
 - **Garage screen:** `loadscreen_garage_<letter>` (the generic pack when missing, the mode kept), mode 0 `garage`,
   `NameOfGarage` = `loadscreen::garage_name` by the city's index (`career::CITIES`). Checked with `mc3
   out/engine/atlanta_midnight_clear.glb --flash loadscreen_garage_a --flash-frames 120 --flash-global
   "NameOfGarage=Apone Team Racing" --shot x.png --mute`: the name shows under the city line. A windowed `--garage`
   load logs `loading screen loadscreen_garage_s`.
 - **Clip** (`GameAudio::play_loadscreen`, `Loading::clip`): made for types 0..2 on the running audio. It is picked
-  with the shared `rand()` before the movie's pick (FUN_001AAE98's order; the boot keeps a clock seed) and plays in
-  the Music group at 1.0, whose level is `Music.Volume` × the Music option, the traced base. Once loaded, `ClipFade`
+  with the shared `rand()` before the movie's pick (FUN_001AAE98's order; the boot keeps a clock seed) and loops
+  in no group (`Group::Own`) at the Music group's level read once (`Audio::music_level`), the traced base. Once loaded, `ClipFade`
   runs FUN_001AC590's 1.0 s fade (0.033 a pass); the pass that finds it done stops the clip (FUN_001AC368).
 - **Passes** (`draw_loading`, `loadscreen::passes_due`): wall time is spent in whole passes of
   `LOADING_VBLANKS` / 50 s (`GARAGE_VBLANKS` once a garage load has loaded), at most 8 a frame. Each pass is

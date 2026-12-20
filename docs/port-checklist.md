@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 371 / 422 items checked (88%)**
+**Progress: 372 / 422 items checked (88%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1954,23 +1954,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         `basecolor` replaces the alpha.)
       - Draw order: the port draws by batch (pass, mesh), not in the lists' order (matters only for blended passes,
         R-08).
-- [ ] GU-123 Loading-screen interims (`loadscreen.rs`, `Loading`, `App::begin_loading` / `draw_loading`, E-05;
-      opened 2026-12-13): the screen types, the garage's screen, the clip, the pass pacing and the kept city are
-      ported (loading.md "Ported"), with these interim choices:
-      - Clip volume: the game reads the clip's base volume once, when the clip is made (the Music group's level,
-        including any mix event's factor at that moment, × the Music option). The port plays the clip in the Music
-        group, so mix events and option changes during the load still move it.
-      - Clip stream: the stream voice's set-up (FUN_003A15C0's 0 / 0 arguments) is not traced; the port plays the
-        clip once.
-      - Pass rate: the port runs one pass per 2 vblanks of 50 Hz (1 in the garage once loaded), as the frame start
-        FUN_005295E8 allows. Whether the loading thread (priority 2, beside the loading main thread) keeps that rate
-        is hardware timing for a PCSX2 check. The port runs at most 8 passes a frame.
-      - Career cruise: its request path is not traced, so the port loads it as a city load (type 3: the generic
-        screen, no clip). The game may load it as a race (type 2, the career filler pack).
-      - Kept city: the port keeps game state 0's city scene and its uploaded model. The game also keeps states 1 and
-        2 when they are loaded and unchanged (FUN_001A6798, FUN_001A6050). The port reloads everything else (collision, props, traffic, cars)
-        with the race. Garage props are part of the port's city scene, so a load that changes the garage flag
-        reloads the city.
+- [x] GU-123 Loading-screen interims (`loadscreen.rs`, `Loading`, `App::begin_loading` / `draw_loading`, E-05;
+      opened 2026-12-13, closed 2026-12-20; loading.md "Stream", "Pass rate", "Ported"):
+      - Clip volume: the Music level is read once when the clip is made and the voice is in no group after that.
+      - Clip stream: FUN_003A15C0's 0 / 0 are format flags, and the buffer wraps at its padded size, so the clip
+        loops until it has faded out (it played once before). Unit-tested; not heard in a game run.
+      - Pass rate: 2 vblanks a pass, measured on PCSX2 over a boot's three front-end loads. The race load was not
+        measured (pad input), but it is the same thread and frame start.
+      - Cruise: app state 2, so a type 2 load with a clip: the career's filler pack, the arcade's arcade pack.
+        Checked live (`loadscreen_career_filler_s02`).
+      - Kept city: states 1 and 2 kept or reloaded look the same, because every entry to app state 2 runs FUN_001A3AA8,
+        which puts the props, windows and made parts back (FUN_003920C8) and resets traffic, peds and cops. Garage
+        props in the port's city scene only cost a reload. The difference is load time alone.
 - [ ] GU-122 Instant Replay interims (`replay.rs`, `Game::run_frame`, `App::start_replay` / `replay_update`, X-22;
       opened 2026-12-13): the recorder, the stream, the playback, its controls, menus and ends are ported
       (replay.md "Ported"), with these interim choices:

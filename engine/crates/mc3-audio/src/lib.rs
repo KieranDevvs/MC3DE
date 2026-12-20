@@ -34,8 +34,16 @@ impl Sound {
 pub fn load_raw_pcm(path: impl AsRef<Path>, rate: u32) -> Result<Sound> {
     let path = path.as_ref();
     let data = mc3_assets::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
-    let pcm: Vec<i16> = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-    Ok(Sound { pcm: pcm.into(), channels: 1, rate, loop_start: None })
+    Ok(looped_raw(&data, rate))
+}
+
+/// The clip as its stream buffer holds it: the size rounded up to 512 bytes, the rest zero (0x1AC3D0's
+/// `size + 0x1FF & ~0x1FF` and FUN_00432960). It loops: the buffer (vtable 0x62DE58) always reports its whole size as
+/// readable (FUN_003A2270) and its read position wraps there (FUN_003A22F8).
+fn looped_raw(data: &[u8], rate: u32) -> Sound {
+    let mut pcm: Vec<i16> = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    pcm.resize(data.len().div_ceil(512) * 256, 0);
+    Sound { pcm: pcm.into(), channels: 1, rate, loop_start: Some(0) }
 }
 
 /// 16-bit PCM WAV (the movie soundtracks written by `mc3de movies`): walks the RIFF chunks for `fmt ` and `data`.
@@ -514,6 +522,8 @@ pub fn pan_gains_in(mode: u8, linear: bool, degrees: f32) -> [f32; 2] {
 pub enum Group {
     Effects,
     Music,
+    /// No group: only the master level (a voice whose group level was read once, `Audio::music_level`).
+    Own,
 }
 
 struct Mixer {
@@ -608,7 +618,11 @@ impl Mixer {
             let step = v.sound.rate as f64 / output_rate as f64 * (v.pitch * mix_pitch) as f64;
             let total = v.sound.frames();
             let ch = v.sound.channels as usize;
-            let gain = v.volume * mix_vol * master * if v.group == Group::Music { music } else { effects };
+            let gain = v.volume * mix_vol * master * match v.group {
+                Group::Music => music,
+                Group::Effects => effects,
+                Group::Own => 1.0,
+            };
             let (gl, gr) = (gain * v.pan[0], gain * v.pan[1]);
             for f in 0..frames {
                 let env = match &mut v.envelope {
@@ -836,7 +850,14 @@ impl Audio {
         match group {
             Group::Music => m.music = volume,
             Group::Effects => m.effects = volume,
+            Group::Own => {}
         }
+    }
+
+    /// The Music group's level now: its volume, its mix factor and the user's slider (FUN_00208678's reading).
+    pub fn music_level(&self) -> f32 {
+        let m = self.mixer.lock().unwrap();
+        m.music * m.user[1] * m.mix[0].0
     }
 
     /// User volume sliders 0..1 (master, music, effects), on top of the game's mixer levels.
@@ -859,6 +880,23 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_load_screen_clip_loops_at_its_padded_size_and_keeps_its_level() {
+        let data: Vec<u8> = std::iter::repeat_n(0x4000i16.to_le_bytes(), 300).flatten().collect();
+        let s = looped_raw(&data, 24000);
+        assert_eq!((s.frames(), s.loop_start, s.pcm[299], s.pcm[300]), (512, Some(0), 0x4000, 0));
+        let a = Audio::offline();
+        a.set_group_volume(Group::Music, 0.5);
+        assert_eq!(a.music_level(), 0.5);
+        a.play_mixed(&s, Group::Own, u8::MAX, a.music_level(), 1.0, [1.0, 1.0], None);
+        a.set_group_volume(Group::Music, 0.0);
+        let out = a.render_offline(0.05, 24000);
+        let at = |frame: usize| out[frame * 2];
+        assert!((at(100) - 0.25).abs() < 1e-3, "{}", at(100));
+        assert_eq!(at(400), 0.0);
+        assert!((at(512 + 100) - 0.25).abs() < 1e-3, "the second time round: {}", at(612));
+    }
 
     /// SCREAM's table entries (0x111DC): k = 0 → (16383, 0), 90 → (11584, 11584), 179 → (142, 16382), / 16383.
     #[test]

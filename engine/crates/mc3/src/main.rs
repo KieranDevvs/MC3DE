@@ -13064,8 +13064,8 @@ struct Loading {
     /// The loader type (FUN_001AA9E8's second argument).
     ty: loadscreen::LoadType,
     /// The load-screen clip (loader +0x4008, FUN_001AC3D0) on the running audio until it has faded out and stopped
-    /// (FUN_001AC368), and its fade.
-    clip: Option<mc3_audio::VoiceId>,
+    /// (FUN_001AC368), with its base volume (+0x10), and its fade.
+    clip: Option<(mc3_audio::VoiceId, f32)>,
     fade: loadscreen::ClipFade,
     /// Wall time not yet spent on whole loading-thread passes (`loadscreen::passes_due`).
     pass_acc: f32,
@@ -14480,8 +14480,8 @@ impl Loading {
     /// race load as below; a `--garage` load is the garage's (type 1,
     /// FUN_001A6470: `loadscreen_garage_<letter>`, mode 0, `NameOfGarage`); otherwise a race (type 2, FUN_001A6798)
     /// plays one of the city's arcade movies, `loadscreen_arcade_<letter><rand() % 5 + 1>`, falling back to the
-    /// generic one when the pack is missing (FUN_0042A2B8 on `$/flash`). With no `--race` the boot load is a city load
-    /// (type 3, generic). `entry`: the front end's entry (FUN_001A5B08) names its type, 3 or 5 (`transition`, its
+    /// generic one when the pack is missing (FUN_0042A2B8 on `$/flash`). A cruise, which has no race, is app state 2 as well, so
+    /// the same type (career: the filler pack). A city without a car (port-only) is a city load (type 3, generic). `entry`: the front end's entry (FUN_001A5B08) names its type, 3 or 5 (`transition`, its
     /// pack falling back to the generic one like every type's, FUN_0042A2B8). `clip`: the audio the load-screen clip
     /// plays on and the `rand()` it is picked with, before the movie (FUN_001AAE98 makes the clip, then the movie);
     /// types 0..2 only. `kept`: the running game's city (`Game::take_city`).
@@ -14496,7 +14496,7 @@ impl Loading {
             LoadType::Editor
         } else if args.garage {
             LoadType::Garage
-        } else if restart || args.race.is_some() {
+        } else if restart || args.race.is_some() || args.car.is_some() {
             LoadType::Race
         } else {
             LoadType::City
@@ -14535,7 +14535,7 @@ impl Loading {
                 if ty == LoadType::Transition {
                     return if flash_dir.join("transition.pck").is_file() { "transition".into() } else { generic };
                 }
-                if race.is_none() {
+                if ty != LoadType::Race {
                     return generic;
                 }
                 // In career the pack follows the current race record, the mode is career (challenge in Tokyo) and
@@ -14557,7 +14557,10 @@ impl Loading {
         };
         let strings = strings::Strings::load_tables(&std::path::Path::new(&args.scene).parent().unwrap_or(std::path::Path::new("")).join("strings"), args.settings.lang(), &["mcloadstrings"]);
         let label = strings.get("CF_WaitWhileLoading").to_string();
-        let info = race.as_ref().map(|(t, listed)| loadscreen::RaceInfo { race_type: *t, listed: listed.as_ref().map(|(n, l)| (n.as_str(), *l)) });
+        // A cruise: session type 1 in career, 0 in arcade (the same texts), and no listed race.
+        let cruise = (ty == LoadType::Race && race.is_none() && args.user_race.is_none()).then_some((args.career_cruise as usize, None));
+        let described = race.or(cruise);
+        let info = described.as_ref().map(|(t, listed)| loadscreen::RaceInfo { race_type: *t, listed: listed.as_ref().map(|(n, l)| (n.as_str(), *l)) });
         let player = pack_name.and_then(|name| {
             let path = flash_dir.join(format!("{name}.pck"));
             let pack = mc3_assets::overlay::read(&path).map_err(|e| log::warn!("loading screen {}: {e}", path.display())).ok()?;
@@ -18944,7 +18947,7 @@ impl App {
         for _ in 0..passes {
             // FUN_001AAC20: the clip holds the screen until its fade is done, then is stopped (FUN_001AC368).
             let mut pass_ready = l.loaded.is_some();
-            if let Some(id) = l.clip {
+            if let Some((id, base)) = l.clip {
                 if l.loaded.is_some() && l.fade.done {
                     if let Some(s) = &self.sound {
                         s.stop_voice(id);
@@ -18954,7 +18957,7 @@ impl App {
                     pass_ready = false;
                     let v = l.fade.pass();
                     if let Some(s) = &self.sound {
-                        s.set_voice_volume(id, v);
+                        s.set_voice_volume(id, base * v);
                     }
                 }
             }
@@ -20051,7 +20054,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         log::info!("career cruise in {scene}");
         self.args.career_difficulty = None;
         self.args.career_logos = Self::career_logos(c, city);
-        self.args.career_load = None;
+        // FUN_001AB138 without a race record (FUN_004C7D28 = 0): the filler pack, no reward.
+        self.args.career_load = Some((loadscreen::CareerRace::Filler, loadscreen::CareerTexts { event: 1, events: 1, ..Default::default() }));
         self.args.race = None;
         self.args.user_race = None;
         self.args.race_setup = None;

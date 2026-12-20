@@ -6,6 +6,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- The music on loading screens repeats until the load is done, and cruises have their own loading screens.
 - Falling rain and snow no longer fade into the fog, and each split-screen view has its own weather.
 - Headlights in the rear-view mirror no longer vanish when they reach its edge.
 - Traffic shadows, neon, rain splashes and marker discs lie on the road, not on cars or loose props in the way.

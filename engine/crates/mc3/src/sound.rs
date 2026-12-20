@@ -2455,16 +2455,17 @@ impl GameAudio {
     /// Plays a load-screen clip as the loader at 0x1AC3D0 does: `audio/loadscreen/<rand() % 18 + 1>.raw` at
     /// 24000 Hz. Its base volume is the sound manager's group 0 (`Music`, DAT_00619318 +0x10) getter vt+0x28
     /// (FUN_00208678): the group's level +0x10 (`volumegroup.mix` `Music.Volume`; 0 while muted on pause) × the Music
-    /// option (category 2, the copy at 0x6F2CC0), which is this mixer's Music group level; the voice is in the Music
-    /// group at 1.0 (GU-123: the game reads the level once, at the clip's start). The fade is the caller's
-    /// ([`crate::loadscreen::ClipFade`], `set_voice_volume`).
-    pub fn play_loadscreen(&self, root: &Path, rand: &mut GameRand) -> Option<mc3_audio::VoiceId> {
+    /// option (category 2, the copy at 0x6F2CC0), read once here (`Audio::music_level`): the voice is in no group, so
+    /// later changes do not move it. It loops until it is stopped. Returns the voice and its base volume; the fade is the
+    /// caller's ([`crate::loadscreen::ClipFade`], `set_voice_volume`).
+    pub fn play_loadscreen(&self, root: &Path, rand: &mut GameRand) -> Option<(mc3_audio::VoiceId, f32)> {
         let n = rand.next() % 18 + 1;
         let path = root.join("loadscreen").join(format!("{n}.raw"));
         match mc3_audio::load_raw_pcm(&path, 24000) {
             Ok(sound) => {
                 log::info!("load-screen clip {}", path.display());
-                Some(self.audio.play(&sound, mc3_audio::Group::Music, 1.0, 1.0, mc3_audio::CENTRE))
+                let base = self.audio.music_level();
+                Some((self.audio.play_mixed(&sound, mc3_audio::Group::Own, u8::MAX, base, 1.0, mc3_audio::CENTRE, None), base))
             }
             Err(e) => {
                 log::warn!("load-screen audio: {e:#}");
