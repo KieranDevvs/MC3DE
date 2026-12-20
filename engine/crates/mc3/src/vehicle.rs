@@ -778,19 +778,24 @@ fn rim_look(spin: f32, distance: f32, rim_diameter: f32) -> u8 {
     }
 }
 
-fn body_nodes(scene: &mc3_assets::Scene) -> Vec<(String, String, u8)> {
+pub(crate) fn body_nodes(scene: &mc3_assets::Scene) -> Vec<(String, String, u8)> {
     scene.instances.iter().filter(|i| i.lod.unwrap_or(0) == 0)
-        .flat_map(|i| i.parts.iter().filter(|(k, _)| crate::garage::Body::KEYS.contains(&k.as_str()))
-            .map(|(k, n)| (i.name.to_ascii_lowercase(), k.clone(), *n))).collect()
+        .flat_map(|i| i.parts.iter().filter(|(k, _)| crate::garage::Body::KEYS.contains(&k.as_str())
+                || crate::garage::Fitment::ACCESSORIES.iter().any(|(a, _)| a == k))
+            .map(|(k, n)| (i.name.to_ascii_lowercase().replace(['/', '.'], "_"), k.clone(), *n))).collect()
+}
+
+pub(crate) fn node_index(nodes: &[(String, String, u8)], key: &str, name: &str) -> Option<u8> {
+    let token = format!("_{}_", name.to_ascii_lowercase());
+    let mut matches = nodes.iter().filter(|(node, k, _)| k == key && node.contains(&token)).map(|x| x.2);
+    let first = matches.next()?;
+    (first < 24 && matches.all(|n| n == first)).then_some(first)
 }
 
 impl Car {
     /// The movie lists part names in a different order to the mesh tables.
     pub fn body_index(&self, key: &str, name: &str) -> Option<u8> {
-        let token = format!("_{}_", name.to_ascii_lowercase());
-        let mut matches = self.body_nodes.iter().filter(|(node, k, _)| k == key && node.contains(&token)).map(|x| x.2);
-        let first = matches.next()?;
-        (first < 24 && matches.all(|n| n == first)).then_some(first)
+        node_index(&self.body_nodes, key, name)
     }
 
     /// Car vt+0x34 (0x5BE2E0): no car mode (car +0x15C == 0: not on the start line, finished, wrecked or wiped out).

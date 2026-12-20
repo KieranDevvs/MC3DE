@@ -1023,7 +1023,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
       2026-12-20: the airbag and hydraulics previews (FUN_00330E90 / FUN_00330F98) and every menu's view (FUN_0032D4B8)
       are ported (customisation.md "Suspension previews", "Menu views"); seen live on the Impala '64, not compared with
-      the PS2 game. The exhaust, mud flap, louvre, grill, brush guard and rider menus have their views but are not open.
+      the PS2 game. The wheelie bar, chop top, one-shot kit, mud flap, brush guard, grille, louvre, side exhaust, hood
+      material and taillight material menus are open (FUN_0032BDD0, customisation.md "Part menus"). Still open: rear
+      exhaust tips (models not exported), the `mscp_*` hood scoops, the rider and the bikes' exhaust material.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -5576,6 +5578,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-167 showroom stat text matches all three Scion values (FUN_0020E800, flash.md).
       GU-167 window and side decals, badges, previews and purchase records (customisation.md).
       GU-167 the airbag patterns and hydraulics play on the shown car (customisation.md "Suspension previews").
+      GU-167 ten more part menus preview, sell and save (customisation.md "Part menus"), rear exhaust tips excepted.
       GU-167 Detail Shop plate letters: seven slots, live preview, cancel and install verified on the 350Z.
       C-03 / C-05: untagged tyre meshes now draw solid rubber in the native scene loader (car-definition.md).
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's

@@ -598,6 +598,10 @@ impl Body {
 
     pub fn value(&self, key: &str, cfg: Option<&Tune>) -> i32 {
         Self::KEYS.iter().position(|k| *k == key).and_then(|i| if i < 4 { self.selected[i] } else { self.style[i - 4] }).filter(|v| *v < 24)
+            .or_else(|| {
+                let i = Fitment::ACCESSORIES.iter().position(|(k, _)| *k == key)?;
+                Some(self.fitment?.accessories[i])
+            })
             .map_or_else(|| cfg.map_or(0, |c| c.f32(key, 0.0) as i32), i32::from)
     }
 

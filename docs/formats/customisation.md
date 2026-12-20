@@ -704,6 +704,36 @@ run, cancelled a rear bumper preview, then bought front and rear bumpers, side s
 and a spoiler for $220, $199, $200 and $200. The save recorded [8,14,12,6], $819 spent
 and $21,181 remaining. Other vehicles need individual verification.
 
+### Part menus (FUN_0032BDD0, 2026-12-20)
+
+FUN_0032BDD0 (jump table 0x64F690) maps a menu to its movie arrays (`BodyUpgrade<arrays>Names` / `Status` /
+`Price`) and catalogue slot. FUN_003318F8 previews a row by name through FUN_004AE0C8.
+
+| Menu | Arrays | Slot | Config field | Record bits |
+|---|---|---|---|---|
+| Wheelie Bar | WheelieBar | 0x1B | `WheelieBarIdx` | +0x1A4 |
+| Chop Top | ChopTop | 0x15 | `BodyIdx` | +0x1A3 |
+| OneShotKit / MudFlaps | OneShotKit / MudFlap | 0x1C | `OneShotKitIdx` | +0x1A5 |
+| BrushGuard | BrushGuard | 0x1D | `BrushGuardIdx` | +0x1A6 |
+| FrontGrill / Louvers | FrontGrill / Louvers | 0x1E | `FrontGrillIdx` | +0x1B1 |
+| Exhaust | ExhaustTips | 0x0A | below | +0x1A7 |
+| Hoods, row 2 | HoodMaterial | 0x0F | `CarbonFiberHood` | set 0 bit 0x0E |
+| Tail Lights, row 2 | TaillightsMaterial | 0x14 | `TaillightMaterialIdx` | set 0 bits 0x1A / 0x10 / 0x0F |
+
+Set 0 starts at +0x1B6; the taillight bits are for normal, carbon and chrome (FUN_00327D08). An exhaust index below
+the `customexhausts` count (64) is a rear tip (`ExhaustRear`, `UseSideExhaust` 0). From there on it is side exhaust
+index − count (`UseSideExhaust` 1), in the record too (FUN_004AE5E0 case 10).
+
+Port (`garage_movie/body.rs`): all of these open, preview, sell and save. A row whose part is not in the car's model is
+disabled: the rear tips of every car without side exhausts (their models are not exported), the `mscp_*` hood scoops
+and a few d_ cars whose movies name another car's parts. Status 5 rows stay locked. The Rider and bike
+Exhaust_material menus are not open.
+
+Checked live on a throw-away career with a Bel Air '57: wheelie bar 1 ($450) and side exhaust `mrext2` ($100) were
+previewed, bought and saved ($22,000 to $21,450, record bytes 0x1A4 = 3 and 0x1AF = 0x81), and the stock bar
+read Purchased after a reload. Every other menu is checked against the movies and models only, not live, and nothing
+was compared with the PS2 game.
+
 ### Showroom, camera and shop follow-up (GU-167, 2026-12-17)
 
 The supplied PCSX2 Buy Vehicles state contains a rear view of a silver Scion tC.
