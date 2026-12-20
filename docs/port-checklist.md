@@ -1889,8 +1889,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Order: the scene's passes as FUN_0024A810 runs them: pass 0x20 (after the city's additive and decal slots)
         the flagless props (slot 4), the traffic (slot 5) and the trains (slot 6) (`Renderer::set_pass_0x20`); pass
         0x40 the city's blend slot, then the props with `alpha` (slot 4); the cars' passes 0x100 and 0x400 (slot 10,
-        models.md "Car draw sweeps") after them. Interim: the flare cards (`Pass::Card`) still draw before the
-        additive slot (the export does not keep a card prop's lod flags, which decide 0x20 or 0x40); the non-city
+        models.md "Car draw sweeps") after them. The flare cards draw by their prop type's lod flags
+        (2026-12-20: the export writes `card` / `cardalpha` / `cardreflect`): none with the flagless props in pass
+        0x20, `alpha` with the `alpha` props after the city blend slot, `reflect` / `ground` before the additive slot
+        (pass 2 and 4 are not told apart there); every card type in the data is `alpha`. Interim: the non-city
         models other than the cars, traffic and trains (pickups' fx, peds, riders, chunks, …) draw after the opaque
         slot; the cars' passes 4 / 0x80 draws (lights, FUN_001D7888) and the other renderers' slots in passes 0x100 /
         0x400 are not placed. Within a step a model's materials draw in its primitive order (mesh, then material;

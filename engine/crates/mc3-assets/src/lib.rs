@@ -257,7 +257,11 @@ pub enum Pass {
     /// City prop libraries (FUN_0038BE98, passes 2 / 4 / 0x40): normal blend, alpha test GREATER AREF 0x2D, fog.
     Prop,
     /// Prop flare cards (light cards, smoke, fire; shader class 0x13 `city_flarebg`): normal blend, no depth write.
+    /// By their prop type's lod flags (FUN_00396DA8): none → pass 0x20, `alpha` → 0x40 (`CardAlpha`), `reflect` /
+    /// `ground` → 4 / 2 (`CardReflect`).
     Card,
+    CardAlpha,
+    CardReflect,
     /// Train cars (`train.shadert`): the diffuse where its alpha passes GREATER 5, the 22,22,22 base pass elsewhere.
     Train,
     /// `ambient_body` primitives of opaque nodes (`Layer::BaseColor`; the renderer moves them here): alpha test
@@ -845,6 +849,8 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "prop" => Pass::Prop,
                 "propdefault" => Pass::PropDefault,
                 "card" => Pass::Card,
+                "cardalpha" => Pass::CardAlpha,
+                "cardreflect" => Pass::CardReflect,
                 "water" => Pass::Water,
                 "overwrite" => Pass::Overwrite,
                 "templateopaque" => Pass::TemplateOpaque,
@@ -1319,7 +1325,7 @@ mod data_tests {
             let s = Scene::load(&city).unwrap();
             assert!(s.instances.len() > 1000);
             assert_eq!(s.city_bounds, Some([-1920.0, -218.84996, -1360.0, 1640.0, 514.95447, 1360.0]));
-            assert!(s.instances.iter().any(|i| i.pass == Pass::Card));
+            assert!(s.instances.iter().any(|i| matches!(i.pass, Pass::Card | Pass::CardAlpha | Pass::CardReflect)));
         }
     }
 }

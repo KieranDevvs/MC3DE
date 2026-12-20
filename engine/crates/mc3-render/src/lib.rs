@@ -2662,8 +2662,8 @@ impl Renderer {
             // The non-city models' materials: the default pass and the `.type` materials by their resolved states
             // (mc3_assets::gs), in model order.
             main(models_group()),
-            // Flare cards (GU-125: drawn here whatever their prop type's flags).
-            main(one(Pass::Card, &[&p.card_pass])),
+            // Flare cards whose prop type is `reflect` / `ground` (passes 4 / 2, FUN_00396DA8).
+            main(one(Pass::CardReflect, &[&p.card_pass])),
             // The additive slot (0x4, mesh slot +0x1C: the reflected objects, drawn into phase 4's target).
             main(vec![
                 (Pass::Additive, vec![&p.additive]),
@@ -2683,7 +2683,7 @@ impl Renderer {
             // Pass 0x20 (FUN_0024A810's slot order): slot 4 the props without lod flags, slot 5 the traffic, slot 6
             // the trains. The traffic's `ambient_body` / opaque nodes (Pass::BaseColor / Pass::Opaque) draw here too,
             // among the model's other materials (the main steps skip pass-0x20 models).
-            main(one(Pass::PropDefault, &[&p.prop_default])),
+            main(vec![(Pass::PropDefault, vec![&p.prop_default]), (Pass::Card, vec![&p.card_pass])]),
             (Draws::Pass0x20, [models_group(), one(Pass::Opaque, &[&p.opaque]), one(Pass::BaseColor, &[&p.base_color]), one(Pass::Train, &[&p.train_pass])].concat()),
             // Pass 0x40: the city's blend slot (slots 2, 3), then the props with `alpha` (slot 4, FUN_00396DA8).
             main(vec![
@@ -2691,7 +2691,7 @@ impl Renderer {
                 (Pass::TemplateBlend, vec![&p.template_blend_z, &p.template_fail]),
                 (Pass::TemplateCutoutBlend, vec![&p.cutout_pass, &p.cutout_fail]),
             ]),
-            main(one(Pass::Prop, &[&p.prop_pass])),
+            main(vec![(Pass::Prop, vec![&p.prop_pass]), (Pass::CardAlpha, vec![&p.card_pass])]),
             main(one(Pass::Translucent, &[&p.translucent])),
             // The car renderer (slot 10): pass 0x100 the wheels and body sweeps 0..4 (FUN_00304278), pass 0x400 the
             // glass sweeps 5 / 6 (FUN_003033E8), car by car in each.

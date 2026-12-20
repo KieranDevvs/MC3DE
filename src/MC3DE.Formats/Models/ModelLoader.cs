@@ -31,7 +31,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
 /// SkyReflect: the skyhat's second mesh, which only the car environment map draws (FUN_00562F68, vu1.md "The
 /// environment map"); the main view never draws it.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite, TemplateOpaque, TemplateAdditive, TemplateDecal, TemplateDecalBlend, TemplateBlend, TemplateCutout, TemplateCutoutBlend, TemplateCutoutDecal, SkyReflect }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, CardAlpha, CardReflect, Overwrite, TemplateOpaque, TemplateAdditive, TemplateDecal, TemplateDecalBlend, TemplateBlend, TemplateCutout, TemplateCutoutBlend, TemplateCutoutDecal, SkyReflect }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -560,6 +560,10 @@ public sealed class ModelLoader
             meshes[type] = result;
             return result;
         }
+        // A flare card's prop type draws in the pass its lod flags pick (FUN_00396DA8): `alpha` 0x40, `reflect` 4 /
+        // `ground` 2 (CardReflect), none 0x20 (Card).
+        static CityPass CardPass(byte[] data, int type) =>
+            data[type + 0x94] != 0 ? CityPass.CardAlpha : data[type + 0x95] != 0 || data[type + 0x96] != 0 ? CityPass.CardReflect : CityPass.Card;
         int placed = 0, skipped = 0;
         for (int k = 0; k < 29; k++)
         {
@@ -577,7 +581,7 @@ public sealed class ModelLoader
                 // The prop type's lod flags (FUN_00395410): `alpha` +0x94 → pass 0x40, `reflect` +0x95 → 4, `ground`
                 // +0x96 → 2, none → pass 0x20, which starts from the render-state defaults (GU-29).
                 bool flagged = data[type + 0x94] != 0 || data[type + 0x95] != 0 || data[type + 0x96] != 0;
-                var pass = cards.Contains(type) ? CityPass.Card : flagged ? CityPass.Prop : CityPass.PropDefault;
+                var pass = cards.Contains(type) ? CardPass(data, type) : flagged ? CityPass.Prop : CityPass.PropDefault;
                 parts.Add(new ModelPart($"{path}#prop{k}.{i}@0x{mesh:x}", tm.Item1, world, tm.Item2, pass));
                 placed++;
                 // Break parts (city.md "Break parts"): instance +0x2E count, +0x14 entries (+0x00 the part's prop
@@ -594,7 +598,7 @@ public sealed class ModelLoader
                         var offset = o >= 0x80 && o + 0x10 <= data.Length ? new Vector3(BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8), BitConverter.ToSingle(data, o + 12)) : Vector3.Zero;
                         int pmesh = Reb(BitConverter.ToUInt32(data, pt + 0xB4));
                         bool pflagged = data[pt + 0x94] != 0 || data[pt + 0x95] != 0 || data[pt + 0x96] != 0;
-                        var ppass = cards.Contains(pt) ? CityPass.Card : pflagged ? CityPass.Prop : CityPass.PropDefault;
+                        var ppass = cards.Contains(pt) ? CardPass(data, pt) : pflagged ? CityPass.Prop : CityPass.PropDefault;
                         parts.Add(new ModelPart($"{path}#prop{k}.{i}~{j}@0x{pmesh:x}", ptm.Item1, Matrix4x4.CreateTranslation(offset) * world, ptm.Item2, ppass));
                     }
                 }

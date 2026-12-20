@@ -677,6 +677,10 @@ ground and 0x20 when none is set; lit types (+0x97 lights) also draw glows in pa
 pass 0x200 (FUN_00259FA0). +0x99 animates the matrix's second row scale. The begin FUN_0038BE98 sets blend set 0,
 ATST GREATER, AREF 0x2D for passes 2, 4 and 0x40, a raw ALPHA 0x01 with ATST ALWAYS for passes 8 and 0x20 (both branch
 to 0x38C2A4; corrected 2026-12-20), and only fog for the rest.
+A flare card type (every material `city_flarebg` / `city_flarelightmap`) follows the same flags: the export labels its
+instances `card` (none, pass 0x20), `cardalpha` (`alpha`, pass 0x40) or `cardreflect` (`reflect` / `ground`), and the
+engine draws them in those slots (`Pass::Card` / `CardAlpha` / `CardReflect`). In every city export every card
+type is `alpha` (San Diego 566 placed cards, Atlanta 163), so they draw after the city's blend slot.
 
 The library's shared material table is at root +0x0C (`ModelLoader.LoadPropLibrary`; the city export appends it).
 
