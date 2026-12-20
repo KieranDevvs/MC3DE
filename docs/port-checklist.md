@@ -1519,21 +1519,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The crash ragdoll (2026-12-14, `ragdoll.rs`): the body is a Rapier dynamic body (mass 100, centre at the holder,
         rotations locked: the game's spin stays 0) with the twelve capsules as density-0 colliders re-placed each frame;
         A wheel on the ragdoll pushes it at the point (FUN_0057A778), which turns the game's body; the port's
-        rotations are locked. Rapier's velocity-level contacts (FUN_002E5898's friction 0.5, restitution 0.05, multiply rule) stand for the game's, where
-        the held root's contact entry FUN_0057E2B0 applies no impulse (+0x1F0 = 0, +499 = 0) and only the collision
-        phase's push (body vt+0x2C) moves it, so the game's body is not slowed by the ground (whether it then sinks
-        through needs a live check). Gravity is
-        Rapier's at scale 1 (FUN_004DB7C8 with the archetype's gravity factor, none in `rider_ragdoll.phys`), the
-        damping (FUN_004DB818) is set before each physics step and the upright step and the capsules' move once a
+        rotations are locked. Settled 2026-12-20: the body keeps its own velocity, changed by the gravity and the
+        damping (FUN_004DB818, `linearC` 1) alone, since the held root's contact entry FUN_0057E2B0 applies no impulse
+        and the push FUN_0057E6F0 moves the position only: on the ground it slides on, 1 m/s² slower a second, and
+        its fall ends at 8.9 m/s, so it does not sink through (`Ragdoll::pre_step`; Rapier's contacts push it out
+        without friction, so a car it hits feels none either). The upright step and the capsules' move run once a
         frame after the bike update. The start's sound (rider +0x178 vt+0x28 with FUN_00204878(DAT_006B50C0 +
         0x14)) is not played: the rider has no sound object in the port. The articulated step FUN_004449B8 /
         FUN_0057D930 and the joint classes are not ported: only the contact handler's ragdoll branch frees the root,
-        and FUN_002C5308 never calls the handler during a crash (V-09); live PCSX2 check pending: a read of rider
-        +0x11C → +0x10 +499 (and the body's height over the ground) during a PCSX2 bike crash.
+        and FUN_002C5308 never calls the handler during a crash (V-09); not compared with PCSX2.
       - The fork bone (M+0x2DA4) stays at rest: its wheel-part update FUN_00263F20 has no caller found (V-09, 2026-12-14:
         only 0x625448 in vtable 0x625438 holds it, and no indirect call through vt+0x10 reaches the parts at car +0x34
-        / +0xF8..+0x11C); live PCSX2 check pending: a read of part 0 +0x10 (the fork's M+0x2DA4 source) over a PCSX2
-        bike ride would settle it.
+        / +0xF8..+0x11C), so on the static evidence the game's rests too; not compared with PCSX2.
       - Settled 2026-12-20: a clip frame is 40 ms of game time in every mode (one race update, two garage updates,
         round(1 / warp) in slow motion), so the port counts time (`rider::CLIP_RATE`) and plays at the game's speed at
         any frame rate, between clip frames interpolated (PC only).

@@ -65,10 +65,6 @@ pub struct Type {
     /// The archetype's angular inertia (+0x24, [`archetype_inertia`]).
     inertia: Vec3,
     damping: Option<Damping>,
-    /// The material FUN_002E5898 gives the composite (rider +0x124 through bound vt+0x38): friction 0.5
-    /// (FUN_003A3240), elasticity 0.05 (FUN_003A3248), over the `.bnd`'s own `ragdoll` (0.4 / 0.05).
-    friction: f32,
-    elasticity: f32,
     /// The rider tune (rider +4, pack root +0x1C): +0x10 the launch's vertical scale, +0x20 its horizontal one.
     launch_y: f32,
     launch_xz: f32,
@@ -182,8 +178,6 @@ impl Type {
             mass,
             inertia,
             damping: phys.damping.as_ref().map(Damping::from_phys),
-            friction: 0.5,
-            elasticity: 0.05,
             launch_y: tune.map_or(0.0, |t| t[3]),
             launch_xz: tune.map_or(0.0, |t| t[7]),
         })
@@ -286,6 +280,8 @@ pub struct Ragdoll {
     pub body: RigidBodyHandle,
     colliders: Vec<ColliderHandle>,
     up: Vec3,
+    /// The body's own velocity +0x40, which the contacts do not touch ([`Self::pre_step`]).
+    velocity: Vec3,
 }
 
 impl Ragdoll {
@@ -322,6 +318,7 @@ impl Ragdoll {
         // the archetype's inertia is kept on the body all the same).
         let body = RigidBodyBuilder::dynamic()
             .can_sleep(false)
+            .gravity_scale(0.0)
             .pose(Pose::from_parts(t, rot))
             .linvel(v)
             .lock_rotations()
@@ -338,8 +335,10 @@ impl Ragdoll {
                 let collider = ColliderBuilder::capsule_y(b.half, b.radius)
                     .position(Pose::from_parts(c, q))
                     .density(0.0)
-                    .friction(ty.friction)
-                    .restitution(ty.elasticity)
+                    // The contact's impulse is not applied to the held root, so its surface (FUN_002E5898: friction
+                    // 0.5, elasticity 0.05) does nothing to its own motion (`Ragdoll::velocity`).
+                    .friction(0.0)
+                    .restitution(0.0)
                     .friction_combine_rule(CoefficientCombineRule::Multiply)
                     .restitution_combine_rule(CoefficientCombineRule::Multiply)
                     .collision_groups(rider_groups());
@@ -347,7 +346,7 @@ impl Ragdoll {
             })
             .collect();
         log::info!("rider: crash ragdoll at {t:.2}, velocity {v:.2}");
-        Some(Ragdoll { body, colliders, up: Vec3::Y })
+        Some(Ragdoll { body, colliders, up: Vec3::Y, velocity: v })
     }
 
     /// The ragdoll branch of FUN_002E5BC0 before the clip, with the root held: +0x1B8 approaches (0, 1, 0)
@@ -379,15 +378,19 @@ impl Ragdoll {
         }
     }
 
-    /// FUN_004DB818's damping force for the coming step (`rider_ragdoll.phys`), as the props take it (the spin is 0,
-    /// so its torque is too).
-    pub fn pre_step(&self, world: &mut World, ty: &Type) {
+    /// The body's velocity for the coming step: the last one's with the gravity (FUN_004DB7C8) and the damping
+    /// (FUN_004DB818, `rider_ragdoll.phys`; the spin is 0, so its torque is too). The contacts leave it alone: the held
+    /// root's entry FUN_0057E2B0 applies no impulse, and the push FUN_0057E6F0 only moves the position. So on the
+    /// ground the body slides on at `linearC`'s 1 m/s² less a second, and its fall ends at about 8.9 m/s.
+    pub fn pre_step(&mut self, world: &mut World, ty: &Type) {
         let dt = world.physics.integration_parameters.dt;
-        let Some(d) = &ty.damping else { return };
         let Some(body) = world.physics.bodies.get_mut(self.body) else { return };
-        let (f, _) = d.forces(ty.mass, Vec3::ZERO, *body.rotation(), body.linvel(), Vec3::ZERO, dt);
+        let damping = ty.damping.as_ref().map_or(Vec3::ZERO, |d| d.forces(ty.mass, Vec3::ZERO, *body.rotation(), self.velocity, Vec3::ZERO, dt).0);
+        // With what pushed it since (a wheel on it, FUN_0057A778).
+        let pushed = Vec3::from(body.user_force());
         body.reset_forces(false);
-        body.add_force(f, true);
+        self.velocity += ((damping + pushed) / ty.mass - Vec3::Y * crate::carsim::car::GRAVITY) * dt;
+        body.set_linvel(self.velocity, true);
     }
 
     /// The rider's matrix (rider +0xC = the instance's (+4) +0x10): the body's.
@@ -457,7 +460,6 @@ mod tests {
         assert_eq!(ty.bounds.len(), 12);
         assert_eq!((ty.mass, ty.launch_y, ty.launch_xz), (100.0, 0.5, 1.0));
         assert!(ty.inertia.min_element() > 0.0 && ty.inertia.min_element() * 20.0 >= ty.inertia.max_element() * 0.999, "{}", ty.inertia);
-        assert!((ty.friction, ty.elasticity) == (0.5, 0.05));
         let mut c = anim.frames[0].clone();
         c[..3].fill(0.0);
         let rest = pose(&ty.skel, &anim.frames[0]).unwrap();
@@ -472,7 +474,7 @@ mod tests {
     /// Thrown off a bike standing at the origin with the Ducati's launch scales: the body rises, comes down on the
     /// ground plane, slides to a stop with the damping, and the upright step keeps its y row near the world's up.
     #[test]
-    fn thrown_rider_lands_and_stays_upright() {
+    fn thrown_rider_lands_and_slides_on_upright() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
         let glb = root.join("engine/riders/rider_00.glb");
         let stand = root.join("assets/rider/shared_anim/rider_stand.anim");
@@ -508,7 +510,10 @@ mod tests {
         let b = &world.physics.bodies[r.body];
         assert!(top > 1.0, "{top}");
         assert!(-0.5 < b.translation().y && b.translation().y < 1.5, "{}", b.translation());
-        assert!(b.linvel().length() < 1.0, "{}", b.linvel());
+        // Four seconds on, the damping alone has slowed it: 1 m/s² along each of the body's x and z rows.
+        let (from, to) = ((v0 * Vec3::new(1.0, 0.0, 1.0)).length(), (b.linvel() * Vec3::new(1.0, 0.0, 1.0)).length());
+        assert!((from - 4.0 * 2f32.sqrt() - 0.1..=from - 4.0 + 0.1).contains(&to), "{from} {to}");
+        assert!((-8.91..-8.5).contains(&r.velocity.y), "{}", r.velocity);
         assert!((*b.rotation() * Vec3::Y).y > 0.9, "{} {} {}", *b.rotation() * Vec3::Y, b.angvel(), b.translation());
         let h = r.body;
         r.drop_from(&mut world);

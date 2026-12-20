@@ -3313,9 +3313,9 @@ impl Car {
         }
     }
 
-    /// The rider's crash ragdoll before a physics step: its damping (FUN_004DB818) for the step.
-    pub fn rider_pre_step(&self, world: &mut World) {
-        if let Some((r, ty)) = self.rider.as_ref().and_then(|r| Some((r.ragdoll.as_ref()?, r.ragdoll_type.as_ref()?))) {
+    /// The rider's crash ragdoll before a physics step: its velocity for the step.
+    pub fn rider_pre_step(&mut self, world: &mut World) {
+        if let Some((r, ty)) = self.rider.as_mut().and_then(|r| Some((r.ragdoll.as_mut()?, r.ragdoll_type.as_ref()?))) {
             r.pre_step(world, ty);
         }
     }

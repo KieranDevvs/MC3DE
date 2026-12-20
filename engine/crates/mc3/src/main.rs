@@ -9170,7 +9170,7 @@ impl Game {
                 p.pre_step(world);
             }
             car.rider_pre_step(world);
-            for o in &self.opponents {
+            for o in &mut self.opponents {
                 o.car.rider_pre_step(world);
             }
             // The R* logos' frame update turns them (vt+0x44 FUN_003980C0, one radian a second).
