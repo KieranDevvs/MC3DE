@@ -92,6 +92,109 @@ pub struct World {
     /// [`World::snapshot`]: the game's collision callback (FUN_004EACC0 → vt+0x4C) runs inside the step's contact
     /// resolution, before integration (FUN_004F24E8), so it sees these.
     pub before: std::collections::HashMap<RigidBodyHandle, (Vec3, Vec3, Vec3)>,
+    /// The city colliders' bound: the export makes one mesh per (bound, surface), the game tests a bound's polygons
+    /// together (FUN_0048B9C8).
+    bounds: std::collections::HashMap<ColliderHandle, usize>,
+}
+
+/// FUN_002390A8 for a polygon of three or four corners: a sphere against a one-sided polygon of front normal `n`: (the normal, the depth).
+/// Beyond the radius from the plane on either side nothing. Over the face the polygon's normal with depth r − d, so a
+/// centre behind it is pushed out to the front (r + |d|); beside an edge the direction from the edge, only for a
+/// centre in front; past a corner the direction from the corner.
+pub fn sphere_polygon(centre: Vec3, radius: f32, t: &[Vec3], n: Vec3) -> Option<(Vec3, f32)> {
+    let d = n.dot(centre - t[0]);
+    if radius < d.abs() {
+        return None;
+    }
+    let unit = |v: Vec3, d2: f32| if 1e-6 < d2 { v / d2.sqrt() } else { n };
+    // Per edge: 1 the inner side, 0 beside it (but behind), −1 before its start, −2 past its end.
+    let k = t.len().min(4);
+    let mut side = [0i32; 4];
+    for i in 0..k {
+        let (a, b) = (t[i], t[(i + 1) % k]);
+        let e = b - a;
+        if 0.0 <= n.cross(e).dot(centre - a) {
+            side[i] = 1;
+        } else if e.dot(centre - a) < 0.0 {
+            side[i] = -1;
+        } else if 0.0 < e.dot(centre - b) {
+            side[i] = -2;
+        } else if 0.0 < d {
+            let v = centre - (a + e * (e.dot(centre - a) / e.length_squared()));
+            let d2 = v.length_squared();
+            return (d2 <= radius * radius).then(|| (unit(v, d2), radius - d2.sqrt()));
+        }
+    }
+    if side[..k].iter().all(|&s| s == 1) {
+        return Some((n, radius - d));
+    }
+    let i = (0..k).find(|&i| side[i] != side[(i + 1) % k] && (side[i] == -2 || side[(i + 1) % k] == -1))?;
+    let v = centre - t[(i + 1) % k];
+    let d2 = v.length_squared();
+    (d2 <= radius * radius).then(|| (unit(v, d2), if 1e-6 < d2 { radius - d2.sqrt() } else { radius }))
+}
+
+/// FUN_0048B9C8 over a triangle collider (the city's meshes, `traffic_body::geometry`'s compounds): the hit whose
+/// |depth − r| is least, the first of equals. The outer None: not a polygon collider. A four-cornered polygon is
+/// split (0, 1, 2), (0, 2, 3) into two triangles in a row, which [`corners`] puts together again: behind a polygon
+/// only its own corners and not the split's push.
+fn polygons_contact(co: &Collider, centre: Vec3, radius: f32) -> Option<Option<(Vec3, f32)>> {
+    let local = co.position().inverse_transform_point(centre);
+    let aabb = rapier3d::parry::bounding_volume::Aabb::from_half_extents(local, Vec3::splat(radius));
+    let mut best: Option<(Vec3, f32)> = None;
+    let mut test = |t: &[Vec3]| {
+        let Some(n) = (t[1] - t[0]).cross(t[2] - t[0]).try_normalize() else { return };
+        if let Some(hit) = sphere_polygon(local, radius, t, n)
+            && best.is_none_or(|b| (hit.1 - radius).abs() < (b.1 - radius).abs())
+        {
+            best = Some(hit);
+        }
+    };
+    if let Some(mesh) = co.shape().as_trimesh() {
+        let at = |i: usize| {
+            let t = (i < mesh.num_triangles()).then(|| mesh.triangle(i as u32))?;
+            Some([t.a, t.b, t.c])
+        };
+        let mut starts: Vec<usize> = mesh.bvh().intersect_aabb(&aabb).map(|i| polygon_start(&at, i as usize)).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        for i in starts {
+            let (t, k) = corners(&at, i);
+            test(&t[..k]);
+        }
+    } else {
+        let parts = co.shape().as_compound()?.shapes();
+        if !parts.iter().all(|(_, s)| s.as_triangle().is_some()) {
+            return None;
+        }
+        let at = |i: usize| parts.get(i).and_then(|(_, s)| s.as_triangle()).map(|t| [t.a, t.b, t.c]);
+        for i in (0..parts.len()).filter(|&i| polygon_start(&at, i) == i) {
+            let (t, k) = corners(&at, i);
+            test(&t[..k]);
+        }
+    }
+    Some(best.map(|(n, depth)| (co.position().rotation * n, depth)))
+}
+
+/// Whether triangle `i + 1` is the second half of a four-cornered polygon whose first is `i`.
+fn halves(at: &dyn Fn(usize) -> Option<[Vec3; 3]>, i: usize) -> bool {
+    let (Some(a), Some(b)) = (at(i), at(i + 1)) else { return false };
+    let n = |t: [Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+    a[0] == b[0] && a[2] == b[1] && 0.99 < n(a).dot(n(b))
+}
+
+/// The first triangle of the polygon triangle `i` belongs to.
+fn polygon_start(at: &dyn Fn(usize) -> Option<[Vec3; 3]>, i: usize) -> usize {
+    if 0 < i && halves(at, i - 1) { i - 1 } else { i }
+}
+
+/// The corners of the polygon starting at triangle `i`, and their number.
+fn corners(at: &dyn Fn(usize) -> Option<[Vec3; 3]>, i: usize) -> ([Vec3; 4], usize) {
+    let t = at(i).unwrap_or([Vec3::ZERO; 3]);
+    match at(i + 1) {
+        Some(b) if halves(at, i) => ([t[0], t[1], t[2], b[2]], 4),
+        _ => ([t[0], t[1], t[2], t[2]], 3),
+    }
 }
 
 impl World {
@@ -125,6 +228,8 @@ impl World {
         // The game's gravity constant (FUN_0025EE00 static loads: 9.8 · BoundGravity · mass).
         physics.gravity = Vec3::new(0.0, -crate::carsim::car::GRAVITY, 0.0);
         let mut surface_names: Vec<String> = Vec::new();
+        let mut bound_names: Vec<&str> = Vec::new();
+        let mut bounds = std::collections::HashMap::new();
         for inst in &collision.instances {
             let name = &collision.meshes[inst.mesh].name;
             let surface = name.split("#surface=").nth(1).map(|s| s.split('#').next().unwrap_or(s).to_string());
@@ -153,11 +258,17 @@ impl World {
                 .friction(1.0)
                 .user_data(user_data)
                 .collision_groups(groups(GROUP_CITY, Group::ALL));
-            physics.insert_collider(collider, None);
+            let handle = physics.insert_collider(collider, None);
+            let bound = name.split("#surface=").next().unwrap_or(name);
+            let k = bound_names.iter().position(|n| *n == bound).unwrap_or_else(|| {
+                bound_names.push(bound);
+                bound_names.len() - 1
+            });
+            bounds.insert(handle, k);
         }
         // The broad-phase BVH used by scene queries is built during a step.
         physics.step();
-        Ok(World { physics, surface_names, before: Default::default() })
+        Ok(World { physics, surface_names, before: Default::default(), bounds })
     }
 
     /// Gives every surface-tagged collider its `.physicst` friction (+0x28) and elasticity (+0x2C) with Rapier's
@@ -213,17 +324,37 @@ impl World {
     }
 
     /// The deepest penetration of a sphere into the colliders `filter` passes: (the normal out of the geometry, the
-    /// depth), as the level's sphere test (vt+0x68 FUN_004E8408) keeps the deepest hit over its objects.
+    /// depth), as the level's sphere test (vt+0x68 FUN_004E8408) keeps the deepest hit over its objects (its start
+    /// depth −0.1 only lets a touch of depth 0 count, which moves nothing). Each bound has its own test (vt+0x70): the
+    /// box's FUN_00473040, the capsule's FUN_0047B6F0 and a closed convex solid's are the exact contact; a polygon
+    /// bound's FUN_0048B9C8 takes the polygon nearest the centre, pushing out of its front ([`sphere_polygon`]).
     pub fn sphere_contact_with(&self, centre: Vec3, radius: f32, filter: QueryFilter) -> Option<(Vec3, f32)> {
         let ball = rapier3d::parry::shape::Ball::new(radius);
         let pose = Pose::from_translation(centre);
         let mut best: Option<(Vec3, f32)> = None;
-        for (_, co) in self.physics.intersect_shape(pose, &ball, filter) {
+        // A polygon bound's nearest hit, by bound (the city's) or collider.
+        let mut nearest: Vec<(Result<usize, ColliderHandle>, (Vec3, f32))> = Vec::new();
+        for (h, co) in self.physics.intersect_shape(pose, &ball, filter) {
+            if let Some(hit) = polygons_contact(co, centre, radius) {
+                let Some(hit) = hit else { continue };
+                let key = self.bounds.get(&h).copied().ok_or(h);
+                match nearest.iter_mut().find(|n| n.0 == key) {
+                    Some(n) if (hit.1 - radius).abs() < (n.1.1 - radius).abs() => n.1 = hit,
+                    Some(_) => {}
+                    None => nearest.push((key, hit)),
+                }
+                continue;
+            }
             if let Ok(Some(c)) = rapier3d::parry::query::contact(&pose, &ball, co.position(), co.shape(), 0.0) {
                 let depth = -c.dist;
                 if 0.0 < depth && best.is_none_or(|b| b.1 < depth) {
                     best = Some((Vec3::from(c.normal2), depth));
                 }
+            }
+        }
+        for (_, hit) in nearest {
+            if 0.0 < hit.1 && best.is_none_or(|b| b.1 < hit.1) {
+                best = Some(hit);
             }
         }
         best
@@ -239,7 +370,7 @@ impl World {
             None,
         );
         physics.step();
-        World { physics, surface_names: Vec::new(), before: Default::default() }
+        World { physics, surface_names: Vec::new(), before: Default::default(), bounds: Default::default() }
     }
 
     /// Height of the ground below (x, z), casting down from `from_y`.
@@ -2803,7 +2934,7 @@ impl Car {
             }
             StuckAction::Drop => {
                 // The frame: x = unit(up × the body's z row), y = up, z = x × up (a z row along up leaves x = 0 and the
-                // game a degenerate matrix; the port keeps the rotation then, GU-140).
+                // game a degenerate matrix; the port keeps the rotation then: both components must be exactly 0).
                 let (x, y, z) = crate::carsim::stuck::upright_axes(rot * Vec3::Z);
                 let upright = if x == Vec3::ZERO { rot } else { Quat::from_mat3(&glam::Mat3::from_cols(x, y, z)) };
                 // FUN_0030E788: the level's sphere test (vt+0x68 FUN_004E8408, the deepest hit) from the body point,
@@ -3296,4 +3427,60 @@ fn body_catalogue_matches_mesh_names() {
     let scene = Scene::load(path).unwrap();
     let nodes = body_nodes(&scene);
     assert!(nodes.iter().any(|(node, key, index)| node.contains("_bumf15_bmx_uad473_") && key == "FrontBumperIdx" && *index == 10));
+}
+
+#[cfg(test)]
+mod sphere_tests {
+    use super::*;
+
+    /// FUN_002390A8: a one-sided polygon. Over the face the depth is r âˆ’ d on both sides; beside an edge and behind
+    /// nothing; a corner takes its own direction.
+    #[test]
+    fn a_sphere_against_a_polygon() {
+        // A 4 m square in the plane y = 0, its front up.
+        let q = [Vec3::new(-2.0, 0.0, -2.0), Vec3::new(-2.0, 0.0, 2.0), Vec3::new(2.0, 0.0, 2.0), Vec3::new(2.0, 0.0, -2.0)];
+        let at = |x: f32, y: f32, z: f32| sphere_polygon(Vec3::new(x, y, z), 1.0, &q, Vec3::Y);
+        assert_eq!(at(0.5, 0.25, 0.0), Some((Vec3::Y, 0.75)));
+        assert_eq!(at(0.5, -0.25, 0.0), Some((Vec3::Y, 1.25)));
+        assert_eq!(at(0.5, 1.5, 0.0), None);
+        let (n, d) = at(2.3, 0.4, 1.0).unwrap();
+        assert!((n - Vec3::new(0.6, 0.8, 0.0)).length() < 1e-5 && (d - 0.5).abs() < 1e-5, "{n:?} {d}");
+        assert_eq!(at(2.3, -0.4, 1.0), None);
+        let (n, d) = at(2.3, 0.0, 2.4).unwrap();
+        assert!((n - Vec3::new(0.6, 0.0, 0.8)).length() < 1e-5 && (d - 0.5).abs() < 1e-5, "{n:?} {d}");
+        assert_eq!(at(3.0, 0.2, 3.0), None);
+    }
+
+    /// FUN_0048B9C8 over a mesh: the polygon nearest the centre, pushing out of its front also from behind; two
+    /// surfaces of one bound count as one.
+    #[test]
+    fn a_sphere_against_a_mesh_takes_the_nearest_polygon() {
+        let v = vec![
+            // A floor at y = 0 (front up) as a split square, and a wall at x = 3 (front âˆ’x).
+            Vec3::new(-5.0, 0.0, -5.0), Vec3::new(-5.0, 0.0, 5.0), Vec3::new(5.0, 0.0, 5.0), Vec3::new(5.0, 0.0, -5.0),
+            Vec3::new(3.0, 0.0, -5.0), Vec3::new(3.0, 0.0, 5.0), Vec3::new(3.0, 4.0, 5.0), Vec3::new(3.0, 4.0, -5.0),
+        ];
+        let mesh = |i: Vec<[u32; 3]>| ColliderBuilder::trimesh(v.clone(), i).unwrap().build();
+        let both = mesh(vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]]);
+        // Below the floor: out through the top.
+        assert_eq!(polygons_contact(&both, Vec3::new(-1.0, -0.5, 0.0), 1.0), Some(Some((Vec3::Y, 1.5))));
+        // In front of both, the wall the nearer.
+        let (n, d) = polygons_contact(&both, Vec3::new(2.8, 0.6, 1.0), 1.0).unwrap().unwrap();
+        assert!((n + Vec3::X).length() < 1e-5 && (d - 0.8).abs() < 1e-5, "{n:?} {d}");
+        assert_eq!(polygons_contact(&both, Vec3::new(-1.0, 3.0, 0.0), 1.0), Some(None));
+        assert_eq!(polygons_contact(&ColliderBuilder::ball(1.0).build(), Vec3::ZERO, 1.0), None);
+        // Behind the wall by 0.5 and above the floor by 0.3: one bound keeps the nearer polygon (the floor), two bounds
+        // the deeper hit (out through the wall's front).
+        let mut world = World { physics: PhysicsWorld::new(), surface_names: Vec::new(), before: Default::default(), bounds: Default::default() };
+        let a = world.physics.insert_collider(mesh(vec![[0, 1, 2], [0, 2, 3]]), None);
+        let b = world.physics.insert_collider(mesh(vec![[4, 5, 6], [4, 6, 7]]), None);
+        world.physics.step();
+        let hit = |w: &World| w.sphere_contact_with(Vec3::new(3.5, 0.3, 0.0), 1.0, QueryFilter::default()).unwrap();
+        let (n, d) = hit(&world);
+        assert!((n + Vec3::X).length() < 1e-5 && (d - 1.5).abs() < 1e-5, "{n:?} {d}");
+        world.bounds.insert(a, 0);
+        world.bounds.insert(b, 0);
+        let (n, d) = hit(&world);
+        assert!((n - Vec3::Y).length() < 1e-5 && (d - 0.7).abs() < 1e-5, "{n:?} {d}");
+    }
 }

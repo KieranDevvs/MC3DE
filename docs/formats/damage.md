@@ -426,9 +426,31 @@ the vibration list +0x6C; its reset FUN_0059BAD8, the owner reset FUN_0059AE78 a
   (FUN_0023F088 → FUN_0023F578 / FUN_0023F7B8, M = M × R, position +0x84 kept), so pushing into a wall with the
   steering held turns the car on the spot. State 3 is the base class's (FUN_0059F068) and never entered here.
 - Port: `Car::player_setup` builds it for every local player's car, `Car::collide` starts it against a body that is
-  not dynamic, `Car::update_stuck` steps it once a frame on the game step before the vibration and applies the turn
+  not dynamic (below), `Car::update_stuck` steps it once a frame on the game step before the vibration and applies the turn
   (about the centre of mass) and the drop (the traffic probe takes the traffic bodies from `TrafficBodies::handles_typed`
-  (0x1000), the static probes the props' and the city's groups); interims in GU-140.
+  (0x1000), the static probes the props' and the city's groups).
+- "Not active" is "not dynamic" in the port: the state byte is 0 for a static record (FUN_004E3918), 2 for an inactive
+  one (FUN_004E39C8, FUN_004E2E20's +0x50 records), 1 for an active one and 5 for one activated while the level is
+  updating (+9 set; FUN_004E29B0 writes both), 6 for a free slot (FUN_004E2148). The pair handler activates a struck
+  object before it calls the callbacks, so a prop or traffic car knocked loose is already active there; the port's
+  `activate` likewise makes the body dynamic and runs the step again before `Car::collide`, and a settled prop or a
+  released traffic car is fixed or kinematic again.
+- **The sphere test per bound** (traced 2026-12-20, `World::sphere_contact_with`, also the cameras'). FUN_004E8408
+  takes the centre into each object's frame, runs the bound's vt+0x70 and keeps the greatest depth (+0x20, from −0.1:
+  a touch of depth 0 counts, and moves nothing). Box FUN_00473040 and capsule FUN_0047B6F0: the exact contact (a
+  centre inside the box leaves by the nearest face). Composite FUN_004778E8: the deepest child. Polygon bounds (type 3,
+  and the city's types 9 and 10; FUN_004922E8 / FUN_004810E0 → FUN_0048B9C8): one test per polygon, FUN_002390A8, and
+  the hit with the least |depth − r|, i.e. the polygon nearest the centre. A polygon is one-sided: over its face the
+  normal is the polygon's and the depth r − d, d the signed plane distance, so a centre up to r behind it is pushed out
+  through the front; beside an edge it counts only from the front; past a corner the direction is from the corner.
+  The port tests the triangle colliders this way (a split quad put together again, a bound's surfaces as one bound).
+- **The 18-wheelers.** A physical one is not met by the 0x1000 probe: its cab and trailer swap to the trailer object's
+  own archetypes (+0xC8 / +0x108, FUN_00217F00 / FUN_00218380 → FUN_004DEF50), which FUN_004D8F48 → FUN_004D8A70
+  builds with the default type flags (DAT_00619ED4 = 1) and nothing types later. Static on the road it has the packed
+  0x1280. Ported in `TrafficBodies::handles_typed`.
+- Differences kept: the port's frame length varies (PC), so the watch steps once per frame on that frame's game time,
+  as the game's manager does once per update; and a body z row exactly along world up, which gives the game a
+  degenerate matrix (x = 0), keeps the car's rotation.
 
 **Deformation (traced 2026-12-02).** The player car's draw FUN_002FD2E8 uploads VU mem 792..807 (vu1.md, program 13):
 entry k = (0, 0, 1, min(dent_k · 1.25, 1) / 255) for zone k (dent from FUN_002C7730). The carpaint program adds each

@@ -617,6 +617,9 @@ pub fn wheel(w: &mut Wheel, i: &WheelInput, acc: &mut Accum) {
     w.compression = w.compression.clamp(-travel, travel);
 }
 
+/// DAT_00619ED4: an archetype's type flags as constructed (FUN_004D8A70).
+const DEFAULT_TYPE: u32 = 1;
+
 /// A `type: geometry` bound's collider. The reader (GEOMETRY → FUN_00478790) builds the type-3 polygon bound
 /// (vtable 0x633010), whose tests walk its polygons one by one (vt+0x6C FUN_00491AD0, vt+0x68 FUN_00492230), so its
 /// surface is the polygon set. When the polygons close (every edge shared by two) and every vertex lies on or behind
@@ -1243,9 +1246,14 @@ impl TrafficBodies {
         self.bodies.values().flat_map(|b| std::iter::once(b.handle).chain(b.trailer.as_ref().map(|t| t.handle))).collect()
     }
 
-    /// The cars' bodies whose pool archetype's `TypeFlags` meet `mask` (the level probes' type mask, FUN_004E8408).
+    /// The bodies whose archetype's `TypeFlags` meet `mask` (the level probes' type mask, FUN_004E8408): a car's is its
+    /// pool's packed one, but a physical 18-wheeler's cab and trailer take the trailer object's own two (+0xC8 and
+    /// +0x108, FUN_00217F00 / FUN_00218380 → FUN_004DEF50), built by FUN_004D8F48 with the default flags
+    /// (FUN_004D8A70: DAT_00619ED4 = 1) and never typed after.
     pub fn handles_typed(&self, mask: u32) -> Vec<RigidBodyHandle> {
-        self.bodies.values().filter(|b| self.pools.get(b.pool).and_then(|p| p.as_ref()).is_some_and(|(p, _)| p.type_flags & mask != 0)).map(|b| b.handle).collect()
+        let plain = self.bodies.values().filter(|b| b.trailer.is_none() && self.pools.get(b.pool).and_then(|p| p.as_ref()).is_some_and(|(p, _)| p.type_flags & mask != 0)).map(|b| b.handle);
+        let hitched = self.bodies.values().filter(|_| DEFAULT_TYPE & mask != 0).filter_map(|b| b.trailer.as_ref().map(|t| [b.handle, t.handle])).flatten();
+        plain.chain(hitched).collect()
     }
 
     /// The slot of a body (a car's, or its trailer's: FUN_002C4720 reaches the trailer through object +0x40), and
@@ -1800,7 +1808,8 @@ mod tests {
     /// their wheels; the release puts the trailer back on the car's body.
     #[test]
     fn a_physical_18_wheeler_stays_hitched() {
-        let (p, bound) = rig();
+        let (mut p, bound) = rig();
+        p.type_flags = 0x1280;
         let mut world = World::flat();
         let mut bodies = TrafficBodies::new(vec![Some((p, bound))], &[true]);
         let car = CarPose {
@@ -1817,8 +1826,12 @@ mod tests {
         };
         bodies.pre_step(&mut world, std::slice::from_ref(&car));
         assert_eq!(bodies.handles().len(), 1);
+        assert_eq!(bodies.handles_typed(0x1000), bodies.handles());
         assert!(bodies.force(&mut world, &car));
         let (cab, trailer) = bodies.hitch(0).unwrap();
+        // Physical, both halves take archetypes of the default type (1): a 0x1000 probe passes them.
+        assert!(bodies.handles_typed(0x1000).is_empty());
+        assert_eq!(bodies.handles_typed(1), vec![cab, trailer]);
         assert_eq!(bodies.slot_of(trailer), Some((0, true)));
         let physical = CarPose { physical: true, ..car };
         for _ in 0..120 {
@@ -1836,6 +1849,7 @@ mod tests {
         assert!(r[0].trailer.is_some());
         bodies.release(&mut world, 0);
         assert!(bodies.hitch(0).is_none());
+        assert_eq!(bodies.handles_typed(0x1000), vec![cab]);
         assert_eq!(world.physics.bodies[cab].colliders().len(), 3);
         assert!(world.physics.bodies.get(trailer).is_none());
     }

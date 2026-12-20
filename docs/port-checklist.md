@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 362 / 421 items checked (86%)**
+**Progress: 363 / 421 items checked (86%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1543,18 +1543,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       - The draw: the opponents' riders are unskinned-lit (the port has no rig for an opponent's car); the cinematic
         mode's × 0.333 LOD distance is not applied; the player's rider hides with the car body (POV, the replay's
         hidden-car shots), and FUN_0039E8E0's sphere test (+0x64, radius 1.5) is the renderer's culling.
-- [ ] GU-140 Stuck watch interims (V-08; opened 2026-12-14):
-      - The start's test "not active in the level" (level index 0xFFFF or a state other than 1 / 5) is "the other body
-        is not dynamic": the city, fixed props, and the traffic cars held kinematic or asleep.
-      - The drop's sphere tests use Rapier's deepest contact over the colliders a filter passes
-        (`World::sphere_contact_with`) for the level's vt+0x68 FUN_004E8408 (its depth > −0.1 rule and its per-bound
-        tests are not reproduced); the type masks map to the traffic bodies of pools typed 0x1000 (the car bodies; the
-        18-wheelers' physical trailers are not probed, their archetype's flags untraced), the props' group
-        (GROUP_STATIC_PROP, not dynamic) and the city's group.
-      - A body z row along world up gives the game's drop frame x = 0 (a degenerate matrix); the port keeps the car's
-        rotation then.
-      - The watch steps once a frame on the frame's game step after all the frame's physics steps; the game's manager
-        list runs once per game update.
+- [x] GU-140 Stuck watch interims (V-08; opened 2026-12-14; settled 2026-12-20 from the executable, damage.md "Stuck
+      watch"; unit tests, not compared with the running game):
+      - The start: the level's state byte is 1 / 5 only for active objects (0 static, 2 inactive, 6 free), and the pair
+        handler activates a struck object before the callback; "not dynamic" in the port is the same test.
+      - The drop's sphere test: the per-bound tests (vt+0x70) are traced. Boxes, capsules and convex solids are the
+        exact contact; a polygon bound (the city, open or concave props and traffic bounds) takes the polygon nearest
+        the centre and pushes out of its front even from behind (FUN_0048B9C8 / FUN_002390A8): ported in
+        `World::sphere_contact_with`, so the cameras' push-out has it too. The −0.1 start depth has no effect.
+      - The 18-wheelers: a physical cab and trailer have archetypes of the default type 1, so the 0x1000 probe passes
+        them; ported (`TrafficBodies::handles_typed`).
+      - Kept: the rotation for a z row exactly along world up (the game's matrix is degenerate), and one step per frame
+        on the frame's game time (the game: one per update).
 - [ ] GU-139 Collision interims (V-07; opened 2026-12-14):
       - The wheel probes take the game's level-table mask only for the static table (car +0xC0 bit 0,
         `Car::probe_static`); they still skip every dynamic body (`QueryFilter::exclude_dynamic`), where the game's
@@ -4774,7 +4774,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (hitches, vtable 0x625450, constructor FUN_002641F8, are built only by traffic at 0x21E528 / 0x21E6F8 and stored
       at trailer +0x00), so FUN_0059AE78's FUN_002644F8 (0x59AF5C) and the owner update's FUN_002646B8 (0x59AFA8) never
       run for a racer; the traffic hitch is V-07's (`traffic_body::Hitch`). The manager reset FUN_0059BAD8 and the
-      owner reset reach a player's watch only at a race (re)start, where the port builds the cars anew. Interims GU-140.
+      owner reset reach a player's watch only at a race (re)start, where the port builds the cars anew. Interims GU-140 (settled 2026-12-20).
 - [x] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
       along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
       is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
