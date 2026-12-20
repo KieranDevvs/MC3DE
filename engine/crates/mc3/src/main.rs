@@ -12567,7 +12567,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let png = tune.parent().and_then(|a| a.parent()).context("no out folder")?.join("png").join("texture").join("ui_keyboardparts.png");
         let img = image::open(mc3_assets::overlay::resolve(&png))?.to_rgba8();
         let (tw, th) = img.dimensions();
-        let tex = ui.add_texture(&device, &queue, tw, th, &img);
+        let tex = ui.add_texture_sampled(&device, &queue, tw, th, &img, mc3_render::ui::UiSampling::TEX);
         let heading = font::Font::load(&mut ui, &device, &queue, &fonts, "smallspace")?;
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
@@ -13843,7 +13843,7 @@ fn keyboard_assets(
     let png = tune.parent().and_then(|a| a.parent()).context("no out folder")?.join("png").join("texture").join("ui_keyboardparts.png");
     let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
     let (w, h) = img.dimensions();
-    Ok((chat, ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)))
+    Ok((chat, ui.add_texture_sampled(device, queue, w, h, &img, mc3_render::ui::UiSampling::TEX), (w as f32, h as f32)))
 }
 
 /// The keyboard's sprites in the frame (FUN_00585290 with FUN_00584970 per key, then the heading FUN_00581550), in
@@ -18138,8 +18138,8 @@ fn ui_rect(settings: &settings::Settings, w: f32, h: f32) -> (f32, f32, f32, f32
     hud::frame_rect(w, h, settings.hud_aspect.eq_ignore_ascii_case("stretch"))
 }
 
-/// A help box's text (FUN_00424F88 → FUN_002BE880): wrapped at the box's right edge and laid out from (x, y) − 0.5
-/// (FUN_002BC8A0's pen start) in the box's alignment, white (the text box colour 0x80FFFFFF).
+/// A help box's text (FUN_00424F88 → FUN_002BE880): wrapped at the box's right edge and laid out from (x, y) in the
+/// box's alignment, white (the text box colour 0x80FFFFFF).
 fn help_text(font: &font::Font, b: &frontend::HelpBox, text: &str, (x0, y0, w, h): (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
     let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
     let scale = b.scale[0];
@@ -18149,7 +18149,7 @@ fn help_text(font: &font::Font, b: &frontend::HelpBox, text: &str, (x0, y0, w, h
         _ => font::Align::Left,
     };
     let mut sprites = Vec::new();
-    font.layout_box(&font.wrap(text, scale, b.right), b.x - 0.5, b.y - 0.5, scale, [1.0; 4], align, Some(&mut sprites));
+    font.layout_box(&font.wrap(text, scale, b.right), b.x, b.y, scale, [1.0; 4], align, Some(&mut sprites));
     for s in &mut sprites {
         s.dst[0] = x0 + s.dst[0] * fx;
         s.dst[2] *= fx;
@@ -18175,9 +18175,9 @@ fn confirm_sprites(font: &font::Font, c: &mut Confirm, strings: &strings::String
     let text = font.wrap(strings.get(&c.question), scale, b.right);
     let mut sprites = Vec::new();
     if let Some((off, color)) = c.look.shadow {
-        font.layout_box(&text, b.x - 0.5 + off[0], b.y - 0.5 + off[1], scale, color, align, Some(&mut sprites));
+        font.layout_box(&text, b.x + off[0], b.y + off[1], scale, color, align, Some(&mut sprites));
     }
-    let (_, text_h) = font.layout_box(&text, b.x - 0.5, b.y - 0.5, scale, c.look.color, align, Some(&mut sprites));
+    let (_, text_h) = font.layout_box(&text, b.x, b.y, scale, c.look.color, align, Some(&mut sprites));
     for s in &mut sprites {
         s.dst[0] = x0 + s.dst[0] * fx;
         s.dst[2] *= fx;

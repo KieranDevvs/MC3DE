@@ -5,7 +5,7 @@
 //! routine FUN_002BC8A0 then makes two passes over the same glyph rectangles and positions, the outline page first.
 
 use anyhow::{Context, Result};
-use mc3_render::ui::{Sprite, UiLayer, UiTexture};
+use mc3_render::ui::{Sprite, UiLayer, UiSampling, UiTexture};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +34,15 @@ pub struct Font {
     #[allow(dead_code)]
     /// Monospace cell: the loader FUN_002BC048 replaces header [3] (+0x34) with the largest w + b of all glyphs.
     cell: f32,
+    /// FUN_002BDB20's flag +0x60 as a pixel offset: 0.5 with bilinear pages, 0 with nearest ones ([`smooth`]).
+    half: f32,
+}
+
+/// Whether a font's +0x60 is set: bilinear pages and a pen without the − 0.5. Fonts are shared by name, so the last
+/// setter counts: the drop counter's setup (FUN_00278258) sets `spaceout-bold` after the clock, rank and lap counter
+/// clear it, and the lists (FUN_005864B0) and text splashes set `smallspace`. The others stay clear.
+fn smooth(name: &str) -> bool {
+    matches!(name, "smallspace" | "spaceout-bold")
 }
 
 const BACKSPACE: char = '\u{8}';
@@ -84,15 +93,17 @@ impl Font {
                 Err(e) => Err(e),
             }
         };
+        // The pages' `flags2` 0x00010001 clamps both axes.
+        let sampling = UiSampling { bilinear: smooth(name), ..Default::default() };
         for k in 0..page_count {
             let img = page(k, format!("{name}_{k:02}.png"))?;
             let (w, h) = img.dimensions();
-            pages.push(ui.add_texture(device, queue, w, h, &img));
+            pages.push(ui.add_texture_sampled(device, queue, w, h, &img, sampling));
             page_size.push((w as f32, h as f32));
             if outlined {
                 let img = page(k, format!("{name}_{k:02}s.png"))?;
                 let (w, h) = img.dimensions();
-                outline.push(ui.add_texture(device, queue, w, h, &img));
+                outline.push(ui.add_texture_sampled(device, queue, w, h, &img, sampling));
             }
         }
         Ok(Font {
@@ -106,6 +117,7 @@ impl Font {
             space: header[2],
             baseline: header[4],
             descent: header.get(5).copied().unwrap_or(0.0),
+            half: if smooth(name) { 0.5 } else { 0.0 },
         })
     }
 
@@ -202,7 +214,8 @@ impl Font {
     /// here 0) with the pen at 0.499 and shifted by the box alignment against the box width (+0x18): flag 4 right
     /// (W − width), else flag 1 centre ((W − width) / 2). Returns the measure (FUN_002BD9F0): the widest line's right
     /// end after the shift and the height ((last line y + header[4] + header[5]) · scale + scale). Sprites are
-    /// pushed only when `out` is given.
+    /// pushed only when `out` is given. The GS samples a pixel at its whole coordinate and the port at its centre, so
+    /// the game's x − 0.5 is x here and its unshifted x is x + 0.5.
     #[allow(clippy::too_many_arguments)]
     pub fn layout_box(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], align: Align, mut out: Option<&mut Vec<Sprite>>) -> (f32, f32) {
         let mut right = 0.0f32;
@@ -221,7 +234,7 @@ impl Font {
                 right = right.max(shift + w);
             }
             if let Some(o) = out.as_deref_mut() {
-                self.layout_with(line, x + 0.499 + shift, y + 0.499 + line_y, scale, color, None, o);
+                self.layout_with(line, x + self.half + 0.499 + shift, y + self.half + 0.499 + line_y, scale, color, None, o);
             }
         }
         (right, ((line_y + self.baseline + self.descent) * scale + scale) as i32 as f32)
@@ -237,7 +250,7 @@ impl Font {
             let start = if k == 0 { 0.0 } else { left };
             let end = start + self.line_width(line, scale);
             let shift = (((right - end) * 8.0) as i32 >> 4) as f32;
-            self.layout_with(line, x + start + shift + 0.499, y + 0.499 + k as f32 * self.line_height * scale, scale, color, None, out);
+            self.layout_with(line, x + self.half + start + shift + 0.499, y + self.half + 0.499 + k as f32 * self.line_height * scale, scale, color, None, out);
         }
     }
 

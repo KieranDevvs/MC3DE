@@ -4,13 +4,22 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 /// How a texture is sampled: wrap per axis (repeat, else clamp to edge) and the filter (bilinear, else nearest).
-/// The layer's own textures (`add_texture`) clamp with nearest filtering; Flash textures take their GS CLAMP_1 /
-/// TEX1_1 (`mc3_assets::flash::FlashPack::sampling`).
+/// `add_texture` clamps with nearest filtering; the game's textures name theirs (tex.md "Sampling state"), and Flash
+/// textures take their GS CLAMP_1 / TEX1_1 (`mc3_assets::flash::FlashPack::sampling`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UiSampling {
     pub repeat_u: bool,
     pub repeat_v: bool,
     pub bilinear: bool,
+}
+
+impl UiSampling {
+    /// A `.tex` with `flags2` 0: FUN_0052B8A0 loads it bilinear and repeating.
+    pub const TEX: UiSampling = UiSampling { repeat_u: true, repeat_v: true, bilinear: true };
+    /// The same with flag 0x40000 cleared: the damage meter, speedometer and tachometer.
+    pub const TEX_NEAREST: UiSampling = UiSampling { bilinear: false, ..UiSampling::TEX };
+    /// A texture cut out of a `.tex`, whose edges have no neighbours to repeat.
+    pub const CUT: UiSampling = UiSampling { repeat_u: false, repeat_v: false, bilinear: true };
 }
 
 /// A texture registered with the 2D layer.

@@ -15,7 +15,7 @@
 
 use anyhow::{Context, Result};
 use mc3_assets::tune::Tune;
-use mc3_render::ui::{Mask, Sprite, UiLayer, UiTexture};
+use mc3_render::ui::{Mask, Sprite, UiLayer, UiSampling, UiTexture};
 use std::path::Path;
 
 pub const FRAME_W: f32 = 512.0;
@@ -162,7 +162,7 @@ impl DamageRing {
         let c: Vec<f32> = shared.get("RegularColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
         let td = |k: &str| shared.f32(&format!("DialTexture.{k}"), 0.0);
         Ok(DamageRing {
-            texture: ui.add_texture(device, queue, w, h, &img),
+            texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX_NEAREST),
             size: (w as f32, h as f32),
             pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             scale,
@@ -237,7 +237,7 @@ impl NitroBar {
         let (ax, ay) = anchor(&hud, "speedometer", slot);
         let k = |n: &str| shared.f32(&format!("{}.{n}", slot.block()), 0.0);
         Ok(NitroBar {
-            texture: ui.add_texture(device, queue, w, h, &img),
+            texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX),
             size: (w as f32, h as f32),
             pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             scale,
@@ -319,7 +319,7 @@ impl FlagHud {
             std::array::from_fn(|i| c.get(i).copied().unwrap_or(1.0))
         };
         Ok(FlagHud {
-            texture: ui.add_texture(device, queue, w, h, &img),
+            texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX),
             size: (w as f32, h as f32),
             pos: ((ax + inst.f32("PosX", 0.0)).trunc(), (ay + inst.f32("PosY", 0.0)).trunc()),
             scale: inst.f32("ScreenScale", 1.0),
@@ -394,7 +394,7 @@ impl ZoneBar {
         let c: Vec<f32> = shared.get("ZoneBarColorActive").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
         let k = |n: &str| shared.f32(&format!("ZoneBarTexData.{n}"), 0.0);
         Ok(ZoneBar {
-            texture: ui.add_texture(device, queue, w, h, &img),
+            texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX),
             size: (w as f32, h as f32),
             pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             scale,
@@ -505,7 +505,7 @@ impl TurboBar {
         };
         let k = |n: &str| shared.f32(&format!("{}.{n}", slot.block()), 0.0);
         Ok(TurboBar {
-            texture: ui.add_texture(device, queue, w, h, &img),
+            texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX),
             size: (w as f32, h as f32),
             pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             scale,
@@ -629,7 +629,7 @@ impl Gauge {
             let png = hud_dir.join(format!("{name}.png"));
             let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             let (w, h) = img.dimensions();
-            dials.push((ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)));
+            dials.push((ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX_NEAREST), (w as f32, h as f32)));
         }
         let c: Vec<f32> = shared.get(keys.color).map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
         let td = |k: &str| shared.f32(&format!("TexData.{k}"), 0.0);
@@ -703,7 +703,7 @@ impl Gear {
         let (w, h) = img.dimensions();
         let seg = |s: &str| ["X", "Y", "Width", "Height"].map(|k| shared.f32(&format!("{s}.Segment_{k}"), 0.0));
         Ok(Gear {
-            texture: ui.add_texture(device, queue, w, h, &img),
+            texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX_NEAREST),
             size: (w as f32, h as f32),
             pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             number_pos: (ax + inst.f32("NumberPosX", 0.0), ay + inst.f32("NumberPosY", 0.0)),
@@ -1684,7 +1684,7 @@ impl MapPrompt {
         let uv = |k: &str, d: f32| -> [f32; 2] { std::array::from_fn(|i| t.get(k).and_then(|v| v.get(i)?.parse().ok()).unwrap_or(d)) };
         let (a, b) = (uv("selectOn.uvDataMin", 0.0), uv("selectOn.uvDataMax", 1.0));
         Ok(MapPrompt {
-            texture: ui.add_texture(device, queue, w, h, &img),
+            texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX),
             rest: [ax + v("PosX"), ay + v("PosY"), v("sizeX"), v("sizeY")],
             active: [ax + v("ActivePosX"), ay + v("ActivePosY"), v("ActiveSizeX"), v("ActiveSizeY")],
             // FUN_00276810: the top edge takes the larger v (the HUD textures are stored upside down).
@@ -1726,7 +1726,7 @@ impl Splashes {
                 let tex = if *tex == "msg_go" && lang != "en" { format!("{tex}_{lang}") } else { tex.to_string() };
                 let img = image::open(mc3_assets::overlay::resolve(hud_dir.join(format!("{tex}.png")))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
                 let (w, h) = img.dimensions();
-                Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32) })
+                Some(SplashImage { texture: ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX), size: (w as f32, h as f32) })
             })
             .collect();
         let font = crate::font::Font::load(ui, device, queue, fonts_dir, "smallspace").map_err(|e| log::warn!("splash font: {e:#}")).ok();
@@ -1856,10 +1856,10 @@ impl Mirror {
         let lights = read("hud_rvmirror_lights")?;
         let light = read("hud_rvmirror_light")?;
         Ok(Mirror {
-            frame: ui.add_texture(device, queue, tw, th, &frames),
-            mask: ui.add_texture(device, queue, mask_img.width(), mask_img.height(), &mask_img),
-            lights: ui.add_texture(device, queue, lights.width(), lights.height(), &lights),
-            light: ui.add_texture(device, queue, light.width(), light.height(), &light),
+            frame: ui.add_texture_sampled(device, queue, tw, th, &frames, UiSampling::TEX),
+            mask: ui.add_texture_sampled(device, queue, mask_img.width(), mask_img.height(), &mask_img, UiSampling::CUT),
+            lights: ui.add_texture_sampled(device, queue, lights.width(), lights.height(), &lights, UiSampling::TEX),
+            light: ui.add_texture_sampled(device, queue, light.width(), light.height(), &light, UiSampling::TEX),
             tex_size: (tw as f32, th as f32),
             pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             seg: [w, h, k("Segment_Frame_X"), k("Segment_Frame_Y")],
@@ -2070,13 +2070,13 @@ impl LocalMap {
                 mask_img.put_pixel(x as u32, y as u32, px);
             }
         }
-        let damage = ui.add_texture(device, queue, dw, dh, &damage_img);
-        let mask = ui.add_texture(device, queue, sw as u32, sh as u32, &mask_img);
+        let damage = ui.add_texture_sampled(device, queue, dw, dh, &damage_img, UiSampling::TEX);
+        let mask = ui.add_texture_sampled(device, queue, sw as u32, sh as u32, &mask_img, UiSampling::CUT);
         let mut maps = Vec::new();
         for city in ["sd", "atlanta", "detroit", "tokyo"] {
             if let Ok(img) = read(&format!("hud_map_{city}")) {
                 let (w, h) = img.dimensions();
-                maps.push((city.to_owned(), ui.add_texture(device, queue, w, h, &img)));
+                maps.push((city.to_owned(), ui.add_texture_sampled(device, queue, w, h, &img, UiSampling::TEX)));
             }
         }
         let pivot = v(&inst, "MapPivotShift", 2, 0.0);

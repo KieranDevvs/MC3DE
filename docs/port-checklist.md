@@ -1606,9 +1606,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_001A4DC8 at 0x1A4F54 and 0x1A4F94 reads race +0x99 + i * 0xA4, i.e. racer +1, the arrested byte
       already settled by GU-60 (cleared at 0x3D9E10, no offline setter). It suppresses losses after the win test.
 - [ ] GU-135 2D layer interims (R-24; opened 2026-12-14):
-      - The layer's own textures (`UiLayer::add_texture`: HUD sprites, the game fonts, the overlay) sample nearest
-        with clamp. Their GS TEX1 / CLAMP are not traced per texture (tex.md gives TEX1 bilinear for every `.tex`;
-        the sprite draws' flag path FUN_0052BDD0 is traced only for glow.md's textures).
+      - (Resolved 2026-12-20: the filter and wrap of the HUD sprites and fonts are traced and ported, tex.md "Sampling
+        state of loaded `.tex` files". Checked in a circuit race and the main menu.) Open from it: the HUD sprites' own
+        positions may lack the half pixel between the GS's and the port's sample points that the text now has.
       - Flash textures use wgpu's bilinear filter for the GS's (TEX1_1 MMAG 1). The two have not been compared
         texel for texel against PCSX2.
       - GS lines (`UiPrim::Lines` / `LineStrip`) are wgpu's one-pixel lines; the GS's line rasterization rule (which

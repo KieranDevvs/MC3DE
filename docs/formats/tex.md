@@ -11,8 +11,8 @@ its expected size exactly.
 0x02 u16 height
 0x04 u16 format       see below
 0x06 u16 mipCount     >= 1
-0x08 u16 flags        unknown; 1 for most, 0 for fonts
-0x0A u32 flags2       unknown; 0, or 0x00010001 (fonts, a few effects)
+0x08 u16 flags        1 for most, 0 for fonts; read and not used (FUN_00524920)
+0x0A u32 flags2       clamp bits: 0x1 in u, 0x10000 in v; 0x00010001 on the 166 fonts and 9 effects, else 0
 0x0E palette          16 or 256 entries x BGRA8 (blue first)
      mip levels       largest first, each max(1, w>>i) x max(1, h>>i) indices
 ```
@@ -41,9 +41,26 @@ its expected size exactly.
 
 ## Not yet decoded
 
-- `flags`/`flags2` meaning (probably wrap/clamp or filtering; fonts set them differently).
 - TEXTURE.DAT's city packs (`resources/city/<city>_<time>_<weather>.ppf`, ~58 MB each) use a separate
   container, magic `pf05`, with ~835 entries. Likely many textures in this or a related format.
+
+## Sampling state of loaded `.tex` files (2026-12-20)
+
+A texture object keeps its sampling in the flags word +0x8C, which FUN_0052BDD0 turns into GS registers: CLAMP_1 from
+bit 0x1 (clamp u) and 0x10000 (clamp v), TEX1_1 from 0xC0000: 0 nearest, 0x40000 bilinear (0x120), 0x80000 0x0C0,
+0xC0000 0x160. FUN_0052B8A0 starts it at 0x40000 (0x60000 for some formats) and adds 0x80000 for a file with
+mipmaps; FUN_0052B9F0 ors in the file's `flags2`. So a `.tex` is bilinear, and repeats unless `flags2` clamps it. Textures are
+shared by name (FUN_00521ED0), so the last change counts for every user. Changes found (FUN_0052C758):
+
+- The damage meter (0x2752C4), speedometer (0x294620, 0x294C34) and tachometer (0x298C38) clear 0x40000: nearest.
+- FUN_002BDB20(font, k) sets a font's pages bilinear (k = 1) or nearest (k = 0) through FUN_00522688, together with the
+  pen's − 0.5 (hud.md "HUD text boxes"); a new font has k = 0 (FUN_002BBB10). Fonts are shared by name too
+  (FUN_002BB830). `spaceout-bold` ends at 1: the drop counter's setup, which always runs, comes after the timer's (1)
+  and the clock's, rank's and lap counter's (0). `smallspace` is 1 (text splashes, lists FUN_005864B0, keyboard heading),
+  `fe_font_01_pal` 0; nothing sets the others.
+
+Port: `UiSampling::TEX` / `TEX_NEAREST`, `font::smooth`. A GS pixel samples at its whole coordinate and the port's at its centre,
+so the game's x − 0.5 is x in the port and its unshifted x is x + 0.5. Not compared with the PS2 game.
 
 ## Sampling state (TEX1)
 
