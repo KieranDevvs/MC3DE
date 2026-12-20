@@ -1918,7 +1918,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       these choices, closed 2026-12-20 with the last two traced (the changed images not compared with the PS2 game):
       - (Resolved 2026-12-20: the fallback radius's frame time. The race's 40 ms frames measure a hair above or below
         the slow threshold of 40, about half each, so without a cell list the radius shrinks from 1100 to 650 in
-        1.5 s; the port had kept it. Seen on PCSX2 in the title's idle replay with the PVS switched off in memory;
+        1.5 s; the port had kept it. Seen on PCSX2 in the title screen's live city with the PVS switched off in memory;
         ported as `CityVis::advance`, unit tested. City.md "Visibility".)
       - (Resolved 2026-12-20: views 3 and 4 are PC only. The disc's split screen is one or two players, any other count
         asserts, so the PVS's two view slots are all the game needs.)
@@ -2212,6 +2212,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       rim object at model +0xCC → +4 → +0x20 in a race (blocked: PCSX2 has no pad input here). Traced 2026-12-13: one
       reader of the spin is `more_chrome_wheel`'s texture pick FUN_003BD4E8 (`rimSpeed` against π / 8 and π / 2, the
       `_m` / `_m_b1` / `_m_b2` textures; vu1.md "`light_texgen_dc`", GU-127).
+      Unblocked and traced 2026-12-20 (vu1.md "Rim level and spin blur"): the class is the static vtable 0x62E4C0, so no
+      live read is needed. The type is the lodgroup level: a wheel turning faster than π / 8 a frame, or past ~12 m,
+      draws the rim's level-1 mesh, whose mask texture steps `_m` → `_m_b1` → `_m_b2` at π / 8 and π / 2. The port
+      draws level 0 always, so its wheels never blur. To port: export level 1 of each rim in the three variants
+      (`ModelLoader.RimPart`, `SlotLevel0`), tag the parts, and pick per wheel each frame in the engine.
 - [x] GU-111 City textures always at full detail (F-39; opened 2026-12-13): the engine keeps every texture level
       resident and lets the GPU pick mip levels, while the game's mode-2 bind (FUN_002B8718) draws a texture's 16 × 16
       thumbnail (city root +0x228) when its level index +0x86 is below the draw's level DAT_006BE810 (FUN_002B6FF0:

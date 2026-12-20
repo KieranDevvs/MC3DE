@@ -143,8 +143,8 @@ FUN_0025A550(pvs, view, camera):
   the radius by +0x7120 (not above +0x48); in between nothing changes, the counter
   included. A race frame is two 50 Hz vblanks, 40 ms, exactly the slow threshold, and FUN_00433440 stores the raw
   timer difference (counts · 3.390842e-9 s), so about every other frame lies above it and the radius always shrinks
-  to +0x44. Measured on PCSX2 (2026-12-20, the title's idle replay, read over PINE): 500 frames of 39.74..40.16 ms,
-  240 above 40; thresholds 34.000 / 40.000, bounds 650 / 1100. With +0x4C cleared in memory during the replay to force
+  to +0x44. Measured on PCSX2 (2026-12-20, the title screen's live Atlanta with its traffic, read over PINE): 500 frames of 39.74..40.16 ms,
+  240 above 40; thresholds 34.000 / 40.000, bounds 650 / 1100. With +0x4C cleared in memory to force
   the fallback, the radius went 1100 → 650 in 33 frames (1.5 s; the first six ran 42..68 ms), the counter counting
   late frames only, and stayed; the PVS path set it back to 1100. Ported as `CityVis::advance`: a 25 Hz clock of real
   time whose every other frame is late (PCSX2 has no pattern in the order; the port's is fixed).

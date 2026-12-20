@@ -438,6 +438,18 @@ FUN_003BD390 from the base name with three suffix strings) for i = 0 when `rimSp
 1 up to π / 2, 2 above, falling back to a lower index when missing, and 0 always when flag +0x4C is clear
 (FUN_003BD2B8 sets it unless the template's last argument is `noswap`).
 
+**Rim level and spin blur (traced 2026-12-20, GU-112).** The sixth argument FUN_00304278 gives the rim's vt+0x20
+(FUN_003B1D88 → FUN_002A7EF8 → FUN_002A7DC0) is the lodgroup level. Per wheel, with a = |spin per frame| (the wheel's
+0x10-byte pose record +0xC) and d the distance from the camera to the wheel: level 0 when a ≤ 0.3926991 (π / 8) and
+d ≤ R, else 1; R = 7 + 7 · (D − 0.305) / 0.406 m, D = car +0x12D8 × FUN_002CA708(car, 0). (Within R the code also asks
+for 2 when d² > 2R², which cannot hold, and tests for 3, which nothing sets: levels 0 and 1 only.) The tyre and the
+caliper always ask for level 0. FUN_003033A0 writes a into the rim's, tyre's and caliper's `rimSpeed`.
+The blur pick FUN_003BD4E8 belongs to `more_chrome_wheel`, `single_pass_wheel` and `wheel_floating_poly`. The packs
+store it resolved: instance +0x38 / +0x3C / +0x40 the `_m` / `_m_b1` / `_m_b2` textures, +0x44 / +0x48 the thresholds
+π / 2 and π / 8, +0x4C the flag (0 for `noswap`). Surveyed: all 183 non-empty `rim.ppf` slots have levels 0, 1 and 2
+and no 3; every one of those instances has the three textures and the same thresholds (4 have the flag clear). Level 0
+is drawn only below π / 8, where the pick is `_m`, so the blur shows on level 1 alone.
+
 The templates (`shaderlib/*.shadert`): `more_chrome_wheel_hi_lod` is one pass, `ps2microcode light_texgen_dc`,
 `lighting dir`, `texture %0`, `texcombine modulate2x`, `ps2blend 0 0 As Cs 0`, `texgen reflect` (scale / slide 0.5),
 `colorwrite rgba`, `alphafunc always`. `more_chrome_wheel` is masked_chrome's shape: pass 1 `texture %0` through the

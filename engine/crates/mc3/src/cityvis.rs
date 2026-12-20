@@ -91,7 +91,7 @@ struct View {
 /// A race frame on the PS2: two 50 Hz vblanks (DAT_0061C31C = 2).
 const PS2_FRAME: f32 = 0.04;
 /// What the EE timer gives for it (DAT_00618E58 · 1000): 40 ms give or take up to 0.2, so about every other frame
-/// lies above the slow threshold of exactly 40 and none below the fast one of 34 (PCSX2, the title's idle replay,
+/// lies above the slow threshold of exactly 40 and none below the fast one of 34 (PCSX2, the live city behind the title,
 /// 2026-12-20: 240 of 500 frames above). The port alternates.
 const PS2_FRAME_MS: [f32; 2] = [39.99, 40.01];
 
