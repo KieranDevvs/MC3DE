@@ -108,8 +108,11 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   0.03 s move, in FUN_003375C0 (0x337AE4), runs when the movie at garage +0x14 is up (its +4 set and its +9 set) and
   the garage's byte +0x1C is set. It is forced (FUN_00326228's last argument 1), so it re-centres the overview even
   when that is already the view, and it comes with the movie's `Fortune` / `updatemoney` and the prompts `PR_Accept` /
-  `PR_Back` (`txtPrompt_accept` / `txtPrompt_back`, FUN_00323A08 / FUN_00320918). Still open: what sets +0x1C, which
-  tells when the re-centre happens (traced 2026-12-20).
+  `PR_Back` (`txtPrompt_accept` / `txtPrompt_back`, FUN_00323A08 / FUN_00320918). +0x1C is set to 1 only by the front end's
+  constructor (0x324F74) and cleared right after the move (0x337B74), so this is a one-shot on the first update with
+  the movie up, while the camera still stands on the overview the constructor snapped it to: again the overview to
+  itself, which the port's start on the overview matches (traced 2026-12-20). It would differ only if the overview
+  were turned before the movie is up, which the trace does not show happening.
 - **Where the garage runs.** The career's garage (root state 7, from `SD_Garage` FUN_003498C8 or the pause's Go to
   Garage) leaves through FUN_004C00D0's request 0x12: app state 5 (FUN_001A6470) sets DAT_00619B00 = 5, shows
   loading screen 1, tears down and reloads game states 0..2 (only 1..2 when state 0 is still loaded, after

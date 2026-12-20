@@ -1071,7 +1071,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
-      and the 0.03 s camera move in FUN_003375C0 (2026-12-20: the entry's is a snap to the overview, as ported; every other camera move time is a code constant
+      (2026-12-20: both 0.03 s camera moves at the garage's start are re-centres on the overview the camera
+      already stands on, as the port starts; every other camera move time is a code constant
       the port matches, customisation.md "Camera move times"; the row-opening cheat override DAT_00619B22 is never set in the retail
       game, so it has nothing to port, customisation.md "Which rows are open"; the row every list opens on, FUN_0032A710,
       is ported for the Visual, Paint and Detail Shops and the wheel dimensions; customisation.md "The row a list
