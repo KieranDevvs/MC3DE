@@ -370,7 +370,7 @@ pub fn ai_stuck(held: u32, h: &Holder, timer: &mut f32, dt: f32, tunes: &[Poweru
 /// The Disruptor's screen overlay (abilities.md "The Disruptor's overlay"): the object DAT_00614610 (FUN_001C6D28)
 /// drawn by the player draw while the player's Disruptor runs (player object +0x80, FUN_00511DC0 at 0x511EC0 →
 /// FUN_001C70A8 → FUN_001C70E0): three `fx_disrupter_plasma` quads ahead of the camera with scrolling UVs. The view
-/// copy and the sphere drawn after them with one local player are the Shield's bubble draw (not ported).
+/// copy and the sphere drawn after them with one local player are `sphere`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DisruptorOverlay {
     /// The player object's +0x80 (FUN_002F3950 / FUN_002F3988).

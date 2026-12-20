@@ -317,7 +317,10 @@ flag, detonate, paint and tag races.
     0.425) into the per-view blur table DAT_00614738, read only by the dead per-view blur FUN_001DCD90 (R-16); the quad
     matrix rows x · (+0x1C · f), y · (+0x20 · f), z at c, with x × 2 (two local players, DAT_00619B10 +0x50 = 2,
     frame width DAT_0070E510 ≠ 720), × 2.6 (two players, width 720) or × 1.3 (one player, width 720); texture +0,
-    blend FUN_0052ECB8(2, 0x80). Drawn unless paused (DAT_00619958 +4 = 3) without FUN_00514A30(player +0x6C): per
+    blend FUN_0052ECB8(2, 0x80), no depth write (ZMSK 1, left by the pickup draw FUN_00551970, 0x511D68). Drawn in
+    the race and its pause (App_UpdateWorld skips the step FUN_00433440 there, so DAT_00618E20 keeps its last value and
+    the layers scroll on); in the Instant Replay (DAT_00619958 +4 = 3) only when FUN_00514A30(player +0x6C) holds, an
+    on-board shot (glow.md "FUN_001DC108"; traced 2026-12-20): per
     layer i the offsets u += U rate · dt · 0.25, v += V rate · dt · 0.25, each kept to its fraction; s = sin(2π u)
     when the U-sine byte is set, else u (t likewise); a strip of four vertices (−1, −1), (−1, 1), (1, −1), (1, 1)
     (z 0) with UV (s, t) + (0 / 1, 0 / 1) and the colour (rgb · 255 halved, alpha (a · 255 + 1) >> 1), FUN_0052F058(0)
@@ -328,7 +331,7 @@ flag, detonate, paint and tag races.
     z cos a), Roar's light rig, VU1 0x33 = +0xC (−0.011), 0x34 / 0x318.. as the Shield, 0x35 =
     (1, 0, 0, 1), ZMSK 1, colour 0x80FFFFFF, depth test 5, material 0x614618; then FUN_00526D00(0x61C2B8).
     Ported 2026-12-14: the three quads (`powerups::DisruptorOverlay`, a `DynKind::AdditiveAlways` layer after the
-    pickups', GU-161); the sphere 2026-12-14 (`DisruptorOverlay::sphere`, the Shield's model through
+    pickups'); the sphere 2026-12-14 (`DisruptorOverlay::sphere`, the Shield's model through
     `mc3_render::Distort` with word 0x33 −0.011 and 0x35 (1, 0, 0, 1), so its third pass adds nothing; GU-162).
   - **The shot draw** (traced and ported 2026-12-14, `powerups::ShotDraw`): FUN_002F1868(type, owner, backward), from
     the holder draw while a shot runs. The colours are the type's tune object DAT_00711BC0[kind] (the
@@ -359,7 +362,7 @@ flag, detonate, paint and tag races.
     Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
     ghost and its +0x281 (the cloaked draw and FUN_002F37B0's flicker, checked against the disassembly 2026-12-14:
     with the effect's time left t < 1, +0x281 = (rand × 2⁻¹⁵ < t), nothing at t ≥ 1), Bouncy, the Disruptor on the AI,
-    Swap Position, Pulse, the AI's use. The Disruptor's overlay quads (GU-161). Not ported:
+    Swap Position, Pulse, the AI's use. The Disruptor's overlay quads. Not ported:
     nothing (the Shield's glow, bubble, deflection and rings, the shot draw and Ice's cube ported 2026-12-14, GU-162). `ActivateOnBump` (+4) has no
     reader found (a scan of the loads through the type table DAT_00618ADC +0xC).
   - **Bump transfer** (traced 2026-12-08; G-02): holder +0x31 marks the race's "it" (tag) or flag carrier (capture

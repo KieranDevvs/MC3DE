@@ -2649,6 +2649,8 @@ struct Game {
     hud_arrow_matrix: Option<glam::Mat4>,
     /// The in-race pause menu is up (DAT_00619958 +9): the HUD manager draw then skips the arrow and elements.
     pub hud_paused: bool,
+    /// The Instant Replay is paused (DAT_00619958 +9 without a menu).
+    replay_frozen: bool,
     // Closed career map wrapper, scoped to this game just like the HUD.
     hidden_navsys: Option<navsys::Navsys>,
     nav_target: Option<nav_events::Event>,
@@ -3288,6 +3290,7 @@ impl Game {
             hud_arrow: None,
             hud_arrow_matrix: None,
             hud_paused: false,
+            replay_frozen: false,
             hidden_navsys: None,
             nav_target: None,
             nav_route: None,
@@ -10801,10 +10804,11 @@ impl Game {
             exhaust::billboards(&g.sprites(self.frame_dt), inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
             renderer.set_dynamic_triangles(device, layer, &tris);
         }
-        // The Disruptor's overlay (FUN_001C70E0): while the player's Disruptor runs, unless paused (FUN_00514A30 not
-        // traced, GU-130); the view's angle from the projection (the chase camera's vertical angle, as +0x19C).
+        // The Disruptor's overlay (FUN_001C70E0): while the player's Disruptor runs (`screen_effects`); the view's angle
+        // +0x19C is the projection's vertical angle (FUN_005311F0). It scrolls on in the pause: the frame step
+        // DAT_00618E20 keeps its last value there (App_UpdateWorld skips FUN_00433440).
         if let Some(layer) = self.disruptor_layer {
-            let quads: Vec<mc3_render::DynQuad> = if self.disruptor.on && !self.hud_paused {
+            let quads: Vec<mc3_render::DynQuad> = if self.disruptor.on && self.screen_effects() {
                 let fov = (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees();
                 self.disruptor.quads(view.inverse(), fov, self.frame_dt).iter().map(|q| mc3_render::DynQuad { corners: q.corners, uv: q.uv, color: q.color }).collect()
             } else {
@@ -10814,7 +10818,7 @@ impl Game {
         }
         // Its sphere (the Shield's model) with one local player, through `distort.shadert` (GU-162).
         if let Some(&id) = self.shield_models.as_ref().and_then(|(_, ids)| ids.last()) {
-            let on = self.disruptor.on && !self.hud_paused && !self.opponents.iter().any(|o| o.local.is_some());
+            let on = self.disruptor.on && self.screen_effects() && !self.opponents.iter().any(|o| o.local.is_some());
             renderer.set_visible(id, on);
             if on && let Some((scene, _)) = &self.shield_models {
                 let fov = (2.0 * (1.0 / proj.y_axis.y).atan()).to_degrees();
@@ -11432,12 +11436,17 @@ impl Game {
         best
     }
 
+    /// Whether the player's own screen effects are drawn: always in the race, its pause included, and in the Instant
+    /// Replay (app state DAT_00619958 +4 = 3) only during an on-board shot (FUN_00514A30).
+    fn screen_effects(&self) -> bool {
+        self.fe_view.is_none() && (!self.replaying || self.replay.as_ref().is_some_and(|r| r.director.on_board()))
+    }
+
     /// FUN_001DC108 (the `mcSenseOfSpeed` draw, slot 14): nothing in the garage (DAT_00619B00 = 5), with more than one
-    /// local player or without a car; in the pause (app state 3) only when FUN_00514A30(player +0x6C) holds (GU-130:
-    /// not traced, so not drawn while paused or in the replay).
+    /// local player or without a car; in the replay see `screen_effects`.
     fn sense_of_speed_draw(&self, view_proj: glam::Mat4) -> Option<mc3_render::sos::SosDraw> {
         let (Some(world), Some(car)) = (&self.world, &self.car) else { return None };
-        if self.garage || !self.local_controls.is_empty() || self.hud_paused || self.replaying {
+        if self.garage || !self.local_controls.is_empty() || !self.screen_effects() {
             return None;
         }
         let gauge = self.ability.as_ref();
@@ -11448,7 +11457,7 @@ impl Game {
             slipstream: car.slipstream.as_ref().filter(|s| s.firing).map(|s| s.charge),
             position: car.pose(world).w_axis.truncate(),
             velocity: world.physics.bodies[car.chassis].linvel(),
-            paused: self.hud_paused,
+            paused: self.hud_paused || self.replay_frozen,
         };
         Some(self.sense_of_speed.borrow_mut().update(&inputs, &view_proj))
     }
@@ -21370,6 +21379,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
         self.game.hud_paused = self.pause.is_some() || self.navsys.is_some();
+        self.game.replay_frozen = self.game.replaying && self.replay_paused;
         self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
         let view = frame.texture.create_view(&Default::default());
         if let Some(chase) = &mut self.game.chase {

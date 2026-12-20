@@ -374,9 +374,10 @@ Glow object (constructor at 0x1C8B14..): +0x320 = 0.62 ×3, +0x32C = 0.55 ×3, +
     projected by the view-projection (scratchpad 0x700006D0.., after FUN_0052E0C8(0x6BBB70)): (x / w, −y / w);
     +0x32C = 0.55, +0x320 = 0.62.
 - w = max(s, a, z); f = +0x44 when byte DAT_00619958 +9 (the pause menu) is set, else 1. FUN_001CA438(w · k, k · f,
-  0, glow) when the app state is not 3 (the pause) or FUN_00514A30(player +0x6C): that object's +0x44 exists, the
-  game state DAT_006199F0 +4 is 3, its +0xFC is set and FUN_0051EDC8 (its +0x1E0 test FUN_005208D8 and +0x30 → +0x98
-  ∈ {4, 5}) holds (not traced further, GU-130).
+  0, glow) when the app state DAT_00619958 +4 is not 3 (the Instant Replay; the pause is +9) or FUN_00514A30(player
+  +0x6C): in the replay (DAT_006199F0, the same app object) its camera director +0x44 has a selector +0xFC
+  (replay.md section 4) for which FUN_0051EDC8 holds, an on-board shot: the deck's (+0x1E0) current entry is a type 5
+  or 6 (FUN_005208D8) and the shot camera's (+0x30) mode +0x98 is 4 or 5 (traced 2026-12-20).
 
 **FUN_001CA438(w, f, fade, glow).** Nothing unless +0x348 · w ≥ 0.001 and byte +0xC8. Render state: target +0x350,
 FUN_0052ECB8(0xE, 0x80), ZTST FUN_0052EC98(1), z write and fog off, FUN_0052EEC0(1). Then:

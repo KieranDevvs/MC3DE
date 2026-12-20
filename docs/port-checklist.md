@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 358 / 421 items checked (85%)**
+**Progress: 359 / 421 items checked (85%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1088,13 +1088,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_001C70E0), and its depth test (DAT_7000006C = 5, not mapped) is taken as the Shield's. Live check pending
       (PCSX2): the bubble's size, place, colour and pulse on a Shield; the Disruptor's sphere; a deflection's bolt and
       sparks (and whether the hit bolts really sit at the world's origin); a shot's bolts seeking and locked; Ice's cube.
-- [ ] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14; abilities.md "The
-      Disruptor's overlay"). Interim: the z write under FUN_001C70E0 is the state the player draw left (not traced),
-      taken as off (`DynKind::AdditiveAlways`); the view's angle +0x19C is taken from the projection's vertical
-      angle; the pause test FUN_00514A30 is GU-130's (not drawn while paused); the frame width is taken as not 720
-      (one player: no widening). The view copy and the Shield's sphere drawn in front of the camera with
-      one local player (ported 2026-12-14, GU-162). Live check pending (PCSX2): the overlay's colours and scroll
-      against a Disruptor hit on the player.
+- [x] GU-161 The Disruptor's overlay (G-10, `powerups::DisruptorOverlay`; opened 2026-12-14, resolved 2026-12-20 from
+      the exe; abilities.md "The Disruptor's overlay"). The quads write no depth: the pickup draw just before them
+      (FUN_00551970, and each item's FUN_00553D70) leaves FUN_0052EE80(0), and nothing between turns it on again. The
+      angle +0x19C is the projection's vertical angle in degrees (FUN_005311F0), as taken. The frame is 512 wide, so no
+      720 widening. The gate was misread: app state 3 is the Instant Replay, not the pause, so the overlay is drawn in
+      the pause, still scrolling, and in the replay during on-board shots only (`Game::screen_effects`,
+      `replay::Director::on_board`, with a test). The overlay's colours were not compared with a running game.
 - [ ] GU-160 Blast interims (F-17, `explosion.rs`, `Car::blast_forces` / `blast_hit`; opened 2026-12-14; damage.md
       "Blasts"). The blasts reach the racers' hulls (player and opponents), the props (`Props::blast`) and the
       traffic (`TrafficBodies::blast`) and the thrown loose parts (`PartBodies::blast`, 2026-12-14; a frozen record takes no
@@ -1698,9 +1698,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         colour (0, f, 1 − f, f / 2)) is not drawn.
       - The front end's branch (app state 7, FUN_003225A0's weight, fade 0.1) is not ported: the port has no 3D front
         end.
-      - In the pause (app state 3) the game draws only when FUN_00514A30(player +0x6C) holds (its +0x44 object's
-        +0xFC, FUN_0051EDC8: not traced further); the port draws nothing while paused or in the replay, so the
-        pause factor +0x44 (0.66) is never applied.
+      - (Resolved 2026-12-20: app state 3 is the Instant Replay, not the pause. The effect is drawn in the pause with
+        the factor +0x44 (0.66), and in the replay during on-board shots only: glow.md, `Game::screen_effects`.)
       - The cloak's view copy: with MSAA and a cloaked car the source reads the cloak's resolve (the frame so far).
 - [ ] GU-129 Rain interims (R-16; opened 2026-12-13): the splashes, the falling rain / snow and the loop sound are
       ported as weather.md "Rain" and "Snow" trace them (`mc3::rain`, `mc3::snow`), with these interim choices:

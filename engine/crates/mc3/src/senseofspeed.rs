@@ -127,7 +127,7 @@ pub struct Inputs {
     /// The car's position (car +0x18 → +0x34) and its body's velocity (vehicle +0x68 → +0x0C → +0x40).
     pub position: Vec3,
     pub velocity: Vec3,
-    /// DAT_00619958 +9 (the pause menu is up).
+    /// DAT_00619958 +9 (paused).
     pub paused: bool,
 }
 

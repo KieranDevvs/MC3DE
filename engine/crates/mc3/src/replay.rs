@@ -1436,6 +1436,12 @@ fn unit(rand: &mut impl FnMut() -> u32) -> f32 {
 }
 
 impl Director {
+    /// FUN_0051EDC8: an on-board shot, when the replay still draws the player's own screen effects (FUN_00514A30): the
+    /// deck's current entry is a type 5 or 6 (FUN_005208D8) and the shot camera's mode (+0x98) is 4 or 5.
+    pub fn on_board(&self) -> bool {
+        self.deck.entries.get(self.deck.cursor).is_some_and(|e| matches!(e.0, 5 | 6)) && matches!(self.camera.shot.mode, 4 | 5)
+    }
+
     /// FUN_0051D2F8 (each frame of the race, outside the replay): with the player's racer finished (+0), not out
     /// (+1) or timed out (+2) and its finish time (+0x0C) at least 3 s, the first such frame keeps the time, the last
     /// checkpoint and the car's matrix; otherwise the record is dropped.
@@ -2231,6 +2237,20 @@ mod tests {
         let e = cam.eye - cam.shot.crane.centre;
         assert!((e.z - -10.0).abs() < 1e-4 && e.x.abs() < 1e-4, "{e:?}");
         assert!((e.y - 5.0 * (300.0f32 / 400.0).sqrt()).abs() < 1e-4);
+    }
+
+    /// FUN_0051EDC8: both the deck's entry (5 / 6) and the camera's mode (4 / 5) must be on board.
+    #[test]
+    fn on_board_shots() {
+        let mut dir = Director::default();
+        dir.deck.cursor = 5;
+        dir.camera.shot.mode = 4;
+        assert!(dir.on_board());
+        dir.camera.shot.mode = 2;
+        assert!(!dir.on_board());
+        dir.camera.shot.mode = 5;
+        dir.deck.cursor = 4;
+        assert!(!dir.on_board());
     }
 
     #[test]

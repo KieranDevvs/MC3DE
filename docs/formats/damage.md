@@ -259,7 +259,7 @@ and J = Jolt + (100 − Jolt) · clamp((car speed +0xB0 − 5) / 25, 0, 1) (the 
 s > J shakes a camera when the other instance is a racer's car (archetype type flags & 0xC, 0x2D2E88..0x2D2EBC: the
 index is the other owner's +0x5D, with 0x80 when its flag is 4, the AI's) that is a player (no 0x80):
 FUN_00514528(index) (FUN_0051A050 on the player list DAT_0061B1E0) gives that player; with its +0x6C object present,
-that object's byte +0x51 = 1 and the game state DAT_006199F0 +4 ≠ 3 (paused), FUN_005145E8(duration, amplitude) with
+that object's byte +0x51 = 1 and the game state DAT_006199F0 +4 ≠ 3 (the replay), FUN_005145E8(duration, amplitude) with
 t = clamp((s − J) / 20000, 0, 1), duration = lerp(ImpactShakeDurationMin +0x1C, ImpactShakeDurationMax +0x24, t)
 and amplitude = lerp(ImpactShakeAmplitudeMin +0x18, ImpactShakeAmplitudeMax +0x20, t) from the shaken player's
 vehCamShake (owner +0x4C root +0x30; the field registration FUN_002E3F30 names +0x0C..+0x24; the 350Z 0.4..0.8 s,

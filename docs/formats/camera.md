@@ -302,7 +302,7 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
   cars use low 0.8, 11 use 0.75): k = 0 for u ≤ low, else clamp01((u − low) / (high − low))² · scale; k = 0 while the
   airtime (car vt+0x38) exceeds 0.1. Skipped when DAT_006199F0 +4 == 3: DAT_006199F0 is the top-level game state
   machine (constructor FUN_001A5180, states 1..8 set by FUN_001A55D0); state 2 runs the game (FUN_001A5700 →
-  FUN_001A6798(1)), state 3 is the pause (FUN_001A5918 → FUN_001A6798(0)).
+  FUN_001A6798(1)), state 3 is the Instant Replay (FUN_001A5918 → FUN_001A6798(0)).
 - `Shake`: FUN_005194C8(duration, scale, camfx) starts a timed shake, replacing a weaker one; called through
   FUN_005145E8 by the special cameras (0x515E60, with their JoltDuration / JoltAmplitude) and by the slipstream turbo's
   fire FUN_002E12F0 for the local player (0.5 s, 0.78; ported), and by the jolt of a racer's contact callback
@@ -413,8 +413,8 @@ from its +0x18 → +0xF8; then +0x2A0 = k. **FUN_005157A8(player, 1, k)** procee
 **Triggers** (FUN_00517808, the end of FUN_00515C80 at 0x516684; FUN_005213A8's only callers are FUN_005157A8 and
 FUN_005173C0), gated on the player's session slot. By race state (DAT_00619DB8 +4): 5 / 6 with view < 10 and racer
 +0x98 set: both time warpers stopped (FUN_0051C208 on +0x284 / +0x2C8), the view ended, the LOOKBACK released, POV
-→ index 2 (cut), then view 10 Finish; ≥ 9 with player +0x20: a cut to +0x20; wrong camera current: return when
-paused (DAT_00619958 +4 = 3) or +0x40 / +0x3C / +0x38 current; state 7 (or 5 / 6 at view 11): view 11 Results with
+→ index 2 (cut), then view 10 Finish; ≥ 9 with player +0x20: a cut to +0x20; wrong camera current: return in
+the replay (DAT_00619958 +4 = 3) or +0x40 / +0x3C / +0x38 current; state 7 (or 5 / 6 at view 11): view 11 Results with
 yaw = the relative yaw + π, free look FUN_00516C18 on +0x60; states 5–8 / 10 / 11 at view ≥ 12: an orbit (yaw −=
 camFX CamRotRate / 60) and view 12 Over unless the pause camera (+0x64) is on. While racing (+0x4C not current, player
 +0x50 = 1, FUN_0031EE10(manager +0x38) = 0, camera index ≠ 0), the first that holds: 0 Tuck (bike, aero (car +8)
@@ -460,7 +460,7 @@ BlendTime 1.2, AppRot 60, AppXRot 10, AppApp 0.7, AppRotMin 0.01, AppPosMin 0.25
 CollideFudge 0.1, AppInc 5, AppDec 10, HillMin / HillMax / HillLerp −0.8 / 1.25 / 0.1, ReverseOn 0.
 
 **Switch** (FUN_00515C80, 0x515CA0..0x515E78, before everything else in the handler): with car +0x15C bit 8 (wipeout)
-or bit 2 (wreck), unless FUN_0031F308(manager, +0x40) ≠ 0 (current or in a transition) or paused (DAT_00619958 +4 =
+or bit 2 (wreck), unless FUN_0031F308(manager, +0x40) ≠ 0 (current or in a transition) or in the replay (DAT_00619958 +4 =
 3): the target +0x70 is the rider's matrix (owner +0x20 +0x40) for a two-wheeler (FUN_002C31D8) with a rider (owner
 +0x20), not damaged out (owner +0x10 +0x46 = 0) and not in fluid (FUN_00263588), else the body's (car +0x68 → +0xC,
 +0x60: its rotation rows and the centre of mass +0x84, not the model matrix the chase cameras track); vt+0x2C

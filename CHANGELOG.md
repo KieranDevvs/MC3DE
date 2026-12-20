@@ -19,6 +19,7 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
   edges are back, and the night sky is no longer too bright. Run setup again to export the cities with it.
 - The logo moves out of the way of the profile list, as on the PS2.
 - Restarting a race with the same car no longer goes through a loading screen, as on the PS2; nor does the replay.
+- The speed blur and the Disruptor's overlay stay on screen behind the pause menu, and in the replay's on-board shots.
 - The career in Tokyo plays its own tutorial movies instead of the other cities'.
 - Fixed: with the studio logos left to play out, the intro movie was black and the window froze.
 - Each profile keeps its own game options (controls, camera, HUD, volumes, subtitles, language); a new profile starts
