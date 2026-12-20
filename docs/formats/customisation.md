@@ -1355,5 +1355,9 @@ Port: `garage::DriveOut`, `GarageCamera::follow`, `Car::garage_nitro`, `App::pre
 ignored during it, and the row selected at its end is the one loaded. The leaving car's
 `garage/<class>` stream plays in the speech slot, in mix group 2 (`Player Car`) without the beep (FUN_002058B0 then
 FUN_00205A20(mgr, 1, 2); `Speech::garage_drive_out`); audio exported before 2026-12-20 lacks its name. The port still loads the next car behind its loading screen (`begin_loading`, a
-whole reload), where the game swaps it in place in state 5; porting that needs a car-only load path. Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
+whole reload), where the game swaps it in place in state 5; porting that needs a car-only load path. The port's quiet load (`Loading::quiet`,
+used when the session is unchanged) is not one: it moves the city out of the running game (`Game::take_city`) and
+presents no frames until it ends, so the last picture would stand still for the whole load. That breaks the PC rule
+that the UI never looks frozen, so the swap keeps its loading screen until the next car can load in the background
+while the garage keeps drawing (checked 2026-12-20, main.rs `quiet` frame path). Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
 
