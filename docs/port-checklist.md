@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 373 / 422 items checked (88%)**
+**Progress: 374 / 422 items checked (89%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1062,19 +1062,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       channel (Tokyo arcade race, Go to Menus): `transition` (black in the port's Flash player) for about 2 s, the
       city kept, 59 models dropped, the menus over the city with no race cars. Pending live check (PCSX2): the
       `transition` screen's look and length, and what moves behind the menus after a race.
-- [ ] GU-164 The front-end city camera (U-03, `fecam.rs`, `App::update_fe_camera`; opened 2026-12-15; frontend.md
-      "Front-end city camera"). Interim: the front end's camera (viewport 0's +0x70, FUN_0031F088) takes the root
-      camera's constructor lens (FOV 65, near 0.5, far 600, FUN_0031EC58), its own not traced; the path clock steps
-      0.033 per 1/30 s of frame time (the game adds 0.033 per front-end frame); the options' linked screens, the
-      network screens and the vehicle select keep MenuGeneral's / their parent's points (not mapped to screen ids);
-      FeView's Color (the menus' text colour, FUN_00346AD8) is not applied; the background swap timing
-      (FUN_003206C0 at path t 0.15..0.35 / move t 0.7) is not applied to the port's per-screen movies. Resolved
-      2026-12-20: the movie and menus draw on FeView's TL / BR quad and stay hidden until path t 0.75
-      (`mc3_render::panel`), and traffic and pedestrians run behind them (`App::update_fe_city`); the San Diego title
-      was compared with a PCSX2 recording (building, logo, lit windows, neon, sky level, moving cars agree). Still
-      open: the recording's camera path looks motion-blurred (not traced; `Turbo Color` DAT_006C2E60 suspected); the
-      traffic behind the menus is silent in the port (FUN_001A32B0 does feed its sound views, FUN_002169A0). Pending
-      live check (PCSX2): the main menu, save select and arcade points, and a path's length.
+- [x] GU-164 The front-end city camera (U-03, `fecam.rs`, `App::update_fe_camera`; opened 2026-12-15, resolved
+      2026-12-20 from the exe and PCSX2; frontend.md "Front-end city camera"). The lens is FOV 65, near 0.1, far 600 and
+      the path clock steps 0.033 per 40 ms frame, both read at the title on PCSX2 (3.68 s a path). The options' screens
+      ease to their own points (the game options to MenuCheats', the credits to MenuCtrlConfig's); FUN_00380DD0, which
+      the port ran on every screen change, is network only. Quit Game's yes flies to the save select's points, no
+      stays. Menus ignore cross, triangle, left and right during a path (+0x4A). FeView's Color is on the lists, the
+      message box and the keyboard. Traffic, trains and props are heard from the menu's camera (FUN_002169A0). `Turbo
+      Color` is never read, and the background swap is never visible. Verified: unit tests, and a control-channel walk
+      through the title, save select, main menu, career, stats, options, game and HUD options, arcade and Quit Game
+      (screens, the logged moves, the traffic's voices starting; not listened to). The points of the screens past the
+      title come from the tunes and the code, not from a live read, which needs a pad. The network screens are M-04's.
 - [x] GU-163 Movie subtitles (K-03, `subtitle.rs`, `subtitle_sprites`, `Font::load`; opened 2026-12-14, resolved
       2026-12-20 from the exe; movies.md "Movie subtitles"). Fresh subtitle objects per movie equal the game's: the movie
       state is entered once per movie, and the boot trio has no subtitle files. A start time with ':' (none in the 524
@@ -5671,7 +5669,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `loading_generic` (type 3) when the city changed; interims GU-165)
       (closed 2026-12-15: what stays open belongs to other items: MenuCustom's pedestrians to F-21, the battle
       options in the race to G-02, the dealership and garage screens to U-04 / C-01, the network screens to M-04;
-      live checks pending in GU-164 / GU-165)
+      live checks pending in GU-165)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
       (traced 2026-12-15, frontend.md "Career map (navsys)": the map screen is the career HUD element
       `CareerHudScreen` (FUN_0026D5B0, HUD manager +0x20) opened by Select in a career cruise or race

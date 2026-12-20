@@ -11556,8 +11556,26 @@ impl Game {
         }
     }
 
+    /// The city's voices of a frame: the props' and explosions' new ones, then the props, the traffic and the trains.
+    fn city_sounds(&mut self, sound: &mut sound::GameAudio, props: Vec<(u8, props::SoundEvent)>) {
+        let listeners = self.listeners();
+        for (source, e) in props {
+            sound.play_prop(source, &e, &listeners);
+        }
+        for at in std::mem::take(&mut self.explosion_sounds) {
+            sound.play_explosion(at, &listeners);
+        }
+        sound.update_props(&listeners);
+        sound.update_traffic(&mut self.traffic_sound, &listeners);
+        sound.update_trains(&self.trains.as_ref().map(|t| t.voices(&self.ambient_bank())).unwrap_or_default(), &listeners);
+    }
+
+    /// The listener per view; in the front end its camera (FUN_001A32B0 → FUN_0044BDE0).
     fn listeners(&self) -> Vec<(Vec3, Vec3, Vec3)> {
         let record = |p: Vec3, f: Vec3| (p - f * 2.0, p + f, f.cross(Vec3::Y).normalize_or_zero());
+        if let Some((eye, forward, _)) = self.fe_view {
+            return vec![record(eye, forward)];
+        }
         let mut out = vec![match (&self.chase, self.use_chase) {
             (Some(chase), true) => record(chase.render_position, chase.forward()),
             _ => record(self.fly.position, self.fly.forward()),
@@ -13115,6 +13133,8 @@ struct Title {
     options: Option<Paused>,
     /// A screen linked from the options screen (MenuAudio, screen 9).
     options_link: Option<Paused>,
+    /// Its screen id (None for a port addition, which keeps its parent's camera).
+    link: Option<u32>,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     idle: f32,
@@ -13143,7 +13163,7 @@ impl Title {
                 p.set_global("savegamescreen", flash::Value::Int(0));
                 p
             });
-        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, fe: None, fe_screen: 0 }
+        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, fe: None, fe_screen: 0 }
     }
 
     /// Opens the save game select (screen 0x28) on the title's own movie: both screens use background 6, so the PS2
@@ -13175,9 +13195,34 @@ impl Title {
     /// The front-end screen on top (the screen ids of FUN_00339D58): the save game select 0x28, MenuArcade 0x19 (with
     /// MenuCustom 0x1A / MenuCustomRaceType 0x1B over it), MenuCareer 0x1C (MenuStatsDisplay 0x39), MenuGeneral 7, the
     /// main menu 0x14, else the title screen 0x29. The options' linked screens count as MenuGeneral (not mapped).
+    /// FUN_00346AD8: the menus' colour on the lists' Reg Color, the message box's and the keyboard's characters.
+    fn set_color(&mut self, color: [f32; 4]) {
+        const TEXT: [f32; 4] = [0.9, 0.9, 0.9, 0.75];
+        let career = self.career.as_mut().map(|c| &mut c.screen);
+        let arcade = self.arcade.as_mut().map(|a| &mut a.screen);
+        for p in [self.menu.as_mut(), self.saves.as_mut(), arcade, career, self.options.as_mut(), self.options_link.as_mut()].into_iter().flatten() {
+            p.menu.style.reg = color;
+            if let Some(c) = &mut p.confirm {
+                c.menu.style.reg = color;
+                c.look.color = TEXT;
+            }
+        }
+        if let Some(k) = &mut self.kb {
+            // The manual save's list opens without a camera move, so its alpha stays FUN_0037E808's.
+            let alpha = if self.save_mode { k.look.char_color[3] } else { color[3] };
+            k.look.char_color = [color[0], color[1], color[2], alpha];
+        }
+    }
+
     fn screen_id(&self) -> u32 {
+        // MenuConfirm, over the main menu or the save list.
+        if self.menu.as_ref().is_some_and(|m| m.confirm.is_some()) || self.saves.as_ref().is_some_and(|s| s.confirm.is_some()) {
+            return 6;
+        }
         if self.saves.is_some() && (self.menu.is_none() || self.save_mode) {
             0x28
+        } else if let (Some(_), Some(link)) = (&self.options_link, self.link) {
+            link
         } else if let Some(a) = &self.arcade {
             if a.race_type.is_some() {
                 0x1B
@@ -18393,6 +18438,9 @@ impl App {
         }
         // Nothing of the placeholder game runs behind the boot load to the front end either (its race music played).
         if self.loading.as_ref().is_some_and(|l| l.restart || l.legal || self.args.front_end) {
+            if let Some(s) = &mut self.sound {
+                s.stop_city();
+            }
             return;
         }
         if self.title.is_none() {
@@ -18634,15 +18682,7 @@ impl App {
         }
         if let Some(sound) = &mut self.sound {
             let listeners = self.game.listeners();
-            for (source, e) in prop_sounds {
-                sound.play_prop(source, &e, &listeners);
-            }
-            for at in std::mem::take(&mut self.game.explosion_sounds) {
-                sound.play_explosion(at, &listeners);
-            }
-            sound.update_props(&listeners);
-            sound.update_traffic(&mut self.game.traffic_sound, &listeners);
-            sound.update_trains(&self.game.trains.as_ref().map(|t| t.voices(&self.game.ambient_bank())).unwrap_or_default(), &listeners);
+            self.game.city_sounds(sound, prop_sounds);
             // The city walla (FUN_001A4360 → FUN_001BD108), for player 0's car.
             // With the music and the slot they share.
             {
@@ -19065,7 +19105,6 @@ impl App {
             cam.traffic_radii = fecam::traffic_radii(screen, city);
             if let Some((eye, look)) = points(screen) {
                 cam.move_to(eye, look);
-                cam.activate(eye, look);
             }
             cam.play_path(bg);
             log::info!("front-end camera: entry screen {screen:#x}, path {}, background {bg}", fecam::PATHS[path]);
@@ -19074,9 +19113,13 @@ impl App {
         } else if screen != t.fe_screen {
             let from = t.fe_screen;
             t.fe_screen = screen;
-            let target = points(screen);
+            // Quit Game's yes (6 to the title) goes to the save game select's points (FUN_00339A00, +0xB0).
+            let target = points(if (from, screen) == (6, 0x29) { 0x28 } else { screen });
             let cam = t.fe.as_mut().unwrap();
             cam.traffic_radii = fecam::traffic_radii(screen, city).or(cam.traffic_radii);
+            if from == 0x28 {
+                cam.interrupt();
+            }
             if let Some((path, bg)) = fecam::path_for(from, screen, cam.background, cam.path) {
                 cam.path = path;
                 if let Some((eye, look)) = target {
@@ -19090,15 +19133,14 @@ impl App {
                 cam.move_to(eye, look);
                 log::info!("front-end camera: {from:#x} -> {screen:#x}, eased move");
             }
-            if let Some((eye, look)) = target {
-                cam.activate(eye, look);
-            }
         }
         if let Some(cam) = &mut t.fe {
             cam.update(dt);
             self.game.fe_view = Some(cam.view());
             self.game.fe_blur = cam.blur_weight();
             self.game.fe_panel = cam.panel(city);
+            let color = cam.color(city);
+            t.set_color(color);
         }
     }
 
@@ -19126,6 +19168,12 @@ impl App {
             t.radii = r;
         }
         self.game.run_frame(Controls::default(), dt);
+        // The traffic's slots with the camera as their view (FUN_002169A0), and the props' and trains' voices; the city's
+        // bank is loaded with its world (FUN_001BDB10, state 1), which stays behind the menus.
+        let props = std::mem::take(&mut self.game.prop_sounds);
+        if let Some(sound) = &mut self.sound {
+            self.game.city_sounds(sound, props);
+        }
     }
 
     fn draw_title(&mut self, frame: GameFrame) {
@@ -19386,7 +19434,14 @@ impl App {
             return;
         }
         if pressed & 0x40 != 0 {
-            match o.menu.action() {
+            let action = o.menu.action();
+            if let Some(t) = &mut self.title {
+                t.link = match action {
+                    Some(pause::Action::Screen(n)) if n < frontend::PC_OPTIONS_SCREEN => Some(u32::from(n)),
+                    _ => None,
+                };
+            }
+            match action {
                 Some(pause::Action::Screen(9)) => {
                     log::info!("options: audio");
                     let lang = self.args.settings.lang();
@@ -19680,6 +19735,7 @@ impl App {
             }
         }
         t.options_link = Some(Paused::nickname(&tune, lang, &self.game.strings));
+        t.link = Some(0x3E);
         t.kb = Some(NameKeyboard::for_nickname(&tune, lang, &nickname));
     }
 
@@ -21371,6 +21427,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         t.prev_mouse = buttons;
         let moved = self.mouse_moved;
         pressed |= mouse_menu(title_menu(t), cursor, moved, clicked);
+        // While a camera path plays (+0x4A) MenuSimple's events (FUN_003802C0, FUN_0033D2D0, FUN_003491C0) are dropped, but
+        // not the lists' up and down, nor the title's, the save game select's and the message box's own.
+        if t.fe.as_ref().is_some_and(|c| c.busy) && !matches!(t.screen_id(), 6 | 0x28 | 0x29) {
+            pressed &= 0x1000 | 0x4000;
+        }
         if let Some(p) = &mut t.player {
             if let Err(e) = p.update(dt) {
                 log::warn!("title screen: {e:#}");

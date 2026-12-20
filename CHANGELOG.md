@@ -6,6 +6,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- The camera behind the menus moves as on the PS2: its flights last as long, every options screen has its own view, and
+  Quit Game flies back to the title. The city's traffic can be heard behind the menus.
 - Changing a volume option, or loading a save with its own volumes, takes effect at once.
 - With the music off, the city's ambience plays in the menus too, and its streams follow each other without a gap.
 - The music on loading screens repeats until the load is done, and cruises have their own loading screens.

@@ -7,13 +7,15 @@ use glam::Vec3;
 /// The wrapper's defaults (FUN_003211D0): +0x34, the eased move's seconds, and +0x30, the path's.
 pub const MOVE_SECONDS: f32 = 1.0;
 pub const PATH_SECONDS: f32 = 1.5;
-/// FUN_00322618's path clock step per frame (DAT_00617988 += 0.033).
+/// FUN_00322618's path clock step per frame (DAT_00617988 += 0.033), and the front end's frames a second: two vblanks
+/// of the PAL disc's 50 Hz (PCSX2: the title's path steps every 40 ms, 3.68 s in all).
 pub const PATH_STEP: f32 = 0.033;
+pub const FRAME_RATE: f32 = 25.0;
 
-/// The lens of the front end's camera (viewport 0's camera +0x70, FUN_0031F088): not traced; the root camera's
-/// constructor defaults (FUN_0031EC58: FOV +0x88 = 65, near 0.5, far 600) stand in (GU-164).
+/// The lens of the front end's camera (viewport 0's camera +0x70, FUN_0031F088), read at the title on PCSX2: the root
+/// camera's FOV +0x88 and far +0x90 (FUN_0031EC58), but near +0x8C 0.1, not its 0.5.
 pub const FOV: f32 = 65.0;
-pub const NEAR: f32 = 0.5;
+pub const NEAR: f32 = 0.1;
 pub const FAR: f32 = 600.0;
 
 /// The eleven paths (FUN_003217E0) in +0x680 order, after the city's letter.
@@ -42,6 +44,7 @@ pub const BACKGROUNDS: [&str; 6] = ["MainMenu", "Arcade", "Career", "Options", "
 
 /// A record's TL and BR before the tune (FUN_003211D0).
 const RECORD: (Vec3, Vec3) = (Vec3::new(-5.0, 5.0, 0.0), Vec3::new(5.0, -5.0, 0.0));
+const COLOR: [f32; 4] = [0.8, 0.5, 0.12, 1.0];
 
 /// A screen tune's points for `city` (MenuSimple's tune FUN_003810A0: `%s Look at` → +0x98, `%s Target` → +0xC8;
 /// the tune files drop the spaces): (eye, look-at). None when the tune has neither.
@@ -59,6 +62,10 @@ pub fn points(tune: &mc3_assets::tune::Tune, city: usize) -> Option<(Vec3, Vec3)
 /// MenuGeneral, 0x19 MenuArcade, 0x1C MenuCareer, 0x1E network, 0x28 the save game select, 0x29 the title screen,
 /// 6 MenuConfirm. `background` is the wrapper's +0x3C (0x28 back to the main menu takes path 8 on background 3).
 pub fn path_for(from: u32, to: u32, background: u32, current: usize) -> Option<(usize, u32)> {
+    // MenuConfirm's update (0x34AD84) comes through here only for the title; any other answer switches at once.
+    if from == 6 && to != 0x29 {
+        return None;
+    }
     if to == 0x14 {
         let path = match from {
             7 => PATH_OTOM,
@@ -96,7 +103,9 @@ pub fn eases_to(from: u32, to: u32, background: u32) -> bool {
     }
 }
 
-/// The tune whose points a screen carries (MenuSimple's tune, read by FUN_003810A0), for the screens the port maps.
+/// The tune with the points a change to `screen` goes to (the object FUN_00339628 / FUN_00339A00 take: MenuSimple's
+/// tune FUN_003810A0, MenuCtrlConfig's FUN_00383C38). The game options 0x41 take MenuCheats' and the credits 0x42
+/// MenuCtrlConfig's, not their own. The network screens and the car select (no points) are left out.
 pub fn screen_tune(screen: u32) -> Option<&'static str> {
     Some(match screen {
         0x14 => "menumodeselect.ui",
@@ -108,6 +117,14 @@ pub fn screen_tune(screen: u32) -> Option<&'static str> {
         0x28 => "menusavegameselect.ui",
         0x29 => "menutitlescreen.ui",
         0x39 => "menustatsdisplay.ui",
+        8 => "menuhud.ui",
+        9 => "menuaudio.ui",
+        0xA => "menuvideo.ui",
+        0xC | 0x42 => "menuctrlconfig.ui",
+        0x32 | 0x41 => "menucheats.ui",
+        0x3B => "menulanguage.ui",
+        0x3C => "menucamera.ui",
+        0x3E => "menunickname.ui",
         _ => return None,
     })
 }
@@ -154,6 +171,8 @@ pub fn entry(screen: u32) -> (usize, u32) {
 pub struct FeCamera {
     /// +0x50..: FeView's TL / BR per city record and background (`BACKGROUNDS`).
     records: [[(Vec3, Vec3); 6]; 4],
+    /// The records' +0x20, `%s <bg> Color`.
+    colors: [[[f32; 4]; 6]; 4],
     /// +0x34 / +0x30 (FeView's `Menu Transitions` / `City Transitions`).
     pub move_seconds: f32,
     pub path_seconds: f32,
@@ -176,6 +195,10 @@ pub struct FeCamera {
     moving: bool,
     /// +0x6AC: the path's next key, −1 when none plays.
     key: i32,
+    /// DAT_00617990: the running path's or move's seconds (the last one started sets it).
+    seconds: f32,
+    /// +0x4A: set by a path's frames and cleared when the camera is placed; the menus ignore their events meanwhile.
+    pub busy: bool,
     /// DAT_00617988: the path's clock, or the move's elapsed seconds (None before its first frame).
     clock: f32,
     started: bool,
@@ -199,6 +222,7 @@ impl FeCamera {
     pub fn new(paths: Vec<Option<Vec<Vec<f32>>>>) -> FeCamera {
         FeCamera {
             records: [[RECORD; 6]; 4],
+            colors: [[COLOR; 6]; 4],
             move_seconds: MOVE_SECONDS,
             path_seconds: PATH_SECONDS,
             paths,
@@ -212,6 +236,8 @@ impl FeCamera {
             playing: false,
             moving: false,
             key: -1,
+            seconds: PATH_SECONDS,
+            busy: false,
             clock: 0.0,
             started: false,
             position: Vec3::ZERO,
@@ -228,6 +254,11 @@ impl FeCamera {
     pub fn apply_tune(&mut self, feview: &mc3_assets::tune::Tune) {
         self.move_seconds = feview.f32("MenuTransitions", self.move_seconds);
         self.path_seconds = feview.f32("CityTransitions", self.path_seconds);
+        for (colors, city) in self.colors.iter_mut().zip(CITIES) {
+            for (c, bg) in colors.iter_mut().zip(BACKGROUNDS) {
+                *c = crate::pause::vec4(feview, &format!("{city}{bg}Color"), *c);
+            }
+        }
         for (records, city) in self.records.iter_mut().zip(CITIES) {
             for (r, bg) in records.iter_mut().zip(BACKGROUNDS) {
                 *r = (feview.vec3(&format!("{city}{bg}TL"), r.0), feview.vec3(&format!("{city}{bg}BR"), r.1));
@@ -241,7 +272,7 @@ impl FeCamera {
         if self.key == -1 {
             return 0.0;
         }
-        let r = self.clock / self.path_seconds;
+        let r = self.clock / self.seconds;
         if r < 0.25 {
             r * 4.0
         } else if r <= 0.75 {
@@ -269,17 +300,15 @@ impl FeCamera {
         self.start_look = self.current_look;
         self.look = look;
         self.eye = eye;
+        self.seconds = self.move_seconds;
         self.clock = 0.0;
         self.started = false;
         self.moving = true;
     }
 
-    /// FUN_00380DD0 (MenuSimple's activation in app state 7): the screen's own points become the wrapper's, the
-    /// start look-at DAT_006C2E28 the look-at it had (so an eased move started just before keeps its look-at fixed).
-    pub fn activate(&mut self, eye: Vec3, look: Vec3) {
-        self.start_look = self.look;
-        self.look = look;
-        self.eye = eye;
+    /// FUN_00339D58 from the save game select (0x28): +0x48 cleared, so the next path or move starts over a playing one.
+    pub fn interrupt(&mut self) {
+        self.playing = false;
     }
 
     /// FUN_00322350: play path `self.path` and name background `background` (6 becomes 5); nothing while a path plays.
@@ -289,6 +318,7 @@ impl FeCamera {
         }
         self.background = if background == 6 { 5 } else { background };
         self.playing = true;
+        self.seconds = self.path_seconds;
         self.moving = false;
         self.key = 0;
         self.clock = 0.0;
@@ -302,11 +332,12 @@ impl FeCamera {
         self.rows = look_rows(self.look - self.eye);
         self.current_look = self.look;
         self.moving = false;
+        self.busy = false;
         self.key = -1;
     }
 
     /// FUN_00322618, once a frame (`dt` the frame's seconds: the move's clock FUN_0041EBA8 is in seconds, the path's
-    /// steps 0.033 a frame at 30 frames a second, GU-164). Returns the named background when it is loaded.
+    /// steps 0.033 a frame). Returns the named background when it is loaded.
     pub fn update(&mut self, dt: f32) -> Option<u32> {
         let mut loaded = None;
         let frames = self.paths.get(self.path).and_then(|p| p.as_ref()).map(|p| p.len());
@@ -331,7 +362,7 @@ impl FeCamera {
             } else {
                 self.clock += dt;
             }
-            let t = self.clock / self.move_seconds;
+            let t = self.clock / self.seconds;
             if t > 0.7 {
                 loaded = self.pending_background.take();
             }
@@ -359,14 +390,17 @@ impl FeCamera {
             self.place();
             return None;
         }
-        if !self.started {
-            self.clock = 0.0;
-            self.started = true;
+        if self.key == 0 {
             self.traffic_view = Some(self.eye);
             self.restart_city = true;
         }
-        let t = self.clock / self.path_seconds;
-        self.clock += PATH_STEP * dt * 30.0;
+        self.busy = true;
+        if !self.started {
+            self.clock = 0.0;
+            self.started = true;
+        }
+        let t = self.clock / self.seconds;
+        self.clock += PATH_STEP * dt * FRAME_RATE;
         if 0.15 < t && t < 0.35 {
             loaded = self.pending_background.take();
         }
@@ -385,6 +419,12 @@ impl FeCamera {
     pub fn panel(&self, city: usize) -> Option<mc3_render::panel::Corners> {
         let (tl, br) = *self.records.get(city)?.get(self.background.min(5) as usize)?;
         Some(mc3_render::panel::corners(tl, br))
+    }
+
+    /// FUN_00321A28: the menus' colour in `city` for the current background (FUN_00346AD8: the lists' Reg Color and the
+    /// keyboard's character colour).
+    pub fn color(&self, city: usize) -> [f32; 4] {
+        self.colors.get(city).map_or(COLOR, |c| c[self.background.min(5) as usize])
     }
 
     /// The view for the renderer: eye, forward (−z row), up (y row).
@@ -417,13 +457,13 @@ mod tests {
     #[test]
     fn a_path_blurs_by_a_trapezoid() {
         let mut c = FeCamera::new(vec![]);
-        c.clock = c.path_seconds * 0.5;
+        c.clock = c.seconds * 0.5;
         assert_eq!(c.blur_weight(), 0.0, "no path plays");
         c.key = 1;
         assert_eq!(c.blur_weight(), 1.0);
-        c.clock = c.path_seconds * 0.125;
+        c.clock = c.seconds * 0.125;
         assert!((c.blur_weight() - 0.5).abs() < 1e-6);
-        c.clock = c.path_seconds * 0.875;
+        c.clock = c.seconds * 0.875;
         assert!((c.blur_weight() - 0.5).abs() < 1e-5);
     }
 
@@ -443,15 +483,14 @@ mod tests {
     fn a_path_moves_the_traffic_view_once() {
         let mut c = FeCamera::new(vec![Some(line(10))]);
         let eye = Vec3::new(7.0, 2.0, 1.0);
+        c.move_to(eye, Vec3::ZERO);
         c.play_path(6);
-        c.activate(eye, Vec3::ZERO);
-        c.update(1.0 / 30.0);
+        c.update(1.0 / FRAME_RATE);
         assert_eq!(c.traffic_view, Some(eye));
         assert!(std::mem::take(&mut c.restart_city));
-        c.activate(Vec3::ONE, Vec3::ZERO);
-        c.update(1.0 / 30.0);
+        c.update(1.0 / FRAME_RATE);
         assert_eq!(c.traffic_view, Some(eye));
-        assert!(!c.restart_city);
+        assert!(!c.restart_city && c.busy);
         assert_eq!(traffic_radii(0x29, 0), Some([85.0, 245.0, 320.0]));
         assert_eq!(traffic_radii(0x28, 0), None);
     }
@@ -482,25 +521,40 @@ mod tests {
         c.play_path(6);
         assert_eq!(c.background, 5);
         // 0.033 a frame over 0.3 s: t = 0, 0.11, 0.22 ... keys 0, 1, 2 ...
-        c.update(1.0 / 30.0);
+        c.update(1.0 / FRAME_RATE);
         assert_eq!(c.position.x, 0.0);
         assert!(!c.movie_shown);
-        c.update(1.0 / 30.0);
+        c.update(1.0 / FRAME_RATE);
         assert_eq!(c.position.x, 1.0);
-        assert_eq!(c.update(1.0 / 30.0), Some(6));
+        assert_eq!(c.update(1.0 / FRAME_RATE), Some(6));
         for _ in 0..7 {
-            c.update(1.0 / 30.0);
+            c.update(1.0 / FRAME_RATE);
         }
         assert_eq!(c.position.x, 9.0);
         assert!(c.movie_shown);
         // Past the last key the camera goes to the points.
-        c.update(1.0 / 30.0);
+        c.update(1.0 / FRAME_RATE);
         assert!(!c.playing());
         assert_eq!(c.position, Vec3::new(50.0, 0.0, 0.0));
         // A path ignores a move while it plays.
         c.play_path(0);
         c.move_to(Vec3::ONE, Vec3::ONE);
         assert_eq!(c.eye, Vec3::new(50.0, 0.0, 0.0));
+        // Leaving the save game select lets the next change start at once.
+        c.interrupt();
+        c.move_to(Vec3::ONE, Vec3::ZERO);
+        c.play_path(0);
+        assert_eq!(c.eye, Vec3::ONE);
+    }
+
+    /// FUN_00339628's objects: two screens ease to another screen's points.
+    #[test]
+    fn option_screens_have_points() {
+        assert_eq!(screen_tune(0x41), screen_tune(0x32));
+        assert_eq!(screen_tune(0x42), screen_tune(0xC));
+        for s in [8, 9, 0xC, 0x32, 0x3B, 0x3C, 0x3E, 0x41, 0x42] {
+            assert!(eases_to(7, s, 3) && screen_tune(s).is_some(), "{s:#x}");
+        }
     }
 
     #[test]
@@ -514,5 +568,8 @@ mod tests {
         assert!(!eases_to(0x14, 0x19, 0));
         assert!(eases_to(0x19, 0x1A, 1));
         assert!(!eases_to(0x28, 0x14, 5));
+        // The main menu's message box: no goes back without a path, Quit Game's yes plays the save game select's.
+        assert_eq!(path_for(6, 0x14, 0, 9), None);
+        assert_eq!(path_for(6, 0x29, 0, 9), Some((PATH_MTOS, 5)));
     }
 }

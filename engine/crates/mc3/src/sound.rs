@@ -2698,6 +2698,7 @@ impl GameAudio {
                     old.kill(&self.audio);
                 }
                 let mut set = self.banks.tones(&v.name, "Ambient_a");
+                log::debug!("traffic sound: slot {slot} {kind:?} {}", v.name);
                 set.mix = 8;
                 self.traffic_voices.insert((slot, kind), (generation, v.name.clone(), set, None));
             }
@@ -3001,6 +3002,7 @@ impl GameAudio {
     pub fn update_music(&mut self, walla: Option<&mut crate::walla::CityWalla>, player: Option<crate::walla::WallaPlayer>, dt: f32) {
         self.update_streams(walla, player, dt);
         self.update_mix(dt);
+        self.step_clock(dt);
     }
 
     /// A mix group's current (volume, pitch) factors (tests).
@@ -3367,10 +3369,26 @@ impl GameAudio {
 
     fn update_inner(&mut self, car: Option<CarSoundState>, dt: f32) {
         self.update_mix(dt);
-        // The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
+        self.step_clock(dt);
+        self.update_rest(car, dt);
+    }
+
+    /// The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
+    fn step_clock(&mut self, dt: f32) {
         self.scream_accum += dt.clamp(0.0, 1.0) * scream::TICK_RATE as f32;
         let whole = self.scream_accum.floor();
-        self.update_rest(car, dt, whole);
+        self.scream_accum -= whole;
+        SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
+    }
+
+    /// The traffic's and trains' voices freed, for a load.
+    pub fn stop_city(&mut self) {
+        for (_, (_, _, mut set, _)) in self.traffic_voices.drain() {
+            set.kill(&self.audio);
+        }
+        for (_, (_, mut set, _)) in self.train_voices.drain() {
+            set.kill(&self.audio);
+        }
     }
 
     fn update_mix(&mut self, dt: f32) {
@@ -3399,9 +3417,7 @@ impl GameAudio {
         self.audio.set_mix(self.mix_state);
     }
 
-    fn update_rest(&mut self, car: Option<CarSoundState>, dt: f32, whole: f32) {
-        self.scream_accum -= whole;
-        SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
+    fn update_rest(&mut self, car: Option<CarSoundState>, dt: f32) {
         let f = self.speech.update(&self.audio, dt);
         if f.beep && option_voice() != 0.0 {
             self.play_hud("Hud_MC3:TWO_WAY_BEEP");

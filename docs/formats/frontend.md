@@ -1441,8 +1441,9 @@ The menus' per-city points are the front end's 3D camera, not the race's:
 
 - MenuSimple's tune (FUN_003810A0) reads `%s Look at` / `%s Target` for each city into +0x98 / +0xC8
   (MenuCtrlConfig's FUN_00383C38 into +0xA4 / +0xD4). FUN_00380DD0 copies the current city's pair to the front-end
-  movie wrapper DAT_00617980 +0x650 (look-at) / +0x65C (eye), and FUN_003806E8 calls FUN_003230A8 toward them. Both
-  run only in app state 7 (the front end), so they are unused in a race.
+  movie wrapper DAT_00617980 +0x650 (look-at) / +0x65C (eye), but only the network code calls it (vt+0xE8 at 0x378060,
+  0x379F48, 0x369E98): offline an activated screen does not move the camera. FUN_003806E8 calls FUN_003230A8. Both run
+  only in app state 7 (the front end), so they are unused in a race.
 - FUN_003230A8 (with no menu points): eye = viewport 0's camera position (+0x34), look-at = the first hit of a ray
   from it 100 units back along its axis +0x28 (the world's ray query, vt+0x60, mask 0xF); the old look-at goes to
   DAT_006C2E28.
@@ -1482,7 +1483,13 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   not from the main menu 0x14 (those play a path), 8, 9, 0xA, 0xC, 0xD, 0xE, 0x33, 0x1A, 0x1B, 0x1F, 0x20, 0x26,
   0x27 / 0x2B / 0x2C (0x2B's points), 0x28 (0x28's, only on background 5), 0x29 (from 0x28), 0x2A, 0x2D, 0x2E,
   0x2F, 0x32, 0x39, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x41, 0x42; with screen 0x1E current or on the stack, 0x1E's
-  points. The main menu 0x14 is not in the list.
+  points. The main menu 0x14 is not in the list, nor are the car select 0xB, the message box 6 and the keyboard 0x11.
+  Two screens take another screen's points: the game options 0x41 MenuCheats' (as 0x32) and the credits 0x42
+  MenuCtrlConfig's (as 0xC). Leaving the save select 0x28 (FUN_00339D58) clears the wrapper's +0x48, so the next path or
+  move starts over a playing one.
+- The message box (MenuConfirm, FUN_0034AD18): its answer goes through FUN_00339A00 only when the next screen is the
+  title 0x29 (Quit Game's yes: path 4, background 5, to the save select's points +0xB0); any other answer switches at
+  once (FUN_00339228), without a path.
 - FUN_00339A00(fe, from, to) plays a path (+0x6B0, FUN_003224C8 to the new screen's points, FUN_00322350 with the
   background): from 0x14 to 0x19 path 1 bg 1, to 0x28 (or 6 → 0x29) path 4 bg 5, to 0x1C path 0 bg 2, to 7
   path 3 bg 3, to 0x1E path 2 bg 4; to 0x14 from 7 path 8, 0x19 path 6, 0x1C path 5, 0x1E path 7, 0x28 path 9
@@ -1520,11 +1527,29 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   intro); states 0..2 load when not loaded, then state 8 (the front end); then FUN_001A9400 on state 0 and
   FUN_001A3AA8. Offline the option bytes always match (DAT_00619D70..74 are constant 1), so the front end keeps
   the city and shows `transition` unless the city, time or weather changed.
-- Not traced: the lens of the camera +0x70 (the root camera's defaults, FOV 65, near 0.5, far 600, are used,
-  GU-164).
+- The lens of the camera +0x70 (vtable 0x6360D0), read at the title on PCSX2 (2026-12-20): FOV +0x88 65, near +0x8C
+  **0.1** (the root constructor's is 0.5), far +0x90 600.
+- The clock's 0.033 is per front-end frame, two vblanks at the disc's 50 Hz (DAT_0061C4A8). On PCSX2 the title's path
+  stepped every 40 ms and took 3.68 s, not the 3.0 s of `City Transitions`.
+- DAT_00617990 is shared: the last path or move started sets it. The traffic's view and restart belong to key
+  +0x6AC = 0.
+- While a path plays, +0x4A is 1 (FUN_00322E80 clears it) and MenuSimple's events (FUN_003802C0), MenuArcade's
+  (FUN_0033D2D0) and MenuCareer's (FUN_003491C0) drop cross, triangle, left and right. The lists' up and down, the title
+  (FUN_00363060), the save select (FUN_0037F380) and the message box still answer.
+- `Color`: FUN_00346AD8 sets the Reg Color (+0x3E0) of the controller config, results, pause menu and memory card lists
+  and the keyboard's characters (+0x8A0), and Cursor (0.9, 0.9, 0.9, 0.75); FUN_00365598 does the same for the message
+  box, text included. Every shipped record is (0.8, 0.5, 0.12, 1), so only the message box and the controller list
+  (0.5, 0.3, 0, 1 in their tunes) look different from their tunes.
+- `Turbo Color` (DAT_006C2E60) is written by the constructor and the tune and never read; the paths' blur is
+  FUN_003225A0.
+- The Flash file loaded at path t 0.15..0.35 cannot be seen: the movie stays hidden until 0.75.
+- Sound: the city's `Ambient_*` bank loads with state 1 (FUN_001BDB10) and stays. FUN_001A32B0 adds one sound view at
+  the camera with speed 0 (FUN_002169A0), so the traffic is heard from the menu's camera.
+- Ported 2026-12-20 (GU-164): all of the above except the network screens (M-04). The title's lens, path length and
+  end position were read live; the other screens' points come from the tunes and the code above.
 - Ported 2026-12-15 (`fecam.rs`, `App::update_fe_camera`, `App::draw_title`): the front end draws the loaded city
   from the wrapper's camera, then the menus; the first screen's path (FUN_00344CD8), FUN_00339A00's paths,
-  FUN_00339628's eased moves and FUN_00380DD0's activation points for the screens the port maps (save select,
+  and FUN_00339628's eased moves for the screens the port maps (save select,
   title, main menu, MenuGeneral, MenuArcade / MenuCustom / MenuCustomRaceType, MenuCareer / MenuStatsDisplay).
   Checked through the control channel (Atlanta, no save): the save select shows the city behind it, Continue
   Without Saving plays `a_stom` to the main menu's points, Arcade plays `a_mtoa`, MenuCustom eases.
