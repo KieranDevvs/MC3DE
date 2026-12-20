@@ -11,11 +11,11 @@ public readonly record struct BoundPolygon(Vector3 Normal, float Area, ushort A,
 }
 
 /// <summary>A polygon-soup collision bound (bound types 9 and 10 in the city boundary file).</summary>
-/// <param name="Materials">The bound's material list (+0x70): global ids into <c>physicslib/physicslist.txt</c>,
+/// <param name="Materials">The bound's material list (+0x70): global ids (<see cref="PhysicsMaterials"/>),
 /// indexed by <see cref="BoundPolygon.Material"/>.</param>
 public sealed record BoundGeometry(int Type, Vector3 Min, Vector3 Max, Vector3[] Vertices, BoundPolygon[] Polygons, uint[] Materials)
 {
-    /// <summary>Global material id of a polygon (index into physicslist.txt).</summary>
+    /// <summary>Global material id of a polygon (<see cref="PhysicsMaterials.Names"/>).</summary>
     public uint MaterialOf(BoundPolygon p) => p.Material < Materials.Length ? Materials[p.Material] : 0;
 
     /// <summary>Triangles grouped by global material id.</summary>
@@ -48,8 +48,8 @@ public sealed record BoundGeometry(int Type, Vector3 Min, Vector3 Max, Vector3[]
 /// level +0x00 -> instance, +0x04 -> instance, +0x08 -> instance[0x40] array, +0x0C count, +0x10 -> bound collection
 /// instance (0x40, vtable 0x6344D8 at runtime) +0x04 -> archetype; archetype +0x0C -> bound
 /// bound +0x04 u8 type (switch FUN_0046CB28), +0x08 AABB min, +0x14 max, +0x4C vertex count, +0x50 polygon count,
-///       +0x68 -> f32[3] vertices, +0x6C -> polygons (32 bytes), +0x70 -> u32 material list (global ids into
-///       physicslib/physicslist.txt)
+///       +0x68 -> f32[3] vertices, +0x6C -> polygons (32 bytes), +0x70 -> u32 material list (global ids,
+///       PhysicsMaterials)
 /// polygon: f32 normal[3], f32 area whose low byte is the material index into the bound's list, u16 vertex[4]
 ///          (triangle when vertex[3] == 0), u16 neighbour[4] (0xFFFF = none)
 /// </code>

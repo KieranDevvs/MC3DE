@@ -10,8 +10,8 @@ namespace MC3DE.Formats.Physics;
 /// <param name="Radius">Capsule radius (+0x4C).</param>
 /// <param name="Length">Capsule cylinder length along local Y (+0x50); the end caps add the radius on each side.</param>
 /// <param name="Material">Capsule material (+0x54) or box material (+0x1A0, after the six inline polygons: the box's
-/// vt+0x44 / vt+0x4C both return FUN_003A3FD8(manager, +0x1A0) through vt+0x30 0x5CDA90), a global physicslist.txt
-/// id; null for hulls, whose
+/// vt+0x44 / vt+0x4C both return FUN_003A3FD8(manager, +0x1A0) through vt+0x30 0x5CDA90), a global
+/// <see cref="PhysicsMaterials"/> id; null for hulls, whose
 /// polygons carry their own (<see cref="BoundGeometry.MaterialOf"/>).</param>
 public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometry, float Radius, float Length, uint? Material);
 

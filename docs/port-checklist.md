@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 364 / 421 items checked (86%)**
+**Progress: 365 / 421 items checked (87%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2273,12 +2273,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       `FindLodDescriptors`); the name rule (`_mlod_` / `_llod_`) stays only for a file no descriptor lists. The
       descriptors corrected 17 `_m` files in 9 cars (e.g. the GT750's stock hood, taillights and spoiler, the Magnum's,
       the El Camino's) that the name rule had drawn at level 0 over their high-detail meshes.
-- [ ] GU-107 The death surface's contact test (F-17; opened 2026-12-13): FUN_001BB508 runs for a world contact
-      pair of the car; the port takes a pair with a point penetrating deeper than Rapier's allowed linear error (5 mm)
-      as one. Interim: Tokyo's reset point 0 (`Garage`, (−152.3, 0.2, 88.0)) lies on a `death` polygon (y 0.15, the
-      only surface under it), and the 350Z settling there grazes it at −2.6e-5 m, which the threshold ignores (the
-      golden `tokyo_garage_street` stays clear). Replace from PCSX2: whether a car reset to that point is totaled, and
-      the PS2 bound's clearance there.
+- [x] GU-107 The death surface's contact test (F-17; opened 2026-12-13, closed 2026-12-20): the question came from a
+      wrong material order. The manager makes `default` itself in slot 0 (FUN_003A9528 → FUN_003A3B08) before it reads
+      `physicslist.txt` (FUN_003A9628), so the ids are 0 default, 1 alley, 2 cobblestone, 3 death, 4 dirt on; the port
+      took the file's order and so exchanged the first four. Tokyo's reset point 0 is on cobblestone, and the sea and
+      harbours are the `death` polygons. Fixed in the export (`PhysicsMaterials`, city.md "Surfaces") and in
+      `Surfaces::load`, the 5 mm tolerance removed. Checked: a data test (San Diego's largest polygon is `death`), a
+      plot of San Diego's surfaces, checkpoint 10 of `sd_ordered_easy_freeway_race01` (it wrecked the car before) and
+      the golden `tokyo_garage_street`, re-stored because the car had sunk to its body there. Needs a re-export.
 - [x] GU-106 The career cruise's hookman cars (G-04; opened 2026-12-08): ported from the trace (race.md "Career
       cruise: the hookman cars"): loaded from the open and purpose-2 put-aside races with a cruise race name (at
       most 3, the follow race required with flag bit 0, exactly one opponent), with the hookman record's car,

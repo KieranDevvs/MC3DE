@@ -274,10 +274,15 @@ polygon (32 bytes): f32 normal[3], f32 area (low byte = material index), u16 ver
 ```
 
 **Surfaces.** The low byte of a polygon's area word indexes the bound's material list, whose entries index
-`physicslib/physicslist.txt` (29 names: alley, cobblestone, death, default, dirt, ... wood). The list length is not
+the material manager's array DAT_00618880. Its constructor FUN_003A9528 → FUN_003A3B08 makes `default` itself in slot
+0 (count 1); FUN_003A9628 then loads `physicslib/physicslist.txt` in order (29 names: alley, cobblestone, death,
+default, dirt, ... wood), giving each new name the next slot, while `default`'s line only fills slot 0. So the ids are
+0 default, 1 alley, 2 cobblestone, 3 death, then 4 dirt on as in the file; out of range is slot 0 (FUN_003A3FD8).
+(Until 2026-12-20 the file's order was taken as the ids, which swapped the first four: San Diego's sea was `default`
+and its brick plazas, one under a race checkpoint, `death`. `PhysicsMaterials`, `Surfaces::load`.) The list length is not
 stored next to it (+0x74 = 0x18 in both Atlanta bounds, which hold 15 and 13 ids); the largest polygon index bounds
 it. Checked on Atlanta: `wall` polygons have mean |n.y| 0.16, `road`/`sidewalk`/`grass` 0.99-1.0. Atlanta's main
-bound: wall 8,413, sidewalk 3,915, grass 3,245, road 2,852, dirt 1,105, death 580, interior 476, fwy 337, ...
+bound: wall 8,413, sidewalk 3,915, grass 3,245, road 2,852, dirt 1,105, cobblestone 580, interior 476, fwy 337, ...
 The collision export names each mesh `<bnd>#type<T>#surface=<name>`.
 
 The surface files (`physicslib/<name>.physicst`) are read by FUN_003A3668 (base: `elasticity:` +0x2C,

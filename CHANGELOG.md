@@ -27,6 +27,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
   obstacles behind the car, and changing view mid-transition waits for it to finish.
 - The "Press Select" prompt slides in when a career race or tournament is announced, as on the PS2. Run setup again
   to export its picture with a transparent edge.
+- Fixed: some pavements and plazas wrecked the car as if it had driven into the sea, and the sea did not. Cobbles and
+  alleys also have their own grip and sound again. Run setup again to export the cities with it.
 - Fixed: with the studio logos left to play out, the intro movie was black and the window froze.
 - Each profile keeps its own game options (controls, camera, HUD, volumes, subtitles, language); a new profile starts
   from the game's defaults in the language in use.

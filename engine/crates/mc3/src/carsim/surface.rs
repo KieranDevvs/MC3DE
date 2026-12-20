@@ -74,7 +74,8 @@ impl Surface {
     }
 }
 
-/// The global material list, in `physicslist.txt` order (the ids city bounds use).
+/// The global material list by id: `default`, which the manager makes itself in slot 0 (FUN_003A3B08), then
+/// `physicslist.txt` in order without it (FUN_003A9628: an existing name is filled in where it is).
 #[derive(Clone, Debug, Default)]
 pub struct Surfaces {
     pub list: Vec<Surface>,
@@ -83,8 +84,9 @@ pub struct Surfaces {
 impl Surfaces {
     pub fn load(dir: &Path) -> anyhow::Result<Surfaces> {
         let names = mc3_assets::overlay::read_to_string(dir.join("physicslist.txt"))?;
+        let rest = names.lines().map(str::trim).filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("default"));
         let mut list = Vec::new();
-        for name in names.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        for name in std::iter::once("default").chain(rest) {
             let text = mc3_assets::overlay::read_to_string(dir.join(format!("{name}.physicst"))).unwrap_or_default();
             list.push(Surface::parse(name, &text));
         }

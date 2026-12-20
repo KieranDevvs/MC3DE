@@ -1228,13 +1228,17 @@ static string WriteRacePropPhysics(IGameArchive archive, string dir)
     return $"{packs} race prop packs, {archetypes} archetypes -> {dir}";
 }
 
+// The global physics materials by id, none without the list.
+static string[] PhysicsMaterialNames(IGameArchive archive) =>
+    archive.Entries.FirstOrDefault(e => e.Name.Equals(MC3DE.Formats.Physics.PhysicsMaterials.ListPath, StringComparison.OrdinalIgnoreCase)) is { } list
+        ? MC3DE.Formats.Physics.PhysicsMaterials.Names(archive.Read(list))
+        : [];
+
 // The prop physics JSON: { archetypes: [...], bodies: [...] } (see WritePropPhysics); a race prop pack's file has no
 // bodies, its archetypes named as their types.
 static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.Physics.PropArchetype> archetypes, IReadOnlyList<MC3DE.Formats.Physics.PropBody> bodies)
 {
-    var list = archive.Entries.FirstOrDefault(e => e.Name.Equals("physicslib/physicslist.txt", StringComparison.OrdinalIgnoreCase));
-    string[] names = list is null ? [] : System.Text.Encoding.ASCII.GetString(archive.Read(list))
-        .Split((char)10).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+    string[] names = PhysicsMaterialNames(archive);
     string? Surface(uint? id) => id is uint i && i < names.Length ? names[i] : null;
     static System.Text.Json.Nodes.JsonArray M(System.Numerics.Matrix4x4 m) => new(
         m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44);
@@ -1301,12 +1305,10 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
 }
 
 // Collision glTF parts: one flat-shaded mesh per (bound, surface), named "<bnd>#type<T>#surface=<name>" with the
-// surface from physicslib/physicslist.txt (the engine reads it from the mesh name).
+// surface from the global materials (PhysicsMaterials; the engine reads it from the mesh name).
 static List<ModelPart> CollisionParts(IGameArchive archive, string path, IReadOnlyList<MC3DE.Formats.Physics.BoundGeometry> bounds)
 {
-    var list = archive.Entries.FirstOrDefault(e => e.Name.Equals("physicslib/physicslist.txt", StringComparison.OrdinalIgnoreCase));
-    string[] names = list is null ? [] : System.Text.Encoding.ASCII.GetString(archive.Read(list))
-        .Split((char)10).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+    string[] names = PhysicsMaterialNames(archive);
     var parts = new List<ModelPart>();
     foreach (var b in bounds)
         foreach (var group in b.TrianglesByMaterial())

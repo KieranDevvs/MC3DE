@@ -2272,12 +2272,8 @@ impl Car {
         let mut entered = false;
         'pairs: for &col in body.colliders() {
             for pair in world.physics.contact_pairs_with(col) {
-                // A contact in the game's sense: a point penetrating deeper than the solver's allowed error (5 mm).
-                // Rapier's speculative points (dist > 0) are not touching yet, and within the allowed error it is a
-                // resting touch (GU-107: the 350Z settling at Tokyo's reset point 0, on a `death` polygon, grazes it
-                // at −2.6e-5 m).
-                let slop = world.physics.integration_parameters.allowed_linear_error();
-                if !pair.manifolds().iter().any(|m| m.points.iter().any(|p| p.dist < -slop)) {
+                // The handler runs for a pair in contact; Rapier's speculative points (dist > 0) are not touching yet.
+                if !pair.manifolds().iter().any(|m| m.points.iter().any(|p| p.dist < 0.0)) {
                     continue;
                 }
                 let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
