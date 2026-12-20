@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 401 / 426 items checked (94%)**
+**Progress: 402 / 426 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1083,7 +1083,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-20: the shown car drives out before the next one loads, after the game's 0.5 s hold (customisation.md
       "Drive-out"), with its class's stream (audio.md). Open in it: the loading screen the port shows for the swap.
       See customisation.md for evidence, interim behaviour and native save checks.
-- [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
+- [x] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
       `navsys` / `navsys_t` / `navsys_inrace` movie over the paused game with its fixed texts, the city, cash and
       profile name and the legend colours, the movie reading the pad; `ExitNavsys` closes it after the two-frame
@@ -1104,14 +1104,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       The map's icons are the game's textures, sizes, colours and destination pulse (FUN_002885F8; frontend.md
       "The map icons"). 2026-12-20: tutFlagImage drawn; PC: no controller-lost message (no such pause, GU-150). 2026-12-20: the opening on an announced event is ported (frontend.md "Opening on an
       announced race": the find_hook race's +0x13B4 is 1 and the tournament task's +0x104 2, so the map shows the
-      announced city, selects its record and takes the prompt down). Open: the session city's selection after a match
-      in another city (FUN_00289CD0's stored record; the port keeps its kept target or garage) (the map's sounds: 2026-12-20, FUN_00207068's stop is ported, `GameAudio::map_open` /
+      announced city, selects its record and takes the prompt down). After a match in another city the session's city goes
+      back to its garage (FUN_0026F4E0's loop, FUN_00289CD0 = the city's garage record), as ported (the map's sounds: 2026-12-20, FUN_00207068's stop is ported, `GameAudio::map_open` /
       `map_close`, and the game's pause holds every voice outside group 10 `Pause` while the map, the pause menu or
       the paused replay is up, `GameAudio::set_paused`, audio.md "The pause"; the movies' audio stays out of it, as in the game,
       where it reaches the SPU2 through libsdr and not the sound manager; frontend.md "Sounds").
       2026-12-16: the HUD retains the hidden wrapper
       for the same game and mask (race reopen keeps `ShowRace` 1); each movie update advances 0.033 s.
-      The Flash player itself is still loaded on each opening. Seen 2026-12-15 through the control channel (a new
+      The Flash player is loaded on each opening, as the game's FUN_0026ED40 → FUN_0028EE80 loads the movie each time.
+      **Closed 2026-12-20**: every interim is resolved from the exe (the lists, panel, icons, questions, sounds and
+      pause, and the opening on an announced event above). Verified by unit tests, the control-channel and native
+      checks below and the cargo / dotnet tests and goldens; not compared with PCSX2, which needs pad input. Seen 2026-12-15 through the control channel (a new
       career with one car, the first San Diego race): Select shows `navsys_inrace` with San Diego, Vehicle: Zed,
       Cash: $22,000 and the legend's colours; triangle (`ExitNavsys`) and Select close it.
       2026-12-16 native check (960x720, first San Diego race): upright NAV SYSTEM title, city streets,

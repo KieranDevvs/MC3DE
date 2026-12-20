@@ -130,6 +130,14 @@ impl Menu {
         let city = if city == 5 { self.home } else { usize::try_from(city).ok().filter(|&c| c < 4)? };
         let k = self.lists[city].iter().position(|e| e.name == name)?;
         self.selected[city] = k;
+        // FUN_0026F4E0's loop then sets every other city of 0..2 to its garage record (FUN_00289CD0: the career map's
+        // records 0..3 are `sd_garage`, `atl_garage`, `det_garage`, `tok_garage`; FUN_002A4180 matches by name), which
+        // takes the session's city off its kept target.
+        if city != self.home && self.home < 3 {
+            if let Some(g) = self.lists[self.home].iter().position(|e| e.kind == EventKind::Garage) {
+                self.selected[self.home] = g;
+            }
+        }
         Some(city)
     }
 

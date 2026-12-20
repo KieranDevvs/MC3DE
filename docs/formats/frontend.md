@@ -1828,9 +1828,10 @@ career map element.
   same `CM_<race>` text as their name. Ported: `Game::map_targets` (each announcement's city and record name, the
   tournament's from `NameShort`), `Hud::map_prompt_holder` (the latest started announcement while `prompt_state` is
   not at rest), `Menu::select_announced`, and `App::navsys_open` showing that city (the movie chosen by it, as the
-  game chooses it after the set-up) and dropping the taken announcements from the prompt. Not ported: on a match in
-  another city the game gives the session's city FUN_00289CD0's stored record (FUN_0026F4E0's loop); the port keeps
-  that city on its kept target or garage.
+  game chooses it after the set-up) and dropping the taken announcements from the prompt. On a match in another city
+  FUN_0026F4E0's loop puts every other city of 0..2 on FUN_00289CD0's record, the city's garage (the career map's
+  records 0..3, named by FUN_00289308: `sd_garage`, `atl_garage`, `det_garage`, `tok_garage`), so the session's city
+  leaves its kept target; ported in `Menu::select_announced`.
 - **The picture** is +0x270, an index into `raceinfotextures.txt`: the record's type (0..6 the clubs, 10, 11, 13, 14,
   15), a class tournament's class, or for a hookman the texture `hookmanImageMap.txt` gives (FUN_0028D7B8).
 - **The question** +0x294: 3 `Change city to race?` (another city) and 2 `Change car in garage?` (the class differs,
