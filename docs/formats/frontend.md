@@ -1793,8 +1793,11 @@ career map element.
   `Hud_MC3` bank). Ported (`NavsysScreen::sounds`). Opening also calls FUN_00207068 on the sound manager
   (DAT_00619318): the second stream channel's player (+0x0C → +0x14) is paused (vt+0x18 FUN_0044A578, state 3) and
   every other live voice (list DAT_00619328) but the two stream players is stopped (vt+0x20 FUN_0044A4D8); closing
-  (FUN_00207108) resumes that player (vt+0x1C FUN_0044A5E0). Not ported: the port keeps the world's voices as they
-  were while the map is up.
+  (FUN_00207108) resumes that player (vt+0x1C FUN_0044A5E0). Decompiled 2026-12-20: all of it runs only when the
+  manager's byte +4 (the speech switch FUN_001A4C18 tests) is set; the two kept players are those of the stream
+  channels at +0x08 and +0x0C, and the voices live on the list DAT_00619328 linked through +0x38. Which streams those
+  channels carry (+0x08 the music channel 0 by FUN_001AD2A0's use is an inference, not yet confirmed) is the remaining
+  trace. Not ported: the port keeps the world's voices as they were while the map is up.
 - **Opening on an announced race (traced 2026-12-20, not ported).** FUN_0026F5C8 (from FUN_0026F000) shows the
   indicator's city (`hudIndicator` +0x8C; 5 the shown one) and selects the record whose name (+0) matches the
   indicator's +0x88 (FUN_002A4210, FUN_00435F40) when +0x88 is set. FUN_0027AAF0(indicator, args) sets +0x84 = args
