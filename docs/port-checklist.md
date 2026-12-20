@@ -1997,8 +1997,12 @@ values below are interim placeholders that keep the engine runnable; each must b
         - The world step DAT_00618E20 is taken as 0 while the replay is paused (the occluded time does not run).
         - (Resolved 2026-12-20: signal state bit 0x20 is never set. The state setter FUN_00507EC0 only carries an old
           0x20 forward, its 19 callers pass 1, 2, 4 or 8, and every shipped signal's file state is 4.) The camera's fly-to (+0x12C) is never set
-          in this path. The bike rider's target averaging (V+0x20), FUN_0050A970's side effects and the car model
-          +0x184 +0x4C flag are not ported.
+          in this path. The bike rider's target averaging (V+0x20) is not ported (F-19). FUN_0050A970's
+          side effects (2026-12-20): the traffic draw distance DAT_006B7BC4 = 200 + 150 · (75 − FOV) / 75 at every FOV
+          change, back to 200 at each shot copy (0x509394) and the traffic reset, is ported (`ShotCamera::traffic_draw`
+          → `Game::traffic_draw`); the traffic manager's squared distances +0x148..+0x154 (FUN_0021DDA8, scale
+          2.5 − (75 − FOV) / 75, 1 at the reset FUN_00219D38) have no reader traced and are not. The car +0x184 +0x4C
+          byte has no reader (above).
         - The shot camera is drawn with the engine's projection (vertical FOV, the root camera's 0.5 / 600 planes).
 - [x] GU-121 Wipeout camera interims (`wipeout.rs`, `Game::wipeout_update` / `local_wipeout_update`, X-17; opened
       2026-12-13): the wipeout camera (player +0x40, slot 16) is ported (camera.md "Wipeout camera"), with these

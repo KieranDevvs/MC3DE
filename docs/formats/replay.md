@@ -239,7 +239,7 @@ with factor 1 + rand / 32768. Kept: FUN_0051EA58 and the deck entry used; none k
 on its last try). Shots +0x10 counts up either way.
 FUN_0051EA58: the shot times FUN_0051E118 (modes 0/3/5 2.3 / 2.65 s; 1/4 2.0 / 3.0 s; others 2.5 / 3.0 s; after
 Triangle 3.3 / 7.0 s), the shot copied into the camera (FUN_00509160, skipped when both are mode 4: car model
-+0x184 +0x4C = mode 4/5, mode 4 FOV 60, the camera moved to +0x44, the radius), the timers cleared.
++0x184 +0x4C = mode 4/5, the traffic draw distance DAT_006B7BC4 = 200 (0x509394), mode 4 FOV 60, the camera moved to +0x44, the radius), the timers cleared.
 
 Orbit FUN_0051DB50: +0x1A = 1; if orbits (+8) < allowed (+4): FUN_00520438 tests spheres (vt+0x68, mask 0x100,
 lists 9) of radius 12, 17 .. 47 m round the car + 1 m; the radius is the last clear one before the first hit (none
@@ -348,3 +348,9 @@ GU-122.
   - `--replay-check` now runs the director each replayed frame: its `rand()` draws leave the re-simulation exact
     (3000 frames, zero drift).
 - Photo mode does not exist (§5). The race editor is G-07.
+
+FUN_0050A970(fov, camera) sets the camera's FOV (+0x88); when it changes, the traffic draw distance DAT_006B7BC4 =
+DAT_006157D0 (200) + (DAT_0061B19C (75) − fov) / 75 · 150, and the traffic manager's squared distances +0x148..+0x154
+= (s · 50)², (s · 100)², (s · 200)², (s · 225)² with s = 2.5 − (75 − fov) / 75 (FUN_0021DDA8; the traffic reset
+FUN_00219D38 puts s = 1 and the draw distance 200 back, 0x229A28). Ported for the draw distance
+(`ShotCamera::traffic_draw`, 2026-12-20); no reader of +0x148..+0x154 was traced.

@@ -2669,6 +2669,9 @@ struct Game {
     hud_color: [f32; 4],
     /// DAT_00614434, the time warp applied to the next frame's step.
     time_scale: f32,
+    /// The traffic draw distance DAT_006B7BC4 (200 m, DAT_006157D0, from the traffic reset at each load; the replay's
+    /// shot camera moves it with its FOV, `replay::ShotCamera::traffic_draw`).
+    traffic_draw: f32,
     /// The replay object DAT_00614514 (X-22, replay.rs): its recorder, made by every race load (FUN_001BAE50) and
     /// recording from the play state's enter. None in the headless `--shot` runs.
     replay: Option<Box<replay::Recorder>>,
@@ -3415,6 +3418,7 @@ impl Game {
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
             sense_of_speed: Box::new(std::cell::RefCell::new(senseofspeed::SenseOfSpeed::load(Some(std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune")))))),
             time_scale: 1.0,
+            traffic_draw: replay::TRAFFIC_DRAW,
             replay: None,
             replaying: false,
             replay_ended: false,
@@ -7310,6 +7314,9 @@ impl Game {
                 log::debug!("replay director: shot {} mode {} ({:.2} / {:.2} s)", d.shots, d.shot.mode, d.min, d.max);
             }
         });
+        if let Some(d) = self.replay.as_ref().and_then(|r| r.director.camera.traffic_draw) {
+            self.traffic_draw = d;
+        }
         self.replay.as_mut().and_then(|r| r.director.request.take())
     }
 
@@ -11231,7 +11238,7 @@ impl Game {
             let q = lightrig::RigParams { tweak_constant: 0.1, tweak_radius: 20.0, ..*params };
             let eye = view.inverse().w_axis.truncate();
             let vp = proj * view;
-            for (slot, distance, spheres) in t.rig_cars(eye, 200.0) {
+            for (slot, distance, spheres) in t.rig_cars(eye, self.traffic_draw) {
                 let drawn = |&(p, r): &(Vec3, f32)| (view * p.extend(1.0)).z.abs() <= distance && sphere_in_frustum(&vp, p, r) && !self.occluder_view.occluded(p, r);
                 if spheres.iter().any(drawn) {
                     t.set_rig(slot, grid.rig(&q, spheres[0].0, *intensity, 3));
@@ -11614,7 +11621,7 @@ impl Game {
         if let (Some(_), Some(t)) = (self.reflection_layer, &self.traffic) {
             let comp = |slot: usize| self.traffic_bodies.as_ref().and_then(|b| b.compressions(slot));
             let view_proj = proj * view;
-            for c in t.reflection_cars(road_view.eye, 200.0, &comp) {
+            for c in t.reflection_cars(road_view.eye, self.traffic_draw, &comp) {
                 let depth = (view * c.position.extend(1.0)).z.abs();
                 if c.draw < depth || !sphere_in_frustum(&view_proj, c.position, c.radius) || self.occluder_view.occluded(c.position, c.radius) {
                     continue;
@@ -11738,7 +11745,7 @@ impl Game {
                     let mut transforms = t.instance_transforms(i, &view);
                     let per = t.nodes_per_car(i);
                     let mut colors = vec![[1.0; 4]; transforms.len()];
-                    let cars = t.instance_cars(i, eye, 200.0);
+                    let cars = t.instance_cars(i, eye, self.traffic_draw);
                     let mut drawn = vec![false; cars.len()];
                     for (k, (active, p, r, d, paint)) in cars.into_iter().enumerate() {
                         let range = k * per..(k + 1) * per;
@@ -11814,7 +11821,7 @@ impl Game {
             let eye = view.inverse().w_axis.truncate();
             let view_proj = proj * view;
             let mut per: Vec<(Vec<glam::Mat4>, Vec<[f32; 4]>, Vec<u32>)> = vec![Default::default(); self.part_models.len()];
-            for d in self.traffic.as_ref().map(|t| t.part_draws(eye, 200.0)).unwrap_or_default() {
+            for d in self.traffic.as_ref().map(|t| t.part_draws(eye, self.traffic_draw)).unwrap_or_default() {
                 let depth = (view * d.centre.extend(1.0)).z.abs();
                 if d.distance < depth || !sphere_in_frustum(&view_proj, d.centre, d.radius) || self.occluder_view.occluded(d.centre, d.radius) {
                     continue;

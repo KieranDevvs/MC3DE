@@ -1152,11 +1152,18 @@ pub struct ShotCamera {
     /// +0x18: the car's position; +0x24 the radius² the car may leave before a cut.
     pub target: Vec3,
     pub radius_sq: f32,
+    /// The traffic draw distance DAT_006B7BC4 this camera last wrote (None before its first shot): 200 m
+    /// (DAT_006157D0) at each shot copy (FUN_00509160 0x509394), then 200 + 150 · (75 − FOV) / 75 at every FOV
+    /// change (FUN_0050A970, 75 = DAT_0061B19C). It stays until the traffic's next reset (FUN_00219D38).
+    pub traffic_draw: Option<f32>,
 }
+
+/// DAT_006157D0: the traffic draw distance in play (m).
+pub const TRAFFIC_DRAW: f32 = 200.0;
 
 impl Default for ShotCamera {
     fn default() -> ShotCamera {
-        ShotCamera { shot: Shot::default(), eye: Vec3::ZERO, rows: [Vec3::X, Vec3::Y, Vec3::Z], fov: 65.0, target: Vec3::ZERO, radius_sq: 0.0 }
+        ShotCamera { shot: Shot::default(), eye: Vec3::ZERO, rows: [Vec3::X, Vec3::Y, Vec3::Z], fov: 65.0, target: Vec3::ZERO, radius_sq: 0.0, traffic_draw: None }
     }
 }
 
@@ -1165,8 +1172,9 @@ impl ShotCamera {
     /// shot's position; the cut radius is 135 m except for modes 4 / 5.
     pub fn set(&mut self, shot: &Shot) {
         self.shot = *shot;
+        self.traffic_draw = Some(TRAFFIC_DRAW);
         if self.shot.mode == 4 {
-            self.fov = 60.0;
+            self.set_fov(60.0);
         }
         self.eye = shot.pos;
         self.radius_sq = if matches!(self.shot.mode, 4 | 5) { 0.0 } else { SHOT_RADIUS_SQ };
@@ -1251,7 +1259,17 @@ impl ShotCamera {
                 }
             }
         }
-        self.fov = if self.shot.zoom { zoom_fov((self.target - self.eye).length(), self.shot.factor) } else { 60.0 / self.shot.factor };
+        self.set_fov(if self.shot.zoom { zoom_fov((self.target - self.eye).length(), self.shot.factor) } else { 60.0 / self.shot.factor });
+    }
+
+    /// FUN_0050A970: the FOV (+0x88) set; a changed one moves the traffic draw distance with it (a narrower view
+    /// draws traffic farther), and the traffic manager's four squared distances +0x148..+0x154 (FUN_0021DDA8 with
+    /// 2.5 − (75 − FOV) / 75; no reader traced, not ported).
+    fn set_fov(&mut self, fov: f32) {
+        if self.fov != fov {
+            self.traffic_draw = Some(TRAFFIC_DRAW + (75.0 - fov) / 75.0 * 150.0);
+        }
+        self.fov = fov;
     }
 
     /// FUN_00509450: a preset placed in the car's frame (or its heading only), its rows turned by the yaw about the
@@ -1275,7 +1293,7 @@ impl ShotCamera {
         let rows = turn(rows, rows[1], s.yaw * 0.017453292 * sign);
         let rows = turn(rows, rows[0], s.pitch * 0.017453292);
         self.rows = rows;
-        self.fov = 60.0;
+        self.set_fov(60.0);
     }
 }
 
@@ -2396,6 +2414,21 @@ mod tests {
         assert_eq!(dir.shot.mode, 1);
         // The cooldown keeps the next orbit away (and this replay has had its one).
         assert!(!dir.orbit_start(&frame(&OPEN, car(20.0))));
+    }
+
+    #[test]
+    fn a_shot_moves_the_traffic_draw_distance_with_its_fov() {
+        // FUN_00509160 puts 200 back; FUN_0050A970 moves it only when the FOV changes.
+        let mut cam = ShotCamera::default();
+        cam.set(&Shot::default());
+        assert_eq!(cam.traffic_draw, Some(200.0));
+        cam.set_fov(60.0);
+        assert_eq!(cam.traffic_draw, Some(230.0));
+        cam.traffic_draw = Some(1.0);
+        cam.set_fov(60.0);
+        assert_eq!(cam.traffic_draw, Some(1.0));
+        cam.set_fov(75.0);
+        assert_eq!(cam.traffic_draw, Some(200.0));
     }
 
     #[test]
