@@ -4200,11 +4200,13 @@ impl Game {
                 if let Some(rate) = args.body.neon_flash_rate {
                     cfg.set_i32("NeonFlashRate", rate.into());
                 }
-                let prefixes = ["Rim", "RimInsert", "Caliper", "Neon", "Nitrous", "Hud"];
-                for (i, (key, color)) in garage::Body::COMPONENT_KEYS.into_iter().zip(args.body.colors).enumerate() {
+                let prefixes = ["Rim", "RimInsert", "Caliper", "Neon", "Nitrous", "Hud", "Chrome", "Exhaust"];
+                let keys = garage::Body::COMPONENT_KEYS.into_iter().chain(garage::Body::CHROME_KEYS);
+                let custom: Vec<_> = args.body.custom_colors.into_iter().chain(args.body.custom_chrome).collect();
+                for (i, (key, color)) in keys.zip(args.body.colors.into_iter().chain(args.body.chrome)).enumerate() {
                     if let Some(index) = color {
                         cfg.set_i32(key, index.into());
-                        if let (255, Some(values)) = (index, args.body.custom_colors[i]) {
+                        if let (255, Some(values)) = (index, custom[i]) {
                             for (axis, value) in ["X", "Y", "A"].into_iter().zip(values) {
                                 cfg.set_i32(&format!("{}Custom{axis}", prefixes[i]), value.into());
                             }

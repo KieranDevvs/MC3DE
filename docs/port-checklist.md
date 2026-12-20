@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 385 / 425 items checked (91%)**
+**Progress: 386 / 425 items checked (91%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1024,14 +1024,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-17: Scion reference matched to rear view 2. Added 4:3 letterboxing, garage-only glow
       adjustment, shoulder paint cycling through test drive and purchase, named component colours and
       vinyl styles. Interim view on entry and garage lighting. Still open: scene geometry and lighting,
-      visual categories and materials, exhaust, neon flashing,
-      decal fonts, ownership and unlock coverage, suspension, cheat override
+      visual categories and materials, neon flashing,
+      ownership and unlock coverage, suspension, cheat override
       and transition timing. Confirm additional vehicle palettes, cameras and prices against PCSX2.
       2026-12-20: the airbag and hydraulics previews (FUN_00330E90 / FUN_00330F98) and every menu's view (FUN_0032D4B8)
       are ported (customisation.md "Suspension previews", "Menu views"); seen live on the Impala '64, not compared with
       the PS2 game. The wheelie bar, chop top, one-shot kit, mud flap, brush guard, grille, louvre, side exhaust, hood
       material, taillight material and rear exhaust tip menus are open (FUN_0032BDD0, customisation.md "Part menus",
       "Rear exhaust tips"), and so are the bikes' rider and muffler material menus ("Bike menus").
+      2026-12-20: the Paint Shop finds its menus by name, so vehicles other than the 350Z's kind open the right colours;
+      exhaust and trim colours are in (customisation.md).
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -5595,7 +5597,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
       `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were
       ported before, `carsim::carcfg`)
-- [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
+- [x] C-05 Applying customisation to rendering and physics; saving per-car configs
       (partial 2026-12-16: per-slot installed performance, career and arcade player physics, wheel flags and
       engine audio, garage exit and PS2 save conversion, GU-136 speech and both arcade difficulty consumers
       of FUN_004C3330. See pc-save.md. 2026-12-17: four body overrides in slot, rendering and PS2 conversion.
@@ -5606,8 +5608,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-20: blower combinations done (customisation.md "Hood scoops"). Rear exhaust
       tips done too (customisation.md "Rear exhaust tips"). The rider menu and the
       bikes' muffler material are done (customisation.md "Bike menus"). The custom lettering on the
-      front and rear windows draws, sells and saves (customisation.md "Custom window lettering"). Open: the Paint
-      Shop's exhaust and trim colours, config +0xA7 / +0xA5, are drawn from the preset but not saved per car.)
+      front and rear windows draws, sells and saves (customisation.md "Custom window lettering"). The
+      exhaust and trim colours sell and save too (customisation.md "Exhaust and trim colours"). Closed on a round
+      trip that keeps every config field the car uses. Menus still shut are C-03's and GU-167's.)
 - [x] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,

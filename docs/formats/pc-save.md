@@ -95,6 +95,7 @@ shops read and set the other catalogue bits through `visual_owned` (customisatio
 Optional `body.logos` stores fourteen signed indices from +0x74..+0x8F, ending before Vinyl.
 Window purchases use +8..+0x18 of the car record, side designs and badges +0x19..+0x24.
 Missing indices inherit the preset as a group.
+`body.chrome` and `body.custom_chrome` hold the trim's (+0xA5, wheel +0xB8) and the exhaust's (+0xA7, +0xBE) colours.
 `body.lettering` holds the custom window lettering: the two switches +0x61/+0x62, the letters +0x63..+0x72 and the font +0x92.
 
 The Detail Shop stores vinyl ownership per model in slot 6 (+0x25, 2,640 bits, FUN_004AF158).

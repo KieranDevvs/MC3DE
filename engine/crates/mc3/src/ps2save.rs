@@ -432,6 +432,8 @@ const STYLE_FIELDS: [usize; 2] = [0x25, 0x2c];
 // Body::COMPONENT_KEYS order, matching carconfig::FIELDS.
 const CUSTOM_FIELDS: [usize; 6] = [0xbb, 0xc1, 0xc7, 0xcd, 0xc4, 0xd0];
 const COLOR_FIELDS: [usize; 6] = [0xa6, 0xa8, 0xaa, 0xa4, 0xa9, 0xab];
+// Body::CHROME_KEYS order: (index, wheel).
+const CHROME_FIELDS: [(usize, usize); 2] = [(0xa5, 0xb8), (0xa7, 0xbe)];
 
 pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
     let start = 0x568 + slot * crate::carconfig::SIZE;
@@ -457,6 +459,14 @@ pub fn put_body(options: &mut [u8], slot: usize, body: crate::garage::Body) {
             cfg[field] = index;
             if let (255, Some(values)) = (index, body.custom_colors[i]) {
                 let base = CUSTOM_FIELDS[i];
+                cfg[base..base + 3].copy_from_slice(&values);
+            }
+        }
+    }
+    for (i, (field, base)) in CHROME_FIELDS.into_iter().enumerate() {
+        if let Some(index) = body.chrome[i] {
+            cfg[field] = index;
+            if let (255, Some(values)) = (index, body.custom_chrome[i]) {
                 cfg[base..base + 3].copy_from_slice(&values);
             }
         }
@@ -525,6 +535,8 @@ pub fn read_body(options: &[u8], slot: usize) -> crate::garage::Body {
         }),
         neon_flash_rate: Some(cfg[0x9f]),
         colors: COLOR_FIELDS.map(|field| Some(cfg[field])),
+        chrome: CHROME_FIELDS.map(|(field, _)| Some(cfg[field])),
+        custom_chrome: CHROME_FIELDS.map(|(field, base)| (cfg[field] == 255).then(|| cfg[base..base + 3].try_into().unwrap())),
         decal_finish: Some({
             let chrome = cfg[0xa0] != 0;
             let (index, start) = if chrome { (cfg[0xa1], 0xb2) } else { (cfg[0xa2], 0xb5) };
@@ -588,13 +600,17 @@ fn component_wheels_preserve_adjacent_fields() {
     let body = crate::garage::Body {
         colors: [Some(255); 6],
         custom_colors: std::array::from_fn(|i| Some([10 + i as u8, 61, 80])),
+        chrome: [Some(255), Some(3)],
+        custom_chrome: [Some([20, 62, 81]), None],
         ..Default::default()
     };
     put_body(&mut options, 0, body);
     let cfg = &options[0x568..];
     assert_eq!([cfg[0xbb], cfg[0xc1], cfg[0xc7], cfg[0xcd], cfg[0xc4], cfg[0xd0]], [10,11,12,13,14,15]);
-    assert_eq!([cfg[0xba], cfg[0xbe], cfg[0xca], cfg[0xd3]], [254; 4]);
+    assert_eq!(([cfg[0xa5], cfg[0xa7]], &cfg[0xb7..=0xbb]), ([255, 3], &[254, 20, 62, 81, 10][..]));
+    assert_eq!([cfg[0xbe], cfg[0xca], cfg[0xd3]], [254; 3]);
     assert_eq!(read_body(&options, 0).custom_colors, body.custom_colors);
+    assert_eq!((read_body(&options, 0).chrome, read_body(&options, 0).custom_chrome), (body.chrome, body.custom_chrome));
 }
 
 #[test]
@@ -604,6 +620,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
         selected: [Some(8), Some(14), Some(12), Some(6)],
         style: [Some(2), Some(0)],
         colors: [1, 2, 3, 4, 5, 6].map(Some),
+        chrome: [Some(7), Some(8)],
         neon_flash_rate: Some(3),
         plate: Some(7),
         plate_letters: Some(*b"TEST123"),
@@ -623,7 +640,7 @@ fn body_fields_round_trip_and_preserve_neighbours() {
     let cfg = &options[start..start + 0x104];
     assert_eq!(&cfg[0x20..=0x26], &[8, 14, 12, 254, 6, 2, 254]);
     assert_eq!(&cfg[0xa0..=0xa2], &[0, 254, 255]);
-    assert_eq!(&cfg[0xa4..=0xab], &[4, 254, 1, 254, 2, 5, 3, 6]);
+    assert_eq!(&cfg[0xa4..=0xab], &[4, 7, 1, 8, 2, 5, 3, 6]);
     assert_eq!(&cfg[0x32..=0x39], b"TEST123\xfe");
     assert_eq!(&cfg[0x90..=0x93], &[44, 1, 12, 254]);
     assert_eq!(&cfg[0x60..=0x73], &[254, 0, 1, 36, 36, 36, 36, 36, 36, 36, 36, 1, 2, 3, 4, 5, 6, 7, 8, 254]);

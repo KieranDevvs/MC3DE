@@ -25,7 +25,22 @@ pub(super) fn entry(p: &flash::Player, key: &str, row: i32) -> String {
         _ => String::new(),
     }
 }
+
+/// The entered Paint Shop menu. A movie leaves out the rows its vehicle lacks, so the row number alone says nothing;
+/// the game looks the row's name up (FUN_0032BD28).
+fn menu(p: &flash::Player) -> i32 {
+    let name = entry(p, "UpgradeTypesNames", p.get_global("choice1").int());
+    MENUS.iter().position(|m| *m == name).map_or(0, |i| i as i32 + 1)
+}
+const MENUS: [&str; 9] = ["Paint", "Windows tinting", "Rims Color", "Calipers Color", "Exhaust Color", "Neon", "Nitrous Color", "Hud", "Trim"];
+/// `Finish::slot` of the first of `Body::CHROME_KEYS`.
+const CHROME: usize = 12;
+
 impl Catalog {
+    fn list(&self, slot: usize) -> &mc3_assets::vinyl::ColorList {
+        &self.lists[if slot >= CHROME { 0 } else { slot }]
+    }
+
     fn lists(packs: &mc3_assets::vinyl::VinylPacks) -> Option<Vec<mc3_assets::vinyl::ColorList>> {
         [0x7c, 0x80, 0x84, 0x90, 0x80, 0x84, mc3_assets::vinyl::WINDOW_COLORS]
             .into_iter()
@@ -37,16 +52,17 @@ impl Catalog {
     fn finish(&self, p: &flash::Player) -> (String, bool, Option<Finish>) {
         let n = |key| p.get_global(key).int();
         let nested = n("choice2");
-        let (slot, key, row) = match (n("choice1"), nested) {
+        let menu = menu(p);
+        let (slot, key, row) = match (menu, nested) {
             (3, 0) | (6, 0) => {
-                let key = if n("choice1") == 3 {
+                let key = if menu == 3 {
                     "ColorRimsType"
                 } else {
                     "ColorNeonType"
                 };
                 let row = n("selected2");
                 let name = entry(p, &format!("{key}Names"), row);
-                let enabled = (row == 1 || (row == 2 && n("choice1") == 3))
+                let enabled = (row == 1 || (row == 2 && menu == 3))
                     && entry(p, &format!("{key}Status"), row) != "6";
                 return (name, enabled, None);
             }
@@ -63,6 +79,8 @@ impl Catalog {
             (3, 1) => (0, "ColorRims", n("selected3")),
             (3, 2) => (1, "ColorRimsInsert", n("selected3")),
             (4, _) => (2, "ColorCalipers", n("selected2")),
+            (5, _) => (CHROME + 1, "ColorExhaust", n("selected2")),
+            (9, _) => (CHROME, "ColorTrim", n("selected2")),
             (6, 1) => (3, "ColorNeon", n("selected3")),
             (7, _) => (4, "ColorNitrous", n("selected2")),
             (8, _) => (5, "ColorHud", n("selected2")),
@@ -73,13 +91,18 @@ impl Catalog {
         let raw = entry(p, &format!("{key}Price"), row);
         let price = if status == "3" { 0 } else { dollars(&raw) };
         let id = if slot == 4 {
-            name.strip_prefix("nbc_").unwrap_or(&name)
+            // FUN_004AFAC8's nitrous names follow the inserts' order, with nbc_default first.
+            match name.strip_prefix("nbc_") {
+                Some("default") => "black",
+                Some(id) => id,
+                None => &name,
+            }
         } else {
             &name
         };
         let index = if id == "custom" {
             Some(255)
-        } else { self.lists[slot].colors.iter().position(|(_, k)| k == id) };
+        } else { self.list(slot).colors.iter().position(|(_, k)| k == id) };
         let allowed = matches!(status.as_str(), "1" | "2" | "3")
             && (raw == "$0.00" || price > 0 || status == "3");
         let item = index.filter(|_| allowed).and_then(|i| {
@@ -92,13 +115,13 @@ impl Catalog {
         (name, item.is_some(), item)
     }
 
-    // FUN_00327D08 group zero, in Body::COMPONENT_KEYS order then glass.
-    const PICKER_BITS: [u8; 12] = [6, 7, 8, 10, 11, 13, 5, 1, 2, 4, 3, 0];
+    // FUN_00327D08 group zero, in Body::COMPONENT_KEYS order, glass, paint, then trim and exhaust.
+    const PICKER_BITS: [u8; 14] = [6, 7, 8, 10, 11, 13, 5, 1, 2, 4, 3, 0, 12, 9];
 
     fn sync_editors(p: &mut flash::Player, record: &CarRecord) {
         let keys = ["ColorRims", "ColorRimsInsert", "ColorCalipers", "ColorNeon",
             "ColorNitrous", "ColorHud", "ColorWindowsTint",
-            "ColorGL", "ColorMet", "ColorCS", "ColorPrl", "ColorMTL"];
+            "ColorGL", "ColorMet", "ColorCS", "ColorPrl", "ColorMTL", "ColorTrim", "ColorExhaust"];
         for (key, bit) in keys.into_iter().zip(Self::PICKER_BITS) {
             if !record.visual_owned.iter().any(|&(at, bits)|
                 at == 0x1b6 + u16::from(bit / 8) && bits & (1 << (bit % 8)) != 0
@@ -139,10 +162,7 @@ impl Catalog {
         let n = |key| p.get_global(key).int();
         if n("choice1") == 0 {
             let id = entry(p, "UpgradeTypesNames", n("selected1"));
-            let enabled = matches!(
-                id.as_str(),
-                "Paint" | "Windows tinting" | "Rims Color" | "Calipers Color" | "Neon" | "Nitrous Color" | "Hud"
-            );
+            let enabled = MENUS.contains(&id.as_str());
             return (id, enabled, None);
         }
         if n("choice1") != 1 {
@@ -253,13 +273,21 @@ impl Catalog {
             let preview = self.pending.and_then(|f| {
                 use mc3_render::WheelPart;
                 use mc3_assets::vinyl::{chrome_color, vinyl_color};
-                let part = *[WheelPart::Rim, WheelPart::Insert, WheelPart::Caliper].get(f.slot)?;
-                let choice = if f.slot == 2 { "choice2" } else { "choice3" };
+                let part = match f.slot {
+                    0 => WheelPart::Rim,
+                    1 => WheelPart::Insert,
+                    2 => WheelPart::Caliper,
+                    CHROME => WheelPart::Chrome,
+                    s if s == CHROME + 1 => WheelPart::Exhaust,
+                    _ => return None,
+                };
+                let chrome = f.slot == 0 || f.slot >= CHROME;
+                let choice = if f.slot >= 2 { "choice2" } else { "choice3" };
                 if f.index == 255 && p.get_global(choice).int() == 0 { return None; }
                 let [x, y, alpha] = Self::wheel(p);
-                let a = if f.slot == 0 { alpha } else { 100 };
-                let resolve = if f.slot == 0 { chrome_color } else { vinyl_color };
-                Some((part, resolve(&self.lists[f.slot], f.index as i8, x, y, a)?))
+                let a = if chrome { alpha } else { 100 };
+                let resolve = if chrome { chrome_color } else { vinyl_color };
+                Some((part, resolve(self.list(f.slot), f.index as i8, x, y, a)?))
             });
             if preview != self.wheel_preview {
                 self.wheel_preview = preview;
@@ -275,7 +303,7 @@ impl Catalog {
                 self.tint_preview = tint;
                 app.game.garage_tint_update = Some(tint);
             }
-            let custom = self.pending.filter(|f| f.slot >= 7 && p.get_global("choice3").int() > 0)
+            let custom = self.pending.filter(|f| (7..CHROME).contains(&f.slot) && p.get_global("choice3").int() > 0)
                 .map(|f| Self::custom_bytes(p, (f.slot - 7) as u8));
             self.show(app, next, custom);
         }
@@ -284,7 +312,7 @@ impl Catalog {
     pub(super) fn install(&mut self, app: &mut App, p: &mut flash::Player) -> Option<i32> {
         p.set_global("gotoinstallation", Value::Int(0));
         if let Some(f) = self.pending.take() {
-            if f.slot >= 7 {
+            if (7..CHROME).contains(&f.slot) {
                 let bytes = self.custom_preview?;
                 let installed = app.game.car_paint.as_ref()?.0.clone();
                 let balance = apply_finish(app, p, f.price, |body, _| {
@@ -295,7 +323,10 @@ impl Catalog {
                 return Some(balance);
             }
             return apply_finish(app, p, f.price, |body, _| {
-                if f.slot == 6 {
+                if f.slot >= CHROME {
+                    body.chrome[f.slot - CHROME] = Some(f.index);
+                    body.custom_chrome[f.slot - CHROME] = (f.index == 255).then(|| Self::wheel(p));
+                } else if f.slot == 6 {
                     body.window_tint = Some(f.index);
                     body.custom_tint = (f.index == 255).then(|| Self::wheel(p));
                 } else {
@@ -426,8 +457,11 @@ mod tests {
             (3, 1, 3, 0, 3, 0), // copper is the third movie row, fourth colour
             (4, 0, 4, 2, 6, 0),
             (6, 1, 2, 3, 1, 250),
+            (7, 0, 1, 4, 0, 0),
             (7, 0, 3, 4, 6, 0),
             (8, 0, 1, 5, 11, 0),
+            (5, 0, 3, CHROME + 1, 3, 0),
+            (5, 0, 6, CHROME + 1, 255, 1000),
         ] {
             p.set_global("choice1", Value::Int(group));
             p.set_global("choice2", Value::Int(sub));
@@ -439,6 +473,34 @@ mod tests {
             assert!(ok, "{group}: {label}");
             let f = item.unwrap();
             assert_eq!((f.slot, f.index, f.price), (slot, index, price), "{label}");
+        }
+    }
+
+    #[test]
+    fn rows_go_by_name_where_a_movie_leaves_some_out() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
+        if !dir.join("flash/ps_vp_skully_01.pck").exists() || !dir.join("resources/vehicle/decal.pck").exists() { return; }
+        let read = |name: &str| mc3_assets::overlay::read(dir.join("resources/vehicle").join(name)).unwrap();
+        let packs = mc3_assets::vinyl::VinylPacks::new(read("decal.pck"), read("decal.ppf")).unwrap();
+        let shop = Catalog {
+            lists: Catalog::lists(&packs).unwrap(),
+            pending: None, wheel_preview: None, tint_preview: None, groups: Vec::new(),
+            installed: PaintJob::default(), preview: None, custom_preview: None,
+        };
+        // No glass and no calipers on the chopper, no calipers on the bike; both end with trim and the HUD.
+        for (car, slots) in [
+            ("skully_01", vec![CHROME + 1, 4, CHROME, 5]),
+            ("ninja_03", vec![6, CHROME + 1, 4, CHROME, 5]),
+            ("charger_69", vec![6, 2, CHROME + 1, 4, CHROME, 5]),
+        ] {
+            let mut p = load_flash(&dir.join(format!("flash/ps_vp_{car}.pck"))).unwrap();
+            p.step().unwrap();
+            p.set_global("selected2", Value::Int(1));
+            let found: Vec<_> = (1..=9).filter_map(|row| {
+                p.set_global("choice1", Value::Int(row));
+                shop.finish(&p).2.map(|f| f.slot)
+            }).collect();
+            assert_eq!(found, slots, "{car}");
         }
     }
 }

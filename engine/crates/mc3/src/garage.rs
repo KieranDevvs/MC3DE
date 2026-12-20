@@ -592,8 +592,17 @@ pub struct Body {
     /// Wheel coordinates and intensity for index 255, in COMPONENT_KEYS order.
     #[serde(default)]
     pub custom_colors: [Option<[u8; 3]>; 6],
+    /// The trim's and the exhaust's chrome colour, in CHROME_KEYS order.
+    #[serde(default, skip_serializing_if = "unset")]
+    pub chrome: [Option<u8>; 2],
+    #[serde(default, skip_serializing_if = "unset")]
+    pub custom_chrome: [Option<[u8; 3]>; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub neon_flash_rate: Option<u8>,
+}
+
+fn unset<T>(values: &[Option<T>; 2]) -> bool {
+    values.iter().all(Option::is_none)
 }
 
 impl Body {
@@ -624,6 +633,7 @@ impl Body {
         Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: colors.is_none(), a, b })
     }
 
+    pub const CHROME_KEYS: [&'static str; 2] = ["ChromeColor", "ExhaustChromeColor"];
     pub const COMPONENT_KEYS: [&'static str; 6] = ["RimChromecolor", "RimInsertColor", "CaliperColor", "NeonIdx", "NitrousColor", "HudColor"];
     pub const KEYS: [&'static str; 6] = ["FrontBumperIdx", "RearBumperIdx", "SideSkirtIdx", "SpoilerIdx", "HoodIdx", "TaillightGeomIdx"];
 

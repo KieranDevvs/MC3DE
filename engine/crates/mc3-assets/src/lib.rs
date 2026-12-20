@@ -926,22 +926,36 @@ impl Material {
         self.slot.as_deref() == Some("__metalflake__") && self.name.starts_with("colour:aa_trim#")
     }
 
+    fn template(&self) -> &str {
+        let key = self.name.split('#').next().unwrap_or_default();
+        key.rsplit(['@', ':']).next().unwrap_or_default()
+    }
+
+    /// Whether [`Self::set_body_chrome`] gives this material the body's colour (false) or the exhaust's (true).
+    pub fn body_chrome(&self) -> Option<bool> {
+        match self.template() {
+            _ if self.name.contains('~') => None,
+            "chrome" | "aa_chrome" | "masked_chrome" => Some(false),
+            // The rear tips' chrome is their own model's `chrome_color_r..a`, which FUN_002F7E10 gives the same colour.
+            "exhaust_chrome" | "exhaust_tip_chrome" | "exhaust_tip_aa_chrome" => Some(true),
+            _ => None,
+        }
+    }
+
     /// The body's chrome classes with the car's colours (r, g, b, lift). The car pack's model object names the registry
     /// slots the car update FUN_002FC880 writes every frame: +0x84..+0x8A `chrome_color_r..a` (`chrome`, `aa_chrome`,
     /// `masked_chrome`; FUN_002F7F00), +0x8C..+0x92 `side_exhaust_chrome_color_r..a` (`exhaust_chrome`; FUN_002F7E10)
     /// and +0x7C..+0x82 `trim_color_r..a` (`aa_trim`; FUN_002F7C98 with 0.9 for r, g and b). An instance with its own
     /// arguments keeps them: the exporter ends its key with `~r,g,b,lift`.
     pub fn set_body_chrome(&mut self, chrome: [f32; 4], exhaust: [f32; 4]) {
-        let key = self.name.split('#').next().unwrap_or_default();
-        let template = key.rsplit(['@', ':']).next().unwrap_or_default();
-        let c = match template {
-            _ if self.name.contains('~') => return,
-            "chrome" | "aa_chrome" | "masked_chrome" => chrome,
-            // The rear tips' chrome is their own model's `chrome_color_r..a`, which FUN_002F7E10 gives the same colour.
-            "exhaust_chrome" | "exhaust_tip_chrome" | "exhaust_tip_aa_chrome" => exhaust,
-            "aa_trim" => [0.9, 0.9, 0.9, 0.0],
-            _ => return,
+        let template = self.template();
+        let c = match self.body_chrome() {
+            Some(false) => chrome,
+            Some(true) => exhaust,
+            None if template == "aa_trim" && !self.name.contains('~') => [0.9, 0.9, 0.9, 0.0],
+            None => return,
         };
+        let trim = template == "aa_trim";
         let Layer::Rig { scale, texgen, extra, .. } = &mut self.layer else { return };
         if let RigPasses::Masked { texgen, .. } = extra {
             // `texcombine modulate`: basecolor / 255.
@@ -952,7 +966,7 @@ impl Material {
             return;
         }
         *scale = wheel_scale(c, scale[3]);
-        if let Some(t) = texgen.as_mut().filter(|_| template != "aa_trim") {
+        if let Some(t) = texgen.as_mut().filter(|_| !trim) {
             t[3] = c[3];
         }
     }

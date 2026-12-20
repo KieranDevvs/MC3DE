@@ -1049,6 +1049,32 @@ confirmation installs index 255 at no extra cost.
 On the 350Z a $1,000 tint purchase left $20,181. Cancel, reopen and install
 saved [105, 56, 65] at the same balance.
 
+### Exhaust and trim colours, and the Paint Shop's rows (2026-12-20)
+
+Nine menus exist (Paint, Windows tinting, Rims Color, Calipers Color, Exhaust Color, Neon, Nitrous Color, Trim, Hud) and
+each movie's `UpgradeTypesNames` leaves out the ones its vehicle lacks: 26 of the 93 have the 350Z's eight, 49 have all
+nine, the bikes have no calipers and the choppers no glass either. `choice1` is the row in that list, so the menu has to
+be found by name, as the game does (FUN_0032BD28). The port took the 350Z's row numbers for every vehicle until this
+date, which sold or refused the wrong colours on the others.
+
+| Menu | Name id | Part slot (FUN_004AE5E0) | Index | Custom wheel (FUN_003274A0) | Picker bit (FUN_00327D08) |
+|---|---|---|---|---|---|
+| Exhaust Color | 0x39 | 0x29 | +0xA7 | +0xBE | 9 |
+| Trim | 0x3F | 0x2E | +0xA5 (`ChromeColor`) | +0xB8 | 12 |
+
+Both index the rims' `chromecolors` (FUN_004B5AB8: catalogue +0x150 for slots 0x26, 0x29 and 0x2E). Their wheel keeps
+the picker's intensity, as glass, the rims and the HUD do; every other wheel stores 100 (FUN_003271E8). Named colours are
+free and the custom one costs $1,000 once. The nitrous names are the catalogue's own (FUN_004AFAC8: `nbc_default`, white,
+red, orange, pink, purple, blue, sky, green, lemon, yellow), so `nbc_default` is index 0.
+
+Port: `garage_movie/paint.rs` (`menu`), saved as `chrome` and `custom_chrome` in [trim, exhaust] order and in the config
+bytes above; the preview is `WheelPart::Chrome` / `Exhaust`. Checked live on a throw-away Bel Air: gold trim and a blue
+exhaust for $0, still there after a reload, then a custom trim for $1,000 (wheel 88, 48, 64; record byte 0x1B7 = 0x10).
+The movies of a car, a bike and a chopper are tested for their row order. Not compared with the PS2 game.
+
+A round trip of a filled config through the saved slot (2026-12-20) keeps every field of carconfig.rs that the car uses;
+what it drops are wheel positions of colours that are not custom and the finish of the decals' other kind.
+
 ### Component colour editors
 
 The same ColorPickerPurchased path applies to rims, rim inserts, calipers,

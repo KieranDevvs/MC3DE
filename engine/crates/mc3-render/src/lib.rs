@@ -414,7 +414,7 @@ impl ModelBuilder {
                 let wheel = if m.rim { Some(WheelPart::Rim) }
                     else if m.rim_insert { Some(WheelPart::Insert) }
                     else if m.brake == Some(mc3_assets::BrakeShader::Caliper) { Some(WheelPart::Caliper) }
-                    else { None };
+                    else { m.body_chrome().map(|exhaust| if exhaust { WheelPart::Exhaust } else { WheelPart::Chrome }) };
                 let (kind, layer, tint, scale) = match m.layer {
                     Layer::None => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
@@ -665,6 +665,15 @@ impl Renderer {
                         params.texgen[3] = c[3];
                     }
                     WheelPart::Insert => params.tint = mc3_assets::insert_scale(c),
+                    // As `Material::set_body_chrome`; flag bit 14 is `masked_chrome`.
+                    WheelPart::Chrome | WheelPart::Exhaust => {
+                        let masked = params.flags & (1 << 14) != 0;
+                        params.tint = mc3_assets::wheel_scale(c, params.tint[3]);
+                        if masked {
+                            for x in &mut params.tint[..3] { *x *= 128.0 / 255.0; }
+                        }
+                        if masked || params.flags & (1 << 5) != 0 { params.texgen[3] = c[3]; }
+                    }
                 }
             }
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&params));
@@ -729,7 +738,7 @@ impl GpuModel {
 pub struct ModelId(usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WheelPart { Rim, Insert, Caliper }
+pub enum WheelPart { Rim, Insert, Caliper, Chrome, Exhaust }
 
 struct Pipelines {
     sky: wgpu::RenderPipeline,
