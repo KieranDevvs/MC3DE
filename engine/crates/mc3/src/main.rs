@@ -7056,6 +7056,7 @@ impl Game {
         }
         let n = self.finishing_grid.len();
         let mut placed = 0;
+        let player_placed = self.car.as_ref().is_some_and(|c| c.start_line.is_none());
         for (car, &spot) in self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car)).zip(&self.finishing_grid) {
             if car.start_line.is_some() {
                 continue;
@@ -7083,6 +7084,12 @@ impl Game {
         }
         self.prev_pose = None;
         self.accumulator = 0.0;
+        // The player's reset vt+0x24 is FUN_00513758, which outside app states 5 / 7 runs the player camera reset
+        // FUN_005173C0 (0x5138F8) and with it the replay director's reset, before the finishing camera takes the view.
+        if player_placed {
+            self.wreck_camera_reset();
+            self.replay_director_reset();
+        }
         log::info!("race end: {placed} racers on the finishing grid");
     }
 

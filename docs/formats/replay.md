@@ -260,8 +260,8 @@ director's +0xB8 free, +0xF8 `replay_chase1` and +0xF4 POV cameras are only cons
 (FUN_0051BA88 / FUN_0051B9F0 / FUN_0051BBF8): no shot drives them. There is no hand-back while state 3 runs: the
 player camera reset FUN_005173C0 (from the race reset FUN_003DE5C8, FUN_003E1F88, the wreck recovery FUN_002C35F8
 and the player reset FUN_00513758) cuts back to the player camera (FUN_00517490(−1, p, 4)) and resets the director,
-so Restart Race's reload restores the player camera. Ported for the replay start and player 1's wreck / wipeout
-recovery (`Game::replay_director_reset`, 2026-12-20). FUN_00516980 / FUN_005169F0 (the pause / unpause) only clear
+so Restart Race's reload restores the player camera. Ported for the replay start, player 1's wreck / wipeout
+recovery and the finishing grid (`Game::replay_director_reset`, 2026-12-20). FUN_00516980 / FUN_005169F0 (the pause / unpause) only clear
 or apply the player camera's pending switch.
 Modes (target = the car's position; T = target + 1.5 × the bound's height):
 - 1 look-at: P = the eye (30 m above T with +0x121); the distance to T is taken at the shot's first update (goal
