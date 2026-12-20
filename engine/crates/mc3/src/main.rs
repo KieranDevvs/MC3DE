@@ -16447,7 +16447,8 @@ impl App {
             // and hookman) → `CC_looking_for_a_challenger` with the hookman's name (city record +0x2C), after
             // `<city>_colon` and a line break (the format "%s\n%s" at 0x660CFA) for another city. Splash 28
             // `splash_race_announcement` (FUN_003E6BF8) with the map prompt (`hud::MapPrompt`; the race's `CM_<name>`
-            // line +0x13BC it is given has no reader).
+            // line +0x13BC goes to the map's selection only when race +0x13B4 ≠ 0, frontend.md "Opening on an
+            // announced race").
             if o.r.hookman != -1 {
                 self.game.speech_events.push((sound::speech_event::HOOKMAN, (o.r.city as u8 as u32) | (o.r.hookman as u8 as u32) << 8));
             }

@@ -1795,6 +1795,17 @@ career map element.
   every other live voice (list DAT_00619328) but the two stream players is stopped (vt+0x20 FUN_0044A4D8); closing
   (FUN_00207108) resumes that player (vt+0x1C FUN_0044A5E0). Not ported: the port keeps the world's voices as they
   were while the map is up.
+- **Opening on an announced race (traced 2026-12-20, not ported).** FUN_0026F5C8 (from FUN_0026F000) shows the
+  indicator's city (`hudIndicator` +0x8C; 5 the shown one) and selects the record whose name (+0) matches the
+  indicator's +0x88 (FUN_002A4210, FUN_00435F40) when +0x88 is set. FUN_0027AAF0(indicator, args) sets +0x84 = args
+  +0, +0x8C = args +4 and copies the string at args +8 to +0x88 only when +0x84 ≠ 0; the indicator's update
+  (FUN_0027AF50) leaves the held state 3 only when +0x84 ≠ 0 (then +0x84 = 0), and clears +0x88 at the end of the
+  way out. The race announcement (FUN_003E6980) passes the race object +0x13B4: +0x13B8 the race's city, +0x13BC the
+  `CM_<race>` text of a hookman's race; the tournament (FUN_004A7B60) its task +0x104 (+0x108 the city, +0x10C the
+  name). Open question: +0x13B4..+0x13B7 are written only as single bytes by the flag races (0x3E16B0, 0x3E2510,
+  0x3E2A90, cleared at 0x3E2210 / 0x3E3350) and task +0x104 by no store found, so in a cruise the word may stay 0,
+  which would leave the prompt held until the HUD goes and make this jump dead. A PINE read of race +0x13B4 in a
+  career cruise after an announcement settles it; the port keeps its five-second prompt and opens on the garage.
 - **The picture** is +0x270, an index into `raceinfotextures.txt`: the record's type (0..6 the clubs, 10, 11, 13, 14,
   15), a class tournament's class, or for a hookman the texture `hookmanImageMap.txt` gives (FUN_0028D7B8).
 - **The question** +0x294: 3 `Change city to race?` (another city) and 2 `Change car in garage?` (the class differs,
