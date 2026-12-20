@@ -62,8 +62,9 @@ placements (FUN_0025A550, city.md "Visibility", `mc3::cityvis`) and the library 
 **Who offers occluders** (traced 2026-12-13): FUN_0039DC38 has two callers. FUN_0039E818 offers the static geoms
 (+0x6AD4, 0x24-byte records, count +0x6AD0) with argument 0. The car draw FUN_002F6028 offers the car's own occluder
 (car model +0x70 → +4, its vertices +0x0C (count +8) placed by the car's matrix through FUN_0039C298) with argument
-1 when the camera is within 5.5 m of the car and less than 1.25 m above or below it; that dataset (presumably
-FUN_0039ED00's `LoadDynamicGeomDataset`) is not traced and not ported (GU-124). Nothing offers the `.occlude`
+1 when the camera is within 5.5 m of the car and less than 1.25 m above or below it. The car set-up FUN_002F6BF8 loads
+it (FUN_0039ED00 at 0x2F7120, extension `occlude`) from `resources/vehicle/<car>/`, where the disc has no such file
+(its four `.occlude` files are the cities'), so +0x70 stays 0 and no car ever offers one (2026-12-20). Nothing offers the `.occlude`
 files' primitives (the 4 San Diego planes): they are loaded and never used.
 
 ## `<city>_pvs.aib` (not read)

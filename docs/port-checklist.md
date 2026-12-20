@@ -1926,15 +1926,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Frame time: the fallback radius rule reads the PS2's measured frame time (DAT_00618E58); the port passes the
         race's nominal 40 ms (two 50 Hz vblanks), at which the pack's thresholds (34 / 40 ms) leave the radius alone.
         A PS2 frame that overruns would shrink it (PCSX2 check).
-      - Views: the PVS has two view slots; the port's views 3 and 4 (four-player split) draw every city object. Which
-        slot the game gives them is not traced.
-      - The second list set (DAT_700005A0: a second frustum, |depth| < 100, ≤ 50 / 100 objects, drawn in pass 8
-        through vt+0x24 when city root +0x1D0 is set) is not traced or ported.
-      - The car's own occluder (FUN_002F6028: car model +0x70 → +4, offered as a primitive when the camera is within
-        5.5 m and 1.25 m in height; its dataset, presumably FUN_0039ED00's, not traced) is not ported.
-      - Prop meshes: the per-draw colour register's alpha (DAT_70000080 from the mesh fade, glow.md) is not applied;
-        a collected prop draws at full strength until its fade byte reaches 0 (d ≥ 0.75 D). The race props (their own
-        models) are not masked by the collection.
+      - (Resolved 2026-12-20: views 3 and 4 are PC only. The disc's split screen is one or two players, any other count
+        asserts, so the PVS's two view slots are all the game needs.)
+      - (Resolved 2026-12-20: nothing to port for the car's own occluder. FUN_002F6BF8 loads it at 0x2F7120 from
+        `resources/vehicle/<car>/`, extension `occlude`, and the disc's only four `.occlude` files are the cities', so
+        car model +0x70 stays 0 and FUN_002F6028 offers nothing.)
+      - The second list set is the car environment map's view (traced 2026-12-20, city.md "Visibility"): ready to port
+        with GU-126's city draw. The meshes it needs are already exported, but both building slots (+0x14, +0x20) are
+        exported as `CityPass.Decal` and only +0x14 is reflected, so the export needs a tag for it.
+      - Prop meshes: the fade's colour alpha is traced (city.md "Visibility", 2026-12-20) but not applied: a collected
+        prop draws at full strength until its fade byte reaches 0 (d ≥ 0.75 D). Left: the blend each prop pass uses
+        with it (passes 8 and 0x20 take the inverted alpha). The race props (their own models) are not masked by the
+        collection.
       - Draw order: the port draws by batch (pass, mesh), not in the lists' order (matters only for blended passes,
         R-08).
 - [ ] GU-123 Loading-screen interims (`loadscreen.rs`, `Loading`, `App::begin_loading` / `draw_loading`, E-05;
