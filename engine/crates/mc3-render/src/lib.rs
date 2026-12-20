@@ -17,6 +17,7 @@ const ENV_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub mod envmap;
 pub mod fbglow;
 pub mod lighting;
+pub mod panel;
 pub mod sos;
 pub mod sun;
 pub mod trails;
@@ -84,6 +85,12 @@ pub fn sky_base_scale(weather: u32, flash: f32) -> f32 {
     }
     (((flash * 0.5 + 0.5) * 255.0) as i32 & 0xFF) as f32 / 255.0
 }
+
+/// The alpha of the colour the main view draws the sky hat with (FUN_0025BF50 passes the sky object's +0x100 =
+/// (1, 1, 1, 0.5) in all 36 city packs): state 0x98's alpha is (127 + 1) >> 1 = 0x40, half the PS2's 1.0, so the sky
+/// leaves half its texture alpha in the frame, below phase 4's 0x80 test. The mirrored sky (0x561EDC) and the
+/// environment map (0x56354C) pass (1, 1, 1, 1).
+const SKY_ALPHA: f32 = 64.0 / 128.0;
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
@@ -2332,7 +2339,8 @@ impl Renderer {
             sky_view_proj: frame.sky_view_proj.to_cols_array(),
             // w: the sky hat's base colour factor (vs_sky).
             camera_pos: frame.camera_pos.extend(frame.sky_base).to_array(),
-            fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], 1.0],
+            // w: the main view's sky alpha (vs_sky).
+            fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], SKY_ALPHA],
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
             // z: 1 when this view drew the environment map (the `__envmap__` passes are drawn).
@@ -2613,6 +2621,7 @@ impl Renderer {
             let u = FrameUniform {
                 view_proj: fbglow::phase4_camera(frame.view_proj).to_cols_array(),
                 sky_view_proj: fbglow::phase4_camera(fbglow::reflection_sky(frame.sky_view_proj)).to_cols_array(),
+                fog_color: [uniform.fog_color[0], uniform.fog_color[1], uniform.fog_color[2], 1.0],
                 ..uniform
             };
             queue.write_buffer(&self.reflect.buffer, 0, bytemuck::bytes_of(&u));
@@ -2999,7 +3008,7 @@ impl Renderer {
     /// draws the sky hat's second mesh from the environment camera and adds the backdrop over the whole target.
     /// Interim (GU-126): the city objects of FUN_00563C58 and the glows of FUN_005641E8 are not drawn.
     fn draw_env_map(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, main: &FrameUniform, env: &envmap::EnvMap) {
-        let u = FrameUniform { sky_view_proj: env.sky_view_proj.to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
+        let u = FrameUniform { sky_view_proj: env.sky_view_proj.to_cols_array(), fog_color: [0.0, 0.0, 0.0, 1.0], fog: [0.0, 1.0, 0.0, 0.0], time: [main.time[0], main.time[1], env.scroll, env.intensity], ..*main };
         queue.write_buffer(&self.env.buffer, 0, bytemuck::bytes_of(&u));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("envmap"),

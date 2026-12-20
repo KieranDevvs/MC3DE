@@ -25,7 +25,8 @@ public sealed record PckMaterial(int ShaderIndex, IReadOnlyList<PckBatch> Batche
 /// 0x04 u32 ?             (0x16)
 /// 0x08 u32 ?             (1)
 /// 0x0C u32 bodySize      bytes from 0x80 to the end of the last VIF stream
-/// 0x80 mesh header:  u32 ?, u32 ?, u32 materialCount, ptr shaderTable, ptr materialList
+/// 0x80 mesh header:  u32 ?, u32 ?, u16 materialCount, u16 lightSetCount, ptr shaderTable, ptr materialList,
+///                    ptr lightSets (city meshes, see LightSets)
 /// shaderTable:       materialCount x u16 shader index (into the car's texture/shader list), from +0 (as the city
 ///                    reader CityMaterials.MaterialIds; a single-material table reads e.g. `02 00 CD CD`)
 /// materialList:      materialCount x { ptr packets, u16 packetCount, pad }   (8 bytes each)
@@ -42,6 +43,14 @@ public sealed class PckMesh
     public const float UvScale = 1f / 4096f;
 
     public required IReadOnlyList<PckMaterial> Materials { get; init; }
+
+    /// <summary>
+    /// City meshes without a +2 stream (header +0x0A = set count, +0x14 → one pointer per set; FUN_002A9CC8 /
+    /// FUN_002A9DF0 / FUN_002AA5E8): baked light per set and material, one colour-table index byte per vertex over the
+    /// material's batches. The game draws a 0x79FF88 instance with set 0 (FUN_0024BDA8) and a placement with the set
+    /// of its own index, record +0x1C (FUN_00256E30).
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<byte[]>> LightSets { get; init; } = [];
 
     /// <summary>VU offset of the position stream from a city batch header (V3-16, or V3-8 deltas under STMOD 2).</summary>
     private const int CityPositions = 98;
@@ -72,7 +81,7 @@ public sealed class PckMesh
             return (int)off;
         }
 
-        // u16 material count; the upper half is a flag (set on most city meshes).
+        // u16 material count; the upper half counts the light sets (most city meshes).
         int materialCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(header + 0x08));
         int shaderTable = Rebase(U32(data, header + 0x0C));   // materialCount x u16 shader index
         int materialList = Rebase(U32(data, header + 0x10));  // materialCount x { ptr packets, u16 packetCount, pad }
@@ -104,7 +113,47 @@ public sealed class PckMesh
             }
             materials.Add(new PckMaterial(shader, batches));
         }
-        return new PckMesh { Materials = materials };
+        return new PckMesh { Materials = materials, LightSets = ReadLightSets(data, header, addressOfOffsetZero, materials) };
+    }
+
+    /// <summary>
+    /// The light sets of <see cref="LightSets"/>: set → materialCount × { ptr sizes, ptr streams }, where sizes is
+    /// { u32 packetCount, packetCount × u32 vertexCount } and streams is packetCount × ptr bytes (the compiler
+    /// FUN_002AA728 writes them so). A table that does not fit the geometry is not a light set: none are returned.
+    /// </summary>
+    private static List<IReadOnlyList<byte[]>> ReadLightSets(byte[] data, int header, uint addressOfOffsetZero, List<PckMaterial> materials)
+    {
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(header + 0x0A));
+        var sets = new List<IReadOnlyList<byte[]>>(count);
+        bool At(uint ptr, long size, out int offset)
+        {
+            long o = (long)ptr - addressOfOffsetZero;
+            offset = (int)o;
+            return o >= 0 && o + size <= data.Length;
+        }
+        if (count == 0 || header + 0x18 > data.Length || !At(U32(data, header + 0x14), 4L * count, out int table)) return [];
+        for (int s = 0; s < count; s++)
+        {
+            if (!At(U32(data, table + 4 * s), 8L * materials.Count, out int set)) return [];
+            var perMaterial = new List<byte[]>(materials.Count);
+            for (int m = 0; m < materials.Count; m++)
+            {
+                if (!At(U32(data, set + 8 * m), 4, out int sizes)) return [];
+                uint packets = U32(data, sizes);
+                if (!At(U32(data, set + 8 * m), 4 + 4L * packets, out _) || !At(U32(data, set + 8 * m + 4), 4L * packets, out int streams)) return [];
+                var bytes = new List<byte>();
+                for (int p = 0; p < packets; p++)
+                {
+                    uint n = U32(data, sizes + 4 + 4 * p);
+                    if (!At(U32(data, streams + 4 * p), n, out int stream)) return [];
+                    bytes.AddRange(data.AsSpan(stream, (int)n));
+                }
+                if (bytes.Count != materials[m].Batches.Sum(b => b.Positions.Length)) return [];
+                perMaterial.Add([.. bytes]);
+            }
+            sets.Add(perMaterial);
+        }
+        return sets;
     }
 
     private static void ReadVif(byte[] d, int pos, int end, List<PckBatch> batches)
@@ -125,6 +174,7 @@ public sealed class PckMesh
         Span<int> row = stackalloc int[4];
         int cl = 1, wl = 1;           // STCYCL: when WL > CL, only CL of every WL vectors come from data
         uint mask = 0;                // STMASK: 2 bits per (cycle row, component); 1 = use row register
+        var vu = new CityVu();        // the batch as it lands in VU memory (city batches are read back from it)
 
         while (pos + 4 <= end)
         {
@@ -141,10 +191,11 @@ public sealed class PckMesh
                 int vn = ((cmd >> 2) & 3) + 1, vl = cmd & 3;
                 // Filling write (WL > CL): only CL of every WL written vectors are read from the stream.
                 int dataVectors = wl > cl ? (n / wl) * cl + Math.Min(n % wl, cl) : n;
-                int size = vl == 3 ? dataVectors * 2 : dataVectors * vn * (vl switch { 0 => 4, 1 => 2, _ => 1 });
-                size = (size + 3) & ~3;
+                int rawSize = vl == 3 ? dataVectors * 2 : dataVectors * vn * (vl switch { 0 => 4, 1 => 2, _ => 1 });
+                int size = (rawSize + 3) & ~3;
                 if (pos + size > d.Length) throw new InvalidDataException("VIF unpack runs past the end of the mesh.");
                 var s = d.AsSpan(pos, size);
+                vu.Unpack(w, n, vn, vl, masked, s, cl, wl, mask, mode, row);
 
                 if (dataVectors != n || masked)
                 {
@@ -281,7 +332,8 @@ public sealed class PckMesh
                 case 0x4A: pos += (num == 0 ? 256 : num) * 8; break; // MPG
                 case 0x50 or 0x51: pos += (int)((w & 0xFFFF) == 0 ? 65536 : w & 0xFFFF) * 16; break;
                 case 0x14 or 0x15 or 0x17:                          // MSCAL/MSCALF/MSCNT: batch complete
-                    if (positions.Length > 0)
+                    if (vu.Batch() is { } city) batches.Add(city);
+                    else if (positions.Length > 0)
                     {
                         int n = positions.Length;
                         batches.Add(new PckBatch(positions,
@@ -294,6 +346,7 @@ public sealed class PckMesh
                             adc.Length == n ? adc : uvAdc.Length == n && n >= 2 && uvAdc[0] && uvAdc[1] ? uvAdc : new bool[n],
                             uvs2.Length == n ? uvs2 : null) { Light = light.Length == n ? light : null });
                     }
+                    vu.Clear();
                     uvs2 = [];
                     light = [];
                     positions = []; uvs = []; colours = []; normals = []; flags = []; adc = []; uvAdc = [];
@@ -303,6 +356,107 @@ public sealed class PckMesh
                 default:
                     throw new InvalidDataException($"Unknown VIF command 0x{cmd:X2} at 0x{pos - 4:X}.");
             }
+        }
+    }
+
+    /// <summary>
+    /// The VU memory a VIF stream fills, for the city batches (S-32 header, +2 normal and light index, +50 UVs, +98
+    /// positions). The mesh compiler packs each stream whichever way is smallest (FUN_002AAC28): 16-bit, 8-bit, or runs
+    /// of signed 8-bit deltas (STMOD 2 from a STROW start) broken by single 16-bit vectors, each at its own address, and
+    /// a colour index all vertices share through the mask (STMASK 0x40404040, W from STROW); so the batch is read back
+    /// from what the writes leave rather than from one packing of it.
+    /// </summary>
+    private sealed class CityVu
+    {
+        private const int Light = 2, Uvs = 50, End = Uvs + 48;
+
+        private readonly int[] _memory = new int[1024 * 4];
+        private int _header = -1;
+        private bool _positions, _light, _secondUvs, _standard;
+
+        public void Clear()
+        {
+            _header = -1;
+            _positions = _light = _secondUvs = _standard = false;
+        }
+
+        /// <summary>One UNPACK: <paramref name="n"/> written vectors of <paramref name="vn"/> components. The row
+        /// register is read here and left for the caller's own decoding (STMOD 2 accumulates on a copy).</summary>
+        public void Unpack(uint word, int n, int vn, int vl, bool masked, ReadOnlySpan<byte> s, int cl, int wl, uint mask, int mode, ReadOnlySpan<int> rowRegister)
+        {
+            int address = (int)(word & 0x3FF);
+            bool unsigned = (word & 0x4000) != 0;
+            if (vl == 3) return;                    // V4-5 is not used by meshes
+            if (_header < 0)
+            {
+                if (vn != 1 || vl != 0 || n != 2) return;
+                _header = address;
+            }
+            int at = address - _header;
+            if (at == CityPositions) _positions = true;
+            else if (at == 86) _standard = true;    // the 42-vertex layout shares the second buffer's header address
+            if (at == Light) _light = true;
+            if (at is >= Uvs and < End && vn == 4) _secondUvs = true;
+
+            Span<int> row = stackalloc int[4];
+            rowRegister.CopyTo(row);
+            int bytes = 4 >> vl, source = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int cycle = i % wl;
+                // Filling (WL > CL) takes no data past CL; skipping (CL > WL) leaves gaps in memory.
+                bool data = wl <= cl || cycle < cl;
+                int target = ((wl <= cl ? address + i / wl * cl + cycle : address + i) & 0x3FF) * 4;
+                for (int c = 0; c < 4; c++)
+                {
+                    uint field = masked ? mask >> (Math.Min(cycle, 3) * 8 + c * 2) & 3 : 0;
+                    if (field == 1) { _memory[target + c] = row[c]; continue; }
+                    if (field != 0 || !data) continue;
+                    // S repeats its one value, V2 its pair; V3 leaves W to whatever follows it (not read here).
+                    int component = vn == 1 ? 0 : vn == 2 ? c & 1 : c;
+                    if (component >= vn) continue;
+                    int o = source + component * bytes;
+                    int value = vl switch
+                    {
+                        0 => BinaryPrimitives.ReadInt32LittleEndian(s[o..]),
+                        1 => unsigned ? BinaryPrimitives.ReadUInt16LittleEndian(s[o..]) : BinaryPrimitives.ReadInt16LittleEndian(s[o..]),
+                        _ => unsigned ? s[o] : (sbyte)s[o],
+                    };
+                    if (mode == 1) value += row[c];
+                    else if (mode == 2) value = row[c] += value;
+                    _memory[target + c] = value;
+                }
+                if (data) source += vn * bytes;
+            }
+        }
+
+        /// <summary>The finished batch, or null when it is not a city batch.</summary>
+        public PckBatch? Batch()
+        {
+            if (_header < 0 || !_positions || _standard) return null;
+            int Read(int offset, int component) => _memory[((_header + offset) & 0x3FF) * 4 + component];
+            float scale = BitConverter.Int32BitsToSingle(Read(0, 0));
+            int n = Read(1, 0) & 0x7FFF;
+            if (n is < 3 or > 48) return null;
+            var positions = new Vector3[n];
+            var uvs = new Vector2[n];
+            var uvs2 = _secondUvs ? new Vector2[n] : null;
+            var normals = new Vector3[n];
+            var adc = new bool[n];
+            var light = _light ? new byte[n] : null;
+            for (int i = 0; i < n; i++)
+            {
+                positions[i] = new Vector3(Read(CityPositions + i, 0), Read(CityPositions + i, 1), Read(CityPositions + i, 2)) * scale;
+                int u = Read(Uvs + i, 0);
+                uvs[i] = new Vector2(u & ~1, Read(Uvs + i, 1)) * UvScale;
+                if (uvs2 is not null) uvs2[i] = new Vector2(Read(Uvs + i, 2), Read(Uvs + i, 3)) * UvScale;
+                // The strip flag is bit 0 of the normal's X, or of U in a batch without the +2 stream.
+                int x = _light ? Read(Light + i, 0) : 0;
+                adc[i] = ((_light ? x : u) & 1) != 0;
+                normals[i] = _light ? Vector3.Normalize(new Vector3(x & ~1, Read(Light + i, 1), Read(Light + i, 2)) + new Vector3(1e-6f)) : Vector3.UnitY;
+                if (light is not null) light[i] = (byte)Read(Light + i, 3);
+            }
+            return new PckBatch(positions, uvs, Enumerable.Repeat(Vector4.One, n).ToArray(), normals, new byte[n], adc, uvs2) { Light = light };
         }
     }
 
@@ -351,19 +505,25 @@ public sealed class PckMesh
     /// <summary>Converts to the shared <see cref="Mesh"/> shape (one material per shader slot, strips expanded).</summary>
     /// <param name="colourTable">The city colour table (256 entries, PS2 units where 1 = 0x80): batches with a
     /// +2 light index take table[index] as their vertex colour, as VU programs 0 / 14 do (896 + W × mem 42 = 128).</param>
-    public Mesh ToMesh(IReadOnlyList<Vector4>? colourTable = null)
+    /// <param name="lightSet">The baked light set to draw with (<see cref="LightSets"/>), for meshes that have them.</param>
+    public Mesh ToMesh(IReadOnlyList<Vector4>? colourTable = null, int lightSet = 0)
     {
+        var lights = colourTable is not null && lightSet >= 0 && lightSet < LightSets.Count ? LightSets[lightSet] : null;
         var vertices = new List<MeshVertex>();
         var materials = new List<MeshMaterial>();
-        foreach (var mat in Materials)
+        for (int k = 0; k < Materials.Count; k++)
         {
+            var mat = Materials[k];
             var tris = new List<int>();
+            int vertexOfMaterial = 0;
             foreach (var batch in mat.Batches)
             {
-                int start = vertices.Count;
+                int start = vertices.Count, lightStart = vertexOfMaterial;
+                vertexOfMaterial += batch.Positions.Length;
                 for (int i = 0; i < batch.Positions.Length; i++)
                     vertices.Add(new MeshVertex(batch.Positions[i], batch.Normals[i],
-                        colourTable is not null && batch.Light is { } light ? colourTable[light[i]] : batch.Colours[i],
+                        lights is not null ? colourTable![lights[k][lightStart + i]]
+                            : colourTable is not null && batch.Light is { } light ? colourTable[light[i]] : batch.Colours[i],
                         batch.Uvs[i], batch.Uvs2?[i] ?? batch.Uvs[i],
                         batch.Light is null && batch.Flags.Length == batch.Positions.Length
                             ? new Vector4(MathF.Round(batch.Colours[i].X * 128), MathF.Round(batch.Colours[i].Y * 128), MathF.Round(batch.Colours[i].Z * 128), batch.Flags[i])

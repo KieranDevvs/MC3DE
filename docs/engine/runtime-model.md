@@ -78,6 +78,7 @@ One command per line; one reply line per command (`ok`, `ok <detail>`, `error: <
 | Command | Effect |
 |---|---|
 | `pad <button> [secs]` | pad 0's button held `secs` (default 0.1): `cross circle square triangle start select up down left right l1 r1 l2 r2 l3 r3` |
+| `script <event>` | one `--input-script` event at once, without its time: `script row:2` (the cursor over the top menu's third row), `script click:left` |
 | `key <KeyCode>` | a key press (winit `KeyCode` name, e.g. `Enter`, `ArrowDown`, `KeyP`) released 0.1 s later |
 | `stick <lx> <ly> <rx> <ry>` / `stick off` | pad 0's sticks (0..255, 128 centre) |
 | `throttle <0..1>`, `steer <-1..1>` (+1 left), `brake <0..1>` / `drive off` | the analog drive |

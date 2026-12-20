@@ -23,9 +23,26 @@ City instance objects, vtable `0x0079FF88`:
 - Batch header: `UNPACK S-32 x2` (unsigned) to VU **0x9E** / 0x1C5 (`PckMesh.IsBatchHeader`).
 - Per-vertex streams relative to the header address: **+2** V4-8 (normal/light: X bit 0 = ADC, W = index
   into a colour table at VU 896), **+0x32** UVs (V2-16, or V4-16 = UV + second UV set), **+0x62** positions.
-- No per-vertex colours (pre-lit via the +2 W index: colour = the colour table entry, "Colour table" below;
-  exported by `CityColourTable` since R-14).
-- Mesh header material count is a **u16** (the upper u16 is a flag set on most city meshes).
+- Pre-lit through the colour table ("Colour table" below; `CityColourTable`, R-14). A vertex's index comes from one
+  of three places:
+  - the +2 stream's W byte;
+  - one index for the whole batch: the +2 stream sent as masked V3-8 with STMASK 0x40404040, so W is filled from
+    STROW's fourth word (the mesh compiler FUN_002AB0C0 does this when every colour is equal);
+  - the mesh's **baked light sets** (below), for batches without a +2 stream.
+- Mesh header: u16 material count +0x08, u16 **light-set count** +0x0A (read as a flag until 2026-12-20), pointer to
+  the sets +0x14.
+- **Light sets** (2026-12-20). The table holds one pointer per set, to materialCount × { ptr sizes, ptr streams }:
+  sizes = { u32 packetCount, u32 vertexCount per packet }, streams = one pointer per packet to one colour-table index
+  byte per vertex (written by FUN_002AA728, fixed up by FUN_002A9CC8 / FUN_002A9DF0 / FUN_002AA5E8). FUN_002A9A38
+  draws a mesh with a chosen set; FUN_002A98C8 draws the meshes that carry their own indices. A 0x79FF88 instance
+  draws set 0 (FUN_0024BDA8 → FUN_0024C330); a placement draws the set in its record's +0x1C, its number among the
+  placements of its definition (FUN_00256E30 → FUN_00256FB8). In San Diego 377 of 378 definition meshes have exactly
+  as many sets as placements, the other one more. Until 2026-12-20 the export left these vertices white: about 70 %
+  of each city, so walls were evenly bright and lit windows did not stand out.
+- **A stream can arrive in pieces.** The compiler packs each one the smallest way (FUN_002AAC28): runs of 8-bit deltas
+  (STMOD 2 from a STROW start) at their own VU addresses, broken by single 16-bit vectors. `PckMesh` therefore fills a
+  copy of VU memory and reads the finished batch from it. Reading one unpack at a time lost the UVs of 14 San Diego
+  parts (the green roof edges of the towers) and the normals, strip flags and index of the masked batches.
 - Material list entries may point at packet records **or directly at the VIF stream**. Packet records are
   **8 bytes** `{ ptr VIF stream, u16 qwc, u16 vertex count }`, exactly as many as the entry's count (car meshes
   have one record per material, padded to 16 bytes with 0xCD fill, which is why a 16-byte stride looked right).
@@ -312,7 +329,11 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   `offset` and `layer0..7`. In the game object (pack object = game +0x24): +0x30 mesh count, +0x34 / +0x38 meshes,
   +0x54 layer angles and +0x74 `layerN` speeds (FUN_0025BD50 adds speed × 1/60 per frame, wrapping at 360), +0xE4
   `offset`. The draw (FUN_0025C1E8) places the mesh at the camera + `offset`, rotated by layer 0's angle (degrees),
-  and uses the **first mesh only** for the main view (FUN_0025BF50); the second mesh is the reflection sky
+  and uses the **first mesh only** for the main view (FUN_0025BF50), whose constant colour is object +0x100 (pack
+  object +0xDC) = **(1, 1, 1, 0.5)** in all 36 packs: GS alpha 0x40, so the sky blends at half. Its vertex colour is a
+  constant V4-8 row at +128 (110 in San Diego midnight clear, 132 in Atlanta dusk clear), scaled by 1 / 255 in the VU
+  program and not by 1 / 128 (corrected 2026-12-20: the sky was drawn about 2.5 times too bright; a PCSX2 capture of
+  the title reads 12.6 / 12.5 / 10.5, the port 15.2 / 14.5 / 13.6 after it). The second mesh is the reflection sky
   (0x561EDC mirrored, 0x56354C). In rainy variants the constant colour is (0.5 + 0.5 × flash) × 255. Every pack
   has angles and speeds 0 and every skyhat file `offset` 0, so the sky is static. The export emits the first mesh
   as pass `sky` and the second (pack +0x14) as `skyreflect`, which only the car environment map draws (vu1.md "The

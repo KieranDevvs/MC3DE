@@ -1055,11 +1055,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       camera's constructor lens (FOV 65, near 0.5, far 600, FUN_0031EC58), its own not traced; the path clock steps
       0.033 per 1/30 s of frame time (the game adds 0.033 per front-end frame); the options' linked screens, the
       network screens and the vehicle select keep MenuGeneral's / their parent's points (not mapped to screen ids);
-      the Flash backgrounds draw full-screen over the city, not into FeView's per-city TL / BR quad (DAT_00615708,
-      FUN_00203EB8 / FUN_00203F78 not traced), and FeView's Color (the menus' text colour, FUN_00346AD8) is not
-      applied; the background swap timing (FUN_003206C0 at path t 0.15..0.35 / move t 0.7, the movie hidden until
-      path t 0.75) is not applied to the port's per-screen movies. Pending live check (PCSX2): the camera's view of
-      the main menu, save select and arcade points in Atlanta, and a path's length.
+      FeView's Color (the menus' text colour, FUN_00346AD8) is not applied; the background swap timing
+      (FUN_003206C0 at path t 0.15..0.35 / move t 0.7) is not applied to the port's per-screen movies. Resolved
+      2026-12-20: the movie and menus draw on FeView's TL / BR quad and stay hidden until path t 0.75
+      (`mc3_render::panel`), and traffic and pedestrians run behind them (`App::update_fe_city`); the San Diego title
+      was compared with a PCSX2 recording (building, logo, lit windows, neon, sky level, moving cars agree). Still
+      open: the recording's camera path looks motion-blurred (not traced; `Turbo Color` DAT_006C2E60 suspected); the
+      traffic behind the menus is silent in the port (FUN_001A32B0 does feed its sound views, FUN_002169A0). Pending
+      live check (PCSX2): the main menu, save select and arcade points, and a path's length.
 - [ ] GU-163 Movie subtitles (K-03, `subtitle.rs`, `subtitle_sprites`, `Font::load`; opened 2026-12-14; movies.md "Movie
       subtitles"). Interim: the port makes fresh subtitle objects per movie, the game per movie state entry
       (FUN_001A99C0; only the boot trio shares one, and it has no subtitle files); a start time with ':' (no shipped

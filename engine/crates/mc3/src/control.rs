@@ -14,6 +14,8 @@ pub enum Command {
     Pad(u32, f32),
     /// `key <KeyCode name>`: a key press, released 0.1 s later.
     Key(String),
+    /// `script <event>`: one `--input-script` event at once, without its time (`script row:2`, `script click:left`).
+    Script(String),
     /// `stick <lx> <ly> <rx> <ry>`: pad 0's sticks (0..255, 128 centre); `stick off` releases them.
     Stick(Option<[u8; 4]>),
     /// `throttle <0..1>`, `steer <-1..1>` (+1 left), `brake <0..1>`: the analog drive; `drive off` releases all three.
@@ -69,6 +71,8 @@ pub fn parse(line: &str) -> Result<Command, String> {
             Command::Pad(bit, if args.len() > 1 { f(1)? } else { 0.1 })
         }
         "key" => Command::Key(args.first().ok_or("key: missing KeyCode")?.to_string()),
+        "script" if args.is_empty() => return Err("script: missing event".into()),
+        "script" => Command::Script(args.join(" ")),
         "stick" if args.first() == Some(&"off") => Command::Stick(None),
         "stick" => {
             let mut v = [128u8; 4];

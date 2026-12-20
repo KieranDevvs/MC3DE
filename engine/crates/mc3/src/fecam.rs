@@ -37,6 +37,12 @@ pub const CITIES: [&str; 4] = ["sd", "atlanta", "detroit", "tokyo"];
 /// The city record's +4, the paths' prefix (the shipped `anim/s_…`, `a_…`, `d_…`, `t_…`).
 pub const CITY_LETTERS: [&str; 4] = ["s", "a", "d", "t"];
 
+/// The backgrounds' names in FeView's `%s <bg> TL` / `%s <bg> BR` keys (FUN_003232C8), in +0x3C order.
+pub const BACKGROUNDS: [&str; 6] = ["MainMenu", "Arcade", "Career", "Options", "Network", "SaveGame"];
+
+/// A record's TL and BR before the tune (FUN_003211D0).
+const RECORD: (Vec3, Vec3) = (Vec3::new(-5.0, 5.0, 0.0), Vec3::new(5.0, -5.0, 0.0));
+
 /// A screen tune's points for `city` (MenuSimple's tune FUN_003810A0: `%s Look at` → +0x98, `%s Target` → +0xC8;
 /// the tune files drop the spaces): (eye, look-at). None when the tune has neither.
 pub fn points(tune: &mc3_assets::tune::Tune, city: usize) -> Option<(Vec3, Vec3)> {
@@ -106,6 +112,31 @@ pub fn screen_tune(screen: u32) -> Option<&'static str> {
     })
 }
 
+/// The traffic views' radii (near, spawn, despawn; FUN_00502D78) a screen's activation sets in app state 7, by the
+/// city's index; None for a screen that leaves them: the title (0x3631A0), the main menu (0x353CE4), MenuArcade
+/// (0x33CE08), MenuCareer (0x348F60) and MenuGeneral (0x35058C).
+pub fn traffic_radii(screen: u32, city: usize) -> Option<[f32; 3]> {
+    Some(match (screen, city) {
+        (0x29, 0) => [85.0, 245.0, 320.0],
+        (0x29, 1) => [75.0, 125.0, 160.0],
+        (0x29, 3) => [120.0, 149.0, 195.0],
+        (0x29, _) => [50.0, 99.0, 105.0],
+        (0x14, 0) => [105.0, 155.0, 170.0],
+        (0x14, 1) => [125.0, 175.0, 210.0],
+        (0x14, 3) => [55.0, 85.0, 170.0],
+        (0x14, _) => [114.0, 155.0, 160.0],
+        (0x19, 0) => [145.0, 175.0, 210.0],
+        (0x19, 1) => [125.0, 175.0, 310.0],
+        (0x19, _) => [55.0, 105.0, 120.0],
+        (0x1C, 0) => [45.0, 95.0, 100.0],
+        (0x1C, 1) => [135.0, 175.0, 210.0],
+        (0x1C, _) => [50.0, 99.0, 105.0],
+        (7, 0 | 1) => [125.0, 175.0, 210.0],
+        (7, _) => [91.0, 135.0, 140.0],
+        _ => return None,
+    })
+}
+
 /// FUN_00344CD8 (the front end's first screen, by DAT_00617984): the path and the background for the screen it
 /// opens: the main menu path 9 bg 0, MenuArcade 1 / 1, MenuCareer 0 / 2, the save game select 4 / 5, otherwise the
 /// title screen 10 / 6.
@@ -121,6 +152,8 @@ pub fn entry(screen: u32) -> (usize, u32) {
 
 /// The wrapper's camera state.
 pub struct FeCamera {
+    /// +0x50..: FeView's TL / BR per city record and background (`BACKGROUNDS`).
+    records: [[(Vec3, Vec3); 6]; 4],
     /// +0x34 / +0x30 (FeView's `Menu Transitions` / `City Transitions`).
     pub move_seconds: f32,
     pub path_seconds: f32,
@@ -153,11 +186,19 @@ pub struct FeCamera {
     pub pending_background: Option<u32>,
     /// The movie's +9: false from a path's start until t 0.75.
     pub movie_shown: bool,
+    /// The traffic's view 0 (FUN_00502D98 at 0x322618): a path's first frame puts it at the path's destination, the
+    /// wrapper's eye, with +8 = 0 (no look-ahead), and it stays there until the next path.
+    pub traffic_view: Option<Vec3>,
+    /// The path's first frame: the traffic and the pedestrians start again (FUN_00219D38, FUN_0045E7C8).
+    pub restart_city: bool,
+    /// The views' radii the screens last set (`traffic_radii`).
+    pub traffic_radii: Option<[f32; 3]>,
 }
 
 impl FeCamera {
     pub fn new(paths: Vec<Option<Vec<Vec<f32>>>>) -> FeCamera {
         FeCamera {
+            records: [[RECORD; 6]; 4],
             move_seconds: MOVE_SECONDS,
             path_seconds: PATH_SECONDS,
             paths,
@@ -177,6 +218,9 @@ impl FeCamera {
             rows: [Vec3::X, Vec3::Y, Vec3::Z],
             pending_background: None,
             movie_shown: true,
+            traffic_view: None,
+            restart_city: false,
+            traffic_radii: None,
         }
     }
 
@@ -184,6 +228,11 @@ impl FeCamera {
     pub fn apply_tune(&mut self, feview: &mc3_assets::tune::Tune) {
         self.move_seconds = feview.f32("MenuTransitions", self.move_seconds);
         self.path_seconds = feview.f32("CityTransitions", self.path_seconds);
+        for (records, city) in self.records.iter_mut().zip(CITIES) {
+            for (r, bg) in records.iter_mut().zip(BACKGROUNDS) {
+                *r = (feview.vec3(&format!("{city}{bg}TL"), r.0), feview.vec3(&format!("{city}{bg}BR"), r.1));
+            }
+        }
     }
 
     #[cfg(test)]
@@ -297,6 +346,8 @@ impl FeCamera {
         if !self.started {
             self.clock = 0.0;
             self.started = true;
+            self.traffic_view = Some(self.eye);
+            self.restart_city = true;
         }
         let t = self.clock / self.path_seconds;
         self.clock += PATH_STEP * dt * 30.0;
@@ -312,6 +363,12 @@ impl FeCamera {
         }
         self.key = key as i32 + 1;
         loaded
+    }
+
+    /// FUN_00322210: the quad of the menus in `city` for the current background (6 is the save game's, 5).
+    pub fn panel(&self, city: usize) -> Option<mc3_render::panel::Corners> {
+        let (tl, br) = *self.records.get(city)?.get(self.background.min(5) as usize)?;
+        Some(mc3_render::panel::corners(tl, br))
     }
 
     /// The view for the renderer: eye, forward (−z row), up (y row).
@@ -350,6 +407,24 @@ mod tests {
         let r = look_rows(Vec3::new(10.0, 0.0, 0.0));
         assert!((-r[2] - Vec3::X).length() < 1e-6);
         assert!((r[1] - Vec3::Y).length() < 1e-6);
+    }
+
+    /// 0x322618: a path's first frame puts the traffic's view at the destination and restarts the city, once.
+    #[test]
+    fn a_path_moves_the_traffic_view_once() {
+        let mut c = FeCamera::new(vec![Some(line(10))]);
+        let eye = Vec3::new(7.0, 2.0, 1.0);
+        c.play_path(6);
+        c.activate(eye, Vec3::ZERO);
+        c.update(1.0 / 30.0);
+        assert_eq!(c.traffic_view, Some(eye));
+        assert!(std::mem::take(&mut c.restart_city));
+        c.activate(Vec3::ONE, Vec3::ZERO);
+        c.update(1.0 / 30.0);
+        assert_eq!(c.traffic_view, Some(eye));
+        assert!(!c.restart_city);
+        assert_eq!(traffic_radii(0x29, 0), Some([85.0, 245.0, 320.0]));
+        assert_eq!(traffic_radii(0x28, 0), None);
     }
 
     #[test]

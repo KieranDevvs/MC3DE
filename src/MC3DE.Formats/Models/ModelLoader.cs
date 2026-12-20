@@ -1315,10 +1315,11 @@ public sealed class ModelLoader
         uint baseAddr = BitConverter.ToUInt32(data, 0);
         int Reb(uint p) => (int)(p - baseAddr + 0x80);
         var headers = PckMesh.FindEmbedded(data).ToHashSet();
-        var cache = new Dictionary<int, Mesh?>();
+        var cache = new Dictionary<(int Mesh, int LightSet), Mesh?>();
+        var packs = new Dictionary<int, PckMesh?>();
         var parts = new List<ModelPart>();
         var warnings = new List<string>();
-        int instances = 0;
+        int instances = 0, litParts = 0;
 
         // Textures: material IDs -> texture objects -> level-0 RGBA (resident, or streamed from the city .ppf).
         var materials = new CityMaterials(data);
@@ -1350,7 +1351,7 @@ public sealed class ModelLoader
         var templateSlots = new Dictionary<string, int>();
         var namedMeshes = new Dictionary<int, string>();
         var namedPasses = new Dictionary<string, int>();
-        var overrideSplits = new Dictionary<(int Mesh, int Table), List<(CityPass? Pass, Mesh Mesh, List<string?> Textures)>>();
+        var overrideSplits = new Dictionary<(int Mesh, int Table, int LightSet), List<(CityPass? Pass, Mesh Mesh, List<string?> Textures)>>();
         string? RawTexture(int obj)
         {
             string key = $"{path}#tex{obj:x}";
@@ -1516,7 +1517,9 @@ public sealed class ModelLoader
             var placementSphere = new Vector4(F(0x40), F(0x44), F(0x48), F(0x08));
             // The record starts 0x10 before its tag (the run-time vtable); the PVS's placement array points at it.
             (int, int)? placementPvs = pvsIndex.TryGetValue(o - 0x10, out var pp) ? pp : null;
-            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass, placementTable, placementSphere, placementPvs);
+            // Tag +0x0C: the placement's index for its definition = its baked light set (FUN_00256E30 passes record +0x1C).
+            int lightSet = BitConverter.ToInt32(data, o + 0x0C);
+            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass, placementTable, placementSphere, placementPvs, lightSet);
         }
 
         List<(int Mesh, CityPass Pass)> MeshSlots(int obj)
@@ -1550,22 +1553,52 @@ public sealed class ModelLoader
                 AddPart(Reb(p2), Matrix4x4.Identity, CityPass.SkyReflect, materials.SkyTable);
         }
 
-        void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table, Vector4? sphere = null, (int, int)? pvs = null)
+        void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table, Vector4? sphere = null, (int, int)? pvs = null, int lightSet = 0)
         {
-            if (!cache.TryGetValue(mesh, out var m))
+            if (!packs.TryGetValue(mesh, out var pm))
             {
                 try
                 {
-                    var pm = PckMesh.ReadAt(data, mesh);
+                    pm = PckMesh.ReadAt(data, mesh);
                     foreach (var b in pm.Materials.SelectMany(x => x.Batches))
                         if (b.Light is { } li)
                             foreach (var w in li) lightHistogram[w]++;
-                    m = pm.ToMesh(colourTable);
                 }
-                catch (InvalidDataException ex) { m = null; warnings.Add($"mesh 0x{mesh:x} not decoded: {ex.Message}"); }
-                cache[mesh] = m;
+                catch (InvalidDataException ex) { pm = null; warnings.Add($"mesh 0x{mesh:x} not decoded: {ex.Message}"); }
+                packs[mesh] = pm;
+            }
+            // Meshes without light sets (colours of their own) are one mesh for every placement.
+            if (pm is null || pm.LightSets.Count == 0) lightSet = 0;
+            else
+            {
+                litParts++;
+                if (lightSet < 0 || lightSet >= pm.LightSets.Count)
+                {
+                    warnings.Add($"mesh 0x{mesh:x}: light set {lightSet} of {pm.LightSets.Count}; set 0 used");
+                    lightSet = 0;
+                }
+            }
+            if (!cache.TryGetValue((mesh, lightSet), out var m))
+            {
+                m = pm?.ToMesh(colourTable, lightSet);
+                // Sets differ in colour only: the exporter shares set 0's other streams and its indices.
+                if (m is not null && lightSet > 0)
+                {
+                    if (!cache.TryGetValue((mesh, 0), out var first)) cache[(mesh, 0)] = first = pm!.ToMesh(colourTable);
+                    m = new Mesh { Vertices = m.Vertices, Materials = first!.Materials, Geometry = first.Vertices };
+                }
+                cache[(mesh, lightSet)] = m;
             }
             if (m is null) return;
+            // The sky's batches have no light index but one constant colour at +128 (STROW, masked V4-8; the only city
+            // meshes with one), which the program scales by 1 / 255 (vu1.md "byte · I") before mem 42 = 128: 255 is the
+            // neutral 1, where PckMesh reads 128 as 1.
+            if (pass is CityPass.Sky or CityPass.SkyReflect)
+                m = new Mesh
+                {
+                    Vertices = m.Vertices.Select(v => v with { Colour = new Vector4(new Vector3(v.Colour.X, v.Colour.Y, v.Colour.Z) * (128f / 255f), v.Colour.W) }).ToList(),
+                    Materials = m.Materials,
+                };
             if (!meshTextures.TryGetValue((mesh, table), out var texList))
             {
                 var ids = materials.MaterialIds(mesh);
@@ -1592,11 +1625,11 @@ public sealed class ModelLoader
             }
             else if (groups.Count > 1)
             {
-                if (!overrideSplits.TryGetValue((mesh, table), out var split))
+                if (!overrideSplits.TryGetValue((mesh, table, lightSet), out var split))
                 {
-                    split = groups.Select(g => (g.Key, new Mesh { Vertices = m.Vertices, Materials = g.Select(k => m.Materials[k]).ToList() },
+                    split = groups.Select(g => (g.Key, new Mesh { Vertices = m.Vertices, Materials = g.Select(k => m.Materials[k]).ToList(), Geometry = m.Geometry },
                         g.Select(k => k < texList.Count ? texList[k] : null).ToList())).ToList();
-                    overrideSplits[(mesh, table)] = split;
+                    overrideSplits[(mesh, table, lightSet)] = split;
                 }
                 foreach (var (op, sub, subTex) in split)
                 {
@@ -1607,13 +1640,14 @@ public sealed class ModelLoader
             }
             parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass, Sphere: sphere, Pvs: pvs));
         }
-        warnings.Insert(0, $"{cache.Values.Count(v => v is null)} meshes not decoded, {cache.Values.Count(v => v is not null && v.Materials.Sum(x => x.Triangles.Length) == 0)} with no triangles");
+        warnings.Add($"baked light sets: {litParts} parts");
+        warnings.Insert(0, $"{packs.Values.Count(v => v is null)} meshes not decoded, {cache.Values.Count(v => v is not null && v.Materials.Sum(x => x.Triangles.Length) == 0)} with no triangles");
         warnings.Add("named shader parts by pass: " + string.Join(", ", namedPasses.Select(kv => $"{kv.Key}: {kv.Value}")));
         warnings.Add("class-2 template materials by slot (per part): " + string.Join(", ", templateSlots.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}")));
         warnings.Add("override passes: " + string.Join(", ", overrideCounts.Select(kv => $"{kv.Key} {kv.Value}")));
         warnings.Add($"colour-table indices: {lightHistogram.Sum()} vertices, {lightHistogram.Take(8).Sum()} in entries 0-7, top: " +
                      string.Join(" ", lightHistogram.Select((c, i) => (c, i)).OrderByDescending(x => x.c).Take(8).Select(x => $"{x.i}:{x.c}")));
-        warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
+        warnings.Add($"{instances} instances, {placements} placements, {packs.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (windowLayersOmitted > 0 ? $", {windowLayersOmitted} window layers omitted (need the second UV set; the engine draws them)" : "") +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
         LastCityColours = colourTable;

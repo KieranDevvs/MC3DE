@@ -847,7 +847,7 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
             other => bail!("unexpected argument {other}"),
         }
     }
-    // Data folder (E-06): short names resolve inside it; the scene defaults to Atlanta at midnight.
+    // Data folder (E-06): short names resolve inside it; the front end starts in San Diego, a developer flag in Atlanta.
     let root = data::locate(out.data.as_deref());
     if let Some(r) = &root {
         log::info!("game data: {}", r.display());
@@ -859,6 +859,10 @@ fn parse_args_from(mut args: impl Iterator<Item = String>) -> Result<Args> {
         } else {
             // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
             out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from));
+        }
+        // The front end's session at boot (DAT_00619B10: city 0, time 1, weather 0, read live before the title).
+        if root.is_some() {
+            out.scene = "sd_midnight_clear".into();
         }
     }
     if out.scene.is_empty() {
@@ -2563,6 +2567,10 @@ struct Game {
     pre_race_view: Option<(Vec3, [Vec3; 3])>,
     /// The front-end city camera's view (eye, forward, up) while the front end is up (U-03, `fecam`).
     fe_view: Option<(Vec3, Vec3, Vec3)>,
+    /// The traffic's one view in the front end (`fecam::FeCamera::traffic_view`), with `fe_view`.
+    fe_traffic_view: Option<Vec3>,
+    /// The quad of the menus in the city (FUN_00322210), with `fe_view`.
+    fe_panel: Option<mc3_render::panel::Corners>,
     /// The finishing camera player (race +0x738, built by the race start FUN_003D49D0 from the `FinishingCameraNode`
     /// entry for the racer count, unless a starter's intro and an outro were both picked) and whether race vt+0xE0
     /// (FUN_003DF2B8, race state 9) has started it.
@@ -3221,6 +3229,8 @@ impl Game {
             pre_race_cam: None,
             pre_race_view: None,
             fe_view: None,
+            fe_traffic_view: None,
+            fe_panel: None,
             finish_cam: None,
             finish_cam_on: false,
             pre_race_transition: 0,
@@ -7689,7 +7699,10 @@ impl Game {
                 }
                 _ => None,
             };
-            let (focus, forward) = car.map_or((self.fly.position, self.fly.forward()), |c| (c.0, c.1));
+            let (camera, camera_forward) = self.fe_view.map_or((self.fly.position, self.fly.forward()), |v| (v.0, v.1));
+            let (focus, forward) = car.map_or((camera, camera_forward), |c| (c.0, c.1));
+            // In the front end the view stands where the last camera path put it, without a look-ahead.
+            let (focus, forward) = self.fe_view.and(self.fe_traffic_view).map_or((focus, forward), |p| (p, Vec3::ZERO));
             let player = car.map(|c| {
                 let (half_width, half_length, radius) = c.3.unwrap_or((0.0, 0.0, 1.0));
                 traffic::PlayerObstacle { position: c.0, forward: c.1, half_width, half_length, radius }
@@ -7720,7 +7733,7 @@ impl Game {
             let mut views = Vec::new();
             let camera = match (&self.chase, self.use_chase) {
                 (Some(c), true) => c.render_position,
-                _ => self.fly.position,
+                _ => camera,
             };
             match (&self.world, &self.car) {
                 (Some(w), Some(c)) => {
@@ -7764,7 +7777,10 @@ impl Game {
                     let b = &w.physics.bodies[c.chassis];
                     zones.push(peds::Zone::new(b.translation(), *b.rotation() * Vec3::Z));
                 }
-                _ => zones.push(peds::Zone::new(self.fly.position, -self.fly.forward())),
+                _ => {
+                    let (position, forward) = self.fe_view.map_or((self.fly.position, self.fly.forward()), |v| (v.0, v.1));
+                    zones.push(peds::Zone::new(position, -forward));
+                }
             }
             if let Some(w) = &self.world {
                 for (i, _) in self.local_chase.iter().enumerate().take(1) {
@@ -7880,7 +7896,7 @@ impl Game {
                 (Some(w), Some(c)) => vec![debris::Car { position: w.physics.bodies[c.chassis].translation(), speed: c.speed(w) }],
                 _ => Vec::new(),
             };
-            let player = cars.first().map(|c| c.position).unwrap_or(self.fly.position);
+            let player = cars.first().map(|c| c.position).unwrap_or(self.fe_view.map_or(self.fly.position, |v| v.0));
             // FUN_00531710: the rail's sphere (midpoint, half length) must touch the view frustum (here the engine's
             // last view-projection, GU-26) and pass the occluder test FUN_0039E8E0 (the last view's occluders).
             let vp = self.last_view_proj;
@@ -12315,6 +12331,8 @@ struct Gfx {
     renderer: Renderer,
     ui: mc3_render::ui::UiLayer,
     nav_layers: navsys_draw::Layers,
+    /// The front end's menus on their quad in the city (DAT_00615708).
+    panel: mc3_render::panel::Panel,
     /// The debug overlay font (E-09), when the exported fonts are present.
     font: Option<font::Font>,
     /// The in-race HUD (F-92), when driving.
@@ -12769,6 +12787,11 @@ struct Loading {
     fade: loadscreen::ClipFade,
     /// Wall time not yet spent on whole loading-thread passes (`loadscreen::passes_due`).
     pass_acc: f32,
+    /// The legal screen's fade-in is over (true for the other screens).
+    shown: bool,
+    /// The legal screen gives way once the game is loaded: the player skipped it (port-only), or the run has no boot
+    /// movies before it.
+    skip: bool,
 }
 
 /// The title screen (MenuTitleScreen, constructor FUN_00362F10, front-end screen 0x29 at front end +0xB4): the
@@ -12827,9 +12850,37 @@ impl Title {
                 p.set_global("system", flash::Value::Str("ps2".into()));
                 p.set_global("lang", flash::Value::Str(args.settings.lang().into()));
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
+                // FUN_00322FC0: the movie's load sets 0 for the title, 1 for any other screen.
+                p.set_global("savegamescreen", flash::Value::Int(0));
                 p
             });
         Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, keys_cfg: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, fe: None, fe_screen: 0 }
+    }
+
+    /// Opens the save game select (screen 0x28) on the title's own movie: both screens use background 6, so the PS2
+    /// keeps the one `bg_savegame.swf` and only sets its `savegamescreen` to 1 (FUN_0037EBC8), which plays the logo out.
+    fn open_saves(&mut self, mut saves: Paused, listed: Vec<save::Listed>) {
+        self.close_saves();
+        if let Some(mut p) = self.player.take() {
+            p.set_global("savegamescreen", flash::Value::Int(1));
+            p.set_global("MenuOptionScreen", flash::Value::Int(saves.option_screen));
+            saves.player = Some(p);
+            saves.textures = std::mem::take(&mut self.textures);
+        }
+        self.saves = Some(saves);
+        self.listed = listed;
+    }
+
+    /// Leaves the save game select; its movie goes back to the title with `savegamescreen` 0 (FUN_003632D0).
+    fn close_saves(&mut self) {
+        let Some(saves) = self.saves.take() else { return };
+        if self.player.is_none() {
+            self.player = saves.player;
+            self.textures = saves.textures;
+            if let Some(p) = &mut self.player {
+                p.set_global("savegamescreen", flash::Value::Int(0));
+            }
+        }
     }
 
     /// The front-end screen on top (the screen ids of FUN_00339D58): the save game select 0x28, MenuArcade 0x19 (with
@@ -14151,6 +14202,7 @@ impl Loading {
     /// types 0..2 only. `kept`: the running game's city (`Game::take_city`).
     fn start(args: &Args, legal: bool, restart: bool, entry: Option<loadscreen::LoadType>, clip: Option<(&sound::GameAudio, &mut sound::GameRand)>, kept: Option<Scene>) -> Loading {
         use loadscreen::LoadType;
+        let legal = legal || entry == Some(LoadType::Legal);
         let ty = if legal {
             LoadType::Legal
         } else if let Some(t) = entry {
@@ -14250,7 +14302,7 @@ impl Loading {
                 let _ = tx.send(Game::load_keeping(&a, kept));
             })
             .expect("spawn the game load thread");
-        Loading { player, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, label, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0 }
+        Loading { player, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, label, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0, shown: !legal, skip: legal && entry.is_none() && args.movies.is_empty() }
     }
 }
 
@@ -16880,6 +16932,9 @@ impl Paused {
         let shown = &listed[..listed.len().min(frontend::SAVE_SLOTS)];
         let infos: Vec<_> = shown.iter().map(|l| frontend::SaveSlotInfo { name: l.save.profile.clone(), percent: l.save.percent, city: l.save.city }).collect();
         let mut p = Paused::front_end_screen(tune, lang, "menusavegameselect.ui", "bg_savegame", frontend::save_select_items(&infos), frontend::SAVE_SELECT_OPTION_SCREEN, None);
+        if let Some(player) = &mut p.player {
+            player.set_global("savegamescreen", flash::Value::Int(1));
+        }
         p.menu.selected = frontend::newest_save(&shown.iter().map(|l| l.modified).collect::<Vec<_>>());
         p
     }
@@ -16890,6 +16945,9 @@ impl Paused {
         let shown = &listed[..listed.len().min(frontend::SAVE_SLOTS)];
         let infos: Vec<_> = shown.iter().map(|l| frontend::SaveSlotInfo { name: l.save.profile.clone(), percent: l.save.percent, city: l.save.city }).collect();
         let mut p = Paused::front_end_screen(tune, lang, "menusavegameselect.ui", "bg_savegame", frontend::save_mode_items(&infos, overwrite), frontend::SAVE_SELECT_OPTION_SCREEN, None);
+        if let Some(player) = &mut p.player {
+            player.set_global("savegamescreen", flash::Value::Int(1));
+        }
         p.menu.selected = frontend::newest_save(&shown.iter().map(|l| l.modified).collect::<Vec<_>>());
         p
     }
@@ -17814,7 +17872,8 @@ impl App {
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
         let huds = load_huds(&mut ui, &device, &queue, &self.game, &self.args.settings, self.args.players);
-        self.gfx = Some(Gfx { display, device, queue, config, targets, renderer, ui, nav_layers: Default::default(), font, huds, shot: None });
+        let panel = mc3_render::panel::Panel::new(&device, renderer.color_format);
+        self.gfx = Some(Gfx { display, device, queue, config, targets, renderer, ui, panel, nav_layers: Default::default(), font, huds, shot: None });
         Ok(())
     }
 
@@ -17913,6 +17972,17 @@ impl App {
             }
             return;
         }
+        // Port-only: a press takes the legal screen to the title, once the game behind it has loaded.
+        if self.legal_up() {
+            let pad = self.input.pad_buttons();
+            let input = std::mem::take(&mut self.movie_keys);
+            let pressed = input.device_press || (pad ^ self.movie_prev_pad) & pad != 0;
+            self.movie_prev_pad = pad;
+            if let Some(l) = self.loading.as_mut().filter(|l| pressed && l.loaded.is_some()) {
+                log::info!("legal screen: skipped");
+                l.skip = true;
+            }
+        }
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
@@ -17954,6 +18024,7 @@ impl App {
         }
         if self.title.is_none() {
             self.game.fe_view = None;
+            self.game.fe_panel = None;
         }
         self.sync_front_end_music();
         if self.title.is_some() {
@@ -17962,6 +18033,7 @@ impl App {
             }
             self.update_title();
             self.update_fe_camera(dt);
+            self.update_fe_city(dt);
             self.sync_front_end_music();
             return;
         }
@@ -18438,6 +18510,11 @@ impl App {
         self.movie_queue.is_empty() && self.loading.as_ref().is_some_and(|l| l.legal && l.loaded.is_none())
     }
 
+    /// The legal screen is on (after the boot movies or the title's replay of the intro).
+    fn legal_up(&self) -> bool {
+        self.movie.is_none() && self.movie_queue.is_empty() && self.loading.as_ref().is_some_and(|l| l.legal)
+    }
+
     /// Takes the loading thread's game when it is done, then uploads its city's model on a second thread: that upload
     /// took 0.2..0.3 s on the drawing thread, a visible freeze. Runs under the boot movies too, so that the front end
     /// is ready when they end.
@@ -18520,14 +18597,21 @@ impl App {
             }
             if let Some(p) = &mut l.player {
                 // FUN_001AC1E8 with +0x4004 set.
-                if l.loaded.is_some() {
+                // The PS2 was still loading while the legal screen faded in. The port has mostly loaded by then, and the
+                // movie told to leave before its fade-in never shows; told any time later it ends at the same pass.
+                pass_ready &= l.shown;
+                if l.loaded.is_some() && l.shown {
                     p.set_global("StartOfTransitionOut", flash::Value::Int(1));
                     pass_ready &= p.get_global("EndOfTransitionOut").int() == 1;
                 }
                 // FUN_001AACD8 → FUN_001AC250: the movie's fixed step.
-                if let Err(e) = p.update(loadscreen::PASS_STEP) {
-                    log::warn!("loading screen: {e:#}");
-                    l.player = None;
+                match p.update(loadscreen::PASS_STEP) {
+                    // After a step: the clip stands at 100 until its own script has run.
+                    Ok(_) => l.shown |= loadscreen::legal_shown(p),
+                    Err(e) => {
+                        log::warn!("loading screen: {e:#}");
+                        l.player = None;
+                    }
                 }
             }
             if pass_ready {
@@ -18535,6 +18619,7 @@ impl App {
                 break;
             }
         }
+        ready |= l.skip && l.loaded.is_some();
         let (w, h) = (g.config.width as f32, g.config.height as f32);
         let mut triangles = Vec::new();
         if let Some(p) = &mut l.player {
@@ -18598,6 +18683,7 @@ impl App {
             // FUN_00344CD8: the first screen's path, its points and its background.
             let (path, bg) = fecam::entry(screen);
             cam.path = path;
+            cam.traffic_radii = fecam::traffic_radii(screen, city);
             if let Some((eye, look)) = points(screen) {
                 cam.move_to(eye, look);
                 cam.activate(eye, look);
@@ -18611,6 +18697,7 @@ impl App {
             t.fe_screen = screen;
             let target = points(screen);
             let cam = t.fe.as_mut().unwrap();
+            cam.traffic_radii = fecam::traffic_radii(screen, city).or(cam.traffic_radii);
             if let Some((path, bg)) = fecam::path_for(from, screen, cam.background, cam.path) {
                 cam.path = path;
                 if let Some((eye, look)) = target {
@@ -18631,13 +18718,43 @@ impl App {
         if let Some(cam) = &mut t.fe {
             cam.update(dt);
             self.game.fe_view = Some(cam.view());
+            self.game.fe_panel = cam.panel(city);
         }
+    }
+
+    /// The front end's world update (FUN_001A32B0): the city runs on behind the menus. FUN_001BE628 starts it with every
+    /// road at FUN_004B9820(3); a camera path's first frame (0x322618) caps the roads at 4 %, sets the pedestrians to
+    /// FUN_004B9918(3), moves the traffic's view and starts both again.
+    fn update_fe_city(&mut self, dt: f32) {
+        let Some(cam) = self.title.as_mut().and_then(|t| t.fe.as_mut()) else { return };
+        self.game.fe_traffic_view = cam.traffic_view;
+        let radii = cam.traffic_radii;
+        if std::mem::take(&mut cam.restart_city) {
+            let (roads, peds) = (traffic::traffic_level(3), traffic::ped_level(3));
+            self.game.road_density = Some(roads);
+            self.game.ped_density = Some(peds);
+            if let Some(p) = &mut self.game.peds {
+                p.apply_density(peds);
+            }
+            if let Some(t) = &mut self.game.traffic {
+                t.road_density = roads;
+                t.clear();
+            }
+            self.game.reset_peds();
+        }
+        if let (Some(r), Some(t)) = (radii, &mut self.game.traffic) {
+            t.radii = r;
+        }
+        self.game.run_frame(Controls::default(), dt);
     }
 
     fn draw_title(&mut self, frame: GameFrame) {
         let (Some(g), Some(t)) = (&mut self.gfx, &mut self.title) else { return };
         let (w, h) = (g.config.width as f32, g.config.height as f32);
-        let rect = ui_rect(&self.args.settings, w, h);
+        // In the city the menus are drawn into the panel's picture: its 512 x 448 frame fills the whole of it.
+        let panel = self.game.fe_panel;
+        let (pw, ph) = ((h * 4.0 / 3.0).round().max(1.0), h.max(1.0));
+        let rect = if panel.is_some() { (0.0, 0.0, pw, ph) } else { ui_rect(&self.args.settings, w, h) };
         let (triangles, rows) = match (&mut t.menu, &t.player) {
             (m, _) if t.saves.is_some() && (m.is_none() || t.save_mode) => {
                 let s = t.saves.as_mut().unwrap();
@@ -18697,6 +18814,18 @@ impl App {
             self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
             let views = vec![(self.game.frame(aspect), None)];
             g.renderer.render_views(&g.device, &g.queue, &view, &g.targets, &views, |_, _, _| {});
+            if let Some(corners) = panel {
+                // App_Draw (0x1A2DCC): only with the movie shown (+9, off until 0.75 of a camera path).
+                if t.fe.as_ref().is_some_and(|c| c.movie_shown) {
+                    let picture = g.panel.begin(&g.device, &g.queue, pw as u32, ph as u32);
+                    g.ui.draw_triangles(&g.device, &g.queue, picture, pw as u32, ph as u32, &triangles);
+                    g.ui.draw(&g.device, &g.queue, picture, pw as u32, ph as u32, &rows);
+                    let (proj, look, _) = self.game.camera_matrices(aspect);
+                    g.panel.draw(&g.device, &g.queue, &view, proj * look, &corners);
+                }
+                g.present(frame);
+                return;
+            }
         } else {
             let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
             g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
@@ -19976,7 +20105,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     return false;
                 }
                 match pressed {
-                    _ if self.movie.is_some() => {
+                    _ if self.movie.is_some() || self.legal_up() => {
                         self.movie_keys.device_press |= pressed && !repeat;
                         // Mapped keys feed the movie skip test as pad changes (Input::movie_key: PAUSE = start,
                         // POPUP_SELECT = cross, from pc_controls_keyboard_only.map).
@@ -20080,9 +20209,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     match (point, self.gfx.as_ref()) {
                         (Some((fx, fy)), Some(g)) => {
                             let (w, h) = (g.config.width as f32, g.config.height as f32);
-                            let (x0, y0, rw, rh) = ui_rect(&self.args.settings, w, h);
-                            self.input.mouse.x = (fx / hud::FRAME_W * rw + x0) / w;
-                            self.input.mouse.y = (fy / hud::FRAME_H * rh + y0) / h;
+                            if let (Some(corners), true) = (self.game.fe_panel, self.title.is_some()) {
+                                let (proj, view, _) = self.game.camera_matrices(w / h.max(1.0));
+                                let p = mc3_render::panel::screen_of(&corners, proj * view, glam::Vec2::new(fx / hud::FRAME_W, fy / hud::FRAME_H));
+                                self.input.mouse.x = (p.x + 1.0) * 0.5;
+                                self.input.mouse.y = (1.0 - p.y) * 0.5;
+                            } else {
+                                let (x0, y0, rw, rh) = ui_rect(&self.args.settings, w, h);
+                                self.input.mouse.x = (fx / hud::FRAME_W * rw + x0) / w;
+                                self.input.mouse.y = (fy / hud::FRAME_H * rh + y0) / h;
+                            }
                         }
                         _ => log::warn!("input script: no row {i} on the screen"),
                     }
@@ -20191,6 +20327,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     self.control_waits.push((ControlDue::Time(now + secs, ControlRelease::Pad(bits)), None));
                     reply("ok".into());
                 }
+                control::Command::Script(event) => match parse_input_script(&format!("0:{event}")) {
+                    Ok(events) => {
+                        let at = self.script_start.elapsed().as_secs_f32();
+                        self.args.input_script.extend(events.into_iter().map(|(t, e)| (at + t, e)));
+                        self.args.input_script.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        reply("ok".into());
+                    }
+                    Err(e) => reply(format!("error: {e:#}")),
+                },
                 control::Command::Key(name) => {
                     let k = controlmap::key_by_name(&name).or_else(|| match name.as_str() {
                         "Escape" => Some(KeyCode::Escape),
@@ -20360,7 +20505,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.game.save = None;
             self.career = None;
             t.menu = None;
-            t.saves = None;
+            t.close_saves();
             t.listed.clear();
             t.idle = 0.0;
             t.prev_pad = u32::MAX;
@@ -20426,8 +20571,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if shown.is_empty() {
             log::info!("front end: no save yet, the save game select");
             if let Some(t) = &mut self.title {
-                t.saves = Some(Paused::save_select(std::path::Path::new(&tune), self.args.settings.lang(), &listed));
-                t.listed = listed;
+                t.open_saves(Paused::save_select(std::path::Path::new(&tune), self.args.settings.lang(), &listed), listed);
             }
             self.load_pause_font();
             return;
@@ -20505,6 +20649,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         let overwrite = self.game.strings.get("SS_Overwrite").to_string();
         let Some(t) = &mut self.title else { return };
         log::info!("game options: the manual save ({} saves)", listed.len());
+        t.close_saves();
         t.saves = Some(Paused::save_mode_select(std::path::Path::new(&tune), lang, &listed, &overwrite));
         t.listed = listed;
         t.save_mode = true;
@@ -20547,7 +20692,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     fn close_save_list(&mut self) {
         profile_options::store(&self.args.settings, &mut self.game.save);
         let Some(t) = &mut self.title else { return };
-        t.saves = None;
+        t.close_saves();
         t.save_mode = false;
         t.kb = None;
         t.options = None;
@@ -20607,14 +20752,14 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         if pressed & 0x10 != 0 && t.save_mode {
             // FUN_0037F380: state 0x0F, the screen goes back (FUN_0033A270) to the game options.
             log::info!("save list: back to the game options");
-            t.saves = None;
+            t.close_saves();
             t.save_mode = false;
             t.prev_pad = u32::MAX;
             return;
         }
         if pressed & 0x10 != 0 {
             log::info!("save game select: back to the title");
-            t.saves = None;
+            t.close_saves();
             t.prev_pad = u32::MAX;
             return;
         }
@@ -20804,10 +20949,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     }
 
     fn menu_cursor(&self) -> (Option<(f32, f32)>, u32) {
-        let cursor = self.gfx.as_ref().map(|g| {
+        let cursor = self.gfx.as_ref().and_then(|g| {
             let (w, h) = (g.config.width as f32, g.config.height as f32);
+            if let (Some(corners), true) = (self.game.fe_panel, self.title.is_some()) {
+                let (proj, view, _) = self.game.camera_matrices(w / h.max(1.0));
+                let ndc = glam::Vec2::new(self.input.mouse.x * 2.0 - 1.0, 1.0 - self.input.mouse.y * 2.0);
+                let p = mc3_render::panel::point_at(&corners, proj * view, ndc)?;
+                return Some((p.x * hud::FRAME_W, p.y * hud::FRAME_H));
+            }
             let (x0, y0, rw, rh) = ui_rect(&self.args.settings, w, h);
-            ((self.input.mouse.x * w - x0) / rw * hud::FRAME_W, (self.input.mouse.y * h - y0) / rh * hud::FRAME_H)
+            Some(((self.input.mouse.x * w - x0) / rw * hud::FRAME_W, (self.input.mouse.y * h - y0) / rh * hud::FRAME_H))
         });
         (cursor, self.input.mouse.buttons)
     }
@@ -20908,8 +21059,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             match self.game.tune_dir.clone() {
                 Some(tune) if self.args.profile.is_none() => {
                     let listed = save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default();
-                    t.saves = Some(Paused::save_select(std::path::Path::new(&tune), self.args.settings.lang(), &listed));
-                    t.listed = listed;
+                    t.open_saves(Paused::save_select(std::path::Path::new(&tune), self.args.settings.lang(), &listed), listed);
                     self.load_pause_font();
                 }
                 Some(_) => self.open_main_menu(),
@@ -20921,9 +21071,12 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         t.idle += dt;
         if t.idle > 30.0 {
             log::info!("title screen: idle, replaying mc3intro");
-            t.idle = 0.0;
-            t.prev_pad = u32::MAX;
             self.movie_queue.push_back("mc3intro".into());
+            // 0x619B06, then app states 8 and 0x10: the front end is entered again after the movie, through the legal
+            // screen and the title's camera path.
+            self.title = None;
+            self.sync_front_end_music();
+            self.begin_loading_as(front_end_args(&self.args), true, Some(loadscreen::LoadType::Legal));
         }
     }
 
@@ -20941,15 +21094,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
         let intro_waits = self.intro_waits();
         if self.movie.is_none() && self.loading.is_some() {
-            // The legal screen only covers a load still running when the boot movies end (port-only). The game loads
-            // after the movies, so there the screen has faded in before its fade-out; here the load is mostly done by
-            // then, and the fade-out of a screen never shown was some 8 s of black.
-            let done = if self.loading.as_ref().is_some_and(|l| l.legal && l.loaded.is_some()) {
-                true
-            } else {
-                let Some(frame) = self.gfx.as_ref().and_then(Gfx::acquire) else { return };
-                self.draw_loading(frame)
-            };
+            let Some(frame) = self.gfx.as_ref().and_then(Gfx::acquire) else { return };
+            let done = self.draw_loading(frame);
             if done {
                 let Some(g) = &mut self.gfx else { return };
                 if let Some((game, legal, front_end)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal, l.front_end))) {
@@ -21374,7 +21520,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::MouseInput { button, state, .. } => {
-                if self.movie.is_some() && state == ElementState::Pressed {
+                if (self.movie.is_some() || self.legal_up()) && state == ElementState::Pressed {
                     self.movie_keys.device_press = true;
                 }
                 if button == MouseButton::Right {

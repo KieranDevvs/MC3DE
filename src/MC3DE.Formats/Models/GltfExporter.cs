@@ -222,41 +222,50 @@ public static class GltfExporter
 
         // Meshes: unique by (mesh instance, its material texture list).
         var meshIndex = new Dictionary<(Mesh, string), int>();
-        // Vertex and index accessors are per Mesh, shared by every glTF mesh drawing it with another texture list
-        // (city material variants, CityMaterials).
-        var attributeCache = new Dictionary<Mesh, JsonObject>(ReferenceEqualityComparer.Instance);
-        var indexCache = new Dictionary<(Mesh, int), int>();
+        // Vertex and index accessors are per vertex list and triangle array, shared by every glTF mesh drawing them with
+        // another texture list (city material variants, CityMaterials) and, the colours apart, by a city mesh's light
+        // sets (Mesh.Geometry).
+        var attributeCache = new Dictionary<IReadOnlyList<MeshVertex>, JsonObject>(ReferenceEqualityComparer.Instance);
+        var indexCache = new Dictionary<int[], int>(ReferenceEqualityComparer.Instance);
+        JsonObject Attributes(IReadOnlyList<MeshVertex> vertices, IReadOnlyList<MeshVertex>? geometry)
+        {
+            if (attributeCache.TryGetValue(vertices, out var attributes)) return attributes;
+            if (geometry is not null)
+            {
+                attributes = (JsonObject)Attributes(geometry, null).DeepClone();
+                attributes["COLOR_0"] = Floats(vertices.Select(v => v.Colour).ToArray(), "VEC4");
+                return attributeCache[vertices] = attributes;
+            }
+            attributes = new JsonObject
+            {
+                ["POSITION"] = Floats(vertices.Select(v => v.Position).ToArray(), "VEC3", bounds: true),
+                ["NORMAL"] = Floats(vertices.Select(v => SafeNormal(v.Normal)).ToArray(), "VEC3"),
+                ["COLOR_0"] = Floats(vertices.Select(v => v.Colour).ToArray(), "VEC4"),
+                ["TEXCOORD_0"] = Floats(vertices.Select(v => v.Uv).ToArray(), "VEC2"),
+                ["TEXCOORD_1"] = Floats(vertices.Select(v => v.Uv2 == default ? v.Uv : v.Uv2).ToArray(), "VEC2"),
+            };
+            // The car morph data (V4-8 at +128: dent vector bytes and the zone byte), damage.md "Deformation".
+            if (vertices.Any(v => v.Dent != default))
+                attributes["_DENT"] = Floats(vertices.Select(v => v.Dent).ToArray(), "VEC4");
+            return attributeCache[vertices] = attributes;
+        }
         foreach (var part in model.Parts)
         {
             var key = (part.Mesh, string.Join("|", part.MaterialTextures));
             if (!meshIndex.TryGetValue(key, out int mi))
             {
                 var m = part.Mesh;
-                if (!attributeCache.TryGetValue(m, out var attributes))
-                {
-                attributes = new JsonObject
-                {
-                    ["POSITION"] = Floats(m.Vertices.Select(v => v.Position).ToArray(), "VEC3", bounds: true),
-                    ["NORMAL"] = Floats(m.Vertices.Select(v => SafeNormal(v.Normal)).ToArray(), "VEC3"),
-                    ["COLOR_0"] = Floats(m.Vertices.Select(v => v.Colour).ToArray(), "VEC4"),
-                    ["TEXCOORD_0"] = Floats(m.Vertices.Select(v => v.Uv).ToArray(), "VEC2"),
-                    ["TEXCOORD_1"] = Floats(m.Vertices.Select(v => v.Uv2 == default ? v.Uv : v.Uv2).ToArray(), "VEC2"),
-                };
-                // The car morph data (V4-8 at +128: dent vector bytes and the zone byte), damage.md "Deformation".
-                if (m.Vertices.Any(v => v.Dent != default))
-                    attributes["_DENT"] = Floats(m.Vertices.Select(v => v.Dent).ToArray(), "VEC4");
-                attributeCache[m] = attributes;
-                }
+                var attributes = Attributes(m.Vertices, m.Geometry);
                 var primitives = new JsonArray();
                 for (int k = 0; k < m.Materials.Count; k++)
                 {
                     var tris = m.Materials[k].Triangles;
                     if (tris.Length == 0) continue;
-                    if (!indexCache.TryGetValue((m, k), out int indices))
+                    if (!indexCache.TryGetValue(tris, out int indices))
                     {
                         var idx = new byte[tris.Length * 4];
                         for (int i = 0; i < tris.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(idx.AsSpan(i * 4), tris[i]);
-                        indices = indexCache[(m, k)] = Accessor(View(idx, 34963), 5125, tris.Length, "SCALAR");
+                        indices = indexCache[tris] = Accessor(View(idx, 34963), 5125, tris.Length, "SCALAR");
                     }
                     primitives.Add(new JsonObject
                     {

@@ -135,9 +135,10 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 - **Boot load (port-only order, 2026-12-20).** The game loads after the boot movies, so its legal screen fades in
   during the load and out after it. The port loads under the movies. The legal screen then got
   `StartOfTransitionOut` on its first pass and ran its whole exit unseen, some 8 s of black with the placeholder
-  game's race music. Now the front end follows `mc3intro` at once. The intro cannot be skipped while the load runs
-  and shows a ring of dots in the corner until then. The legal screen appears only when the load outlasts the
-  movies (none exported, or a very slow disk).
+  game's race music. Now the legal screen starts when `mc3intro` ends or is skipped, plays in full and leads to the
+  title, as on the PS2; start / cross, a key or a click ends it early (port-only). The intro cannot be skipped while
+  the load runs and shows a ring of dots in the corner until then. The title's 30 s idle replay goes the same way:
+  intro, legal screen, title.
 - **Window frames (port, fixed 2026-12-20).** A movie's end used to take a swapchain image and drop it unshown. Vulkan
   does not get such an image back, so after both logos had played out none was left: every frame of `mc3intro` waited
   1 s and drew nothing while its sound went on. Skipping the logos hid it. A frame is now taken only when it will be
@@ -153,7 +154,7 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 | Career race | `loadscreen_career_*` (`career_pack`, `CareerTexts`, `App::career_load_screen`) |
 | Restart / Next Race / replay | generic |
 | Garage | `loadscreen_garage_<l>`, mode 0, `NameOfGarage` (ported 2026-12-13) |
-| Boot after the boot movies (the default start) | none when the load is done, else legal |
+| Boot after the boot movies (the default start), and the title's replay | legal, skippable |
 | Load-screen clip | every type 0 / 1 / 2 load (ported 2026-12-13, section 4) |
 | Movie step | 1/30 s per pass at the PAL pass rate (ported 2026-12-13) |
 

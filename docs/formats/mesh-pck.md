@@ -18,7 +18,8 @@ memory in the PC-side build tool).
 0x00 u32 baseAddress
 0x0C u32 bodySize            bytes from 0x80 to the end of the last VIF stream
 0x80 mesh header
-  +0x08 u32 materialCount
+  +0x08 u16 materialCount
+  +0x0A u16 lightSetCount    city meshes; with +0x14, city.md "Light sets"
   +0x0C ptr shaderTable      materialCount x u16 shader index (into the car's shader list), from +0
                              (corrected 2026-12-02: the export read from +4, shifting every car material by two
                              slots; e.g. the 350Z's `neonglow.mesh` table is `02 00 CD CD`: shader 2, `drop_shadow`)
@@ -36,7 +37,7 @@ Batches of up to ~42 vertices, double-buffered in VU1 memory (addresses 0x98 / 0
 | `UNPACK V3-16` | positions, signed 16-bit x scale (metres; car origin at its centre) |
 | `UNPACK V2-16` | UVs, signed 16-bit / 4096 (wrap/tile freely; low bit always 0) |
 | `STROW` + `STMOD 2` + `UNPACK V2-8` | alternative UVs: signed 8-bit deltas accumulated from the row register |
-| `UNPACK V4-8` (unsigned) | colour RGB (0x80 = 1.0) + a 4-bit per-vertex attribute (values 0-15, **not** alpha, **not** strip flags) |
+| `UNPACK V4-8` (unsigned) | colour RGB (0x80 = 1.0; the sky's 0xFF = 1.0, city.md "Sky, fog and variants") + a 4-bit per-vertex attribute (values 0-15, **not** alpha, **not** strip flags) |
 | `STCYCL CL=1,WL=n` + `STMASK` + masked `UNPACK V4-8` | constant per-batch colour filled from the row register |
 | `UNPACK V3-8` | normals, signed 8-bit; **bit 0 of X = strip ADC flag** |
 | `ITOP`, `MSCAL 6` | run VU1 microprogram at address 6 |

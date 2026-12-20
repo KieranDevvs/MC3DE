@@ -11,8 +11,13 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
   save; a scene (or a developer flag) drops into that city as before. The old no-argument fly view is
   `mc3 atlanta_midnight_clear`; `--intro` is now a hidden no-op.
 - One key, mouse click or pad press skips both studio logos at boot (the PS2 game does not allow it).
-- The title follows the intro movie at once, without the black screen and stray music in between. The intro shows a
-  loading symbol until it can be skipped, and a city's upload no longer freezes the picture.
+- The boot matches the PS2: the intro, the legal screen, then the camera flight through San Diego to the title. The
+  title and the menus are shown on buildings in the city, with traffic and pedestrians behind them. The intro shows a
+  loading symbol until it can be skipped, the legal screen can be skipped too, and a city's upload no longer freezes
+  the picture.
+- City lighting: buildings use the light baked for each placement (lit and dark windows, shaded walls), neon roof
+  edges are back, and the night sky is no longer too bright. Run setup again to export the cities with it.
+- The logo moves out of the way of the profile list, as on the PS2.
 - Fixed: with the studio logos left to play out, the intro movie was black and the window froze.
 - Each profile keeps its own game options (controls, camera, HUD, volumes, subtitles, language); a new profile starts
   from the game's defaults in the language in use.

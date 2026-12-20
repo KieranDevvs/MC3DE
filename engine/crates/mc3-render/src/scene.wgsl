@@ -10,7 +10,7 @@ struct Camera {
     view_proj: mat4x4<f32>,
     sky_view_proj: mat4x4<f32>,  // view without translation: the sky hat follows the camera
     camera_pos: vec4<f32>,       // w = the sky hat's base colour factor (FUN_0025C1E8: 127 / 255 when rainy, else 1)
-    fog_color: vec4<f32>,
+    fog_color: vec4<f32>,        // w = the sky hat's constant alpha (FUN_0025C1E8's colour: main view 0.5, mirrored 1)
     fog: vec4<f32>,              // start, end, max amount, enabled (0/1)
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
     time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524), y = the PS2 look's mips, z = the view drew
@@ -178,7 +178,7 @@ fn vs_sky(v: VertexIn) -> VertexOut {
     out.clip = camera.sky_view_proj * model * vec4<f32>(v.position, 1.0);
     out.depth = out.clip.w;
     out.clip.z = out.clip.w * 0.99999; // at the far plane: behind everything
-    out.color = vec4<f32>(v.color.rgb * camera.camera_pos.w, v.color.a);
+    out.color = vec4<f32>(v.color.rgb * camera.camera_pos.w, v.color.a * camera.fog_color.w);
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = v.normal;

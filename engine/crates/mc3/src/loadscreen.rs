@@ -341,6 +341,15 @@ pub fn arcade_pack(letter: &str, rand: &mut crate::sound::GameRand) -> String {
     format!("loadscreen_arcade_{letter}{:02}", rand.next() % 5 + 1)
 }
 
+/// The legal movie (`legal_<lang>`) has faded in: its `legal` clip's `_alpha`, raised by 4 a frame, is at 100.
+pub fn legal_shown(p: &mut crate::flash::Player) -> bool {
+    use crate::flash::{Obj, Value};
+    match p.get(Obj::Clip(0), "legal") {
+        Value::Object(clip) => p.get(clip, "_alpha").float() >= 100.0,
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

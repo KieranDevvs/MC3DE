@@ -29,6 +29,10 @@ public sealed class Mesh
     public required IReadOnlyList<MeshVertex> Vertices { get; init; }
     public required IReadOnlyList<MeshMaterial> Materials { get; init; }
 
+    /// <summary>The vertices this mesh repeats with other colours (a city mesh's baked light sets), or null.
+    /// Exporters may share every stream but the colours.</summary>
+    public IReadOnlyList<MeshVertex>? Geometry { get; init; }
+
     public static Mesh Read(byte[] data) => Read(AgeText.Parse(data));
 
     public static Mesh Read(AgeBlock file)

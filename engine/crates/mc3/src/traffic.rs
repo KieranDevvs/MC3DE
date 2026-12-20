@@ -677,6 +677,8 @@ pub struct CityTraffic {
     /// Every road's +0x20 (cars per metre; FUN_005041F0 → FUN_00504288 recomputes its capacity +0x28): 0.08 at load,
     /// set by a race's density apply (race vt+0xC4 FUN_003D8678: race +0x66C, e.g. frenzy's 0.015 + 0.01 per lap).
     pub road_density: f32,
+    /// The views' radii (FUN_00500E88): near (circle 0), spawn (1) and despawn (2).
+    pub radii: [f32; 3],
     pub graph: RoadGraph,
     pub models: Vec<TrafficModel>,
     density: Density,
@@ -884,7 +886,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, signal_sets, bridges: Vec::new(), controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { parts: Default::default(), bursts: Vec::new(), glass: Vec::new(), road_density: ROAD_DENSITY, radii: [VIEW_NEAR, SPAWN_RADIUS, DESPAWN_RADIUS], graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, signal_sets, bridges: Vec::new(), controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, regions: Vec::new(), list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), touched: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -1198,7 +1200,7 @@ impl CityTraffic {
         // step), then FUN_0022EA50's removal (never for a path car, +0xD0 = 1) and the level.
         if self.scripted[k].car.body.is_some() {
             let s = &self.scripted[k];
-            let r = if s.refused { SPAWN_RADIUS } else { DESPAWN_RADIUS };
+            let r = if s.refused { self.radii[1] } else { self.radii[2] };
             if !s.path_car && self.outside_every(s.car.position, r) {
                 self.scripted[k].car.active = false;
                 self.parts.release(&mut self.scripted[k].car.parts);
@@ -1287,7 +1289,7 @@ impl CityTraffic {
                 s.stopped = true;
             }
             let p = s.car.position;
-            let r = if s.refused { SPAWN_RADIUS } else { DESPAWN_RADIUS };
+            let r = if s.refused { self.radii[1] } else { self.radii[2] };
             if self.outside_every(p, r) {
                 let s = &mut self.scripted[k];
                 s.car.active = false;
@@ -1312,7 +1314,7 @@ impl CityTraffic {
 
     /// The region's vt+0x20 for circle 0 over every view: the point is outside all of them.
     fn outside_near(&self, p: Vec3) -> bool {
-        self.regions.iter().all(|v| d2_xz(p, v.position) > VIEW_NEAR * VIEW_NEAR)
+        self.regions.iter().all(|v| d2_xz(p, v.position) > self.radii[0] * self.radii[0])
     }
 
     /// FUN_0022EBA0: cars of level 0–1 tick every frame; level 2 and levels 3–4 tick in two round-robin groups of at
@@ -1632,7 +1634,7 @@ impl CityTraffic {
     fn rebuild_list(&mut self) {
         self.spawn_list.clear();
         for road in 0..self.graph.roads.len() {
-            if self.listable(road) && self.regions.iter().any(|v| self.road_overlaps(road, v.position, VIEW_NEAR)) {
+            if self.listable(road) && self.regions.iter().any(|v| self.road_overlaps(road, v.position, self.radii[0])) {
                 self.spawn_list.push(road as u16);
             }
         }
@@ -1665,7 +1667,7 @@ impl CityTraffic {
                 let views = self.regions.iter().filter(|v| v.highway == highway);
                 if views.clone().next().is_some() {
                     tested += 1;
-                    let hit = views.into_iter().any(|v| self.road_overlaps(road, v.centre, SPAWN_RADIUS));
+                    let hit = views.into_iter().any(|v| self.road_overlaps(road, v.centre, self.radii[1]));
                     if hit && self.has_room(road) {
                         self.spawn_list.push(road as u16);
                     }
@@ -1787,7 +1789,7 @@ impl CityTraffic {
                         continue;
                     }
                     for v in &self.regions {
-                        if d2_xz(q, v.centre) > DESPAWN_RADIUS * DESPAWN_RADIUS {
+                        if d2_xz(q, v.centre) > self.radii[2] * self.radii[2] {
                             match k {
                                 0 => lo = 0.5,
                                 1 => hi = 0.5,
@@ -1813,7 +1815,7 @@ impl CityTraffic {
                     t = lo;
                 }
                 let p = self.graph.edge_point(edge, t);
-                if !whole && !(self.outside_near(p) && self.regions.iter().any(|v| d2_xz(p, v.centre) <= DESPAWN_RADIUS * DESPAWN_RADIUS)) {
+                if !whole && !(self.outside_near(p) && self.regions.iter().any(|v| d2_xz(p, v.centre) <= self.radii[2] * self.radii[2])) {
                     continue;
                 }
                 let blocked = self.spawn_blocked(pool, edge, t, p, player);
@@ -1994,7 +1996,7 @@ impl CityTraffic {
     /// (FUN_00225C98) and pose.
     fn drive(&mut self, i: usize, dt: f32) {
         // FUN_0022EA50: outside circle 2 (circle 1 when +0x15A) of every view.
-        let radius = if self.cars[i].stuck { SPAWN_RADIUS } else { DESPAWN_RADIUS };
+        let radius = if self.cars[i].stuck { self.radii[1] } else { self.radii[2] };
         if self.outside_every(self.cars[i].position, radius) {
             self.remove(i);
             return;

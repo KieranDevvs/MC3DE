@@ -129,8 +129,9 @@ Ported (`frontend::save_select_items`, `Paused::save_select`, 2026-12-08) over t
 profile or continues without one into the main menu, triangle goes back to the title. The PC folder has no size
 limit, so the free rows are always `SS_CreateNewSavegame`, which opens the name keyboard (below). The slot
 text's city and percentage come from the save's `city` / `percent` (the PS2 reads them from the save file's bytes
-0x12928 / 0x12929, FUN_001AFC88). The screen loads its own
-`bg_savegame.swf` rather than keeping the title's (the PS2 has one movie for both). `mc3 <scene> --save-select
+0x12928 / 0x12929, FUN_001AFC88). The title and this screen share one `bg_savegame.swf`, as on the PS2: its
+`savegamescreen` is 0 on the title (FUN_003632D0) and 1 here (FUN_0037EBC8; a fresh load sets it by the screen,
+FUN_00322FC0), which moves the logo up and widens the panel (`Title::open_saves`, 2026-12-20). `mc3 <scene> --save-select
 --shot x.png` renders it.
 
 The save list (2026-12-08, `frontend::save_mode_items`, `Paused::save_mode_select`, `App::manual_save`): the game
@@ -1505,6 +1506,27 @@ The menus' per-city points are the front end's 3D camera, not the race's:
   title, main menu, MenuGeneral, MenuArcade / MenuCustom / MenuCustomRaceType, MenuCareer / MenuStatsDisplay).
   Checked through the control channel (Atlanta, no save): the save select shows the city behind it, Continue
   Without Saving plays `a_stom` to the main menu's points, Arcade plays `a_mtoa`, MenuCustom eases.
+- **The menus are on a building** (ported 2026-12-20, `mc3_render::panel`, `App::draw_title`). The movie and the menu
+  list are drawn into a 512 × 512 picture cleared to black (the 512 × 448 frame fills it, FUN_00203EB8), and the
+  picture onto the record's quad in the world (FUN_00203F78): blend 0x18068 (Cs + Cd), depth test always, the outer
+  1 % of the picture left out (DAT_006156E8). It shows only while the movie's +9 is set, so not before 0.75 of a path.
+  The mouse is projected back onto the quad (`panel::point_at`, port-only).
+- **The city lives behind the menus** (ported 2026-12-20, `App::update_fe_city`). The world update FUN_001A32B0 runs
+  the signals, traffic, trains, props and pedestrians, but not the player update FUN_00511FC0. So the traffic's view 0
+  stays where a path's first frame put it (0x322618: FUN_00502D98 with the destination eye and no look-ahead). That
+  frame also caps the roads at 4 % (FUN_0021DD58(4)), sets the pedestrians to FUN_004B9918(3) and starts both again
+  (FUN_00219D38, FUN_0045E7C8). FUN_001BE628 had set every road to FUN_004B9820(3). The screens set the views' radii
+  when activated (FUN_00502D78; `fecam::traffic_radii`), by city:
+
+  | Screen | San Diego | Atlanta | Tokyo | Detroit |
+  |---|---|---|---|---|
+  | title 0x29 (0x3631A0) | 85 / 245 / 320 | 75 / 125 / 160 | 120 / 149 / 195 | 50 / 99 / 105 |
+  | main menu 0x14 (0x353CE4) | 105 / 155 / 170 | 125 / 175 / 210 | 55 / 85 / 170 | 114 / 155 / 160 |
+  | MenuArcade 0x19 (0x33CE08) | 145 / 175 / 210 | 125 / 175 / 310 | 55 / 105 / 120 | 55 / 105 / 120 |
+  | MenuCareer 0x1C (0x348F60) | 45 / 95 / 100 | 135 / 175 / 210 | 50 / 99 / 105 | 50 / 99 / 105 |
+  | MenuGeneral 7 (0x35058C) | 125 / 175 / 210 | 125 / 175 / 210 | 91 / 135 / 140 | 91 / 135 / 140 |
+- The first city is San Diego at midnight, clear (the session DAT_00619B10 read live at the title: city 0, time 1,
+  weather 0).
 - The entry's loads are ported 2026-12-15 (`App::front_end_load`, loading.md "Game states and the front end's
   entry", GU-165): after Go to Menus the race's cars are gone and the city is kept behind `transition`.
 
