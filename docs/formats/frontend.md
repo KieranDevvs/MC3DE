@@ -1805,18 +1805,27 @@ career map element.
   `pause`, `resume`), called by `App::navsys_open` and the close. The map pauses the game (FUN_00345730's request 1 →
   FUN_001A73D0), which holds every voice outside group 10 `Pause` and lets none start (audio.md "The pause"): the
   kept music and the stopped loops are silent until the close, and the loops' owners start theirs again after it.
-  Ported with the pause (`GameAudio::set_paused`). Not ported: the port keeps the world's voices as they were while the map is up.
-- **Opening on an announced race (traced 2026-12-20, not ported).** FUN_0026F5C8 (from FUN_0026F000) shows the
+  Ported with the pause (`GameAudio::set_paused`).
+- **Opening on an announced race (traced 2026-12-20; the selection not ported yet).** FUN_0026F5C8 (from FUN_0026F000) shows the
   indicator's city (`hudIndicator` +0x8C; 5 the shown one) and selects the record whose name (+0) matches the
   indicator's +0x88 (FUN_002A4210, FUN_00435F40) when +0x88 is set. FUN_0027AAF0(indicator, args) sets +0x84 = args
   +0, +0x8C = args +4 and copies the string at args +8 to +0x88 only when +0x84 ≠ 0; the indicator's update
   (FUN_0027AF50) leaves the held state 3 only when +0x84 ≠ 0 (then +0x84 = 0), and clears +0x88 at the end of the
   way out. The race announcement (FUN_003E6980) passes the race object +0x13B4: +0x13B8 the race's city, +0x13BC the
   `CM_<race>` text of a hookman's race; the tournament (FUN_004A7B60) its task +0x104 (+0x108 the city, +0x10C the
-  name). Open question: +0x13B4..+0x13B7 are written only as single bytes by the flag races (0x3E16B0, 0x3E2510,
-  0x3E2A90, cleared at 0x3E2210 / 0x3E3350) and task +0x104 by no store found, so in a cruise the word may stay 0,
-  which would leave the prompt held until the HUD goes and make this jump dead. A PINE read of race +0x13B4 in a
-  career cruise after an announcement settles it; the port keeps its five-second prompt and opens on the garage.
+  name). Resolved 2026-12-20 from the exe: the career cruise's race is the find_hook class (FUN_003E5398, 0x1490
+  bytes), whose constructor calls FUN_0027B3D0(+0x13B4, 1) (0x3E54DC: +0x13B4 = 1, +0x13B8 = 5, +0x13BC = ""), and
+  FUN_003E6980 fills +0x13B8 with the race's city and +0x13BC with the race's `CM_<race>` text (format 0x660D06 through
+  the string table; for an announcement without a race, `CC_new_race_available` and the word as built). The tournament
+  task's +0x104 is set to 2 the same way (FUN_004A7008, 0x4A70BC). The single-byte stores found before belong to the
+  flag-race class (FUN_003E0988, 0x1400 bytes), whose set-up FUN_003E0C90 zeroes +0x13B4..+0x13B9. So the word is
+  never 0 here: the prompt leaves its hold after `timeLimit` (as the port draws it), and +0x88 stays set from the
+  prompt's start (FUN_0027AAF0) to the end of its way out (FUN_0027AF50 state 4).
+  On every opening FUN_0026F4E0 / FUN_0026F660 first try FUN_0026F5C8: while +0x88 is set, the shown city becomes the
+  indicator's +0x8C (unless 5) and the list record whose name +0 equals +0x88 (FUN_002A4210 → FUN_00435F40) is
+  selected; on a match FUN_0027AE58 frees +0x88 and FUN_0027ABC0 takes the prompt down at once (+0xE0 = 0, state 1,
+  +0x84 = 0), and the kept target and the garage default are skipped for that city. The port's race records carry the
+  same `CM_<race>` text as their name. Not ported yet: the port opens on the garage or the kept target.
 - **The picture** is +0x270, an index into `raceinfotextures.txt`: the record's type (0..6 the clubs, 10, 11, 13, 14,
   15), a class tournament's class, or for a hookman the texture `hookmanImageMap.txt` gives (FUN_0028D7B8).
 - **The question** +0x294: 3 `Change city to race?` (another city) and 2 `Change car in garage?` (the class differs,
