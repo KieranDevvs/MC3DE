@@ -2398,6 +2398,8 @@ struct Game {
     teams_on: bool,
     /// The session's team mode DAT_00619B10 +0x24 (0 none), for the HUD colour's team override (FUN_00271E30).
     team_mode: i32,
+    /// Session +0x34: tag's handicap or capture the flag's heavy flag (`frontend::BattleOptions::flag`).
+    battle_flag: bool,
     /// The race type the player's car's ability locks were computed with (FUN_002DF9A0 reads the current race's
     /// type, DAT_00619B10 +0x18), for the hookman's re-applies (`HookmanAi::relock`).
     locks_race_kind: Option<usize>,
@@ -3204,6 +3206,7 @@ impl Game {
             hook_start: None,
             teams_on: false,
             team_mode: 0,
+            battle_flag: false,
             locks_race_kind: None,
             relock: false,
             step: 0.0,
@@ -4796,6 +4799,7 @@ impl Game {
             let battle = race_kind.map(|k| battle_options(args, k as i32));
             let battle_time = battle.map_or(0.0, |b| (b.time * 60) as f32);
             game.team_mode = battle.map_or(0, |b| b.teams);
+            game.battle_flag = battle.is_some_and(|b| b.flag);
             game.teams_on = game.team_mode != 0;
             // Tag: FUN_003CF348's +0x12C1 = session +0x24 ≠ 0 with the vehicles' teams (+0x30).
             game.tag = (race_kind == Some(13)).then(|| {
@@ -5311,6 +5315,23 @@ impl Game {
             }
         }
         self.powerup_fx(fx);
+        // The holder update's tail (0x2DB114): with session +0x34 (tag's handicap, capture the flag's heavy flag) the
+        // aero's +0x28 is 0.0025 for a racer with exactly one of holder +0x31 (it / carrying) and +0x38 (set on every
+        // holder once tag has its it), else 0: so every racer but the it, and every flag carrier.
+        if self.battle_flag {
+            let list = vehicle_list(&self.opponents);
+            for (i, v) in list.iter().enumerate() {
+                let marked = self.tag.as_ref().is_some_and(|t| t.it == Some(i)) || self.ctf.as_ref().is_some_and(|c| c.carried(i).is_some());
+                let all = self.tag.as_ref().is_some_and(|t| t.it.is_some());
+                let car = match v {
+                    None => self.car.as_mut(),
+                    Some(k) => self.opponents.get_mut(*k).map(|o| &mut o.car),
+                };
+                if let Some(sim) = car.and_then(|c| c.sim.as_mut()) {
+                    sim.extra_drag = if marked != all { 0.0025 } else { 0.0 };
+                }
+            }
+        }
         // The damage objects' update FUN_002D4E40 comes after the holders' in FUN_002C35F8 (0x2C3734, then 0x2C4148 /
         // 0x2C435C): the frame's last raw impact (+0x34) is read by the Shield's tick above, then zeroed.
         for car in self.car.iter_mut().chain(self.opponents.iter_mut().map(|o| &mut o.car)) {
@@ -6436,24 +6457,27 @@ impl Game {
         let centre = pos + pose.y_axis.truncate() * 0.5;
         let v = world.physics.bodies[car.chassis].linvel();
         let air_clear = 0.1 < sim.airtime
-            && !world.sphere_hit(pos, 2.0, car.chassis)
-            && !world.segment_hit(centre, centre + (v - Vec3::new(0.0, 2.5, 0.0)) * 2.0, car.chassis);
-        let air_end_hit = self.cinematic_view() == cinematic::AIR && world.segment_hit(centre, centre + v - Vec3::Y, car.chassis);
+            && !world.static_sphere_hit(pos, 2.0)
+            && !world.static_segment_hit(centre, centre + (v - Vec3::new(0.0, 2.5, 0.0)) * 2.0);
+        let air_end_hit = self.cinematic_view() == cinematic::AIR && world.static_segment_hit(centre, centre + v - Vec3::Y);
         let arcade = car.arcade.as_ref();
+        // FUN_002C31D8.
+        let bike = sim.wheels.len() == 2;
         Some(cinematic::TriggerInput {
-            bike: false,
+            bike,
             speed: sim.speed,
-            tuck: false,
+            // The aero's drag +0x14 is the tucked one +0x20 (FUN_0030C028): tucked, not in the air, nothing added.
+            tuck: sim.tuck && sim.airtime <= 0.25 && sim.extra_drag == 0.0,
             brake: sim.inputs.brake,
             handbrake: sim.inputs.handbrake,
-            stick_y: 0.0,
-            stick_x: 0.0,
-            // V +0x10 is never written by the ported arcade code (GU-120).
-            v10: 0,
+            stick_y: arcade.map_or(0.0, |a| a.inputs.stick_y),
+            stick_x: arcade.map_or(0.0, |a| a.inputs.stick_x),
+            // V +0x10: the two-wheelers' stunt state (FUN_00309070); a car's arcade object never writes it.
+            v10: arcade.and_then(|a| a.bike.as_ref()).map_or(0, |b| b.stunt),
             lean: arcade.map_or(0, |a| a.lean_state),
-            // W0 (car +0xD8) is wheel 0, W1 (+0xDC) wheel 2 (carsim/arcade.rs).
+            // W0 (car +0xD8) is wheel 0, W1 (+0xDC) a car's wheel 2 (carsim/arcade.rs), a two-wheeler's rear one.
             w0_down: sim.wheels.first().is_some_and(|w| w.on_ground),
-            w1_down: sim.wheels.get(2).is_some_and(|w| w.on_ground),
+            w1_down: sim.wheels.get(if bike { 1 } else { 2 }).is_some_and(|w| w.on_ground),
             burnout: arcade.map_or(0.0, |a| a.burnout),
             hydraulics: car.hydraulics.as_ref().map(|h| h.on),
             air_ride: car.air_ride.as_ref().map(|a| (a.usable, a.on)),

@@ -7,7 +7,7 @@ namespace MC3DE.Formats.Vehicles;
 /// tunes (+0xB4 stock, +0xB8 fully upgraded; tag 0x7A1BB8) and two arcade tunes (+0xBC / +0xC0; tag 0x7A1AF0). The
 /// game blends each pair by max(0, carcfg +0xDD / 100) (FUN_002C2FF0 → FUN_002E2290). Field offsets come from the
 /// tune registrations: car-sim FUN_00261628, engine FUN_00263208, transmission FUN_00267738, drivetrain FUN_002624C0,
-/// wheel FUN_0026B078, axle FUN_0026C4E0, aero FUN_0026BC60, arcade FUN_002D85A0.
+/// wheel FUN_0026B078, axle FUN_0026C4E0, aero FUN_0030C2E8 (the car-sim wrapper's class), arcade FUN_002D85A0.
 /// Each block is exported as name → value(s), so the engine reads fields by their game names.
 /// </summary>
 public static class VehiclePhysics
@@ -92,7 +92,7 @@ public static class VehiclePhysics
     private static readonly (string Name, int Offset, int Count)[] Axle = [("TorqueCoef", 0x00, 1), ("DampCoef", 0x04, 1)];
 
     private static readonly (string Name, int Offset, int Count)[] Aero =
-        [("AngCDamp", 0x04, 3), ("AngVelDamp", 0x10, 3), ("AngVel2Damp", 0x1C, 3), ("Drag", 0x28, 1), ("Down", 0x2C, 1)];
+        [("AngCDamp", 0x04, 3), ("AngVelDamp", 0x10, 3), ("AngVel2Damp", 0x1C, 3), ("Drag", 0x3C, 1), ("DragSlipstream", 0x38, 1), ("Down", 0x2C, 1)];
 
     private static readonly (string Name, int Offset, int Count)[] Arcade =
     [

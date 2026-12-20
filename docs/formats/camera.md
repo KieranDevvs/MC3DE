@@ -458,7 +458,8 @@ ground, gear 0, car +0x78 ≠ 0, > 10; ends below 0.01). Views 10–12 never end
 0, −1). While current, CAM_PAN 22 / 23 turn view 8's yaw by ∓2 / 60 (view 9's only while LOOKBACK is held).
 Resolved 2026-12-13: FUN_002C31D8 = the owner's pack type (+0x4C → +8 → +0x3814) is 2 (a two-wheeler); FUN_002CED70 =
 the air suspension's +0x0C (usable); FUN_0031EE10(manager +0x38) = the transition camera is the manager's current
-camera (a transition running). Unresolved: aero +0x14 / +0x20 (bikes only).
+camera (a transition running). Aero +0x14 = +0x20 is the tuck
+(vehicle-physics.md "Aero").
 Precise ends (FUN_00517808's switch): Tuck ends unless aero +0x14 = +0x20 and C +0x10 = 0; Turn holds while |C +0x24|
 ≥ 0.75, |C +0x20| ≤ 0.75, car +0x150 ≤ 0.5 and not tucked; Air holds until the segment centre → centre + v − (0, 1, 0)
 hits, then ends when the airtime is over 0.5 or ≤ 0; AirRide ends when the suspension is off (+0x0D) or CAM_UP is held,
@@ -467,11 +468,12 @@ triggers take the first view whose condition holds even when the set-up then ref
 **Ported 2026-12-13** (`cinematic.rs`, `Game::cinematic_update` / `cinematic_start` / `cinematic_end`): the load with
 the constructor's values, the records (FUN_00520920 / FUN_00520C10 / FUN_00520A20), the set-up (record copy, snap,
 MinSpeed / MaxSpeed, the mirroring, the k = 0 / 1 / 6 scaling, the Burnout TrackTo.z, the enable bytes), the racing
-triggers and ends for cars (Burnout, Hydraulics on a CAM_PAN press, AirRide, Side from the lean state V +0x12, Air
-with Rapier probes), the race-end views by `RaceClock` state (Finish at 5 / 6 with the racer finished, Results at 7
+triggers and ends (Burnout, Hydraulics on a CAM_PAN press, AirRide, Side from the lean state V +0x12, Air
+with probes of the static list, list mask 1), since 2026-12-20 the two-wheelers' Tuck, Wheelie, Nosie, Turn and
+Reverse (the stunt state V +0x10, C +0x20 / +0x24, wheel 1 as W1), the race-end views by `RaceClock` state (Finish at 5 / 6 with the racer finished, Results at 7
 with the relative yaw + π, Over with the CamRotRate orbit at 8 / 10 / 11), the mode-3 blend in over +0x80 and the end
 blend back, the LOOKBACK gate (views ≥ 8) and the CAM_UP gate (FUN_00517638 ignores CAM_UP while +0x4C is current or
-in a transition). Interims and gaps (Wheelie's V +0x10, the bike views, the probe mask, the free look) are GU-120.
+in a transition). Interims and gaps (the free look and pause camera, the other local players) are GU-120.
 
 ## Wipeout camera (slot 16, player +0x40)
 

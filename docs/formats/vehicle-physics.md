@@ -39,7 +39,7 @@ Ported as `carsim::tune::blend_tune` (on the exported JSON). Opponents use their
 | +0x48 | BoundGravity | float |
 | +0x4C | AirGravity | float |
 | +0x50 | DrivetrainType | int |
-| +0x74 | Aero → FUN_0026BC60 (AngCDamp, AngVelDamp, AngVel2Damp vec3s, Drag +0x28, Down +0x2C) | |
+| +0x74 | Aero → FUN_0030C2E8, the car-sim wrapper's class (AngCDamp, AngVelDamp, AngVel2Damp vec3s, Down +0x2C, DragSlipstream +0x38, Drag +0x3C) | |
 | +0x78 | Fluid | |
 | +0x5C | Engine → FUN_00263208 | |
 | +0x60 | Trans → FUN_00267738 | |
@@ -74,8 +74,9 @@ Each part adds `(short)(weight · pct[level] / 100)` to its category's stats (FU
 FUN_0030C9F8 / FUN_0030C9B0; the 350Z's power weights sum to 100 per stat except `GearRatios` 70, which the gear
 kits' 30 complete). A stat moves its fields by k = sum / 100 as stock + (max − stock) · k (exported names):
 
-- `EngineHP`: Engine `MaxHorsePower`, `AngInertia`; `EngineRPM`: `IdleRPM`, `OptRPM`, `MaxRPM`; `Drag`: Aero
-  `Drag`; `Wheelie`: Arcade `WheelieAngle`, `WheelieRate`, `Wheelie`, `WheelieLimit`, `WheelieDamp`,
+- `EngineHP`: Engine `MaxHorsePower`, `AngInertia`; `EngineRPM`: `IdleRPM`, `OptRPM`, `MaxRPM`; `Drag`: the
+  aero's +0x28 (0x2E2494), the base class's field that the wrapper's aero never reads, so it changes nothing ("Aero"
+  below); `Wheelie`: Arcade `WheelieAngle`, `WheelieRate`, `Wheelie`, `WheelieLimit`, `WheelieDamp`,
   `WheelieBoostAcc`, `WheelieBoostDuration`; `Burnout`: `WA0`, `WA8`, `WB0` and Arcade `BurnoutRate` ..
   `BurnoutGrip`; `Wobble` (cars, model +0x3814 ≠ 2): Arcade `WobbleAmplitude`, `WobbleFrequency`; `Nitro`: Nitro
   `NitrosMax` (rounded half away from zero), `NitroBoostAmount`, `NitroBoostExp`, `NitroBoostTime`; `Backfire`:
@@ -519,17 +520,24 @@ Per frame, an anti-roll bar:
   ModelOffset, added in world axes) and the static-load reference (wheel z − car +0x58).
 - The constructor (0x5789CC) sets max linear speed +0x20 = 500 and max angular speed +0x24 = 4π (0x41490FDB).
 
-## Aero (FUN_0026B480, vtable 0x6254D0)
+## Aero (FUN_0030BED0, vtable 0x628138; base FUN_0026B3C8, vtable 0x6254D0)
 
-Data (FUN_0026BC60):
+The car-sim wrapper (constructor FUN_002DBF10, every player and AI car: 0x50BE24, 0x416580) overrides the base's aero
+factory FUN_0025DF30 with FUN_002DC4D8, which builds its own 0x2C-byte object and data class. (Corrected 2026-12-20:
+these notes and the port took the base class's `Drag` +0x28 and Drag·0.001 / Down·0.001. No car uses that object.)
+
+Data (constructor FUN_0030C0D8 over the base's FUN_0026BA28, vtable 0x628120, loader FUN_0030C2E8, stock / max blend
+FUN_0030C138):
 
 | Offset | Field |
 |---|---|
 | +0x04 | AngCDamp (vec3) |
 | +0x10 | AngVelDamp (vec3) |
 | +0x1C | AngVel2Damp (vec3) |
-| +0x28 | Drag |
-| +0x2C | Down |
+| +0x28 | the base's Drag: not loaded, its constructor's 0.4 in every vehicle, unread |
+| +0x2C | Down: the downforce at top speed, m/s² |
+| +0x38 | DragSlipstream: a tucked two-wheeler's drag (0 in the 79 vehicles that are not two-wheelers) |
+| +0x3C | Drag: the deceleration at top speed, m/s² (350Z 3.9 stock / 5.1 max) |
 
 Runtime:
 
@@ -539,8 +547,21 @@ Runtime:
 | +0x08 | data |
 | +0x0C | car |
 | +0x10 | flags (bit 0 enables) |
-| +0x14 | Drag·0.001 (FUN_0026B450) |
-| +0x18 | Down·0.001 |
+| +0x14 | the drag coefficient in use |
+| +0x18 | Down · k |
+| +0x1C | the controller input C, set (vt+0x1C FUN_0030BF50) only for a player's two-wheeler (FUN_0050B708, FUN_0050B920) |
+| +0x20 | DragSlipstream · k |
+| +0x24 | Drag · k |
+| +0x28 | drag added by the battle races (below); 0 after a reset (FUN_0030BF60) |
+
+k = 1 / (High · 0.447)² (FUN_0030BF88), High being the transmission's top speed in mph (car +0xB4 → +0x60 → +0x0C).
+
+The update FUN_0030C028 picks +0x14 before running the base's FUN_0026B480: +0x20 with a controller whose stunt button
+is held (C +0x28 bit 0) and whose stick Y (C +0x20) is below −0.5, the tuck; else +0x24; 0 after more than 0.25 s in
+the air; then + (+0x28). The holder update FUN_002DAEC8 (0x2DB114..0x2DB17C) writes +0x28: 0.0025 with session +0x34
+(tag's IT handicap, capture the flag's heavy flag) for a racer with exactly one of holder +0x31 (it / carrying) and
++0x38 (set on every holder once tag has its it), else 0. So the handicap slows every racer but the it, and the heavy
+flag its carrier.
 
 Each frame, with speed v = car +0xB0 and rigid body b (car +0x68 → +0xC):
 - **Angular damping** (when scale > 0), per body axis i:
@@ -549,10 +570,13 @@ Each frame, with speed v = car +0xB0 and rigid body b (car +0x68 → +0xC):
   - If |ω_i| < |τ|·dt, then τ = −ω_i·60, which stops it in one frame.
   - Below |ω_i| = 1, τ is scaled by |ω_i|. It is also multiplied by the scale.
   - Applied about axes x/y/z by FUN_0057B018 / FUN_0057B0E8 / FUN_0057B080.
-- **Downforce** (v > 15): F = −Down·0.001·v²·mass·up, with mass b[0] and the up axis b[0x1B..0x1D]. It is scaled by
+- **Downforce** (v > 15): F = −(+0x18)·v²·mass·up, with mass b[0] and the up axis b[0x1B..0x1D]. It is scaled by
   grounded wheels / wheels. When some wheels are on their bump stop (FUN_0025F958), the scale is
   1 − bump-stop wheels / wheels instead. Below 1 it also takes the aero scale. Applied by FUN_0057A728.
-- **Drag** (v > 10): F = −Drag·0.001·v·mass·b[0x10..0x12], which is presumably the velocity direction.
+- **Drag** (v > 10): F = −(+0x14)·v·mass·velocity (b[0x10..0x12]).
+
+Ported (`CarSim::aero_coefs`, `CarSim::tuck`, `CarSim::extra_drag`). Vehicle data exported before 2026-12-20 holds the
+unread +0x28 as `Drag` and logs a warning: export it again.
 
 Wheel counters: FUN_0025F918 counts wheels in contact (+0x171); FUN_0025F958 counts wheels on the bump stop (+0x172).
 

@@ -215,6 +215,11 @@ fn camera_fixed(c: &Collider) -> bool {
     g.intersects(GROUP_CITY) || g.contains(GROUP_STATIC_PROP | GROUP_CAMERA)
 }
 
+/// The level's static list (list bit 1, FUN_004E03B8): the city mesh and the static props.
+fn in_static_list(_: ColliderHandle, c: &Collider) -> bool {
+    c.collision_groups().memberships.intersects(GROUP_CITY | GROUP_STATIC_PROP)
+}
+
 impl World {
     /// Records the awake dynamic bodies' velocities; call right before `physics.step()`.
     pub fn snapshot(&mut self) {
@@ -340,16 +345,31 @@ impl World {
         })
     }
 
-    /// Whether a sphere overlaps anything but `skip` (the cinematic Air view's probe, collision vt+0x68).
+    /// Whether a sphere overlaps anything but `skip` (the replay director's query).
     pub fn sphere_hit(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> bool {
         let filter = QueryFilter::default().exclude_rigid_body(skip);
         let ball = rapier3d::parry::shape::Ball::new(radius);
         self.physics.intersect_shape(Pose::from_translation(centre), &ball, filter).next().is_some()
     }
 
-    /// Whether the segment `from` → `to` hits anything but `skip` (the cinematic Air view's probes, collision vt+0x60).
+    /// Whether the segment `from` → `to` hits anything but `skip` (the replay director's query).
     pub fn segment_hit(&self, from: Vec3, to: Vec3, skip: RigidBodyHandle) -> bool {
         let filter = QueryFilter::default().exclude_rigid_body(skip);
+        self.physics.cast_ray(&Ray::new(from, to - from), 1.0, true, filter).is_some()
+    }
+
+    /// Whether a sphere overlaps the level's static list (the cinematic Air view's probe, collision vt+0x68 with the
+    /// list mask 1, 0x517FC8: the city mesh and the static props; cars and movable props do not count).
+    pub fn static_sphere_hit(&self, centre: Vec3, radius: f32) -> bool {
+        let filter = QueryFilter::default().predicate(&in_static_list);
+        let ball = rapier3d::parry::shape::Ball::new(radius);
+        self.physics.intersect_shape(Pose::from_translation(centre), &ball, filter).next().is_some()
+    }
+
+    /// Whether the segment `from` → `to` hits the level's static list (the Air view's probes, collision vt+0x60 with
+    /// the list mask 1).
+    pub fn static_segment_hit(&self, from: Vec3, to: Vec3) -> bool {
+        let filter = QueryFilter::default().predicate(&in_static_list);
         self.physics.cast_ray(&Ray::new(from, to - from), 1.0, true, filter).is_some()
     }
 
@@ -1464,6 +1484,8 @@ impl Car {
         self.material_written = Some((friction, elasticity));
         let body = &world.physics.bodies[chassis];
         sim.step_inputs(body);
+        // The aero's controller (+0x1C) is only set for a player's two-wheeler (FUN_0050B920, 0x50BB14).
+        sim.tuck = controls.ai.is_none() && sim.wheels.len() == 2 && self.arcade.as_ref().is_some_and(|a| a.inputs.flags & 1 != 0 && a.inputs.stick_y < -0.5);
         let probes = sim.probes(body);
         let skip_static = |_: ColliderHandle, c: &Collider| !c.collision_groups().memberships.intersects(GROUP_CITY | GROUP_STATIC_PROP);
         let mut filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
@@ -3695,5 +3717,48 @@ mod sphere_tests {
         assert!(world.camera_sphere(Vec3::new(5.0, 0.0, 0.0), 0.5, none, false).is_none());
         assert!(world.camera_sphere(Vec3::new(6.2, 0.0, 0.0), 0.5, none, true).is_none());
         assert!(world.camera_sphere(Vec3::new(6.2, 0.0, 0.0), 0.5, none, false).is_some());
+    }
+}
+
+#[cfg(test)]
+mod aero_tests {
+    use super::*;
+
+    /// The car-sim wrapper's aero (FUN_0030BF88 / FUN_0030C028) on the exported vehicles: at the transmission's top
+    /// speed the drag slows the car by the tune's `Drag` m/s², a tucked two-wheeler by `DragSlipstream`, an airborne
+    /// one not at all; and the flag's 0.0025 comes on top.
+    #[test]
+    fn drag_is_the_tunes_deceleration_at_top_speed() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
+        let Ok(scene) = Scene::load(root.join("vp_ducati_999r_04.glb")) else { return };
+        let Ok(phys) = crate::carsim::tune::CarPhysics::load(&root.join("audio/vehicles/vp_ducati_999r_04.physics.json")) else { return };
+        let (drag, Some(tucked)) = (phys.stock.aero.drag, phys.stock.aero.drag_slipstream) else { return };
+        assert!((drag - 4.3).abs() < 1e-3 && (tucked - 2.2).abs() < 1e-3);
+        let top = phys.stock.trans.high * 0.44704;
+        let run = |tuck: bool| {
+            let mut tune = phys.stock.clone();
+            tune.driver = phys.driver.clone();
+            tune.bound = phys.bound.clone();
+            let mut world = World::flat();
+            let mut car = Car::new(&mut world, &scene, Vec3::new(0.0, 0.5, 0.0), 0.0, None, Some(tune)).unwrap();
+            let go = Controls { throttle: 1.0, stunt: tuck, stick_y: if tuck { -1.0 } else { 0.0 }, ..Default::default() };
+            for _ in 0..20 * 60 {
+                car.update(&mut world, go, 1.0 / 60.0);
+                world.physics.step();
+            }
+            (car.speed(&world), car)
+        };
+        let (upright, mut car) = run(false);
+        let (low, tucked_car) = run(true);
+        assert!(upright + 5.0 < low, "{upright} {low}");
+        assert!(!car.sim.as_ref().unwrap().tuck && tucked_car.sim.as_ref().unwrap().tuck);
+        let sim = car.sim.as_mut().unwrap();
+        assert!((sim.aero_coefs().0 * top * top - drag).abs() < 1e-3);
+        sim.tuck = true;
+        assert!((sim.aero_coefs().0 * top * top - tucked).abs() < 1e-3);
+        sim.airtime = 0.3;
+        assert_eq!(sim.aero_coefs().0, 0.0);
+        sim.extra_drag = 0.0025;
+        assert_eq!(sim.aero_coefs().0, 0.0025);
     }
 }

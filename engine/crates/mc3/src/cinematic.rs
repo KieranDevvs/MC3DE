@@ -242,12 +242,11 @@ pub fn cinematic_tune(t: &Tune) -> ChaseTune {
 /// the player controller C, +4 the car, +0x28 the arcade controller V).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TriggerInput {
-    /// FUN_002C31D8: the owner's pack type (+0x4C → +8 → +0x3814) is 2, a two-wheeler. Bikes do not load in the port
-    /// (F-19), so this is false and the bike views (Tuck, Nosie, Turn, Reverse) never start.
+    /// FUN_002C31D8: the owner's pack type (+0x4C → +8 → +0x3814) is 2, a two-wheeler.
     pub bike: bool,
     /// car +0xB0: speed.
     pub speed: f32,
-    /// aero (car +8) +0x14 == +0x20 (bikes only; fields unresolved).
+    /// aero (car +8) +0x14 == +0x20 (the drag is the tucked one, FUN_0030C028).
     pub tuck: bool,
     /// C +0x10 brake, C +0x14 handbrake, C +0x20 / +0x24 stick y / x.
     pub brake: f32,

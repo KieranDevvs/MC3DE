@@ -90,7 +90,8 @@ pub fn apply(stock: &Value, max: &Value, mods: &Mods, levels: &[u8], bike: bool,
     // Power.
     mix(Some("Engine"), &["MaxHorsePower", "AngInertia"], f(p[0]));
     mix(Some("Engine"), &["IdleRPM", "OptRPM", "MaxRPM"], f(p[1]));
-    mix(Some("Aero"), &["Drag"], f(p[3]));
+    // `Drag` (p[3]) moves the aero data's +0x28 (0x2E2494), the base class's field, which the car-sim wrapper's aero
+    // never reads (it has its own +0x3C / +0x38, FUN_0030BF88): the stat changes nothing.
     mix(Some("Arcade"), &["WheelieAngle", "WheelieRate", "Wheelie", "WheelieLimit", "WheelieDamp", "WheelieBoostAcc", "WheelieBoostDuration"], f(p[4]));
     mix(None, &["WA0", "WA8", "WB0"], f(p[5]));
     mix(Some("Arcade"), &["BurnoutRate", "BurnoutLimit", "BurnoutTurn", "BurnoutTurnRev", "BurnoutLean", "BurnoutGrip"], f(p[5]));

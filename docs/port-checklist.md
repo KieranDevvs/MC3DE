@@ -1340,11 +1340,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         rules run as capture the flag's without the steal, with message 5. (The respawn point FUN_003E2B60 and bomb
         tag's carrier damage mode 1 are ported, 2026-12-14: `Ctf::track` / `Ctf::bomb_mode`; FUN_0025F918 counts the
         wheels on the ground, wheel +0x171.)
-      - The heavy flag (session +0x34, MenuCustomRaceType's `RO_HeavyFlag_On`, on by FUN_0033EB28's default): its one
-        reader besides paint's neutral mode (0x3EBE18) is the holder update FUN_002DAEC8 (0x2DB11C), which for the
-        carrier (holder +0x31 set, +0x38 clear) writes 0.0025 to car +8 → +0x28 as tag's IT handicap does (GU-145):
-        past the aero object's 0x1C-byte allocation, no traceable effect; the port keeps the option without effect.
-        Live check pending (PCSX2): whether a carrier drives differently with `RO_HeavyFlag_On` / `_Off`.
+      - (Resolved 2026-12-20.) The heavy flag (session +0x34, `RO_HeavyFlag_On`, on by FUN_0033EB28's default; its other
+        reader is paint's neutral mode, 0x3EBE18): the carrier (holder +0x31 set, +0x38 clear) gets 0.0025 on aero
+        +0x28, added to the drag by FUN_0030C028 (vehicle-physics.md "Aero"). Ported (`CarSim::extra_drag`), not
+        watched in a race.
       - Flag modes 1 / 2 and the team branches are ported since 2026-12-14 (`Ctf::new`'s mode and teams, from
         MenuCustomRaceType or `--flag-mode` / `--team-mode`: FUN_003E18F8's pairing, the three flag slots and bases,
         FUN_003E1E00's own-flag rule, the team scores FUN_003DD030, the team limit, the steal's team carry time, the
@@ -1367,16 +1366,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         and scale 4, the scanlines pass `ps2blend Cd 0 As Cd` with basecolor 0 0 0 64, the stripe pass with basecolor
         0 0 0 128, the alpha-only pass 255 255 255 192, each with its own `blendset`) are not ported. Live check
         pending (PCSX2): the flag icon's look over a carrier.
-      - The IT handicap (session +0x34, MenuCustomRaceType's `RO_ITHandicap_On`; off by tag's set-up default): the
-        holder update FUN_002DAEC8 (0x2DB114..) writes 0.0025 (else 0) to car +8 (the aero object) +0x28 for a racer
-        whose holder +0x38 is set and +0x31 clear (with +0x38 clear: +0x31 set); no reader of aero +0x28 was found
-        (FUN_0026B480 reads its data's +0x28 Drag through +8), so the effect is untraced and the option does nothing.
-        Checked 2026-12-14: the chain is holder +4 (the vehicle) → +4 (the car) → +8 (the aero), and the aero is
-        allocated with 0x1C bytes (FUN_003B1480(28) at 0x25DF40, the only call of its constructor FUN_0026B3C8, which
-        writes +0x00..+0x18; FUN_003B1480 hands sizes of 16 and more to the allocator with alignment 16), so +0x28 lies
-        past the object, in whatever the heap holds next: the game's effect depends on heap layout and is not
-        reproducible; the port keeps the option without effect. Live check pending (PCSX2): whether an arcade tag race
-        with `RO_ITHandicap_On` drives any differently.
+      - (Resolved 2026-12-20.) The IT handicap (session +0x34, `RO_ITHandicap_On`; off by tag's set-up default): every
+        racer but the it gets 0.0025 on aero +0x28, which FUN_0030C028 adds to the drag. The earlier "past the object"
+        reading took the base aero; cars have the wrapper's 0x2C-byte one (vehicle-physics.md "Aero"). Ported
+        (`CarSim::extra_drag`), not watched in a tag race.
       - Team sessions (+0x12C1 = session +0x24) are ported since 2026-12-14 (`Tag::with_teams`: FUN_003CF858's team
         scores through FUN_003DD0F0, FUN_003CE868's team limit test, FUN_003CFCF0's team branch, the drop counter's
         team score; the map's racer icons keep their colours, FUN_0027F208's team colours being for types 10, 11, 15
@@ -2018,15 +2011,12 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-120 Cinematic camera and wreck camera reset interims (`cinematic.rs`, `Game::cinematic_update`,
       `Game::wreck_camera_reset`, X-17; opened 2026-12-13): the views, their set-up FUN_005213A8 and the triggers
       FUN_00517808 are ported (camera.md "Cinematic camera"), with these interim choices:
-      - Wheelie (1) reads the arcade controller's s16 +0x10, which no ported arcade code writes (vehicle-arcade.md §3),
-        so it is 0 and the view never starts; the bike views (Tuck, Nosie, Turn, Reverse) sit behind the two-wheeler
-        test FUN_002C31D8, false while bikes do not load (F-19), with the bike-only inputs (aero +0x14 / +0x20, the
-        controller's stick +0x20 / +0x24) passed as 0.
-      - Air (5)'s probes (collision vt+0x68 sphere, vt+0x60 segment) take the query object FUN_003A2F50 builds,
-        whose mask is not traced: the port tests every collider but the car's own body (Rapier), any overlap or
-        segment hit counting.
-      - Each start builds a fresh tracker from the cinematic tune, as the port's chase switches do (`next_camera`);
-        the game reuses its one object, so its approach rates (+0xBC / +0xC0) and smoothing velocities carry over.
+      - (Resolved 2026-12-20.) The two-wheelers' views run: Tuck from the aero's tucked drag, Wheelie / Nosie from the
+        stunt state V +0x10, Turn and Reverse from C +0x20 / +0x24 and wheel 1 (W1). Checked on the
+        999R (`--simulate`): Tuck and Turn watched, Wheelie starts; Nosie and Reverse not seen.
+      - (Resolved 2026-12-20.) Air (5)'s probes pass the list mask 1, the static list (shadows.md): the port tests the
+        city mesh and the static props only. FUN_003A2F50 is the zeroed result record, not a mask.
+      - (Resolved by GU-121.) A start resumes the camera's saved state (`SLOT_CINEMATIC`), as the game's one object does.
       - Results (11) takes the yaw of the camera's matrix relative to the car; when the cinematic camera has never
         been the view the port uses the current camera's matrix (the game's object keeps its constructed one).
       - Not modelled: the cut to player +0x20 in race states ≥ 9 (no writer traced; taken as none), the free look

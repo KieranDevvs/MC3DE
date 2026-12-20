@@ -85,6 +85,11 @@ pub struct CarSim {
     pub idle_time: f32,
     /// aero (car +8) +0x04: the aero scale (1.0 at reset, FUN_0026B418).
     pub aero_scale: f32,
+    /// A two-wheeler's rider is tucked (FUN_0030C028: the stunt button held with the stick Y below −0.5; only the
+    /// player's set-up gives the aero its controller, 0x50BB14).
+    pub tuck: bool,
+    /// The aero object's +0x28: drag added by the battle races' handicap / heavy flag (FUN_002DAEC8, 0x2DB114).
+    pub extra_drag: f32,
     /// The tune's values before the carcfg multipliers +0xD3 / +0xD4 / +0xD5 (built at 100): front and rear
     /// (StaticFric, SlidingFric), then Aero (AngCDamp[1], AngVel2Damp[1]) ([`CarSim::set_grip`]).
     pub grip_base: [[f32; 2]; 3],
@@ -254,7 +259,7 @@ impl CarSim {
             [tune.aero.ang_c_damp[1], tune.aero.ang_vel2_damp[1]],
         ];
         let tracks = crate::tyre_tracks::CarTracks::new(&wheels);
-        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, takeoff: Vec3::ZERO, landing: None, idle_time: 0.0, aero_scale: 1.0, cg_offset }
+        CarSim { grip_base, tune, tracks, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, takeoff: Vec3::ZERO, landing: None, idle_time: 0.0, aero_scale: 1.0, tuck: false, extra_drag: 0.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -577,7 +582,25 @@ impl CarSim {
         }
     }
 
+    /// The wrapper's aero coefficients (drag +0x14, downforce +0x18). FUN_0030BF88 divides the tune's `Drag`,
+    /// `DragSlipstream` and `Down` by the square of the transmission's `High` in m/s; FUN_0030C028 picks the tucked
+    /// drag, takes none after 0.25 s in the air and adds +0x28.
+    pub fn aero_coefs(&self) -> (f32, f32) {
+        let a = &self.tune.aero;
+        let top = self.tune.trans.high * 0.44704;
+        let k = 1.0 / (top * top);
+        let drag = if 0.25 < self.airtime {
+            0.0
+        } else if self.tuck {
+            a.drag_slipstream.unwrap_or(a.drag) * k
+        } else {
+            a.drag * k
+        };
+        (drag + self.extra_drag, a.down * k)
+    }
+
     fn aero(&self, body: &mut RigidBody, rot: Quat, lin: Vec3, ang: Vec3) {
+        let (drag, down) = self.aero_coefs();
         let a = &self.tune.aero;
         let m = self.tune.mass;
         let inertia = self.mass_properties().principal_inertia();
@@ -609,10 +632,10 @@ impl CarSim {
             let scale = if stops == 0.0 { self.wheels.iter().filter(|w| w.on_ground).count() as f32 / n } else { 1.0 - stops / n };
             let up = rot * Vec3::Y;
             let scale = if self.aero_scale < 1.0 { scale * self.aero_scale } else { scale };
-            body.add_force(up * (-a.down * 0.001 * v * v * m * scale), true);
+            body.add_force(up * (-down * v * v * m * scale), true);
         }
         if 10.0 < v {
-            body.add_force(lin * (-a.drag * 0.001 * v * m), true);
+            body.add_force(lin * (-drag * v * m), true);
         }
     }
 

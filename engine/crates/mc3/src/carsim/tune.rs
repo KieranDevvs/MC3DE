@@ -96,7 +96,12 @@ pub struct AeroTune {
     pub ang_c_damp: [f32; 3],
     pub ang_vel_damp: [f32; 3],
     pub ang_vel2_damp: [f32; 3],
+    /// +0x3C / +0x38 / +0x2C of the car-sim wrapper's aero data (FUN_0030C2E8): the deceleration in m/s² at the top
+    /// speed, a tucked two-wheeler's, and the downforce there. `drag_slipstream` is missing from exports made before
+    /// 2026-12-20, whose `Drag` is the base class's unread +0x28.
     pub drag: f32,
+    #[serde(default)]
+    pub drag_slipstream: Option<f32>,
     pub down: f32,
 }
 
@@ -328,6 +333,9 @@ impl CarPhysics {
         let path = path.as_ref();
         let text = mc3_assets::overlay::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let mut v: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        if v["Stock"]["Aero"].get("DragSlipstream").is_none() {
+            log::warn!("{}: made by an older export, so its drag is wrong (export again with `mc3de audio`)", path.display());
+        }
         if 0.0 < t {
             if let (Some(stock), Some(max)) = (v.get("Stock").cloned(), v.get("Max").cloned()) {
                 v["Stock"] = blend_tune(&stock, &max, t);
