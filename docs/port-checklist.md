@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 366 / 421 items checked (87%)**
+**Progress: 367 / 421 items checked (87%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -2381,19 +2381,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_001D5410 is re-homed to R-18. Checked live 2026-12-08 (`--input-script "2:cruise:1"` and `tp:` onto two
       Atlanta logos, muted): "1 of 12", then "2 of 12". This found a port bug, fixed: the collection ran inside the
       audio block, so with `--mute` no logo was collected.
-- [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08; the front-end flags resolved 2026-12-08: the
-      manager's +0x44 is the MenuRewards object, which FUN_00341DA8 builds only in career, and +0x21E is the pause
-      request FUN_003458B0, which the port's no-screen test covers as its pause opens at once): the race stays frozen under the screen as under the
-      results screen (the game keeps updating race state 9 behind it); its cross (event −0x3FFFF448) is dropped:
-      FUN_0035E910 runs the ResultsList's selected action record (list + 0x100 + 0x14 · the selection +0x2D0), and
-      the results screen left its `Accept` there (FUN_0035E220: race state 8). The rewards activation points the list
-      at its own empty contents (FUN_00587D58: list +0xF8 = screen +0x50) but the action records live in the list
-      itself (FUN_005882C8 writes +0x100..), so whether the stale Accept still runs (state 8 again, then state 9's
-      enter goes to 10 with the screen up) needs PCSX2; the key table's focused-instance Enter (DAT_0070F1A8) and the
-      pressure-byte slots (type 9) are not modelled. (The race pay's vehicle count is the vehicle list's, the local
-      players and the competitor AI racers, FUN_0051B290; resolved 2026-12-08.) The career difficulty's levels
-      (FUN_003F6628) go to the racer slots' configs (+0x2C + i · 0x90 + 0x6C) by the vehicle list's AI order, which
-      the port takes as each competitor's own record.
+- [x] GU-104 The rewards screen's interims (G-04; opened 2026-12-08, closed 2026-12-20; frontend.md "Rewards
+      screen", race.md "Race-over states 8..11", flash.md "Keys"):
+      - The race goes on behind the results (state 7), tournament (8), rewards (9) and race-over (11) screens: their
+        openers (FUN_00345600, FUN_003456B0, FUN_003465D0) make no pause request, and FUN_003ECB40 counts on. The port
+        froze it. Ported (`App::race_runs_behind`), with the list filled anew every 3.1 s of state 7
+        (`RaceClock::results_due`), the input off through states 8..11 and the finishing camera moving behind the rewards.
+      - The stale `Accept` cannot run: MenuResults' deactivation FUN_0035CF20 calls the list's vt+0xA8 (FUN_00587E50 in
+        all six list classes), which puts the blank record DAT_006D5588 (BSS, no writer: type 0) in all 20 records.
+      - The focused-instance Enter never fires: only a button without a key condition takes the focus (FUN_0020FBB0),
+        and all 24,342 scripted buttons of the 767 movies have one; the other two have no script. The pressure-byte
+        slots only fill the d-pad's again.
+      - The career difficulty's slot j is AI car j's own record: FUN_0051B290 skips records with +9 clear (the cop
+        classes, FUN_004B2178; no file has `NonCompetitorAI`), and cops come last in all 684 races with opponents.
+      Checked in the game: rivals' times joining the list, the moving finish camera, a tournament's two pages with
+      stable points, the race-over menu. Not compared with the running PS2 game.
 - [ ] GU-103 Stealth's cloaked draw (G-10; opened 2026-12-08): ported from the trace (abilities.md, vu1.md
       `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
       256 × 256 texture and draws the cloaked model's batches with s = 2u + 0.5, t = −2v + 0.5 (u, v = clip.xy / w −

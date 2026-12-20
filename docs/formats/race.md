@@ -2169,6 +2169,13 @@ non-career branches are open (G-04).
 
 ### Race-over states 8..11 (FUN_003ECB40, traced 2026-12-08)
 
+The race is not paused in these states or in 7 (traced 2026-12-20, GU-104): the screens' openers FUN_00345600 (3,
+results), FUN_003456B0 (4, rewards) and FUN_003465D0 (5, race over) only switch the front end's screen, so
+DAT_00619958 +9 stays clear, FUN_003EAFA0 goes on and the racers drive on, the players' input off since state 7's enter
+(FUN_0051A700(…, 0, 1), car mode 4). State 7's update zeroes its timer each 3.1 s and calls race vt+0x100 (FUN_003F5810
+→ FUN_003DE270 → FUN_00345600), which with screen 3 up calls MenuResults vt+0xE4: the list is filled anew, with
+the racers finished since. Ported: `App::race_runs_behind`, `RaceClock::results_due`.
+
 State 8 goes to 9 unless race state +0x30 is set (only ever cleared: the constructor 0x3ED278 and 0x3ECA70). State 9
 enter FUN_003EE668: FUN_003DD9B8; offline with fewer than 2 players FUN_003DD5F0, race vt+0xE0 and the outro
 FUN_003DF7B0; then, when the front-end manager (DAT_00617ADC +0x0C) has its MenuRewards object +0x44 (FUN_00341DA8 builds it only

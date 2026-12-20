@@ -53,6 +53,8 @@ pub struct RaceClock {
     pub hold: bool,
     /// +0x31: state 7's enter goes straight to 8 (no results screen; set by a tournament's race).
     pub skip_results: bool,
+    /// State 7's timer just ran out: race vt+0x100 runs again, which fills the results list anew (FUN_0035D208).
+    pub results_due: bool,
 }
 
 impl RaceClock {
@@ -62,7 +64,7 @@ impl RaceClock {
     pub fn new(race: &Race, camera_length: f32, cutscene_length: f32) -> RaceClock {
         let countdown = race.countdown.unwrap_or(3.0);
         let pre_race = race.before_countdown.unwrap_or(0.5).max(camera_length).max(cutscene_length);
-        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, step: 0.0, hold: false, skip_results: false, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
+        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, step: 0.0, hold: false, skip_results: false, results_due: false, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
     }
 
     /// FUN_003F4D10 with every local player finished: state 6 (the finish wait; its update counts timer / clock and
@@ -105,7 +107,7 @@ impl RaceClock {
             // State 6 (FUN_003ECB40 case 6): timer and clock += dt; at 3.1 s the race goes to state 10 when the session's
             // race type is below 3 (FUN_003ECB18), else to 7 (FUN_003EE598: the cars' input off and finish mode, then
             // race vtable +0x100). State 7: after 3.1 s only race types 1, 3 and 16 move on to 8 by themselves; the
-            // others wait for the results UI (not ported).
+            // others wait for the results screen's Accept, and the list is filled anew each time (`results_due`).
             6 => {
                 self.time += dt;
                 self.timer += dt;
@@ -122,6 +124,8 @@ impl RaceClock {
                     self.timer = 0.0;
                     if matches!(self.race_type, 1 | 3 | 16) {
                         self.state = 8;
+                    } else {
+                        self.results_due = true;
                     }
                 }
                 false
@@ -949,6 +953,19 @@ mod tests {
         }
         // 6 for 3.1 s, 7 for 3.1 s, then 8 → 9 at once (the caller's enter moves 9 on to 10).
         assert_eq!(seen, vec![6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn the_results_list_is_due_again_every_3_1_seconds() {
+        let mut c = RaceClock::new(&Race { race_type: "ordered".into(), ..Default::default() }, 0.0, 0.0);
+        c.race_type = 4;
+        c.state = 7;
+        let mut due = 0;
+        for _ in 0..600 {
+            c.update(1.0 / 60.0);
+            due += std::mem::take(&mut c.results_due) as i32;
+        }
+        assert_eq!((c.state, due), (7, 3));
     }
 
     #[test]

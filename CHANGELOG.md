@@ -27,6 +27,8 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
   obstacles behind the car, and changing view mid-transition waits for it to finish.
 - The "Press Select" prompt slides in when a career race or tournament is announced, as on the PS2. Run setup again
   to export its picture with a transparent edge.
+- The race carries on behind the results, rewards and race-over screens, as on the PS2: rivals' times join the list as
+  they finish, and the finish camera moves.
 - Fixed: the rewards screen no longer hangs after a race that unlocks car parts. Triangle closes the pause menu, and
   start no longer pauses before the countdown or closes an options screen, as on the PS2.
 - Fixed: some pavements and plazas wrecked the car as if it had driven into the sea, and the sea did not. Cobbles and

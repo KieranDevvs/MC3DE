@@ -169,7 +169,11 @@ calling the character's vt+0x10: a sprite's frame, a button's FUN_0020FDA0, whic
 (bits 9..15) went down this step calls vt+0x14 FUN_0020FCA8(2, 3) — every condition with bit 4 runs, on the
 button's parent (instance +0x70) — and for one that went up (3, 2), bit 8. The key-only condition (no transition
 bits) itself never runs: the movies pair it with a bit-4 copy of the script (`reward01`: 0x1A00 and 0x0004). The
-focused instance DAT_0070F1A8 also fires (2, 3) / (3, 2) on key 13 (not ported: the port's movies set no focus).
+focused instance DAT_0070F1A8 also fires (2, 3) / (3, 2) on key 13. The focus is picked each step, not by the movies
+(FUN_0020CBD8, unless Enter is held: the clips FUN_0020CAC8 gathers, at most 32; with none focused the one with the
+least x + 2y, else the d-pad's nearest), but a button takes it only when none of its conditions has a key
+(vt+0x20 FUN_0020FBB0). In the 767 shipped movies all 24,342 buttons with scripts have a key, and the two without
+scripts (`navsys_inrace`, `navsys_inrace_x`) have nothing to run, so it is not ported (counted 2026-12-20, GU-104).
 The key flag DAT_0061579C is 1 and never written.
 
 ## ActionScript (the VM FUN_00211720; disassembled by `FlashScript`, `mc3de flash` → `scripts.txt`)

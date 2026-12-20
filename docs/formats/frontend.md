@@ -1377,13 +1377,16 @@ FUN_0035E2A0 (vtable 0x62A738): the movie +0x120 (FUN_00320458), the appear soun
   passed over.
 - Events FUN_0035E910 (gated by vt+0xB8 FUN_0035E450: +0xF8 clear and the list's +0x368 = 0): triangle
   (−0x3FFFF447), up / down (−0x3FFFF446 / 445) and select (−0x3FFFF433) are dropped; cross (−0x3FFFF448) runs the
-  ResultsList's selected action record (FUN_005880C0 → FUN_0042A698; the results screen's rows leave their records
-  there, the last `Accept` FUN_0035E220); the rest go to MenuSimple. The movies take cross through the key table (flash.md "Keys"): `reward01`'s button (key 13
+  ResultsList's selected action record (FUN_005880C0 → FUN_0042A698), which is blank (type 0, nothing runs): the results
+  screen's deactivation FUN_0035CF20 reset the list (vt+0xA8 FUN_00587E50: the selection 0 and the 20 records from
+  DAT_006D5588, zero); the rest go to MenuSimple. The movies take cross through the key table (flash.md "Keys"): `reward01`'s button (key 13
   and bit 4) sets `continueOn` once `tempo` is 2 (before that it jumps the panel to frame 70), and the panel's fade
   sets `_global.ready`.
 - Deactivation FUN_0035E828: `initGlobals` 0, the countdown 5 again, `transition` 1 on the front-end movie.
 
-Ported (`rewards_screen`, `App::open_rewards`), with GU-104.
+The race is not paused under the screen (race.md "Race-over states 8..11").
+
+Ported (`rewards_screen`, `App::open_rewards`; GU-104).
 
 ## Menu sounds
 

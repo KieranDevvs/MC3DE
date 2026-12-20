@@ -7329,8 +7329,8 @@ impl Game {
                 car.finish_steer = None;
             }
             // Input off from the pre-race until the countdown's timer passes 0.5 s (FUN_003ED650).
-            // State 7 enter (FUN_003EE598) turns input off again for the results.
-            car.input_off = clock.state == 2 || (clock.state == 3 && clock.timer <= 0.5) || clock.state == 7;
+            // State 7 enter (FUN_003EE598) turns input off again for the results, and no later state turns it on.
+            car.input_off = clock.state == 2 || (clock.state == 3 && clock.timer <= 0.5) || (7..=11).contains(&clock.state);
             // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
             // (FUN_003EAFA0).
             let p = world.physics.bodies[car.chassis].translation();
@@ -15598,7 +15598,7 @@ impl App {
             self.game.player_won = true;
             let text = self.game.strings.get("Prepare_For_Tournament").to_owned();
             self.game.splashes.push(hud::SplashEvent { index: 22, at: now, text });
-            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false });
+            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
             if !self.game.race_reported {
                 self.race_pay();
                 self.race_result(0);
@@ -15678,7 +15678,7 @@ impl App {
         self.game.player_won = true;
         let text = self.game.strings.get("Prepare_To_Race").to_owned();
         self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
         self.career_call(|c| c.race_picked(uid));
         self.game.flush_trips();
         self.game.race_reported = true;
@@ -15803,7 +15803,7 @@ impl App {
             self.game.player_won = true;
             let text = self.game.strings.get("Changing_City").to_owned();
             self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false });
+            self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
         }
     }
 
@@ -15834,7 +15834,7 @@ impl App {
         self.game.player_won = true;
         let text = self.game.strings.get(text).to_owned();
         self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
-        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0, hold: false, skip_results: false, results_due: false });
         if let Some(cr) = &mut self.game.cruise {
             cr.picked = true;
         }
@@ -16249,9 +16249,15 @@ impl App {
         if !self.game.results_shown {
             self.game.won_menu = self.game.player_won;
         }
-        if std::mem::replace(&mut self.game.results_shown, true) || matches!(clock.race_type, 1 | 3 | 16) || self.pause.is_some() {
+        // State 7's update (FUN_003ECB40): each time its timer reaches 3.1 s it is zeroed and race vt+0x100 runs again,
+        // which with MenuResults up fills its list anew (FUN_00345600 → vt+0xE4 FUN_0035D208), so the racers that
+        // finish behind the screen get their times.
+        let refresh = clock.results_due && self.game.results_shown && self.results_up();
+        if (self.game.results_shown && !refresh) || matches!(clock.race_type, 1 | 3 | 16) || (self.pause.is_some() && !refresh) {
+            self.game.results_shown = true;
             return;
         }
+        self.game.results_shown = true;
         // Race state +0x31 (a tournament's race): no results screen, state 8 at once.
         if clock.skip_results {
             if let Some((_, clock)) = &mut self.game.race {
@@ -16343,6 +16349,17 @@ impl App {
         }
         items.push(pause::Item { label: "Accept".into(), action: pause::Action::Accept, value: false });
         kinds.push(0);
+        if refresh {
+            if let Some((_, clock)) = &mut self.game.race {
+                clock.results_due = false;
+            }
+            if let Some(p) = &mut self.pause {
+                p.menu.set_items(items);
+                p.menu.selected = p.menu.items.len() - 1;
+                p.menu.row_colors = kinds.into_iter().map(pause::results_row_color).collect();
+            }
+            return;
+        }
         let Some(mut paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
         if let Some(tune) = self.game.tune_dir.as_deref() {
             let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(std::path::Path::new(tune), true, self.args.settings.lang(), name)).map_err(|e| log::warn!("results: {e:#}")).unwrap_or_default();
@@ -16375,6 +16392,19 @@ impl App {
         self.pause.as_ref().is_some_and(|p| p.rewards.is_some() || p.menu.items.iter().any(|i| i.action == pause::Action::Accept))
     }
 
+    /// The race goes on behind the screen that is up: the results (state 7), the rewards (9) and the race-over menu with
+    /// the screens opened from it (11) are opened without a pause request (FUN_00345600, FUN_003456B0, FUN_003465D0:
+    /// DAT_00619958 +9 stays clear), so the race manager FUN_003EAFA0 and the world keep updating, with the players'
+    /// input off since state 7's enter (FUN_0051A700). Only the pause proper stops them.
+    fn race_runs_behind(&self) -> bool {
+        self.pause.is_some()
+            && self.loading.is_none()
+            && !self.game.replaying
+            && !self.game.race_lost
+            && (self.results_up() || self.game.race_over_menu)
+            && self.game.race.as_ref().is_some_and(|(_, c)| (7..=11).contains(&c.state))
+    }
+
     /// Race state 9's enter FUN_003EE668: timer 0; FUN_003DD9B8 (the career's rewards, `race_rewards`); offline with
     /// one local player FUN_003DD5F0, race vt+0xE0 (FUN_003DF2B8 in every class) and the outro FUN_003DF7B0 (the
     /// race's `FinishingCutScene`: only checkpoint races have one, and they wait in state 7 for the results screen,
@@ -16385,7 +16415,8 @@ impl App {
             (Some((_, c)), _) | (None, Some(c)) => c,
             _ => return,
         };
-        if clock.state != 9 {
+        // Once: with the rewards up the state stays 9 until their last page.
+        if clock.state != 9 || self.pause.as_ref().is_some_and(|p| p.rewards.is_some()) {
             return;
         }
         clock.timer = 0.0;
@@ -18225,7 +18256,9 @@ impl App {
             // Motors stop while the menu is up (GU-71).
             self.input.set_motors([0, 0]);
             self.update_pause(dt);
-            return;
+            if !self.race_runs_behind() {
+                return;
+            }
         }
         // Nothing of the placeholder game runs behind the boot load to the front end either (its race music played).
         if self.loading.as_ref().is_some_and(|l| l.restart || l.legal || self.args.front_end) {
@@ -21440,6 +21473,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.draw_title(frame);
             return;
         }
+        let hud_paused = (self.pause.is_some() && !self.race_runs_behind()) || self.navsys.is_some();
         let Some(g) = &mut self.gfx else { return };
         if let Some(p) = &mut self.movie {
             let view = frame.texture.create_view(&Default::default());
@@ -21471,7 +21505,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             return;
         }
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
-        self.game.hud_paused = self.pause.is_some() || self.navsys.is_some();
+        self.game.hud_paused = hud_paused;
         self.game.replay_frozen = self.game.replaying && self.replay_paused;
         self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
         let view = frame.texture.create_view(&Default::default());
