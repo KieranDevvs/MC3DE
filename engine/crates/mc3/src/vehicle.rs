@@ -484,6 +484,21 @@ impl World {
         })
     }
 
+    /// The pause camera's four further sweeps (CollideType 3, FUN_00593620): the normal of the first hit among the types
+    /// 0x800 (the city 0x900 and the static props 0x810 / 0x910), 0x1000 (the traffic 0x1280), 0xC (the cars) and 0x10
+    /// (the static props).
+    pub fn camera_sides(&self, origin: Vec3, motion: Vec3, radius: f32, skip: RigidBodyHandle) -> [Option<Vec3>; 4] {
+        let ball = rapier3d::parry::shape::Ball::new(radius.max(0.01));
+        let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: false, ..Default::default() };
+        let not_static = |_: ColliderHandle, c: &Collider| !c.collision_groups().memberships.intersects(GROUP_STATIC_PROP);
+        let any = |_: ColliderHandle, _: &Collider| true;
+        let first = |seen: Group, pick: &dyn Fn(ColliderHandle, &Collider) -> bool| {
+            let filter = QueryFilter::default().exclude_rigid_body(skip).groups(groups(Group::ALL, seen)).predicate(&pick);
+            self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| if 0.0 < hit.normal1.dot(motion) { -hit.normal1 } else { hit.normal1 })
+        };
+        [first(GROUP_CITY | GROUP_STATIC_PROP, &any), first(GROUP_CAMERA, &not_static), first(GROUP_CAR, &any), first(GROUP_STATIC_PROP, &any)]
+    }
+
     /// Whether a sphere overlaps anything but `skip` (the replay director's query).
     pub fn sphere_hit(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> bool {
         let filter = QueryFilter::default().exclude_rigid_body(skip);

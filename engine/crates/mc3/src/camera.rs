@@ -262,6 +262,7 @@ fn unwrap_near(reference: f32, a: f32) -> f32 {
 /// The game's chase camera (camTrackCS over the base tracker FUN_00591C30), for free driving. ReverseOn and
 /// MinMaxOn are 0 in every shipped tune, so those stages never run. The jolt is inert in play (its timer is never started, camera.md). Not ported:
 /// fluid and zone/powerup modifiers (GU-07).
+#[derive(Clone)]
 pub struct ChaseCamera {
     pub tune: ChaseTune,
     pub position: Vec3,
@@ -305,6 +306,13 @@ pub struct ChaseCamera {
     /// +0x1DC → +0x14: an extra yaw of the goal about the look-at (FUN_00592320, with ReverseOn 0 it is used as set);
     /// LOOKBACK gives the reverse camera a random one while airborne.
     pub manual_yaw: f32,
+    /// +0x1DC → +0x18 and +0x1C: the pause camera's own pitch (added to the hill pitch) and zoom
+    /// ([`ChaseCamera::free_look`]).
+    pub manual_pitch: f32,
+    pub manual_zoom: f32,
+    /// +0x238 bits 2 / 4 / 8 / 0x10 and 0x20 ([`side_bits`], [`SIDE_NEAR`]): the way an obstacle blocks a camera of
+    /// CollideType 3.
+    pub sides: u32,
     /// +0xD8: the far follow distance this step (SSDistMax · d), which FUN_005157A8 passes to the cinematic set-up.
     pub far: f32,
     /// The player's cinematic camera (player +0x4C) rather than one of slots 9..14.
@@ -339,6 +347,7 @@ pub struct ChaseCamera {
 pub const SLOT_REVERSE: u8 = 5;
 pub const SLOT_CINEMATIC: u8 = 6;
 pub const SLOT_WIPEOUT: u8 = 7;
+pub const SLOT_PAUSE: u8 = 8;
 
 /// What a tracker object keeps while another camera is the view: its activation (FUN_00591B50) leaves the approach
 /// rates +0xC0 / +0xBC, the approach states +0x120..+0x134, the hill pitch +0x208 and the goal yaw +0x1DC → +0x14.
@@ -359,6 +368,21 @@ pub struct CameraProbe<'a> {
     pub sphere: &'a dyn Fn(Vec3, f32, bool) -> Option<(Vec3, f32)>,
     /// (origin, motion, radius) → (the fraction at the first hit, its normal).
     pub sweep: &'a dyn Fn(Vec3, Vec3, f32, bool) -> Option<(f32, Vec3)>,
+    /// CollideType 3's four further sweeps (type masks 0x800, 0x1000, 0xC, 0x10): (origin, motion, radius) → the
+    /// normal of each one's first hit.
+    pub sides: &'a dyn Fn(Vec3, Vec3, f32) -> [Option<Vec3>; 4],
+}
+
+/// [`ChaseCamera::sides`]: the hit is nearer than CollideMinDist.
+pub const SIDE_NEAR: u32 = 0x20;
+
+/// FUN_00593620's side bits of a hit normal `n` met along `dir` (look-at to camera): with a = up × dir and b = dir × a,
+/// 8 / 0x10 for n·a below / above ±0.001 and 4 / 2 for n·b.
+fn side_bits(n: Vec3, dir: Vec3) -> u32 {
+    let a = Vec3::Y.cross(dir);
+    let b = dir.cross(a);
+    let pick = |v: f32, low: u32, high: u32| if v < -0.001 { low } else if 0.001 < v { high } else { 0 };
+    pick(n.dot(a), 8, 0x10) | pick(n.dot(b), 4, 2)
 }
 
 impl ChaseCamera {
@@ -394,6 +418,9 @@ impl ChaseCamera {
             pov_frame: (-Vec3::Z, Vec3::Y),
             look_back: false,
             manual_yaw: 0.0,
+            manual_pitch: 0.0,
+            manual_zoom: 0.0,
+            sides: 0,
             far: 0.0,
             cinematic: false,
             wipeout: false,
@@ -429,6 +456,39 @@ impl ChaseCamera {
         self.owed = 0.0;
         // The POV's activation 0x51AFD0.
         self.pov_pitch = 0.0;
+    }
+
+    /// The pause camera (player +0x60; 0x514F48 and FUN_00514668, camera.md "Pause camera") on the class's tune.
+    pub fn pause(mut tune: ChaseTune) -> Self {
+        tune.blend_time = 0.8;
+        tune.approach_on = false;
+        (tune.fov_min, tune.fov_max) = (40.0, 50.0);
+        (tune.speed_min, tune.speed_max) = (0.0, 0.0);
+        (tune.collide_fudge, tune.collide_height) = (1.0, 1.0);
+        tune.collide_type = 3;
+        let mut c = ChaseCamera::new(tune, 0.0);
+        c.unwarped = true;
+        c.slot = Some(SLOT_PAUSE);
+        c
+    }
+
+    /// FUN_00516C18 with the menu hidden: the right stick (`x`, `y` after its dead zone, y up) turns the goal and `z`
+    /// (L1 − R1) zooms, over the real frame time `dt`.
+    pub fn free_look(&mut self, x: f32, y: f32, z: f32, dt: f32) {
+        let near = self.sides & SIDE_NEAR != 0;
+        let blocked = |v: f32, below: u32, above: u32| near && ((v < 0.0 && self.sides & below != 0) || (0.0 < v && self.sides & above != 0));
+        let (stop_y, stop_x) = (blocked(y, 4, 2), blocked(x, 8, 0x10));
+        if !stop_y {
+            self.manual_pitch = (self.manual_pitch + y * dt * 1.25).clamp(-std::f32::consts::FRAC_PI_4, 0.4 * std::f32::consts::PI);
+        }
+        if !stop_x {
+            self.manual_yaw += x * dt * 2.0;
+        }
+        if !self.collided {
+            let most = self.tune.fov_max - self.tune.fov_min;
+            self.manual_zoom = (self.manual_zoom + z * dt * 10.0).clamp(-most, most);
+            self.fov_offset = self.manual_zoom;
+        }
     }
 
     /// The state the object keeps while another camera is the view.
@@ -564,11 +624,24 @@ impl ChaseCamera {
         // when it faces.
         let facing = |n: Vec3| n.dot(dir) < -1e-5;
         let hit = match (probe.sphere)(self.target, radius, false) {
-            Some((n, _)) if facing(n) => Some(0.0),
-            _ => (probe.sweep)(self.target, delta, radius, false).filter(|h| facing(h.1)).map(|h| h.0),
+            Some((n, _)) if facing(n) => Some((0.0, n)),
+            _ => (probe.sweep)(self.target, delta, radius, false).filter(|h| facing(h.1)),
         };
         match hit {
-            Some(frac) => {
+            Some((frac, n)) => {
+                self.sides &= !SIDE_NEAR;
+                if self.tune.collide_type == 3 {
+                    // The main hit sets its own two pairs anew (a level hit leaves 2 / 4 as they were).
+                    let b = side_bits(n, dir);
+                    self.sides &= if b & 6 != 0 { 0 } else { 6 };
+                    self.sides |= b;
+                    for n in (probe.sides)(self.target, delta, radius - 0.1).into_iter().flatten().filter(|n| facing(*n)) {
+                        self.sides |= side_bits(n, dir);
+                    }
+                    if frac * len < self.tune.collide_min_dist {
+                        self.sides |= SIDE_NEAR;
+                    }
+                }
                 self.collided = true;
                 self.hit = true;
                 let mut d = frac.clamp(0.0, 1.0) * len;
@@ -577,8 +650,12 @@ impl ChaseCamera {
                 }
                 self.collide_dist = toward(self.collide_dist, d);
             }
-            None if !self.collided => self.collide_dist = len,
+            None if !self.collided => {
+                self.collide_dist = len;
+                self.sides = 0;
+            }
             None => {
+                self.sides &= !SIDE_NEAR;
                 self.collide_dist = if rate <= 0.0 {
                     (0..self.frames).fold(self.collide_dist, |c, _| c + (len - c) * 0.3)
                 } else if self.collide_dist < len {
@@ -628,8 +705,9 @@ impl ChaseCamera {
             k = (1.0 - c) * 0.5;
         }
         let d = ((t.dist_scale - 1.0) * k + 1.0) * if car.slip_dist == 0.0 { 1.0 } else { car.slip_dist };
-        // FOV offset +0x154 = 0 and distance scale +0x158 = 1 (base reset 0x591048; no other writers).
-        self.fov = t.fov_min + (t.fov_max - t.fov_min) * k + car.slip_fov + car.nitro_fov;
+        // The FOV offset +0x154 is the pause camera's zoom, 0 for the rest; the distance scale +0x158 = 1 (base reset
+        // 0x591048; no other writers).
+        self.fov = t.fov_min + (t.fov_max - t.fov_min) * k + car.slip_fov + car.nitro_fov + self.fov_offset;
         let (mut far, mut near) = (t.dist_max * d, t.dist_min * d);
         if self.plain {
             (self.fov, far, near) = (t.fov_min, t.dist_max, t.dist_min);
@@ -666,8 +744,8 @@ impl ChaseCamera {
         let mut goal = look + r * t.offset.x + up * t.offset.y - up.cross(r) * t.offset.z;
         // The goal is turned about the look-at by −(hill pitch + +0x1B4) about up × the goal matrix's z axis
         // (FUN_0023F510, right-handed); +0x1B4 is the hill camera's pitch (the player update), the other term
-        // (+0x1DC → +0x18) is 0.
-        let pitch = self.hill * side + car.hill.map_or(0.0, |h| h.1);
+        // (+0x1DC → +0x18) the pause camera's.
+        let pitch = self.hill * side + car.hill.map_or(0.0, |h| h.1) + self.manual_pitch;
         if pitch != 0.0 {
             let axis = up.cross((goal - look).normalize_or_zero()).normalize_or_zero();
             if axis != Vec3::ZERO {
@@ -688,6 +766,7 @@ impl ChaseCamera {
         if let Some(p) = probe
             && 0.0 < t.collide_height
             && self.manual_yaw == 0.0
+            && self.manual_pitch == 0.0
         {
             let dist = goal.distance(by);
             let hit = match (p.sphere)(by, t.collide_height, true) {
@@ -933,16 +1012,16 @@ mod tests {
         let full = (cam.position - cam.target).length();
         // A wall halfway: the rendered distance eases toward half at 0.3 per frame.
         let wall = |_o: Vec3, m: Vec3, _r: f32, _s: bool| Some((0.5, -m.normalize()));
-        cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &wall }), 1.0 / 60.0);
+        cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &wall, sides: &|_, _, _| [None; 4] }), 1.0 / 60.0);
         let d1 = (cam.render_position - cam.target).length();
         assert!((d1 - (full - 0.3 * (full - 0.5 * full))).abs() < 1e-3, "{d1}");
         for _ in 0..60 {
-            cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &wall }), 1.0 / 60.0);
+            cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &wall, sides: &|_, _, _| [None; 4] }), 1.0 / 60.0);
         }
         assert!(((cam.render_position - cam.target).length() - 0.5 * full).abs() < 1e-3);
         // Clear: it moves back out at MinAppXZPos (2.4 m/s).
         let clear = |_o: Vec3, _m: Vec3, _r: f32, _s: bool| None;
-        cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &clear }), 1.0 / 60.0);
+        cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &clear, sides: &|_, _, _| [None; 4] }), 1.0 / 60.0);
         let d2 = (cam.render_position - cam.target).length();
         assert!((d2 - (0.5 * full + 2.4 / 60.0)).abs() < 1e-3, "{d2}");
     }
@@ -1202,6 +1281,39 @@ mod switch_tests {
     }
 
     /// The goal probe: half the lift angle about the view's side axis, twice the sideways angle about up, ±45°.
+    #[test]
+    fn the_pause_camera_turns_zooms_and_stops_at_an_obstacle() {
+        let mut cam = ChaseCamera::pause(ChaseTune { offset: Vec3::new(0.0, 1.0, 5.8), track_to: Vec3::new(0.0, 0.6, 0.0), collide_min_dist: 4.0, min_app_xz: 2.4, hill_lerp: 0.0, ..ChaseTune::default() });
+        cam.activate();
+        let car = CameraInput { aero_scale: 1.0, ..Default::default() };
+        cam.update(&car, 1.0 / 60.0);
+        let start = cam.position;
+        for _ in 0..30 {
+            cam.free_look(1.0, 1.0, 1.0, 1.0 / 60.0);
+        }
+        assert!((cam.manual_yaw - 1.0).abs() < 1e-4 && (cam.manual_pitch - 0.625).abs() < 1e-4);
+        cam.update(&car, 1.0 / 60.0);
+        assert!((cam.fov - 45.0).abs() < 1e-3, "{}", cam.fov);
+        // It stays at its distance from the look-at.
+        assert!((cam.position.distance(cam.target) - start.distance(cam.target)).abs() < 1e-3);
+        for _ in 0..600 {
+            cam.free_look(0.0, 1.0, 1.0, 1.0 / 60.0);
+        }
+        assert!((cam.manual_pitch - 0.4 * std::f32::consts::PI).abs() < 1e-5 && cam.manual_zoom == 10.0);
+        // A near hit blocks the way its normal faces away from, and the zoom.
+        let dir = (cam.position - cam.target).normalize();
+        let side = Vec3::Y.cross(dir).normalize();
+        let n = (-dir - side * 0.5).normalize();
+        let wall = move |_: Vec3, _: Vec3, _: f32, _: bool| Some((0.1, n));
+        cam.collide(Some(&CameraProbe { sphere: &|_, _, _| None, sweep: &wall, sides: &|_, _, _| [None; 4] }), 1.0 / 60.0);
+        assert_eq!(cam.sides & (8 | 0x10 | SIDE_NEAR), 8 | SIDE_NEAR);
+        let yaw = cam.manual_yaw;
+        cam.free_look(-1.0, 0.0, -1.0, 1.0 / 60.0);
+        assert!(cam.manual_yaw == yaw && cam.manual_zoom == 10.0);
+        cam.free_look(1.0, 0.0, 0.0, 1.0 / 60.0);
+        assert!(yaw < cam.manual_yaw);
+    }
+
     #[test]
     fn the_goal_probe_turns_the_goal() {
         // The camera 5 m behind the look-at (+z), the side axis up × back = +x.

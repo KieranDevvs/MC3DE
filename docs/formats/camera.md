@@ -154,7 +154,7 @@ position pulled toward the look-at:
 - type 3 (the pause camera) finds which way the camera may turn. With a = up × direction and b = direction × a, the main
   hit's normal n sets +0x238 bit 8 (n·a < −0.001) or 0x10 (> 0.001) and bit 2 (n·b > 0.001) or 4 (< −0.001), each pair
   exclusive. With the fraction in 0..1 (so only on a hit), four more sweeps along the same path, radius less 0.1, by the type
-  masks 0x800 (the city and the static props), 0x1000 (moving traffic), 0xC (cars) and 0x10 (the larger static props) each
+  masks 0x800 (the city and the static props), 0x1000 (moving traffic), 0xC (cars) and 0x10 (the static props) each
   add their own facing hit's bits (kept in 0x400, 0x800, 0x2000, 0x1000), so a corner blocks both ways. Bit 0x20 is set
   when the hit is nearer than CollideMinDist; only then do the bits limit the stick ("Pause camera").
 Type 2 only flags a hit at the camera's own position.
@@ -563,6 +563,13 @@ is updated (vt+0x2C), so the view moves though the world is stopped.
 **Pause / unpause:** FUN_00516980 (pause, and Results' / Over's start) with +0x64 = 0 zeroes +0x6C, the goal's pitch, yaw, zoom
 and the FOV offset. FUN_005169F0 (unpause) with +0x64 = 1 settles the manager, then goes back to +0x6C: the POV by a cut (+0x13C
 = 0), any other by a 0.5 s mode-3 blend (+0x13C = 1); +0x64 = 0.
+
+**Port** (`ChaseCamera::pause` / `free_look`, `Game::pause_look_update` / `pause_look_end`, `World::camera_sides`): the right
+stick of pad 0 over the pause list, in a race (state 3 / 4) or a cruise, with one local player and no replay, cut-scene or
+wipeout camera. A PC pad's shoulder buttons have no pressure, so L1 / R1 zoom at full rate. The camera starts only while the
+pause list itself is up (on the PS2 the switch also happens over a sub-screen, where it is not updated). Tried in the
+port through the control channel 2026-12-20; not compared with the PS2. Not ported: the same free look on the results
+screen.
 
 ## Camera director (player +0x44)
 

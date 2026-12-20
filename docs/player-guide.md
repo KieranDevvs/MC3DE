@@ -73,6 +73,7 @@ Gamepads use the PS2 control schemes A, B and C (`pad_scheme` setting, default A
 | Gas | Cross | Cross | R1 |
 | Brake / reverse | Square | Square | L1 |
 | Extra throttle | Right stick up | Right stick up | — |
+| Look round the car while paused (L1 / R1 zoom) | Right stick | Right stick | Right stick |
 | Steer | Left stick | Left stick | Left stick |
 | Handbrake | R1 | L3 | Cross |
 | Stunt / lean | L1 | L1 | Circle |

@@ -2261,6 +2261,10 @@ struct Game {
     hill_cam: [f32; 4],
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
     cam_blend: camera::Blend,
+    /// The pause camera (player +0x60): the car class's tune, and while it is the view (+0x64) the camera it left
+    /// (+0x6C), the front end's state 0x25 (the menu hidden) and the part of a 60 Hz frame owed.
+    pause_tune: Option<ChaseTune>,
+    pause_look: Option<PauseLook>,
     /// The camera a switch during a transition asked for (the transition's +0xA8), cut to when it ends; and the other
     /// local players'.
     cam_pending: Option<ChaseCamera>,
@@ -3155,6 +3159,8 @@ impl Game {
             cinematic_cam: args.settings.cinematic_camera,
             hill_cam: [0.0; 4],
             cam_blend: None,
+            pause_tune: None,
+            pause_look: None,
             cam_pending: None,
             local_pending: Vec::new(),
             cam_states: Default::default(),
@@ -4144,6 +4150,14 @@ impl Game {
                 let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
                 let p = root.join("tune").join("camera").join(format!("{}_cinematic.camtrackcs", sound::vp_name(car_path)));
                 Some(cinematic::Cinematic::from_tune(Tune::load(&p).ok().as_ref()))
+            };
+            // The pause camera (FUN_00514668: `%s_pause` with the car's class, player +0x60).
+            game.pause_tune = {
+                let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+                let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                let class = classes.get(&sound::vp_name(car_path)).and_then(|&k| hud::VEHICLE_CLASSES.get(k as usize).copied());
+                class.and_then(|k| Tune::load(root.join("tune").join("camera").join(format!("{k}_pause.camtrackcs"))).ok()).map(|t| ChaseTune::from_tune(&t))
             };
             game.camfx = {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -6481,6 +6495,7 @@ impl Game {
         if let Some(next) = self.chosen_camera() {
             self.chase = Some(next);
         }
+        self.pause_look = None;
         self.cam_blend = None;
         self.cam_pending = None;
         self.prev_cam = None;
@@ -6585,7 +6600,7 @@ impl Game {
                 self.cinematic_start(cinematic::FINISH);
             }
         } else if matches!(state, 5..=7) && view <= cinematic::RESULTS {
-            // View 11 runs the free look FUN_00516C18 (the pause camera +0x60, not ported).
+            // View 11 runs the free look FUN_00516C18 (the pause camera +0x60; ported for the pause alone).
             if view != cinematic::RESULTS {
                 let yaw = self.cinematic_relative_yaw();
                 self.cinematic_start(cinematic::RESULTS);
@@ -6594,7 +6609,7 @@ impl Game {
                 }
             }
         } else if matches!(state, 5..=8 | 10 | 11) {
-            // The orbit: yaw −= CamRotRate · step; then Over (the pause camera +0x64 is never on in the port).
+            // The orbit: yaw −= CamRotRate · step; then Over (the pause camera +0x64 is never on here in the port).
             let rate = self.camfx.as_ref().map_or(0.3, |f| f.rot_rate);
             if let Some(c) = &mut self.cinematic {
                 c.yaw -= rate * dt;
@@ -6675,6 +6690,94 @@ impl Game {
         cam.aspect = aspect;
         step_camera(&mut cam, car, world);
         cam
+    }
+
+    /// Ends a running camera transition at its goal (FUN_00320098 and the manager's update, before a pause switch).
+    fn settle_camera(&mut self) {
+        self.cam_blend = None;
+        if let (Some(mut next), Some(world), Some(car)) = (self.cam_pending.take(), &self.world, &self.car) {
+            next.activate();
+            next.aspect = self.chase.as_ref().map_or(next.aspect, |c| c.aspect);
+            step_camera(&mut next, car, world);
+            self.chase = Some(next);
+        }
+    }
+
+    /// The pause's free look FUN_00516C18 and the camera manager's update in FUN_00516AD8 (camera.md "Pause camera"),
+    /// once a frame while the race is paused: `sticks` the pad's, `pad` / `pressed` its buttons, `list` with the pause
+    /// list up and idle. True while the front end is hidden (or just came back), so the menu takes no input.
+    fn pause_look_update(&mut self, sticks: [u8; 4], pad: u32, pressed: u32, list: bool, dt: f32) -> bool {
+        let axis = |b: u8| {
+            let v = ((b as f32 - 127.5) * 0.007_843_138).clamp(-1.0, 1.0);
+            if v.abs() <= 0.3 { 0.0 } else { (v.abs() - 0.3) / 0.7 * v.signum() }
+        };
+        let (x, y) = (axis(sticks[2]), -axis(sticks[3]));
+        // The pressures of L1 (+0x10) and R1 (+0x11): a PC pad's shoulder buttons have none, so 0 or 1.
+        let held = |bit: u32| if pad & bit != 0 { 1.0 } else { 0.0 };
+        let z = held(4) - held(8);
+        if self.pause_look.is_none() {
+            let busy = self.replaying || self.cutscene.as_ref().is_some_and(|c| c.view.is_some()) || !self.use_chase || !self.local_chase.is_empty() || self.wipeout_current() != 0;
+            if busy || !list || (x.abs() <= 0.25 && y.abs() <= 0.25) {
+                return false;
+            }
+            let (Some(tune), true) = (self.pause_tune.clone(), self.world.is_some() && self.car.is_some()) else { return false };
+            self.settle_camera();
+            let (Some(world), Some(car), Some(view)) = (&self.world, &self.car, &mut self.chase) else { return false };
+            let mut cam = ChaseCamera::pause(tune);
+            cam.aspect = view.aspect;
+            if view.slot == Some(camera::SLOT_REVERSE) {
+                cam.manual_yaw = std::f32::consts::PI;
+            }
+            step_camera(&mut cam, car, world);
+            let from = view.clone();
+            let time = if from.pov.is_some() { 0.0 } else { cam.tune.blend_time };
+            camera::switch(view, &mut self.cam_blend, &mut self.cam_pending, cam, time);
+            self.pause_look = Some(PauseLook { from, hidden: false, owed: 0.0 });
+            // Car model +0x13C = 1 (the POV hides the calipers).
+            if let Some(car) = &mut self.car {
+                car.show_brakes = true;
+            }
+        }
+        let Some(look) = &mut self.pause_look else { return false };
+        // Cross, triangle, circle, square or start bring the menu back.
+        if pressed & 0x8F0 != 0 {
+            return std::mem::take(&mut look.hidden);
+        }
+        if (x, y, z) != (0.0, 0.0, 0.0) && list {
+            look.hidden = true;
+        }
+        if !look.hidden {
+            return false;
+        }
+        let (Some(world), Some(car), Some(view)) = (&self.world, &self.car, &mut self.chase) else { return true };
+        view.free_look(x, y, z, dt);
+        // The race's steps stand still, so the view is not drawn between two of them.
+        self.prev_cam = None;
+        look.owed = (look.owed + dt).min(0.1);
+        while PHYSICS_DT <= look.owed {
+            look.owed -= PHYSICS_DT;
+            view.warp = 1.0;
+            step_camera(view, car, world);
+            if let Some((old, left, _)) = &mut self.cam_blend {
+                old.warp = 1.0;
+                step_old_camera(old, car, world);
+                *left -= PHYSICS_DT;
+                if *left <= 0.0 {
+                    self.cam_blend = None;
+                }
+            }
+        }
+        true
+    }
+
+    /// FUN_005169F0 (unpausing): back to the camera the pause camera left, a cut to the POV, else a 0.5 s blend.
+    fn pause_look_end(&mut self) {
+        let Some(look) = self.pause_look.take() else { return };
+        self.settle_camera();
+        if let Some(view) = &mut self.chase {
+            let time = if look.from.pov.is_some() { 0.0 } else { 0.5 };
+            camera::switch(view, &mut self.cam_blend, &mut self.cam_pending, look.from, time);
+        }
     }
 
     /// The wipeout camera's part of the look-back handler FUN_00515C80 (`wipeout.rs`), once a frame before the
@@ -15259,6 +15362,7 @@ impl App {
     }
 
     fn close_pause(&mut self) {
+        self.game.pause_look_end();
         if let Some(mut p) = self.pause.take() {
             if let Some(player) = &mut p.player {
                 player.set_global("showMenus", flash::Value::Int(0));
@@ -17495,6 +17599,16 @@ impl App {
         let pad = self.input.pad_buttons();
         let mut pressed = (pad ^ self.menu_prev_pad) & pad;
         self.menu_prev_pad = pad;
+        // The pause camera: the right stick turns it, the menu hidden.
+        if !self.race_runs_behind() {
+            let list = self.race_ctrl.is_none()
+                && self.pause.as_ref().is_some_and(|p| p.confirm.is_none() && p.back.is_empty() && p.rewards.is_none())
+                && self.game.race.as_ref().is_none_or(|(_, c)| matches!(c.state, 3 | 4));
+            let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
+            if self.game.pause_look_update(sticks, pad, pressed, list, dt) {
+                return;
+            }
+        }
         let (cursor, buttons) = self.menu_cursor();
         pressed |= self.take_wheel();
         let clicked = buttons & !self.menu_prev_mouse;
@@ -22169,6 +22283,8 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             _ => Default::default(),
         };
         let (pause_triangles, pause_rows) = match (&mut self.pause, &mut self.pause_closing) {
+            // Front end state 0x25 (the pause camera turning) has no screen.
+            (Some(_), _) if self.game.pause_look.as_ref().is_some_and(|l| l.hidden) => Default::default(),
             // MenuRacename (screen 0x40) over the slot screen: the keyboard in place of its rows, a message box over it.
             (Some(p), _) if let Some(e) = self.game.editor.as_deref_mut().filter(|e| e.kb.is_some()) => {
                 let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, p, self.pause_font.as_ref(), &self.game.strings, rect, false);
@@ -23687,6 +23803,13 @@ mod frustum_tests {
     }
 }
 
+/// The pause camera in use ([`Game::pause_look_update`]).
+struct PauseLook {
+    from: ChaseCamera,
+    hidden: bool,
+    owed: f32,
+}
+
 /// The camera object of slot 9 + `index` (0 the POV, 1..4 chase1..4) from the car's tunes, with what it kept.
 fn slot_camera(
     pov: &Option<(ChaseTune, camera::PovTune)>,
@@ -23729,6 +23852,7 @@ fn step_old_camera(cam: &mut ChaseCamera, car: &Car, world: &World) {
     let probe = camera::CameraProbe {
         sphere: &|c, r, fixed| world.camera_sphere(c, r, car.chassis, fixed),
         sweep: &|o, m, r, fixed| world.camera_sweep(o, m, r, car.chassis, fixed),
+        sides: &|o, m, r| world.camera_sides(o, m, r, car.chassis),
     };
     cam.update_with(&input, Some(&probe), PHYSICS_DT);
     cam.push_out(&|c, r| world.camera_sphere(c, r, car.chassis, false));
