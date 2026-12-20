@@ -624,6 +624,10 @@ impl App {
             return;
         };
         let mut pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
+        // FUN_00335068: the rows are shut while the shown car drives out (+0x734 not 0).
+        if self.game.drive_out.is_some() {
+            pad &= !(0x40 | 0x10);
+        }
         if s.dialog.as_ref().is_some_and(|d| d.request.is_some()) {
             self.vehicle_input(s, pad, dt);
             return;

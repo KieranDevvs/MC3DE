@@ -2035,7 +2035,7 @@ impl Car {
     /// One car update's bone writers (FUN_002FC880; car_bones.rs) and the spinner inserts (FUN_002F8580's tail), with
     /// the frame step `dt`. Run after the exhaust effect, which reads the previous frame's bones as the game's does.
     /// `ground_hit` is the draw object's ground probe (FUN_002F7F80), asked only for a car with a neon shadow bone.
-    pub fn update_bones(&mut self, world: &World, dt: f32, garage_raised: Option<bool>, ground_hit: impl FnOnce(&Car) -> Option<(Vec3, Vec3, f32)>) {
+    pub fn update_bones(&mut self, world: &World, dt: f32, garage_raised: Option<bool>, lights: bool, ground_hit: impl FnOnce(&Car) -> Option<(Vec3, Vec3, f32)>) {
         if let Some(sim) = &self.sim {
             for (sp, w) in self.spinners.iter_mut().zip(&sim.wheels) {
                 sp.step(w.spin, w.mount.x < 0.0, dt);
@@ -2081,6 +2081,7 @@ impl Car {
             rear_dents: [6, 7, 8].map(|k| zones.map_or(0.0, |z| z.dent(k))),
             trunk_drawn: zones.is_some_and(|z| z.applied.get(9).copied().unwrap_or(false)),
             garage_raised,
+            lights,
             ground,
             handlebar,
         };
@@ -2666,6 +2667,16 @@ impl Car {
         n.fire();
         self.boost_fired = Some(0);
         true
+    }
+
+    /// The garage drive-out's nitro (FUN_003375C0 at the end of state 2): two charges (+0x12 = 2), then FUN_002DA940
+    /// with no test.
+    pub fn garage_nitro(&mut self) {
+        if let Some(n) = &mut self.nitro {
+            n.charges = 2;
+            n.fire();
+            self.boost_fired = Some(0);
+        }
     }
 
     /// FUN_003F8510 → FUN_002F5C90: the override flags +0x16C = 9 (full throttle, no brake) and, with the unlimited

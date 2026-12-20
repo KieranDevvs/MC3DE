@@ -156,7 +156,21 @@ impl App {
             s.pending_preview = target;
             s.preview_time = 0.;
         }
-        if s.preview == target || self.loading.is_some() {
+        if self.loading.is_some() {
+            return;
+        }
+        // The shown car leaves first (FUN_00332090); the selection at its end is the one loaded (state 5).
+        if let Some(d) = self.game.drive_out {
+            if d == crate::garage::DriveOut::Done {
+                let (target, args) = match self.preview_args(s, target) {
+                    Some(args) => (target, args),
+                    None => (None, self.args.clone()),
+                };
+                self.load_preview(s, target, args);
+            }
+            return;
+        }
+        if s.preview == target {
             return;
         }
         // Career BuyACar already loaded the stock first showroom car. Mark
@@ -172,16 +186,30 @@ impl App {
             return;
         }
         s.preview_time += dt;
-        // GU-167: coalesce carousel motion. Restore the active car immediately on Back.
-        if target.is_some() && s.preview_time < 0.45 {
+        // FUN_00333A48: a row held for more than 0.5 s (+0x7CC). Restore the active car immediately on Back.
+        if target.is_some() && s.preview_time <= 0.5 {
             return;
         }
+        let Some(args) = self.preview_args(s, target) else { return };
+        let clock = self.game.clock;
+        match &mut self.game.garage_cam {
+            Some(g) if self.game.car.is_some() => {
+                g.cam.move_to(&g.shared, &g.views, g.city, crate::garage::OVERVIEW, crate::garage::DriveOut::MOVE, clock, true);
+                self.game.drive_out = Some(crate::garage::DriveOut::start(clock));
+                log::info!("garage drive-out for {target:?}");
+            }
+            _ => self.load_preview(s, target, args),
+        }
+    }
+
+    /// The load request for a preview row, or for the active car without one; None when the row has no car file.
+    fn preview_args(&self, s: &Screen, target: Option<(i32, i32)>) -> Option<crate::Args> {
         let mut args = self.args.clone();
         if let Some((kind, i)) = target {
             let i = i as usize;
             let model = if kind == 1 {
                 let Some(slot) = self.game.save.as_ref().and_then(|save| save.garage.get(i)) else {
-                    return;
+                    return None;
                 };
                 args.garage_slot = Some(i);
                 args.carcfg = slot.config.clone();
@@ -201,14 +229,18 @@ impl App {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_')
             {
-                return;
+                return None;
             }
             let file = self.game.scene_dir.join(format!("{model}.glb"));
             if !file.is_file() {
-                return;
+                return None;
             }
             args.car = Some(file.to_string_lossy().into_owned());
         }
+        Some(args)
+    }
+
+    fn load_preview(&mut self, s: &mut Screen, target: Option<(i32, i32)>, args: crate::Args) {
         log::info!("garage preview {target:?} {:?}", args.car);
         s.preview = target;
         s.camera_choice = Default::default();

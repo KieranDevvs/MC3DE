@@ -1017,7 +1017,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-16: garage.pck draws cash and Select help. R3 hides menus. Dialogs suppress zoom.
       Interim help mapping by id and R3 toggle. Confirm against moving reference footage.
       2026-12-17: Manage Vehicles supports load, rename, duplicate, delete version and sale. The showroom
-      lists and sells cars. Interim host dialogs, name editor, 0.45 s preview delay and scene reload.
+      lists and sells cars. Interim host dialogs, name editor, and scene reload.
       Retain the final model until the empty garage is supported. Price and availability need comparison
       across vehicles. Six body slots include hood and tail light styles. Added part views, chassis
       air/hydraulics, showroom test drive and return, free paint presets and state plate backgrounds.
@@ -1033,7 +1033,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       "Rear exhaust tips"), and so are the bikes' rider and muffler material menus ("Bike menus").
       2026-12-20: the Paint Shop finds its menus by name, so vehicles other than the 350Z's kind open the right colours;
       exhaust and trim colours are in (customisation.md).
-      2026-12-20: the drive-out after a showroom purchase is traced, not ported (customisation.md "Drive-out").
+      2026-12-20: the shown car drives out before the next one loads, after the game's 0.5 s hold (customisation.md
+      "Drive-out"). Open in it: the `Stream:garage/<class>` sound, and the loading screen the port shows for the swap.
       See customisation.md for evidence, interim behaviour and native save checks.
 - [ ] GU-166 The career map screen (U-04, `navsys.rs`, `App::navsys_open` / `navsys_update`; opened 2026-12-15;
       frontend.md "Career map (navsys)"). Interim: Select in a career cruise or race (race state 4) opens the
@@ -1652,7 +1653,7 @@ values below are interim placeholders that keep the engine runnable; each must b
         frame's bones on this frame's car matrix and now keeps the old matrix (`Car::bone_pose`).
       - (Resolved 2026-12-20, seen on a Gallardo and a Corvette Z06, not against PCSX2.) The garage's aero flag flips
         every 5 s (`car_bones::GarageAero`) and its lights flag keeps the pop-ups down. The showroom's
-        drive-out (lights on, aero up) belongs to the purchase flow, GU-167.
+        drive-out (lights on, aero up) is ported (GU-167).
       - (Resolved 2026-12-20, traced.) FUN_002F94C8's capture of the trunk and hood locals (render +0x250 / +0x220,
         0x2FA1B4..0x2FA2E8) runs when a configuration was applied (car +0x1814), before that update poses any bone. In a
         race that is the first update, in the garage the car has no damage to swing the trunk, so it holds the rest

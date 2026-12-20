@@ -1257,7 +1257,7 @@ the first showroom preview was loading the same stock car twice. Reuse the
 loaded first model when the slot is empty and there is no other preview
 or test-drive colour. This avoids losing Accept during a second transition.
 
-## Drive-out (FUN_00332090 and FUN_003375C0's states, traced 2026-12-20; not ported)
+## Drive-out (FUN_00332090 and FUN_003375C0's states, traced and ported 2026-12-20)
 
 The garage's vehicle state is +0x734 (0 idle). +0x714[+0x72C] is the shown car's record (+4 its car sim, +8 its render
 object). In state 0 the render object's lights flag +0x1C0 is written 0 each update, so pop-up headlights stay down.
@@ -1270,5 +1270,16 @@ object). In state 0 the render object's lights flag +0x1C0 is written 0 each upd
   nitro (car sim +0x180) +0x12 = 2 and FUN_002DA940(nitro, 0), handbrake 0, state 3.
 - **State 3** (leaving under nitro): aero 1, throttle 1. At the end time DAT_006179C4 = 0 and state 4.
 - **State 4** waits (DAT_006179C4 += dt) on FUN_003373B0; **state 5** places the car, swaps the two car records
-  (+0x72C ^= 1) and loads the next car's configuration.
+  (+0x72C ^= 1) and loads the next car's configuration. The new car starts 2 m up and is stepped 60 times, then
+  FUN_00326228(0.6, garage, 10, 1) brings the camera back to the overview; state 0.
+
+It runs whenever the shown car changes: a row held for more than 0.5 s (FUN_00333A48), leaving the showroom, a delete
+or a sale. Buying the shown car keeps it (FUN_00334E80 starts none). Cameras: state 2 runs only the move to the overview
+(FUN_00332B58); state 3 (FUN_00326430) leaves the eye and closes the target 15 % a frame on the point 1 m over the car.
+While +0x734 is not 0 the movie's rows are shut (FUN_00335068).
+
+Port: `garage::DriveOut`, `GarageCamera::follow`, `Car::garage_nitro`, `App::preview_vehicle`. Accept and Back are
+ignored during it, and the row selected at its end is the one loaded. Not ported: the `Stream:garage/<class>` sound (no
+file found for it in the exported audio yet). The port still loads the next car behind its loading screen, where the
+game swaps it in place. Seen live in San Diego (Bel Air, Scion tC); not compared with the PS2 game.
 

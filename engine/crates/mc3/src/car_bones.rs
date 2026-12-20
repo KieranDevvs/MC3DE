@@ -82,6 +82,8 @@ pub struct Inputs {
     /// In the garage (DAT_00619B00 == 5) the aero parts follow the garage's flag DAT_006179B0 +0x7C0 instead of the
     /// speed; None elsewhere.
     pub garage_raised: Option<bool>,
+    /// The render object's lights flag +0x1C0: 1 from the constructor, 0 in the garage but for the drive-out.
+    pub lights: bool,
     /// The render object's ground frame +0xE0 (FUN_002F7F80, `neon::ground_frame`; on a miss the car's matrix with y
     /// = −10000) times the car matrix's inverse: the neon shadow bone's local.
     pub ground: Mat4,
@@ -310,8 +312,8 @@ impl Bones {
             }
         }
         // FUN_002FBA60: the pop-up headlights (render +0x1C0, the lights flag, is 1 from the constructor in a race).
-        // The garage's update holds it 0 (FUN_003375C0, 0x338498; its drive-out, which sets it, is not ported: GU-167).
-        let target = if i.garage_raised.is_some() { 0.0 } else { self.rig.popup_angle };
+        // The garage's update holds it 0 in state 0 (FUN_003375C0, 0x338498) and the drive-out sets it (FUN_00332090).
+        let target = if i.lights { self.rig.popup_angle } else { 0.0 };
         let turn = popup_step(&mut self.state, target, dt);
         for &bone in self.rig.popups.clone().iter() {
             if let Some(b) = self.bone(bone) {

@@ -2597,6 +2597,8 @@ struct Game {
     garage: bool,
     /// The garage's camera (`--garage`), run by `App::garage_camera`.
     garage_cam: Option<GarageLive>,
+    /// The garage's shown car driving out for the next one.
+    drive_out: Option<garage::DriveOut>,
     garage_aero: car_bones::GarageAero,
     /// The race editor (`--race-editor`, app state 6), run by `App::race_editor_frame`.
     editor: Option<Box<EditorLive>>,
@@ -3110,6 +3112,7 @@ impl Game {
             fly: args.camera.unwrap_or_else(|| overview(&city)),
             garage: args.garage,
             garage_cam: None,
+            drive_out: None,
             garage_aero: Default::default(),
             editor: None,
             editor_session: args.user_race.is_some() && !args.race_editor && args.race.is_none() && args.players < 2,
@@ -7407,18 +7410,23 @@ impl Game {
         // The rest of the car update FUN_002FC880 after its effect call: the bone writers, the pose rebuild and the
         // tips' shake (car_bones.rs), for the player and every racer.
         let garage_raised = self.garage.then(|| {
-            self.garage_aero.step(dt);
+            if self.drive_out.is_some() {
+                self.garage_aero.raised = true;
+            } else {
+                self.garage_aero.step(dt);
+            }
             self.garage_aero.raised
         });
+        let lights = !self.garage || self.drive_out.is_some();
         if let Some(world) = &self.world {
             if let Some(car) = &mut self.car {
-                car.update_bones(world, dt, garage_raised, |c| car_ground_hit(world, c));
+                car.update_bones(world, dt, garage_raised, lights, |c| car_ground_hit(world, c));
                 if let (Some(l), Some(b)) = (&mut self.car_lights, &car.bones) {
                     l.pose(&b.worlds);
                 }
             }
             for o in &mut self.opponents {
-                o.car.update_bones(world, dt, None, |c| car_ground_hit(world, c));
+                o.car.update_bones(world, dt, None, true, |c| car_ground_hit(world, c));
                 if let Some(b) = &o.car.bones {
                     o.lights.pose(&b.worlds);
                 }
@@ -15568,6 +15576,18 @@ impl App {
         let (dt, clock) = (self.game.step, self.game.clock);
         let side_exhaust = self.game.car.as_ref().zip(self.game.car_scene.as_ref()).is_some_and(|(c, s)| garage_movie::side_exhaust(c, s));
         let Some(g) = &mut self.game.garage_cam else { return };
+        // FUN_003375C0's states 2..4: the move to the overview, then the look after the car, and no control.
+        if let Some(d) = &self.game.drive_out {
+            if matches!(d, garage::DriveOut::Leaving(_)) {
+                if let (Some(w), Some(c)) = (&self.game.world, &self.game.car) {
+                    g.cam.follow(c.pose(w).w_axis.truncate());
+                }
+            } else if g.cam.moving() {
+                g.cam.update(clock);
+            }
+            self.game.fly = FlyCamera::looking(g.cam.eye(), g.cam.target, g.cam.fov);
+            return;
+        }
         if let Some(screen) = &mut self.garage_movie {
             screen.camera_view(g, &mut gp.buttons, clock, side_exhaust);
         }
@@ -19134,7 +19154,17 @@ impl App {
             self.input.set_motors(self.game.rumble.motors());
         } else {
             self.input.set_motors([0, 0]);
-            self.game.run_frame(Controls::default(), dt);
+            let mut controls = Controls::default();
+            let clock = self.game.clock;
+            if let Some(d) = &mut self.game.drive_out {
+                if d.step(clock)
+                    && let Some(car) = &mut self.game.car
+                {
+                    car.garage_nitro();
+                }
+                (controls.throttle, controls.handbrake) = d.inputs();
+            }
+            self.game.run_frame(controls, dt);
             self.race_editor_frame(dt);
             let cam = &mut self.game.fly;
             let speed = if self.keys.contains(&KeyCode::ShiftLeft) { 400.0 } else { 60.0 } * dt;
@@ -22214,6 +22244,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     if preview && let (Some(new), Some(old)) = (&mut game.garage_cam, self.game.garage_cam.take()) {
                         new.cam = old.cam;
                         new.cam.update(f32::INFINITY);
+                        // State 5's end: FUN_00326228(0.6, garage, 10, 1) on the new car.
+                        if self.game.drive_out.is_some() {
+                            new.cam.move_to(&new.shared, &new.views, new.city, garage::OVERVIEW, garage::DriveOut::MOVE, game.clock, true);
+                        }
                     }
                     self.game = game;
                     self.args.wheel_preview = None;

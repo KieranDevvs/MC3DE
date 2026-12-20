@@ -989,6 +989,46 @@ struct Move {
     to: (glam::Vec3, f32, f32, f32, f32),
 }
 
+/// The shown car leaving for the next one (the garage's vehicle state +0x734 with its end time +0x738): FUN_00332090
+/// starts it and FUN_003375C0 runs it. `Burnout` is state 2, `Leaving` state 3, `Done` states 4 and 5 (the swap).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DriveOut {
+    Burnout(f32),
+    Leaving(f32),
+    Done,
+}
+
+impl DriveOut {
+    /// The camera move FUN_00332090 starts (+0x92C = 0.6 s), which also ends the burn-out.
+    pub const MOVE: f32 = 0.6;
+
+    pub fn start(clock: f32) -> DriveOut {
+        DriveOut::Burnout(clock + Self::MOVE)
+    }
+
+    /// One frame at `clock` (DAT_0070E524); true when the nitro goes off (state 2's end, then 0.65 s more).
+    pub fn step(&mut self, clock: f32) -> bool {
+        match *self {
+            DriveOut::Burnout(end) if end <= clock => {
+                *self = DriveOut::Leaving(clock + 0.65);
+                return true;
+            }
+            DriveOut::Leaving(end) if end <= clock => *self = DriveOut::Done,
+            _ => {}
+        }
+        false
+    }
+
+    /// The car simulation's throttle +0x70 and handbrake +0x78.
+    pub fn inputs(&self) -> (f32, bool) {
+        match self {
+            DriveOut::Burnout(_) => (1.0, true),
+            DriveOut::Leaving(_) => (1.0, false),
+            DriveOut::Done => (0.0, false),
+        }
+    }
+}
+
 fn orbit(eye: glam::Vec3, target: glam::Vec3) -> (f32, f32, f32) {
     let d = eye - target;
     let len = d.length();
@@ -1024,6 +1064,14 @@ impl GarageCamera {
         self.base_yaw = yaw;
         self.fov_target = self.garage_fov;
         self.moving = Some(Move { start: clock, end: clock + time, from: (self.target, self.distance, self.yaw, self.pitch, self.fov), to: (target, distance, yaw, pitch, shared.fov) });
+    }
+
+    /// FUN_00326430, each frame of the drive-out's state 3: the camera stays where it is and its target closes 15 %
+    /// on the point 1 m over the car (FUN_00332A50 takes the orbit from them).
+    pub fn follow(&mut self, car: glam::Vec3) {
+        let eye = self.eye();
+        self.target += (car + glam::Vec3::Y - self.target) * 0.15;
+        (self.distance, self.yaw, self.pitch) = orbit(eye, self.target);
     }
 
     pub fn moving(&self) -> bool {
@@ -1179,6 +1227,19 @@ impl GarageCamera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_drive_out_burns_then_leaves() {
+        let mut d = DriveOut::start(10.0);
+        assert!(!d.step(10.5));
+        assert_eq!(d.inputs(), (1.0, true));
+        assert!(d.step(10.6));
+        assert_eq!(d.inputs(), (1.0, false));
+        assert!(!d.step(11.2));
+        assert!(matches!(d, DriveOut::Leaving(_)));
+        assert!(!d.step(11.3));
+        assert_eq!(d, DriveOut::Done);
+    }
 
     #[test]
     fn garage_camera_control_like_fun_00336690() {
