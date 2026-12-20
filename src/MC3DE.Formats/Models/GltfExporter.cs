@@ -194,6 +194,9 @@ public static class GltfExporter
                 shMc3["shiny"] = shiny.NoAlpha ? "blend" : "add";
                 shMc3["shinyMap"] = shiny.Specular ? "__specular__" : "__envmap__";
             }
+            // colored_glass's pass 2: the map by a Fresnel alpha (Model.GlassMap, GU-172).
+            if (key is not null && model.GlassMap.Contains(key) && mat["extras"]?["mc3"] is JsonObject glMc3)
+                glMc3["glassMap"] = true;
             // The emissive lights' program 10 pass 2: the map by a Fresnel alpha (Model.Emissive, GU-172).
             if (key is not null && model.Emissive.Contains(key) && mat["extras"]?["mc3"] is JsonObject emMc3)
                 emMc3["emissive"] = true;

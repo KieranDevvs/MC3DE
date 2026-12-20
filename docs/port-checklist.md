@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 400 / 426 items checked (94%)**
+**Progress: 401 / 426 items checked (94%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1008,7 +1008,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       1 on a miss). Ported per car and frame (`mc3_assets::trim_lift`, `Renderer::set_trim_lift`), from this frame's probe
       where the game reads the previous one's. Verified by unit test and the values logged on the road and in the
       garage; not compared with the PS2 game.
-- [ ] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
+- [x] GU-172 Car shaders' undrawn second passes (R-11; opened 2026-12-20, found while closing GU-12). The engine
       draws only the first pass of these templates' two (shaderlib, PS2 section), so the layer the second lays over the
       car is missing:
       - `colored_glass` (program 7 twice; 142 instances in the 94 packs): the second pass layer binds `__envmap__`.
@@ -1022,11 +1022,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         ⌊128 · clamp(n_c.w + 1, 0.8, 1)⌋ / 128: `Model.Rubber` → `extras.mc3.rubber` → `RigPasses::Rubber`, scene.wgsl
         flags bit 24, `envmap::rubber_pass` (test `rubber_lays_the_map_by_its_fresnel_alpha`). The instance colour is
         taken as neutral, as for every rig-lit first pass. Rubber instances without a second layer draw one pass.)
-      - `colored_glass` traced, not ported: class 0x62F838; its setup vt+0x3C FUN_003B73B8 writes the instance colour
-        (DAT_70000080 = the glass colour, alpha (a + 1) >> 1), lifts the rig ambient by the headlight / brakelight
-        mode, then uploads mem 53 = DAT_00618970 = (0.9, 0.123, 1, 1.5); the draw FUN_003B7690 restores 0x80FFFFFF.
-        Pass 2 (basecolor 255 = neutral, so mem 42 = the glass colour; `alphafunc greaterequal` 127 with `failalpha
-        rgbonly`) still needs the inherited states and the alpha test folded in.
+      - (Ported 2026-12-20: `colored_glass`, class 0x62F838. Its setup FUN_003B73B8 writes `basecolor` (state 8) = the
+        glass colour for pass 1 and uploads mem 53 = DAT_00618970 = (0.9, 0.123, 1, 1.5), which nothing writes. Pass 2
+        is a fresh pass (vu1.md "Inherited pass state": `modulate`, `texgen` from its own line) that sets its own
+        basecolor 255, neutral, so mem 42 = (128, 128, 128, 128). It lays the second layer's `__envmap__` × 1 over pass 1
+        by its alpha × ⌊128 · clamp((n_c.w + 1) · 1.5, 0.123, 1)⌋ / 128 at 0.5 · (0.9 · clip.xy + n_c.xy) + 0.5,
+        normal-blended; `alphafunc greaterequal` 127 with `failalpha rgbonly` keeps the colour write and drops only alpha
+        and depth. `Model.GlassMap` → `extras.mc3.glassMap` → `RigPasses::GlassMap`, scene.wgsl flags bit 26,
+        `envmap::glass_alpha`.)
+      **Closed 2026-12-20.** Every listed template's second pass is drawn. The one interim, the emissive lights' pass
+      2 needing mem 40.x bit 0 from the car draw, is carbon fibre's and is recorded under GU-126. Verified by the unit
+      tests named above, the 94 re-exported cars, cargo / dotnet tests and the 8 goldens (the drive shot's rear lights
+      compared by eye with the previous baseline); not compared with the PS2 game.
       - (Ported 2026-12-20: the emissive lights, `emissive_headlight` / `_brakelight` / `_taillight` / `_reverselight`
         and `player_taillight`. These are one pass of program 10 `specular2_dc` binding (lens, `__envmap__`); the factory
         FUN_003B3800 builds them on classes 0x62E758 / 0x62E808 / 0x62E8B8 (taillight and player_taillight) / 0x62E860.
@@ -1909,7 +1916,8 @@ values below are interim placeholders that keep the engine runnable; each must b
         (x = 3 / 2 / 0 by the car's vinyl flag +0x1221 and LOD), carpaint's setup (the same x) or the tyre class (3),
         whichever drew last in the material order of sweep 0 and the wheels, which the port does not follow; the
         racers at LOD 0 (x = 2) and every car at the lower levels (0) may skip them. The specular pass reads the frame
-        alpha pass 1 wrote (Ad); the port takes it from the same fragment.
+        alpha pass 1 wrote (Ad); the port takes it from the same fragment. The emissive lights' program 10 pass 2 (GU-172)
+        has the same condition (their setups upload no mem 40) and is likewise drawn on every car.
       - `masked_chrome` (vu1.md "`masked_chrome`", drawn since 2026-12-13): the two passes are one fragment of pass 2's
         colour with As = pass 1's Ad, normal-blended with z written. Where pass 1's texel alpha is 0 its alpha test fails
         and the frame keeps an earlier alpha (whatever the draws before it wrote: frame alpha is not modelled, R-15),

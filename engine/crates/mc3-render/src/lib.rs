@@ -468,7 +468,9 @@ impl ModelBuilder {
                             // Bit 24: `rubber`'s pass 2, the map (bit 17: `__specular__`) by a Fresnel alpha.
                             | (matches!(extra, mc3_assets::RigPasses::Rubber { .. }) as u32) << 24
                             // Bit 25: the emissive lights' program 10 pass 2, the map by a Fresnel alpha.
-                            | (matches!(extra, mc3_assets::RigPasses::Emissive) as u32) << 25,
+                            | (matches!(extra, mc3_assets::RigPasses::Emissive) as u32) << 25
+                            // Bit 26: `colored_glass`'s pass 2, the map by a Fresnel alpha.
+                            | (matches!(extra, mc3_assets::RigPasses::GlassMap) as u32) << 26,
                     ),
                     _ => (m.base, 0),
                 };

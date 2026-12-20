@@ -589,7 +589,9 @@ FUN_003B5FF0; defaults FUN_003B6EA8). Ported 2026-12-20 (`RigPasses::PaintFresne
 that class's "add" pass (below, the rims). `rubber` (class 0x62F520, draw FUN_003B81B0: mem 53 = (0, 0.8, 1, 1)) lays
 the second layer's `__specular__` × 63 / 128 (basecolor 127 under `modulate`) over pass 1 by its alpha × ⌊128 ·
 clamp(n_c.w + 1, 0.8, 1)⌋ / 128. `colored_glass` (class 0x62F838, setup FUN_003B73B8) uploads mem 53 = DAT_00618970 =
-(0.9, 0.123, 1, 1.5). Traced 2026-12-20, GU-172.
+(0.9, 0.123, 1, 1.5); its pass 2, a fresh `modulate` pass with its own neutral basecolor 255, lays the second layer's
+`__envmap__` × 1 at 0.5 · (0.9 · clip.xy + n_c.xy) + 0.5 by its alpha × ⌊128 · clamp((n_c.w + 1) · 1.5, 0.123, 1)⌋ /
+128, normal-blended (`failalpha rgbonly`: a failed test still writes the colour). Ported 2026-12-20, GU-172.
 
 The emissive lights (`emissive_headlight` 0x62E758, `_brakelight` 0x62E808, `_taillight` and `player_taillight`
 0x62E8B8, `_reverselight` 0x62E860) are one pass of program 10 over (lens, `__envmap__`). Their setups (FUN_003C2200,

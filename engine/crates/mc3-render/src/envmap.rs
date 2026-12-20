@@ -203,6 +203,12 @@ pub fn emissive_alpha(n_c_w: f32) -> f32 {
     (255.0 * (n_c_w + 1.0).clamp(0.2, 0.8)).floor() / 128.0
 }
 
+/// `colored_glass`'s pass-2 alpha factor (GU-172; mem 53 = DAT_00618970 = (0.9, 0.123, 1, 1.5), mem 42.w = 128):
+/// ⌊128 · clamp((n_c.w + 1) · 1.5, 0.123, 1)⌋ / 128. scene.wgsl flags bit 26 computes the same.
+pub fn glass_alpha(n_c_w: f32) -> f32 {
+    (128.0 * ((n_c_w + 1.0) * 1.5).clamp(0.123, 1.0)).floor() / 128.0
+}
+
 /// `rubber`'s class mem 53 (FUN_003B81B0 writes (0, 0.8, 1, 1) itself): the texgen scale and the Fresnel clamp.
 pub const RUBBER_MEM53: [f32; 4] = [0.0, 0.8, 1.0, 1.0];
 
@@ -308,6 +314,12 @@ mod tests {
         let c = shiny_blend(Vec3::ZERO, Vec4::new(1.0, 1.0, 1.0, 1.0), -0.5);
         assert!((c - Vec3::splat(0.5)).length() < 1e-6);
         assert_eq!(shiny_blend(Vec3::splat(0.4), Vec4::new(1.0, 0.0, 0.0, 0.0), 1.0), Vec3::splat(0.4));
+    }
+
+    #[test]
+    fn glass_takes_the_map_by_its_fresnel_alpha() {
+        assert_eq!(glass_alpha(-1.0), 15.0 / 128.0);
+        assert_eq!(glass_alpha(0.0), 1.0);
     }
 
     #[test]

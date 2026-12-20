@@ -89,6 +89,13 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// 0.2, 0.8)⌋ / 128 over pass 1, when mem 40.x bit 0 is set (the car draw's, as for carbon fibre: GU-126). Exported
     /// as `extras.mc3.emissive`.</summary>
     public IReadOnlySet<string> Emissive { get; init; } = new HashSet<string>();
+    /// <summary>Cars: `colored_glass` keys whose second pass layer binds `__envmap__` (GU-172). The class setup
+    /// FUN_003B73B8 uploads mem 53 = DAT_00618970 = (0.9, 0.123, 1, 1.5) (read-only); pass 2 (program 7, `lighting
+    /// none`, a fresh pass's `modulate`, its own basecolor 255 = neutral, so mem 42 = (128, 128, 128, 128); `blendset
+    /// normal`; `alphafunc greaterequal` 127 with `failalpha rgbonly`, which drops only the alpha and depth writes)
+    /// lays the map × 1 over pass 1 by its alpha × ⌊128 · clamp((n_c.w + 1) · 1.5, 0.123, 1)⌋ / 128 at 0.5 · (0.9 ·
+    /// clip.xy + n_c.xy) + 0.5. Exported as `extras.mc3.glassMap`.</summary>
+    public IReadOnlySet<string> GlassMap { get; init; } = new HashSet<string>();
     /// <summary>Cars: `car_window` keys whose instances bind `__envmap__` as texture 1, with the class's mem 53 parameters
     /// (`WinFresnelEnvScale`, `WinFresnelMin`, `WinFresnelMax`, `WinFresnelScale`, unhalved;
     /// <see cref="CarDefinition.ReadWindowFresnel"/>): VU program 10's second pass lays the map over the glass
@@ -691,6 +698,7 @@ public sealed class ModelLoader
         var paintFresnelKeys = new HashSet<string>();
         var rubberKeys = new Dictionary<string, bool>();
         var emissiveKeys = new HashSet<string>();
+        var glassMapKeys = new HashSet<string>();
         var windowKeys = new Dictionary<string, Vector4>();
         var carbonKeys = new Dictionary<string, Vector2>();
         var maskedKeys = new Dictionary<string, Vector4>();
@@ -762,6 +770,7 @@ public sealed class ModelLoader
                 (first.R, first.G, first.B, first.A) = ((int)(bc & 0xFF), (int)(bc >> 8 & 0xFF), (int)(bc >> 16 & 0xFF), (int)(bc >> 24) * 2);
             // colored_glass draws with its instance colour as `basecolor` (CarDefinition.ReadGlassColours).
             if (key.Contains("@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
+            if (template == "colored_glass" && CarDefinition.SecondLayerTextures(data, mat.ShaderIndex) is ["__envmap__", ..]) glassMapKeys.Add(key);
             // GU-172: the emissive light classes write `basecolor` in their setups from their `*_on` registry switches,
             // which no car pack sets and nothing writes at run time (the names at 0x64AFC4.. are unreferenced; vu1.md):
             // the headlight (FUN_003C2200) lerps white towards a light colour by `headlights_on` with alpha × it, so off
@@ -1460,6 +1469,7 @@ public sealed class ModelLoader
             PaintFresnel = paintFresnelKeys,
             Rubber = rubberKeys,
             Emissive = emissiveKeys,
+            GlassMap = glassMapKeys,
             WindowFresnel = windowKeys,
             Carbon = carbonKeys,
             MaskedChrome = maskedKeys,

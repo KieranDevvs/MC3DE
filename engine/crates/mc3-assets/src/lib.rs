@@ -158,6 +158,9 @@ pub enum RigPasses {
     /// clip.xy + n_c.xy) + 0.5 × 127 / 128, normal-blended by its alpha × ⌊255 · clamp(n_c.w + 1, 0.2, 0.8)⌋ / 128
     /// (`envmap::emissive_alpha`).
     Emissive,
+    /// `colored_glass`'s pass 2 (GU-172; `extras.mc3.glassMap`): `__envmap__` at 0.5 · (0.9 · clip.xy + n_c.xy) + 0.5
+    /// × 1, normal-blended by its alpha × ⌊128 · clamp((n_c.w + 1) · 1.5, 0.123, 1)⌋ / 128 (`envmap::glass_alpha`).
+    GlassMap,
 }
 
 #[derive(Clone, Debug)]
@@ -1093,6 +1096,8 @@ fn material(m: gltf::Material) -> Result<Material> {
                 RigPasses::Shiny { no_alpha: shiny == "blend", specular: mc3["shinyMap"] == "__specular__" }
             } else if let Some(dot) = mc3["dot"].as_u64() {
                 RigPasses::Caliper { dot: dot as usize }
+            } else if mc3["glassMap"].as_bool().unwrap_or(false) {
+                RigPasses::GlassMap
             } else if mc3["emissive"].as_bool().unwrap_or(false) {
                 RigPasses::Emissive
             } else if let Some(map) = mc3["rubber"].as_str() {

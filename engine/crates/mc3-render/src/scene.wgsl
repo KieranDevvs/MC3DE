@@ -166,6 +166,10 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     if ((material.flags & 8192u) != 0u) {
         out.fresnel = floor(128.0 * clamp((clip_n.w + 1.0) * 1.0, 0.1, 0.8)) / 128.0;
     }
+    // `colored_glass` (flags bit 26; program 7, mem 53 = (0.9, 0.123, 1, 1.5), mem 42.w = 128): ⌊128 · F⌋ / 128.
+    if ((material.flags & 67108864u) != 0u) {
+        out.fresnel = floor(128.0 * clamp((clip_n.w + 1.0) * 1.5, 0.123, 1.0)) / 128.0;
+    }
     // The emissive lights (flags bit 25; program 10 with mem 53 = (0.8, 0.2, 0.8, 1), mem 52.w = 255): ⌊255 · F⌋ / 128.
     if ((material.flags & 33554432u) != 0u) {
         out.fresnel = floor(255.0 * clamp((clip_n.w + 1.0) * 1.0, 0.2, 0.8)) / 128.0;
@@ -702,6 +706,20 @@ fn shade(in: VertexOut) -> vec4<f32> {
         let a = 1.0 - (1.0 - a1) * (1.0 - a2);
         if (a > 0.0) {
             rgb = (c1 * a1 * (1.0 - a2) + e.rgb * (127.0 / 128.0) * a2) / a;
+        }
+        alpha = a;
+    }
+    // `colored_glass`'s pass 2 (flags bit 26, GU-172), when the view drew the map: `__envmap__` at 0.5 · (0.9 · clip.xy +
+    // n_c.xy) + 0.5 × 1 by its alpha × the vertex's ⌊128 · F⌋ / 128, normal-blended over pass 1 (its alpha test drops
+    // only the alpha and depth writes: `failalpha rgbonly`), folded as `car_window`'s (`envmap::glass_alpha`).
+    if ((material.flags & 67108864u) != 0u && camera.time.z > 0.5) {
+        let e = textureSampleLevel(env_tex, env_sampler, 0.5 * (0.9 * in.clip_xy + in.clip_n.xy) + 0.5, 0.0);
+        let a2 = clamp(e.a * in.fresnel, 0.0, 1.0);
+        let c1 = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        let a1 = clamp(alpha, 0.0, 1.0);
+        let a = 1.0 - (1.0 - a1) * (1.0 - a2);
+        if (a > 0.0) {
+            rgb = (c1 * a1 * (1.0 - a2) + e.rgb * a2) / a;
         }
         alpha = a;
     }
