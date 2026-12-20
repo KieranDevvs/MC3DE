@@ -114,7 +114,7 @@ already ~1 s. P-07 (asset container for streaming) can close as "not needed".
 |---|---|---|
 | 0 | The race editor's load, app state 6 FUN_001A6050 | generic |
 | 1 | Garage, FUN_001A6470 (two calls) | garage |
-| 2 | Race, FUN_001A6798 (LoadRace: app state 2; Restart / Next Race when a state 0..3 reloads, GU-158) | arcade / network / career |
+| 2 | Race, FUN_001A6798 (LoadRace: app state 2; Restart / Next Race when a state 0..3 reloads) | arcade / network / career |
 | 3 | Front-end enter FUN_001A5B08, when game state 2's vt+0x0C is 0 | generic city load |
 | 4 | Front-end enter FUN_001A5B08, legal flags 0x619B06 / 0x619B07 | legal |
 | 5 | FUN_001A5B08 otherwise, and app state 4's enter FUN_001A5A28 (unless 0x619B07) | `transition.pck` |
@@ -180,6 +180,22 @@ down to `from`, except `skip` (9: none).
 | 7 | none | | |
 | 8 | FUN_001BE5C8, 0x623EB0 | FUN_001BE628 / FUN_001BE9A0 | the front end: `mcstrings01` (`_pal` × 5 on the PAL disc), `smallspace`, the wrapper FUN_003219B0, the screens FUN_00344B98, the `front-end` music; its unload frees the city texture pool (FUN_001A9488 on state 0) |
 
+**Race load FUN_001A6798(app, n)** (app states 2, n = 1, and 3, the Instant Replay, n = 0; traced 2026-12-20). It
+compares the session DAT_00619B10 (what is loaded) with the set-up DAT_00619B14, for n = 0 with the session itself:
+- State 0 reloads on another city (+0x00), time or weather (+0x04, +0x08), +0x50, +0x10E or the 16 bytes at +0x58.
+- State 1: with state 0; on +0x10A, +0x10B, +0x108 or +0x10C; when traffic (+0x0C) or pedestrians (+0x10) change
+  between none and any; after the garage (DAT_00619B00 = 5).
+- State 2: with state 1.
+- State 3: with state 2; on another race name (+0x68), type (+0x18), user-race slot (+0x47), player count (+0x4C) or,
+  per local player, vehicle (car +0xDF), garage-slot flag (+0xDE) or config name (+0xF5); from app state 6 (the race
+  editor); always for a type 1 session (the career cruise: Restart Cruise) with n = 1.
+- Each state also loads when it is not loaded. Laps, opponents and tuning are not compared.
+States 4..8 are always unloaded (FUN_001A9898(m, 3, 3)). The loading screen FUN_001AA9E8(0, 2, 0) is made only when a
+state 0..3 is to reload; otherwise the last picture stays up and the race starts over at once. FUN_001A9780, which
+resets the career root, runs per state loaded, so not for an unchanged session. Ported as `session_key` / `session_unchanged` (the race,
+user race, players, traffic / pedestrians, car, scene) and `Loading::quiet`; the +0x58, +0x50 and +0x10A.. fields have
+no counterpart in the port.
+
 **Front-end entry FUN_001A5B08 (app state 7).** In order:
 1. The replay buffer is given back (FUN_001BB1B0, when a replay object exists) and states 3..8 are unloaded
    (FUN_001A9898(m, 3, 9)): the race, the garage, a movie, the race editor and the old front end go.
@@ -223,7 +239,7 @@ type does.
 | 1 | Garage loading screen: `loadscreen_garage_<l>`, mode 0, `NameOfGarage` by city | ported | FUN_001AB138 case 1, FUN_001A6470 |
 | 2 | Load-screen clip on every offline type 0 / 1 / 2 load (not 3 / 4 / 5); 1.0 s fade once loaded; screen ends when fade done and `EndOfTransitionOut`; clip stopped at the end | ported (GU-123) | FUN_001AAE98, FUN_001AC3D0, FUN_001AC590, FUN_001AAC20, FUN_001AADD8 |
 | 3 | Movie step: fixed 1/30 s per loading-thread pass at DAT_0061C31C vblanks of 50 Hz | ported (a pass's work fitting its vblanks: PCSX2 check, GU-123) | FUN_001AACD8, FUN_001AC250, FUN_005295E8, FUN_001A7000 |
-| 4 | Restart reload scope (FUN_001A6798: keep what is unchanged, reload states 4..8) | ported for the city (GU-123, GU-158) | FUN_001A6798, FUN_001A6050, FUN_001A6470 |
+| 4 | Restart reload scope (FUN_001A6798: keep what is unchanged, unload states 4..8) | ported ("Race load" above) | FUN_001A6798, FUN_001A6050, FUN_001A6470 |
 | 5 | Front-end loads, type 3 (generic, the front end's city) and type 5 (`transition.pck`) | ported (`App::front_end_load`, type 5 `LoadType::Transition`; the movie's type 5 not; GU-165) | FUN_001A5B08, FUN_001A5A28 |
 | 6 | Tips visibility (the `TipsList` script) | left to the movie's own script, as the game does | `loading_generic_a.pck` ActionScript |
 | 7 | Network loading screens `loading_network_<l><NN>` | traced (pick); out of scope while network is hidden (M-03) | FUN_001AB138 case 2 |
@@ -243,7 +259,7 @@ type does.
 ## 4. Ported (2026-12-13)
 
 - **Types** (`loadscreen::LoadType`, `Loading::start`): legal 4; a pause Restart / Next Race 0; a `--garage` load 1;
-  a load with a race 2 (arcade or career pack; the Instant Replay's reload too, FUN_001A5918 → FUN_001A6798(app, 0));
+  a load with a race 2 (arcade or career pack); a race load of an unchanged session, the Instant Replay's too, has no screen;
   otherwise 3 (a boot without `--race`, and the career cruise: GU-123); the front end's entry 5 or 3 (below).
 - **Garage screen:** `loadscreen_garage_<letter>` (the generic pack when missing, the mode kept), mode 0 `garage`,
   `NameOfGarage` = `loadscreen::garage_name` by the city's index (`career::CITIES`). Checked with `mc3

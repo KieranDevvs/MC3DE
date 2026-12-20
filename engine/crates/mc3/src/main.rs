@@ -540,6 +540,34 @@ const FRONT_END_FLAGS: &[&str] = &[
     "--language", "--music-channel", "--rear-mirror", "--overlay", "--profile", "--no-intro", "--intro",
 ];
 
+/// FUN_001A6798's test: a Restart keeps the session; another race, car or weather, the garage, the editor or the front end
+/// do not, while laps and opponents are not compared.
+#[test]
+fn a_restart_keeps_the_session() {
+    let mut a = parse_args_from(["sd_dawn_clear", "--race", "r", "--car", "vp_350z_04"].map(String::from).into_iter()).unwrap();
+    let key = session_key(&a);
+    assert!(key.is_some());
+    a.laps = Some(5);
+    a.opponents = Some((2, 0));
+    assert!(session_unchanged(&key, &a));
+    let cruise = Args { career_cruise: true, ..a.clone() };
+    assert!(!session_unchanged(&session_key(&cruise), &cruise));
+    for change in [
+        (|a| a.race = Some("q".into())) as fn(&mut Args),
+        |a| a.car = Some("vp_jetta_03".into()),
+        |a| a.scene = "sd_dawn_rainy".into(),
+        |a| a.traffic = Some(0),
+        |a| a.players = 2,
+        |a| a.garage = true,
+        |a| a.race_editor = true,
+    ] {
+        let mut b = a.clone();
+        change(&mut b);
+        assert!(!session_unchanged(&key, &b));
+    }
+    assert_eq!(session_key(&front_end_args(&a)), None);
+}
+
 #[test]
 fn hidden_control_is_silent_and_opt_in() {
     let test = parse_args_from(["--hidden", "--control", "17567"].map(String::from).into_iter()).unwrap();
@@ -2407,6 +2435,8 @@ struct Game {
     /// A later load in the same world keeps it (FUN_001A6050 / FUN_001A6798 / FUN_001A6470 keep state 0 when the
     /// set-up's city, time and weather are unchanged): `take_city`. None after a variant switch.
     city_key: Option<(String, bool)>,
+    /// The session this game was loaded for (`session_key`).
+    session_key: Option<SessionKey>,
     /// This game's city was kept from the last one (its uploaded model is reused, `upload`).
     city_kept: bool,
     /// The city's model, uploaded on the loading thread (`App::poll_loading`) for `upload` to take.
@@ -2933,6 +2963,7 @@ impl Game {
         let mut game = Game::load_rest(Game::base(args, city), args)?;
         game.city_key = Some((args.scene.clone(), args.garage));
         game.city_kept = city_kept;
+        game.session_key = session_key(args);
         // FUN_001A8E70 (the level state's enter) ends with FUN_001A4488: the city walla, whose register-7 record
         // takes one shared rand() draw. A reload that keeps the city keeps the game's object (no draw; GU-143).
         if !args.garage
@@ -3148,6 +3179,7 @@ impl Game {
             city_model: None,
             city_key: None,
             city_kept: false,
+            session_key: None,
             built_city: None,
             variant: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| {
                 let parts: Vec<&str> = stem.split('_').collect();
@@ -12763,7 +12795,52 @@ fn flash_triangles(
     triangles
 }
 
+/// What FUN_001A6798 compares between the loaded session (DAT_00619B10) and the set-up (DAT_00619B14) before it reloads
+/// game states 0..3: the city, time and weather (the scene), the race's name, type and user-race slot, the local
+/// players, whether there are any traffic and any pedestrians, and the player's car (the vehicle +0xDF, the garage-slot
+/// flag +0xDE, the config's name +0xF5). Laps, opponents and tuning are not compared.
+#[derive(Clone, Debug, PartialEq)]
+struct SessionKey {
+    scene: String,
+    race: Option<String>,
+    career_cruise: bool,
+    user_race: Option<userraces::UserRace>,
+    players: usize,
+    no_traffic: bool,
+    no_peds: bool,
+    car: String,
+    garage_slot: bool,
+    carcfg: Option<String>,
+}
+
+/// FUN_001A6798 finds nothing to reload for a load with `args` in a game loaded for `loaded`. A career cruise (session
+/// type 1) always reloads its race state, except for the replay.
+fn session_unchanged(loaded: &Option<SessionKey>, args: &Args) -> bool {
+    loaded.is_some() && *loaded == session_key(args) && (!args.career_cruise || args.replay_seed.is_some())
+}
+
+/// The key of a load with `args`; None for one that holds no race state or comes from the race editor (app +4 = 6) or
+/// the garage (DAT_00619B00 = 5), after which a race always reloads.
+fn session_key(args: &Args) -> Option<SessionKey> {
+    let car = args.car.clone().filter(|_| !args.garage && !args.race_editor)?;
+    Some(SessionKey {
+        scene: args.scene.clone(),
+        race: args.race.clone(),
+        career_cruise: args.career_cruise,
+        user_race: args.user_race.clone(),
+        players: args.players,
+        no_traffic: args.traffic == Some(0),
+        no_peds: args.peds == Some(0),
+        car,
+        garage_slot: args.garage_slot.is_some(),
+        carcfg: args.carcfg.clone(),
+    })
+}
+
 struct Loading {
+    /// Nothing the game reloads has changed (`session_key`): no loading screen, the last picture stays until the race is
+    /// up again (the port builds it anew, about a second; the game keeps its states).
+    quiet: bool,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     rx: std::sync::mpsc::Receiver<Result<Game>>,
@@ -14195,7 +14272,7 @@ impl Loading {
     /// `legal`: the legal screen instead of the city's (`legal_<lang>`, U-02). The race editor's load (app state 6,
     /// FUN_001A6050: FUN_001AA9E8(0, 0, 1)) is type 0, the city's generic movie. `restart`: a pause-menu Restart /
     /// Next Race or the garage's way back (request 6 LoadRace: app state 2, FUN_001A6798's FUN_001AA9E8(0, 2, 0)), a
-    /// race load as below (GU-158); a `--garage` load is the garage's (type 1,
+    /// race load as below; a `--garage` load is the garage's (type 1,
     /// FUN_001A6470: `loadscreen_garage_<letter>`, mode 0, `NameOfGarage`); otherwise a race (type 2, FUN_001A6798)
     /// plays one of the city's arcade movies, `loadscreen_arcade_<letter><rand() % 5 + 1>`, falling back to the
     /// generic one when the pack is missing (FUN_0042A2B8 on `$/flash`). With no `--race` the boot load is a city load
@@ -14295,6 +14372,18 @@ impl Loading {
             p.set_global("lang", flash::Value::Str(args.settings.lang().into()));
             Some(p)
         });
+        let rx = Loading::spawn(args, kept);
+        Loading { quiet: false, player, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, label, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0, shown: !legal, skip: legal && entry.is_none() && args.movies.is_empty() }
+    }
+
+    /// A load without a loading screen (`quiet`): neither the clip nor the movie is picked, so no `rand()` is drawn.
+    fn quiet(args: &Args, kept: Option<Scene>) -> Loading {
+        let rx = Loading::spawn(args, kept);
+        Loading { quiet: true, player: None, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, label: String::new(), last: Instant::now(), restart: true, legal: false, front_end: false, ty: loadscreen::LoadType::Race, clip: None, fade: Default::default(), pass_acc: 0.0, shown: true, skip: false }
+    }
+
+    /// The load on its own thread.
+    fn spawn(args: &Args, kept: Option<Scene>) -> std::sync::mpsc::Receiver<Result<Game>> {
         let (tx, rx) = std::sync::mpsc::channel();
         let a = args.clone();
         // The load's by-value `Game` hops need more than a spawned thread's default 2 MiB as fields grow (build.rs).
@@ -14305,7 +14394,7 @@ impl Loading {
                 let _ = tx.send(Game::load_keeping(&a, kept));
             })
             .expect("spawn the game load thread");
-        Loading { player, textures: std::collections::HashMap::new(), rx, uploading: None, loaded: None, label, last: Instant::now(), restart: false, legal, front_end: entry.is_some(), ty, clip, fade: Default::default(), pass_acc: 0.0, shown: !legal, skip: legal && entry.is_none() && args.movies.is_empty() }
+        rx
     }
 }
 
@@ -14365,6 +14454,13 @@ impl App {
         }
         args.unlock_profile = self.career.as_ref().map(|c| c.kb.p.clone());
         let kept = self.game.take_city(&args);
+        // FUN_001A6798: with the session unchanged it unloads only states 4..8 (the garage, a movie, the race editor and
+        // the front end) and shows no loading screen; the Instant Replay (argument 0) compares the session with itself.
+        if entry.is_none() && kept.is_some() && session_unchanged(&self.game.session_key, &args) {
+            log::info!("load: session unchanged, no loading screen");
+            self.loading = Some(Loading::quiet(&args, kept));
+            return;
+        }
         let mut rand = sound::GameRand::shared();
         let mut l = Loading::start(&args, false, restart, entry, self.sound.as_ref().map(|s| (s, &mut rand)), kept);
         l.restart = true;
@@ -16629,7 +16725,7 @@ impl App {
         let mut a = self.args.clone();
         a.replay_seed = Some(rec.seeds);
         self.replay_pending = Some(rec);
-        // FUN_001A5918 → FUN_001A6798(app, 0): a race load (type 2).
+        // FUN_001A5918 → FUN_001A6798(app, 0): the session against itself, so no loading screen.
         self.begin_loading(a, false);
     }
 
@@ -21116,8 +21212,16 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         }
         let intro_waits = self.intro_waits();
         if self.movie.is_none() && self.loading.is_some() {
-            let Some(frame) = self.gfx.as_ref().and_then(Gfx::acquire) else { return };
-            let done = self.draw_loading(frame);
+            let quiet = self.loading.as_ref().is_some_and(|l| l.quiet);
+            if quiet && self.loading.as_ref().is_some_and(|l| l.loaded.is_none()) {
+                // No frame is presented, so nothing paces this loop.
+                std::thread::sleep(std::time::Duration::from_millis(4));
+                return;
+            }
+            let done = quiet || {
+                let Some(frame) = self.gfx.as_ref().and_then(Gfx::acquire) else { return };
+                self.draw_loading(frame)
+            };
             if done {
                 let Some(g) = &mut self.gfx else { return };
                 if let Some((game, legal, front_end)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal, l.front_end))) {
@@ -21131,8 +21235,11 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     }
                     // FUN_001A9780: each game state torn down for the load resets the career root (FUN_004C0898: its
                     // state cleared, the holds released). The replay's state-3 enter is not such a load.
+                    // Nor is a restart of an unchanged session.
                     if let Some(c) = self.career.as_mut().filter(|_| replay.is_none()) {
-                        c.teardown();
+                        if !quiet {
+                            c.teardown();
+                        }
                         // The new race's set-up (FUN_003DEAB8, outside the replay) snapshots the rewards; the front
                         // end loads no race.
                         if !front_end {

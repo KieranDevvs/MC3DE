@@ -9,7 +9,7 @@ The complete list of work between today and a full native PC port of *Midnight C
 - Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file). The overall count below is
   kept current by `./tools/port-progress.ps1 -Update` in the same commit as any tick; a test fails when it is stale
 
-**Progress: 357 / 421 items checked (85%)**
+**Progress: 358 / 421 items checked (85%)**
 
 **Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
 game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
@@ -1156,14 +1156,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       the edge under the car. Live checks pending (PCSX2): whether the game's racers hold there too (the goal drive
       FUN_003FA988 at an edge midpoint) and a cop chase with an empty first window (no cop chase came up in a run of
       `sd_cruise_easy_cruise_race01`).
-- [ ] GU-158 Restart / Next Race reload scope (E-05 / G-07, `App::begin_loading`, `Loading::start`; opened 2026-12-14;
-      frontend.md "Restart"): Restart (FUN_00358088) and Next Race (FUN_00358418) request 6 LoadRace, app state 2:
-      FUN_001A6798 tears down game states 4..8 always and states 0..3 only when they are not loaded or the set-up
-      changed what they hold, and shows the loading screen (type 2, the race's) only when one of states 0..3 reloads.
-      Interim: the port reloads the whole race behind the type-2 screen on every Restart / Next Race, keeping only
-      the city scene (`Game::take_city`); which game states 4..8 hold (and so what a Restart with an unchanged
-      set-up reloads, and whether it shows any screen) is not traced. Live check pending (PCSX2): Restart of an
-      arcade race, whether a loading screen shows.
+- [x] GU-158 Restart / Next Race reload scope (E-05 / G-07, `session_key`, `Loading::quiet`; opened 2026-12-14, resolved
+      2026-12-20 from the exe; loading.md "Race load"). FUN_001A6798 unloads states 4..8 (garage, movie, race editor,
+      front end), reloads states 0..3 only when the set-up changed what they hold, and shows the loading screen only
+      then. So a Restart of the same race with the same car, and the Instant Replay, show none; a career cruise always does. Ported: the port still
+      builds the race anew (about a second) but keeps the last picture up; another race, car, city, time, weather or
+      player count, the garage and the race editor load behind the screen. Checked in a hidden run (Atlanta circuit):
+      Restart 1 s without a screen, Next Race with one. Not compared with a running game.
 - [ ] GU-157 The race editor's host (G-07, `EditorLive`, `App::race_editor_frame` / `editor_select` /
       `editor_confirm`, `mc3 <city scene> --car <car> --race-editor`; opened 2026-12-14; race.md "The editor's menus").
       Interim: the editor runs in the driving scene with the player's car left at its spawn (whether app state 6
